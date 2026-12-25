@@ -6,13 +6,16 @@ import (
 	"html"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/oauth"
@@ -74,8 +77,8 @@ func TestRepoLiveStuckNeedsTwoLinksRules(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, "Needs you", html.EscapeString("PR #2 needs 2 reviewer agents, but Mergepace's own starts count as one"),
-		html.EscapeString(stuck.StartsCountAsOneFix), `href="/r/acme/app/rules">Open the Rules page</a>`)
+	inOrder(t, body, "Needs you", `href="/r/acme/app/rules">Open the Rules page</a>`,
+		html.EscapeString("PR #2 needs 2 reviewer agents, but Mergepace's own starts count as one"), html.EscapeString(stuck.StartsCountAsOneFix))
 	if strings.Contains(body, "Rules: /r/") {
 		t.Errorf("page shows the raw Rules address:\n%s", body)
 	}
@@ -87,7 +90,7 @@ func TestRepoLiveNothingStuck(t *testing.T) {
 	app, srv := boardServer(t)
 	waitingReview(app, 20*time.Minute) // not yet an hour
 	code, body := get(t, noFollow(), srv.URL+"/r/acme/app/live")
-	if code != http.StatusOK || !strings.Contains(body, "Needs you") || !strings.Contains(body, "Nothing needs you right now.") {
+	if code != http.StatusOK || !strings.Contains(body, "Needs you") || !strings.Contains(body, "What needs you next shows up here.") {
 		t.Fatalf("%d\n%s", code, body)
 	}
 }
@@ -208,6 +211,74 @@ func TestStuckPRs(t *testing.T) {
 		if name == "people, 1 of 2" && len(got) == 1 && !strings.Contains(got[0], "it still needs 2 people's approvals (1 so far)") {
 			t.Errorf("%s: %q", name, got[0])
 		}
+	}
+}
+
+// Where no connection starts reviewers, a head that waits for one is said so
+// (one item, with what to do), not that Mergepace starts reviewers. A
+// connection with the role, a reviewer session waiting for work, or
+// connections that can't be read keep the item of the head itself.
+func TestStuckNowSaysNothingStartsReviewers(t *testing.T) {
+	t.Parallel()
+	builder := launcher.Launcher{ID: "l-1", Repo: "acme/app", Role: launcher.RoleBuilder}
+	both := launcher.Launcher{ID: "l-2", Repo: "acme/app", Role: launcher.RoleBuilder, Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}}
+	for name, c := range map[string]struct {
+		store   *launchStore
+		session bool // a reviewer session waits for work
+		want    string
+	}{
+		"no connection at all":        {store: &launchStore{}, want: stuck.StartBlocked},
+		"only a builder's":            {store: &launchStore{ls: []launcher.Launcher{builder}}, want: stuck.StartBlocked},
+		"one that reviews too":        {store: &launchStore{ls: []launcher.Launcher{builder, both}}, want: stuck.ReviewNotStarted},
+		"a reviewer session waits":    {store: &launchStore{}, session: true, want: stuck.ReviewNotStarted},
+		"levels that can't be read":   {store: &launchStore{unknown: true}, want: stuck.ReviewNotStarted},
+		"a server without a database": {want: stuck.ReviewNotStarted},
+	} {
+		app, _ := boardServer(t)
+		now := time.Now()
+		app.keepAnswer(mergeAnswer{Repo: "acme/app", PR: 2, Head: "abc123", Checked: now, CI: "passing",
+			Decision: mergerule.Decision{Outcome: mergerule.Outcome{Kind: mergerule.ReviewerAgent}, Needs: "A reviewer agent approves (0 so far)."}})
+		app.Events.Add(events.Event{At: now.Add(-2 * time.Hour), Repo: "acme/app", Kind: events.CIPassed, PR: 2})
+		if c.store != nil {
+			app.Launch.Store = c.store
+		}
+		if c.session {
+			app.hub.mu.Lock()
+			app.hub.init()
+			app.hub.add(&waiter{key: agenttoken.Claims{Nonce: "k1", Role: "reviewer"}, tiers: map[string]bool{"standard": true},
+				repos: map[string]bool{"acme/app": true}, slots: 1, got: make(chan *offer, 1)})
+			app.hub.mu.Unlock()
+		}
+		items := app.stuckNow(context.Background(), "acme/app", route.Status{InFlight: []route.InFlight{{Source: "PR #2", PR: 2}}}, nil)
+		if len(items) != 1 || items[0].Kind != c.want {
+			t.Errorf("%s: %+v, want one %s", name, items, c.want)
+			continue
+		}
+		if c.want == stuck.StartBlocked && (items[0].Fix != stuck.NoReviewerFix || !slices.Equal(items[0].Refs, []string{"PR #2"})) {
+			t.Errorf("%s: %+v", name, items[0])
+		}
+	}
+}
+
+// After quiet days the first new task isn't called stuck: what stands still
+// counts from when it was written.
+func TestStuckNowCountsFromTheNewTask(t *testing.T) {
+	t.Parallel()
+	app, _ := boardServer(t)
+	now := time.Now()
+	app.Events.Add(events.Event{At: now.Add(-50 * time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 1})
+	app.Events.Add(events.Event{At: now.Add(-50 * time.Hour), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder", Task: "#1"})
+	kinds := func(written time.Time) (out []string) {
+		for _, it := range app.stuckNow(context.Background(), "acme/app", route.Status{}, &route.Queue{Ready: 1, ReadySince: written}) {
+			out = append(out, it.Kind)
+		}
+		return out
+	}
+	if got := kinds(now.Add(-time.Minute)); len(got) != 0 {
+		t.Errorf("a task written a minute ago: %v, want nothing stuck", got)
+	}
+	if got := kinds(now.Add(-7 * time.Hour)); !slices.Contains(got, stuck.NoAgent) || !slices.Contains(got, stuck.NoMerges) {
+		t.Errorf("a task written 7 hours ago: %v, want no_agent and no_merges", got)
 	}
 }
 

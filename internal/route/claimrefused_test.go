@@ -129,7 +129,7 @@ func TestStartClaimOf(t *testing.T) {
 		{"task couldn't be read", Result{Status: Wait, Why: NoFreeTask}, StartClaim{}, false},
 		{"mismatched blocker", Result{Status: Conflict, Skipped: []Skip{{With: "PR #12", Kind: SkipFiles, Blockers: []string{"#13"}}}}, StartClaim{}, false},
 		{"task held", Result{Status: Conflict, Skipped: []Skip{{With: "octo/b on #35"}}}, StartClaim{}, false},
-		{"pace", Result{Status: Wait, Why: PaceReached}, StartClaim{}, false},
+		{"pace (#816)", Result{Status: Wait, Why: PaceReached}, StartClaim{HeldPace: true}, true},
 		{"main", Result{Status: Wait, Why: MainBroken}, StartClaim{MainBroken: true}, true},
 	} {
 		got, ok := startClaimOf(tc.res)

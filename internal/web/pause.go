@@ -748,10 +748,15 @@ func (s *Server) pauseHX(w http.ResponseWriter, r *http.Request, repo, problem s
 	return s.renderHX(w, r, "repo", "pauseblock", b)
 }
 
-// fromOverview says whether an htmx request was sent from repo's Overview.
+// fromOverview says whether an htmx request was sent from repo's Today: at
+// its own address, or the repository's, which opens it.
 func fromOverview(r *http.Request, repo string) bool {
 	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
-	return err == nil && strings.EqualFold(strings.TrimSuffix(u.Path, "/"), repoPath(repo))
+	if err != nil {
+		return false
+	}
+	at := strings.TrimSuffix(u.Path, "/")
+	return strings.EqualFold(at, todayPath(repo)) || strings.EqualFold(at, repoPath(repo))
 }
 
 // pauseFail refuses a page change: as text with its status without script,

@@ -1,8 +1,10 @@
 package store
 
 // Invite links (#4362, part 4b of #981; docs/design/access/README.md,
-// "Invite links" and "Data"): one role at one organization or project,
-// given to the first signed-in person who accepts the link. Migration
+// "Invite links" and "Data"): one role at one workspace (level kind
+// levels.Org), given to the first signed-in person who accepts the link.
+// A project's invites were moved to its workspace, at most Member
+// (migration 0214_workspace_roles.sql, #808). Migration
 // 0140_invites.sql says what each column holds. A link is a credential:
 // its token is returned once, by MakeInvite, and only its hash is kept.
 // This file keeps them, and each one made, withdrawn or accepted adds its
@@ -26,6 +28,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -69,7 +72,7 @@ var (
 // Invite is one invite's row, without its token or the token's hash.
 type Invite struct {
 	ID      int64
-	Level   levels.Kind // levels.Org or levels.Project
+	Level   levels.Kind // levels.Org
 	LevelID string
 	// Role is GrantViewer, GrantMember or GrantAdmin.
 	Role string
@@ -84,9 +87,27 @@ type Invite struct {
 	UsedAt time.Time
 	// WithdrawnAt is when it was withdrawn; zero while not.
 	WithdrawnAt time.Time
-	// LevelName is the organization's login or the project's name, as the
-	// audit names the level; set only by AcceptInvite ("" when not kept).
+	// SealedAddress is the address an open invite was emailed to, sealed
+	// (InviteAddressSealID); nil for a link made to copy, and once the
+	// invite is used, withdrawn or cleaned up.
+	SealedAddress []byte
+	// AddressSeal is what SealedAddress was sealed for when that isn't
+	// the invite's own level: an invite moved from a project keeps its
+	// address sealed as it was (never opened to move it). "" for the
+	// level's own (InviteAddressSealID).
+	AddressSeal string
+	// LevelName is the code account's login, as the audit names the
+	// level; set only by AcceptInvite ("" when not kept).
 	LevelName string
+}
+
+// AddressSealID is what inv's SealedAddress opens with (secret.Sealer's
+// id): the level it was sealed for.
+func (inv Invite) AddressSealID() string {
+	if inv.AddressSeal != "" {
+		return inv.AddressSeal
+	}
+	return InviteAddressSealID(inv.Level, inv.LevelID)
 }
 
 // InviteAccept is who accepts an invite, and when: their account and the
@@ -144,7 +165,7 @@ func invitesLockKey(level levels.Kind, levelID string) int64 {
 	return int64(h.Sum64())
 }
 
-const inviteCols = `id, level, level_id, role, by, by_login, created, expires, used_by, used_at, withdrawn_at`
+const inviteCols = `id, level, level_id, role, by, by_login, created, expires, used_by, used_at, withdrawn_at, address, address_seal`
 
 func scanInvite(row pgx.Row) (Invite, error) {
 	var inv Invite
@@ -152,7 +173,7 @@ func scanInvite(row pgx.Row) (Invite, error) {
 	var usedBy *string
 	var usedAt, withdrawnAt *time.Time
 	err := row.Scan(&inv.ID, &level, &inv.LevelID, &inv.Role, &inv.By.ID, &inv.By.Login,
-		&inv.Created, &inv.Expires, &usedBy, &usedAt, &withdrawnAt)
+		&inv.Created, &inv.Expires, &usedBy, &usedAt, &withdrawnAt, &inv.SealedAddress, &inv.AddressSeal)
 	inv.Level = levels.Kind(level)
 	if usedBy != nil {
 		inv.UsedBy = *usedBy
@@ -176,27 +197,116 @@ func scanInvite(row pgx.Row) (Invite, error) {
 // level's invites that ended more than 30 days ago are removed. It is in
 // the audit log, written in the same transaction.
 func (db *DB) MakeInvite(ctx context.Context, level levels.Kind, levelID, role string, by Who, now time.Time) (Invite, string, error) {
-	if err := checkGrantLevel(level, levelID); err != nil {
+	made, err := db.makeInvites(ctx, level, levelID, role, by, now, [][]byte{nil}, nil)
+	if err != nil {
 		return Invite{}, "", err
+	}
+	return made[0].Invite, made[0].Token, nil
+}
+
+// MadeInvite is an invite just made, with its token: the only time it is
+// returned.
+type MadeInvite struct {
+	Invite
+	Token string
+}
+
+// InviteAddressSealID is what an emailed invite's address is sealed for
+// (secret.Sealer's id): the level, so it opens nowhere else.
+func InviteAddressSealID(level levels.Kind, levelID string) string {
+	return "invite-address:" + string(level) + ":" + levelID
+}
+
+// lockInviteSends locks, in tx and until it ends, what MakeEmailInvites
+// counts in invite_sends: the workspace's sends, then the person's, always
+// in that order so two sends never wait on each other in a cycle. Two
+// sends for other workspaces and other people never wait at all; two for
+// one workspace, or by one person, can't both take its last places of a
+// day.
+func lockInviteSends(ctx context.Context, tx pgx.Tx, workspace, person string) error {
+	for _, key := range []string{"workspace " + workspace, "person " + person} {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "invite_sends:"+key); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MakeEmailInvites makes one invite as MakeInvite does for each of sealed,
+// the addresses they will be emailed to (InviteAddressSealID), all or
+// none, and counts them for workspace (the level key of the workspace) and
+// by. Past a limit it is refused with an invitemail.Refusal: more than
+// invitemail.AtOnce, more open than fit here, or more than invitemail.ADay
+// in a day.
+func (db *DB) MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by Who, now time.Time) ([]MadeInvite, error) {
+	switch {
+	case len(sealed) == 0:
+		return nil, invitemail.ErrNone
+	case len(sealed) > invitemail.AtOnce:
+		return nil, invitemail.ErrMany
+	case workspace == "":
+		return nil, errors.New("Invites sent by email need their workspace.")
+	}
+	for _, a := range sealed {
+		if len(a) == 0 {
+			return nil, errors.New("An invite sent by email needs its address, sealed.")
+		}
+	}
+	return db.makeInvites(ctx, level, levelID, role, by, now, sealed, func(tx pgx.Tx, now time.Time) error {
+		if err := lockInviteSends(ctx, tx, workspace, by.ID); err != nil {
+			return err
+		}
+		var here, theirs int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE workspace = $1), count(*) FILTER (WHERE person = $2)
+			FROM invite_sends WHERE at > $3 AND (workspace = $1 OR person = $2)`,
+			workspace, by.ID, now.Add(-invitemail.Day)).Scan(&here, &theirs); err != nil {
+			return err
+		}
+		if err := invitemail.Room(len(sealed), here, theirs); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO invite_sends (workspace, person, at) SELECT $1, $2, $3 FROM generate_series(1, $4::int)`,
+			workspace, by.ID, now, len(sealed))
+		return err
+	})
+}
+
+// CleanInviteAddresses clears the address of every invite that is no
+// longer open at now, and deletes the counts of emails older than a day.
+func (db *DB) CleanInviteAddresses(ctx context.Context, now time.Time) (int64, error) {
+	tag, err := db.pool.Exec(ctx, `UPDATE invites SET address = NULL WHERE address IS NOT NULL
+		AND (used_at IS NOT NULL OR withdrawn_at IS NOT NULL OR expires <= $1)`, now.UTC())
+	if err != nil {
+		return 0, err
+	}
+	_, err = db.pool.Exec(ctx, `DELETE FROM invite_sends WHERE at <= $1`, now.Add(-invitemail.Day).UTC())
+	return tag.RowsAffected(), err
+}
+
+// makeInvites makes one invite for each of addresses (nil for a link to
+// copy) in one transaction; MakeInvite says how. more, when given, runs in
+// it once they fit, and may refuse.
+func (db *DB) makeInvites(ctx context.Context, level levels.Kind, levelID, role string, by Who, now time.Time, addresses [][]byte, more func(pgx.Tx, time.Time) error) ([]MadeInvite, error) {
+	if err := checkGrantLevel(level, levelID); err != nil {
+		return nil, err
 	}
 	if err := checkInviteRole(role); err != nil {
-		return Invite{}, "", err
+		return nil, err
 	}
 	if err := by.check(); err != nil {
-		return Invite{}, "", err
+		return nil, err
 	}
 	if by.ID == "" {
-		return Invite{}, "", errors.New("An invite link is made by a signed-in person. Sign in again.")
+		return nil, errors.New("An invite link is made by a signed-in person. Sign in again.")
 	}
 	if len(by.ID) > maxGrantField || len(by.Login) > maxGrantField {
-		return Invite{}, "", fmt.Errorf("Who made an invite link is at most %d characters.", maxGrantField)
+		return nil, fmt.Errorf("Who made an invite link is at most %d characters.", maxGrantField)
 	}
 	if now.IsZero() {
-		return Invite{}, "", errors.New("An invite link needs when it was made.")
+		return nil, errors.New("An invite link needs when it was made.")
 	}
 	now = now.UTC()
-	token := newInviteToken()
-	var inv Invite
+	var out []MadeInvite
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		// The maker's account first (#4772), before any other lock:
 		// DeleteAccount locks the same rows before it withdraws their open
@@ -222,21 +332,38 @@ func (db *DB) MakeInvite(ctx context.Context, level levels.Kind, levelID, role s
 		if n >= MaxOpenInvites {
 			return ErrInvitesFull
 		}
-		var err error
-		inv, err = scanInvite(tx.QueryRow(ctx, `INSERT INTO invites (level, level_id, role, token_hash, by, by_login, created, expires)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+inviteCols,
-			string(level), levelID, role, inviteTokenHash(token), by.ID, by.Login, now, now.Add(InviteLifetime)))
-		if err != nil {
-			return err
+		if free := MaxOpenInvites - n; len(addresses) > free {
+			return invitemail.NoRoom(free, MaxOpenInvites)
 		}
-		_, err = auditInvite(ctx, tx, by, inv, "invite made",
-			fmt.Sprintf("Made an invite link for the %s role, open for 7 days.", roleTitle(inv.Role)))
-		return err
+		if more != nil {
+			if err := more(tx, now); err != nil {
+				return err
+			}
+		}
+		for _, address := range addresses {
+			token := newInviteToken()
+			inv, err := scanInvite(tx.QueryRow(ctx, `INSERT INTO invites (level, level_id, role, token_hash, by, by_login, created, expires, address)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+inviteCols,
+				string(level), levelID, role, inviteTokenHash(token), by.ID, by.Login, now, now.Add(InviteLifetime), address))
+			if err != nil {
+				return err
+			}
+			how := "open for 7 days."
+			if address != nil {
+				how = "open for 7 days, to send by email."
+			}
+			if _, err := auditInvite(ctx, tx, by, inv, "invite made",
+				fmt.Sprintf("Made an invite link for the %s role, %s", roleTitle(inv.Role), how)); err != nil {
+				return err
+			}
+			out = append(out, MadeInvite{Invite: inv, Token: token})
+		}
+		return nil
 	})
 	if err != nil {
-		return Invite{}, "", err
+		return nil, err
 	}
-	return inv, token, nil
+	return out, nil
 }
 
 // accountIdentities selects, for a lock, the sign-in methods of the account
@@ -282,7 +409,7 @@ func (db *DB) WithdrawInvite(ctx context.Context, level levels.Kind, levelID str
 	found := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		var err error
-		inv, err = scanInvite(tx.QueryRow(ctx, `UPDATE invites SET withdrawn_at = $4
+		inv, err = scanInvite(tx.QueryRow(ctx, `UPDATE invites SET withdrawn_at = $4, address = NULL
 			WHERE id = $3 AND level = $1 AND level_id = $2
 			AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $4
 			RETURNING `+inviteCols, string(level), levelID, id, now.UTC()))
@@ -364,7 +491,7 @@ func (db *DB) AcceptInvite(ctx context.Context, token string, who InviteAccept) 
 	var change GrantChange
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		var err error
-		inv, err = scanInvite(tx.QueryRow(ctx, `UPDATE invites SET used_by = $2, used_at = $3
+		inv, err = scanInvite(tx.QueryRow(ctx, `UPDATE invites SET used_by = $2, used_at = $3, address = NULL
 			WHERE token_hash = $1 AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $3
 			RETURNING `+inviteCols, hash, strconv.FormatInt(who.Account, 10), at))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -442,7 +569,7 @@ func inviteRefusal(ctx context.Context, tx pgx.Tx, hash string, at time.Time) er
 // InvitePreview is what an open invite gives, before it is accepted: the
 // invite (with LevelName) and how many repositories its level has, whose
 // settings, stats and task titles its role shows. ReposKnown is false
-// when they can't be counted: an organization whose name isn't stored
+// when they can't be counted: a code account whose name isn't stored
 // (its repositories are kept by name), so Repos 0 never stands for "not
 // known".
 type InvitePreview struct {
@@ -453,9 +580,8 @@ type InvitePreview struct {
 
 // PreviewInvite reads the invite whose token is token as it is at now,
 // changing nothing (a read-only transaction): its level (with its name),
-// its role and the number of repositories at its level, the
-// organization's repositories that hold a place on this server or the
-// project's. It is refused as AcceptInvite would be, with
+// its role and the number of repositories at its level, the code
+// account's repositories that hold a place on this server. It is refused as AcceptInvite would be, with
 // ErrInviteUnknown, ErrInviteUsed, ErrInviteWithdrawn or
 // ErrInviteExpired, so it tells nothing about a link that isn't open,
 // and nothing without the token.
@@ -488,16 +614,10 @@ func (db *DB) PreviewInvite(ctx context.Context, token string, now time.Time) (I
 			return err
 		}
 		inv.LevelName = ref.Name
-		switch inv.Level {
-		case levels.Org:
-			if ref.Name != "" {
-				out.ReposKnown = true
-				err = tx.QueryRow(ctx, `SELECT count(*) FROM org_repos WHERE org = $1 AND freed IS NULL`,
-					strings.ToLower(ref.Name)).Scan(&out.Repos)
-			}
-		case levels.Project:
+		if ref.Name != "" {
 			out.ReposKnown = true
-			err = tx.QueryRow(ctx, `SELECT count(*) FROM project_repos WHERE project_id::text = $1`, ref.ID).Scan(&out.Repos)
+			err = tx.QueryRow(ctx, `SELECT count(*) FROM org_repos WHERE org = $1 AND freed IS NULL`,
+				strings.ToLower(ref.Name)).Scan(&out.Repos)
 		}
 		out.Invite = inv
 		return err

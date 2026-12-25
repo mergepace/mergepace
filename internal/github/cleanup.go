@@ -16,7 +16,11 @@ type cleanupJob struct {
 	Conclusion string `json:"conclusion"`
 	// RunnerName is empty (and RunnerID null) for a job no runner took.
 	RunnerName string `json:"runner_name"`
-	Steps      []struct {
+	// StartedAt and CompletedAt are when the job started and ended (zero
+	// and nil when not known): SetupOnly tells a summary job by them.
+	StartedAt   time.Time  `json:"started_at"`
+	CompletedAt *time.Time `json:"completed_at"`
+	Steps       []struct {
 		Name       string `json:"name"`
 		Status     string `json:"status"`
 		Conclusion string `json:"conclusion"`

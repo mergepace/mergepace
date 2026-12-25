@@ -3,15 +3,18 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
@@ -57,6 +60,12 @@ type Recovery struct {
 	Uses helperuse.Keeper
 	// Refused remembers which helper refusals were already logged (nil: every one is logged).
 	Refused *askwho.Refusals
+	// Cases turns stuck work into operator cases, with recovery on or off
+	// (noteStuckCases; nil: no cases, as without a database).
+	Cases *operator.Feed
+	// Fixes saves the fixes an operator may press and runs the ones asked
+	// for, with recovery on or off (noteOperatorFixes; nil: none).
+	Fixes *operator.Fixes
 }
 
 const (
@@ -140,24 +149,25 @@ func (s *Server) recoveryMemory() *recoveryMem {
 // recoveryRefsFor adds the targets saved facts name to facts, from what the
 // dispatcher's run read: the launchers are read from saved data only, and
 // only when starts were read (no code host read; with levels unknown, no
-// connections are named: fail closed).
-func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recovery.Facts, held []dispatch.HeldReason, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, now time.Time) savedfacts.Refs {
+// connections are named: fail closed). read is false when the launchers
+// couldn't be read, so the connections are missing.
+func (s *Server) recoveryRefsFor(ctx context.Context, repo string, facts *recovery.Facts, held []dispatch.HeldReason, findings []watchdog.Finding, pulls []watchdogPull, starts []launcher.Start, now time.Time) (refs savedfacts.Refs, read bool) {
 	in := savedfacts.Inputs{Held: held, Findings: findings, Starts: starts, Now: now}
 	for _, p := range pulls {
 		in.Pulls = append(in.Pulls, savedfacts.Pull{PR: p.pr, Head: p.head})
 	}
+	read = true
 	if len(starts) > 0 && s.Launch.Store != nil {
-		if ls, err := s.launchersOf(ctx, repo, false); err == nil {
-			in.Launchers = ls
-		}
+		ls, err := s.launchersOf(ctx, repo, false)
+		in.Launchers, read = ls, err == nil
 	}
 	return savedfacts.Targets(facts, in, func(pr int) bool {
-		if s.rerunner() == nil {
+		if s.rerunner(repo) == nil {
 			return false
 		}
 		_, _, ok := s.otherAppPendingMark(repo, pr)
 		return ok
-	})
+	}), read
 }
 
 // recoveryNote is called from the dispatcher's run (watchdogRun) with what
@@ -177,31 +187,20 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 	}
 	asked := s.takeRecoveryFixes(repo) // read once, so only after the settings are
 	start := s.takeRecoveryStart(repo) // one dispatcher run gets it: one try per check
+	// For the dispatcher's decision right after this, with recovery off
+	// too: an operator's fix may have asked (noteOperatorFixes).
+	f.RecoveryFix = asked
 	if cfg.RecoveryMode() == string(recovery.ModeOff) {
 		return
 	}
-	f.RecoveryFix = asked // for the dispatcher's decision right after this
 	f.RecoveryStart = start
 	now := s.Now()
-	facts := savedfacts.From(*f, findings, now)
-	if stuckOf != nil {
-		savedfacts.AddStuck(&facts, stuckOf())
-	}
-	if facts.MainRed {
-		// Since when: the log's last main_red, or when this server first saw
-		// it, so the check is due once it has lasted Recover after.
-		facts.MainRedSince = s.mainRedSince(repo)
-		for i := range facts.Items {
-			if facts.Items[i].Kind == "main_red" {
-				facts.Items[i].Since = facts.MainRedSince
-			}
-		}
-	}
+	facts := stuckFacts(repo, *f, findings, stuckOf, now, s.mainRedSince)
 	var held []dispatch.HeldReason
 	if s.Launch.Held != nil {
 		held = s.Launch.Held(repo)
 	}
-	refs := s.recoveryRefsFor(ctx, repo, &facts, held, findings, pulls, starts, now)
+	refs, _ := s.recoveryRefsFor(ctx, repo, &facts, held, findings, pulls, starts, now)
 	key := recovery.StuckKey(facts)
 	if line := s.recoveryHeldLine(ctx, repo, key, now); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
@@ -233,6 +232,122 @@ func (s *Server) recoveryNote(ctx context.Context, repo string, f *dispatch.Repo
 		return
 	}
 	s.goBackground("recovery check", func() { run(context.WithoutCancel(ctx)) })
+}
+
+// stuckFacts is recovery's facts for repo from what the dispatcher's run
+// read (f, findings) and Stuck now's items (stuckOf; nil: none), with main's
+// since-time (mainRedSince). Saved and kept facts only: nothing is read
+// from the code host.
+func stuckFacts(repo string, f dispatch.RepoFacts, findings []watchdog.Finding, stuckOf func() []stuck.Item, now time.Time, mainRedSince func(string) time.Time) recovery.Facts {
+	facts := savedfacts.From(f, findings, now)
+	if stuckOf != nil {
+		savedfacts.AddStuck(&facts, stuckOf())
+	}
+	if facts.MainRed {
+		// Since when: the log's last main_red, or when this server first saw
+		// it, so the check is due once it has lasted Recover after.
+		facts.MainRedSince = mainRedSince(repo)
+		for i := range facts.Items {
+			if facts.Items[i].Kind == "main_red" {
+				facts.Items[i].Since = facts.MainRedSince
+			}
+		}
+	}
+	return facts
+}
+
+// stuckCasesIn is what noteStuckCases needs from the server.
+type stuckCasesIn struct {
+	Cases  *operator.Feed                                       // nil: no cases
+	Config func(repo string) (config.Config, error)             // the repository's settings
+	Now    func() time.Time                                     // the clock
+	Log    *slog.Logger                                         // for a failed write
+	DueAt  func(ctx context.Context, repo string, at time.Time) // asks for the dispatcher's run then
+}
+
+// noteStuckCases notes repo's stuck work for the operator's cases (#735;
+// docs/design/operator/README.md, "What becomes a case"), with recovery on
+// or off: a thing still stuck 2 hours after recovery's turn (its Recover
+// after; 30 minutes with recovery off) opens a case. Called from the
+// dispatcher's run (watchdogRun) next to recoveryNote, with what that run
+// read (facts, built only when needed): no code host read. Settings that
+// can't be read, or a run whose context ended (the list may be cut
+// short), note nothing, so open cases stay open. The time the next thing
+// becomes due asks for the dispatcher's run then (in.DueAt): no timer of
+// its own.
+func noteStuckCases(ctx context.Context, in stuckCasesIn, repo string, facts func(now time.Time) recovery.Facts) {
+	if in.Cases == nil || in.Config == nil {
+		return
+	}
+	cfg, err := in.Config(repo)
+	if err != nil {
+		return
+	}
+	after := operator.RecoverAfterOff
+	if cfg.RecoveryMode() != string(recovery.ModeOff) {
+		after = time.Duration(cfg.RecoveryAfterMinutes()) * time.Minute
+	}
+	now := in.Now()
+	items := facts(now).Items
+	if ctx.Err() != nil {
+		return
+	}
+	next, err := in.Cases.Note(ctx, repo, items, after, now)
+	if err != nil && ctx.Err() == nil {
+		in.Log.Warn("operator: couldn't save the stuck work's cases; the next run tries again", "repo", repo, "err", err)
+	}
+	in.DueAt(ctx, repo, next)
+}
+
+// operatorFixesIn is what noteOperatorFixes needs from the server.
+type operatorFixesIn struct {
+	Fixes  *operator.Fixes                          // nil: no fixes
+	Config func(repo string) (config.Config, error) // the repository's settings
+	// Facts is recovery's facts with their targets (the same as recovery's
+	// own, with nothing counted as tried); false when a part couldn't be
+	// read.
+	Facts func(now time.Time) (recovery.Facts, bool)
+	Mode  func(ctx context.Context) (recovery.Mode, int, error) // read fresh: operator.RunIn.Mode
+	Act   func(ctx context.Context, c recovery.Candidate, key, who string, perDay int) (string, bool)
+	Event func(events.Event) // the repository's activity
+	Now   func() time.Time
+	Log   *slog.Logger
+}
+
+// noteOperatorFixes saves repo's fixes an operator may press, and runs the
+// ones asked for (#827; docs/design/operator/README.md, "What an operator
+// may do"), with recovery on or off. Called from the dispatcher's run
+// (watchdogRun) with what that run read: no code host read. Settings or
+// facts that couldn't be read, or a run whose context ended, change
+// nothing: the fixes on offer stay, and none runs. Each fix that ran is in
+// the repository's activity, by who did it, with the reason.
+func noteOperatorFixes(ctx context.Context, in operatorFixesIn, repo string) {
+	if in.Fixes == nil || in.Config == nil {
+		return
+	}
+	if _, err := in.Config(repo); err != nil {
+		return
+	}
+	now := in.Now()
+	facts, read := in.Facts(now)
+	if !read || ctx.Err() != nil {
+		return
+	}
+	// A person's press may repeat what recovery tried, and the day's
+	// actions are counted when one runs (recoveryAct).
+	facts.Tried, facts.ActionsToday = nil, 0
+	offered := recovery.SafeActions(facts)
+	if err := in.Fixes.Offer(ctx, repo, offered, now); err != nil && ctx.Err() == nil {
+		in.Log.Warn("operator: couldn't save the fixes on offer; the next run tries again", "repo", repo, "err", err)
+	}
+	err := in.Fixes.Run(ctx, repo, operator.RunIn{Offered: offered, Mode: in.Mode, Act: in.Act, Now: in.Now,
+		Done: func(a operator.Asked, did string) {
+			who, _ := operator.By(a)
+			in.Event(events.Event{Repo: repo, Kind: events.OperatorFixed, Agent: who, Detail: operator.DoneText(a, did), At: in.Now()})
+		}})
+	if err != nil && ctx.Err() == nil {
+		in.Log.Warn("operator: couldn't run the fixes asked for; they wait for a later run", "repo", repo, "err", err)
+	}
 }
 
 // recoveryHeldLine is the cause last told for repo while every thing it
@@ -414,7 +529,7 @@ func (s *Server) recoveryDecide(ctx context.Context, repo string, cfg config.Con
 		// The thing Mergepace already acted on is back: say so, run nothing.
 		decision, result = "tell", "already tried; told, nothing run again"
 	case d.Act && acts != nil:
-		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts, facts.ActionsADay, refs, s.recoveryStillFn(repo, findings))
+		did, ok := s.recoveryAct(ctx, acts, repo, d.Do, facts.Key(d.Do), recoveryWho, facts.ActionsADay, refs, s.recoveryStillFn(repo, findings))
 		decision, result = "tell", did
 		if ok {
 			decision = "act"

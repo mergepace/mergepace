@@ -24,8 +24,9 @@ type Store interface {
 // without a database (the simulation, tests). As the database, a save
 // never replaces data read later. Its zero value is empty.
 type MemoryStore struct {
-	mu sync.Mutex
-	m  map[[2]string]memorySnap
+	mu    sync.Mutex
+	m     map[[2]string]memorySnap
+	locks map[[2]string]bool
 }
 
 type memorySnap struct {

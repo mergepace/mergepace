@@ -373,8 +373,7 @@ func TestDeleteAccountRemovesGrants(t *testing.T) {
 	for _, g := range []Grant{
 		testGrant(org, 501, "1", GrantAdmin, now),
 		testGrant(other, 501, "1", GrantViewer, now),
-		{Level: levels.Project, LevelID: "p-1", GranteeKind: GranteeAccount, Grantee: "501", CodeHost: "github.com", CodeHostUserID: "1",
-			Role: GrantMember, By: Who{ID: "9", Login: "owner"}, At: now},
+		testGrant(OrgKey("github.com", "300"), 501, "1", GrantMember, now),
 		// Account 1 isn't octo's: only its code host ID is 1.
 		testGrant(org, 1, "77", GrantMember, now),
 		testGrant(org, 502, "2", GrantOwner, now),

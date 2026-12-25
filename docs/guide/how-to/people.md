@@ -101,6 +101,11 @@ signed in with GitHub.
 3. Press **Save**. Mergepace reads your sign-in first and says what's
    wrong if it can't; **Test** does that without saving.
 
+On a server that sells plans, the first setup needs a plan that includes
+company sign-in: otherwise the tab says so in place of the form, with
+**Open Settings › Plan**. A sign-in already set up keeps working, and can
+still be changed and removed, whatever the plan.
+
 The client secret is kept sealed and never shown again: leave it empty to
 keep it, or paste a new one to replace it.
 
@@ -146,12 +151,16 @@ One Mergepace account can have several ways to sign in: your GitHub
 account and your company's sign-in, for example (at most 10). They're
 listed under **Sign-in methods** on your **Account** page.
 
-1. Open **Link another** and choose **Link a GitHub account**, or type your
-   organization's name and press **Link your company's sign-in**.
+1. Open **Link another** and choose **Link a GitHub account** (or another
+   code host your server lists, such as **Link a GitLab account**), or type
+   your organization's name and press **Link your company's sign-in**.
 2. Sign in with it. Nothing is signed in or made yet: you come back to
    Mergepace, which asks **Link … to your Mergepace account?**
 3. Press **Link**. From then on, signing in with either one opens the same
    account.
+
+When you're signed in with GitHub and then sign in with a linked code host,
+such as GitLab, this browser keeps both sign-ins.
 
 Mergepace never links sign-ins by their email, and only from your own
 account page in the same browser: a sign-in that comes back without the

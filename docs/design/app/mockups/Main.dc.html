@@ -6,107 +6,247 @@
 <script src="./support.js"></script>
 </head>
 <body>
+<!-- One file for every state of Today. The "day" prop picks it: busy, quiet, broken (tests fail on main), clear (nothing needs you); "theme" picks light or dark. Under 900 px it is the phone layout. -->
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&amp;family=Barlow:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&amp;family=Barlow:wght@400;500;600&amp;display=swap" rel="stylesheet">
 <style>
-body{margin:0;background:#F2F4F3}
-a{color:#1F6F5C}a:hover{color:#10241E}
-.run{animation:run 9s linear infinite}
-.merge{animation:merge 6s ease-in infinite}
-@keyframes run{from{transform:translateX(-60px)}to{transform:translateX(280px)}}
-@keyframes merge{from{transform:translateX(0);opacity:1}80%{opacity:1}to{transform:translateX(160px);opacity:0}}
-@media (prefers-reduced-motion: reduce){.run,.merge{animation:none}}
+body{margin:0}
+.dark{--bg:#0B1915;--fg:#E4ECE8;--body:#C9D6D0;--muted:#9DB3AB;--line:#2E4A40;--ctl:#6F8A81;--accent:#3FBF8F;--accent-fg:#0B2A20;--stop:#E07A66}
+.light{--bg:#F2F4F3;--fg:#10241E;--body:#33463F;--muted:#4A5E57;--line:#CBD3CF;--ctl:#7D8E87;--accent:#1F6F5C;--accent-fg:#FFFFFF;--stop:#B8432F}
+a{color:inherit;text-underline-offset:3px}a:hover{text-decoration-thickness:2px}
+button{font:inherit;cursor:pointer}
+button:focus-visible,a:focus-visible{outline:3px solid #E2AC45;outline-offset:3px}
+.cell{flex:1 1 0;min-width:0}
+.dot{animation:beat 2s ease-in-out infinite}
+@keyframes beat{50%{opacity:.35}}
+@media (max-width:899px){
+.pad{padding-left:20px!important;padding-right:20px!important}
+.h1{font-size:44px!important}
+.stations,.wide{display:none!important}
+.row{flex-direction:column!important;align-items:stretch!important;gap:8px!important;padding:14px 0!important}
+.who{flex:none!important;width:auto!important}
+.cur{flex:0 0 auto!important}
+.lanes{flex-direction:column!important}
+.main{width:auto!important;border-radius:0!important}
+.tray{flex-direction:column!important}
+.tray>*{flex:none!important}
+}
+@media (prefers-reduced-motion:reduce){.dot{animation:none}}
 </style>
 </helmet>
-<div style="font-family: Barlow, system-ui, sans-serif; color: #10241E; background: #F2F4F3; font-size: 17px; line-height: 1.5">
+<div class="{{theme}}">
+<div style="background: var(--bg); color: var(--fg); font-family: Barlow, system-ui, sans-serif; font-size: 17px; line-height: 1.45; min-height: 100vh">
 
-<header style="display: flex; align-items: center; gap: 20px; padding: 10px 28px; background: #10241E; color: #E4ECE8; flex-wrap: wrap">
-<a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; font: 700 22px 'Barlow Semi Condensed', sans-serif"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1F6F5C"></rect><path d="M7 9h7M7 16h11M7 23h15" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"></path><path d="M21 9l4 0" stroke="#7FE0C0" stroke-width="3" stroke-linecap="round"></path></svg>Mergepace</a>
-<a href="Workspace.dc.html" style="font-size: 15px; color: #E4ECE8; background: #1B3A31; border: 1px solid #2E4A40; border-radius: 6px; padding: 7px 12px; text-decoration: none">mergepace / mergepace ▾</a>
-<nav aria-label="Repository" style="display: flex; gap: 4px; flex: 1">
-<a href="Main.dc.html" aria-current="page" style="color: #10241E; background: #E4ECE8; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-weight: 600">Today</a>
-<a href="Work.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-weight: 500">Work</a>
-<a href="Team.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-weight: 500">Team</a>
-<a href="Rules.dc.html" style="color: #E4ECE8; text-decoration: none; padding: 8px 14px; border-radius: 6px; font-weight: 500">Rules</a>
+<header class="pad" style="display: flex; align-items: center; gap: 8px 20px; flex-wrap: wrap; padding: 10px 40px; background: #10241E; color: #E4ECE8">
+<a href="#top" style="display: flex; align-items: center; gap: 10px; color: #FFFFFF; text-decoration: none; font: 700 22px 'Barlow Semi Condensed', sans-serif"><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#1F6F5C"></rect><path d="M7 9h7M7 16h11M7 23h15" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"></path><path d="M21 9l4 0" stroke="#7FE0C0" stroke-width="3" stroke-linecap="round"></path></svg>Mergepace</a>
+<button type="button" style="font-size: 15px; min-height: 36px; color: #E4ECE8; background: #1B3A31; border: 1px solid #6F8A81; border-radius: 6px; padding: 0 12px">{{repo}}</button>
+<nav class="wide" aria-label="Repository" style="display: flex; gap: 4px; flex: 1">
+<a href="#top" aria-current="page" style="color: #10241E; background: #E4ECE8; text-decoration: none; padding: 7px 14px; border-radius: 6px; font-weight: 600">Today</a>
+<a href="Work.dc.html" style="text-decoration: none; padding: 7px 14px">Work</a>
+<a href="Team.dc.html" style="text-decoration: none; padding: 7px 14px">Team</a>
+<a href="Rules.dc.html" style="text-decoration: none; padding: 7px 14px">Rules</a>
 </nav>
-<a href="https://mergepace.com/docs/" style="color: #B9CCC4; font-size: 15px">Help</a>
-<a href="Settings.dc.html" style="color: #B9CCC4; font-size: 15px">Settings</a>
-<button type="button" style="font: inherit; font-size: 15px; height: 36px; padding: 0 14px; border-radius: 99px; border: 0; background: #D9961A; color: #10241E; font-weight: 700">2 need you</button>
-<span aria-hidden="true" style="width: 36px; height: 36px; border-radius: 99px; background: #E4ECE8; color: #10241E; display: grid; place-items: center; font-weight: 700">S</span>
+<a class="wide" href="#top" style="font-size: 15px; color: #B9CCC4">Help</a>
+<a class="wide" href="Settings.dc.html" style="font-size: 15px; color: #B9CCC4">Settings</a>
 </header>
 
-<main style="max-width: 1200px; margin: 0 auto; padding: 32px 28px 64px; display: grid; gap: 24px">
-
-<section aria-label="Answer" style="display: flex; gap: 28px; align-items: center; flex-wrap: wrap; background: #fff; border: 1px solid #CBD3CF; border-radius: 12px; padding: 24px 28px">
-<div style="width: 64px; height: 64px; flex: none; border-radius: 99px; background: #FBF1DC; display: grid; place-items: center"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#8A5A0B" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v6M12 16.5v.5"></path></svg></div>
-<div style="flex: 1 1 480px">
-<h1 style="font: 700 40px/1.05 'Barlow Semi Condensed', sans-serif; margin: 0">2 things need you</h1>
-<p style="margin: 6px 0 0; color: #33463F">Everything else runs: tests pass on main, 1 agent is working, 4 tasks wait for a folder to free up.</p>
+<main id="top">
+<section class="pad" aria-label="What needs you" style="max-width: 1360px; margin: 0 auto; box-sizing: border-box; padding: 48px 40px 44px; display: flex; flex-wrap: wrap; gap: 32px 64px">
+<div style="flex: 1 1 320px; display: flex; flex-direction: column; gap: 14px">
+<h1 class="h1" style="margin: 0; font: 700 64px/0.98 'Barlow Semi Condensed', sans-serif; letter-spacing: -0.01em; text-wrap: balance">{{title}}</h1>
+<p style="margin: 0; font-size: 19px; color: var(--body); max-width: 34ch">{{sub}}</p>
+<div style="display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 6px">
+<button type="button" style="min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px">Pause everything</button>
+<button type="button" style="min-height: 44px; padding: 0; border: 0; background: none; color: var(--muted); text-decoration: underline; text-underline-offset: 3px">Going away</button>
 </div>
-<div style="display: flex; gap: 10px; flex-wrap: wrap">
-<button type="button" style="font: inherit; font-weight: 600; padding: 11px 18px; border-radius: 6px; border: 1.5px solid #10241E; background: none">Pause everything</button>
-<a href="Away.dc.html" style="font-weight: 600; padding: 11px 18px; border-radius: 6px; border: 1.5px solid #10241E; color: #10241E; text-decoration: none">Going away</a>
+</div>
+
+<div style="flex: 999 1 560px; min-width: 0">
+<sc-if value="{{hasNeeds}}" hint-placeholder-val="{{true}}">
+<ol style="list-style: none; margin: 0; padding: 0; border-top: 2px solid var(--fg)">
+<sc-for list="{{needs}}" as="n" hint-placeholder-count="3">
+<li style="border-bottom: 1px solid var(--line); padding: 18px 0">
+<div style="display: flex; gap: 6px 20px; align-items: center; flex-wrap: wrap">
+<h2 style="flex: 1 1 320px; margin: 0; font: 600 23px/1.2 'Barlow Semi Condensed', sans-serif">{{n.title}}</h2>
+<sc-if value="{{n.closed}}" hint-placeholder-val="{{false}}"><button type="button" onClick="{{n.open}}" aria-label="{{n.openLabel}}" style="min-height: 44px; padding: 0 18px; border-radius: 6px; border: 1.5px solid var(--ctl); background: none; color: var(--fg); font-weight: 600">{{n.short}}</button></sc-if>
+</div>
+<sc-if value="{{n.isOpen}}" hint-placeholder-val="{{true}}">
+<p style="margin: 6px 0 16px; color: var(--body); max-width: 62ch">{{n.why}}</p>
+<div style="display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap">
+<button type="button" onClick="{{n.act}}" style="min-height: 46px; padding: 0 22px; border-radius: 6px; border: 0; background: var(--accent); color: var(--accent-fg); font-weight: 600">{{n.main}}</button>
+<sc-if value="{{n.other}}" hint-placeholder-val="{{true}}"><button type="button" onClick="{{n.act}}" style="min-height: 46px; padding: 0 18px; border-radius: 6px; border: 1.5px solid var(--ctl); background: none; color: var(--fg); font-weight: 600">{{n.other}}</button></sc-if>
+<a href="#top" style="padding: 10px 6px; color: var(--body)">{{n.link}}</a>
+</div>
+</sc-if>
+</li>
+</sc-for>
+</ol>
+</sc-if>
+<sc-if value="{{said}}" hint-placeholder-val="{{false}}">
+<p role="status" style="margin: 16px 0 0; display: flex; gap: 14px; align-items: center; color: var(--body)">{{said}} <button type="button" onClick="{{undo}}" style="min-height: 44px; padding: 0 6px; border: 0; background: none; color: var(--accent); font-weight: 600; text-decoration: underline">Undo</button></p>
+</sc-if>
+<sc-if value="{{noNeeds}}" hint-placeholder-val="{{false}}">
+<div style="border-top: 2px solid var(--fg); padding: 18px 0">
+<h2 style="margin: 0 0 6px; font: 600 23px/1.2 'Barlow Semi Condensed', sans-serif">{{calmTitle}}</h2>
+<p style="margin: 0; color: var(--body); max-width: 62ch">{{calmText}}</p>
+</div>
+</sc-if>
 </div>
 </section>
 
-<section aria-label="Right now" style="background: #10241E; color: #E4ECE8; border-radius: 12px; padding: 22px 28px 18px">
-<div style="display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 8px"><h2 style="font: 700 26px 'Barlow Semi Condensed', sans-serif; margin: 0; color: #fff">Right now</h2><span style="color: #8FA9A0; font-size: 15px">Live. Each lane is an agent; each chip is its work, heading for main.</span><a href="Work.dc.html" style="margin-left: auto; color: #7FE0C0; font-weight: 600">Open Work</a></div>
-<svg viewBox="0 0 1140 300" role="img" aria-label="Live view: a reviewer checks #164, two pull requests run tests, #103 waits for changes, #172 merged most recently." style="width: 100%; height: auto; display: block">
-<g fill="none" stroke="#2E4A40" stroke-width="3"><path d="M20 50 H620 C740 50 760 150 860 150"></path><path d="M20 120 H620 C720 120 760 150 860 150"></path><path d="M20 190 H620 C720 190 760 150 860 150"></path><path d="M20 260 H620 C740 260 760 150 860 150"></path></g>
-<path d="M860 150 H1120" stroke="#3FBF8F" stroke-width="5"></path>
-<g font-family="Barlow Semi Condensed, sans-serif" font-size="15" fill="#8FA9A0"><text x="20" y="26">Reviewer · Claude Opus</text><text x="20" y="96">Pull request #168</text><text x="20" y="166">Pull request #172</text><text x="20" y="236">Pull request #103</text><text x="1060" y="134" fill="#7FE0C0">main</text></g>
-<g font-family="JetBrains Mono, monospace" font-size="13">
-<g class="run"><rect x="140" y="36" width="230" height="28" rx="14" fill="#1F6F5C"></rect><text x="156" y="55" fill="#fff">reviewing #164 · 7 min</text></g>
-<g><rect x="360" y="106" width="210" height="28" rx="14" fill="#3A3220" stroke="#D9961A"></rect><circle cx="378" cy="120" r="5" fill="#D9961A"></circle><text x="392" y="125" fill="#F3D9A4">tests running · 4 min</text></g>
-<g><rect x="380" y="176" width="210" height="28" rx="14" fill="#3A3220" stroke="#D9961A"></rect><circle cx="398" cy="190" r="5" fill="#D9961A"></circle><text x="412" y="195" fill="#F3D9A4">tests running · 2 min</text></g>
-<g><rect x="200" y="246" width="250" height="28" rx="14" fill="#3B1E19" stroke="#B8432F"></rect><rect x="216" y="255" width="10" height="10" rx="2" fill="#E07A66"></rect><text x="234" y="265" fill="#F5C7BD">changes asked · needs you</text></g>
-<g class="merge"><rect x="870" y="136" width="140" height="28" rx="14" fill="#3FBF8F"></rect><text x="886" y="155" fill="#0B2A20">#172 merged</text></g>
-</g>
-<g><rect x="836" y="72" width="22" height="58" rx="5" fill="#0A1814" stroke="#2E4A40"></rect><circle cx="847" cy="88" r="6" fill="#3A1C17"></circle><circle cx="847" cy="112" r="6" fill="#3FBF8F"></circle></g>
-</svg>
-<div style="display: flex; gap: 20px; flex-wrap: wrap; font-size: 14px; color: #B9CCC4; margin-top: 6px">
-<span><span style="display: inline-block; width: 10px; height: 10px; border-radius: 99px; background: #3FBF8F"></span> moving</span>
-<span><span style="display: inline-block; width: 10px; height: 10px; border-radius: 99px; background: #D9961A"></span> waiting on tests or review</span>
-<span><span style="display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: #E07A66"></span> stopped, needs you</span>
-<span style="margin-left: auto">Not shown: 4 tasks waiting for a folder · 18 more up next</span>
+<section aria-labelledby="line" style="background: #10241E; color: #E4ECE8">
+<div class="lanes" style="max-width: 1360px; margin: 0 auto; display: flex; align-items: stretch">
+<div class="pad" style="flex: 1 1 0; min-width: 0; padding: 32px 0 26px 40px; box-sizing: border-box">
+<div style="display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; padding-right: 32px">
+<div style="flex: 1 1 380px">
+<h2 id="line" style="margin: 0; font: 700 32px/1.1 'Barlow Semi Condensed', sans-serif; color: #FFFFFF">{{lineTitle}}</h2>
+<sc-if value="{{lineText}}" hint-placeholder-val="{{false}}"><p style="margin: 6px 0 0; color: #C9D6D0; max-width: 60ch; text-wrap: balance">{{lineText}}</p></sc-if>
 </div>
-</section>
+<sc-if value="{{quiet}}" hint-placeholder-val="{{false}}"><button type="button" style="min-height: 46px; padding: 0 20px; border-radius: 6px; border: 1.5px solid #8FA9A0; background: none; color: #FFFFFF; font-weight: 600">Add a task</button></sc-if>
+<a href="Work.dc.html" style="color: #7FE0C0; font-weight: 600; padding: 10px 0">See all work</a>
+</div>
 
-<div style="display: flex; gap: 24px; flex-wrap: wrap; align-items: flex-start">
-<section aria-label="Needs you" style="flex: 3 1 560px; display: grid; gap: 12px">
-<h2 style="font: 700 28px 'Barlow Semi Condensed', sans-serif; margin: 0">Needs you</h2>
-<article style="display: flex; gap: 16px; align-items: center; background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px 20px; flex-wrap: wrap">
-<div style="flex: 1 1 320px"><p style="margin: 0; font-weight: 600; font-size: 18px">An agent has a question for you on #10</p><p style="margin: 2px 0 0; color: #4A5E57; font-size: 15px">It stopped 3 h ago: it needs to know how old organizations without an owner should be handled. <a href="Task.dc.html">Why</a></p></div>
-<button type="button" style="font: inherit; font-weight: 600; padding: 11px 20px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Answer it</button>
-</article>
-<article style="display: flex; gap: 16px; align-items: center; background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 18px 20px; flex-wrap: wrap">
-<div style="flex: 1 1 320px"><p style="margin: 0; font-weight: 600; font-size: 18px">The changes a reviewer asked for on #103 aren't made</p><p style="margin: 2px 0 0; color: #4A5E57; font-size: 15px">No agent has picked it up for 3 h. <a href="Task.dc.html">Why</a></p></div>
-<button type="button" style="font: inherit; font-weight: 600; padding: 11px 20px; border-radius: 6px; border: 0; background: #1F6F5C; color: #fff">Start an agent on it</button>
-</article>
-<details style="background: #E3E9E6; border-radius: 10px; padding: 14px 20px"><summary style="cursor: pointer; font-weight: 600">2 suggestions, no rush</summary><p style="margin: 10px 0 0; color: #33463F">Tests fail at random in 10 jobs: make one task to fix them · Re-run main once before starting a fixer</p></details>
-</section>
+<div class="stations" aria-hidden="true" style="display: flex; margin-top: 22px; padding-bottom: 8px; color: #A9BFB7; font-size: 16px; font-weight: 500">
+<span style="flex: 0 0 290px"></span>
+<span style="flex: 1 1 0; display: flex; text-align: center"><span class="cell">Building</span><span class="cell">Tests</span><span class="cell">Review</span><span class="cell">Merging</span></span>
+</div>
 
-<section aria-label="This week" style="flex: 2 1 360px; background: #fff; border: 1px solid #CBD3CF; border-radius: 10px; padding: 20px">
-<div style="display: flex; align-items: baseline; gap: 12px"><h2 style="font: 700 28px 'Barlow Semi Condensed', sans-serif; margin: 0">This week</h2><a href="Report.dc.html" style="margin-left: auto; font-weight: 600">Full report</a></div>
-<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 14px 0 18px">
-<div><p style="margin: 0; font: 700 34px 'Barlow Semi Condensed', sans-serif">164</p><p style="margin: 0; font-size: 14px; color: #4A5E57">changes merged</p></div>
-<div><p style="margin: 0; font: 700 34px 'Barlow Semi Condensed', sans-serif">40 min</p><p style="margin: 0; font-size: 14px; color: #4A5E57">typical wait to merge</p></div>
-<div><p style="margin: 0; font: 700 34px 'Barlow Semi Condensed', sans-serif; color: #B8432F">18.7 h</p><p style="margin: 0; font-size: 14px; color: #4A5E57">main was broken</p></div>
+<div>
+<sc-for list="{{rows}}" as="r" hint-placeholder-count="5">
+<div class="row" style="display: flex; align-items: center; border-top: 1px solid #24433A; padding: 13px 0">
+<div class="who" style="flex: 0 0 290px; box-sizing: border-box; padding-right: 24px">
+<a href="#top" style="display: block; font-weight: 600; line-height: 1.25; color: #FFFFFF; text-decoration: none">{{r.name}}</a>
+<span style="font-size: 15px; color: #A9BFB7">{{r.who}}</span>
 </div>
-<svg viewBox="0 0 320 110" role="img" aria-label="Merged a day, Monday to Saturday: rising through the week." style="width: 100%; height: auto">
-<g fill="#1F6F5C"><rect x="10" y="60" width="34" height="40" rx="3"></rect><rect x="62" y="42" width="34" height="58" rx="3"></rect><rect x="114" y="30" width="34" height="70" rx="3"></rect><rect x="166" y="48" width="34" height="52" rx="3"></rect><rect x="218" y="22" width="34" height="78" rx="3"></rect><rect x="270" y="52" width="34" height="48" rx="3" fill="#7FB8A8"></rect></g>
-<path d="M0 100 H320" stroke="#CBD3CF"></path>
-<g font-family="Barlow, sans-serif" font-size="11" fill="#4A5E57" text-anchor="middle"><text x="27" y="110">Mon</text><text x="79" y="110">Tue</text><text x="131" y="110">Wed</text><text x="183" y="110">Thu</text><text x="235" y="110">Fri</text><text x="287" y="110">Sat</text></g>
-</svg>
+<div role="img" aria-label="{{r.label}}" style="flex: 1 1 0; min-width: 0; display: flex; align-items: center; min-height: 38px">
+<sc-for list="{{r.cells}}" as="c" hint-placeholder-count="4">
+<sc-if value="{{c.past}}" hint-placeholder-val="{{false}}"><span class="cell" style="height: 6px; margin-right: -1px; background: #3FBF8F"></span></sc-if>
+<sc-if value="{{c.next}}" hint-placeholder-val="{{false}}"><span class="cell" style="height: 2px; background: #31675B"></span></sc-if>
+<sc-if value="{{c.cur}}" hint-placeholder-val="{{false}}"><span class="cell cur" style="display: flex; align-items: center">
+<span style="flex: 1 1 0; min-width: 8px; height: {{c.inH}}; background: {{c.inBg}}"></span>
+<span style="position: relative; z-index: 1; flex: none; display: flex; align-items: center; gap: 8px; min-height: 36px; box-sizing: border-box; padding: 0 14px; border-radius: 99px; font-size: 15px; font-weight: 600; white-space: nowrap; background: {{r.bg}}; color: {{r.fg}}; border: {{r.bd}}"><span class="{{r.dotClass}}" aria-hidden="true" style="width: 9px; height: 9px; background: currentColor; border-radius: {{r.shape}}"></span>{{r.state}}</span>
+<span style="flex: 1 1 0; min-width: 8px; height: 2px; background: #31675B"></span>
+</span></sc-if>
+</sc-for>
+</div>
+</div>
+</sc-for>
+</div>
+
+<sc-if value="{{waiting}}" hint-placeholder-val="{{true}}">
+<div class="tray" style="display: flex; gap: 14px 40px; border-top: 1px solid #24433A; padding: 20px 32px 0 0">
+<div style="flex: 0 0 250px"><b style="font-weight: 600; color: #FFFFFF">30 tasks haven't started</b><br><span style="font-size: 15px; color: #A9BFB7">They start by themselves.</span></div>
+<sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
+<div style="flex: {{g.grow}} 1 0; min-width: 0">
+<div aria-hidden="true" style="display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px"><sc-for list="{{g.boxes}}" as="b" hint-placeholder-count="8"><span style="width: 13px; height: 13px; border-radius: 3px; background: #6F8A81"></span></sc-for></div>
+<span style="font-size: 15px; color: #C9D6D0">{{g.text}}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+</div>
+
+<div class="main pad" style="flex: none; width: 220px; box-sizing: border-box; padding: 32px 28px 26px; background: {{mainBg}}; color: #FFFFFF; display: flex; flex-direction: column; gap: 4px">
+<h3 style="margin: 0; font: 700 32px/1.1 'Barlow Semi Condensed', sans-serif">Main</h3>
+<p style="margin: 0 0 18px; font-weight: 500">{{mainState}}</p>
+<p style="margin: 0; font: 700 60px/0.95 'Barlow Semi Condensed', sans-serif">{{merged}}</p>
+<p style="margin: 0 0 14px; font-weight: 500">merged today</p>
+<ul style="list-style: none; margin: 0; padding: 0; font-size: 15px">
+<sc-for list="{{last}}" as="m" hint-placeholder-count="3"><li style="display: flex; justify-content: space-between; border-top: 1px solid rgba(255,255,255,.35); padding: 7px 0"><a href="#top">#{{m.pr}}</a><span>{{m.at}}</span></li></sc-for>
+</ul>
+</div>
+</div>
 </section>
-</div>
 </main>
 </div>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1060}}'>
+<script type="text/x-dc" data-dc-script data-props='{"day":{"editor":"enum","options":["busy","quiet","broken","clear"],"default":"busy"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1280,"height":1130}}'>
 class Component extends DCLogic {
-renderVals() { return {}; }
+  constructor(p) { super(p); this.state = { open: 0, done: [], said: '' }; }
+  renderVals() {
+    const day = this.props.day ?? 'busy';
+    const theme = this.props.theme ?? 'dark';
+    const look = {
+      go: { bg: '#3FBF8F', fg: '#0B2A20', bd: '0', shape: '99px', dotClass: 'dot' },
+      hold: { bg: '#10241E', fg: '#F3D9A4', bd: '2px solid #E2AC45', shape: '99px', dotClass: '' },
+      stop: { bg: '#F5B4A6', fg: '#3B1E19', bd: '0', shape: '2px', dotClass: '' },
+      idle: { bg: '#10241E', fg: '#D3DED9', bd: '2px solid #8FA9A0', shape: '99px', dotClass: '' }
+    };
+    const places = ['Building', 'Tests', 'Review', 'Merging'];
+    const row = (name, who, at, kind, state) => ({
+      name, who, state, ...look[kind], label: places[at] + ': ' + state,
+      cells: [0, 1, 2, 3].map((i) => ({ past: i < at, cur: i === at, next: i > at, inH: at === 0 ? '2px' : '6px', inBg: at === 0 ? '#10241E' : '#3FBF8F' }))
+    });
+    const task = 'Search finds archived orders';
+    const report = 'The export is always up to date';
+    const busyRows = [
+      row(task, 'Agent, #168', 3, 'go', 'Next to merge'),
+      row('Two-step sign-in, part 2', 'Agent, #164', 2, 'hold', 'Waits for review'),
+      row(report, 'You, #171', 1, 'go', 'Testing, 2 min'),
+      row('Roles for a whole team', 'Agent, #97', 0, 'go', 'Writing, 25 min')
+    ];
+    const sentry = row('Import orders from a file', 'Agent, #103', 2, 'stop', 'Needs you');
+    const last = [{ pr: 172, at: '15:48' }, { pr: 170, at: '15:40' }, { pr: 169, at: '15:38' }];
+    const D = {
+      busy: {
+        repo: 'acme / app', count: 3, sub: 'Everything else carries on without you.',
+        needs: [
+          { title: 'The order import went back for changes 3 times', why: 'Mergepace stopped it 4 hours ago, because another try would probably end the same way. Smaller tasks are easier to get right.', main: 'Split it into smaller tasks', other: 'Let an agent try again', link: 'Read the reviews', short: 'Decide', said: 'Split into smaller tasks.' },
+          { title: 'When does a report’s day start?', why: 'An agent can’t build this until you pick. Each person’s own time zone, or one for everyone?', main: 'Each person’s own', other: 'One for everyone', link: 'Read the question', short: 'Answer', said: 'Answer sent to the task.' },
+          { title: 'One test fails at random', why: 'It failed once this week, then passed on the same code. When it fails on main, merging stops for everyone.', main: 'Have an agent fix it', other: '', link: 'See the test', short: 'Fix', said: 'Task made for an agent.' }
+        ],
+        lineTitle: '5 changes on the way to main', lineText: '', rows: [sentry, ...busyRows],
+        mainBg: '#1F6F5C', mainState: 'Tests pass', merged: 23, last, waiting: true
+      },
+      quiet: {
+        repo: 'acme / site', sub: 'Tests pass on main. No agent is working, because no task is ready.',
+        needs: [
+          { title: 'Your privacy draft no longer fits main', why: 'Main changed the same lines after you started pull request #31. Update the draft, then mark it ready.', main: 'Open the pull request', other: '', link: 'See what changed', short: 'Open', said: 'Opened on GitHub.' },
+          { title: 'Pull requests here merge one by one', why: 'Tests don’t run on groups of pull requests yet. One setup step lets several merge together.', main: 'Finish setup', other: 'Not now', link: 'How it works', short: 'Set up', said: 'Setup step finished.' }
+        ],
+        lineTitle: 'Nothing is moving right now', lineText: 'Add a task and an agent starts on it by itself. One last looked for work an hour ago.', quiet: true,
+        rows: [row('Privacy wording for reports', 'You, #31', 0, 'idle', 'Draft')],
+        mainBg: '#1F6F5C', mainState: 'Tests pass', merged: 7, last: [{ pr: 34, at: '14:32' }, { pr: 33, at: '13:44' }, { pr: 30, at: '12:39' }]
+      },
+      broken: {
+        repo: 'acme / app', title: 'Tests fail on main', sub: 'An agent is fixing it. Nothing merges until tests pass.', needs: [],
+        calmTitle: 'You don’t have to do anything yet', calmText: 'The fix started 6 minutes ago. Merging starts again by itself when tests pass. If the agent can’t fix it, the choice to undo the last merge shows here.',
+        lineTitle: '2 changes wait for the fix', lineText: '',
+        rows: [row('Fix the failing test on main', 'Agent, started 15:42', 0, 'go', 'Fixing, 6 min'), row(task, 'Agent, #168', 3, 'hold', 'Held'), row('Two-step sign-in, part 2', 'Agent, #164', 3, 'hold', 'Held'), row(report, 'You, #171', 1, 'go', 'Testing, 2 min'), row('Roles for a whole team', 'Agent, #97', 0, 'go', 'Writing, 25 min')],
+        mainBg: '#9A3020', mainState: 'Tests fail since 15:41', merged: 22, last: last.slice(1).concat([{ pr: 166, at: '15:26' }]), waiting: true
+      },
+      clear: {
+        repo: 'acme / app', needs: [], sub: 'Tests pass on main and agents are working.',
+        calmTitle: 'Since you were last here, 12 changes merged', calmText: 'None of them was undone, and no rule changed.',
+        lineTitle: '4 changes on the way to main', lineText: '', rows: busyRows,
+        mainBg: '#1F6F5C', mainState: 'Tests pass', merged: 23, last, waiting: true
+      }
+    }[day];
+    const left = D.needs.map((n, i) => ({ ...n, i })).filter((n) => !this.state.done.includes(n.i));
+    const openI = left.some((n) => n.i === this.state.open) ? this.state.open : (left[0] || {}).i;
+    const k = left.length;
+    const box = (n) => Array.from({ length: n }, (_, i) => i);
+    const empty = k === 0;
+    return {
+      calmTitle: 'That’s everything', calmText: 'Agents carry on from here. New things that need you show up in this place.', lineText: '', quiet: false, waiting: false,
+      ...D, theme,
+      title: D.title ?? (empty ? 'Nothing needs you' : k === 1 ? '1 thing needs you' : k + ' things need you'),
+      hasNeeds: !empty, noNeeds: empty, said: this.state.said,
+      needs: left.map((n) => ({
+        ...n, isOpen: n.i === openI, closed: n.i !== openI, openLabel: n.short + ': ' + n.title,
+        open: () => this.setState({ open: n.i }),
+        act: () => this.setState({ done: [...this.state.done, n.i], said: n.said })
+      })),
+      undo: () => this.setState({ done: this.state.done.slice(0, -1), open: this.state.done[this.state.done.length - 1], said: '' }),
+      groups: [
+        { boxes: box(17), grow: 4, text: '17 wait for another task to finish' },
+        { boxes: box(11), grow: 4, text: '11 wait for a busy folder, the web pages' },
+        { boxes: box(2), grow: 2, text: '2 wait for a file' }
+      ]
+    };
+  }
 }
 </script>
 </body>

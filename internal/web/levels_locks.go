@@ -330,6 +330,10 @@ func (s *Server) apiLevelLock(w http.ResponseWriter, r *http.Request, c *levelCa
 		Summary: strings.Join(append([]string{lockSummary(c.ref, d, plan.to)}, plan.preview.Lines...), " ")}
 	login, id := s.userID(r)
 	if _, err := s.saveAt(ctx, c, heldBy{login: login, id: id}.who(), []store.Change{change}); err != nil {
+		if p := appErrorsProblem(err); p != nil {
+			writeProblem(w, p.code, p.detail, nil)
+			return
+		}
 		var conflict *store.ConflictError
 		if errors.As(err, &conflict) {
 			// Changed since the versions were compared: the next preview

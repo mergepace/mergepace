@@ -460,7 +460,7 @@ func (s *Server) notifyRepo(ctx context.Context, repo string, from time.Time, fo
 			if s.Router != nil {
 				if prs, err := s.Router.OpenPulls(ctx, repo); err == nil {
 					for _, p := range prs {
-						open[p.Number] = head12(p.Head.SHA)
+						open[p.Number] = head12(p.HeadSHA)
 					}
 				}
 			}
@@ -1043,6 +1043,14 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 		r := noteRow{Item: it, Open: noteOpen[it.Kind] && needy[strings.ToLower(it.Repo)] > 0}
 		repo := "/r/" + it.Repo
 		switch it.Kind {
+		case notify.KindOperatorCase:
+			// Names no repository, and the Cases list is where what needs
+			// the operator stays true, so the line is a pointer and never
+			// a to-do that outlives its case. Its button opens the case.
+			r.Home, r.Label = it.Link, "Open the case"
+			if r.Home == "" {
+				r.Home = "/admin"
+			}
 		case notify.KindSettingsLooser:
 			// Needs every admin until they keep it or undo it, whatever
 			// Needs you says; Undo leads to Rules › Recent changes.
@@ -1106,6 +1114,9 @@ func closeOver(rows []noteRow, items []notify.Item, login string, now time.Time,
 // the pause, Today's cards, the deploy fact and the events. It never reads
 // the code host; what isn't known keeps its alert open.
 func noteFacts(ctx context.Context, s *Server, repo string) notify.Facts {
+	if repo == "" {
+		return notify.Facts{} // operator cases name no repository
+	}
 	f := notify.Facts{Ended: notify.EndedPulls(slices.Concat(s.Events.KeptLonger(repo), s.Events.Recent(repo, events.KeepPerRepo)))}
 	if st, ok := s.settingsShown(ctx, repo); ok {
 		f.Paused = notify.Known(st.PausedAt(s.Now()) != nil, true)

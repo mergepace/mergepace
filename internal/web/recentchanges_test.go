@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -68,6 +69,36 @@ func TestRulesRecentChanges(t *testing.T) {
 	}
 	if strings.Contains(body[strings.Index(body, `id="recent-changes"`):], "Restore") {
 		t.Error("offered Restore on changes that aren't their setting's version now")
+	}
+}
+
+// A choice reads as the pages name it, never as its saved word, and going
+// from one level of care to another names both.
+func TestRecentChangeTextNamesChoices(t *testing.T) {
+	t.Parallel()
+	preset := func(name string) mergerule.Policy {
+		p, ok := mergerule.Preset(name)
+		if !ok {
+			t.Fatalf("no preset %s", name)
+		}
+		return p
+	}
+	week := settings.Budgets{{Amount: 500_000, Window: settings.WindowFixed, Every: settings.EveryWeek, Day: "mon", At: "00:00"}}
+	for _, c := range []struct {
+		change store.RecentChange
+		want   string
+	}{
+		{store.RecentChange{Setting: levels.Mode, Before: settings.ModeWatch, After: settings.ModeHandOut}, "Watch only → Agents take tasks, people merge"},
+		{store.RecentChange{Setting: levels.Mode, After: settings.ModeFull}, "not set → Agents take tasks and merge"},
+		{store.RecentChange{Setting: levels.Label, Before: "ready", After: "agent_ready"}, `"ready" → "agent_ready"`},
+		{store.RecentChange{Setting: levels.Merge, Before: preset("only_docs"), After: preset("tests_pass")}, "Careful → Fast"},
+		{store.RecentChange{Setting: levels.UsageBudgets, After: week}, "none → 500k tokens a week · hold new starts"},
+		{store.RecentChange{Setting: levels.UsageBudgets, Before: week, After: settings.Budgets{}}, "500k tokens a week · hold new starts → none"},
+		{store.RecentChange{Setting: levels.UsageBudgets, After: "not readable"}, "changed"},
+	} {
+		if got := recentChangeText(c.change); got != c.want {
+			t.Errorf("%s: %q, want %q", c.change.Setting, got, c.want)
+		}
 	}
 }
 

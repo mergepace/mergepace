@@ -385,9 +385,19 @@ func taskProps(add bool) map[string]any {
 		"paths":     map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.MaxPathLength}, "maxItems": route.MaxPaths, "description": "Optional: the files or globs the task may change, e.g. web/login.go, docs/**."},
 		"done_when": map[string]any{"type": "string", "maxLength": route.BuiltinDoneWhenMax, "description": "Optional: what has to be true for the task to be done."},
 		"priority":  map[string]any{"type": "integer", "minimum": 0, "maximum": route.UrgentPriority, "description": "Optional: 0 (the default) to 3 (urgent). Higher goes first."},
+		"what":      map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: what and why, in 1 to 3 sentences."},
+		"after": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.BuiltinRefMax}, "maxItems": route.MaxAfter,
+			"description": "Optional: refs of the tasks it waits for, e.g. #12 or ENG-4. It isn't handed out while one is open."},
+		"how_to_check": map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: the command or steps that show it works. A suggestion: it never replaces the repository's own checks."},
+		"not_in_task":  map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: what a builder could wrongly add."},
+		"design":       map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax, "description": "Optional: the design sections or references it follows, on one line."},
 	}
 	if add {
 		p["created_at"] = map[string]any{"type": "string", "maxLength": 40, "description": "Optional: when the task was written (RFC 3339): tasks written earlier go first."}
+		p["start_id"] = map[string]any{"type": "string", "maxLength": 34, "description": "Only for a planner run whose instructions say Mergepace writes its tasks: your start ID. Mergepace then writes the task where an admin picked and answers its ref."}
+		p["lines"] = map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax}, "maxItems": 10,
+			"description": "Only with start_id: the lines the repository's agent rules ask for, each a label, a colon and a value (Home: Rules › Agents), written beside design."}
+		p["tier"] = map[string]any{"type": "string", "enum": []string{route.TierLight, route.TierStandard, route.TierStrong}, "description": "Only with start_id: the task's size, which sets its label. Left out: standard."}
 	}
 	return p
 }
@@ -728,12 +738,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 		},
 		{
 			Name: "claim_task", Title: "Claim files for my own task",
-			Description: "Claim a task you chose yourself and the files it will touch, so other agents are routed around it. Returns status assigned with a claim ID, conflict (the files are busy, with who holds them), or wait.",
+			Description: "Claim a task you chose yourself and the files it will touch, so other agents are routed around it. Leave out paths for a task on the repository's list that has a Paths line: its own files are claimed, and the answer lists them. Any other task needs paths. Returns status assigned with a claim ID, conflict (the files are busy, with who holds them), or wait.",
 			InputSchema: obj(map[string]any{
 				"repo": repoProp, "agent": agentProp, "rules_version": rulesVersionProp,
 				"task":  map[string]any{"type": "string", "description": "A short name, e.g. #42 or fix-login.", "maxLength": 200},
-				"paths": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.MaxPathLength}, "minItems": 1, "maxItems": 200, "description": "Files or globs in the repository, e.g. api/users.go, web/src/settings/**: not starting with / and with no .., backtick, invisible or control characters."},
-			}, "agent", "task", "paths"),
+				"paths": map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.MaxPathLength}, "maxItems": 200, "description": "Optional for a task on the list with a Paths line, which is claimed with its own files. Otherwise files or globs in the repository, e.g. api/users.go, web/src/settings/**: not starting with / and with no .., backtick, invisible or control characters."},
+			}, "agent", "task"),
 			Call: func(ctx context.Context, args json.RawMessage) (any, error) {
 				var a struct {
 					Repo, Agent, Task string
@@ -765,12 +775,12 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				if !route.PlainText(a.Task) {
 					return nil, &mcp.UserError{Msg: route.PlainTextRule}
 				}
-				if a.Task == "" || len(a.Task) > 200 || len(a.Paths) == 0 || len(a.Paths) > 200 {
-					return nil, &mcp.UserError{Msg: `Send a "task" name and 1 to 200 "paths".`}
+				if a.Task == "" || len(a.Task) > 200 || len(a.Paths) > 200 {
+					return nil, &mcp.UserError{Msg: `Send a "task" name and at most 200 "paths".`}
 				}
-				paths, ok := route.ClaimPaths(a.Paths)
-				if !ok {
-					return nil, &mcp.UserError{Msg: route.PathRule}
+				paths, msg := s.claimPaths(repo, a.Task, a.Paths)
+				if msg != "" {
+					return nil, &mcp.UserError{Msg: msg}
 				}
 				if err := s.handoutRefusal(ctx, repo); err != nil {
 					return nil, &mcp.UserError{Msg: err.Error()}
@@ -1302,16 +1312,17 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 			Name: "add_task", Title: "Add a task to Mergepace's list",
 			Description: "Add a task to the repository's own list in Mergepace (you need write access), or replace the open task with the same ref. " +
 				"Only title is needed; leave ref out and Mergepace makes one (mp-…). Refs that start with # are GitHub issues and can't be added. " +
-				"Returns status added, updated, or ignored (the ref is a done task's: a done task is never opened again), with the task as kept, and a note when the list is off for the repository.",
+				"Returns status added, updated, or ignored (the ref is a done task's: a done task is never opened again), with the task as kept, and a note when the list is off for the repository. " +
+				"A planner run whose instructions say so sends start_id instead: Mergepace writes the task in the one task format where an admin picked (with the task label and the tier's label) and answers its ref; at most 5 per run, and the same task sent again is written once.",
 			InputSchema: obj(taskProps(true), "title"),
 			// Not idempotent: without a ref, each call adds a task.
 			Annotations: map[string]any{"destructiveHint": false},
-			Call:        s.mcpTaskWrite((*Server).putOwnTask),
+			Call:        mcpTaskAdd(s),
 		},
 		{
 			Name: "edit_task", Title: "Change a task in Mergepace's list",
 			Description: "Change the fields you send of one open task in the repository's own list (you need write access), keeping the others and its place. " +
-				"Send an empty url, paths or done_when to clear it. Returns status updated with the task as kept.",
+				"Send an empty url, paths, done_when, what, after, how_to_check, not_in_task or design to clear it. Returns status updated with the task as kept.",
 			InputSchema: obj(taskProps(false), "ref"),
 			Annotations: map[string]any{"destructiveHint": false, "idempotentHint": true},
 			Call:        s.mcpTaskWrite((*Server).editOwnTask),

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -39,12 +40,12 @@ func TestTaskPageShowsTaskAndPullRequest(t *testing.T) {
 			t.Fatalf("%s: %d", path, code)
 		}
 		inOrder(t, body, ">Back to Work</a>", "Task #41 · Pull request #7", "<h1>Handle organizations that have no owner</h1>",
-			"Opened on GitHub, waiting for tests. Tests running.", `class="ui-pill warn">Waiting`,
+			"Opened on GitHub, waiting for tests. Tests running.", `class="ui-pill ok">Moving`,
 			`<li class="mp-step done">`, "Up next", `<li class="mp-step done">`, "Working", `<time datetime="2026-11-26T10:00:00Z">`,
-			`<li class="mp-step hold">`, "Pull request", "for ", `<li class="mp-step next">`, "Review", "Merged",
+			`<li class="mp-step now">`, "Pull request", "for ", `<li class="mp-step next">`, "Review", "Merged",
 			"What happened", "Started by octo/builder-a", "Pull request opened", `<li class="mp-event hold">`, "Tests failed",
 			"For engineers", "Pull request:</span> #7", "Checks:</span> Tests running", `href="https://github.com/acme/app/pull/7" rel="noopener noreferrer">Open on GitHub</a>`)
-		if !strings.Contains(body, `aria-label="Steps: Up next done, Working done, Pull request waiting, Review not started, Merging not started, Merged not started."`) {
+		if !strings.Contains(body, `aria-label="Steps: Up next done, Working done, Pull request happening now, Review not started, Merging not started, Merged not started."`) {
 			t.Errorf("%s: the step track has no words for screen readers", path)
 		}
 		if n := strings.Count(body, "<h1"); n != 1 {
@@ -55,6 +56,36 @@ func TestTaskPageShowsTaskAndPullRequest(t *testing.T) {
 		}
 		if !strings.Contains(body, taskUndoLater) || strings.Contains(body, "/undo/7") {
 			t.Errorf("%s: an open pull request says Undo comes once merged, with no button", path)
+		}
+	}
+}
+
+// A pull request's page says what it waits for, not what its column on Work
+// says of the others: a draft waits to be marked ready, and one whose tests
+// fail isn't waiting for tests.
+func TestTaskPageSaysWhatItWaitsFor(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	opened := app.Now().Add(-20 * time.Second)
+	app.Why = fakeWhy{evs: []events.Event{
+		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 7},
+		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 8},
+		{At: opened, Repo: "acme/app", Kind: events.PROpened, PR: 9},
+	}}
+	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{
+		{Number: 7, Title: "A page", Phase: stats.PhaseDraft, State: "Draft"},
+		{Number: 8, Title: "A fix", Phase: stats.PhaseTestsFailed, State: "Tests failing"},
+		{Number: 9, Title: "A clash", Phase: stateConflict, State: "Conflicts with main", Next: "It can't merge until main is merged into its branch."},
+	}}})
+	_, draft := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
+	inOrder(t, draft, "Opened on GitHub. Draft: it waits until it is marked ready for review.", `class="ui-pill">Draft<`, "just started")
+	_, failing := whyPage(t, browser, srv.URL, "/r/acme/app/pr/8")
+	inOrder(t, failing, "Opened on GitHub. Tests failing: the agent fixes them.", `class="ui-pill warn">Waiting`)
+	_, clash := whyPage(t, browser, srv.URL, "/r/acme/app/pr/9")
+	inOrder(t, clash, "Opened on GitHub. Conflicts with main. It can't merge until main is merged into its branch.", `class="ui-pill warn">Waiting`)
+	for _, body := range []string{draft, failing, clash} {
+		if strings.Contains(body, "waiting for tests") || strings.Contains(body, "for just started") {
+			t.Errorf("says it waits for tests, or \"for just started\":\n%s", body)
 		}
 	}
 }
@@ -148,6 +179,9 @@ func TestTaskPageFollow(t *testing.T) {
 	if !strings.Contains(body, `action="/r/acme/app/follow"`) || !strings.Contains(body, `name="back" value="/r/acme/app/pr/42"`) || !strings.Contains(body, ">Follow</button>") {
 		t.Fatalf("no Follow:\n%s", body)
 	}
+	if !strings.Contains(body, "You are told on each change, in your Notifications.") {
+		t.Fatalf("Follow doesn't say what it does:\n%s", body)
+	}
 	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app/follow", url.Values{"pr": {"42"}, "back": {"/r/acme/app/pr/42"}})
 	if code != http.StatusSeeOther || loc != "/r/acme/app/pr/42" {
 		t.Fatalf("follow: %d %q\n%s", code, loc, msg)
@@ -155,7 +189,7 @@ func TestTaskPageFollow(t *testing.T) {
 	if fs, _ := st.Follows(context.Background(), 1, time.Now()); len(fs) != 1 || fs[0].PR != 42 {
 		t.Fatalf("follows %+v", fs)
 	}
-	if _, body := get(t, c, srv.URL+"/r/acme/app/pr/42"); !strings.Contains(body, "Following ✓") || !strings.Contains(body, `action="/r/acme/app/unfollow"`) {
+	if _, body := get(t, c, srv.URL+"/r/acme/app/pr/42"); !strings.Contains(body, "Following ✓") || !strings.Contains(body, `action="/r/acme/app/unfollow"`) || strings.Contains(body, "You are told on each change") {
 		t.Fatalf("not following:\n%s", body)
 	}
 }
@@ -215,7 +249,7 @@ func TestPlaceTask(t *testing.T) {
 		Over:  overview{Pulls: []overviewPull{{Number: 7, Phase: stats.PhaseReviewAgent}, {Number: 8, Phase: stats.PhaseReady}}},
 		Stuck: []stuckLine{{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#42", Why: "#42 has waited 3 h for an answer: Move them or freeze them?"}}},
 	}
-	if p := placeTask(d, "#41", 7, now); !p.Found || p.Step != colReview || p.State != ui.StateNow || p.Pull == nil {
+	if p := placeTask(d, "#41", 7, now); !p.Found || p.Step != colReview || p.State != ui.StateHold || p.Pull == nil {
 		t.Errorf("in review: %+v", p)
 	}
 	if p := placeTask(d, "", 8, now); p.Step != colMerging {
@@ -287,5 +321,93 @@ func TestSignedOutJSONSaysToSignIn(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusUnauthorized || !strings.Contains(b.String(), msgSignInAgain) || strings.Contains(b.String(), "session has ended") {
 		t.Fatalf("%d %q", resp.StatusCode, b.String())
+	}
+}
+
+// #839: a closed pull request's task that is free again, or worked on by
+// another agent, says where it is now with one line about the pull request;
+// the closed pull request's own page shows no step waiting or moving, even
+// when the kept cards still hold it.
+func TestTaskPageClosedPullRequestSaysWhereTheTaskIs(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	evs := []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 25},
+		{At: at.Add(time.Hour), Repo: "acme/app", Kind: events.PRClosed, Task: "#41", PR: 25},
+	}
+	stale := overviewPull{Number: 25, Title: "Faster sign-in", Phase: stats.PhaseReviewAgent, State: "In review"}
+	cases := []struct {
+		name string
+		d    liveData
+		want []string
+		not  []string
+	}{
+		{"free again", liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{stale}},
+			Queue: []route.Queued{{Task: route.Task{Ref: "#41", Title: "Faster sign-in"}}}},
+			[]string{"Its pull request #25 was closed without merging."}, []string{">Closed<"}},
+		{"held by another agent", liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{stale}},
+			Status: route.Status{Taken: []route.TakenTask{{Task: "#41", Title: "Faster sign-in", HeldBy: "other"}}}},
+			[]string{"Its pull request #25 was closed without merging.", "Taken by other"}, []string{">Closed<"}},
+		{"nowhere", liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{stale}}},
+			[]string{"Closed without merging.", ">Closed<"}, []string{"mp-step hold", "mp-step now", "Its pull request #25"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, app, _, browser := signedInMergeSite(t)
+			app.Why = fakeWhy{evs: evs}
+			seedCards(app, tc.d)
+			paths := []string{"/r/acme/app/task/%2341"}
+			if tc.name == "nowhere" {
+				paths = append(paths, "/r/acme/app/pr/25")
+			}
+			for _, path := range paths {
+				code, body := whyPage(t, browser, srv.URL, path)
+				if code != http.StatusOK {
+					t.Fatalf("%s: %d", path, code)
+				}
+				for _, w := range tc.want {
+					if !strings.Contains(body, w) {
+						t.Errorf("%s lacks %q:\n%s", path, w, body)
+					}
+				}
+				for _, w := range tc.not {
+					if strings.Contains(body, w) {
+						t.Errorf("%s shows %q", path, w)
+					}
+				}
+			}
+		})
+	}
+}
+
+// #839: a task nobody heard of answers 404 after a finished read, and
+// neither page offers Follow then; while the board is still being read it
+// answers as before.
+func TestTaskPageUnknownTaskIs404(t *testing.T) {
+	t.Parallel()
+	for _, seed := range []bool{true, false} {
+		srv, app, _, browser := signedInMergeSite(t)
+		app.Why = fakeWhy{}
+		if seed {
+			seedCards(app, liveData{Repo: "acme/app"})
+		}
+		code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/nope")
+		want := http.StatusOK
+		if seed {
+			want = http.StatusNotFound
+		}
+		if code != want {
+			t.Errorf("seeded %v: %d, want %d", seed, code, want)
+		}
+		if strings.Contains(body, ">Follow</button>") {
+			t.Errorf("seeded %v: offers Follow", seed)
+		}
+	}
+	srv, app, c, _ := notifySite(t)
+	app.Why = fakeWhy{}
+	seedCards(app, liveData{Repo: "acme/app"})
+	if code, body := get(t, c, srv.URL+"/r/acme/app/pr/99"); code != http.StatusNotFound || strings.Contains(body, ">Follow</button>") {
+		t.Errorf("unknown pull request: %d, Follow offered: %v", code, strings.Contains(body, ">Follow</button>"))
 	}
 }

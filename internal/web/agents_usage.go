@@ -94,8 +94,8 @@ type usageView struct {
 	Choices    []usageChoice
 	Rows       []usageRow
 	Custom     bool
-	// OpenRows: the rows under the sizes are open (Custom, or a change
-	// just made).
+	// OpenRows: the fold under Most is open, for a change to a number in it
+	// (or for an address that asks for it).
 	OpenRows bool
 	// Now says what is in force, in plain words.
 	Now     string
@@ -147,6 +147,25 @@ type usageState struct {
 	Budget *budgetResult
 	// Limits is what a post of More limits left (agentsbudget.go).
 	Limits *limitsResult
+}
+
+// inFold reports whether st saved or asks about a number other than Most,
+// which stands above the fold the others are in.
+func (st *usageState) inFold() bool {
+	keys := slices.Clone(st.Forgot)
+	for _, c := range st.Changes {
+		keys = append(keys, c.Key)
+	}
+	if c := st.Confirm; c != nil {
+		keys = append(keys, c.Forget...)
+		for _, f := range c.Fields {
+			keys = append(keys, f.Key)
+		}
+		for _, x := range c.Restore {
+			keys = append(keys, x.Key)
+		}
+	}
+	return slices.ContainsFunc(keys, func(k string) bool { return k != settings.UsageMost })
 }
 
 // usageVersion is the version of the settings a preset changes (fewest and
@@ -403,7 +422,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 	key := settings.UsageOf(cfg, rev)
 	v := &usageView{Repo: repo, Back: back, Custom: key == settings.UsageCustom, Version: usageVersion(cfg, rev),
 		CanEdit: s.canEdit(r.Context(), r, repo) && s.settingsReady()}
-	v.OpenRows = v.Custom || r.URL.Query().Get("usage") == "custom"
+	v.OpenRows = r.URL.Query().Get("usage") == "custom"
 	v.Now = settings.UsageLine(cfg.Pace.MaxAgents, rev, cfg.Pace.DailyStarts) + "."
 	for _, p := range settings.UsagePresets {
 		v.Choices = append(v.Choices, usageChoice{Key: p.Key, Name: p.Name, Hint: p.Hint, On: p.Key == key,
@@ -438,7 +457,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 	if state != nil {
 		v.Confirm, v.Problem, v.Stale, v.Saved, v.Changes, v.Forgot, v.Restore = state.Confirm, state.Problem, state.Stale, state.Saved, state.Changes, state.Forgot, state.Restore
 		team = state.Team
-		v.OpenRows = v.OpenRows || state.Confirm != nil || state.Saved
+		v.OpenRows = v.OpenRows || state.inFold()
 	}
 	if back == usageBackAgents {
 		v.Team = s.teamForm(r, repo, cfg, team)
@@ -516,6 +535,7 @@ func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
 		return
 	}
+	pressedSteps(r.PostForm)
 	back := usageBackAgents
 	if r.PostFormValue("back") == usageBackSetup {
 		back = usageBackSetup

@@ -227,6 +227,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			http.Error(w, msg, code)
 			return
 		}
+		fillOwner(r.Context(), s, p.Repository)
 	}
 	// Before anything is recorded for it: a server without the app gets
 	// no installation event, so a webhook may be its first sight of a
@@ -584,6 +585,12 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// errorFixes is told which tasks a merged pull request ends, so an error's
+// fix is watched after its deploy (apperrors.After). refs hold any task's.
+type errorFixes interface {
+	ErrorFixMerged(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
+}
+
 // endMerged ends the tasks merged pull request pr names in its
 // description ("Done LIN-482": route.ClosingRefs), when it merged into
 // repo's default branch (defaultBranch; unknown counts as not): their
@@ -599,6 +606,13 @@ func (s *Server) endMerged(ctx context.Context, repo, defaultBranch string, pr *
 	refs := route.ClosingRefs(pr.Body)
 	if len(refs) == 0 {
 		return true
+	}
+	// Before its task is done: how it was made is still on it.
+	if h, ok := s.TaskHooks.(errorFixes); ok {
+		if err := h.ErrorFixMerged(ctx, repo, refs, pr.MergeCommitSHA, s.Now()); err != nil {
+			s.Log.Error("app errors: couldn't watch a merged fix", "repo", repo, "pr", pr.Number, "err", err)
+			return false
+		}
 	}
 	released, err := s.Router.EndMerged(ctx, repo, refs)
 	for _, t := range released {

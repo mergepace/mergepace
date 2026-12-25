@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/faults"
 	"github.com/mergepace/mergepace/internal/launcher"
 )
 
@@ -206,5 +207,70 @@ func TestDraftsSayNoOldPageNames(t *testing.T) {
 		if n := len(strings.Fields(text)); n > 16 {
 			t.Errorf("%q is %d words: a title and one short line", text, n)
 		}
+	}
+}
+
+// A new case is one notification per operator and case, with the same key
+// on every server copy; it names no repository.
+func TestOperatorCaseDraftsOnePerCase(t *testing.T) {
+	t.Parallel()
+	ds := OperatorCaseDrafts([]int64{4, 5}, 2, t0, "https://m.example.com/")
+	if len(ds) != 2 {
+		t.Fatalf("%d drafts, want 2", len(ds))
+	}
+	d := ds[0]
+	if d.Kind != KindOperatorCase || d.Repo != "" || d.Key != "operator_case:4" || d.Link != "https://m.example.com/admin/case/4" || d.Text != "A new case needs you." {
+		t.Errorf("got %+v", d)
+	}
+	if again := OperatorCaseDrafts([]int64{4}, 1, t0.Add(time.Hour), "https://m.example.com"); again[0].Key != d.Key {
+		t.Errorf("the same case gives keys %q and %q", d.Key, again[0].Key)
+	}
+}
+
+// faults.Together or more cases in a minute are one notification, the same
+// for every case of that minute.
+func TestOperatorCaseDraftsBurstIsOne(t *testing.T) {
+	t.Parallel()
+	ids := make([]int64, faults.Together)
+	for i := range ids {
+		ids[i] = int64(i + 1)
+	}
+	ds := OperatorCaseDrafts(ids, faults.Together, t0, "https://m.example.com")
+	if len(ds) != 1 || ds[0].Text != "5 new cases need you." || ds[0].Link != "https://m.example.com/admin" {
+		t.Fatalf("got %+v", ds)
+	}
+	later := OperatorCaseDrafts(ids[:1], faults.Together+2, t0.Add(30*time.Second), "https://m.example.com")
+	if len(later) != 1 || later[0].Key != ds[0].Key {
+		t.Errorf("same minute: keys %q and %q, want one", ds[0].Key, later[0].Key)
+	}
+	if few := OperatorCaseDrafts(ids[:2], faults.Together-1, t0, ""); len(few) != 2 {
+		t.Errorf("one short of the limit gave %d, want 2", len(few))
+	}
+}
+
+// Only the people given get it, once each however often it is delivered,
+// and it never carries a repository.
+func TestDeliverToOperators(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := NewMemory()
+	d := OperatorCaseDrafts([]int64{9}, 1, t0, "")[0]
+	d.Repo = "acme/app"
+	for range 2 {
+		if _, err := DeliverToOperators(ctx, st, d, []int64{1, 2, 0}, 0, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, p := range []int64{1, 2} {
+		items, _ := st.Items(ctx, p, time.Time{}, 10)
+		if len(items) != 1 || items[0].Repo != "" || items[0].Kind != KindOperatorCase {
+			t.Errorf("person %d: %+v", p, items)
+		}
+	}
+	if items, _ := st.Items(ctx, 3, time.Time{}, 10); len(items) != 0 {
+		t.Errorf("someone not given it got %+v", items)
+	}
+	if n, _ := DeliverToOperators(ctx, st, d, nil, 0, t0); n != 0 {
+		t.Errorf("nobody: %d", n)
 	}
 }

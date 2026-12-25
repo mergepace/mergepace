@@ -278,28 +278,58 @@ func (a JobAttempt) TestsFailed() bool {
 	return a.Failure == FailureTests || a.Failure == FailureTimedOut
 }
 
-// Verdict is what a review says.
+// Verdict is what a review says. Only Approve ever counts as one.
 type Verdict string
 
 const (
 	Approve        Verdict = "approve"
 	RequestChanges Verdict = "request_changes"
-	Comment        Verdict = "comment"
+	Comment        Verdict = "comment" // no verdict: an older one of theirs stands
+	Dismissed      Verdict = "dismissed"
+	Pending        Verdict = "pending" // not submitted yet
+	// VerdictUnknown is one the adapter doesn't know: it approves nothing.
+	VerdictUnknown Verdict = ""
+)
+
+// Standing is how the host ties a review's or comment's writer to the
+// repository. It only sorts who is looked up first: it never says someone
+// may write (Role does).
+type Standing string
+
+const (
+	// StandingUnknown: the host doesn't say, so the writer is looked up.
+	StandingUnknown Standing = ""
+	// StandingListed: an owner, member or collaborator.
+	StandingListed Standing = "listed"
+	// StandingContributor: someone who committed here before.
+	StandingContributor Standing = "contributor"
+	// StandingOutsider: none of these.
+	StandingOutsider Standing = "outsider"
 )
 
 // Review is one reviewer's verdict on a commit.
 type Review struct {
-	AccountID string
+	ID        string // on the host; "" when it gives none
+	AccountID string // who gave it, stable: match people by this. "" is nobody known, never a match
+	Login     string // and their name there now, for people to read
+	Standing  Standing
 	Verdict   Verdict
-	SHA       string
+	Body      string // outside text
+	SHA       string // the commit it is about; "" when the host doesn't say
 	At        time.Time
 }
 
-// Note is a comment on a change. Its body is outside text.
+// Note is a comment on a change.
 type Note struct {
-	AccountID string
-	Body      string
-	At        time.Time
+	AccountID string // who wrote it, as in Review
+	Login     string
+	Standing  Standing
+	Body      string    // outside text
+	At        time.Time // when it was written, not when it was edited
+	// Unedited is true only when the host shows that the text is still what
+	// its author wrote. Others may edit a comment, so without this it proves
+	// nothing about its author: left unset, it counts for no approval.
+	Unedited bool
 }
 
 // Account is a person or bot on the host.
@@ -399,7 +429,10 @@ type Host interface {
 	// Role is an account's role in a repository; RoleNone for anything it
 	// can't read.
 	Role(ctx context.Context, repoID, login string) (Role, error)
-	// Reviews and Notes are what decides a change's approvals and verdicts.
+	// Reviews and Notes are what decides a change's approvals and verdicts,
+	// oldest first where the host gives times. More than the adapter reads
+	// is an error: a list without its newest entries could hide a request
+	// for changes.
 	Reviews(ctx context.Context, repoID string, number int) ([]Review, error)
 	Notes(ctx context.Context, repoID string, number int) ([]Note, error)
 	// Merge merges the change at exactly sha; ErrStale when its head moved,
@@ -447,6 +480,13 @@ type Windowed interface {
 // Host.ChangeFiles.
 type PathLister interface {
 	ChangedPaths(ctx context.Context, repoID string, number int) ([]string, error)
+}
+
+// AccountRoles is the optional read of a role by an account's stable ID on the
+// host, for a person known by the sign-in they linked: a login can be renamed
+// and taken by someone else. It fails closed as Host.Role does.
+type AccountRoles interface {
+	AccountRole(ctx context.Context, repoID, accountID string) (Role, error)
 }
 
 // Reverter is the optional undo of a merge: the host's own revert of a

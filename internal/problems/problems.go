@@ -68,7 +68,8 @@ type Problem struct {
 	Kind   string   // the Go type of the error, never its text
 	Stack  []string // a crash's own frames, "internal/web/x.go:12 web.(*Server).page"
 	Crash  bool
-	Count  int // sightings in Window
+	Cut    bool // something that looked like outside text was cut from Text
+	Count  int  // sightings in Window
 	First  time.Time
 }
 
@@ -123,7 +124,7 @@ func (c *Collector) add(p Problem) {
 		k.p.Count, k.p.First = 0, now
 	}
 	k.p.Count++
-	k.p.Stack, k.p.Kind = p.Stack, p.Kind
+	k.p.Stack, k.p.Kind, k.p.Cut = p.Stack, p.Kind, k.p.Cut || p.Cut
 	if k.due(now) {
 		select {
 		case c.wake <- struct{}{}:
@@ -218,7 +219,7 @@ func (h handler) problem(r slog.Record) (Problem, bool) {
 	if r.Level < slog.LevelError && (r.Level < slog.LevelWarn || !isWarning(r.Message)) {
 		return Problem{}, false
 	}
-	p := Problem{Text: plain(r.Message)}
+	p := Problem{Text: plain(r.Message), Cut: outside.MatchString(r.Message)}
 	ends := false
 	read := func(a slog.Attr) bool {
 		switch v := a.Value.Resolve(); a.Key {

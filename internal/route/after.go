@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 )
 
@@ -304,7 +303,7 @@ func (l *stateLookup) state(n int) refState {
 	key := strings.ToLower(l.repo)
 	now := r.now()
 	owner, name, _ := strings.Cut(l.repo, "/")
-	reader, single := r.Src.(issueStater)
+	reader, single := r.SrcOf(l.repo).(issueStater)
 	r.mu.Lock()
 	gen := r.gen[key]
 	if single {
@@ -322,7 +321,7 @@ func (l *stateLookup) state(n int) refState {
 		if l.list != nil {
 			return listState(*l.list, n)
 		}
-		issues, err := r.Src.OpenIssues(l.ctx, owner, name, "")
+		issues, err := r.openIssues(l.ctx, owner, name)
 		o := openList{at: now, ok: err == nil, set: map[int]bool{}}
 		for _, is := range issues {
 			o.set[is.Number] = true
@@ -352,7 +351,7 @@ func (l *stateLookup) state(n int) refState {
 	st, err := reader.IssueState(l.ctx, owner, name, n)
 	s := refUnreadable
 	switch {
-	case errors.Is(err, github.ErrNotFound):
+	case issueGone(err):
 		s = refMissing
 	case err != nil:
 	case strings.EqualFold(st, "open"):

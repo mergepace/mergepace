@@ -39,7 +39,7 @@
   {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
   <div class="spacer"></div>
   {{template "bell" .}}
-  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if .AdminPage}} aria-current="page"{{end}}>Workspaces</a>{{end}}
+  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
@@ -54,7 +54,7 @@
         {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
         {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
-        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Workspaces</a></li>{{end}}
+        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
@@ -80,7 +80,13 @@
 </html>
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
 {{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
-{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you: open the list">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{/* The tabs of the server admin area: Cases, Workspaces, Log. Current is "cases", "workspaces" or "log". */}}
+{{define "operatortabs"}}<div class="tabs"><nav aria-label="Operator">
+  <a href="/admin"{{if eq .Current "cases"}} aria-current="page"{{end}}>Cases{{if .Open}} ({{.Open}}){{end}}</a>
+  <a href="/admin/workspaces"{{if eq .Current "workspaces"}} aria-current="page"{{end}}>Workspaces</a>
+  <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
+</nav></div>{{end}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
 {{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
@@ -95,7 +101,7 @@
 {{/* stepper: one number as − value + (stepper.go), the one markup every number on Rules, Customize and Agents › How much uses. The box takes typing and arrow keys; its range is the hint beside it. With .Post each press saves at once, and so does a typed number as soon as it changes (leaving the box, or Enter: one form, and without script a first hidden button makes Enter save the typed number, not step it; app.js keeps an empty or out-of-range box from posting); otherwise − and + step the box in the page (app.js), marked aria-disabled at either end (never disabled: the form around them isn't), and that form saves. */}}
 {{define "stepper"}}<div class="stepper" role="group" aria-label="{{.Label}}">
 {{- if .Post}}{{$s := .}}
-<form method="post" action="{{.Post.URL}}" hx-post="{{.Post.URL}}" hx-trigger="submit, change" hx-sync="this:drop" class="inline">{{range .Post.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="sr-only" aria-label="Set: {{.Label}}"></button><button type="submit" class="secondary" name="{{.Name}}" value="{{.Post.Down}}"{{if .AtMin}} disabled{{end}} aria-label="One less: {{.Label}}">−</button>{{template "stepper-box" $s}}<button type="submit" class="secondary" name="{{.Name}}" value="{{.Post.Up}}"{{if .AtMax}} disabled{{end}} aria-label="One more: {{.Label}}">+</button></form>
+<form method="post" action="{{.Post.URL}}" hx-post="{{.Post.URL}}" hx-trigger="submit, change" hx-sync="this:drop" class="inline">{{range .Post.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="sr-only" aria-label="Set: {{.Label}}"></button><button type="submit" class="secondary" name="{{.StepName}}" value="{{.Post.Down}}"{{if .AtMin}} disabled{{end}} aria-label="One less: {{.Label}}">−</button>{{template "stepper-box" $s}}<button type="submit" class="secondary" name="{{.StepName}}" value="{{.Post.Up}}"{{if .AtMax}} disabled{{end}} aria-label="One more: {{.Label}}">+</button></form>
 {{- else}}
 <button type="button" class="secondary" data-step="-1"{{if .AtMin}} aria-disabled="true"{{end}} aria-label="One less: {{.Label}}">−</button>
 {{template "stepper-box" .}}{{with .Unit}} <span>{{.}}</span>{{end}}
@@ -121,7 +127,7 @@
 {{/* Shared components, part 2 (#4146). */}}
 {{define "notice"}}{{with .}}<div class="ui-notice{{with .Tone}} {{.}}{{end}}" role="{{if eq .Tone "bad"}}alert{{else}}status{{end}}"><p>{{localTimes .Text}}</p>{{with .Action}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{define "said-close"}}<button type="button" class="secondary" data-said-close>Close</button>{{end}}
-{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"><p class="ui-looser-title" id="{{.ID}}-title">{{or .Title "Looser:"}}</p><ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
+{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{define "savebar"}}{{with .}}<section class="card save-bar" id="{{.ID}}" aria-label="Save or discard changes">
   <div class="actions">{{template "ui-action" .Save}}{{template "ui-action" .Discard}}<span class="hint" data-unsaved hidden>Not saved yet.</span></div>

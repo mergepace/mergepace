@@ -120,7 +120,8 @@ func readsFake(w http.ResponseWriter, r *http.Request, n *counters) bool {
 	case p == prefix+"/pullRequests/1/threads":
 		c := func(id, body, kind, at string, deleted bool) map[string]any {
 			return map[string]any{"content": body, "commentType": kind, "publishedDate": at, "isDeleted": deleted,
-				"author": map[string]any{"id": id, "uniqueName": id}}
+				"lastContentUpdatedDate": map[bool]string{true: "2026-11-20T18:00:00Z", false: at}[body == "thanks"],
+				"author":                 map[string]any{"id": id, "uniqueName": id}}
 		}
 		write(map[string]any{"value": []any{
 			map[string]any{"comments": []any{
@@ -422,7 +423,7 @@ func TestNotesAreWhatPeopleWrote(t *testing.T) {
 	var bodies []string
 	for _, n := range got {
 		bodies = append(bodies, n.Body)
-		if n.AccountID == "" || n.At.IsZero() {
+		if n.AccountID == "" || n.At.IsZero() || n.Login == "" || n.Unedited != (n.Body != "thanks") {
 			t.Errorf("note = %+v", n)
 		}
 	}

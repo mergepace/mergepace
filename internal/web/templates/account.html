@@ -54,6 +54,7 @@
   <details id="link-another">
     <summary><strong>Link another</strong> · <span class="hint">Sign in with it once to prove it's yours</span></summary>
     {{if .GitHubLink}}<form method="post" action="/account/link/github" hx-boost="true"><button type="submit">Link a GitHub account</button></form>{{end}}
+    {{range .HostLinks}}<form method="post" action="{{.Href}}" hx-boost="true"><button type="submit">Link a {{.Title}} account</button></form>{{end}}
     {{if .CompanyLink}}<form method="post" action="/account/link/company" hx-boost="true">
       <label>Your workspace's name on Mergepace
         <input name="org" maxlength="100" autocomplete="organization" required></label>

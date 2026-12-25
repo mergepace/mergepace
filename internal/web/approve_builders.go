@@ -8,12 +8,12 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/approvals"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -77,7 +77,9 @@ func (b builders) approval(a approvals.Approval) (string, bool) {
 }
 
 // prTasks are the tasks pull request pd does: its branch's name, the issues
-// its description closes ("Fixes #12") and the Mergepace tasks it fixes.
+// its description closes ("Fixes #12") or is part of, the Mergepace tasks it
+// fixes and the other tasks it says it finishes in any source's form
+// ("Fixes LIN-482", "Done mp-7f3c1a": route.ClosingRefs, #874).
 func prTasks(pd github.PullDetail) []string {
 	var out []string
 	if pd.Head.Ref != "" && pd.Head.Ref != pd.Base.Ref {
@@ -91,7 +93,30 @@ func prTasks(pd github.PullDetail) []string {
 	for _, n := range github.PartOf(pd.Body) {
 		out = append(out, "#"+strconv.Itoa(n))
 	}
-	return append(out, github.FixedTasks(pd.Body)...)
+	out = append(out, github.FixedTasks(pd.Body)...)
+	return append(out, trackerRefs(pd.Body, out)...)
+}
+
+// trackerRefs is the refs body says it finishes (route.ClosingRefs) that
+// aren't GitHub's "#N" and aren't among have already (case ignored), so a
+// tracker's task ("Fixes LIN-482") is the pull request's task as "Fixes
+// #12" is (#874). "#N" refs stay github.ClosedBy's, which skips a negated
+// one ("doesn't fix #12"). Each is only a candidate: what counts is a claim
+// of it ("Fixes the login bug" names "the", which nobody claimed).
+func trackerRefs(body string, have []string) []string {
+	seen := map[string]bool{}
+	for _, t := range have {
+		seen[strings.ToLower(t)] = true
+	}
+	var out []string
+	for _, ref := range route.ClosingRefs(body) {
+		if strings.HasPrefix(ref, "#") || seen[strings.ToLower(ref)] {
+			continue
+		}
+		seen[strings.ToLower(ref)] = true
+		out = append(out, ref)
+	}
+	return out
 }
 
 // textBuilders is who built pull request pd by its text alone (#481): the
@@ -206,10 +231,7 @@ func (s *Server) builtFromPull(ctx context.Context, repo string, pd github.PullD
 // pullByAgent says whether an agent opened pd under cfg (replay.IsAgent):
 // a fork's branch never is.
 func pullByAgent(pd github.PullDetail, cfg config.Config) bool {
-	var p github.PullRequest
-	p.Head.Ref, p.User.Login = pd.Head.Ref, pd.User.Login
-	p.Head.Repo, p.Base.Repo = pd.Head.Repo, pd.Base.Repo
-	return replay.IsAgent(githubhost.ChangeOf(p), cfg)
+	return replay.IsAgent(pd.Author(), cfg)
 }
 
 // prBuildersOf is who built the pull request f.pd under review.other_person

@@ -397,7 +397,7 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 	// insert.
 	full := fmt.Sprintf("%s already has %d launchers, the most a repository can have. Remove one you no longer use (DELETE /api/v1/launchers/{id}), then add this one.", l.Repo, maxRepoLaunchers)
 	if shared {
-		full = fmt.Sprintf("Its %s already has %d launchers, the most it can have. Remove one it no longer uses there, then set this one up again.", strings.TrimSuffix(levelFrom(l, ""), " "+l.Repo), maxRepoLaunchers)
+		full = fmt.Sprintf("Its %s already has %d launchers, the most it can have. Remove one it no longer uses there, then set this one up again.", strings.TrimSuffix(levelFrom(l), " "+l.Repo), maxRepoLaunchers)
 	} else {
 		mine, err := s.Launch.Store.RepoLaunchers(ctx, l.Repo)
 		if err != nil {

@@ -39,9 +39,8 @@ func TestOverviewAddressRedirectsToToday(t *testing.T) {
 }
 
 // The first tab reads Today and is the current one on its own address; the
-// page keeps the design's order: the answer, Right now (Working now, Up
-// next, Pull requests on their way, until the junction, #190), Needs you
-// beside This week, More.
+// page keeps the design's order: the answer beside Needs you, Right now (Working now, Up
+// next, Pull requests on their way behind the line), This week, More.
 func TestTodayTabAndOrder(t *testing.T) {
 	t.Parallel()
 
@@ -52,7 +51,7 @@ func TestTodayTabAndOrder(t *testing.T) {
 	}
 	_, live := get(t, noFollow(), srv.URL+"/r/acme/app/live")
 	inOrder(t, live, `id="status-live" hx-swap-oob="true"`, `id="right-now" class="today-now" hx-swap-oob="true"`, "Working now", "Up next", `id="prs-title"`, `id="waiting-title"`)
-	inOrder(t, page, `class="card status-line today-answer"`, `id="right-now"`, `id="live"`, `id="week-title"`, `id="more"`)
+	inOrder(t, page, `class="today-top"`, `id="status-live"`, `id="live"`, `<div id="junction"`, `id="right-now"`, `id="week-title"`, `id="more"`)
 }
 
 // A time written as "N minutes ago" is drawn as <time data-ago> so app.js
@@ -104,14 +103,14 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
 	wantAll(t, page,
 		`5 things need you</h1>`,
-		`aria-label="5 things need you: open the list">5 need you</a>`,
-		`<h2 id="waiting-title">Needs you</h2>`)
-	needs := between(page, `id="waiting-title"`, `id="week-title"`)
+		`aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`,
+		`<h2 id="waiting-title" class="sr-only">Needs you</h2>`)
+	needs := between(page, `id="waiting-title"`, `<div id="junction"`)
 	shown, folded, _ := strings.Cut(needs, `<summary>2 more need you</summary>`)
 	if folded == "" {
 		t.Fatalf("the rest isn't folded as \"2 more need you\":\n%s", needs)
 	}
-	if n := strings.Count(shown, `<li class="ui-row"`); n != 3 {
+	if n := strings.Count(shown, `<li class="today-need"`); n != 3 {
 		t.Errorf("Today shows %d items before the fold, want 3:\n%s", n, shown)
 	}
 	if n := strings.Count(folded, `<li class="ui-row"`); n != 2 {
@@ -121,7 +120,7 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 		t.Errorf("Needs you has %d filled buttons, want the first item's only", n)
 	}
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
-	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="5 things need you: open the list">5 need you</a>`)
+	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`)
 }
 
 // Nothing waiting: the answer says so, the pill hides and Needs you says so
@@ -130,10 +129,10 @@ func TestTodayNothingNeedsYou(t *testing.T) {
 	t.Parallel()
 	srv, c := todayNeedsSite(t, 0)
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
-	if strings.Contains(page, "need you</h1>") || strings.Contains(page, "needs you</h1>") || !strings.Contains(page, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`) {
+	if strings.Contains(page, "things need you</h1>") || strings.Contains(page, "1 thing needs you</h1>") || !strings.Contains(page, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`) {
 		t.Errorf("nothing waits, yet the answer or the pill counts something:\n%s", page)
 	}
-	wantAll(t, page, "Nothing needs you right now.")
+	wantAll(t, page, "What needs you next shows up here.")
 	if strings.Contains(page, "more need you</summary>") {
 		t.Error("a fold with nothing in it")
 	}
@@ -198,4 +197,62 @@ func TestTodayFirstPaintWaitsOnNoRepoList(t *testing.T) {
 	wantAll(t, page, `1 needs you</a>`)
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
 	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill"`)
+}
+
+// Of the items Today shows, the first is open with its reason and buttons;
+// the others are a title each, and their Show is part of the fold: it opens
+// the item and posts nothing.
+func TestTodayFirstNeedIsOpen(t *testing.T) {
+	t.Parallel()
+	srv, c := todayNeedsSite(t, 3)
+	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
+	items := strings.Split(live, `<li class="today-need"`)[1:]
+	if len(items) != 3 {
+		t.Fatalf("%d items, want 3:\n%s", len(items), live)
+	}
+	for i, it := range items {
+		head, _, ok := strings.Cut(it, "</summary>")
+		if !ok || !strings.Contains(head, `<details class="fold" name="needs"`) || !strings.Contains(head, `<h3 class="ui-row-title">`) || !strings.Contains(head, "Looser: change ") {
+			t.Fatalf("item %d has no fold with its title:\n%s", i+1, it)
+		}
+		if open := strings.Contains(head, " open>"); open != (i == 0) {
+			t.Errorf("item %d is open: %v", i+1, open)
+		}
+		if strings.Contains(head, "<form") || strings.Contains(head, "<button") || strings.Contains(head, "<a ") {
+			t.Errorf("item %d can act while it is closed:\n%s", i+1, head)
+		}
+	}
+}
+
+// A press that went wrong says so on its own item, so that one is open.
+func TestTodayNeedWithANoteIsOpen(t *testing.T) {
+	t.Parallel()
+	n := todayNeeds{Shown: []uiRow{{Title: "a"}, {Title: "b", Note: &uiNotice{Text: "Couldn't save"}}, {Title: "c"}}}
+	for i, it := range n.Items() {
+		if it.Open != (i == 1) {
+			t.Errorf("item %d open: %v", i+1, it.Open)
+		}
+	}
+	if len((todayNeeds{}).Items()) != 0 {
+		t.Error("items from nothing")
+	}
+}
+
+// Whatever state Today is in, the page has one h1.
+func TestTodayHasOneHeading(t *testing.T) {
+	t.Parallel()
+	app, srv := boardServer(t)
+	clear, needs := overviewStatus(overviewIn{Repo: "acme/app"}), needsYouCard(1, "")
+	red := overviewStatus(overviewIn{Repo: "acme/app", Over: overview{MainRed: &overviewMainRed{}}})
+	for name, d := range map[string]liveData{
+		"nothing needs you": {Top: &clear}, "needs you": {Top: &needs, Over: overview{ForYou: []overviewPull{{Number: 1}}}}, "main red": {Top: &red},
+		"no agent": {Top: &clear, Connect: true}, "not read": {Err: "Couldn't read"}, "host limit": {Limited: true, Limit: "used up"}, "older": {Top: &clear, Older: true},
+	} {
+		d.Repo = "acme/app"
+		seedLive(app, "acme/app", true, time.Now(), d, false)
+		_, page := get(t, noFollow(), srv.URL+"/r/acme/app/today")
+		if n := strings.Count(page, "<h1"); n != 1 {
+			t.Errorf("%s: %d h1, want 1", name, n)
+		}
+	}
 }

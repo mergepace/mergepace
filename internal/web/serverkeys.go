@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -427,11 +428,46 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, repo string)
 	return k, true, false, nil
 }
 
+// sourceElsewhere is the reader of a repository that isn't on the main host, nil
+// for one that is.
+func sourceElsewhere(rt *route.Router, repo string) route.Source {
+	if rt == nil || rt.SourceOf == nil {
+		return nil
+	}
+	return rt.SourceOf(repo)
+}
+
+// repoIdent is a reader that knows its repository's code host and stable ID
+// without asking the host (hostsource.Repo).
+type repoIdent interface {
+	Ident(ctx context.Context) (host, id string, err error)
+}
+
+// identElsewhere is the code host and ID of a repository that isn't on the
+// main host (Router.SourceOf); elsewhere is false for one that is. Both are ""
+// when they can't be read: the main host is never asked in its place, as it
+// can have another repository by that name.
+func identElsewhere(ctx context.Context, rt *route.Router, repo string) (host, id string, elsewhere bool) {
+	src := sourceElsewhere(rt, repo)
+	if src == nil {
+		return "", "", false
+	}
+	if r, ok := src.(repoIdent); ok {
+		if h, i, err := r.Ident(ctx); err == nil && h != "" && i != "" {
+			return h, i, true
+		}
+	}
+	return "", "", true
+}
+
 // CurrentRepoID is repo's current code host and ID, read from the code host
 // (kept for a few minutes); both "" when they can't be read (deleted, the
 // app not installed, or the code host unreachable). Without RepoIDs, both
 // are "".
 func (s *Server) CurrentRepoID(ctx context.Context, repo string) (host, id string) {
+	if h, i, elsewhere := identElsewhere(ctx, s.Router, repo); elsewhere {
+		return h, i
+	}
 	if s.RepoIDs == nil || s.GitHub == nil {
 		return "", ""
 	}

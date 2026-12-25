@@ -26,6 +26,9 @@ type withInstructions struct {
 	Instructions string `json:"instructions,omitempty"`
 	// TaskText is the task's own text in a marked block (assignedTaskText).
 	TaskText string `json:"task_text,omitempty"`
+	// TaskFields are the task's fields, for a worker that builds its own
+	// block (mergepace work): outside text, like TaskText.
+	TaskFields *prompts.TaskFields `json:"task_fields,omitempty"`
 	// Branch is the branch to work on, when a task is assigned
 	// (suggestedBranch).
 	Branch string `json:"branch,omitempty"`
@@ -53,10 +56,41 @@ func assignedTaskText(res route.Result) string {
 		return ""
 	}
 	t := res.Task
-	if t.Title == "" && t.URL == "" && t.Body == "" && t.DoneWhen == "" {
+	if t.Title == "" && t.URL == "" && t.Body == "" && t.DoneWhen == "" && t.CheckText == "" {
 		return ""
 	}
-	return prompts.TaskText(t.SourceName, t.Title, t.URL, nil, t.Body, t.DoneWhen)
+	f, doneWhen := assignedTaskFields(t), ""
+	if len(f.DoneWhen) == 0 {
+		doneWhen = t.DoneWhen // the source's own, when its text has no list
+	}
+	return prompts.TaskTextFields(t.SourceName, t.Title, t.URL, nil, "", doneWhen, f)
+}
+
+// assignedFieldsOf is the fields of the task res hands out, for a worker:
+// nil when res hands out no task text (assignedTaskText).
+func assignedFieldsOf(res route.Result) *prompts.TaskFields {
+	if assignedTaskText(res) == "" {
+		return nil
+	}
+	f := assignedTaskFields(res.Task)
+	if d := strings.TrimSpace(res.Task.DoneWhen); len(f.DoneWhen) == 0 && d != "" {
+		f.DoneWhen = []string{d}
+	}
+	return &f
+}
+
+// assignedTaskFields is every field of the task t, read from its text as
+// the one task format (route.Task.Form): what, done when, how to check, not
+// in this task and design, with the lines a repository asks for.
+func assignedTaskFields(t *route.Task) prompts.TaskFields {
+	f := t.Form()
+	extra := f.Extra[:0:0]
+	for _, e := range f.Extra {
+		if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(e)), "repository:") {
+			extra = append(extra, e)
+		}
+	}
+	return prompts.TaskFields{What: f.What, DoneWhen: f.DoneWhen, HowToCheck: f.HowToCheck, NotInTask: f.NotInTask, Design: f.Design, Unplaced: f.Unplaced, Extra: extra}
 }
 
 // briefOf is the brief of the task res hands out (taskbrief), made from the
@@ -177,7 +211,7 @@ func (s *Server) apiNext(w http.ResponseWriter, r *http.Request) {
 	s.noteTaskHeld(req.Repo, res)
 	s.noteTaskAsked(req.Repo, req.Agent, askedVia(res, "next_task"))
 	s.noteStartEmpty(r.Context(), req.Repo, req.Agent, res)
-	writeJSON(w, http.StatusOK, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
+	writeJSON(w, http.StatusOK, handout(s, r.Context(), req.Repo, res, req.RulesVersion))
 }
 
 // askedVia is res as its task_asked records it: a wait for the usage
@@ -201,6 +235,32 @@ func (s *Server) noteClaimAsked(repo, agent string, res route.Result) {
 	}
 }
 
+// noPathsRule is the refusal of a claim that sends no paths for a task
+// whose files Mergepace doesn't know.
+const noPathsRule = `Send "paths": the task isn't on this repository's list, or its Paths line is empty, so Mergepace can't tell which files it needs.`
+
+// claimPaths is the files a claim_task of task covers: the ones sent, or,
+// when none were sent, the Paths of the task on the repository's list as it
+// is now (never anything the caller sent). msg is the refusal (a sentence
+// that says why) and paths is nil then.
+func (s *Server) claimPaths(repo, task string, sent []string) (paths []string, msg string) {
+	if len(sent) == 0 {
+		if s.Router != nil {
+			if listed, ok := s.Router.TaskPaths(repo, settings.TaskRef(task)); ok {
+				sent = listed
+			}
+		}
+		if len(sent) == 0 {
+			return nil, noPathsRule
+		}
+	}
+	paths, ok := route.ClaimPaths(sent)
+	if !ok {
+		return nil, route.PathRule
+	}
+	return paths, ""
+}
+
 func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 	if !roleAllows(w, r, agenttoken.RoleBuilder) {
 		return
@@ -213,16 +273,18 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, route.PlainTextRule)
 		return
 	}
-	if req.Task == "" || len(req.Task) > 200 || len(req.Paths) == 0 || len(req.Paths) > 200 {
-		writeErr(w, http.StatusUnprocessableEntity, `Send a "task" name (plain text) and 1 to 200 "paths".`)
-		return
-	}
-	paths, ok := route.ClaimPaths(req.Paths)
-	if !ok {
-		writeErr(w, http.StatusUnprocessableEntity, route.PathRule)
+	if req.Task == "" || len(req.Task) > 200 || len(req.Paths) > 200 {
+		writeErr(w, http.StatusUnprocessableEntity, `Send a "task" name (plain text) and at most 200 "paths".`)
 		return
 	}
 	if !inScope(w, r, req.Repo) || !apiAgentOwner(w, r, req.Agent) || !s.roleOK(w, r, req.Repo, req.Agent, useTake) {
+		return
+	}
+	// After the access checks: what the list holds is told only to a key
+	// that may use this repository.
+	paths, msg := s.claimPaths(req.Repo, req.Task, req.Paths)
+	if msg != "" {
+		writeErr(w, http.StatusUnprocessableEntity, msg)
 		return
 	}
 	if !s.handoutOK(w, r, req.Repo) {
@@ -260,7 +322,7 @@ func (s *Server) apiClaim(w http.ResponseWriter, r *http.Request) {
 	if res.Status == route.Conflict {
 		code = http.StatusConflict
 	}
-	writeJSON(w, code, withInstructions{res, s.handoutInstructions(req.Repo, res), assignedTaskText(res), s.handoutBranch(req.Repo, res), s.instructionsFrom(req.Repo, res), s.briefOf(req.Repo, res), s.assignedRules(r.Context(), req.Repo, res, req.RulesVersion)})
+	writeJSON(w, code, handout(s, r.Context(), req.Repo, res, req.RulesVersion))
 }
 
 func (s *Server) apiRenew(w http.ResponseWriter, r *http.Request) {
@@ -593,4 +655,10 @@ func (s *Server) apiStatus(w http.ResponseWriter, r *http.Request) {
 type apiLease struct {
 	lease.Lease
 	ID string `json:"id,omitempty"` // shadows Lease.ID
+}
+
+// handout is res with everything an agent is told along with a handed-out
+// task: shared by next_task and claim_task.
+func handout(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
+	return withInstructions{res, s.handoutInstructions(repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), s.assignedRules(ctx, repo, res, rulesVersion)}
 }

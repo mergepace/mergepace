@@ -193,20 +193,15 @@ func preferTier(tasks []Task, max string) []Task {
 	if max == "" || len(tasks) < 2 {
 		return tasks
 	}
-	out := slices.Clone(tasks)
 	key := func(t Task) int {
 		if tierAbove(t.Tier, max) {
 			return 1 << 8
 		}
 		return tierRank(max) - tierRank(t.Tier)
 	}
-	for i := 0; i < len(out); {
-		j := i + 1
-		for j < len(out) && sameGroup(out[i], out[j]) {
-			j++
-		}
-		slices.SortStableFunc(out[i:j], func(a, b Task) int { return cmp.Compare(key(a), key(b)) })
-		i = j
-	}
-	return out
+	return eachGroup(tasks, func(group []Task) []Task {
+		group = slices.Clone(group)
+		slices.SortStableFunc(group, func(a, b Task) int { return cmp.Compare(key(a), key(b)) })
+		return group
+	})
 }

@@ -40,6 +40,12 @@ const (
 	Repo    Kind = "repo"
 )
 
+// Shared is the kind of a workspace's shared budget (#805). It is no level
+// of a chain: it shows only where usage budgets are listed, in the budgets
+// in force and among the values an organization's lock of usage budgets
+// stops (LevelsBelow), as a project's budget did before.
+const Shared Kind = "shared"
+
 // Ref names a level: its kind, its key and the name people see.
 //
 // The key is built from the code host's stable IDs, never from names, which
@@ -686,7 +692,7 @@ var defs = append([]Def{
 		ok:      func(v any) bool { return config.BranchTypesError(v.(map[string]string)) == nil },
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
-}, append(usageDefs, append(rulesDefs, append(recoveryDefs, appErrorsDefs...)...)...)...)
+}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, plannerTasksDefs...)...)...)...)...)
 
 // trainLevels are merge.train's values, the strictest first.
 var trainLevels = []string{config.TrainOff, config.TrainAuto}

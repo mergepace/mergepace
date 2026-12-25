@@ -136,3 +136,64 @@ func TestSettingsPlanOffersEachPlan(t *testing.T) {
 		t.Fatalf("free ui row %+v; want one button, the first plan, and the rest folded under Other plans", ui[0])
 	}
 }
+
+// workspacePlans is a plan store whose accounts share one workspace's
+// plan: each account's standing is given.
+type workspacePlans struct {
+	PlansStore
+	by map[string]plans.Standing
+}
+
+func (w workspacePlans) PlanOf(_ context.Context, org string) (plans.Plan, bool, error) {
+	s := w.by[org]
+	return s.Plan, s.Has, nil
+}
+
+func (w workspacePlans) PlanStanding(_ context.Context, org string) (plans.Standing, error) {
+	return w.by[org], nil
+}
+
+// oneWorkspace is acme, beta and gamma in one workspace using acme's paid
+// Pro: beta has no plan of its own, gamma pays for Team too.
+func oneWorkspace() workspacePlans {
+	pro := plans.Plan{Name: "Pro", MergesPerMonth: 50, Paid: true}
+	team := plans.Plan{Name: "Team", Paid: true}
+	return workspacePlans{by: map[string]plans.Standing{
+		"acme":  {Plan: pro, Has: true, From: "acme", Own: pro, OwnHas: true, AlsoPaid: []string{"gamma"}},
+		"beta":  {Plan: pro, Has: true, From: "acme"},
+		"gamma": {Plan: pro, Has: true, From: "acme", Own: team, OwnHas: true, AlsoPaid: []string{"gamma"}},
+	}}
+}
+
+// One plan per workspace (#804): every account's row shows the plan in
+// use; one paid through another account has no button (a checkout would
+// pay twice); when two accounts pay, both rows say so and which one to
+// cancel.
+func TestSettingsPlanWorkspace(t *testing.T) {
+	t.Parallel()
+	s := planRowsServer(nil, "")
+	s.Plans.Store = oneWorkspace()
+	rows := s.planRowsFor(context.Background(), []string{"acme/app", "beta/web", "gamma/api"})
+	if len(rows) != 3 {
+		t.Fatalf("rows %+v; want acme, beta and gamma", rows)
+	}
+	for _, r := range rows {
+		if !strings.Contains(r.Text, "41 of 50") || !strings.Contains(r.Text, "on Pro") {
+			t.Errorf("%s: %q; want the workspace's Pro and count", r.Org, r.Text)
+		}
+	}
+	acme, beta, gamma := rows[0], rows[1], rows[2]
+	if acme.Button != "Manage plan" || acme.Note == nil || !strings.Contains(acme.Note.Text, "gamma also pays") {
+		t.Errorf("acme %+v; want Manage plan and that gamma pays too", acme)
+	}
+	if beta.Link != "" || len(beta.Choices) != 0 || beta.Note != nil || !strings.Contains(beta.Text, "Paid through acme") {
+		t.Errorf("beta %+v; want no button, paid through acme", beta)
+	}
+	if gamma.Button != "Manage plan" || gamma.Link != "/plans/upgrade?repo=gamma%2Fapi" || gamma.Note == nil ||
+		!strings.Contains(gamma.Note.Text, "uses acme's Pro") || !strings.Contains(gamma.Note.Text, "Cancel it") {
+		t.Errorf("gamma %+v; want Manage plan and to cancel its own plan", gamma)
+	}
+	if ui := planUIRows(rows); ui[2].Note == nil {
+		t.Error("the paying-twice notice isn't drawn")
+	}
+}

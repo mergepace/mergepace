@@ -268,3 +268,12 @@ func TestFormKindOf(t *testing.T) {
 		}
 	}
 }
+
+// The page that shows a new agent's secret once takes the Team address in
+// the bar, so a reload asks for Team with a get, not for the post again.
+func TestMadeSecretPageReloadsToTeam(t *testing.T) {
+	t.Parallel()
+	srv, _, _, c, _, _ := webhookSite(t)
+	_, _, b := postAgentsForm(t, c, srv.URL, "/r/acme/app/agents/launcher-new", "", url.Values{"kind": {"hook"}, "url": {"https://agents.example.com/start"}})
+	has(t, b, `id="made-secret"`, `data-replace-url="/r/acme/app/team"`)
+}

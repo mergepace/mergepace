@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 )
 
@@ -27,9 +27,9 @@ import (
 // When the check isn't running, nothing else refreshes the decision, so it
 // is used while younger than dispatchFreshFor and then made again here, for
 // at most dispatchDecides pull requests per run.
-func (s *Server) prDecision(ctx context.Context, repo string, p github.PullRequest, decides *int) (mergeAnswer, bool) {
+func (s *Server) prDecision(ctx context.Context, repo string, p codehost.Change, decides *int) (mergeAnswer, bool) {
 	ans, at, ok := s.keptDecision(repo, p.Number)
-	ok = ok && ans.Head == p.Head.SHA
+	ok = ok && ans.Head == p.HeadSHA
 	if s.checksOn() && !s.checkOff(repo) {
 		if s.checkWaiting(repo, p.Number) {
 			return mergeAnswer{}, false
@@ -60,7 +60,7 @@ func (s *Server) prDecision(ctx context.Context, repo string, p github.PullReque
 		return mergeAnswer{}, false
 	}
 	s.keepAnswer(ans)
-	return ans, ans.Head == p.Head.SHA
+	return ans, ans.Head == p.HeadSHA
 }
 
 // maxStartsRead is the most starts the store's RecentStarts answers with.
@@ -69,11 +69,11 @@ const maxStartsRead = launcher.MaxStartsRead
 // failingTask is prTask read once per head: for a pull request whose CI
 // failed or that has a merge conflict, or one waiting for a review while
 // claims exist.
-func (s *Server) failingTask(ctx context.Context, repo, owner, name string, p github.PullRequest) (string, error) {
+func (s *Server) failingTask(ctx context.Context, repo, owner, name string, p codehost.Change) (string, error) {
 	key := checkKey(repo, p.Number)
 	q := s.queue()
 	q.mu.Lock()
-	if t, ok := q.dispatch.tasks.get(key); ok && t.head == p.Head.SHA {
+	if t, ok := q.dispatch.tasks.get(key); ok && t.head == p.HeadSHA {
 		q.mu.Unlock()
 		return t.task, nil
 	}
@@ -83,11 +83,11 @@ func (s *Server) failingTask(ctx context.Context, repo, owner, name string, p gi
 		return "", err
 	}
 	q.mu.Lock()
-	q.dispatch.tasks.put(key, taskSeen{head: p.Head.SHA, task: task})
+	q.dispatch.tasks.put(key, taskSeen{head: p.HeadSHA, task: task})
 	// The same read says whether the head changes no files (#1135): kept, so
 	// noChangesPRs doesn't read the pull request again.
 	if d != nil {
-		q.dispatch.empty.put(key, emptySeen{head: p.Head.SHA, empty: emptyRead(*d, p.Head.SHA)})
+		q.dispatch.empty.put(key, emptySeen{head: p.HeadSHA, empty: emptyRead(*d, p.HeadSHA)})
 	}
 	q.mu.Unlock()
 	return task, nil
@@ -99,10 +99,10 @@ func (s *Server) failingTask(ctx context.Context, repo, owner, name string, p gi
 // It reads each head once (cached): only while read is true, else only what
 // was kept. A count that can't be read, or an answer that isn't for this
 // head, leaves the pull request out, so a builder starts as before.
-func (s *Server) noChangesPRs(ctx context.Context, repo, owner, name string, f dispatch.RepoFacts, open []github.PullRequest, read bool) map[int]bool {
+func (s *Server) noChangesPRs(ctx context.Context, repo, owner, name string, f dispatch.RepoFacts, open []codehost.Change, read bool) map[int]bool {
 	heads := map[int]string{}
 	for _, p := range open {
-		heads[p.Number] = p.Head.SHA
+		heads[p.Number] = p.HeadSHA
 	}
 	prs := map[int]string{}
 	for _, c := range f.CIFailing {
@@ -115,7 +115,7 @@ func (s *Server) noChangesPRs(ctx context.Context, repo, owner, name string, f d
 			prs[c.PR] = heads[c.PR]
 		}
 	}
-	getter, _ := s.Router.Src.(pullGetter)
+	getter, _ := s.Router.SrcOf(repo).(pullGetter)
 	var out map[int]bool
 	for pr, head := range prs {
 		if head == "" {
@@ -157,7 +157,7 @@ func (s *Server) noChangesPRs(ctx context.Context, repo, owner, name string, f d
 // forgetSeen drops cached review reads of repo's pull requests that are no
 // longer open. (The bounded empty and follow-up marks aren't walked: they
 // age out per organization.)
-func (s *Server) forgetSeen(repo string, open []github.PullRequest) {
+func (s *Server) forgetSeen(repo string, open []codehost.Change) {
 	keep := map[string]bool{}
 	for _, p := range open {
 		keep[checkKey(repo, p.Number)] = true
@@ -207,7 +207,7 @@ func (s *Server) lastMerge(ctx context.Context, repo string) (time.Time, error) 
 		return m.last, nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	recent, err := s.Router.Src.ChangesActiveSince(ctx, owner, name, now.Add(-7*24*time.Hour))
+	recent, err := s.Router.SrcOf(repo).ChangesActiveSince(ctx, owner, name, now.Add(-7*24*time.Hour))
 	if err != nil {
 		return time.Time{}, err
 	}

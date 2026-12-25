@@ -50,7 +50,9 @@ folded away. It shows, in this order:
     task** when a suggestion has one, else to **Flaky tests**.
   - **What each agent did**: one bar per agent that writes code, the most
     pull requests merged first (reviewers are in the **Agents** table). Agents
-    that merged nothing share one line.
+    that merged nothing share one line. The rows add up to the number at
+    the top: **Agent not known** is the pull requests no agent took a task
+    for.
 - **For engineers**: one fold with the detail below: the flow, **Numbers**
   and every part listed under "The parts under **More**".
 - **Flow**: the steps a pull request from an agent goes through, in order
@@ -167,6 +169,24 @@ folded away. It shows, in this order:
     number of breaks. Opens **Tests on main**.
   - **Biggest wait**: where waiting went most, in a sentence. Opens the
     suggestion at the top.
+- **More lines**, one line each under the numbers, with **Why** for how it
+  is counted:
+  - **Undone within 7 days**: merged pull requests from agents that a revert
+    undid within 7 days (Mergepace's own reverts, and merged pull requests
+    that revert one). A bad merge that got past tests and review.
+  - **Needed a person**: the share of merged pull requests from agents that
+    waited for people to approve, or had a commit or review from someone
+    who isn't an agent.
+  - **Agents busy**: how many agents were working on average, against
+    **Most agents at once**, with the free tasks left at the end. Low use
+    with free tasks left points to launchers; high use with none left points
+    to the planner.
+  - **Test minutes per merged**: the minutes the tests ran (stopped runs
+    included) divided by pull requests merged. Shown only where test minutes
+    are known.
+  - **Tokens per merged**, by size of task. A number shows only when at
+    least 70% of the period's runs reported usage; otherwise the line says
+    how many runs report and offers the setup button.
 - **Where the time went** has, above its table, **Ready to merged** (from
   the task's start) beside **Open to merged** (from when the pull request
   opened), so you can tell waiting before the pull request from waiting
@@ -202,6 +222,12 @@ folded away. It shows, in this order:
   request, passed on a re-run, or Mergepace reverted the merge), and the
   red time of each day. It comes from what Mergepace already saved, so it
   shows at once. Each day runs midnight to midnight UTC.
+  **Errors from your app** shows only when an error task was fixed, came
+  back or waited for another's fix in the period: how many errors were
+  fixed and stayed quiet, the usual time from first seen to fixed, how
+  many came back after a fix, and how often a task that waited for
+  another's fix saw its own error stay quiet. It comes from what Mergepace
+  saved, so it shows at once.
 - **Download**: **Download (JSON)** gives the same numbers as a file, for
   the period you picked. While the numbers or the changed files are still
   being read, the page says so ("30 days: reading from GitHub · About a
@@ -331,6 +357,22 @@ script.
 
 Next: [Troubleshooting](../troubleshooting.md), or back to
 [Concepts](../concepts.md).
+
+## New tasks
+
+**New tasks** says how many of the tasks that were first listed as ready in
+the period passed Mergepace's task check on the first try, for example "3 of 5
+new tasks passed the check on the first try (the 7 days before: 1 of 2 new
+tasks)."
+
+- With 20 or more new tasks it also shows a percentage. With fewer it shows
+  the count only, since a percentage of a few tasks says little.
+- A task the check couldn't run for yet (for example, Mergepace had no list of
+  the repository's files), and a task listed before Mergepace saved this
+  result, aren't counted.
+- It counts from what Mergepace saved when each task was first listed. It
+  asks the code host nothing, so it shows at once.
+- The card is left out until a new task has a saved result.
 
 ## How All repositories is grouped
 

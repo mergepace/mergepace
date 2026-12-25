@@ -137,6 +137,9 @@ func TestNothingFromOutsideGetsOut(t *testing.T) {
 	if len(ps) != 1 {
 		t.Fatalf("due = %+v", ps)
 	}
+	if !ps[0].Cut {
+		t.Error("the line doesn't say that something was cut out of it")
+	}
 	out := fmt.Sprintf("%+v", ps[0]) + ps[0].Title() + ps[0].Body("abc") + ps[0].AgainComment("abc") + togetherBody(ps, "abc")
 	for _, bad := range []string{"acme", "x.test", "0123456789abcdef"} {
 		if strings.Contains(out, bad) {

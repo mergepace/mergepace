@@ -95,6 +95,10 @@ type Input struct {
 	// predicate as its own merge). Anything not read is false.
 	MergesItself bool
 	Draft        bool
+	// ConflictsWith is the branch the head has a merge conflict with, ""
+	// for none: the code host merges it for nobody, and may start no tests
+	// on it (some hosts start none on a pull request that conflicts).
+	ConflictsWith string
 	// WaitsForCI: the rule waits for tests before it decides.
 	WaitsForCI bool
 	Tests      Tests
@@ -105,7 +109,7 @@ type Input struct {
 	SuiteWait      time.Duration
 	// FailedJob and FailedURL: the failed job, when one is known.
 	FailedJob, FailedURL string
-	// DidNotFinish: a test job was cancelled or timed out; nothing failed.
+	// DidNotFinish: a test job was cancelled, timed out or lost its runner; nothing failed.
 	DidNotFinish bool
 	// Brake: the title saved with a hold, "" when nothing holds it; Hold:
 	// that hold's words on the check.
@@ -151,6 +155,10 @@ func build(in Input) Check {
 		if in.MergesItself {
 			m.Next = "Nothing to do. Mergepace merges it."
 		}
+		if in.ConflictsWith != "" {
+			// The rules allow it, but the code host can't merge it.
+			m.Next = conflict(in).Next
+		}
 		if in.Held {
 			// The rules allow it, and the check says so, but neither
 			// Mergepace nor can_merge merges it while changes are asked.
@@ -161,6 +169,8 @@ func build(in Input) Check {
 		return waiting(message.Message{State: message.Waiting, What: "it's still a draft",
 			Why:  "The rules apply once it's ready for review.",
 			Next: "Whoever opened it marks it ready for review."})
+	case conflictHolds(in):
+		return waiting(conflict(in))
 	case never && in.WaitsForCI && in.Tests != TestsPassed && in.Tests != TestsUnknown:
 		return testsCheck(in)
 	case never:
@@ -178,6 +188,29 @@ func build(in Input) Check {
 	return waiting(Wait(in))
 }
 
+// conflictHolds says a merge conflict is what holds the head: it waits for
+// tests, which may never start on it, or for a reviewer agent, who would
+// review it again once the conflict is fixed. Tests that failed or were
+// stopped, a hold and a person's approval keep their own words.
+func conflictHolds(in Input) bool {
+	if in.ConflictsWith == "" {
+		return false
+	}
+	if in.Outcome.Kind == mergerule.Never {
+		return in.WaitsForCI && (in.Tests == TestsNone || in.Tests == TestsRunning)
+	}
+	return in.Outcome.Kind == mergerule.ReviewerAgent && !in.ChecksOnly && in.Brake == ""
+}
+
+// conflict is the check's words for a head that conflicts with its base
+// branch.
+func conflict(in Input) message.Message {
+	branch := message.Quote(in.ConflictsWith, 40)
+	return message.Message{State: message.Waiting, What: FitTitle(message.Waiting, "it conflicts with %s", strings.Trim(branch, "`")),
+		Why:  "It can't merge until its conflict with " + branch + " is fixed, and tests may not start before that.",
+		Next: "Whoever built it merges " + branch + " into its branch, fixes the conflict and pushes."}
+}
+
 func waiting(m message.Message) Check { return Check{Status: "in_progress", Message: m} }
 
 func failed(m message.Message) Check {
@@ -187,7 +220,7 @@ func failed(m message.Message) Check {
 // DidNotFinish is the check for tests where a job was cancelled or timed
 // out and nothing failed a test (#84).
 var DidNotFinish = message.Message{State: message.Blocked, What: "tests didn't finish",
-	Why:  "A test job was cancelled or timed out before it finished. Nothing failed.",
+	Why:  "A test job was cancelled, timed out or lost its runner before it finished. Nothing failed.",
 	Next: "Someone with write access runs the tests again once."}
 
 // testsCheck is the check for a rule that waits for tests that haven't
@@ -336,6 +369,9 @@ func Facts(in Input) []message.Fact {
 	}
 	if in.Held {
 		out = append(out, message.Fact{Mark: '!', Text: "Changes asked on the latest commit"})
+	}
+	if in.ConflictsWith != "" {
+		out = append(out, message.Fact{Mark: '!', Text: "Conflicts with " + message.Quote(in.ConflictsWith, 40)})
 	}
 	for _, r := range in.Checklist {
 		// The checklist only reminds (#6108): it never holds the merge.

@@ -1,14 +1,14 @@
 package web
 
 import (
-	"github.com/mergepace/mergepace/internal/approvals"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/lease"
-	"github.com/mergepace/mergepace/internal/match"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/mergepace/mergepace/internal/approvals"
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/lease"
 )
 
 // verdictComments is askingComments (asking), and the newest unedited
@@ -22,7 +22,7 @@ import (
 // need, and an outsider's (skipVerdict) is skipped without a lookup, as
 // commentAsking skips it. Each person is looked up once in all: the answer
 // for their asking comments stands for their approving ones.
-func verdictComments(comments []github.Comment, head string, own map[string]bool, writer func(string) (ok, checked bool)) (asking, approving []github.Comment) {
+func verdictComments(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) (asking, approving []codehost.Note) {
 	asked := map[string]bool{} // lowercased login → may write, as looked up once
 	mayWrite := func(login string) bool {
 		l := strings.ToLower(login)
@@ -37,10 +37,10 @@ func verdictComments(comments []github.Comment, head string, own map[string]bool
 	for _, late := range []bool{false, true} {
 		for i := len(comments) - 1; i >= 0; i-- { // newest first
 			c := comments[i]
-			if c.User.Login == "" || skipVerdict(c, own) != late || !c.UpdatedAt.Equal(c.CreatedAt) || !asksChanges(c.Body, head, false) {
+			if c.Login == "" || skipVerdict(c, own) != late || !c.Unedited || !asksChanges(c.Body, head, false) {
 				continue
 			}
-			if mayWrite(c.User.Login) {
+			if mayWrite(c.Login) {
 				asking = append(asking, c)
 			}
 		}
@@ -48,16 +48,16 @@ func verdictComments(comments []github.Comment, head string, own map[string]bool
 	approve := "Review on " + head + ": Approve"
 	for i := len(comments) - 1; i >= 0; i-- { // newest first
 		c := comments[i]
-		if c.User.Login == "" || skipVerdict(c, own) || !c.UpdatedAt.Equal(c.CreatedAt) ||
+		if c.Login == "" || skipVerdict(c, own) || !c.Unedited ||
 			asksChanges(c.Body, head, false) || !hasLine(c.Body, approve) {
 			continue
 		}
-		if mayWrite(c.User.Login) {
-			approving = []github.Comment{c}
+		if mayWrite(c.Login) {
+			approving = []codehost.Note{c}
 			break
 		}
 	}
-	sort.SliceStable(asking, func(i, j int) bool { return asking[i].CreatedAt.Before(asking[j].CreatedAt) })
+	sort.SliceStable(asking, func(i, j int) bool { return asking[i].At.Before(asking[j].At) })
 	return asking, approving
 }
 
@@ -106,8 +106,8 @@ func (s *Server) changesAskedFor() time.Duration {
 // changes on head (late) are still looked up, after the people's reviews:
 // the dispatcher holds the head for any asker who can write
 // (changeRequest), and a writer can show as an outsider (#524).
-func changesAsked(trustedAsks []github.Review, people []string, latest map[string]github.Review, late []github.Review, head string, own map[string]bool, writer func(string) (ok, checked bool), comments func() ([]github.Comment, bool)) (bool, time.Time) {
-	stands := func(r github.Review) bool {
+func changesAsked(trustedAsks []codehost.Review, people []string, latest map[string]codehost.Review, late []codehost.Review, head string, own map[string]bool, writer func(string) (ok, checked bool), comments func() ([]codehost.Note, bool)) (bool, time.Time) {
+	stands := func(r codehost.Review) bool {
 		cs, ok := comments()
 		return ok && !approvedLater(cs, r, head)
 	}
@@ -118,41 +118,41 @@ func changesAsked(trustedAsks []github.Review, people []string, latest map[strin
 		}
 	}
 	for _, r := range trustedAsks {
-		if (!asked || r.SubmittedAt.After(at)) && stands(r) {
-			found(r.SubmittedAt)
+		if (!asked || r.At.After(at)) && stands(r) {
+			found(r.At)
 		}
 	}
 	// The verdict comments come before the people's reviews: a comment
 	// asking that is newer than every review saves their lookups. Their
 	// write-access lookups take cap slots first, so near the cap a person's
 	// asking review may go unseen (best-effort, as above).
-	var lateComments []github.Comment
+	var lateComments []codehost.Note
 	if cs, ok := comments(); ok {
 		c, yes, late := commentAskingFirst(cs, head, own, writer)
 		if yes {
-			found(c.CreatedAt)
+			found(c.At)
 		}
 		lateComments = late
 	}
-	var reviews []github.Review
+	var reviews []codehost.Review
 	for _, l := range people {
-		if r := latest[l]; r.State == "CHANGES_REQUESTED" && r.CommitID == head {
+		if r := latest[l]; r.Verdict == codehost.RequestChanges && r.SHA == head {
 			reviews = append(reviews, r)
 		}
 	}
-	check := func(reviews []github.Review) {
-		reviews = append([]github.Review(nil), reviews...)
-		sort.SliceStable(reviews, func(i, j int) bool { return reviews[i].SubmittedAt.After(reviews[j].SubmittedAt) })
+	check := func(reviews []codehost.Review) {
+		reviews = append([]codehost.Review(nil), reviews...)
+		sort.SliceStable(reviews, func(i, j int) bool { return reviews[i].At.After(reviews[j].At) })
 		for _, r := range reviews {
-			if asked && !r.SubmittedAt.After(at) {
+			if asked && !r.At.After(at) {
 				break // newest first: no review left is newer than what is found
 			}
-			ok, checked := writer(r.User.Login)
+			ok, checked := writer(r.Login)
 			if !checked {
 				continue // the cap is reached or the lookup failed: others may already be known
 			}
 			if ok && stands(r) {
-				found(r.SubmittedAt)
+				found(r.At)
 			}
 		}
 	}
@@ -162,11 +162,11 @@ func changesAsked(trustedAsks []github.Review, people []string, latest map[strin
 	// (#2046): newest first, the first that a writer wrote asks, and none
 	// older than what is already found is looked up.
 	for _, c := range lateComments {
-		if asked && !c.CreatedAt.After(at) {
+		if asked && !c.At.After(at) {
 			break
 		}
-		if ok, checked := writer(c.User.Login); ok && checked {
-			found(c.CreatedAt)
+		if ok, checked := writer(c.Login); ok && checked {
+			found(c.At)
 			break
 		}
 	}
@@ -177,16 +177,16 @@ func changesAsked(trustedAsks []github.Review, people []string, latest map[strin
 // <head>: Approve" comment after r (an edited one proves nothing about its
 // author). A full list (commentsMax) may be missing the newest comments, so
 // it can't tell and says yes: the review then asks for nothing.
-func approvedLater(comments []github.Comment, r github.Review, head string) bool {
+func approvedLater(comments []codehost.Note, r codehost.Review, head string) bool {
 	if len(comments) >= commentsMax {
 		return true
 	}
 	approve := "Review on " + head + ": Approve"
 	for _, c := range comments { // every one: the list is capped, and its order isn't relied on
-		if !c.CreatedAt.After(r.SubmittedAt) {
+		if !c.At.After(r.At) {
 			continue
 		}
-		if strings.EqualFold(c.User.Login, r.User.Login) && c.UpdatedAt.Equal(c.CreatedAt) && hasLine(c.Body, approve) {
+		if strings.EqualFold(c.Login, r.Login) && c.Unedited && hasLine(c.Body, approve) {
 			return true
 		}
 	}
@@ -205,9 +205,9 @@ func approvedLater(comments []github.Comment, r github.Review, head string) bool
 // (commentsMax: the newest comments may be missing). comments are oldest
 // first. It also returns when that verdict was written (zero when it asks
 // for nothing).
-func commentAsksChanges(comments []github.Comment, head string, writer func(string) (ok, checked bool)) (bool, time.Time) {
+func commentAsksChanges(comments []codehost.Note, head string, writer func(string) (ok, checked bool)) (bool, time.Time) {
 	c, yes := commentAsking(comments, head, nil, writer)
-	return yes, c.CreatedAt
+	return yes, c.At
 }
 
 // commentAsking is commentAsksChanges, giving the comment that asks (the
@@ -220,21 +220,21 @@ func commentAsksChanges(comments []github.Comment, head string, writer func(stri
 // newest writer's verdict is looked up after everyone else's, newest
 // first (#2046). A lookup it can't make there still asks for nothing (and
 // the caller's writer marks the reading unsure, so the hold stays).
-func commentAsking(comments []github.Comment, head string, own map[string]bool, writer func(string) (ok, checked bool)) (github.Comment, bool) {
+func commentAsking(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) (codehost.Note, bool) {
 	c, yes, late := commentAskingFirst(comments, head, own, writer)
 	if yes {
 		return c, true
 	}
 	for _, c := range late {
-		ok, checked := writer(c.User.Login)
+		ok, checked := writer(c.Login)
 		if !checked {
-			return github.Comment{}, false
+			return codehost.Note{}, false
 		}
 		if ok {
 			return c, true
 		}
 	}
-	return github.Comment{}, false
+	return codehost.Note{}, false
 }
 
 // commentAskingFirst is commentAsking without the outsiders' lookups: the
@@ -242,36 +242,36 @@ func commentAsking(comments []github.Comment, head string, own map[string]bool, 
 // late, the outsiders' unedited requests for changes newer than the
 // newest writer's verdict, newest first, still to look up (none when a
 // lookup couldn't be made: then it can't tell, and asks for nothing).
-func commentAskingFirst(comments []github.Comment, head string, own map[string]bool, writer func(string) (ok, checked bool)) (c github.Comment, yes bool, late []github.Comment) {
+func commentAskingFirst(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) (c codehost.Note, yes bool, late []codehost.Note) {
 	if len(comments) >= commentsMax {
-		return github.Comment{}, false, nil
+		return codehost.Note{}, false, nil
 	}
 	approve := "Review on " + head + ": Approve"
 	for i := len(comments) - 1; i >= 0; i-- { // newest first
 		c := comments[i]
-		asks := asksChanges(c.Body, head, !c.UpdatedAt.Equal(c.CreatedAt))
-		if c.User.Login == "" || (!asks && !hasLine(c.Body, approve)) {
+		asks := asksChanges(c.Body, head, !c.Unedited)
+		if c.Login == "" || (!asks && !hasLine(c.Body, approve)) {
 			continue
 		}
 		if skipVerdict(c, own) {
-			if asks && c.UpdatedAt.Equal(c.CreatedAt) {
+			if asks && c.Unedited {
 				late = append(late, c)
 			}
 			continue // no lookup now: an approval never, a request last
 		}
-		ok, checked := writer(c.User.Login)
+		ok, checked := writer(c.Login)
 		if !checked {
-			return github.Comment{}, false, nil
+			return codehost.Note{}, false, nil
 		}
 		if !ok {
 			continue
 		}
-		if asks && c.UpdatedAt.Equal(c.CreatedAt) {
+		if asks && c.Unedited {
 			return c, true, nil
 		}
 		break // the newest writer's verdict asks for nothing: only newer requests can still ask
 	}
-	return github.Comment{}, false, late
+	return codehost.Note{}, false, late
 }
 
 // reviewerTally counts reviewer approvals one per identity. A GitHub
@@ -573,10 +573,9 @@ func (s *tallySession) label() string {
 const maxReviewerChecks = 10
 
 // Reviewers and verdicts are looked up (#1651) in the order of their
-// author association (match.StandingOf, the one reading the dispatcher and
-// the task source share): the listed ones first, then contributors, then
-// an empty or unknown association (all still looked up); outsiders
-// (outsider) last, and only when they ask for changes.
+// standing (codehost.Standing, as the dispatcher reads it): the listed ones
+// first, then contributors, then those the host says nothing about (all
+// still looked up); outsiders last, and only when they ask for changes.
 //
 // CONTRIBUTOR is looked up: GitHub shows a member whose organization
 // membership is private as a contributor to tokens that can't see private
@@ -594,15 +593,9 @@ const maxReviewerChecks = 10
 // skipped without a lookup; their "Request changes" is looked up after
 // everyone else's (#2046), as the dispatcher does, so neither drops the
 // changes-asked hold (#881) a writer shown as an outsider asked for.
-func skipVerdict(c github.Comment, own map[string]bool) bool {
-	return outsider(c.AuthorAssociation) && !own[strings.ToLower(c.User.Login)]
+func skipVerdict(c codehost.Note, own map[string]bool) bool {
+	return c.Standing == codehost.StandingOutsider && !own[strings.ToLower(c.Login)]
 }
-
-// outsider says whether an author_association means no write access to the
-// repository: such reviews and verdict comments are skipped without a
-// permission lookup, so they never use up maxReviewerChecks. Nobody is
-// counted without a lookup, so this never loosens a decision.
-func outsider(a string) bool { return match.StandingOf(a) == match.Outsider }
 
 // hasLine reports whether body has line on a line of its own (bold or code
 // marks around it are fine), outside code blocks and HTML comments.

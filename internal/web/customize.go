@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/safe"
 )
@@ -304,11 +304,11 @@ func (s *Server) lineCounts(ctx context.Context, repo string, p mergerule.Policy
 	if err != nil {
 		return counts
 	}
-	slices.SortFunc(open, func(a, b github.PullRequest) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	slices.SortFunc(open, func(a, b codehost.Change) int { return b.Created.Compare(a.Created) })
 	if len(open) > rulesPRsShown {
 		open, v.CountMore = open[:rulesPRsShown], true
 	}
-	facts, _ := s.openFacts(ctx, repo, open, asksOpenedBy(p))
+	facts, _ := s.openFacts(ctx, repo, open)
 	for i := range open {
 		h, ok := facts[i]
 		if !ok || h.cut {
@@ -574,7 +574,7 @@ func (v *customizeView) LooserUI() *uiLooser {
 	}
 	use := uiFormAction("Use it", "customize-form", "action", "save")
 	use.Primary = true
-	return uiLooserAsk("customize-looser", use, uiFormAction("Cancel", "customize-form", "action", "preview"), v.Looser...)
+	return uiLooserAsk("customize-looser", use, uiFormAction("Cancel", "customize-form", "action", "cancel"), v.Looser...)
 }
 
 // ChangeNotes are the "Before you save" lines as notices: a looser one is

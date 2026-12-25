@@ -72,7 +72,7 @@ func (s *Server) readUpToDate(ctx context.Context, repo string) (required, known
 	if s.Router == nil {
 		return false, false, errors.New("no code host")
 	}
-	rd, ok := s.Router.Src.(route.UpToDateReader)
+	rd, ok := s.Router.SrcOf(repo).(route.UpToDateReader)
 	if !ok {
 		return false, false, errors.New("this code host can't tell")
 	}

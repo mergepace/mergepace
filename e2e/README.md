@@ -9,6 +9,8 @@ dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 - on a phone, 44 px targets (links inside a sentence are exempt) and the
   repository tabs as a bar at the bottom;
 - no text runs out of its box, under the button or card beside it;
+- no words cover other words, in the page or in the app bar, which is filled
+  with long names and a full pill first;
 - a visible focus ring on the first Tab stops;
 - an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
   with no serious or critical findings.
@@ -25,6 +27,17 @@ opens Today signed in, at 390 and 1280 px, and checks that a refresh keeps
 the folds, the focus and the scroll position, that a press counts when a
 refresh lands in the middle of it, and that what a press did, or why it
 failed, is on screen and stays there.
+
+`answers.mjs` (`TestAnswersOnScreenBrowser`, `internal/web/answers_browser_test.go`)
+presses buttons that answer with a whole page and checks that what the page
+asks is on screen and has the focus; that a level picked on Rules or the first
+run is asked about there; that an edit on Customize moves neither
+the page nor the focus, however long its answer takes; that − on Team changes
+the number beside it and moves nothing else; that Team's hours are on the
+browser's own clock, with their form under the picture and their bars on one
+scale; that Add a task starts in the title, or in the box that was refused;
+that Turn on asks, answers and is undone on Today; that a task card's menu
+isn't cut off; and that Customize's Save stays above a phone's tabs.
 
 `press.mjs` (`TestPressEverythingBrowser`, `internal/web/pressall_browser_test.go`)
 presses every button, fold and choice on every page, at phone width, in each
@@ -55,7 +68,7 @@ Options: `E2E_BROWSER=webkit` runs in Safari's engine; `E2E_CHANNEL=chrome`
 uses an installed Chrome instead of Playwright's Chromium; `E2E_SHOTS=<folder>` saves a screenshot of each page
 and size, to compare with `docs/design/app/mockups/`.
 
-`answers.mjs` (`TestSlowAnswersStayPutBrowser`, `internal/web/answers_browser_test.go`)
+`slowanswers.mjs` (`TestSlowAnswersStayPutBrowser`, `internal/web/slowanswers_browser_test.go`)
 opens Setup and Rules at 390 and 1280 px with every part the page asks for
 after its first paint answering 2.5 seconds late, and looks every 100 ms: no
 button or link on screen may move by more than 8 px from where the first paint

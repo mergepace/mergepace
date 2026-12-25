@@ -237,10 +237,10 @@ var errNoPersonAnswer = errors.New("can't answer as the person here")
 // label, as the person signed in on r, with their own sign-in token (never the
 // installation's: the answer must be theirs). The token is never logged.
 func (s *Server) answerAsPerson(ctx context.Context, r *http.Request, repo string, issue int, text, label string) error {
-	if s.Auth == nil || s.Router.Src == nil || label == "" {
+	if s.Auth == nil || s.Router.SrcOf(repo) == nil || label == "" {
 		return errNoPersonAnswer
 	}
-	pa, ok := s.Router.Src.(personAnswerer)
+	pa, ok := s.Router.SrcOf(repo).(personAnswerer)
 	if !ok {
 		return errNoPersonAnswer
 	}

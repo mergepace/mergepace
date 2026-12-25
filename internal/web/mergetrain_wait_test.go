@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -82,5 +83,25 @@ func TestTrainWaitsOutAnEmptySuite(t *testing.T) {
 	now = t0.Add(10*time.Minute + time.Second)
 	if state, _, err := ops.ci(context.Background(), "acme/app", "main", "abc123"); err != nil || state != github.ChecksPassing {
 		t.Fatalf("CI on the train then reads %q (%v), want passing", state, err)
+	}
+}
+
+// The running train moves on the pull requests in it and those told to wait
+// for it, and no other: only those aren't stuck while it runs.
+func TestTrainMovesItsPullRequests(t *testing.T) {
+	t.Parallel()
+	run := mergequeue.Running{Number: 7, Branch: "mergepace/train/7", Pulls: []mergequeue.TrainPull{{Number: 1}, {Number: 2}}}
+	for name, c := range map[string]struct {
+		ans  mergeAnswer
+		want bool
+	}{
+		"in it":           {mergeAnswer{PR: 1}, true},
+		"waits for it":    {mergeAnswer{PR: 3, mergeHeld: waitsTrainWhy(run)}, true},
+		"waits for other": {mergeAnswer{PR: 3, mergeHeld: "Waiting: a question on #4 needs an answer."}, false},
+		"not held":        {mergeAnswer{PR: 3}, false},
+	} {
+		if got := trainMoves(run, c.ans); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
 	}
 }

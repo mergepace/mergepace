@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 )
 
 func assignedTo(task string, own *route.OwnPull) route.Result {
-	return route.Result{Status: route.Assigned, Task: &route.Task{Ref: task}, Lease: &lease.Lease{ID: "l1"}, Own: own}
+	return route.Result{Status: route.Assigned, Task: &route.Task{Ref: task}, Lease: &lease.Lease{ID: "l1", Paths: []string{"web/**"}}, Own: own}
 }
 
 const mergeAndRenew = "When its CI has finished, ask Mergepace whether it may be merged (can_merge, or mergepace can-merge): " +
@@ -89,6 +90,51 @@ func TestInstructionsOwnPullWithTheRepositorysOwnText(t *testing.T) {
 	}
 	if plain := s.instructions("acme/app", assignedTo("#12", nil)); strings.Contains(plain, "already has") || !strings.HasPrefix(plain, "Do #12 in acme/app carefully. ") {
 		t.Fatalf("without an own pull request: %q", plain)
+	}
+}
+
+// A task on a list that isn't an issue ("LIN-482", Mergepace's own list) is
+// ended by the words in its pull request's description, not by its branch:
+// the default text asks for them, or it stays open once it is merged and is
+// handed out again. Work an agent named itself is on no list.
+func TestInstructionsAskToFinishAListedTask(t *testing.T) {
+	t.Parallel()
+
+	const line = "Write \"Fixes LIN-482\" in the pull request's description: when it merges, Mergepace marks the task done."
+	app, _ := boardServer(t)
+	app.Settings = &settings.Store{Base: config.Default()}
+	app.Router.TaskSources = []route.TaskSource{route.GitHubIssues{}, &trackerSource{tasks: []string{"LIN-482"}}}
+	listed := assignedTo("LIN-482", nil)
+	listed.Task.SourceName = "linear"
+	own := assignedTo("LIN-482", &route.OwnPull{Number: 7, Branch: "LIN-482"})
+	own.Task.SourceName = "linear"
+	claimed, err := app.Router.Claim(context.Background(), "acme/app", "octo/a", "LIN-482", []string{"web/**"})
+	if err != nil || claimed.Status != route.Assigned {
+		t.Fatalf("claim: %+v, %v", claimed, err)
+	}
+	for name, res := range map[string]route.Result{"handed out": listed, "its own pull request": own, "claimed": claimed} {
+		if got := app.instructions("acme/app", res); strings.Count(got, line) != 1 {
+			t.Errorf("%s: %q\nwant it to say once %q", name, got, line)
+		}
+	}
+	issue := assignedTo("#93", nil)
+	issue.Task.SourceName = "github"
+	made := assignedTo("mergepace:fix-main", nil)
+	made.Task.SourceName = "mergepace"
+	for name, res := range map[string]route.Result{"an issue": issue, "a task Mergepace makes": made, "a name of its own": assignedTo("fix-login", nil)} {
+		if got := app.instructions("acme/app", res); got == "" || strings.Contains(got, "marks the task done") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+	// A repository's own text stays as written.
+	st := app.Settings.For("acme/app")
+	st.Instructions = "Do {task} in {repo} carefully."
+	st.UpdatedAt = time.Now()
+	if err := app.Settings.Set(st); err != nil {
+		t.Fatal(err)
+	}
+	if got := app.instructions("acme/app", listed); !strings.HasPrefix(got, "Do LIN-482 in acme/app carefully. Your claim lasts") {
+		t.Errorf("the repository's own text: %q", got)
 	}
 }
 
@@ -198,5 +244,33 @@ func TestSuggestedBranchUsesRepositoryNaming(t *testing.T) {
 	s = &Server{Settings: &settings.Store{Base: base}}
 	if got := s.branchOf("acme/app", res); got != "style/12-tidy-the-page" {
 		t.Errorf("fallback branch = %q", got)
+	}
+}
+
+// A task with no files is told so, in place of "touching only the files you
+// were given"; a repository's own text stays as written.
+func TestInstructionsForATaskWithNoFiles(t *testing.T) {
+	t.Parallel()
+
+	s := &Server{Settings: &settings.Store{Base: config.Default()}}
+	res := assignedTo("#93", nil)
+	res.Lease.Paths = nil
+	got := s.instructions("acme/app", res)
+	if !strings.HasPrefix(got, "Work on #93 in acme/app on a branch named feat/93. "+noFilesSentence+" ") || strings.Contains(got, "only the files you were given") {
+		t.Errorf("no files: %q", got)
+	}
+	own := assignedTo("#93", &route.OwnPull{Number: 7, Branch: "feat/93"})
+	own.Lease.Paths = nil
+	if got := s.instructions("acme/app", own); !strings.Contains(got, noFilesSentence) || strings.Contains(got, "only the files you were given") {
+		t.Errorf("no files, own pull request: %q", got)
+	}
+	st := s.Settings.For("acme/app")
+	st.Instructions = "Do {task} in {repo} carefully."
+	st.UpdatedAt = time.Now()
+	if err := s.Settings.Set(st); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.instructions("acme/app", res); !strings.HasPrefix(got, "Do #93 in acme/app carefully. ") || strings.Contains(got, noFilesSentence) {
+		t.Errorf("the repository's own text: %q", got)
 	}
 }

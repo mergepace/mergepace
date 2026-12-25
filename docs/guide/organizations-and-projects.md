@@ -31,6 +31,13 @@ people** and **Open** are next to its name, and the week's numbers are folded
 under its repositories. With one workspace, the home page is **All
 repositories**.
 
+A workspace opens on its **Home**: first what needs you, three lines and the
+rest behind **more**, then its repositories as cards under their projects,
+then the week. A card says how the repository is going and how much it merged
+this week, the same number its own Today shows; press it to open the
+repository. You see only the repositories you can open on their code host.
+**Make a project** and **Invite people** are at the top for those who may.
+
 The **Switch** menu in the header lists the same workspaces and repositories
 from every page, the workspace you are in first. Type part of a name to find
 one.
@@ -38,9 +45,16 @@ one.
 ## Make a workspace
 
 Press **New workspace** in the header's switcher, or on the home page.
-Type its name and press **Make workspace**. That is the only question.
+Type its name, pick where its code is, and press **Make workspace**. Its page
+opens with that code account linked.
 
-Its page then opens on **Linked**, with **Link code** ready.
+You can pick a code account you own that no team uses in Mergepace yet.
+Mergepace gives every new code account a workspace of its own; while nobody
+has set that one up, it takes the new name. If your account isn't on the list,
+press **Install Mergepace on the account** first, then open the page again.
+
+**Skip for now** makes the workspace without code: its page opens on
+**Linked**, where you link code later.
 
 ## Link code and work
 
@@ -66,6 +80,35 @@ project** makes one inside the workspace. A project belongs to exactly one
 workspace, and it can hold repositories from any code account linked to
 it, on any host.
 
+### Shared budgets
+
+A project no longer holds a usage budget. A budget a project had became a
+**shared budget** of its workspace, for exactly the repositories that were in
+the project then: what they had used this period, and the work already
+running, still count in it. Work in one of those repositories needs room in
+its own budget, in the shared budget and in the workspace's budget.
+
+The workspace's **How much** tab lists each shared budget under **Usage
+budget**, with the repositories that share it. A repository added to the
+project later doesn't join the shared budget, and a repository whose code
+account leaves the workspace leaves it. Saving a budget on a project is
+refused: set it on the workspace or on the repository.
+
+### Shared connections
+
+A project no longer holds agent connections. Each connection a project had now
+serves exactly the repositories that were in the project then: it is still one
+connection, with the same secret, so nothing has to be set up again. A paused
+one stays paused, and a repository that paused it for itself with **Pause
+here** keeps that pause. If the project allowed only its own connections, its
+repositories still do: their own connections don't start agents while the
+shared ones serve them.
+
+On a repository's **Team** tab, a shared connection shows **From organization
+acme**: the workspace's admins look after it, as for one set on the workspace.
+A repository added to the project later doesn't get it. A tracker connected to
+a project moved the same way.
+
 ## Who can do what
 
 Each person has one role in the workspace:
@@ -80,9 +123,28 @@ Each person has one role in the workspace:
 - **Viewer**: can read the workspace's pages.
 
 Owners and Admins add more people: press **Invite people** on any tab of the
-workspace, pick a role and make an invite link, then send it to the person.
-The link works once, for 7 days. Or give a role to a login on **People**. Identity provider groups
+workspace, pick a role, then type email addresses and press **Send**, or make
+an invite link and send it yourself. Each link works once, for 7 days. You can
+email 20 people at a time and 50 a day for each workspace. On a server without
+email set up, only the link is offered. If the mail server is slow, the page says
+who is still being emailed; an invite whose email can't be sent is withdrawn. Or give a role to a login on **People**. Identity provider groups
 can be given a role there too.
+
+Roles are given on the workspace only, never on a project: everyone with a
+role on the workspace sees all its projects. A project's **People** tab leads
+to the workspace's.
+
+### Roles that were given on a project
+
+A role given on a project became a role on its workspace, at most
+**Member**: a project Admin, Owner or Member is now a Member, and a Viewer stays
+a Viewer. Someone who already had the same or a higher role on the workspace
+keeps theirs. Open invite links of a project and roles given to an identity
+provider group moved the same way, and an emailed invite still shows who it
+is for. Nobody can see less than before; people who had a role on one project
+only now see every project of the workspace. Each Owner sees this once on
+**People** ("3 people now see every project here; 1 project Admin or Owner now
+has a lower role."), and each moved role is in the project's history.
 
 ## Rules and limits
 
@@ -132,3 +194,15 @@ with a button for the first plan on sale and the rest under **Other plans**
 there). From 80% of the cap, **Upgrade** also shows next to
 that line. Only the workspace's admins can use them.
 Merges into public repositories don't count.
+
+A workspace has one plan, whichever of its code accounts pays for it:
+merges from all its accounts count together toward its cap, and its 7
+days start when the first of them reaches it. When its accounts have
+different plans, the workspace uses the highest (a paid plan before a
+free one, then the biggest cap), so nobody loses what they pay for. An
+account whose workspace's plan is paid through another account shows
+"Paid through …" and no button: the admins of the paying account change
+it. If two accounts pay, the workspace keeps using the plan it had, and
+both rows say "You pay twice" with the one to cancel under **Manage
+plan**. When the plan in use ends while another account still pays, the
+other one takes over, so the workspace doesn't drop to Free.

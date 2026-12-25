@@ -212,6 +212,10 @@ type nextAnswer struct {
 		ID      string    `json:"id"`
 		Expires time.Time `json:"expires"`
 	} `json:"lease"`
+	// TaskFields are the task's other fields (what, how to check, not in
+	// this task, design): outside text, passed to the agent as the claim's
+	// own task text block has them.
+	TaskFields *prompts.TaskFields `json:"task_fields"`
 }
 
 // takesNewWork says whether a builder start with this why takes new work:
@@ -387,6 +391,11 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 	}
 	msg.Given = &prompts.Given{Ref: res.Task.Ref, Source: res.Task.Source, Title: res.Task.Title, URL: res.Task.URL,
 		Body: res.Task.Body, DoneWhen: res.Task.DoneWhen, Paths: res.Task.Paths, Instructions: res.Instructions, ClaimID: res.Lease.ID}
+	if res.TaskFields != nil {
+		// The fields already hold the body and done-when, read from the
+		// task's text: not twice.
+		msg.Given.Fields, msg.Given.Body, msg.Given.DoneWhen = *res.TaskFields, "", ""
+	}
 	prompt := roleText + "\n\n" + prompts.StartMessage(msg)
 	// Renew the claim while the agent runs; give it back after, unless the
 	// agent did (the deferred end runs after this). Claims the agent took

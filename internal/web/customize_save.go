@@ -65,7 +65,9 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 	verb, arg, _ := strings.Cut(r.PostFormValue("action"), ":")
 	k, kind, _ := strings.Cut(arg, ":")
 	i, _ := strconv.Atoi(k)
-	i-- // lines are numbered from 1 on the page
+	to, _ := strconv.Atoi(kind)
+	i, to = i-1, to-1 // lines are numbered from 1 on the page
+	enter := false
 	fixed := testsFixed(lines)
 	movable := func(j int) bool { return j >= 0 && j < len(lines) && !(fixed && j == 0) }
 	editable := func(j int) bool { return j >= 0 && j < len(lines) && !(fixed && j == 0) }
@@ -129,8 +131,7 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		move(i, i+1)
 		open = ""
 	case "move":
-		to, _ := strconv.Atoi(kind)
-		move(i, to-1)
+		move(i, to)
 		open = ""
 	case "risky":
 		if editable(i) && slices.Contains(lines[i].Has, condTouches) {
@@ -145,18 +146,22 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	case "show":
+		// Enter in a box, on a page without script (app.js leaves it to the
+		// redraw of the change itself): shows what changed, or that nothing
+		// did.
+		enter, verb = true, "preview"
 	case "save":
 		// Rules from a level above save as the repository's own only
 		// once a Save said so first (own_save, #5897).
 		s.customizeSave(w, r, repo, f, lines, def, missing, open, r.PostFormValue("own_save") == "1")
 		return
 	}
+	// What a line still misses is said on Save; until then its empty picker
+	// is the hint.
 	v := s.customizeShow(r, repo, f, lines, def, open)
-	if verb == "preview" && missing != "" {
-		// Said on Save; while editing, the empty picker is the hint.
-		missing = ""
-	}
-	v.Problem = missing
+	v.At = shownPart(verb, i, to, len(lines))
+	v.Unchanged = enter && v.Pending == 0 && missing == ""
 	s.renderCustomize(w, r, repo, v)
 }
 

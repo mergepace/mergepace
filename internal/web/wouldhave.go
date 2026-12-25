@@ -16,11 +16,16 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -96,7 +101,8 @@ func (s *Server) wouldHaveFor(r *http.Request, repo string, days int) *wouldHave
 
 // buildWouldHave works the section out from kept, the repository's
 // kept-longer events (in any order), with mode the mode in force now. nil
-// when it isn't shown.
+// when it isn't shown: after Watch only ended, also when it decided nothing
+// that can be compared with what happened.
 func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *wouldHaveView {
 	kept = append([]events.Event(nil), kept...)
 	sort.SliceStable(kept, func(i, j int) bool { return kept[i].At.After(kept[j].At) })
@@ -150,8 +156,11 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 	// some of it may have been dropped.
 	v.Partial = len(kept) >= events.KeepLongerPerRepo && oldest.After(from)
 
-	// The decisions, oldest first, each pull request's merge or hold once
-	// (the first time it was recorded: the time saved counts from then).
+	holds := lastHolds(kept, merged)
+
+	// The decisions, oldest first, each pull request's merge or hold once:
+	// a merge the first time it was recorded (the time saved counts from
+	// then), a hold the last time before it merged (lastHolds).
 	type key struct {
 		kind string
 		pr   int
@@ -167,9 +176,12 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 		if first.IsZero() {
 			first = e.At
 		}
+		if strings.HasPrefix(e.Detail, allowedPrefix) {
+			continue // only ends a hold
+		}
 		row := wouldRow{At: e.At, Text: "Would have " + e.Detail}
 		switch {
-		case strings.HasPrefix(e.Detail, "merged #") && e.PR > 0:
+		case strings.HasPrefix(e.Detail, mergedPrefix) && e.PR > 0:
 			if seen[key{"merge", e.PR}] {
 				continue
 			}
@@ -190,12 +202,14 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 			default:
 				row.Then = "not merged yet"
 			}
-		case strings.HasPrefix(e.Detail, "held #") && e.PR > 0:
-			if seen[key{"hold", e.PR}] {
+		case strings.HasPrefix(e.Detail, heldPrefix) && e.PR > 0:
+			if h, ok := holds[e.PR]; !ok || seen[key{"hold", e.PR}] || !h.At.Equal(e.At) || h.Detail != e.Detail {
 				continue
 			}
 			seen[key{"hold", e.PR}] = true
-			switch _, ok := merged[e.PR]; {
+			switch at, ok := merged[e.PR]; {
+			case ok && !left.IsZero() && at.After(left):
+				row.Then = "it merged after Watch only ended"
 			case ok && broke[e.PR]:
 				row.Then, row.Miss = mergedWords(mergedBy[e.PR])+" anyway and main broke", true
 			case ok:
@@ -207,6 +221,9 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 			}
 		}
 		rows = append(rows, row)
+	}
+	if !watching && v.Merges == 0 && !slices.ContainsFunc(rows, func(r wouldRow) bool { return r.Match || r.Miss }) {
+		return nil // Watch only is over and there is nothing to compare
 	}
 	if watching {
 		start := watchFrom
@@ -223,6 +240,30 @@ func buildWouldHave(kept []events.Event, mode string, now time.Time, days int) *
 	}
 	v.Rows = rows
 	return v
+}
+
+// lastHolds is, for each pull request, the hold in force when it merged, or
+// the last one while it is open. A hold ends when a later decision would
+// have merged or allowed the pull request; what is decided after the merge
+// doesn't count. kept is newest first.
+func lastHolds(kept []events.Event, merged map[int]time.Time) map[int]events.Event {
+	out := map[int]events.Event{}
+	done := map[int]bool{}
+	for _, e := range kept {
+		if e.Kind != events.WouldHave || e.PR <= 0 || done[e.PR] {
+			continue
+		}
+		if at, ok := merged[e.PR]; ok && e.At.After(at) {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(e.Detail, heldPrefix):
+			out[e.PR], done[e.PR] = e, true
+		case strings.HasPrefix(e.Detail, mergedPrefix), strings.HasPrefix(e.Detail, allowedPrefix):
+			done[e.PR] = true
+		}
+	}
+	return out
 }
 
 // Who merged a pull request, as its pr_merged event's Detail ends:
@@ -276,21 +317,68 @@ func mergedWords(by string) string {
 	return "it was merged"
 }
 
+// waitsForTests reports whether ans only waits for its tests, which are
+// running or haven't started yet: not decided for or against it.
+func waitsForTests(ans mergeAnswer) bool {
+	return ans.Outcome.Kind == mergerule.Never && ans.WaitsForCI &&
+		(ans.CI == github.ChecksPending || ans.CI == github.ChecksNone)
+}
+
+// watchOnly makes d, the check for ans, the neutral one Watch only posts
+// (mode.go), and records for the Report whether Mergepace would hold ans.
+// held: changes asked on the head hold it though the rules allow it. why is
+// what the Report says holds it, "" for the check's own words. The answer is the title d had, "" when the repository isn't in Watch only or
+// its mode can't be read, which leave d as it is.
+func watchOnly(s *Server, d *checkDraft, ans mergeAnswer, held bool, why string) string {
+	if m, known := s.modeOf(ans.Repo); !known || m != settings.ModeWatch {
+		return ""
+	}
+	title := d.Message.Title()
+	if why == "" {
+		why = holdReason(d.Message)
+	}
+	allowed := ans.Allowed && ans.brake == ""
+	checkmsg.Watch(&d.Check, allowed)
+	switch {
+	case !allowed:
+		s.wouldHold(ans, why)
+	case !held && !ans.byAgent && ans.PR > 0 && !ans.Draft:
+		// An agent's is recorded as "Would have merged" (modeHold).
+		s.noteWouldHave(ans.Repo, fmt.Sprintf("allow:%d:%s", ans.PR, ans.Head),
+			events.Event{PR: ans.PR, Detail: fmt.Sprintf("%s%d", allowedPrefix, ans.PR)})
+	}
+	return title
+}
+
+// How a would_have event's Detail starts, by what was decided about its
+// pull request. allowed ends a hold: people may merge it.
+const (
+	mergedPrefix  = "merged #"
+	heldPrefix    = "held #"
+	allowedPrefix = "allowed #"
+)
+
+// holdReason is why a check holds a pull request, as a part of a sentence: the
+// first sentence of m's Why ("the rule “Risky files” needs a person's
+// approval"), or its title.
+func holdReason(m message.Message) string {
+	why, _, _ := strings.Cut(strings.TrimSpace(m.Why), ". ")
+	if why == "" {
+		why = m.Title()
+	}
+	return why
+}
+
 // wouldHold records "Would have held #N: <why>" for ans, a pull request
-// whose check would hold it once Mergepace is turned on (watchCheck), so
-// the Report can show whether it was merged anyway.
-func (s *Server) wouldHold(ans mergeAnswer) {
-	if ans.PR <= 0 || ans.Draft || (ans.Allowed && ans.brake == "") {
+// whose check would hold it once Mergepace is turned on (watchOnly), so
+// the Report can show whether it was merged anyway. Waiting for tests that
+// still run is no hold (#916). Another reason on the same head is recorded
+// too: the Report shows the last one.
+func (s *Server) wouldHold(ans mergeAnswer, why string) {
+	if ans.PR <= 0 || ans.Draft || (ans.Allowed && ans.brake == "") || waitsForTests(ans) {
 		return
 	}
-	why := strings.TrimSpace(ans.brake)
-	if why == "" {
-		why = strings.TrimSpace(ans.Why)
-	}
-	if why == "" {
-		why = "the merge rules don't allow it yet"
-	}
-	why = strings.TrimSuffix(lowerFirst(capText(why, 120)), ".")
-	s.noteWouldHave(ans.Repo, fmt.Sprintf("hold:%d:%s", ans.PR, ans.Head),
-		events.Event{PR: ans.PR, Detail: fmt.Sprintf("held #%d: %s", ans.PR, why)})
+	why = strings.TrimSuffix(lowerFirst(capText(strings.TrimSpace(why), 200)), ".")
+	s.noteWouldHave(ans.Repo, fmt.Sprintf("hold:%d:%s:%s", ans.PR, ans.Head, why),
+		events.Event{PR: ans.PR, Detail: fmt.Sprintf("%s%d: %s", heldPrefix, ans.PR, why)})
 }

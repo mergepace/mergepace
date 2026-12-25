@@ -1,0 +1,38 @@
+# What TestEverythingIsWired lets pass: code the running server doesn't reach
+# yet, or a part something outside this repository fills. A line is
+# "name: why", with the number of the task that connects it when there is one.
+# The list only gets shorter: a feature isn't done while it needs a line here.
+
+# Features nobody can use yet.
+access.Checker.Stops: #1017, with access.Stops
+access.Stops: #1017, nobody can be stopped on a level yet
+agentrules/sources.Confluence.Connection: #1015, a rules page there says to connect it first
+cmd/mergepace.labelHost.gh: #1014, the issue label launcher can't be added yet
+codehost/azuredevops.SignInConfig.ClientSecret: #531, nobody signs in through it yet
+codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet
+hostsource.Files.Main: #1006, no repository on another host can be opened yet
+launcher.Stopper: #1016, no launcher ends a run on its platform; "Stop this run" refuses its calls
+hostsource.Sources.People: #1006, nobody can open a repository on another code host yet
+launcher/label.Kind.Host: #1014, the issue label launcher
+route.Router.LauncherLabels: #1014, the issue label launcher
+route.Router.SourceOf: #1006, every repository is read from the server's own code host
+web.teamCheckReader: #915, the answers to a task's Check lines
+
+# Filled outside this repository, or left to a default that is right.
+dispatch.RepoFacts.PlannerChangesUnread: events are read from memory, which can't fail
+github.saveClock.Spread: nil is random
+integration/plans.Chooser: an install that sells plans brings its own
+integration/plans.Provider: an install that sells plans brings its own
+integration/safehttp.Resolver: the standard library's
+learn/runner.Runner.Seed: nil is random
+recovery/askwho.OwnKeys.Adapter: nil is every adapter there is
+route.Builtin.Rand: nil is crypto/rand
+stats.UsageInputs.Weights: nil is the default weights
+web.Server.Connections: nil is the launcher store, which keeps them
+web.Server.RevertHost: nil is the server's own client
+
+# Fakes and test hooks.
+helperuse.Memory.failRun: a fake's
+launcher.Fake.URLErr: a fake's
+store.lockConn: one of the database driver's types, or a fake
+store.orgBatchOpts.stageRan: a test's

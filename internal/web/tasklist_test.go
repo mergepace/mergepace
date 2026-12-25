@@ -8,7 +8,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -98,6 +100,13 @@ func (tp *taskPageTest) task(ref string) (store.OwnTask, bool) {
 	return t, ok
 }
 
+// hostCalls is how many requests the git host's fake has served.
+func (tp *taskPageTest) hostCalls() int {
+	tp.h.mu.Lock()
+	defer tp.h.mu.Unlock()
+	return tp.h.total
+}
+
 func (tp *taskPageTest) count() int {
 	tp.list.mu.Lock()
 	defer tp.list.mu.Unlock()
@@ -112,7 +121,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	tp := newTaskPageTest(t, "write")
 
 	b := tp.page()
-	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1#add-task">Add a task</a>`, `<h2 id="col-up-next">Up next`, `aria-label="Repository"`} {
+	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1">Add a task</a>`, `<h2 id="col-up-next">Up next`, `aria-label="Repository"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("empty page lacks %q:\n%s", want, b)
 		}
@@ -123,7 +132,9 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 			t.Fatalf("add form lacks %q:\n%s", want, b)
 		}
 	}
-	if strings.Contains(b, "?add=1#add-task") {
+	// The form starts in its first box and can be left without adding.
+	inOrder(t, b, `id="add-task"`, `<input id="add-title" name="title" value="" required autofocus data-focus>`, "Add the task</button>", `<a class="button secondary" href="/r/acme/app/tasks">Cancel</a>`)
+	if strings.Contains(b, "?add=1") {
 		t.Fatal("Add a task still offered over its own form")
 	}
 
@@ -137,12 +148,17 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 		t.Fatalf("saved %+v", got)
 	}
 	b = tp.pageAt(loc)
-	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482#edit-task"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`, `aria-label="Move up Fix the login page"`} {
+	for _, want := range []string{"Task added.", "<strong>Fix the login page</strong>", `href="/r/acme/app/tasks?edit=LIN-482"`, `href="/r/acme/app/tasks?remove=LIN-482#remove-task"`, `aria-label="Move up Fix the login page"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("board lacks %q:\n%s", want, b)
 		}
 	}
-	if b := tp.pageAt("/r/acme/app/tasks?edit=LIN-482"); !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "Login works\non phones</textarea>") {
+	b = tp.pageAt("/r/acme/app/tasks?edit=LIN-482")
+	inOrder(t, b, `id="edit-task"`, `<button type="submit" class="primary">Save</button>`, `<a class="button secondary" href="/r/acme/app/tasks">Cancel</a>`)
+	if strings.Contains(b, "?add=1") {
+		t.Error("Add a task is offered over an open edit form")
+	}
+	if !strings.Contains(b, `id="edit-LIN-482-title"`) || !strings.Contains(b, "Login works\non phones</textarea>") {
 		t.Fatalf("edit form:\n%s", b)
 	}
 	if b := tp.pageAt("/r/acme/app/tasks?remove=LIN-482"); !strings.Contains(b, "Remove “Fix the login page”?") || !strings.Contains(b, `action="/r/acme/app/tasks/remove"`) {
@@ -260,6 +276,10 @@ func TestTaskListPageErrors(t *testing.T) {
 			t.Errorf("%s: %d, want %d with %q next to %s:\n%s", name, code, c.code, c.word, c.field, body)
 			continue
 		}
+		// The cursor is in the field to fix, and in no other.
+		if !strings.Contains(body, ` autofocus data-focus aria-invalid="true" aria-describedby="add-`+c.field+`-err"`) || strings.Count(body, "autofocus") != 1 {
+			t.Errorf("%s: the form doesn't open at the field to fix:\n%s", name, body)
+		}
 		if !strings.Contains(body, `id="add-`+c.field) || !strings.Contains(body, `aria-invalid="true"`) {
 			t.Errorf("%s: the field isn't marked", name)
 		}
@@ -313,7 +333,8 @@ func TestTaskListPageListOff(t *testing.T) {
 	tp := newTaskPageTest(t, "admin")
 	tp.listOn(false)
 	b := tp.page()
-	if !strings.Contains(b, "Tasks come from GitHub issues here. To add tasks on this page too, turn on Mergepace's own list in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
+	// It doesn't say where tasks come from: issues are one of several places.
+	if strings.Contains(b, "Tasks come from") || !strings.Contains(b, "To add tasks on this page too, turn on Mergepace's own list in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
 		t.Fatalf("no list-off message:\n%s", b)
 	}
 	if strings.Contains(b, "tasks/add") || strings.Contains(b, "add=1") {
@@ -339,5 +360,98 @@ func TestTaskListPageNoDatabase(t *testing.T) {
 	}
 	if code, _, _ := tp.post("add", url.Values{"title": {"x"}}, ""); code != http.StatusServiceUnavailable {
 		t.Fatalf("add without a database: %d", code)
+	}
+}
+
+// The page a press comes back to shows the list as it is now, though the
+// cards were read before it (#838): a task added is there, a moved one is
+// in its new place, a saved one has its new title, a removed one is gone,
+// and none of it reads the git host.
+func TestTaskListPressShowsListAtOnce(t *testing.T) {
+	t.Parallel()
+	tp := newTaskPageTest(t, "write")
+	for _, ref := range []string{"mp-a", "mp-b"} {
+		if code, _, body := tp.post("add", url.Values{"ref": {ref}, "title": {"Task " + ref}}, ""); code != http.StatusSeeOther {
+			t.Fatalf("add %s: %d\n%s", ref, code, body)
+		}
+	}
+	// The page is drawn from cards read before the press, as when the
+	// page comes back before the read behind it is in: they are put back
+	// each time, with the two tasks in the order a first read gave them.
+	page := func(loc string) string {
+		tp.t.Helper()
+		settleBackground(tp.t, tp.app)
+		seedCards(tp.app, liveData{Repo: "acme/app", Queue: []route.Queued{
+			{Task: route.Task{Ref: "mp-a", Title: "Task mp-a", SourceName: config.SourceBuiltin}},
+			{Task: route.Task{Ref: "mp-b", Title: "Task mp-b", SourceName: config.SourceBuiltin}}}})
+		c := &tp.app.live
+		c.Mu.Lock()
+		c.SlotLocked("acme/app").At = time.Now().Add(-time.Minute) // before the press
+		c.Mu.Unlock()
+		return tp.pageAt(loc)
+	}
+	order := func(b string, first, second string) bool {
+		i, j := strings.Index(b, first), strings.Index(b, second)
+		return i >= 0 && j >= 0 && i < j
+	}
+
+	_, loc, _ := tp.post("add", url.Values{"ref": {"mp-c"}, "title": {"Task mp-c"}}, "")
+	if b := page(loc); !strings.Contains(b, "Task mp-c") {
+		t.Fatalf("after Add, the new task isn't on the page:\n%s", b)
+	}
+	_, loc, _ = tp.post("edit", url.Values{"ref": {"mp-b"}, "title": {"Task mp-b"}, "priority": {"1"}}, "")
+	if b := page(loc); !order(b, "Task mp-b", "Task mp-a") {
+		t.Fatalf("after Move up, mp-b isn't before mp-a:\n%s", b)
+	}
+	_, loc, _ = tp.post("edit", url.Values{"ref": {"mp-a"}, "title": {"Task mp-a renamed"}, "priority": {"0"}}, "")
+	if b := page(loc); !strings.Contains(b, "Task mp-a renamed") {
+		t.Fatalf("after Save, the new title isn't on the page:\n%s", b)
+	}
+	_, loc, _ = tp.post("remove", url.Values{"ref": {"mp-b"}}, "")
+	if b := page(loc); strings.Contains(b, "Task mp-b") {
+		t.Fatalf("after Remove, the task is still on the page:\n%s", b)
+	}
+}
+
+// The page after a press asks the git host for nothing: it draws the kept
+// cards and the saved list (#838).
+func TestTaskListPressPageReadsNoHost(t *testing.T) {
+	t.Parallel()
+	tp := newTaskPageTest(t, "write")
+	tp.post("add", url.Values{"ref": {"mp-a"}, "title": {"Task mp-a"}}, "")
+	tp.page() // the viewer is known before the count starts
+	settleBackground(t, tp.app)
+	before := tp.hostCalls()
+	for _, did := range []string{"added", "updated", "removed"} {
+		tp.pageAt("/r/acme/app/tasks?did=" + did)
+	}
+	if n := tp.hostCalls() - before; n != 0 {
+		t.Fatalf("the page after a press made %d reads of the git host, want 0", n)
+	}
+}
+
+// ownQueueNow shows the list's own tasks as the list has them: gone,
+// renamed or moved, and no other source's task touched.
+func TestOwnQueueNow(t *testing.T) {
+	t.Parallel()
+	q := func(ref, src string, prio int) route.Queued {
+		return route.Queued{Task: route.Task{Ref: ref, Title: "old " + ref, SourceName: src, Priority: prio}}
+	}
+	queue := []route.Queued{q("mp-a", config.SourceBuiltin, 0), q("#7", "github", 0), q("mp-b", config.SourceBuiltin, 0), q("mp-gone", config.SourceBuiltin, 0)}
+	own := []ownTaskRow{{Ref: "mp-a", Title: "new a"}, {Ref: "mp-b", Title: "new b", Priority: 1}}
+	got := ownQueueNow(queue, own, true)
+	var refs, titles []string
+	for _, x := range got {
+		refs, titles = append(refs, x.Ref), append(titles, x.Title)
+	}
+	if strings.Join(refs, " ") != "mp-b mp-a #7" || strings.Join(titles, "|") != "new b|new a|old #7" {
+		t.Fatalf("got %v %v", refs, titles)
+	}
+	if len(queue) != 4 || queue[0].Title != "old mp-a" {
+		t.Fatal("the queue was changed")
+	}
+	// A list longer than the page's cap leaves nothing out.
+	if got := ownQueueNow(queue, own, false); len(got) != 4 {
+		t.Fatalf("with a partial list, %d cards, want 4", len(got))
 	}
 }

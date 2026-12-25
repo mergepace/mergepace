@@ -267,12 +267,12 @@ func TestAdapterMapsRunsReviewsAndRoles(t *testing.T) {
 		}
 	}
 	revs, _ := h.Reviews(ctx, r.ID, 1)
-	if revs[0].Verdict != codehost.Approve || revs[0].AccountID != "5" || revs[0].SHA != "abc" ||
+	if revs[0].Verdict != codehost.Approve || revs[0].AccountID != "5" || revs[0].Login != "rev" || revs[0].SHA != "abc" ||
 		revs[1].Verdict != codehost.RequestChanges || revs[1].AccountID != "" || revs[2].Verdict != codehost.Comment {
 		t.Errorf("Reviews = %+v", revs)
 	}
 	notes, _ := h.Notes(ctx, r.ID, 1)
-	if len(notes) != 1 || notes[0].AccountID != "bot" || !notes[0].At.Equal(time.Unix(20, 0)) || !strings.HasPrefix(notes[0].Body, "Review on") {
+	if len(notes) != 1 || notes[0].AccountID != "" || notes[0].Login != "bot" || !notes[0].At.Equal(time.Unix(10, 0)) || notes[0].Unedited || !strings.HasPrefix(notes[0].Body, "Review on") {
 		t.Errorf("Notes = %+v", notes)
 	}
 	if got, _ := h.Role(ctx, r.ID, "boss"); got != codehost.RoleAdmin {
@@ -341,6 +341,26 @@ func TestAdapterFillsWhatTheCoreReadsOfARun(t *testing.T) {
 		if k := (github.Run{Kind: in}).Neutral().Kind; k != want {
 			t.Errorf("kind %q = %q, want %q", in, k, want)
 		}
+	}
+}
+
+// manyNotes is a client whose pull requests have as many comments as it
+// reads, so the newest may be missing.
+type manyNotes struct{ *fakeAPI }
+
+func (manyNotes) PullComments(context.Context, string, string, int) ([]github.Comment, error) {
+	return make([]github.Comment, maxNotes), nil
+}
+
+func TestAdapterGivesNoShortListOfNotes(t *testing.T) {
+	t.Parallel()
+	h := NewAdapter(manyNotes{&fakeAPI{full: "acme/app"}}, "gh", "", "")
+	r, err := h.Repo(context.Background(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.Notes(context.Background(), r.ID, 1); !errors.Is(err, errTooManyNotes) || got != nil {
+		t.Errorf("a full list of notes = %d, %v: want an error", len(got), err)
 	}
 }
 
@@ -534,7 +554,7 @@ func TestChangeOf(t *testing.T) {
 	p.Number = 7
 	p.User.Login = "claude-bot[bot]"
 	p.Head.Ref = "claude/x"
-	c := ChangeOf(p)
+	c := p.Neutral()
 	if c.Number != 7 || c.Head != "claude/x" || c.AuthorLogin != "claude-bot[bot]" || !c.AuthorIsBot {
 		t.Fatalf("ChangeOf = %+v", c)
 	}
@@ -552,12 +572,12 @@ func TestChangeOfMergeSHA(t *testing.T) {
 	t.Parallel()
 	var p github.PullRequest
 	p.MergeCommitSHA = "abc123"
-	if got := ChangeOf(p).MergeSHA; got != "" {
+	if got := p.Neutral().MergeSHA; got != "" {
 		t.Errorf("an open pull request's MergeSHA = %q, want none", got)
 	}
 	merged := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	p.MergedAt = &merged
-	if got := ChangeOf(p).MergeSHA; got != "abc123" {
+	if got := p.Neutral().MergeSHA; got != "abc123" {
 		t.Errorf("a merged pull request's MergeSHA = %q, want abc123", got)
 	}
 }
@@ -582,7 +602,7 @@ func TestChangeOfFromFork(t *testing.T) {
 	} {
 		var p github.PullRequest
 		p.Head.Repo, p.Base.Repo = c.head, c.base
-		if got := ChangeOf(p).FromFork; got != c.want {
+		if got := p.Neutral().FromFork; got != c.want {
 			t.Errorf("%s: FromFork = %v, want %v", name, got, c.want)
 		}
 	}

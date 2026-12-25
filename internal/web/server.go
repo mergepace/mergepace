@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/clienterr"
 	"html/template"
 	"log/slog"
 	mathrand "math/rand/v2"
@@ -25,10 +24,17 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/clienterr"
+	"github.com/mergepace/mergepace/internal/groupconnect"
+	"github.com/mergepace/mergepace/internal/hosthooks"
+	"github.com/mergepace/mergepace/internal/hostsignin"
+
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -42,9 +48,10 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/helperuse"
-	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
+	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/notify"
@@ -60,6 +67,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
 	"github.com/mergepace/mergepace/internal/web/offsite"
+	"github.com/mergepace/mergepace/internal/web/operator"
 )
 
 //go:embed templates/*.html
@@ -197,12 +205,11 @@ type Server struct {
 	// Auth, when set, signs people in with GitHub; each person then sees only
 	// the repositories they can open. It replaces the web password.
 	Auth *auth.Sessions
-	// CompanySignIns finds organizations' own sign-ins and CompanyKind is
-	// the provider adapter they use: with both (and Auth), the Sign in page
-	// offers "Sign in with your company" (companysignin.go). Nil: it
-	// doesn't.
+	// CompanySignIns finds organizations' own sign-ins (companysignin.go);
+	// nil: the Sign in page doesn't offer them.
 	CompanySignIns CompanySignInStore
-	CompanyKind    *oidc.Kind
+	// MoreSignIns are the ways to sign in besides GitHub's.
+	MoreSignIns MoreSignIns
 	// CompanySetup keeps them for their organization's People tab, where
 	// its code host owners set them up (companysetup.go); nil: they can't
 	// be set up here.
@@ -374,12 +381,6 @@ type Server struct {
 	// #1334). An error counts as yes (nothing changes). Without it, only
 	// the events kept in memory and RepoClaimed count.
 	RepoHasEvents func(ctx context.Context, repo string) (bool, error)
-	// ModeAbove, when set, is the mode set for repo above it (a project,
-	// its organization or the server: docs/design/projects), "" when none
-	// is. A new repository starts in Watch only only when none is, and
-	// not when it can't be read (startWatching). nil: nothing above sets a
-	// mode.
-	ModeAbove func(ctx context.Context, repo string) (string, error)
 	// Events records what happens to work (claims, pull requests, CI,
 	// merge decisions). New makes it; the persister writes it.
 	Events *events.Log
@@ -1056,7 +1057,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "clilogin": nil, "docs": nil, "support": nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil,
 	"notifications":   nil,
 	"account":         nil,
 	"removed":         nil,
@@ -1069,6 +1070,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"task":            nil,
 	"work":            nil,
 	"admin":           nil,
+	"operator":        nil,
 	"settingspage":    nil,
 	"devparts":        nil,
 	"devmessages":     nil,
@@ -1208,6 +1210,33 @@ func (s *Server) Routes() (http.Handler, error) {
 		// Sign in with your company (companysignin.go).
 		mux.Handle("POST /login/company", s.sameOrigin(http.HandlerFunc(s.companyStart)))
 		mux.HandleFunc("GET "+companyCallbackPath, s.companyFinish)
+		// Sign in with another code host (internal/hostsignin).
+		if h := s.MoreSignIns.Hosts; h != nil {
+			h.Problem = func(w http.ResponseWriter, r *http.Request, code int, next, problem string) {
+				s.renderSignin(w, r, code, signinData{Next: next, HostProblem: problem})
+			}
+			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
+			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
+		}
+		// Connect a group of one (internal/groupconnect).
+		if h := s.MoreSignIns.Groups; h != nil {
+			h.Wait = pageWait(connectGroupWait)
+			h.Show = func(w http.ResponseWriter, _ *http.Request, code int, v groupconnect.View) {
+				name := "connectgroup"
+				if v.Part {
+					name = "connectgroup-part"
+				}
+				renderPlainAs(s, w, "connectgroup", name, code, struct {
+					uiMsg
+					groupconnect.View
+				}{View: v})
+			}
+			mux.HandleFunc("GET "+groupconnect.PagePath, h.Page)
+			mux.HandleFunc("GET "+groupconnect.PartPath, h.Part)
+			mux.Handle("POST "+groupconnect.PagePath, s.sameOrigin(http.HandlerFunc(h.Connect)))
+			mux.Handle("POST "+groupconnect.DisconnectPath, s.sameOrigin(http.HandlerFunc(h.Disconnect)))
+			mux.HandleFunc("GET "+groupconnect.FinishPath, h.Finish)
+		}
 	}
 	mux.Handle("GET /{$}", s.ui(s.home))
 	mux.Handle("GET /home/part", s.ui(s.homePart))
@@ -1274,6 +1303,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// "Hand it out again" on a task set aside after too many review rounds
 	// (repo.go, #316): a person only.
 	mux.Handle("POST /r/{owner}/{name}/tasks/hand-out-again", s.ui(s.handOutAgain))
+	mux.Handle("POST /r/{owner}/{name}"+teamFixPath, s.ui(s.pressTeamFix)) // a fix Mergepace's team suggested (needsperson_recovery.go)
 	// "Start a builder on this pull request now" on a stuck agent pull
 	// request (startbuilder.go, #5721): an admin only.
 	mux.Handle("POST /r/{owner}/{name}"+startBuilderPath, s.ui(s.startBuilder))
@@ -1379,6 +1409,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /settings", s.ui(s.settingsPage)) // settingspage.go
 	mux.Handle("GET /agents", s.ui(s.connectMoved))
 	s.apiRoutes(mux)
+	// Errors from a team's app, signed by its error tool (#569).
+	mux.Handle(apperrors.Route, apperrors.Hook(appErrorsDeps(s)))
 	// "Run again" on a check from another app that never finished
 	// (runagain.go, #4176).
 	mux.Handle("POST /r/{owner}/{name}"+runAgainPath, s.ui(s.runAgain))
@@ -1394,6 +1426,14 @@ func (s *Server) Routes() (http.Handler, error) {
 	}
 	// Signed by GitHub, so not behind the web password.
 	mux.HandleFunc("POST /webhooks/github", s.webhook)
+	if g := s.MoreSignIns.Groups; g != nil {
+		// Groups', not MoreSignIns.Hooks: that one is only set with the
+		// database, after the routes are made.
+		if k, ok := g.Hooks.(*hosthooks.Keeper); ok {
+			k.Blocked, k.Refuse = s.hookBlocked, s.hookFailed
+			mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
+		}
+	}
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))
 	// Called by the host's scheduler with MERGEPACE_TICK_SECRET, so not
@@ -2022,8 +2062,10 @@ type pageData struct {
 	SetupPutOff bool
 	// SetupInMenu: every required Setup step is done (setupStepsDone), so
 	// the tabs leave Setup out and the account menu has "Set up" for the
-	// repository (#3357). Only where there is an account menu: without
-	// one the tab stays, so Setup is never out of reach.
+	// repository (#3357). A page that can't tell yet, and a frame drawn
+	// before the person's access is known, do the same, so the tab never
+	// comes and goes. Only where there is an account menu: without one the
+	// tab stays, so Setup is never out of reach.
 	SetupInMenu bool
 	// Pause is "Pause everything" on the repository's pages: the banner
 	// while paused (every tab), the form on the Overview (pause.go). nil:
@@ -2059,11 +2101,18 @@ type pageData struct {
 	Invite *inviteView
 	// TaskList is the page for Mergepace's list (tasklist.go).
 	TaskList *taskListView
+	// OperatorPage is a page of the operator's cases (operatorpage.go);
+	// OperatorOpen is how many cases are open, for the bar's link and
+	// the tabs: set for server admins only.
+	OperatorPage *operator.View
+	OperatorOpen int
 }
 
 func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.User = s.user(r)
 	d.Admin = s.serverAdmin(r)
+	_, person := s.userID(r)
+	d.OperatorOpen = operatorOpen(r.Context(), s.Launch.Store, d.Admin, person)
 	d.KeyNotices = s.takeKeyNotices(r)
 	d.NoApp = s.App == nil
 	if d.Repos == nil {
@@ -2093,9 +2142,9 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.Head.Report = s.reportURL(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
-		st := s.frameSetupState(r.Context(), d.Repo)
+		st, known := s.frameSetupState(r.Context(), d.Repo)
 		d.SetupTodo, d.SetupPutOff = st.Todo, st.PutOff
-		d.SetupInMenu = st.Done && d.Head.Who != ""
+		d.SetupInMenu = (st.Done || !known) && d.Head.Who != ""
 		// The repository's read is made with the person's own token when
 		// they have one for it, so pages keep loading on their own limit.
 		d.Unreadable, d.HostSlow, d.HostLimit = s.hostNotice(s.asPerson(integration.WithCaller(r.Context(), "page"), r, d.Repo), d.Repo)
@@ -2306,6 +2355,58 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(status)
 	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+}
+
+// appErrorsDeps is what the error tools' webhook needs from s: the
+// repository's connection to the tool and its secret, the task webhook's
+// store (which also keeps errors, apperrors.Store) and the webhooks' limit
+// of bad signatures per address.
+func appErrorsDeps(s *Server) apperrors.Deps {
+	errorsStore := func() apperrors.Store {
+		st, _ := s.TaskHooks.(apperrors.Store)
+		return st
+	}
+	return apperrors.Deps{
+		Tools: tools.Tools(),
+		Connection: func(ctx context.Context, repo, tool string) (apperrors.Connected, bool, error) {
+			ref, ok := s.repoRef(ctx, repo)
+			if !ok {
+				return apperrors.Connected{}, false, nil
+			}
+			conn, found, err := s.connectionStore().LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), tool)
+			if err != nil || !found || conn.SealedSecret == nil {
+				return apperrors.Connected{}, false, err
+			}
+			secrets, err := openSecrets(ctx, s.Launch.Sealer, conn)
+			if err != nil {
+				return apperrors.Connected{}, false, err
+			}
+			return apperrors.Connected{ID: conn.ID, Secret: secrets[apperrors.SecretKey]}, secrets[apperrors.SecretKey] != "", nil
+		},
+		CantOpen: func(err error) bool { return errors.Is(err, secret.ErrCantOpen) },
+		Store:    errorsStore,
+		Blocked: func(r *http.Request) (bool, time.Duration) {
+			return s.limits().hookFails.blocked(s.clientAddr(r), s.now())
+		},
+		Failed: func(r *http.Request) (bool, time.Duration) {
+			return s.limits().hookFails.allow(s.clientAddr(r), s.now())
+		},
+		Ready: func() (string, bool) {
+			switch {
+			case s.Launch.Sealer == nil:
+				return "This server can't check signed errors: whoever runs Mergepace must set MERGEPACE_TOKEN_KEY and restart it.", false
+			case s.connectionStore() == nil:
+				return "Errors are kept in the database. Whoever runs Mergepace must set DATABASE_URL and restart it.", false
+			}
+			return "", true
+		},
+		Now:        s.now,
+		Log:        func() *slog.Logger { return s.Log },
+		ValidRepo:  validRepo,
+		WriteErr:   writeErr,
+		WriteJSON:  writeJSON,
+		RetryAfter: retryAfter,
+	}
 }
 
 var repoRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)

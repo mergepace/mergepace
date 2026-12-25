@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -13,17 +14,21 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
 // The People API (#4364, part 4d of #981; docs/design/access/README.md,
 // "Roles", "Invite links", "Screens" and "Data"): who has which role at
-// an organization or a project and why, and the grants and invite links
-// that give one. The People tab (part 4e) is built on it.
+// a workspace and why, and the grants and invite links that give one.
+// Roles are given on the workspace only (#808): a project's People call
+// answers 410 (store.ErrProjectNoRoles). The People tab (part 4e) is built on it.
 //
-//   - GET /api/v1/levels/people?org={owner} (or ?project={id}): the code
+//   - GET /api/v1/levels/people?org={owner}: the code
 //     host's role there ("change on GitHub"), each grant with who made it
 //     and when, your own role and what you may give, and, for those who
 //     may give roles, the open invite links;
@@ -33,7 +38,8 @@ import (
 //     given, so a later rename doesn't move it;
 //   - DELETE /api/v1/levels/people?…&account={id}: remove a grant;
 //   - POST /api/v1/levels/people/invites?…: make an invite link
-//     ({"role": "member"}), shown this once;
+//     ({"role": "member"}), shown this once; with "emails", one for each
+//     address, sent by email instead (internal/invitemail);
 //   - DELETE /api/v1/levels/people/invites/{id}?…: withdraw one;
 //   - POST /api/v1/invites/preview: what an open invite link gives, its
 //     level, role and how many repositories it shows ({"token": "mpi_…"}),
@@ -58,20 +64,23 @@ type PeopleStore interface {
 	CodeHostAccount(ctx context.Context, provider, subject, display string, like int64, now time.Time) (int64, error)
 	AccountNames(ctx context.Context, accounts []int64) (map[int64]string, error)
 	MakeInvite(ctx context.Context, level levels.Kind, levelID, role string, by store.Who, now time.Time) (store.Invite, string, error)
+	MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by store.Who, now time.Time) ([]store.MadeInvite, error)
 	WithdrawInvite(ctx context.Context, level levels.Kind, levelID string, id int64, by store.Who, now time.Time) (store.Invite, bool, error)
 	OpenInvites(ctx context.Context, level levels.Kind, levelID string, now time.Time) ([]store.Invite, error)
 	AcceptInvite(ctx context.Context, token string, who store.InviteAccept) (store.Invite, store.GrantChange, error)
 	PreviewInvite(ctx context.Context, token string, now time.Time) (store.InvitePreview, error)
-	// OwnedBy and ProjectRepos tell what each person owns at a level
-	// (ownsAt).
+	// RolesMovedNotice is what moving project roles changed here, once
+	// for each Owner (rolesMovedOut).
+	RolesMovedNotice(ctx context.Context, key string, account int64, now time.Time) (store.RolesMoved, bool, error)
+	// OwnedBy tells what each person owns at a level (ownsAt).
 	OwnedBy(ctx context.Context, a store.Account, loginIsTheirs bool) (store.Owned, error)
-	ProjectRepos(ctx context.Context, projectID string) ([]store.Repository, error)
 }
 
 // Limits of the People API.
 const (
-	// peopleBodyMax bounds a request's body.
-	peopleBodyMax = 4 << 10
+	// peopleBodyMax bounds a request's body: invitemail.AtOnce addresses
+	// of the longest kind fit.
+	peopleBodyMax = 16 << 10
 	// peopleAskNames is the most names a refusal lists as who to ask.
 	peopleAskNames = 5
 )
@@ -86,7 +95,7 @@ const (
 	peopleNoSignInText  = "Roles given in Mergepace need sign-in with GitHub on this server. Whoever runs this server turns it on (docs/github-app.md)."
 	peopleNoDBText      = "Roles given in Mergepace need a database. Whoever runs this server sets DATABASE_URL."
 	peopleNoAccountText = "Mergepace couldn't find your account. Sign out, sign in again and try once more."
-	peopleLevelText     = "Roles are given at an organization or a project. Use ?org={owner} or ?project={project id}."
+	peopleLevelText     = "Roles are given on the workspace. Use ?org={owner}, one of its code accounts."
 	peopleReadText      = "Mergepace can't read who has which role just now. Try again in a minute."
 	peopleSaveText      = "Mergepace couldn't save this just now, so nothing was changed. Try again in a minute."
 	peopleRoleText      = "Pick a role: viewer, member, admin or owner."
@@ -97,6 +106,7 @@ const (
 	peopleNoGrantText   = "This person has no role given here, so there is nothing to remove."
 	peopleNoInviteText  = "This invite link isn't open any more: it was used, withdrawn or has expired."
 	peopleInviteIDText  = "Name the invite link by its id, as the list of open invite links gives it."
+	peopleNotSentText   = "Mergepace couldn't send the email just now, so nobody was invited. Try again in a minute, or make an invite link."
 	peopleTokenText     = `Send the invite link's token: {"token": "mpi_…"}, the part after "#" in the link.`
 )
 
@@ -179,7 +189,12 @@ func (s *Server) peopleCall(h func(http.ResponseWriter, *http.Request, peopleCal
 func (s *Server) peopleAPI(h func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel)) http.Handler {
 	return s.peopleCall(func(w http.ResponseWriter, r *http.Request, p peopleCaller) {
 		kind, _, ok := levelQuery(r.URL.Query())
-		if ok && kind == levels.Repo {
+		switch {
+		case ok && kind == levels.Project:
+			// Roles are given on the workspace only (#808).
+			writeProblem(w, http.StatusGone, store.ErrProjectNoRoles.Error(), nil)
+			return
+		case ok && kind == levels.Repo:
 			writeProblem(w, http.StatusBadRequest, peopleLevelText, nil)
 			return
 		}
@@ -207,20 +222,21 @@ func (s *Server) peopleAPI(h func(http.ResponseWriter, *http.Request, peopleCall
 	})
 }
 
-// peopleLevel is the level a People call is about.
+// peopleLevel is the level a People call is about: a workspace, by one of
+// its code accounts.
 type peopleLevel struct {
 	call *levelCall
 	// ref is the level (its kind, key and name); level is the same for
-	// the access check, with its organization above a project.
+	// the access check.
 	ref   levels.Ref
 	level access.Level
-	// org is the organization's login on the code host, whose owners are
+	// org is the code account's login on the code host, whose owners are
 	// the level's code host Owners.
 	org string
 }
 
-// peopleLevelOf is c's level as the People API uses it: an organization or
-// a project with its organization.
+// peopleLevelOf is c's level as the People API uses it: a workspace's code
+// account (roles are given on the workspace only).
 func (s *Server) peopleLevelOf(w http.ResponseWriter, c *levelCall) (*peopleLevel, bool) {
 	orgName := c.target.Owner
 	orgRef := levels.Ref{Kind: levels.Org, ID: store.OrgKey(c.orgHost, c.orgOwnerID), Name: orgName}
@@ -229,16 +245,12 @@ func (s *Server) peopleLevelOf(w http.ResponseWriter, c *levelCall) (*peopleLeve
 	}
 	org := access.Org(orgRef.ID, orgName)
 	lv := &peopleLevel{call: c, ref: c.ref, org: orgName}
-	switch c.ref.Kind {
-	case levels.Org:
-		lv.ref.Name = orgName
-		lv.level = org
-	case levels.Project:
-		lv.level = access.ProjectIn(c.ref.ID, c.ref.Name, org)
-	default:
+	if c.ref.Kind != levels.Org {
 		writeProblem(w, http.StatusBadRequest, peopleLevelText, nil)
 		return nil, false
 	}
+	lv.ref.Name = orgName
+	lv.level = org
 	if c.orgHost == "" || c.orgOwnerID == "" || orgName == "" {
 		writeProblem(w, http.StatusServiceUnavailable, peopleReadText, nil)
 		return nil, false
@@ -282,13 +294,12 @@ func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []acce
 	if who.AccountID != a.u.ID || a.u.AccountID <= 0 || (who.Account != 0 && who.Account != a.u.AccountID) {
 		return nil, nil
 	}
+	// Roles are given on the workspace only (#808): a project holds none,
+	// so only the workspace is asked.
 	refs := make([]levels.Ref, 0, len(asked))
 	for _, l := range asked {
-		switch l.Kind {
-		case access.Organization:
+		if l.Kind == access.Organization {
 			refs = append(refs, levels.Ref{Kind: levels.Org, ID: l.ID})
-		case access.Project:
-			refs = append(refs, levels.Ref{Kind: levels.Project, ID: l.ID})
 		}
 	}
 	grants, err := a.db.AccountGrants(ctx, a.u.AccountID, refs)
@@ -306,22 +317,15 @@ func (a accountGrants) Granted(ctx context.Context, who access.Who, asked []acce
 	return out, nil
 }
 
-// codeHostOrgID is the key of the organization whose code host owners are
-// Owners at l: l itself, or a project's organization.
-func (l *peopleLevel) codeHostOrgID() string {
-	if l.level.Kind == access.Project {
-		return l.level.Within[0].ID
-	}
-	return l.level.ID
-}
+// codeHostOrgID is the key of the code account whose code host owners are
+// Owners at l.
+func (l *peopleLevel) codeHostOrgID() string { return l.level.ID }
 
-// levelKindOf is the store's level kind of an access level kind.
+// levelKindOf is the store's level kind of an access level kind that holds
+// grants: a workspace only.
 func levelKindOf(k access.Kind) levels.Kind {
-	switch k {
-	case access.Organization:
+	if k == access.Organization {
 		return levels.Org
-	case access.Project:
-		return levels.Project
 	}
 	return ""
 }
@@ -424,18 +428,9 @@ func (s *Server) askWho(ctx context.Context, p peopleCaller, lv *peopleLevel, ro
 	if needs == access.Owner {
 		what = "give or remove the Admin and Owner roles"
 	}
-	// Grants reach down: at a project, its organization's count too.
-	where := []levels.Ref{lv.ref}
-	if lv.ref.Kind == levels.Project {
-		where = append(where, levels.Ref{Kind: levels.Org, ID: lv.codeHostOrgID()})
-	}
 	var ids []int64
 	seen := map[int64]bool{}
-	for _, at := range where {
-		grants, err := p.db.LevelGrants(ctx, at.Kind, at.ID)
-		if err != nil {
-			continue // the code host's owners are still named
-		}
+	if grants, err := p.db.LevelGrants(ctx, lv.ref.Kind, lv.ref.ID); err == nil { // else the code host's owners are still named
 		for _, g := range grants {
 			id, err := strconv.ParseInt(g.Grantee, 10, 64)
 			if g.GranteeKind != store.GranteeAccount || roleOfGrant(g.Role) < needs || err != nil || seen[id] || len(ids) >= peopleAskNames {
@@ -491,10 +486,17 @@ type inviteOut struct {
 	By      string    `json:"by"`
 	Created time.Time `json:"created"`
 	Expires time.Time `json:"expires"`
+	// Email is the address it was emailed to, "" for a link to copy (and
+	// when the address can't be read any more: the server's key changed).
+	Email string `json:"email,omitempty"`
 }
 
-func inviteOf(inv store.Invite) inviteOut {
-	return inviteOut{ID: inv.ID, Role: inv.Role, By: inv.By.Login, Created: inv.Created, Expires: inv.Expires}
+func inviteOf(inv store.Invite, sealer *secret.Sealer) inviteOut {
+	out := inviteOut{ID: inv.ID, Role: inv.Role, By: inv.By.Login, Created: inv.Created, Expires: inv.Expires}
+	if sealer != nil && len(inv.SealedAddress) > 0 {
+		out.Email, _ = sealer.Open(inv.AddressSealID(), inv.SealedAddress)
+	}
+	return out
 }
 
 // youOut is the caller's own role and what they may give.
@@ -601,11 +603,59 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 		}
 		invites := make([]inviteOut, 0, len(open))
 		for _, inv := range open {
-			invites = append(invites, inviteOf(inv))
+			invites = append(invites, inviteOf(inv, s.Launch.Sealer))
 		}
 		out["invites"] = invites
+		out["can_email"] = inviteNotifier(s) != nil
+	}
+	if moved := rolesMovedOf(ctx, s.Log, p, lv, role, s.Now()); moved != nil {
+		out["roles_moved"] = moved
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// rolesMovedOut is what moving the workspace's project roles changed
+// (#808), for an Owner who hasn't seen it yet (rolesMovedOf).
+type rolesMovedOut struct {
+	SeesMore int    `json:"sees_more"`
+	Capped   int    `json:"capped"`
+	Text     string `json:"text"`
+}
+
+// rolesMovedOf is rolesMovedOut for p at lv with role: reading it marks it
+// seen for them, so each Owner sees it once. nil for anyone else, when
+// nothing changed or it can't be read (it only tells).
+
+func rolesMovedOf(ctx context.Context, log *slog.Logger, p peopleCaller, lv *peopleLevel, role access.Role, now time.Time) *rolesMovedOut {
+	if p.company || role != access.Owner || p.u.AccountID <= 0 {
+		return nil
+	}
+	m, ok, err := p.db.RolesMovedNotice(ctx, lv.ref.ID, p.u.AccountID, now)
+	if err != nil {
+		log.Warn("people API: reading the moved roles", "err", err)
+		return nil
+	}
+	if !ok || rolesMovedText(m) == "" {
+		return nil
+	}
+	return &rolesMovedOut{SeesMore: m.SeesMore, Capped: m.Capped, Text: rolesMovedText(m)}
+}
+
+// rolesMovedText is m in plain words: "3 people now see every project
+// here; 1 project Admin or Owner now has a lower role: …". A group counts
+// as one.
+func rolesMovedText(m store.RolesMoved) string {
+	var parts []string
+	if m.SeesMore > 0 {
+		parts = append(parts, countText(m.SeesMore, "person now sees", "people now see")+" every project here")
+	}
+	if m.Capped > 0 {
+		parts = append(parts, countText(m.Capped, "project Admin or Owner now has a lower role", "project Admins or Owners now have a lower role"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, "; ") + ". Roles given on a project are now roles on the workspace, at most Member."
 }
 
 // peopleFailed answers a store call that failed: in plain words, never
@@ -751,10 +801,12 @@ func (s *Server) apiPeopleRemove(w http.ResponseWriter, r *http.Request, p peopl
 
 // apiPeopleInvite is POST /api/v1/levels/people/invites?…: make an invite
 // link for a role (Member when left out). The link is in this answer only.
+// With emails, one is made for each address and emailed (emailInvites).
 func (s *Server) apiPeopleInvite(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
 	ctx := r.Context()
 	var body struct {
-		Role string `json:"role"`
+		Role   string    `json:"role"`
+		Emails *[]string `json:"emails"`
 	}
 	if !readPeopleBody(w, r, &body, `{"role": "member"}`) {
 		return
@@ -770,6 +822,10 @@ func (s *Server) apiPeopleInvite(w http.ResponseWriter, r *http.Request, p peopl
 	}
 	if !access.Allows(mine, access.ForGrant(role)) {
 		writeProblem(w, http.StatusForbidden, s.askWho(ctx, p, lv, role), nil)
+		return
+	}
+	if body.Emails != nil {
+		emailInvites(ctx, s, w, p, lv, role, *body.Emails)
 		return
 	}
 	inv, token, err := p.db.MakeInvite(ctx, lv.ref.Kind, lv.ref.ID, grantRoleOf(role), p.by(), s.Now())
@@ -789,10 +845,151 @@ func (s *Server) apiPeopleInvite(w http.ResponseWriter, r *http.Request, p peopl
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"level":  levelRefOf(lv.ref),
-		"invite": inviteOf(inv),
-		"link":   strings.TrimRight(s.Auth.PublicURL(), "/") + invitePath + "#" + token,
+		"invite": inviteOf(inv, nil),
+		"link":   inviteLink(s, token),
 		"note":   "Copy this link now: Mergepace shows it only once. It works once, for 7 days.",
 	})
+}
+
+// inviteLink is the link that gives token's invite.
+func inviteLink(s *Server, token string) string {
+	return strings.TrimRight(s.Auth.PublicURL(), "/") + invitePath + "#" + token
+}
+
+// inviteNotifier sends invites by email, or nil when this server can't:
+// it has no mail server, no public address for the link, or no key to seal
+// the addresses with.
+func inviteNotifier(s *Server) notifier.Notifier {
+	if s.AlertEmail == nil || s.AlertEmail.Notifier == nil || !s.AlertEmail.Notifier.On() ||
+		s.Auth == nil || s.Auth.PublicURL() == "" || s.Launch.Sealer == nil {
+		return nil
+	}
+	return s.AlertEmail.Notifier
+}
+
+// emailInvites makes an invite for role for each of typed (email
+// addresses) and emails each its link: p may give role here (checked by
+// apiPeopleInvite). Past a limit nothing is made. The links are in the
+// emails only; an invite whose email couldn't be sent is withdrawn, and
+// the answer names its address. The log never does.
+func emailInvites(ctx context.Context, s *Server, w http.ResponseWriter, p peopleCaller, lv *peopleLevel, role access.Role, typed []string) {
+	refuse := func(code int, err error) { writeProblem(w, code, err.Error(), nil) }
+	n := inviteNotifier(s)
+	if n == nil {
+		refuse(http.StatusConflict, invitemail.ErrOff)
+		return
+	}
+	to, err := invitemail.Check(typed)
+	if err != nil {
+		refuse(http.StatusUnprocessableEntity, err)
+		return
+	}
+	now := s.Now()
+	open, err := p.db.OpenInvites(ctx, lv.ref.Kind, lv.ref.ID, now)
+	if err != nil {
+		s.peopleFailed(w, "list invites", err, peopleSaveText)
+		return
+	}
+	for _, inv := range open {
+		have := inviteOf(inv, s.Launch.Sealer).Email
+		for _, a := range to {
+			if strings.EqualFold(a, have) {
+				refuse(http.StatusConflict, invitemail.AlreadyOpen(a))
+				return
+			}
+		}
+	}
+	sealed := make([][]byte, len(to))
+	for i, a := range to {
+		sealed[i] = s.Launch.Sealer.Seal(store.InviteAddressSealID(lv.ref.Kind, lv.ref.ID), a)
+	}
+	made, err := p.db.MakeEmailInvites(ctx, lv.ref.Kind, lv.ref.ID, grantRoleOf(role), lv.codeHostOrgID(), sealed, p.by(), now)
+	var refused invitemail.Refusal
+	switch {
+	case errors.As(err, &refused), errors.Is(err, store.ErrInvitesFull):
+		refuse(http.StatusConflict, err)
+		return
+	case errors.Is(err, store.ErrInviteMakerGone):
+		refuse(http.StatusUnauthorized, err)
+		return
+	case err != nil:
+		s.peopleFailed(w, "make invites to email", err, peopleSaveText)
+		return
+	}
+	letter := invitemail.Letter{From: p.u.Login, Workspace: lv.org, Role: roleName(grantRoleOf(role))}
+	if name := lv.call.chain.Workspace; name != "" {
+		letter.Workspace = name
+	}
+	letters := make([]invitemail.Letter, len(made))
+	for i, m := range made {
+		letters[i] = letter
+		letters[i].To, letters[i].Link, letters[i].Until = to[i], inviteLink(s, m.Token), m.Expires
+	}
+	// The invites are made: closing the page doesn't stop their emails, nor
+	// the clean-up after one that failed. The person waits for them only
+	// a page wait; past it the sending goes on behind the answer.
+	ctx = context.WithoutCancel(ctx)
+	done := make(chan []error, 1)
+	s.goBackground("invite emails", func() {
+		errs := invitemail.Send(ctx, n, letters)
+		for i, err := range errs {
+			if err != nil {
+				withdrawUnsent(ctx, s, p, lv, made[i].ID, err)
+			}
+		}
+		done <- errs
+	})
+	wait := time.NewTimer(inviteSendWaitOf(s))
+	defer wait.Stop()
+	var errs []error
+	select {
+	case errs = <-done:
+	case <-wait.C:
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, http.StatusAccepted, map[string]any{"level": levelRefOf(lv.ref), "sending": to, "note": invitemail.Sending(to)})
+		return
+	}
+	sent, failed := []string{}, []string{}
+	for i, err := range errs {
+		if err == nil {
+			sent = append(sent, to[i])
+		} else {
+			failed = append(failed, to[i])
+		}
+	}
+	if len(sent) == 0 {
+		w.Header().Set("Retry-After", "60")
+		refuse(http.StatusServiceUnavailable, errors.New(peopleNotSentText))
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"level": levelRefOf(lv.ref), "sent": sent, "failed": failed})
+}
+
+// inviteUndoWithin bounds the withdrawal of one invite whose email failed.
+const inviteUndoWithin = 5 * time.Second
+
+// inviteSendWait is how long the invite form waits for its emails before
+// it answers that they are still being sent.
+const inviteSendWait = 2 * time.Second
+
+// inviteSendWaitOf is s's wait for invite emails: inviteSendWait through
+// pageWait, or a test's own (AlertEmail.inviteWait).
+func inviteSendWaitOf(s *Server) time.Duration {
+	if s.AlertEmail != nil && s.AlertEmail.inviteWait != 0 {
+		return s.AlertEmail.inviteWait
+	}
+	return pageWait(inviteSendWait)
+}
+
+// withdrawUnsent withdraws invite id, whose email couldn't be sent (err).
+// The log names the invite, never its address.
+func withdrawUnsent(ctx context.Context, s *Server, p peopleCaller, lv *peopleLevel, id int64, err error) {
+	s.Log.Warn("people API: an invite's email wasn't sent; the invite is withdrawn", "invite", id, "err", err)
+	undo, cancel := context.WithTimeout(ctx, inviteUndoWithin)
+	defer cancel()
+	if _, _, err := p.db.WithdrawInvite(undo, lv.ref.Kind, lv.ref.ID, id, p.by(), s.Now()); err != nil {
+		s.Log.Warn("people API: couldn't withdraw an invite that wasn't sent", "invite", id, "err", err)
+	}
 }
 
 // apiPeopleWithdraw is DELETE /api/v1/levels/people/invites/{id}?…:
@@ -822,7 +1019,7 @@ func (s *Server) apiPeopleWithdraw(w http.ResponseWriter, r *http.Request, p peo
 		writeProblem(w, http.StatusNotFound, peopleNoInviteText, nil)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"level": levelRefOf(lv.ref), "invite": inviteOf(inv), "withdrawn": true})
+	writeJSON(w, http.StatusOK, map[string]any{"level": levelRefOf(lv.ref), "invite": inviteOf(inv, nil), "withdrawn": true})
 }
 
 // apiInviteAccept is POST /api/v1/invites/accept: the signed-in person
@@ -909,7 +1106,7 @@ func (s *Server) apiInvitePreview(w http.ResponseWriter, r *http.Request, p peop
 	inv := pv.Invite
 	name := inv.LevelName
 	if name == "" {
-		name = "this " + map[levels.Kind]string{levels.Org: "organization", levels.Project: "project"}[inv.Level]
+		name = "this workspace"
 	}
 	out := map[string]any{
 		"level":   levelRefOut{Level: string(inv.Level), ID: inv.LevelID, Name: inv.LevelName},
@@ -931,9 +1128,8 @@ func (s *Server) apiInvitePreview(w http.ResponseWriter, r *http.Request, p peop
 
 // What a person owns at a level, for "A person leaving": the launchers they
 // added, the access keys they made and the connections they added, at this
-// level and in its repositories only (an organization's own, and those of
-// the repositories under its login; a project's own, and those of its
-// repositories). Never a secret or a key: a launcher comes without its
+// level and in its repositories only (the code account's own, and those of
+// the repositories under its login). Never a secret or a key: a launcher comes without its
 // secret, a key by its ID, a connection without its values. Mergepace knows
 // nothing of schedules on a vendor's side, so none are listed.
 
@@ -978,8 +1174,7 @@ type ownedConnectionOut struct {
 }
 
 // ownsAt returns a function that reads what one person owns at lv: one
-// OwnedBy per person (never per item), and the project's repositories read
-// once for the whole list. The login of a launcher saved before Mergepace
+// OwnedBy per person (never per item). The login of a launcher saved before Mergepace
 // kept who added it isn't counted (it needs the code host's word for each
 // person: those launchers show on the person's own account page).
 func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) func(store.Account) (*ownsOut, bool) {
@@ -988,32 +1183,13 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		return strings.EqualFold(owner, lv.org)
 	}
 	orgKey := store.OrgKey(lv.call.orgHost, lv.call.orgOwnerID)
-	if lv.ref.Kind == levels.Project {
-		repos, err := db.ProjectRepos(ctx, lv.ref.ID)
-		if err != nil {
-			s.Log.Warn("people API: reading the project's repositories", "err", err)
-			return func(store.Account) (*ownsOut, bool) { return nil, true }
-		}
-		set := make(map[string]bool, len(repos))
-		for _, r := range repos {
-			set[strings.ToLower(r.Name)] = true
-		}
-		in = func(repo string) bool { return set[strings.ToLower(repo)] }
-	}
+	// A launcher shared by repositories (a project's, moved to them, #806)
+	// is listed on its organization, as one set there is: a project holds
+	// none.
 	here := func(level, key string) bool {
-		switch lv.ref.Kind {
-		case levels.Org:
-			return level == launcher.LevelOrg && key == orgKey
-		default:
-			return level == launcher.LevelProject && key == lv.ref.ID
-		}
+		return (level == launcher.LevelOrg || level == launcher.LevelShared) && key == orgKey
 	}
-	where := lv.ref.Name
-	if lv.ref.Kind == levels.Project {
-		where = "project " + where
-	} else {
-		where = "organization " + where
-	}
+	where := "organization " + lv.ref.Name
 	return func(a store.Account) (*ownsOut, bool) {
 		got, err := db.OwnedBy(ctx, a, false)
 		if err != nil {
@@ -1024,7 +1200,7 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		for _, l := range got.Launchers {
 			o := ownedLauncherOut{ID: l.ID, Kind: l.Kind, Roles: launcherRoleNames(l), Where: where}
 			switch {
-			case l.Level == launcher.LevelOrg || l.Level == launcher.LevelProject:
+			case l.Shared():
 				if !here(l.Level, l.LevelKey) {
 					continue
 				}
@@ -1043,8 +1219,8 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 		for _, c := range got.Connections {
 			o := ownedConnectionOut{ID: c.ID, Integration: c.Integration, Where: where}
 			switch {
-			case c.Level == "org" || c.Level == "project":
-				if !here(c.Level, c.LevelID) {
+			case c.Level == "org":
+				if !here(launcher.LevelOrg, c.LevelID) {
 					continue
 				}
 			case c.Level == "repo" && in(c.Repo):

@@ -12,10 +12,16 @@
     {{if .SignedOut}}{{if .Everywhere}}{{template "notice" (.Notice "Signed out everywhere: agent apps need connecting again.")}}{{else}}{{template "notice" (.Notice "You're signed out.")}}{{end}}{{end}}
     {{if .SignedInCompany}}{{template "notice" (.Notice (printf "You're signed in with your company (%s). Repositories open with a GitHub sign-in: sign in with GitHub to see yours." .SignedInCompany))}}
     <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your organization's page</a></p>{{end}}
+    {{if .SignedInHost}}{{template "notice" (.Notice (printf "You're signed in with %s. Mergepace can't open repositories there yet. Sign in with GitHub to see yours on GitHub." .SignedInHost))}}
+    {{with .ConnectGroup}}<p class="lede"><a href="{{.}}">Connect a {{$.SignedInHost}} group</a></p>{{end}}{{end}}
     <h1>Sign in or sign up</h1>
+    {{if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}
     <p class="lede">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     <a class="button primary github" href="{{.GitHubURL}}">Sign in with GitHub</a>
+    {{end}}
+    {{if .HostProblem}}{{template "notice" (.Bad .HostProblem)}}{{end}}
+    {{range .Hosts}}<a class="button host" href="{{.Href}}">Sign in with {{.Title}}</a>
     {{end}}
     {{if and .CompanyProblem (not .Company)}}{{template "notice" (.Bad .CompanyProblem)}}{{end}}
     {{if .Company}}
@@ -41,7 +47,7 @@
       <button type="submit" class="primary">Sign in</button>
     </form>
     {{end}}
-    {{if .SignedInCompany}}<form method="post" action="/logout" hx-boost="true"><button type="submit">Sign out</button></form>{{end}}
+    {{if or .SignedInCompany .SignedInHost}}<form method="post" action="/logout" hx-boost="true"><button type="submit">Sign out</button></form>{{end}}
     {{if or (legalOn "privacy") (legalOn "terms")}}<p class="hint" hx-boost="true">{{if legalOn "privacy"}}<a href="/privacy">Privacy</a>{{end}}{{if and (legalOn "privacy") (legalOn "terms")}} · {{end}}{{if legalOn "terms"}}<a href="/terms">Terms</a>{{end}}</p>{{end}}
 </main>
 </body>

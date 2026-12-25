@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,12 +43,11 @@ type JobFailure struct {
 type Guard struct {
 	// Log gets one error per panic, with the stack. Nil uses slog.Default.
 	Log *slog.Logger
-	// Record, when set, is called for every panic. Nothing sets it yet: the
-	// server_error event is not wired up (see #915). It must not panic.
-	Record func(name, detail string)
 	// Now and Sleep are for tests.
 	Now   func() time.Time
 	Sleep func(ctx context.Context, d time.Duration)
+
+	logSet atomic.Pointer[slog.Logger] // set by SetLog, safe while steps run
 
 	mu    sync.Mutex
 	times []panicAt            // panics, oldest first, newest keepMax
@@ -142,15 +142,8 @@ func (g *Guard) run(name string, fn func()) (panicked bool) {
 		panicked = true
 		stack := debug.Stack()
 		g.note(name)
-		detail := fmt.Sprint(v)
 		g.log().Error("background job panicked; going on with the next step",
-			"job", name, "panic", detail, "stack", string(stack))
-		if g.Record != nil {
-			func() {
-				defer func() { _ = recover() }()
-				g.Record(name, detail)
-			}()
-		}
+			"job", name, "panic", fmt.Sprint(v), "stack", string(stack))
 	}()
 	fn()
 	return false
@@ -202,7 +195,14 @@ func (g *Guard) now() time.Time {
 	return time.Now()
 }
 
+// SetLog replaces Log. Unlike writing Log, it is safe while steps run or
+// while another server in the same process sets its own.
+func (g *Guard) SetLog(l *slog.Logger) { g.logSet.Store(l) }
+
 func (g *Guard) log() *slog.Logger {
+	if l := g.logSet.Load(); l != nil {
+		return l
+	}
 	if g.Log != nil {
 		return g.Log
 	}

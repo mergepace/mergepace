@@ -255,7 +255,13 @@ func insertSealedRow(t *testing.T, conn *pgx.Conn, table, id string, vals ...[]b
 		store.SealedNewKeys:     `INSERT INTO new_keys (id, token, key_expires, repo, login, user_id, made) VALUES ($1, $2, $3, 'acme/app', 'octo', 1, $3)`,
 		store.SealedOAuthGrants: `INSERT INTO oauth_grants (id, user_id, gen, created, expires, last) VALUES ($1, 1, 1, $3, $3, $2)`,
 		store.SealedTaskHooks:   `INSERT INTO task_hook_secrets (id, secret, made_at) VALUES ($1, $2, $3)`,
-		store.SealedSetupCodes:  `INSERT INTO setup_codes (id, code, tokens, owner, choice, made, expires, state) VALUES ($1, $2, $3, 'o', '{}', $4, $4, 'approved')`,
+		store.SealedHostTokens:  `WITH s AS (INSERT INTO sign_in_sessions (id, user_id, login, created, expires) VALUES ('session-of-' || $1, 1, 'octo', $3, $3) RETURNING id) INSERT INTO host_tokens (id, session_hash, pair) SELECT $1, id, $2 FROM s`,
+		store.SealedHostConns: `WITH w AS (INSERT INTO workspaces (id, name, slug) VALUES (gen_random_uuid(), $1, translate($1, '_', '-')) RETURNING id),
+			l AS (INSERT INTO workspace_sources (host, owner_id, org_id) SELECT 'forge.example', $1, id FROM w),
+			a AS (INSERT INTO accounts (display_name, created) VALUES ('ana', now()) RETURNING id)
+			INSERT INTO host_connections (id, host, group_id, group_path, owner_id, account_id, login, pair, hook_secret, made_at)
+			SELECT $1, 'forge.example', $1, 'acme', $1, id, 'ana', $2, $3, $4 FROM a`,
+		store.SealedSetupCodes: `INSERT INTO setup_codes (id, code, tokens, owner, choice, made, expires, state) VALUES ($1, $2, $3, 'o', '{}', $4, $4, 'approved')`,
 	}[table]
 	if q == "" {
 		t.Fatalf("no insert for table %q", table)

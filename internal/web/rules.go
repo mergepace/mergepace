@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -129,9 +130,15 @@ func resumedView(r *http.Request, repo string, v *stopView) *stopView {
 // answerNames are the four answers, in the page's order.
 var answerNames = []string{"people_approve", "only_docs", "small_changes", "tests_pass"}
 
-// answerTitles are the answers' names on the page: the presets' own
-// (mergerule.PresetTitles), so Start from and the answers never differ.
-var answerTitles = mergerule.PresetTitles
+// answerTitles are the answers' names on every page: the levels' (rulesLevels),
+// as Rules asks, and the preset's own for the others.
+var answerTitles = func() map[string]string {
+	titles := maps.Clone(mergerule.PresetTitles)
+	for _, l := range rulesLevels {
+		titles[l.name] = l.title
+	}
+	return titles
+}()
 
 // recommendedAnswer is the answer marked Recommended: the default rules.
 const recommendedAnswer = "only_docs"
@@ -157,6 +164,9 @@ type answerCard struct {
 type answerConfirm struct {
 	Name, Title, Risky, Version string
 	Lines                       []string
+	// Alone: risky files get a reviewer agent because nobody else can
+	// approve here (riskyReader).
+	Alone bool
 }
 
 // answerWarn is the one-person warning of a pick that needs a person when
@@ -186,6 +196,8 @@ type answersView struct {
 	// minimum does (From server · locked). Neither is shown otherwise
 	// (a floor without the tests line, lock.merge open).
 	Guard, GuardServer bool
+	// Merges: Mergepace merges here what the rules allow.
+	Merges bool
 	// ServerDefault: nothing is saved for the repository; the server's
 	// rules are in force.
 	ServerDefault bool
@@ -361,7 +373,7 @@ func answerText(name string, merges, riskyReviewer, nobody bool) string {
 // repository's own saved rules). merges is whether Mergepace merges here.
 func (s *Server) answersViewFor(ctx context.Context, repo string, p mergerule.Policy, own, canEdit, merges bool) *answersView {
 	v := &answersView{Repo: repo, ServerDefault: !own && s.Settings != nil, FromFile: s.Settings == nil,
-		CanEdit: canEdit, Version: rulesVersion(p, own)}
+		CanEdit: canEdit, Version: rulesVersion(p, own), Merges: merges}
 	if n, ok := s.approversForRules(ctx, repo, p.Reviewers); ok && n == 0 {
 		v.NoApprovers = true
 	}
@@ -623,7 +635,11 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		s.answerProblem(w, r, repo, f, http.StatusServiceUnavailable, "Nothing was saved: "+err.Error())
 		return
 	}
-	if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
+	alone := false
+	if pickedLevel(r) && !riskyReviewer {
+		// One question, not a warning first: it says who reads risky files.
+		riskyReviewer, alone = riskyReader(s, r.Context(), repo, name, base)
+	} else if !riskyReviewer && s.answerWarnAlone(w, r, repo, f, name, sent, base) {
 		return
 	}
 
@@ -696,7 +712,7 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 			if r.Header.Get("HX-Request") != "true" {
 				w.WriteHeader(refusal.code)
 			}
-			s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
+			renderPick(s, w, r, repo, f, nil)
 			return
 		}
 		s.answerProblem(w, r, repo, f, refusal.code, refusal.detail)
@@ -708,17 +724,16 @@ func (s *Server) saveAnswer(w http.ResponseWriter, r *http.Request, repo string,
 		if r.Header.Get("HX-Request") != "true" {
 			w.WriteHeader(http.StatusConflict)
 		}
-		s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, g))
+		renderPick(s, w, r, repo, g, nil)
 		return
 	case out == answerConfirmFirst:
-		// Change who may merge (changemerge.go) lists the lines, and what
-		// the open pull requests would do under the pick.
-		g := s.mergeFormFor(r, repo, true)
-		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines}
+		// The page it was picked on lists the lines, and what the open
+		// pull requests would do under the pick.
+		pick := &answerConfirm{Name: name, Title: answerTitles[name], Version: sent, Lines: lines, Alone: alone}
 		if riskyReviewer {
 			pick.Risky = riskyReviewerChoice
 		}
-		s.renderChangeMerge(w, r, repo, s.changeMergeAsk(r, repo, g, pick))
+		renderPick(s, w, r, repo, s.mergeFormFor(r, repo, true), pick)
 		return
 	}
 	s.answerDone(w, r, repo, answerOutcome{name: name, was: wasName, out: out, lines: lines, by: by,
@@ -742,18 +757,15 @@ const (
 // (sent: the rules' version the page was shown with) and says whether it
 // did: an answer that needs a person when nobody else can approve, also
 // the answer already in force (#2784: risky files then wait for a person
-// nobody can give). On the first run, the choice already in force skips
-// it (#543), but only when the saved settings could be read: the step goes
-// on to the tour and saves nothing, so one person alone isn't stopped
-// there. Rules and Change who may merge still warn.
+// nobody can give). Rules and the first run don't warn: they ask once, with
+// a reviewer agent for risky files (riskyReader).
 func (s *Server) answerWarnAlone(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, name, sent string, base config.Config) bool {
-	firstRun := r.PostFormValue("page") == firstRunPage
-	shown, _, serr := s.editChecked(r.Context(), repo)
-	if serr != nil {
+	shown, _, err := s.editChecked(r.Context(), repo)
+	if err != nil {
 		shown = s.Settings.For(repo)
 	}
-	_, cur, next, a := answerRules(name, shown, base, false)
-	if !needsPeople(a) || (firstRun && serr == nil && sameRules(cur, next)) {
+	_, cur, _, a := answerRules(name, shown, base, false)
+	if !needsPeople(a) {
 		return false
 	}
 	if n, ok := s.approversForRules(r.Context(), repo, cur.Reviewers); !ok || n != 0 || f.Answers == nil {
@@ -784,6 +796,8 @@ func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string,
 	// to Rules, which says it too.
 	to, anchor := repoPath(repo)+"/rules?saved="+savedAnswer, "#answers"
 	switch r.PostFormValue("page") {
+	case rulesLevelPage:
+		anchor = "#saved-line"
 	case changeMergePage:
 		to, anchor = repoPath(repo)+"/rules/merge?saved="+savedAnswer, "#saved-line"
 	case firstRunPage:
@@ -807,21 +821,21 @@ func (s *Server) answerDone(w http.ResponseWriter, r *http.Request, repo string,
 }
 
 // answerProblem shows problem after a pick of one of the answers, with code,
-// on Change who may merge, inside the choices. With script, htmx swaps in
-// only the page's #change-merge and drops 4xx and 5xx answers, so there the
-// answer is 200: the click always says what went wrong and what to do next.
+// on the page it was made on (renderPick). With script, htmx swaps in only a
+// part of the page and drops 4xx and 5xx answers, so there the answer is
+// 200: the click always says what went wrong and what to do next.
 func (s *Server) answerProblem(w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, code int, problem string) {
 	if f.Answers == nil {
 		w.WriteHeader(code)
 		s.renderMerge(w, r, repo, f, problem)
 		return
 	}
-	// Shown on Change who may merge, where the choices are, inside them.
+	// Shown where the choices are.
 	f.Answers.Problem = problem
 	if r.Header.Get("HX-Request") != "true" {
 		w.WriteHeader(code)
 	}
-	s.renderChangeMerge(w, r, repo, s.changeMergeViewFor(r, repo, f))
+	renderPick(s, w, r, repo, f, nil)
 }
 
 // savedAnswer is ?saved= after a pick of one of the four answers.
@@ -1654,4 +1668,133 @@ func (s *Server) undoRules(w http.ResponseWriter, r *http.Request) {
 	}
 	s.afterSettings(repo)
 	http.Redirect(w, r, rules+"?saved="+savedUndo+"&changed="+url.QueryEscape(string(setting))+"#saved-line", http.StatusSeeOther)
+}
+
+// Picking Careful, Balanced or Fast, on Rules itself (rulesparts.go) or on the
+// first run (firstrun.go). The pick goes through saveAnswer, as every answer
+// does, and is answered where it was made: a stricter level saves at once, one
+// that lets more through is asked about under the choice, and so is said there
+// why nothing was saved ("level-ask" in parts.html). Change who may merge
+// (changemerge.go) answers its own picks, with every choice and each open pull
+// request.
+
+// rulesLevelPage is the form field a pick on Rules sends (page=rules).
+const rulesLevelPage = "rules"
+
+// pickedLevel reports whether r picks a level where the three are asked about.
+func pickedLevel(r *http.Request) bool {
+	page := r.PostFormValue("page")
+	return page == rulesLevelPage || page == firstRunPage
+}
+
+// showPick marks level name in levels, picked but not saved, as the person
+// left it.
+func showPick(levels *uiChoices, name string) {
+	for i := range levels.Items {
+		level, _, _ := strings.Cut(strings.TrimPrefix(levels.Items[i].Value, "answer:"), ":")
+		levels.Items[i].On = level == name
+	}
+}
+
+// riskyReader is who reads risky files under level name, as the three levels
+// don't say: a reviewer agent (agent) when one reads them now, as a new level
+// changes nothing it doesn't say, and when nobody but whoever opens a pull
+// request can approve one here (alone), as a person never could; else a
+// person. The level in force keeps the reader it has.
+func riskyReader(s *Server, ctx context.Context, repo, name string, base config.Config) (agent, alone bool) {
+	st, _, err := s.editChecked(ctx, repo)
+	if err != nil {
+		st = s.Settings.For(repo)
+	}
+	cur := st.Apply(base).Merge
+	on, agent := answerOf(cur)
+	if agent || on == name {
+		return agent, false
+	}
+	n, known := s.approversForRules(ctx, repo, cur.Reviewers)
+	alone = known && n == 0
+	return alone, alone
+}
+
+// renderPick answers a pick that saved nothing on the page it was made on:
+// with pick's question when it asks first, else with what f.Answers says. On
+// Rules a question is drawn alone, under the choice, which stays as picked;
+// else the choice goes back to the level in force.
+func renderPick(s *Server, w http.ResponseWriter, r *http.Request, repo string, f *mergeForm, pick *answerConfirm) {
+	v := s.changeMergeViewFor(r, repo, f)
+	if pick != nil {
+		v = s.changeMergeAsk(r, repo, f, pick)
+	}
+	if !pickedLevel(r) {
+		s.renderChangeMerge(w, r, repo, v)
+		return
+	}
+	v.Held = s.heldShown(r.Context(), repo)
+	f.Level = v
+	if f.Answers.Problem == "" {
+		f.Answers.Problem = strings.Join(f.Answers.Refused, " ")
+	}
+	switch {
+	case v.Page == firstRunPage:
+		firstRunAnswer(s, w, r, repo, f)
+	case pick == nil || r.Header.Get("HX-Target") != rulesBodyID:
+		s.renderRules(w, r, repo, f, nil)
+	default:
+		w.Header().Set("HX-Retarget", "#level-ask")
+		w.Header().Set("HX-Reswap", "innerHTML")
+		s.renderHX(w, r, "rules", "level-ask", f)
+	}
+}
+
+// levelAnswered reports whether r is Rules answering a pick of its choice: all
+// it says stands around the choice, so the folds stay closed.
+func levelAnswered(r *http.Request) bool {
+	if r.Method == http.MethodPost {
+		return pickedLevel(r)
+	}
+	return r.URL.Query().Get("saved") == savedAnswer
+}
+
+// SaidUI is why the pick just made changed nothing; nil when it has nothing
+// to say.
+func (v *answersView) SaidUI() *uiNotice {
+	switch {
+	case v.Problem != "":
+		return uiToneNotice(toneBad, v.Problem, nil)
+	case v.Stale:
+		return uiToneNotice(toneWarn, "Nothing was saved: these rules changed since you opened the page. Here they are as they are now; pick again if you still want to change them.", nil)
+	case v.Unchanged:
+		return &uiNotice{Text: "Nothing changed. This was already the choice."}
+	}
+	return nil
+}
+
+// Question is the heading of a level that asks first.
+func (v *changeMergeView) Question() string {
+	now := v.Current
+	if now == ownRulesNow {
+		now = "your own rules"
+	}
+	return v.Pick.Title + " instead of " + now + "?"
+}
+
+// About is what the level picked does, in the answers' own sentences.
+func (v *changeMergeView) About() string {
+	about := answerText(v.Pick.Name, v.Answers.Merges, v.Pick.Risky == riskyReviewerChoice, v.Answers.NoApprovers)
+	return strings.TrimSuffix(about, " Fastest.") // said of a card among others
+}
+
+// AloneText is why a reviewer agent reads risky files where nobody else can
+// approve; the link to add a reviewer account follows it.
+func (*changeMergeView) AloneText() string {
+	return noApproversSentence + " A reviewer agent reads risky files instead."
+}
+
+// OpenNow is what the open pull requests would do under the pick, "" when
+// that isn't known for any.
+func (v *changeMergeView) OpenNow() string {
+	if l := v.PRs; l == nil || l.Merge+l.Wait == 0 {
+		return ""
+	}
+	return "Your open pull requests: " + v.PRs.counts() + "."
 }

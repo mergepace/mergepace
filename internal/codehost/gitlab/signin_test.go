@@ -141,6 +141,20 @@ func TestSignInPointsAtTheServerWithOnlyTheSignInScope(t *testing.T) {
 	}
 }
 
+// Connecting a group is the same sign-in with the one scope that can add
+// webhooks, post the check and merge; it never widens the sign-in's own.
+func TestConnectAsksForAPI(t *testing.T) {
+	t.Parallel()
+	a, _ := signInServer(t, answer(`{}`), nil)
+	c, in := a.Connect(app()), a.SignIn(app())
+	if !slices.Equal(c.Scopes, []string{"api"}) || !slices.Equal(in.Scopes, []string{"read_api"}) {
+		t.Errorf("connect asks for %v and signing in for %v", c.Scopes, in.Scopes)
+	}
+	if c.AuthorizeURL != in.AuthorizeURL || c.TokenURL != in.TokenURL || !c.RotatesRefresh || c.Client != a.http {
+		t.Errorf("connect at %+v, want the sign-in's server and client", c)
+	}
+}
+
 func TestSignInExchangesAndRotatesAtTheServer(t *testing.T) {
 	t.Parallel()
 	var rotate atomic.Bool

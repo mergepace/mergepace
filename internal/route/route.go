@@ -18,7 +18,6 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -32,7 +31,6 @@ import (
 // satisfies it; tests use a fake.
 type Source interface {
 	DefaultBranch(ctx context.Context, owner, name string) (string, error)
-	OpenIssues(ctx context.Context, owner, name, label string) ([]github.Issue, error)
 	OpenChanges(ctx context.Context, owner, name string) ([]codehost.Change, error)
 	PullFiles(ctx context.Context, owner, name string, number int) ([]string, error)
 	ChangesActiveSince(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, error)
@@ -73,6 +71,17 @@ type Pickers interface {
 	LabelLister
 }
 
+// SrcOf is what repo ("owner/name") is read with: its own code host's
+// reader, else Src.
+func (r *Router) SrcOf(repo string) Source {
+	if r.SourceOf != nil {
+		if src := r.SourceOf(repo); src != nil {
+			return src
+		}
+	}
+	return r.Src
+}
+
 // Router decides who works on what.
 type Router struct {
 	// onHandoffs is OnHandoffsWaiting's function (handoff.go): the Router's own, so a Router that is dropped is freed.
@@ -80,8 +89,13 @@ type Router struct {
 	fixers     map[string]waitingFixers // pull requests that need a fixer, by repository (filesbusy.go)
 	ready      map[string]readyFixers   // fixes that can start now, by repository (filesbusy.go)
 	Src        Source
-	Leases     *lease.Store
-	Config     config.Config
+	// SourceOf, when set, gives the reader of a repository on another code
+	// host than Src's; nil from it (or no SourceOf) reads with Src. Every read
+	// goes through SrcOf, so an optional part one host has is never taken for
+	// what another can do.
+	SourceOf func(repo string) Source
+	Leases   *lease.Store
+	Config   config.Config
 	// ConfigFor, when set, gives one repository's settings (its own saved
 	// settings over Config); nil uses Config for every repository. With an
 	// error (the settings in force can't be told: the repository's ID
@@ -474,8 +488,13 @@ type snapshot struct {
 	inFlight   []InFlight
 	// merged is what the pull requests merged into the default branch in the
 	// last 24 hours say they close (read with the recent pull requests).
-	merged  []mergedCloses
-	signals pace.Signals
+	merged []mergedCloses
+	// endedBranches are the head branches (lower case) of the pull requests
+	// merged or closed in the last 24 hours (read with the recent pull
+	// requests): a task named by its branch is done with them
+	// (endedtaskpulls.go).
+	endedBranches map[string]bool
+	signals       pace.Signals
 	// runnerWait is the median wait of CI jobs for a runner over the last
 	// 30 minutes (runnerwait.go); runnerWaitKnown is false when it can't be
 	// told, and nothing is held for it.
@@ -736,6 +755,9 @@ type Task struct {
 	// labels are the task's labels, when its source has them; the router
 	// sets Tier from them and Paths (TaskTier).
 	labels []string
+	// focus is the place of its focus label (tasks.focus), set by
+	// mergeTasks: tasks are sorted further only among those with the same.
+	focus int
 	// late: a docs or release-notes task, handed out after every other
 	// task (teamtasks.go).
 	late bool

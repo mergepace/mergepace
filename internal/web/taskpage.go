@@ -33,6 +33,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
@@ -147,17 +148,11 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 		p.Found, p.Step, p.State, p.Note, p.Title = true, colWorking, ui.StateNow, "Taken by "+by, t.Title
 	}
 	if pr > 0 {
-		inTrain := false
-		for _, t := range d.Trains {
-			for _, n := range t.PRs {
-				inTrain = inTrain || n == pr
-			}
-		}
 		for _, o := range d.Over.Pulls {
 			if o.Number != pr {
 				continue
 			}
-			col, state, note := workPullPlace(o, inTrain)
+			col, state, note := d.pullPlace(o)
 			pull := o
 			p.Found, p.Step, p.State, p.Note, p.Pull = true, col, state, note, &pull
 			p.Title, p.Link = cmpOr(o.Title, p.Title), cmpOr(o.Link, p.Link)
@@ -331,14 +326,14 @@ func stepWhen(t time.Time) string {
 }
 
 // taskPill is the page's state pill.
-func taskPill(state string, merged, closed bool) *ui.Pill {
+func taskPill(p taskPlace, merged, closed bool) *ui.Pill {
 	switch {
 	case merged:
 		return &ui.Pill{Text: "Merged", Tone: ui.ToneOK}
 	case closed:
 		return &ui.Pill{Text: "Closed"}
 	}
-	switch state {
+	switch p.State {
 	case ui.StateStop:
 		return &ui.Pill{Text: "Needs you", Tone: ui.ToneBad}
 	case ui.StateHold:
@@ -346,9 +341,27 @@ func taskPill(state string, merged, closed bool) *ui.Pill {
 	case ui.StateNow:
 		return &ui.Pill{Text: "Moving", Tone: ui.ToneOK}
 	case ui.StateNext:
+		if p.Pull != nil {
+			return &ui.Pill{Text: "Draft"}
+		}
 		return &ui.Pill{Text: "Up next"}
 	}
 	return nil
+}
+
+// pullLine is the page's sentence for an open pull request: what its step
+// is, and where it stands in it. The step of tests says it waits for them
+// only while it does.
+func pullLine(p taskPlace) string {
+	switch {
+	case p.Pull.Phase == stats.PhaseDraft:
+		return "Opened on GitHub. Draft: it waits until it is marked ready for review."
+	case p.Pull.Phase == stateConflict:
+		return "Opened on GitHub. " + sentenceOf(p.Pull.State) + " " + p.Pull.Next
+	case p.Step == colPull && p.Pull.Phase != stats.PhaseTests:
+		return "Opened on GitHub. " + sentenceOf(p.Note)
+	}
+	return workColumns[p.Step].Help + " " + sentenceOf(p.Note)
 }
 
 // sentenceOf is s with a capital first letter and a full stop.
@@ -450,6 +463,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	// Where it is, from Today's cards as kept: never a wait for a read.
 	var d liveData
 	var place taskPlace
+	prClosed, closedLine := closed, ""
 	if s.Router != nil {
 		res, has := todaySnap.entryFor(s, r, repo)
 		if has && !res.unreadable {
@@ -457,6 +471,19 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 			d.Limit = ""
 			s.liveForViewer(ctx, r, &d)
 			place = placeTask(d, task, pr, s.Now())
+			if closed {
+				// A closed pull request is no step: the cards as kept may
+				// still hold it. Where the task is now (on the list or
+				// worked on) is what the page says, with one line about
+				// the pull request.
+				place = placeTask(d, task, 0, s.Now())
+				if place.Found {
+					closed = false
+					closedLine = "Its pull request #" + strconv.Itoa(pr) + " was closed without merging."
+				} else {
+					place = taskPlace{Title: place.Title}
+				}
+			}
 			v.Updated = savedUpdated(res)
 			// A finished read of the history and of the board that found
 			// nothing: the number is unknown (the page answers 404).
@@ -498,7 +525,11 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 				since = starts[i]
 			}
 			if !since.IsZero() {
-				st.When = "for " + workFor(s.Now().Sub(since))
+				lasted := s.Now().Sub(since)
+				st.When = workFor(lasted)
+				if lasted >= time.Minute {
+					st.When = "for " + st.When
+				}
 			}
 		}
 	}
@@ -548,23 +579,26 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	case place.Found:
 		line = sentenceOf(place.Note)
 		if place.Pull != nil {
-			line = workColumns[place.Step].Help + " " + sentenceOf(place.Note)
+			line = pullLine(place)
 		}
 	case v.Loading:
 		line = taskReading
 	default:
 		line = taskNoNews
 	}
+	if closedLine != "" {
+		line = strings.TrimSpace(line + " " + closedLine)
+	}
 	v.Head = ui.PageHead{Title: title, Line: line}
-	v.Pill = taskPill(place.State, merged, closed)
-	if pr > 0 {
+	v.Pill = taskPill(place, merged, closed)
+	if pr > 0 && !v.Unknown {
 		if _, person := s.notifyPerson(r); person != 0 {
 			following := s.followedIn(r, repo)[pr]
 			switch {
 			case following:
 				v.Follow = taskPost(v.Self, "Following ✓", repo, "/unfollow", "pr", strconv.Itoa(pr))
 				v.Follow.Aria = "Stop following #" + strconv.Itoa(pr)
-			case !merged && !closed:
+			case !merged && !prClosed:
 				v.Follow = taskPost(v.Self, "Follow", repo, "/follow", "pr", strconv.Itoa(pr))
 				v.Follow.Aria = "Follow #" + strconv.Itoa(pr) + ": get a notification on each change"
 			}
@@ -573,7 +607,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 
 	// The one action needed.
 	v.Action = s.taskActionFor(r, d, place, v, undo, merged)
-	if !merged && !closed && pr > 0 && v.Action == nil {
+	if !merged && !prClosed && pr > 0 && v.Action == nil {
 		v.UndoLater = taskUndoLater
 	}
 
@@ -624,6 +658,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.HeldPart = whyTaskPath(repo, task) + "/held"
 	}
 	v.TaskHref = whyTaskPath(repo, task)
+	v.Errors = taskErrorsFor(ctx, s.TaskHooks, s.Log, s.ownList(), repo, task, s.Now())
 	return v
 }
 
@@ -643,8 +678,15 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(s.webBase(), repo, undo.Revert)}}}
 		case undo.Refused == "":
 			if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
+				if q.Get("undo") == "1" {
+					// Asked here, where it was pressed: one page, not a second one with the same card.
+					return &taskAction{Title: "Undo #" + strconv.Itoa(v.PR) + "?", Line: taskUndoLine,
+						Buttons: []*ui.Action{
+							{Label: "Undo this merge", Post: undoMergePath(repo, v.PR), Plain: true, Danger: true},
+							{Label: "Cancel", Href: v.Self}}}
+				}
 				return &taskAction{Title: "Undo this merge", Line: taskUndoLine,
-					Buttons: []*ui.Action{{Label: "Undo this merge", Href: undoMergePath(repo, v.PR), Danger: true}}}
+					Buttons: []*ui.Action{{Label: "Undo this merge", Href: v.Self + "?undo=1#task-action", Danger: true}}}
 			}
 		}
 		return nil

@@ -56,8 +56,8 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 	if u.Path != "/r/acme/app/agents" || u.Fragment != "add" || q.Get("add") != "routine" || q.Has("role") || q.Has("tier") || q.Has("slots") {
 		t.Fatalf("Add link %s: want the routine, with no role, tier or slots", u)
 	}
-	if !strings.Contains(b, "No strong builder launcher: add one on the Team tab") {
-		t.Errorf("the plan line doesn't say what is missing:\n%s", b)
+	if !strings.Contains(b, "No strong builder launcher</span>") {
+		t.Errorf("the plan line doesn't say what is missing, or sends to the tab it is on:\n%s", b)
 	}
 	_, b = get(t, c, srv.URL+onTeam(u.RequestURI()))
 	if !strings.Contains(b, `<div id="add-steps">`) {

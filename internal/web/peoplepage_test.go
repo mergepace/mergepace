@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -59,8 +61,8 @@ func mustNot(t *testing.T, name, body string, not ...string) {
 	}
 }
 
-// The People tab is on an organization's and a project's page. Owners and
-// Admins get the forms; a Member sees the list and who to ask.
+// The People tab is on an organization's page, and a project's leads
+// there. Owners and Admins get the forms; a Member sees the list and who to ask.
 func TestPeopleTabShowsAndGives(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
@@ -69,8 +71,12 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 		t.Fatalf("tab: %d %s", code, body)
 	}
 	mustHave(t, "owner's tab", body, `href="/w/acme/people" aria-current="page"`, "Change on GitHub ↗", "Owner of acme, from GitHub", "Give the role", "Make an invite link", "Nobody has a role given here yet.")
+	// A project's tab leads to the workspace's: roles are given there only
+	// (#808).
 	_, project := ps.page("owner", "GET", projectPage+"/people", nil)
-	mustHave(t, "project tab", project, `href="`+projectPage+`/people" aria-current="page"`, "Give the role")
+	mustHave(t, "project tab", project, `href="`+projectPage+`/people" aria-current="page"`,
+		"Roles are given on the workspace: everyone with a role there sees this project too.", `href="/w/acme/people"`, "Open People")
+	mustNot(t, "project tab", project, "Give the role", "Make an invite link")
 
 	// Give ana Admin, bob Member; the answer is the tab with both.
 	for login, role := range map[string]string{"ana": "admin", "bob": "member"} {
@@ -166,7 +172,7 @@ func TestPeopleTabInvites(t *testing.T) {
 	token = strings.TrimSpace(token)
 
 	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
-	mustHave(t, "listed", body, "Open invite links", "Invite link for Viewer", "Withdraw")
+	mustHave(t, "listed", body, "Open invites", "Invite link for Viewer", "Withdraw")
 	mustNot(t, "listed", body, token)
 
 	// Withdraw it; then it can't be accepted.
@@ -252,4 +258,48 @@ func TestPeopleTabShowsWhatEachOwns(t *testing.T) {
 	// A Viewer sees it too.
 	_, body = ps.page("ana", "GET", "/w/acme/people", nil)
 	mustHave(t, "viewer's tab", body, "Added 2 launchers")
+}
+
+// The People tab has one form, "Invite someone": pick a role, then send
+// emails or make a link; a login and the company sign-in are folds. What
+// was typed stays when nothing was sent (#655).
+func TestPeopleTabInviteForm(t *testing.T) {
+	t.Parallel()
+	o := &inviteOutbox{sent: map[string]notifier.Message{}}
+	ps := newPeopleSite(t, withOutbox(o, io.Discard))
+	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "tab", body, `id="invite"`, `name="emails"`, `value="invite-email">Send<`, `value="invite">Make an invite link<`,
+		`<details class="more" id="grant-fold"><summary>Or add them by login`, `value="member" checked`)
+	if form, list := strings.Index(body, `id="invite"`), strings.Index(body, `id="given-title"`); form > list {
+		t.Error("Invite someone is below the lists")
+	}
+	if n := strings.Count(body[strings.Index(body, `id="people"`):strings.Index(body, `id="given-title"`)], `class="primary"`); n != 1 {
+		t.Errorf("%d filled buttons, want 1", n)
+	}
+
+	send := func(role, emails string) (int, string) {
+		return ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"invite-email"}, "role": {role}, "emails": {emails}})
+	}
+	code, body := send("viewer", "cat@example.com nope")
+	if code != http.StatusUnprocessableEntity {
+		t.Errorf("a bad address: %d", code)
+	}
+	mustHave(t, "a bad address", body, "isn&#39;t an email address", ">cat@example.com nope</textarea>", `value="viewer" checked`)
+	if code, body = send("member", strings.Repeat("x@example.com ", 3)+strings.Join(func() (out []string) {
+		for i := range 21 {
+			out = append(out, fmt.Sprintf("p%d@example.com", i))
+		}
+		return out
+	}(), ",")); code != http.StatusUnprocessableEntity || !strings.Contains(body, "at most 20 invites at a time") {
+		t.Errorf("too many: %d", code)
+	}
+	code, body = send("viewer", "cat@example.com, dan@example.com")
+	if code != 200 {
+		t.Fatalf("send: %d %s", code, body)
+	}
+	mustHave(t, "sent", body, "Invited cat@example.com, dan@example.com.", "Viewer, emailed by owner", "Withdraw the invite for dan@example.com")
+	mustNot(t, "sent", body, "mpi_", "</textarea>cat")
+	// A failed login opens its fold again.
+	_, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"ghost"}, "role": {"member"}})
+	mustHave(t, "a login nobody has", body, `id="grant-fold" open`)
 }

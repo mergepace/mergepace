@@ -38,14 +38,19 @@ func filledSite(t *testing.T) string {
 				WaitsFor: route.SkipFolderBusy + ": internal/web (2 open): it waits until a pull request there merges"},
 			{Task: route.Task{Ref: "#42", Title: "TestAnswersCarryEveryRuleAcrossEveryLevelOfTheWorkspace"}, WaitsFor: "#41"},
 		},
-		Stuck: stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.NoMerges, Ref: "acme/app", Since: now.Add(-26 * time.Hour), Why: "Nothing has merged for 26 hours while 3 pull requests are ready."}}),
+		Stuck: stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.NoMerges, Ref: "acme/app", Since: now.Add(-26 * time.Hour), Why: "Nothing has merged for 26 hours while 3 pull requests are ready."},
+			{Kind: stuck.ChangesNotFixed, Ref: "PR #61", Since: now.Add(-4 * time.Hour), Why: "Changes were asked on PR #61 4 hours ago and nobody fixed them."},
+			{Kind: stuck.FlakyTest, Ref: "TestExportKeepsTheOrderOfEveryColumnTheCustomerPicked", Since: now.Add(-9 * time.Hour), Why: "It failed, then passed on the same commit."},
+			{Kind: stuck.FailingNotFixed, Ref: "PR #60", Since: now.Add(-5 * time.Hour), Why: "Tests fail on PR #60 and nobody fixes them."}}),
+		Waits: route.WaitCounts{Ready: 1, AfterTask: 17, Folder: 11, Files: 2, Person: 3}, Folders: []route.FolderLoad{{Folder: "internal/web", Open: 4, Waiting: 11}},
+		Merges: []mergeSeen{{PR: 59, At: now.Add(-2 * time.Minute)}, {PR: 58, At: now.Add(-50 * time.Minute)}, {PR: 57, At: now.Add(-29 * time.Hour)}}, MergesKnown: true,
 	}
 	for i := range 3 {
 		d.Working = append(d.Working, working{Title: "", Lease: lease.Lease{Agent: agent(i), Task: fmt.Sprintf("#%d", 50+i),
 			Paths: []string{"internal/web/recovery_kept_questions_and_answers_store.go"}, Granted: now.Add(-11 * time.Minute), LastSeen: now}})
 	}
 	for i, ph := range []string{stats.PhaseTests, stats.PhaseReviewAgent, stats.PhaseReady} {
-		d.Over.Pulls = append(d.Over.Pulls, overviewPull{Number: 60 + i, Title: "Today and the digest show the six headline numbers", Phase: ph})
+		d.Over.Pulls = append(d.Over.Pulls, overviewPull{Number: 60 + i, Title: "Today and the digest show the six headline numbers", Phase: ph, ByAgent: true})
 	}
 	seedCards(app, d)
 	var evs []events.Event

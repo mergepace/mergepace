@@ -11,7 +11,7 @@ import (
 // folders, and says in its held lines when they are why nothing starts.
 
 // folderLimitHint is the line under the setting's row (Rules, More limits).
-const folderLimitHint = "Mergepace merges one pull request per folder at a time, so more open ones in a folder only queue. New tasks wait while a folder is at this number, and tasks in other folders go first."
+const folderLimitHint = "Mergepace merges one pull request per folder at a time, or a few together in a merge train, so many open ones in a folder only queue. New tasks wait while a folder is at this number, and tasks in other folders go first."
 
 // busyFolderLines is repo_status's busy_folders: "internal/web: 2 open, 6
 // tasks wait" for each folder at the limit; none when q is nil.
@@ -45,5 +45,5 @@ func folderHeld(q *route.Queue) string {
 		return ""
 	}
 	return "No new work starts: " + strconv.Itoa(waiting) + " " + map[bool]string{true: "task waits", false: "tasks wait"}[waiting == 1] +
-		" for a busy folder, " + strings.Join(names, ", ") + ". Pull requests there merge one at a time, so more work starts as they merge."
+		" for a busy folder, " + strings.Join(names, ", ") + ". Pull requests there merge one at a time, or a few together in a merge train, so more work starts as they merge."
 }

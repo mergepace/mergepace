@@ -35,7 +35,7 @@ func TestRulesOneChoice(t *testing.T) {
 	top := rulesTopPart(t, b)
 	has(t, top,
 		"One question: how careful should Mergepace be before a change joins main?",
-		`<form method="post" action="/r/acme/app/settings/merge" hx-boost="true" id="rules-level" class="rules-level" data-autosubmit>`,
+		`<form method="post" action="/r/acme/app/settings/merge" hx-post="/r/acme/app/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="#rules-body:replace" id="rules-level" class="rules-level" data-autosubmit>`,
 		`role="radiogroup" aria-label="How careful"`,
 		`name="action" value="answer:only_docs" checked>`, `<span class="choice-title">Careful</span>`,
 		`name="action" value="answer:small_changes">`, `<span class="choice-title">Balanced</span>`,
@@ -56,7 +56,7 @@ func TestRulesGatesFollowTheChoice(t *testing.T) {
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
 	top := rulesTopPart(t, b)
 	has(t, top, `What happens to each change with “Careful”`, `<ol class="mp-gates" aria-label="What happens to each change">`,
-		"Tests pass", "Reviewer reads it", "A reviewer agent reads every change. Docs merge on their own.",
+		"Tests pass", "Reviewer reads it", "A reviewer agent reads every change. Docs merge on their own. Risky files: they wait for a person.",
 		"Up to date with main", "Re-tested on the newest main.", "One at a time", "at most 30 an hour", `<li class="mp-gate-end">main</li>`)
 
 	p, _ := mergerule.Preset("tests_pass")
@@ -104,7 +104,7 @@ func TestRulesPickKeepsLooser(t *testing.T) {
 	top := rulesTopPart(t, b)
 	// The saved line (with Undo where the save can be undone) sits above
 	// the choice, not inside the closed fold.
-	has(t, top, `id="saved-line"`, "Saved: A reviewer agent checks → Only people approve")
+	has(t, top, `id="saved-line"`, "Saved: Careful → Only people approve")
 }
 
 // People without admin access see the choice in force and can't pick.
@@ -213,6 +213,6 @@ func TestRulesEveryActionHasAHome(t *testing.T) {
 		`href="/r/acme/app/security"`,        // security findings (admins)
 		`href="#enforce"`,                    // required checks
 		`id="rules-form"`, `id="mode"`, `id="answers"`, `id="more-settings"`)
-	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules?saved=answer")
+	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=pace")
 	has(t, b, `<details class="ui-fold rules-customize" id="customize-fold" open>`)
 }

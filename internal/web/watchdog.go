@@ -14,7 +14,10 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/watchdog"
 )
@@ -139,7 +142,47 @@ func (s *Server) watchdogRun(ctx context.Context, repo string, f *dispatch.RepoF
 	wf := s.watchdogFacts(ctx, repo, *f, starts, startsOK, pulls, queueClash(queue), now)
 	findings := watchdog.Check(wf, now)
 	recheck, endStop, update := s.watchdogHeal(repo, f, findings, now)
+	// An operator's fixes, before recovery, so a fixer one asked for is
+	// in this run's decision (docs/design/operator).
+	var refs savedfacts.Refs
+	fixes := operatorFixesIn{Fixes: s.Recovery.Fixes, Now: s.Now, Log: s.Log, Event: s.Events.Add,
+		Facts: func(now time.Time) (recovery.Facts, bool) {
+			facts := stuckFacts(repo, *f, findings, stuckOf, now, s.mainRedSince)
+			var held []dispatch.HeldReason
+			if s.Launch.Held != nil {
+				held = s.Launch.Held(repo)
+			}
+			var read bool
+			refs, read = s.recoveryRefsFor(ctx, repo, &facts, held, findings, pulls, starts, now)
+			return facts, read && startsOK
+		},
+		Mode: func(ctx context.Context) (recovery.Mode, int, error) {
+			if s.Settings != nil {
+				s.Settings.ReadFresh(repo) // another copy may have changed it since the press
+			}
+			cfg, err := s.repoConfigSaved(ctx, repo)
+			return recovery.ParseMode(cfg.RecoveryMode()), cfg.RecoveryActionsADay(), err
+		},
+		Act: func(ctx context.Context, c recovery.Candidate, key, who string, perDay int) (string, bool) {
+			acts, _ := s.Recovery.Store.(RecoveryActions)
+			if acts == nil {
+				return "didn't " + c.String() + ": its try couldn't be saved", false
+			}
+			return s.recoveryAct(ctx, acts, repo, c, key, who, perDay, refs, s.recoveryStillFn(repo, findings))
+		}}
+	if s.Router != nil {
+		fixes.Config = s.Router.ConfigOf
+	}
+	noteOperatorFixes(ctx, fixes, repo)
 	s.recoveryNote(ctx, repo, f, findings, pulls, starts, stuckOf) // after the rules: recovery (docs/design/recovery)
+	// Operator cases, with recovery on or off (docs/design/operator).
+	cases := stuckCasesIn{Cases: s.Recovery.Cases, Now: s.Now, Log: s.Log, DueAt: s.recoveryDueAt}
+	if s.Router != nil {
+		cases.Config = s.Router.ConfigOf
+	}
+	noteStuckCases(ctx, cases, repo, func(now time.Time) recovery.Facts {
+		return stuckFacts(repo, *f, findings, stuckOf, now, s.mainRedSince)
+	})
 	if line := s.slotStallLine(repo, pulls); line != "" {
 		f.WatchdogHolds = append(f.WatchdogHolds, line)
 	}
@@ -298,6 +341,10 @@ func (s *Server) watchdogFacts(ctx context.Context, repo string, f dispatch.Repo
 			// with none, there was nothing to find.
 			wf.Starts = nil
 		}
+		if since, empty := watchdog.EmptySince(wf.Starts); empty {
+			why := emptyRunWhy(ctx, s.Usage, repo, since, now)
+			wf.EmptyWhy, wf.EmptyNoPlace = emptyWhyWords(why), why == route.PaceReached
+		}
 	}
 	s.watchdogMem.mu.Lock()
 	rw := s.watchdogMem.watch(repo)
@@ -323,6 +370,21 @@ func (s *Server) watchdogStarts(ctx context.Context, repo string) ([]launcher.St
 		return nil, false
 	}
 	return starts, true
+}
+
+// emptyRunWhy is the reason next_task gave most often, since since, to
+// starts for new work that found no task (the saved start_empty events),
+// as its code; "" when none is saved or they can't be read.
+func emptyRunWhy(ctx context.Context, usage any, repo string, since, now time.Time) string {
+	c, _ := usage.(PreventedCounter)
+	if c == nil {
+		return ""
+	}
+	groups, err := c.PreventedCounts(ctx, repo, since, now.Add(time.Minute))
+	if err != nil {
+		return ""
+	}
+	return stats.EmptyStartsOf(groups).TopWhy
 }
 
 // startFacts fills wf's start facts from starts (newest first): the agents

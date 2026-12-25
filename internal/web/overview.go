@@ -1,59 +1,64 @@
 package web
 
 import (
-	"bytes"
 	"context"
-	"encoding/gob"
-	"errors"
 	"fmt"
 	"net/http"
-	"reflect"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentplan"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
 // What the Overview and All repositories show about a repository's open
 // pull requests, what waits for a person and main's red state (design,
 // "UI work 12"). Nothing here is a page: the screens use it later.
 
-// The state of a pull request that is not one of the stats phases.
-const stateUnknown = "unknown"
+// The states of a pull request that are not one of the stats phases: its
+// merge check couldn't be read, or its head conflicts with its base branch
+// (conflictPhase).
+const (
+	stateUnknown  = "unknown"
+	stateConflict = "conflict"
+)
 
-// Short labels, one for each state, as the Overview mockup words them.
-var overviewLabel = map[string]string{
-	stats.PhaseReady:        "Ready to merge",
-	stats.PhaseReviewAgent:  "Waiting for the reviewer",
-	stats.PhaseReviewPeople: "Waiting for people",
-	stats.PhaseChangesAsked: "Changes asked",
-	stats.PhaseTestsFailed:  "Tests failing",
-	stats.PhaseTests:        "Tests running",
-	stats.PhaseHeld:         "Held by the rules",
-	stats.PhaseNoTests:      "No tests ran",
-	stats.PhaseDraft:        "Draft",
-	stateUnknown:            "Couldn't check",
+// overviewStates are the states with their short labels, as the Overview
+// mockup words them, in the order the Overview lists them: what can merge
+// first, then what moves by itself, then what is stuck.
+var overviewStates = []struct{ phase, label string }{
+	{stats.PhaseReady, "Ready to merge"},
+	{stats.PhaseReviewAgent, "Waiting for the reviewer"},
+	{stats.PhaseReviewPeople, "Waiting for people"},
+	{stats.PhaseChangesAsked, "Changes asked"},
+	{stats.PhaseTestsFailed, "Tests failing"},
+	{stateConflict, "Conflicts with its base branch"},
+	{stats.PhaseTests, "Tests running"},
+	{stats.PhaseHeld, "Held by the rules"},
+	{stats.PhaseNoTests, "No tests ran"},
+	{stats.PhaseDraft, "Draft"},
+	{stateUnknown, "Couldn't check"},
 }
 
-// overviewOrder puts the states in the order the Overview lists them:
-// what can merge first, then what moves by itself, then what is stuck.
-var overviewOrder = map[string]int{
-	stats.PhaseReady:        0,
-	stats.PhaseReviewAgent:  1,
-	stats.PhaseReviewPeople: 2,
-	stats.PhaseChangesAsked: 3,
-	stats.PhaseTestsFailed:  4,
-	stats.PhaseTests:        5,
-	stats.PhaseHeld:         6,
-	stats.PhaseNoTests:      7,
-	stats.PhaseDraft:        8,
-	stateUnknown:            9,
+// overviewLabel and overviewOrder are a state's label and place in
+// overviewStates.
+var overviewLabel, overviewOrder = labelsAndOrder()
+
+func labelsAndOrder() (label map[string]string, order map[string]int) {
+	label, order = map[string]string{}, map[string]int{}
+	for i, st := range overviewStates {
+		label[st.phase], order[st.phase] = st.label, i
+	}
+	return label, order
 }
 
 // overviewMax bounds the pull requests listed, so a repository with a long
@@ -65,9 +70,15 @@ type overviewPull struct {
 	Number int
 	Title  string
 	Link   string
-	// Phase is a stats.Phase… constant, or "unknown" when the merge check
-	// couldn't be read.
+	// Phase is a stats.Phase… constant, stateUnknown or stateConflict.
 	Phase string
+	// Base, for one in conflict, is the branch it conflicts with, as pages
+	// name it.
+	Base string
+	// Tasks are the tasks it is the work of (route.OwnTasks), and ByAgent says
+	// an agent opened it (false when it couldn't be checked).
+	Tasks   []int
+	ByAgent bool
 	// State is the short label ("Ready to merge"); Next says what happens
 	// next, in a sentence ("" when nothing needs saying).
 	State string
@@ -75,6 +86,9 @@ type overviewPull struct {
 	// NextHref is a link that goes with Next ("" for none): for a pull
 	// request no tests ran on, Rules › More › Needs no tests.
 	NextHref, NextLinkText string
+	// PeopleMerge: neither Mergepace nor agents merge here (its mode). With
+	// YouMerge it is ready and waits for a person to merge it.
+	PeopleMerge, YouMerge bool
 	// People, for a pull request that waits for people: how many must
 	// approve, and Needs is the line ("needs 2 people").
 	People int
@@ -135,6 +149,18 @@ type overview struct {
 	MainRed *overviewMainRed
 }
 
+// conflicts are the pull requests that conflict with their base branch, in
+// the order of Pulls.
+func (o overview) conflicts() []overviewPull {
+	var out []overviewPull
+	for _, p := range o.Pulls {
+		if p.Phase == stateConflict {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // overviewFor gathers repo's overview. Decisions come from decideMerge's
 // cached answers, so it reads no more of the git host than the merge check
 // does; the open pull requests, main's state and the failing run's link
@@ -164,7 +190,7 @@ func mainFailingOf(st route.Status) func(context.Context) (string, []string) {
 // overviewOf is overviewFor for the open pull requests and main's state
 // already read. failing gives the failing run's link and the failing
 // runs' names, and is called only when main is red.
-func (s *Server) overviewOf(ctx context.Context, repo string, open []github.PullRequest, red bool, failing func(context.Context) (string, []string)) overview {
+func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Change, red bool, failing func(context.Context) (string, []string)) overview {
 	var o overview
 	if len(open) > overviewMax {
 		open = open[:overviewMax]
@@ -174,8 +200,10 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 	policy, _ := s.policyChecked(ctx, repo)
 	now := s.Now()
 	seen := s.testsSeen(repo, now)
+	mode, modeKnown := s.modeShown(ctx, repo)
+	noReviewer := reviewerMissing(&s.plans, repo, now)
 	for _, p := range open {
-		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.User.Login}
+		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
 		if err != nil || !ans.hasFacts {
 			item.Phase, item.State = stateUnknown, overviewLabel[stateUnknown]
@@ -200,16 +228,20 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 		// The decision asked a reviewer agent because nobody else can
 		// approve (soloRules, #391).
 		solo := ph.Phase == stats.PhaseReviewAgent && soloLines && strings.Contains(ans.Why, soloAgentWhy)
-		if ph.Phase == stats.PhaseReviewPeople && soloLines && s.floorAllows(ans.facts) && s.soloAsksAgent(ctx, repo, p.User.Login, policy, ans.facts) {
+		if ph.Phase == stats.PhaseReviewPeople && soloLines && s.floorAllows(ans.facts) && s.soloAsksAgent(ctx, repo, p.AuthorLogin, policy, ans.facts) {
 			// Decided while someone else could approve (or that couldn't
 			// be read); nobody can now, so its next decision asks a
 			// reviewer agent: show that, not "needs 1 person", so it isn't
 			// flagged as stuck either (#3405).
 			ph.Phase, solo = stats.PhaseReviewAgent, true
 		}
+		if p := conflictPhase(ph.Phase, ans); p != ph.Phase {
+			ph.Phase, solo, item.Base = p, false, baseName(ans.base)
+		}
+		item.ByAgent = ans.byAgent
 		item.Phase, item.State = ph.Phase, overviewLabel[ph.Phase]
 		held := s.heldReason(repo, p.Number, ans.Head)
-		if w, ok := pullStateWords(ph.Phase, held); ok {
+		if w, ok := pullStateWords(ph.Phase, held, ans.base); ok {
 			item.State = w
 		}
 		item.Next = overviewNext(ph.Phase, ans, held)
@@ -218,6 +250,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 		}
 		if solo && ph.LineKind == stats.LineRisky {
 			item.Next = soloRiskyNext
+		}
+		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, repoPath(repo)+"/agents", "Add an agent"
+		}
+		if modeKnown {
+			item.mergedIn(mode, held)
 		}
 		if ph.Phase == stats.PhaseReviewPeople {
 			item.People = ans.Outcome.PeopleNeeded()
@@ -247,7 +285,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 		return a.Number < b.Number
 	})
 	for _, p := range o.Pulls {
-		if p.Phase == stats.PhaseReviewPeople {
+		if p.Phase == stats.PhaseReviewPeople || p.YouMerge {
 			o.ForYou = append(o.ForYou, p)
 		}
 	}
@@ -273,6 +311,32 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []github.Pull
 // need a reviewer agent because nobody else can approve (ui design,
 // "Default where nobody else can approve").
 const soloRiskyNext = "Risky files need a reviewer agent here, because nobody else can approve."
+
+// noReviewerNext is the sentence under a pull request whose review no agent
+// can start.
+const noReviewerNext = "No reviewer is connected, so nobody reviews it yet."
+
+// reviewerMissing says a review waits and no connected agent can take it, as
+// the agent plan last saw it.
+func reviewerMissing(plans *agentplan.Tracker, repo string, now time.Time) bool {
+	p, _, ok := plans.Lasting(repo, now)
+	return ok && p.Reviewers.Missing > 0
+}
+
+// mergedIn says who merges p in mode. Where people do (Hand out work), a
+// ready one waits for the person, unless something holds it (held).
+func (p *overviewPull) mergedIn(mode, held string) {
+	p.PeopleMerge = mode != settings.ModeFull
+	if p.Phase != stats.PhaseReady || !p.PeopleMerge || held != "" {
+		return
+	}
+	if mode == settings.ModeWatch {
+		p.Next = "Mergepace only watches here: merge it on GitHub."
+		return
+	}
+	p.YouMerge, p.State, p.Needs = true, "Ready for you to merge", "is ready for you to merge"
+	p.Next = "People merge here: merge it on GitHub."
+}
 
 // soloAsksAgent reports whether a decision of a pull request opened by
 // opener, with facts f, under policy (the rules in force) asks a reviewer
@@ -321,14 +385,34 @@ func heldWords(held string) string {
 	return "Waits for: " + held
 }
 
+// baseName is a pull request's base branch as pages name it.
+func baseName(base string) string { return cmpOr(base, "its base branch") }
+
+// conflictPhase is phase, or stateConflict when the head of ans conflicts
+// with its base branch and that is what holds it: the code host merges it for
+// nobody, and starts no pull request tests on it. What tests or a review
+// already asked of the head, a draft and what waits for a person come first.
+func conflictPhase(phase string, ans mergeAnswer) string {
+	if !ans.conflict {
+		return phase
+	}
+	switch phase {
+	case stats.PhaseTests, stats.PhaseNoTests, stats.PhaseReviewAgent, stats.PhaseReady:
+		return stateConflict
+	}
+	return phase
+}
+
 // pullStateWords is a pull request's state in the words Today and the
-// Rules page both use (#5633), from its phase and the saved reason its
-// merge is held (""). Running and failing tests are never one word. ok is
-// false for a phase the Rules page words by its own rule line.
-func pullStateWords(phase, held string) (state string, ok bool) {
+// Rules page both use (#5633), from its phase, the saved reason its merge is
+// held ("") and its base branch. Running and failing tests are never one
+// word. ok is false for a phase the Rules page words by its own rule line.
+func pullStateWords(phase, held, base string) (state string, ok bool) {
 	switch phase {
 	case stats.PhaseTests, stats.PhaseTestsFailed:
 		return overviewLabel[phase], true
+	case stateConflict:
+		return "Conflicts with " + baseName(base), true
 	case stats.PhaseReady:
 		if w := heldWords(held); w != "" {
 			return w, true
@@ -373,6 +457,8 @@ func overviewNext(phase string, ans mergeAnswer, held string) string {
 		return "The agent fixes what was asked on its next run."
 	case stats.PhaseTestsFailed:
 		return "The agent fixes the tests on its next run."
+	case stateConflict:
+		return "It can't merge until " + baseName(ans.base) + " is merged into its branch and the conflict is fixed."
 	case stats.PhaseNoTests:
 		return setupcheck.NoTestsReason()
 	case stats.PhaseDraft:
@@ -491,7 +577,7 @@ type overviewCard struct {
 	Instead bool
 	// Facts says the card's text is the facts line the page builds from the
 	// agents working now (liveData.AnswerText): factsNeeds after "N things
-	// need you", factsYes after "All clear".
+	// need you", factsYes after "Nothing needs you".
 	Facts string
 	// Change is where the agents' limits are set ("Change on Team"),
 	// shown after the answer; empty when there is nothing to change.
@@ -589,7 +675,7 @@ func overviewStatus(in overviewIn) overviewCard {
 			Text: "Agents get work from open issues with the task label. Add the label to an issue on GitHub, and it shows up here within a minute.",
 			Link: in.Web + "/" + in.Repo + "/issues", LinkText: "Open issues on GitHub ↗"}
 	}
-	return overviewCard{Tone: "ok", Title: "All clear", Facts: factsYes, Change: in.Change}
+	return overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: in.Change}
 }
 
 // needsYouCard is the answer card while n things wait for a person.
@@ -674,6 +760,8 @@ var todaySnap = &snapPage[liveData]{
 	keep:   func(d liveData) bool { return d.Err == "" && !d.Limited && !d.PullsUnread },
 	encode: encodeLive,
 	decode: decodeLive,
+	// Cards saved before a deploy that only added fields (#878).
+	decodeOlder: decodeOlderLive,
 }
 
 // livePeek starts a read of repo's cards when the last is older than
@@ -711,7 +799,7 @@ func (s *Server) liveSave(repo string, d liveData, unreadable bool, at time.Time
 // however old, and never waits (#4692; snapPage.entryFor). ok is false
 // while there are no cards yet: the caller answers with a loading row.
 func (s *Server) liveEntryFor(r *http.Request, repo string) (e liveResult, ok bool) {
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	res.d.Updated = savedUpdated(res)
 	return res, has
 }
@@ -729,7 +817,7 @@ func (s *Server) liveWaitFor(ctx context.Context, r *http.Request, repo string) 
 // or the repository can't be read (the live part says so). The limit
 // banner is left out: /live puts it in its own place, and the page has one.
 func (s *Server) liveFirstPaint(r *http.Request, repo string) *liveData {
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	if !has || res.unreadable {
 		return nil
 	}
@@ -780,14 +868,28 @@ func (m *MemoryPageSnaps) LiveCards(ctx context.Context, repo string) ([]byte, t
 // end (the simulation waits for them between two rounds).
 func (s *Server) WaitLiveReads() { s.live.WG.Wait() }
 
-// liveShape names the shape of liveData and every type in it (snapShape).
-var liveShape = snapShape(reflect.TypeOf(liveData{}))
+// liveVersion is the version of Today's saved cards. Raise it when a field
+// of liveData (or of a type in it) keeps its name and type but means
+// something else now: cards saved with another version are never shown. A
+// field added, removed, renamed or given another type needs nothing.
+const liveVersion = 1
+
+// liveGrown encodes and decodes the saved cards (snap.Grown). It names the
+// fields computeLive never sets: they are the viewer's, added on every
+// answer (liveForViewer), or say how the cards are shown.
+var liveGrown = snap.NewGrown[savedLive](liveVersion,
+	"D.Updated", "D.Older", "D.CanUseFiles", "D.Seen", "D.CanAllow", "D.CanHandOut", "D.CanRunAgain", "D.CanAnswer",
+	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk",
+	"D.RunsAs", "D.FlakyClose", "D.APILimit", "D.Rotation", "D.TestFiles", "D.RiskyNew", "D.Recovery", "D.TokenReport",
+	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Proposals", "D.Since")
+
+// liveShape names the shape of the saved cards.
+var liveShape = liveGrown.Shape()
 
 // savedLive is the encoded form of liveData: gob keeps every exported
 // field (also those JSON leaves out), but not a nil pointer in a slice, so
 // the estimates go as values with a mark for the missing ones.
 type savedLive struct {
-	Shape     string
 	D         liveData
 	Estimates []route.Estimate
 	HasEst    []bool
@@ -795,7 +897,7 @@ type savedLive struct {
 
 // encodeLive encodes d for the database.
 func encodeLive(d liveData) ([]byte, error) {
-	sv := savedLive{Shape: liveShape, D: d}
+	sv := savedLive{D: d}
 	if d.Estimates != nil {
 		sv.Estimates, sv.HasEst = make([]route.Estimate, len(d.Estimates)), make([]bool, len(d.Estimates))
 		for i, e := range d.Estimates {
@@ -805,25 +907,32 @@ func encodeLive(d liveData) ([]byte, error) {
 		}
 	}
 	sv.D.Estimates = nil
-	var b bytes.Buffer
-	if err := gob.NewEncoder(&b).Encode(sv); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
+	return liveGrown.Encode(sv)
 }
-
-// errLiveShape: the saved cards are from code whose cards had another shape.
-var errLiveShape = errors.New("saved by another version")
 
 // decodeLive is encodeLive's cards back.
 func decodeLive(data []byte) (liveData, error) {
-	var sv savedLive
-	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&sv); err != nil {
+	sv, err := liveGrown.Decode(data)
+	if err != nil {
 		return liveData{}, err
 	}
-	if sv.Shape != liveShape {
-		return liveData{}, errLiveShape
+	return sv.cards(), nil
+}
+
+// decodeOlderLive is the cards back that code with fewer fields saved,
+// marked Older.
+func decodeOlderLive(data []byte) (liveData, error) {
+	sv, err := liveGrown.DecodeOlder(data)
+	if err != nil {
+		return liveData{}, err
 	}
+	d := sv.cards()
+	d.Older = true
+	return d, nil
+}
+
+// cards is the cards sv was made from.
+func (sv savedLive) cards() liveData {
 	d := sv.D
 	if sv.HasEst != nil {
 		d.Estimates = make([]*route.Estimate, len(sv.HasEst))
@@ -834,7 +943,7 @@ func decodeLive(data []byte) (liveData, error) {
 			}
 		}
 	}
-	return d, nil
+	return d
 }
 
 // noTestsCovered reports whether "Needs no tests" counts f's tests as

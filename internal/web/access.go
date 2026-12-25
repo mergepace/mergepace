@@ -87,7 +87,8 @@ func (r *accessRun) ended() bool {
 }
 
 // hostCheck is one repository's answer in access: the person can open
-// repo on the git host and, with withApp, the App is installed there. Any
+// repo on the git host and, with withApp, the App is installed there. One on
+// another code host answers for itself (canSeeElsewhere). Any
 // panic in it (the person's check, the App's) answers an error, so it
 // counts as no answer (fail closed), never a crash; only the panic's type
 // is logged, never its value (it may hold a request or a token).
@@ -98,6 +99,9 @@ func (s *Server) hostCheck(ctx context.Context, r *http.Request, repo string, wi
 			ok, err = false, errors.New("access check panicked")
 		}
 	}()
+	if ok, elsewhere, err := canSeeElsewhere(ctx, s, r, repo); elsewhere {
+		return ok, err
+	}
 	ok, err = s.authCanSee(ctx, r, repo)
 	if err != nil || !ok || !withApp || s.App == nil {
 		return ok, err
@@ -108,6 +112,29 @@ func (s *Server) hostCheck(ctx context.Context, r *http.Request, repo string, wi
 		return false, nil
 	}
 	return err == nil, err
+}
+
+// repoSeer is a reader that knows whether the person with a web session's hash
+// can open its repository, with their own sign-in on its host
+// (hostsource.Repo).
+type repoSeer interface {
+	CanSee(ctx context.Context, session string) (bool, error)
+}
+
+// canSeeElsewhere is whether the person on r can open repo when it isn't on the
+// main host (Router.SourceOf); elsewhere is false for one that is. The main host
+// is never asked in its place, as it can have another repository by that name.
+func canSeeElsewhere(ctx context.Context, s *Server, r *http.Request, repo string) (ok, elsewhere bool, err error) {
+	src := sourceElsewhere(s.Router, repo)
+	if src == nil {
+		return false, false, nil
+	}
+	if seer, is := src.(repoSeer); is && s.Auth != nil {
+		if session := s.Auth.SessionHash(r); session != "" {
+			ok, err = seer.CanSee(ctx, session)
+		}
+	}
+	return ok && err == nil, true, err
 }
 
 // authCanSee asks the git host whether the person on r can open repo
@@ -217,11 +244,20 @@ func (s *Server) noteAccess(r *http.Request, out map[string]bool, withApp bool, 
 // drawn. An ended check's answer is never used up: it is kept in the entry
 // (noteAccess), so a background request for the same page can't take a no
 // that the next visit needs.
+//
+// The page also needs the person's list of repositories (repoListOf) and
+// their role here (permissionWithID). Back after a few minutes all three are
+// old, and one read after another held the page past soonWait (#981). None
+// needs another one's answer, so the list starts before the wait for the
+// access check, and the role once the person may open the repository. The
+// page asks for each as before and joins the read under way: nothing is
+// kept longer.
 func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checking, saved bool) {
 	key, ok := s.accessKey(r, repo)
 	if !ok {
 		return s.canSee(r, repo), false, false
 	}
+	repoListAhead(s, r)
 	now := s.Now()
 	recent := func(at time.Time) bool { return !at.IsZero() && !at.After(now) && now.Sub(at) < accessSeenFor }
 	// The app removed or suspended there (a delivery this copy got):
@@ -243,6 +279,7 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 			}
 		}
 		a.mu.Unlock()
+		roleAhead(s, r, repo)
 		return true, false, true
 	}
 	refused := recent(e.no) // a recent no refuses if the live check is slow
@@ -271,7 +308,33 @@ func (s *Server) firstPaintAccess(r *http.Request, repo string) (allowed, checki
 	a.mu.Lock()
 	yes := run.yesLocked(a.entryLocked(key, false))
 	a.mu.Unlock()
+	if yes {
+		roleAhead(s, r, repo)
+	}
 	return yes, false, false
+}
+
+// roleAheadFor bounds the read of the role started ahead of the page.
+const roleAheadFor = 10 * time.Second
+
+// roleAhead starts the read of the role on repo of the person on r, who may
+// open it. It is read as for any page: an answer up to permTTL old is used,
+// and the page joins a read under way (sharedAccountCtx). Its answer is only
+// kept: whoever needs it asks, and handles a failure.
+func roleAhead(s *Server, r *http.Request, repo string) {
+	if s.Auth == nil || s.App == nil {
+		return
+	}
+	u := s.Auth.Current(r)
+	if u == nil {
+		return
+	}
+	base := context.WithoutCancel(r.Context())
+	s.goBackground("role ahead of the page", func() {
+		ctx, cancel := context.WithTimeout(base, roleAheadFor)
+		defer cancel()
+		_, _ = s.permission(ctx, u.Login, u.ID, repo, false)
+	})
 }
 
 // startAccessRun starts the live check of repo for the person on r (whose
@@ -371,6 +434,7 @@ func (s *Server) renderChecking(w http.ResponseWriter, r *http.Request, repo, ta
 	d := s.page(r, pageData{Title: repo, Repos: s.repoListOf(r, true).repos, Error: "checking"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	d.Repo, d.Tab, d.Checking = repo, tab, checkingPath(repo)
+	d.SetupInMenu = d.Head.Who != ""
 	s.render(w, "checking", "layout.html", d)
 }
 

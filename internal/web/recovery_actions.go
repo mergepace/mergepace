@@ -50,17 +50,18 @@ type RecoveryActions interface {
 const recoveryWho = "Mergepace (recovery)"
 
 // recoveryAct runs candidate c on repo, once: it checks c is still a
-// target saved facts show (still), saves the try and counts it in the day
-// (refused: nothing runs), then runs it. It returns what was done, in
-// plain words, or why it wasn't.
-func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo string, c recovery.Candidate, facts recovery.Facts, perDay int, refs savedfacts.Refs, still func(recovery.Candidate) bool) (string, bool) {
+// target saved facts show (still), saves the try under key and counts it
+// in the day (refused: nothing runs), then runs it, done by who (the saved
+// records' name: recoveryWho, or operator.Team for an operator's fix,
+// #827). It returns what was done, in plain words, or why it wasn't.
+func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo string, c recovery.Candidate, key, who string, perDay int, refs savedfacts.Refs, still func(recovery.Candidate) bool) (string, bool) {
 	if !still(c) {
 		return "didn't " + c.String() + ": it no longer applies", false
 	}
 	if !s.recoveryTargetHolds(ctx, repo, c, refs) {
 		return "didn't " + c.String() + ": it no longer applies", false
 	}
-	ok, err := db.TryRecoveryAction(ctx, repo, facts.Key(c), perDay, s.Now())
+	ok, err := db.TryRecoveryAction(ctx, repo, key, perDay, s.Now())
 	if err != nil {
 		return "didn't " + c.String() + ": its try couldn't be saved", false
 	}
@@ -69,7 +70,7 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 	}
 	switch c.Action {
 	case recovery.HandOutAgain:
-		if e := s.handOutTask(ctx, repo, c.Target, recoveryWho, 0); e != nil {
+		if e := s.handOutTask(ctx, repo, c.Target, who, 0); e != nil {
 			return "tried to hand " + c.Target + " out again: " + e.msg, false
 		}
 		return "handed " + c.Target + " out again", true
@@ -102,7 +103,7 @@ func (s *Server) recoveryAct(ctx context.Context, db RecoveryActions, repo strin
 		if !found {
 			return "didn't " + c.String() + ": it no longer applies", false
 		}
-		done, err := s.setLauncherPausedFound(ctx, l, true, recoveryWho)
+		done, err := s.setLauncherPausedFound(ctx, l, true, who)
 		if err != nil {
 			return "tried to pause " + c.Target + ": it couldn't be saved", false
 		}

@@ -52,6 +52,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/sign"
 	"github.com/mergepace/mergepace/internal/listcache"
 )
@@ -356,6 +357,10 @@ type SavedSession struct {
 	// has none. LoadSignIn reads them back, those through a provider that
 	// is no longer its organization's left out.
 	SignIns []access.SignIn
+	// HostToken is the person's sign-in with the code host of Identity,
+	// sealed (internal/hosttoken): SaveSignIn keeps it with the session.
+	// None for GitHub (Token) and for a company's sign-in.
+	HostToken []byte
 	// Device is where it was signed in, as the account page shows it
 	// ("Firefox on Linux"; "" when the browser didn't say): DeviceOf.
 	Device string
@@ -591,7 +596,7 @@ var errCantSave = errors.New("auth: the session can't be saved now")
 // (logged here). A session with no GitHub sign-in needs the database:
 // without one it fails (errCantSave), as one in memory only would escape
 // "Sign out everywhere".
-func (s *Sessions) start(w http.ResponseWriter, r *http.Request, sess *session, saved SavedSession, ttl time.Duration) error {
+func (s *Sessions) start(w http.ResponseWriter, r *http.Request, sess *session, saved SavedSession, hostToken string, ttl time.Duration) error {
 	now := s.cfg.Now()
 	sid := randomID()
 	if s.sessionID != nil {
@@ -625,6 +630,9 @@ func (s *Sessions) start(w http.ResponseWriter, r *http.Request, sess *session, 
 		saved.IdleUntil, saved.Device = sess.idleUntil, DeviceOf(r.UserAgent())
 		if sess.token != "" {
 			saved.Token = s.sealer.Seal(sealID(h), sess.token)
+		}
+		if hostToken != "" {
+			saved.HostToken = s.sealer.Seal(hosttoken.SealID(hosttoken.ID(h, saved.Identity.Provider)), hostToken)
 		}
 		if saved.Started.After(now) {
 			saved.Started = now // never later than the session it makes

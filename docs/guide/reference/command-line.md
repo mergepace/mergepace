@@ -322,6 +322,7 @@ change tasks.
 
 ```sh
 mergepace task add --title "Fix the login page" --paths web/** --done-when "Login works on mobile"
+mergepace task add --title "Export as CSV" --what "Teams want to share the list." --after LIN-482 --how-to-check "go test ./api"
 mergepace task edit --ref mp-7f3c1a --priority 2
 mergepace task remove --ref mp-7f3c1a
 ```
@@ -343,6 +344,11 @@ mergepace task remove --ref mp-7f3c1a
 | `--paths` | The files or globs the task may change, comma-separated, for example `web/**,api/users.go`. |
 | `--done-when` | What must be true for the task to be done. |
 | `--priority` | `0` to `3`, higher goes first (`3` is urgent). Default: `0`. |
+| `--what` | What and why, in 1 to 3 sentences. Optional. |
+| `--after` | The refs of the tasks it waits for, comma-separated, for example `LIN-482,#12`. It isn't handed out while one is open. Optional. |
+| `--how-to-check` | The command or steps that show it works. Optional: a suggestion, never in place of the repository's own checks. |
+| `--not-in-task` | What a builder could wrongly add. Optional. |
+| `--design` | The design sections or references it follows, on one line. Optional. |
 | `--agent` | Who makes the change, for the activity log. Optional. Default: `MERGEPACE_AGENT`. |
 | `--json` | Print the server's JSON answer. |
 

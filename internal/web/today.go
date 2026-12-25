@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,11 +12,10 @@ import (
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
-// Today (docs/design/app, "Screens › Today"; mockups Main.dc.html and
-// TodayPhone.dc.html): the answer card with Pause everything and Going
-// away, Right now (the live junction, #190), Needs you (at most three
-// items, the rest folded) and This week. Built from the shared parts only:
-// the answer card (status card), needs-you items (rows), folds and bars.
+// Today (docs/design/app, "Screens › Today", mockup Main.dc.html, and
+// "Today: needs you, then the line"): the answer with Pause everything and
+// Going away beside Needs you (at most three items, the first open, the rest
+// folded), Right now (the line to main, junction.go) and This week.
 
 // todayNeedsShown is how many Needs-you items Today shows before the fold.
 const todayNeedsShown = 3
@@ -27,6 +27,27 @@ type todayNeeds struct {
 	All, Shown, More, Suggestions []uiRow
 }
 
+// needItem is one of the items Today shows, as its template draws it.
+type needItem struct {
+	Row uiRow
+	// Open: it is open when drawn, the one the person is at.
+	Open bool
+}
+
+// SameLink says the item's own link is where its button already goes.
+func (i needItem) SameLink() bool { return i.Row.Action != nil && i.Row.Action.Href == i.Row.Href }
+
+// Items are the items shown, one of them open: the one that says how a
+// press on it went, else the first.
+func (n todayNeeds) Items() []needItem {
+	open := max(slices.IndexFunc(n.Shown, func(r uiRow) bool { return r.Note != nil }), 0)
+	out := make([]needItem, len(n.Shown))
+	for i, r := range n.Shown {
+		out[i] = needItem{Row: r, Open: i == open}
+	}
+	return out
+}
+
 // proposalRowPrefix starts the ID of a proposal's row (proposalNeedRow).
 const proposalRowPrefix = "proposal-"
 
@@ -35,7 +56,7 @@ const proposalRowPrefix = "proposal-"
 // the one filled button; a suggestion's never is.
 func (d liveData) Needs() todayNeeds {
 	var n todayNeeds
-	for _, r := range d.NeedRows() {
+	for _, r := range d.lookOnly(d.NeedRows()) {
 		if r.Action != nil {
 			r.Action.Primary = false
 		}
@@ -58,6 +79,29 @@ func (d liveData) Needs() todayNeeds {
 	return n
 }
 
+// lookOnly is rows without what can be pressed while the cards are Older
+// (links stay): a button there could be decided from a field that is empty
+// only because an update added it. Otherwise it is rows.
+func (d liveData) lookOnly(rows []uiRow) []uiRow {
+	if !d.Older {
+		return rows
+	}
+	link := func(a *uiAction) bool { return a != nil && a.Post == "" && a.Form == "" && a.Copy == "" }
+	for i := range rows {
+		r := &rows[i]
+		if !link(r.Action) {
+			r.Action = nil
+		}
+		r.Also = slices.DeleteFunc(slices.Clone(r.Also), func(a *uiAction) bool { return !link(a) })
+		if r.Note != nil && !link(r.Note.Action) {
+			n := *r.Note
+			n.Action, r.Note = nil, &n
+		}
+		r.Extra, r.Fold, r.Stepper = "", nil, nil // the page's own HTML, often a form
+	}
+	return rows
+}
+
 // SuggestionCount is how many suggestions fold under Needs you: the
 // proposals, and the optional Setup steps as one.
 func (d liveData) SuggestionCount() int {
@@ -71,8 +115,12 @@ func (d liveData) SuggestionCount() int {
 // Answer is the answer card: the overview's card, except that while
 // anything needs you and nothing is broken it says how many from Needs you
 // itself, so the count is the list's; with nothing in it, "N things need
-// you" becomes "All clear".
+// you" becomes "Nothing needs you". Older cards only say they are being updated.
 func (d liveData) Answer() *overviewCard {
+	if d.Older {
+		return &overviewCard{Tone: "warn", Title: "Updating…", Text: "Mergepace was just updated and is reading this repository again. " +
+			"Below is what it saw last. The buttons work again when the new cards are in, in a moment."}
+	}
 	if d.Top == nil || d.Top.Facts == "" && d.Top.Tone != "ok" {
 		return d.Top // a problem (main broken, the server's own) stays first
 	}
@@ -82,7 +130,7 @@ func (d liveData) Answer() *overviewCard {
 		nc := needsYouCard(n, c.Change)
 		c.Tone, c.Title, c.Facts, c.Text, c.Link, c.LinkText = nc.Tone, nc.Title, factsNeeds, "", "", ""
 	case c.Facts != "":
-		c.Tone, c.Title, c.Facts = "ok", "All clear", factsYes
+		c.Tone, c.Title, c.Facts = "ok", "Nothing needs you", factsYes
 	}
 	return &c
 }

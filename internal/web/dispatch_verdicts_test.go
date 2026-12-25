@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -652,27 +653,35 @@ func TestChangesAskedOneRule(t *testing.T) {
 		}
 
 		// The merge decision's reading of the same reviews and comments.
-		var reviews []github.Review
-		var comments []github.Comment
-		if err := json.Unmarshal([]byte(h.reviews[1]), &reviews); err != nil {
+		var hostReviews []github.Review
+		var hostComments []github.Comment
+		if err := json.Unmarshal([]byte(h.reviews[1]), &hostReviews); err != nil {
 			t.Fatal(err)
 		}
-		if err := json.Unmarshal([]byte(h.notes[1]), &comments); err != nil {
+		if err := json.Unmarshal([]byte(h.notes[1]), &hostComments); err != nil {
 			t.Fatal(err)
 		}
-		latest := map[string]github.Review{}
+		var reviews []codehost.Review
+		var comments []codehost.Note
+		for _, r := range hostReviews {
+			reviews = append(reviews, r.Neutral())
+		}
+		for _, c := range hostComments {
+			comments = append(comments, c.Neutral())
+		}
+		latest := map[string]codehost.Review{}
 		var people []string
 		for _, r := range reviews {
-			if _, ok := latest[r.User.Login]; !ok {
-				people = append(people, r.User.Login)
+			if _, ok := latest[r.Login]; !ok {
+				people = append(people, r.Login)
 			}
-			latest[r.User.Login] = r
+			latest[r.Login] = r
 		}
 		writer := func(login string) (bool, bool) {
 			p := perms[login]
 			return p == "write" || p == "admin", true
 		}
-		asked, _ := changesAsked(nil, people, latest, nil, "h1", nil, writer, func() ([]github.Comment, bool) { return comments, true })
+		asked, _ := changesAsked(nil, people, latest, nil, "h1", nil, writer, func() ([]codehost.Note, bool) { return comments, true })
 		if asked != c.held {
 			t.Errorf("%s: the merge decision counts changes asked %v, want %v", name, asked, c.held)
 		}

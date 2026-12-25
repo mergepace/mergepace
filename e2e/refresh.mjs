@@ -18,6 +18,11 @@ for (const width of [390, 1280]) {
     const i = c.indexOf("=");
     return { name: c.slice(0, i), value: c.slice(i + 1), url: base };
   }));
+  // The page's own stream of changes, so the test can send one.
+  await context.addInitScript(() => {
+    window.streams = [];
+    window.EventSource = class extends EventSource { constructor(u) { super(u); window.streams.push(this); } };
+  });
   const page = await context.newPage();
   page.on("pageerror", (e) => failures.push(at("script error: " + e.message)));
   const open = async (hash = "") => {
@@ -44,8 +49,17 @@ for (const width of [390, 1280]) {
   }, sel);
   const isOpen = (sel) => page.locator(sel).evaluate((d) => d.open);
 
+  // The first page ever opened is drawn before the browser has named its time
+  // zone: the line is asked for again at once, and never on the next pages.
+  let lines = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/junction")) lines++; });
+  await open();
+  check(lines === 1, at(`the first page asked for the line ${lines} times, want 1`));
+  lines = 0;
+
   // Folds, opened and closed by hand, and the page's own scroll.
   await open();
+  check(lines === 0, at(`the next page asked for the line ${lines} times, want 0`));
   if (await page.locator("#needs-more").count()) {
     await page.locator("#needs-more > summary").click();
     await refresh();
@@ -54,6 +68,23 @@ for (const width of [390, 1280]) {
     await refresh();
     check(!(await isOpen("#needs-more")), at("a refresh opened a fold that was closed by hand"));
   }
+  // Show opens an item, posts nothing, and closes the open one; a refresh
+  // leaves them as they are.
+  const items = page.locator(".today-need > details");
+  if (await items.count() > 1) {
+    const posts = [];
+    const seen = (r) => { if (r.method() === "POST") posts.push(r.url()); };
+    page.on("request", seen);
+    await items.nth(1).locator(":scope > summary").click();
+    await page.waitForTimeout(500); // a refresh this soon after a tap waits
+    await items.nth(1).evaluate((d) => { window.wasItem = d; });
+    await refresh();
+    check(await page.evaluate(() => !window.wasItem.isConnected), at("the refresh didn't redraw what needs you"));
+    const now = await items.evaluateAll((all) => all.map((d) => d.open));
+    check(now[1] && !now[0], at("a refresh changed which thing that needs you is open: " + now));
+    check(!posts.length, at("opening a thing that needs you posted to " + posts));
+    page.off("request", seen);
+  } else failures.push(at("no second thing that needs you to open"));
   await page.locator("#right-now-lists > summary").click();
   await page.locator("#needs-suggestions > summary").click();
   await page.locator("#needs-suggestions details > summary").first().click();
@@ -119,6 +150,42 @@ for (const width of [390, 1280]) {
   const y = await page.evaluate(() => scrollY);
   await refresh();
   check(Math.abs((await page.evaluate(() => scrollY)) - y) < 40, at("a refresh scrolled back to the address's part"));
+
+  // A change while the tab is hidden asks nothing, and is asked for as soon
+  // as the tab is shown again; without one, coming back asks nothing.
+  const asks = [];
+  page.on("request", (q) => { if (q.url().endsWith("/live")) asks.push(q); });
+  const show = (visible) => page.evaluate((v) => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => !v });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, visible);
+  const change = () => page.evaluate(() => window.streams.at(-1).dispatchEvent(new Event("changed")));
+  const asked = (want, what) => {
+    asks.length = 0;
+    return async () => {
+      await page.waitForTimeout(1500); // a burst of changes is asked for after 1 s
+      check(asks.length === want, at(`${what}: asked ${asks.length} times, want ${want}`));
+    };
+  };
+  await open();
+  let done = asked(0, "a change in a hidden tab");
+  await show(false);
+  await change();
+  await change();
+  await done();
+  done = asked(1, "back after a change");
+  await show(true);
+  await done();
+  done = asked(0, "back with nothing new");
+  await show(false);
+  await show(true);
+  await done();
+  done = asked(1, "hidden right after a change, then back");
+  await change();
+  await show(false);
+  await page.waitForTimeout(1200);
+  await show(true);
+  await done();
 
   // The last width says yes, so the change is saved: Undo stays too.
   if (width === 1280) {

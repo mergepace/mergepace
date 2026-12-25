@@ -456,7 +456,7 @@ func TestCompanySignInChangeEndsGroupGrants(t *testing.T) {
 	}
 	for _, g := range []Grant{
 		group(levels.Org, o.ID, "g-eng", "p-fabrikam"),
-		group(levels.Project, "proj-1", "g-ops", "p-fabrikam"),
+		group(levels.Org, "github.com:77", "g-ops", "p-fabrikam"),
 		group(levels.Org, o.ID, "g-other", "p-elsewhere"),
 		testGrant(o.ID, 8, "5000", GrantAdmin, t0),
 	} {

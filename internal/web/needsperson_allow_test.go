@@ -29,7 +29,7 @@ func TestHeldTasksWaitForYou(t *testing.T) {
 	body = html.UnescapeString(body)
 	waiting, _, _ := strings.Cut(body[strings.Index(body, `id="waiting"`):], "</section>")
 	for _, want := range []string{
-		`<h2 id="waiting-title">Needs you</h2>`,
+		`<h2 id="waiting-title" class="sr-only">Needs you</h2>`,
 		`2 tasks wait for you to allow`,
 		`#50 “CI tweak”`, "It reaches .github/workflows/ci.yml",
 		`#51 “No paths”`, heldWhyNoPaths,
@@ -75,6 +75,49 @@ func TestAllowAllReleasesEveryTask(t *testing.T) {
 	for _, ref := range []string{"#50", "#51"} {
 		if w := waitsFor(t, app, ref); w == route.NeedsPersonWaits || w == "-" {
 			t.Errorf("%s after Allow all: %q, want handed out", ref, w)
+		}
+	}
+}
+
+// A held task whose pull request is open already still shows with Allow,
+// and the press releases it (#978): claim_task refuses its files until
+// then. One whose pull request asks for the same Allow shows once.
+func TestHeldTaskWithOpenPullCanBeAllowed(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		files string
+		item  bool // on the item of held tasks, rather than the pull request's
+	}{
+		"its pull request leaves those files out": {`[{"filename":"web/app.ts"}]`, true},
+		"its pull request changes them":           {`[{"filename":".github/workflows/ci.yml"}]`, false},
+	} {
+		h := &prHost{files: c.files, ci: "success", reviews: `[]`, comments: `[]`, perm: "write",
+			statuses: `{"state":"pending","total_count":0}`, body: "Fixes #50", changed: 1,
+			headRepo: `{"full_name":"acme/app"}`, baseRepo: `{"full_name":"acme/app"}`}
+		srv, app, browser, book := taskSiteOn(t, h, "write", heldIssues, config.IdeasDecide)
+		if w := waitsFor(t, app, "#50"); w != "-" {
+			t.Fatalf("%s: #50 is in the queue: %q", name, w)
+		}
+		if _, err := app.decideMerge(context.Background(), "acme/app", 42); err != nil {
+			t.Fatal(err)
+		}
+		_, body := get(t, browser, srv.URL+"/r/acme/app/live")
+		body = html.UnescapeString(body)
+		if on := strings.Contains(body, `#50 “CI tweak”`); on != c.item {
+			t.Errorf("%s: on the held tasks' item %v, want %v:\n%s", name, on, c.item, body)
+		}
+		if n := strings.Count(body, `name="task" value="#50"`); n != 1 {
+			t.Errorf("%s: %d ways to allow #50, want 1", name, n)
+		}
+		if !c.item {
+			continue
+		}
+		if code, msg := pressAllow(t, browser, srv, srv.URL, "#50"); code != http.StatusSeeOther || book.saved()["#50"] == "" {
+			t.Fatalf("allow: %d %q, saved %v", code, msg, book.saved())
+		}
+		app.forgetLive()
+		if _, body := get(t, browser, srv.URL+"/r/acme/app/live"); strings.Contains(html.UnescapeString(body), `#50 “CI tweak”`) {
+			t.Error("still asked for after the allow")
 		}
 	}
 }
@@ -394,7 +437,7 @@ func TestHeldTaskPastTheQueueCutCanBeAllowed(t *testing.T) {
 	}
 	_, body := get(t, c, srv.URL+"/r/acme/app/live")
 	body = html.UnescapeString(body)
-	if !strings.Contains(body, `<h2 id="waiting-title">Needs you</h2>`) || !strings.Contains(body, `value="#90"`) {
+	if !strings.Contains(body, `<h2 id="waiting-title" class="sr-only">Needs you</h2>`) || !strings.Contains(body, `value="#90"`) {
 		t.Fatalf("Needs you lacks #90's Allow:\n%s", body)
 	}
 	_, page := get(t, c, srv.URL+"/r/acme/app/task/%2390")

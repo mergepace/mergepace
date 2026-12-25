@@ -170,7 +170,7 @@
   <summary>For engineers: <span class="hint">every number, the flow, where the time went, tests, agents, usage and what happened</span></summary>
   {{with $.Stats}}{{template "flow-strip" .Flow}}{{end}}
   {{template "report-numbers" $}}
-  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
+  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-firstcheck" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-apperrors" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
   <details class="card fold" id="red-main" data-fold="tests-on-main">
     <summary><span id="red-title">Tests on {{.DefaultBranch}}</span> <span class="hint">{{if and $.Stats $.Stats.MainRed}}{{$.Stats.MainRed}}{{else if .RedMain}}{{hours .RedMainHours}} failing{{else}}none failing{{end}}</span></summary>
     <div class="daystrip" aria-hidden="true">{{range $.Cells}}<span class="{{if .Red}}red{{else}}ok{{end}}"></span>{{end}}</div>
@@ -224,7 +224,7 @@
 {{end}}
 
 {{/* report-download is the Download section: "Download the data (JSON)" is off until the numbers and the changed files are read (report.json waits for the same), and the line says why. The part that polls brings it up to date. */}}
-{{define "report-download"}}{{if .Downloadable}}<a class="button" href="/r/{{.Repo}}/report.json?days={{.Days}}" download>Download (JSON)</a>{{else}}<span class="hint" id="report-download-why" data-download="waiting">{{.Days}} days: {{if eq .State "failed"}}the read from GitHub stopped. Try again above.{{else if or (eq .State "start") (eq .State "reading")}}reading from GitHub · About a minute the first time. This page updates by itself.{{else}}reading the changed files of each pull request · This page updates by itself.{{end}}</span> <button type="button" class="button" disabled aria-describedby="report-download-why">Download (JSON)</button> <span class="hint">Download stays off until the report is ready.</span>{{end}}{{end}}
+{{define "report-download"}}{{if .Downloadable}}<a class="button" href="/r/{{.Repo}}/report.json?days={{.Days}}" download>Download (JSON)</a>{{else}}<span class="hint" id="report-download-why" data-download="waiting">{{.Days}} days: {{if eq .State "failed"}}the read from GitHub stopped. Try again above.{{else if or (eq .State "start") (eq .State "reading")}}reading from GitHub · About a minute the first time. This page updates by itself.{{else if .NewerSoon}}reading the newest numbers from GitHub · This page updates by itself.{{else}}reading the changed files of each pull request · This page updates by itself.{{end}}</span> <button type="button" class="button" disabled aria-describedby="report-download-why">Download (JSON)</button> <span class="hint">Download stays off until the report is ready.</span>{{end}}{{end}}
 
 {{/* report-notes are the notes that go with the stats: events lost, few days, no database, a read that failed. */}}
 {{define "report-notes"}}
@@ -323,7 +323,16 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{template "table" .Table}}
   {{with .More}}<p class="hint">{{.}}</p>{{end}}
   {{if .Days}}{{template "table" .DaysTable}}{{end}}
-  <p class="hint">Each day runs midnight to midnight UTC. "Passed on a re-run" means main turned green with no pull request merged in between.</p>
+  <p class="hint">"Passed on a re-run" means main turned green with no pull request merged in between.</p>
+</details>
+{{end}}{{end}}
+
+{{/* report-apperrors is "Errors from your app" (#575): only when an error was fixed, came back or waited in the period. */}}
+{{define "report-apperrors"}}{{with .AppErrors}}
+<details class="card fold" id="apperrors-fold" data-fold="errors-from-your-app">
+  <summary><span id="apperrors">Errors from your app</span> <span class="hint">{{.Count}}</span></summary>
+  {{template "table" .Table}}
+  {{with .Note}}<p class="hint">{{.}}</p>{{end}}
 </details>
 {{end}}{{end}}
 
@@ -344,6 +353,14 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{else}}<ul>{{range .Wasted}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </details>
 {{end}}{{end}}
+
+{{/* report-firstcheck is "New tasks": how many passed the task check on the first try. */}}
+{{define "report-firstcheck"}}{{if not (or .NoDatabase .Failed)}}{{with .FirstCheck}}
+<section class="card" id="firstcheck-card">
+  <h3 id="firstcheck">New tasks</h3>
+  <p>{{.}}</p>
+</section>
+{{end}}{{end}}{{end}}
 
 {{/* report-healed is "Mergepace fixed by itself" (#3952): what the watchdog fixed in the period, a line for each kind. */}}
 {{define "report-healed"}}{{if not (or .NoDatabase .Failed)}}{{with .SelfHealed}}

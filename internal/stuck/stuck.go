@@ -143,6 +143,7 @@ const (
 	ChangesNotFixedAfter   = 2 * time.Hour
 	FailingNotFixedAfter   = 20 * time.Minute
 	ApprovedNotMergedAfter = 30 * time.Minute
+	TrainStuckAfter        = time.Hour
 	ChecksMissingAfter     = 15 * time.Minute
 	MergeConflictAfter     = 30 * time.Minute
 	ClaimQuietAfter        = 30 * time.Minute
@@ -263,6 +264,12 @@ type PR struct {
 	// a refusal's wait), in words; "" when nothing holds it. Shown after
 	// "could be merged … and still isn't".
 	MergeHeld string
+	// Train is the running merge train this one is in or waits for (0:
+	// none), TrainSince when that train was built and TrainBranch its
+	// branch. The train moves it on: it isn't stuck before the train is.
+	Train       int
+	TrainSince  time.Time
+	TrainBranch string
 	// Conflict is since when the head has had a merge conflict with its
 	// base branch Base (zero: none known).
 	Conflict time.Time
@@ -353,6 +360,13 @@ type PR struct {
 	// the tests, with RerunDone saying whether Mergepace already ran it
 	// again.
 	NotFinished bool
+	// SetupStep is the setup step the head's CI failed in before any test
+	// ran (the client's SetupOnly: the code host's own job setup or a step
+	// the repository names in ci.setup_steps, #816), so no builder is
+	// started for it; empty when that isn't so. Read only when Tests is
+	// TestsFailing: it shows as ci_stopped, saying the tests never ran,
+	// with RerunDone saying whether Mergepace already ran it again.
+	SetupStep string
 	// OtherApp names the apps (e.g. "Cloudflare Pages") whose checks are
 	// all that failed on the head: none is the code host's own CI or a required
 	// check (the client's OtherAppsOnly), so no builder is started for it
@@ -425,6 +439,14 @@ type Facts struct {
 	FlakyTasks []FlakyTask
 	// LastAsked is when an agent last asked for work (zero: not known).
 	LastAsked time.Time
+	// ReadySince is when the oldest of the ready Tasks was written (zero:
+	// not known). After quiet days with nothing to do, no agent and no merge
+	// are missed only from then.
+	ReadySince time.Time
+	// NoReviewer is true when nothing brings a reviewer to this repository
+	// by itself: no connection of it starts reviewers, and no reviewer
+	// session waits for work.
+	NoReviewer bool
 	// MainTests is the tests state on main, since MainTestsSince.
 	MainTests      string
 	MainTestsSince time.Time
@@ -705,6 +727,7 @@ func Find(f Facts) []Item {
 	// item to be listed: that item says, once, why no reviewer comes, and
 	// stands for the heads that wait for one (#2449: never two items for
 	// the same cause). -1: none.
+	// Where nothing starts reviewers at all, one item stands for them too.
 	noReviewer := -1
 	for i, h := range f.Held {
 		if blocksEveryReviewer(h) && !h.Since.IsZero() && f.Now.Sub(h.Since) >= StartBlockedAfter {
@@ -800,6 +823,9 @@ func Find(f Facts) []Item {
 			// launchers, settings or the app's permissions.
 			add(ApprovedNotMerged, ref, p.AllowedSince, ApprovedNotMergedAfter,
 				fmt.Sprintf("%s could be merged %s ago, but everything is paused, so nothing merges it.", ref, ago(p.AllowedSince)), ResumeFix)
+		case p.MergeAllowed && p.Train > 0:
+			add(ApprovedNotMerged, ref, p.TrainSince, TrainStuckAfter,
+				fmt.Sprintf("%s waits for merge train #%d, which has run for %s.", ref, p.Train, ago(p.TrainSince)), trainFix(p.TrainBranch))
 		case p.BehindMain && p.MergeAllowed && !p.Draft:
 			add(BehindMain, ref, p.BehindMainSince, ApprovedNotMergedAfter,
 				fmt.Sprintf("%s is approved and held for %s only because %s moved under it, and nothing will update its branch.", ref, ago(p.BehindMainSince), cmp.Or(p.Base, "main")), p.BehindMainFix)
@@ -835,6 +861,16 @@ func Find(f Facts) []Item {
 				fmt.Sprintf("CI didn't run on %s: no job got a runner %s ago, so nothing was tested and no builder is started for it.", ref, ago(since)), fix) {
 				out[len(out)-1].NoRunner = true
 			}
+		case p.Tests == TestsFailing && !p.FixerOn && p.SetupStep != "":
+			// Stopped in a setup step: no test ran and there is no code
+			// to fix, so no builder comes (#816).
+			since := latest(p.TestsSince, p.HeadPushed)
+			promised := rerunPromised(f.RerunStoppedOn, p.RerunDone, since, f.Now)
+			fix := stoppedFix(f.Host, promised, f.RerunStoppedOn)
+			if p.ChecksURL != "" {
+				fix += checksLink + p.ChecksURL
+			}
+			add(CIStopped, ref, since, CIStoppedAfter, setupFailedWhy(ref, p.SetupStep, ago(since), promised), fix)
 		case p.Tests == TestsFailing && !p.FixerOn && p.NotFinished:
 			// A job was cancelled or timed out: nothing failed a test and
 			// there is no code to fix, so no builder comes (#84).
@@ -845,7 +881,7 @@ func Find(f Facts) []Item {
 				fix += checksLink + p.ChecksURL
 			}
 			add(CIStopped, ref, since, CIStoppedAfter,
-				fmt.Sprintf("CI couldn't finish on %s: a job was cancelled or ran out of time %s ago, so no test failed and no builder is started for it. %s", ref, ago(since), stoppedNext(promised)), fix)
+				fmt.Sprintf("CI couldn't finish on %s: a job was cancelled, ran out of time or lost its runner %s ago, so no test failed and no builder is started for it. %s", ref, ago(since), stoppedNext(promised)), fix)
 		case p.Tests == TestsFailing && !p.FixerOn && p.OtherApp != "":
 			// Not the repository's own CI and not required: a builder
 			// can't fix it, so none comes; a person must look.
@@ -939,7 +975,7 @@ func Find(f Facts) []Item {
 				fmt.Sprintf("Tests passed on %s %s ago, and no reviewer has been started for it: %s", ref, ago(since), pausedWords(f.Paused)), resumeFix(f.Paused))
 		case p.Tests == TestsPassing && p.Needs == NeedsReviewer && !p.ReviewerOn && p.Approvals < max(p.Needed, 1):
 			since := latest(p.TestsSince, p.HeadPushed)
-			if noReviewer >= 0 {
+			if noReviewer >= 0 || f.NoReviewer {
 				if !since.IsZero() && f.Now.Sub(since) >= ReviewWaitingAfter {
 					waits = append(waits, reviewWait{p.Number, since})
 				}
@@ -952,6 +988,12 @@ func Find(f Facts) []Item {
 			add(ReviewWaiting, ref, since, ReviewWaitingAfter,
 				fmt.Sprintf("Tests passed on %s %s ago, and it still needs %s (%d so far).", ref, ago(since), approvals(p), p.Approvals), "")
 		}
+	}
+
+	if noReviewer < 0 && len(waits) > 0 {
+		why := noReviewerWhy(waits, noReviewerHere, ago) // sorts them, the longest first
+		add(StartBlocked, f.Repo, waits[0].since, StartBlockedAfter, why, NoReviewerFix)
+		out[len(out)-1].Refs = waitRefs(waits)
 	}
 
 	out = groupBehind(out, behind, ago)
@@ -1028,9 +1070,16 @@ func Find(f Facts) []Item {
 
 	if ready > 0 {
 		tasks := fmt.Sprintf("%d %s ready", ready, wording.Plural(ready, "task is", "tasks are"))
-		asked := firstKnown(f.LastAsked, f.WatchedSince)
+		// Nobody is missed before there was a task.
+		since := func(t time.Time) time.Time {
+			if t.IsZero() {
+				return t // not known
+			}
+			return latest(t, f.ReadySince)
+		}
+		asked := since(firstKnown(f.LastAsked, f.WatchedSince))
 		noAgentWhy := fmt.Sprintf("%s, and no agent has asked for work for %s.", tasks, ago(asked))
-		merged := lastMerge(f)
+		merged := since(lastMerge(f))
 		noMergesWhy := fmt.Sprintf("%s, and nothing has merged for %s.", tasks, ago(merged))
 		pauseFix := ""
 		if f.Paused != PauseNone {
@@ -1086,10 +1135,7 @@ func Find(f Facts) []Item {
 		case heldNoLauncher:
 			if i == noReviewer && len(waits) > 0 {
 				add(StartBlocked, f.Repo, h.Since, StartBlockedAfter, noReviewerWhy(waits, h.Why, ago), startBlockedFix(h.Role))
-				it := &out[len(out)-1]
-				for _, w := range waits {
-					it.Refs = append(it.Refs, fmt.Sprintf("PR #%d", w.number))
-				}
+				out[len(out)-1].Refs = waitRefs(waits)
 				continue
 			}
 			add(StartBlocked, f.Repo, h.Since, StartBlockedAfter, h.Why, startBlockedFix(h.Role))

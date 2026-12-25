@@ -187,11 +187,10 @@ func (s *Server) ownerPage(tab string) http.HandlerFunc {
 	}
 }
 
-// ownerHome is /w/{owner}: the organization's page on Rules, or on
-// Linked for one with no code account linked yet (#5507), which has no
-// rules to show until it has.
+// ownerHome is /w/{owner}: the workspace's Home (#233), or Linked for one
+// with no code account linked yet (#5507), which has nothing to show there.
 func (s *Server) ownerHome(w http.ResponseWriter, r *http.Request) {
-	tab := orgTabRules
+	tab := orgTabHome
 	if noCodeOrgOf(r) != nil {
 		tab = orgTabLinked
 	}
@@ -550,6 +549,7 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	if r.PathValue("name") != "" && validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
+		d.SetupInMenu = d.Head.Who != ""
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

@@ -9,20 +9,18 @@ import (
 	"time"
 )
 
-func testGuard(t *testing.T) (*Guard, *[]time.Duration, *[]string, *strings.Builder) {
+func testGuard(t *testing.T) (*Guard, *[]time.Duration, *strings.Builder) {
 	var waits []time.Duration
-	var recorded []string
 	var logs strings.Builder
 	g := &Guard{
-		Log:    slog.New(slog.NewTextHandler(&logs, nil)),
-		Record: func(name, detail string) { recorded = append(recorded, name+": "+detail) },
-		Sleep:  func(_ context.Context, d time.Duration) { waits = append(waits, d) },
+		Log:   slog.New(slog.NewTextHandler(&logs, nil)),
+		Sleep: func(_ context.Context, d time.Duration) { waits = append(waits, d) },
 	}
-	return g, &waits, &recorded, &logs
+	return g, &waits, &logs
 }
 
 func TestStepPanicIsLoggedAndNextStepRuns(t *testing.T) {
-	g, _, rec, logs := testGuard(t)
+	g, _, logs := testGuard(t)
 	ctx := context.Background()
 	if !g.Step(ctx, "job", func() { panic("boom") }) {
 		t.Fatal("a panic wasn't reported")
@@ -34,16 +32,13 @@ func TestStepPanicIsLoggedAndNextStepRuns(t *testing.T) {
 	if !strings.Contains(logs.String(), "boom") || !strings.Contains(logs.String(), "stack") {
 		t.Fatalf("log: %s", logs)
 	}
-	if len(*rec) != 1 || (*rec)[0] != "job: boom" {
-		t.Fatalf("recorded: %v", *rec)
-	}
 	if g.Failures() != 1 {
 		t.Fatalf("failures: %d", g.Failures())
 	}
 }
 
 func TestRepeatedPanicsBackOffAndReset(t *testing.T) {
-	g, waits, _, _ := testGuard(t)
+	g, waits, _ := testGuard(t)
 	ctx := context.Background()
 	for range 9 {
 		g.Step(ctx, "job", func() { panic("x") })
@@ -63,7 +58,7 @@ func TestRepeatedPanicsBackOffAndReset(t *testing.T) {
 }
 
 func TestFailuresCountsTheLastHour(t *testing.T) {
-	g, _, _, _ := testGuard(t)
+	g, _, _ := testGuard(t)
 	now := time.Now()
 	g.Now = func() time.Time { return now }
 	g.Step(context.Background(), "a", func() { panic("x") })
@@ -78,14 +73,8 @@ func TestFailuresCountsTheLastHour(t *testing.T) {
 	}
 }
 
-func TestRecordThatPanicsIsHarmless(t *testing.T) {
-	g, _, _, _ := testGuard(t)
-	g.Record = func(string, string) { panic("again") }
-	g.Step(context.Background(), "job", func() { panic("x") })
-}
-
 func TestRestartRunsAgainAfterPanic(t *testing.T) {
-	g, _, _, _ := testGuard(t)
+	g, _, _ := testGuard(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	n := 0
@@ -102,7 +91,7 @@ func TestRestartRunsAgainAfterPanic(t *testing.T) {
 }
 
 func TestGoRecovers(t *testing.T) {
-	g, _, _, _ := testGuard(t)
+	g, _, _ := testGuard(t)
 	done := make(chan struct{})
 	g.Go("job", func() {
 		defer close(done)
@@ -119,5 +108,23 @@ func TestJobsCountsPerName(t *testing.T) {
 	got := g.Jobs()
 	if len(got) != 2 || got[0] != (JobFailure{"b", 2}) || got[1] != (JobFailure{"a", 1}) || g.Failures() != 3 {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestSetLogIsSafeWhileGuardsRun(t *testing.T) {
+	t.Parallel()
+	g := &Guard{Sleep: func(context.Context, time.Duration) {}}
+	var logs strings.Builder
+	l := slog.New(slog.NewTextHandler(&logs, nil))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.SetLog(l)
+	}()
+	g.SetLog(l)
+	g.Do("job", func() { panic("boom") })
+	<-done
+	if !strings.Contains(logs.String(), "boom") {
+		t.Fatalf("panic not logged to the set logger: %q", logs.String())
 	}
 }

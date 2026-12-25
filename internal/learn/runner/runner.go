@@ -131,10 +131,17 @@ type Runner struct {
 // errNotSet: the runner was made without its store or source.
 var errNotSet = errors.New("learning trials: the runner has no store of trials or no saved facts to read")
 
+// ErrNotKnown is a Source's answer for a repository whose saved facts can't
+// be told without asking the code host, which the job never does: its ID or
+// owner isn't kept in memory, as after a restart or while nobody uses it.
+// That is no failure: Run looks again later.
+var ErrNotKnown = errors.New("Mergepace doesn't have this repository's ID at hand, so its saved settings can't be read; it looks again later")
+
 // Run is the job's run for repo (duework.Job.Run's signature): it starts,
 // watches or ends repo's one trial and says when repo is next due. A read
 // that fails is an error, so the scheduler tries again later; a trial left
-// trying meanwhile still ends at its saved end.
+// trying meanwhile still ends at its saved end. Facts that aren't known now
+// (ErrNotKnown) are no error: repo is looked at again at its usual pace.
 func (r *Runner) Run(ctx context.Context, repo string, now time.Time) (time.Time, error) {
 	if r == nil || r.Store == nil || r.Source == nil {
 		return time.Time{}, errNotSet
@@ -144,11 +151,27 @@ func (r *Runner) Run(ctx context.Context, repo string, now time.Time) (time.Time
 	if err != nil {
 		return time.Time{}, err
 	}
-	if !open {
-		return r.maybeStart(ctx, repo, now)
+	every, look := IdleEvery, r.maybeStart
+	if open {
+		every = TryingEvery
+		look = func(ctx context.Context, repo string, now time.Time) (time.Time, error) {
+			return r.goOn(ctx, repo, t, now)
+		}
+	}
+	next, err := look(ctx, repo, now)
+	if errors.Is(err, ErrNotKnown) {
+		return now.Add(every), nil
+	}
+	return next, err
+}
+
+// goOn watches or ends t, repo's open trial.
+func (r *Runner) goOn(ctx context.Context, repo string, t learn.Trial, now time.Time) (time.Time, error) {
+	if IsText(t) {
+		return r.text(ctx, repo, t, now)
 	}
 	if !IsNumber(t.Setting) && !isAuto(t.Setting) {
-		// Another kind of trial (text): one trial at a time.
+		// Another kind of trial: one trial at a time.
 		return now.Add(IdleEvery), nil
 	}
 	switch t.State {
@@ -335,6 +358,9 @@ func (r *Runner) maybeStart(ctx context.Context, repo string, now time.Time) (ti
 		if ok {
 			return r.start(ctx, repo, t, now)
 		}
+	}
+	if next, ok, err := r.startLesson(ctx, repo, now); err != nil || ok {
+		return next, err
 	}
 	return idle, nil
 }

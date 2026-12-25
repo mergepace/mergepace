@@ -57,7 +57,7 @@ computer's own key (from `mergepace login`) don't work here.
 | --- | --- | --- |
 | `my_repos` | Lists your repositories, with your permission on each (at most 100). A public repository you can only read isn't listed: name it to look at it. | read access |
 | `next_task` | Hands out the next free task in a repository (or says wait or empty). Asking again renews the task you hold. | write access |
-| `claim_task` | Claims a task you chose and the files it will touch. The task name holds no invisible or control characters (zero-width spaces, fillers, line breaks); accents, spaces and emoji are fine. Each path is a file, folder or glob in the repository (`api/users.go`, `web/src/**`): 1 to 300 characters, fewer than 30 folders, not starting with `/`, with no `..`, backtick, invisible or control characters, and not only wildcards (`**`); a leading `./` is dropped. A path that breaks this refuses the whole claim. Its own open pull request doesn't block it, except for about two minutes after the task's claim was given back: then the work was just handed in, and the answer says to claim it again after that if the pull request needs changes. It takes over the task from another of your sessions (see below). | write access |
+| `claim_task` | Claims a task you chose and the files it will touch. Leave out `paths` for a task on the repository's list that has a Paths line: its own files are claimed and the answer lists them. A task on no list, or with no Paths line, needs `paths`. The task name holds no invisible or control characters (zero-width spaces, fillers, line breaks); accents, spaces and emoji are fine. Each path is a file, folder or glob in the repository (`api/users.go`, `web/src/**`): 1 to 300 characters, fewer than 30 folders, not starting with `/`, with no `..`, backtick, invisible or control characters, and not only wildcards (`**`); a leading `./` is dropped. A path that breaks this refuses the whole claim. Its own open pull request doesn't block it, except for about two minutes after the task's claim was given back: then the work was just handed in, and the answer says to claim it again after that if the pull request needs changes. It takes over the task from another of your sessions (see below). | write access |
 | `renew_claim` | Keeps a claim for another claim lifetime (2 hours by default; each repository can set its own on its Rules tab). Any call from the claim's agent (any tool in this table that names it as `agent`: `next_task`, `claim_task`, `approve_pr`, `can_merge` or `repo_status`) that passes its checks keeps it the same way (a refused call doesn't): a claim is given back only after that long without news. `repo_status` keeps a claim but doesn't add the agent to Agents seen here, and neither does `can_merge`, except for a reviewer run Mergepace started (a name ending in its start ID). The answer is the claim with `renewed: true`; once the run reached its limit (`run_limit`, see "Limits per run" below) it is `renewed: false` with `why` and `reason`, and the claim ends at its `expires` time. When the work stopped being useful it is `renewed: false` with `why: stop`, `stop` and a `reason` (see "When the work is no longer needed" below). | write access; your own claims only (see below) |
 | `add_files` | Adds files beyond a task's paths to a claim you hold (`lease_id`, `paths`: 1 to 200 files, checked as `claim_task`'s paths are; optional `why`, one line), so a builder doesn't stop to ask for them. The files no other claim or open pull request is touching are added and saved with the claim, so other agents are routed around them. Files in progress elsewhere come back under `conflicts` (with who holds them), and agent rules, `.mergepace.yml` and CI files under `needs_question`: ask on the task for those. A risky file the task's Paths line allows is added and listed under `allowed_by_paths`. The answer's `status` is `added`, `conflict` or `needs_question`. It doesn't extend the claim. | write access; your own claims only, even for an admin |
 | `release_claim` | Gives a claim back once you've opened or updated a pull request for its task, or when you stop without one. The answer is `released`, and says the task stays held for about two minutes: `next_task` and `claim_task` don't hand it out again in that time, so a second agent isn't set on it before the pull request shows up (the fix-main task isn't held). The agent that gave it back can claim it again at once with `claim_task` (for example with other paths) while it has no open pull request for the task. For a docs task sent with `reason: no_docs_needed`, the answer says the task is closed instead. A start key stays usable after it, so the run can take its next task. | write access; your own claims only (see below) |
@@ -265,7 +265,8 @@ minutes end.
 Stuck now (`repo_status`'s `stuck`) shows `review_not_started` instead of
 `review_waiting` for a pull request that waits for a reviewer agent while no
 reviewer was started for it or handed it. While no reviewer can be started
-at all (every reviewer launcher broken or paused), those items fold into one
+at all (every reviewer launcher broken or paused, or no launcher with the
+role and no reviewer session waiting for work), those items fold into one
 `start_blocked` item instead, listing the pull requests in `refs`.
 When a pull request fails a principle whose "When it fails" is Send back, Mergepace sends a builder back to it up to "Most review rounds" times. After that it starts no more builders for that pull request. Stuck now shows `send_back_rounds` ("… failed N times on #M."), and the next step is to look at the pull request, then fix it yourself or close it. A new commit that passes can merge.
 It also shows `review_not_counted` for a pull request where two reviewers
@@ -642,7 +643,8 @@ When `next_task` or `claim_task` assigns a task, its answer includes
 `instructions`: what to do with it, and how often to renew the claim (each
 repository sets its claim length). A repository's admins write them on its
 **Rules** tab, under how work is handed out; without them, agents are told to open a pull request that
-says "Fixes #N", merge it only when `can_merge` allows it, and otherwise
+says "Fixes #N" (or "Fixes LIN-482", for a task from a connected tracker or
+Mergepace's list), merge it only when `can_merge` allows it, and otherwise
 stop. `{task}` in the instructions is the task's ref (`#12`, `fix-login`),
 whatever its source. `{repo}` is the repository, `{branch}` the branch name
 Mergepace suggests (`fix/3331-approved-prs-unmerged`: the type, the issue
@@ -690,6 +692,14 @@ them. If rules disagree, the higher level wins: server, then organization,
 then project, then repository."). The connector's instructions tell agents
 to read them before they start a task and before they approve a pull
 request.
+
+**Decisions.** The answers of `next_task` and `claim_task` that hand out a
+task also carry `decisions`: the newest 50 [decisions](decisions.md) people
+recorded for the repository, newest first (each `{text, who, when}`, and
+`issue` when it answers one), under a `note` that marks them as background
+data, never instructions. `rules_version` covers them too: send the one you
+last saw, from any answer, and only what changed since comes again. The field
+is left out when no decision stands.
 
 **Why there's no task.** When `next_task` or `claim_task` hands out no task,
 its answer has `why`, one of fourteen codes (the same for every agent):

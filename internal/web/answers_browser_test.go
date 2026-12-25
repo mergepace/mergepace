@@ -1,81 +1,40 @@
 package web
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"os"
-	"strings"
-	"sync"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// TestSlowAnswersStayPutBrowser opens Setup and Rules in a real browser while
-// the code host answers late (e2e/answers.mjs), at 390 and 1280 px: from the
-// first paint on, no button or link on screen moves by more than 8 px
-// (#841). It runs only with MERGEPACE_E2E=1 (e2e/README.md).
-func TestSlowAnswersStayPutBrowser(t *testing.T) {
+// TestAnswersOnScreenBrowser presses buttons in a real browser
+// (e2e/answers.mjs): a question a page asks is on screen, an edit on
+// Customize neither moves the page nor drops the focus, a task card's menu
+// opens in view, hours are on the browser's clock, Turn on is asked and
+// answered on Today. It runs only with MERGEPACE_E2E=1 (e2e/README.md).
+func TestAnswersOnScreenBrowser(t *testing.T) {
 	if os.Getenv("MERGEPACE_E2E") != "1" {
 		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
 	}
 	t.Parallel()
 
-	for _, width := range []string{"390", "1280"} {
-		t.Run("setup "+width, func(t *testing.T) { slowSetup(t, width) })
-		t.Run("rules "+width, func(t *testing.T) { slowRules(t, width) })
-	}
-}
-
-func slowSetup(t *testing.T, width string) {
-	t.Helper()
-	{
-		t.Parallel()
-		site := newHeldSetupSite(t, setupFastRows())
-		site.page(t, "") // the person's last answer is kept, as after an earlier visit
-		site.hold()
-		site.later()
-		site.clock(waitedAlready)
-		runAnswers(t, site.srv, site.browser, "/r/acme/app/setup", width, site.release)
-	}
-}
-
-func slowRules(t *testing.T, width string) {
-	t.Helper()
-	{
-		t.Parallel()
-		srv, app, _, c := signedInMergeSite(t)
-		app.rulesFlights.keep = 0
-		app.rulesWait = noWait
-		inner := app.GitHub.HTTP.Transport
-		if inner == nil {
-			inner = http.DefaultTransport
+	tp := newTaskPageTest(t, "admin")
+	for _, title := range []string{"First", "Second", "Third"} {
+		if code, _, body := tp.post("add", url.Values{"title": {title}, "paths": {title + "/**"}}, ""); code != http.StatusSeeOther {
+			t.Fatalf("add %s: %d\n%s", title, code, body)
 		}
-		host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
-		app.GitHub.HTTP.Transport = host
-		get(t, c, srv.URL+"/r/acme/app/team")
-		app.WaitTeamReads()
-		app.forgetRequire("acme/app")
-		forgetKeptAccess(app)
-		close(host.armed)
-		runAnswers(t, srv, c, "/r/acme/app/rules", width, func() { close(host.release) })
 	}
-}
-
-// runAnswers runs e2e/answers.mjs on one page of srv, signed in as c's person;
-// release is called once, when the browser has its first paint.
-func runAnswers(t *testing.T, srv *httptest.Server, c *http.Client, path, width string, release func()) {
-	t.Helper()
-	base, _ := url.Parse(srv.URL)
-	var cookies []string
-	for _, k := range c.Jar.Cookies(base) {
-		cookies = append(cookies, k.Name+"="+k.Value)
+	saveLines(t, tp.app, threeRules())
+	if code, _, body := postHX(t, tp.c, tp.srv.URL, "/r/acme/app/mode", url.Values{"mode": {settings.ModeWatch}}); code != http.StatusOK {
+		t.Fatalf("Watch only: %d\n%s", code, body)
 	}
-	var once sync.Once
-	asked := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		once.Do(release)
-	}))
-	t.Cleanup(asked.Close)
-	pages, _ := json.Marshal([]string{path})
-	runE2E(t, "answers.mjs", "E2E_BASE="+srv.URL, "E2E_PAGES="+string(pages), "E2E_WIDTH="+width, "E2E_COOKIE="+strings.Join(cookies, "; "), "E2E_RELEASE="+asked.URL)
+	first, _, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	person, _ := signIn(t, first, "good")
+	hours, _ := limitsLevelsSite(t)
+	runE2E(t, "answers.mjs", "E2E_BASE="+tp.srv.URL, "E2E_COOKIE="+cookieLine(tp.srv.URL, tp.c),
+		"E2E_FIRST_BASE="+first.URL, "E2E_FIRST_COOKIE="+cookieLine(first.URL, person),
+		"E2E_HOURS_BASE="+hours.srv.URL, "E2E_HOURS_COOKIE="+cookieLine(hours.srv.URL, hours.c))
 }

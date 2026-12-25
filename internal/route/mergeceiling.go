@@ -57,7 +57,7 @@ func (r *Router) mergeCeiling(ctx context.Context, repo, branch string, now time
 // open pull request limit, so the merges aren't counted twice. A Source
 // that can't tell the up-to-date rule has no ceiling but still has merges.
 func (r *Router) mergeRead(ctx context.Context, repo, branch string, now time.Time) (*pace.MergeCeiling, int) {
-	rd, hasRule := r.Src.(UpToDateReader)
+	rd, hasRule := r.SrcOf(repo).(UpToDateReader)
 	if r.MergedPulls == nil {
 		return nil, 0
 	}

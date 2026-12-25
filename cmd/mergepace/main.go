@@ -188,7 +188,7 @@ func main() {
 			os.Exit(code)
 		}
 	case "version", "--version":
-		fmt.Println("mergepace", version)
+		fmt.Println("mergepace", programVersion())
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:
@@ -317,7 +317,7 @@ func runServe(args []string) error {
 		return errors.New("refusing to serve on " + *addr + " without sign-in: set up GitHub sign-in (docs/github-app.md) or MERGEPACE_UI_TOKEN, or listen on 127.0.0.1")
 	}
 
-	log, err := newLogger(os.Stderr, os.Getenv(logEnv), version)
+	log, err := newLogger(os.Stderr, os.Getenv(logEnv), programVersion())
 	if err != nil {
 		return err
 	}
@@ -384,6 +384,9 @@ func runServe(args []string) error {
 	connectStartEvent(&github.Dispatcher{Client: gh}, app.StartEventOn)
 	registerMergeQueues(gh)
 	parts.Start()
+	// After an update, read again the pages opened lately whose saved data
+	// has another shape, so the first visit doesn't wait (#725).
+	web.RewarmPages(ctx, app)
 	p := parts
 	done := make(chan struct{})
 	go func() {
@@ -435,7 +438,7 @@ func runServe(args []string) error {
 			gh.LogStopping()
 		}
 	}()
-	log.Info("mergepace listening", "addr", *addr, "version", version)
+	log.Info("mergepace listening", "addr", *addr, "version", programVersion())
 	// Say which features are off and why, once everything is set up.
 	app.LogOffFeatures(log)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -1,10 +1,13 @@
 // Package decisions holds the rules for a repository's list of decisions:
-// the text limit, striking, what to keep, and the block start_info gives
-// roles (launch design, "A ready-made team", part 3, Decisions). It does
-// no I/O: callers load and save the rows.
+// the text limit, striking, what to keep, and the block agents get with
+// start_info and with every task (launch design, "A ready-made team", part 3,
+// Decisions). It does no I/O: callers load and save the rows.
 package decisions
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -20,7 +23,7 @@ const (
 	MaxPerRepo = 5000
 	// StruckKeepDays is how long a struck decision is kept.
 	StruckKeepDays = 400
-	// BlockSize is how many decisions start_info gives a role.
+	// BlockSize is how many decisions an agent is given.
 	BlockSize = 50
 )
 
@@ -131,10 +134,18 @@ type Item struct {
 	When  time.Time `json:"when"`
 }
 
-// Data is the block start_info gives a role.
+// Data is the block an agent is given.
 type Data struct {
 	Note      string `json:"note"`
 	Decisions []Item `json:"decisions"`
+}
+
+// Pin names exactly the decisions in d: it changes whenever one is recorded,
+// reworded or struck, so an answer can leave out the ones its caller has.
+func (d *Data) Pin() string {
+	b, _ := json.Marshal(d.Decisions)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:8])
 }
 
 // Block returns the newest BlockSize decisions that still stand, newest

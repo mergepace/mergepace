@@ -2,10 +2,8 @@ package web
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -13,14 +11,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/codehost"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
-
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -58,14 +55,6 @@ const (
 // ago, so trying again within seconds is usually enough. Only when these
 // fail does the merge wait for the next check.
 var mergeRaceBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 10 * time.Second}
-
-// baseModified reports whether GitHub refused the merge only because the
-// base branch moved while it was being merged (a short race, not a block).
-func baseModified(err error) bool {
-	var ge *github.Error
-	return errors.As(err, &ge) && ge.Status == http.StatusMethodNotAllowed &&
-		strings.Contains(strings.ToLower(ge.Body), "base branch was modified")
-}
 
 // waitMerge waits d, or until ctx ends. Tests swap it out (mergeSleep).
 func (s *Server) waitMerge(ctx context.Context, d time.Duration) {
@@ -281,7 +270,7 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// made a key behind a claim here (#5172). Nothing is marked tried:
 		// once the description names a claimed task, the next check merges.
 		if s.unclaimedAgentPull(ctx, ans) {
-			s.holdMerge(ans, unclaimedWhy, time.Time{})
+			s.holdMerge(ans, unclaimedWhyFor(ctx, s.Router, ans.Repo), time.Time{})
 		}
 		return errOwnHeld
 	}
@@ -345,35 +334,29 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		return nil
 	}
 
-	owner, name, _ := strings.Cut(ans.Repo, "/")
-	method := ""
-	// Squash first, as can_merge's merge_with tells agents (and it suits a
-	// branch that requires a linear history).
-	for _, m := range []string{"squash", "merge", "rebase"} {
-		method = m
-		// Merging is a merge check's last step: urgent, so it goes on
-		// while the git host's budget is kept for merge checks (#573).
-		err = s.GitHub.MergePull(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), owner, name, ans.PR, ans.Head, m)
-		if !methodRefused(err) {
-			break
-		}
+	// Merging is a merge check's last step: urgent, so it goes on while the
+	// git host's budget is kept for merge checks (#573).
+	merge := func() error {
+		return codehost.MergeByPath(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), s.revertHost(), ans.PR, ans.Head,
+			func(ctx context.Context, reread bool) (string, error) { return s.checkRepoID(ctx, ans.Repo, reread) })
 	}
-	// "Base branch was modified": another merge landed first. Try the same
-	// commit again within seconds before leaving it to the timer.
+	err = merge()
+	// Another merge landed first. Try the same commit again within seconds
+	// before leaving it to the timer.
 	for _, d := range mergeRaceBackoff {
-		if !baseModified(err) || ctx.Err() != nil {
+		if r, ok := codehost.RefusedMerge(err); !ok || r.Why != codehost.MergeBaseMoved || ctx.Err() != nil {
 			break
 		}
 		s.waitMerge(ctx, d)
-		err = s.GitHub.MergePull(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), owner, name, ans.PR, ans.Head, method)
+		err = merge()
 	}
 	if err != nil {
 		s.unreserveMerge(ans.Repo, ans.PR)
 	}
-	var ge *github.Error
-	if err != nil && errors.As(err, &ge) && ge.Status >= 400 && ge.Status < 500 && ge.Status != http.StatusTooManyRequests && !rateLimited(ge) {
+	refusal, refused := codehost.RefusedMerge(err)
+	if refused {
 		// Stuck now shows merge_failed for this head, with the answer.
-		s.mergeFailed(ans, ge)
+		s.mergeFailed(ans, refusal)
 	}
 	switch {
 	case err == nil:
@@ -381,8 +364,8 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// Its changed files are kept for suggested files, from the read
 		// this decision made (mergedfiles.go).
 		s.saveMerged(ans.Repo, ans.PR, ans.Head, now)
-		s.Log.Info("merged by Mergepace: the merge rules allow it", "repo", ans.Repo, "pr", ans.PR, "head", ans.Head, "method", method)
-	case errors.As(err, &ge) && ge.Status == http.StatusForbidden && !rateLimited(ge):
+		s.Log.Info("merged by Mergepace: the merge rules allow it", "repo", ans.Repo, "pr", ans.PR, "head", ans.Head)
+	case refused && refusal.Why == codehost.MergeNoPermission:
 		s.mu.Lock()
 		s.mergeTried[off] = now
 		s.mu.Unlock()
@@ -390,15 +373,15 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// No check is queued for then: Stuck now shows the refusal
 		// (merge_failed), and the next check after it tries again.
 		s.holdMerge(ans, fmt.Sprintf("GitHub refused Mergepace's merge: give the app Contents and Pull requests: Read and write. Mergepace tries again with the next check after %s.", sinceText(now.Add(mergeOffFor), now)), time.Time{})
-	case errors.As(err, &ge) && ge.Status >= 400 && ge.Status < 500 && ge.Status != http.StatusTooManyRequests && !rateLimited(ge):
+	case refused:
 		// Not mergeable (conflicts, branch protection, a newer push, no
 		// merge method allowed): the next event or try decides again.
 		// Nothing more is queued (Stuck now shows the refusal,
 		// merge_failed), so a refusal that lasts isn't tried over and
 		// over.
-		s.Log.Info("Mergepace merges: GitHub didn't merge it", "repo", ans.Repo, "pr", ans.PR, "status", ge.Status, "err", err)
+		s.Log.Info("Mergepace merges: GitHub didn't merge it", "repo", ans.Repo, "pr", ans.PR, "status", refusal.Status, "err", err)
 		at := now.Add(mergeRetryAfter)
-		if ge.Status == http.StatusMethodNotAllowed && !methodRefused(err) && s.retrySoon(key, ans.Repo, ans.PR, now) {
+		if (refusal.Why == codehost.MergeNotReady || refusal.Why == codehost.MergeBaseMoved) && s.retrySoon(key, ans.Repo, ans.PR, now) {
 			at = now.Add(mergeSoon)
 		}
 		s.holdMerge(ans, fmt.Sprintf("GitHub didn't merge this commit when Mergepace tried; Mergepace tries again with the next check after %s.", sinceText(at, now)), time.Time{})
@@ -450,9 +433,9 @@ func (s *Server) questionHeld(ctx context.Context, ans mergeAnswer) bool {
 const mergeAnswerMax = 200
 
 // mergeFailed records that the code host refused Mergepace's merge of
-// ans's head (events.MergeFailed), with its status and the message of its
+// ans's head (events.MergeFailed), with its status ("-" for none) and its
 // answer, cut short and on one line.
-func (s *Server) mergeFailed(ans mergeAnswer, ge *github.Error) {
+func (s *Server) mergeFailed(ans mergeAnswer, r *codehost.MergeRefusal) {
 	if s.Events == nil {
 		return
 	}
@@ -460,26 +443,12 @@ func (s *Server) mergeFailed(ans mergeAnswer, ge *github.Error) {
 	if len(head) > 12 {
 		head = head[:12]
 	}
+	status := "-"
+	if r.Status != 0 {
+		status = strconv.Itoa(r.Status)
+	}
 	s.Events.Add(events.Event{At: s.Now(), Repo: ans.Repo, Kind: events.MergeFailed, PR: ans.PR,
-		Detail: fmt.Sprintf("%s %d %s", head, ge.Status, mergeAnswerText(ge))})
-}
-
-// mergeAnswerText is the code host's answer in a refusal: the "message" of
-// a JSON body, or the body itself, on one line and at most mergeAnswerMax
-// bytes.
-func mergeAnswerText(ge *github.Error) string {
-	msg := ge.Body
-	var body struct {
-		Message string `json:"message"`
-	}
-	if json.Unmarshal([]byte(ge.Body), &body) == nil && body.Message != "" {
-		msg = body.Message
-	}
-	msg = answerLine(msg)
-	if msg == "" {
-		msg = http.StatusText(ge.Status)
-	}
-	return msg
+		Detail: head + " " + status + " " + answerLine(r.Message)})
 }
 
 // answerLine is a code host's answer on one line and at most
@@ -552,8 +521,33 @@ func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) 
 }
 
 // unclaimedWhy is what a hold says when an agent's pull request names no task
-// an agent claimed through Mergepace (#5172).
-const unclaimedWhy = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N" or "Fixes #N" for its task in the description, or merge it yourself.`
+// an agent claimed through Mergepace (#5172); unclaimedTrackerWhy says it
+// for a repository connected to a task tracker, naming the form of the
+// tracker's tasks too (#874).
+const (
+	unclaimedWhy        = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N" or "Fixes #N" for its task in the description, or merge it yourself.`
+	unclaimedTrackerWhy = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N", "Fixes #N" or, for a tracker's task, "Fixes LIN-482" for its task in the description, or merge it yourself.`
+)
+
+// isUnclaimedWhy says whether why is either wording of unclaimedWhy.
+func isUnclaimedWhy(why string) bool { return why == unclaimedWhy || why == unclaimedTrackerWhy }
+
+// unclaimedWhyFor is the unclaimed hold's wording for repo: the tracker's
+// form too when one of r's task sources, a tracker, is connected to it, or
+// when that can't be looked up (it only adds a form to the advice).
+func unclaimedWhyFor(ctx context.Context, r *route.Router, repo string) string {
+	if r == nil {
+		return unclaimedWhy
+	}
+	for _, src := range r.TaskSources {
+		if c, ok := src.(route.ConnectedSource); ok {
+			if on, err := c.Connected(ctx, repo); on || err != nil {
+				return unclaimedTrackerWhy
+			}
+		}
+	}
+	return unclaimedWhy
+}
 
 // unclaimedAgentPull says whether ans's pull request is one an agent opened
 // (byAgent), or one whose author made the key behind a claim in this
@@ -738,14 +732,6 @@ func (s *Server) retrySoon(key, repo string, pr int, now time.Time) bool {
 	return true
 }
 
-// methodRefused reports whether GitHub refused the merge only because the
-// repository doesn't allow that merge method.
-func methodRefused(err error) bool {
-	var ge *github.Error
-	return errors.As(err, &ge) && ge.Status == http.StatusMethodNotAllowed &&
-		strings.Contains(strings.ToLower(ge.Body), "not allowed")
-}
-
 // agentPull says whether p is an agent's pull request: replay.IsAgent
 // (its branch, author or bot), or, for a pull request that isn't from a
 // fork, one whose task (its branch, the issues it closes or is part of, the
@@ -755,20 +741,20 @@ func methodRefused(err error) bool {
 // gets a reviewer and counts as the agents' work. Without the saved claims
 // the recent ones decide; any other read error counts as an agent's (fail
 // closed), as in merge.go. replay.IsAgent itself is unchanged.
-func (s *Server) agentPull(ctx context.Context, repo string, p github.PullRequest, cfg config.Config) bool {
-	if replay.IsAgent(githubhost.ChangeOf(p), cfg) {
+func (s *Server) agentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
+	if replay.IsAgent(p, cfg) {
 		return true
 	}
-	if p.FromFork() {
+	if p.FromFork {
 		return false
 	}
-	return s.claimedTasks(ctx, repo, pullRequestTasks(p.Head.Ref, p.Closes, p.PartOf, p.Fixes))
+	return s.claimedTasks(ctx, repo, pullRequestTasks(p.Head, p.Closes, p.PartOf, p.Fixes))
 }
 
 // AgentPull is agentPull for the router's board (route.Router.AgentPull), so
 // the agent count and the unreviewed list agree with the dispatcher.
 func (s *Server) AgentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
-	return s.agentPull(ctx, repo, github.PullOf(p), cfg)
+	return s.agentPull(ctx, repo, p, cfg)
 }
 
 // claimedTasks says whether an agent claimed one of tasks through
@@ -990,14 +976,14 @@ func (s *Server) capRoomAt(repo string, most int) time.Time {
 // for each open pull request (open) whose kept decision on its head says
 // a hold stops Mergepace merging it (holdMerge), which hold and until
 // when. At most mergeHeldLinesMax; it reads only this copy's memory.
-func (s *Server) mergeHeldLines(repo string, open []github.PullRequest) []string {
+func (s *Server) mergeHeldLines(repo string, open []codehost.Change) []string {
 	var out []string
 	for _, p := range open {
 		if len(out) >= mergeHeldLinesMax {
 			break
 		}
 		ans, _, ok := s.keptDecision(repo, p.Number)
-		if !ok || ans.mergeHeld == "" || (p.Head.SHA != "" && p.Head.SHA != ans.Head) {
+		if !ok || ans.mergeHeld == "" || (p.HeadSHA != "" && p.HeadSHA != ans.Head) {
 			continue
 		}
 		out = append(out, fmt.Sprintf("#%d can be merged, but Mergepace doesn't merge it yet: %s", p.Number, ans.mergeHeld))

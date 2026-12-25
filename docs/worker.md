@@ -12,6 +12,8 @@ The Mergepace server serves its own worker, so it always matches the server's ve
 - `GET /download/mergepace-<os>-<arch>`: the CLI, for `linux` and `darwin` (macOS) on `amd64` and `arm64`;
 - `GET /download/SHA256SUMS`: the SHA-256 of each build.
 
+To download the CLI without a server, take it from a [release](releases.md#get-one). A worker should run its server's version: take the release your server runs.
+
 The agent you run finds the `mergepace` command in the folder of the worker's own file, so that file must be named `mergepace`. A download saved under its full name (`mergepace-linux-amd64`) has to be renamed to `mergepace` first, or the agent finds no `mergepace` command.
 
 The Agents screen gives you one line to copy (see [Set up with one line](#set-up-with-one-line) below). It is the same on every machine (Linux and macOS, Intel and ARM), like:

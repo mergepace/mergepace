@@ -90,6 +90,8 @@ func problemText(p taskcheck.Problem) string {
 		return "no \"Done when\" checklist"
 	case taskcheck.NoTestFile:
 		return fmt.Sprintf("%s isn't in Paths (the tests of a listed file)", p.Subject)
+	case taskcheck.WidePath:
+		return fmt.Sprintf("%s covers so many files that the task waits for nearly all other work; name the files", p.Subject)
 	case taskcheck.LongText:
 		return "the text is very long for so few files; consider splitting it"
 	}

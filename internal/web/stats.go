@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/pace"
 	"github.com/mergepace/mergepace/internal/route"
@@ -221,6 +222,10 @@ type statsFacts struct {
 	// checks (Setup's answer, no new call); for several repositories, only
 	// when it is so for every one.
 	PlanBlocked bool
+	// Required is true when the check is required on the default branch;
+	// RequireUnknown when that isn't known (saved answers only, no call).
+	// For several repositories it is required only when it is for each.
+	Required, RequireUnknown bool
 	// BlockerRoots follows blockers' After: lines to the first thing nobody
 	// can take (route.Router.BlockerRoots), for one repository; nil when
 	// unknown.
@@ -319,10 +324,16 @@ func (s *Server) readStats(r *http.Request, repos []string, days int) (statsAnsw
 	return s.readStatsAt(r, repos, days, s.Now())
 }
 
-// readStatsAt is readStats for the period ending on now's day.
+// readStatsAt is readStats for the period ending on now's day. A page's one
+// repository gets the Report's saved facts (reportFactsFor), so the page
+// never waits for the code host; an API call reads them now.
 func (s *Server) readStatsAt(r *http.Request, repos []string, days int, now time.Time) (statsAnswer, error) {
 	repos, unchecked := s.seeableRepos(r, repos)
-	a, err := s.readSeeableStats(r.Context(), repos, days, now)
+	var facts *reportFacts
+	if _, api := r.Context().Value(callInServer{}).(*Server); !api && len(repos) == 1 {
+		facts, _ = s.reportFactsFor(r, repos[0])
+	}
+	a, err := seeableStatsWith(r.Context(), s, repos, days, now, facts)
 	if unchecked {
 		a.AccessMessage = msgStatsAccessUnchecked
 	}
@@ -331,6 +342,12 @@ func (s *Server) readStatsAt(r *http.Request, repos []string, days int, now time
 
 // readSeeableStats is readStatsAt for repos already checked.
 func (s *Server) readSeeableStats(ctx context.Context, repos []string, days int, now time.Time) (statsAnswer, error) {
+	return seeableStatsWith(ctx, s, repos, days, now, nil)
+}
+
+// seeableStatsWith is readSeeableStats with the Report's saved facts for
+// one repository (nil: read as ever, statsFactsOf).
+func seeableStatsWith(ctx context.Context, s *Server, repos []string, days int, now time.Time, facts *reportFacts) (statsAnswer, error) {
 	from, to := statsPeriod(days, now)
 	x := s.statsStore()
 	if x == nil {
@@ -344,16 +361,18 @@ func (s *Server) readSeeableStats(ctx context.Context, repos []string, days int,
 		a.State, a.Message = statsFailed, msgStatsFailed
 		return a, err
 	}
-	return sumStats(repos, days, now, rows, s.statsFacts(ctx, repos)), nil
+	return sumStats(repos, days, now, rows, s.statsFactsOf(ctx, repos, facts)), nil
 }
 
 // readSeeableStatsEach is readSeeableStats for each of repos apart
 // (already checked), from one read of the rows of all of them: the Org
 // page puts every repository's suggestions in one order. The settings and
 // launchers the suggestions need are read only for a repository with
-// enough data for suggestions. On an error every answer has the state
-// readSeeableStats would give.
-func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days int, now time.Time) ([]statsAnswer, error) {
+// enough data for suggestions, and what the code host knows comes from the
+// Report's saved facts (reportFactsFor, read behind the page on r): the page
+// waited while every open task was listed again (#991). On an error every
+// answer has the state readSeeableStats would give.
+func (s *Server) readSeeableStatsEach(ctx context.Context, r *http.Request, repos []string, days int, now time.Time) ([]statsAnswer, error) {
 	from, to := statsPeriod(days, now)
 	out := make([]statsAnswer, len(repos))
 	failed := func(state, msg string, err error) ([]statsAnswer, error) {
@@ -377,8 +396,8 @@ func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days 
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, statsFactsAtOnce)
 	for i, repo := range repos {
-		one, r := []string{repo}, each[strings.ToLower(repo)]
-		a := sumStats(one, days, now, r, statsFacts{CheckOff: !s.checksOn() || s.checkOff(repo)})
+		one, kept := []string{repo}, each[strings.ToLower(repo)]
+		a := sumStats(one, days, now, kept, statsFacts{CheckOff: !s.checksOn() || s.checkOff(repo)})
 		out[i] = a
 		if !stats.EnoughData(a.EndedPulls) {
 			continue
@@ -387,7 +406,8 @@ func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days 
 		slots <- struct{}{}
 		safe.Go("stats facts", func() { // a panic keeps the summary without its facts
 			defer func() { <-slots; wg.Done() }()
-			out[i] = sumStats(one, days, now, r, s.statsFacts(ctx, one))
+			facts, _ := s.reportFactsFor(r, repo)
+			out[i] = sumStats(one, days, now, kept, s.statsFactsOf(ctx, one, facts))
 		})
 	}
 	wg.Wait()
@@ -510,7 +530,22 @@ func (s *Server) statsFacts(ctx context.Context, repos []string) statsFacts {
 // waits for it (reportsnap.go). nil reads them as ever.
 func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *reportFacts) statsFacts {
 	f := statsFacts{CheckOff: len(repos) > 0, PlanBlocked: len(repos) > 0}
+	notRequired, unknown := false, false
 	for _, repo := range repos {
+		st := ""
+		if saved != nil && len(repos) == 1 {
+			st = saved.Require
+		}
+		if st == "" {
+			st = requireSaved(ctx, s, repo)
+		}
+		switch st {
+		case "":
+			unknown = true
+		case github.Required:
+		default:
+			notRequired = true
+		}
 		if s.checksOn() && !s.checkOff(repo) {
 			f.CheckOff = false
 		}
@@ -518,6 +553,8 @@ func (s *Server) statsFactsOf(ctx context.Context, repos []string, saved *report
 			f.PlanBlocked = false
 		}
 	}
+	f.Required = len(repos) > 0 && !notRequired && !unknown
+	f.RequireUnknown = !notRequired && unknown
 	if len(repos) != 1 {
 		return f
 	}
@@ -803,37 +840,39 @@ func sumStats(repos []string, days int, now time.Time, rows statsRows, f statsFa
 		return stats.Wait{Times: p.Starts, Total: secondsOf(p.Seconds), Longest: secondsOf(p.Longest)}
 	}
 	in := stats.SuggestInput{
-		CheckOff:           f.CheckOff,
-		CheckPlanBlocked:   f.PlanBlocked,
-		PeopleWaits:        map[string]stats.Wait{stats.LineDefault: wait(store.PartReviewPeopleDefault)},
-		CommitsWithResults: d.CommitsWithResults,
-		CommitsFailed:      d.CommitsFailed,
-		FixTests:           secondsOf(parts[stats.PartFixTests].Seconds),
-		PullsReviewed:      d.PRsReviewed,
-		PullsChangesAsked:  d.PRsChangesAsked,
-		FixReview:          secondsOf(parts[stats.PartFixReview].Seconds),
-		ChangesAskedRounds: d.ChangesAsked,
-		TestWaitUsual:      usual(testWait),
-		TestWaitSlowest:    secondsOf(parts[stats.PartTests].Longest),
-		TestsWaited:        secondsOf(parts[stats.PartTests].Seconds),
-		AllWaited:          secondsOf(a.WaitingSeconds),
-		TestRuns:           d.TestsRuns,
-		TestRunsStopped:    d.TestsStopped,
-		StoppedRan:         time.Duration(d.TestsStoppedMinutes) * time.Minute,
-		Generated:          f.Generated,
-		TasksTaken:         d.TasksTaken,
-		TasksGivenBack:     d.TasksGivenBack,
-		TasksRanOut:        d.TasksRanOut,
-		ClaimLength:        f.ClaimLength,
-		ReviewerWaits:      wait(stats.PartReviewAgent),
-		ReviewerRuns:       d.ReviewerRuns,
-		StartsHeldBudget:   d.StartsHeldBudget,
-		StartsHeldLimit:    d.StartsHeldLimit,
-		MergeWaits:         wait(stats.PartMerge),
-		AgentWaits:         wait(stats.PartAgent),
-		MergeGoal:          f.MergeGoal,
-		NoTaskAnswers:      map[string]int{},
-		MostAgentsToday:    mostAtOnce(spans, today, now),
+		CheckOff:            f.CheckOff,
+		CheckPlanBlocked:    f.PlanBlocked,
+		CheckRequired:       f.Required,
+		CheckRequireUnknown: f.RequireUnknown,
+		PeopleWaits:         map[string]stats.Wait{stats.LineDefault: wait(store.PartReviewPeopleDefault)},
+		CommitsWithResults:  d.CommitsWithResults,
+		CommitsFailed:       d.CommitsFailed,
+		FixTests:            secondsOf(parts[stats.PartFixTests].Seconds),
+		PullsReviewed:       d.PRsReviewed,
+		PullsChangesAsked:   d.PRsChangesAsked,
+		FixReview:           secondsOf(parts[stats.PartFixReview].Seconds),
+		ChangesAskedRounds:  d.ChangesAsked,
+		TestWaitUsual:       usual(testWait),
+		TestWaitSlowest:     secondsOf(parts[stats.PartTests].Longest),
+		TestsWaited:         secondsOf(parts[stats.PartTests].Seconds),
+		AllWaited:           secondsOf(a.WaitingSeconds),
+		TestRuns:            d.TestsRuns,
+		TestRunsStopped:     d.TestsStopped,
+		StoppedRan:          time.Duration(d.TestsStoppedMinutes) * time.Minute,
+		Generated:           f.Generated,
+		TasksTaken:          d.TasksTaken,
+		TasksGivenBack:      d.TasksGivenBack,
+		TasksRanOut:         d.TasksRanOut,
+		ClaimLength:         f.ClaimLength,
+		ReviewerWaits:       wait(stats.PartReviewAgent),
+		ReviewerRuns:        d.ReviewerRuns,
+		StartsHeldBudget:    d.StartsHeldBudget,
+		StartsHeldLimit:     d.StartsHeldLimit,
+		MergeWaits:          wait(stats.PartMerge),
+		AgentWaits:          wait(stats.PartAgent),
+		MergeGoal:           f.MergeGoal,
+		NoTaskAnswers:       map[string]int{},
+		MostAgentsToday:     mostAtOnce(spans, today, now),
 
 		ReviewerLauncherWorks: f.ReviewerLauncherWorks,
 		BuilderLauncherWorks:  f.BuilderLauncherWorks,
@@ -1314,15 +1353,20 @@ func (s *Server) shownFor(r *http.Request, a *statsAnswer) {
 }
 
 // reportStats is the Report JSON's "stats" for repo and the report's
-// period, ending on the day the report was made. A period the stats don't
+// period, ending on made's day, with the page's saved facts (nil: read as
+// ever). A period the stats don't
 // offer (an old replay's) has none. Without a database it says so
 // (no_database), and a failed read says that (failed): the report stands
 // on its own either way.
-func (s *Server) reportStats(r *http.Request, repo string, days int, made time.Time) *statsAnswer {
+func (s *Server) reportStats(r *http.Request, repo string, days int, made time.Time, facts *reportFacts) *statsAnswer {
 	if !slices.Contains(statsPeriods, days) {
 		return nil
 	}
-	a, err := s.readStatsAt(r, []string{repo}, days, made)
+	repos, unchecked := s.seeableRepos(r, []string{repo})
+	a, err := seeableStatsWith(r.Context(), s, repos, days, made, facts)
+	if unchecked {
+		a.AccessMessage = msgStatsAccessUnchecked
+	}
 	if err != nil && a.State != statsNoDatabase {
 		s.Log.Warn("report stats", "repo", repo, "err", err)
 	}

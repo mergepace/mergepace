@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/clienterr"
 )
 
 type issue struct {
@@ -20,9 +23,10 @@ type issue struct {
 }
 
 type fakeHost struct {
-	mu     sync.Mutex
-	issues []*issue
-	err    error
+	mu      sync.Mutex
+	issues  []*issue
+	err     error
+	openErr error
 }
 
 func (h *fakeHost) FindTitledIssue(_ context.Context, _, _, title string) (int, bool, error) {
@@ -38,6 +42,9 @@ func (h *fakeHost) FindTitledIssue(_ context.Context, _, _, title string) (int, 
 func (h *fakeHost) OpenIssue(_ context.Context, _, _, title, body string, labels []string) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.openErr != nil {
+		return 0, h.openErr
+	}
 	h.issues = append(h.issues, &issue{title: title, body: body, labels: labels})
 	return len(h.issues), nil
 }
@@ -105,6 +112,60 @@ func TestOneIssuePerProblem(t *testing.T) {
 	}
 }
 
+// #675 (owner, 2026-12-24): agents may take a new issue as Mergepace wrote
+// it, so its exact text is kept. Every other one waits for a person, as
+// before.
+func TestNewIssueTextIsKeptForAgents(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	many := make([]Problem, Together)
+	for i := range many {
+		many[i] = crashed(fmt.Sprint("f", i))
+	}
+	cut := crashed("a")
+	cut.Text, cut.Cut = "couldn't read …", true
+	for _, c := range []struct {
+		name string
+		ps   []Problem
+		want int
+	}{
+		{"a crash", []Problem{crashed("a")}, 1},
+		{"something from outside was cut out of it", []Problem{cut}, 0},
+		{"a report anyone signed in can send", []Problem{{Text: clienterr.Message, File: "internal/clienterr/handler.go", Crash: true}}, 0},
+		{"many at once", many, 0},
+	} {
+		clk, h, _, f := setup()
+		kept := map[int]string{}
+		f.Approve = func(_ context.Context, repo string, n int, body string) error {
+			if repo != "acme/app" {
+				t.Errorf("%s: kept for %s", c.name, repo)
+			}
+			kept[n] = body
+			return errors.New("down") // the issue is written either way
+		}
+		col := New(clk.now)
+		for _, p := range c.ps {
+			col.add(p)
+		}
+		if !f.File(ctx, col) || len(h.issues) != 1 {
+			t.Fatalf("%s: %d issues, want 1", c.name, len(h.issues))
+		}
+		if len(kept) != c.want || (c.want == 1 && kept[1] != h.issues[0].body) {
+			t.Errorf("%s: kept %v, want %d", c.name, kept, c.want)
+		}
+		clear(kept)
+		h.issues[0].closed = clk.now()
+		clk.add(48 * time.Hour)
+		f.Started, f.Version = clk.now(), "def"
+		again := New(clk.now)
+		again.add(crashed("a"))
+		f.File(ctx, again)
+		if c.name == "a crash" && len(kept) != 0 {
+			t.Errorf("an issue opened again was kept again: %v", kept)
+		}
+	}
+}
+
 func TestManyAtOnceAreOneIssue(t *testing.T) {
 	t.Parallel()
 	clk, h, _, f := setup()
@@ -130,6 +191,30 @@ func TestAtMostTenNewADay(t *testing.T) {
 	}
 	if len(h.issues) != MaxNewADay {
 		t.Fatalf("%d issues, want %d", len(h.issues), MaxNewADay)
+	}
+}
+
+// #578: the issue is written through the shared writer
+// (apperrors.FileIssue): an issue that couldn't be opened gives the day's
+// room back, so a failed write never uses up one of the day's issues.
+func TestFailedOpenGivesTheDayBack(t *testing.T) {
+	t.Parallel()
+	clk, h, k, f := setup()
+	h.openErr = errors.New("down")
+	c := New(clk.now)
+	c.add(crashed("a"))
+	if f.File(context.Background(), c) {
+		t.Fatal("a failed open counts as written")
+	}
+	for key := range k.seen {
+		if strings.HasPrefix(key, "problem-") {
+			t.Errorf("the day's room %q was kept after the open failed", key)
+		}
+	}
+	h.openErr = nil
+	clk.add(time.Minute)
+	if !f.File(context.Background(), c) || len(h.issues) != 1 {
+		t.Fatalf("%d issues after the host came back, want 1", len(h.issues))
 	}
 }
 
@@ -182,4 +267,103 @@ func TestFailedWriteIsTriedAgain(t *testing.T) {
 		cancel()
 		synctest.Wait()
 	})
+}
+
+type fakeCases struct {
+	mu    sync.Mutex
+	open  map[string]int64 // the open case of each kind
+	saved []string         // the kind of each sighting
+	opens int
+	err   error
+}
+
+func (c *fakeCases) SawServerError(_ context.Context, key, _, _ string, _ time.Time) (int64, bool, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return 0, false, c.err
+	}
+	c.saved = append(c.saved, key)
+	if id, ok := c.open[key]; ok {
+		return id, false, nil
+	}
+	c.opens++
+	c.open[key] = int64(c.opens)
+	return int64(c.opens), true, nil
+}
+
+// Each kind makes one case, seen again it moves on, and with no repository
+// (no issues) the cases are still made.
+func TestEachKindMakesOneCase(t *testing.T) {
+	t.Parallel()
+	for _, withIssues := range []bool{true, false} {
+		clk, h, _, f := setup()
+		cs := &fakeCases{open: map[string]int64{}}
+		f.Cases = cs
+		if !withIssues {
+			f.Issues, f.Keys = nil, nil
+		}
+		c := New(clk.now)
+		c.add(crashed("a"))
+		c.add(crashed("b"))
+		if !f.File(context.Background(), c) {
+			t.Fatal("not written")
+		}
+		clk.add(25 * time.Hour)
+		c.add(crashed("a"))
+		f.File(context.Background(), c)
+		if cs.opens != 2 || len(cs.saved) != 3 {
+			t.Errorf("issues %v: %d cases opened, %d sightings; want 2 and 3", withIssues, cs.opens, len(cs.saved))
+		}
+		if want := map[bool]int{true: 2, false: 0}[withIssues]; len(h.issues) != want {
+			t.Errorf("issues %v: %d issues, want %d", withIssues, len(h.issues), want)
+		}
+	}
+}
+
+// A case that couldn't be saved never stops the issue, and an issue that
+// couldn't be opened never stops the case; each is tried again.
+func TestCaseAndIssueDontStopEachOther(t *testing.T) {
+	t.Parallel()
+	clk, h, _, f := setup()
+	cs := &fakeCases{open: map[string]int64{}, err: errors.New("db down")}
+	f.Cases = cs
+	c := New(clk.now)
+	c.add(crashed("a"))
+	if f.File(context.Background(), c) || len(h.issues) != 1 {
+		t.Fatalf("case down: ok or %d issues, want a retry and 1 issue", len(h.issues))
+	}
+	cs.mu.Lock()
+	cs.err = nil
+	cs.mu.Unlock()
+	if !f.File(context.Background(), c) || cs.opens != 1 || len(h.issues) != 1 {
+		t.Fatalf("retry: %d cases, %d issues, want 1 and 1", cs.opens, len(h.issues))
+	}
+
+	clk2, h2, _, f2 := setup()
+	cs2 := &fakeCases{open: map[string]int64{}}
+	f2.Cases, h2.err = cs2, errors.New("host down")
+	c2 := New(clk2.now)
+	c2.add(crashed("b"))
+	if f2.File(context.Background(), c2) || cs2.opens != 1 {
+		t.Fatalf("issue down: %d cases, want the case saved and a retry", cs2.opens)
+	}
+}
+
+// A background job that keeps failing makes a case through the error line
+// the scheduler already logs, one for each job.
+func TestStoppedJobMakesACase(t *testing.T) {
+	t.Parallel()
+	clk, _, _, f := setup()
+	cs := &fakeCases{open: map[string]int64{}}
+	f.Cases, f.Issues, f.Keys = cs, nil, nil
+	c := New(clk.now)
+	log := slog.New(c.Watch(slog.NewTextHandler(io.Discard, nil)))
+	for range Often {
+		log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", "digest", "repo", "acme/app", "failures", 5, "err", errors.New("boom"))
+		log.Error("background job keeps failing; it doesn't work until its cause is fixed", "job", "sweep", "repo", "acme/app", "failures", 5, "err", errors.New("boom"))
+	}
+	if !f.File(context.Background(), c) || cs.opens != 2 {
+		t.Fatalf("%d cases for two stopped jobs, want 2 (%v)", cs.opens, cs.saved)
+	}
 }

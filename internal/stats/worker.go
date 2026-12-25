@@ -134,7 +134,7 @@ type MarkStore interface {
 
 // MainStore is what a WorkerStore may also offer: the events that say when
 // the tests on main failed and passed again. Without it, a merge that broke
-// main before Recent is saved as failing until the next green it can see.
+// main before Recent counts as failing until the next green it can see.
 type MainStore interface {
 	// MainEvents gives repo's events of events.MainEventKinds between from
 	// and to, and the last red and green before from, oldest first.
@@ -221,6 +221,11 @@ type Worker struct {
 	// refresh (usage_rollup.go), under the same lock. A failure there is
 	// reported like any refresh failure; the stats rows are already saved.
 	Usage UsageStore
+	// Checks says, for repo's cached ready tasks, whether each passed the
+	// task check ("passed", "failed" or "unknown"; the router's
+	// CachedTaskChecks). It reads nothing. Without it, or for a task it
+	// doesn't list, task_seen says "unknown".
+	Checks func(repo string) (map[string]string, bool)
 	// Record writes an event to the events log (task_seen).
 	Record func(events.Event)
 	// LostDays lists the days (00:00 UTC) of repo that lost events: the
@@ -268,6 +273,7 @@ type Worker struct {
 	seen     map[string]map[string]bool // lower-case repo → tasks task_seen was recorded for
 	seenAt   map[string]time.Time       // lower-case repo → the ready list read already looked at
 	cleaned  map[string]time.Time       // lower-case repo → the creation time its older rows were deleted for
+	repaired map[string]bool            // lower-case repo → its days' main numbers were corrected (repairMain)
 	known    []string
 	knownAt  time.Time
 	active   []string // EventRepos since ActiveWindow, read at activeAt
@@ -638,8 +644,34 @@ func (w *Worker) recordSeen() {
 		}
 		w.seen[key], w.seenAt[key] = cur, at
 		w.mu.Unlock()
+		var checks map[string]string
+		if w.Checks != nil && len(fresh) > 0 {
+			checks, _ = w.Checks(repo)
+		}
 		for _, ref := range fresh {
-			w.Record(events.Event{At: at, Repo: repo, Kind: events.TaskSeen, Task: ref})
+			w.Record(events.Event{At: at, Repo: repo, Kind: events.TaskSeen, Task: ref, Detail: seenCheck(checks[ref])})
 		}
 	}
+}
+
+// seenCheck is task_seen's Detail for a check result: only the three known
+// words, so nothing from the task is ever saved; anything else is "unknown".
+func seenCheck(result string) string {
+	switch result {
+	case "passed", "failed":
+		return result
+	}
+	return "unknown"
+}
+
+// FirstSeenCheck is what task was found to be when it was first listed: the
+// Detail of its first task_seen in evs (in time order). A later task_seen
+// (a restart records one more) never changes it. "" when there is none.
+func FirstSeenCheck(evs []events.Event, task string) string {
+	for _, e := range evs {
+		if e.Kind == events.TaskSeen && e.Task == task {
+			return seenCheck(e.Detail)
+		}
+	}
+	return ""
 }

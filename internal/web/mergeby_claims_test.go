@@ -321,3 +321,90 @@ func TestKeepAnswerCarriesAuthorClaimed(t *testing.T) {
 		t.Fatalf("after a new head: mergesWaiting = %d, want 0", got)
 	}
 }
+
+// trackerClaim is a claim of a tracker's task LIN-482 made with the key of
+// account maker, saved in the claim history only.
+func trackerClaim(app *Server, maker int64) {
+	app.TaskClaims = func(_ context.Context, repo string, tasks []string) ([]events.Event, error) {
+		return []events.Event{{At: time.Now().Add(-time.Hour), Repo: repo, Kind: events.ClaimGranted, Agent: "sam/builder-1", Task: "LIN-482", MakerID: maker, Maker: "sam"}}, nil
+	}
+}
+
+// A pull request that finishes a tracker's task ("Fixes LIN-482", in any
+// form route.ClosingRefs reads) is merged as one that says "Fixes #12" is
+// (#874): from an agent's branch when an agent claimed it, and from any
+// branch when its own author's key claimed it.
+func TestMergepaceMergesATrackersTask(t *testing.T) {
+	t.Parallel()
+
+	for _, body := range []string{"Fixes LIN-482", "closes: lin-482", "Done LIN-482.", "Resolved LIN-482: the login page"} {
+		t.Run("agent's branch/"+body, func(t *testing.T) {
+			t.Parallel()
+			app, h := unclaimedSite(t, true)
+			h.mu.Lock()
+			h.body = body
+			h.mu.Unlock()
+			trackerClaim(app, 0)
+			app.runCheck(context.Background(), "acme/app", 42, 0)
+			if got := merges(h); !reflect.DeepEqual(got, []string{"PUT squash abc123"}) {
+				t.Fatalf("merges: %v", got)
+			}
+		})
+		t.Run("author's key/"+body, func(t *testing.T) {
+			t.Parallel()
+			app, h := builderSite(t, 7)
+			h.mu.Lock()
+			h.body = body
+			h.mu.Unlock()
+			trackerClaim(app, 7)
+			app.runCheck(context.Background(), "acme/app", 42, 0)
+			if got := merges(h); !reflect.DeepEqual(got, []string{"PUT squash abc123"}) {
+				t.Fatalf("merges: %v", got)
+			}
+		})
+	}
+}
+
+// Nothing else gets merged by a tracker's ref (#874): words that name no
+// claimed task, a ref that isn't a closing one, another account's claim
+// and a fork's pull request count for nothing.
+func TestMergepaceMergesNoOtherTrackersTask(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		agent bool // an agent's branch (else sam's fix/... branch)
+		body  string
+		maker int64
+		host  func(h *prHost)
+	}{
+		"words, not a task":             {agent: true, body: "Fixes the login bug (LIN-482 is related)"},
+		"not a closing word":            {agent: true, body: "Refs LIN-482"},
+		"another task":                  {agent: true, body: "Fixes LIN-483"},
+		"another account's claim":       {body: "Fixes LIN-482", maker: 8},
+		"no known maker":                {body: "Fixes LIN-482"},
+		"from a fork":                   {body: "Fixes LIN-482", maker: 7, host: func(h *prHost) { h.headRepo = `{"full_name":"sam/app"}` }},
+		"words, on its author's branch": {body: "Fixes the bug", maker: 7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var app *Server
+			var h *prHost
+			if c.agent {
+				app, h = unclaimedSite(t, true)
+			} else {
+				app, h = builderSite(t, c.maker)
+			}
+			h.mu.Lock()
+			h.body = c.body
+			if c.host != nil {
+				c.host(h)
+			}
+			h.mu.Unlock()
+			trackerClaim(app, c.maker)
+			app.runCheck(context.Background(), "acme/app", 42, 0)
+			if got := merges(h); len(got) != 0 {
+				t.Fatalf("merged %v", got)
+			}
+		})
+	}
+}

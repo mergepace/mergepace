@@ -110,7 +110,7 @@ func TestPartTwoComponents(t *testing.T) {
 	wantAll(t, renderPart(t, "notice", &uiNotice{Tone: toneOK, Text: "Merging resumed."}), `role="status"`, `<p>Merging resumed.</p></div>`)
 	wantAll(t, renderPart(t, "looser", &uiLooser{ID: "most", Lines: []string{"Most agents at once 10 → 20"},
 		Use: &uiAction{Label: "Use it", Post: "/r/acme/app/settings", Fields: []uiField{{Name: "confirm", Value: "1"}}, Primary: true}, Keep: &uiAction{Label: "Keep it as it is", Href: "?"}}),
-		`<div class="ui-looser" role="group" aria-labelledby="most-title"><p class="ui-looser-title" id="most-title">Looser:</p><ul><li>Most agents at once 10 → 20</li></ul>`,
+		`<div class="ui-looser" role="group" aria-labelledby="most-title" tabindex="-1" data-focus><p class="ui-looser-title" id="most-title">Looser:</p><ul><li>Most agents at once 10 → 20</li></ul>`,
 		`<input type="hidden" name="confirm" value="1"><button type="submit" class="primary">Use it</button>`, `>Keep it as it is</a>`)
 	wantAll(t, renderPart(t, "saved", &uiSaved{What: "Agent starts a day 200 → 1,000", Undo: &uiAction{Label: "Undo", Post: "/undo"}}),
 		`<div class="ui-saved" role="status"><span>Saved: Agent starts a day 200 → 1,000</span><form method="post" action="/undo"`)
@@ -237,6 +237,15 @@ func TestUIHelpers(t *testing.T) {
 	wantAll(t, renderPart(t, "saved", uiSavedNote("Agent starts 200 → 1,000", a)), "Saved: Agent starts 200 → 1,000", ">Undo</button>")
 	got := renderPart(t, "looser", uiLooserAsk("l1", uiPostAction("Use it", "/use"), uiFormAction("Keep", "k", "", ""), "Two", "Three"))
 	wantAll(t, got, `aria-labelledby="l1-title"`, "<li>Two</li>", "<li>Three</li>", ">Use it</button>", `form="k"`)
+}
+
+// "Looser:" is said once: by the heading, or by the lines themselves.
+func TestLooserSaidOnce(t *testing.T) {
+	t.Parallel()
+	for line, title := range map[string]string{"agents merge": `<p class="ui-looser-title" id="l-title">Looser:</p><ul>`, "Looser: agents merge": `<ul id="l-title">`} {
+		got := renderPart(t, "looser", &uiLooser{ID: "l", Lines: []string{line}})
+		wantAll(t, got, `aria-labelledby="l-title"`, title+"<li>"+line+"</li>")
+	}
 }
 
 // A row can hold a value, a stepper and a pill that links, and a choice

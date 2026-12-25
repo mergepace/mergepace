@@ -43,6 +43,17 @@ func (s *Sessions) Account(r *http.Request) *User {
 	return &u
 }
 
+// SessionHash names the live session r has, as the database keeps it: what is
+// kept with a session is found by it (internal/hosttoken). "" for none. It
+// can't be used as the session.
+func (s *Sessions) SessionHash(r *http.Request) string {
+	c, err := r.Cookie(s.sessionName())
+	if err != nil || s.Account(r) == nil {
+		return ""
+	}
+	return hashID(c.Value)
+}
+
 // Check is Current, also saying why there is no one (NotRefused when
 // there is): one check of the session decides both, so the reason given
 // is the reason the request was refused (#2140). Only Check reads the

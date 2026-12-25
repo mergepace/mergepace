@@ -46,7 +46,7 @@ import (
 // success statuses don't count (CommitCIFor); a pull request missing from
 // it has no base known, so its CI can't be green.
 func (s *Server) freshCIFailing(ctx context.Context, repo, owner, name string, f dispatch.RepoFacts, ciFor map[int]headCIFor) ([]dispatch.CIFailure, error) {
-	reader, _ := s.Router.Src.(ciReader)
+	reader, _ := s.Router.SrcOf(repo).(ciReader)
 	if reader == nil || len(f.CIFailing) == 0 {
 		return f.CIFailing, nil
 	}
@@ -59,6 +59,10 @@ func (s *Server) freshCIFailing(ctx context.Context, repo, owner, name string, f
 	var onItsWay func(dispatch.CIFailure) bool // read once, when needed
 	out := make([]dispatch.CIFailure, 0, len(f.CIFailing))
 	reads, found := 0, false
+	var (
+		named     []string // ci.setup_steps, read with the first head
+		namedRead bool
+	)
 	// While main is red, another pull request's failure is matched
 	// against main's (#4738): one failing only in tests main fails too gets
 	// no fixer, so its CI isn't read again on every run.
@@ -106,7 +110,10 @@ func (s *Server) freshCIFailing(ctx context.Context, repo, owner, name string, f
 		}
 		reads++
 		var ci github.CI
-		still, need, err := ciStillFailing(ctx, reader, owner, name, c.PR, c.Head, s.appID(), ciFor[c.PR], &ci)
+		if !namedRead {
+			named, namedRead = setupStepsIn(s.Router, repo), true // once a run, when a head is read
+		}
+		still, need, err := ciStillFailing(ctx, reader, owner, name, c.PR, c.Head, s.appID(), ciFor[c.PR], named, &ci)
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
@@ -119,6 +126,13 @@ func (s *Server) freshCIFailing(ctx context.Context, repo, owner, name string, f
 		}
 		s.noteCI(repo, c.PR, c.Head, need)
 		s.noteCIRead(repo, c.PR, c.Head)
+		if still && need.kind == setupFailed {
+			// Failed only in a setup step (#816): no fixer, the
+			// dispatcher holds it saying so; the reading goes on.
+			c.SetupStep = need.app
+			out = append(out, c)
+			continue
+		}
 		if still {
 			// Only when a flaky test is known, or main's failures to match
 			// (#4738): nothing else uses the jobs.
@@ -258,6 +272,13 @@ type headCIFor struct {
 // cleanupMark.
 const notFinished = "not_finished"
 
+// setupFailed is what a head's failing CI needs when it failed only in a
+// setup step before any test ran (#816, the client's SetupOnly): a re-run,
+// not a fix. Its mark's app is the step's name. Unlike the other kinds the
+// head stays failing (still), so the dispatcher holds it with a line that
+// names the step.
+const setupFailed = "setup_failed"
+
 // didNotFinishReader is a git host that can tell CI that only didn't
 // finish (github.Client.DidNotFinish).
 type didNotFinishReader interface {
@@ -273,11 +294,14 @@ type didNotFinishReader interface {
 // re-runs show only through their checks going back to pending. need says
 // what the failure needs instead of a fix, when that is all it needs
 // (still is then no): its kind (cleanupStep, noRunner, otherApp) and, for
-// otherApp, the apps' names. pr is the pull request whose head it is.
+// otherApp, the apps' names. A failure only in a setup step (a built-in
+// one or one of named, ci.setup_steps) is still yes, with need setupFailed
+// and the step's name as its app (#816). pr is the pull request whose head
+// it is.
 //
 // When it reads the head's checks, it keeps them in *got (when not nil), so
 // the caller can name the jobs that failed.
-func ciStillFailing(ctx context.Context, reader ciReader, owner, name string, pr int, head string, app int64, by headCIFor, got *github.CI) (still bool, need cleanupMark, err error) {
+func ciStillFailing(ctx context.Context, reader ciReader, owner, name string, pr int, head string, app int64, by headCIFor, named []string, got *github.CI) (still bool, need cleanupMark, err error) {
 	need.head = head
 	// Whoever wrote or committed the head can't make its CI green with a
 	// status either (#1632): a success status from them could hide the
@@ -321,6 +345,14 @@ func ciStillFailing(ctx context.Context, reader ciReader, owner, name string, pr
 		if stopped, err := dr.DidNotFinish(ctx, owner, name, ci, runs); err == nil && stopped {
 			need.kind = notFinished
 			return false, need, nil
+		}
+	}
+	// CI that failed only in a setup step tested nothing (#816): no
+	// builder, a re-run. A read that fails counts as a failure, as before.
+	if so, ok := reader.(setupOnlyReader); ok {
+		if step, err := so.SetupOnly(ctx, owner, name, ci, runs, named); err == nil && step != "" {
+			need.kind, need.app = setupFailed, step
+			return true, need, nil
 		}
 	}
 	// CI that failed only in a clean-up step (a full runner disk when the
@@ -491,7 +523,7 @@ type pendingHead struct {
 // keeps nothing new: nothing is shown (pending still isn't green, so no
 // rule changes either way). Only a cancelled ctx is an error.
 func (s *Server) readOtherAppsPending(ctx context.Context, repo, owner, name string, list []pendingHead) error {
-	reader, _ := s.Router.Src.(otherAppPendingReader)
+	reader, _ := s.Router.SrcOf(repo).(otherAppPendingReader)
 	if reader == nil {
 		return nil
 	}
@@ -531,11 +563,18 @@ func (s *Server) readOtherAppsPending(ctx context.Context, repo, owner, name str
 // (cleanupHead's otherApp), or "" when that isn't what it read. It reads
 // nothing. The Stuck page shows them (stuck.PR.OtherApp).
 func (s *Server) otherAppHead(repo string, pr int, head string) string {
-	q := s.queue()
+	return cleanupApp(s.queue(), repo, pr, head, otherApp)
+}
+
+// cleanupApp is the app of the mark the dispatcher last kept in q for pull
+// request pr's head when it is of kind: the other apps' names for
+// otherApp, the setup step's name for setupFailed (#816); "" otherwise.
+// It reads nothing.
+func cleanupApp(q *checkQueue, repo string, pr int, head, kind string) string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	m, ok := q.dispatch.cleanup.get(checkKey(repo, pr))
-	if !ok || head == "" || m.head != head || m.kind != otherApp {
+	if !ok || head == "" || m.head != head || m.kind != kind {
 		return ""
 	}
 	return m.app
@@ -596,7 +635,7 @@ func (s *Server) failedJobs(ctx context.Context, owner, name, sha string, ci git
 	if ci.FailedMore || ci.StatusFailed || len(ci.Failed) == 0 {
 		return nil
 	}
-	src, ok := s.Router.Src.(route.JobAttempts)
+	src, ok := s.Router.SrcOf(owner + "/" + name).(route.JobAttempts)
 	if !ok {
 		return s.failedJobsFrom(ctx, owner, name, ci, nil, false)
 	}
@@ -640,7 +679,7 @@ type branchHeadReader interface {
 // commit, for the fixer's start text. None when it can't be read: the text
 // then says nothing about flaky tests.
 func (s *Server) mainFailedJobs(ctx context.Context, owner, name, branch string) []dispatch.FailedJob {
-	heads, _ := s.Router.Src.(branchHeadReader)
+	heads, _ := s.Router.SrcOf(owner + "/" + name).(branchHeadReader)
 	if heads == nil || branch == "" {
 		return nil
 	}
@@ -675,7 +714,7 @@ func (s *Server) mainFailures(ctx context.Context, repo, owner, name, branch str
 // commitFailedJobs reads the jobs failing on the default branch's commit
 // sha (failedJobs). None when its CI isn't failing or can't be read.
 func (s *Server) commitFailedJobs(ctx context.Context, owner, name, branch, sha string) []dispatch.FailedJob {
-	reader, _ := s.Router.Src.(ciReader)
+	reader, _ := s.Router.SrcOf(owner + "/" + name).(ciReader)
 	if reader == nil || branch == "" {
 		return nil
 	}

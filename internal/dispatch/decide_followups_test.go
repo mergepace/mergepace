@@ -174,3 +174,43 @@ func TestDecideFollowUpsOncePerPull(t *testing.T) {
 		}
 	}
 }
+
+// Follow-up issues nobody takes get a planner of their own, a day after the
+// last one, or sooner while a full list waits (#482 named them only to a
+// planner that started for something else).
+func TestDecideWaitingFollowUps(t *testing.T) {
+	t.Parallel()
+	own := func(at time.Time) Start { s := followUpStart("", at); s.Head = WaitingFollowUpsHead; return s }
+	for name, c := range map[string]struct {
+		edit func(*Facts)
+		want bool
+	}{
+		"some wait":                       {func(f *Facts) {}, true},
+		"none waits":                      {func(f *Facts) { f.WaitingFollowUps = 0 }, false},
+		"questions only":                  {func(f *Facts) { f.PlannerLevel = "questions" }, false},
+		"started for them today":          {func(f *Facts) { f.Starts = []Start{own(ago(7 * time.Hour))} }, false},
+		"a full list, 7 hours ago":        {func(f *Facts) { f.WaitingFollowUps, f.Starts = MaxWaitingFollowUps, []Start{own(ago(7 * time.Hour))} }, true},
+		"a full list, an hour ago":        {func(f *Facts) { f.WaitingFollowUps, f.Starts = MaxWaitingFollowUps, []Start{own(ago(time.Hour))} }, false},
+		"a merge's follow-ups were filed": {func(f *Facts) { f.Starts = []Start{followUpStart("#30", ago(time.Hour))} }, true},
+	} {
+		f := followUpBase()
+		f.FollowUps, f.WaitingFollowUps = nil, 3
+		c.edit(&f)
+		got := Decide(f)
+		started := len(got.Starts) == 1 && got.Starts[0].Rule == RuleFollowUps && got.Starts[0].Head == WaitingFollowUpsHead && got.Starts[0].Task == ""
+		if started != c.want || !c.want && len(got.Starts) != 0 {
+			t.Errorf("%s: starts %+v, held %+v, want one: %v", name, got.Starts, got.Held, c.want)
+		}
+	}
+	// A merge's own follow-ups are filed first.
+	f := followUpBase()
+	f.WaitingFollowUps = 3
+	if got := Decide(f); len(got.Starts) != 1 || got.Starts[0].Task != "#30" {
+		t.Errorf("starts %+v, want the merge's follow-ups first", got.Starts)
+	}
+	f.WaitingFollowUps, f.FollowUps, f.PlannerDaily = 3, nil, 1
+	f.Starts = []Start{plannerStart("#1", ago(5*time.Hour))}
+	if got := Decide(f); len(got.Starts) != 0 || !strings.Contains(holdText(got.Held), "follow-up issues") {
+		t.Errorf("at the day's most: starts %+v, held %+v, want it said", got.Starts, got.Held)
+	}
+}

@@ -17,6 +17,7 @@ package web
 // own events (/changes), with a slow backstop.
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -28,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -128,10 +130,14 @@ type workIn struct {
 	// own is Mergepace's list's open tasks; canWrite that the viewer may
 	// change them (Edit, Move up, Remove).
 	own      []ownTaskRow
+	ownAll   bool // own is every open task of the list (none past the page's cap, and it was read)
 	canWrite bool
 	// merged are the repository's recent events (newest first): the
-	// pull_request merges since the start of today make Merged today.
+	// pull_request merges since the start of today make Merged today,
+	// with the cards' own (liveData.Merges).
 	merged []events.Event
+	// zone is the viewer's time zone, which their day starts in; nil is UTC.
+	zone *time.Location
 	// readAt is when the cards were read: a task of the list changed
 	// after it isn't in the cards yet, so it shows in Up next.
 	readAt time.Time
@@ -182,6 +188,7 @@ func workEmpty(repo, show string) *uiEmpty {
 // buildWorkBoard places every task and pull request of in on the board.
 func buildWorkBoard(in workIn) workBoard {
 	d := in.d
+	d.Queue = ownQueueNow(d.Queue, in.own, in.ownAll)
 	repo := d.Repo
 	b := workBoard{Repo: repo, Show: in.show, All: in.all}
 	own := map[string]ownTaskRow{}
@@ -189,7 +196,7 @@ func buildWorkBoard(in workIn) workBoard {
 		own[t.Ref] = t
 	}
 	cols := make([][]workCard, len(workColumns))
-	stuckTasks, stuckPulls := workStuck(d.Stuck)
+	stuckTasks, _ := workStuck(d.Stuck)
 	menu := func(ref string, upNext bool) []*ui.Action {
 		t, ok := own[ref]
 		if !ok || !in.canWrite {
@@ -250,9 +257,11 @@ func buildWorkBoard(in workIn) workBoard {
 		if stuckTasks[w.Task] {
 			state = ui.StateStop
 		}
-		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(w.Title, w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
-		c.Menu = menu(w.Task, false)
+		// The title the router knew, else the list's own (#723), else the
+		// number.
 		o, ok := own[w.Task]
+		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(cmpOr(strings.TrimSpace(w.Title), o.Title), w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
+		c.Menu = menu(w.Task, false)
 		c.mine = ok && in.login != "" && o.By == in.login
 		cols[colWorking] = append(cols[colWorking], c)
 	}
@@ -265,17 +274,8 @@ func buildWorkBoard(in workIn) workBoard {
 	}
 
 	// The pull requests, by where they are.
-	inTrain := map[int]bool{}
-	for _, t := range d.Trains {
-		for _, n := range t.PRs {
-			inTrain[n] = true
-		}
-	}
 	for _, p := range d.Over.Pulls {
-		col, state, note := workPullPlace(p, inTrain[p.Number])
-		if stuckPulls[p.Number] {
-			state = ui.StateStop
-		}
+		col, state, note := d.pullPlace(p)
 		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(p.Title, "#"+strconv.Itoa(p.Number)), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
 		if p.AllowTask != "" && d.CanAllow {
 			c.Menu = []*ui.Action{workPost("Allow", repo, "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))}
@@ -284,25 +284,14 @@ func buildWorkBoard(in workIn) workBoard {
 		cols[col] = append(cols[col], c)
 	}
 
-	// Merged today: the merges seen since midnight (UTC), newest first.
-	day := in.now.UTC().Truncate(24 * time.Hour)
-	seen := map[int]bool{}
-	for _, e := range in.merged {
-		if e.Kind != events.PRMerged || e.PR <= 0 || e.At.Before(day) || seen[e.PR] {
-			continue
-		}
-		seen[e.PR] = true
-		n := strconv.Itoa(e.PR)
-		title := "Pull request #" + n // no title saved (an older merge): the number
-		if e.Title != "" {
-			title = e.Title
-		}
-		cols[colMerged] = append(cols[colMerged], workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(repo, e.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(e.At)), State: ui.StateDone}})
-	}
+	cols[colMerged] = mergedCards(in)
 
 	total := workFillColumns(&b, cols, in)
 	workFilters(&b, in)
-	if total == 0 {
+	switch {
+	case total == 0 && d.Older:
+		b.Loading = true // nothing in older cards doesn't mean there is nothing
+	case total == 0:
 		b.Empty = workEmpty(repo, in.show)
 	}
 	b.Updated = d.Updated
@@ -310,6 +299,25 @@ func buildWorkBoard(in workIn) workBoard {
 		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
 	}
 	return b
+}
+
+// mergedCards is Merged today: the merges since midnight in the viewer's
+// zone, newest first, the same ones main counts on Today.
+func mergedCards(in workIn) (out []workCard) {
+	list := mergesOf(in.merged)
+	for _, m := range in.d.Merges {
+		list = append(list, todayline.Merge(m))
+	}
+	day := todayline.Midnight(in.now, in.zone)
+	for _, m := range todayline.Newest(list, in.now) {
+		if m.At.Before(day) {
+			break
+		}
+		n := strconv.Itoa(m.PR)
+		title := cmp.Or(m.Title, "Pull request #"+n) // no title kept: the number
+		out = append(out, workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(in.d.Repo, m.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
+	}
+	return out
 }
 
 // workFillColumns applies the filter to each column's cards, caps the long
@@ -366,7 +374,7 @@ func workFilters(b *workBoard, in workIn) {
 // own Save with every field as it is and the priority one higher.
 func workOwnMenu(repo string, t ownTaskRow, upNext bool) []*ui.Action {
 	ref := url.QueryEscape(t.Ref)
-	out := []*ui.Action{{Label: "Edit", Href: repoPath(repo) + "/tasks?edit=" + ref + "#edit-task", Aria: "Edit " + t.Title}}
+	out := []*ui.Action{{Label: "Edit", Href: repoPath(repo) + "/tasks?edit=" + ref, Aria: "Edit " + t.Title}}
 	if upNext && t.Priority < route.UrgentPriority {
 		f := t.form()
 		up := workPost("Move up", repo, "/tasks/edit", "ref", f.Ref, "title", f.Title, "url", f.URL, "paths", f.Paths, "done_when", f.DoneWhen, "priority", strconv.Itoa(t.Priority+1))
@@ -424,35 +432,63 @@ func workQueueNote(d liveData, t route.Queued, i int) (note, state string) {
 	return d.WaitText(t.WaitsFor), ui.StateHold
 }
 
-// workPullPlace is the column, state and note of an open pull request.
-func workPullPlace(p overviewPull, inTrain bool) (col int, state, note string) {
+// pullPlace is the column, state and note of open pull request p. Where it is
+// and its state come from the line on Today (internal/todayline), so the
+// two pages never disagree.
+func (d liveData) pullPlace(p overviewPull) (col int, state, note string) {
+	lp := d.linePull(p)
+	place, state, _ := todayline.PlaceOf(lp, d.Status.MainRed)
+	col = [...]int{ui.PlaceBuilding: colPull, ui.PlaceTests: colPull, ui.PlaceReview: colReview, ui.PlaceMerging: colMerging}[place]
+	note = workPullNote(p, lp.InTrain)
+	switch {
+	case lp.Fixing && state == ui.StateNow && place != ui.PlaceMerging:
+		note = strings.TrimSuffix(note, agentFixes) + ": an agent fixes it now"
+	case lp.Reviewing && place == ui.PlaceReview && state == ui.StateNow:
+		note = "being reviewed"
+	case state == ui.StateStop:
+		note = strings.TrimSuffix(note, agentFixes)
+	}
+	return col, state, note
+}
+
+// agentFixes ends the note of failing tests while an agent has yet to fix
+// them.
+const agentFixes = ": the agent fixes them"
+
+// workPullNote says where an open pull request is, for its card.
+func workPullNote(p overviewPull, inTrain bool) string {
 	if inTrain {
-		return colMerging, ui.StateNow, "merging"
+		return "merging"
 	}
 	switch p.Phase {
 	case stats.PhaseReady:
-		return colMerging, ui.StateNow, lowerFirst(cmpOr(p.State, "next to merge"))
+		if p.YouMerge {
+			return "ready for you to merge"
+		}
+		return lowerFirst(cmpOr(p.State, "next to merge"))
 	case stats.PhaseReviewAgent:
-		return colReview, ui.StateNow, "waiting for the reviewer"
+		return "waiting for the reviewer"
 	case stats.PhaseReviewPeople:
 		if p.AllowTask != "" {
-			return colReview, ui.StateStop, "allow its task or close it"
+			return "allow its task or close it"
 		}
-		return colReview, ui.StateStop, cmpOr(p.Needs, "needs a person")
+		return cmpOr(p.Needs, "needs a person")
 	case stats.PhaseChangesAsked:
-		return colReview, ui.StateHold, "changes asked"
+		return "changes asked"
 	case stats.PhaseHeld:
-		return colReview, ui.StateHold, "held by the rules"
+		return "held by the rules"
 	case stats.PhaseTests:
-		return colPull, ui.StateHold, "tests running"
+		return "tests running"
+	case stateConflict:
+		return lowerFirst(p.State)
 	case stats.PhaseTestsFailed:
-		return colPull, ui.StateHold, "tests failing: the agent fixes them"
+		return "tests failing" + agentFixes
 	case stats.PhaseNoTests:
-		return colPull, ui.StateStop, "no tests ran"
+		return "no tests ran"
 	case stats.PhaseDraft:
-		return colPull, ui.StateNext, "draft"
+		return "draft"
 	}
-	return colPull, ui.StateHold, "not checked yet"
+	return "not checked yet"
 }
 
 // cardTitle is a card's title: the task's own, or its ref when it has none.
@@ -491,7 +527,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 		// board has only the list's own tasks.
 		return buildWorkBoard(workIn{d: liveData{Repo: repo}, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now})
 	}
-	res, has := todaySnap.entryFor(s, r, repo)
+	res, has := todaySnap.entryOlderFor(s, r, repo)
 	if !has || res.unreadable {
 		b := workBoard{Repo: repo, Show: show, All: q.Get("all") == "1", Loading: true}
 		return b
@@ -500,7 +536,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 	d.Updated = savedUpdated(res)
 	d.Limit = ""
 	s.liveForViewer(r.Context(), r, &d)
-	in := workIn{d: d, own: v.Open, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, readAt: now.Add(-res.age)}
+	in := workIn{d: d, own: v.Open, ownAll: !v.More && !v.Unread, canWrite: v.CanWrite, login: login, show: show, all: q.Get("all") == "1", now: now, zone: clockOf(r, now).Zone, readAt: now.Add(-res.age)}
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
 	}
@@ -564,6 +600,15 @@ func (v *taskListView) EditTask(repo string) *taskFormData {
 	return &d
 }
 
+// Starts says whether the form opens with the cursor in field: the one
+// that was refused, else the title.
+func (d taskFormData) Starts(field string) bool {
+	if d.Form.Field == "" {
+		return field == route.TaskFieldTitle
+	}
+	return field == d.Form.Field
+}
+
 // RemoveAsk is the ask before Remove.
 func (v *taskListView) RemoveAsk(repo string) *ui.Dialog {
 	t := v.Removing
@@ -577,11 +622,11 @@ func (v *taskListView) RemoveAsk(repo string) *ui.Dialog {
 }
 
 // Head is the page head: "Add a task" while the list takes changes from
-// the viewer and the add form isn't open already.
+// the viewer and no form is open already.
 func (v *taskListView) Head(repo string) ui.PageHead {
 	h := ui.PageHead{Title: workTitle, Line: workLine}
-	if v.CanWrite && !v.Adding {
-		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1#add-task", Primary: true}
+	if v.CanWrite && !v.Adding && v.Editing == "" {
+		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1", Primary: true}
 	}
 	return h
 }

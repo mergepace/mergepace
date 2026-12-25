@@ -1,0 +1,86 @@
+{{define "content"}}{{template "operatorblock" .}}{{end}}
+
+{{define "operatorblock"}}{{with .OperatorPage}}
+<section id="operator">
+  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
+  {{template "mp-head" .Head}}
+  {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
+  {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
+  {{if .NoDB}}<p>Cases need Mergepace's database, and this server has none.</p>
+  {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read this just now. Reload in a minute.</p>
+  {{else if eq .Page "case"}}{{template "operatorcase" .}}
+  {{else if eq .Page "workspace"}}{{template "operatorworkspace" .}}
+  {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
+  {{else if eq .Page "log"}}{{template "mp-timeline" .Timeline}}
+  {{else}}{{with .Day}}<section class="card" aria-labelledby="day-title"><h2 id="day-title">Last 24 hours, by where cases come from</h2>{{template "mp-daylanes" .}}</section>{{end}}{{template "rows" .Rows}}{{end}}
+</section>
+{{end}}{{end}}
+
+{{define "operatorcase"}}{{with .Case}}
+<p><a href="/admin">All cases</a>{{with .Owner}} · <a href="/admin/workspace/{{.}}">The workspace {{.}}</a>{{end}}</p>
+<section class="card" aria-labelledby="case-facts"><h2 id="case-facts">What we know</h2>
+  <ul>{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
+  {{if .Places}}<ul>{{range .Places}}<li>{{.Text}}{{with .Fix}}<div><strong>Safe fix:</strong> {{.}}</div>{{end}}</li>{{end}}</ul>{{end}}
+</section>
+<section class="card" aria-labelledby="case-happened"><h2 id="case-happened">What happened</h2>{{template "mp-timeline" $.Timeline}}</section>
+{{if .Open}}
+<form method="post" action="/admin/case/{{.ID}}/close" hx-post="/admin/case/{{.ID}}/close" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="case-close">
+  <h2 id="case-close">Close this case</h2>
+  <div class="choices" role="radiogroup" aria-label="Why it closes">
+    {{range $i, $r := $.Reasons}}<label class="choice"><input type="radio" name="why" value="{{$r.Value}}"{{if eq $i 0}} checked{{end}}><span class="choice-title">{{$r.Text}}</span></label>{{end}}
+  </div>
+  <p><button type="submit" class="primary">Close the case</button></p>
+</form>
+{{else}}<p role="status">{{.EndedLine}}</p>{{end}}
+{{end}}{{end}}
+
+{{/* One workspace: stuck work, plan and limits, cases before, what operators did, Remove. A part that couldn't be read says so; the others still show. */}}
+{{define "operatorworkspace"}}{{with .Workspace}}
+<p><a href="/admin/workspaces">All workspaces</a></p>
+<section class="card" aria-labelledby="ws-stuck"><h2 id="ws-stuck">Stuck work</h2>
+  {{if .StuckUnread}}<p class="error" role="alert">Mergepace couldn't read what is stuck just now. Reload in a minute.</p>
+  {{else if .Stuck}}<p class="hint">{{with .FixLine}}{{.}} {{end}}Repositories read by number. Their names show only while an admin of the workspace lets you look.</p>{{template "table" .Stuck}}
+  {{else}}<p class="muted">Nothing is stuck.</p>{{end}}
+</section>
+<section class="card" aria-labelledby="ws-plan"><h2 id="ws-plan">Plan and limits</h2>
+  {{if .PlanUnread}}<p class="error" role="alert">Mergepace couldn't count its use of the limits just now. Reload in a minute.</p>
+  {{else}}<p>{{.PlanLine}}</p>{{template "table" .Plan}}{{end}}
+</section>
+<section class="card" aria-labelledby="ws-before"><h2 id="ws-before">Cases before</h2>
+  {{if .BeforeUnread}}<p class="error" role="alert">Mergepace couldn't read its earlier cases just now. Reload in a minute.</p>
+  {{else if .Before}}{{template "rows" .Before}}
+  {{else}}<p class="muted">No earlier cases.</p>{{end}}
+</section>
+<section class="card" aria-labelledby="ws-did"><h2 id="ws-did">What we did here</h2>
+  {{if .LogUnread}}<p class="error" role="alert">Mergepace couldn't read the log just now. Reload in a minute.</p>
+  {{else if .Log.Events}}{{template "mp-timeline" .Log}}
+  {{else}}<p class="muted">Nothing has been done here yet.</p>{{end}}
+</section>
+{{with .Remove}}<section class="card" aria-labelledby="ws-remove"><h2 id="ws-remove">Remove its data</h2>
+  {{if .Removing}}<p role="status">Removing {{.Org}}… <a href="/admin/workspaces?removed={{.Org}}">See how far it got</a>.</p>
+  {{else}}{{template "adminRemove" (dict "Org" .Org "NoHost" .NoHost)}}{{end}}
+</section>{{end}}
+{{end}}{{end}}
+
+{{/* Remove for one workspace (asks first). Data: Org; NoHost. Pressed with script, it swaps the page for the list's progress block (the address follows); without, it goes back to the list (this server can't tell which projects are the workspace's, so they stay). */}}
+{{define "adminRemove"}}
+<details class="ask-first">
+  <summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.Org}}</span></span><span class="ask-back">Keep {{.Org}}</span></summary>
+  <form method="post" action="/admin/remove" hx-post="/admin/remove" hx-target="#operator" hx-swap="outerHTML" hx-push-url="/admin/workspaces?removed={{.Org}}" hx-sync="this:drop">
+    <input type="hidden" name="org" value="{{.Org}}">
+    <p>Remove {{.Org}}? For every repository of {{.Org}}, this goes:</p>
+    <ul>
+      {{if not .NoHost}}<li>Settings of its repositories</li>
+      <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Org}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
+      <li>Launchers and their secrets (first)</li>
+      <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
+      <li>Claims</li>
+      <li>Usage</li>
+      <li>Stats and history</li>
+    </ul>
+    {{if .NoHost}}<p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Org}}'s. Press Remove again once it is.</p>{{end}}
+    <p>It can't be undone. Nothing changes on {{hostName}}: the app stays installed, so the workspace can start again unless you remove the app from it there too.</p>
+    <button type="submit" class="danger">Remove {{.Org}}</button>
+  </form>
+</details>
+{{end}}

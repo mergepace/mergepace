@@ -455,7 +455,7 @@ func (s *Server) orgPage(ctx context.Context, repos []string) orgData {
 	rows := buildOrgRows(repos, func(repo string) orgBuilt {
 		return s.orgRowSafe(ctx, repo, s.orgRowFor)
 	})
-	return s.orgPageOf(repos, rows, s.orgReadsFor(ctx, repos))
+	return s.orgPageOf(repos, rows, s.orgReadsFor(ctx, nil, repos))
 }
 
 // orgReads is what All repositories reads once per visit for every
@@ -477,9 +477,9 @@ type orgReads struct {
 }
 
 // orgReadsFor reads repos' orgReads.
-func (s *Server) orgReadsFor(ctx context.Context, repos []string) orgReads {
+func (s *Server) orgReadsFor(ctx context.Context, r *http.Request, repos []string) orgReads {
 	var x orgReads
-	x.stats, x.each = s.orgStatsFor(ctx, repos)
+	x.stats, x.each = s.orgStatsFor(ctx, r, repos)
 	repoOf := map[string]string{}
 	var orgs []string
 	for _, r := range repos {
@@ -672,6 +672,7 @@ func (s *Server) installURL(ctx context.Context) string {
 // itself while some are still loading (orgData.Refresh), or while the
 // person's list is still being read.
 func (s *Server) homePart(w http.ResponseWriter, r *http.Request) {
+	r = oneVisit(r, s.Now())
 	list := s.homeRepos(r)
 	w.Header().Set("Cache-Control", "no-store")
 	if list.reading {
@@ -707,6 +708,14 @@ func (s *Server) homePart(w http.ResponseWriter, r *http.Request) {
 // repository builds at most orgPageSize rows, however many repositories
 // there are, while the answer card and the totals still count all of them.
 func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string, v orgView, build func(context.Context, string) (orgRow, []orgNeed, time.Time)) orgData {
+	o := orgViewData(ctx, s, r, repos, v, build)
+	s.orgRulesGaps(ctx, r, &o)
+	return o
+}
+
+// orgViewData is orgForView without the Rules column, which a workspace's
+// Home doesn't show: a read of it there would stand in for the home page's.
+func orgViewData(ctx context.Context, s *Server, r *http.Request, repos []string, v orgView, build func(context.Context, string) (orgRow, []orgNeed, time.Time)) orgData {
 	repos, ctx = s.orgPrepare(ctx, repos)
 	now := s.Now()
 	fresh := make([]bool, len(repos)) // built for this visit
@@ -720,7 +729,7 @@ func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string
 		stale = append(stale, i)
 	}
 	s.orgBuildAt(ctx, repos, rows, fresh, stale, build)
-	x := s.orgReadsFor(ctx, repos)
+	x := s.orgReadsFor(ctx, r, repos)
 	x.looser = s.looserRows(ctx, r, func(notify.Item) bool { return true })
 	o := s.orgAssemble(r, repos, rows, x)
 	// The rows on the page are built for the visit; if any came from an
@@ -754,7 +763,6 @@ func (s *Server) orgForView(ctx context.Context, r *http.Request, repos []string
 		o.Projects = append(o.Projects, l)
 	}
 	orgPick(&o, v)
-	s.orgRulesGaps(ctx, r, &o)
 	return o
 }
 
@@ -884,6 +892,7 @@ func orgGroupsNeed(d *orgData) {
 // with their age, and are read again behind them; with nothing saved the
 // page says it is reading the list and asks again by itself.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
+	r = oneVisit(r, s.Now())
 	list := s.homeRepos(r)
 	if list.reading {
 		o := homeReading(orgViewOf(r.URL.Query()))

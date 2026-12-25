@@ -245,7 +245,7 @@ func (f *Fake) ChangeForCommit(_ context.Context, id, sha string) (codehost.Chan
 		return codehost.Change{}, err
 	}
 	for _, c := range r.changes {
-		if c.HeadSHA == sha {
+		if c.HeadSHA == sha || c.MergeSHA == sha {
 			return c.Change, nil
 		}
 	}
@@ -262,6 +262,11 @@ func (f *Fake) Role(_ context.Context, id, login string) (codehost.Role, error) 
 		return codehost.RoleMember, nil
 	}
 	return codehost.RoleNone, nil
+}
+
+// AccountRole is Role: an account's ID is its login here.
+func (f *Fake) AccountRole(ctx context.Context, id, account string) (codehost.Role, error) {
+	return f.Role(ctx, id, account)
 }
 
 // Reviews: the made-up host has no approvals.

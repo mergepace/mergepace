@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -40,7 +41,9 @@ type devParts struct {
 	AddAgent *ui.Choices
 	Lanes    ui.Lanes
 	Agents   []ui.TaskCard
-	Junction ui.Junction
+	// Lines are the line on a busy, a quiet and a broken day.
+	Lines []ui.Line
+	Day   ui.DayLanes
 }
 
 func exampleParts() *devParts {
@@ -110,12 +113,8 @@ func exampleParts() *devParts {
 		Lanes: ui.Lanes{N: 4, Calm: 3},
 		Agents: []ui.TaskCard{{Title: "Builder 1", Note: "Working", State: ui.StateNow}, {Title: "Builder 2", Note: "Waiting for a folder", State: ui.StateHold},
 			{Title: "Builder 3", Note: "Not seen for 2 days", State: ui.StateNext}},
-		Junction: ui.Junction{Merged: 172, Waiting: 4, UpNext: 18, Lanes: []ui.JunctionLane{
-			{Name: "reviewer-1", Text: "reviewing #164", State: ui.StateNow},
-			{Name: "Pull request #168", Text: "tests running", State: ui.StateHold, Pull: true},
-			{Name: "Pull request #103", Text: "changes asked · needs you", State: ui.StateStop, Pull: true},
-			{Name: "Pull request #175", Text: "draft", State: ui.StateNext, Pull: true},
-		}},
+		Day:   exampleDay(),
+		Lines: exampleLines(),
 	}
 }
 
@@ -184,4 +183,41 @@ func exampleMessages() *devMessages {
 // else gets a 404, as if it weren't there.
 func (s *Server) devMessagesPage(w http.ResponseWriter, r *http.Request) {
 	s.devGallery(w, r, "devmessages", pageData{Title: "Messages", MessagesGallery: exampleMessages()})
+}
+
+// exampleDay is the last-24-hours picture of cases: four sources, each shape.
+func exampleDay() ui.DayLanes {
+	to := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	from := to.Add(-24 * time.Hour)
+	at := func(h float64) time.Time { return from.Add(time.Duration(h * float64(time.Hour))) }
+	return ui.NewDayLanes(from, to, []ui.DayLane{
+		{Name: "Reports", Marks: []ui.DayMark{{At: at(2), State: ui.StateDone}, {At: at(24), State: ui.StateStop}}},
+		{Name: "Stuck work", Marks: []ui.DayMark{{At: at(4), State: ui.StateDone}, {At: at(12), State: ui.StateDone}, {At: at(18), State: ui.StateNow}, {At: at(21), State: ui.StateStop}}},
+		{Name: "Server errors", Marks: []ui.DayMark{{At: at(9), State: ui.StateStop}}},
+		{Name: "Plan", Marks: []ui.DayMark{{At: at(0), State: ui.StateDone}}},
+	})
+}
+
+// exampleLines are the line's days in the gallery: busy, quiet, and one with
+// main's tests failing and a long title.
+func exampleLines() []ui.Line {
+	last := []ui.MergedPull{{Number: 172, Title: "feat: search", Href: "#", When: "2 minutes ago"}, {Number: 170, Href: "#", When: "1 hour ago"}}
+	return []ui.Line{
+		{Title: "5 changes on the way to main", All: "#", More: 2,
+			Rows: []ui.LineRow{
+				{Title: "Import orders from a file", Href: "#", Who: "Agent, #103", Words: "Needs you", State: ui.StateStop, Place: ui.PlaceReview},
+				{Title: "Search finds archived orders", Href: "#", Who: "Agent, #168", Words: "Next to merge", State: ui.StateNow, Place: ui.PlaceMerging},
+				{Title: "Two-step sign-in, part 2", Href: "#", Who: "Agent, #164", Words: "Waits for review", State: ui.StateHold, Place: ui.PlaceReview},
+				{Title: "The export is always up to date", Href: "#", Who: "Agent, #171", Words: "Testing", State: ui.StateNow, Place: ui.PlaceTests},
+				{Title: "Roles for a whole team", Href: "#", Who: "builder-1, #97", Words: "Writing, 25 min", State: ui.StateNow},
+			},
+			Main:  ui.MainBlock{State: "Tests pass", Merged: 23, Known: true, Last: last},
+			Waits: []ui.WaitGroup{{N: 17, Text: "wait for another task to finish"}, {N: 11, Text: "wait for a busy folder, web"}, {N: 2, Text: "wait for a file"}}},
+		{Title: "Nothing is moving right now", Text: "Add a task and an agent starts on it by itself.", Action: &ui.Action{Label: "Add a task", Href: "#"}, All: "#",
+			Rows: []ui.LineRow{{Title: "Privacy wording", Href: "#", Who: "Agent, #31", Words: "Draft", State: ui.StateNext}},
+			Main: ui.MainBlock{State: "Tests pass", Known: true}},
+		{Title: "1 change waits for the fix", All: "#",
+			Rows: []ui.LineRow{{Title: strings.Repeat("A very long title that keeps going ", 6) + "<b>and has a tag</b>", Href: "#", Who: "Agent, #168", Words: "Held", State: ui.StateHold, Place: ui.PlaceMerging}},
+			Main: ui.MainBlock{Red: true, State: "Tests fail since 3 minutes ago"}},
+	}
 }

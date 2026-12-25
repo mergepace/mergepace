@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 )
 
@@ -76,7 +77,7 @@ func TestPullPatchesAddedLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []AddedLine{{2, "B"}, {3, "C"}, {12, "y"}}
+	want := []codehost.AddedLine{{Line: 2, Text: "B"}, {Line: 3, Text: "C"}, {Line: 12, Text: "y"}}
 	if !got.Complete || len(got.Files) != 1 || got.Files[0].Cut || !reflect.DeepEqual(got.Files[0].Added, want) {
 		t.Fatalf("got %+v, want added %v", got, want)
 	}
@@ -187,8 +188,8 @@ func TestParsePatchPageCountsAndRename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []FilePatch{
-		{Path: "new.go", Previous: "old.go", Additions: 3, Deletions: 2, Added: []AddedLine{{1, "b"}}},
+	want := []codehost.FilePatch{
+		{Path: "new.go", Previous: "old.go", Additions: 3, Deletions: 2, Added: []codehost.AddedLine{{Line: 1, Text: "b"}}},
 		{Path: "big.bin", Additions: 7, Deletions: 1, Cut: true},
 		{Path: "same.go"},
 	}

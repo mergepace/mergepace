@@ -59,17 +59,16 @@ CI; [the steps for a routine](how-to/claude-code.md)).
 Pick **Careful** (a reviewer reads every change, except docs; the default),
 **Balanced** (big or risky changes get a reviewer) or **Fast** (green tests
 are enough, except for risky files), then **Use this**. These are the same
-three choices as on **Rules**, where you can change it any time. A choice
-that lets more through first lists what gets looser and saves only once you
-press **Use it**. Only admins of the repository can pick; everyone else
+three choices as on **Rules**, where you can change it any time. **Use this** on
+the choice already picked goes straight on to the tour. A choice that lets
+more through first lists what gets looser, right under it: press **Use it**
+to save it, or **Keep Careful** (or whichever choice is in force) to go on
+with nothing changed. Only admins of the repository can pick; everyone else
 sees the choice and presses **Next**.
 
-If you're the only person on the repository, **Use this** on the choice
-already picked goes straight on to the tour. A different choice that needs
-a person to approve says so first, because nobody else can approve there:
-press **Use a reviewer agent for risky files**, **Add a reviewer account**,
-or **Keep Careful** (or whichever choice is in force) to go on with nothing
-changed.
+If you're the only person on the repository, nobody else can approve there,
+so the question also says that a reviewer agent reads risky files. To have a
+person read them, press **Add a reviewer account**.
 
 ## 4. The tour
 
@@ -128,7 +127,7 @@ server's default): on some servers it is **Watch only** (no agent starts
 until you allow it on the last Setup step), on others **Agents take tasks
 and merge**. See which one under **Rules › Customize › What Mergepace does**.
 
-Then open **Today**. **Right now** draws each agent at work and each open pull request as a lane heading for main, with a chip that says what it is doing. Open **Working now, up next and pull requests** under it for the lists, where your task is in one of three places:
+Then open **Today**. What needs you comes first. Under it, each change on its way to main has one row across four places (**Building**, **Tests**, **Review** and **Merging**), with a mark that says where it is and what it is doing. Open **Working now, up next and pull requests** under it for the lists, where your task is in one of three places:
 
 1. **Up next**: waiting for an agent.
 2. **Working now**: an agent has it.

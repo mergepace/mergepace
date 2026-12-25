@@ -73,7 +73,7 @@ func TestGitHubIssuesKeepWriterAnswersAcrossSources(t *testing.T) {
 	first := trustHost(t, reads, &mu)
 	second := &github.Client{BaseURL: first.BaseURL, HTTP: first.HTTP}
 	cache := &WriterCache{}
-	look := func(src Source, repo string) {
+	look := func(src IssueList, repo string) {
 		t.Helper()
 		g := GitHubIssues{Src: src, Writers: cache,
 			Label:  func(string) string { return "agent-ready" },

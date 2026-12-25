@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
+	"github.com/mergepace/mergepace/internal/web/operator"
 )
 
-// The server admin page, /admin, lives in internal/web/admin (#6369): it
+// The server admin page, /admin/workspaces, lives in internal/web/admin (#6369): it
 // takes adminDeps instead of the Server, and this file is the one place
 // that gives it what it needs. The template stays embedded here
 // (renderAdmin). Only whoever runs the server opens it (serverAdmin, in
@@ -41,26 +43,18 @@ func (s *Server) orgListStore() OrgListStore {
 	return nil
 }
 
-// registerAdmin adds /admin and /admin/remove.
+// registerAdmin adds /admin/workspaces and /admin/remove, and the
+// operator's routes (operatorpage.go).
 func (s *Server) registerAdmin(mux *http.ServeMux) {
+	registerOperator(s, mux)
 	admin.Register(mux, admin.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
 		Now:     func() time.Time { return s.Now() },
 		Log:     s.Log,
 		List:    func() admin.ListStore { return s.orgListStore() },
-		Deletes: func() admin.DeleteStore {
-			if d := s.orgDeleteStore(); d != nil {
-				return d
-			}
-			return nil
-		},
-		Use: func() admin.UseReader {
-			if u := s.orgUseReader(); u != nil {
-				return u
-			}
-			return nil
-		},
+		Deletes: func() admin.DeleteStore { return adminDeletes(s) },
+		Use:     func() admin.UseReader { return adminUse(s) },
 		Owners: func() admin.OwnerReader {
 			if o := s.repoOwners(); o != nil {
 				return o
@@ -75,17 +69,35 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 			}
 			return out
 		},
-		Host: func() string {
-			if s.GitHub == nil {
-				return ""
-			}
-			return s.GitHub.Host()
-		},
+		Host:        func() string { return adminHost(s) },
 		KickDeletes: s.kickOrgDeletes,
 		IsHX:        isHX,
 		Render:      s.renderAdmin,
 		Wrap:        s.ui,
 	})
+}
+
+// adminUse, adminDeletes and adminHost give the admin and operator pages
+// what they read, each nil (or "") when this server has none.
+func adminUse(s *Server) admin.UseReader {
+	if u := s.orgUseReader(); u != nil {
+		return u
+	}
+	return nil
+}
+
+func adminDeletes(s *Server) admin.DeleteStore {
+	if d := s.orgDeleteStore(); d != nil {
+		return d
+	}
+	return nil
+}
+
+func adminHost(s *Server) string {
+	if s.GitHub == nil {
+		return ""
+	}
+	return s.GitHub.Host()
 }
 
 func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, v *admin.View) {
@@ -95,4 +107,104 @@ func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, v *admin.Vi
 		return
 	}
 	s.render(w, "admin", "layout.html", d)
+}
+
+// The operator's pages on the server admin area (/admin, /admin/case/{id},
+// /admin/log) live in internal/web/operator, as the workspaces list lives
+// in internal/web/admin: this file gives them what they need.
+
+// OperatorStore is the database that keeps the operator's cases and log, or
+// is none here.
+//
+// It is spelled out here, not an alias of operator.Store, because
+// cmd/mergepace's storeparts test reads the methods of each part web looks
+// for on Launch.Store from this package's own interface declarations.
+type OperatorStore interface {
+	OperatorCases(ctx context.Context, open bool, before int64, limit int) ([]store.OperatorCase, error)
+	OperatorCaseOf(ctx context.Context, id int64) (store.OperatorCase, bool, error)
+	CloseOperatorCase(ctx context.Context, id int64, by, why string, now time.Time) (bool, error)
+	LogOperatorAct(ctx context.Context, act store.OperatorAct) (int64, error)
+	OperatorLog(ctx context.Context, before int64, limit int) ([]store.OperatorAct, error)
+	OperatorRepoOrder(ctx context.Context, owner string) ([]string, error)
+	OperatorOpenCount(ctx context.Context, person int64) (int, error)
+	OperatorRuns(ctx context.Context, person int64) ([]string, error)
+}
+
+var _ operator.Store = OperatorStore(nil)
+
+// operatorStoreOf is the operator's database, or nil without one.
+func operatorStoreOf(db any) OperatorStore {
+	o, _ := db.(OperatorStore)
+	return o
+}
+
+// operatorCountWait bounds the read of the open cases the bar shows.
+const operatorCountWait = time.Second
+
+// operatorOpen is the number of open cases person has to look at (not stuck
+// work in a workspace they run), for the bar's "Operator" link:
+// 0 for anyone who doesn't run the server, without a database, or when it
+// can't be read just now (the link then shows no number).
+func operatorOpen(ctx context.Context, db any, admin bool, person int64) int {
+	o := operatorStoreOf(db)
+	if !admin || o == nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(operatorCountWait))
+	defer cancel()
+	n, err := o.OperatorOpenCount(ctx, person)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// registerOperator adds the operator's routes.
+func registerOperator(s *Server, mux *http.ServeMux) {
+	operator.Register(mux, operator.Deps{
+		IsAdmin: s.serverAdmin,
+		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
+		Person:  func(r *http.Request) int64 { _, id := s.userID(r); return id },
+		Now:     func() time.Time { return s.Now() },
+		Log:     s.Log,
+		Store: func() operator.Store {
+			if o := operatorStoreOf(s.Launch.Store); o != nil {
+				return o
+			}
+			return nil
+		},
+		Use:     func() admin.UseReader { return adminUse(s) },
+		Caps:    func() orglimits.Limits { return s.orgCaps() },
+		Deletes: func() admin.DeleteStore { return adminDeletes(s) },
+		Host:    func() string { return adminHost(s) },
+		Mode: func(ctx context.Context, repo string, fresh bool) (recovery.Mode, error) {
+			return operatorMode(ctx, s, repo, fresh)
+		},
+		Wake:   func(ctx context.Context, repo string) { s.kickAfter(ctx, repo, 0) },
+		IsHX:   isHX,
+		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:   s.ui,
+	})
+}
+
+// operatorMode is repo's recovery mode from its saved settings, read fresh
+// first when fresh: another server copy may have changed it.
+func operatorMode(ctx context.Context, s *Server, repo string, fresh bool) (recovery.Mode, error) {
+	if fresh && s.Settings != nil {
+		s.Settings.ReadFresh(repo)
+	}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	return recovery.ParseMode(cfg.RecoveryMode()), nil
+}
+
+func renderOperator(s *Server, w http.ResponseWriter, r *http.Request, v *operator.View) {
+	w.Header().Set("Cache-Control", "no-store")
+	d := s.page(r, pageData{Title: "Operator", OperatorPage: v})
+	if s.renderHX(w, r, "operator", "operatorblock", d) {
+		return
+	}
+	s.render(w, "operator", "layout.html", d)
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -416,6 +417,11 @@ func eventTextAt(e events.Event, now time.Time) string {
 		return who + " cancelled every access key here: " + e.Detail
 	case events.TokenCancelled:
 		return who + " cancelled " + withArticle(e.Detail)
+	case events.OperatorFixed:
+		if e.Agent == operator.Team {
+			return operator.Team + " " + e.Detail
+		}
+		return who + " " + e.Detail
 	case events.CanMerge:
 		if canMergeYes(e.Detail) {
 			return who + " asked to merge " + pr + ": yes"

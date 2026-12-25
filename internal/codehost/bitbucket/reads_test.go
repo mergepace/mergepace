@@ -133,10 +133,10 @@ func (f *fake) reads(w http.ResponseWriter, r *http.Request) bool {
 			},
 		})
 	case "/pullrequests/7/comments":
-		cm := func(who, body string, deleted bool) map[string]any {
-			return map[string]any{"deleted": deleted, "content": map[string]any{"raw": body}, "user": map[string]any{"uuid": who}, "created_on": "2026-11-25T10:15:00+00:00"}
+		cm := func(who, body string, deleted bool, updated string) map[string]any {
+			return map[string]any{"deleted": deleted, "content": map[string]any{"raw": body}, "user": map[string]any{"uuid": who, "nickname": "nick"}, "created_on": "2026-11-25T10:15:00+00:00", "updated_on": updated}
 		}
-		f.page(w, r, []map[string]any{cm(alice, "Review on abc: Approve", false), cm(bob, "gone", true), cm(bob, "ok", false)})
+		f.page(w, r, []map[string]any{cm(alice, "Review on abc: Approve", false, "2026-11-25T10:15:00+00:00"), cm(bob, "gone", true, ""), cm(bob, "ok", false, "2026-11-25T10:16:00+00:00")})
 	default:
 		return false
 	}
@@ -356,6 +356,9 @@ func TestNotes(t *testing.T) {
 	got, err := a.Notes(context.Background(), id, 7)
 	if err != nil || len(got) != 2 || got[0].AccountID != alice || got[0].Body != "Review on abc: Approve" || got[1].Body != "ok" || got[0].At.IsZero() {
 		t.Errorf("notes = %+v, %v: want the two that aren't deleted", got, err)
+	}
+	if len(got) == 2 && (got[0].Login != "nick" || !got[0].Unedited || got[1].Unedited) {
+		t.Errorf("notes = %+v: want who wrote them, and only the second one edited", got)
 	}
 	a, id = ctxRepo(t, &fake{maxItems: 2})
 	if _, err := a.Notes(context.Background(), id, 7); !errors.Is(err, errTooMany) {

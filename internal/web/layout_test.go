@@ -382,7 +382,7 @@ func TestPhoneLayoutRules(t *testing.T) {
 	has(t, string(css),
 		`.repo-button .repo-owner { display: none; }`,
 		`.top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }`,
-		`.crumbs { flex-shrink: 100; }`,
+		`@media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }`,
 		`.page-head h1 { min-width: 0; overflow-wrap: anywhere;`,
 		`nav[aria-label="Repository"] { display: flex; flex-wrap: nowrap; overflow-x: auto;`,
 		`html, body { overflow-x: clip; }`)
@@ -871,7 +871,7 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 	}
 	var found bool
 	for _, line := range strings.Split(string(css), "\n") {
-		if strings.HasPrefix(line, ".today-answer .pause-fold > summary {") {
+		if strings.HasPrefix(line, ".today-head .pause-fold > summary, ") {
 			found = true
 			if !strings.Contains(line, "color: var(--fg)") {
 				t.Fatalf("Pause everything keeps the muted colour: %s", line)
@@ -882,7 +882,6 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 		t.Fatal("Today's Pause everything rule is gone: update this test")
 	}
 	has(t, string(css),
-		`.today-answer:has(.pause-fold[open], dialog[open]) { align-items: flex-start; }`,
 		`.pause-form select, form[role="search"] input[type="search"] { min-height: 44px;`)
 }
 
@@ -923,5 +922,25 @@ func TestMenuGroups(t *testing.T) {
 	}
 	if got := menuGroups(nil, nil, orgRepos("acme", menuLimit+5), nil, ""); len(got) != 1 || len(got[0].Repos) != menuLimit {
 		t.Errorf("a long list isn't cut at %d", menuLimit)
+	}
+}
+
+// A change's link on the line and a merge's on main are 44 px to press at
+// every width, and a bar of Team's hours is a box of its own that keeps the
+// columns it shares with the others.
+func TestLineLinksAndHoursCSS(t *testing.T) {
+	t.Parallel()
+	css, err := os.ReadFile("static/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`.mp-line-who a::after { content: ""; position: absolute; inset: -12px 0; }`,
+		".mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; }",
+		".mp-hours .mp-range { grid-column: 1 / -1; grid-template-columns: subgrid;",
+	} {
+		if !strings.Contains(string(css), want) {
+			t.Errorf("app.css lacks %q", want)
+		}
 	}
 }

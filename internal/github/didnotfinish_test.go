@@ -22,6 +22,18 @@ func TestDidNotFinishJobs(t *testing.T) {
 		}
 		return j
 	}
+	// lost is a job whose runner died: GitHub ends the job as failed and
+	// leaves the step it was on unfinished. steps are its earlier steps.
+	lost := func(start, end int, steps ...jobStep) unfinishedJob {
+		j := job("failure", start, end)
+		j.Steps = append(steps, jobStep{Status: "in_progress"})
+		return j
+	}
+	failedStep := func(start, end int) unfinishedJob {
+		j := job("failure", start, end)
+		j.Steps = []jobStep{{Status: "completed", Conclusion: "success"}, {Status: "completed", Conclusion: "failure"}}
+		return j
+	}
 	cases := []struct {
 		name       string
 		conclusion string
@@ -38,6 +50,14 @@ func TestDidNotFinishJobs(t *testing.T) {
 		{"plain failure, no job stopped", "failure", []unfinishedJob{job("failure", 0, 2)}, false},
 		{"no jobs on a failed run", "failure", nil, false},
 		{"job still running", "failure", []unfinishedJob{{Status: "in_progress"}, job("cancelled", 0, 5)}, false},
+		{"runner lost while setting up", "failure", []unfinishedJob{job("success", 0, 5), lost(6, 7)}, true},
+		{"runner lost in a later step", "failure", []unfinishedJob{lost(0, 5, jobStep{Status: "completed", Conclusion: "success"})}, true},
+		{"runner lost, summary failed after", "failure", []unfinishedJob{lost(0, 1), job("skipped", 1, 1), failedStep(2, 3)}, true},
+		{"two runners lost", "failure", []unfinishedJob{lost(0, 4), lost(1, 2)}, true},
+		{"runner lost after a step failed", "failure", []unfinishedJob{lost(0, 5, jobStep{Status: "completed", Conclusion: "failure"})}, false},
+		{"runner lost and a test failed beside it", "failure", []unfinishedJob{lost(0, 5), failedStep(1, 3)}, false},
+		{"runner lost, end unknown", "failure", []unfinishedJob{lost(0, -1)}, false},
+		{"every step finished", "failure", []unfinishedJob{failedStep(0, 2)}, false},
 		{"unknown job conclusion", "failure", []unfinishedJob{job("cancelled", 0, 5), job("action_required", 6, 7)}, false},
 	}
 	for _, tc := range cases {
@@ -52,6 +72,9 @@ func TestClientDidNotFinish(t *testing.T) {
 	const stoppedJobs = `{"total_count":2,"jobs":[` +
 		`{"status":"completed","conclusion":"timed_out","started_at":"2026-12-18T12:00:00Z","completed_at":"2026-12-18T12:05:00Z"},` +
 		`{"status":"completed","conclusion":"failure","started_at":"2026-12-18T12:06:00Z","completed_at":"2026-12-18T12:06:10Z"}]}`
+	const lostRunner = `{"total_count":2,"jobs":[` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-18T12:00:00Z","completed_at":"2026-12-18T12:00:05Z","steps":[{"name":"Set up job","status":"in_progress","conclusion":null}]},` +
+		`{"status":"completed","conclusion":"failure","started_at":"2026-12-18T12:00:07Z","completed_at":"2026-12-18T12:00:10Z","steps":[{"name":"Summary","status":"completed","conclusion":"failure"}]}]}`
 	const testFailed = `{"total_count":1,"jobs":[{"status":"completed","conclusion":"failure","started_at":"2026-12-18T12:00:00Z","completed_at":"2026-12-18T12:02:00Z"}]}`
 	for _, tc := range []struct {
 		name, jobs string
@@ -59,6 +82,7 @@ func TestClientDidNotFinish(t *testing.T) {
 		want, err  bool
 	}{
 		{"timed out then summary failed", stoppedJobs, 200, true, false},
+		{"runner lost then summary failed", lostRunner, 200, true, false},
 		{"a test failed", testFailed, 200, false, false},
 		{"more jobs than read", `{"total_count":9,"jobs":[]}`, 200, false, false},
 		{"unreadable job list", `{"message":"nope"}`, 500, false, true},

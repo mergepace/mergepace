@@ -105,9 +105,25 @@ func (s *Server) homeRowsFor(r *http.Request) *homeRows {
 	return &homeRows{s: s, r: r}
 }
 
-// build is orgForView's build for one repository.
+// visitKey keeps when a visit to All repositories began (oneVisit).
+type visitKey struct{}
+
+// oneVisit marks r as one visit that began at now: its "N need you" pill
+// and its list both need every repository's row, and the second to ask uses
+// the row the first one built (homeRows.build).
+func oneVisit(r *http.Request, now time.Time) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), visitKey{}, now))
+}
+
+// build is orgForView's build for one repository. A row built since the
+// visit began (oneVisit) is used again; without one it is built.
 func (h *homeRows) build(ctx context.Context, repo string) (orgRow, []orgNeed, time.Time) {
 	s := h.s
+	if began, ok := ctx.Value(visitKey{}).(time.Time); ok {
+		if k, ok := s.orgLast.get(repo, s.Now()); ok && k.at.After(began) {
+			return s.withReport(k.row), k.needs, k.at
+		}
+	}
 	if s.orgLast.snap.Store == nil {
 		return s.orgRowFor(ctx, repo)
 	}

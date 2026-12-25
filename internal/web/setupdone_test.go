@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -117,6 +119,89 @@ func TestSetupLeavesTabsWhenDone(t *testing.T) {
 	}
 }
 
+// The Setup tab shows only when a step is known to be left. While a page
+// can't tell yet (its first read after a restart runs on), only the account
+// menu has Setup, so the tab never comes and goes once setup is done.
+func TestSetupTabOnlyWhenAStepIsKnownLeft(t *testing.T) {
+	t.Parallel()
+
+	reading := make(chan struct{}) // a read that never ends
+	for name, c := range map[string]struct {
+		kept frameSetup
+		tab  string // "" for none
+	}{
+		"not known yet":         {frameSetup{reading: reading}, ""},
+		"done when last read":   {frameSetup{reading: reading, known: true, st: setupState{Done: true}}, ""},
+		"3 left when last read": {frameSetup{reading: reading, known: true, st: setupState{Todo: 3}}, "Setup (3)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
+			var late atomic.Bool
+			app.frameAfterFn = func(d time.Duration) <-chan time.Time {
+				if late.Load() {
+					return firedAfter(d)
+				}
+				return nil
+			}
+			get(t, browser, site+"/r/acme/app/team") // from here on their access is known
+			late.Store(true)
+			app.mu.Lock()
+			app.frameSetups = map[string]*frameSetup{"acme/app": &c.kept}
+			app.mu.Unlock()
+
+			_, page := get(t, browser, site+"/r/acme/app/rules")
+			tabs, menu := setupPlaces(t, page)
+			if c.tab == "" && (strings.Contains(tabs, setupTabLink) || !strings.Contains(menu, setupMenuItem)) {
+				t.Errorf("the Setup tab shows, or no Set up in the menu:\n%s", tabs)
+			}
+			if c.tab != "" && (!strings.Contains(tabs, c.tab) || strings.Contains(menu, setupMenuItem)) {
+				t.Errorf("no tab %q:\n%s", c.tab, tabs)
+			}
+		})
+	}
+}
+
+// setupPlaces are the repository's tabs and the account menu of page.
+func setupPlaces(t *testing.T, page string) (tabs, menu string) {
+	t.Helper()
+	tabs, menu = between(page, `<nav aria-label="Repository">`, `</nav>`), between(page, `id="account-menu"`, `</ul>`)
+	if tabs == "" || menu == "" {
+		t.Fatalf("no tabs or no account menu:\n%s", page)
+	}
+	return tabs, menu
+}
+
+// A page's frame is drawn before the person's access is known, so it tells
+// nothing about the repository's setup: no tab and no number, only the
+// menu's "Set up".
+func TestPageFrameTellsNothingAboutSetup(t *testing.T) {
+	t.Parallel()
+
+	browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
+	app.mu.Lock()
+	app.frameSetups = map[string]*frameSetup{"acme/app": {known: true, st: setupState{Todo: 3}}}
+	app.mu.Unlock()
+	r := httptest.NewRequest(http.MethodGet, site+"/r/acme/app/rules", nil)
+	for _, k := range browser.Jar.Cookies(r.URL) {
+		r.AddCookie(k)
+	}
+	r.Pattern = "GET /r/{owner}/{name}/rules"
+	r.SetPathValue("owner", "acme")
+	r.SetPathValue("name", "app")
+	for name, draw := range map[string]func(http.ResponseWriter){
+		"slow page":       func(w http.ResponseWriter) { app.renderSoon(w, r) },
+		"checking access": func(w http.ResponseWriter) { app.renderChecking(w, r, "acme/app", tabRules) },
+	} {
+		w := httptest.NewRecorder()
+		draw(w)
+		tabs, menu := setupPlaces(t, w.Body.String())
+		if strings.Contains(tabs, "Setup") || !strings.Contains(menu, setupMenuItem) {
+			t.Errorf("%s: the Setup tab shows, or no Set up in the menu:\n%s", name, tabs)
+		}
+	}
+}
+
 // Without an account menu (no sign-in), the Setup tab stays even when
 // setup is done: it is the only way to Setup then.
 func TestSetupTabStaysWithoutAccountMenu(t *testing.T) {
@@ -162,11 +247,11 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, `Run your tests on pull requests</span>`, `href="/r/acme/app/setup#setup-tests">Fix it</a>`)
+	has(t, needs, `Run your tests on pull requests</h3>`, `href="/r/acme/app/setup#setup-tests">Fix it</a>`)
 	if strings.Contains(needs, "Finish setup") {
 		t.Errorf("setup is done, but Needs you says to finish it:\n%s", needs)
 	}
-	if strings.Count(needs, `<li class="ui-row"`) != 1 {
+	if strings.Count(needs, `<li class="today-need"`) != 1 {
 		t.Errorf("Needs you doesn't count one item:\n%s", needs)
 	}
 
@@ -283,7 +368,7 @@ func TestOptionalSetupStepDoesNotNeedYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, "1 suggestion, no rush", "Optional:", "Nothing needs you right now.")
+	has(t, needs, "1 suggestion, no rush", "Optional:", "What needs you next shows up here.")
 	if strings.Contains(body, "1 thing needs you") || strings.Contains(body, "things need you") {
 		t.Errorf("the banner says something needs you:\n%s", body)
 	}

@@ -47,12 +47,13 @@ The newest change of each setting has **Undo** (**Restore the earlier rules** fo
 
 Every task and its pull request have one **task page**. Open it from the task's card on **Work**, from **Why** on a **Needs you** item or a notification, or at `/r/<owner>/<name>/task/<task>` or `/r/<owner>/<name>/pr/<number>` (both open the same page once Mergepace has seen the pull request opened for the task), for example `/r/acme/app/pr/7`. It shows, from top to bottom:
 
-- the title, its state (**Needs you**, **Waiting**, **Moving**, **Up next**, **Merged** or **Closed**) and **Follow**, which sends you a notification on each change to its pull request (**Following ✓** stops it);
+- the title, its state (**Needs you**, **Waiting**, **Moving**, **Up next**, **Merged** or **Closed**: a task that is free again or worked on by another agent shows where it is now, with one line that its pull request was closed without merging) and **Follow**, which sends you a notification on each change to its pull request, in your Notifications (the page says so beside the button; **Following ✓** stops it);
 - the steps it goes through, the columns of **Work** (Up next → Working → Pull request → Review → Merging → Merged), with when each was reached and how long the current one has taken;
-- the one thing it needs from you, if any: the agent's question with one button per option and **Write my own answer**, **Allow**, **Hand out again**, or, once merged, **Undo this merge** (see [How to undo a merge](../how-to/undo-a-merge.md)). Each button does what it does on Today, with the same checks, and brings you back to the page;
-- **What happened**: what Mergepace decided about it, oldest first, each step with the reason in plain words and its time on your own clock; with a long history the newest steps show and the earlier ones are folded;
+- the one thing it needs from you, if any: the agent's question with one button per option and **Write my own answer**, **Allow**, **Hand out again**, or, once merged, **Undo this merge**, which asks "Undo #N?" on the same page with **Undo this merge** and **Cancel** (see [How to undo a merge](../how-to/undo-a-merge.md)). Each button does what it does on Today, with the same checks, and brings you back to the page;
+- **What happened**: what Mergepace decided about it, oldest first, each step with the reason in plain words and its time on your own clock; with a long history the newest steps show and the earlier ones are folded. A claim given back after its pull request opened reads "Handed in", one merge is one line, and the same "Allowed to merge" answer for one commit shows once with its first and last time;
 - **For engineers**, folded: the task and pull request numbers, its files and the folder its agent holds, the checks, the link to GitHub, and the raw log with exact times.
 
+- A task or pull request number Mergepace has nothing about gives a "not found" page, with no **Follow**.
 - Anyone who can open the repository's **Today** page can open it. Everyone else gets the same answer as for Today.
 - The page opens at once from what Mergepace saved. When it has nothing about where the task is yet, it says "Reading…" and fills in by itself.
 - The same answer seen again and again (a merge check that said "not yet" ten times) shows as one step with its first and last time in the raw log.

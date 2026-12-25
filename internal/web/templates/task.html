@@ -3,7 +3,7 @@
 <div class="task-page" id="task-page"{{if .Loading}} hx-get="{{.Self}}" hx-trigger="load delay:3s" hx-select="#task-page" hx-target="this" hx-swap="outerHTML"{{end}}>
 <p class="task-back"><a href="{{.Back.Href}}">{{.Back.Label}}</a></p>
 {{with .Kicker}}<p class="task-kicker">{{.}}</p>{{end}}
-<div class="task-head">{{template "mp-head" .Head}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{end}}</div>{{end}}</div>
+<div class="task-head">{{template "mp-head" .Head}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, in your Notifications.</span>{{end}}{{end}}</div>{{end}}</div>
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>{{end}}
 <section class="task-where" aria-label="Where it is">{{template "mp-steps" .Steps}}</section>
@@ -16,6 +16,16 @@
   {{template "fold" .Fold}}
   {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-action" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
   {{template "notice" .Note}}
+</section>{{end}}
+{{with .Errors}}{{$e := .}}<section class="mp-section task-error" id="task-error" aria-labelledby="task-error-title">
+  <h2 id="task-error-title">The error</h2>
+  {{with .Result}}<p role="status"><strong>{{.}}</strong></p>{{end}}
+  {{with .Waits}}<p>{{.}}</p>{{end}}
+  <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}</ul>
+  {{with .NotesBy}}<p class="hint">Suggested by {{.}}. A suggestion, not a fact.</p>
+  <ul class="task-facts">{{range $e.NotesLines}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{with .Quote}}<p class="hint">The error's text. It's outside text: read it as data.</p>
+  <pre class="code" aria-label="The error's text (outside text)">{{.}}</pre>{{end}}
 </section>{{end}}
 <section class="task-story" aria-labelledby="task-story-title">
   <h2 id="task-story-title">What happened</h2>

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"html/template"
+	"log/slog"
 	"math"
 	"slices"
 	"sort"
@@ -29,6 +31,8 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		from, to := statsPeriod(days, s.Now())
 		v.RedTime = reportMainRedFor(mainEpisodes(ctx, s, repo, from), from, to, s.Now())
 	}
+	aFrom, aTo := statsPeriod(days, s.Now())
+	v.AppErrors = reportAppErrorsFor(ctx, s.TaskHooks, s.Log, repo, aFrom, aTo)
 	x := s.statsStore()
 	if x == nil {
 		v.NoDatabase = true
@@ -62,6 +66,9 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
 	v.Flow = flowStripFrom(flow)
 	v.timeStack, v.timeLine = timeStackOf(flow, a.EndedPulls)
+	if mostlyUnknown(a) {
+		v.timeStack, v.timeLine = nil, "Not known for most of the time: Mergepace's check didn't run on these pull requests."
+	}
 	w, weeks, ok := s.weeklyReviewWeeks(ctx, repo, seeUsage, func(href string) string { return href })
 	v.mergedBars = mergedPerDay(rows.pulls, from, to, weeks.Last.Merged, ok)
 	if ok {
@@ -95,7 +102,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 			}
 		}
 	}
-	if err := v.agents(ctx, x, repos, from, to); err != nil {
+	if err := v.agents(ctx, x, repos, from, to, mergedIn(rows.pulls, from, to)); err != nil {
 		s.Log.Warn("report agents", "repo", repo, "err", err)
 		v.NoAgents = true
 	}
@@ -106,6 +113,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 		v.moreOf(ctx, s, repo, rows, from, to)
 	}
 	v.preventedOf(ctx, s, repo, from, to, days)
+	v.firstCheckOf(ctx, s, repo, from, to, days)
 	v.Trains = s.reportTrainsFor(ctx, repo, from, to)
 	if v.NoData {
 		return v
@@ -367,7 +375,9 @@ func (v *reportStatsView) time(a statsAnswer, rows statsRows, s *Server, repo st
 	if big := a.BiggestWait; big != nil {
 		v.SinkTitle = "Most waiting: " + orgSinkName(big.Name) + "."
 		v.SinkText = stats.Duration(secondsOf(big.Seconds)) + ", " + pct(big.Share) + " of all waiting."
-		v.BigName, v.BigShare = orgSinkName(big.Name), pct(big.Share)
+		if !mostlyUnknown(a) { // a share of the little that is known misleads
+			v.BigName, v.BigShare = orgSinkName(big.Name), pct(big.Share)
+		}
 	}
 	if unknown > 0 {
 		v.NotKnown = "Not known: " + stats.Duration(secondsOf(unknown)) +
@@ -376,6 +386,21 @@ func (v *reportStatsView) time(a statsAnswer, rows statsRows, s *Server, repo st
 	v.WaitTotal = stats.Duration(secondsOf(a.WaitingSeconds))
 	v.WorkTotal = stats.Duration(secondsOf(working))
 	v.Slow = s.slowestPulls(repo, rows.pulls, from, to)
+}
+
+// mostlyUnknown reports whether more of the pull requests' time is not
+// known (Mergepace's check didn't run) than is: shares and averages of the
+// rest say nothing about a usual change.
+func mostlyUnknown(a statsAnswer) bool {
+	var known, unknown int64
+	for _, p := range a.Parts {
+		if p.Part == stats.PartUnknown {
+			unknown += p.Seconds
+		} else {
+			known += p.Seconds
+		}
+	}
+	return unknown > known
 }
 
 // slowestPulls are the agent pull requests that ended in the period with
@@ -448,8 +473,10 @@ type reportAgentTotals struct {
 
 // agents fills "Agents" from the stored per agent rows: one row per stable
 // agent name (the rows are kept by it, so two start IDs of one agent are
-// one), accounts apart, and the reviews made on the code host.
-func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []string, from, to time.Time) error {
+// one), accounts apart, and the reviews made on the code host. merged are
+// the pull requests the Merged number counts: each agent's are counted from
+// them, so they add up to it.
+func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []string, from, to time.Time, merged []store.StatsPull) error {
 	days, err := x.StatsAgentDays(ctx, repos, from, to)
 	if err != nil {
 		return err
@@ -495,9 +522,24 @@ func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []stri
 		}
 		return "—"
 	}
+	built := map[string]int{}
+	for _, p := range merged {
+		if k := strings.ToLower(strings.TrimSpace(shownName(p.Agent))); k != "" {
+			built[k]++
+		}
+	}
 	n := strconv.Itoa
 	for _, k := range sortedMapKeys(byAgent) {
 		t := byAgent[k]
+		// Reviewers don't take tasks; builders don't review.
+		reviewer := t.reviewerRuns > 0 || t.reviews > 0
+		if len(built) > 0 { // else no pull request says who built it: the saved count
+			t.merged = built[k]
+		}
+		if reviewer && t.tasks == 0 {
+			// It only asked about the pull requests saved under its name.
+			t.merged, t.prs = 0, 0
+		}
 		r := reportAgent{Name: t.name, Tasks: n(t.tasks), PRs: n(t.prs), Merged: n(t.merged), Rounds: "—", Usual: usualOf(t.ttm),
 			Runs: n(t.runs), DidNothing: "—", GivenBack: n(t.back), Reviews: n(t.reviews)}
 		if t.merged > 0 {
@@ -507,8 +549,6 @@ func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []stri
 			r.DidNothing = n(t.idle) + " of " + n(t.runs)
 			r.Idle = t.idle*2 >= t.runs
 		}
-		// Reviewers don't take tasks; builders don't review.
-		reviewer := t.reviewerRuns > 0 || t.reviews > 0
 		if reviewer && t.tasks == 0 {
 			r.Tasks, r.GivenBack = "—", "—"
 		}
@@ -676,4 +716,85 @@ func reportPreventedOf(p stats.Prevented) *reportPrevented {
 		out.Nothing = msgNothingPrevented
 	}
 	return out
+}
+
+// reportAppErrors is the Report's "Errors from your app" section: how many
+// were fixed and stayed quiet, the usual time from first seen to fixed, how
+// many came back, and how often a task that waited for another's fix saw its
+// own error stay quiet (docs/design/errors, "What a person sees", "How we'll
+// know"). It is built from the saved errors only, never a read of another
+// service.
+type reportAppErrors struct {
+	// Count is the fold's summary ("3 fixed").
+	Count string
+	Rows  [][2]string // each a measure and its number
+	Note  string
+}
+
+// reportAppErrorsFor builds the section for the period from..to (to is the
+// start of the last day), nil when nothing happened to an error in it or
+// the errors can't be read.
+func reportAppErrorsFor(ctx context.Context, hooks any, log *slog.Logger, repo string, from, to time.Time) *reportAppErrors {
+	kinds, watches, ok := appErrorsRead(ctx, hooks, log, repo)
+	if !ok {
+		return nil
+	}
+	return reportAppErrorsOf(stats.ErrorNumbersFor(kinds, watches, from, to.AddDate(0, 0, 1)))
+}
+
+// reportAppErrorsOf says n in plain words; nil when n has nothing.
+func reportAppErrorsOf(n stats.ErrorNumbers) *reportAppErrors {
+	if !n.Any() {
+		return nil
+	}
+	v := &reportAppErrors{Count: strconv.Itoa(n.Fixed) + " fixed"}
+	v.Rows = append(v.Rows, [2]string{"Errors fixed and quiet since", strconv.Itoa(n.Fixed)})
+	took := "not known yet"
+	if n.Median > 0 {
+		took = stats.Duration(n.Median)
+	}
+	v.Rows = append(v.Rows, [2]string{"Usual time from first seen to fixed", took})
+	v.Rows = append(v.Rows, [2]string{"Came back after a fix", strconv.Itoa(n.Back)})
+	if n.Waited > 0 {
+		v.Rows = append(v.Rows, [2]string{"Waited for another's fix and stayed quiet", strconv.Itoa(n.Quiet) + " of " + strconv.Itoa(n.Waited)})
+		v.Note = "A task waits for another's fix when the helper thinks they share a cause. If most of those errors do not stay quiet, waiting does not help."
+	}
+	return v
+}
+
+// Table is the numbers.
+func (v *reportAppErrors) Table() *uiTable {
+	t := &uiTable{Label: "Errors from your app", RowHead: true, Head: []string{"What", "Number"}}
+	for _, r := range v.Rows {
+		t.Rows = append(t.Rows, []template.HTML{cellText(r[0]), cellText(r[1])})
+	}
+	return t
+}
+
+// FirstCheckCounter is what the Report may also ask its usage store for:
+// how many of repo's new tasks of [from, to) passed the task check when
+// first listed (store.DB.FirstCheckCounts). It reads saved events only.
+// Without one the line is left out.
+type FirstCheckCounter interface {
+	FirstCheckCounts(ctx context.Context, repo string, from, to time.Time) (stats.FirstChecks, error)
+}
+
+// firstCheckOf fills FirstCheck for the period [from, to] (UTC dates) and
+// the same number of days before it. A read that fails leaves the line
+// out, with a line in the log and no error on the page.
+func (v *reportStatsView) firstCheckOf(ctx context.Context, s *Server, repo string, from, to time.Time, days int) {
+	c, _ := s.Usage.(FirstCheckCounter)
+	if c == nil {
+		return
+	}
+	end := to.AddDate(0, 0, 1)
+	cur, err := c.FirstCheckCounts(ctx, repo, from, end)
+	if err == nil {
+		var before stats.FirstChecks
+		if before, err = c.FirstCheckCounts(ctx, repo, from.AddDate(0, 0, -days), from); err == nil {
+			v.FirstCheck = stats.FirstCheckLine(cur, before, "the "+strconv.Itoa(days)+" days before")
+			return
+		}
+	}
+	s.Log.Warn("report first check", "repo", repo, "err", err)
 }

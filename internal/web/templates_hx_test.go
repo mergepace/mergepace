@@ -14,14 +14,17 @@ import (
 // numbers may only go down as pages move to htmx (#2971); a new plain form
 // fails this test, so the form gets hx-post or a reason is written here.
 var plainPostFormsLeft = map[string]int{
-	"account.html":   2, // sign out of this browser, sign out everywhere
-	"agents.html":    3, // the merge settings, the Agents' form and reviewers run as me
-	"clilogin.html":  5, // the command line's sign-in steps, each a full page
-	"layout.html":    1, // Sign out in the header menu (boosted by its header)
-	"levels.html":    7, // settings at levels: restore, use, undo and save
-	"merge.html":     5, // Rules: mode, resume starts, follow and require
-	"repo.html":      1, // only-known agents
-	"stopusing.html": 1, // Remove on the admin page
+	"account.html":  2, // sign out of this browser, sign out everywhere
+	"agents.html":   3, // the merge settings, the Agents' form and reviewers run as me
+	"clilogin.html": 5, // the command line's sign-in steps, each a full page
+	// Continue to the code host: it answers with a redirect to another site,
+	// which htmx can't follow.
+	"connectgroup.html": 1,
+	"layout.html":       1, // Sign out in the header menu (boosted by its header)
+	"levels.html":       7, // settings at levels: restore, use, undo and save
+	"merge.html":        5, // Rules: mode, resume starts, follow and require
+	"repo.html":         1, // only-known agents
+	"stopusing.html":    1, // Remove on the admin page
 }
 
 var formTag = regexp.MustCompile(`(?i)<form\b[^>]*>`)

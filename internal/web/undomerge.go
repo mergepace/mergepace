@@ -440,14 +440,19 @@ func undoAskedBy(by string) string {
 	return by + " asked for it with Undo this merge on Mergepace"
 }
 
-// labelRevert adds undoLabel to the revert. A refusal (no "Issues:
-// write") is logged: the body line still marks the revert.
+// labelRevert adds undoLabel to the revert, on a code host with labels. A
+// refusal (no "Issues: write" on GitHub) is logged: the body line still
+// marks the revert.
 func (s *Server) labelRevert(ctx context.Context, repo string, revert int) {
-	if s.GitHub == nil {
+	l, ok := s.revertHost().(codehost.Labeler)
+	if !ok {
 		return
 	}
-	owner, name, _ := strings.Cut(repo, "/")
-	if err := s.GitHub.AddIssueLabel(ctx, owner, name, revert, undoLabel); err != nil {
+	id, err := s.checkRepoID(ctx, repo, false)
+	if err == nil {
+		err = l.AddChangeLabel(ctx, id, revert, undoLabel)
+	}
+	if err != nil {
 		s.Log.Warn("undo this merge: couldn't add the revert label; its body still says what it undoes", "repo", repo, "revert", revert, "err", err)
 	}
 }

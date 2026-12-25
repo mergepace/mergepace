@@ -82,19 +82,22 @@ func mergeFailed(ref string, err error) error {
 	if !errors.As(err, &e) {
 		return err
 	}
+	refusal := func(why codehost.MergeWhy, format string, args ...any) error {
+		return &codehost.MergeRefusal{Why: why, Status: e.Status, Message: fmt.Sprintf(format, args...)}
+	}
 	switch e.Status {
 	case http.StatusConflict: // "SHA does not match HEAD of source branch"
 		return codehost.ErrStale
 	case http.StatusNotFound:
 		return codehost.ErrNotFound
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fmt.Errorf("GitLab didn't let Mergepace merge %s: the connection needs the api scope and the right to merge into the target branch; connect the group again with them", ref)
+		return refusal(codehost.MergeNoPermission, "GitLab didn't let Mergepace merge %s: the connection needs the api scope and the right to merge into the target branch; connect the group again with them", ref)
 	case http.StatusMethodNotAllowed:
-		return fmt.Errorf("GitLab won't merge %s yet: it is a draft, closed, has open threads, or still needs approvals or a passing pipeline. Fix that on GitLab; Mergepace checks it again with the next event", ref)
+		return refusal(codehost.MergeNotReady, "GitLab won't merge %s yet: it is a draft, closed, has open threads, or still needs approvals or a passing pipeline. Fix that on GitLab; Mergepace checks it again with the next event", ref)
 	case http.StatusNotAcceptable:
-		return fmt.Errorf("GitLab can't merge %s: it has conflicts with its target branch. Merge the target branch into it or rebase it, and push", ref)
+		return refusal(codehost.MergeOther, "GitLab can't merge %s: it has conflicts with its target branch. Merge the target branch into it or rebase it, and push", ref)
 	case http.StatusUnprocessableEntity:
-		return fmt.Errorf("GitLab can't merge %s as it stands: it may have conflicts, open threads, or need approvals or a passing pipeline. Look at it on GitLab; Mergepace checks it again with the next event", ref)
+		return refusal(codehost.MergeNotReady, "GitLab can't merge %s as it stands: it may have conflicts, open threads, or need approvals or a passing pipeline. Look at it on GitLab; Mergepace checks it again with the next event", ref)
 	}
 	// Anything else (a server error, a lost answer, a rate limit) passes
 	// through: the client's errors hold no secret, and none says it merged.

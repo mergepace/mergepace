@@ -91,8 +91,12 @@ func TestRulesFactsKeptUntilAnEvent(t *testing.T) {
 	// No event for longer than the backstop: read again.
 	now.Add(rulesFactsKeep + time.Minute)
 	view("/r/acme/app/rules")
-	if *reads != 5 {
-		t.Errorf("past the backstop #42 was read %d times, want 5", *reads)
+	// The visit starts the page's own read and the snapshot's refresh at
+	// once: when they overlap, both read #42 (6), when one ends first, the
+	// other finds its facts (5). Either way it was read again, and no more
+	// than those two reads.
+	if *reads < 5 || *reads > 6 {
+		t.Errorf("past the backstop #42 was read %d times, want 5 (or 6 when the page's read and the snapshot's refresh overlap)", *reads)
 	}
 }
 

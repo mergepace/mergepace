@@ -43,8 +43,15 @@ do the rules below let agents and Mergepace merge.
 
 ## The easy way: one answer
 
-On the Rules tab, **Change who may merge** opens a page of its own with one
-question, **Who may merge agents' pull requests?**, and four choices; the one
+The top of the Rules tab offers **Careful**, **Balanced** and **Fast**, and
+answers a pick right there: below the choices it lists what gets looser, if
+anything does, and waits for **Use it**. A pick there keeps who reads risky
+files; when only you can approve pull requests here it gives them to a reviewer
+agent, says so, and lists that as looser too.
+
+**Change who may merge** (**Customize › Who may merge**) is a page of its own
+with one question, **Who may merge agents' pull requests?**, and four choices:
+those three and **Only people approve**; the one
 in force is picked. The choice marked **Recommended** is the default. Picking
 a choice that only gets stricter saves at once, and the page says
 "Saved: X → Y · Undo" (see [Undo the last save](#undo-the-last-save)). A
@@ -77,9 +84,9 @@ else" asks if that is stricter (see [Outside its task's Paths](#outside-its-task
 | Answer on the page | `preset:` name | Agents merge on their own | Everything else | Risky files and open alerts |
 | --- | --- | --- | --- | --- |
 | **Only people approve** | `people_approve` | Nothing | 1 person approves | 1 person approves |
-| **A reviewer agent checks** (Recommended) | `only_docs` | Changes only to documents and pictures under `docs/**` and to `**/*.md`, 300 lines or fewer (code under `docs/` counts as risky) | A reviewer agent approves | 1 person approves |
-| **Agents merge small changes** | `small_changes` | 300 lines and 15 files or fewer | A reviewer agent approves | 1 person approves |
-| **Agents merge when tests pass** | `tests_pass` | Everything else | (nothing left) | 1 person approves |
+| **Careful** (Recommended) | `only_docs` | Changes only to documents and pictures under `docs/**` and to `**/*.md`, 300 lines or fewer (code under `docs/` counts as risky) | A reviewer agent approves | 1 person approves |
+| **Balanced** | `small_changes` | 300 lines and 15 files or fewer | A reviewer agent approves | 1 person approves |
+| **Fast** | `tests_pass` | Everything else | (nothing left) | 1 person approves |
 
 **Which file and rules the server loaded.** To see, without the server's logs,
 which settings file was read and the merge rules a repository uses right now,
@@ -124,8 +131,8 @@ picking any choice then asks first and lists what it removes, with **Keep my
 rules**.
 
 **The default.** A repository that never chose rules, on a server whose
-`.mergepace.yml` has no `merge` section, gets **A reviewer agent checks**:
-tests not passing, nobody merges; risky files, 1 person; security alert
+`.mergepace.yml` has no `merge` section, gets **Careful**: tests not
+passing, nobody merges; risky files, 1 person; security alert
 open, 1 person; changes files outside its task's Paths, a reviewer agent;
 only docs, at most 300 lines, the agent merges; anything else, a reviewer
 agent. "Only docs" means documents and pictures under
@@ -292,8 +299,7 @@ notifications aren't built yet, so they don't show.
 ### Undo the last save
 
 After you pick an answer, or press **Save** under **More**, the Rules page
-shows one line: **Saved: Only people approve → Agents merge when tests pass ·
-Undo**. For a field under **More** it names the field with its old and new
+shows one line: **Saved: Careful → Fast · Undo**. For a field under **More** it names the field with its old and new
 value, such as "Saved: Take a task back after: 60 → 90". When one **Save**
 changes several fields it says "Saved: 2 changes" with no **Undo**; older
 versions of each are in Recent changes.
@@ -401,11 +407,15 @@ A rule matches when all of its filled-in conditions hold:
 - **Author:** opened by an agent or by a person. A pull request is an
   agent's when its branch starts with an agent prefix such as `claude/`, its
   author is listed in `.mergepace.yml` or on the Rules page (see "Which pull
-  requests come from agents" below), or an agent claimed its task through
-  Mergepace (the issues it closes or is part of, or its branch). Anything
-  else counts as a person's. A pull request from a fork (another
-  repository, or a fork that was since deleted) always counts as opened by
-  a person, whatever its branch, author or task.
+  requests come from agents" above), or an agent claimed its task through
+  Mergepace (a task it says it closes or is part of, or one its branch is
+  named after), whatever its branch is called and whoever's account opened
+  it. Anything else counts as a person's. A pull request from a fork
+  (another repository, or a fork that was since deleted) always counts as
+  opened by a person, whatever its branch, author or task. **Outside its
+  task's Paths** below, and [the hold on agent rules and
+  CI](#agent-rules-mergepaceyml-or-ci-from-a-task-nobody-allowed), count
+  agents' pull requests the same way.
 
 - **Outside its task's Paths:** the pull request changes files outside its
   task's Paths. See below.
@@ -418,10 +428,14 @@ doesn't cover. The files its agents added to their claim (`add_files`) count
 as inside. It is counted the same way as "Files outside Paths" in the usage
 numbers.
 
-- **Its task** is the issue the pull request closes (`Closes #12`), or, for
-  an agent's pull request, the task it fixes or the branch of the issue it is
-  part of. A pull request that names no task (most people's) has no Paths to
-  be outside of: the condition doesn't hold, and the other lines decide.
+- **Its task**, for an agent's pull request (see **Author** above), is the
+  issue it closes (`Closes #12`), the task of Mergepace's own it fixes, or
+  the branch of the issue it is part of. Otherwise it is the task an agent
+  claimed from Linear, Jira or another list, or named itself: the one its
+  branch is named after, or the first one it says it finishes (`Fixes
+  LIN-482`). A person's pull request, and one that names no such task, has no
+  Paths to be outside of: the condition doesn't hold, and the other lines
+  decide.
 - **Its Paths** are the task's `Paths:` line while the task is in the list
   of tasks, or else the paths of the first claim the task was handed out
   with, read from the claims saved in the database, so a restart or an old
@@ -434,8 +448,8 @@ numbers.
   longer in the list of tasks and no saved first claim can be read: there is
   no database, the read fails, or no claim was saved; or that claim listed
   too many paths to keep, so it covers every file; or the task has no
-  `Paths:` line), or can't read the files its agents added just then, the
-  condition holds: "Can't tell
+  `Paths:` line), or can't read which tasks agents claimed or the files they
+  added just then, the condition holds: "Can't tell
   which files are outside #12's Paths just now". It also holds when GitHub
   couldn't list every changed file (over 3,000).
 - **The merge rules check lists the files** outside, up to 10, then "and N
@@ -993,12 +1007,21 @@ older than those in force, and checks that pull request again.
   (where Mergepace can start a reviewer; elsewhere "Needs a person: start a
   reviewer"), "Needs a person: approve it", "Needs a person: 1 of 2
   approved", "Waiting: main is broken since 14:05 UTC", "Can't tell: main's
-  tests couldn't be read".
+  tests couldn't be read". A pull request that conflicts with its base branch
+  says "Waiting: it conflicts with main" instead of waiting for tests or a
+  reviewer agent: it can't merge until main is merged into its branch and the
+  conflict is fixed, and GitHub starts no pull request tests on it before
+  that. `can_merge` says so under `needs` while it waits for tests.
 - **Failure:** the rules don't allow merging it as it is. When tests are what
   stand in the way first, the title says so ("Blocked: tests failed",
   "Blocked: tests didn't finish", "Blocked: tests were stopped") and the text
   names the check that failed, with a "See what failed" link; a rule that
   lets nothing merge says "Blocked: your rules say nobody merges this".
+  `can_merge` says under `needs` what comes next: "Its tests fail. Fix them
+  on its branch, then ask again when they have finished." when only the
+  failed tests stand in the way, and "These rules don't allow merging it. A
+  person can change the rules." when the rules wouldn't let it merge with
+  passing tests either.
 
 The check's text says why in a sentence or two, then **Next:** (what
 happens next, and who does it: "Nothing to do. Mergepace merges it.", or "A
@@ -1411,10 +1434,16 @@ turn it back on there.
   person's.
 - It merges only pull requests for a task an agent claimed through
   Mergepace (`next_task` or `claim_task`): the issue the pull request
-  closes ("Closes #12"), or its branch's name, must have been claimed,
-  as the recent activity or the saved claim history shows. A branch
+  closes ("Closes #12") or is part of ("Part of #12"), the task of a
+  connected tracker or of Mergepace's own list it finishes ("Fixes
+  LIN-482", "Done mp-7f3c1a", with the same words as "Fixes #12"), or its
+  branch's name, must have been claimed, as the recent activity or the
+  saved claim history shows. So a tracker's task merges from a branch of
+  any name, as an issue's does. A branch
   named like an agent's that nobody claimed a task for isn't merged by
-  Mergepace; the rules, `can_merge`, the stats and the board treat it
+  Mergepace, and where held merges show it says to write "Part of #N" or
+  "Fixes #N" for its task (and, with a tracker connected, a tracker's
+  task such as "Fixes LIN-482"), or to merge it yourself; the rules, `can_merge`, the stats and the board treat it
   as before, so an agent or a person can still merge it when the rules
   allow. Keep the rules for risky files strict (people approve) if that
   matters.

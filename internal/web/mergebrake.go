@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/checkmsg"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergecount"
@@ -656,6 +656,12 @@ func (s *Server) readMissedMerges(ctx context.Context, dropped, repos []string) 
 	}
 }
 
+// mergedReader is a code host that lists every merge since a time, and says
+// whether the list reaches back that far.
+type mergedReader interface {
+	AllMergedChanges(ctx context.Context, owner, name string, since time.Time) ([]codehost.Change, bool, error)
+}
+
 // readMissed is readMissedMerges for repo: whether it read the code host,
 // and whether that ended the hold.
 func readMissed(ctx context.Context, s *Server, repo string) (read, ended bool) {
@@ -663,9 +669,7 @@ func readMissed(ctx context.Context, s *Server, repo string) (read, ended bool) 
 	if !held || err != nil || s.Router == nil {
 		return false, false
 	}
-	src, ok := s.Router.Src.(interface {
-		MergedAll(ctx context.Context, owner, name string, since time.Time) ([]github.PullRequest, bool, error)
-	})
+	src, ok := s.Router.SrcOf(repo).(mergedReader)
 	if !ok {
 		return false, false // the hold ends after its hour
 	}
@@ -674,11 +678,11 @@ func readMissed(ctx context.Context, s *Server, repo string) (read, ended bool) 
 	ended, err = mergecount.Run(ctx, holdReads(s), func(ctx context.Context, since time.Time) ([]mergecount.Merge, bool, error) {
 		read = true
 		owner, name, _ := strings.Cut(repo, "/")
-		list, complete, err := src.MergedAll(ctx, owner, name, since)
+		list, complete, err := src.AllMergedChanges(ctx, owner, name, since)
 		merges := make([]mergecount.Merge, 0, len(list))
 		for _, p := range list {
-			if p.MergedAt != nil {
-				merges = append(merges, mergecount.Merge{PR: p.Number, At: *p.MergedAt})
+			if !p.Merged.IsZero() {
+				merges = append(merges, mergecount.Merge{PR: p.Number, At: p.Merged})
 			}
 		}
 		return merges, complete, err

@@ -15,11 +15,11 @@ import (
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/principles"
-	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -348,7 +348,7 @@ func hasKind(rules []agentrules.Rule, k principles.Kind) bool {
 func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []agentrules.Rule) (principleIn, bool, error) {
 	ctx = integration.WithCaller(ctx, "merge check")
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	patches, err := route.PatchSourceFrom(s.GitHub).PullPatches(ctx, owner, name, ans.PR)
+	patches, err := s.GitHub.PullPatches(ctx, owner, name, ans.PR)
 	if err != nil {
 		return principleIn{}, false, err
 	}
@@ -395,10 +395,12 @@ func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []ag
 		if err != nil {
 			return principleIn{}, false, err
 		}
-		if in.Task = outsideTask(pr, ans.byAgent); in.Task != "" {
+		in.Task, in.TaskPathsUnread = outsideTask(ctx, s, ans.Repo, pr, ans.byAgent || claimedPull(ctx, s, ans.Repo, pr))
+		if in.Task != "" && !in.TaskPathsUnread {
 			in.TaskPaths, keep = s.taskPathsNow(ctx, ans.Repo, in.Task)
 			in.TaskPathsUnread = !keep
 		}
+		keep = !in.TaskPathsUnread
 	}
 	if needFound {
 		t, ok := s.cachedRiskyTree(ctx, ans.Repo)
@@ -977,7 +979,7 @@ type principleReview struct {
 // answer at least one principle in may (reviewerResults).
 func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may map[string]bool) ([]principleReview, error) {
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	comments, err := s.GitHub.PullComments(ctx, owner, name, ans.PR)
+	comments, err := s.GitHub.ChangeNotes(ctx, owner, name, ans.PR)
 	if err != nil {
 		return nil, err
 	}
@@ -991,9 +993,9 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 	lookups := 0
 	var reviews []principleReview
 	for _, c := range comments {
-		login := strings.ToLower(c.User.Login)
-		if login == "" || !c.UpdatedAt.Equal(c.CreatedAt) || outsider(c.AuthorAssociation) ||
-			strings.HasSuffix(login, "[bot]") || who.excluded[login] || (c.User.ID > 0 && who.ids[c.User.ID]) ||
+		login := strings.ToLower(c.Login)
+		if login == "" || !c.Unedited || c.Standing == codehost.StandingOutsider ||
+			strings.HasSuffix(login, "[bot]") || who.excluded[login] || (codehost.AccountNumber(c.AccountID) > 0 && who.ids[codehost.AccountNumber(c.AccountID)]) ||
 			!isVerdictOn(c.Body, ans.Head) {
 			continue
 		}
@@ -1009,7 +1011,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 				return nil, err
 			}
 		}
-		if baseChangedAfter(baseChanges, baseKnown, c.CreatedAt, 0, true) {
+		if baseChangedAfter(baseChanges, baseKnown, c.At, 0, true) {
 			continue // about another diff, or that can't be told
 		}
 		ok, seen := writers[login]
@@ -1018,7 +1020,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 				continue // past the cap: doesn't count
 			}
 			lookups++
-			perm, id, err := s.GitHub.Permission(ctx, owner, name, c.User.Login)
+			perm, id, err := s.GitHub.Permission(ctx, owner, name, c.Login)
 			if err != nil {
 				return nil, err
 			}
@@ -1026,7 +1028,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 			writers[login] = ok
 		}
 		if ok {
-			reviews = append(reviews, principleReview{login: c.User.Login, answers: answers, scope: may})
+			reviews = append(reviews, principleReview{login: c.Login, answers: answers, scope: may})
 		}
 	}
 	return reviews, nil

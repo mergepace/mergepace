@@ -713,14 +713,39 @@ func (r Rule) unreadable() string {
 // the rules would let it merge (or ask for more) once they pass (#3063).
 const NeedsTests = "Waiting for tests to finish."
 
+// NeedsFailedTests is a decision's Needs when its tests failed and the
+// rules would let it merge (or ask for more) once they pass (#849): the
+// next step is the agent's own, not a person changing the rules.
+const NeedsFailedTests = "Its tests fail. Fix them on its branch, then ask again when they have finished."
+
+// NeedsRuleChange is a decision's Needs when the rules let nothing merge
+// it, whatever its tests say.
+const NeedsRuleChange = "These rules don't allow merging it. A person can change the rules."
+
 // ciStatePending is Facts.CIState while the checks are still running.
 const ciStatePending = "pending"
+
+// ciStateFailing is Facts.CIState when a check failed.
+const ciStateFailing = "failing"
 
 // waitsForTests reports whether nothing merges f under p only because its
 // tests are still running: they are pending, and with them passing the
 // rules would give another outcome than "nothing merges".
 func waitsForTests(p Policy, f Facts) bool {
-	if f.CIState != ciStatePending || f.CI == Passing {
+	return f.CIState == ciStatePending && passingWouldMerge(p, f)
+}
+
+// failsOnlyTests reports whether nothing merges f under p only because its
+// tests failed: with them passing the rules would give another outcome
+// than "nothing merges" (#849).
+func failsOnlyTests(p Policy, f Facts) bool {
+	return f.CIState == ciStateFailing && passingWouldMerge(p, f)
+}
+
+// passingWouldMerge reports whether, with f's tests passing, p would give
+// another outcome than "nothing merges". False when they already pass.
+func passingWouldMerge(p Policy, f Facts) bool {
+	if f.CI == Passing {
 		return false
 	}
 	f.CI, f.CIState = Passing, "passing"
@@ -773,19 +798,8 @@ func (p Policy) Decide(f Facts) Decision {
 	if d.Rule > 0 {
 		where = fmt.Sprintf("%s matches: %s", ruleLabel(d.Rule, d.Name), lower(p.Rules[d.Rule-1].When.Describe()))
 	}
-	setup := (f.Setup || f.NeedsPerson) && broken == "" && !atLeastAsStrict(d.Outcome, setupOutcome)
-	switch {
-	case setup && f.Setup:
-		// A setup change Mergepace opened is a person's to merge (#2993).
-		d.Rule, d.Name, d.Outcome = 0, "Setup change", setupOutcome
-		where = "Mergepace opened this pull request to change the setup, so a person approves and merges it, whatever the rules say for agents"
-	case setup:
-		// A task no person allowed reached the files that steer agents,
-		// Mergepace or CI (#4630).
-		d.Rule, d.Name, d.Outcome = 0, NeedsPersonLine, setupOutcome
-		where = f.needsPersonText()
-	}
-	if notAgent != "" && !setup {
+	setup, errFix := f.floors(&d, &where, broken)
+	if notAgent != "" && !setup && !errFix {
 		if d.Rule > 0 && d.Name == "" {
 			d.Name = "Rule 2"
 		}
@@ -834,10 +848,15 @@ func (p Policy) Decide(f Facts) Decision {
 			d.Needs = fmt.Sprintf("%s on GitHub (%d so far). An agent must not merge it.", approvalsText(need), f.Approvals)
 		}
 	default:
-		d.Needs = "These rules don't allow merging it. A person can change the rules."
-		if waitsForTests(p, f) {
-			// Only the wording: the outcome stays "nothing merges" (#3063).
+		// Only the wording: the outcome stays "nothing merges" (#3063,
+		// #849).
+		switch {
+		case waitsForTests(p, f):
 			d.Needs = NeedsTests
+		case failsOnlyTests(p, f):
+			d.Needs = NeedsFailedTests
+		default:
+			d.Needs = NeedsRuleChange
 		}
 	}
 	// merge.agent_checks (#154): an extra condition on every outcome that
@@ -882,6 +901,33 @@ func (p Policy) Decide(f Facts) Decision {
 	}
 	d.Why = where + ". " + what + ". " + verdict
 	return d
+}
+
+// floors puts in d what f needs whatever the rules say, when the rules
+// asked for less, and says why in where: a person approves a setup change
+// (#2993) or a task no person allowed that reached the files that steer
+// agents, Mergepace or CI (#4630), and a fix for an error in the team's
+// app needs an approval (ErrorFixLine). A rule with a pattern Mergepace
+// can't read (broken) already lets nothing merge. setup reports the first
+// two, errFix the last.
+func (f Facts) floors(d *Decision, where *string, broken string) (setup, errFix bool) {
+	if broken != "" {
+		return false, false
+	}
+	setup = (f.Setup || f.NeedsPerson) && !atLeastAsStrict(d.Outcome, setupOutcome)
+	switch {
+	case setup && f.Setup:
+		d.Rule, d.Name, d.Outcome = 0, "Setup change", setupOutcome
+		*where = "Mergepace opened this pull request to change the setup, so a person approves and merges it, whatever the rules say for agents"
+	case setup:
+		d.Rule, d.Name, d.Outcome = 0, NeedsPersonLine, setupOutcome
+		*where = f.needsPersonText()
+	case f.errorFix(*d):
+		d.Rule, d.Name, d.Outcome = 0, ErrorFixLine, errorFixOutcome
+		*where = f.errorFixText()
+		errFix = true
+	}
+	return setup, errFix
 }
 
 // riskyNotAgent says why rule i of p, which f matches, doesn't decide for

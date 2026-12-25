@@ -84,6 +84,10 @@ func TestReportMainRedFor(t *testing.T) {
 	if v.Rows[2].Lasted != "1 h" || v.Rows[0].Commit != "#60" || v.Rows[1].Held != "1" {
 		t.Errorf("rows = %+v", v.Rows)
 	}
+	cell := string(v.Table().Rows[0][0])
+	if !strings.Contains(cell, "<time datetime=\""+v.Rows[0].Started.UTC().Format(time.RFC3339)+"\">") || !strings.Contains(cell, " UTC</time>") {
+		t.Errorf("Started cell = %q, want a when time with a UTC fallback", cell)
+	}
 	if reportMainRedFor(eps, from.AddDate(0, 0, -30), from.AddDate(0, 0, -20), now) != nil {
 		t.Error("a period with no episode has a section")
 	}

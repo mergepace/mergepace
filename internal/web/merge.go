@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/checkmsg"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"slices"
 	"sort"
 	"strconv"
@@ -14,13 +12,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/checkmsg"
+	"github.com/mergepace/mergepace/internal/codehost"
+
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/match"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -434,35 +435,31 @@ func (s *Server) prFactsRead(ctx context.Context, repo string, number int, who *
 }
 
 // outsideTask is the task pull request pr is for, for outside_paths: found
-// as the usage numbers find it (U3, recordOutsidePaths), but only for an
-// agent's pull request (agent): a person's has no task Paths to be outside
-// of (#1026, planner's answer 1).
-func outsideTask(pr github.PullDetail, agent bool) string {
+// as the usage numbers find it (workTask), but only for an agent's pull
+// request (agent): a person's has no task Paths to be outside of (#1026,
+// planner's answer 1). When the claims that tell can't be read, it is the
+// branch and unread is true.
+func outsideTask(ctx context.Context, s *Server, repo string, pr github.PullDetail, agent bool) (task string, unread bool) {
 	if !agent {
-		return ""
+		return "", false
 	}
-	if refs := closingRefs(pr.Body); len(refs) > 0 {
-		return refs[0]
+	task, err := workTask(ctx, s, repo, pr.Head.Ref, pr.Body)
+	if err != nil && !errors.Is(err, errNoHistory) {
+		return pr.Head.Ref, true
 	}
-	if fixes := github.FixedTasks(pr.Body); len(fixes) > 0 {
-		return fixes[0]
-	}
-	if len(github.PartOf(pr.Body)) > 0 {
-		return pr.Head.Ref
-	}
-	return ""
+	return task, false
 }
 
 // outsideFacts are Facts.Task, Facts.Outside and Facts.OutsideUnread for
 // pull request pr with changed files: the files none of its task's Paths
 // covers (events.Covers, as the usage numbers count them), the Paths
 // counting the files its agents added to their claims (withAddedPaths).
-// When the Paths can't be read (taskPathsNow), unread is true and the
-// condition holds: fail closed.
+// When the task or its Paths can't be read (outsideTask, taskPathsNow),
+// unread is true and the condition holds: fail closed.
 func (s *Server) outsideFacts(ctx context.Context, repo string, pr github.PullDetail, agent bool, files []string) (task string, outside []string, unread bool) {
-	task = outsideTask(pr, agent)
-	if task == "" {
-		return "", nil, false
+	task, unread = outsideTask(ctx, s, repo, pr, agent)
+	if task == "" || unread {
+		return task, nil, unread
 	}
 	paths, ok := s.taskPathsNow(ctx, repo, task)
 	if !ok {
@@ -532,14 +529,14 @@ func (s *Server) withAddedPaths(ctx context.Context, repo, task string, paths []
 	return mergePaths(paths, added), true
 }
 
-// asksOpenedBy says whether some line of p sets opened_by.
-func asksOpenedBy(p mergerule.Policy) bool {
-	for _, r := range p.Rules {
-		if r.When.OpenedBy != "" {
-			return true
-		}
-	}
-	return false
+// claimedPull says whether pull request pr is an agent's by its claim: an
+// agent claimed its task through Mergepace, of any source, whatever its
+// branch is called and whoever's account opened it. Without the saved
+// claims the recent ones decide; any other read error counts as an agent's
+// (claimedTasks: fail closed). A fork's stays a person's: it can name any
+// claimed task, and an "agent" line may be the looser one.
+func claimedPull(ctx context.Context, s *Server, repo string, pr github.PullDetail) bool {
+	return !pr.Author().FromFork && s.claimedTasks(ctx, repo, append(prTasks(pr), route.ClosingRefs(pr.Body)...))
 }
 
 // prFactsWith is prFactsRead under cfg, the settings in force for repo
@@ -570,16 +567,15 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		f.Labels = append(f.Labels, l.Name)
 	}
 	policy := cfg.Merge
-	var p github.PullRequest
-	p.Number, p.Head.Ref, p.User.Login = number, pr.Head.Ref, pr.User.Login
+	p := pr.Author() // a fork's branch is never an agent's
+	p.Number = number
 	who.opener = pr.User.Login
-	p.Head.Repo, p.Base.Repo = pr.Head.Repo, pr.Base.Repo // a fork's branch is never an agent's
-	byBranch := replay.IsAgent(githubhost.ChangeOf(p), cfg)
+	byBranch := replay.IsAgent(p, cfg)
 	f.ByAgent = byBranch
 	// The server's minimum sees agents as the server's own agent
 	// detection does, added to the repository's (more is stricter).
 	floor, _, hasFloor := s.Config.Lock.MergeFloor(s.Config.Merge)
-	who.serverAgent = hasFloor && replay.IsAgent(githubhost.ChangeOf(p), s.Config)
+	who.serverAgent = hasFloor && replay.IsAgent(p, s.Config)
 	// A setup change Mergepace opened on a mergepace/ branch (#2993) is a
 	// person's to merge: at least 1 person approves it whatever the rules
 	// say (Facts.Setup), and it never counts as a listed agent's, so
@@ -597,15 +593,13 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	who.agentBy = func(d levels.Detection) bool {
 		c := cfg
 		c.Agents.BranchPrefixes, c.Agents.Authors = d.BranchPrefixes, d.Authors
-		return replay.IsAgent(githubhost.ChangeOf(p), c)
+		return replay.IsAgent(p, c)
 	}
-	asksBy := asksOpenedBy(policy) || hasFloor && asksOpenedBy(floor)
 	otherPerson := policy.Review.OtherPerson
 	agentAuthors := slices.Clone(cfg.Agents.Authors)
 	for _, set := range who.sets {
 		// Read for every set, so each can be decided with its own facts;
 		// what one set needs never counts less for another (stricter).
-		asksBy = asksBy || asksOpenedBy(set.Policy)
 		otherPerson = otherPerson || set.Policy.Review.OtherPerson
 		agentAuthors = append(agentAuthors, set.Agents.Authors...)
 	}
@@ -615,16 +609,13 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// the decision there (fail closed), and the rest are stopped.
 	reads := s.startFactReads(ctx, owner, name, number, &pr, who.peopleKept, agentAuthors, cfg.CI.TrustedStatuses)
 	defer reads.stop()
-	// Anyone can name a branch without an agent's prefix (#1674), so for
-	// "opened by" a pull request whose task an agent claimed through
-	// Mergepace is an agent's too: more agents is stricter. Read only when
-	// a line in force asks who opened it. Without the saved claims, the
-	// recent ones decide; any other read error counts as an agent's (fail
-	// closed). A fork's pull request stays a person's: it can name any
-	// claimed issue, and an "agent" line may be the looser one.
-	if !f.ByAgent && !p.FromFork() && asksBy {
-		claimed, err := s.taskClaimed(ctx, repo, who.tasks)
-		f.ByAgent = claimed || (err != nil && !errors.Is(err, errNoHistory))
+	// Anyone can name a branch without an agent's prefix (#1674), so a pull
+	// request whose task an agent claimed through Mergepace is an agent's
+	// too: more agents is stricter. Read whatever the lines in force ask:
+	// more than opened_by depends on it (outsideFacts, needsPersonFacts,
+	// and a preview of other rules).
+	if !f.ByAgent {
+		f.ByAgent = claimedPull(ctx, s, repo, pr)
 		who.claimedAgent = f.ByAgent
 	}
 	who.conflict, who.base, who.baseSHA = pr.Mergeable != nil && !*pr.Mergeable, pr.Base.Ref, pr.Base.SHA
@@ -649,6 +640,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// every decision (no host call), so a preview under other rules sees
 	// them too.
 	f.Task, f.Outside, f.OutsideUnread = s.outsideFacts(ctx, repo, pr, f.ByAgent, changes.Files)
+	marks, _ := s.TaskHooks.(apperrors.IssueMarks)
+	f.FromError, f.FromErrorUnread = apperrors.FixesError(ctx, marks, repo, slices.Concat(who.tasks, route.ClosingRefs(pr.Body), []string{f.Task}), s.Config.AppErrorsOffered(owner))
 	// A task no person allowed that reaches agent rules, .mergepace.yml or
 	// CI needs a person to merge (#4630; needsPersonFacts).
 	f.NeedsPerson, f.NeedsPersonFiles, who.noTask = s.needsPersonFacts(ctx, repo, cfg, f)
@@ -929,16 +922,16 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		need = max(need, set.Policy.MostReviewers())
 	}
 	var tally reviewerTally
-	trustedOK := map[string]github.Review{}   // trusted account → its latest review, while it approves this commit
-	trustedAsks := map[string]github.Review{} // trusted account → its latest review, while it asks for changes on this commit
-	latest := map[string]github.Review{}      // each person's latest review counts
-	others := map[string]github.Review{}      // the latest review of each account left out (the author, agents, bots)
+	trustedOK := map[string]codehost.Review{}   // trusted account → its latest review, while it approves this commit
+	trustedAsks := map[string]codehost.Review{} // trusted account → its latest review, while it asks for changes on this commit
+	latest := map[string]codehost.Review{}      // each person's latest review counts
+	others := map[string]codehost.Review{}      // the latest review of each account left out (the author, agents, bots)
 	for _, r := range reviews {
-		l := strings.ToLower(r.User.Login)
-		if r.State == "COMMENTED" || l == "" {
+		l := strings.ToLower(r.Login)
+		if r.Verdict == codehost.Comment || l == "" {
 			continue
 		}
-		if excluded[l] || builtByID(r.User.ID) || leftOutID(r.User.ID) {
+		if excluded[l] || builtByID(codehost.AccountNumber(r.AccountID)) || leftOutID(codehost.AccountNumber(r.AccountID)) {
 			// Left out of the rules, but the dispatcher may count it
 			// (changeRequest), so changesAskedKnown reads it. A builder
 			// found by the review's own author ID (#1991) is left out as
@@ -951,19 +944,19 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 			// A trusted reviewer account (often a bot): its approval of this
 			// commit counts as a reviewer agent's, not as a person's. A later
 			// review withdraws it.
-			if r.State == "APPROVED" && r.CommitID == pr.Head.SHA {
+			if r.Verdict == codehost.Approve && r.SHA == pr.Head.SHA {
 				trustedOK[l] = r
 			} else {
 				delete(trustedOK, l)
 			}
-			if r.State == "CHANGES_REQUESTED" && r.CommitID == pr.Head.SHA {
+			if r.Verdict == codehost.RequestChanges && r.SHA == pr.Head.SHA {
 				trustedAsks[l] = r
 			} else {
 				delete(trustedAsks, l)
 			}
 			continue
 		}
-		if !can(r.User.Login) {
+		if !can(r.Login) {
 			others[l] = r
 			continue
 		}
@@ -975,16 +968,16 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// outsider (#524) and the dispatcher looks every asker up
 	// (changeRequest), so changesAsked still looks them up, after
 	// everyone else (fail closed past the cap).
-	var lateAsks []github.Review
+	var lateAsks []codehost.Review
 	for l, r := range latest {
-		if outsider(r.AuthorAssociation) {
+		if r.Standing == codehost.StandingOutsider {
 			// No write access: never looked up for approvals, so outsiders
 			// can't use up the lookups (maxReviewerChecks) before real
 			// reviewers (#1651). Skipped here, after latest holds each
 			// login's newest review, so an older review can never stand in
 			// for a newer one.
 			delete(latest, l)
-			if r.State == "CHANGES_REQUESTED" && r.CommitID == pr.Head.SHA {
+			if r.Verdict == codehost.RequestChanges && r.SHA == pr.Head.SHA {
 				lateAsks = append(lateAsks, r)
 			}
 			continue
@@ -992,12 +985,12 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		people = append(people, l)
 	}
 	sort.Slice(lateAsks, func(i, j int) bool { // by login: the same order every time
-		return strings.ToLower(lateAsks[i].User.Login) < strings.ToLower(lateAsks[j].User.Login)
+		return strings.ToLower(lateAsks[i].Login) < strings.ToLower(lateAsks[j].Login)
 	})
 	// Likely writers first, then by login: the same order every time, in
 	// case the lookup cap is reached.
 	sort.Slice(people, func(i, j int) bool {
-		gi, gj := match.StandingOf(latest[people[i]].AuthorAssociation), match.StandingOf(latest[people[j]].AuthorAssociation)
+		gi, gj := latest[people[i]].Standing.Order(), latest[people[j]].Standing.Order()
 		if gi != gj {
 			return gi < gj
 		}
@@ -1005,19 +998,19 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	})
 	for _, l := range people {
 		r := latest[l]
-		if r.State != "APPROVED" || r.CommitID != pr.Head.SHA {
+		if r.Verdict != codehost.Approve || r.SHA != pr.Head.SHA {
 			continue
 		}
 		// GitHub keeps an approval after the base branch changes unless
 		// the branch's rules dismiss stale approvals, but it was about
 		// another diff (#1837): it ends, as approvals through Mergepace do.
-		ok, err := countsOnBase(r.SubmittedAt, func() (bool, error) { return writerOf(r.User.Login, r.User.ID) })
+		ok, err := countsOnBase(r.At, func() (bool, error) { return writerOf(r.Login, codehost.AccountNumber(r.AccountID)) })
 		if err != nil {
 			return f, time.Time{}, err
 		}
 		if ok {
 			f.Approvals++
-			tally.addAccountOf(r.User.Login, r.User.ID)
+			tally.addAccountOf(r.Login, codehost.AccountNumber(r.AccountID))
 		}
 	}
 	accounts := make([]string, 0, len(trustedOK))
@@ -1038,17 +1031,17 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		if tooMany && !strings.HasSuffix(l, "[bot]") {
 			continue
 		}
-		ok, _ := countsOnBase(r.SubmittedAt, func() (bool, error) { // as for people (#1837)
+		ok, _ := countsOnBase(r.At, func() (bool, error) { // as for people (#1837)
 			if strings.HasSuffix(l, "[bot]") {
 				return true, nil
 			}
-			ok, checked, err := lookup(ctx, r.User.Login)
-			return err == nil && checked && ok && !builtBy(r.User.Login, r.User.ID) && !leftOutID(accountIDs[l]), nil
+			ok, checked, err := lookup(ctx, r.Login)
+			return err == nil && checked && ok && !builtBy(r.Login, codehost.AccountNumber(r.AccountID)) && !leftOutID(accountIDs[l]), nil
 		})
 		if !ok {
 			continue
 		}
-		tally.addAccountOf(r.User.Login, r.User.ID)
+		tally.addAccountOf(r.Login, codehost.AccountNumber(r.AccountID))
 		who.trustedCounted = append(who.trustedCounted, l)
 	}
 	// The default branch, for approvals saved before bases were recorded:
@@ -1086,10 +1079,10 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	}
 	// The comments are read at most once: for approvals still missing (a
 	// read error then fails the decision), and for the stats.
-	var comments []github.Comment
+	var comments []codehost.Note
 	read := false
 	if tally.count() < need {
-		if comments, err = s.GitHub.PullComments(ctx, owner, name, number); err != nil {
+		if comments, err = s.GitHub.ChangeNotes(ctx, owner, name, number); err != nil {
 			return f, time.Time{}, err
 		}
 		read = true
@@ -1098,14 +1091,14 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	if tally.count() < need {
 		// Newest first, likely writers before the rest (#1651); outsiders
 		// have no write access, so they are skipped without a lookup.
-		var verdicts []github.Comment
+		var verdicts []codehost.Note
 		for i := len(comments) - 1; i >= 0; i-- {
-			if c := comments[i]; !outsider(c.AuthorAssociation) {
+			if c := comments[i]; c.Standing != codehost.StandingOutsider {
 				verdicts = append(verdicts, c)
 			}
 		}
 		sort.SliceStable(verdicts, func(i, j int) bool {
-			return match.StandingOf(verdicts[i].AuthorAssociation) < match.StandingOf(verdicts[j].AuthorAssociation)
+			return verdicts[i].Standing.Order() < verdicts[j].Standing.Order()
 		})
 		for _, c := range verdicts {
 			if tally.count() >= need {
@@ -1116,18 +1109,18 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 			// already counted (as an account or through its sessions) adds
 			// nothing. A verdict written before the base branch changed
 			// (or when that can't be told) was about another diff (#1631).
-			if tally.hasOf(c.User.Login, c.User.ID) || !c.UpdatedAt.Equal(c.CreatedAt) || !hasLine(c.Body, want) {
+			if tally.hasOf(c.Login, codehost.AccountNumber(c.AccountID)) || !c.Unedited || !hasLine(c.Body, want) {
 				continue
 			}
-			if !can(c.User.Login) {
+			if !can(c.Login) {
 				continue
 			}
-			ok, err := countsOnBase(c.CreatedAt, func() (bool, error) { return writerOf(c.User.Login, c.User.ID) })
+			ok, err := countsOnBase(c.At, func() (bool, error) { return writerOf(c.Login, codehost.AccountNumber(c.AccountID)) })
 			if err != nil {
 				return f, time.Time{}, err
 			}
 			if ok {
-				tally.addAccountOf(c.User.Login, c.User.ID)
+				tally.addAccountOf(c.Login, codehost.AccountNumber(c.AccountID))
 			}
 		}
 	}
@@ -1149,30 +1142,30 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		return ok, checked
 	}
 	commentsOK := read
-	asks := make([]github.Review, 0, len(trustedAsks))
+	asks := make([]codehost.Review, 0, len(trustedAsks))
 	for _, r := range trustedAsks {
 		asks = append(asks, r)
 	}
 	sort.Slice(asks, func(i, j int) bool { // as people: by lowercased login
-		return strings.ToLower(asks[i].User.Login) < strings.ToLower(asks[j].User.Login)
+		return strings.ToLower(asks[i].Login) < strings.ToLower(asks[j].Login)
 	})
 	// As for approvals, a trusted account that isn't a bot asks only while
 	// it has write access (#1652).
 	kept := asks[:0]
 	for _, r := range asks {
-		if strings.HasSuffix(strings.ToLower(r.User.Login), "[bot]") {
+		if strings.HasSuffix(strings.ToLower(r.Login), "[bot]") {
 			kept = append(kept, r)
-		} else if ok, checked := statsWriter(r.User.Login); ok && checked {
+		} else if ok, checked := statsWriter(r.Login); ok && checked {
 			kept = append(kept, r)
 		}
 	}
 	asks = kept
 	var askedAt time.Time
-	f.ChangesAsked, askedAt = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]github.Comment, bool) {
+	f.ChangesAsked, askedAt = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
 			var rerr error
-			comments, rerr = s.GitHub.PullComments(sctx, owner, name, number)
+			comments, rerr = s.GitHub.ChangeNotes(sctx, owner, name, number)
 			commentsOK = rerr == nil // for the stats only: no answer, not an error
 		}
 		return comments, commentsOK
@@ -1208,12 +1201,12 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 // the rules leave out, and the cost is bounded: such a reading only keeps
 // the dispatcher's hold until the dispatcher reads the head again (at
 // most dispatchSeenFor), and that reading decides.
-func changesAskedKnown(ok bool, comments []github.Comment, others map[string]github.Review, head string) bool {
+func changesAskedKnown(ok bool, comments []codehost.Note, others map[string]codehost.Review, head string) bool {
 	if !ok || len(comments) >= commentsMax {
 		return false
 	}
 	for _, r := range others {
-		if r.State == "CHANGES_REQUESTED" && r.CommitID == head {
+		if r.Verdict == codehost.RequestChanges && r.SHA == head {
 			return false
 		}
 	}
@@ -1239,19 +1232,19 @@ const (
 // the comment was written counts as this one. The event carries the time it
 // is recorded, so the Activity list stays in order. Never the comment's
 // text. It is for the events and stats only: it decides nothing.
-func (s *Server) noteReviewComment(repo string, pr int, head string, c github.Comment, verdict string) {
-	if c.User.Login == "" || c.CreatedAt.IsZero() {
+func (s *Server) noteReviewComment(repo string, pr int, head string, note codehost.Note, verdict string) {
+	if note.Login == "" || note.At.IsZero() {
 		return
 	}
-	e := events.Event{Repo: repo, Kind: events.Review, PR: pr, Agent: c.User.Login,
+	e := events.Event{Repo: repo, Kind: events.Review, PR: pr, Agent: note.Login,
 		Detail: verdict + " " + head12(head)}
 	kind := "review-comment" // the key a request for changes has always had
 	if verdict != verdictChangesAsked {
 		kind = "review-comment-" + verdict
 	}
-	key := fmt.Sprintf("%s %d %s %s %s", kind, pr, head, strings.ToLower(c.User.Login),
-		c.CreatedAt.UTC().Format(time.RFC3339Nano))
-	s.Events.AddOnce(e, key, c.CreatedAt)
+	key := fmt.Sprintf("%s %d %s %s %s", kind, pr, head, strings.ToLower(note.Login),
+		note.At.UTC().Format(time.RFC3339Nano))
+	s.Events.AddOnce(e, key, note.At)
 }
 
 // askingComments are the unedited comments asking for changes on head
@@ -1275,7 +1268,7 @@ func (s *Server) noteReviewComment(repo string, pr int, head string, c github.Co
 // lookup that fails or is past the cap isn't asked again for each, so that
 // person's older asking comments aren't recorded either (events and stats
 // only: holds are the dispatcher's).
-func askingComments(comments []github.Comment, head string, own map[string]bool, writer func(string) (ok, checked bool)) []github.Comment {
+func askingComments(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) []codehost.Note {
 	asking, _ := verdictComments(comments, head, own, writer)
 	return asking
 }
@@ -2005,7 +1998,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.risky, ans.alerts = policy.Risky(f), f.Alerts != 0
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask = f.Draft, who.listed, who.tasks, who.closes, who.noTask
 		ans.changesAsked, ans.changesAskedAt, ans.changesKnown = f.ChangesAsked, askedAt, who.changesKnown
-		ans.conflict, ans.base, ans.baseSHA = who.conflict, who.base, who.baseSHA
+		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {
 			// An approval carried over (#5062): the decision and the
@@ -2265,6 +2258,18 @@ const requiredUnreadWhy = "Mergepace can't read which checks the base branch req
 // requiredLimitedWhy is requiredUnreadWhy when GitHub's rate limit refused
 // the read (#2101): nothing is wrong with the App's permissions.
 const requiredLimitedWhy = "Mergepace can't read which checks the base branch requires just now: GitHub's rate limit refused the read. Try again in a few minutes."
+
+// noteConflict keeps the base branch the code host compared the head with
+// and whether they conflict. While such a head waits for tests, neither
+// waiting nor other rules get it merged (GitHub starts no pull request tests
+// on it): what it needs says what does.
+func (a *mergeAnswer) noteConflict(who *prWho, f mergerule.Facts) {
+	a.conflict, a.base, a.baseSHA = who.conflict, who.base, who.baseSHA
+	if a.conflict && a.WaitsForCI && !f.Draft && (f.CIState == github.ChecksNone || f.CIState == github.ChecksPending) {
+		base := baseName(a.base)
+		a.Needs = fmt.Sprintf("It conflicts with %s: merge %s into its branch, fix the conflict and push. Tests may not start on it until then.", base, base)
+	}
+}
 
 // requiredWhy is what a refused decision adds when the checks the base
 // branch requires couldn't be read: requiredLimitedWhy, requiredUnreadWhy,

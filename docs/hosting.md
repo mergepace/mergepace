@@ -1,4 +1,27 @@
-# Hosting Mergepace on Google Cloud Run
+# Hosting Mergepace
+
+Two ways: start a [release](releases.md) on any machine with Docker, to try it
+or to run it for yourself, or put it online for a team on Google Cloud Run.
+
+## Start from a release
+
+```sh
+docker run -p 8080:8080 -e MERGEPACE_UI_TOKEN=<a password you pick> -e GITHUB_TOKEN=<a token that can read your repositories> ghcr.io/mergepace/mergepace:latest
+```
+
+Open http://localhost:8080 and sign in with the password. This is the simple
+setup, to look around: one password for everyone, and a restart forgets claims,
+approvals and history. To have Mergepace hand out work and start agents, and
+keep what it saves, add `-e DATABASE_URL=<a PostgreSQL address>` and
+`-e MERGEPACE_TOKEN_KEY=<the output of openssl rand -hex 32>`. For people to
+sign in with GitHub, and for merges, connect it as your own
+[GitHub App](github-app.md). Put it behind `https` before others use it: the
+password and the keys travel with each request.
+
+To stay on one version, use its number in place of `latest`, such as
+`:v0.1.1`. Updating: [Releases](releases.md#update).
+
+## On Google Cloud Run
 
 This puts Mergepace online at your own domain (for example
 `https://mergepace.example.com`), on Google Cloud Run with a Cloud SQL
@@ -22,20 +45,11 @@ Google Cloud ones in Cloud Shell.
 
 ---
 
-## 1. Get the code and tag the first version
+## 1. Get the code
 
 ```sh
 git clone https://github.com/mergepace/mergepace
 cd mergepace
-```
-
-The CI guide pins `@v0.1.0`, so that tag must exist. If git asks who you
-are, run `git config --global user.name "Your Name"` and
-`git config --global user.email you@example.com` first.
-
-```sh
-git tag -a v0.1.0 -m "v0.1.0" 958e964dc714e1c80a859949bccb31fd291afb67
-git push origin v0.1.0
 ```
 
 ## 2. Pick the address
@@ -321,8 +335,16 @@ public address every 30 seconds; three failures in a row move the traffic
 back to the version that ran before, and the comment on the pull request
 says so. A failed deploy or smoke check leaves the previous version
 running. While the new version is tried, old and new both run for a few
-minutes, as in any Cloud Run deploy. The first deploy of a new service
-gets the traffic at once (there's nothing to move back to).
+minutes, as in any Cloud Run deploy. The step that moves the traffic also
+removes the tag `next`, and a version that fails before it gets the traffic
+loses the tag at the end of the run: Cloud Run keeps a tagged version's
+minimum copy running even with no traffic, so a tag left behind keeps a
+spare copy running, costing money and holding database connections. The
+first deploy of a new service gets the traffic at once (there's nothing to
+move back to).
+A deploy from before this change may have left a spare copy running. Stop
+it by removing the tag:
+`gcloud run services update-traffic SERVICE --region REGION --remove-tags next`.
 It runs on GitHub's `ubuntu-latest`; to use another runner, set the repository
 variable `DEPLOY_RUNS_ON` to its label in JSON, with the quotes (for example
 `"ubicloud-standard-2"`).
@@ -551,7 +573,7 @@ line, and the first one that fails says what to do. See
 Some features turn on only when a setting or a part of the database is there. When one is off, Mergepace says so instead of staying quiet:
 
 - when the server starts, it writes one warning to its log for each feature that is off, with why;
-- the server admin page (`/admin`) shows "Off on this server" with the same lines.
+- the server admin page (`/admin/workspaces`) shows "Off on this server" with the same lines.
 
 | Feature | It needs |
 |---|---|
@@ -627,7 +649,10 @@ database from step 4b: the copies share their claims through it):
    to the service and use the socket form,
    `host=/cloudsql/PROJECT:REGION:INSTANCE user=... password=... dbname=...`.
    Each copy keeps up to `MERGEPACE_DB_MAX_CONNS` connections (default 4);
-   keep copies × this below the database's limit.
+   keep copies × this below the database's limit. A copy also opens a few
+   connections besides that pool (the listener and the locks), and a deploy
+   runs the old and the new version together for a while, so leave room for
+   both.
 4. Set `MERGEPACE_PUBLIC_URL` to the service's URL, and point the GitHub
    webhook at `<service URL>/webhooks/github`.
 5. Set `MERGEPACE_CLIENT_IP_HEADER` to `X-Forwarded-For`, so each visitor
@@ -888,8 +913,40 @@ start, Mergepace logs the listed hosts (kind and host name only).
 
 Mergepace says what to fix, with the line number, when an entry has an
 unknown kind, an address that isn't https, a host listed twice or a secret
-in the file. Listing a host here only lets it be connected later; nothing
-uses a second host yet.
+in the file.
+
+A listed `gitlab` host adds "Sign in with GitLab" to the Sign in page, once its
+secret is set and Mergepace has a database. Register an application on that
+GitLab server (User settings › Applications) with the scopes `read_api` and
+`api`, and these two redirect URIs, one on each line, with your own address
+and the host's name:
+
+```
+https://mergepace.example.com/auth/host/gitlab.com/callback
+https://mergepace.example.com/auth/host/gitlab.com/connected
+```
+
+Its Application ID is `app_id`. Signing in asks for `read_api` only, and says
+who somebody is. Someone who is Maintainer or Owner of a group can then connect
+it at `/connect/host/gitlab.com`: they pick its repositories, and GitLab asks
+them for `api`. The first group of a top-level group needs an Owner of it.
+Mergepace adds a webhook to each of them, so GitLab must be able to reach
+`https://mergepace.example.com/webhooks/host/gitlab.com`. It can't hand out work
+on GitLab yet.
+
+## Going back to an older version
+
+The database only moves forward: a version adds its changes at its first
+start, and nothing takes them out again. An older version that doesn't know
+them may fail, or save data the newer one can't read.
+
+- **By hand:** go back only to a version whose release came after the last
+  one with a line **Upgrade notes**, or restore the database from before the
+  update too ([Backups and restoring](#backups-and-restoring)).
+- **With the deploy workflow:** it refuses to deploy a commit that lacks a
+  database migration the running version has, for example after a merge that
+  added one was undone. It names the files. Put them back on `main` (keep the
+  file and undo only the code), and the next deploy goes through.
 
 ## Upgrade notes
 
@@ -1335,9 +1392,42 @@ never treats an unknown as "nothing waits" or "all clear".
   key still open there. `true`, `yes` and `1` turn it on, `false`
   and `0` (or leaving it out) turn it off; any other value stops the
   server with a message saying what to set.
-- **Organizations on this server (`/admin`).** Whoever runs the server (the
-  same people who see server settings, above) can open `/admin` (the
-  **Organizations** link at the top of every page, the guide and the
+- **Cases (`/admin`).** Whoever runs the server opens `/admin` from the
+  **Operator** link at the top of every page, which shows how many cases are
+  open. It lists the open cases, the oldest first, one sentence and one
+  button each; **Look at it** opens one case with what Mergepace knows, and
+  **Close the case** asks why (Fixed, Not a problem, They'll handle it) and
+  writes a line in the log (`/admin/log`, newest first). A repository is
+  never named there: it reads "Repository 2", numbered by when the
+  workspace added it. Anyone else gets "not found". A case about a
+  workspace links to that workspace's page (below).
+- **One workspace (`/admin/workspace/{name}`).** The name is the owner's,
+  in lower case. Open it from the list of workspaces or from one of its
+  cases. Its head says in one sentence that it is running, or what is stuck
+  and for how long. Below: **Stuck work** (where, what waits and for how
+  long, from its open cases), **Plan and limits** (its use of each limit
+  against what this server allows), **Cases before**, **What we did here**
+  (the log lines about it) and **Remove**. It shows saved data only and
+  never asks GitHub. A repository reads "Repository 2", with the same
+  number as in its cases; no repository name, task title, pull request
+  title or report text is on it. A part that can't be read says so and the
+  others still show. Anyone who doesn't run the server, and anyone asking
+  for a workspace that doesn't exist, gets "not found".
+- **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
+  workspace's page, and on its case, shows its safe fix, or "None, a person
+  there decides". Where the repository chose "Fix what's safe" the button
+  names the fix, such as **Hand out again**, and Mergepace does it the next
+  time it looks at that repository, after checking again that it still
+  applies. Elsewhere it reads **Suggest it**, and the fix goes to the
+  workspace's admins to apply with one press. A press asks first, needs a
+  reason, and writes a line in the log; the workspace sees what was done
+  and the reason. The row then says how it goes (asked, done, or refused
+  and why) and updates by itself. Only a person signed in on the page can
+  press: never an access key, the API or an agent, and not on a server
+  without sign-in.
+- **Organizations on this server (`/admin/workspaces`).** Whoever runs the server (the
+  same people who see server settings, above) can open `/admin/workspaces` (the
+  **Workspaces** tab of the Operator pages, the guide and the
   privacy and terms pages included, when the server has a database): one list of
   the organizations using this server, 100 a page, with their repositories
   (0 when all of them stopped using Mergepace but their data is still
@@ -1345,19 +1435,21 @@ never treats an unknown as "nothing waits" or "all clear".
   agents with a claim now (agents holding files for a task; a run Mergepace
   started counts once it claims one), when each was added and any limit it is near (see
   **Limits per organization** below), and how many new
-  organizations started today against the daily cap. **Remove** asks first,
+  organizations started today against the daily cap. Each name links to
+  the workspace's page, and **Search by name** finds the ones whose name
+  holds the words you type. **Remove** is on the workspace's page: it asks first,
   lists what goes (on a server not connected to GitHub, it also says the
   organization's projects and its repositories' settings stay, since the
   server can't tell which are the organization's, unless an earlier
   deletion of the organization saved its GitHub server: then they go
   too), then deletes the organization's data in small batches,
-  secrets first; its row says **Removing…** until it is done (with how
+  secrets first; its row in the list says **Removing…** until it is done (with how
   far it got, such as "3 of 9", once Mergepace has counted what goes).
   When the removal started without knowing the organization's GitHub
   server, everything else is deleted but its projects and its
   repositories' settings stay, and the page says so. If this server is
-  connected to GitHub, that note and the row offer **Remove** again: press
-  it to remove them too. If it isn't, they stay until it is; then press **Remove**
+  connected to GitHub, that note links to the workspace's page, which
+  offers **Remove** again: press it to remove them too. If it isn't, they stay until it is; then press **Remove**
   again. Reload the
   page to see how far it got (a removal that
   stopped partway, for example when the server restarted, goes on when you
@@ -1551,8 +1643,9 @@ never treats an unknown as "nothing waits" or "all clear".
   and mean to share it, also set `MERGEPACE_ALLOW_SHARED_TOKEN=1`; even
   then it can't approve pull requests, and listing claims through it needs
   `?repo=owner/name`.
-- **CI step:** the `@v0.1.0` pin in [ci.md](ci.md) works once the
-  repository is public (or with `GOPRIVATE` and a token in CI).
+- **CI step:** the `@v0.1.0` pin in [ci.md](ci.md) is a
+  [release](releases.md) of this repository. A private copy needs its own tag,
+  and `GOPRIVATE` and a token in CI.
 - **Turning it off:** `gcloud run services delete mergepace --region us-central1`
   stops the service's billing; delete the Cloud SQL instance
   (`gcloud sql instances delete mergepace-db`) for the database's, or the

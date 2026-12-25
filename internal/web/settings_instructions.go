@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/lease"
@@ -122,12 +123,51 @@ func (s *Server) instructions(repo string, res route.Result) string {
 	if err != nil { // replaced: the defaults, for the router's claim too
 		note = replacedNote(err)
 	}
-	renew := quietRenewText(claimMinutes(*res.Lease, st.ClaimMinutes), s.quietMinutes(repo))
+	renew := finishText(s, repo, st, *res.Task) + quietRenewText(claimMinutes(*res.Lease, st.ClaimMinutes), s.quietMinutes(repo))
 	branch, typ := s.taskBranch(ctx, repo, res, s.namingAt(ctx, repo, rid))
+	var text string
 	if res.Own != nil {
-		return note + st.InstructionsForOwnPullBranch(res.Task.Ref, res.Own.Number, res.Own.Branch, branch, typ) + " " + renew
+		text = st.InstructionsForOwnPullBranch(res.Task.Ref, res.Own.Number, res.Own.Branch, branch, typ)
+	} else {
+		text = st.InstructionsForBranch(res.Task.Ref, branch, typ)
 	}
-	return note + st.InstructionsForBranch(res.Task.Ref, branch, typ) + " " + renew
+	if st.Instructions == "" && len(res.Lease.Paths) == 0 && len(res.Task.Paths) == 0 {
+		text = noFilesText(text)
+	}
+	return note + text + " " + renew
+}
+
+// noFilesSentence is said in place of "touching only the files you were
+// given" to a task that was given none.
+const noFilesSentence = "The task names no files: change only what it needs, and list them in the pull request."
+
+// noFilesText is the default instructions text for a task with no files:
+// the clause that sends the agent to files it was never given is replaced
+// by noFilesSentence. A repository's own instructions don't pass through
+// here.
+func noFilesText(text string) string {
+	return strings.ReplaceAll(text, ", touching only the files you were given.", ". "+noFilesSentence)
+}
+
+// finishText asks for the words that end task t when its pull request
+// merges (route.ClosingRefs), where the default text has none: a task on a
+// list that isn't an issue ("LIN-482", "mp-7f3c1a"). Its branch says whose
+// pull request it is, but only these words mark it done where it came from.
+// "" for work an agent named itself (on no list), and when the repository
+// has its own text.
+func finishText(s *Server, repo string, st settings.Settings, t route.Task) string {
+	if st.Instructions != "" || settings.IsIssue(t.Ref) || strings.Contains(t.Ref, ":") {
+		return ""
+	}
+	if t.SourceName == "" { // claimed by its name: the answer has only that
+		if s.Router == nil {
+			return ""
+		}
+		if _, listed := s.Router.TaskPaths(repo, t.Ref); !listed {
+			return ""
+		}
+	}
+	return "Write \"Fixes " + t.Ref + "\" in the pull request's description: when it merges, Mergepace marks the task done. "
 }
 
 // suggestedBranch is the branch an agent given res's task is told to use

@@ -186,8 +186,11 @@ type reportBody struct {
 	// is due): "load" on the page, so opening it starts one when the read
 	// shown is over refreshAge old, then "every 15s" while that runs.
 	Again string
-	Cells []dayCell
-	Hot   []hotRow
+	// NewerSoon: the report shown is too old to download while a newer one
+	// is being read (downloadWaits).
+	NewerSoon bool
+	Cells     []dayCell
+	Hot       []hotRow
 	// Window names the period's days ("7–13 Nov") for the tiles counted
 	// from the stored numbers; RepWindow names the days of the read from
 	// GitHub (its own From and To, #3266) for the tiles counted from it.
@@ -239,7 +242,7 @@ func skipOf(r *http.Request) int {
 // numbers are read and so are the changed files, as report.json waits
 // for. Until then the button is off and says "Not ready yet" (#3062).
 func (b *reportBody) Downloadable() bool {
-	return b != nil && b.State == "ready" && b.Rep != nil && !b.Rep.FilesPending
+	return b != nil && b.State == "ready" && b.Rep != nil && !b.Rep.FilesPending && !b.NewerSoon
 }
 
 // activityView is "Everything that happened": the filter group, the list
@@ -368,6 +371,7 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 			b.Again = "every 15s"
 		}
 		b.Poll = c.Report.FilesPending
+		b.NewerSoon = downloadWaits(s, repo, days, c)
 		b.Cells = dayCells(c.Report, s.storedRedDays(ctx, repo, c.Report))
 		for _, h := range c.Report.HotFiles {
 			b.Hot = append(b.Hot, hotRow{Path: h.Path, AtOnce: h.MaxOverlap + 1})
@@ -385,14 +389,27 @@ func (s *Server) reportBodyFor(ctx context.Context, repo string, days int, show 
 	return b
 }
 
+// downloadMaxAge is how old the stored report may be to be downloaded while
+// a newer read runs. After a quiet time the last one can be days old: the
+// page may show it with its age, a file can't say so.
+const downloadMaxAge = 24 * time.Hour
+
+// downloadWaits reports whether shown, the stored report of repo over days,
+// is too old to download now because a newer one is being read. When that
+// read ends without a report, the old one is offered again.
+func downloadWaits(s *Server, repo string, days int, shown job) bool {
+	to := shown.Report.To
+	return !to.IsZero() && s.Now().Sub(to) > downloadMaxAge && newerReadRuns(s, repo, days, shown.Started)
+}
+
 // newerReadRuns says whether a read of repo over days started after shown
-// still runs.
+// still runs, its changed files included.
 func newerReadRuns(s *Server, repo string, days int, shown time.Time) bool {
 	rid := s.reportRepoID(repo)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, j := range s.jobs {
-		if sameRepoRead(j, repo, rid) && j.Days == days && !j.Done && j.Started.After(shown) {
+		if sameRepoRead(j, repo, rid) && j.Days == days && j.Started.After(shown) && (!j.Done || j.Report != nil && j.Report.FilesPending) {
 			return true
 		}
 	}
@@ -601,12 +618,18 @@ type reportStatsView struct {
 	// SelfHealed is "Mergepace fixed by itself" (#3952), nil when the
 	// counts can't be read.
 	SelfHealed *reportSelfHealed
+	// FirstCheck is how many new tasks passed the task check on the first
+	// try (stats.FirstCheckLine); "" when none has a saved result.
+	FirstCheck string
 
 	// Flaky tests of the last 7 days: Flaky is nil when there were none.
 	Flaky *reportFlaky
 	// RedTime is "Main red time" (saved events), nil when main wasn't red
 	// in the period.
 	RedTime *reportMainRed
+	// AppErrors is "Errors from your app" (#575), nil when no error was
+	// fixed, came back or waited in the period.
+	AppErrors *reportAppErrors
 	// Quarantine is the quarantined tests and how often each failed in
 	// the period (#4002): nil when none is quarantined.
 	Quarantine *reportQuarantine

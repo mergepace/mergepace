@@ -91,7 +91,11 @@ func (d liveData) FirstNeed() *needLine {
 	switch {
 	case len(d.Seen.Waiting) > 0:
 		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
-	case d.Recovery != nil:
+	case d.Recovery != nil && d.Recovery.NoCheck && len(d.Recovery.Apart) > 0:
+		// Its buttons post, so the banner goes to the item; the
+		// operator's reason stays in the item.
+		return &needLine{Text: "Mergepace's team suggests a fix", Action: "See it", Href: "#waiting"}
+	case d.Recovery != nil && !d.Recovery.NoCheck:
 		// Its button may post, so the banner goes to the item. Fixed words:
 		// the helper's cause stays in the item, quoted and labelled.
 		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
@@ -116,8 +120,9 @@ func (d liveData) FirstNeed() *needLine {
 			return &needLine{Text: strings.TrimSpace(d.Held[0].Ref + " isn't handed out yet"), Action: "See it", Href: "#waiting"}
 		}
 		return &needLine{Text: d.HeldTitle(), Action: "See it", Href: "#waiting"}
-	case d.TurnOn != "":
-		return &needLine{Text: "Watching only: agents get no tasks", Action: "Turn on", Href: d.TurnOn}
+	case d.TurnOn != nil:
+		// Its button posts, so the banner goes to the item.
+		return &needLine{Text: "Watching only: agents get no tasks", Action: "See it", Href: "#waiting"}
 	case d.RunsAs != nil:
 		// The item's button posts (#3786), so the banner goes to it.
 		return &needLine{Text: d.RunsAs.Text, Action: "See it", Href: "#waiting"}
@@ -298,8 +303,11 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		r.Details = []string{l.PageFix()}
 	default:
 		r.Title = needKindTitles[l.Kind]
-		if r.Title == "" {
+		switch {
+		case r.Title == "":
 			r.Title = "Needs a look"
+		case l.Kind == stuck.StartBlocked && len(l.Refs) > 0:
+			r.Title = "No reviewer can start" // it stands for pull requests that wait for one
 		}
 		if strings.HasPrefix(l.Ref, "#") || strings.HasPrefix(l.Ref, "PR #") {
 			r.Title += " " + strings.TrimPrefix(l.Ref, "PR ")
@@ -315,9 +323,10 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 			fix = l.PageFix()
 		}
 		r.Details = []string{l.Why, fix}
-		if l.Kind == stuck.ApprovedNotMerged && len(l.Refs) > 1 {
-			// Several pull requests behind one holder: one row, the list
-			// folded under it (#5808). A single one stays as it is.
+		if l.Kind == stuck.ApprovedNotMerged && len(l.Refs) > 1 || l.Kind == stuck.StartBlocked && len(l.Refs) > 0 {
+			// Several pull requests behind one holder, or behind a reviewer
+			// that can't start: one row, the list folded under it (#5808). A
+			// single one behind a holder stays as it is.
 			r.Fold = groupedRefsFold(l)
 		}
 	}
@@ -345,6 +354,9 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		id := "copy-stuck-" + strconv.Itoa(i)
 		r.Fold = &uiFold{Summary: "Task to copy", Extra: template.HTML(`<textarea readonly rows="3" id="` + id + `" aria-label="Task to copy">` + template.HTMLEscapeString(l.Copy) + `</textarea>`)}
 		r.Action = &uiAction{Label: "Copy", Copy: id}
+	case l.Fix == stuck.NoReviewerFix:
+		r.Action = needLink("Add an agent", repo+"/agents?add#add")
+		r.Also = []*uiAction{needLink("Open the Rules page", repo+"/rules")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.
@@ -371,6 +383,9 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
+	case p.YouMerge:
+		r.Line, r.Details = "Ready to merge. People merge here.", []string{"Tests pass and the merge rules allow it."}
+		r.Action = &uiAction{Label: "Merge on GitHub ↗", Href: p.Link}
 	case p.AllowTask != "":
 		r.Line = "It changes agent rules or CI: allow it or close it."
 		r.Details = append(r.Details, "Allow "+p.AllowTask+" for the files it changes, and the merge rules decide it as usual. If it shouldn't change them, close it on GitHub.")
@@ -398,7 +413,11 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 		r.Also = []*uiAction{needLink("Change the rule", repoPath(d.Repo)+"/rules")}
 	default:
 		r.Line = p.Needs
-		r.Details = append(r.Details, "After "+d.People(p.People)+" approve, the agent merges it on its next run, or you can merge it on GitHub.")
+		then := " approve, the agent merges it on its next run, or you can merge it on GitHub."
+		if p.PeopleMerge {
+			then = " approve, you can merge it on GitHub."
+		}
+		r.Details = append(r.Details, "After "+d.People(p.People)+then)
 		r.Action = &uiAction{Label: "Approve on GitHub ↗", Href: p.Link}
 	}
 	return r
@@ -437,7 +456,12 @@ func (d liveData) NeedRows() []uiRow {
 			Pill: &uiPill{Text: "New agent", Tone: toneWarn}, Action: needLink("See agents", d.Seen.OpenLink())})
 	}
 	if n := d.Recovery; n != nil {
-		add(d.recoveryRow(*n))
+		if !n.NoCheck {
+			add(d.recoveryRow(*n))
+		}
+		for _, f := range n.Apart {
+			add(d.teamFixRow(f, n.TeamAdmin))
+		}
 	}
 	if n := d.TokenReport; n != nil {
 		if len(n.List) > 0 {
@@ -504,11 +528,15 @@ func (d liveData) NeedRows() []uiRow {
 			add(r)
 		}
 	}
-	for _, r := range d.Findings.rows() {
+	for _, r := range d.Findings.rows(d.Over.conflicts()) {
 		add(r)
 	}
-	if d.TurnOn != "" {
-		add(uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: needLink("Turn on", d.TurnOn)})
+	if n := d.TurnOn; n != nil {
+		r := uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: d.needPost("Turn on", "/mode", "mode", n.Mode)}
+		if n.Mode == "" {
+			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Rules", repo+"/rules#mode")
+		}
+		add(r)
 	}
 	if n := d.RunsAs; n != nil {
 		add(uiRow{Title: "Reviewer approvals now count", Line: "A reviewer now runs as an account.", Pill: &uiPill{Text: "Looser", Tone: toneWarn},
@@ -579,7 +607,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:
-		add(uiRow{Title: n.Text, Line: "Mergepace can't go on until it is done.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
+		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
 	case d.SetupReq() > 0:
 		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", repo+"/setup")})
 	}

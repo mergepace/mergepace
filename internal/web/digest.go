@@ -30,7 +30,6 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
@@ -184,19 +183,7 @@ func digestSchedule(conn *store.Connection) digest.Schedule {
 // digestConnection is repo's digest webhook connection, if any; err when
 // it can't be read.
 func (s *Server) digestConnection(ctx context.Context, repo string) (*store.Connection, error) {
-	db := s.connectionStore()
-	if db == nil {
-		return nil, nil
-	}
-	ref, ok := s.repoRef(ctx, repo)
-	if !ok {
-		return nil, errors.New(errRepoIDNow)
-	}
-	conn, found, err := db.LevelConnection(ctx, string(levels.Repo), repoLevelID(ref.Name, ref.Host, ref.ID), digest.Name)
-	if err != nil || !found {
-		return nil, err
-	}
-	return &conn, nil
+	return repoConnection(s, ctx, repo, digest.Name)
 }
 
 // mergedSince is repo's pull requests merged since since and before
@@ -206,7 +193,7 @@ func (s *Server) mergedSince(ctx context.Context, repo string, since, until time
 	if s.Router == nil {
 		return nil, false
 	}
-	src, isTeam := s.Router.Src.(route.TeamSource)
+	src, isTeam := s.Router.SrcOf(repo).(route.TeamSource)
 	if !isTeam {
 		return nil, false
 	}
@@ -988,11 +975,11 @@ func (s *Server) improvements(ctx context.Context, repo string, since, until tim
 	if s.Router == nil {
 		return nil, false, true
 	}
-	lister, isLister := s.Router.Src.(ideaIssues)
-	commenter, isCommenter := s.Router.Src.(interface {
+	lister, isLister := s.Router.SrcOf(repo).(ideaIssues)
+	commenter, isCommenter := s.Router.SrcOf(repo).(interface {
 		IssueComments(ctx context.Context, owner, name string, number int) ([]github.Comment, error)
 	})
-	trust, isTrust := s.Router.Src.(route.IssueTrust)
+	trust, isTrust := s.Router.SrcOf(repo).(route.IssueTrust)
 	if !isLister || !isCommenter || !isTrust {
 		return nil, false, true
 	}

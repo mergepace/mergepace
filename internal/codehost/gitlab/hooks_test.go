@@ -72,6 +72,8 @@ func newHookFake(t *testing.T, hooks []any, status int) *hookFake {
 			r.Method == http.MethodPut && strings.HasPrefix(p, "/projects/101/hooks/"):
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": 9})
+		case r.Method == http.MethodDelete && p == "/projects/101/hooks/3":
+			w.WriteHeader(http.StatusNoContent)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -99,6 +101,28 @@ func wantBody(t *testing.T, b map[string]any) {
 		if b[ev] != true {
 			t.Errorf("hook body %s = %v; want true", ev, b[ev])
 		}
+	}
+}
+
+// Only the hooks at Mergepace's address go; one gone meanwhile (404) is no
+// problem, and a refusal is.
+func TestRemoveWebhook(t *testing.T) {
+	t.Parallel()
+	other := fullHook(5)
+	other["url"] = "https://ci.example/hook"
+	f := newHookFake(t, []any{other, fullHook(3), fullHook(4)}, 0)
+	if err := f.a.RemoveWebhook(t.Context(), "101", hookURL); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.made(); len(got) != 3 || got[1] != "DELETE /projects/101/hooks/3" || got[2] != "DELETE /projects/101/hooks/4" {
+		t.Errorf("made %v; want the list, then 3 and 4 deleted", got)
+	}
+	err := newHookFake(t, nil, http.StatusForbidden).a.RemoveWebhook(t.Context(), "101", hookURL)
+	if err == nil || strings.Contains(err.Error(), hookSecret) {
+		t.Errorf("refused: %v", err)
+	}
+	if err := f.a.RemoveWebhook(t.Context(), "../x", hookURL); err == nil {
+		t.Error("an ID that isn't one")
 	}
 }
 

@@ -3,12 +3,14 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,8 +25,10 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -112,11 +116,9 @@ type peopleHooked struct {
 	PeopleStore
 	before *atomic.Pointer[func()]
 	// owned is what OwnedBy answers by account ID (nil: the database's);
-	// ownedReads counts the calls, and projectRepos is the project's
-	// repositories.
-	owned        *sync.Map
-	ownedReads   *atomic.Int64
-	projectRepos []store.Repository
+	// ownedReads counts the calls.
+	owned      *sync.Map
+	ownedReads *atomic.Int64
 }
 
 func (h peopleHooked) OwnedBy(ctx context.Context, a store.Account, theirs bool) (store.Owned, error) {
@@ -125,10 +127,6 @@ func (h peopleHooked) OwnedBy(ctx context.Context, a store.Account, theirs bool)
 		return v.(store.Owned), nil
 	}
 	return store.Owned{}, nil
-}
-
-func (h peopleHooked) ProjectRepos(context.Context, string) ([]store.Repository, error) {
-	return h.projectRepos, nil
 }
 
 func (h peopleHooked) MakeInvite(ctx context.Context, level levels.Kind, levelID, role string, by store.Who, now time.Time) (store.Invite, string, error) {
@@ -170,8 +168,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 		}
 		return []string{"acme/app"}, nil
 	}
-	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads,
-		projectRepos: []store.Repository{{Host: "github.com", OwnerID: "50", Name: "acme/app"}}}
+	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads}
 	app.Router = nil // the Team page shows its People section without a plan to read
 	app.Settings = &settings.Store{Base: app.Config}
 	site := httptest.NewUnstartedServer(nil)
@@ -275,13 +272,12 @@ func (ps *peopleSite) person(q, login string) map[string]any {
 }
 
 const (
-	peopleOrg     = "org=acme"
-	askAdmins     = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana or the owners of acme on GitHub."
-	askAdminsDan  = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, dan or the owners of acme on GitHub."
-	askAdminsAll  = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, cat, dan or the owners of acme on GitHub."
-	askOwners     = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: the owners of acme on GitHub."
-	askOwnersDan  = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: dan or the owners of acme on GitHub."
-	askProjectOwn = "Only an Owner of Mobile app can give or remove the Admin and Owner roles. Ask an Owner of Mobile app: dan or the owners of acme on GitHub."
+	peopleOrg    = "org=acme"
+	askAdmins    = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana or the owners of acme on GitHub."
+	askAdminsDan = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, dan or the owners of acme on GitHub."
+	askAdminsAll = "Only an Admin or Owner of acme can give or remove the Member and Viewer roles. Ask an Admin or Owner of acme: ana, cat, dan or the owners of acme on GitHub."
+	askOwners    = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: the owners of acme on GitHub."
+	askOwnersDan = "Only an Owner of acme can give or remove the Admin and Owner roles. Ask an Owner of acme: dan or the owners of acme on GitHub."
 )
 
 // Each People route works for the role that may use it and is refused,
@@ -312,8 +308,9 @@ func TestPeopleWhoMayDoWhat(t *testing.T) {
 		{"a login nobody has", "owner", "POST", "/api/v1/levels/people?" + peopleOrg, grant("ghost", "member"), 422, "GitHub has no account ghost. Check the login and try again."},
 		{"a role that isn't one", "owner", "POST", "/api/v1/levels/people?" + peopleOrg, grant("cat", "boss"), 422, peopleRoleText},
 		{"a repository isn't a level for roles", "owner", "POST", "/api/v1/levels/people?repo=acme/app", grant("cat", "member"), 400, peopleLevelText},
-		{"roles reach down: an Admin of acme gives Viewer in its project", "ana", "POST", "/api/v1/levels/people?" + project, grant("cat", "viewer"), 200, ""},
-		{"but not Owner there", "ana", "POST", "/api/v1/levels/people?" + project, grant("cat", "owner"), 403, askProjectOwn},
+		{"a project takes no role (#808)", "owner", "POST", "/api/v1/levels/people?" + project, grant("cat", "viewer"), 410, store.ErrProjectNoRoles.Error()},
+		{"nor lists one", "owner", "GET", "/api/v1/levels/people?" + project, "", 410, store.ErrProjectNoRoles.Error()},
+		{"nor an invite", "owner", "POST", "/api/v1/levels/people/invites?" + project, `{"role":"viewer"}`, 410, store.ErrProjectNoRoles.Error()},
 		{"an Admin makes a Member link", "ana", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{"role":"member"}`, 201, ""},
 		{"an Admin can't make an Admin link", "ana", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{"role":"admin"}`, 403, askOwnersDan},
 		{"a Member can't make a link", "bob", "POST", "/api/v1/levels/people/invites?" + peopleOrg, `{}`, 403, askAdminsDan},
@@ -536,7 +533,7 @@ func TestPeopleInvitePreview(t *testing.T) {
 	}
 	unnamed := strings.TrimPrefix(fmt.Sprint(out["link"]), ps.site.URL+invitePath+"#")
 	code, out = ps.call("cat", "POST", "/api/v1/invites/preview", `{"token":"`+unnamed+`"}`)
-	if _, has := out["repos"]; code != 200 || has || out["join"] != "Join this organization as Viewer" ||
+	if _, has := out["repos"]; code != 200 || has || out["join"] != "Join this workspace as Viewer" ||
 		out["sees"] != "You'll see settings, stats and task titles of its repositories." {
 		t.Fatalf("preview without the name: %d %v", code, out)
 	}
@@ -677,10 +674,8 @@ func TestPeopleOwns(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
 	for _, b := range []string{`{"login":"bob"}`, `{"login":"ana","role":"viewer"}`} {
-		for _, q := range []string{peopleOrg, "project=" + apiProjectID} {
-			if code, out := ps.call("owner", "POST", "/api/v1/levels/people?"+q, b); code != 200 {
-				t.Fatalf("give %s: %d %v", b, code, out)
-			}
+		if code, out := ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, b); code != 200 {
+			t.Fatalf("give %s: %d %v", b, code, out)
 		}
 	}
 	bob := ps.person(peopleOrg, "bob")
@@ -690,7 +685,7 @@ func TestPeopleOwns(t *testing.T) {
 		Launchers: []launcher.Launcher{
 			{ID: "l-org", Level: launcher.LevelOrg, LevelKey: "github.com:50", Repo: "acme", Kind: "webhook", Role: launcher.RoleBuilder, Sealed: []byte("sealed-secret")},
 			{ID: "l-other-org", Level: launcher.LevelOrg, LevelKey: "github.com:99", Repo: "zed", Kind: "webhook", Role: launcher.RoleBuilder},
-			{ID: "l-project", Level: launcher.LevelProject, LevelKey: apiProjectID, Repo: "acme", Kind: "claudecode", Role: launcher.RoleReviewer},
+			{ID: "l-shared", Level: launcher.LevelShared, LevelKey: "github.com:50", Repo: "acme", Kind: "claudecode", Role: launcher.RoleReviewer},
 			{ID: "l-app", Level: launcher.LevelRepo, Repo: "acme/app", Kind: "webhook", Role: launcher.RoleBuilder, Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}},
 			{ID: "l-web", Level: launcher.LevelRepo, Repo: "acme/web", Kind: "webhook", Role: launcher.RoleBuilder},
 			{ID: "l-zed", Level: launcher.LevelRepo, Repo: "zed/app", Kind: "webhook", Role: launcher.RoleBuilder},
@@ -720,7 +715,9 @@ func TestPeopleOwns(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 	reads := ps.ownedReads.Load()
-	if got := ids(peopleOrg, "launchers"); got != "l-org,l-app,l-web" {
+	// A launcher shared by repositories (once a project's, #806) is
+	// listed on its organization.
+	if got := ids(peopleOrg, "launchers"); got != "l-org,l-shared,l-app,l-web" {
 		t.Errorf("org launchers: %s", got)
 	}
 	if got := ids(peopleOrg, "keys"); got != "n-1,n-2" {
@@ -732,16 +729,6 @@ func TestPeopleOwns(t *testing.T) {
 	// Two people with roles: one OwnedBy each, not one per item.
 	if n := ps.ownedReads.Load() - reads; n != 3*2 { // three lists by person() above, two people each
 		t.Errorf("OwnedBy reads: %d, want 6 (2 people × 3 views)", n)
-	}
-	pq := "project=" + apiProjectID
-	if got := ids(pq, "launchers"); got != "l-project,l-app" {
-		t.Errorf("project launchers: %s", got)
-	}
-	if got := ids(pq, "keys"); got != "n-1" {
-		t.Errorf("project keys: %s", got)
-	}
-	if got := ids(pq, "connections"); got != "c-project,c-app" {
-		t.Errorf("project connections: %s", got)
 	}
 	o, _ := ps.person(peopleOrg, "bob")["owns"].(map[string]any)
 	if o["keys_more"] != float64(247) || o["launchers_more"] != nil {
@@ -832,4 +819,200 @@ type fixedRole access.Role
 
 func (f fixedRole) Role(context.Context, access.Who, access.Level, bool) (access.Role, error) {
 	return access.Role(f), nil
+}
+
+// inviteOutbox is a mail server for the tests: it keeps each message, and
+// refuses addresses at refused.example.
+type inviteOutbox struct {
+	notifier.Notifier
+	mu   sync.Mutex
+	sent map[string]notifier.Message
+}
+
+func (o *inviteOutbox) On() bool { return true }
+
+func (o *inviteOutbox) Send(_ context.Context, to string, m notifier.Message) error {
+	if strings.HasSuffix(to, "@refused.example") {
+		return errors.New("the mail server refused the recipient")
+	}
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.sent[to] = m
+	return nil
+}
+
+func (o *inviteOutbox) to(address string) (notifier.Message, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	m, ok := o.sent[address]
+	return m, ok
+}
+
+// withOutbox gives a peopleSite an email notifier, and writes its log to
+// log.
+func withOutbox(o *inviteOutbox, log io.Writer) func(*Server) {
+	return func(app *Server) {
+		app.AlertEmail = &AlertEmail{Notifier: o}
+		app.Launch.Sealer, _ = secret.NewSealer(testKey)
+		app.Log = slog.New(slog.NewTextHandler(log, nil))
+	}
+}
+
+// An invite by email is the invite link, sent: each address gets its own
+// link, which works once and gives the role; the answer never has a link,
+// the log never an address, and the address is gone once the invite is
+// used. One that couldn't be sent is withdrawn (#655).
+func TestInviteByEmail(t *testing.T) {
+	t.Parallel()
+	o, log := &inviteOutbox{sent: map[string]notifier.Message{}}, &lockedLog{}
+	ps := newPeopleSite(t, withOutbox(o, log))
+	const invites = "/api/v1/levels/people/invites?" + peopleOrg
+	open := func() (emails []string) {
+		_, list := ps.call("owner", "GET", "/api/v1/levels/people?"+peopleOrg, "")
+		if list["can_email"] != true {
+			t.Fatalf("can_email: %v", list["can_email"])
+		}
+		for _, x := range list["invites"].([]any) {
+			e, _ := x.(map[string]any)["email"].(string)
+			emails = append(emails, e)
+		}
+		return emails
+	}
+
+	code, out := ps.call("owner", "POST", invites, `{"role":"viewer","emails":["cat@example.com","x@refused.example","Cat@example.com"]}`)
+	if code != http.StatusCreated || fmt.Sprint(out["sent"], out["failed"]) != "[cat@example.com] [x@refused.example]" {
+		t.Fatalf("send: %d %v", code, out)
+	}
+	if out["link"] != nil || strings.Contains(fmt.Sprint(out), "mpi_") {
+		t.Errorf("the answer has a link: %v", out)
+	}
+	if got := open(); fmt.Sprint(got) != "[cat@example.com]" {
+		t.Errorf("open: %v, want only the one that was sent", got)
+	}
+	m, _ := o.to("cat@example.com")
+	mustHave(t, "email", m.Body, "owner invited you", `the workspace "acme"`, "Viewer role", ps.site.URL+"/invite#mpi_")
+
+	// The same address again, or a role the person may not give.
+	code, out = ps.call("owner", "POST", invites, `{"emails":["CAT@example.com"]}`)
+	if code != http.StatusConflict || !strings.Contains(fmt.Sprint(out["detail"]), "already has an open invite") {
+		t.Errorf("again: %d %v", code, out)
+	}
+	if code, _ = ps.call("cat", "POST", invites, `{"emails":["dan@example.com"]}`); code != http.StatusForbidden {
+		t.Errorf("without a role: %d", code)
+	}
+	ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"admin"}`)
+	if code, _ = ps.call("ana", "POST", invites, `{"role":"admin","emails":["dan@example.com"]}`); code != http.StatusForbidden {
+		t.Errorf("an Admin inviting an Admin: %d", code)
+	}
+	if code, _ = ps.call("owner", "POST", invites, `{"role":"owner","emails":["dan@example.com"]}`); code != http.StatusUnprocessableEntity {
+		t.Errorf("inviting an Owner: %d", code)
+	}
+	if _, sent := o.to("dan@example.com"); sent {
+		t.Error("a refused invite was emailed")
+	}
+	for _, bad := range []string{`[]`, `["no"]`} {
+		if code, _ = ps.call("owner", "POST", invites, `{"emails":`+bad+`}`); code != http.StatusUnprocessableEntity {
+			t.Errorf("emails %s: %d", bad, code)
+		}
+	}
+	if code, out = ps.call("owner", "POST", invites, `{"emails":["y@refused.example"]}`); code != http.StatusServiceUnavailable || out["detail"] != peopleNotSentText {
+		t.Errorf("none could be sent: %d %v", code, out)
+	}
+
+	// The link joins; then the address is gone.
+	_, token, _ := strings.Cut(m.Body, "/invite#")
+	token, _, _ = strings.Cut(token, "\n")
+	if code, out = ps.call("cat", "POST", "/api/v1/invites/accept", `{"token":"`+token+`"}`); code != 200 {
+		t.Fatalf("accept: %d %v", code, out)
+	}
+	if got := open(); len(got) != 0 {
+		t.Errorf("open after joining: %v", got)
+	}
+	for _, secret := range []string{"example.com", "refused.example", "mpi_"} {
+		if log.count(secret) != 0 {
+			t.Errorf("the log has %q", secret)
+		}
+	}
+	if log.count("an invite's email wasn't sent") != 2 {
+		t.Error("the log doesn't say which emails failed")
+	}
+
+	// A project takes no invite (#808): nothing is sent.
+	if code, out = ps.call("owner", "POST", "/api/v1/levels/people/invites?project="+apiProjectID, `{"emails":["p@example.com"]}`); code != http.StatusGone {
+		t.Fatalf("project: %d %v", code, out)
+	}
+	if _, sent := o.to("p@example.com"); sent {
+		t.Error("an invite of a project was emailed")
+	}
+}
+
+// Without an email notifier nothing about email shows, and asking for it
+// is refused (#655).
+func TestInviteByEmailOff(t *testing.T) {
+	t.Parallel()
+	ps := newPeopleSite(t)
+	code, out := ps.call("owner", "POST", "/api/v1/levels/people/invites?"+peopleOrg, `{"emails":["cat@example.com"]}`)
+	if code != http.StatusConflict || out["detail"] != invitemail.ErrOff.Error() {
+		t.Errorf("%d %v", code, out)
+	}
+	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "tab", body, `id="invite"`, "Make an invite link")
+	mustNot(t, "tab", body, "invite-emails", "invite-email")
+}
+
+// blockedOutbox is a mail server that answers only once release is
+// closed: then it refuses addresses at refused.example.
+type blockedOutbox struct {
+	inviteOutbox
+	release chan struct{}
+}
+
+func (o *blockedOutbox) Send(ctx context.Context, to string, m notifier.Message) error {
+	<-o.release
+	return o.inviteOutbox.Send(ctx, to, m)
+}
+
+// A mail server that doesn't answer never keeps the person waiting: the
+// form answers that the emails are still going out, and once they are,
+// the invite sent stays and the one that couldn't be sent is withdrawn
+// (#729).
+func TestInviteByEmailSlowMailServer(t *testing.T) {
+	t.Parallel()
+	o := &blockedOutbox{inviteOutbox: inviteOutbox{sent: map[string]notifier.Message{}}, release: make(chan struct{})}
+	var app *Server
+	ps := newPeopleSite(t, withOutbox(&o.inviteOutbox, io.Discard), func(s *Server) {
+		app = s
+		s.AlertEmail = &AlertEmail{Notifier: o, inviteWait: noWait}
+	})
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(o.release)
+		}
+	}
+	t.Cleanup(func() { release(); _ = app.WaitBackground(context.Background()) })
+
+	code, out := ps.call("owner", "POST", "/api/v1/levels/people/invites?"+peopleOrg, `{"emails":["cat@example.com","x@refused.example"]}`)
+	if code != http.StatusAccepted || fmt.Sprint(out["sending"]) != "[cat@example.com x@refused.example]" ||
+		out["note"] != invitemail.Sending([]string{"cat@example.com", "x@refused.example"}) {
+		t.Fatalf("send: %d %v", code, out)
+	}
+	if strings.Contains(fmt.Sprint(out), "mpi_") {
+		t.Errorf("the answer has a link: %v", out)
+	}
+	_, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"invite-email"}, "role": {"member"}, "emails": {"dan@example.com"}})
+	mustHave(t, "page", body, "Sending to dan@example.com; each one that can")
+
+	release()
+	settleBackground(t, app)
+	_, list := ps.call("owner", "GET", "/api/v1/levels/people?"+peopleOrg, "")
+	var open []string
+	for _, x := range list["invites"].([]any) {
+		e, _ := x.(map[string]any)["email"].(string)
+		open = append(open, e)
+	}
+	if sort.Strings(open); fmt.Sprint(open) != "[cat@example.com dan@example.com]" {
+		t.Errorf("open after sending: %v, want the refused one withdrawn", open)
+	}
 }

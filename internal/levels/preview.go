@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
@@ -375,6 +376,8 @@ func noun(s Setting) string {
 		return "what the helper may see of an error"
 	case AppErrorsTasksIn:
 		return "where error tasks go"
+	case PlannerTasks:
+		return "who writes the planner's tasks"
 	}
 	return strings.ToLower(string(s))
 }
@@ -426,6 +429,8 @@ func valueText(s Setting, v any) string {
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
+		case PlannerTasks:
+			return fmt.Sprintf("%q", PlannerTasksTitle(x))
 		}
 	case config.TrialRanges:
 		return rangesText(x)
@@ -570,6 +575,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -v.(int), true // fewer is stricter
 	case AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
 		return -slices.Index(appErrorsOrder(s), v.(string)), true
+	case PlannerTasks:
+		return -slices.Index(config.PlannerTasksChoices, config.CleanPlannerTasks(v.(string))), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -647,22 +654,22 @@ func usageLooser(s Setting, b, a any) (looser, ok bool) {
 	return false, false
 }
 
-// budgetText describes one budget in words.
+// budgetText describes one budget in words, such as "500,000 tokens a week,
+// starting Monday 00:00 UTC".
 func budgetText(b settings.Budget) string {
-	var w string
+	window, starts := "a day", ", starting "+b.At+" UTC"
 	switch {
 	case b.Window == settings.WindowRolling:
-		w = "over the last " + wording.Count(b.Hours, "hour", "hours")
+		window, starts = "over the last "+wording.Count(b.Hours, "hour", "hours"), ""
 	case b.Every == settings.EveryWeek:
-		w = fmt.Sprintf("each week on %s at %s UTC", b.Day, b.At)
-	default:
-		w = fmt.Sprintf("each day at %s UTC", b.At)
+		day := time.Weekday((slices.Index(settings.Weekdays, b.Day) + 1) % 7) // Weekdays start on Monday
+		window, starts = "a week", fmt.Sprintf(", starting %s %s UTC", day, b.At)
 	}
-	t := wording.Thousands(int(b.Amount)) + " " + w
+	t := wording.Thousands(int(b.Amount)) + " tokens " + window
 	if b.Tier != "" {
 		t += " for " + b.Tier + " work"
 	}
-	return t
+	return t + starts
 }
 
 // budgetLines says, one line each, which budgets of before no budget of
@@ -682,7 +689,7 @@ func budgetLines(b, a []LevelBudget) []string {
 		for _, la := range a {
 			if y := la.Budget; sameWindow(x, y) {
 				if y.Amount > x.Amount {
-					why = append(why, fmt.Sprintf("the amount is raised to %s", wording.Thousands(int(y.Amount))))
+					why = append(why, fmt.Sprintf("the amount is raised to %s tokens", wording.Thousands(int(y.Amount))))
 				}
 				if y.ReservePercent() < x.ReservePercent() {
 					why = append(why, fmt.Sprintf("the reserve is lowered to %d%%", y.ReservePercent()))
@@ -697,10 +704,10 @@ func budgetLines(b, a []LevelBudget) []string {
 			}
 		}
 		if len(why) == 0 {
-			out = append(out, fmt.Sprintf("Looser: usage budgets: the budget of %s (from %s) is removed.", budgetText(x), from(lb.Level)))
+			out = append(out, fmt.Sprintf("Looser: the usage budget of %s (from %s) is removed.", budgetText(x), from(lb.Level)))
 			continue
 		}
-		out = append(out, fmt.Sprintf("Looser: usage budgets: for the budget of %s (from %s), %s.", budgetText(x), from(lb.Level), strings.Join(why, " and ")))
+		out = append(out, fmt.Sprintf("Looser: the usage budget of %s (from %s): %s.", budgetText(x), from(lb.Level), strings.Join(why, " and ")))
 	}
 	return out
 }
@@ -730,6 +737,13 @@ type listsSaid struct {
 	reviewers []string
 }
 
+// ownLines are the settings whose lines a function of their own writes.
+var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
+	RepoFiles:         repoFilesLines,
+	SuggestionsRanges: rangesLines,
+	PlannerTasks:      plannerTasksLines,
+}
+
 // settingLines adds the lines for one setting other than the merge rules:
 // a "Looser:" line when its value in force gets looser, else one line
 // saying what it was and what it is.
@@ -738,10 +752,11 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		return
 	}
 	s := d.Setting
-	switch s {
-	case RepoFiles:
-		repoFilesLines(c, d, b, a)
+	if lines, ok := ownLines[s]; ok {
+		lines(c, d, b, a)
 		return
+	}
+	switch s {
 	case AgentRules:
 		rulesLines(c, b, a)
 		return
@@ -810,9 +825,6 @@ func settingLines(c *change, d Def, b, a Resolved, said *listsSaid) {
 		if gone := missingExact(bp, ap); len(gone) > 0 {
 			c.other = append(c.other, fmt.Sprintf("Trusted CI statuses: %s no longer trusted (from %s): %s.", wording.Count(len(gone), "status", "statuses"), listFrom(b), codeList(gone)))
 		}
-		return
-	case SuggestionsRanges:
-		rangesLines(c, d, b, a)
 		return
 	case AgentDetection:
 		bd, _ := b.Value.(Detection)
@@ -1106,7 +1118,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks:
 		return true
 	}
 	return false

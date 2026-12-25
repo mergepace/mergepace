@@ -472,6 +472,10 @@ func (f *fakeRepoOwners) TakeOnRepoOwned(context.Context, string, int64, time.Ti
 
 func (f *fakeRepoOwners) NoteRepoOwners(context.Context, []string, int64) error { return nil }
 
+func (f *fakeRepoOwners) FillRepoOwner(context.Context, string, string, string, int64) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeRepoOwners) OwnerIDOf(_ context.Context, org string) (store.RepoOwners, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

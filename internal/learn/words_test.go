@@ -103,3 +103,33 @@ func TestWordsMeasuredChangesAndLookAgain(t *testing.T) {
 		t.Fatal("the runner's names differ from the words'")
 	}
 }
+
+// An instruction trial counts its 60 days, says when it ended for lack of
+// tasks, and reads its shares by its goal (#557).
+func TestWordsInstructionTrial(t *testing.T) {
+	t.Parallel()
+	r := learn.Row{Trial: learn.Trial{ID: 3, Role: "builder", State: "trying", Goal: "given_back",
+		Started: wordsNow.AddDate(0, 0, -4), Ends: wordsNow.AddDate(0, 0, 56)}}
+	if l := learn.Words(r, wordsNow); !strings.HasPrefix(l.Text, "New text for builders. Day 5 of at most 60") || !l.Stop {
+		t.Errorf("trying: %+v", l)
+	}
+	if l := learn.Words(r, wordsNow.AddDate(0, 0, 57)); !strings.Contains(l.Text, "60 days are over") {
+		t.Errorf("watching the last tasks: %+v", l)
+	}
+	r.State, r.Finished = "dropped", wordsNow
+	r.Why = learn.Why{Code: runner.EndNotEnoughTasks, NewTasks: 100, OldTasks: 120}
+	if l := learn.Words(r, wordsNow); !strings.Contains(l.Text, "Not enough work to tell in 60 days: 100 tasks with it and 120 without. It needed 130 more with it and 110 more without.") {
+		t.Errorf("not enough: %+v", l)
+	}
+	r.State, r.Goal = "kept", "changes_asked"
+	r.Why = learn.Why{Code: "kept", NewTasks: 240, OldTasks: 250, NewValue: 0.2, OldValue: 0.4}
+	if l := learn.Words(r, wordsNow); l.Text != "New text for builders: added, and kept." || l.Detail != "Tasks with changes asked: 20% of 240 tasks with it, 40% of 250 without." {
+		t.Errorf("kept: %+v", l)
+	}
+	for code, want := range map[string]string{runner.EndRoleRefused: "only the text for builders", runner.EndTextChanged: "changed the rules for agents"} {
+		r.State, r.Why = "stopped", learn.Why{Code: code}
+		if l := learn.Words(r, wordsNow); !strings.Contains(l.Text, want) {
+			t.Errorf("%s: %+v", code, l)
+		}
+	}
+}

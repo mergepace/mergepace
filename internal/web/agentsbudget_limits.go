@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -147,8 +149,7 @@ type limitRow struct {
 	Hint string
 	// Quiet is the picker of Quiet hours (agentslimits.go).
 	Quiet *quietPicker
-	// Hours are the quiet hours in force, for the Team page's hours bars
-	// (teamparts.go WorkHours); nil when none are set.
+	// Hours are the quiet hours in force (UTC hours); nil when none are set.
 	Hours settings.QuietHours
 	// Form is the small form of Biggest task, Plan limits and Use what's
 	// left (agentslimits.go).
@@ -167,6 +168,9 @@ type limitsResult struct {
 	// Undo, when set, is what Undo posts instead of Key and FromN (the
 	// limits kept at levels).
 	Undo []stepperField
+	// Hours: the hours form was pressed, so the answer stands over their
+	// picture instead of in the fold.
+	Hours bool
 	// Lines, when set, says what the one Save of the form saved, a line for
 	// each limit (no Undo for several).
 	Lines []string
@@ -186,7 +190,8 @@ type limitsAsk struct {
 	Confirm string
 }
 
-// limitsView is the fold as the card shows it.
+// limitsView is the fold as the card shows it, with the quiet hours that
+// stand above it.
 type limitsView struct {
 	Repo    string
 	Rows    []limitRow
@@ -194,6 +199,12 @@ type limitsView struct {
 	CanEdit bool
 	Open    bool
 	Res     *limitsResult
+	// Hours is the row of Quiet hours, shown under their picture and not in
+	// the fold; HoursOpen shows their form open. Clock is the clock of the
+	// person who looks, which every hour here is on.
+	Hours     *limitRow
+	HoursOpen bool
+	Clock     quiethours.Clock
 	// Unknown says the values can't be read just now (nothing else shows).
 	Unknown string
 }
@@ -209,8 +220,11 @@ func (v limitsView) Stepper(row limitRow) stepper {
 // limitFacts are the limits in force for a repository.
 type limitFacts struct {
 	repo string
-	rows []limitRow
-	vals map[string]int
+	// clock is the clock of the person who reads them: quiet hours are in
+	// its words.
+	clock quiethours.Clock
+	rows  []limitRow
+	vals  map[string]int
 	// forms are the values in force of the small forms (Biggest task, Plan
 	// limits, Use what's left); a key with no value has none set.
 	forms map[string]any
@@ -264,22 +278,20 @@ func limitsVersion(vals map[string]int) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-// limitQuietText is quiet hours in words.
+// limitQuietText is quiet hours in words where nobody's clock is known.
 func limitQuietText(q settings.QuietHours) string {
-	n := 0
-	for _, hs := range q {
-		n += len(hs)
+	text := quiethours.Clock{Zone: time.UTC}.Words(q)
+	if text == quiethours.None {
+		return text
 	}
-	if n == 0 {
-		return "none"
-	}
-	return plural(n, "hour a week", "hours a week") + " (UTC)"
+	return text + " (UTC)"
 }
 
 // limitFactsFor reads the limits in force for repo: the repository's saved
-// settings with the levels over them. An error while they can't be read
-// (fail closed: nothing shows as a number to change, nothing saves).
-func (s *Server) limitFactsFor(ctx context.Context, repo string) (limitFacts, error) {
+// settings with the levels over them, with hours on the clock c. An error
+// while they can't be read (fail closed: nothing shows as a number to
+// change, nothing saves).
+func (s *Server) limitFactsFor(ctx context.Context, repo string, c quiethours.Clock) (limitFacts, error) {
 	base := s.Settings.Base
 	st, own, err := s.editChecked(ctx, repo)
 	if editStop(err) {
@@ -309,7 +321,7 @@ func (s *Server) limitFactsFor(ctx context.Context, repo string) (limitFacts, er
 		r := eff.Get(set)
 		return r, r.Set
 	}
-	f := limitFacts{repo: repo, vals: map[string]int{}, forms: map[string]any{}}
+	f := limitFacts{repo: repo, clock: c, vals: map[string]int{}, forms: map[string]any{}}
 	if on {
 		// Only a row set here needs to know what it would go back to.
 		f.above = s.levelsAbove(ctx, repo)
@@ -366,26 +378,34 @@ func (s *Server) limitsViewFor(r *http.Request, repo string, res *limitsResult) 
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	v := &limitsView{Repo: repo, Res: res, CanEdit: s.canEdit(ctx, r, repo) && s.settingsReady()}
+	v := &limitsView{Repo: repo, Res: res, CanEdit: s.canEdit(ctx, r, repo) && s.settingsReady(), Clock: clockOf(r, s.now())}
 	if v.Res == nil {
 		v.Res = &limitsResult{}
 	}
-	f, err := s.limitFactsFor(ctx, repo)
+	f, err := s.limitFactsFor(ctx, repo, v.Clock)
 	if err != nil {
 		v.Unknown = "Couldn't read the limits, so none can be changed. Reload the page in 1 minute."
 		v.CanEdit = false
 		v.Open = v.Res.Problem != ""
 		return v
 	}
-	v.Rows, v.Version = f.rows, limitsVersion(f.vals)
-	for i := range v.Rows {
-		if !v.CanEdit {
-			v.Rows[i].Edit = false
-		}
-	}
-	q := r.URL.Query().Get("limit")
+	v.Version = limitsVersion(f.vals)
+	named := r.URL.Query().Get("limit")
 	res = v.Res
-	v.Open = res.Saved || res.Ask != nil || res.Problem != "" || res.Stale || slices.ContainsFunc(f.rows, func(row limitRow) bool { return row.Key == q })
+	refused := res.Problem != "" || res.Stale
+	v.Open = !res.Hours && (res.Saved || res.Ask != nil || refused)
+	for _, row := range f.rows {
+		row.Edit = row.Edit && v.CanEdit
+		if row.Key == limitQuiet {
+			v.Hours, v.HoursOpen = &row, res.Hours && refused || row.Key == named
+			if row.Quiet != nil && r.PostForm.Has(quietStartField) && (res.Ask != nil || res.Problem != "") {
+				row.Quiet.show(quietPosted(r)) // nothing is saved yet: what was picked stays
+			}
+			continue
+		}
+		v.Rows = append(v.Rows, row)
+		v.Open = v.Open || row.Key == named
+	}
 	return v
 }
 
@@ -397,6 +417,7 @@ func (s *Server) agentLimitsRoutes(mux *http.ServeMux) {
 // limitsBack shows the card with res: an htmx press gets the card alone
 // (200 whatever happened, the problem said inside it); else the page.
 func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string, code int, res limitsResult) {
+	res.Hours = r.PostFormValue(limitQuiet) != ""
 	if s.usageHX(w, r, repo, usageBackAgents, &usageState{Limits: &res}) {
 		return
 	}
@@ -490,7 +511,7 @@ func (s *Server) limitsReady(w http.ResponseWriter, r *http.Request, repo string
 		return nil, nil, limitFacts{}, false
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
-	f, err := s.limitFactsFor(ctx, repo)
+	f, err := s.limitFactsFor(ctx, repo, clockOf(r, s.now()))
 	if err != nil {
 		cancel()
 		w.Header().Set("Retry-After", "60")

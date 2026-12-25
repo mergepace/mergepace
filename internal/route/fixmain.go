@@ -726,7 +726,7 @@ func lostRun(snap *snapshot) *LostRun {
 // attempt (a finished attempt's jobs don't change; a re-run is a new
 // attempt), so each is read from the git host once.
 func (r *Router) runnerLost(ctx context.Context, repo string, failing []codehost.Run) []codehost.Run {
-	rr, ok := r.Src.(runnerReader)
+	rr, ok := r.SrcOf(repo).(runnerReader)
 	if !ok || len(failing) == 0 {
 		return nil
 	}

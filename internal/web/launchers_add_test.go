@@ -380,7 +380,7 @@ func TestLauncherAddSealsWithTheOrgKey(t *testing.T) {
 	}
 }
 
-// A new launcher at an organization or a project is sealed with its
+// A new launcher at an organization or a shared one is sealed with its
 // organization's key, as a repository's is, never with the server key; one
 // at a level that names no organization is refused and nothing is saved,
 // and the refusal never carries the secret (#3596).
@@ -392,7 +392,7 @@ func TestAddNewLauncherAtALevelSealsWithTheOrgKey(t *testing.T) {
 	ctx := context.Background()
 	for _, l := range []launcher.Launcher{
 		{ID: "l-org", Repo: "Acme", Level: launcher.LevelOrg, LevelKey: "github.com:1", Host: "github.com", Role: launcher.RoleBuilder},
-		{ID: "l-project", Repo: "acme", Level: launcher.LevelProject, LevelKey: "17", Host: "github.com", Role: launcher.RoleBuilder},
+		{ID: "l-shared", Repo: "acme", Level: launcher.LevelShared, LevelKey: "github.com:1", Host: "github.com", Role: launcher.RoleBuilder},
 		{ID: "l-repo", Repo: "acme/app", Role: launcher.RoleBuilder},
 	} {
 		if err := app.addNewLauncher(ctx, &l, "lvl-s3cret"); err != nil {

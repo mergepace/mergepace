@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -339,6 +340,9 @@ func TestReportStates(t *testing.T) {
 		if !strings.Contains(body, "Each day runs midnight to midnight UTC.") {
 			t.Errorf("no sentence about UTC days in:\n%s", body)
 		}
+		if b, err := os.ReadFile("templates/report.html"); err != nil || strings.Count(string(b), "midnight UTC") != 1 {
+			t.Errorf("the page says it more than once (%v)", err)
+		}
 		if !strings.Contains(body, `<a class="button" href="/r/acme/app/report.json?days=7" download>Download (JSON)</a>`) || strings.Contains(body, `data-download="waiting"`) {
 			t.Errorf("ready: the download isn't on:\n%s", body)
 		}
@@ -614,6 +618,7 @@ func statsReport(t *testing.T, f *fakeStats, checkOn bool, days int) string {
 	base, app := reportSite(t, j)
 	app.DocsBase = "https://docs.example"
 	app.Now = func() time.Time { return statsNow }
+	app.keepRequire("acme/app", requireEntry{state: "no", at: statsNow}) // known, so the Report may suggest requiring it
 	if f != nil {
 		app.Usage = f
 	}

@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"html"
 	"net/http"
 	"net/url"
 	"strings"
@@ -97,7 +96,7 @@ func TestProjectPageInherited(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "inherited", page, `<a href="/w/acme/rules">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
+		wantIn(t, "inherited", page, `<a href="/w/acme">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
 			"Project: Mobile app", `aria-label="Project"`, `href="`+projectPage+`/rules" aria-current="page"`, `href="`+projectPage+`/team"`,
 			"These settings apply to the 1 repository in Mobile app, unless it sets its own. Where nothing is set here, the workspace's value applies.",
 			"Rules for every repository here", "Nothing merges while tests fail")
@@ -257,15 +256,16 @@ func TestProjectPageNotFound(t *testing.T) {
 	}
 }
 
-// The organization crumb of a project's page is a link only where the
-// organization's page opens for the person: someone with a role on the
-// project alone sees its name as text (#4726).
+// The organization crumb of a project's page is a link where the
+// organization's page opens for the person (#4726). A role is given on
+// the workspace only (#808): one on the project alone can't be given, so
+// it opens nothing.
 func TestProjectOrgCrumbLink(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
 	ps.makeBlind("cat")
 	path := "/w/acme/p/" + apiProjectID + "/rules"
-	link := `href="/w/acme/rules"`
+	link := `<a href="/w/acme">Workspace acme</a>`
 	give := func(q string) {
 		t.Helper()
 		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+q, `{"login":"cat","role":"viewer"}`); code != http.StatusOK {
@@ -273,20 +273,11 @@ func TestProjectOrgCrumbLink(t *testing.T) {
 		}
 	}
 
-	give("project=" + apiProjectID)
-	code, body := ps.page("cat", http.MethodGet, path, nil)
-	if code != http.StatusOK {
-		t.Fatalf("cat, role on the project only, opens it: %d\n%s", code, body)
+	if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?project="+apiProjectID, `{"login":"cat","role":"viewer"}`); code != http.StatusGone {
+		t.Fatalf("a role on the project alone: %d %v, want 410", code, out)
 	}
-	mustNot(t, "project-only crumb", body, link)
-	// The project has repositories they can't see: not an empty project.
-	wantIn(t, "hidden repositories", html.UnescapeString(body), "This project's repositories aren't shown to you. Ask an admin of workspace acme for access.")
-	wantNotIn(t, "hidden repositories", body, "No repository is in", "Move repositories")
-	if !strings.Contains(body, "Workspace acme") {
-		t.Errorf("the organization crumb is missing:\n%s", body)
-	}
-	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/rules", nil); code != http.StatusNotFound {
-		t.Errorf("cat opens the organization's page: %d", code)
+	if code, _ := ps.page("cat", http.MethodGet, path, nil); code != http.StatusNotFound {
+		t.Errorf("cat, no role, opens the project: %d", code)
 	}
 
 	give(peopleOrg)

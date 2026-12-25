@@ -110,15 +110,38 @@ var changedSkip = func() map[string]bool {
 // read again (liveStale), so every open tab gets the same new cards and
 // none starts a read of its own.
 func (s *Server) eventChanged(e events.Event) {
-	if e.Repo == "" || changedSkip[e.Kind] {
+	if e.Repo == "" {
 		return
 	}
-	s.homeStale(e.Repo)
-	s.needLinesStale(e.Repo)
-	teamSnap.stale(s, e.Repo)  // Team's "Needs you" is read again (teamsnap.go)
-	rulesSnap.stale(s, e.Repo) // Rules' pull request list too (rulessnap.go)
-	if !s.liveStale(e.Repo) {
-		s.changes.notify(e.Repo)
+	if ownTaskKinds[e.Kind] {
+		// A change to Mergepace's own list (a press on Work, the
+		// connector, the API or the task webhook) changes the cards of
+		// Work and Today only (#838): they are read again and the open
+		// pages told. Nothing else is read, and not the git host's list:
+		// the cards' read makes one read of the saved list.
+		cardsAgain(s, s.changes.notify, e.Repo)
+		return
+	}
+	if changedSkip[e.Kind] {
+		return
+	}
+	pagesStale(s, e.Repo)
+}
+
+// ownTaskKinds are the events of a change to the repository's own task
+// list. They are kept only for the numbers (events.StatsOnly), yet they
+// change what Work and Today show.
+var ownTaskKinds = map[string]bool{events.TaskAdded: true, events.TaskChanged: true, events.TaskRemoved: true, events.TaskDone: true}
+
+// pagesStale has what pages keep of repo read again, and tells its open
+// ones: once it is in, or at once when nothing is kept.
+func pagesStale(s *Server, repo string) {
+	s.homeStale(repo)
+	s.needLinesStale(repo)
+	teamSnap.stale(s, repo)  // Team's "Needs you" is read again (teamsnap.go)
+	rulesSnap.stale(s, repo) // Rules' pull request list too (rulessnap.go)
+	if !s.liveStale(repo) {
+		s.changes.notify(repo)
 	}
 }
 
@@ -129,13 +152,7 @@ func (s *Server) watchEvents() {
 		// The cards were made on the last snapshot while a fresh read ran
 		// (route.ShowLast): once it is in, they are read again and the
 		// open streams told, as after an event.
-		s.Router.OnRebuilt(func(repo string) {
-			teamSnap.stale(s, repo)
-			rulesSnap.stale(s, repo)
-			if !s.liveStale(repo) {
-				s.changes.notify(repo)
-			}
-		})
+		s.Router.OnRebuilt(func(repo string) { pagesStale(s, repo) })
 		// The pending hand-offs a decision left waiting get their pull
 		// request opened, with handoff.open_pull_request on (#6283).
 		s.Router.OnHandoffsWaiting(s.handoffsWaiting)

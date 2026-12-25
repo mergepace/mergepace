@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 	"strconv"
@@ -16,13 +17,55 @@ import (
 	"github.com/mergepace/mergepace/internal/taskform"
 )
 
+// IssueList is the optional part of a Source that lists open issues, with
+// label when it isn't "". Issues are a task source, not part of a code host:
+// a repository whose host has none gets its tasks from a connected tracker
+// or the built-in list.
+type IssueList interface {
+	OpenIssues(ctx context.Context, owner, name, label string) ([]github.Issue, error)
+}
+
+// errNoIssueList is openIssues' error for a Source with no IssueList.
+var errNoIssueList = errors.New("this code host has no list of issues")
+
+// openIssue is one open issue as the router's own reads use it: which
+// numbers are open, and what a task's text says.
+type openIssue struct {
+	Number      int
+	Pull        bool // a pull request, which the list has too
+	Labeled     bool
+	Title, Body string
+	Created     time.Time
+}
+
+// openIssues is every open issue of a repository, pull requests included.
+func (r *Router) openIssues(ctx context.Context, owner, name string) ([]openIssue, error) {
+	list, ok := r.SrcOf(owner + "/" + name).(IssueList)
+	if !ok {
+		return nil, errNoIssueList
+	}
+	issues, err := list.OpenIssues(ctx, owner, name, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]openIssue, len(issues))
+	for i, is := range issues {
+		out[i] = openIssue{Number: is.Number, Pull: is.PullRequest != nil, Labeled: len(is.Labels) > 0, Title: is.Title, Body: is.Body, Created: is.CreatedAt}
+	}
+	return out, nil
+}
+
+// issueGone reports whether err says an issue isn't there, rather than that
+// it couldn't be read.
+func issueGone(err error) bool { return errors.Is(err, github.ErrNotFound) }
+
 // GitHubIssues is the task source for open GitHub issues that carry the
 // task label. Its refs are "#" + the issue number; GitHub closes the issue
 // itself when the pull request that fixes it merges, so Done does nothing.
 // The router keeps the read cache, Invalidate and the issues a webhook took
 // away (DropTask, RestoreTask) for it.
 type GitHubIssues struct {
-	Src Source
+	Src IssueList
 	// Label gives the task label for a repository.
 	Label func(repo string) string
 	// Urgent, when set, gives the urgent label for a repository: a task
@@ -112,7 +155,7 @@ type hostKey string
 // another kept; else src itself, for a Source of another kind or a client
 // with no address. ok is false when src can't be part of a key (nil, or an
 // uncomparable value, which would panic as a map key): nothing is kept.
-func hostOf(src Source) (host any, ok bool) {
+func hostOf(src any) (host any, ok bool) {
 	if c, isClient := src.(*github.Client); isClient && c != nil {
 		if base := strings.ToLower(strings.TrimRight(strings.TrimSpace(c.BaseURL), "/")); base != "" {
 			return hostKey(base), true
@@ -372,7 +415,7 @@ func (c *trustCheck) appApproved(ctx context.Context, is github.Issue, adders []
 
 // OwnTaskText stands in TaskText.ApprovedBy for the text of an issue
 // Mergepace opened and wrote itself, from its own facts, with no person
-// asking (an unreliable test, #616). It has spaces, so it is never a login
+// asking (an unreliable test, #616; an error of its own server, #675). It has spaces, so it is never a login
 // a git host sends, and no delivery can save it.
 const OwnTaskText = "Mergepace wrote it"
 

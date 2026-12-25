@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -41,11 +42,12 @@ func (s *Server) siteFileRoutes(mux *http.ServeMux) {
 	})
 }
 
-// formRedirectsAway is true for the two pages whose form is answered with a
+// formRedirectsAway is true for the pages whose form is answered with a
 // redirect to another origin: the connector's consent page (the client's
-// callback) and the CLI sign-in page (127.0.0.1 and the CLI's port).
-// Browsers check form-action on that redirect too, so these two pages leave
+// callback), the CLI sign-in page (127.0.0.1 and the CLI's port) and Connect a
+// group (the code host, which asks the person to allow it).
+// Browsers check form-action on that redirect too, so these pages leave
 // it off; every other page has form-action 'self'.
 func formRedirectsAway(path string) bool {
-	return path == "/oauth/authorize" || path == "/cli/login"
+	return path == "/oauth/authorize" || path == "/cli/login" || strings.HasPrefix(path, "/connect/host/")
 }

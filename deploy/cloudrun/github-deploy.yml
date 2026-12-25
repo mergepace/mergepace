@@ -21,9 +21,14 @@
 # GitHub answer caches, so frequent deploys cost API calls (#3121).
 # A new version starts with no traffic under the tag `next`, passes a smoke
 # check there (/ready, /health, /healthz/deep on its own address), and only
-# then gets the traffic. For 5 minutes after that, /healthz/deep failing 3
-# times in a row moves the traffic back to the version that ran before (kept
-# short: the job holds its runner, which may also run main's tests).
+# then gets the traffic, losing the tag in the same step: Cloud Run keeps a
+# tagged version's minimum copy running even with no traffic, so a tag left
+# behind keeps a spare copy (and its database connections) running all day.
+# A version that fails before it gets the traffic loses the tag in the last
+# step. For 5 minutes after that, /healthz/deep failing 3 times in a row
+# moves the traffic back to the version that ran before, by its revision
+# name (kept short: the job holds its runner, which may also run main's
+# tests).
 # Self-hosters who deploy by hand can delete this file.
 name: deploy
 
@@ -161,6 +166,18 @@ jobs:
             echo "Not deploying $SHA: nothing the server is built from changed since $running."
             return 1
           }
+          # Prints the database migrations the running commit ($1) has and
+          # $SHA doesn't: the database may already have run them, and code
+          # that doesn't know them can't be trusted on it (a merge that was
+          # undone, or main moved back). Fails when either list can't be read.
+          lost_migrations() {
+            local running=$1 dir=internal/store/migrations old new
+            case "$running" in ""|unknown|*[!0-9a-f]*) return 0 ;; esac
+            old=$(gh api "repos/$REPO/contents/$dir?ref=$running" --jq '.[].name | select(endswith(".sql"))') || return 1
+            new=$(gh api "repos/$REPO/contents/$dir?ref=$SHA" --jq '.[].name | select(endswith(".sql"))') || return 1
+            [ -n "$old" ] && [ -n "$new" ] || return 1
+            comm -23 <(sort <<<"$old") <(sort <<<"$new")
+          }
           # ci's pace gate can skip `test` on an older commit while the run
           # still ends green, so check the jobs themselves: all six test
           # shards of a push to main (ci.yml) must have passed, and a missing
@@ -180,6 +197,8 @@ jobs:
           fi
           # The branch explicitly: a tag named `main` must never count.
           head=$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)
+          running=
+          [ -z "$SITE" ] || running=$(curl -fsS --max-time 10 "$SITE" | awk '$1 == "ok" {print $2}') || running=
           if [ "$test" != "success" ]; then
             echo "Not deploying $SHA: the test job is '$test'."
             echo "deploy=false" >> "$GITHUB_OUTPUT"
@@ -189,8 +208,14 @@ jobs:
           elif [ "$head" != "$SHA" ]; then
             echo "Not deploying $SHA: main has moved on to $head, whose own deploy run ships it."
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-          elif ! ships "$( [ -z "$SITE" ] || curl -fsS --max-time 10 "$SITE" | awk '$1 == "ok" {print $2}')"; then
+          elif ! ships "$running"; then
             echo "deploy=false" >> "$GITHUB_OUTPUT"
+          elif ! lost=$(lost_migrations "$running"); then
+            echo "::error::Not deploying $SHA: couldn't read which database migrations it has. Run this workflow again."
+            exit 1
+          elif [ -n "$lost" ]; then
+            echo "::error::Not deploying $SHA: the running version has database migrations it doesn't know: $(paste -sd' ' <<<"$lost"). Put those files back on main, then it deploys (docs/hosting.md, \"Going back to an older version\")."
+            exit 1
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
@@ -296,7 +321,9 @@ jobs:
         if: steps.go.outputs.deploy == 'true' && steps.cloudrun.outputs.prev != ''
         env:
           REV: ${{ steps.smoke.outputs.rev }}
-        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --quiet --to-revisions "$REV=100"
+        # The tag goes too: the smoke check above was its only use, and a
+        # tagged version keeps its minimum copy running with no traffic.
+        run: gcloud run services update-traffic "$SERVICE" --region "$REGION" --quiet --to-revisions "$REV=100" --remove-tags next
 
       # For 5 minutes, the public address must keep answering /healthz/deep.
       # Three failures in a row move the traffic back to the version before.
@@ -357,3 +384,19 @@ jobs:
             msg="Deploy of ${SHA} failed (${OUTCOME}). Cloud Run only switches to a version that started and passed its checks, so the previous version is still running."
           fi
           gh api "repos/$REPO/issues/$pr/comments" -f body="${msg} Log: ${RUN_URL}" > /dev/null
+
+      # A version that failed before it got the traffic (its deploy, smoke
+      # check or the move itself) still has the tag `next`, which keeps a
+      # spare copy of it running. Remove the tag; when that fails, only warn:
+      # the previous version still serves. Not for a new service (no version
+      # before, no tag).
+      - name: Remove the tag from a version that didn't get the traffic
+        if: >-
+          always() && steps.go.outputs.deploy == 'true' &&
+          steps.cloudrun.outputs.prev != '' && steps.promote.outcome != 'success'
+        run: |
+          if gcloud run services update-traffic "$SERVICE" --region "$REGION" --quiet --remove-tags next; then
+            echo "Removed the tag next: no spare copy is left running."
+          else
+            echo "::warning::Couldn't remove the tag next, so a spare copy may keep running. Run: gcloud run services update-traffic $SERVICE --region $REGION --remove-tags next"
+          fi

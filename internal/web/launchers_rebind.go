@@ -56,7 +56,10 @@ func (r agentRow) Replaced() bool { return r.IsLauncher && r.Status == statusRep
 // cachedRepoID is repo's code host and the ID kept for it, without reading
 // the code host (github.RepoIDs.Cached): both "" when none is kept, so a
 // page never waits for it.
-func (s *Server) cachedRepoID(repo string) (host, id string) {
+func (s *Server) cachedRepoID(ctx context.Context, repo string) (host, id string) {
+	if h, i, elsewhere := identElsewhere(ctx, s.Router, repo); elsewhere {
+		return h, i
+	}
 	if s.RepoIDs == nil || s.GitHub == nil {
 		return "", ""
 	}
@@ -276,8 +279,8 @@ func (s *Server) launcherRebindPage(w http.ResponseWriter, r *http.Request) {
 // replacedRows marks rows (launcherStatuses') of repo's own launchers in
 // all that are from the replaced repository, by the ID kept for repo
 // (cachedRepoID: the page never waits for the code host).
-func (s *Server) replacedRows(repo string, all []launcher.Launcher, rows []agentStatus) {
-	host, id := s.cachedRepoID(repo)
+func (s *Server) replacedRows(ctx context.Context, repo string, all []launcher.Launcher, rows []agentStatus) {
+	host, id := s.cachedRepoID(ctx, repo)
 	if host == "" || id == "" {
 		return
 	}

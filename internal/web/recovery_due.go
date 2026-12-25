@@ -74,9 +74,12 @@ func (s *Server) recoveryDueAt(ctx context.Context, repo string, at time.Time) {
 	key := strings.ToLower(repo)
 	m := s.recoveryMemory()
 	m.mu.Lock()
-	if cur, ok := m.armed[key]; ok && cur.Equal(at) {
+	if cur, ok := m.armed[key]; ok && !cur.After(at) && cur.After(now) {
+		// Saved or set already, or an earlier time is (recovery's and the
+		// operator cases' differ): no write on every run. The run that
+		// earlier time asks for sets the later one again.
 		m.mu.Unlock()
-		return // saved or set already: no write on every run
+		return
 	}
 	m.mu.Unlock()
 	if s.requestsMode() {

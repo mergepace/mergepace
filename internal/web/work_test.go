@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -233,7 +234,7 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 		"Up next: Big one · Too many review rounds: hand it out again or split it · stop",
 		"Up next: Odd · Its list of files can't be read: correct it on the task · stop",
 		"Working: Explain stuck work · builder-1 · 12 min · now",
-		"Pull request: Weekly report email · #168 · tests running · hold",
+		"Pull request: Weekly report email · #168 · tests running · now",
 		"Review: Owner-less organizations · #10 · allow its task or close it · stop",
 		"Review: Billing copy · #103 · changes asked · hold",
 		"Merging: Dark mode · #164 · next to merge · now",
@@ -299,7 +300,7 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 		t.Fatalf("Up next: %+v", up)
 	}
 	menu := up[0].Menu
-	if len(menu) != 3 || menu[0].Href != "/r/acme/app/tasks?edit=LIN-1#edit-task" || menu[2].Href != "/r/acme/app/tasks?remove=LIN-1#remove-task" || menu[1].Post != "/r/acme/app/tasks/edit" {
+	if len(menu) != 3 || menu[0].Href != "/r/acme/app/tasks?edit=LIN-1" || menu[2].Href != "/r/acme/app/tasks?remove=LIN-1#remove-task" || menu[1].Post != "/r/acme/app/tasks/edit" {
 		t.Fatalf("menu: %+v", menu)
 	}
 	fields := map[string]string{}
@@ -426,6 +427,83 @@ func TestWorkFilterWithNoCards(t *testing.T) {
 		body := rec.Body.String()
 		if hasBoard := strings.Contains(body, `class="mp-board"`); hasBoard != (show == "") || strings.Contains(body, `class="ui-empty"`) == hasBoard || !strings.Contains(body, want) {
 			t.Errorf("show %q:\n%s", show, body)
+		}
+	}
+}
+
+// #723: with every read of GitHub held, Work names a claimed task by the
+// title the router found and a pull request merged today by the title
+// saved with its merge, as text, and opening Work makes no call to GitHub.
+func TestWorkTitlesWithoutReadingGitHub(t *testing.T) {
+	t.Parallel()
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.octo = "write"
+	h.mu.Unlock()
+	now := app.Now()
+	app.Events.Add(events.Event{At: now.Add(-time.Minute), Repo: "acme/app", Kind: events.PRMerged, PR: 677, Title: "<b>Fix the login</b>"})
+	seedCards(app, liveData{Repo: "acme/app", Working: []working{{Lease: lease.Lease{Agent: "person", Task: "#46", Granted: now.Add(-time.Minute), LastSeen: now}, Title: "Speed up the board"}}})
+	// Every page checks GitHub's state behind it once (hostNotice): let
+	// that check finish first, so what is counted is Work's own.
+	get(t, c, srv.URL+"/r/acme/app/tasks")
+	settleBackground(t, app)
+	held := blockReads(t, app)
+	c.Timeout = 30 * time.Second
+	code, b := get(t, c, srv.URL+"/r/acme/app/tasks")
+	if code != http.StatusOK {
+		t.Fatalf("Work: %d\n%s", code, b)
+	}
+	if !strings.Contains(b, "<strong>Speed up the board</strong>") || strings.Contains(b, "<strong>#46</strong>") {
+		t.Errorf("the claimed task isn't named by its title:\n%s", b)
+	}
+	if !strings.Contains(b, "&lt;b&gt;Fix the login&lt;/b&gt;") || strings.Contains(b, "<b>Fix the login</b>") || strings.Contains(b, "Pull request #677") {
+		t.Errorf("the merge isn't named by its saved title, as text:\n%s", b)
+	}
+	if n := held.Load(); n != 0 {
+		t.Errorf("opening Work made %d calls to GitHub; want none", n)
+	}
+}
+
+// #723: a claimed task the router has no title for takes the list's own,
+// and one nobody has a title for shows its number, as before.
+func TestWorkWorkingTitleFromTheList(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	d := liveData{Repo: "acme/app", Working: []working{
+		{Lease: lease.Lease{Agent: "person", Task: "mp-1", Granted: now, LastSeen: now}},
+		{Lease: lease.Lease{Agent: "person", Task: "#46", Granted: now, LastSeen: now}},
+	}}
+	b := buildWorkBoard(workIn{d: d, own: []ownTaskRow{{Ref: "mp-1", Title: "Tidy the docs"}}, now: now})
+	var got []string
+	for _, k := range b.Columns[colWorking].Cards {
+		got = append(got, k.Title)
+	}
+	if strings.Join(got, ", ") != "Tidy the docs, #46" {
+		t.Fatalf("Working cards %v; want the list's title, then the number", got)
+	}
+}
+
+// Merged today is the viewer's own day (#850), and counts the same merges
+// as main on Today: a merge with no event left in memory has its saved title,
+// or its number.
+func TestWorkMergedTodayIsTheViewersDay(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", Merges: []mergeSeen{{PR: 15, At: lineNow.Add(-time.Hour)}, {PR: 9, At: lineNow.Add(-8 * time.Hour), Title: "Roles"}, {PR: 8, At: lineNow.Add(-14 * time.Hour)}}} // 11:00, 04:00 and 22:00 UTC
+	merged := []events.Event{{Kind: events.PRMerged, PR: 15, At: lineNow.Add(-time.Hour), Title: "Add dark mode"}}
+	for name, c := range map[string]struct {
+		zone *time.Location
+		want []string
+	}{
+		"none":       {nil, []string{"Add dark mode", "Roles"}},
+		"behind UTC": {time.FixedZone("", -5*3600), []string{"Add dark mode"}},
+		"ahead":      {time.FixedZone("", 9*3600), []string{"Add dark mode", "Roles", "Pull request #8"}},
+	} {
+		var got []string
+		for _, card := range buildWorkBoard(workIn{d: d, merged: merged, now: lineNow, zone: c.zone}).Columns[colMerged].Cards {
+			got = append(got, card.Title)
+		}
+		if n := d.line(lineNow, c.zone).Main.Merged; !slices.Equal(got, c.want) || n != len(c.want) {
+			t.Errorf("%s: %v, and Today counts %d; want %v", name, got, n, c.want)
 		}
 	}
 }

@@ -459,7 +459,7 @@ func TestSavedLineNamesOnlyThisSave(t *testing.T) {
 	}
 	_, page := get(t, c, srv.URL+loc)
 	f := undoFields(page)
-	if !strings.Contains(page, "Saved: A reviewer agent checks → Only people approve") || strings.Contains(page, "Merges per hour") ||
+	if !strings.Contains(page, "Saved: Careful → Only people approve") || strings.Contains(page, "Merges per hour") ||
 		f.Get("setting") != "merge" || len(undoForm.FindAllString(page, -1)) != 1 {
 		t.Fatalf("Saved line (%v):\n%s", f, page)
 	}

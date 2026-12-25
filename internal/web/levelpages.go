@@ -61,6 +61,7 @@ import (
 
 // The organization page's tabs.
 const (
+	orgTabHome     = "home"
 	orgTabProjects = "projects"
 	orgTabRules    = "rules"
 	orgTabHowMuch  = "how-much"
@@ -339,6 +340,10 @@ type levelPage struct {
 	Linked    *linkedView
 	OrgName   *orgNameView
 	OrgDelete *orgDeleteOwnView
+	// Home is the workspace's Home (org_home, org_view.go); MakeProject
+	// leads to the form that makes a project, for whoever may.
+	Home        *workspaceHome
+	MakeProject string
 	// Invite leads to the People tab's invite form, for whoever may
 	// invite; "" leaves the button out.
 	Invite string
@@ -461,7 +466,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		// a role on the project alone gets the name as text.
 		orgCrumb := levelCrumb{Text: org}
 		if c != nil && s.readOrgLevel(ctx, r, &levelCall{db: c.db}, v.Owner) == nil {
-			orgCrumb.Link = levelSpot{owner: v.Owner, slug: sp.slug}.base() + "/rules"
+			orgCrumb.Link = levelSpot{owner: v.Owner, slug: sp.slug}.base()
 		}
 		v.Crumbs = []levelCrumb{orgCrumb, {Text: here}}
 		v.Tabs = []levelTab{{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules}, {Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch},
@@ -473,6 +478,9 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 	case state != nil:
 		v.State = state
 		v.Answer = "Rules for " + v.Place + " can't be shown here right now."
+		if tab == orgTabHome {
+			v.Answer = "This workspace can't be shown here right now."
+		}
 	case c != nil:
 		ed := s.canEditLevel(ctx, r, c.target, false)
 		v.CanEdit = ed.OK
@@ -491,6 +499,9 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			}
 		}
 		switch tab {
+		case orgTabHome:
+			v.State = nil // nothing to change here
+			fillWorkspaceHome(ctx, s, r, v, c, repos, sp)
 		case orgTabRules:
 			if isHX(r) && r.URL.Query().Has("audit") {
 				// "Show older" in Everything changed here: the next page alone.
@@ -526,6 +537,8 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			s.fillOrgOwn(ctx, r, v, c, mo, sp, tab, ores)
 		}
 		switch {
+		case tab == orgTabHome:
+			v.Answer = v.Home.Answer
 		case tab == orgTabPeople:
 			v.Answer = "Who has which role in " + v.Place + ", and why."
 		case tab == orgTabDecisions:
@@ -570,11 +583,11 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 }
 
 // orgTabs are an organization's tabs in the design's order
-// (docs/design/orgs, "The organization's page"): Projects · Linked ·
+// (docs/design/workspace, "Screens"): Home · Projects · Linked ·
 // People · Rules · How much, with tab on; Linked only for an organization
 // made in Mergepace (made).
 func orgTabs(sp levelSpot, tab string, made bool) []levelTab {
-	out := []levelTab{{Text: "Projects", Link: sp.base() + "/projects", On: tab == orgTabProjects}}
+	out := []levelTab{{Text: "Home", Link: sp.base(), On: tab == orgTabHome}, {Text: "Projects", Link: sp.base() + "/projects", On: tab == orgTabProjects}}
 	if made {
 		out = append(out, levelTab{Text: "Linked", Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), On: tab == orgTabLinked})
 	}

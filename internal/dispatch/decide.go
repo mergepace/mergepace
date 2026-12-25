@@ -218,6 +218,12 @@ type RepoFacts struct {
 	// is made then: its agent would find nothing (#6493). False when not
 	// known: today's behaviour.
 	FixPaceReached bool
+	// ClaimRoom is how many more agents could claim one after the other
+	// before one is refused with pace_reached (route.Status.ClaimRoom).
+	// Builders that are on their way and hold no claim yet take these
+	// places first; no builder is started for new work past them. 0 without
+	// FixPaceReached: not known, nothing waits for it.
+	ClaimRoom int
 	// ActiveAgents is how many agents hold claims. It stays claims only,
 	// on purpose (#680): pace and new-work starts count claims, as before.
 	// The repository page and repo_status show every running agent instead
@@ -458,6 +464,10 @@ type RepoFacts struct {
 	FollowUpsUnread    bool
 	FollowUpStarts     []Start
 	FollowUpStartsFrom time.Time
+	// WaitingFollowUps is how many open follow-up issues have waited so
+	// long with no label that no agent will take them, at most
+	// MaxWaitingFollowUps (route.Router.WaitingFollowUps); 0 when not known.
+	WaitingFollowUps int
 	// PathsHeld are the ready tasks with no Paths that the router holds
 	// while a planner can write them (route Queued.WaitsForPaths: refs and
 	// when each was written; never text). A task is held for an hour at
@@ -660,6 +670,12 @@ type CIFailure struct {
 	// is started for it and the hold says this. Empty: its own, or it
 	// can't be told (fail closed).
 	NotMine string
+	// SetupStep, when set, is the setup step Head's CI failed in before
+	// any test ran (the client's SetupOnly: the code host's own job setup
+	// or a step the repository names in ci.setup_steps, #816): no builder
+	// is started for it, since there is no code to fix, and the hold says
+	// to run it again. Empty: the tests failed, or it can't be told.
+	SetupStep string
 }
 
 // ChecksMissing is an agent's pull request approved on Head, with passing
@@ -1056,6 +1072,10 @@ type Start struct {
 	// person. Not counted toward ChangesTries either.
 	HeldClaim  string
 	HeldPerson bool
+	// HeldPace: the run was told to wait for the pace target
+	// (launcher.Start.HeldPace, #816). It isn't a refusal ClaimRefused
+	// counts: ToldToWait leaves it out of the tries, rounds and stops (#930).
+	HeldPace bool
 	// ClaimGranted: a claim of the run was granted (launcher.Start.ClaimGranted,
 	// #3831). Only such a start counts toward CIFailingTries and the
 	// conflict limit: one that ended with no claim and no push never got
@@ -1090,6 +1110,13 @@ func StartTier(s string) Tier {
 // HeldClaim, HeldPerson).
 func (s Start) ClaimRefused() bool {
 	return s.HeldBy > 0 || s.HeldMain || s.HeldClaim != "" || s.HeldPerson
+}
+
+// ToldToWait reports whether the run was told to wait for the pace target
+// and never got a claim (#930). Like a refusal it never tried, so it isn't a
+// try, a round or a stop; it still counts toward MaxRefusedFixStarts.
+func (s Start) ToldToWait() bool {
+	return s.HeldPace && !s.ClaimGranted
 }
 
 // LauncherRef is one usable launcher: its ID and tier.

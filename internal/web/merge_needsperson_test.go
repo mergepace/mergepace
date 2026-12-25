@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -167,6 +168,50 @@ func TestNeedsPersonNoTask(t *testing.T) {
 	h.mu.Unlock()
 	if ans := decide42(t, app); !ans.Allowed || ans.facts.NeedsPerson || ans.facts.ByAgent {
 		t.Fatalf("a person's: %+v (by agent %v)", ans.Decision, ans.facts.ByAgent)
+	}
+}
+
+// connectedTracker is a trackerSource the repository has connected.
+type connectedTracker struct{ trackerSource }
+
+func (*connectedTracker) Connected(context.Context, string) (bool, error) { return true, nil }
+
+// A pull request is an agent's by its claim too, whatever its branch is
+// called and whoever's account opened it (the branch Mergepace suggests has
+// no agent's prefix): from a task no person allowed, it needs a person all
+// the same, and an allow lets the rules decide. The task may be any
+// source's.
+func TestNeedsPersonByClaim(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name, task, branch string
+		paths              []string // the task's Paths line
+	}{
+		{"an issue", "#54", "fix/54-sim", []string{"internal/sim/sim.go"}},
+		{"a tracker's task", "LIN-482", "LIN-482", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			app, h, book, _, _ := needsPersonSite(t, config.IdeasDecide, simRules)
+			app.Router.TaskSources = []route.TaskSource{route.GitHubIssues{}, &connectedTracker{trackerSource{tasks: []string{"LIN-482"}}}}
+			h.mu.Lock()
+			h.ref, h.body = tc.branch, "Fixes "+tc.task
+			h.author, h.headBy = "lead", "lead" // on no agent list
+			h.mu.Unlock()
+			if ans := decide42(t, app); !ans.Allowed || ans.facts.NeedsPerson {
+				t.Fatalf("nobody claimed it: %+v", ans.Decision)
+			}
+			app.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "builder", Task: tc.task, Paths: events.ClaimPaths([]string{"internal/sim/sim.go"})})
+			ans := decide42(t, app)
+			if ans.Allowed || ans.Name != mergerule.NeedsPersonLine || ans.noTask || !strings.Contains(ans.Why, "no person allowed "+tc.task) {
+				t.Fatalf("an agent's by its claim: %+v (no task %v)", ans.Decision, ans.noTask)
+			}
+			book.keys[tc.task], book.by[tc.task] = route.PathsKey(tc.paths), "lead"
+			if ans := decide42(t, app); !ans.Allowed || ans.facts.NeedsPerson {
+				t.Fatalf("allowed task: %+v", ans.Decision)
+			}
+		})
 	}
 }
 

@@ -290,3 +290,43 @@ func TestTaskSeenOncePerTaskAndAfterRestart(t *testing.T) {
 		t.Errorf("%d events after a restart, want 6 (one more each)", len(got))
 	}
 }
+
+// task_seen says whether the task passed the check when first listed, in
+// plain words only; a task the check doesn't list is "unknown". After a
+// restart a second event follows, and the first stays the task's result.
+func TestTaskSeenSavesTheCheck(t *testing.T) {
+	f := &fakeStore{}
+	w, _ := newWorker(f)
+	var got []events.Event
+	w.Record = func(e events.Event) { got = append(got, e) }
+	w.ReadyRepos = func() []string { return []string{"acme/app"} }
+	w.Ready = func(string) ([]string, time.Time, bool) { return []string{"#1", "#2", "#3", "#4"}, wnow, true }
+	w.Checks = func(string) (map[string]string, bool) {
+		return map[string]string{"#1": "passed", "#2": "failed", "#3": "free text from a task"}, true
+	}
+	step(w)
+	want := []string{"passed", "failed", "unknown", "unknown"}
+	if len(got) != 4 {
+		t.Fatalf("events = %+v", got)
+	}
+	for i, e := range got {
+		if e.Detail != want[i] {
+			t.Errorf("%s detail = %q, want %q", e.Task, e.Detail, want[i])
+		}
+	}
+	// A restart: the task is listed again and now passes; the first stays.
+	w2, _ := newWorker(f)
+	w2.Record = func(e events.Event) { got = append(got, e) }
+	w2.ReadyRepos, w2.Ready = w.ReadyRepos, w.Ready
+	w2.Checks = func(string) (map[string]string, bool) { return map[string]string{"#2": "passed"}, true }
+	step(w2)
+	if len(got) != 8 {
+		t.Fatalf("events = %d, want a second task_seen each after the restart", len(got))
+	}
+	if r := FirstSeenCheck(got, "#2"); r != "failed" {
+		t.Fatalf("result = %q, want the first event's \"failed\"", r)
+	}
+	if r := FirstSeenCheck(got, "#9"); r != "" {
+		t.Fatalf("result = %q for a task never seen", r)
+	}
+}

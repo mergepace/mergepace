@@ -2,12 +2,14 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/stats"
 )
 
 func TestActivityIsRecorded(t *testing.T) {
@@ -61,6 +63,69 @@ func TestActivityIsRecorded(t *testing.T) {
 	for _, s := range []string{"What happened", "b1 took #", "CI failed on #9 (ci)", "#9 merged (who merged it", "#7 was given back at", "(no news from b2)"} {
 		if !strings.Contains(body, s) {
 			t.Errorf("activity lacks %q", s)
+		}
+	}
+}
+
+// A task of a connected tracker isn't named "#12", so its pull request is
+// recorded with the task an agent claimed: its branch is named after it, or
+// the description says it finishes it. Otherwise a finished task reads as
+// given back without a pull request, and its page never says it merged.
+func TestTrackerTaskNamesItsPullRequest(t *testing.T) {
+	t.Parallel()
+
+	app, srv := boardServer(t)
+	app.Router.Leases.OnEvent = app.ClaimEvent
+	claims := map[string]string{}
+	for _, task := range []string{"MER-2", "KAN-4"} {
+		l, err := app.Router.Leases.Grant("acme/app", "octo/"+task, task, []string{task + ".md"}, time.Hour, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		claims[task] = l.ID
+	}
+	pull := func(number int, action, branch, body string, merged bool) {
+		t.Helper()
+		b := fmt.Sprintf(`{"action":%q,"repository":{"full_name":"acme/app","default_branch":"main"},"pull_request":{"number":%d,"state":"open","merged":%t,"closed_at":%q,"body":%q,"user":{"login":"octo"},"head":{"ref":%q,"repo":{"full_name":"acme/app"}},"base":{"ref":"main","repo":{"full_name":"acme/app"}}}}`,
+			action, number, merged, time.Now().UTC().Format(time.RFC3339), body, branch)
+		if code := deliver(t, srv.URL, "pull_request", b, sign("s3cret", b)); code != http.StatusNoContent {
+			t.Fatalf("%s #%d: %d", action, number, code)
+		}
+	}
+	want := map[int]string{1: "MER-2", 2: "KAN-4", 3: "", 4: "#7"}
+	bodies := map[int][2]string{ // branch, description
+		1: {"MER-2", "Adds a line."},
+		2: {"claude/readme", "Fixes KAN-4"},
+		3: {"claude/login", "Fixes the login bug"}, // no task is called "the"
+		4: {"claude/seven", "Fixes #7, done KAN-4"},
+	}
+	for n := 1; n <= len(want); n++ {
+		pull(n, "opened", bodies[n][0], bodies[n][1], false)
+		if id := claims[want[n]]; id != "" { // as agents do once it is open
+			if err := app.Router.Leases.Release(id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		pull(n, "closed", bodies[n][0], bodies[n][1], true)
+	}
+	var evs []stats.Event
+	for _, e := range pendingOf(app) {
+		if (e.Kind == events.PROpened || e.Kind == events.PRMerged) && e.Task != want[e.PR] {
+			t.Errorf("%s of #%d is for task %q, want %q", e.Kind, e.PR, e.Task, want[e.PR])
+		}
+		evs = append(evs, stats.Event{Event: e})
+	}
+	for _, r := range stats.Tasks(evs, time.Now().Add(time.Second)) {
+		if claims[r.Task] != "" && (r.Outcome != stats.TaskPR || want[r.PR] != r.Task) {
+			t.Errorf("%s ended as %q with pull request %d, want its own", r.Task, r.Outcome, r.PR)
+		}
+	}
+	// Its page says so too, and names the pull request.
+	app.Why = fakeWhy{evs: pendingOf(app)}
+	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/task/MER-2")
+	for _, s := range []string{"Pull request #1", "Merged: it is on main."} {
+		if !strings.Contains(body, s) {
+			t.Errorf("the task's page lacks %q", s)
 		}
 	}
 }

@@ -144,7 +144,7 @@ func TestAgentsSeenPage(t *testing.T) {
 	if strings.Contains(b, "New agents") || strings.Contains(b, "octo/builder-c") {
 		t.Fatalf("Today lists new agents:\n%s", b)
 	}
-	if !strings.Contains(b, "Nothing needs you right now.") || strings.Contains(b, "New agent today") {
+	if !strings.Contains(b, "What needs you next shows up here.") || strings.Contains(b, "New agent today") {
 		t.Fatalf("a new agent shown as stuck:\n%s", b)
 	}
 	if strings.Contains(b, "old-builder") || strings.Contains(b, "/agents/accept") {
@@ -164,12 +164,18 @@ func TestAgentsSeenPage(t *testing.T) {
 	if _, page := get(t, c, srv.URL+"/r/acme/app/today"); !strings.Contains(page, `action="/r/acme/app/agents/only-known"`) {
 		t.Fatalf("no switch for an admin:\n%s", page)
 	}
-	if code, loc := post("only-known", url.Values{"on": {"1"}}); code != http.StatusSeeOther || loc != "/r/acme/app" || !app.Settings.For("acme/app").OnlyKnownAgents {
+	// The answer is the switch itself, unfolded and in view, not Today's top.
+	fold := "/r/acme/app?agents=open#agents-seen"
+	if code, loc := post("only-known", url.Values{"on": {"1"}}); code != http.StatusSeeOther || loc != fold || !app.Settings.For("acme/app").OnlyKnownAgents {
 		t.Fatalf("admin turning it on: %d %q", code, loc)
 	}
-	// The fold says where a new agent waits: the Needs you section (#290).
-	if _, page := get(t, c, srv.URL+"/r/acme/app/today"); !strings.Contains(page, "A new agent gets no work until an admin accepts it under Needs you.") {
-		t.Fatalf("the fold doesn't send admins to Needs you:\n%s", page)
+	if code, loc := post("only-known", url.Values{"on": {"1"}}); code != http.StatusSeeOther || loc != fold {
+		t.Fatalf("pressed again: %d %q", code, loc)
+	}
+	// The fold says it is on, and where a new agent waits: the Needs you
+	// section (#290).
+	if _, page := get(t, c, srv.URL+"/r/acme/app/today?agents=open"); !strings.Contains(page, `id="agents-seen" open>`) || !strings.Contains(page, "<strong>Only known agents is on.</strong> A new agent gets no work until an admin accepts it under Needs you.") {
+		t.Fatalf("the fold doesn't say it is on, or send admins to Needs you:\n%s", page)
 	}
 	// Turning it on is stricter: one event, no looser notice (#5085).
 	if got := kindEvents(app, events.SettingChanged); len(got) != 1 || got[0].Agent != "octo" {
@@ -190,7 +196,7 @@ func TestAgentsSeenPage(t *testing.T) {
 	b = live()
 	stuckPart := b
 	if !strings.Contains(stuckPart, "Agent not accepted yet") || !strings.Contains(stuckPart, "It gets no work until an admin accepts it") || !strings.Contains(stuckPart, "builder-x (first seen") ||
-		!strings.Contains(stuckPart, `name="agent" value="builder-x"`) || strings.Contains(stuckPart, "Nothing needs you right now.") {
+		!strings.Contains(stuckPart, `name="agent" value="builder-x"`) || strings.Contains(stuckPart, "What needs you next shows up here.") {
 		t.Fatalf("no Accept for the waiting agent in Stuck now:\n%s", b)
 	}
 	if strings.Contains(b, "octo/builder-c") || strings.Contains(b, "New agents") {
@@ -231,8 +237,8 @@ func TestAgentsSeenPage(t *testing.T) {
 	if a, _, _ := app.SeenAgents.Store.AgentSeen(ctx, "acme/app", "builder-x"); a.AcceptedBy != "octo" {
 		t.Fatalf("accepted by %q", a.AcceptedBy)
 	}
-	if code, _ := post("only-known", url.Values{"on": {"0"}}); code != http.StatusSeeOther || app.Settings.For("acme/app").OnlyKnownAgents {
-		t.Fatalf("admin turning it off: %d", code)
+	if code, loc := post("only-known", url.Values{"on": {"0"}}); code != http.StatusSeeOther || loc != fold || app.Settings.For("acme/app").OnlyKnownAgents {
+		t.Fatalf("admin turning it off: %d %q", code, loc)
 	}
 	// Turning it off is looser: recorded as looser, like other looser changes.
 	if got := kindEvents(app, events.SettingChanged); len(got) != 2 {
@@ -633,7 +639,7 @@ func TestSeenListsCapped(t *testing.T) {
 		t.Fatalf("setting off: %d waiting, %d new, %d more", len(v.Waiting), len(v.New), v.NewMore)
 	}
 	_, b := get(t, c, srv.URL+"/r/acme/app/live")
-	if strings.Contains(b, "And 5 more: see") || strings.Contains(b, "New agents") || !strings.Contains(b, "Nothing needs you right now.") {
+	if strings.Contains(b, "And 5 more: see") || strings.Contains(b, "New agents") || !strings.Contains(b, "What needs you next shows up here.") {
 		t.Fatalf("new agents shown on Today:\n%s", b)
 	}
 	v = app.seenFor(ctx, "acme/app", settings.Settings{OnlyKnownAgents: true}, false)

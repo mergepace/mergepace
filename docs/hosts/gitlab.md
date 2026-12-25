@@ -25,6 +25,17 @@ checks.
 3. Mergepace adds one webhook to each repository, with a secret only it
    knows. You type nothing for the secret.
 
+A group goes to the organization you already run on Mergepace, when you
+run exactly one; otherwise connecting it makes an organization named
+after the group, with you as its owner. The page says which before you
+connect.
+
+Mergepace looks at each repository's webhook once a day and adds it back
+if someone removed it. A group with nothing happening for 7 days (no
+events from its repositories, no change, and nobody opening the Connect
+a group page) is left alone: the next event, or opening that page, starts
+the daily look again.
+
 ## What Mergepace reads
 
 | On GitLab | In Mergepace |

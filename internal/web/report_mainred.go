@@ -68,7 +68,8 @@ type reportRedDay struct {
 
 // reportRedRow is one episode, in plain words.
 type reportRedRow struct {
-	Started, Lasted, Cause, Commit, Held string
+	Started                     time.Time // shown with when, so in the viewer's time zone
+	Lasted, Cause, Commit, Held string
 }
 
 // redCauseWords says why main went green again, in plain words.
@@ -124,7 +125,7 @@ func reportMainRedFor(eps []stats.RedEpisode, from, to, now time.Time) *reportMa
 		inPeriod = inPeriod[:reportRedRows]
 	}
 	for _, e := range inPeriod {
-		row := reportRedRow{Started: e.Start.UTC().Format("2 Jan 15:04") + " UTC", Cause: redCauseWords(e), Commit: e.Commit, Held: "–"}
+		row := reportRedRow{Started: e.Start, Cause: redCauseWords(e), Commit: e.Commit, Held: "–"}
 		if e.Open {
 			row.Lasted = stats.Duration(now.Sub(e.Start)) + " so far"
 		} else {
@@ -165,7 +166,7 @@ func (v *reportMainRed) DaysTable() *uiTable {
 func (v *reportMainRed) Table() *uiTable {
 	t := &uiTable{Label: "Times main went red", RowHead: true, Head: []string{"Started", "Lasted", "Why it passed again", "Broken by", "Pull requests held"}}
 	for _, r := range v.Rows {
-		t.Rows = append(t.Rows, []template.HTML{cellText(r.Started), cellText(r.Lasted), cellText(r.Cause), cellText(r.Commit), cellText(r.Held)})
+		t.Rows = append(t.Rows, []template.HTML{template.HTML(when(r.Started)), cellText(r.Lasted), cellText(r.Cause), cellText(r.Commit), cellText(r.Held)})
 	}
 	return t
 }
