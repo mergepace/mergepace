@@ -1053,6 +1053,12 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			if r.Home == "" {
 				r.Home = "/admin"
 			}
+		case notify.KindReportAnswer:
+			// Names no repository: its button opens the person's report.
+			r.Home, r.Label = it.Link, "Read the answer"
+			if r.Home == "" {
+				r.Home = "/support"
+			}
 		case notify.KindSettingsLooser:
 			// Needs every admin until they keep it or undo it, whatever
 			// Needs you says; Undo leads to Rules › Recent changes.

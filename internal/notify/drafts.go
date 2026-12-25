@@ -649,8 +649,38 @@ func OperatorCaseDrafts(ids []int64, inMinute int, now time.Time, base string) [
 	return out
 }
 
+// KindReportAnswer: Mergepace's team answered someone's report
+// (docs/design/operator, "Report a problem"). It goes only to the report's
+// sender, names the team and never who in it wrote, quotes nothing, and
+// names no repository.
+const KindReportAnswer = "report_answer"
+
+// ReportAnswerDraft is the notification the sender of the report on case
+// caseID gets for the team's message msg: one per message, so a second
+// server copy delivering it adds nothing. It opens their report. base is
+// Mergepace's address ("" for a link with no address).
+func ReportAnswerDraft(caseID, msg int64, base string) Draft {
+	return Draft{Item: Item{
+		Kind: KindReportAnswer, Text: "Mergepace's team answered your report.",
+		Link: strings.TrimSuffix(base, "/") + "/support/" + strconv.FormatInt(caseID, 10),
+		Key:  "report_answer:" + strconv.FormatInt(msg, 10),
+	}}
+}
+
+// ReportMessageDraft is the operators' notification that the sender of the
+// report on case caseID wrote message msg: the case needs a person again.
+// One per message, so each message tells them once, however many server
+// copies deliver it. It quotes nothing of the message.
+func ReportMessageDraft(caseID, msg int64, base string) Draft {
+	return Draft{Item: Item{
+		Kind: KindOperatorCase, Text: "Someone answered on their report: it needs you.",
+		Link: strings.TrimSuffix(base, "/") + "/admin/case/" + strconv.FormatInt(caseID, 10),
+		Key:  "operator_report_message:" + strconv.FormatInt(msg, 10),
+	}}
+}
+
 // DeliverToOperators gives d to each of people (the operators who have
-// signed in), dated now, at most most of them (200 when 0). A person's
+// signed in, or a report's sender for ReportAnswerDraft), dated now, at most most of them (200 when 0). A person's
 // notification is kept once per key, so a second server copy telling the
 // same case adds nothing. It says how many were new.
 func DeliverToOperators(ctx context.Context, st Store, d Draft, people []int64, most int, now time.Time) (int, error) {

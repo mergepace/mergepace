@@ -1401,6 +1401,17 @@ never treats an unknown as "nothing waits" or "all clear".
   never named there: it reads "Repository 2", numbered by when the
   workspace added it. Anyone else gets "not found". A case about a
   workspace links to that workspace's page (below).
+  A report someone sent with **Report a problem** says **Needs you** while
+  it waits for an answer and **Waiting for them** once you answered; the
+  ones that need you come first. Its case shows their words as plain text
+  (a link or a picture in them never works), the page they sent it from
+  and the names they agreed to send, and the messages. Write an answer
+  and press **Send answer**: they get one notification in the app that
+  opens their report, and see the answer as from "Mergepace's team",
+  never with your login. The log gets a line without the answer's words.
+  Only someone signed in on the page can send: no access key, the API or
+  an agent can. Pressing twice sends once, and if they wrote again while
+  you were writing, nothing is sent and your answer stays in the box.
 - **One workspace (`/admin/workspace/{name}`).** The name is the owner's,
   in lower case. Open it from the list of workspaces or from one of its
   cases. Its head says in one sentence that it is running, or what is stuck
