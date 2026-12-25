@@ -18,3 +18,18 @@ If you run CI for your own repository on machines of your own:
   [launchers/start-event.md](launchers/start-event.md)) follow the same
   rules: run them only on runners that never run code from outside pull
   requests.
+
+## When the nightly stress run fails
+
+Mergepace's own repository runs a nightly stress run of its tests
+(`.github/workflows/stress.yml`). If it fails, the code host shows a red ✗
+on `main`'s newest commit. That mark is not a broken `main`: Mergepace
+follows `main`'s state only from runs that a push to `main` started, so a
+failed scheduled run holds no merges and starts no fixer.
+
+A test the run finds flaky (it failed under stress and passed a normal run)
+gets a flaky-test issue. While that issue is open, the test is on `main`'s
+quarantine list, so a failure of only quarantined tests doesn't count `main`
+as broken either. See [Flaky tests on main](ci.md#flaky-tests-on-main) for
+the list and its limits. A test that fails the normal run too is broken, not
+flaky: the run stays red and it's fixed on `main`.

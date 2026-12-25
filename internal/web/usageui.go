@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -33,7 +34,7 @@ func (u usageView) PresetChoices() *uiChoices {
 func (u usageView) RowsUI() []uiRow {
 	var out []uiRow
 	for _, r := range u.Rows {
-		row := uiRow{Answer: u.rowAnswer(r.Key), ID: "usage-row-" + r.Key, Title: r.Name, Line: "default " + strconv.Itoa(r.Default), Pill: r.Marker.UIPill()}
+		row := uiRow{Answer: u.rowAnswer(r.Key), ID: "usage-row-" + r.Key, Title: r.Name, Line: "default " + orglimits.Thousands(r.Default), Pill: r.Marker.rowPill()}
 		if r.Locked != "" {
 			// A lock from above: the value is text, with who can unlock.
 			row.Line += " · " + r.Marker.Note
@@ -52,7 +53,7 @@ func (u usageView) RowsUI() []uiRow {
 			}
 		}
 		if r.UseText != "" && u.CanEdit {
-			row.Also = append(row.Also, u.forget(r.UseText, r.Key))
+			row.Also = append(row.Also, resetAction(u.forget(r.UseText, r.Key), r.Name))
 		}
 		out = append(out, row)
 	}
@@ -100,6 +101,24 @@ func usageRowPressed(form url.Values) string {
 		return settings.UsageMost
 	}
 	return ""
+}
+
+// groupedText is a whole number as the page writes it ("100000" is
+// "100,000"); anything else stays as it is.
+func groupedText(s string) string {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return s
+	}
+	return orglimits.Thousands(n)
+}
+
+// resetAction is use, the button that takes a row's own value back, as a small
+// "Reset": what it goes back to stays its name for screen readers and on
+// hover ("Use the organization acme value: Reviewers at once").
+func resetAction(use *uiAction, row string) *uiAction {
+	use.Aria, use.Label, use.Quiet = use.Label+": "+row, "Reset", true
+	return use
 }
 
 // forget is the button that removes the repository's own value of a row
@@ -270,13 +289,12 @@ func (v *limitsView) RowUIWith(r limitRow, extra template.HTML) uiRow {
 	if r.Hint != "" {
 		extra += template.HTML(`<p class="hint">` + template.HTMLEscapeString(r.Hint) + `</p>`)
 	}
-	row := uiRow{ID: "limit-" + r.Key, Title: r.Name, Line: "default " + r.Default, Pill: r.Marker.UIPill(), Extra: extra}
+	row := uiRow{ID: "limit-" + r.Key, Title: r.Name, Line: "default " + r.Default, Pill: r.Marker.rowPill(), Extra: extra}
 	if v.Res != nil && !v.Res.Hours && v.Res.Row == r.Key {
 		row.Answer = v.Answer()
 	}
 	switch {
-	case r.Edit && r.Form != nil:
-		row.Line += " · " + r.Text
+	case r.Edit && r.Form != nil: // its boxes show the value
 	case r.Edit:
 		st := v.Stepper(r)
 		row.Stepper = &st
@@ -291,7 +309,7 @@ func (v *limitsView) RowUIWith(r limitRow, extra template.HTML) uiRow {
 	}
 	if v.CanEdit {
 		if r.UseText != "" {
-			row.Also = append(row.Also, v.forget(r.UseText, r))
+			row.Also = append(row.Also, resetAction(v.forget(r.UseText, r), r.Name))
 		}
 		if r.Kept != "" {
 			row.Note = &uiNotice{Text: r.Kept, Action: v.forget("Use the locked value and forget mine", r)}

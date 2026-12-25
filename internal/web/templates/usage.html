@@ -6,18 +6,18 @@
   <h2 id="usage-title">How many agents at once?</h2>
   <p class="hint">More agents finish more work, until they start waiting on each other's folders.</p>
   {{template "answer" .TopAnswer}}
-  <div class="team-howmany">
-    {{template "rows" .MostRowUI}}
-    {{template "mp-lanes" .Lanes}}
-    <p>{{.LanesHint}}</p>
-  </div>
-  <details class="ui-fold" id="usage-more"{{if .OpenRows}} open{{end}}><summary>Sizes, fewest agents, reviewers and agent starts a day</summary>
-  <form method="post" action="/r/{{.Repo}}/agents/usage" hx-post="/r/{{.Repo}}/agents/usage" hx-trigger="change" hx-sync="this:drop">
+  <form method="post" action="/r/{{.Repo}}/agents/usage" hx-post="/r/{{.Repo}}/agents/usage" hx-trigger="change" hx-sync="this:drop" id="usage-sizes">
     <input type="hidden" name="v" value="{{.Version}}">
     <input type="hidden" name="back" value="{{.Back}}">
     {{template "choices" .PresetChoices}}
     <noscript><button type="submit">Use this size</button></noscript>
   </form>
+  {{template "rows" .MostRowUI}}
+  <div class="team-howmany">
+    {{template "mp-lanes" .Lanes}}
+    <p>{{.LanesHint}}</p>
+  </div>
+  <details class="ui-fold usage-more" id="usage-more"{{if .OpenRows}} open{{end}}><summary>Fewest agents, reviewers and agent starts a day</summary>
   {{template "rows" .OtherRowsUI}}
   </details>
   {{if not .CanEdit}}<p class="hint" role="note">Only the repository's admins can change this.</p>{{end}}
@@ -28,7 +28,6 @@
   {{if .Res.Hours}}{{template "answer" .Answer}}{{end}}
   {{with $.Usage.WorkHours}}<div class="mp-hours">{{range .}}{{template "mp-range" .}}{{end}}</div><p class="hint">Hours are {{$l.Clock.Text}}.</p>{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
   {{template "usagequiet" .}}
-  {{template "usagelimits" $}}
 </section>{{end}}
 {{if .BudgetForm}}<section class="mp-section" id="usage-budget" aria-labelledby="usage-budget-title">
   <h2 id="usage-budget-title">How much may agents use?</h2>
@@ -36,6 +35,7 @@
   {{if not .BudgetForm.Open}}{{with $.TeamBudgetBar}}{{template "mp-range" .}}{{else}}{{with $.Budget}}{{if .None}}<p>No budget: agents may use as much as they need.</p>{{end}}{{end}}{{end}}{{end}}
   {{template "usagebudget" $}}
 </section>{{end}}
+{{template "usagelimits" $}}
 </div>
 {{end}}{{end}}
 
@@ -91,13 +91,16 @@
   {{end}}
 {{end}}
 
-{{/* More limits inside the How much card (agentsbudget.go): closed unless the address names a row or a save was just made in it. */}}
+{{/* More limits, a card of its own after the three questions (agentsbudget.go): each group is a fold that says its numbers while it is closed, so finding one opens nothing. A group is open when the address names a row in it or a press was about one. */}}
 {{define "usagelimits"}}{{with .Usage.LimitsForm}}{{$v := .}}
-<details id="more-limits" class="usage-limits" data-autosave{{if .Open}} open{{end}}>
-  <summary>More limits</summary>
+<section class="mp-section usage-limits" id="more-limits" aria-labelledby="more-limits-title" data-autosave>
+  <h2 id="more-limits-title">More limits</h2>
+  <p class="hint">Most teams never change these. Each one saves by itself.</p>
   {{template "answer" .TopAnswer}}
+  {{range .Groups}}<details class="limit-group" id="limits-{{.ID}}"{{if .Open}} open{{end}}><summary><strong>{{.Title}}</strong> <span class="hint">{{.Now}}</span></summary>
   <ul class="ui-rows">{{range .Rows}}{{if and .Edit .Form}}{{template "row" ($v.RowUIWith . (partial "agents" "limitform" .Form))}}{{else}}{{template "row" ($v.RowUI .)}}{{end}}{{end}}</ul>
-</details>
+  </details>{{end}}
+</section>
 {{end}}{{end}}
 
 {{/* Change hours, under the picture of the hours: the form that sets quiet hours, on the clock of the person who looks; only what is set, and from where, for someone who can't change them (data: the limits view). */}}
@@ -125,7 +128,7 @@
 <form method="post" action="{{$f.Post}}" hx-post="{{$f.Post}}"{{if $f.Auto}} hx-trigger="submit, change" hx-sync="closest [data-autosave]:drop"{{else}} hx-sync="this:drop"{{end}} class="inline usage-budget-form">
   {{range $f.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   {{if eq $f.Kind "biggest_task"}}
-  <label for="{{$f.ID}}-amount">Biggest task <span class="hint">(tokens, like 900k)</span></label>
+  <label for="{{$f.ID}}-amount">At most <span class="hint">(tokens, like 900k)</span></label>
   <input id="{{$f.ID}}-amount" name="amount" inputmode="text" autocomplete="off" value="{{$f.Amount}}" size="10"{{if $f.Auto}} required{{end}}>
   <label><input type="checkbox" name="hold" value="1"{{if $f.Check}} checked{{end}}> Also hold big tasks</label>
   {{else if eq $f.Kind "plan_limit"}}

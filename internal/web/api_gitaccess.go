@@ -10,6 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/hostconnect"
 )
 
 // Git access for machine builders (#6510). POST /api/v1/work/git answers a
@@ -51,6 +52,8 @@ type gitAccess struct {
 const (
 	gitAccessApp = "Mergepace gives this run its GitHub access for this repository; nothing to set up on this computer."
 	gitAccessOwn = "This server gives no GitHub access, so the run uses this computer's own git sign-in."
+	// gitAccessElsewhere: a repository on another host than the main one.
+	gitAccessElsewhere = "Mergepace gives no git access to this repository's code host, so the run uses this computer's own git sign-in there, and opens its pull request itself."
 	// gitAccessNoHandoff: the token can't open a pull request, and nothing
 	// opens the one a builder hands back.
 	gitAccessNoRead    = "Mergepace couldn't read this repository's handoff.open_pull_request setting just now, so it can't say whether it opens a builder's pull request. Push the branch and give the claim back: if the setting is on, the pull request is opened once Mergepace can read it."
@@ -93,6 +96,14 @@ func (s *Server) apiWorkGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if sourceElsewhere(s.Router, req.Repo) != nil { // the app gives access to the main host only
+		out := gitAccess{Note: gitAccessElsewhere}
+		if host, path, ok := hostconnect.SplitRepo(req.Repo); ok {
+			out.URL = "https://" + host + "/" + path + ".git"
+		}
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
 	out := gitAccess{URL: s.repoURL(req.Repo) + ".git", Note: gitAccessOwn}
 	mint := s.agentTokenMint
 	if mint == nil && s.App != nil {
@@ -146,7 +157,7 @@ func (s *Server) makerStillWrites(w http.ResponseWriter, r *http.Request, c agen
 	ok, err := s.makerMayWrite(r.Context(), c.By, c.ID, repo)
 	if err != nil {
 		w.Header().Set("Retry-After", "60")
-		writeErr(w, http.StatusServiceUnavailable, "Couldn't check with GitHub whether "+c.By+" still has write access to "+repo+". Try again in a minute.")
+		writeErr(w, http.StatusServiceUnavailable, hostWords(repo, "Couldn't check with GitHub whether "+c.By+" still has write access to "+repo+". Try again in a minute."))
 		return false
 	}
 	if !ok {
@@ -164,7 +175,7 @@ func (s *Server) repoStillServed(w http.ResponseWriter, r *http.Request, repo st
 	if code, msg := s.checkOrgRepo(r.Context(), repo); !apiOrgRefuse(w, code, msg) {
 		return false
 	}
-	if s.App != nil {
+	if s.App != nil && sourceElsewhere(s.Router, repo) == nil { // the app is installed on the main host only
 		owner, name, _ := strings.Cut(repo, "/")
 		if _, err := s.App.Installation(r.Context(), owner, name); err != nil {
 			if errors.Is(err, ghapp.ErrNotInstalled) {

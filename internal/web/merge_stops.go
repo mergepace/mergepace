@@ -37,6 +37,7 @@ func (e *undecidedError) Unwrap() error { return e.err }
 var elsewhereWords = strings.NewReplacer(
 	"from GitHub", "from its code host",
 	"reach GitHub", "reach its code host",
+	"check with GitHub", "check with its code host",
 	"give the app Contents and Pull requests: Read and write", "connect its group again, as someone who may merge there",
 	"GitHub refused", "Its code host refused",
 	"GitHub didn't merge", "Its code host didn't merge",

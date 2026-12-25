@@ -341,8 +341,8 @@ for (const width of [390, 1280]) {
   const limits = team.locator("#more-limits");
   const limitBox = (name) => limits.locator(`input[name=${name}]:not([type=hidden])`);
   const limitSaved = async (words) => {
-    await limits.locator(".ui-saved", { hasText: words }).waitFor({ timeout: 5000 })
-      .catch(async () => check(false, `More limits: "${words}" isn't said, but: ${(await limits.locator(".ui-saved, .ui-notice, .ui-looser").allInnerTexts()).join(" | ")}`));
+    await team.locator(".ui-saved", { hasText: words }).waitFor({ timeout: 5000 })
+      .catch(async () => check(false, `More limits: "${words}" isn't said, but: ${(await team.locator(".ui-saved, .ui-notice, .ui-looser").allInnerTexts()).join(" | ")}`));
     await team.waitForTimeout(100); // the new part is set up a moment after it is drawn
   };
   const holds = async (name, want) => { const v = await limitBox(name).inputValue(); check(v === want, `More limits: ${name} shows ${v}, not ${want}`); };
@@ -353,7 +353,7 @@ for (const width of [390, 1280]) {
     if (hold) await hold;
     await route.continue();
   });
-  await limits.locator("> summary").click();
+  for (const group of await limits.locator("> details > summary").all()) await group.click();
   await limitBox("run_minutes").fill(lower(120, 100));
   await limitBox("review_rounds").focus();
   await limitSaved(`→ ${lower(120, 100)} minutes`);
@@ -395,7 +395,7 @@ for (const width of [390, 1280]) {
   await limitBox("amount").fill("900k");
   await limitBox("percent").focus();
   await limitSaved("900k tokens, big tasks held");
-  await limits.locator(".ui-saved button", { hasText: "Undo" }).click();
+  await team.locator(".ui-saved button", { hasText: "Undo" }).click();
   const use = limits.locator(".ui-looser button", { hasText: "Use it" });
   await use.click();
   await limitSaved("Biggest task");
