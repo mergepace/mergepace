@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -305,5 +306,23 @@ func TestStartBuilderShownToAdminsOnly(t *testing.T) {
 		if c.line.Note != "" && (r.Note == nil || r.Note.Text != c.line.Note) {
 			t.Errorf("a pressed row doesn't say so: %+v", r.Note)
 		}
+	}
+}
+
+// #927: a press for a pull request no builder may own is refused with the
+// reason; one a builder may own, or not in the list, goes on.
+func TestStartBuilderNotOwned(t *testing.T) {
+	t.Parallel()
+	open := []codehost.Change{{Number: 7}, {Number: 8}}
+	no := func(codehost.Change) bool { return false }
+	yes := func(codehost.Change) bool { return true }
+	if got := startBuilderNotOwned(open, 7, no); got != dispatch.NotOwnedBotWhy(7) {
+		t.Errorf("refused press says %q", got)
+	}
+	if got := startBuilderNotOwned(open, 7, yes); got != "" {
+		t.Errorf("a pull request a builder may own is refused: %q", got)
+	}
+	if got := startBuilderNotOwned(open, 9, no); got != "" {
+		t.Errorf("a pull request not in the list is refused: %q", got)
 	}
 }
