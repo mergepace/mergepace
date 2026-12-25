@@ -4,8 +4,6 @@
 # The list only gets shorter: a feature isn't done while it needs a line here.
 
 # Features nobody can use yet.
-access.Checker.Stops: #1017, with access.Stops
-access.Stops: #1017, nobody can be stopped on a level yet
 agentrules/sources.Confluence.Connection: #1015, a rules page there says to connect it first
 codehost/azuredevops.SignInConfig.ClientSecret: #531, nobody signs in through it yet
 codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet

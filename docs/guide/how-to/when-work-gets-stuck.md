@@ -190,7 +190,11 @@ runs.
 
 Each one is only a suggestion. Nothing changes until a person presses
 **Apply** (or **Use these**); Mergepace never applies one itself, even with
-`suggestions.apply: auto`. **Skip** drops it. The helper sees only
+`suggestions.apply: auto`. **Skip** drops it. One exception: only where an
+admin picked `suggestions.apply: try`, Mergepace may try a prompt suggestion
+that only adds text for builders. It gives the text to half of the builder
+starts and keeps it only if the numbers show it helped; anything else stays a
+suggestion, and the reviewers' text is never tried. The helper sees only
 Mergepace's own numbers and file paths, never the text of issues, pull
 requests, comments or code. For prompt suggestions it also reads what each
 role is told and this repository's rules for agents. To stop one, turn its switch off: it stays off
