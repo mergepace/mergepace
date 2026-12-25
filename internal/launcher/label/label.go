@@ -66,6 +66,22 @@ type Host interface {
 	AddLabel(ctx context.Context, repo string, issue int, label string) error
 }
 
+// AccessChecker is a Host that can tell, before a launcher is added,
+// whether Mergepace may add labels to repo's issues.
+type AccessChecker interface {
+	// CanLabel reports whether Mergepace may add labels on repo. An error
+	// means it can't be told now.
+	CanLabel(ctx context.Context, repo string) (bool, error)
+}
+
+// CantTellAccess is why a launcher can't be added while CanLabel can't be
+// read.
+const CantTellAccess = "Mergepace can't read right now whether it may add labels here. Try again in a minute."
+
+// NoHost is why the kind can't be used on a server that didn't give it a
+// Host.
+const NoHost = "This server isn't connected to a host that can add labels, so label connections can't be used. Pick another kind of connection."
+
 // Kind starts agents by labelling a free task. Without Host it starts
 // nothing (fail closed).
 type Kind struct {
@@ -112,6 +128,29 @@ func (k *Kind) CheckLabel(label string) error {
 // CheckURL checks the launcher's label (kept in its URL field).
 func (k *Kind) CheckURL(label string) error { return k.CheckLabel(label) }
 
+// CheckAdd says whether a launcher naming label can be added for repo now:
+// the kind has a Host, and a Host that can tell (AccessChecker) says
+// Mergepace may add labels there. Its error says what to do; a Host that
+// can't tell lets it be added, and the first start then says so
+// (NoLabelAccess). Nothing is written.
+func (k *Kind) CheckAdd(ctx context.Context, repo, label string) error {
+	if k.Host == nil {
+		return errors.New(NoHost)
+	}
+	ac, ok := k.Host.(AccessChecker)
+	if !ok {
+		return nil
+	}
+	can, err := ac.CanLabel(ctx, repo)
+	switch {
+	case err != nil:
+		return errors.New(CantTellAccess)
+	case !can:
+		return errors.New(NoLabelAccess + " Then add " + label + " again.")
+	}
+	return nil
+}
+
 // AgentName is the name the agent holds its claim under: the label, so the
 // board shows "jules" working a task.
 func AgentName(label string) string { return strings.ToLower(strings.TrimSpace(label)) }
@@ -126,7 +165,7 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 	}
 	switch {
 	case k.Host == nil:
-		return fail("This server isn't connected to a host that can add labels, so label connections can't be used. Pick another kind of connection.")
+		return fail(NoHost)
 	case req.Role != launcher.RoleBuilder:
 		return fail("A label connection starts builders only: an agent started by a label takes tasks, never reviews.")
 	case !strings.EqualFold(req.Repo, l.Repo):

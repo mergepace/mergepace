@@ -323,6 +323,9 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 	// start event) names a workflow file instead of an address, and keeps
 	// no secret.
 	hostKind, onHost := kind.(launcher.CodeHostKind)
+	// A kind that starts agents by a label (Jules) names its label in
+	// "url" and keeps no secret either.
+	_, byLabel := kind.(launcher.LabelKind)
 	if req.Workflow = strings.TrimSpace(req.Workflow); req.Workflow != "" {
 		if !onHost || req.URL != "" {
 			return refuse(http.StatusUnprocessableEntity, `Give "workflow" only for the start event kind, and then leave "url" out.`)
@@ -333,12 +336,17 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 		if onHost {
 			return refuse(http.StatusUnprocessableEntity, `The workflow file can't be used: `+err.Error())
 		}
+		if byLabel {
+			return refuse(http.StatusUnprocessableEntity, `The label in "url" can't be used: `+err.Error())
+		}
 		return refuse(http.StatusUnprocessableEntity, "The URL can't be used: "+err.Error())
 	}
 	switch {
 	case onHost && req.Secret != "":
 		return refuse(http.StatusUnprocessableEntity, `Leave "secret" out: this kind needs none. The agent's sign-in stays in your CI's secrets.`)
-	case onHost:
+	case byLabel && req.Secret != "":
+		return refuse(http.StatusUnprocessableEntity, `Leave "secret" out: this kind needs none. Mergepace only adds the label.`)
+	case onHost, byLabel:
 		// Launchers are stored with a sealed secret; this one is never
 		// used or shown (as for workers).
 		req.Secret = newLauncherSecret()
@@ -359,6 +367,9 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 		l.Repo, l.Host, l.Level, l.LevelKey = req.at.Repo, req.at.Host, req.at.Level, req.at.LevelKey
 	}
 	roles, msg := newRoles(req.Roles, req.Role, kind.Name(), l.RunsAs, s.plannerOn(req.Repo), s.improverOn(req.Repo))
+	if byLabel {
+		roles, msg = labelRoles(req.Roles, req.Role)
+	}
 	if msg != "" {
 		return refuse(http.StatusUnprocessableEntity, msg)
 	}
@@ -388,6 +399,13 @@ func (s *Server) saveNewLauncher(ctx context.Context, req addLauncherRequest, by
 		// Opted in, and the file is on the default branch: read-only
 		// checks on the code host, after the launcher's own.
 		if err := hostKind.CheckTarget(ctx, l.Repo, l.URL); err != nil {
+			return refuse(http.StatusUnprocessableEntity, err.Error())
+		}
+	}
+	if ac, ok := kind.(addChecker); ok {
+		// Mergepace may write what the kind needs (a label kind: Issues:
+		// write), read without writing anything.
+		if err := ac.CheckAdd(ctx, l.Repo, l.URL); err != nil {
 			return refuse(http.StatusUnprocessableEntity, err.Error())
 		}
 	}
@@ -454,6 +472,31 @@ func (s *Server) testNewLauncher(l launcher.Launcher) {
 		return
 	}
 	go run()
+}
+
+// addChecker is implemented by kinds that check, before a launcher of
+// theirs is added for repo, that Mergepace may do what they need there
+// (the label kind: label.Kind.CheckAdd). Its error says what to do.
+type addChecker interface {
+	CheckAdd(ctx context.Context, repo, target string) error
+}
+
+// labelRoles are the roles of a new label launcher: builder, the only one
+// an agent started by a label takes, whether named or left out. msg says
+// what to fix when another is named.
+func labelRoles(names []string, role string) (roles []launcher.Role, msg string) {
+	if role != "" && len(names) > 0 {
+		return nil, `Give "roles" only: "role" is the older form of it.`
+	}
+	if role != "" {
+		names = []string{role}
+	}
+	for _, n := range names {
+		if launcher.Role(strings.ToLower(strings.TrimSpace(n))) != launcher.RoleBuilder {
+			return nil, `Leave "roles" out, or give ["builder"]: an agent started by a label takes tasks, never reviews.`
+		}
+	}
+	return []launcher.Role{launcher.RoleBuilder}, ""
 }
 
 // newRoles are the roles of a new launcher of kind from the request's

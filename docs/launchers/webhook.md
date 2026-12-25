@@ -91,6 +91,13 @@ X-Mergepace-Signature: sha256=<hex HMAC-SHA256 of the body, keyed with the secre
 Mergepace reads at most 16 KB of your answer (the limit of the server's
 launcher client) and never logs or shows it.
 
+## Stop this run
+
+Mergepace sends your address only starts, never a stop: **Stop this run** on
+the Team page ([README.md](README.md#stopping-one-run)) refuses the run's
+next call to Mergepace, and the run ends there. To end it sooner, stop it
+where your receiver started it.
+
 ## Checking the signature
 
 Check every message before acting on it:

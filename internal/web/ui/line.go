@@ -94,6 +94,8 @@ type MergedPull struct {
 	Number     int
 	Title      string
 	Href, When string
+	// Full is the whole time, for the hover and a screen reader.
+	Full string
 }
 
 // WaitGroup is the tasks that haven't started for one reason.

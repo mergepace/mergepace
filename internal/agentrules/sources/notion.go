@@ -75,6 +75,9 @@ func (n *Notion) client() *integration.Client {
 
 func init() { Default.Register(&Notion{}) }
 
+// Connected is true once an integration token is set.
+func (n *Notion) Connected() bool { return n != nil && n.Token != "" }
+
 // NewNotion makes the source for one connection: its token (opened for this
 // call) and the client its calls go through.
 func NewNotion(token string, client *integration.Client) *Notion {

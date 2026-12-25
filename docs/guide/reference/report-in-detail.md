@@ -40,8 +40,12 @@ folded away. It shows, in this order:
   - **Changes merged per day**: a bar a day of pull requests from agents
     merged (the same count as **Numbers › Merged**), with a dashed line at
     last week's daily average.
-  - **Where a change spends its time**: the flow's time divided by the pull
-    requests from agents that ended in the period: **Writing**, **Tests**,
+  - **Where a change spends its time**: the whole time of the pull requests
+    from agents that ended in the period (merged or closed), divided by how
+    many they are. A pull request still open, however long it has waited,
+    counts for nothing here until it ends, so a week and a month over the
+    same changes give the same average. (**Where the time went**, below,
+    does count open ones.) The parts are **Writing**, **Tests**,
     **Review** and **Waiting in line** (waiting for an agent and waiting to
     merge), in minutes, or hours for long changes. The line above says the
     average change from start to main. It needs 5 pull requests from agents.

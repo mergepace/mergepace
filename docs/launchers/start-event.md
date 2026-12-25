@@ -76,9 +76,10 @@ Mergepace saves the **run ID** GitHub answers with on the start's record.
 CI sign-in with the job's identity token checks that a job belongs to that
 run, so a run someone starts by hand gets no key.
 
-That is the only write. Mergepace makes no other Actions call that changes
-anything (no re-runs, cancels or deletes), and only on the one file the
-launcher names; a test in `internal/github` enforces it.
+That is the only write a start makes. The one other Actions call Mergepace
+makes for this launcher is a cancel, only when someone presses **Stop this
+run** (below). Mergepace makes no re-runs or deletes of a launcher's runs; a
+test in `internal/github` enforces it.
 
 What a start's result means:
 
@@ -97,6 +98,22 @@ start ID and start record, the 10-minute call-in rule (3 silent starts in a
 row mark the launcher broken), the daily start budget and the dispatcher's
 hourly cap per launcher. GitHub publishes no hourly limit for starting one
 workflow, so the kind adds none of its own.
+
+## Stop this run
+
+**Stop this run** on the Team page ([README.md](README.md#stopping-one-run))
+also ends the run on GitHub. Mergepace reads the run it saved for that start
+(`GET /repos/{owner}/{repo}/actions/runs/{run_id}`) and cancels it
+(`POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel`), only when GitHub
+shows it was started from the launcher's own workflow file with
+`workflow_dispatch` and is still queued or running. Other runs of the same
+workflow go on. Source: GitHub's
+[Cancel a workflow run](https://docs.github.com/en/rest/actions/workflow-runs#cancel-a-workflow-run).
+
+It uses the same **Actions: read and write** permission as the start. Where
+GitHub refuses, or gave no run ID (an older GitHub Enterprise server), the
+run stops at its next call to Mergepace instead, as for kinds without a
+stop. Mergepace never shows or logs GitHub's answer.
 
 ## The workflow file
 

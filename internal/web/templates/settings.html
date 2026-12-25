@@ -64,6 +64,15 @@
     <p class="hint">Pull requests in one folder queue behind each other for merging, so work goes first where nothing waits. Off: tasks keep their plain order, and pull requests may queue in one folder.{{if not .CanEdit}} Only the repository's admins can change this.{{end}}</p>
   </fieldset>
 </details>
+  <details class="more-item" id="more-skills-only"{{if .MoreOpen}} open{{end}}>
+  <summary><strong>Only these skills</strong> <span class="hint">{{if .SkillsOnlyOn}}On{{else}}Off{{end}}</span></summary>
+  <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}} id="skills-only">
+    <legend>Only these skills</legend>
+    <input type="hidden" name="skills_only" value="no" form="rules-form">
+    <label class="inline"><input type="checkbox" name="skills_only" value="yes"{{if .SkillsOnlyOn}} checked{{end}} form="rules-form"> Agents use only the skills in this repository's list</label>
+    <p class="hint">Off: agents may also use skills Mergepace didn't put there, such as the ones in the account they run as. Where the server's file already turned this on, it stays on here.{{if not .CanEdit}} Only the repository's admins can change this.{{end}}</p>
+  </fieldset>
+</details>
   <details class="more-item" id="more-rerun-main"{{if .MoreOpen}} open{{end}}>
   <summary><strong>Run main's failed jobs again once</strong> <span class="hint">{{if .RerunFailedOnMainOn}}On{{else}}Off{{end}}</span></summary>
   <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}} id="rerun-failed-on-main">

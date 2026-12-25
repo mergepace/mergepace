@@ -70,7 +70,7 @@ func TestLineFromCards(t *testing.T) {
 	if len(l.Waits) != 2 || l.Waits[1].Text != "waits for a busy folder, web" {
 		t.Errorf("waits = %+v", l.Waits)
 	}
-	if m := l.Main; m.Red || m.State != "Tests pass" || !m.Known || m.Merged != 1 || len(m.Last) != 2 || m.Last[0].When != "11:59 UTC" || m.Last[1].When != "Wed Dec 23, 23:00 UTC" {
+	if m := l.Main; m.Red || m.State != "Tests pass" || !m.Known || m.Merged != 1 || len(m.Last) != 2 || m.Last[0].When != agoMark(lineNow.Add(-time.Minute), lineNow) || m.Last[1].When != agoMark(lineNow.Add(-13*time.Hour), lineNow) || m.Last[0].Full != "Thu Dec 24, 11:59 UTC" {
 		t.Errorf("main = %+v", m)
 	}
 }

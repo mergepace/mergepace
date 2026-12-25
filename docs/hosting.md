@@ -1669,6 +1669,23 @@ never treats an unknown as "nothing waits" or "all clear".
   with "MERGEPACE_SUPPORT_URL must start with https:// or mailto:", a bare
   email address too: only `setup.sh` adds `mailto:` for you, so anywhere
   else write `MERGEPACE_SUPPORT_URL=mailto:help@example.com`.
+- **Reports as cases (`MERGEPACE_REPORTS=on`).** With it and a database,
+  **Report a problem** opens a short form at `/support` for anyone signed
+  in, wherever `MERGEPACE_SUPPORT_URL` points: what happened, and what they
+  expected. Sending it opens a case on your **Cases** list (`/admin`) and
+  tells you as other cases do; the person sees their reports below the
+  form, each saying whose turn it is, and `/support/{id}` shows one with
+  its answers. Mergepace adds the kind of page they were on (its route,
+  such as `/r/{owner}/{name}/pr/{n}`, never its address), the version and
+  the time. The names on that page (the repository, and the pull request
+  or task) go only when they tick the box that lists them, and only for a
+  repository they can open on GitHub when they send. Someone signed out
+  still sees the email address, or a **Sign in** button when there is
+  none. Without the setting, or without a database, everything stays as
+  above. **Before you turn it on for a server other people use, say on
+  its privacy page (`privacy_file`) what is kept** (their words, the page,
+  the names they chose to send, the answers, for 180 days after the case
+  closes) **and who reads it** (whoever runs the server).
 - **Webhooks and how fresh the lists are.** Mergepace reads a repository's
   open pull requests at most once a minute and reuses that list for the
   pages, agents and the part that decides whom to start. A GitHub webhook

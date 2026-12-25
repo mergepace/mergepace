@@ -19,19 +19,36 @@ agent's own app account (a login ending in `[bot]`) is already one.
 
 This kind starts **builders only**. It never starts a reviewer.
 
+## Stop this run
+
+The agent runs on its own platform, which Mergepace only reaches through the
+label, and taking a label off doesn't stop a run. So **Stop this run** on the
+Team page ([README.md](README.md#stopping-one-run)) refuses the run's next
+call to Mergepace, and the run ends there. To end it sooner, stop it on the
+agent's own page.
+
 ## Needs Issues: write
 
 Adding a label writes to your repository's issues, so the Mergepace GitHub
-App needs the optional **Issues: write** permission (Setup, Optional). Without
-it, Mergepace marks the launcher broken: "Mergepace can't manage labels here
-yet: turn on Issues: write (Setup, Optional)." The claim is given back, so the
-task isn't held. Turn the permission on, then test the launcher again.
+App needs the optional **Issues: write** permission (Setup, Optional).
+Without it, Mergepace doesn't add the launcher and says what to turn on:
+"Mergepace can't manage labels here yet: turn on Issues: write (Setup,
+Optional)." Turn the permission on, then add it again. If the permission is
+taken away later, the next start marks the launcher broken with the same
+words, and gives the claim back, so the task isn't held.
 
 ## Add it
 
-Through the API (`POST /api/v1/launchers`): `kind` is `issue_label`, `url`
-holds the label (1 to 50 characters, no commas) and `secret` is left out
-(Mergepace keeps none). The label must already exist on the repository.
+The Team page lists this kind under **Other ways**, with this page. Add it
+through the API (`POST /api/v1/launchers`): `kind` is `issue_label` and `url`
+holds the label (1 to 50 characters, no commas). Leave `secret` and `roles`
+out: Mergepace keeps no secret for it, and it starts builders only. The label
+must already exist on the repository.
 
-Not wired in yet: the Team page's form and the add API accept this kind
-once the web side lands; see the pull request for #262.
+```json
+{"repo": "acme/app", "kind": "issue_label", "url": "jules"}
+```
+
+Mergepace then makes a first start, as for any new launcher: it labels the
+first free task. A new or removed launcher's label counts as taken (or stops
+counting) within a minute.

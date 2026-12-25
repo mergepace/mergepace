@@ -4,12 +4,10 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/faults"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/problems"
@@ -17,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	operatorpage "github.com/mergepace/mergepace/internal/web/operator"
 )
 
 // EnvProblemsRepo is the repository (owner/name) that gets an issue for
@@ -25,8 +24,9 @@ import (
 // app_errors.tasks_in issues. They are counted by the same rules
 // (internal/faults) and written by the same issue writer
 // (apperrors.FileIssue, #578). Unset: the errors still make cases for the
-// operator, and no issue.
-const EnvProblemsRepo = "MERGEPACE_PROBLEMS_REPO"
+// operator, and no issue. Tasks the operator makes from reports go there
+// too (internal/web/operator, #866).
+const EnvProblemsRepo = operatorpage.ProblemsRepoEnv
 
 // serverProblems is the server's error reports: always counted (they make
 // cases when there is a database), with issues only when repo is set.
@@ -42,12 +42,11 @@ type serverProblems struct {
 func problemsFrom(getenv func(string) string, now func() time.Time, log *slog.Logger) serverProblems {
 	p := serverProblems{log: log, now: now, seen: problems.New(now)}
 	p.watch = slog.New(p.seen.Watch(log.Handler()))
-	repo := strings.TrimSpace(getenv(EnvProblemsRepo))
+	repo, set := web.ProblemsRepo(getenv)
 	if repo == "" {
-		return p
-	}
-	if owner, name, ok := strings.Cut(repo, "/"); !ok || !github.ValidRepo(owner, name) {
-		log.Warn("issues for server errors are off: " + EnvProblemsRepo + " must be a repository, as owner/name. Fix it and restart Mergepace.")
+		if set {
+			log.Warn("issues for server errors are off: " + EnvProblemsRepo + " must be a repository, as owner/name. Fix it and restart Mergepace.")
+		}
 		return p
 	}
 	p.repo = repo
@@ -72,7 +71,7 @@ func (p serverProblems) start(ctx context.Context, status any, keeper *persister
 		}
 		return
 	}
-	f := &problems.Filer{Repo: p.repo, Labels: problemLabels(label), Version: version, Log: p.log, Now: p.now, Started: p.now(),
+	f := &problems.Filer{Repo: p.repo, Labels: operator.TaskLabels(label), Version: version, Log: p.log, Now: p.now, Started: p.now(),
 		Cases: errorCases{conn: keeper.conn.Load, told: told, wake: func() { wakeJob(due, operator.ErrorJob, "") }}}
 	if issues, ok := status.(problems.Issues); ok && p.repo != "" {
 		f.Issues, f.Keys = issues, alertKeysDB{keeper.conn.Load}
@@ -173,14 +172,6 @@ func keepJob(due *duework.Scheduler, name string, run func(context.Context, time
 			t.Reset(errorLook)
 		}
 	}
-}
-
-// problemLabels are "bug" and the label that makes an issue a task.
-func problemLabels(task string) []string {
-	if task == "" {
-		return []string{"bug"}
-	}
-	return []string{"bug", task}
 }
 
 // operatorTold tells the server's operators about cases that just opened

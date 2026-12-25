@@ -1,5 +1,7 @@
 # Notion doc source
 
+> **Can't be connected yet.** This server has no way to connect Notion, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
+
 The `notion` source reads a Notion page as Markdown, so an agent can be given
 it as a reference. It reads only the pages you name, never a search of your
 Notion account.

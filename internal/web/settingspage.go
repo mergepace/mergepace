@@ -168,7 +168,7 @@ func (s *Server) settingsHelp(r *http.Request) []uiRow {
 		{Title: "Read the docs", Line: "Guides for every page of the app.", Action: &uiAction{Label: "Open docs", Href: "/docs"}},
 		{Title: "What's new", Line: "What changed in Mergepace, week by week.", Action: &uiAction{Label: "Open", Href: "/docs/whats-new"}},
 	}
-	if l := s.reportURL(r.URL.Path); l != "" {
+	if l := s.reportURL(r); l != "" {
 		rows = append(rows, uiRow{Title: "Report a problem", Line: "Tell whoever runs Mergepace what went wrong, with the page you were on.", Action: &uiAction{Label: "Report", Href: l}})
 	}
 	return rows

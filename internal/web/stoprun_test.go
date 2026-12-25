@@ -139,9 +139,15 @@ type stopKind struct {
 	launcher.Fake
 	mu    sync.Mutex
 	calls []string // "secret start run" per Stop
+	// block, when set, holds each Stop until it is closed: a platform
+	// that doesn't answer.
+	block chan struct{}
 }
 
 func (k *stopKind) Stop(_ context.Context, _ launcher.Launcher, secret, startID, runID string) error {
+	if k.block != nil {
+		<-k.block
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.calls = append(k.calls, secret+" "+startID+" "+runID)
@@ -273,6 +279,7 @@ func TestStopRunAPI(t *testing.T) {
 	}
 	// The platform's stop, with the launcher's secret and the run ID; the
 	// run no longer counts as running.
+	settleBackground(t, app)
 	if got := kind.stops(); len(got) != 1 || got[0] != "tok-secret s-00000000a1 run-s-00000000a1" {
 		t.Fatalf("platform stops: %q", got)
 	}
@@ -290,6 +297,7 @@ func TestStopRunAPI(t *testing.T) {
 	if err := app.stopRun(context.Background(), "acme/app", "s-00000000a1", "hubot", 8); err != nil {
 		t.Fatal(err)
 	}
+	settleBackground(t, app)
 	if len(stopEvents(app)) != 1 || len(kind.stops()) != 1 || db.stopped[callInKey("acme/app", "s-00000000a1")] != "octo" {
 		t.Fatalf("second press: %+v %q %v", stopEvents(app), kind.stops(), db.stopped)
 	}
@@ -792,5 +800,25 @@ func TestStopRunRowHX(t *testing.T) {
 	}
 	if code, _ := postPage(t, c, srv.URL, path, start); code != http.StatusSeeOther {
 		t.Fatalf("no script: %d", code)
+	}
+}
+
+// #1016: "Stop this run" answers without waiting for the launcher's
+// platform: a platform that never answers holds nothing up, and its stop
+// still runs behind the answer.
+func TestStopRunDoesNotWaitForThePlatform(t *testing.T) {
+	t.Parallel()
+	app, _, _, kind := stopServer(t)
+	kind.block = make(chan struct{})
+	if err := app.stopRun(context.Background(), "acme/app", "s-00000000a1", "octo", 7); err != nil {
+		t.Fatal(err)
+	}
+	if got := kind.stops(); len(got) != 0 {
+		t.Fatalf("platform stops before it answered: %q", got)
+	}
+	close(kind.block)
+	settleBackground(t, app)
+	if got := kind.stops(); len(got) != 1 || got[0] != "tok-secret s-00000000a1 run-s-00000000a1" {
+		t.Fatalf("platform stops: %q", got)
 	}
 }
