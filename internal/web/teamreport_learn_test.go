@@ -62,6 +62,13 @@ func TestTeamReportChecks(t *testing.T) {
 	if len(rd.Checks) != 0 || !slicesHas(rd.Unread, teamPartChecks) {
 		t.Fatalf("down: %+v %v", rd.Checks, rd.Unread)
 	}
+
+	// A store that can't answer them at all: unread too, never "no answers".
+	app.Usage = db.teamDB
+	rd = app.teamReportFor(context.Background(), "acme/app", prev, true, start.ID)
+	if len(rd.Checks) != 0 || !slicesHas(rd.Unread, teamPartChecks) {
+		t.Fatalf("no reader: %+v %v", rd.Checks, rd.Unread)
+	}
 }
 
 func TestTeamReportChecksBoundedAndOmitted(t *testing.T) {

@@ -211,6 +211,18 @@ it from `start_info`; you can read it with
 - `questions_waiting`: tasks waiting for an answer to a question. A
   question already answered doesn't count.
 - `usage`: runs and usage per role, where you may see usage.
+- `checks`: in an improver's `start_info` (`data.team_report.checks`), the
+  answers to the `Check:` lines of issues labelled `agent-found` that came
+  due since the last improver run, each given once. An answer is due 14 days
+  after the issue's pull request went live (its first deploy after the
+  merge, where Mergepace sees deploys, otherwise the merge), and compares
+  the 14 days after with the 14 before. Each has the `issue`, the `number`,
+  which way it `should` go, the `answer` (`looks_better`, `no_clear_change`
+  or `looks_worse`), the averages `before` and `after`, the days with a
+  value on each side, `change_pct` and `words`. It is before and after, so
+  it never says the pull request caused it, and it changes no label,
+  approval or merge rule. Mergepace keeps only the line's number and
+  direction, never the issue's text. Left out when none came due.
 
 Each list shows at most 50 items; the counts beside them are complete. If
 part of the report couldn't be read (for example the database is down),

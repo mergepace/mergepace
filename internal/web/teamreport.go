@@ -589,15 +589,9 @@ type teamCheckReader interface {
 	CheckAnswers(ctx context.Context, repo string, since, now time.Time) ([]learn.CheckResult, error)
 }
 
-// checkReaderOf returns u's teamCheckReader, if it has one. This reader is
-// optional on purpose: no store lists it in UsageReaders until a follow-up
-// task adds CheckAnswers to it, and without one the report simply has no
-// "checks". Once a store has it, move it into UsageReaders and look it up
-// as the other readers are.
-func checkReaderOf(u any) (teamCheckReader, bool) {
-	x, ok := u.(teamCheckReader)
-	return x, ok
-}
+// checkLineSaver keeps the Check lines of agent-found issues from issue
+// deliveries (learn.NoteCheckLine), for teamCheckReader to answer.
+type checkLineSaver = learn.CheckSaver
 
 // teamReportFor gathers repo's facts from from to now and builds its team
 // report. seeUsage: the caller may see usage. skip is a start to leave out
@@ -626,13 +620,13 @@ func (s *Server) teamReportFor(ctx context.Context, repo string, from time.Time,
 		f.Reports = list
 	}
 
-	if x, ok := checkReaderOf(s.Usage); ok {
-		if list, err := x.CheckAnswers(ctx, repo, from, now); err != nil {
-			s.Log.Warn("team report: reading the Check answers", "repo", repo, "err", err)
-			f.Unread = append(f.Unread, teamPartChecks)
-		} else {
-			f.Checks = list
-		}
+	if x, ok := s.Usage.(teamCheckReader); !ok {
+		f.Unread = append(f.Unread, teamPartChecks)
+	} else if list, err := x.CheckAnswers(ctx, repo, from, now); err != nil {
+		s.Log.Warn("team report: reading the Check answers", "repo", repo, "err", err)
+		f.Unread = append(f.Unread, teamPartChecks)
+	} else {
+		f.Checks = list
 	}
 
 	if s.Launch.Held != nil {
