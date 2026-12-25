@@ -79,7 +79,7 @@ for (const width of [390, 1280]) {
   await page.locator("#right-now-lists > summary").click();
   await page.locator("#needs-suggestions > summary").click();
   await page.locator("#needs-suggestions details > summary").first().click();
-  await page.locator("#needs-suggestions > summary").focus();
+  await page.evaluate(() => document.querySelector("#needs-suggestions > summary").focus());
   await refresh();
   check(await isOpen("#right-now-lists"), at("a refresh closed the lists under Right now"));
   check(await isOpen("#needs-suggestions"), at("a refresh closed the suggestions"));
@@ -87,22 +87,28 @@ for (const width of [390, 1280]) {
   check(await page.evaluate(() => document.activeElement?.parentElement?.id === "needs-suggestions"), at("a refresh dropped the focus"));
 
   // Text selected in a fold, to copy it by hand.
-  const copy = page.locator("#live textarea[id^=copy-stuck]").first();
-  await copy.evaluate((el) => {
+  // Each step finds the box and uses it in one go: a refresh of the page's own
+  // can redraw it in between, and the step would act on the one that is gone.
+  const copy = (step) => page.evaluate(`(${step})(document.querySelector("#live textarea[id^=copy-stuck]"))`);
+  await copy((el) => {
     for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) if (!d.open) d.querySelector("summary").click();
   });
   await page.waitForTimeout(500); // a refresh this soon after a tap waits
-  await copy.evaluate((el) => { window.wasCopy = el; el.focus(); el.setSelectionRange(2, 9); });
+  await copy((el) => { window.wasCopy = el; el.focus(); el.setSelectionRange(2, 9); });
   await refresh();
   check(await page.evaluate(() => !window.wasCopy.isConnected), at("the refresh didn't redraw the text to copy"));
-  check(await copy.evaluate((el) => el === document.activeElement && el.selectionStart === 2 && el.selectionEnd === 9), at("a refresh let go of selected text"));
+  check(await copy((el) => el === document.activeElement && el.selectionStart === 2 && el.selectionEnd === 9), at("a refresh let go of selected text"));
 
   // A press while a refresh lands: the tap still counts, once.
   let posts = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/apply")) posts++; });
   const turnOn = page.locator("#needs-suggestions button", { hasText: "Turn on" });
-  await turnOn.scrollIntoViewIfNeeded();
-  const box = await turnOn.boundingBox();
+  const box = await page.evaluate(() => { // in one go, as above
+    const el = [...document.querySelectorAll("#needs-suggestions button")].find((b) => b.textContent.includes("Turn on"));
+    el.scrollIntoView({ block: "center", behavior: "instant" });
+    const r = el.getBoundingClientRect();
+    return { x: r.x, y: r.y, width: r.width, height: r.height };
+  });
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await refresh();
