@@ -182,13 +182,17 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 }
 
 // questionWords is the agent's question in an item waiting for an answer:
-// its own line, as Stuck now quotes it, or the item's sentence when the
-// line couldn't be read.
-func questionWords(l stuckLine) string {
-	if _, line, ok := strings.Cut(l.Why, " for an answer: "); ok && strings.TrimSpace(line) != "" {
-		return strings.TrimSpace(line)
+// the question itself, or the item's sentence when it couldn't be read.
+func questionWords(l stuckLine) string { return cmpOr(askedWords(l), l.Why) }
+
+// askedWords is the question an item waiting for an answer asks: whole, or
+// the line cut short that Stuck now quotes; "" when neither was read.
+func askedWords(l stuckLine) string {
+	if l.Question != "" {
+		return l.Question
 	}
-	return l.Why
+	_, line, _ := strings.Cut(l.Why, " for an answer: ")
+	return strings.TrimSpace(line)
 }
 
 // taskEvents reads the saved events of task and pull request pr, and links
