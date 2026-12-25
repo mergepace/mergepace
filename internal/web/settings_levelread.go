@@ -933,6 +933,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		levels.Planner:             c.PlannerLevel(),
 		levels.PlannerTasks:        config.CleanPlannerTasks(c.Tasks.PlannerTasks),
+		levels.AboutCode:           config.CleanAboutCode(c.Prompts.AboutCode), // on unless the file turns it off
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),
 		levels.QAURL:               c.QAAddress(), // empty: the deploy fact's address
