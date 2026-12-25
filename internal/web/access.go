@@ -125,10 +125,7 @@ type repoSeer interface {
 // main host (Router.SourceOf); elsewhere is false for one that is. The main host
 // is never asked in its place, as it can have another repository by that name.
 func canSeeElsewhere(ctx context.Context, s *Server, r *http.Request, repo string) (ok, elsewhere bool, err error) {
-	if s.Router == nil || s.Router.SourceOf == nil {
-		return false, false, nil
-	}
-	src := s.Router.SourceOf(repo)
+	src := sourceElsewhere(s.Router, repo)
 	if src == nil {
 		return false, false, nil
 	}

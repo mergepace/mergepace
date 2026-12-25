@@ -88,3 +88,55 @@ func (r *Repo) readsCode(ctx context.Context, h Reader, id string) (bool, error)
 	}
 	return err == nil && head != "", err
 }
+
+// Role is what the person who is user on the main host may do in the
+// repository: their role on its host, read with its group's connection for the
+// sign-in there that they linked to their account, by its stable ID and never by
+// a name. With more than one linked there, the highest. Nothing for someone who
+// linked none, and for a repository no group has.
+func (r *Repo) Role(ctx context.Context, user int64) (codehost.Role, error) {
+	if user <= 0 {
+		return codehost.RoleNone, nil
+	}
+	ctx, h, id, err := r.open(ctx)
+	if errors.Is(err, ErrNotConnected) || errors.Is(err, errNotListed) {
+		return codehost.RoleNone, nil
+	}
+	if err != nil {
+		return codehost.RoleNone, err
+	}
+	store := r.s.Store()
+	if store == nil {
+		return codehost.RoleNone, errNoDatabase
+	}
+	accounts, err := store.LinkedAccounts(ctx, user, r.host)
+	if err != nil {
+		return codehost.RoleNone, err
+	}
+	best := codehost.RoleNone
+	for _, account := range accounts {
+		role, err := h.AccountRole(ctx, id, account)
+		if err != nil {
+			return codehost.RoleNone, err
+		}
+		if rank(role) > rank(best) {
+			best = role
+		}
+	}
+	return best, nil
+}
+
+// rank orders the roles; one it doesn't know is none.
+func rank(r codehost.Role) int {
+	switch r {
+	case codehost.RoleViewer:
+		return 1
+	case codehost.RoleMember:
+		return 2
+	case codehost.RoleAdmin:
+		return 3
+	case codehost.RoleOwner:
+		return 4
+	}
+	return 0
+}
