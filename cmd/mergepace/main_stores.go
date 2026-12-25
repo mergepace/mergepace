@@ -165,12 +165,12 @@ func (c copyWaits) DropCopyWaits(ctx context.Context, copy string) error {
 	return db.DropCopyWaits(ctx, copy)
 }
 
-func (c copyWaits) WaitsFor(ctx context.Context, copy, repo, role, tier string, now time.Time) (bool, error) {
+func (c copyWaits) WaitsFor(ctx context.Context, copy, repo, role, tier string, paused []string, now time.Time) (bool, error) {
 	db, err := c.db()
 	if err != nil {
 		return false, err
 	}
-	return db.WaitsFor(ctx, copy, repo, role, tier, now)
+	return db.WaitsFor(ctx, copy, repo, role, tier, paused, now)
 }
 
 func (c copyWaits) ExpireWaits(ctx context.Context, before time.Time) (int64, error) {

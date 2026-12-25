@@ -143,6 +143,7 @@
 {{/* "Your agents right now" (mockup Team.dc.html): a card per agent and waiting worker, its state on the card's edge; each agent's buttons (Pause, Test, Change, Stop this run) are in the fold under them. */}}
 {{define "teamnow"}}<section class="mp-section" id="agents-now" aria-labelledby="agents-now-title">
   <h2 id="agents-now-title">Your agents right now</h2>
+  {{with .Lighter}}<ul class="ui-rows" aria-label="Suggestion">{{template "row" .}}</ul>{{end}}
   {{with .AgentCards}}<div class="mp-cards">{{range .}}{{template "mp-card" .}}{{end}}</div>
   {{else}}{{if not $.AgentsStarting}}<p class="hint">No agent has asked for work yet. Add one below; it shows up here after its first request.</p>{{end}}{{end}}
   {{if .Workers}}<details class="ui-fold" id="workers-waiting"><summary>Workers waiting for {{.Repo}}</summary>
