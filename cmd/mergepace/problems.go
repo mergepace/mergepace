@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/problems"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
@@ -74,11 +76,22 @@ func (p serverProblems) start(ctx context.Context, status any, keeper *persister
 		Cases: errorCases{conn: keeper.conn.Load, told: told, wake: func() { wakeJob(due, operator.ErrorJob, "") }}}
 	if issues, ok := status.(problems.Issues); ok && p.repo != "" {
 		f.Issues, f.Keys = issues, alertKeysDB{keeper.conn.Load}
+		f.Approve = ownIssueText(taskTextsDB{keeper.conn.Load}, p.now)
 		p.log.Info("server errors open issues", "repo", p.repo)
 	} else if p.repo != "" {
 		p.log.Warn("issues for server errors are off: they need the GitHub App and the database. Set both up and restart Mergepace.")
 	}
 	safe.Go("server problems", func() { f.Run(ctx, p.seen) })
+}
+
+// ownIssueText keeps the text of an issue about the server's own error as
+// written by Mergepace, so agents may take it while it says exactly that
+// (route.OwnTaskText). The host's time of the text isn't known (zero), which
+// only makes the edited-after-label hold stricter.
+func ownIssueText(texts route.TaskTextStore, now func() time.Time) func(context.Context, string, int, string) error {
+	return func(ctx context.Context, repo string, n int, body string) error {
+		return texts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), route.OwnTaskText, now(), time.Time{})
+	}
 }
 
 // errorCases saves the server's errors as operator cases (problems.Cases)

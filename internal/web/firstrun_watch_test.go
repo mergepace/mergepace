@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // watchApp is firstApp with acme/app installed and its branch rules
@@ -21,6 +23,25 @@ func watchApp(t *testing.T) (*Server, *firstSetup, func(string) string, *http.Cl
 	h.rules.Store(true)
 	browser, _ := signIn(t, site, "good")
 	return s, setup, func(path string) string { return pageOK(t, browser, site.URL+path) }, browser, site.URL
+}
+
+// modeAt has s read acme/app's settings at levels, with mode set at kind,
+// the level above the repository's ("": another setting is set there).
+func modeAt(s *Server, kind levels.Kind, mode string) *fakeLevels {
+	fl := heldLevels(s)
+	fl.repo = nil
+	s.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
+	set := map[levels.Setting]levels.Entry{levels.ClaimMinutes: {Value: 90}}
+	if mode != "" {
+		set[levels.Mode] = levels.Entry{Value: mode}
+	}
+	l := &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: kind, ID: "5", Name: "acme"}, Settings: set}}
+	if kind == levels.Project {
+		fl.project = l
+	} else {
+		fl.org = l
+	}
+	return fl
 }
 
 // modeChanges are the mode_changed events recorded for acme/app.
@@ -148,10 +169,11 @@ func TestOnlyNewRepositoriesStartInWatchOnly(t *testing.T) {
 			}
 		}},
 		{"a mode set above", func(s *Server) {
-			s.ModeAbove = func(context.Context, string) (string, error) { return settings.ModeFull, nil }
+			modeAt(s, levels.Org, settings.ModeFull)
 		}},
+		{"a mode set on its project", func(s *Server) { modeAt(s, levels.Project, settings.ModeHandOut) }},
 		{"the mode above can't be read", func(s *Server) {
-			s.ModeAbove = func(context.Context, string) (string, error) { return "", errors.New("down") }
+			modeAt(s, levels.Org, "").fail = true
 		}},
 		{"settings still loading", func(s *Server) {
 			s.SettingsReady = func() bool { return false }
@@ -176,7 +198,7 @@ func TestOnlyNewRepositoriesStartInWatchOnly(t *testing.T) {
 
 	// Nothing set above: it does start in Watch only.
 	s, _, _, _, _ := watchApp(t)
-	s.ModeAbove = func(context.Context, string) (string, error) { return "", nil }
+	modeAt(s, levels.Org, "")
 	s.RepoClaimed = func(context.Context, string) (bool, error) { return false, nil }
 	s.RepoHasEvents = func(context.Context, string) (bool, error) { return false, nil }
 	if !s.startWatching(ctx, "acme/app") {
