@@ -785,13 +785,13 @@ func (d *launchDeps) connSecret(ctx context.Context, r *http.Request, was launch
 		next := *now
 		next.URL, next.Secret, next.Sealed = v, "", was.Sealed
 		if err := a.check(v); err != nil {
-			return sec, http.StatusUnprocessableEntity, "The " + strings.ToLower(a.Label) + " can't be used: " + strings.TrimSuffix(err.Error(), ".") + ". Type it again.", nil
+			return sec, http.StatusUnprocessableEntity, "The address can't be used: " + strings.TrimSuffix(err.Error(), ".") + ". Type it again.", nil
 		}
 		if err := next.Validate(); err != nil {
-			return sec, http.StatusUnprocessableEntity, err.Error() + " Type the " + strings.ToLower(a.Label) + " again.", nil
+			return sec, http.StatusUnprocessableEntity, err.Error() + " Type the address again.", nil
 		}
 		if !a.Made && token == "" {
-			return sec, http.StatusUnprocessableEntity, "A new " + strings.ToLower(a.Label) + " needs the " + strings.ToLower(tokenLabel) +
+			return sec, http.StatusUnprocessableEntity, "A new address needs the " + strings.ToLower(tokenLabel) +
 				" again: paste it here and press Save. Nothing was saved, so the saved one never goes to another address.", nil
 		}
 		now.URL = v
