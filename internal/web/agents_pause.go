@@ -221,7 +221,6 @@ func (s *Server) agentsNeedsPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := pageData{Repo: repo, Tab: tabAgents}
-	d.SetupTodo, _ = s.setupTab(r.Context(), repo)
 	d.Usage = s.usageForm(r, repo, usageBackAgents, nil)
 	d.Add.planWait = agentsNeedsWait
 	s.agentsAdd(r, &d)
