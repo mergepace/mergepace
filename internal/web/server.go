@@ -1060,7 +1060,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
 	"notifications":   nil,
 	"account":         nil,
 	"removed":         nil,

@@ -36,11 +36,16 @@ type site struct {
 	told    []int64
 	asked   []string // CanOpen's questions
 	last    *View
+	// Help from Mergepace: the log, whose workspaces the person is an
+	// admin of, and whether this is the hosted service.
+	acts   *helptest.Acts
+	admins Admins
+	hosted bool
 }
 
 func newSite(t *testing.T) *site {
 	t.Helper()
-	s := &site{mux: http.NewServeMux(), db: &helptest.Reports{}, on: true, who: me,
+	s := &site{mux: http.NewServeMux(), db: &helptest.Reports{}, acts: &helptest.Acts{}, on: true, who: me,
 		open: map[string]bool{"acme/app": true}, mayOpen: map[string]bool{"acme/app": true}}
 	page := func(w http.ResponseWriter, r *http.Request) {}
 	s.mux.HandleFunc("GET /r/{owner}/{name}", page)
@@ -50,7 +55,14 @@ func newSite(t *testing.T) *site {
 	s.mux.HandleFunc("GET /docs/{page...}", page)
 	Register(s.mux, Deps{
 		SupportURL: func() string { return s.support },
-		Hosted:     func() bool { return false },
+		Hosted:     func() bool { return s.hosted },
+		Acts: func() ActStore {
+			if s.acts == nil {
+				return nil
+			}
+			return s.acts
+		},
+		AdminOf: func(context.Context, *http.Request) Admins { return s.admins },
 		Reports: func() Store {
 			if !s.on {
 				return nil
