@@ -44,7 +44,10 @@ type Reader interface {
 
 // Found is a connected repository: its stable ID on its host, and the group
 // whose connection it is read with.
-type Found struct{ RepoID, GroupID string }
+type Found struct {
+	RepoID, GroupID string
+	OwnerID         string // the group its organization is linked to (hostconnect.Connection)
+}
 
 // Store is where the connections are kept (store.DB).
 type Store interface {

@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web"
 )
 
 // otherHost is gitlab.com in memory: the group's connection and ana read
@@ -113,6 +114,9 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 	fake.AddChange("70", 5, strings.Repeat("b", 40), codehost.Files{Paths: []string{"main.go"}})
 	repos.Hosts["gitlab.com"] = otherHost{fake, repos.Token("gitlab.com")}
 	key := connectAcme(t, p)
+	// Rules at organizations and projects are read, as on the hosted server: they
+	// need to know whose each repository is.
+	p.App.UseLevels(func(context.Context) bool { return true }, func() web.LevelsStore { return p.Persister.conn.Load() })
 
 	get := func(path string, c *http.Cookie) (int, string) {
 		r := httptest.NewRequest(http.MethodGet, "https://mergepace.example"+path, http.NoBody)
@@ -160,6 +164,11 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 		code, body := get("/r/gitlab.com:acme/new/today", ana)
 		return code == http.StatusOK && !strings.Contains(body, "checking") && strings.Contains(body, "gitlab.com:acme/new")
 	})
+	for _, repo := range []string{"gitlab.com:acme/web", "gitlab.com:acme/new"} {
+		if _, err := p.App.Router.Queue(t.Context(), repo); err != nil {
+			t.Errorf("%s: its tasks can't be read: %v", repo, err)
+		}
+	}
 	refused("someone who isn't a member of the empty one", "/r/gitlab.com:acme/new/today", ben)
 	const other = "/r/gitlab.com:acme/other/today" // nobody connected it
 	refused("someone who isn't a member there", page, ben)
