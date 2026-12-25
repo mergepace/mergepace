@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -1052,5 +1053,54 @@ func TestDispatcherUsageLimitsComeWithTheDatabase(t *testing.T) {
 	// Not connected yet: the reads fail, so nothing starts meanwhile.
 	if _, err := k.runner.Usage.UsageEstimates(context.Background(), []string{"acme/app"}); err == nil {
 		t.Error("usage was read with no database")
+	}
+}
+
+// tierReadDB is fakeDispatchDB with sizes read from usage reports (#21).
+type tierReadDB struct {
+	*fakeDispatchDB
+	read map[string]string
+	err  error
+}
+
+func (d *tierReadDB) TiersRead(context.Context, []string) (map[string]string, error) {
+	return d.read, d.err
+}
+
+// The dispatcher sees each connection nobody picked a size for at the size
+// read from its usage reports; a picked size stays; when the sizes can't
+// be read, those connections count as standard, so a strong task never
+// goes to a connection read as lighter (#21).
+func TestCheckingStoreUsesTheSizesRead(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := &tierReadDB{fakeDispatchDB: &fakeDispatchDB{launchers: []launcher.Launcher{
+		{ID: "l-read-strong", Repo: "acme/app", Tier: "standard"},
+		{ID: "l-read-light", Repo: "acme/app"},
+		{ID: "l-picked-light", Repo: "acme/app", Tier: "light"},
+		{ID: "l-no-report", Repo: "acme/app"},
+	}}, read: map[string]string{"l-read-strong": "strong", "l-read-light": "light", "l-picked-light": "strong"}}
+	c := checkingStore{Store: db}
+	tiers := func() map[string]string {
+		t.Helper()
+		ls, err := c.LaunchersInForce(ctx, "acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, l := range ls {
+			out[l.ID] = launcher.TierOf(l)
+		}
+		return out
+	}
+	want := map[string]string{"l-read-strong": "strong", "l-read-light": "light", "l-picked-light": "light", "l-no-report": "standard"}
+	if got := tiers(); !maps.Equal(got, want) {
+		t.Fatalf("tiers %v, want %v", got, want)
+	}
+	db.err = errors.New("database down")
+	for id, tier := range tiers() {
+		if id != "l-picked-light" && tier != "standard" {
+			t.Errorf("unreadable sizes: %s counts as %s, want standard", id, tier)
+		}
 	}
 }

@@ -115,6 +115,68 @@ type Setup struct {
 	KeyEnv string
 }
 
+// ModelTierer is an adapter that can tell a tier from the name of the
+// model a run used (a usage report's model, usage design): the same
+// mapping its tier presets use, read the other way. Mergepace reads a
+// connection's size from it when nobody picked one (docs/design/simple,
+// "Agents and tokens"). An adapter whose presets don't name models has
+// nothing to read and doesn't implement it.
+type ModelTierer interface {
+	// ModelTier is model's tier ("light", "standard" or "strong"), or ""
+	// for a model the adapter doesn't know.
+	ModelTier(model string) string
+}
+
+// TierOfModel is model's tier as the registered adapters read it: the one
+// tier every adapter that knows the model agrees on. "" when none knows it
+// or two disagree: the caller counts that as standard, never as stronger.
+func TierOfModel(model string) string {
+	return tierOfModel(model, All())
+}
+
+// tierOfModel is TierOfModel over adapters.
+func tierOfModel(model string, adapters []Adapter) string {
+	if strings.TrimSpace(model) == "" {
+		return ""
+	}
+	found := ""
+	for _, a := range adapters {
+		mt, ok := a.(ModelTierer)
+		if !ok {
+			continue
+		}
+		t := mt.ModelTier(model)
+		if !slices.Contains(Tiers, t) {
+			continue
+		}
+		if found != "" && found != t {
+			return ""
+		}
+		found = t
+	}
+	return found
+}
+
+// aliasTier is the tier whose alias is a part of model's name, between
+// separators ("claude-3-5-haiku-latest" has "haiku"), compared without
+// case; "" when no alias, or more than one tier's, is in it.
+func aliasTier(model string, aliases map[string]string) string {
+	parts := strings.FieldsFunc(strings.ToLower(model), func(r rune) bool {
+		return !(r >= 'a' && r <= 'z')
+	})
+	found := ""
+	for tier, alias := range aliases {
+		if !slices.Contains(parts, alias) {
+			continue
+		}
+		if found != "" {
+			return ""
+		}
+		found = tier
+	}
+	return found
+}
+
 // Tiers are the tier names, weakest first.
 var Tiers = []string{"light", "standard", "strong"}
 

@@ -2,13 +2,17 @@ package web
 
 import (
 	"cmp"
+	"context"
 	"html/template"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/tierread"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -290,4 +294,124 @@ func (s *Server) onlyKnownOn(repo string) bool {
 func (d pageData) TeamAdvancedOpen() bool {
 	return d.NewToken != "" || d.KeyGone || d.HXProblem != "" || d.HXNotice != "" || d.FoldOpen != "" ||
 		(d.Usage != nil && d.Usage.Team != nil && (d.Usage.Team.Preview != nil || d.Usage.Team.Saved || d.Usage.Team.Problem != "" || d.Usage.Team.Stale))
+}
+
+// Team › Your agents' one token suggestion (docs/design/simple, "Agents
+// and tokens", point 2; #21): "Small tasks could run on a lighter model"
+// once a week of usage exists and light tasks are at least a quarter of
+// the week's builder starts (tierread.Suggest). It comes from saved
+// starts and usage reports, read from the database when the page is
+// drawn: no timer and no read of another service.
+
+// tierSuggestStore is what the launcher store keeps for it (*store.DB has
+// it, through the server's launcher store).
+type tierSuggestStore interface {
+	TierWeek(ctx context.Context, repo string, since time.Time) (tierread.Week, error)
+	TierSuggestionDismissed(ctx context.Context, repo string) (time.Time, error)
+	DismissTierSuggestion(ctx context.Context, repo, by string, until time.Time) error
+}
+
+// tiersReader reads the connection sizes read from usage reports
+// (tierread.Reader).
+type tiersReader interface {
+	TiersRead(ctx context.Context, ids []string) (map[string]string, error)
+}
+
+// lighterDismissPath is the suggestion's Dismiss, under the repository.
+const lighterDismissPath = "/team/lighter/dismiss"
+
+// lighterWait is how long the page waits for the saved numbers before it
+// is drawn without the suggestion.
+const lighterWait = 2 * time.Second
+
+// lighterSuggestion is the suggestion's row, or nil when there is none to
+// make or what it needs can't be read (then it isn't shown: it only
+// suggests, so leaving it out loosens nothing).
+func (s *Server) lighterSuggestion(ctx context.Context, repo string) *uiRow {
+	st, ok := s.Launch.Store.(tierSuggestStore)
+	if !ok {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(lighterWait))
+	defer cancel()
+	ls, err := s.launchersOf(ctx, repo, false)
+	if err != nil {
+		return nil
+	}
+	reader, _ := s.Launch.Store.(tiersReader)
+	if ls, err = tierread.Read(ctx, reader, ls); err != nil {
+		return nil
+	}
+	var builders []string
+	for _, l := range ls {
+		if l.ServesRole(launcher.RoleBuilder) && !l.Paused && l.Broken == "" {
+			builders = append(builders, launcher.TierOf(l))
+		}
+	}
+	if len(builders) == 0 {
+		return nil
+	}
+	now := s.Now()
+	until, err := st.TierSuggestionDismissed(ctx, repo)
+	if err != nil {
+		return nil
+	}
+	week, err := st.TierWeek(ctx, repo, now.Add(-tierread.WeekLong))
+	if err != nil {
+		return nil
+	}
+	sg, ok := tierread.Suggest(week, builders, until, now)
+	if !ok {
+		return nil
+	}
+	return lighterRow(repo, sg)
+}
+
+// lighterRow is the suggestion as a row: its one button opens Add an
+// agent with a light builder picked; Dismiss hides it for 30 days.
+func lighterRow(repo string, sg tierread.Suggestion) *uiRow {
+	dismiss := uiPostAction("Dismiss", repoPath(repo)+lighterDismissPath)
+	dismiss.Plain, dismiss.Quiet = true, true
+	return &uiRow{ID: "lighter-suggestion", Title: sg.Line(),
+		Line:   "Add a light connection for them: other tasks stay where they run now.",
+		Action: &uiAction{Label: "Add a light connection", Href: repoPath(repo) + "/agents?add&role=builder&tier=light#add", Primary: true},
+		Also:   []*uiAction{dismiss}}
+}
+
+// dismissLighter is POST /r/{owner}/{name}/team/lighter/dismiss: hides the
+// suggestion for 30 days (tierread.DismissFor). Anyone who may change the
+// repository's agents may; it changes no rule.
+func (s *Server) dismissLighter(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if r.Header.Get("Authorization") != "" || agentCall(r) {
+		http.Error(w, "Only a person signed in on this page can dismiss a suggestion. Open the Team page and press Dismiss there.", http.StatusForbidden)
+		return
+	}
+	switch may, problem := s.mayEdit(r.Context(), r, repo); {
+	case problem != "":
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, problem, http.StatusServiceUnavailable)
+		return
+	case !may:
+		http.Error(w, "Only someone with write access can dismiss this suggestion. Ask them, or leave it: it changes nothing.", http.StatusForbidden)
+		return
+	}
+	st, ok := s.Launch.Store.(tierSuggestStore)
+	if !ok {
+		http.Error(w, "This server keeps no usage, so there is no suggestion to dismiss. Whoever runs it sets DATABASE_URL.", http.StatusServiceUnavailable)
+		return
+	}
+	login, _ := s.userID(r)
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := st.DismissTierSuggestion(ctx, repo, login, s.Now().Add(tierread.DismissFor)); err != nil {
+		s.Log.Warn("team: dismissing the lighter model suggestion", "repo", repo, "err", err)
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, "Couldn't save that just now. Go back and press Dismiss again in a minute.", http.StatusServiceUnavailable)
+		return
+	}
+	http.Redirect(w, r, teamPath(repo)+"#agents-now-title", http.StatusSeeOther)
 }
