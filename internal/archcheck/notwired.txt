@@ -9,7 +9,6 @@ access.Stops: #1017, nobody can be stopped on a level yet
 agentrules/sources.Confluence.Connection: #1015, a rules page there says to connect it first
 codehost/azuredevops.SignInConfig.ClientSecret: #531, nobody signs in through it yet
 codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet
-launcher.Stopper: #1016, no launcher ends a run on its platform; "Stop this run" refuses its calls
 
 # Filled outside this repository, or left to a default that is right.
 dispatch.RepoFacts.PlannerChangesUnread: events are read from memory, which can't fail

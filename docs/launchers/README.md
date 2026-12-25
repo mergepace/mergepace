@@ -365,8 +365,11 @@ Pausing an agent stops new starts; **Stop this run** stops the current one:
 - `mergepace work` ends the stopped run's agent and says so once.
 - The run no longer counts as running, so Mergepace may start another run
   for its work. To stop new runs too, pause the agent.
-- Where the launcher's platform can stop a run itself, Mergepace asks it to.
-  Where it can't, the run stops at its next call to Mergepace.
+- Where the launcher's platform can stop a run itself, Mergepace asks it to,
+  for that run only: today the start event (a CI workflow on GitHub,
+  [start-event.md](start-event.md#stop-this-run)). Where it can't (Claude
+  Code, webhooks, labels), the run stops at its next call to Mergepace; each
+  kind's page says which.
 
 The stop is saved, so every server copy refuses the run, and it goes in the
 event log as `run_stopped`, with who pressed it and the run's start ID. If
