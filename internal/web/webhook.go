@@ -289,6 +289,9 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			// Visibility may have changed: read it again at the next
 			// check (principlesPublic).
 			s.forgetVisibility(repo)
+			if slices.Contains([]string{"privatized", "deleted", "renamed", "transferred"}, p.Action) {
+				livePage(s).Hide(r.Context(), repo)
+			}
 		}
 		if p.Action == "renamed" || p.Action == "transferred" {
 			if err := s.renameRepoFrom(r.Context(), arrived, p.Repository, p.Changes.oldName(p.Repository), p.Changes.oldOwnerID(), p.Action == "transferred", p.Installation != nil && p.Installation.ID > 0); err != nil {

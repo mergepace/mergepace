@@ -71,7 +71,13 @@ func (h snapHost) ByJob(repo string) bool {
 }
 
 func (h snapHost) RegisterJob(name string, run func(ctx context.Context, repo string, now time.Time) (time.Time, error)) error {
-	return h.s.Due.Register(duework.Job{Name: name, Repos: h.s.savedDeployRepos, Run: run})
+	return h.s.Due.Register(duework.Job{Name: name, Repos: h.s.savedDeployRepos, Run: func(ctx context.Context, repo string, now time.Time) (time.Time, error) {
+		next, err := run(ctx, repo, now)
+		if name == liveJobName && err == nil {
+			next = liveNextRead(h.s.Config, repo, next, now)
+		}
+		return next, err
+	}})
 }
 
 func (h snapHost) WakeJob(ctx context.Context, name, repo string) error {
