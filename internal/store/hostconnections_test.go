@@ -380,6 +380,12 @@ func TestHostHooks(t *testing.T) {
 	if k, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "72"); k.Connection != c.ID() || k.Path != "acme/5/72" || string(k.Key) != string(s.key) || !ok || err != nil {
 		t.Errorf("the key: %q of %q, %v, %v", k.Connection, k.Path, ok, err)
 	}
+	if paths, err := s.ConnectedPaths(ctx, "forge.example", []string{"72", "71", "70", "99"}); err != nil || !slices.Equal(paths, []string{"acme/5/70", "acme/5/72"}) {
+		t.Errorf("connected: %q, %v; want neither the one left out nor one nobody has", paths, err)
+	}
+	if paths, err := s.ConnectedPaths(ctx, "other.example", []string{"70"}); err != nil || len(paths) != 0 {
+		t.Errorf("another host's repository 70: %q, %v", paths, err)
+	}
 	if _, ok, err := s.HostHookKeyOfRepo(ctx, "forge.example", "71"); ok || err != nil {
 		t.Errorf("a repository left out has a key: %v, %v", ok, err)
 	}
