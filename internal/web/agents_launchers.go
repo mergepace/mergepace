@@ -365,13 +365,15 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 
 // addressChanges is when each launcher last got a new address (#843), from
 // kept (the events kept longer): its row then asks for Test, as a new
-// connection's does, until a test or a start after it.
+// connection's does, until a test or a start after it. kept is newest
+// first, so each launcher's first one is its latest.
 func addressChanges(kept []events.Event) map[string]time.Time {
 	out := map[string]time.Time{}
 	for _, e := range kept {
-		if e.Kind == events.LauncherAddressChanged && e.Launcher != "" && e.At.After(out[e.Launcher]) {
-			out[e.Launcher] = e.At
+		if _, seen := out[e.Launcher]; seen || e.Kind != events.LauncherAddressChanged || e.Launcher == "" {
+			continue
 		}
+		out[e.Launcher] = e.At
 	}
 	return out
 }
