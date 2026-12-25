@@ -371,6 +371,9 @@ func (s *Server) freeRepo(ctx context.Context, repo string) error {
 // until Mergepace serves them again.
 func (s *Server) dropRepos(ctx context.Context, repos []string) error {
 	s.forgetTaken(repos...)
+	for _, repo := range repos {
+		livePage(s).Hide(ctx, repo)
+	}
 	st := s.orgRepos()
 	if st == nil || len(repos) == 0 {
 		return nil

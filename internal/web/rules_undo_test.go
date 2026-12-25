@@ -10,10 +10,12 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -549,5 +551,48 @@ func TestUndoFailClosed(t *testing.T) {
 		if got := undoFailClosed(tc.d, tc.have, tc.cur, tc.to, tc.unread); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// Undo after "Try changes" takes back the ranges saved with it, and only
+// those saved in the same save (#960).
+func TestUndoAfterTryTakesBackTheRanges(t *testing.T) {
+	t.Parallel()
+	for name, sameSave := range map[string]bool{"saved together": true, "ranges saved earlier": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			srv, _, _, hl, c := undoSite(t)
+			ctx := context.Background()
+			who := store.Who{Login: "alice", ID: "1"}
+			ranges := config.TrialRanges{ReviewParallel: config.TrialRange{Fewest: 1, Most: 4}}
+			if sameSave {
+				if _, err := hl.Save(ctx, levelsRepo, who, []store.Change{
+					{Setting: levels.SuggestionsApply, Op: store.SetValue, Value: "try"},
+					{Setting: levels.SuggestionsRanges, Op: store.SetValue, Value: ranges},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if _, err := hl.Save(ctx, levelsRepo, who, []store.Change{{Setting: levels.SuggestionsRanges, Op: store.SetValue, Value: ranges}}); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := hl.Save(ctx, levelsRepo, who, []store.Change{{Setting: levels.SuggestionsApply, Op: store.SetValue, Value: "try", Version: hl.repo.Version(levels.SuggestionsApply)}}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			v := hl.repo.Version(levels.SuggestionsApply)
+			code, loc := undoPost(t, c, srv.URL, "/r/acme/app/rules/undo", map[string][]string{"setting": {"suggestions.apply"}, "v": {strconv.FormatInt(v, 10)}})
+			if code != 303 {
+				t.Fatalf("undo: %d %s", code, loc)
+			}
+			_, hasApply := hl.repo.Level.Settings[levels.SuggestionsApply]
+			_, hasRanges := hl.repo.Level.Settings[levels.SuggestionsRanges]
+			if hasApply {
+				t.Errorf("Apply suggestions wasn't taken back: %+v", hl.repo.Level.Settings)
+			}
+			if hasRanges == sameSave {
+				t.Errorf("ranges kept = %v, want %v (saved together: %v)", hasRanges, !sameSave, sameSave)
+			}
+		})
 	}
 }

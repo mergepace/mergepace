@@ -20,9 +20,10 @@ func TestRevertsOf(t *testing.T) {
 		{Kind: events.PRReverts, PR: 31, Detail: "13"},   // never merged
 		{Kind: events.PRReverts, PR: 30, Detail: "text"}, // not a number
 		{Kind: events.AutoReverted, PR: 14, Detail: "51", At: at.Add(time.Hour)},
+		{Kind: events.MergeUndone, PR: 15, Detail: "52", At: at.Add(2 * time.Hour)}, // "Undo this merge": a revert opened as a pull request
 	})
-	want := []stats.Revert{{Undone: 12, At: at}, {Undone: 14, At: at.Add(time.Hour)}}
-	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+	want := []stats.Revert{{Undone: 12, At: at}, {Undone: 14, At: at.Add(time.Hour)}, {Undone: 15, At: at.Add(2 * time.Hour)}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
 		t.Errorf("reverts = %v, want %v", got, want)
 	}
 }

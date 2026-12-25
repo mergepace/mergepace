@@ -585,6 +585,21 @@ Alert emails (main failing for over an hour, nothing merged for two hours, stuck
 
 On the hosted server (`MERGEPACE_HOSTED=1`), these three are required. While one is off, `/readyz` answers 503 with the reason, so a deploy that lost one never takes traffic. Fix the setting and deploy again.
 
+### A live page anyone can open
+
+A public repository can have a page that shows its work without signing in: `/live/<owner>/<name>`. There is none until you list a repository in the server's own `.mergepace.yml`, then restart:
+
+```yaml
+live_page:
+  repositories: [acme/app]
+```
+
+- **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
+- **What it never shows:** account and agent names, settings, usage, costs and keys. A task that isn't an issue in that repository shows as "A task".
+- **Only public repositories.** Mergepace checks with the code host each time it reads the repository again. One that is private, removed, or couldn't be confirmed public for a day answers "not found", the same as one that isn't listed.
+- **It costs little.** A visit reads one saved answer, remade at most every 15 seconds, and never calls the code host. One address can ask 60 times a minute. The page needs the database.
+- Search engines are asked not to list it.
+
 ### Find errors in the log
 
 By default the server writes plain text. To let a log service tell an error from a normal line, set `MERGEPACE_LOG=json` and restart. Each line is then one JSON object with `severity` (`DEBUG`, `INFO`, `WARNING` or `ERROR`), `message`, `time` and `version`, plus the line's own fields. A crash that Mergepace caught in background work is an `ERROR` line with `stack_trace`, which many log services group by.
