@@ -3,6 +3,7 @@ package hostsource
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -71,22 +72,51 @@ func (r *Repo) CanSee(ctx context.Context, session string) (bool, error) {
 	return sees, nil
 }
 
+// SignedIn reports whether the person whose web session has this hash is signed
+// in with the repository's host there. It says nothing about the repository.
+func (r *Repo) SignedIn(ctx context.Context, session string) (bool, error) {
+	if session == "" || r.s.People == nil {
+		return false, nil
+	}
+	_, err := r.s.People.Token(ctx, session, r.host)
+	if errors.Is(err, oauthclient.ErrSignInAgain) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// Linked reports whether the person who is user on the main host has linked an
+// account on the repository's host.
+func (r *Repo) Linked(ctx context.Context, user int64) (bool, error) {
+	store := r.s.Store()
+	if store == nil {
+		return false, errNoDatabase
+	}
+	accounts, err := store.LinkedAccounts(ctx, user, r.host)
+	return len(accounts) > 0, err
+}
+
 // readsCode reports whether ctx's person can read the code of the repository
-// with ID id, which must still be the one at r's path.
+// with ID id, which must still be the one at r's path. One with no commit yet
+// has no code to read: there, it is whether they are a member who could.
 func (r *Repo) readsCode(ctx context.Context, h Reader, id string) (bool, error) {
 	got, err := h.Repo(ctx, r.path)
 	if errors.Is(err, codehost.ErrNotFound) {
 		return false, nil
 	}
-	if err != nil || got.ID != id || got.DefaultBranch == "" {
+	if err != nil || got.ID != id {
 		return false, err
 	}
-	owner, name := r.split()
-	head, err := h.BranchHead(ctx, owner, name, got.DefaultBranch)
-	if errors.Is(err, codehost.ErrNotFound) {
-		return false, nil
+	if got.DefaultBranch != "" {
+		owner, name := r.split()
+		head, err := h.BranchHead(ctx, owner, name, got.DefaultBranch)
+		if !errors.Is(err, codehost.ErrNotFound) {
+			return err == nil && head != "", err
+		}
 	}
-	return err == nil && head != "", err
+	// No commit, or not for them to see: a host can answer both the same.
+	ids, err := h.MemberRepos(ctx)
+	return err == nil && slices.Contains(ids, id), err
 }
 
 // Role is what the person who is user on the main host may do in the

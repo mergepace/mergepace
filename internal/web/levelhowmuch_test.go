@@ -267,12 +267,11 @@ func TestOrgHowMuchMarkers(t *testing.T) {
 	})
 	t.Run("project", func(t *testing.T) {
 		t.Parallel()
+		// A project has no How much (#656): its old address leads to its page.
 		o, _ := newProjectPageSite(t)
-		o.fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
-		_, page := o.get(projectPage + "/team")
-		wantIn(t, "project", rowOf(t, page, "row-agents"), `<a class="ui-pill" href="/w/acme/team#row-agents">From workspace acme</a>`, "Most 4 · fewest 1")
-		_, page = o.get(projectPage + "/team?change=agents")
-		wantIn(t, "project change", page, "Can repositories in Mobile app change this?", `action="`+projectPage+`/rules"`)
+		if code, page := o.get(projectPage + "/team?change=agents"); code != http.StatusMovedPermanently || !strings.Contains(page, `href="`+projectPage+`?change=agents"`) {
+			t.Errorf("project how much: %d\n%s", code, page)
+		}
 	})
 }
 

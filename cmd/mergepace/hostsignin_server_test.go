@@ -87,8 +87,8 @@ func TestHostWebhooksOnTheWholeServer(t *testing.T) {
 	}
 }
 
-// connectAcme connects gitlab.com's group acme, with its project 70 at
-// acme/web, and gives the connection's webhook key.
+// connectAcme connects gitlab.com's group acme, with its projects 70 at
+// acme/web and 71 at acme/new, and gives the connection's webhook key.
 func connectAcme(t *testing.T, p *serverParts) (key string) {
 	t.Helper()
 	ctx, db := context.Background(), p.Persister.conn.Load()
@@ -111,7 +111,7 @@ func connectAcme(t *testing.T, p *serverParts) (key string) {
 		t.Fatal(err)
 	}
 	c := hostconnect.Connection{Host: "gitlab.com", GroupID: "5", GroupPath: "acme", OwnerID: "4", Account: account, Login: "ana",
-		Repos: []hostconnect.Repo{{ID: "70", Path: "acme/web"}}, Made: now}
+		Repos: []hostconnect.Repo{{ID: "70", Path: "acme/web"}, {ID: "71", Path: "acme/new"}}, Made: now}
 	key = hostconnect.NewHookKey()
 	pair := sealer.Seal(hosttoken.SealID(c.ID()), hosttoken.Encode(oauthclient.Token{Access: "the group's"}))
 	if _, err := db.SaveHostConnection(ctx, c, pair, sealer.Seal(hostconnect.HookKeySealID(c.ID()), key), by); err != nil {

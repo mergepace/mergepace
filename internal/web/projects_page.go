@@ -45,8 +45,6 @@ const (
 
 // Words of the Projects tab.
 const (
-	projectsNoneText   = "No projects yet. A project groups repositories, so they share settings and their numbers add up. Make one, then move repositories into it."
-	projectsSomeText   = "A project groups repositories, so their settings and numbers can be shared. A repository is in one project at most."
 	projectsNoPick     = "Nothing changed: pick a project, or \"Not in a project\", to move it to."
 	projectsNotHere    = "Nothing changed: that isn't a project or repository of this workspace. Reload the page."
 	projectsNotInOrg   = "Nothing changed: that repository isn't in this workspace."
