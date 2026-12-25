@@ -1302,6 +1302,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// The Team page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
 	mux.Handle("GET /r/{owner}/{name}/team", s.ui(s.agentsPage))
+	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // teamparts.go
 	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.teamMoved))
 	// Add agents › CI's "Open the file on GitHub": saves the launcher to
 	// add once the file lands (cioffer.go).
@@ -2083,6 +2084,9 @@ type pageData struct {
 	FirstNext *firstNext
 	// Usage is "How much can agents use?" on the Agents and Setup tabs.
 	Usage *usageView
+	// Lighter is Team › Your agents' "Small tasks could run on a lighter
+	// model" (teamparts.go, #21); nil when there is none.
+	Lighter *uiRow
 	// ReportPage is the repository's Report page.
 	ReportPage *reportData
 	// SetupPage is the repository's Setup page; SetupTodo the number on

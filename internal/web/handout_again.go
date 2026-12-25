@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -25,9 +26,14 @@ type handOutErr struct {
 // aside for its claims given back is handed out again, or both. A task that
 // isn't set aside is refused, and so is anything that can't be read or
 // saved (fail closed). The page's "Hand it out again" and the connector's
-// hand_out_again share it (#6458).
+// hand_out_again share it (#6458). A task whose error came back after its
+// second fix (route.ErrorAgainWaits) is set aside the same way, and the
+// same press starts it, once: the next agent may take it.
 func (s *Server) handOutTask(ctx context.Context, repo, ref, login string, accountID int64) *handOutErr {
-	if s.TaskRounds == nil && !s.keepsGiveBacks() {
+	if e, done := startErrorAgain(ctx, s.ownList(), s.Log, s.Launch.kick, repo, ref, login); done {
+		return e
+	}
+	if s.TaskRounds == nil && !s.keepsGiveBacks() && s.ownList() == nil {
 		return &handOutErr{handOutNoDatabase, http.StatusServiceUnavailable}
 	}
 	// Set aside for its review rounds, for its claims given back (#5114),
@@ -80,6 +86,26 @@ func (s *Server) handOutTask(ctx context.Context, repo, ref, login string, accou
 	}
 	s.Launch.kick(repo)
 	return nil
+}
+
+// startErrorAgain starts repo's own task ref for login when it waits for a
+// person after its error came back past a second fix. done says the press
+// is answered: started (e nil), or refused because it couldn't be saved.
+func startErrorAgain(ctx context.Context, own *route.Builtin, log *slog.Logger, kick func(repo string), repo, ref, login string) (e *handOutErr, done bool) {
+	if own == nil || !own.Owns(ref) {
+		return nil, false
+	}
+	started, err := own.Start(ctx, repo, ref, login)
+	if err != nil {
+		log.Warn("hand a task out again: start a task whose error came back", "repo", repo, "task", ref, "err", err)
+		return &handOutErr{"Couldn't save it, so " + ref + " stays set aside. Try again in a minute.", http.StatusServiceUnavailable}, true
+	}
+	if !started {
+		return nil, false
+	}
+	log.Info("task handed out again", "repo", repo, "task", ref, "by", login)
+	kick(repo)
+	return nil, true
 }
 
 // mcpHandOutAgain is the connector's hand_out_again (#6458): from a

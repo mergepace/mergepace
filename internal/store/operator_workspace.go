@@ -74,10 +74,11 @@ func (db *DB) OperatorWorkspaceCases(ctx context.Context, owner string, open boo
 }
 
 // OperatorWorkspaceLog lists what operators did in one workspace, newest
-// first: at most limit (1 to 100).
+// first: at most limit (1 to 100), read from the operator_log_owner_id
+// index. A blank owner, the server's own lines, lists none.
 func (db *DB) OperatorWorkspaceLog(ctx context.Context, owner string, limit int) ([]OperatorAct, error) {
 	if limit <= 0 || limit > operatorListMax {
 		limit = operatorListMax
 	}
-	return db.queryOperatorLog(ctx, `WHERE owner = $1 ORDER BY id DESC LIMIT $2`, strings.ToLower(strings.TrimSpace(owner)), limit)
+	return db.queryOperatorLog(ctx, `WHERE owner = $1 AND owner <> '' ORDER BY id DESC LIMIT $2`, strings.ToLower(strings.TrimSpace(owner)), limit)
 }

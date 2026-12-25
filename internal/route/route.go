@@ -269,6 +269,12 @@ type Router struct {
 	// same one after a restart, doesn't read each of them again (#3696).
 	// nil, or an error, reads them from the git host as before.
 	Closed ClosedStore
+	// Reopened, when set, keeps when each issue was put back as a task
+	// (reopened, or given the task label again) in the database
+	// (*store.DB; doneelsewhere.go, #1210), so on every server copy and
+	// after a restart a pull request merged before then doesn't count as
+	// having done it. nil keeps it in memory only, as before.
+	Reopened ReopenedStore
 	// Saved, when set, keeps each repository's snapshot parts in the
 	// database (*store.DB), so a new server copy, or the same one after a
 	// restart, doesn't read the parts younger than CacheFor again

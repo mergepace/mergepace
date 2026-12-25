@@ -141,6 +141,10 @@ type OwnTaskPut struct {
 	// ErrOwnTaskNotFound; a done one is OwnTaskIgnored. The task's t
 	// (Repo, Ref, By) names it; its other fields aren't read.
 	Edit func(cur OwnTask) (OwnTask, error)
+	// KeepBy, when set, is a "by" an update of an open task keeps: a task
+	// that waits for a person under it stays so whoever edits or sends it
+	// again (only PassOwnTask changes it).
+	KeepBy string
 }
 
 // PutOwnTask adds t (Repo, Ref, Title, URL, Paths, DoneWhen, Priority,
@@ -218,11 +222,12 @@ func (db *DB) PutOwnTask(ctx context.Context, t OwnTask, opts OwnTaskPut, now ti
 		did = OwnTaskAdded
 	case OwnTaskOpen:
 		if _, err := tx.Exec(ctx, `UPDATE own_tasks SET title = $3, url = $4, paths = $5, done_when = $6, priority = $7,
-			order_at = CASE WHEN $8::boolean THEN order_at ELSE $9::timestamptz END, changed_by = $10, changed_at = $11,
+			order_at = CASE WHEN $8::boolean THEN order_at ELSE $9::timestamptz END,
+			changed_by = CASE WHEN $17 <> '' AND changed_by = $17 THEN changed_by ELSE $10 END, changed_at = $11,
 			what = $12, after_refs = $13, how_to_check = $14, not_in_task = $15, design = $16
 			WHERE lower(repo) = $1 AND ref = $2`,
 			repo, t.Ref, t.Title, t.URL, paths, t.DoneWhen, t.Priority, opts.KeepOrder, t.Order.UTC(), t.By, now,
-			t.What, after, t.HowToCheck, t.NotInTask, t.Design); err != nil {
+			t.What, after, t.HowToCheck, t.NotInTask, t.Design, opts.KeepBy); err != nil {
 			return "", err
 		}
 		did = OwnTaskUpdated
@@ -305,6 +310,20 @@ func (db *DB) NoteOwnTask(ctx context.Context, repo, ref, by, note string, reope
 		changed_by = CASE WHEN $4 THEN $5 ELSE changed_by END, changed_at = $6
 		WHERE lower(repo) = $1 AND ref = $2 RETURNING `+ownTaskColumns,
 		strings.ToLower(repo), ref, note, reopen, by, now.UTC(), OwnTaskDoneWhenMax))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OwnTask{}, false, nil
+	}
+	return t, err == nil, err
+}
+
+// PassOwnTask makes repo's open task ref by's, at now, only while it is
+// from's: one that is done, gone or already someone else's changes nothing
+// (false). So two presses at once, or two server copies, pass it once. It
+// isn't counted against the changes per minute, as DoneOwnTask isn't.
+func (db *DB) PassOwnTask(ctx context.Context, repo, ref, from, by string, now time.Time) (OwnTask, bool, error) {
+	t, err := scanOwnTask(db.pool.QueryRow(ctx, `UPDATE own_tasks SET changed_by = $4, changed_at = $5
+		WHERE lower(repo) = $1 AND ref = $2 AND state = 'open' AND changed_by = $3 RETURNING `+ownTaskColumns,
+		strings.ToLower(repo), ref, from, by, now.UTC()))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OwnTask{}, false, nil
 	}

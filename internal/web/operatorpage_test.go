@@ -101,6 +101,10 @@ func (f *fakeOperatorDB) OperatorRuns(context.Context, int64) ([]string, error) 
 func (f *fakeOperatorDB) OperatorCaseAct(context.Context, int64, string) (store.OperatorAct, bool, error) {
 	return store.OperatorAct{}, false, nil
 }
+func (f *fakeOperatorDB) SaveOperatorCaseTask(context.Context, int64, int, time.Time) error {
+	return nil
+}
+func (f *fakeOperatorDB) OperatorCaseTask(context.Context, int64) (int, error) { return 0, nil }
 func (f *fakeOperatorDB) ClaimEventOnce(context.Context, string, string, time.Time) (bool, error) {
 	return true, nil
 }

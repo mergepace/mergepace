@@ -1,27 +1,33 @@
 # SharePoint and OneDrive doc source
 
-> **Can't be connected yet.** This server has no way to connect SharePoint, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
-
 The `sharepoint` source reads Word files, pages and text files in Microsoft 365
 as text, so an agent can be given them as a reference. The address is the one
 in your browser for a document, a page or a folder, like
 `https://contoso.sharepoint.com/sites/handbook/Shared%20Documents/Rules.docx`.
-Addresses on `*.sharepoint.com`, `1drv.ms` and `onedrive.live.com` are accepted.
-Addresses with `..`, backslashes or encoded slashes are refused: copy the
+Addresses on `*.sharepoint.com` and `onedrive.live.com` are accepted. A short
+link (`1drv.ms`) is refused with "Open it and copy the address from your
+browser": Mergepace can't tell which site it is on without a call. Addresses with `..`, backslashes or encoded slashes are refused: copy the
 address from your browser.
 
 ## Connect it
 
-You need a Microsoft Entra app that can read only what you choose:
+A workspace admin connects Microsoft 365 once for the workspace, and then
+adds a document by pasting its address on Rules. You need a Microsoft Entra
+app that can read only what you choose:
 
 1. In Microsoft Entra, register an app and make a client secret for it.
 2. Give it the narrowest read permission: **Sites.Selected** (then grant it
-   read access to the sites you want), or **Files.Read** for chosen items.
-3. In Mergepace, add the connection with the directory (tenant) ID, the
-   application (client) ID and the client secret, and list the sites it may
-   read, one per line, like `contoso.sharepoint.com/sites/handbook`.
+   read access to the sites you want, and nothing else), or **Files.Read**
+   for chosen items. Never a permission that can write.
+3. In Mergepace, add the connection (`sharepoint`) with the directory
+   (tenant) ID and the application (client) ID, the client secret, the sites
+   it may read (one per line, like `contoso.sharepoint.com/sites/handbook`)
+   and the repositories that may use it, as in
+   [Integrations](../integrations.md#options-and-credentials).
 
-The client secret is sealed when it is saved and never shown again.
+The client secret is sealed when it is saved and never shown again. A
+document on a site the connection doesn't list is refused before anything is
+sent; a connection that lists no sites reads nothing.
 
 ## What Mergepace reads
 

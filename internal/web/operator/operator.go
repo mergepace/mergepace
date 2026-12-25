@@ -45,8 +45,10 @@ type Store interface {
 	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
 	ReportTurns(ctx context.Context, cases []int64) (map[int64]operator.Turn, error)
 	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
-	// A report made a task (tasks.go): its log line, and the key that
-	// lets one press open its issue.
+	// A report made a task (tasks.go): its issue, kept in a row of its
+	// own, its log line, and the key that lets one press open its issue.
+	SaveOperatorCaseTask(ctx context.Context, caseID int64, issue int, at time.Time) error
+	OperatorCaseTask(ctx context.Context, caseID int64) (int, error)
 	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
 	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
 	ForgetEventOnce(ctx context.Context, repo, key string) error

@@ -36,14 +36,30 @@ func (o *openedIssues) opened() []string {
 	return slices.Clone(o.got)
 }
 
-// taskDB keeps the operator's log lines by case, and the keys claimed, on
-// top of the operator's fake database.
+// taskDB keeps the operator's log lines and tasks by case, and the keys
+// claimed, on top of the operator's fake database.
 type taskDB struct {
 	*fakeOperatorDB
 	mu     sync.Mutex
 	byCase map[int64][]store.OperatorAct
+	tasks  map[int64]int
 	lines  int64
 	once   map[string]bool
+}
+
+func (d *taskDB) SaveOperatorCaseTask(_ context.Context, id int64, n int, _ time.Time) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, ok := d.tasks[id]; !ok {
+		d.tasks[id] = n
+	}
+	return nil
+}
+
+func (d *taskDB) OperatorCaseTask(_ context.Context, id int64) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.tasks[id], nil
 }
 
 func (d *taskDB) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
@@ -128,7 +144,7 @@ func TestOperatorMakesAReportATaskInTheServer(t *testing.T) {
 	app, site, c, base := operatorReportSite(t, "/today", "The Today page shows nothing at all after I sign in.")
 	issues := &openedIssues{}
 	app.StatusIssues = issues
-	db := &taskDB{once: map[string]bool{}, byCase: map[int64][]store.OperatorAct{}, fakeOperatorDB: base}
+	db := &taskDB{once: map[string]bool{}, byCase: map[int64][]store.OperatorAct{}, tasks: map[int64]int{}, fakeOperatorDB: base}
 	app.Launch.Store = db
 
 	_, page := get(t, c, site.URL+"/admin/case/9")
@@ -151,5 +167,8 @@ func TestOperatorMakesAReportATaskInTheServer(t *testing.T) {
 	}
 	if acts := db.byCase[9]; len(acts) != 1 || acts[0].What != operator.TaskAct || acts[0].By != "octo" || acts[0].Why != "Mergepace task #41" {
 		t.Errorf("log %+v", acts)
+	}
+	if n, _ := db.OperatorCaseTask(context.Background(), 9); n != 41 {
+		t.Errorf("case 9 keeps task %d, want 41", n)
 	}
 }

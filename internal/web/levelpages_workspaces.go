@@ -15,6 +15,8 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
@@ -494,6 +496,10 @@ type orgResult struct {
 	// typed, shown again.
 	rename     bool
 	name, slug string
+	// docs is what Documents' form posted, shown again when it was
+	// refused; docsAsk is Disconnect's question (#1141).
+	docs    *docsPosted
+	docsAsk *uiLooser
 }
 
 // orgUnlinkAsk is Unlink's question.
@@ -538,6 +544,9 @@ type linkedView struct {
 	// Plan is the workspace's plan row, leading to Settings › Plan, on a
 	// server that sells plans (nil otherwise).
 	Plan []uiRow
+	// Docs is Documents: the sources of pages for Rules the workspace
+	// connects once (#1141); nil for a workspace with no connected account.
+	Docs *docsView
 }
 
 // settingsPageHead is Settings › Workspace's head (#235): the path back to
@@ -675,6 +684,9 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	}
 	if url := s.installURL(ctx); url != "" {
 		lv.Install, lv.InstallText = url, "Install on another "+hostName+" account ↗"
+	}
+	if c != nil {
+		lv.Docs = workspaceDocs(ctx, s, r, c, mo, role, lv.Post, res)
 	}
 	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
 	if s.Plans.Provider != nil {
@@ -892,6 +904,10 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	noSignIn := u == nil && c == nil && s.noSignInEditor(ctx, r, true)
 	if u == nil && !noSignIn {
 		show(http.StatusForbidden, orgResult{failed: levelSignInText})
+		return
+	}
+	if act := r.PostFormValue("act"); strings.HasPrefix(act, "docs-") {
+		workspaceDocsPost(s, w, r, c, mo, sp, act)
 		return
 	}
 	who := orgPerson(u)
@@ -1731,4 +1747,286 @@ func renderJoin(w http.ResponseWriter, r *http.Request, s *Server, code int, q *
 func joinGoOn(w http.ResponseWriter, r *http.Request, s *Server, repo string) {
 	fr := s.firstRunFor(r.Context(), r, repo)
 	http.Redirect(w, r, firstRunHref(repo, cmp.Or(fr.Open, stepTour)), http.StatusSeeOther)
+}
+
+// Settings › Workspace › Documents (#1141; docs/design/access,
+// "Connections" and "Screens"): each doc source that reads only through a
+// workspace's connection (Confluence today), drawn from its Spec, with its
+// state and one button for an admin of the workspace: Connect, or Change.
+// Every press goes through the workspace's integrations API's own handler
+// (callWorkspaceIntegration), so its checks are the API's: who may
+// connect, change a connection in use or widen it, and which
+// repositories it may serve. The section reads only the database and the
+// kept repository list: it never waits on the code host or the source.
+
+// Sentences of Documents.
+const (
+	docsWhat      = "Sources of pages that Rules can list, connected once for the whole workspace. Only the repositories you pick get what is read."
+	docsOnlyAdmin = "Only an admin of this workspace can connect a source or change one. Ask one of them."
+	docsCantRead  = "The saved connections can't be read just now. Reload the page in a minute."
+	docsGone      = "Nothing was changed: that source can't be connected here. Reload the page and try again."
+	docsNoRepo    = "None of your private repositories here can be picked yet. A public repository never gets private pages."
+)
+
+// docsView is Documents.
+type docsView struct {
+	What  string
+	Rows  []uiRow
+	Hint  string
+	Ask   *uiLooser
+	Form  *docsForm
+	Done  string
+	Fails string
+}
+
+// docsForm is the open Connect or Change form of one source.
+type docsForm struct {
+	ID, Name, Title, Post, Back string
+	Fields                      integrationFieldsView
+	Repos                       []docconnect.RepoChoice
+	NoRepo                      string
+	// Remove is Disconnect, once it is connected.
+	Remove *uiAction
+}
+
+// docsPosted is what the form posted, to show it again when refused.
+type docsPosted struct {
+	name          string
+	options, scop map[string]string
+	repos         []string
+	done, failed  string
+}
+
+// docsSources are the sources a workspace connects, from the server's
+// integrations: those its integrations API offers.
+func docsSources(s *Server) []integration.Spec {
+	at := integrationCall{level: docconnect.Level}
+	var out []integration.Spec
+	for _, k := range s.connectables().All() {
+		if at.offers(k) {
+			out = append(out, k.Spec())
+		}
+	}
+	return out
+}
+
+// docsRepoChoices are the repositories offered for a connection: the
+// workspace's account's in the person's kept list, each locked unless what
+// is kept (the repository's kept visibility, or the person's list from
+// sign-in) says it is private (fail closed), and the saved ones.
+func docsRepoChoices(s *Server, r *http.Request, owner string, saved []string) []docconnect.RepoChoice {
+	var names []string
+	for _, repo := range s.myRepos(r) {
+		if o, _, _ := strings.Cut(repo, "/"); strings.EqualFold(o, owner) {
+			names = append(names, repo)
+		}
+	}
+	private := func(repo string) bool {
+		if p, ok := s.knownPrivate(repo); ok {
+			return p
+		}
+		return s.Auth != nil && s.Auth.CanSeePrivate(r, repo)
+	}
+	return docconnect.RepoChoices(names, saved, private)
+}
+
+// workspaceDocs builds Documents for the workspace mo, read through c,
+// for a person with role there, with what the last press did (res).
+func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, role access.Role, post string, res *orgResult) *docsView {
+	v := &docsView{What: docsWhat}
+	byName := map[string]*store.Connection{}
+	if db := s.connectionStore(); db != nil {
+		saved, err := db.LevelConnections(ctx, docconnect.Level, c.ref.ID)
+		if err != nil {
+			s.Log.Warn("workspace settings: couldn't read the connections", "err", err)
+			v.Fails = docsCantRead
+		}
+		for i := range saved {
+			byName[saved[i].Integration] = &saved[i]
+		}
+	}
+	admin := role >= access.Admin && s.Auth != nil
+	switch {
+	case s.Auth == nil:
+		v.Hint = workspaceIntegrationsNoSign
+	case !admin:
+		v.Hint = docsOnlyAdmin
+	}
+	open := ""
+	if r.Method == http.MethodGet {
+		open = r.URL.Query().Get("connect")
+	}
+	var posted *docsPosted
+	if res != nil {
+		posted, v.Ask = res.docs, res.docsAsk
+		if posted != nil {
+			v.Done, v.Fails = posted.done, cmp.Or(posted.failed, v.Fails)
+			if posted.failed != "" {
+				open = posted.name
+			}
+		}
+	}
+	for _, spec := range docsSources(s) {
+		conn := byName[spec.Name]
+		line := docconnect.State(spec, conn, whenText)
+		if conn != nil {
+			line += " " + strings.Join(docconnect.Secrets(spec, conn, whenText), " ")
+		}
+		row := uiRow{ID: "doc-" + spec.Name, Title: spec.Title, Line: line}
+		if admin {
+			label := "Connect"
+			if conn != nil {
+				label = "Change"
+			}
+			row.Action = &uiAction{Label: label, Href: post + "?connect=" + spec.Name + "#documents", Aria: label + " " + spec.Title}
+		}
+		v.Rows = append(v.Rows, row)
+		if admin && open == spec.Name {
+			v.Form = docsFormOf(s, r, c, spec, conn, post, posted)
+		}
+	}
+	return v
+}
+
+// docsFormOf is the Connect or Change form of spec, filled with what is
+// saved (conn, nil when not connected) or what was posted when refused.
+func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec, conn *store.Connection, post string, posted *docsPosted) *docsForm {
+	f := &docsForm{ID: "documents-form", Name: spec.Name, Title: spec.Title, Post: post, Back: post + "#documents", NoRepo: docsNoRepo}
+	shown := conn
+	var saved []string
+	if conn != nil {
+		saved = conn.MayServe
+		f.Remove = &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true, Aria: "Disconnect " + spec.Title,
+			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}}}
+	}
+	if posted != nil && posted.name == spec.Name {
+		typed := store.Connection{Options: posted.options, Scope: posted.scop}
+		if conn != nil {
+			typed.SealedSecret, typed.SecretsSet = conn.SealedSecret, conn.SecretsSet
+		}
+		shown = &typed
+	}
+	f.Fields = s.integrationFields(spec, shown)
+	f.Repos = docsRepoChoices(s, r, c.target.Owner, saved)
+	if posted != nil && posted.name == spec.Name {
+		for i := range f.Repos {
+			f.Repos[i].Ticked = slices.ContainsFunc(posted.repos, func(x string) bool { return strings.EqualFold(x, f.Repos[i].Name) })
+		}
+	}
+	return f
+}
+
+// workspaceDocsPost is Documents' presses on POST /w/{slug}/settings:
+// docs-save (Connect or Change: options, scope, the repositories that may
+// use it, then a new secret when one was typed) and docs-remove
+// (Disconnect: asked first with how many documents on Rules stop being
+// read, then removed with confirm=yes). Each is one call of the
+// workspace's integrations API, which checks who may.
+func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, act string) {
+	show := func(code int, res orgResult) { s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &res) }
+	name := r.PostFormValue("integration")
+	i := slices.IndexFunc(docsSources(s), func(x integration.Spec) bool { return x.Name == name })
+	if c == nil || i < 0 {
+		show(http.StatusBadRequest, orgResult{failed: docsGone})
+		return
+	}
+	spec := docsSources(s)[i]
+	conn, found := docsSaved(r.Context(), s, c, name)
+	switch act {
+	case "docs-save":
+		p := &docsPosted{name: name, options: docconnect.FormValues(r.PostFormValue, "option", spec.Options),
+			scop: docconnect.FormValues(r.PostFormValue, "scope", spec.Scope)}
+		var kept []string
+		if found {
+			kept = conn.MayServe
+		}
+		p.repos = docconnect.Picked(r.PostForm["repo"], r.PostFormValue("all") == "1", docsRepoChoices(s, r, c.target.Owner, kept))
+		ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut, map[string]any{"options": p.options, "scope": p.scop, "may_serve": p.repos}, access.Connect, s.putIntegration)
+		if ans.Code >= 300 {
+			p.failed = "Nothing was saved. " + ans.Error
+			show(ans.Code, orgResult{docs: p})
+			return
+		}
+		secrets := docconnect.FormValues(r.PostFormValue, "secret", secretOptions(spec))
+		if len(secrets) > 0 {
+			if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut+" /secret", map[string]any{"secrets": secrets}, access.Connect, s.putIntegrationSecret); ans.Code >= 300 {
+				p.failed = "The settings are saved, but the secret isn't. " + ans.Error
+				show(ans.Code, orgResult{docs: p})
+				return
+			}
+		}
+		show(http.StatusOK, orgResult{docs: &docsPosted{name: name, done: "Saved " + spec.Title + " for " + mo.org.Name + "."}})
+	case "docs-remove":
+		if !found {
+			show(http.StatusConflict, orgResult{docs: &docsPosted{name: name, failed: spec.Title + " isn't connected, so there's nothing to disconnect."}})
+			return
+		}
+		if r.PostFormValue("confirm") != "yes" {
+			show(http.StatusOK, orgResult{docsAsk: docsRemoveAsk(r.Context(), s, c, mo, spec, conn, sp.base()+"/"+workspaceTabPath(orgTabLinked))})
+			return
+		}
+		if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodDelete, nil, access.Connect, s.deleteIntegration); ans.Code >= 300 {
+			show(ans.Code, orgResult{docs: &docsPosted{failed: "Nothing was disconnected. " + ans.Error}})
+			return
+		}
+		show(http.StatusOK, orgResult{docs: &docsPosted{done: "Disconnected " + spec.Title + " from " + mo.org.Name + ". Its secret is deleted."}})
+	default:
+		show(http.StatusBadRequest, orgResult{failed: docsGone})
+	}
+}
+
+// secretOptions are spec's secrets a person types (not those Mergepace
+// makes), as options, for FormValues.
+func secretOptions(spec integration.Spec) []integration.Option {
+	var out []integration.Option
+	for _, sec := range spec.Secrets {
+		if !sec.Made {
+			out = append(out, integration.Option{Key: sec.Key})
+		}
+	}
+	return out
+}
+
+// docsSaved is the workspace's saved connection to name, read from the
+// database; found is false without one or when it can't be read.
+func docsSaved(ctx context.Context, s *Server, c *levelCall, name string) (store.Connection, bool) {
+	db := s.connectionStore()
+	if db == nil {
+		return store.Connection{}, false
+	}
+	conn, found, err := db.LevelConnection(ctx, docconnect.Level, c.ref.ID, name)
+	return conn, err == nil && found
+}
+
+// docsRemoveAsk is Disconnect's question: how many documents on Rules
+// stop being read (the workspace's own and those of each repository it
+// serves, read from the database), and the two buttons.
+func docsRemoveAsk(ctx context.Context, s *Server, c *levelCall, mo *levelWorkspace, spec integration.Spec, conn store.Connection, post string) *uiLooser {
+	line := "Mergepace can't count just now which documents on Rules read through it: any that do stop being read."
+	if db := s.referenceStore(); db != nil {
+		lists := make([][]store.StoredReference, 0, len(conn.MayServe)+1)
+		own, err := db.References(ctx, store.RefLevelOrganization, store.RefAt(c.target.Owner, c.ref.ID))
+		ok := err == nil
+		lists = append(lists, own)
+		for _, repo := range conn.MayServe {
+			got, err := db.References(ctx, store.RefLevelRepository, repo)
+			ok = ok && err == nil
+			lists = append(lists, got)
+		}
+		if ok {
+			switch n := docconnect.ReadThrough(spec.Name, lists...); n {
+			case 0:
+				line = "No document on Rules reads through it now."
+			case 1:
+				line = "1 document on Rules stops being read: agents no longer get it."
+			default:
+				line = plural(n, "document", "documents") + " on Rules stop being read: agents no longer get them."
+			}
+		}
+	}
+	return &uiLooser{ID: "docs-remove", Title: "Disconnect " + spec.Title + " from " + mo.org.Name + "?",
+		Lines: []string{line, "Its secret is deleted. To connect it again, paste a new one."},
+		Use: &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true,
+			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}, {Name: "confirm", Value: "yes"}}},
+		Keep: &uiAction{Label: "Keep it connected", Href: post + "#documents"}}
 }

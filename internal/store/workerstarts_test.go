@@ -271,13 +271,13 @@ func TestWorkerWaitsAcrossCopies(t *testing.T) {
 		t.Fatal("same key waiting on two copies")
 	}
 	// Seen from B, not from A.
-	if ok, _ := db.WaitsFor(ctx, "B", "Acme/App", "builder", "standard", now); !ok {
+	if ok, _ := db.WaitsFor(ctx, "B", "Acme/App", "builder", "standard", nil, now); !ok {
 		t.Fatal("B doesn't see A's wait")
 	}
-	if ok, _ := db.WaitsFor(ctx, "A", "acme/app", "builder", "standard", now); ok {
+	if ok, _ := db.WaitsFor(ctx, "A", "acme/app", "builder", "standard", nil, now); ok {
 		t.Fatal("A sees its own wait as another copy's")
 	}
-	if ok, _ := db.WaitsFor(ctx, "B", "acme/app", "builder", "heavy", now); ok {
+	if ok, _ := db.WaitsFor(ctx, "B", "acme/app", "builder", "heavy", nil, now); ok {
 		t.Fatal("wrong tier")
 	}
 	// Slots per repository count both copies: 2 + 2 fits 4, one more doesn't.
@@ -287,7 +287,7 @@ func TestWorkerWaitsAcrossCopies(t *testing.T) {
 	if e, f := join(wait("B", "k3", 1, "acme/app"), 4); e || f != "acme/app" {
 		t.Fatalf("over the limit: %v %q", e, f)
 	}
-	if ok, _ := db.WaitsFor(ctx, "A", "acme/app", "builder", "standard", now); !ok {
+	if ok, _ := db.WaitsFor(ctx, "A", "acme/app", "builder", "standard", nil, now); !ok {
 		t.Fatal("k2 on B not seen")
 	}
 	var n int
@@ -301,13 +301,13 @@ func TestWorkerWaitsAcrossCopies(t *testing.T) {
 	if e, f := join(wait("A", "kz", 1, "acme/zero"), 4); e || f != "" {
 		t.Fatalf("kz: %v %q", e, f)
 	}
-	if ok, err := db.WaitsFor(ctx, "B", "acme/zero", "builder", "standard", now); err != nil || !ok {
+	if ok, err := db.WaitsFor(ctx, "B", "acme/zero", "builder", "standard", nil, now); err != nil || !ok {
 		t.Fatalf("kz with a free slot: %v %v", ok, err)
 	}
 	if err := db.EndWait(ctx, "A", "kz", now.Add(time.Minute), now.Add(30*time.Second), 0); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := db.WaitsFor(ctx, "B", "acme/zero", "builder", "standard", now); err != nil || ok {
+	if ok, err := db.WaitsFor(ctx, "B", "acme/zero", "builder", "standard", nil, now); err != nil || ok {
 		t.Fatalf("a lingering wait with no free slot counts: %v %v", ok, err)
 	}
 	// k1's wait on A ends lingering: B may take it now, and it replaces A's rows.
@@ -343,12 +343,12 @@ func TestWorkerWaitsAcrossCopies(t *testing.T) {
 	if err := db.DropCopyWaits(ctx, "B"); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := db.WaitsFor(ctx, "A", "acme/app", "builder", "standard", now); ok {
+	if ok, _ := db.WaitsFor(ctx, "A", "acme/app", "builder", "standard", nil, now); ok {
 		t.Fatal("B's waits outlive it")
 	}
 	// Rows past their time count for nothing and are swept.
 	join(wait("A", "k9", 1, "acme/app"), 4)
-	if ok, _ := db.WaitsFor(ctx, "B", "acme/app", "builder", "standard", now.Add(2*time.Minute)); ok {
+	if ok, _ := db.WaitsFor(ctx, "B", "acme/app", "builder", "standard", nil, now.Add(2*time.Minute)); ok {
 		t.Fatal("an expired wait counts")
 	}
 	// Two rows are past their time: k9's, and kz's lingering row on A.
@@ -382,7 +382,7 @@ func TestWorkerWaitsDeadCopy(t *testing.T) {
 	// A dies; B is seen later, past CopySeenWithin.
 	later := now.Add(CopySeenWithin + time.Second)
 	db.SeeCopy(ctx, "B", later)
-	if ok, _ := db.WaitsFor(ctx, "B", "acme/app", "builder", "standard", later); ok {
+	if ok, _ := db.WaitsFor(ctx, "B", "acme/app", "builder", "standard", nil, later); ok {
 		t.Fatal("a dead copy's worker counts as waiting")
 	}
 	// Another key fits: A's 2 slots no longer count against the limit of 2.

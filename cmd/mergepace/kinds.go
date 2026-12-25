@@ -6,6 +6,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	_ "github.com/mergepace/mergepace/internal/agentrules/sources/jira" // doc sources in their own package, one import each
 	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	githubqueue "github.com/mergepace/mergepace/internal/codehost/githubhost/mergequeue"
 	"github.com/mergepace/mergepace/internal/digest"
@@ -57,7 +58,11 @@ func init() {
 	// and secrets (task sources, notifiers …) register here with
 	// integration.RegisterConnectable, one line each.
 	integration.RegisterConnectable(&digest.Webhook{Client: notifierClient})
-	integration.RegisterConnectable(&sources.Confluence{Client: docSourceClient})
+	// The doc sources a workspace connects to: every registered one that
+	// reads only through a connection. Adding one is its import above.
+	for _, c := range throughConnectables(&sources.Default, docSourceClient) {
+		integration.RegisterConnectable(c)
+	}
 	// The error tools a repository connects to (docs/design/errors): each
 	// one the signed webhook's Tools registry lists.
 	for _, t := range tools.Tools().All() {
@@ -71,6 +76,23 @@ func init() {
 	// The identity providers people can sign in with (docs/design/access,
 	// "Identity providers"), one line each. Not offered on any page yet.
 	identity.Register(&oidc.Kind{Client: identityClient})
+}
+
+// throughConnectables are the doc sources in reg that read only through a
+// connection (sources.Through), each as the integration a workspace
+// connects to and tests, making its calls with client.
+func throughConnectables(reg *integration.Registry[sources.DocSource], client *integration.Client) []integration.Connectable {
+	var out []integration.Connectable
+	for _, src := range reg.All() {
+		th, ok := sources.ThroughOf(src)
+		if !ok {
+			continue
+		}
+		if c, ok := th.Through(client, nil).(integration.Connectable); ok {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // trackerSources are the connected task trackers of every repository.
