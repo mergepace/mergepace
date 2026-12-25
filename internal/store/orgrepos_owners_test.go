@@ -71,7 +71,7 @@ func TestOrgReposOwnerID(t *testing.T) {
 	if _, ok := owners("octo").Owner(); ok {
 		t.Fatal("an owner with an unrecorded row")
 	}
-	// A delivery naming the owner later doesn't fill a held row.
+	// Taking it on again never fills a held row: only FillRepoOwner does.
 	if _, err := db.TakeOnRepoOwned(ctx, "octo/page", 7, now, true); err != nil {
 		t.Fatal(err)
 	}
@@ -204,4 +204,41 @@ func mustOwners(t *testing.T, db *DB, org string) RepoOwners {
 		t.Fatal(err)
 	}
 	return o
+}
+
+// #325: a signed delivery fills the owner of a row that has none, once. It
+// never does when anything saved says the name belongs to somebody else:
+// another repository's ID under the name, or another owner in the account.
+func TestFillRepoOwner(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx, now := context.Background(), time.Now().UTC().Truncate(time.Microsecond)
+	for _, r := range []string{"octo/app", "octo/two", "acme/old", "acme/none", "mixed/a", "mixed/b"} {
+		if _, err := db.TakeOnRepo(ctx, r, now, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for repo, id := range map[string]string{"Octo/App": "99", "acme/old": "11"} {
+		if _, err := db.pool.Exec(ctx, `INSERT INTO agent_tokens (nonce, repo, made_by, issued, expires, host, repo_id)
+			VALUES ($1, $1, 'ana', now(), now() + interval '1 day', 'github.com', $2)`, repo, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill := func(repo, id string, owner, want int64) {
+		t.Helper()
+		if got, err := db.FillRepoOwner(ctx, repo, "github.com", id, owner); err != nil || got != want {
+			t.Errorf("%s by %d: recorded %d, %v; want %d", repo, owner, got, err, want)
+		}
+	}
+	fill("Octo/app", "99", 7, 7)     // the repository the name's saved keys are for
+	fill("octo/app", "99", 9, 7)     // recorded: kept
+	fill("octo/two", "98", 9, 0)     // the account has another owner recorded
+	fill("octo/two", "98", 7, 7)     // the same one
+	fill("acme/old", "12", 5, 0)     // another repository took the name
+	fill("acme/none", "", 5, 0)      // the delivery names no repository
+	fill("acme/none", "13", 5, 5)    // nothing saved says otherwise
+	fill("acme/unknown", "14", 5, 0) // not taken on
+	if o, err := db.OwnerIDOf(ctx, "octo"); err != nil || o.Unrecorded || len(o.IDs) != 1 || o.IDs[0] != 7 {
+		t.Errorf("octo: %+v %v", o, err)
+	}
 }

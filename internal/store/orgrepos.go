@@ -152,6 +152,36 @@ func (db *DB) NoteRepoOwners(ctx context.Context, repos []string, ownerID int64)
 	return nil
 }
 
+// FillRepoOwner records ownerID, the account ID of repo's owner, on repo's
+// row when it has none (#325: taken on before migration 0068, or from a
+// page or a call), and returns the ID the row has now: 0 when there is no
+// row or nothing was recorded. The caller has it from a signed delivery
+// that names the repository's own ID, repoID, on host. An ID is recorded
+// once and never replaced, and none is recorded (fail closed) when
+// something saved says the name may be somebody else's by now:
+//   - settings, a connection or a key saved under repo's name are for
+//     another repository ID, or for one that is gone: the owner renamed
+//     and another account took the name;
+//   - another repository of the account has another owner recorded.
+func (db *DB) FillRepoOwner(ctx context.Context, repo, host, repoID string, ownerID int64) (int64, error) {
+	key, org, err := repoKey(repo)
+	if err != nil || ownerID <= 0 || host == "" || repoID == "" {
+		return 0, err
+	}
+	const others = ` AND repo_id <> '' AND (repo_id <> $5 OR host <> $4)`
+	var got int64
+	err = db.pool.QueryRow(ctx, `WITH put AS (UPDATE org_repos SET owner_id = $3
+			WHERE repo = $1 AND owner_id IS NULL
+				AND NOT EXISTS (SELECT 1 FROM org_repos o WHERE o.org = $2 AND o.owner_id <> $3)
+				AND NOT EXISTS (SELECT 1 FROM repo_settings WHERE lower(repo) = $1`+others+`)
+				AND NOT EXISTS (SELECT 1 FROM launchers WHERE lower(repo) = $1 AND level_kind = 'repo'`+others+`)
+				AND NOT EXISTS (SELECT 1 FROM agent_tokens WHERE lower(repo) = $1`+others+`)
+			RETURNING owner_id)
+		SELECT COALESCE((SELECT owner_id FROM put), (SELECT owner_id FROM org_repos WHERE repo = $1), 0)`,
+		key, strings.ToLower(org), ownerID, host, repoID).Scan(&got)
+	return got, err
+}
+
 // RepoOwners is what org_repos records of one organization's owner
 // (OwnerIDOf).
 type RepoOwners struct {

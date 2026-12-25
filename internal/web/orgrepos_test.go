@@ -376,6 +376,10 @@ func (o *ownedOrgRepos) NoteRepoOwners(_ context.Context, repos []string, ownerI
 	return nil
 }
 
+func (o *ownedOrgRepos) FillRepoOwner(_ context.Context, _, _, _ string, ownerID int64) (int64, error) {
+	return ownerID, nil
+}
+
 func (o *ownedOrgRepos) OwnerIDOf(context.Context, string) (store.RepoOwners, error) {
 	return store.RepoOwners{}, nil
 }
