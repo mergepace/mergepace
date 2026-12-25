@@ -101,7 +101,7 @@ func TestRulesFirstLoadLeavesMoreOut(t *testing.T) {
 		t.Errorf("the first load of Rules is %d bytes, want under 40 KB", len(page))
 	}
 	for _, want := range []string{
-		`<details class="card more-settings" id="more-settings" hx-get="/r/acme/app/rules/more" hx-trigger="toggle once"`,
+		`<details class="limit-group more-settings" id="more-settings" hx-get="/r/acme/app/rules/more" hx-trigger="toggle once"`,
 		`href="/r/acme/app/rules?open=more#more-settings">Show it</a>`,
 	} {
 		if !strings.Contains(page, want) {
@@ -133,7 +133,7 @@ func TestRulesMoreFillsWhenOpened(t *testing.T) {
 	}
 	// A link to a part opens it with its contents in the page.
 	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
-	i := strings.Index(page, `<details class="card more-settings" id="more-settings" open>`)
+	i := strings.Index(page, `<details class="limit-group more-settings" id="more-settings" open>`)
 	if i < 0 || !strings.Contains(page[i:], `id="more-planner"`) {
 		t.Error("?open=more didn't open More with its contents")
 	}
@@ -167,5 +167,45 @@ func TestRulesSaveAnswerCarriesMore(t *testing.T) {
 	}
 	if _, after := get(t, c, site.URL+loc); !strings.Contains(after, `id="more-planner"`) {
 		t.Error("the page a save comes back to lacks More's contents")
+	}
+}
+
+// Each part of Customize is a fold that says what it is set to now: closed
+// on the plain load, open where a link names a part in it, and all open on
+// a full page that answers a save or a question.
+func TestCustomizeFoldsSayTheirValue(t *testing.T) {
+	t.Parallel()
+	srv, _, _ := mergeSite(t)
+	page := func(q string) string {
+		_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules"+q)
+		return b
+	}
+	tag := func(b, id string) string {
+		_, after, ok := strings.Cut(b, `<details class="limit-group" id="fold-`+id+`"`)
+		if !ok {
+			t.Fatalf("no fold %s", id)
+		}
+		head, _, _ := strings.Cut(after, "</summary>")
+		return head
+	}
+	folds := []string{"mode", "answers", "open-prs", "agents", "safety"}
+	plain, named, saved := page(""), page("?open=approvers"), page("?saved=1")
+	for _, id := range folds {
+		head := tag(plain, id)
+		if !strings.HasPrefix(head, "><summary>") {
+			t.Errorf("%s is open on the plain load: %s", id, head)
+		}
+		if strings.Contains(head, `<span class="hint"></span>`) {
+			t.Errorf("%s doesn't say what it is set to: %s", id, head)
+		}
+		if open := strings.HasPrefix(tag(named, id), " open>"); open != (id == "safety") {
+			t.Errorf("?open=approvers: %s open is %v", id, open)
+		}
+		if !strings.HasPrefix(tag(saved, id), " open>") {
+			t.Errorf("%s is closed after a save without script", id)
+		}
+	}
+	if head := tag(plain, "safety"); !strings.Contains(head, "merges an hour") {
+		t.Errorf("Merge safety says %s", head)
 	}
 }

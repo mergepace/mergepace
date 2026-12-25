@@ -8,6 +8,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/lease"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -272,5 +273,26 @@ func TestInstructionsForATaskWithNoFiles(t *testing.T) {
 	}
 	if got := s.instructions("acme/app", res); !strings.HasPrefix(got, "Do #93 in acme/app carefully. ") || strings.Contains(got, noFilesSentence) {
 		t.Errorf("the repository's own text: %q", got)
+	}
+}
+
+// A repository row that only carries the value the workspace set on it is
+// not the repository's own; a value or a lock of its own is.
+func TestSetsOwnIgnoresTheWorkspacesValue(t *testing.T) {
+	t.Parallel()
+	ws := &levels.FromWorkspace{Value: 3}
+	for name, c := range map[string]struct {
+		settings map[levels.Setting]levels.Entry
+		want     bool
+	}{
+		"nothing":            {nil, false},
+		"only the workspace": {map[levels.Setting]levels.Entry{levels.MaxOpenTasks: {Workspace: ws}}, false},
+		"an open lock":       {map[levels.Setting]levels.Entry{levels.MaxOpenTasks: {Lock: levels.Open, Workspace: ws}}, false},
+		"its own value":      {map[levels.Setting]levels.Entry{levels.MaxOpenTasks: {Value: 4, Workspace: ws}}, true},
+		"its own lock":       {map[levels.Setting]levels.Entry{levels.MaxOpenTasks: {Lock: levels.Locked}}, true},
+	} {
+		if got := setsOwn(levels.Level{Settings: c.settings}); got != c.want {
+			t.Errorf("%s: setsOwn %v, want %v", name, got, c.want)
+		}
 	}
 }

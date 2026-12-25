@@ -245,7 +245,7 @@ func TestClaimsChangeIsSerialized(t *testing.T) {
 // get a share of the claims that ran out, and no claim twice: Expire
 // deletes them with FOR UPDATE SKIP LOCKED and returns what it deleted, so
 // each copy records claim_expired only for its own share and the tick
-// needs no RunAlone (#1200).
+// needs no lock (#1200).
 func TestClaimsExpireOnceAcrossCopies(t *testing.T) {
 	t.Parallel()
 

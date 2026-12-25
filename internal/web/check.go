@@ -40,11 +40,6 @@ const (
 	checkEvery = 15 * time.Minute
 	checkSweep = 200
 	checkKeep  = 7 * 24 * time.Hour // pull requests are swept for this long after their last post
-	// sweepFirstWithin is how soon after a server copy starts sweeping
-	// open pull requests (SweepOpenPulls) its first round runs: a re-check
-	// queued on a copy that shut down (a deploy) is lost with its memory,
-	// so a check left waiting for CI isn't left waiting a whole round (#2031).
-	sweepFirstWithin = time.Minute
 	// commitPullsFor is how long the open pull requests found for a
 	// commit (queueCommitChecks) are kept, so a burst of CI status events
 	// on one commit makes one lookup. Kept for at most checkQueued commits.
@@ -71,10 +66,6 @@ type checkQueue struct {
 	last    map[string]postedCheck       // "repo#pr" → what was posted last
 	force   *listcache.LRU[string, bool] // "repo#pr" → post the next result even if unchanged (Re-run)
 	wake    chan struct{}
-	// sweepSpread picks where in its first round the sweep lists a
-	// repository whose pace it made itself, below its argument. SweepOpenPulls
-	// sets it (rand.N); nil lists such a repository at once (sweepRepoDue).
-	sweepSpread func(time.Duration) time.Duration
 	// host is the GitHub adapter revertHost made for hostFor and hostApp, and
 	// repoIDs the stable IDs it read (lower-case repo → ID, bounded), so a
 	// check post reads no repository first.

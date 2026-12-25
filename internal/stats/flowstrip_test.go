@@ -88,3 +88,25 @@ func TestFlowNeverStartedStepAndNoMerges(t *testing.T) {
 		t.Fatalf("%+v %q", f.Steps[0], f.Totals)
 	}
 }
+
+// Ready tasks wait while fewer agents work than the fewest set: the line
+// names the wait, not "nothing to change" (#6). With enough agents it reads as before.
+func TestFlowNamesAgentWait(t *testing.T) {
+	t.Parallel()
+	parts := []FlowPart{{Part: PartAgent, Seconds: 17280, Started: 1}, {Part: PartMerge, Seconds: 60, Started: 1}}
+	in := FlowStripInput{EndedPulls: 10, Parts: parts, ReadyWaiting: 3, AgentsNow: 1, FewestAgents: 2}
+	f := Flow(in)
+	want := "Slowest: Ready → Agent, 4 h 48 min. Now 3 ready tasks waiting and 1 agent working: fewer than the fewest you set (2). Check that your agents are connected on the Team page."
+	if f.Slowest != want {
+		t.Fatalf("slowest %q", f.Slowest)
+	}
+	for _, c := range []FlowStripInput{
+		{EndedPulls: 10, Parts: parts, ReadyWaiting: 3, AgentsNow: 2, FewestAgents: 2},
+		{EndedPulls: 10, Parts: parts, ReadyWaiting: 0, AgentsNow: 0, FewestAgents: 2},
+		{EndedPulls: 10, Parts: parts, ReadyWaiting: 3, AgentsNow: 0},
+	} {
+		if got := Flow(c).Slowest; got != "Slowest: Ready → Agent, 4 h 48 min. Nothing to change here yet." {
+			t.Errorf("%+v: %q", c, got)
+		}
+	}
+}

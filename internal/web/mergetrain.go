@@ -1115,6 +1115,7 @@ func (s *Server) trainLand(ctx context.Context, repo string, run mergequeue.Runn
 		s.trainRequeue(repo, run.Pulls)
 		return
 	}
+	ctx = s.withLead(ctx, repo) // asked again before each of its merges (mergeOwn)
 	landed := mergequeue.Train{Host: h}.Land(ctx, info.ID, run, true, trainLander{s: s, repo: repo, base: run.BaseBranch})
 	if len(landed.Merged) > 0 {
 		merged := make([]int, 0, len(landed.Merged))

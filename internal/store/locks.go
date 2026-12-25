@@ -9,6 +9,7 @@ import (
 	"hash/fnv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -26,7 +27,7 @@ func renameLockKey(host, id string) int32 {
 	return int32(h.Sum32())
 }
 
-// maxRenameConns bounds the rename locks one DB holds or waits for at
+// maxRenameConns bounds the older rename locks one DB holds or waits for at
 // once, each on a connection of its own; more wait for one to end (within
 // their context). A copy's in-memory lock in front (web's renameLocks)
 // keeps it to one per repository, so it only counts renames of different
@@ -51,14 +52,54 @@ func (db *DB) slots() chan struct{} {
 // ends; the error is then ctx's, or the database's. unlock lets go of it;
 // calling it again does nothing.
 //
-// The lock (pg_advisory_xact_lock) is held on a connection of its own,
-// outside the pool, and closing it lets go: a rename that holds it still
-// gets the pool's few connections to save, and a copy that dies lets go
-// with its connection.
+// It is a claim (claims.go), asked for again every renameRetry while another
+// copy holds it. While a copy of an older version may run, the lock that
+// version takes is taken first (lockRenameOld).
 func (db *DB) LockRename(ctx context.Context, host, id string) (unlock func(), err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	both, err := db.claimState().db.bothLocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	free := func() {}
+	if both {
+		if free, err = db.lockRenameOld(ctx, host, id); err != nil {
+			return nil, err
+		}
+	}
+	h := fnv.New64a()
+	h.Write([]byte("mergepace rename " + strings.ToLower(strings.TrimSpace(host)) + "/" + strings.TrimSpace(id)))
+	key := int64(h.Sum64())
+	for {
+		l, ok, err := db.tryLock(ctx, key)
+		if err == nil && ok {
+			return func() { l.Unlock(); free() }, nil
+		}
+		if err == nil {
+			t := time.NewTimer(renameRetry)
+			select {
+			case <-t.C:
+				continue
+			case <-ctx.Done():
+				t.Stop()
+				err = ctx.Err()
+			}
+		}
+		free()
+		return nil, err
+	}
+}
+
+// renameRetry is how often a rename lock held elsewhere is asked for again:
+// a rename is rare, and holds it for a few database calls.
+const renameRetry = 250 * time.Millisecond
+
+// lockRenameOld is the rename lock of versions before claims.go: a
+// pg_advisory_xact_lock on a connection of its own, outside the pool;
+// closing it lets go.
+func (db *DB) lockRenameOld(ctx context.Context, host, id string) (unlock func(), err error) {
 	slots := db.slots()
 	select {
 	case slots <- struct{}{}:

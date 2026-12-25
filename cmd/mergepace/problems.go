@@ -114,39 +114,27 @@ func (e errorCases) SawServerError(ctx context.Context, key, title, ver string, 
 	return id, opened, err
 }
 
-const (
-	// errorFirstLook, errorLook and errorBudget are when and for how long
-	// the job is run on a server whose background work is on timers: a
-	// look with nothing due is one read of saved rows.
-	errorFirstLook = 2 * time.Minute
-	errorLook      = 30 * time.Minute
-	errorBudget    = 5 * time.Minute
-)
-
 // keepErrorCases registers the job that closes the cases of errors that
-// stayed away (operator.CloseQuietErrors), until ctx ends. In requests mode
-// the tick and the requests run it; otherwise nothing runs the scheduler, so
-// it runs the job itself. Without the scheduler it does nothing.
-func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, mode duework.Mode, log *slog.Logger) func(context.Context) {
+// stayed away (operator.CloseQuietErrors), until ctx ends. Without the
+// scheduler it does nothing.
+func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, log *slog.Logger) func(context.Context) {
 	return keepJob(due, operator.ErrorJob, func(ctx context.Context, now time.Time) (time.Time, error) {
 		db := conn()
 		if db == nil {
 			return time.Time{}, web.ErrNoDatabase
 		}
 		return operator.CloseQuietErrors(ctx, db, version, now)
-	}, mode, log)
+	}, log)
 }
 
 // keepJob registers run as the server-wide job name on due, until ctx ends.
-// In requests mode the tick and the requests run it; otherwise nothing runs
-// the scheduler, so it runs the job itself: first errorFirstLook after the
-// start, then every errorLook. Without the scheduler it does nothing.
-func keepJob(due *duework.Scheduler, name string, run func(context.Context, time.Time) (time.Time, error), mode duework.Mode, log *slog.Logger) func(context.Context) {
+// Without the scheduler it does nothing.
+func keepJob(due *duework.Scheduler, name string, run func(context.Context, time.Time) (time.Time, error), log *slog.Logger) func(context.Context) {
 	return func(ctx context.Context) {
 		if due == nil {
 			return
 		}
-		err := due.Register(duework.Job{Name: name, Run: func(ctx context.Context, _ string, now time.Time) (next time.Time, err error) {
+		err := due.Register(duework.Job{Name: name, Loop: true, Run: func(ctx context.Context, _ string, now time.Time) (next time.Time, err error) {
 			safe.Step(ctx, name, func() { next, err = run(ctx, now) })
 			return next, err
 		}})
@@ -154,23 +142,7 @@ func keepJob(due *duework.Scheduler, name string, run func(context.Context, time
 			log.Error(name+": couldn't register its job, so it never runs until this is fixed and the server restarts", "err", err)
 			return
 		}
-		if mode == duework.Requests {
-			<-ctx.Done()
-			return
-		}
-		t := time.NewTimer(errorFirstLook)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			if _, err := due.RunJobs(ctx, errorBudget, name); err != nil && ctx.Err() == nil {
-				log.Warn(name+": some work couldn't be read or saved; it is tried again later", "err", err)
-			}
-			t.Reset(errorLook)
-		}
+		<-ctx.Done()
 	}
 }
 

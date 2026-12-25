@@ -55,7 +55,8 @@ type Below struct {
 }
 
 // LevelsBelow lists the levels below level (an organization) that set their
-// own value of setting s, with each one's version: its repositories (those
+// own value of setting s, or one the workspace set on it (its own where it
+// has one), with each one's version: its repositories (those
 // its projects hold
 // and those whose rows note it as their owner), and for usage budgets the
 // shared budgets of its workspace (an organization's lock stops them
@@ -78,9 +79,9 @@ func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Settin
 		}
 		host, owner := level.ID[:i], level.ID[i+1:]
 		q = `WITH b AS (
-			SELECT 1 AS o, 'repo' AS kind, l.level_key AS key, coalesce(nullif(l.repo_name, ''), r.repo_name, '') AS name, l.value, l.version
+			SELECT 1 AS o, 'repo' AS kind, l.level_key AS key, coalesce(nullif(l.repo_name, ''), r.repo_name, '') AS name, coalesce(l.value, l.workspace_value) AS value, l.version
 				FROM level_settings l LEFT JOIN project_repos r ON l.level_key = r.host || ':' || r.repo_id
-				WHERE l.level_kind = 'repo' AND l.setting = $3 AND l.value IS NOT NULL AND l.level_key LIKE $1 || ':%'
+				WHERE l.level_kind = 'repo' AND l.setting = $3 AND (l.value IS NOT NULL OR l.workspace_value IS NOT NULL) AND l.level_key LIKE $1 || ':%'
 					AND (l.owner_id = $2 OR r.project_id IN (SELECT id FROM projects WHERE host = $1 AND owner_id = $2))
 			UNION
 			SELECT 0, 'shared', w.id::text, w.name, w.budgets, w.version
