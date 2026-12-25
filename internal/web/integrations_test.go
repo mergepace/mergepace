@@ -939,7 +939,7 @@ func TestWorkspaceIntegrationsAPI(t *testing.T) {
 	call, db, _, _ := workspaceIntegrationsSite(t)
 	code, out := call("GET", "", "")
 	list, _ := out["integrations"].([]any)
-	if code != http.StatusOK || len(list) != 1 || list[0].(map[string]any)["integration"] != "confluence" {
+	if code != http.StatusOK || out["workspace"] != "fabrikam" || len(list) != 1 || list[0].(map[string]any)["integration"] != "confluence" {
 		t.Fatalf("list: %d %v", code, out)
 	}
 	if code, out := call("PUT", "/tracker", `{}`); code != http.StatusNotFound {

@@ -173,7 +173,7 @@ func workspaceIntegrationAPI(s *Server, base access.Action, h func(http.Response
 		}
 		o, _ := orgAt(r2)
 		c := integrationCall{level: string(levels.Org), levelID: lc.ref.ID, where: "workspace " + o.Name,
-			api: workspacesAPI + "/" + o.Slug + "/integrations", org: lc.target.Owner, owner: lc.target.Owner}
+			api: workspacesAPI + "/" + o.Slug + "/integrations", org: lc.target.Owner, owner: lc.target.Owner, workspace: o.Slug}
 		edit := s.mayEditLevel(r2.Context(), r2, lc.target)
 		if edit.Failed {
 			writeErr(w, http.StatusServiceUnavailable, edit.Why)
@@ -235,8 +235,9 @@ type integrationCall struct {
 	// is whose key seals its secrets and whose read and write log it goes
 	// to. owner is the workspace's code account at a workspace's level (""
 	// for a repository): its "may serve" names only that account's
-	// repositories. repo is "" at a workspace's level.
-	level, where, api, org, owner string
+	// repositories, and workspace its slug. repo is "" at a workspace's
+	// level.
+	level, where, api, org, owner, workspace string
 	// whoID is the signed-in person's code host account ID (0 without
 	// sign-in), kept on what they add so deleting their account removes it.
 	whoID int64
@@ -581,7 +582,7 @@ func (s *Server) listIntegrations(w http.ResponseWriter, r *http.Request, c inte
 		}
 	}
 	if c.repo == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"workspace": c.place(), "integrations": out})
+		writeJSON(w, http.StatusOK, map[string]any{"workspace": c.workspace, "integrations": out})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"repo": c.repo, "integrations": out})
