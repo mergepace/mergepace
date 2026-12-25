@@ -211,6 +211,10 @@ type agentRulesView struct {
 	// LooserUI is the "Looser:" confirm (the shared looser block).
 	LooserUI *uiLooser
 	Sources  []sourceChoice
+	// NotConnected says, for each source that reads through the
+	// workspace's connection and has none here, where it is connected
+	// (#1141).
+	NotConnected []docconnect.NotConnected
 	// RoomRule, RoomRef: another rule, another reference fits.
 	RoomRule, RoomRef bool
 	// What the form posted again when it was refused, so nothing typed is lost.
@@ -287,8 +291,42 @@ func sourceChoices(offered func(sources.DocSource) bool) []sourceChoice {
 // repoSourceChoices are sourceChoices for repo's Rules: a workspace's
 // connection counts where it serves repo, read from the database only.
 func repoSourceChoices(ctx context.Context, s *Server, repo string) []sourceChoice {
+	return sourceChoices(repoOffered(ctx, s, repo))
+}
+
+// repoOffered says whether a source counts as connected for repo
+// (docconnect.OfferedForRepo), read from the database only.
+func repoOffered(ctx context.Context, s *Server, repo string) func(sources.DocSource) bool {
 	serving, _ := s.connectionStore().(docconnect.Serving)
-	return sourceChoices(func(src sources.DocSource) bool { return docconnect.OfferedForRepo(ctx, serving, src, repo) })
+	return func(src sources.DocSource) bool { return docconnect.OfferedForRepo(ctx, serving, src, repo) }
+}
+
+// refSources are the source names of rows, for docconnect.NotConnectedLines.
+func refSources(rows []refRow) []string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Source)
+	}
+	return out
+}
+
+// docsSettingsLink is the address of Settings › Workspace › Documents of
+// the workspace whose page is page (/w/{slug}).
+func docsSettingsLink(page string) string { return page + "/settings#documents" }
+
+// repoNotConnected are the Rules lines of repo for the sources that read
+// through its workspace's connection, have none serving it and have a
+// document listed (listed, as refSources) (#1141):
+// with a link to the workspace's Documents for someone who may change the
+// repository's rules (canEdit), who reaches the page that says whether
+// they may connect it there; "Ask an admin of the workspace." for anyone
+// else. Read from what is kept: the page never waits on another service.
+func repoNotConnected(ctx context.Context, s *Server, repo string, listed []string, canEdit bool) []docconnect.NotConnected {
+	href := ""
+	if ws, in := workspaceKeptIn(ctx, s, repo); in && canEdit {
+		href = docsSettingsLink(ws.Link)
+	}
+	return docconnect.NotConnectedLines(sources.Default.All(), repoOffered(ctx, s, repo), "repository", listed, href)
 }
 
 // refRows are refs with what is saved of each: its pin, when it was read,
@@ -548,6 +586,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 			showID, _ = strconv.ParseInt(r.URL.Query().Get("changes"), 10, 64)
 		}
 		v.Refs = refRows(st.AgentReferences, repoSaved, showID)
+		v.NotConnected = repoNotConnected(r.Context(), s, repo, refSources(v.Refs), v.CanEdit)
 	} else {
 		v.RefsHidden = s.refsHiddenCount(r.Context(), repo, base.AgentReferences)
 	}

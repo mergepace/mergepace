@@ -530,6 +530,7 @@
 <p class="hint">Agents act on a skill's text, so each skill added, changed or updated here waits for an admin to keep it.</p>
 <div id="skill-reviews">{{template "rows" .SkillReviews}}</div>
 {{end}}
+{{range .NotConnected}}<p class="hint not-connected">{{.Text}} {{with .Href}}<a href="{{.}}">Connect it on Settings › Workspace</a>{{else}}{{.Ask}}{{end}}</p>{{end}}
 {{if .RefsHidden}}<p class="hint" id="refs-hidden">{{if eq .RefsHidden 1}}1 reference not shown{{else}}{{.RefsHidden}} references not shown{{end}}: {{.RefsHiddenWho}}.</p>{{end}}
 {{if .HiddenHere}}
 <h4>{{.Here}}</h4>
