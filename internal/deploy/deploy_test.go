@@ -216,7 +216,7 @@ func TestMissingLateInWindow(t *testing.T) {
 	if !stale.Missing(t0.Add(24*time.Hour + 30*time.Minute)) {
 		t.Fatal("not deployed an hour after CI passed, still watched: want the alert")
 	}
-	if stale.Missing(stale.CIPassed.Add(2*MissingAfter + time.Second)) {
+	if stale.Missing(stale.CIPassed.Add(ApartAfter + MissingAfter + time.Second)) {
 		t.Fatal("alert from a fact no longer read")
 	}
 }
@@ -237,5 +237,86 @@ func TestPassedAt(t *testing.T) {
 		if got := PassedAt(rs); !got.IsZero() {
 			t.Errorf("%s: %v, want not passed", name, got)
 		}
+	}
+}
+
+// timedHost is a host whose deploys a timer or a person starts (apart).
+type timedHost struct {
+	fakeHost
+	apart  bool
+	startN int
+	sErr   error
+}
+
+func (h *timedHost) StartedApart(context.Context, string, string, string) (bool, error) {
+	h.startN++
+	return h.apart, h.sErr
+}
+
+// #1265: an hour after CI passed, a deploy of the commit that is running
+// holds the alert back, for at most MissingAfter; where deploys start apart
+// from the push, so does the wait for the next one, until one failed or went
+// by without the commit, or ApartAfter passed.
+func TestMissingWaitsForTheDeploy(t *testing.T) {
+	t.Parallel()
+	at := t0.Add(MissingAfter)
+	old := Seen{Commit: "old", At: t0.Add(-2 * time.Minute), Done: true, OK: true, Environment: "production"}
+	head := func(ago time.Duration, done bool) Seen {
+		return Seen{Commit: "ABC", At: at.Add(-ago), Done: done, Environment: "production"}
+	}
+	for name, c := range map[string]struct {
+		seen   []Seen
+		apart  bool
+		now    time.Time
+		want   bool
+		starts int
+	}{
+		"follows the push, none came":        {[]Seen{old}, false, at, true, 1},
+		"follows the push, running":          {[]Seen{head(5*time.Minute, false), old}, false, at, false, 0},
+		"follows the push, runs for an hour": {[]Seen{head(MissingAfter, false), old}, false, at, true, 0},
+		"follows the push, failed":           {[]Seen{head(5*time.Minute, true), old}, false, at, true, 0},
+		"failed, then started again":         {[]Seen{head(time.Minute, false), head(20*time.Minute, true), old}, false, at, false, 0},
+		"an older one has no result read":    {[]Seen{head(time.Minute, true), head(20*time.Minute, false), old}, false, at, true, 0},
+		"set times, none came yet":           {[]Seen{old}, true, at, false, 1},
+		"set times, running":                 {[]Seen{head(5*time.Minute, false), old}, true, at, false, 0},
+		"set times, failed":                  {[]Seen{head(5*time.Minute, true), old}, true, at, true, 0},
+		"set times, went by without it":      {[]Seen{{Commit: "old", At: t0.Add(time.Minute)}, old}, true, at, true, 0},
+		"set times, just before a day":       {[]Seen{old}, true, t0.Add(ApartAfter - time.Second), false, 1},
+		"set times, none came in a day":      {[]Seen{old}, true, t0.Add(ApartAfter), true, 0},
+		"too soon to ask how deploys start":  {[]Seen{old}, true, at.Add(-time.Second), false, 0},
+	} {
+		h := &timedHost{apart: c.apart, fakeHost: fakeHost{passed: t0, seen: c.seen}}
+		// First seen a while before its CI passed: still watched a day later.
+		f := Fact{Repo: "acme/app", Branch: "main", Commit: "abc", First: t0.Add(-2 * time.Hour), CIPassed: t0, LastDeploy: old.At}
+		f, err := Check(context.Background(), h, f, c.now)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := f.Missing(c.now); got != c.want || h.startN != c.starts {
+			t.Errorf("%s: missing %v, want %v (asked how deploys start %d times, want %d)", name, got, c.want, h.startN, c.starts)
+		}
+	}
+}
+
+// #1265: a hold isn't kept for the next check, and a read of how deploys
+// start that fails is an error, so the next round asks again.
+func TestHoldIsReadEachTime(t *testing.T) {
+	t.Parallel()
+	ctx, at := context.Background(), t0.Add(MissingAfter)
+	h := &timedHost{fakeHost: fakeHost{seen: []Seen{{Commit: "abc", At: at.Add(-time.Minute)}}}}
+	f := Fact{Repo: "acme/app", Branch: "main", Commit: "abc", First: t0, CIPassed: t0, LastDeploy: t0.Add(-time.Hour)}
+	f, _ = Check(ctx, h, f, at)
+	if f.Missing(at) {
+		t.Fatal("alert while the deploy runs")
+	}
+	at = at.Add(10 * time.Minute)
+	h.seen[0].Done = true // it failed
+	f, _ = Check(ctx, h, f, at)
+	if !f.Missing(at) {
+		t.Fatal("no alert once the deploy failed")
+	}
+	h.seen, h.sErr = nil, errors.New("boom")
+	if _, err := Check(ctx, h, f, at); err == nil {
+		t.Fatal("a failed read of how deploys start was taken as an answer")
 	}
 }
