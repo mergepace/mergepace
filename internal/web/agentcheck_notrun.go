@@ -93,6 +93,7 @@ func notRunNote(c store.AgentCheck) string {
 // already, and the reason is one short line. Then it marks the check and
 // works the pull request's merge check out again.
 func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
+	r = freshListAnswer(r)  // it changes the list of pull requests: read it again
 	w = s.hxRulesBody(w, r) // from the page: the Rules body comes back, not a reload
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
