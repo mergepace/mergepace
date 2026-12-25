@@ -220,3 +220,45 @@ func TestStartNewNeverLooser(t *testing.T) {
 		t.Error("settings saved that are looser than the server's")
 	}
 }
+
+// #1319: a new repository can also start with an approval carrying over;
+// without the option, or with saved settings, nothing about it changes.
+func TestStartNewCarryOver(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	s := &Store{Base: config.Default()}
+	if done, err := s.StartNew("acme/plain", "Mergepace (new repository)", at); err != nil || !done {
+		t.Fatalf("plain: %v, %v", done, err)
+	}
+	if st, _ := s.Get("acme/plain"); st.Apply(s.Base).Merge.CarryOn() {
+		t.Error("without the option the repository carries approvals over")
+	}
+	if done, err := s.StartNew("acme/new", "Mergepace (new repository)", at, WithCarryOver()); err != nil || !done {
+		t.Fatalf("new: %v, %v", done, err)
+	}
+	st, _ := s.Get("acme/new")
+	got := st.Apply(s.Base)
+	if !got.Merge.CarryOn() || UsageOf(got, st.Reviewers()) != UsageSmall {
+		t.Errorf("saved %+v: want carry-over on beside Small", st)
+	}
+	if got.Merge.MaxPerHour != s.Base.Merge.MaxPerHour || got.Merge.Preset != s.Base.Merge.Preset {
+		t.Errorf("the rest of the merge rules changed: %+v", got.Merge)
+	}
+	// Saved settings (or a redelivery) are kept.
+	if _, _, err := s.Update("acme/old", func(st *Settings) { st.MaxAgents = 9 }); err != nil {
+		t.Fatal(err)
+	}
+	if done, _ := s.StartNew("acme/old", "x", at, WithCarryOver()); done {
+		t.Error("saved settings were replaced")
+	}
+	if old, _ := s.Get("acme/old"); old.Merge != nil {
+		t.Errorf("saved settings changed: %+v", old.Merge)
+	}
+	if done, _ := s.StartNew("acme/new", "x", at.Add(time.Hour), WithCarryOver()); done {
+		t.Error("again changed it")
+	}
+	// Not set stays off.
+	if s.Config("acme/never").Merge.CarryOn() {
+		t.Error("a repository nothing happened to carries approvals over")
+	}
+}

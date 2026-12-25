@@ -139,7 +139,10 @@ The Setup tab links to **How much agents may do** (Low, Normal or High),
 which you set on the **Team** tab. A repository you add starts on **Low** (2 agents at once, 10
 starts a day, 1 reviewer at once), so a small plan doesn't run out. If your
 plan allows more, pick Normal or High there. You
-can change it any time. Repositories Mergepace already had keep their settings.
+can change it any time. A new repository also starts with **An approval counts
+after main is merged in** on (turn it off in **Rules › Customize › Merge
+safety**); a workspace, project or server that locks it off, or allows only
+stricter, keeps it off. Repositories Mergepace already had keep their settings.
 On a server that uses a GitHub token instead of the GitHub App, a repository
 starts on **Low** too, and in **Watch only**, the first time a webhook or an agent
 names it, as with the App: pick **Turn on** on Today when you're ready.

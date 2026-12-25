@@ -112,7 +112,10 @@ The sizes are cards: pick one and it shows what changes first, then saves. Each
 says what it sets in one line, for example "2 at once · 1 reviewer · 10 agent
 starts a day", and the one in force is ticked. A
 repository you add starts on **Low**. Repositories added before that keep the
-numbers they have. Choosing a size changes only those numbers.
+numbers they have. Choosing a size changes only those numbers. A new
+repository also starts with "An approval counts after main is merged in" on
+(see [Merge rules](../../merge-rules.md)); repositories added before keep it
+off unless they turned it on.
 
 The fold **Fewest agents, reviewers and agent starts a day** has one row for each
 other number: **Fewest agents at once**, **Reviewers at once** and **Agent starts

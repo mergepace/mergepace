@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
@@ -27,6 +28,34 @@ import (
 // generic.
 func (s *Server) recordEvents(event, action, repo, defaultBranch string, pr *webhookPR, run *checkEvent, review *webhookReview) {
 	s.recordEventsIn(context.Background(), event, action, repo, defaultBranch, pr, run, review)
+}
+
+// RecordHostStep records what happened to change number of a repository on
+// another host, as recordEvents does for the main one, once whichever server
+// copies hear of it and however often. Who opened or merged it isn't: a login
+// there says nothing of the main host's.
+func RecordHostStep(ctx context.Context, s *Server, repo string, number int, step codehost.Step) {
+	key, action := fmt.Sprintf("host_step:%d:%s", number, step.What), string(step.What)
+	switch step.What {
+	case codehost.StepMerged:
+		action = "closed"
+	case codehost.StepPushed:
+		key, action = key+":"+step.HeadSHA, "synchronize"
+	case codehost.StepReopened, codehost.StepClosed: // can happen again
+		key += ":" + step.At.Format(time.RFC3339)
+	}
+	if !s.firstEventOnce(repo, key) {
+		return
+	}
+	pr := &webhookPR{Number: number, Title: step.Title, Body: step.Body, Merged: step.What == codehost.StepMerged, MergeCommitSHA: step.MergeCommit}
+	pr.Head.Ref, pr.Head.SHA, pr.Base.Ref, pr.Base.Repo = step.Head, step.HeadSHA, step.Base, &github.Repo{FullName: repo}
+	if !step.FromFork {
+		pr.Head.Repo = pr.Base.Repo
+	}
+	s.recordEventsIn(ctx, "pull_request", action, repo, step.DefaultBranch, pr, nil, nil)
+	if pr.Merged {
+		s.saveMerged(repo, number, step.HeadSHA, s.Now())
+	}
 }
 
 // recordEventsIn is recordEvents for a delivery's ctx (addHookWork).

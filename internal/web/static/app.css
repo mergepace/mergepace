@@ -632,7 +632,7 @@ a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-ite
 /* Steppers of a list stand in one column, whatever is beside them: the
    range, then where the value comes from and Reset. */
 @media (min-width: 900px) {
-  .ui-row-side:has(> .stepper) { display: grid; grid-template-columns: auto 6.5rem 9rem 3rem; justify-items: start; }
+  .ui-row-side:has(> .stepper) { display: grid; grid-template-columns: auto 6.5rem 9rem 11rem; justify-items: start; }
   .ui-row-side:has(> .stepper) > .ui-pill { grid-column: 3; grid-row: 1; }
   .ui-row-side:has(> .stepper) > .ui-act { grid-column: 4; grid-row: 1; justify-self: end; }
 }

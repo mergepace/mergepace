@@ -372,9 +372,7 @@ func (s *Server) loadRepoLevel(ctx context.Context, c *levelCall, repo string) e
 	if err != nil {
 		return err
 	}
-	if chain.Repo == nil {
-		chain.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(sr.Host, sr.RepoID), Name: sr.Name}}}
-	}
+	ensureRepoLevel(&chain.Repo, sr)
 	c.repo, c.chain, c.own, c.sr = repo, chain, chain.Repo, sr
 	c.ref = chain.Repo.Level.Ref
 	c.target = levelTarget{Kind: levels.Repo, Repo: repo}

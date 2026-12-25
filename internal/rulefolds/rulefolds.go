@@ -12,6 +12,7 @@ import (
 var home = map[string]string{
 	"approvers":   "safety",
 	"agents":      "agents",
+	"answers":     "answers",
 	"ci-statuses": "",
 	"recent":      "recent",
 }
