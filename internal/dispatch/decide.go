@@ -202,7 +202,8 @@ type RepoFacts struct {
 	MainRunnerLost string
 	// MainDeployOnly, while MainRed, is true when every failing run on main
 	// is a deploy workflow, not a test run (route.Status.MainDeployOnly):
-	// the code may be fine, so no fixer is started; a person looks at it.
+	// the code may be fine, so no fixer is started. False once a deploy
+	// fails again: it is then fixed like a failing test run.
 	MainDeployOnly bool
 	// MainCIRunning, while MainRed, is true when CI is still running on
 	// main: on a newer commit than the failing run's (it may be the fix,
@@ -1549,7 +1550,7 @@ func (d *decider) run() Decision {
 			why = "CI on main lost its runner: re-run the run (" + f.MainRunnerLost + "). Merges wait until then; agents keep working."
 		}
 		if f.MainDeployOnly {
-			why = "Only a deploy failed on main, not a test run, so no fixer is started: look at it and re-run it. Merges wait until it passes; agents keep working."
+			why = "Only a deploy failed on main, not a test run, so no fixer is started yet: re-run it. If it fails again, a fixer starts. Merges wait until it passes; agents keep working."
 		}
 		d.holdCode(HoldMainBroken, Hold{Why: why})
 		return d.out

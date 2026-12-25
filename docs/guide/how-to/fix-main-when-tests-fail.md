@@ -61,18 +61,22 @@ run that isn't a test), the merge rules check and `can_merge` name it:
 `Waiting: "deploy" failed on main (since 02:55)`, while your tests may be
 green. The top of Today says **"deploy" failed on main**.
 
-Mergepace starts an agent to fix main only when a test run fails. A
-workflow counts as a deploy when the repository's recent runs show other
+A deploy that fails **once** may be a hiccup, so Mergepace starts no agent
+for it yet: re-run it, or let Mergepace re-run it by itself with
+`ci.rerun_failed_on_main`. When the deploy **fails again**, on the re-run or
+on the next commit too, Mergepace starts an agent with the task
+`Fix "deploy" on main`, and that agent's pull request may merge while main is
+red, as for failing tests.
+
+A workflow counts as a deploy when the repository's recent runs show other
 workflows running on pull requests (or on a merge train branch) and never
-this one. If only deploys fail, no agent is started: the answer to an agent
-that asks for the fix says which workflow failed and that a person needs to
-look at it. Merges still wait. In doubt (no recent pull request runs, or a
-run without a workflow file), the run counts as a test run and an agent is
-started, with the task `Fix "deploy" on main`. A test workflow that runs only
-on main looks like a deploy, so a person is told and nothing merges.
+this one. In doubt (no recent pull request runs, or a run without a workflow
+file), the run counts as a test run and an agent is started at once.
 
 If no code change can fix it (often its runner or its settings), fix what
-made it fail and re-run it on main; merges go on once it passes.
+made it fail and re-run it on main; merges go on once it passes. After 4
+agents took the task for the same commit and main still fails, Mergepace
+starts no more and tells you under **Needs you**.
 
 ## What you do
 

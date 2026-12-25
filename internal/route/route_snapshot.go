@@ -1008,7 +1008,7 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 			snap.mainKnown = true
 			snap.lost = r.runnerLost(ctx, repo, snap.failing)
 			snap.mainFixRunning = mainFixRunning(runs, snap.failing, going, rerunOn, now)
-			snap.deployOnly = r.onlyDeploys(ctx, repo, snap.failing)
+			snap.deployOnly = !failedAgain(runs, snap.failing) && r.onlyDeploys(ctx, repo, snap.failing)
 			r.noteMain(repo, snap.branch, snap.signals.MainRed, now)
 			fresh[partMain] = true
 		}
