@@ -1277,6 +1277,9 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		d.Notes.Items = items
 		mine := s.myReposNow(r)
 		total, needy := s.needsNow(r.Context(), r, mine)
+		if needsReadAgain(r.Context(), s, r, mine, needy) {
+			total, needy = s.needsNow(r.Context(), r, mine)
+		}
 		d.Notes.Rows = noteRows(items, needy, now)
 		closeOver(d.Notes.Rows, items, login, now, func(repo string) notify.Facts { return noteFacts(r.Context(), s, repo) })
 		s.noteWhyLinks(d.Notes.Rows)

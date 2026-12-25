@@ -19,8 +19,10 @@ import (
 // on one page and one on the next. A repository with no cards kept counts
 // what its row on All repositories knows (orgSnapshotRow).
 //
-// Nothing here reads the git host or starts a read: the cards are the ones
-// kept or saved, and access comes from the answers already kept.
+// Counting never reads the git host or starts a read: the cards are the
+// ones kept or saved, and access comes from the answers already kept. Only
+// the Notifications page, which lists the repositories by that count, has
+// old cards read again first (needsReadAgain).
 
 const (
 	// needLinesFor is how long a person's lines for a repository are reused:
@@ -28,6 +30,11 @@ const (
 	// drops them at once (needLinesStale), and Today replaces them.
 	needLinesFor = 30 * time.Second
 	needLinesMax = 5000
+
+	// needsReadWait is how long the Notifications page waits for old cards
+	// to be read again, and needsReadMax for how many repositories.
+	needsReadWait = 2 * time.Second
+	needsReadMax  = 10
 )
 
 // needLinesKept is one person's lines for one repository.
@@ -165,4 +172,42 @@ func (s *Server) needsOpen(ctx context.Context, r *http.Request, repos []string,
 	}
 	n += len(s.looserRows(ctx, r, func(it notify.Item) bool { return on[strings.ToLower(it.Repo)] }))
 	return n + s.viewerNeeds(ctx, r, repos)
+}
+
+// needsReadAgain reads the cards of the repositories the Notifications page
+// lists (needy, of repos) again when they are old: with no event, a thing
+// that ended by itself stayed in their count until someone opened Today. It
+// says whether to count again. What isn't in after needsReadWait goes on
+// behind the page, which then shows the last count.
+func needsReadAgain(ctx context.Context, s *Server, r *http.Request, repos []string, needy map[string]int) (again bool) {
+	if s.Router == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, needsReadWait)
+	defer cancel()
+	reads := map[string]chan struct{}{}
+	for _, repo := range repos {
+		if len(reads) == needsReadMax {
+			break
+		}
+		if needy[strings.ToLower(repo)] == 0 {
+			continue
+		}
+		if _, has, age, wait := s.livePeekFor(r, repo); wait != nil && (!has || age >= liveFresh) {
+			reads[repo] = wait
+		}
+	}
+	for repo, wait := range reads {
+		select {
+		case <-wait:
+		case <-ctx.Done():
+		}
+		select {
+		case <-wait: // also when it ended just as the time ran out
+			s.needLinesStale(repo)
+			again = true
+		default:
+		}
+	}
+	return again
 }
