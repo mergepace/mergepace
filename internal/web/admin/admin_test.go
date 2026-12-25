@@ -87,6 +87,14 @@ type rig struct {
 	login  string
 	caps   orglimits.Limits
 	viewed []*View
+	// signedIn is when the operator signed in; acts the log's lines.
+	signedIn time.Time
+	acts     []store.OperatorAct
+}
+
+func (g *rig) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
+	g.acts = append(g.acts, a)
+	return int64(len(g.acts)), nil
 }
 
 // newRig has a database (f), an admin and a code host, as a server runs.
@@ -95,7 +103,7 @@ func newRig(t *testing.T, f *fake) *rig {
 	if f != nil && f.rows == nil {
 		f.rows = map[string]store.OrgDelete{}
 	}
-	g := &rig{f: f, admin: true, host: "git.example", login: "octo", mux: http.NewServeMux(), caps: orglimits.ForServer(config.OrgLimits{}, false)}
+	g := &rig{f: f, admin: true, host: "git.example", login: "octo", mux: http.NewServeMux(), caps: orglimits.ForServer(config.OrgLimits{}, false), signedIn: t0.Add(-time.Minute)}
 	d := Deps{
 		IsAdmin: func(*http.Request) bool { return g.admin },
 		Login:   func(*http.Request) string { return g.login },
@@ -129,6 +137,9 @@ func newRig(t *testing.T, f *fake) *rig {
 		Off:         func() []Off { return []Off{{Name: "approval keys", Why: "no store"}} },
 		Host:        func() string { return g.host },
 		KickDeletes: func() { g.kicks++ },
+		SignedInAt:  func(*http.Request) time.Time { return g.signedIn },
+		SignInAgain: func(back string) string { return "/sign-in?back=" + url.QueryEscape(back) },
+		Acts:        func() ActLog { return g },
 		IsHX:        func(*http.Request) bool { return g.hx },
 		Render: func(w http.ResponseWriter, _ *http.Request, v *View) {
 			g.viewed = append(g.viewed, v)
@@ -147,7 +158,11 @@ func (g *rig) get(path string) *httptest.ResponseRecorder {
 	return w
 }
 
+// post presses Remove with v, picking a reason when v has none.
 func (g *rig) post(v url.Values) *httptest.ResponseRecorder {
+	if !v.Has("why") {
+		v.Set("why", "they_asked")
+	}
 	r := httptest.NewRequest(http.MethodPost, "/admin/remove", strings.NewReader(v.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
@@ -476,5 +491,62 @@ func TestRemoveState(t *testing.T) {
 		if removing, kept := RemoveState(c.d, c.found, c.unread, c.canFil, t0); removing != c.removing || kept != c.kept {
 			t.Errorf("%s: removing %v kept %v, want %v %v", c.name, removing, kept, c.removing, c.kept)
 		}
+	}
+}
+
+// Remove needs a signed-in operator, a sign-in from the last 15 minutes
+// and a reason, and writes a line in the operator's log (#832). A press
+// without one deletes nothing.
+func TestRemoveNeedsAReasonAFreshSignInAndLogsIt(t *testing.T) {
+	t.Parallel()
+	f := &fake{List: &admintest.List{Orgs: []store.OrgRow{{Org: "acme", Repos: 1}}}}
+	g := newRig(t, f)
+
+	if w := g.post(url.Values{"org": {"acme"}, "why": {""}}); w.Code != http.StatusBadRequest || !strings.Contains(g.last(t).Problem, "Pick why") {
+		t.Fatalf("no reason: %d %q", w.Code, g.last(t).Problem)
+	}
+	if w := g.post(url.Values{"org": {"acme"}, "why": {"because I said so"}}); w.Code != http.StatusBadRequest {
+		t.Fatalf("a reason not on the list: %d", w.Code)
+	}
+
+	g.signedIn = t0.Add(-FreshFor)
+	w := g.post(url.Values{"org": {"acme"}})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/sign-in?back=%2Fadmin%2Fworkspace%2Facme" {
+		t.Fatalf("old sign-in: %d %q", w.Code, w.Header().Get("Location"))
+	}
+	g.hx = true
+	if w := g.post(url.Values{"org": {"acme"}}); w.Code != http.StatusOK || w.Header().Get("HX-Redirect") != "/sign-in?back=%2Fadmin%2Fworkspace%2Facme" {
+		t.Fatalf("old sign-in, htmx: %d %q", w.Code, w.Header().Get("HX-Redirect"))
+	}
+	g.hx = false
+	g.signedIn = time.Time{}
+	if w := g.post(url.Values{"org": {"acme"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("no sign-in time: %d", w.Code)
+	}
+
+	g.signedIn, g.login = t0, ""
+	if w := g.post(url.Values{"org": {"acme"}}); w.Code != http.StatusForbidden || !strings.Contains(g.last(t).Problem, "signed in") {
+		t.Fatalf("not signed in: %d %q", w.Code, g.last(t).Problem)
+	}
+	if len(f.deleteAsks) != 0 || len(g.acts) != 0 || g.kicks != 0 {
+		t.Fatalf("a refused press did something: %+v %+v %d", f.deleteAsks, g.acts, g.kicks)
+	}
+
+	g.login = "octo"
+	if w := g.post(url.Values{"org": {"acme"}, "why": {"misuse"}}); w.Code != http.StatusSeeOther || len(f.deleteAsks) != 1 {
+		t.Fatalf("removed: %d %+v", w.Code, f.deleteAsks)
+	}
+	if want := (store.OperatorAct{At: t0, By: "octo", Owner: "acme", What: "Removed the workspace's data", Why: "Misuse of this server"}); len(g.acts) != 1 || g.acts[0] != want {
+		t.Fatalf("log: %+v", g.acts)
+	}
+}
+
+func TestFreshAndReasonText(t *testing.T) {
+	t.Parallel()
+	if Fresh(time.Time{}, t0) || Fresh(t0.Add(-FreshFor), t0) || !Fresh(t0.Add(-FreshFor+time.Second), t0) {
+		t.Error("Fresh")
+	}
+	if ReasonText(ActReasons, "") != "" || ReasonText(ActReasons, "they_asked") != "They asked for it" {
+		t.Error("ReasonText")
 	}
 }

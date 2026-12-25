@@ -90,6 +90,14 @@ type Deps struct {
 	Host func() string
 	// KickDeletes starts the removal runner (cheap and safe to repeat).
 	KickDeletes func()
+	// SignedInAt is when the session on r signed in, zero without one:
+	// Remove needs it within FreshFor. SignInAgain is where a press
+	// without it goes, a new sign-in coming back to back.
+	SignedInAt  func(r *http.Request) time.Time
+	SignInAgain func(back string) string
+	// Acts is the operator's log, which Remove writes a line in; nil
+	// without one.
+	Acts func() ActLog
 
 	// IsHX says r asks for a part of a page (an htmx press).
 	IsHX func(r *http.Request) bool
@@ -99,6 +107,59 @@ type Deps struct {
 	// Wrap protects a handler (sign-in, password, origin checks).
 	Wrap func(h http.HandlerFunc) http.Handler
 }
+
+// ActLog is the operator's log (store.DB has it).
+type ActLog interface {
+	LogOperatorAct(ctx context.Context, act store.OperatorAct) (int64, error)
+}
+
+// Reason is one choice of why an operator acts.
+type Reason struct{ Value, Text string }
+
+// ActReasons are the reasons an operator picks from for Remove, Sign out
+// everywhere and Delete account (docs/design/operator/README.md, "What an
+// operator may do": every action needs a reason). None is picked first,
+// and the log keeps the reason's words, never text typed in.
+var ActReasons = []Reason{
+	{Value: "they_asked", Text: "They asked for it"},
+	{Value: "not_safe", Text: "Their sign-in may not be safe"},
+	{Value: "misuse", Text: "Misuse of this server"},
+	{Value: "unused", Text: "Nobody uses it any more"},
+}
+
+// ReasonText is the words of the reason value names in list, "" for none.
+func ReasonText(list []Reason, value string) string {
+	for _, x := range list {
+		if x.Value == value {
+			return x.Text
+		}
+	}
+	return ""
+}
+
+// FreshFor is how recent a sign-in must be, in this browser, to remove a
+// workspace's data or delete an account (docs/design/operator/README.md).
+const FreshFor = 15 * time.Minute
+
+// Fresh says a sign-in at at is recent enough at now.
+func Fresh(at, now time.Time) bool {
+	return !at.IsZero() && now.Sub(at) < FreshFor
+}
+
+// GoTo sends the browser to path: a redirect, or for an htmx press (hx)
+// HX-Redirect with 200, so the whole page changes.
+func GoTo(w http.ResponseWriter, r *http.Request, hx bool, path string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if hx {
+		w.Header().Set("HX-Redirect", path)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	http.Redirect(w, r, path, http.StatusSeeOther)
+}
+
+// WorkspaceLink is where a workspace's page is.
+func WorkspaceLink(owner string) string { return "/admin/workspace/" + url.PathEscape(owner) }
 
 // PageSize is how many organizations one page lists.
 const PageSize = store.MaxOrgsPage
@@ -346,10 +407,13 @@ func DueNow(d store.OrgDelete, now time.Time) bool {
 	return d.Finished.IsZero() && !d.Due.After(now)
 }
 
-// remove is POST /admin/remove: "Remove" on a row, after it asked. It
-// starts deleting the organization's data as "Delete this organization's
-// data" does (#1906): sealed secrets first, in batches, apart from the
-// request. Nothing on the code host changes.
+// remove is POST /admin/remove: "Remove" on a workspace's page, after it
+// asked. It needs the person signed in on the page, a sign-in from the
+// last FreshFor (else a new sign-in, coming back to the workspace's page,
+// with nothing done) and a reason, and writes a line in the operator's
+// log. It starts deleting the organization's data as "Delete this
+// organization's data" does (#1906): sealed secrets first, in batches,
+// apart from the request. Nothing on the code host changes.
 func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 	if !h.IsAdmin(r) {
 		http.NotFound(w, r)
@@ -368,15 +432,28 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 		}
 		h.Render(w, r, v)
 	}
+	login := h.Login(r)
 	switch {
+	case login == "":
+		fail(http.StatusForbidden, "Removing a workspace's data needs you signed in on this page. Sign in, then press Remove again.")
+		return
 	case db == nil:
 		fail(http.StatusServiceUnavailable, "Removing an organization needs Mergepace's database, and this server has none.")
 		return
 	case org == "" || strings.ContainsAny(org, "/ \t\r\n"):
 		fail(http.StatusBadRequest, "Pick an organization from the list, then press Remove.")
 		return
+	case !Fresh(h.SignedInAt(r), h.Now()):
+		// Nothing is done: the press goes to a new sign-in, which comes
+		// back to the workspace's page to press Remove again.
+		GoTo(w, r, h.IsHX(r), h.SignInAgain(WorkspaceLink(org)))
+		return
 	}
-	login := h.Login(r)
+	why := ReasonText(ActReasons, r.PostFormValue("why"))
+	if why == "" {
+		fail(http.StatusBadRequest, "Pick why you remove "+org+", then press Remove again. Nothing was deleted.")
+		return
+	}
 	host := h.Host()
 	ctx, cancel := context.WithTimeout(r.Context(), Wait)
 	defer cancel()
@@ -403,10 +480,27 @@ func (h *handler) remove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Log.Info("admin page: organization removal asked", "org", d.Org, "by", login)
+	h.logAct(ctx, store.OperatorAct{At: h.Now(), By: login, Owner: d.Org, What: "Removed the workspace's data", Why: why})
 	h.KickDeletes()
 	if h.IsHX(r) {
 		h.Render(w, r, h.viewFor(r, d.Org, "", ""))
 		return
 	}
 	http.Redirect(w, r, "/admin/workspaces?removed="+url.QueryEscape(d.Org), http.StatusSeeOther)
+}
+
+// logAct writes act in the operator's log; the removal goes on when it
+// can't (a log line is never a reason to stop a deletion halfway).
+func (h *handler) logAct(ctx context.Context, act store.OperatorAct) {
+	var acts ActLog
+	if h.Acts != nil {
+		acts = h.Acts()
+	}
+	if acts == nil {
+		h.Log.Warn("admin page: no operator log on this server, so the removal has no line in it", "org", act.Owner)
+		return
+	}
+	if _, err := acts.LogOperatorAct(ctx, act); err != nil {
+		h.Log.Warn("admin page: the removal started but its log line wasn't saved", "org", act.Owner, "err", err)
+	}
 }

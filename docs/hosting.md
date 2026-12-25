@@ -1427,6 +1427,21 @@ never treats an unknown as "nothing waits" or "all clear".
   repository name or title is on either page; a name that looks like an
   address reads "Account 12". Anyone who doesn't run the server, and anyone
   asking for an account that doesn't exist, gets "not found".
+- **Sign out everywhere and Delete account (a person's page).** Under
+  **Their account**, **Sign out everywhere** ends every browser and agent
+  app the person is signed in with; their account, roles, keys and history
+  stay, and they can sign in again. **Delete account** deletes it the same
+  way the person's own **Delete my account** does: their connections and
+  secrets first, then the keys they made, their sign-ins, notifications and
+  roles, and their login in history reads "a deleted account". When they
+  are the only Owner Mergepace gave in a workspace, the confirmation says so
+  first. Each asks first and needs a reason picked from a list, and writes a
+  line in the log that names the account by its number, never by name or
+  login. Delete account needs a sign-in here from the last 15 minutes:
+  otherwise the press signs you in again and comes back to the page, with
+  nothing done. Neither is offered for the account you're signed in with:
+  change that one in **Settings › Account**. Only a person signed in on the
+  page can press either: never an access key, the API or an agent.
 - **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
   workspace's page, and on its case, shows its safe fix, or "None, a person
   there decides". Where the repository chose "Fix what's safe" the button
@@ -1452,6 +1467,12 @@ never treats an unknown as "nothing waits" or "all clear".
   organizations started today against the daily cap. Each name links to
   the workspace's page, and **Search by name** finds the ones whose name
   holds the words you type. **Remove** is on the workspace's page: it asks first,
+  needs a reason picked from a list and a sign-in here from the last 15
+  minutes (otherwise it signs you in again and comes back to the
+  workspace's page, with nothing deleted), writes a line in the log, and
+  only a person signed in on the page can press it (on a server without
+  sign-in, its admins delete its data from a repository's **Stop using**
+  page instead). It
   lists what goes (on a server not connected to GitHub, it also says the
   organization's projects and its repositories' settings stay, since the
   server can't tell which are the organization's, unless an earlier

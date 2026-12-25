@@ -61,6 +61,8 @@ type PersonView struct {
 	Steps *ui.Table
 	// Note says that roles from the code host aren't saved.
 	Note string
+	// Acts are what the operator may do here (acts.go).
+	Acts *PersonActs
 }
 
 // WorkspacePeople is a workspace page's People section.
@@ -113,6 +115,9 @@ func (h *handler) people(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := h.ctx(r)
 	defer cancel()
 	v := &View{Page: PagePeople, Head: ui.PageHead{Title: "People", Line: "Everyone with an account here, newest first."}, People: &PeopleView{Q: q}}
+	if r.URL.Query().Get("done") == "deleted" {
+		v.Notice = msgDeleted
+	}
 	list, err := ps.OperatorAccounts(ctx, q, before, peoplePage+1)
 	if err != nil {
 		h.Log.Warn("operator page: couldn't read the people", "err", err)
@@ -170,7 +175,11 @@ func (h *handler) person(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.show(w, r, http.StatusOK, personView(d, h.Now()))
+	v := h.personPage(r, d)
+	if r.URL.Query().Get("done") == "signed-out" {
+		v.Notice = msgSignedOut
+	}
+	h.show(w, r, http.StatusOK, v)
 }
 
 // step is one thing a person gets through, in order.

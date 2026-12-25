@@ -74,6 +74,18 @@ type Deps struct {
 	Render func(w http.ResponseWriter, r *http.Request, v *View)
 	// Wrap protects a handler (sign-in, origin checks).
 	Wrap func(h http.HandlerFunc) http.Handler
+
+	// The actions on a person's page (acts.go), each nil when this server
+	// can't: SignOut ends every sign-in of p; DeleteAccount deletes p's
+	// account the way their own Delete my account does, answering "" when
+	// done, else what stopped it and what to do.
+	SignOut       func(ctx context.Context, p store.OperatorPersonDetail) error
+	DeleteAccount func(ctx context.Context, p store.OperatorPersonDetail) string
+	// SignedInAt is when the session on r signed in, zero without one;
+	// SignInAgain is where a press without a sign-in from the last
+	// admin.FreshFor goes, coming back to back.
+	SignedInAt  func(r *http.Request) time.Time
+	SignInAgain func(back string) string
 }
 
 // Wait bounds the pages' reads.
@@ -93,13 +105,14 @@ const (
 
 // Reasons for closing a case, by form value.
 var reasons = []Reason{
-	{"fixed", "Fixed"},
-	{"not_a_problem", "Not a problem"},
-	{"they_handle_it", "They'll handle it"},
+	{Value: "fixed", Text: "Fixed"},
+	{Value: "not_a_problem", Text: "Not a problem"},
+	{Value: "they_handle_it", Text: "They'll handle it"},
 }
 
-// Reason is one choice when closing a case.
-type Reason struct{ Value, Text string }
+// Reason is one choice when closing a case, or of why an operator acts
+// (admin.ActReasons).
+type Reason = admin.Reason
 
 // View is what the template draws.
 type View struct {
@@ -127,6 +140,9 @@ type View struct {
 	Problem  string
 	Notice   string
 	Reasons  []Reason
+	// ActReasons are the reasons an action on a person or a workspace
+	// needs (admin.ActReasons).
+	ActReasons []Reason
 }
 
 // CaseView is one case, with no repository name in it.
@@ -163,6 +179,8 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
 	mux.Handle("GET /admin/people", d.Wrap(h.people))
 	mux.Handle("GET /admin/person/{id}", d.Wrap(h.person))
+	mux.Handle("POST /admin/person/{id}/sign-out", d.Wrap(h.signOut))
+	mux.Handle("POST /admin/person/{id}/delete", d.Wrap(h.deletePerson))
 	mux.Handle("GET /admin/workspace/{name}", d.Wrap(h.workspace))
 	mux.Handle("GET /admin/workspace/{name}/fix/{id}", d.Wrap(h.fixCell))
 	mux.Handle("POST /admin/workspace/{name}/fix/{id}", d.Wrap(h.pressFix))
@@ -262,6 +280,7 @@ func (h *handler) notFound(w http.ResponseWriter, r *http.Request) bool {
 
 func (h *handler) show(w http.ResponseWriter, r *http.Request, status int, v *View) {
 	v.Reasons = reasons
+	v.ActReasons = admin.ActReasons
 	w.Header().Set("Cache-Control", "no-store")
 	if status != http.StatusOK {
 		w.WriteHeader(status)

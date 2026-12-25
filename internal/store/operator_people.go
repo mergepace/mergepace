@@ -65,6 +65,18 @@ type OperatorPersonWorkspace struct {
 	// "a repository", "an agent", "a first task" and "a first merge"
 	// across its repositories.
 	Code, Agent, Taken, Merged time.Time
+	// OnlyOwner: they are its Owner and Mergepace gave no other account
+	// that role there. Owners from the code host aren't saved, so they
+	// aren't counted.
+	OnlyOwner bool
+}
+
+// OperatorIdentity is one GitHub sign-in of an account: the GitHub user
+// ID and its login, which deleting the account goes by (Account). Never
+// shown on a page.
+type OperatorIdentity struct {
+	UserID int64
+	Login  string
 }
 
 // OperatorPersonDetail is one account's page.
@@ -76,6 +88,9 @@ type OperatorPersonDetail struct {
 	// LastSeen is their latest saved sign-in; zero when none is kept.
 	LastSeen   time.Time
 	Workspaces []OperatorPersonWorkspace
+	// CodeHost are their sign-ins with the code host (GitHub), oldest
+	// first; none for an account that signs in only through a company.
+	CodeHost []OperatorIdentity
 }
 
 // OperatorPersonOf reads one account by ID; found is false for an ID no
@@ -90,22 +105,25 @@ func (db *DB) OperatorPersonOf(ctx context.Context, id int64) (d OperatorPersonD
 	}
 	d.Created = d.Created.UTC()
 
-	rows, err := db.pool.Query(ctx, `SELECT provider_config, lower(display) FROM identities WHERE account_id = $1 ORDER BY id LIMIT 20`, id)
+	rows, err := db.pool.Query(ctx, `SELECT provider_config, display, subject FROM identities WHERE account_id = $1 ORDER BY id LIMIT 20`, id)
 	if err != nil {
 		return d, true, err
 	}
 	var logins []string
 	seen := map[string]bool{}
 	for rows.Next() {
-		var provider, login string
-		if err := rows.Scan(&provider, &login); err != nil {
+		var provider, login, subject string
+		if err := rows.Scan(&provider, &login, &subject); err != nil {
 			rows.Close()
 			return d, true, err
 		}
 		way := "Company sign-in"
 		if strings.EqualFold(provider, "github") {
 			way = "Code host"
-			logins = append(logins, login)
+			logins = append(logins, strings.ToLower(login))
+			if user, err := strconv.ParseInt(subject, 10, 64); err == nil && user > 0 {
+				d.CodeHost = append(d.CodeHost, OperatorIdentity{UserID: user, Login: login})
+			}
 		}
 		if !seen[way] {
 			seen[way] = true
@@ -132,7 +150,9 @@ func (db *DB) OperatorPersonOf(ctx context.Context, id int64) (d OperatorPersonD
 // operatorPersonWorkspaces lists the workspaces where account has a role,
 // with its keys, agents and steps in each.
 func (db *DB) operatorPersonWorkspaces(ctx context.Context, account int64, logins []string) ([]OperatorPersonWorkspace, error) {
-	rows, err := db.pool.Query(ctx, `SELECT lower(h.owner_login), max(CASE g.role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'member' THEN 2 ELSE 1 END)
+	rows, err := db.pool.Query(ctx, `SELECT lower(h.owner_login), max(CASE g.role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'member' THEN 2 ELSE 1 END),
+			bool_or(g.role = 'owner' AND NOT EXISTS (SELECT 1 FROM grants o WHERE o.level = g.level AND o.level_id = g.level_id
+				AND o.role = 'owner' AND NOT (o.grantee_kind = 'account' AND o.grantee = $1::text)))
 		FROM grants g JOIN host_owners h ON g.level_id = h.host || ':' || h.owner_id
 		WHERE g.level = 'org' AND g.grantee_kind = 'account' AND g.grantee = $1::text AND h.owner_login <> ''
 		GROUP BY lower(h.owner_login) ORDER BY lower(h.owner_login) LIMIT $2`, strconv.FormatInt(account, 10), operatorWorkspacesMax)
@@ -143,7 +163,7 @@ func (db *DB) operatorPersonWorkspaces(ctx context.Context, account int64, login
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (OperatorPersonWorkspace, error) {
 		var w OperatorPersonWorkspace
 		var rank int
-		err := row.Scan(&w.Owner, &rank)
+		err := row.Scan(&w.Owner, &rank, &w.OnlyOwner)
 		w.Role = roles[min(max(rank, 0), 4)]
 		return w, err
 	})

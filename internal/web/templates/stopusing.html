@@ -134,7 +134,8 @@
     {{if not .Finished.IsZero}}<p>{{.Owner}}'s data was already deleted on {{when .Finished}}: this deletes what Mergepace saved about {{.Owner}} since.</p>{{end}}
     {{if eq .Projects "stay"}}<p>Its projects and its repositories' settings stay: this server isn't connected to {{hostName}}, so it can't tell which are {{.Owner}}'s. Press Remove again once it is.</p>
     {{else if eq .Projects "maybe"}}<p>Its projects and its repositories' settings go only if an earlier removal recorded {{.Owner}}'s {{hostName}} account: this server isn't connected to {{hostName}}, and Mergepace couldn't read that just now.</p>{{end}}
-    <p>It can't be undone. Nothing changes on {{hostName}}: what Mergepace left there is listed under <a href="#stop-title">Stop using Mergepace</a> above.</p>
+    <p>It can't be undone. Nothing changes on {{hostName}}: what Mergepace left there is listed under <a href="#stop-title">Stop using Mergepace</a> above. With a sign-in here more than 15 minutes old, this asks you to sign in again first.</p>
+    {{template "operator-why" .Reasons}}
     <button type="submit" class="danger">Remove {{.Owner}}</button>
   </form>
 </details>
