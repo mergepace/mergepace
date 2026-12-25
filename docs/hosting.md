@@ -1423,7 +1423,11 @@ never treats an unknown as "nothing waits" or "all clear".
   and the names they agreed to send, and the messages. Write an answer
   and press **Send answer**: they get one notification in the app that
   opens their report, and see the answer as from "Mergepace's team",
-  never with your login. The log gets a line without the answer's words.
+  never with your login. When they chose emails under **Email me** and
+  confirmed an address, the answer also goes there once, as plain text
+  with a link to their report (needs email set up, see [Email](email.md));
+  if that email doesn't go, the case says so and the answer is still in
+  the app. The log gets a line without the answer's words.
   Only someone signed in on the page can send: no access key, the API or
   an agent can. Pressing twice sends once, and if they wrote again while
   you were writing, nothing is sent and your answer stays in the box.

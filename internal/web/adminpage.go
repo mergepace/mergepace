@@ -303,7 +303,9 @@ func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
 
 // reportAnswered tells the sender of the report on case caseID, in the
 // app, that Mergepace's team answered it (message msg): once per message,
-// however many server copies tell it. Nothing without notifications.
+// however many server copies tell it. Nothing without notifications. The
+// answer's email (#864) goes behind it, so a slow or failed one never
+// holds up or loses the answer.
 func reportAnswered(ctx context.Context, s *Server, person, caseID, msg int64) error {
 	if s.Notify == nil || person <= 0 {
 		return nil
@@ -312,7 +314,10 @@ func reportAnswered(ctx context.Context, s *Server, person, caseID, msg int64) e
 	if s.Auth != nil {
 		base = s.Auth.PublicURL()
 	}
-	_, err := notify.DeliverToOperators(ctx, s.Notify, notify.ReportAnswerDraft(caseID, msg, base), []int64{person}, 1, s.Now())
+	d := notify.ReportAnswerDraft(caseID, msg, base)
+	_, err := notify.DeliverToOperators(ctx, s.Notify, d, []int64{person}, 1, s.Now())
+	bg := context.WithoutCancel(ctx)
+	s.goBackground("report answer email", func() { emailReportAnswer(bg, s, person, caseID, msg, d.Link) })
 	return err
 }
 

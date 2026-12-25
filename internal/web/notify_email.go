@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -26,7 +27,9 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/operator"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -458,7 +461,7 @@ func sendChosenEmails(ctx context.Context, s *Server) {
 	mail, now := s.AlertEmail, s.Now()
 	sender := emailchoice.Sender{
 		Store: sends, Notifier: svc.Notifier,
-		SettingsURL: strings.TrimSuffix(s.Auth.PublicURL(), "/") + "/notifications#email-me",
+		SettingsURL: emailSettingsURL(s),
 		Needs: func(ctx context.Context, p emailchoice.Person, since time.Time) ([]notify.Item, error) {
 			return emailNeeds(ctx, s, p, since)
 		},
@@ -476,6 +479,67 @@ func sendChosenEmails(ctx context.Context, s *Server) {
 		defer cancel()
 		sender.Run(ctx, now)
 	})
+}
+
+// emailSettingsURL is where a person changes or stops their emails; only
+// for a service that is on, which has a public address.
+func emailSettingsURL(s *Server) string {
+	return strings.TrimSuffix(s.Auth.PublicURL(), "/") + "/notifications#email-me"
+}
+
+// The answer to a report by email (#864).
+const (
+	// answerEmailFor bounds the email of one answer.
+	answerEmailFor = time.Minute
+	// answerEmailRepo and answerEmailKey are the claim that sends each
+	// answer once, across server copies and tries.
+	answerEmailRepo = "mergepace/report-answer-email"
+	answerEmailKey  = "report_answer_email:"
+)
+
+// emailReportAnswer emails team message msg on the report of case caseID
+// to its sender, person, with link to the report, when they chose emails
+// and confirmed an address (emailchoice.Replies). When it should have gone
+// and didn't, the case says so in its log; the answer stays saved and
+// shown either way. Nothing of the address or the answer's words is
+// logged.
+func emailReportAnswer(ctx context.Context, s *Server, person, caseID, msg int64, link string) {
+	svc := emailService(s)
+	db := operatorStoreOf(s.Launch.Store)
+	if !svc.On() || db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, answerEmailFor)
+	defer cancel()
+	rep, found, err := db.ReportOfCase(ctx, caseID)
+	if err == nil && (!found || rep.PersonID != person) {
+		return
+	}
+	sent := emailchoice.NotEmailed
+	if err == nil {
+		r := emailchoice.Replies{Store: svc.Store, Notifier: svc.Notifier, SettingsURL: emailSettingsURL(s),
+			Once: func(ctx context.Context, key string) (bool, error) {
+				return db.ClaimEventOnce(ctx, answerEmailRepo, key, s.Now())
+			}}
+		text := ""
+		for _, m := range rep.Messages {
+			if m.ID == msg && m.FromTeam {
+				text = m.Text
+			}
+		}
+		if text == "" {
+			return // not the team's message: nothing to send
+		}
+		sent, err = r.Send(ctx, emailchoice.Answer{Person: person, Key: answerEmailKey + strconv.FormatInt(msg, 10), Text: text, Link: link})
+	}
+	if sent != emailchoice.NotEmailed {
+		return
+	}
+	s.Log.Warn("report answer: its email didn't go; its case says so", "case", caseID, "err", err)
+	act := store.OperatorAct{At: s.Now(), Owner: rep.Owner, What: operator.AnswerEmailAct, Why: operator.AnswerEmailWhy, Case: caseID}
+	if _, err := db.LogOperatorAct(context.WithoutCancel(ctx), act); err != nil {
+		s.Log.Warn("report answer: its email didn't go, and its case couldn't say so", "case", caseID, "err", err)
+	}
 }
 
 // emailRepos are p's repositories lately, those they can still open now, by
