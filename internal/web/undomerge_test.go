@@ -606,3 +606,21 @@ func TestUndoMergeNoLabelsOnHostWithout(t *testing.T) {
 		t.Fatalf("recorded %+v", got)
 	}
 }
+
+// On a task's page Undo this merge asks where it was pressed (one page,
+// with Undo this merge and Cancel), instead of opening a second page with
+// the same card.
+func TestUndoMergeAsksOnTheTaskPage(t *testing.T) {
+	t.Parallel()
+	srv, _, _, c := undoMergeSite(t, "admin", events.MergedByMergepace())
+	_, page := get(t, c, srv.URL+"/r/acme/app/pr/7")
+	if !strings.Contains(page, `href="/r/acme/app/pr/7?undo=1#task-action"`) || strings.Contains(page, `href="/r/acme/app/undo/7"`) {
+		t.Fatalf("the button doesn't ask in place:\n%s", page)
+	}
+	_, page = get(t, c, srv.URL+"/r/acme/app/pr/7?undo=1")
+	for _, want := range []string{`action="/r/acme/app/undo/7"`, ">Undo this merge</button>", `href="/r/acme/app/pr/7">Cancel</a>`} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the question lacks %q:\n%s", want, page)
+		}
+	}
+}

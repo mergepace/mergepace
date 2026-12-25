@@ -61,6 +61,8 @@ func (r LineRow) Track() [len(Places)]string {
 // Line is Today's line to main: the changes on their way, main at its end
 // and the tasks that haven't started.
 type Line struct {
+	// Unread: the changes couldn't be read, so nothing is said about them.
+	Unread bool
 	// Title and Text are its heading and, on a quiet or broken day, why.
 	// ID is the heading's id, "" for none.
 	ID, Title, Text string
@@ -131,10 +133,12 @@ func (l Line) Said() string {
 			stopped++
 		}
 	}
-	switch n := len(l.Rows) + l.More; n {
-	case 0:
+	switch n := len(l.Rows) + l.More; {
+	case l.Unread:
+		parts = append(parts, "the changes couldn't be read")
+	case n == 0:
 		parts = append(parts, "nothing is moving")
-	case 1:
+	case n == 1:
 		parts = append(parts, "1 change on the way")
 	default:
 		parts = append(parts, strconv.Itoa(n)+" changes on the way")

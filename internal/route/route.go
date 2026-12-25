@@ -750,6 +750,9 @@ type Task struct {
 	// labels are the task's labels, when its source has them; the router
 	// sets Tier from them and Paths (TaskTier).
 	labels []string
+	// focus is the place of its focus label (tasks.focus), set by
+	// mergeTasks: tasks are sorted further only among those with the same.
+	focus int
 	// late: a docs or release-notes task, handed out after every other
 	// task (teamtasks.go).
 	late bool

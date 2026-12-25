@@ -218,6 +218,12 @@ type RepoFacts struct {
 	// is made then: its agent would find nothing (#6493). False when not
 	// known: today's behaviour.
 	FixPaceReached bool
+	// ClaimRoom is how many more agents could claim one after the other
+	// before one is refused with pace_reached (route.Status.ClaimRoom).
+	// Builders that are on their way and hold no claim yet take these
+	// places first; no builder is started for new work past them. 0 without
+	// FixPaceReached: not known, nothing waits for it.
+	ClaimRoom int
 	// ActiveAgents is how many agents hold claims. It stays claims only,
 	// on purpose (#680): pace and new-work starts count claims, as before.
 	// The repository page and repo_status show every running agent instead
@@ -458,6 +464,10 @@ type RepoFacts struct {
 	FollowUpsUnread    bool
 	FollowUpStarts     []Start
 	FollowUpStartsFrom time.Time
+	// WaitingFollowUps is how many open follow-up issues have waited so
+	// long with no label that no agent will take them, at most
+	// MaxWaitingFollowUps (route.Router.WaitingFollowUps); 0 when not known.
+	WaitingFollowUps int
 	// PathsHeld are the ready tasks with no Paths that the router holds
 	// while a planner can write them (route Queued.WaitsForPaths: refs and
 	// when each was written; never text). A task is held for an hour at

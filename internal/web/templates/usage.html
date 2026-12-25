@@ -36,7 +36,7 @@
 {{if .BudgetForm}}<section class="mp-section" id="usage-budget" aria-labelledby="usage-budget-title">
   <h2 id="usage-budget-title">How much may agents use?</h2>
   <p class="hint">When the budget runs out, agents finish what they started and wait for the next day or week.</p>
-  {{with $.TeamBudgetBar}}{{template "mp-range" .}}{{else}}{{with $.Budget}}{{if .None}}<p>No budget: agents may use as much as they need.</p>{{end}}{{end}}{{end}}
+  {{if not .BudgetForm.Open}}{{with $.TeamBudgetBar}}{{template "mp-range" .}}{{else}}{{with $.Budget}}{{if .None}}<p>No budget: agents may use as much as they need.</p>{{end}}{{end}}{{end}}{{end}}
   {{template "usagebudget" $}}
 </section>{{end}}
 </div>

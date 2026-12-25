@@ -35,40 +35,40 @@ type mergeSeen struct {
 }
 
 // mergesSeen is repo's merges of the last mergesKept and the newest three
-// before them, newest first: the agents' from the stored statistics and
-// everyone's from Mergepace's own events, never the git host. known is false
-// when neither reaches back that far, so a count would be too low.
-func mergesSeen(ctx context.Context, log *events.Log, kept StatsStore, repo string, now time.Time) (out []mergeSeen, known bool) {
+// before them that are still in memory, newest first: from the events
+// saved in the database (usage, when it keeps them) and the ones in log,
+// never the git host. known is false when neither reaches back that far,
+// so a count would be too low.
+func mergesSeen(ctx context.Context, log *events.Log, usage any, repo string, now time.Time) (out []mergeSeen, known bool) {
 	since := now.Add(-mergesKept)
-	var list []todayline.Merge
+	var evs []events.Event
+	if x, _ := usage.(MainEventReader); x != nil {
+		saved, err := x.MainEvents(ctx, repo, since, now)
+		evs, known = saved, err == nil
+	}
 	if log != nil {
 		recent := log.Recent(repo, events.KeepPerRepo)
 		// The newest events only: on a busy repository they can start today.
-		known = len(recent) < events.KeepPerRepo || recent[len(recent)-1].At.Before(since)
-		for _, e := range recent {
-			if e.Kind == events.PRMerged {
-				list = append(list, todayline.Merge{PR: e.PR, At: e.At})
-			}
-		}
+		known = known || len(recent) < events.KeepPerRepo || recent[len(recent)-1].At.Before(since)
+		evs = append(slices.Clone(evs), recent...)
 	}
-	if kept != nil {
-		from, to := since.UTC().Truncate(24*time.Hour), now.UTC().Truncate(24*time.Hour)
-		if pulls, err := kept.StatsPulls(ctx, []string{repo}, from, to); err == nil {
-			known = true
-			for _, p := range pulls {
-				if p.Outcome == stats.OutcomeMerged {
-					list = append(list, todayline.Merge{PR: p.PR, At: p.Ended})
-				}
-			}
-		}
-	}
-	for i, m := range todayline.Newest(list, now) {
+	for i, m := range todayline.Newest(mergesOf(evs), now) {
 		if i >= 3 && m.At.Before(since) {
 			break
 		}
 		out = append(out, mergeSeen(m))
 	}
 	return out, known
+}
+
+// mergesOf is the merges among evs.
+func mergesOf(evs []events.Event) (out []todayline.Merge) {
+	for _, e := range evs {
+		if e.Kind == events.PRMerged {
+			out = append(out, todayline.Merge{PR: e.PR, At: e.At})
+		}
+	}
+	return out
 }
 
 // linePull is pull request p as the line and the Work board place it: the
@@ -180,7 +180,8 @@ func (d liveData) line(now time.Time, zone *time.Location) ui.Line {
 		asked = d.LastAgo
 	}
 	var add bool
-	l.Title, l.Text, add = todayline.Heading(todayline.HeadIn{Changes: c, MainRed: d.Status.MainRed, Paused: d.Paused, Unread: unread || d.Older && c.Moving+c.NeedsYou == 0,
+	l.Unread = unread || d.Older && c.Moving+c.NeedsYou == 0
+	l.Title, l.Text, add = todayline.Heading(todayline.HeadIn{Changes: c, MainRed: d.Status.MainRed, Paused: d.Paused, Unread: l.Unread,
 		NoAgent: d.Connect, Waiting: max(d.Waits.Total(), len(d.Queue)), Next: d.nextText(), LastAsked: asked})
 	if add {
 		l.Action = &ui.Action{Label: "Add a task", Href: repoPath(d.Repo) + "/tasks?add=1"}

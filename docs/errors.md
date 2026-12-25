@@ -117,7 +117,7 @@ Where a helper is set and "What the helper may do" leaves **Errors** on (`helper
 
 - **What it gives:** a title, the likely cause in at most 2 sentences, up to 5 files to look at, and how bad it is (broken for everyone, for some, or small). The task shows these as "Suggested by" the helper. They are a suggestion: files that aren't in your repository are dropped, and none becomes the task's files.
 - **An answer of any other shape**, or one that is too long, is dropped, and the task stands without notes.
-- **No helper, no checks left this month, or no answer within 30 seconds:** the task is made at once, without notes.
+- **No helper, no checks left this month, or no answer within 10 seconds:** the task is made at once, without notes.
 - **"Same cause as" another open error task:** the task waits for that one ("Waits for …: the helper thinks they share a cause"). A person can start it at any time. It is handed out when its error is seen again, or after 7 days, so a wrong guess costs time and never loses an error. The helper can only name a task from the list it was sent, and a crash never waits.
 
 ### What the helper may see
@@ -140,11 +140,13 @@ The setting `app_errors.helper_sees`, in the fold under the question on Rules:
 Once the pull request that closes an error task merges, Mergepace watches whether the error stopped. It decides from what it already saved: when your deploys finished (the same deploy facts as "main isn't deployed") and the errors your tool sends. It reads nothing more from your code host or your tool for this.
 
 - **Quiet for 48 hours after the deploy that has the fix:** the task says "Fixed".
-- **Seen again in a version that has the fix, the first time:** the task opens again and says so. Under `fix` an agent picks it up next; under `ask` it waits for a person to start it, as before. A version has the fix when the error wasn't seen in it before the deploy finished, so an error from a version that is still running the old code changes nothing. Without a version from your tool, a sighting more than 30 minutes after the deploy finished counts.
-- **Seen again after the second fix:** the task opens again, but no agent starts on it: it waits for you, under Needs you.
+- **Seen again in a version that has the fix, the first time:** the task opens again and says so. Under `fix` an agent picks it up next; under `ask` it waits for a person to start it, as before. The choice in force when it opens again counts, not the one it was made under. A version has the fix when the error wasn't seen in it before the deploy finished, so an error from a version that is still running the old code changes nothing. Without a version from your tool, a sighting more than 30 minutes after the deploy finished counts.
+- **Seen again after the second fix:** the task opens again, but no agent starts on it: it waits on the task list ("Waits for a person to start it").
 - **No deploy of the fix seen within 7 days**, or a repository whose deploys Mergepace can't see: the task says "Merged. Mergepace can't see your deploys, so it can't tell if the error stopped", and never says fixed. To let it see them, pick the workflow that deploys your app in Setup.
 - **A task that waited for another one** (the helper thought they share a cause) closes once that task's fix is deployed and its own error stayed quiet for 48 hours too. If its error is seen again, it is handed out instead.
 
-This part is still being connected to the merge of an error task: until it is, an error task says nothing after its merge.
+This covers the tasks on Mergepace's own list. A task for several kinds at once, and a task that is an issue on your code host (`tasks_in: issues`), say nothing after their merge; a closed issue opens again as said above.
+
+**Merging the fix asks for an approval.** An error's text comes from outside, so a pull request that closes a task made from an error, on the list or as an issue, needs an approval however your merge rules are set. When Mergepace can't tell, it counts as one.
 
 What Mergepace knows about each merged fix is saved, so a restart or a second server copy changes nothing, and each change to a task happens once.

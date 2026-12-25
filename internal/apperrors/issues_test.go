@@ -168,6 +168,8 @@ func TestOneIssueForEachKind(t *testing.T) {
 	h := &fakeIssueHost{}
 	it := issueTasks(h, private, &now)
 	ctx := context.Background()
+	var made []int
+	it.Made = func(_ context.Context, _ string, n int) error { made = append(made, n); return nil }
 	fix, ask := kindTask(rep("TypeError"), FixBy), kindTask(rep("RangeError"), AskBy)
 	for range 2 {
 		for _, task := range []Task{fix, ask} {
@@ -178,6 +180,13 @@ func TestOneIssueForEachKind(t *testing.T) {
 	}
 	if len(h.issues) != 2 {
 		t.Fatalf("%d issues, want one for each kind", len(h.issues))
+	}
+	if len(made) != 4 || made[0] != 1 || made[1] != 2 {
+		t.Errorf("told of %v, want each issue each time", made)
+	}
+	it.Made = func(context.Context, string, int) error { return errors.New("down") }
+	if err := it.PutErrorTask(ctx, "acme/app", fix); err == nil {
+		t.Error("an issue whose number wasn't saved counts as written")
 	}
 	if got := strings.Join(h.issues[0].labels, ","); got != "agent-ready" {
 		t.Errorf("fix: labels %q, want the task label", got)

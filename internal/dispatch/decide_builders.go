@@ -76,7 +76,7 @@ func (d *decider) newWork() {
 	}
 	// After the holds above, so their more specific reasons (most agents,
 	// merging is the limit) are the ones people see.
-	if d.newWorkPaceReached() || d.placeKeptForFix(working) {
+	if d.newWorkPaceReached() || d.placesTaken() || d.placeKeptForFix(working) {
 		return
 	}
 	if f.OpenLimit.Reached() {

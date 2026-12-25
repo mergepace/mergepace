@@ -143,6 +143,7 @@ const (
 	ChangesNotFixedAfter   = 2 * time.Hour
 	FailingNotFixedAfter   = 20 * time.Minute
 	ApprovedNotMergedAfter = 30 * time.Minute
+	TrainStuckAfter        = time.Hour
 	ChecksMissingAfter     = 15 * time.Minute
 	MergeConflictAfter     = 30 * time.Minute
 	ClaimQuietAfter        = 30 * time.Minute
@@ -263,6 +264,12 @@ type PR struct {
 	// a refusal's wait), in words; "" when nothing holds it. Shown after
 	// "could be merged … and still isn't".
 	MergeHeld string
+	// Train is the running merge train this one is in or waits for (0:
+	// none), TrainSince when that train was built and TrainBranch its
+	// branch. The train moves it on: it isn't stuck before the train is.
+	Train       int
+	TrainSince  time.Time
+	TrainBranch string
 	// Conflict is since when the head has had a merge conflict with its
 	// base branch Base (zero: none known).
 	Conflict time.Time
@@ -816,6 +823,9 @@ func Find(f Facts) []Item {
 			// launchers, settings or the app's permissions.
 			add(ApprovedNotMerged, ref, p.AllowedSince, ApprovedNotMergedAfter,
 				fmt.Sprintf("%s could be merged %s ago, but everything is paused, so nothing merges it.", ref, ago(p.AllowedSince)), ResumeFix)
+		case p.MergeAllowed && p.Train > 0:
+			add(ApprovedNotMerged, ref, p.TrainSince, TrainStuckAfter,
+				fmt.Sprintf("%s waits for merge train #%d, which has run for %s.", ref, p.Train, ago(p.TrainSince)), trainFix(p.TrainBranch))
 		case p.BehindMain && p.MergeAllowed && !p.Draft:
 			add(BehindMain, ref, p.BehindMainSince, ApprovedNotMergedAfter,
 				fmt.Sprintf("%s is approved and held for %s only because %s moved under it, and nothing will update its branch.", ref, ago(p.BehindMainSince), cmp.Or(p.Base, "main")), p.BehindMainFix)

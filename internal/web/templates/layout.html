@@ -86,7 +86,7 @@
   <a href="/admin/workspaces"{{if eq .Current "workspaces"}} aria-current="page"{{end}}>Workspaces</a>
   <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
 </nav></div>{{end}}
-{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you: open the list">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
 {{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}

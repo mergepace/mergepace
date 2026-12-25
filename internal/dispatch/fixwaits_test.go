@@ -110,3 +110,57 @@ func TestRunNotesFixWaits(t *testing.T) {
 		t.Fatalf("noted %q, want #70, then none", noted)
 	}
 }
+
+// Builders on their way take the places next_task and claim_task still
+// have (ClaimRoom), so none is started for a place another is about to
+// take: it would be told to wait.
+func TestNewWorkCountsBuildersOnTheirWay(t *testing.T) {
+	t.Parallel()
+	coming := func(id string) Start {
+		return Start{ID: id, Role: RoleBuilder, Rule: RuleNewWork, Tier: TierStandard, At: ago(3 * time.Minute), CalledIn: true, LastSeen: ago(time.Minute)}
+	}
+	with := func(change func(*Start)) []Start {
+		s := coming("s-1")
+		change(&s)
+		return []Start{s}
+	}
+	for name, c := range map[string]struct {
+		room   int
+		starts []Start
+		want   int
+	}{
+		"room":                   {room: 1, want: 1},
+		"one coming":             {room: 1, starts: []Start{coming("s-1")}},
+		"two coming":             {room: 2, starts: []Start{coming("s-1"), coming("s-2")}},
+		"one coming, one to go":  {room: 2, starts: []Start{coming("s-1")}, want: 1},
+		"a fixer coming":         {room: 1, starts: []Start{fixStart()}},
+		"room not known":         {starts: []Start{coming("s-1")}, want: 1},
+		"came and found nothing": {room: 1, starts: with(func(s *Start) { s.Ended = true }), want: 1},
+		"came and gave back":     {room: 1, starts: with(func(s *Start) { s.ClaimGranted = true }), want: 1},
+		"holds its task":         {room: 1, starts: with(func(s *Start) { s.ID = "s-held" }), want: 1},
+	} {
+		f := fitsFacts()
+		f.PaceTarget, f.ActiveAgents, f.ClaimRoom, f.Starts = 9, 2, c.room, c.starts
+		f.FreeTasks, f.FreeTiers = 5, map[Tier]int{TierStandard: 5}
+		f.LastMerge = ago(2 * time.Minute)
+		f.Claiming = map[string]bool{"s-held": true}
+		got := Decide(f)
+		if len(got.Starts) != c.want || c.want == 0 && holdText(got.Held) == "" {
+			t.Errorf("%s: starts %+v, held %q, want %d", name, got.Starts, holdText(got.Held), c.want)
+		}
+	}
+}
+
+// A fix waits only when its own claim would be refused right now (owner,
+// 2026-12-17): builders on their way don't hold it back.
+func TestFixStartsBesideBuildersOnTheirWay(t *testing.T) {
+	t.Parallel()
+	f := oneChange()
+	f.FreeTask, f.FreeTasks, f.FreeTiers, f.ClaimRoom = false, 0, nil, 1
+	other := fixStart()
+	other.ID, other.PR, other.ReviewID, other.Task = "s-2222bbbb", 8, "r8", "#80"
+	f.Starts = []Start{other}
+	if got := Decide(f); len(got.Starts) != 1 || got.Starts[0].Rule != RuleChanges {
+		t.Fatalf("starts %+v, held %q, want the fix", got.Starts, holdText(got.Held))
+	}
+}

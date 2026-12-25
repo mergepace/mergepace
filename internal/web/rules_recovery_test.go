@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -141,6 +142,74 @@ type errorsSeen struct {
 
 func (e errorsSeen) AppErrorsSeen(context.Context, string, time.Time) ([]apperrors.Seen, error) {
 	return e.seen, nil
+}
+
+// errorIssues knows the issues made from errors, and is told each merged fix.
+type errorIssues struct {
+	TaskHookStore
+	made   []int
+	err    error
+	merged []string
+}
+
+func (e *errorIssues) AnyErrorIssue(_ context.Context, _ string, numbers []int) (bool, error) {
+	return e.err == nil && slices.ContainsFunc(numbers, func(n int) bool { return slices.Contains(e.made, n) }), e.err
+}
+
+func (e *errorIssues) ErrorFixMerged(_ context.Context, repo string, refs []string, commit string, _ time.Time) error {
+	e.merged = append(e.merged, repo+" "+strings.Join(refs, ",")+" "+commit)
+	return e.err
+}
+
+// A pull request that closes an issue made from an error is one whatever
+// its branch is called, so its merge asks for an approval; not known where
+// errors may become tasks counts as one.
+func TestMergeFactsKnowAnErrorsFix(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		body         string
+		err          error
+		from, unread bool
+	}{
+		"its issue":     {body: "Fixes #12", from: true},
+		"another issue": {body: "Fixes #13"},
+		"a list's task": {body: "Fixes err-0123456789ab", from: true},
+		"can't be read": {body: "Fixes #13", err: errors.New("down"), unread: true},
+	} {
+		_, app, h := mergeSite(t)
+		app.Config.AppErrors.Orgs = []string{"acme"}
+		app.TaskHooks = &errorIssues{made: []int{12}, err: c.err}
+		h.body = c.body
+		f, err := app.prFacts(context.Background(), "acme/app", 42)
+		if err != nil || f.FromError != c.from || f.FromErrorUnread != c.unread {
+			t.Errorf("%s: from %v, unread %v, %v; want %v, %v", name, f.FromError, f.FromErrorUnread, err, c.from, c.unread)
+		}
+	}
+}
+
+// A merge into the default branch tells which tasks it ends and with which
+// commit, before they are done; one that can't be saved is sent again.
+func TestMergedErrorFixIsWatched(t *testing.T) {
+	t.Parallel()
+	app, srv := boardServer(t)
+	hooks := &errorIssues{}
+	app.TaskHooks = hooks
+	send := func(base string) int {
+		body := `{"action":"closed","repository":{"full_name":"acme/app","default_branch":"main"},"pull_request":{"number":` + itoa(12+len(hooks.merged)) + `,"closed_at":"2026-12-24T10:00:00Z","body":"Fixes err-0123456789ab","merged":true,"merge_commit_sha":"c0ffee","base":{"ref":"` + base + `"},"head":{"ref":"claude/fix","repo":{"full_name":"acme/app"}}}}`
+		return deliver(t, srv.URL, "pull_request", body, sign("s3cret", body))
+	}
+	send("release")
+	if len(hooks.merged) != 0 {
+		t.Fatalf("another branch: %q", hooks.merged)
+	}
+	send("main")
+	if want := []string{"acme/app err-0123456789ab c0ffee"}; !slices.Equal(hooks.merged, want) {
+		t.Fatalf("told %q, want %q", hooks.merged, want)
+	}
+	hooks.err = errors.New("down")
+	if code := send("main"); code < 500 {
+		t.Fatalf("couldn't be saved: %d, want the delivery sent again", code)
+	}
 }
 
 // errorsEnv is a site where acme is offered the choice, with an admin

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/listcache"
 )
 
@@ -22,7 +23,7 @@ const (
 	// before the planner is told about it.
 	FollowUpWaitsFor = 48 * time.Hour
 	// MaxWaitingFollowUps is the most issues a planner start is given.
-	MaxWaitingFollowUps = 10
+	MaxWaitingFollowUps = dispatch.MaxWaitingFollowUps
 	// followUpListFresh is how old the list an issue was seen in may be:
 	// an older list names nothing, so a label added since is never missed
 	// for long.

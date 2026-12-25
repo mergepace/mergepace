@@ -258,7 +258,7 @@ func rulesGates(p mergerule.Policy, on string, riskyReviewer bool) ui.Gates {
 	case "people_approve":
 		review.Line = "A person approves every change."
 	case "only_docs":
-		review.Line = "A reviewer agent reads every change. Docs merge on their own."
+		review.Line = "A reviewer agent reads every change. Docs merge on their own. Risky files: " + risky
 	case "small_changes":
 		review.Line = "Only big or risky changes. Risky files: " + risky
 	case "tests_pass":

@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
@@ -639,6 +640,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// every decision (no host call), so a preview under other rules sees
 	// them too.
 	f.Task, f.Outside, f.OutsideUnread = s.outsideFacts(ctx, repo, pr, f.ByAgent, changes.Files)
+	marks, _ := s.TaskHooks.(apperrors.IssueMarks)
+	f.FromError, f.FromErrorUnread = apperrors.FixesError(ctx, marks, repo, slices.Concat(who.tasks, route.ClosingRefs(pr.Body), []string{f.Task}), s.Config.AppErrorsOffered(owner))
 	// A task no person allowed that reaches agent rules, .mergepace.yml or
 	// CI needs a person to merge (#4630; needsPersonFacts).
 	f.NeedsPerson, f.NeedsPersonFiles, who.noTask = s.needsPersonFacts(ctx, repo, cfg, f)

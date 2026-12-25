@@ -524,6 +524,13 @@ func waitsTrainWhy(r mergequeue.Running) string {
 	return fmt.Sprintf("Waits for merge train #%d (%s) to finish: it goes in the next train.", r.Number, trainRefs(r.Numbers()))
 }
 
+// trainMoves says whether run takes ans's pull request further: it is in
+// the train, or was told to wait for it.
+func trainMoves(run mergequeue.Running, ans mergeAnswer) bool {
+	_, in := trainHas(run, ans.PR)
+	return in || ans.mergeHeld == waitsTrainWhy(run)
+}
+
 func readyTrainWhy() string {
 	return "Ready for a merge train: Mergepace tests it with the next pull request that is ready to merge, or brings it up to date on its own."
 }

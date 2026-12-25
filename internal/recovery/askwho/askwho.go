@@ -202,6 +202,23 @@ func (c Chooser) Ask(ctx context.Context, db Counter, repo string, picks []Pick,
 	return Rules, "", refused
 }
 
+// AskInForce asks the helper repo has in force (cfg) one question, for a use
+// that shows nothing when no model answers: raw is "" then, and by is who
+// answered.
+func (c Chooser) AskInForce(ctx context.Context, db Counter, repo string, cfg config.Config, system, user string) (by, raw string) {
+	helper, conn := c.Default(cfg).RecoveryHelper()
+	picks, why := c.Picks(ctx, repo, helper, conn, cfg)
+	picks = picks[:len(picks)-1] // not rules only: they have no words for it
+	if len(picks) == 0 {
+		return "", ""
+	}
+	pick, raw, _ := c.Ask(ctx, db, repo, picks, why, system, user)
+	if raw == "" {
+		return "", ""
+	}
+	return PickName(pick), raw
+}
+
 // RulesName is what people see the rules called.
 const RulesName = "Mergepace's rules"
 

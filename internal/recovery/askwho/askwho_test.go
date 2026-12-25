@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +82,7 @@ func TestAskInOrder(t *testing.T) {
 			c := Chooser{Host: h, Hosted: named("hosted"), Models: named("own"), Now: func() time.Time { return time.Time{} }, Log: slog.New(slog.DiscardHandler)}
 			cfg := config.Config{Recovery: config.Recovery{ChecksAMonth: 5}}
 			picks, why := c.Picks(context.Background(), "Acme/app", string(recovery.HelperHosted), "", cfg)
+			again := maps.Clone(tc.left)
 			pick, raw, _ := c.Ask(context.Background(), tc.left, "Acme/app", picks, why, "system", "user")
 			if got := PickName(pick); got != tc.want {
 				t.Fatalf("asked %q, want %q", got, tc.want)
@@ -89,6 +92,12 @@ func TestAskInOrder(t *testing.T) {
 			}
 			if len(h.told) != tc.told {
 				t.Fatalf("told %v, want %d", h.told, tc.told)
+			}
+			// In one call, the same model answers, and nobody is "".
+			cfg.Recovery.Helper = string(recovery.HelperHosted)
+			by, raw := c.AskInForce(context.Background(), again, "Acme/app", cfg, "system", "user")
+			if want := strings.TrimSuffix(tc.want, RulesName); by != want || (raw == "") != (want == "") {
+				t.Fatalf("in force: %q by %q, want by %q", raw, by, want)
 			}
 		})
 	}

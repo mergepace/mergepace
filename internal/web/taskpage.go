@@ -678,8 +678,15 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(s.webBase(), repo, undo.Revert)}}}
 		case undo.Refused == "":
 			if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
+				if q.Get("undo") == "1" {
+					// Asked here, where it was pressed: one page, not a second one with the same card.
+					return &taskAction{Title: "Undo #" + strconv.Itoa(v.PR) + "?", Line: taskUndoLine,
+						Buttons: []*ui.Action{
+							{Label: "Undo this merge", Post: undoMergePath(repo, v.PR), Plain: true, Danger: true},
+							{Label: "Cancel", Href: v.Self}}}
+				}
 				return &taskAction{Title: "Undo this merge", Line: taskUndoLine,
-					Buttons: []*ui.Action{{Label: "Undo this merge", Href: undoMergePath(repo, v.PR), Danger: true}}}
+					Buttons: []*ui.Action{{Label: "Undo this merge", Href: v.Self + "?undo=1#task-action", Danger: true}}}
 			}
 		}
 		return nil

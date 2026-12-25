@@ -21,7 +21,7 @@ func whyUndoSite(t *testing.T, perm, who string) (string, *Server, *undoGitHub, 
 	return srv.URL, app, g, browser
 }
 
-const undoButton = `href="/r/acme/app/undo/7">Undo this merge`
+const undoButton = `href="/r/acme/app/pr/7?undo=1#task-action">Undo this merge`
 
 func TestWhyPageUndoButton(t *testing.T) {
 	t.Parallel()
@@ -51,7 +51,7 @@ func TestWhyPageUndoButton(t *testing.T) {
 			}
 			// #192: the button is the page's one action, not a loose link.
 			card := regexp.MustCompile(`(?s)<section[^>]*id="task-action".*?</section>`).FindString(body)
-			if got := strings.Contains(card, `class="button danger ui-act" href="/r/acme/app/undo/7"`); got != c.want {
+			if got := strings.Contains(card, `class="button danger ui-act" href="/r/acme/app/pr/7?undo=1#task-action"`); got != c.want {
 				t.Errorf("button in the page's action = %v, want %v\n%s", got, c.want, body)
 			}
 			if strings.Contains(body, `class="actions"`) {
