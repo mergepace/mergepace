@@ -52,21 +52,7 @@ func (db *DB) SaveReopenedIssue(ctx context.Context, repo string, number int, at
 // ReopenedIssues returns repo's issues put back as tasks after since, each
 // with when, at most most of them, the newest first.
 func (db *DB) ReopenedIssues(ctx context.Context, repo string, since time.Time, most int) (map[int]time.Time, error) {
-	rows, err := db.pool.Query(ctx, `SELECT number, reopened_at FROM reopened_issues
+	return db.issueTimes(ctx, `SELECT number, reopened_at FROM reopened_issues
 		WHERE repo = $1 AND reopened_at > $2
-		ORDER BY reopened_at DESC, number LIMIT $3`, strings.ToLower(repo), since.UTC(), max(most, 0))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[int]time.Time{}
-	for rows.Next() {
-		var n int
-		var at time.Time
-		if err := rows.Scan(&n, &at); err != nil {
-			return nil, err
-		}
-		out[n] = at
-	}
-	return out, rows.Err()
+		ORDER BY reopened_at DESC, number LIMIT $3`, repo, since, most)
 }
