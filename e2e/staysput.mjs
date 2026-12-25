@@ -28,7 +28,7 @@ for (const width of [390, 1280]) {
   await team.goto(process.env.E2E_BASE + "/r/acme/app/team");
   await team.waitForSelector('#work-hours[data-zone="Asia/Tokyo"]'); // drawn again on this browser's clock
   await team.waitForLoadState("networkidle");
-  await team.locator("#more-limits > summary").click();
+  await team.locator("#limits-tokens > summary").click();
   const box = team.locator("#more-limits input[name=percent]");
   await box.evaluate((el) => el.scrollIntoView({ block: "center" }));
   const place = () => box.evaluate((el) => ({ row: el.getBoundingClientRect().top, page: scrollY }));
@@ -66,9 +66,8 @@ for (const width of [390, 1280]) {
 
   // A size changes several rows, so it is said over them: from far below,
   // that is above the screen, and it shows at the bottom of it instead.
-  await team.locator("#usage-more > summary").click();
-  const low = team.locator("#usage-more .choice:has(input[value=small])");
-  await low.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 90));
+  const low = team.locator("#usage-sizes .choice:has(input[value=small])");
+  await low.evaluate((el) => scrollBy(0, el.getBoundingClientRect().top - 8));
   const top = () => low.evaluate((el) => el.getBoundingClientRect().top);
   const sizes = await top();
   await answered(() => low.click());
@@ -78,7 +77,7 @@ for (const width of [390, 1280]) {
   await answered(() => team.locator("#said button", { hasText: "Undo" }).click());
   check(await onScreen(".ui-looser button"), "Sizes: Undo's question isn't on screen");
   await answered(() => team.locator(".ui-looser button", { hasText: "Use it" }).click());
-  check(await team.locator("#usage-more .choice:has(input[value=small])").locator("input").isChecked() === false, "Sizes: Undo left Low picked");
+  check(await team.locator("#usage-sizes .choice:has(input[value=small])").locator("input").isChecked() === false, "Sizes: Undo left Low picked");
 
   // Rules: the question about errors has nothing to ask, and its empty
   // answer comes before the page's own refresh. The page keeps its contents.

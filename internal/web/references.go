@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -451,6 +452,7 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 		return nil, nil
 	}
 	notSent := skillsNotSent(lvs)
+	through := newThroughServes(s, repo, owner)
 	var out []servedRef
 	for li, l := range lvs {
 		level, at, listed, from := l.level, l.at, l.listed, l.from
@@ -487,6 +489,11 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			if level == store.RefLevelServer && !public && !s.serverRefFor(st, owner) {
 				continue
 			}
+			// A page read through a workspace's connection only while the
+			// connection, as it is now, may serve repo (docconnect.Gate).
+			if !through.serves(ctx, l, r) {
+				continue
+			}
 			out = append(out, servedRef{out: referenceOut{ID: st.ID, Title: r.Title, Ref: r.Ref(), Pin: st.Pin, From: from},
 				ref: r, text: st.PinnedText, public: public})
 		}
@@ -507,6 +514,67 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 		}
 	}
 	return out, nil
+}
+
+// throughServes checks, for one answer about repo, the references read
+// through a workspace's connection (sources.Through) against the
+// connections as they are now: listed on the workspace's Rules, or on
+// repo's own while repo is still its code account's (levelsOwnerStill).
+// Any other level, and a connection gone, without its secret, not serving
+// repo or no longer holding the page, serves nothing (fail closed).
+type throughServes struct {
+	s     *Server
+	repo  string
+	owner func() (int64, bool)
+	gate  docconnect.Gate
+	// ws is repo's workspace level ID, read once ("" when it isn't known).
+	ws     string
+	wsRead bool
+}
+
+func newThroughServes(s *Server, repo string, owner func() (int64, bool)) *throughServes {
+	t := &throughServes{s: s, repo: repo, owner: owner}
+	if st := s.connectionStore(); st != nil {
+		t.gate.Store = st
+	}
+	return t
+}
+
+// serves is whether r, listed at l, may be served for t.repo: always for a
+// source that reads with no connection.
+func (t *throughServes) serves(ctx context.Context, l refLevel, r agentrules.Reference) bool {
+	src, ok := sources.Default.Lookup(r.Source)
+	if !ok {
+		return false
+	}
+	th, ok := sources.ThroughOf(src)
+	if !ok {
+		return true
+	}
+	var ws string
+	switch l.level {
+	case store.RefLevelOrganization:
+		ws = l.from.ID
+	case store.RefLevelRepository:
+		ws = t.repoWorkspace(ctx)
+	}
+	return t.gate.Serves(ctx, th, ws, t.repo, r.Address)
+}
+
+// repoWorkspace is t.repo's workspace level ID, when its saved owner is
+// its owner now.
+func (t *throughServes) repoWorkspace(ctx context.Context) string {
+	if !t.wsRead {
+		t.wsRead = true
+		if !t.s.levelsOn(ctx) {
+			return ""
+		}
+		sr, still := t.s.levelsOwnerStill(ctx, t.repo, t.s.readRepoID(ctx, t.repo), t.owner)
+		if still && sr.Host != "" {
+			t.ws = store.OrgKey(sr.Host, sr.OwnerID)
+		}
+	}
+	return t.ws
 }
 
 // skillSpot names one level's listed skill: the level's place in

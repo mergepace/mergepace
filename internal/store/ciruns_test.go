@@ -92,14 +92,15 @@ func TestCIRuns(t *testing.T) {
 		CIJob{ID: 10, RunID: 4, Attempt: 1, Status: "completed", Conclusion: "success", Created: t0.Add(4 * time.Minute), Started: t0.Add(5 * time.Minute), Completed: t0.Add(6 * time.Minute)})
 	saveJobs("acme/app", true, t0.Add(7*time.Minute),
 		CIJob{ID: 10, RunID: 4, Attempt: 1, Status: "queued", Created: t0.Add(4 * time.Minute)},
-		CIJob{ID: 11, RunID: 4, Attempt: 1, Status: "queued", Created: t0.Add(5 * time.Minute)})
+		CIJob{ID: 11, RunID: 4, Attempt: 1, Status: "queued", Created: t0.Add(5 * time.Minute), Labels: []string{"linux", "big"}})
 	jobs, err := db.CIJobs(ctx, "github.com", "ACME/APP", []int64{4})
 	if err != nil || len(jobs) != 2 || jobs[0].ID != 10 || jobs[0].Status != "completed" || !jobs[0].Started.Equal(t0.Add(5*time.Minute)) || jobs[1].Status != "queued" || !jobs[1].Started.IsZero() {
 		t.Fatalf("jobs = %+v, %v", jobs, err)
 	}
 	saveJobs("acme/app", false, t0, CIJob{ID: 11, RunID: 4, Attempt: 1, Status: "in_progress", Created: t0.Add(5 * time.Minute), Started: t0.Add(8 * time.Minute)})
 	jobs, _ = db.CIJobs(ctx, "github.com", "acme/app", []int64{4})
-	if jobs[1].Status != "in_progress" || !jobs[1].Started.Equal(t0.Add(8*time.Minute)) {
+	// The labels are kept, also when a later copy comes without them.
+	if jobs[1].Status != "in_progress" || !jobs[1].Started.Equal(t0.Add(8*time.Minute)) || !slices.Equal(jobs[1].Labels, []string{"linux", "big"}) {
 		t.Fatalf("started job = %+v", jobs[1])
 	}
 	if _, j, _ := db.CIEvents(ctx, "github.com", "acme/app"); !j.Equal(t0.Add(7 * time.Minute)) {

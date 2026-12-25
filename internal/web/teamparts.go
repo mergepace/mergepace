@@ -5,6 +5,8 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -125,7 +127,7 @@ func (d pageData) AgentCards() []ui.TaskCard {
 		if r.IsLauncher || r.Older {
 			continue
 		}
-		c := ui.TaskCard{Title: cmp.Or(r.Label, r.Name), Note: r.Status, State: agentCardState(r)}
+		c := ui.TaskCard{Title: cmp.Or(r.Label, r.Name), Note: agentCardNote(r), State: agentCardState(r)}
 		if r.Paused {
 			c.Note, c.State = "Paused", ui.StateNext
 		}
@@ -135,6 +137,22 @@ func (d pageData) AgentCards() []ui.TaskCard {
 		out = out[:teamCardsShown]
 	}
 	return out
+}
+
+// agentCardNote is what a card says under the name: the state, and for one at
+// work what it works on ("Working on #12, 20 min in", "Working on 3 tasks:
+// #12, 20 min in, and 2 more").
+func agentCardNote(r agentRow) string {
+	switch now := strings.TrimPrefix(r.Now, "on "); {
+	case r.Status != statusWorking || now == "":
+		return r.Status
+	case r.Runs > 1:
+		return "Working on " + strconv.Itoa(r.Runs) + " at once: " + now + ", and " + strconv.Itoa(r.Runs-1) + " more"
+	case strings.HasPrefix(now, "#"):
+		return "Working on " + now
+	default:
+		return upperFirst(now)
+	}
 }
 
 // agentCardState is a row's state as a card's: working ones moving,

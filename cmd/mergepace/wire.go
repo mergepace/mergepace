@@ -430,6 +430,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		if app.GitHub != nil {
 			keeper.refs.readGitThrough(gitDocs{app.GitHub}, app.GitHub.Host())
 		}
+		// Pages of sources that read through a workspace's connection
+		// (Confluence) are read through it, checked on every read (#1015).
+		keeper.refs.readDocsThrough(app.Launch.Sealer, docSourceClient)
 		later(func() { go safe.Restart(ctx, "references", keeper.refs.run) })
 		// The one-time copy of today's settings into levels, and the
 		// switch that reads them (#207), on with the pages (projects

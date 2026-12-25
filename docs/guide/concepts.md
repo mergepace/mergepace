@@ -80,17 +80,16 @@ limit is reached; **Waiting for work** means nothing is free to take.
 
 The **Team** tab asks three questions, each on its own card:
 
-- **How many agents at once?** One number with − and +, and a picture of the
-  lanes: more agents finish more work until they wait on each other's
-  folders. The sizes below it set several numbers at once.
+- **How many agents at once?** Pick a size, or set the number yourself with −
+  and +. The picture of the lanes shows why more isn't always faster: more
+  agents finish more work until they wait on each other's folders.
 - **When do they work?** A bar per group of days, on your own clock: agents
   start new tasks only in the green hours. **Change hours** opens the quiet
   hours under the bars: pick from, to and the days, and save.
 - **How much may agents use?** A bar of the budget used so far. Change it, or
   remove it, under the bar.
 
-Under **How many agents at once? › Sizes, fewest agents, reviewers and agent
-starts a day**, pick a size:
+Under **How many agents at once?**, pick a size:
 
 | Size | Agents at once | Reviewers at once | Agent starts a day |
 |---|---|---|---|
@@ -99,7 +98,10 @@ starts a day**, pick a size:
 | **High** | 20 | 3 | 200 |
 
 Lowering saves at once, with **Undo**. Raising lists what gets looser
-first.
+first. Both are said under the row you changed.
+
+**More limits**, the last card, holds what most teams never change, in four
+groups. Each group says its numbers while it is closed.
 
 ### Projects
 

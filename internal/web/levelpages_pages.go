@@ -29,6 +29,7 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	top.Handle("GET "+invitePath, http.HandlerFunc(s.invitePage))
 	top.Handle("GET "+newOrgPath, s.settingsUI(s.newWorkspacePage))
 	top.Handle("POST "+newOrgPath, s.settingsUI(s.newWorkspacePost))
+	top.Handle("POST "+joinPath, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { installedJoinPost(s, w, r) })) // after installing (#756)
 	mux.Handle("GET /w/{owner}", s.orgUI(s.ownerHome))
 	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
 	mux.Handle("GET /w/{owner}/rules", s.orgUI(s.ownerPage(orgTabRules)))

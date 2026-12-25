@@ -146,7 +146,7 @@ Once the pull request that closes an error task merges, Mergepace watches whethe
 - **A commit counts as one that has the fix** only when Mergepace first read it as the newest more than a minute after the merge, so two clocks that differ a little never make a commit read just before the merge count.
 - **Seen again after the second fix:** the task opens again, but no agent starts on it: it waits on the task list ("Waits for a person to start it").
 - **No deploy of the fix seen within 7 days**, or a repository whose deploys Mergepace can't see: the task says "Merged. Mergepace can't see your deploys, so it can't tell if the error stopped", and never says fixed. To let it see them, pick the workflow that deploys your app in Setup.
-- **A task that waited for another one** (the helper thought they share a cause) closes once that task's fix is deployed and its own error stayed quiet for 48 hours too. If its error is seen again, it is handed out instead.
+- **A task that waited for another one** (the helper thought they share a cause) closes once that task's fix is deployed and its own error stayed quiet for 48 hours too. If its error is seen again (for a task that stands for many errors, any one of them), it is handed out instead.
 
 This covers the tasks on Mergepace's own list. A task for several kinds at once, and a task that is an issue on your code host (`tasks_in: issues`), say nothing after their merge; a closed issue opens again as said above.
 

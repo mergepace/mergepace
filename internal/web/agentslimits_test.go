@@ -256,7 +256,7 @@ func TestMoreLimitsMarkerAndUseTheLevelValue(t *testing.T) {
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
 	fl.put(apiRepo, levels.RunMinutes, levels.Entry{Value: 90})
 	b := u.page()
-	for _, want := range []string{"Use the organization acme value", ">Set here</span>", ">From server</span>"} {
+	for _, want := range []string{`aria-label="Use the organization acme value: Longest run">Reset</button>`, ">Set here</span>"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("the fold lacks %q\n%s", want, b)
 		}
@@ -479,8 +479,7 @@ func TestMoreLimitsEachSavesByItself(t *testing.T) {
 	t.Parallel()
 	u, fl := limitsLevelsSite(t)
 	b := u.page()
-	fold := b[strings.Index(b, `<details id="more-limits"`):]
-	fold = fold[:strings.Index(fold, "</details>")]
+	fold := moreLimits(t, b)
 	const auto = `hx-trigger="submit, change" hx-sync="closest [data-autosave]:drop"`
 	steppers, forms := strings.Count(fold, `class="stepper"`), strings.Count(fold, `name="limit" value="`)
 	if steppers != len(limitDefs) || forms != len(limitFormDefs) || strings.Count(fold, auto) != steppers+forms {

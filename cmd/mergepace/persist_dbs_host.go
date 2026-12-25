@@ -192,7 +192,7 @@ func (c ciRunsDB) SaveJobs(ctx context.Context, repo string, jobs []github.CIJob
 	}
 	rows := make([]store.CIJob, 0, len(jobs))
 	for _, j := range jobs {
-		row := store.CIJob{ID: j.ID, RunID: j.RunID, Attempt: j.RunAttempt, Status: j.Status, Conclusion: j.Conclusion, Created: j.CreatedAt}
+		row := store.CIJob{ID: j.ID, RunID: j.RunID, Attempt: j.RunAttempt, Status: j.Status, Conclusion: j.Conclusion, Created: j.CreatedAt, Labels: j.Labels}
 		if j.StartedAt != nil {
 			row.Started = *j.StartedAt
 		}
@@ -236,7 +236,7 @@ func (c ciRunsDB) Jobs(ctx context.Context, repo string, runIDs []int64) ([]gith
 	}
 	out := make([]github.CIJob, len(rows))
 	for i, j := range rows {
-		out[i] = github.CIJob{ID: j.ID, RunID: j.RunID, RunAttempt: j.Attempt, Status: j.Status, Conclusion: j.Conclusion, CreatedAt: j.Created}
+		out[i] = github.CIJob{ID: j.ID, RunID: j.RunID, RunAttempt: j.Attempt, Status: j.Status, Conclusion: j.Conclusion, CreatedAt: j.Created, Labels: j.Labels}
 		if !j.Started.IsZero() {
 			started := j.Started
 			out[i].StartedAt = &started

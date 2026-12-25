@@ -14,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/limitgroups"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/route"
@@ -199,7 +200,9 @@ type limitsView struct {
 	Version string
 	CanEdit bool
 	Open    bool
-	Res     *limitsResult
+	// Named is the row the address asks for (?limit=<key>).
+	Named string
+	Res   *limitsResult
 	// Hours is the row of Quiet hours, shown under their picture and not in
 	// the fold; HoursOpen shows their form open. Clock is the clock of the
 	// person who looks, which every hour here is on.
@@ -208,6 +211,35 @@ type limitsView struct {
 	Clock     quiethours.Clock
 	// Unknown says the values can't be read just now (nothing else shows).
 	Unknown string
+}
+
+// limitGroup is one fold of More limits with its rows. Open: the address names
+// one of them, or the last press was about one.
+type limitGroup struct {
+	limitgroups.Group
+	Rows []limitRow
+	Open bool
+}
+
+// Groups are the rows in their folds; none while they can't be read.
+func (v *limitsView) Groups() []limitGroup {
+	var in []limitgroups.Row
+	for _, r := range v.Rows {
+		g := limitgroups.Row{Key: r.Key, Name: r.Name, Text: r.Text, Value: r.Value}
+		if r.Form != nil {
+			g.Value = 0 // its words say it
+		}
+		in = append(in, g)
+	}
+	var out []limitGroup
+	for _, g := range limitgroups.Of(in) {
+		lg := limitGroup{Group: g, Open: slices.Contains(g.Keys, v.Named) || (v.Open && v.Res != nil && slices.Contains(g.Keys, v.Res.Row))}
+		for _, key := range g.Keys {
+			lg.Rows = append(lg.Rows, v.Rows[slices.IndexFunc(v.Rows, func(r limitRow) bool { return r.Key == key })])
+		}
+		out = append(out, lg)
+	}
+	return out
 }
 
 // limitsSync is what the fold's saves wait on: one goes at a time, since
@@ -396,6 +428,7 @@ func (s *Server) limitsViewFor(r *http.Request, repo string, res *limitsResult) 
 	}
 	v.Version = limitsVersion(f.vals)
 	named := r.URL.Query().Get("limit")
+	v.Named = named
 	res = v.Res
 	refused := res.Problem != "" || res.Stale
 	v.Open = !res.Hours && (res.Saved || res.Ask != nil || refused)

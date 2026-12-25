@@ -276,8 +276,9 @@ jobs:
   # and a desktop, light and dark, accessibility, and what a press
   # or a refresh does. Pull requests that change the app, and merge trains. Not on main:
   # each change ran here before it landed. Left out: TestPressEverythingBrowser
-  # (one of its 16 setups takes minutes), and TestPagesStayPutBrowser and
-  # TestSlowAnswersStayPutBrowser, until repeated runs show they are steady.
+  # (one of its 16 setups takes minutes), TestWorkspaceInviteJoinBrowser (needs a
+  # database), and TestPagesStayPutBrowser and TestSlowAnswersStayPutBrowser,
+  # until repeated runs show they are steady.
   browser:
     name: test (browser)
     if: github.ref != 'refs/heads/main'
