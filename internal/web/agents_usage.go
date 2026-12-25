@@ -94,7 +94,8 @@ type usageView struct {
 	Choices    []usageChoice
 	Rows       []usageRow
 	Custom     bool
-	// OpenRows: the fold under Most is open, for a change to a number in it
+	// OpenRows: the fold under Most is open, for a visit when a number in
+	// it is the repository's own, a change to a number in it
 	// (or for an address that asks for it).
 	OpenRows bool
 	// Now says what is in force, in plain words.
@@ -457,6 +458,10 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 		if row.Key == settings.UsageFewest && cfg.Pace.MaxAgents < row.Max {
 			v.Rows[len(v.Rows)-1].Max = cfg.Pace.MaxAgents
 		}
+	}
+	if v.Custom && r.Method == http.MethodGet {
+		// Numbers of its own in the fold show on a visit: no size says them.
+		v.OpenRows = v.OpenRows || slices.ContainsFunc(v.Rows, func(row usageRow) bool { return row.Key != settings.UsageMost && row.Value != row.Default })
 	}
 	var team *teamState
 	if state != nil && state.Link && !s.usageSavedHere(r, repo, state, usageValues(cfg, rev)) {

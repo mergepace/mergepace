@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -289,11 +290,43 @@ func (a *Adapter) Writers(ctx context.Context, repoID string) ([]string, error) 
 		return nil, errManyMembers
 	}
 	var out []string
+	var ids []int64
 	for _, m := range page.Items {
 		if m.AccessLevel != nil && repoRole(*m.AccessLevel) != codehost.RoleNone && repoRole(*m.AccessLevel) != codehost.RoleViewer &&
 			m.Username != "" && (m.State == "" || m.State == "active") && !botLogin.MatchString(m.Username) {
-			out = append(out, m.Username)
+			out, ids = append(out, m.Username), append(ids, m.ID)
 		}
 	}
-	return out, nil
+	return a.people(ctx, out, ids)
+}
+
+// botReadsMax is how many accounts people asks about.
+const botReadsMax = 10
+
+// people leaves out of logins, whose account IDs are ids, those GitLab calls a
+// bot: a service account has a name like anyone's (GitLab Duo's reviewer is one
+// in every group that has Duo), and a member list doesn't say. One that can't be
+// read, or past the first botReadsMax, stays a person: that only asks for more
+// approval.
+func (a *Adapter) people(ctx context.Context, logins []string, ids []int64) ([]string, error) {
+	bots := make([]bool, len(logins))
+	var wg sync.WaitGroup
+	for i, id := range ids[:min(len(ids), botReadsMax)] {
+		wg.Go(func() {
+			var u struct {
+				ID  int64 `json:"id"`
+				Bot bool  `json:"bot"`
+			}
+			err := a.get(ctx, "/users/"+strconv.FormatInt(id, 10), &u)
+			bots[i] = err == nil && u.ID == id && u.Bot
+		})
+	}
+	wg.Wait()
+	var out []string
+	for i, l := range logins {
+		if !bots[i] {
+			out = append(out, l)
+		}
+	}
+	return out, ctx.Err()
 }

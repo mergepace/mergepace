@@ -49,6 +49,7 @@ type site struct {
 	made    []workspaces.Workspace
 	taken   []string               // organizations' names in use
 	admin   []workspaces.Workspace // organizations ana is an Admin of
+	linked  int                    // accounts the organization ana administers already holds
 	saving  error
 	missing map[string][]hostconnect.Missing
 	hooked  []string // the connections webhooks were added for
@@ -188,6 +189,9 @@ func (s *site) WorkspaceOfAccount(_ context.Context, _, owner string) (workspace
 }
 func (s *site) AdminWorkspaces(context.Context, workspaces.Person, int64) ([]workspaces.Workspace, error) {
 	return s.admin, nil
+}
+func (s *site) WorkspaceAccounts(context.Context, string) ([]workspaces.Account, error) {
+	return make([]workspaces.Account, s.linked), nil
 }
 func (s *site) MakeWorkspace(_ context.Context, name, _ string, by workspaces.Person) (workspaces.Workspace, error) {
 	if slices.Contains(s.taken, name) {
@@ -442,6 +446,29 @@ func TestAnAdminHasTheGroupLinkedToTheirOrganization(t *testing.T) {
 	s.finish("code=good&state=" + s.start(t, "11", "101"))
 	if len(s.made) != 1 || len(s.conns) != 1 {
 		t.Errorf("with two: made %+v, %d connected", s.made, len(s.conns))
+	}
+}
+
+func TestAFullOrganizationIsNotPromised(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	s.admin = []workspaces.Workspace{{ID: "mine", Name: "Mine"}}
+	s.linked = workspaces.MaxAccounts - 1
+	s.read(t, page+"?group=11")
+	if p := s.view.Picked; p == nil || p.Joins != "Mine" || p.MakesOrg {
+		t.Errorf("with room for one more, it says: %+v", p)
+	}
+	// Full: the page says a new one is made, and that is what happens.
+	s = newSite(t)
+	s.admin = []workspaces.Workspace{{ID: "mine", Name: "Mine"}}
+	s.linked = workspaces.MaxAccounts
+	s.read(t, page+"?group=11")
+	if p := s.view.Picked; p == nil || p.Joins != "" || !p.MakesOrg {
+		t.Errorf("when full, it says: %+v", p)
+	}
+	s.finish("code=good&state=" + s.start(t, "11", "101"))
+	if len(s.made) != 1 || s.orgs["11"].ID != s.made[0].ID || len(s.conns) != 1 {
+		t.Errorf("when full: made %+v, linked to %q, %d connected: %q", s.made, s.orgs["11"].ID, len(s.conns), s.view.Problem)
 	}
 }
 

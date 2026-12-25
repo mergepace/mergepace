@@ -91,7 +91,7 @@ func TestUsageRowsLowerSavesWithUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := u.page()
-	for _, want := range []string{"Fewest agents at once", "Most agents at once", "Reviewers at once", "Agent starts a day", "Set here", "From server", "default 8"} {
+	for _, want := range []string{"Fewest agents at once", "Most agents at once", "Reviewers at once", "Agent starts a day", "Set here", "default 8"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the rows don't say %q:\n%s", want, b)
 		}
@@ -296,8 +296,8 @@ func TestUsageRowsShowTheLevel(t *testing.T) {
 	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 	u.app.LevelsChanged()
 	b := u.page()
-	if !strings.Contains(b, "From organization acme") || !strings.Contains(b, "From server") {
-		t.Errorf("sources:\n%s", b)
+	if !strings.Contains(b, "From organization acme") || strings.Contains(b, "From server") {
+		t.Errorf("a row says where its value comes from only when that isn't the server:\n%s", b)
 	}
 }
 

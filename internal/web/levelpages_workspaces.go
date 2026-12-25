@@ -3,6 +3,8 @@ package web
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"slices"
@@ -13,8 +15,10 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -1371,4 +1375,360 @@ func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 		to += "/" + workspaceTabPath(orgTabLinked)
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// After installing (#756; docs/design/workspace, "One person, a big
+// organization"): installing Mergepace on a code account makes a workspace
+// named after it at once. Someone who is already an Admin of a workspace
+// people set up is asked one question first: "Add GitHub organization
+// fabrikam to workspace Fabrikam, or make a new workspace?", with the
+// existing one picked. Adding it moves the account out of the workspace
+// just made for it (JoinWorkspace: only while nobody has set that one up)
+// and under the rules of the one picked, which may be looser: then the
+// "Looser:" list shows first and nothing moves without a yes. Making a new
+// workspace keeps the one just made, now theirs, so the question isn't
+// asked again.
+
+// joinPath is where the question posts.
+const joinPath = "/installed/workspace"
+
+// joinNew is the choice of keeping the new workspace.
+const joinNew = "new"
+
+// joinTargetsMax bounds the workspaces the question offers, and
+// joinPreviewMax the repositories its preview lists one by one.
+const (
+	joinTargetsMax = 10
+	joinPreviewMax = 20
+)
+
+// joinWait bounds working out the question on the page that follows the
+// install (pageWait): past it, the first run shows without it.
+const joinWait = 2 * time.Second
+
+const (
+	joinGoneText     = "That workspace can't take it now: you're no longer an admin of it, or it was deleted. Pick again."
+	joinUnknownText  = "Mergepace can't tell what adding it changes just now, so nothing was moved. Try again in 1 minute."
+	joinSetUpText    = "Nothing was moved: the workspace Mergepace made for it was set up meanwhile. Open Settings › Workspace to see where it is."
+	joinNotOwnerText = "Only an owner of this account on the code host can pick its workspace. Ask one of them to install Mergepace on it again."
+)
+
+// joinStore is what the question needs of the store (store.DB).
+type joinStore interface {
+	newWorkspaceStore
+	JoinWorkspace(ctx context.Context, a workspaces.Account, to string, by workspaces.Person) (workspaces.Workspace, error)
+}
+
+var _ joinStore = (*store.DB)(nil)
+
+// joinAsk is the question, on the first run's screen (template "join-ask").
+type joinAsk struct {
+	Post, Repo string
+	Choices    *uiChoices
+	// Looser asks before adding it where something gets looser; Failed
+	// says why nothing changed.
+	Looser *uiLooser
+	Failed *uiNotice
+}
+
+// joinFrom is the code account just installed, while it is in the
+// workspace Mergepace made for it that nobody has set up.
+type joinFrom struct {
+	a    workspaces.Account
+	repo string // one of its repositories the person can see
+	name string // as the screen names it ("GitHub organization fabrikam")
+	own  workspaces.Workspace
+	svc  workspaces.Service
+	db   joinStore
+}
+
+// joinTarget is a workspace the person is Admin of that the account may
+// join: c is nil for one with no code account yet.
+type joinTarget struct {
+	mo *levelWorkspace
+	c  *levelCall
+}
+
+// joinSourceOf is repo's code account, when it is in the workspace
+// Mergepace made for it and nobody has set up; false otherwise (or when
+// it can't be read: then nothing is asked).
+func joinSourceOf(ctx context.Context, s *Server, r *http.Request, repo string) (joinFrom, bool) {
+	db := s.levelsStore()
+	ostore, ok := workspacesStoreOf(db)
+	js, ok2 := unkept(db).(joinStore)
+	if !ok || !ok2 || !s.levelsOn(ctx) {
+		return joinFrom{}, false
+	}
+	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil || sr.Host == "" || sr.OwnerID == "" {
+		return joinFrom{}, false
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	a := workspaces.Account{Host: sr.Host, OwnerID: sr.OwnerID, Login: cmp.Or(sr.OwnerLogin, owner)}
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
+	own, linked, err := svc.ForRepo(ctx, a.Host, a.OwnerID)
+	if err != nil || !linked {
+		return joinFrom{}, false
+	}
+	if free, err := js.WorkspaceNotSetUp(ctx, own.ID); err != nil || !free {
+		return joinFrom{}, false
+	}
+	_, uid := s.userID(r)
+	return joinFrom{a: a, repo: repo, name: accountWords(a, a.Host, uid), own: own, svc: svc, db: js}, true
+}
+
+// joinTargetsOf is the workspaces people set up that the person on r is
+// Admin of, other than from's own, by name: those of the code accounts of
+// their repositories, then those they made with no code account yet. fresh
+// reads their roles again (for a change).
+func joinTargetsOf(ctx context.Context, s *Server, r *http.Request, from joinFrom, fresh bool) []joinTarget {
+	u := s.orgRoleUser(r, fresh)
+	if u == nil {
+		return nil
+	}
+	seen := map[string]bool{from.own.ID: true}
+	var out []joinTarget
+	for _, lc := range s.linkCandidatesOf(ctx, r, nil) {
+		if len(out) == joinTargetsMax {
+			break
+		}
+		o, linked, err := from.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
+		if err != nil || !linked || seen[o.ID] {
+			continue
+		}
+		seen[o.ID] = true
+		if free, err := from.db.WorkspaceNotSetUp(ctx, o.ID); err != nil || free {
+			continue // one nobody set up is no workspace they have
+		}
+		c, _, _ := s.readLevelOf(ctx, r, levelSpot{owner: lc.a.Login})
+		if c == nil {
+			continue
+		}
+		mo := s.levelWorkspaceOf(ctx, c)
+		if mo == nil || mo.org.ID != o.ID || s.orgPageRole(ctx, r, c, mo, fresh) < access.Admin {
+			continue
+		}
+		out = append(out, joinTarget{mo: mo, c: c})
+	}
+	if lister, ok := from.svc.Store.(orgsMadeStore); ok && len(out) < joinTargetsMax {
+		made, err := lister.WorkspacesMadeWithNoAccount(ctx, strconv.FormatInt(u.ID, 10), joinTargetsMax)
+		if err == nil {
+			for _, o := range made {
+				mo := &levelWorkspace{org: o, svc: from.svc}
+				if len(out) < joinTargetsMax && !seen[o.ID] && s.orgPageRole(ctx, r, nil, mo, fresh) >= access.Admin {
+					seen[o.ID] = true
+					out = append(out, joinTarget{mo: mo})
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(x, y joinTarget) int {
+		return cmp.Compare(strings.ToLower(x.mo.org.Name), strings.ToLower(y.mo.org.Name))
+	})
+	return out
+}
+
+// joinQuestion is the question for repo just installed, nil when it isn't
+// asked: its code account isn't in a workspace Mergepace just made, or the
+// person is Admin of no other workspace.
+func joinQuestion(ctx context.Context, s *Server, r *http.Request, repo string) (*joinAsk, string) {
+	ctx, cancel := context.WithTimeout(ctx, pageWait(joinWait))
+	defer cancel()
+	from, ok := joinSourceOf(ctx, s, r, repo)
+	if !ok {
+		return nil, ""
+	}
+	targets := joinTargetsOf(ctx, s, r, from, false)
+	if len(targets) == 0 {
+		return nil, ""
+	}
+	return joinForm(from, targets, ""), joinTitle(from, targets)
+}
+
+// joinTitle is the question's words: the design's, with the workspace
+// named when there is one to pick.
+func joinTitle(from joinFrom, targets []joinTarget) string {
+	if len(targets) == 1 {
+		return "Add " + from.name + " to workspace " + targets[0].mo.org.Name + ", or make a new workspace?"
+	}
+	return "Add " + from.name + " to one of your workspaces, or make a new workspace?"
+}
+
+// joinForm is the question's choices, picked on (a workspace's ID, or
+// joinNew; "" picks the first workspace).
+func joinForm(from joinFrom, targets []joinTarget, picked string) *joinAsk {
+	c := &uiChoices{Name: "to", Label: "Where " + from.name + " goes"}
+	for i, t := range targets {
+		name := t.mo.org.Name
+		c.Items = append(c.Items, uiChoice{Value: t.mo.org.ID, Title: "Add it to " + name,
+			Line: "Its repositories take " + name + "'s rules, and " + name + "'s people see them.",
+			On:   picked == t.mo.org.ID || (picked == "" && i == 0)})
+	}
+	c.Items = append(c.Items, uiChoice{Value: joinNew, Title: "Make a new workspace",
+		Line: "Named " + from.own.Name + ", with you as its owner. You can rename it in Settings.", On: picked == joinNew})
+	if !slices.ContainsFunc(c.Items, func(x uiChoice) bool { return x.On }) {
+		c.Items[0].On = true
+	}
+	return &joinAsk{Post: joinPath, Repo: from.repo, Choices: c}
+}
+
+// joinPreviewOf is what adding from's code account to t changes, in
+// levels.LinkPreview's words: each of its repositories the person can see
+// (at most joinPreviewMax; past that the rest count as looser, as
+// Mergepace can't list them: fail closed). An error when a chain can't be
+// read: the caller then moves nothing.
+func joinPreviewOf(ctx context.Context, s *Server, r *http.Request, from joinFrom, t joinTarget) (levels.Preview, error) {
+	var repos []string
+	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
+		if owner, _, _ := strings.Cut(repo, "/"); strings.EqualFold(owner, from.a.Login) {
+			repos = append(repos, repo)
+		}
+	}
+	slices.SortFunc(repos, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	repos = slices.Compact(repos)
+	var org *levels.Level
+	if t.c != nil {
+		org = t.c.chain.Chain().Org
+	}
+	var moves []levels.Move
+	for _, repo := range repos[:min(len(repos), joinPreviewMax)] {
+		rc := &levelCall{db: s.levelsStore()}
+		if err := s.loadRepoLevel(ctx, rc, repo); err != nil {
+			return levels.Preview{}, err
+		}
+		before := rc.chain.Chain()
+		moves = append(moves, levels.Move{Repo: repo, Before: before, After: levels.Chain{Org: org, Repo: before.Repo}})
+	}
+	server, _ := s.serverLevel()
+	pv, err := levels.LinkPreview(from.name, t.mo.org.Name, moves, server)
+	if err != nil {
+		return levels.Preview{}, err
+	}
+	if more := len(repos) - len(moves); more > 0 {
+		last := len(pv.Lines) - 1
+		pv.Lines = slices.Insert(pv.Lines, last, "Looser, maybe: "+wording.Count(more, "more repository", "more repositories")+" of it aren't listed here, so Mergepace counts them as looser.")
+		pv.Looser = true
+	}
+	return pv, nil
+}
+
+// joinMark is a short mark of a preview's lines: a yes counts only for the
+// lines that were shown.
+func joinMark(pv levels.Preview) string {
+	h := sha256.Sum256([]byte(strings.Join(pv.Lines, "\n")))
+	return hex.EncodeToString(h[:8])
+}
+
+// installedJoinPost is POST /installed/workspace: the answer to the
+// question, for an owner of the code account on its host (read fresh).
+// to=new keeps the workspace Mergepace made for it, now theirs; a
+// workspace's ID adds it there, for its Admin (read fresh), after the
+// "Looser:" list and a yes when anything gets looser. Then the first run
+// goes on. Once the account's workspace is set up, there is nothing left
+// to ask, and the first run goes on.
+func installedJoinPost(s *Server, w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "This form is too large to read.", http.StatusRequestEntityTooLarge)
+		return
+	}
+	ctx := r.Context()
+	repo := r.PostFormValue("repo")
+	if !slices.Contains(s.myReposNow(r), repo) {
+		http.Error(w, "You can't open this repository. Go back and pick one of yours.", http.StatusNotFound)
+		return
+	}
+	u := s.orgRoleUser(r, true)
+	if u == nil {
+		http.Error(w, levelSignInText, http.StatusForbidden)
+		return
+	}
+	from, ok := joinSourceOf(ctx, s, r, repo)
+	if !ok {
+		joinGoOn(w, r, s, repo)
+		return
+	}
+	who := orgPerson(u)
+	to := r.PostFormValue("to")
+	targets := joinTargetsOf(ctx, s, r, from, true)
+	again := func(code int, failed string, looser *uiLooser) {
+		q := joinForm(from, targets, to)
+		if failed != "" {
+			q.Failed = &uiNotice{Tone: toneBad, Text: failed}
+		}
+		q.Looser = looser
+		renderJoin(w, r, s, code, q, joinTitle(from, targets))
+	}
+	h := webHostRoles{s: s, r: r, u: u, host: from.a.Host, via: map[workspaces.Account]string{accountKey(from.a): from.repo}, known: map[workspaces.Account]bool{}}
+	if got, err := h.AccountRole(ctx, from.a, who, true); err != nil || got != codehost.RoleOwner {
+		again(http.StatusForbidden, joinNotOwnerText, nil)
+		return
+	}
+	if to == joinNew {
+		// Theirs now, under the name it has: never asked again.
+		if _, err := from.db.TakeNewWorkspace(ctx, from.a, from.own.Name, from.own.Slug, who, s.Now()); err != nil {
+			s.Log.Warn("after installing: couldn't keep the new workspace", "org", from.own.ID, "err", err)
+		}
+		joinGoOn(w, r, s, repo)
+		return
+	}
+	i := slices.IndexFunc(targets, func(t joinTarget) bool { return t.mo.org.ID == to })
+	if i < 0 {
+		again(http.StatusConflict, joinGoneText, nil)
+		return
+	}
+	t := targets[i]
+	pv, err := joinPreviewOf(ctx, s, r, from, t)
+	if err != nil {
+		s.Log.Warn("after installing: couldn't preview adding the account", "err", err)
+		again(http.StatusServiceUnavailable, joinUnknownText, nil)
+		return
+	}
+	if pv.Looser && (r.PostFormValue("confirm") != "yes" || r.PostFormValue("seen") != joinMark(pv)) {
+		fields := []uiField{{Name: "repo", Value: repo}, {Name: "to", Value: to}}
+		again(http.StatusOK, "", &uiLooser{ID: "join", Title: "Add " + from.name + " to " + t.mo.org.Name + "?", Lines: pv.Lines,
+			Use: &uiAction{Label: "Add it", Post: joinPath, Plain: true, Primary: true,
+				Fields: append(slices.Clone(fields), uiField{Name: "confirm", Value: "yes"}, uiField{Name: "seen", Value: joinMark(pv)})},
+			Keep: &uiAction{Label: "Make a new workspace instead", Post: joinPath, Plain: true,
+				Fields: []uiField{{Name: "repo", Value: repo}, {Name: "to", Value: joinNew}}}})
+		return
+	}
+	_, err = from.db.JoinWorkspace(ctx, from.a, t.mo.org.ID, who)
+	switch {
+	case errors.Is(err, workspaces.ErrLinkedElsewhere), errors.Is(err, workspaces.ErrNotLinked):
+		again(http.StatusConflict, joinSetUpText, nil)
+		return
+	case errors.Is(err, workspaces.ErrNotFound):
+		again(http.StatusConflict, joinGoneText, nil)
+		return
+	case errors.Is(err, workspaces.ErrTooManyAccounts):
+		again(http.StatusConflict, err.Error(), nil)
+		return
+	case err != nil:
+		s.Log.Warn("after installing: couldn't add the account", "err", err)
+		again(http.StatusServiceUnavailable, orgChangeFailedText, nil)
+		return
+	}
+	s.Log.Info("workspace: installed account added", "org", t.mo.org.ID, "host", from.a.Host, "owner_id", from.a.OwnerID, "by", who.Login)
+	joinGoOn(w, r, s, repo)
+}
+
+// renderJoin answers with the first run for q's repository, the question
+// on its screen.
+func renderJoin(w http.ResponseWriter, r *http.Request, s *Server, code int, q *joinAsk, title string) {
+	w.Header().Set("Cache-Control", "no-store")
+	d := s.page(r, pageData{Title: "Get started", Repos: s.myReposNow(r)})
+	d.First = s.firstRunFor(r.Context(), r, q.Repo)
+	d.First.ask(q, title)
+	d.Repo = q.Repo
+	if code != http.StatusOK {
+		w.WriteHeader(code)
+	}
+	s.render(w, "home", "layout.html", d)
+}
+
+// joinGoOn sends the person on to the first run's screen for repo.
+func joinGoOn(w http.ResponseWriter, r *http.Request, s *Server, repo string) {
+	fr := s.firstRunFor(r.Context(), r, repo)
+	http.Redirect(w, r, firstRunHref(repo, cmp.Or(fr.Open, stepTour)), http.StatusSeeOther)
 }

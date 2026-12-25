@@ -971,6 +971,7 @@ func New(gh *github.Client, cfg config.Config, log *slog.Logger) (*Server, error
 // templateFuncs are the functions the page templates call.
 func (s *Server) templateFuncs() template.FuncMap {
 	funcs := template.FuncMap{
+		"groupedText":    groupedText,
 		"hostName":       func() string { return hostName },
 		"settingsHref":   settingsHref,
 		"static":         func(name string) string { return embeddedStatic().URL(name) },
