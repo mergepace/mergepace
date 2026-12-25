@@ -435,10 +435,12 @@ func TestUsesLog(t *testing.T) {
 		log := docconnect.Uses{Store: f}.Log(conn, "acme", "", "octo", inUse)
 		log(context.Background(), integration.Use{At: at, Method: "GET", Outcome: integration.UseOK, Reach: integration.Reach{Key: "spaces", Entry: "ENG"}})
 		log(context.Background(), integration.Use{At: at, Method: "GET", Outcome: integration.UseRefused})
-		if len(f.rows) != 2 || f.rows[0].Org != "acme" || f.rows[0].ConnectionID != "c-9" || f.rows[0].ReachEntry != "ENG" || f.rows[0].By != "octo" {
-			t.Errorf("logged %+v", f.rows)
+		want := store.ConnectionUse{Org: "acme", ConnectionID: "c-9", Integration: "confluence", At: at, By: "octo", Method: "GET",
+			ReachKey: "spaces", ReachEntry: "ENG", Outcome: integration.UseOK}
+		if len(f.rows) != 2 || f.rows[0] != want {
+			t.Errorf("logged %+v, want first %+v", f.rows, want)
 		}
-		if want := map[bool]int{true: 1, false: 0}[inUse]; len(f.marked) != want {
+		if marks := map[bool]int{true: 1, false: 0}[inUse]; len(f.marked) != marks {
 			t.Errorf("in use %v: marked %v", inUse, f.marked)
 		}
 	}

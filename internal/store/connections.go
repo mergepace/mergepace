@@ -201,16 +201,11 @@ func (db *DB) LevelConnections(ctx context.Context, level, levelID string) ([]Co
 
 // collectConnections reads rows of connectionReadCols.
 func collectConnections(rows pgx.Rows) ([]Connection, error) {
-	defer rows.Close()
-	var out []Connection
-	for rows.Next() {
-		c, err := scanConnection(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Connection, error) { return scanConnection(r) })
+	if len(out) == 0 {
+		out = nil
 	}
-	return out, rows.Err()
+	return out, err
 }
 
 // maxServing caps ServingConnections' answer.
