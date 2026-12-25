@@ -56,6 +56,8 @@ var LockSettings = []struct {
 	// tasks.planner_tasks: the planner writing its own tasks is stricter
 	// than Mergepace writing them in a task source.
 	{"tasks.planner_tasks", true},
+	// prompts.about_code: off is stricter (agents are sent less).
+	{"prompts.about_code", true},
 	// ci.rerun_failed_on_main: off is stricter (the re-run writes to the
 	// repository's CI).
 	{"ci.rerun_failed_on_main", true},
