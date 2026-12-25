@@ -52,7 +52,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -344,6 +343,9 @@ type levelPage struct {
 	// leads to the form that makes a project, for whoever may.
 	Home        *workspaceHome
 	MakeProject string
+	// ProjectHead is a project page's Add repositories, Rename and Delete,
+	// for whoever may change them (org_view.go).
+	ProjectHead *projectHead
 	// Invite leads to the People tab's invite form, for whoever may
 	// invite; "" leaves the button out.
 	Invite string
@@ -469,8 +471,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			orgCrumb.Link = levelSpot{owner: v.Owner, slug: sp.slug}.base()
 		}
 		v.Crumbs = []levelCrumb{orgCrumb, {Text: here}}
-		v.Tabs = []levelTab{{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules}, {Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch},
-			{Text: "People", Link: sp.base() + "/people", On: tab == orgTabPeople}}
+		// No tabs: a project holds no settings and no roles (#656).
 	} else {
 		v.Tabs = orgTabs(sp, tab, mo != nil)
 	}
@@ -502,6 +503,17 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		case orgTabHome:
 			v.State = nil // nothing to change here
 			fillWorkspaceHome(ctx, s, r, v, c, repos, sp)
+			if sp.project != "" {
+				if isHX(r) && r.URL.Query().Has("audit") {
+					// "Show older" in Everything changed here, as on Rules.
+					s.renderHX(w, r, "levels", "audit-page", s.levelAudit(ctx, r, c, sp.base(), v.CanEdit, v.Place))
+					return
+				}
+				fillProjectHome(ctx, s, r, v, c, repos)
+				// Its history stays readable here: a project's own
+				// changes are kept at the project.
+				v.Audit = s.levelAudit(ctx, r, c, sp.base(), v.CanEdit, v.Place)
+			}
 		case orgTabRules:
 			if isHX(r) && r.URL.Query().Has("audit") {
 				// "Show older" in Everything changed here: the next page alone.
@@ -548,17 +560,6 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 			if v.Linked != nil {
 				v.Answer = v.Linked.Answer
 			}
-		case sp.project != "":
-			hidden := false
-			if len(repos) == 0 {
-				// Repositories this person can't see aren't an empty project.
-				_, total, _ := s.projectRepos(ctx, r, c)
-				hidden = total > 0
-			}
-			v.Answer = projectAnswer(len(repos), c.project.Name, strings.HasPrefix(orgPlace, "your account"))
-			if hidden {
-				v.Answer = "This project's repositories aren't shown to you. Ask an admin of " + orgPlace + " for access."
-			}
 		case tab == orgTabHowMuch:
 			v.Answer = howMuchAnswer(len(repos), v)
 		default:
@@ -593,22 +594,6 @@ func orgTabs(sp levelSpot, tab string, made bool) []levelTab {
 	}
 	return append(out, levelTab{Text: "People", Link: sp.base() + "/people", On: tab == orgTabPeople},
 		levelTab{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules || tab == orgTabDecisions}, levelTab{Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch})
-}
-
-// projectAnswer is a project page's answer card: the repositories its
-// settings reach, and where the rest comes from.
-func projectAnswer(n int, name string, personal bool) string {
-	parent := "the workspace's value applies."
-	if personal {
-		parent = "your account's value applies."
-	}
-	switch n {
-	case 0:
-		return "No repository is in " + name + " yet. Move repositories into it on the workspace's Projects tab: these settings then apply to them, unless they set their own."
-	case 1:
-		return "These settings apply to the 1 repository in " + name + ", unless it sets its own. Where nothing is set here, " + parent
-	}
-	return fmt.Sprintf("These settings apply to the %d repositories in %s, unless they set their own. Where nothing is set here, %s", n, name, parent)
 }
 
 // levelAnswer is the answer card's sentence: how many repositories the rules

@@ -380,6 +380,8 @@ type workspaceHome struct {
 	Groups      []workspaceGroup
 	// Nudge leads to Make a project while there is none.
 	Nudge string
+	// Note is a project page's line under its answer.
+	Note string
 	// Week is "This week"; nil without stored numbers.
 	Week []weekTile
 	// Showing, Prev and Next page a workspace with many repositories.
@@ -408,7 +410,7 @@ type workspaceCard struct {
 func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, repos []string, sp levelSpot) {
 	h := &workspaceHome{Part: sp.base()}
 	v.Home = h
-	if v.CanEdit {
+	if v.CanEdit && sp.project == "" {
 		v.MakeProject = sp.base() + "/projects#make"
 	}
 	if len(repos) == 0 {
@@ -464,7 +466,6 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 			cards[k] = workspaceCardOf(row, week)
 		}
 	}
-	projects := s.buildProjectsView(ctx, r, c, false, v.Owner, nil)
 	add := func(g workspaceGroup, has func(string) bool) {
 		for _, k := range order {
 			if card, ok := cards[k]; ok && has(k) {
@@ -476,6 +477,12 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 			h.Groups = append(h.Groups, g)
 		}
 	}
+	if sp.project != "" {
+		// A project's page: its own repositories, in one group.
+		add(workspaceGroup{Name: "Repositories", Count: plural(len(repos), "repository", "repositories")}, func(string) bool { return true })
+		return
+	}
+	projects := s.buildProjectsView(ctx, r, c, false, v.Owner, nil)
 	grouped := 0
 	for _, p := range projects.Groups {
 		if p.ID == "" {
@@ -496,6 +503,48 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 	if projects.Problem == "" && projects.None && len(repos) >= workspaceNudgeFrom {
 		h.Nudge = v.MakeProject
 	}
+}
+
+// projectNoSettingsText is what a project's page says about its rules.
+const projectNoSettingsText = "Projects group repositories. Their rules come from the workspace and each repository."
+
+// projectHead is what a project's page offers its workspace's admins
+// (#656): Add repositories, a checklist of the workspace's repositories
+// not in it yet, and Rename and Delete. Every form posts to the Projects
+// tab's address, through its checks and previews (projects_page.go).
+type projectHead struct {
+	ID, Name, Post string
+	Pick           pickList
+	// CanAdd: some repository the person sees isn't in the project yet.
+	CanAdd bool
+}
+
+// fillProjectHome makes v's Home (fillWorkspaceHome, with the project's
+// repositories, repos) a project's page: what it says when it shows no
+// repository, and for the workspace's admins Add repositories, Rename and
+// Delete. It sets no setting and shows none: a project holds none (#326).
+func fillProjectHome(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, repos []string) {
+	h := v.Home
+	h.Note = projectNoSettingsText
+	if len(repos) == 0 {
+		h.Answer = "No repository is in " + c.project.Name + " yet."
+		if _, total, _ := s.projectRepos(ctx, r, c); total > 0 {
+			// Repositories this person can't see aren't an empty project.
+			h.Answer = "This project's repositories aren't shown to you. Ask an admin of the workspace for access."
+		} else if v.CanEdit {
+			h.Answer += " Add repositories to it here."
+		}
+	}
+	if !v.CanEdit {
+		return
+	}
+	pv := s.buildProjectsView(ctx, r, c, true, v.Owner, nil)
+	if pv.Problem != "" {
+		return
+	}
+	head := &projectHead{ID: c.project.ID, Name: c.project.Name, Post: pv.Post, Pick: pv.PickFor(c.project.ID)}
+	head.CanAdd = slices.ContainsFunc(pv.Pick, func(p projPick) bool { return !strings.EqualFold(p.In, c.project.ID) })
+	v.ProjectHead = head
 }
 
 // workspaceAnswer opens Home: how many repositories there are, and how many
