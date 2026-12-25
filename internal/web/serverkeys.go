@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/route"
@@ -435,6 +436,15 @@ func sourceElsewhere(rt *route.Router, repo string) route.Source {
 		return nil
 	}
 	return rt.SourceOf(repo)
+}
+
+// pullReads is what reads repo's pull requests for a merge decision or an
+// approval: its own code host, never the main one in its place.
+func pullReads(s *Server, repo string) github.PullReads {
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		return github.NewHostPulls(src)
+	}
+	return s.GitHub
 }
 
 // repoIdent is a reader that knows its repository's code host and stable ID
