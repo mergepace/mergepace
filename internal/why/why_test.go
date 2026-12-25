@@ -324,12 +324,9 @@ func TestSameAnswerSameCommitOneLine(t *testing.T) {
 func TestFailedNames(t *testing.T) {
 	t.Parallel()
 	at := func(min int) time.Time { return t0.Add(time.Duration(min) * time.Minute) }
-	evs := []events.Event{
-		ev(0, events.CIFailed, 7, "", "", "CI"),
-		ev(60, events.CIFailed, 7, "", "", "CI"),
-		ev(120, events.CIFailed, 7, "", "", "CI"),
-		ev(180, events.CIFailed, 7, "", "", "CI"),
-		ev(240, events.CIFailed, 7, "", "", "CI"),
+	var evs []events.Event
+	for min := 0; min <= 240; min += 60 {
+		evs = append(evs, ev(min, events.CIFailed, 7, "", "", "CI"))
 	}
 	failed := []events.FailedRun{
 		{PR: 7, Run: "CI", At: at(60), Names: []string{"TestX_a", "TestY", "TestZ"}, Count: 3},
