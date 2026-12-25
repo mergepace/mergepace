@@ -564,6 +564,9 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "usage_buckets", match: `level_kind IN ('repository', 'repo') AND lower(split_part(level_key, '/', 1)) = $1`},
 	{table: "usage_buckets", only: `level_kind IN ('repository', 'repo')`, key: "lower(level_key)", keys: orgBucketKeysLower, keep: keepUsageBucket},
 	{table: "usage_buckets", only: `level_kind IN ('organization', 'org')`, key: "lower(level_key)", keys: orgOwnKeys},
+	// A workspace budget's spending (#805) whose repositories are all the
+	// organization's (orgSharedBudgets).
+	{table: "usage_buckets", only: `level_kind = 'shared'`, key: "lower(level_key)", keys: orgSharedBudgets},
 	// Roles given at the organization (#4372; grants, migration 0139; a
 	// project holds none since migration 0214).
 	{table: "grants", only: `level = 'org'`, key: "level_id", keys: orgGrantKeys},
@@ -924,4 +927,28 @@ func (st orgDeleteStage) countWithin(ctx context.Context, tx pgx.Tx, d OrgDelete
 		return 0, false, err
 	}
 	return n, true, nil
+}
+
+// orgSharedBudgets are the IDs, in lower case, of the workspace budgets
+// that hold repositories and only the organization's own (by their code
+// host and ID, as orgLevelKeys finds them): their spending counts go with
+// the organization's data. A budget with a repository of another
+// organization keeps its counts, so no other repository's budget counts
+// less.
+func orgSharedBudgets(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, error) {
+	mine, err := orgLevelKeys(ctx, tx, d)
+	if err != nil {
+		return nil, err
+	}
+	if mine == nil {
+		mine = []string{}
+	}
+	rows, err := tx.Query(ctx, `SELECT lower(b.id::text) FROM workspace_budgets b
+		WHERE EXISTS (SELECT 1 FROM workspace_budget_repos r WHERE r.budget_id = b.id)
+			AND NOT EXISTS (SELECT 1 FROM workspace_budget_repos r WHERE r.budget_id = b.id
+				AND NOT (r.host || ':' || r.repo_id = ANY($1::text[])))`, mine)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
