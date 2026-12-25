@@ -127,6 +127,12 @@ type Facts struct {
 	LastWatchdogStart time.Time
 	// Starts are the recent starts, oldest first.
 	Starts []Start
+	// EmptyWhy is what the last starts in a row that found no task were
+	// answered most (EmptySince), in plain words; "" when not known.
+	// EmptyNoPlace: they were only told to wait for a free place, which
+	// ends by itself.
+	EmptyWhy     string
+	EmptyNoPlace bool
 	// LastRun is the last dispatcher run.
 	LastRun Run
 	// Pulls are the open pull requests.
@@ -415,17 +421,27 @@ func mergeStopStale(f Facts, now time.Time) (Finding, bool) {
 	return x, true
 }
 
+// EmptySince is when the last NoTaskStarts starts began, when none of them
+// found a task (ok).
+func EmptySince(starts []Start) (since time.Time, ok bool) {
+	if len(starts) < NoTaskStarts {
+		return time.Time{}, false
+	}
+	last := starts[len(starts)-NoTaskStarts:]
+	for _, s := range last {
+		if s.FoundTask {
+			return time.Time{}, false
+		}
+	}
+	return last[0].At, true
+}
+
 func startsFoundNothing(f Facts) (Finding, bool) {
-	if len(f.Starts) < NoTaskStarts {
+	since, ok := EmptySince(f.Starts)
+	if !ok {
 		return Finding{}, false
 	}
 	last := f.Starts[len(f.Starts)-NoTaskStarts:]
-	for _, s := range last {
-		if s.FoundTask {
-			return Finding{}, false
-		}
-	}
-	since := last[0].At
 	x := Finding{
 		Invariant: StartsFoundNothing,
 		Since:     since,
@@ -439,6 +455,13 @@ func startsFoundNothing(f Facts) (Finding, bool) {
 				break
 			}
 		}
+	}
+	if x.Clash == nil && f.EmptyNoPlace {
+		return Finding{}, false // nothing to fix: they start once a place is free
+	}
+	if x.Clash == nil && f.EmptyWhy != "" {
+		x.NeedsYou = fmt.Sprintf("The last %d agents started found no task: %s", NoTaskStarts, f.EmptyWhy)
+		return x, true
 	}
 	if x.Clash == nil {
 		x.NeedsYou = fmt.Sprintf("The last %d agents started found no task and Mergepace couldn't say why", NoTaskStarts)

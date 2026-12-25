@@ -662,6 +662,9 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			// history that can't be read, a refusal's wait): the kept
 			// answer's words say what it waits for.
 			p.MergeHeld = ans.mergeHeld
+			if run, ok := s.trainKnownOf(repo); ok && trainMoves(run, ans) {
+				p.Train, p.TrainSince, p.TrainBranch = run.Number, run.Started, run.Branch
+			}
 			// Mergepace's own update of the branch was refused or gave up, so
 			// only a builder can merge main into it (#4285).
 			if since, gaveUp := s.branchGivenUp(repo, fl.PR, ans.Head); gaveUp && p.HoldWhy == "" {

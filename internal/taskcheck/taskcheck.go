@@ -23,6 +23,9 @@ import (
 const (
 	LongBody     = 8000
 	MaxLongPaths = 3
+	// WideFiles is how many files one Paths entry matches before it gets a
+	// warning.
+	WideFiles = 100
 )
 
 // Kind says which check found a Problem.
@@ -35,6 +38,7 @@ const (
 	NoDoneWhen   Kind = "no_done_when"  // no "Done when" checklist line
 	LongText     Kind = "long_body"     // a very long body for few Paths (warning only)
 	NoTestFile   Kind = "no_test_file"  // a source file's existing test file isn't in Paths (warning only)
+	WidePath     Kind = "wide_path"     // a Paths entry that matches so many files that other work nearly always holds one (warning only)
 	NewFileNote  Kind = "new_file_note" // a Paths entry for a file that doesn't exist yet, in a folder that does, named like a test or doc (warning only)
 )
 
@@ -68,7 +72,10 @@ func Check(t Task, known func(ref int) bool, files []string) []Problem {
 		if p == "" || form.IsNew(p) || isWhatsNew(p) {
 			continue
 		}
-		if !matchesAny(p, files) {
+		if n := countMatches(p, files); n >= WideFiles {
+			out = append(out, Problem{Kind: WidePath, Warning: true, Subject: p,
+				Message: fmt.Sprintf("The Paths entry %q covers %d files or more: the task waits while any other work changes one of them. Name the files or a smaller folder.", p, n)})
+		} else if n == 0 {
 			if looksNew(p, files) {
 				out = append(out, Problem{Kind: NewFileNote, Warning: true, Subject: p,
 					Message: fmt.Sprintf("The Paths entry %q is a new file: it is accepted because its folder exists and its name is a test or doc name. Add \"(new)\" after it to say so.", p)})
@@ -136,15 +143,25 @@ func coversTest(paths []string, tf string) bool {
 
 // matchesAny reports whether pattern names a file: exactly, as a folder
 // (with or without a trailing slash) or as a glob.
-func matchesAny(pattern string, files []string) bool {
+func matchesAny(pattern string, files []string) bool { return countMatches(pattern, files) > 0 }
+
+// countMatches is how many files pattern names, as matchesAny reads it; it
+// stops at WideFiles, and at 1 for a file's own name.
+func countMatches(pattern string, files []string) int {
 	dir := strings.TrimSuffix(pattern, "/") + "/"
 	m := match.Compile(pattern)
+	n := 0
 	for _, f := range files {
-		if f == pattern || strings.HasPrefix(f, dir) || m.Match(f) {
-			return true
+		if f == pattern {
+			return 1
+		}
+		if strings.HasPrefix(f, dir) || m.Match(f) {
+			if n++; n == WideFiles {
+				break
+			}
 		}
 	}
-	return false
+	return n
 }
 
 // whatsNewDir is where What's new entries live. An entry is always a new

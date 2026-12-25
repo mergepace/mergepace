@@ -431,11 +431,29 @@ func (h *handOut) order(tasks []Task) (out []Task, deferred map[string]string) {
 	return out, deferred
 }
 
-// sameGroup says whether a and b are ready tasks of the same priority (and
-// both late or both not: docs and release-notes tasks go after the rest).
-func sameGroup(a, b Task) bool { return a.Priority == b.Priority && a.late == b.late }
+// sameGroup says whether a and b are ready tasks of the same priority and
+// focus label (and both late or both not: docs and release-notes tasks go
+// after the rest).
+func sameGroup(a, b Task) bool {
+	return a.Priority == b.Priority && a.focus == b.focus && a.late == b.late
+}
 
-func groupKey(t Task) string { return fmt.Sprintf("%d/%t", t.Priority, t.late) }
+func groupKey(t Task) string { return fmt.Sprintf("%d/%d/%t", t.Priority, t.focus, t.late) }
+
+// eachGroup sorts tasks by sort within each run of one group (sameGroup),
+// so no sort crosses a priority or the focus order. It returns a new list.
+func eachGroup(tasks []Task, sort func(group []Task) []Task) []Task {
+	out := make([]Task, 0, len(tasks))
+	for i := 0; i < len(tasks); {
+		j := i + 1
+		for j < len(tasks) && sameGroup(tasks[i], tasks[j]) {
+			j++
+		}
+		out = append(out, sort(tasks[i:j])...)
+		i = j
+	}
+	return out
+}
 
 // budgetSkips are the task_held "budget" skips for handing out t: the
 // tasks of its group held back because they wouldn't fit.

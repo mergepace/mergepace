@@ -680,7 +680,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		return dispatch.RepoFacts{}, err
 	}
 	pace := cfg.Pace
-	f := dispatch.RepoFacts{Repo: repo, MainRed: st.MainRed, PaceTarget: st.Target, FixPaceReached: st.FixPaceReached, ActiveAgents: st.Agents, AgentPulls: st.AgentPulls,
+	f := dispatch.RepoFacts{Repo: repo, MainRed: st.MainRed, PaceTarget: st.Target, FixPaceReached: st.FixPaceReached, ClaimRoom: st.ClaimRoom, ActiveAgents: st.Agents, AgentPulls: st.AgentPulls,
 		MinAgents: pace.MinAgents, MaxAgents: pace.MaxAgents, DailyStarts: pace.DailyStarts,
 		// The limit next_task hands work out by: one check for both.
 		OpenLimit: st.OpenPulls()}
@@ -1205,6 +1205,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		// follow-up starts made since the oldest merged, so each gets one.
 		if config.PlannerRank(f.PlannerLevel) >= config.PlannerRank(config.PlannerAll) {
 			f.FollowUps, f.FollowUpsUnread = s.mergedFollowUps(ctx, repo, evs)
+			f.WaitingFollowUps = len(s.Router.WaitingFollowUps(repo))
 			if !f.FollowUpsUnread {
 				f.FollowUpStarts, f.FollowUpStartsFrom = s.plannerStarts(ctx, repo, dispatch.RuleFollowUps, f.FollowUps)
 			}

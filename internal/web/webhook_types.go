@@ -531,6 +531,8 @@ type webhookPR struct {
 	// ClosedAt is when it was closed: a closed delivery acts only while it
 	// is recent (#1648).
 	ClosedAt json.RawMessage `json:"closed_at"`
+	// MergeCommitSHA is the commit the merge made (a merged one's).
+	MergeCommitSHA string `json:"merge_commit_sha"`
 	// MergedBy is who merged it (a closed and merged pull request).
 	MergedBy *struct {
 		Login string `json:"login"`

@@ -252,7 +252,9 @@ func (m *Maker) Release(ctx context.Context, repo string, seen []Report) error {
 			errs = append(errs, err)
 			continue
 		}
-		if err := m.Tasks.PutErrorTask(ctx, repo, w.Task); err != nil {
+		t := w.Task
+		t.By = byInForce(t.By, m.Act(ctx, repo))
+		if err := m.Tasks.PutErrorTask(ctx, repo, t); err != nil {
 			errs = append(errs, fmt.Errorf("app errors: couldn't hand out a waiting task: %w", err))
 			if serr := m.Notes.Waits.SaveErrorWait(ctx, repo, w); serr != nil {
 				errs = append(errs, serr)

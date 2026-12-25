@@ -215,21 +215,25 @@ func folderBusySkip(t Task, w folderWork, cfg config.Config) (Skip, bool) {
 }
 
 // spreadFolders puts the tasks whose folders have nothing open first (a
-// task without Paths isn't one of them), each group in its own order: work goes where nothing queues for merging.
+// task without Paths isn't one of them), each part in its own order: work
+// goes where nothing queues for merging. It chooses only among tasks of one
+// priority and focus label (sameGroup).
 func spreadFolders(tasks []Task, w folderWork) []Task {
 	if len(w) == 0 || len(tasks) < 2 {
 		return tasks
 	}
-	out := make([]Task, 0, len(tasks))
-	var rest []Task
-	for _, t := range tasks {
-		if len(t.Paths) > 0 && w.idle(t.Paths) {
-			out = append(out, t)
-		} else {
-			rest = append(rest, t)
+	return eachGroup(tasks, func(group []Task) []Task {
+		out := make([]Task, 0, len(group))
+		var rest []Task
+		for _, t := range group {
+			if len(t.Paths) > 0 && w.idle(t.Paths) {
+				out = append(out, t)
+			} else {
+				rest = append(rest, t)
+			}
 		}
-	}
-	return append(out, rest...)
+		return append(out, rest...)
+	})
 }
 
 // FolderLoad is one folder with open agent pull requests or claims.

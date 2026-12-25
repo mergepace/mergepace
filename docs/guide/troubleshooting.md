@@ -255,7 +255,9 @@ The stop after a bad merge should have ended. Press **Resume merging** on
 **"The last 3 agents started found no task: #12 waits for internal/a.go, held by PR #40."**
 The free tasks wait for files another pull request or claim holds. Merge or
 close that pull request, or give the task narrower `Paths:`. When Mergepace
-can't name the clash, the line ends "and Mergepace couldn't say why".
+can't name the clash, the line says what the agents were told ("no free
+task"), or ends "and Mergepace couldn't say why". It isn't shown when they
+only came while enough agents were working: nothing is wrong then.
 
 <a id="given-back"></a>
 **"#40 waits for a person: builders gave it back twice with no pull request. …"** (also "1 task waits for a person: builders gave it back twice (#40)")

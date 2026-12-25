@@ -49,7 +49,12 @@ type Status struct {
 	// main treated as green). The dispatcher starts no fix then (#6493).
 	// False when the target is unknown.
 	FixPaceReached bool `json:"-"`
-	MainRed        bool `json:"main_red"`
+	// ClaimRoom is how many more agents could claim one after the other
+	// before the next is refused with pace_reached (0 with FixPaceReached
+	// set: the next one is), at most MaxClaimRoom. The dispatcher starts no
+	// more builders than that. 0 without FixPaceReached: not known.
+	ClaimRoom int  `json:"-"`
+	MainRed   bool `json:"main_red"`
 	// MainRunnerLost is the newest failing run on main when main is red
 	// only because CI runners were lost (no fix-main task then); nil
 	// otherwise.
@@ -145,11 +150,11 @@ func (r *Router) Status(ctx context.Context, repo string) (Status, error) {
 	// nothing out, and a Fresh (decision) read returns the error instead.
 	var d pace.Decision
 	var ol pace.OpenLimit
-	unknown, fixPace := false, false
+	unknown, fixPace, room := false, false, 0
 	if lim, err := r.limits(repo); err == nil {
 		d = pace.Next(agents, snap.signals, lim)
-		_, ok := r.startCheck(repo, snap, leases, lim, 0)
-		fixPace = !ok
+		room = claimRoom(agents, snap.signals, lim)
+		fixPace = room == 0
 		ol = pace.OpenLimitOf(snap.signals, lim)
 	} else if fresh {
 		return Status{}, err
@@ -162,7 +167,7 @@ func (r *Router) Status(ctx context.Context, repo string) (Status, error) {
 	aside := r.asideNow(ctx, repo, snap)
 	waiting := asideAgentPulls(snap, r.openWaiting(repo, snap, aside))
 	return Status{Repo: repo, At: snap.at, Agents: agents, Claims: agents, Running: RunningAgents(leases, nil, now),
-		Target: d.Agents, PaceReason: d.Reason, MergesPerHour: d.MergesPerHour, OpenLimit: ol.Limit, OpenLimitPerHour: ol.PerHour, TargetUnknown: unknown, FixPaceReached: fixPace,
+		Target: d.Agents, PaceReason: d.Reason, MergesPerHour: d.MergesPerHour, OpenLimit: ol.Limit, OpenLimitPerHour: ol.PerHour, TargetUnknown: unknown, FixPaceReached: fixPace, ClaimRoom: room,
 		MainRed: snap.signals.MainRed, MainRunnerLost: lostRun(snap), MainDeployOnly: snap.signals.MainRed && snap.deployOnly, MainFailingLink: failingLink(snap), MainFailing: failingOnMain(snap), MainHead: failingHead(snap), MainCIRunning: snap.signals.MainRed && snap.mainFixRunning, FixMainFor: r.fixMainKeptFor(repo, snap, now), DefaultBranch: snap.branch, MergeHours: snap.signals.MergeHours, AgentPulls: max(0, snap.signals.OpenPulls-len(waiting)), SetAsidePulls: waiting,
 		CIQueue: snap.signals.CIQueue, RunnerWaitMinutes: snap.runnerWaitMinutes(), InFlight: markAside(stillHolding(snap.inFlight), aside), DoneElsewhere: doneElsewhere(snap.inFlight), Leases: leases,
 		Taken: r.takenTasks(repo)}, nil

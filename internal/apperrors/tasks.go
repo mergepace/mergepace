@@ -31,6 +31,15 @@ const (
 	FixBy = "app-errors"
 )
 
+// byInForce is by, how a task was made, for handing it out again under act,
+// the choice in force now: an agent gets it only while agents may fix errors.
+func byInForce(by, act string) string {
+	if act != ActFix {
+		return AskBy
+	}
+	return by
+}
+
 // RefPrefix starts the ref of every task made here. A ref is made from the
 // kind, so the same kind is the same task, whichever server copy sees it.
 const RefPrefix = "err-"

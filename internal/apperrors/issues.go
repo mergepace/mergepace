@@ -138,7 +138,11 @@ type IssueTasks struct {
 	// TaskLabel is repo's label that makes an issue a task for agents; ""
 	// when it has none.
 	TaskLabel func(repo string) string
-	Now       func() time.Time
+	// Made is told the number of each issue written, so a pull request
+	// that closes it is known to fix an error. An error fails the write:
+	// the kind's next sighting finds the issue and tells it again.
+	Made func(ctx context.Context, repo string, number int) error
+	Now  func() time.Time
 }
 
 // PutErrorTask writes t as repo's issue. A task under FixBy gets the task
@@ -176,7 +180,10 @@ func (it IssueTasks) PutErrorTask(ctx context.Context, repo string, t Task) erro
 			return it.Labels.RemoveIssueLabel(ctx, owner, name, n, label)
 		}
 	}
-	_, _, err := FileIssue(ctx, it.Host, repo, iss, nil)
+	n, _, err := FileIssue(ctx, it.Host, repo, iss, nil)
+	if n != 0 && it.Made != nil {
+		err = errors.Join(err, it.Made(ctx, repo, n))
+	}
 	return err
 }
 

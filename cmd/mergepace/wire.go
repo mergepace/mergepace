@@ -728,6 +728,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	if keeper != nil {
 		loops.alone(ctx, "operator error cases", keeper.conn.Load, keepErrorCases(due, keeper.conn.Load, background, log), log)
 	}
+	// The fixes of an app's errors that time alone ends (quiet for two days,
+	// or never deployed), and the tasks that wait for one: saved rows only.
+	if d, ok := app.TaskHooks.(errorTasksDB); ok && keeper != nil {
+		loops.alone(ctx, jobErrorFixes, keeper.conn.Load, keepJob(due, jobErrorFixes, d.lookAtErrorFixes, background, log), log)
+	}
 	// Trials of "Mergepace tries changes and keeps what helps" (#553): a
 	// job per repository on the due-work scheduler, reading saved facts
 	// only; the trials live in the database, so none without one.
@@ -863,7 +868,8 @@ func makeTasksFromErrors(app *web.Server, conn func() *store.DB, cfg config.Conf
 	if w, ok := app.StatusIssues.(github.IssueWriter); ok && w.C != nil {
 		issues.Labels = w.C
 	}
-	app.TaskHooks = errorTasksDB{taskHooksDB: hooks, log: log, maker: &apperrors.Maker{
+	issues.Made = hooks.saveErrorIssue(app.Now)
+	maker := &apperrors.Maker{
 		Act: func(_ context.Context, repo string) string {
 			_, v, ok := inForce(repo)
 			if !ok {
@@ -878,10 +884,13 @@ func makeTasksFromErrors(app *web.Server, conn func() *store.DB, cfg config.Conf
 			}
 			return v.TasksIn
 		}},
-		Keys: onceKeysDB{conn},
-		Now:  app.Now,
-		Log:  log,
-	}}
+		Keys:  onceKeysDB{conn},
+		Now:   app.Now,
+		Log:   log,
+		Notes: errorNotes(app, own, conn, inForce),
+	}
+	after := &apperrors.After{Watches: followingDB(conn, errNoDB), Tasks: errorTasksAfter{own}, Deploys: app.Deploys, Waits: maker.Notes.Waits, Act: maker.Act, Now: app.Now}
+	app.TaskHooks = errorTasksDB{taskHooksDB: hooks, log: log, maker: maker, after: after, own: own}
 }
 
 // errorTasksDB is the task webhook's store that also makes tasks from the
@@ -889,6 +898,8 @@ func makeTasksFromErrors(app *web.Server, conn func() *store.DB, cfg config.Conf
 type errorTasksDB struct {
 	taskHooksDB
 	maker *apperrors.Maker
+	after *apperrors.After
+	own   *route.Builtin
 	log   *slog.Logger
 }
 
@@ -900,8 +911,12 @@ func (d errorTasksDB) SaveErrors(ctx context.Context, repo string, reports []app
 	if err != nil || kept == 0 {
 		return kept, full, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), errorNotesWait+15*time.Second)
 	defer cancel()
+	// Whether a deployed fix worked, before a new task for the same error.
+	if err := d.after.Saw(ctx, repo, reports); err != nil {
+		d.log.Warn("app errors: couldn't tell whether a deployed fix worked; the next sighting tries again", "repo", repo, "err", err)
+	}
 	if err := d.maker.Saw(ctx, repo, reports); err != nil {
 		d.log.Warn("app errors: couldn't make a task; the kind's next sighting tries again", "repo", repo, "err", err)
 	}
