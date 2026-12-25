@@ -1862,6 +1862,11 @@ func (p *persister) useRequests(app *web.Server) {
 // due-work scheduler, and its saved row: keep it the same between versions.
 const jobDecisionsCleanup = "decisions cleanup"
 
+// jobOperatorCleanup names the daily cleanup of old operator cases and log
+// lines on the due-work scheduler, and its saved row: keep it the same
+// between versions.
+const jobOperatorCleanup = "operator cases cleanup"
+
 // registerDueJobs, in requests mode, puts what run's timers did on the
 // due-work scheduler, each a server-wide job one copy runs at a time:
 // the save of replays and the daily cleanups of raw history and of
@@ -1883,6 +1888,9 @@ func (p *persister) registerDueJobs() {
 		}},
 		{Name: jobDecisionsCleanup, Run: func(ctx context.Context, _ string, now time.Time) (time.Time, error) {
 			return now.Add(rawCleanupEvery), p.cleanDecisions(ctx)
+		}},
+		{Name: jobOperatorCleanup, Run: func(ctx context.Context, _ string, now time.Time) (time.Time, error) {
+			return now.Add(rawCleanupEvery), p.cleanOperatorCases(ctx)
 		}},
 	} {
 		if err := d.Register(j); err != nil {
@@ -1931,6 +1939,7 @@ func (p *persister) run(ctx context.Context) {
 			// The decisions' daily cleanup rides the same daily timer (no
 			// timer of its own); in requests mode it is a due-work job.
 			go safe.Step(ctx, jobDecisionsCleanup, func() { _ = p.cleanDecisions(ctx) })
+			go safe.Step(ctx, jobOperatorCleanup, func() { _ = p.cleanOperatorCases(ctx) })
 			raw.Reset(rawCleanupEvery)
 		case <-retry.C:
 			p.mu.Lock()
@@ -1984,18 +1993,35 @@ func (p *persister) cleanRaw(ctx context.Context) {
 // never their text; a failure is logged, returned (so the due-work job
 // backs off) and tried again at the next run.
 func (p *persister) cleanDecisions(ctx context.Context) error {
+	return p.cleanDaily(ctx, "old decisions", (*store.DB).CleanDecisions)
+}
+
+// cleanDaily runs one daily delete for the due-work jobs: it logs how many
+// rows went (what names them, never their text), logs a failure, and returns
+// it so the job backs off.
+func (p *persister) cleanDaily(ctx context.Context, what string, del func(*store.DB, context.Context, time.Time) (int64, error)) error {
 	db := p.conn.Load()
 	if db == nil {
 		return nil
 	}
-	n, err := db.CleanDecisions(ctx, p.now())
+	n, err := del(db, ctx, p.now())
 	if n > 0 {
-		p.log.Info("database: deleted old decisions", "rows", n)
+		p.log.Info("database: deleted "+what, "rows", n)
 	}
 	if err != nil && ctx.Err() == nil {
-		p.log.Warn("database: couldn't delete old decisions; will try again", "err", err)
+		p.log.Warn("database: couldn't delete "+what+"; will try again", "err", err)
 	}
 	return err
+}
+
+// cleanOperatorCases is the daily cleanup of old operator cases and log
+// lines (store.DB.CleanOperatorCases), so a quiet server, where no case
+// opens and no line is saved, drops them too. Two copies running it at once
+// delete each row once. It logs how many went, never their text; a failure
+// is logged, returned (so the due-work job backs off) and tried again at
+// the next run.
+func (p *persister) cleanOperatorCases(ctx context.Context) error {
+	return p.cleanDaily(ctx, "old operator cases and log lines", (*store.DB).CleanOperatorCases)
 }
 
 // pruneDue runs deletes in order, once pruneEvery has passed since *last

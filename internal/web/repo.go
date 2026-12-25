@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/safe"
 	"html/template"
 	"io"
 	"math"
@@ -2152,7 +2153,7 @@ func (s *Server) latestOrStart(repo string, n int, start bool) (c job, ok, busy 
 	if s.runReport != nil {
 		s.runReport(j)
 	} else {
-		go s.run(j)
+		safe.Go("replay run", func() { s.run(j) })
 	}
 	if good != nil {
 		return c, true, false
