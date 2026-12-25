@@ -67,19 +67,16 @@ type Jira struct {
 
 var _ sources.Through = (*Jira)(nil)
 
-var (
-	jiraOnce   sync.Once
-	jiraShared *integration.Client
-)
+// sharedClient is the client of a Jira given none, made once.
+var sharedClient = sync.OnceValue(func() *integration.Client {
+	return &integration.Client{Name: Name, Title: "Jira", Health: &integration.Health{}}
+})
 
 func (j *Jira) client() *integration.Client {
 	if j != nil && j.Client != nil {
 		return j.Client
 	}
-	jiraOnce.Do(func() {
-		jiraShared = &integration.Client{Name: Name, Title: "Jira", Health: &integration.Health{}}
-	})
-	return jiraShared
+	return sharedClient()
 }
 
 func init() { sources.Default.Register(&Jira{}) }
