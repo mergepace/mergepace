@@ -297,6 +297,46 @@ func TestNeedsPersonQueue(t *testing.T) {
 	}
 }
 
+// A held task an agent's open pull request already does is listed apart
+// (#978), never as next work or in the counts: claim_task still asks for its
+// allow. A fork's or a person's pull request lists nothing.
+func TestHeldInWork(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		set   func(*github.PullRequest)
+		allow bool
+		want  int
+	}{
+		{"an agent's", func(*github.PullRequest) {}, false, 1},
+		{"allowed", func(*github.PullRequest) {}, true, 0},
+		{"a fork's", func(p *github.PullRequest) { p.Head.Repo = &github.Repo{FullName: "eve/app"} }, false, 0},
+		{"a person's", func(p *github.PullRequest) { p.Head.Ref, p.User.Login = "tidy", "ann" }, false, 0},
+	} {
+		f := ideasFake()
+		pr := github.PullRequest{Number: 7, Closes: []int{40}}
+		pr.Head.Ref, pr.User.Login = "claude/tidy-ci", "bot"
+		pr.Head.Repo, pr.Base.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
+		c.set(&pr)
+		f.open = []github.PullRequest{pr}
+		r := ideasRouter(t, f, config.IdeasDecide)
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			if !c.allow {
+				return nil, nil
+			}
+			return map[string]string{"#40": PathsKey([]string{".github/**"})}, nil
+		}
+		q, err := r.Queue(ctx, "acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(q.HeldInWork) != c.want || (c.want == 1 && (q.HeldInWork[0].Ref != "#40" || q.HeldInWork[0].WaitsFor != NeedsPersonWaits)) {
+			t.Errorf("%s: held in work %+v, want %d", c.name, q.HeldInWork, c.want)
+		}
+	}
+}
+
 // With ideas at decide, a task whose Paths line can't be read is held with
 // needs_person too: next_task records it and claim_task refuses it, even
 // with an allow (the files it reaches can't be told).

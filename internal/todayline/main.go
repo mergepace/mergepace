@@ -5,10 +5,12 @@ import (
 	"time"
 )
 
-// Merge is one merged pull request and when it merged.
+// Merge is one merged pull request, when it merged and its title ("" when
+// not kept).
 type Merge struct {
-	PR int
-	At time.Time
+	PR    int
+	At    time.Time
+	Title string
 }
 
 // lastShown is how many of the newest merges main lists.
@@ -41,12 +43,18 @@ func Midnight(now time.Time, zone *time.Location) time.Time {
 // newest first.
 func Newest(list []Merge, now time.Time) []Merge {
 	out := make([]Merge, 0, len(list))
-	seen := map[int]bool{}
+	seen := map[int]int{} // where each pull request is in out
 	for _, m := range slices.SortedStableFunc(slices.Values(list), func(a, b Merge) int { return b.At.Compare(a.At) }) {
-		if m.PR <= 0 || seen[m.PR] || m.At.After(now) {
+		if m.PR <= 0 || m.At.After(now) {
 			continue
 		}
-		seen[m.PR] = true
+		if i, ok := seen[m.PR]; ok {
+			if out[i].Title == "" {
+				out[i].Title = m.Title
+			}
+			continue
+		}
+		seen[m.PR] = len(out)
 		out = append(out, m)
 	}
 	return out
