@@ -1,6 +1,7 @@
 package dispatch
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -186,4 +187,53 @@ func TestDecideSetupOnlyStartsNoFixer(t *testing.T) {
 			want: want{none: true, notHeld: []string{"the tests never ran"}},
 		},
 	})
+}
+
+// refusedStarts is n ended checks builders for PR 12's head, each with edit.
+func refusedStarts(n int, edit func(*Start)) []Start {
+	var out []Start
+	for i := range n {
+		at := ago(time.Duration(i+1) * time.Hour)
+		s := Start{Role: RoleBuilder, Rule: RuleChecks, PR: 12, Head: "eee", Task: "#6", At: at, CalledIn: true, LastSeen: at, Ended: true}
+		edit(&s)
+		out = append(out, s)
+	}
+	return out
+}
+
+// Refusals that pass by themselves allow one more round, up to a limit;
+// refusals for files keep the old cap (#1173).
+func TestRefusedFixCapPassingReasons(t *testing.T) {
+	t.Parallel()
+	pace := func(s *Start) { s.HeldPace = true }
+	main := func(s *Start) { s.HeldMain = true }
+	files := func(s *Start) { s.HeldBy = 50; s.HeldFile = "a.go" }
+	for _, c := range []struct {
+		name   string
+		n      int
+		edit   func(*Start)
+		capped bool
+	}{
+		{"four pace refusals: room again", MaxRefusedFixStarts, pace, false},
+		{"four broken-main refusals: room again", MaxRefusedFixStarts, main, false},
+		{"pace refusals go on: stops at the limit", MaxPassedRefusedFixStarts, pace, true},
+		{"four file refusals: capped as before", MaxRefusedFixStarts, files, true},
+	} {
+		f := base()
+		f.ChecksMissing = []ChecksMissing{{PR: 12, Head: "eee", Task: "#6"}}
+		f.Starts = refusedStarts(c.n, c.edit)
+		f.OpenPRs = map[int]bool{}
+		d := &decider{f: f}
+		if got, _, _ := d.refusedFixCapped(RuleChecks, 12, "eee"); got != c.capped {
+			t.Errorf("%s: capped = %v, want %v", c.name, got, c.capped)
+		}
+	}
+}
+
+func TestRefusedFixWhyNamesReason(t *testing.T) {
+	t.Parallel()
+	got := RefusedFixWhy(8, 12, 0, "x", "main was broken")
+	if !strings.Contains(got, "main was broken") || strings.Contains(got, "launcher") {
+		t.Errorf("hold line = %q", got)
+	}
 }

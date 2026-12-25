@@ -348,7 +348,7 @@ func hasKind(rules []agentrules.Rule, k principles.Kind) bool {
 func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []agentrules.Rule) (principleIn, bool, error) {
 	ctx = integration.WithCaller(ctx, "merge check")
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	patches, err := s.GitHub.PullPatches(ctx, owner, name, ans.PR)
+	patches, err := pullReads(s, ans.Repo).PullPatches(ctx, owner, name, ans.PR)
 	if err != nil {
 		return principleIn{}, false, err
 	}
@@ -372,7 +372,7 @@ func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []ag
 		// More files than the added lines are read for: the rest come
 		// from the file list, without their lines (adds_pattern and
 		// max_lines fail closed on them).
-		list, entries, err := s.GitHub.PullFileList(ctx, owner, name, ans.PR)
+		list, entries, err := pullReads(s, ans.Repo).PullFileList(ctx, owner, name, ans.PR)
 		if err != nil {
 			return principleIn{}, false, err
 		}
@@ -391,7 +391,7 @@ func (s *Server) principleInput(ctx context.Context, ans mergeAnswer, rules []ag
 		}
 	}
 	if needTask {
-		pr, err := s.GitHub.GetPull(ctx, owner, name, ans.PR)
+		pr, err := pullReads(s, ans.Repo).GetPull(ctx, owner, name, ans.PR)
 		if err != nil {
 			return principleIn{}, false, err
 		}
@@ -446,7 +446,7 @@ func isPrivate(ctx context.Context, s *Server, repo string) bool {
 		return private
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	got, err := s.GitHub.GetRepo(ctx, owner, name)
+	got, err := pullReads(s, repo).GetRepo(ctx, owner, name)
 	if err != nil {
 		return false
 	}
@@ -979,7 +979,7 @@ type principleReview struct {
 // answer at least one principle in may (reviewerResults).
 func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may map[string]bool) ([]principleReview, error) {
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	comments, err := s.GitHub.ChangeNotes(ctx, owner, name, ans.PR)
+	comments, err := pullReads(s, ans.Repo).ChangeNotes(ctx, owner, name, ans.PR)
 	if err != nil {
 		return nil, err
 	}
@@ -1005,7 +1005,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 		}
 		if !baseRead {
 			baseRead = true
-			baseChanges, err = s.GitHub.PullBaseChanges(ctx, owner, name, ans.PR)
+			baseChanges, err = pullReads(s, ans.Repo).PullBaseChanges(ctx, owner, name, ans.PR)
 			baseKnown = err == nil
 			if err != nil && !errors.Is(err, github.ErrTimelineTooLong) {
 				return nil, err
@@ -1020,7 +1020,7 @@ func (s *Server) commentAnswerReviews(ctx context.Context, ans mergeAnswer, may 
 				continue // past the cap: doesn't count
 			}
 			lookups++
-			perm, id, err := s.GitHub.Permission(ctx, owner, name, c.Login)
+			perm, id, err := pullReads(s, ans.Repo).Permission(ctx, owner, name, c.Login)
 			if err != nil {
 				return nil, err
 			}
@@ -1081,7 +1081,7 @@ func (s *Server) approvalAnswers(ctx context.Context, ans mergeAnswer, asked map
 		if ok, seen := writers[l]; seen {
 			return ok, nil
 		}
-		perm, id, err := s.GitHub.Permission(ctx, owner, name, login)
+		perm, id, err := pullReads(s, ans.Repo).Permission(ctx, owner, name, login)
 		if err != nil {
 			return false, err
 		}

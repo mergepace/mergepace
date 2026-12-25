@@ -25,7 +25,7 @@ func TestNewWorkLeavesTheFreePlaceToAFix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != Wait || res.Why != PaceReached {
+	if res.Status != Wait || res.Why != PaceReached || res.EmptyWhy() != CauseFixPlace {
 		t.Fatalf("new work with a fix waiting for the only place: %+v, want a wait (pace_reached)", res)
 	}
 
@@ -71,7 +71,7 @@ func TestFixClaimTakesTheKeptPlace(t *testing.T) {
 
 	// The target is full now: neither new work nor another claim gets in.
 	res, err = r.Next(ctx, "acme/app", "builder-2")
-	if err != nil || res.Status != Wait || res.Why != PaceReached {
+	if err != nil || res.Status != Wait || res.Why != PaceReached || res.EmptyWhy() != CauseMostAgents {
 		t.Fatalf("new work after the fix took the place: %+v %v, want a wait (pace_reached)", res, err)
 	}
 	res, err = r.Claim(ctx, "acme/app", "octo/fixer-2", "feat/other-branch", []string{"c/y.go"})

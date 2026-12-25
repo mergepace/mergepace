@@ -20,25 +20,28 @@ import (
 
 // The workspace on its page (#5094;
 // docs/design/orgs/README.md, "The organization's page"): its address
-// /w/{slug} (the old one redirects for 90 days), the Linked tab (its code
-// accounts, Link code and Unlink), its name and address changed in place
-// by its Owner, and Delete organization at the bottom of Rules › More.
+// /w/{slug} (the old one redirects for 90 days), and its Settings ›
+// Workspace page (#235; docs/design/workspace, "Screens"): its name and
+// address, changed in place by its Owner, its connected accounts (Connect
+// another account and Disconnect, asked first), its plan, and Delete this
+// workspace at the bottom.
 // The pages under /w/ read a level through one code account's login
 // (levelSpot.owner); workspaceAddress turns the slug into the login of one of
 // the organization's code accounts the person can see, and the page
 // lists the repositories of every code account linked to it.
 
-// orgTabLinked is the Linked tab.
+// orgTabLinked is Settings › Workspace (/w/{slug}/settings): no tab, the
+// app's Settings page for the workspace.
 const orgTabLinked = "linked"
 
 // Sentences of the organization's own forms.
 const (
 	orgOwnerOnlyText     = "Only an owner of this workspace can do this. Ask one of its owners."
-	orgDeleteOwnsAllText = "Deleting a workspace deletes the data of each code account linked to it, so only someone who owns every one of them on the code host can do it. Ask an owner of each, or unlink the ones you don't own first."
+	orgDeleteOwnsAllText = "Deleting a workspace deletes the data of each account connected to it, so only someone who owns every one of them on the code host can do it. Ask an owner of each, or disconnect the ones you don't own first."
 	orgDeleteTypeText    = "Nothing was deleted: type the workspace's name exactly as it is shown, then press Delete workspace again."
 	orgDeleteNoDBText    = "Deleting a workspace needs Mergepace's database, and this server can't delete one. Ask whoever runs it."
 	orgChangeFailedText  = "Couldn't save this change. Nothing changed. Try again in 1 minute."
-	orgAccountGoneText   = "That code account isn't one Mergepace can link here. Reload the page and pick it again."
+	orgAccountGoneText   = "That account isn't one Mergepace can connect here. Reload the page and pick it again."
 )
 
 // workspaceAtKey is the context key of the organization workspaceAddress found at
@@ -215,9 +218,9 @@ func (s *Server) noCodeWorkspaceAddress(w http.ResponseWriter, r *http.Request, 
 	next.ServeHTTP(w, r.Clone(ctx))
 }
 
-// noCodeOrgText is what the tabs of an organization with no code account
-// say, but Linked.
-const noCodeOrgText = "Its projects, people, rules and limits are for the repositories of the code accounts linked to it, and none is linked yet."
+// noCodeOrgText is what the tabs of a workspace with no connected account
+// say.
+const noCodeOrgText = "Its projects, people, rules and limits are for the repositories of its connected accounts, and none is connected yet."
 
 // renderNoCodeOrg shows the page of mo, an organization with no code
 // account, on tab with what a change to it did (res): Linked lists what
@@ -228,13 +231,14 @@ func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *lev
 	sp := levelSpot{owner: mo.org.Slug, slug: mo.org.Slug}
 	v := &levelPage{Owner: mo.org.Name, Tab: tab, Nav: "Workspace", Heading: "Workspace: " + mo.org.Name, Place: "workspace " + mo.org.Name}
 	v.Page, v.Post = sp.base()+"/rules", sp.base()+"/rules"
-	v.Tabs = orgTabs(sp, tab, true)
 	if tab == orgTabLinked {
+		settingsPageHead(v, mo)
 		v.Linked = s.buildLinked(ctx, r, nil, mo, sp, res)
-		v.Answer = v.Linked.Answer
+		v.Answer = settingsAnswer(mo)
 	} else {
-		v.Answer = "Link a code account first"
-		v.State = &levelState{Text: noCodeOrgText, Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), LinkText: "Link code"}
+		v.Tabs = orgTabs(sp, tab)
+		v.Answer = "Connect an account first"
+		v.State = &levelState{Text: noCodeOrgText, Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), LinkText: "Connect an account"}
 	}
 	s.fillOrgOwn(ctx, r, v, nil, mo, sp, tab, res)
 	if code != http.StatusOK {
@@ -495,27 +499,31 @@ type orgUnlinkAsk struct {
 	Lines   []string
 }
 
-// linkedView is the Linked tab: "Code and work linked to FABRIKAM".
+// linkedView is Settings › Workspace (#235) but for its name and Delete
+// (orgNameView, orgDeleteOwnView): its connected accounts and its plan.
 type linkedView struct {
-	Answer string
-	Post   string
-	// Accounts are the linked code accounts, each with Unlink for those
+	Post string
+	// Name is the workspace's name and address as text, with who may
+	// change them, for anyone but its Owner (who gets the form).
+	Name string
+	// Accounts are the connected accounts, each with Disconnect for those
 	// who may.
 	Accounts []uiRow
-	// Ask is Unlink's question, with its two buttons.
+	// Ask is Disconnect's question, with its two buttons.
 	Ask *uiLooser
-	// Link is Link code: the code accounts of the person's repositories
-	// not linked here, each with Link to FABRIKAM for its owners, or who to
-	// ask; Install is the link to install the app on another one.
+	// Link is Connect another account: the accounts of the person's
+	// repositories not connected here, each with Connect to FABRIKAM for
+	// its owners, or who to ask; Install is the link to install the app on
+	// another one.
 	Link []uiRow
-	// Unlinked are the code accounts unlinked in the last 30 days, each
-	// saying how to link it again; empty shows nothing.
+	// Unlinked are the accounts disconnected in the last 30 days, each
+	// saying how to connect it again; empty shows nothing.
 	Unlinked  []uiRow
 	LinkTitle string
-	// LinkNone is what Link code says when it has no row.
+	// LinkNone is what Connect another account says when it has no row.
 	LinkNone string
-	// LinkWhat says what Link to <organization> does and how to undo it,
-	// above its buttons; empty when there's nothing to link.
+	// LinkWhat says what Connect to <workspace> does and how to undo it,
+	// above its buttons; empty when there's nothing to connect.
 	LinkWhat    string
 	Install     string
 	InstallText string
@@ -523,6 +531,26 @@ type linkedView struct {
 	Done, Failed string
 	// Work is the line about work sources.
 	Work string
+	// Plan is the workspace's plan row, leading to Settings › Plan, on a
+	// server that sells plans (nil otherwise).
+	Plan []uiRow
+}
+
+// settingsPageHead is Settings › Workspace's head (#235): the path back to
+// Settings, no tabs (its settings are no tab of the workspace).
+func settingsPageHead(v *levelPage, mo *levelWorkspace) {
+	v.Heading, v.Nav = "Workspace settings: "+mo.org.Name, "Workspace settings"
+	v.Tabs = nil
+	v.Crumbs = []levelCrumb{{Text: "Settings", Link: "/settings#workspace"}, {Text: "Workspace " + mo.org.Name}}
+}
+
+// settingsAnswer is Settings › Workspace's answer: how many accounts are
+// connected.
+func settingsAnswer(mo *levelWorkspace) string {
+	if len(mo.accounts) == 0 {
+		return mo.org.Name + " has no connected account yet."
+	}
+	return mo.org.Name + " holds the repositories of " + plural(len(mo.accounts), "connected account", "connected accounts") + "."
 }
 
 // orgNameView is the organization's name and address at the top of its
@@ -534,8 +562,8 @@ type orgNameView struct {
 	Failed           string
 }
 
-// orgDeleteOwnView is "Delete organization" at the bottom of Rules ›
-// More, for the organization's Owner.
+// orgDeleteOwnView is "Delete this workspace" at the bottom of Settings ›
+// Workspace, for the workspace's Owner.
 type orgDeleteOwnView struct {
 	Name, Post string
 	// Lines are what goes, in the design's words.
@@ -551,13 +579,19 @@ func (s *Server) orgPageRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /w/{owner}/delete", s.settingsUI(s.workspaceDeletePost))
 }
 
-// fillOrgOwn fills what the organization's own page shows on every tab
-// (its name and address, for its Owner to change) and, on Rules, Delete
-// organization for its Owner. c is nil for an organization with no code
-// account (orgPageRole).
+// fillOrgOwn fills, on Settings › Workspace, what only the workspace's
+// Owner changes: its name and address, and Delete this workspace. Anyone
+// else reads its name and address as text. c is nil for a workspace with
+// no connected account (orgPageRole).
 func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, c *levelCall, mo *levelWorkspace, sp levelSpot, tab string, res *orgResult) {
+	if tab != orgTabLinked {
+		return
+	}
 	role := s.orgPageRole(ctx, r, c, mo, false)
 	if role < access.Owner {
+		if v.Linked != nil {
+			v.Linked.Name = mo.org.Name + " · address " + workspaceSlugPath(mo.org.Slug) + ". " + orgOwnerOnlyText
+		}
 		return
 	}
 	n := &orgNameView{Name: mo.org.Name, Slug: mo.org.Slug, Post: sp.base() + "/name"}
@@ -565,7 +599,7 @@ func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, 
 		n.Name, n.Slug, n.Failed = res.name, res.slug, res.failed
 	}
 	v.OrgName = n
-	if tab != orgTabRules || s.Auth == nil {
+	if s.Auth == nil {
 		// Without sign-in nobody can be checked as owning every code
 		// account linked to it, which deleting it needs.
 		return
@@ -575,7 +609,7 @@ func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, 
 		"Its people's roles, connections and launchers, and their secrets",
 	}}
 	if len(mo.accounts) > 0 {
-		d.Lines = append(d.Lines, "What Mergepace keeps about the repositories of its "+plural(len(mo.accounts), "code account", "code accounts")+", which are unlinked")
+		d.Lines = append(d.Lines, "What Mergepace keeps about the repositories of its "+plural(len(mo.accounts), "connected account", "connected accounts")+", which are disconnected")
 	}
 	if res != nil && !res.rename && res.failed != "" {
 		d.Failed = res.failed
@@ -583,42 +617,34 @@ func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, 
 	v.OrgDelete = d
 }
 
-// buildLinked is the Linked tab; c is nil for an organization with no
-// code account (#5507), which has none to list and nothing to count.
+// buildLinked is Settings › Workspace's connected accounts and plan; c is
+// nil for a workspace with no connected account (#5507), which has none
+// to list and nothing to count.
 func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, res *orgResult) *linkedView {
-	lv := &linkedView{Answer: "Code and work linked to " + mo.org.Name, Post: sp.base() + "/" + workspaceTabPath(orgTabLinked)}
+	lv := &linkedView{Post: sp.base() + "/" + workspaceTabPath(orgTabLinked)}
 	if res != nil {
 		lv.Done, lv.Failed = res.done, res.failed
 	}
 	_, uid := s.userID(r)
 	role := s.orgPageRole(ctx, r, c, mo, false)
-	counts := map[string]int{}
-	if c == nil {
-		// Nothing linked to count.
-	} else if rc, ok := unkept(c.db).(orgRepoCounter); ok {
-		if got, err := rc.WorkspaceProjectRepoCounts(ctx, mo.org.ID); err == nil {
-			counts = got
-		} else {
-			s.Log.Warn("organization page: couldn't count the repositories in projects", "err", err)
-		}
-	}
 	u := s.orgRoleUser(r, false)
 	var h webHostRoles
 	if u != nil && c != nil {
 		h = s.orgHostRoles(ctx, r, u, c, mo)
 	}
+	count := s.sourceRepoCounts(ctx, r, c, mo)
 	linked := map[workspaces.Account]bool{}
 	for _, a := range mo.accounts {
 		linked[accountKey(a)] = true
-		row := uiRow{Title: accountWords(a, orgServed(c, a.Host), uid), Line: plural(counts[strings.ToLower(a.Login)], "repository in projects", "repositories in projects")}
+		row := uiRow{Title: accountWords(a, orgServed(c, a.Host), uid), Line: count(a)}
 		may := role >= access.Admin
 		if !may && u != nil {
 			got, err := h.AccountRole(ctx, a, workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
 			may = err == nil && got == codehost.RoleOwner
 		}
 		if may {
-			row.Action = &uiAction{Label: "Unlink from " + mo.org.Name, Post: lv.Post, Plain: true,
-				Aria:   "Unlink " + row.Title + " from " + mo.org.Name,
+			row.Action = &uiAction{Label: "Disconnect", Post: lv.Post, Plain: true,
+				Aria:   "Disconnect " + row.Title + " from " + mo.org.Name,
 				Fields: []uiField{{Name: "act", Value: "unlink"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID}}}
 		}
 		lv.Accounts = append(lv.Accounts, row)
@@ -627,30 +653,62 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 		a := res.unlink.Account
 		fields := []uiField{{Name: "act", Value: "unlink"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID}, {Name: "confirm", Value: "yes"}}
 		lv.Ask = &uiLooser{ID: "unlink", Title: res.unlink.Title, Lines: res.unlink.Lines,
-			Use:  &uiAction{Label: "Unlink", Post: lv.Post, Fields: fields, Plain: true, Primary: true},
-			Keep: &uiAction{Label: "Keep it linked", Href: lv.Post}}
+			Use:  &uiAction{Label: "Disconnect", Post: lv.Post, Fields: fields, Plain: true, Primary: true},
+			Keep: &uiAction{Label: "Keep it connected", Href: lv.Post}}
 	}
 	lv.Unlinked = s.unlinkedRows(ctx, mo)
-	lv.LinkTitle = "Link code"
-	if s.GitHub != nil {
-		lv.LinkTitle = "Link code from " + hostName
-	}
+	lv.LinkTitle = "Connect another account"
 	lv.Link = s.linkCandidates(ctx, r, mo, role, linked, orgServed(c, ""), uid, lv.Post)
 	if len(lv.Link) > 0 {
-		lv.LinkWhat = "Linking puts a code account's repositories in " + mo.org.Name + ": they join its projects and follow its rules, and the people who have access to " + mo.org.Name + " can see them. To undo it, press Unlink from " + mo.org.Name + " above."
+		lv.LinkWhat = "Connecting puts an account's repositories in " + mo.org.Name + ": they join its projects and follow its rules, and the people who have access to " + mo.org.Name + " can see them. To undo it, press Disconnect above."
 	}
-	lv.LinkNone = "Every code account of your repositories here is linked already."
+	lv.LinkNone = "Every account of your repositories here is connected already."
 	if len(mo.accounts) == 0 {
 		lv.LinkNone = "Mergepace can't see a repository of yours yet."
 		if s.GitHub != nil {
-			lv.LinkNone += " Install it on a " + hostName + " account or organization of yours, then link it here."
+			lv.LinkNone += " Install it on a " + hostName + " account or organization of yours, then connect it here."
 		}
 	}
 	if url := s.installURL(ctx); url != "" {
 		lv.Install, lv.InstallText = url, "Install on another "+hostName+" account ↗"
 	}
-	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; Connect work for the whole workspace comes later."
+	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
+	if s.Plans.Provider != nil {
+		// One plan per workspace, with its count, on Settings › Plan.
+		lv.Plan = []uiRow{{Title: "Plan", Line: "This workspace's plan and its merged agent pull requests this month.", Action: &uiAction{Label: "Open", Href: "/settings#plan"}}}
+	}
 	return lv
+}
+
+// sourceRepoCounts is how each connected account's row counts its
+// repositories: those the person can see, from their kept list (the page
+// never waits on the code host for a count), and how many are in
+// projects. c is nil for a workspace with nothing connected.
+func (s *Server) sourceRepoCounts(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace) func(workspaces.Account) string {
+	inProjects := map[string]int{}
+	if c != nil {
+		if rc, ok := unkept(c.db).(orgRepoCounter); ok {
+			if got, err := rc.WorkspaceProjectRepoCounts(ctx, mo.org.ID); err == nil {
+				inProjects = got
+			} else {
+				s.Log.Warn("workspace settings: couldn't count the repositories in projects", "err", err)
+			}
+		}
+	}
+	seen := map[string]int{}
+	for _, repo := range s.repoListOf(r, true).repos {
+		if o, _, ok := strings.Cut(repo, "/"); ok {
+			seen[strings.ToLower(o)]++
+		}
+	}
+	return func(a workspaces.Account) string {
+		login := strings.ToLower(a.Login)
+		line := plural(seen[login], "repository", "repositories")
+		if n := inProjects[login]; n > 0 {
+			line += ", " + strconv.Itoa(n) + " in projects"
+		}
+		return line + "."
+	}
 }
 
 // unlinkedRows is the code accounts unlinked from the organization in the
@@ -671,7 +729,7 @@ func (s *Server) unlinkedRows(ctx context.Context, mo *levelWorkspace) []uiRow {
 		if !u.ByCodeHost {
 			title += " (" + u.At.UTC().Format("2 Jan 2006") + ")"
 		}
-		rows = append(rows, uiRow{Title: title, Line: "To link it again, an owner of that code account and an admin here link it under Link code."})
+		rows = append(rows, uiRow{Title: title, Line: "To connect it again, an owner of that account and an admin here connect it under Connect another account."})
 	}
 	return rows
 }
@@ -758,12 +816,12 @@ func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelW
 		case elsewhere:
 			row.Line = workspaces.LinkedElsewhereText(other.Name, owner)
 		case !owner:
-			row.Line = "Ask an owner of " + name + " to link it."
+			row.Line = "Ask an owner of " + name + " to connect it."
 		case role < access.Admin:
 			row.Line = workspaces.ErrLinkNeedsAdmin.Error()
 		default:
-			row.Action = &uiAction{Label: "Link to " + mo.org.Name, Post: post, Plain: true, Primary: true,
-				Aria:   "Link " + name + " to " + mo.org.Name,
+			row.Action = &uiAction{Label: "Connect to " + mo.org.Name, Post: post, Plain: true, Primary: true,
+				Aria:   "Connect " + name + " to " + mo.org.Name,
 				Fields: []uiField{{Name: "act", Value: "link"}, {Name: "host", Value: lc.a.Host}, {Name: "owner_id", Value: lc.a.OwnerID}}}
 		}
 		rows = append(rows, row)
@@ -893,7 +951,7 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, sp.base()+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
 			return
 		}
-		show(http.StatusOK, orgResult{done: "Linked " + name + " to " + mo.org.Name + ". Its repositories take " + mo.org.Name + "'s rules now."})
+		show(http.StatusOK, orgResult{done: "Connected " + name + " to " + mo.org.Name + ". Its repositories take " + mo.org.Name + "'s rules now."})
 	case "unlink":
 		var held *workspaces.Account
 		for _, l := range mo.accounts {
@@ -915,10 +973,10 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 		if r.PostFormValue("confirm") != "yes" {
 			// Asked first: its repositories stop taking the
 			// organization's rules, which may make them looser.
-			show(http.StatusOK, orgResult{unlink: &orgUnlinkAsk{Account: *held, Title: "Unlink " + name + " from " + mo.org.Name + "?",
+			show(http.StatusOK, orgResult{unlink: &orgUnlinkAsk{Account: *held, Title: "Disconnect " + name + " from " + mo.org.Name + "?",
 				Lines: []string{
 					"Looser: its repositories stop taking the rules and limits of " + mo.org.Name + " and its projects; each keeps only its own and this server's.",
-					"An owner of it and an admin of " + mo.org.Name + " can link it again later.",
+					"An owner of it and an admin of " + mo.org.Name + " can connect it again later.",
 				}}})
 			return
 		}
@@ -939,9 +997,9 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/", http.StatusSeeOther)
 			return
 		}
-		show(http.StatusOK, orgResult{done: "Unlinked " + name + " from " + mo.org.Name + "."})
+		show(http.StatusOK, orgResult{done: "Disconnected " + name + " from " + mo.org.Name + "."})
 	default:
-		show(http.StatusBadRequest, orgResult{failed: "Nothing was changed: press Link or Unlink on one of the rows."})
+		show(http.StatusBadRequest, orgResult{failed: "Nothing was changed: press Connect or Disconnect on one of the rows."})
 	}
 }
 
@@ -957,10 +1015,11 @@ func (s *Server) workspaceNamePost(w http.ResponseWriter, r *http.Request) {
 	name, slug := strings.TrimSpace(r.PostFormValue("name")), strings.ToLower(strings.TrimSpace(r.PostFormValue("slug")))
 	tab := r.PostFormValue("tab")
 	if !slices.Contains([]string{orgTabHome, orgTabProjects, orgTabLinked, orgTabPeople, orgTabRules, orgTabHowMuch}, tab) {
-		tab = orgTabRules
+		tab = orgTabLinked
 	}
 	refuse := func(code int, why string) {
-		s.renderOrgOwn(w, r, mo, sp, tab, code, &orgResult{failed: why, rename: true, name: name, slug: r.PostFormValue("slug")})
+		// The form is on Settings › Workspace: shown again there.
+		s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &orgResult{failed: why, rename: true, name: name, slug: r.PostFormValue("slug")})
 	}
 	// Without sign-in nobody is signed in: whoever may edit repository
 	// settings is its Owner while it has no code account (orgPageRole).
@@ -1017,7 +1076,7 @@ func (s *Server) workspaceDeletePost(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	refuse := func(code int, why string) {
-		s.renderOrgOwn(w, r, mo, sp, orgTabRules, code, &orgResult{failed: why})
+		s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &orgResult{failed: why})
 	}
 	u := s.orgRoleUser(r, true)
 	if u == nil || s.orgPageRole(ctx, r, c, mo, true) < access.Owner {

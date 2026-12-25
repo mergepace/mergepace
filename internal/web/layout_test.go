@@ -935,7 +935,7 @@ func TestLineLinksAndHoursCSS(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		".mp-line-who a { padding: var(--sp-2) 0; margin: calc(-1 * var(--sp-2)) 0; }",
+		".mp-line-who a { border: solid transparent; border-width: var(--sp-2) 0; margin: calc(-1 * var(--sp-2)) 0; }", // not padding: a cut-off line shows in it
 		"-webkit-line-clamp: 2;",
 		".mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; }",
 		".mp-hours .mp-range { grid-column: 1 / -1; grid-template-columns: subgrid;",

@@ -45,6 +45,7 @@ var Allowed = []Entry{
 	{"internal/store/levels.go", "DB.MakeProjectWith", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
 	{"internal/store/workspaces.go", "makeWorkspaceTx", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
 	{"internal/store/settingsrows.go", "DB.PatchSettingsSafety", "needs a clock on store.DB (a field in store.go, held by #5442): moves with the store.go task"},
+	{"internal/store/lockconn.go", "repoLocks.open", "how long to wait before a refused database connection is tried again: a real wait, tested in synctest"},
 	{"internal/store/store.go", "ApprovalRows.Add", "to move onto the server's clock (follow-up task, no issue yet)"},
 	{"internal/store/store.go", "ApprovalRows.For", "to move onto the server's clock (follow-up task, no issue yet)"},
 	{"internal/store/store.go", "DB.migrateFrom", "how long the wait for the migration lock took, for the log"},

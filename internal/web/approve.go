@@ -114,7 +114,7 @@ func (s *Server) approveWith(ctx context.Context, repo string, pr int, agent, he
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	owner, name, _ := strings.Cut(repo, "/")
-	p, err := s.GitHub.GetPull(ctx, owner, name, pr)
+	p, err := pullReads(s, repo).GetPull(ctx, owner, name, pr)
 	if err != nil {
 		return approvals.Approval{}, rulesPart{}, err
 	}
@@ -223,7 +223,7 @@ func approveFail(repo string, err error) (string, int) {
 	case errors.As(err, &ge) && ge.Status == http.StatusNotFound:
 		return mergeFailIn(repo, err), http.StatusNotFound
 	}
-	return "Couldn't read the pull request from GitHub just now. Try again in a minute.", http.StatusBadGateway
+	return hostWords(repo, "Couldn't read the pull request from GitHub just now. Try again in a minute."), http.StatusBadGateway
 }
 
 // apiApprove is POST /api/v1/approve {repo, pr, agent, head, principles}.

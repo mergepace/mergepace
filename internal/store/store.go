@@ -180,9 +180,13 @@ func maxConns(v string) int32 {
 }
 
 // Close waits for a background clean-up still running (none starts
-// after), then closes the connection pool.
+// after), then closes the lock connection (as soon as its last lock is let
+// go) and the connection pool.
 func (db *DB) Close() {
 	db.holdsClean.close()
+	if l := db.repoLocks.Load(); l != nil {
+		l.stop()
+	}
 	db.pool.Close()
 }
 

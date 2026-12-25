@@ -343,7 +343,7 @@ func (s *Server) watchdogFacts(ctx context.Context, repo string, f dispatch.Repo
 		}
 		if since, empty := watchdog.EmptySince(wf.Starts); empty {
 			why := emptyRunWhy(ctx, s.Usage, repo, since, now)
-			wf.EmptyWhy, wf.EmptyNoPlace = emptyWhyWords(why), why == route.PaceReached
+			wf.EmptyWhy, wf.EmptyNoPlace = emptyWhyWords(why), route.NoPlace(why)
 		}
 	}
 	s.watchdogMem.mu.Lock()

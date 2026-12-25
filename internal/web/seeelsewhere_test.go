@@ -9,11 +9,14 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostsource"
+	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -138,6 +141,91 @@ func TestWhoMayChangeARepositoryElsewhere(t *testing.T) {
 	}
 	if got, err := app.permission(ctx, "ana", 7, "forge.example:acme/away", true); err == nil || got != "" {
 		t.Errorf("no answer: %q, %v", got, err)
+	}
+	if n := hits.Load(); n != 0 {
+		t.Errorf("the main host was asked %d times", n)
+	}
+}
+
+var _ github.HostRepo = (*hostsource.Repo)(nil)
+
+// changeRepo is a reader on another host with one open change, #5, whose tests
+// pass. Ana is user 7 on the main host, and can write to it.
+type changeRepo struct{ roleRepo }
+
+func (changeRepo) About(context.Context) (codehost.Repo, error) {
+	return codehost.Repo{DefaultBranch: "main"}, nil
+}
+
+func (changeRepo) Change(context.Context, int) (codehost.ChangeDetail, error) {
+	return codehost.ChangeDetail{Change: codehost.Change{Number: 5, HeadSHA: "abc123", Head: "feat", Base: "main", State: codehost.ChangeOpen, AuthorLogin: "octo"}}, nil
+}
+
+func (changeRepo) Patches(context.Context, int) (codehost.Patches, error) {
+	return codehost.Patches{Complete: true, Files: []codehost.FilePatch{{Path: "main.go", Additions: 1}}}, nil
+}
+
+func (changeRepo) Runs(context.Context, int, string) ([]codehost.Run, error) {
+	return []codehost.Run{{Status: codehost.RunFinished, Result: codehost.RunPassed}}, nil
+}
+
+func (changeRepo) BaseChanges(context.Context, int) ([]time.Time, error) { return nil, nil }
+func (changeRepo) AheadOf(context.Context, string, string) (codehost.Ahead, error) {
+	return codehost.Ahead{Complete: true}, nil
+}
+func (changeRepo) Reviews(context.Context, int) ([]codehost.Review, error) { return nil, nil }
+func (changeRepo) Notes(context.Context, int) ([]codehost.Note, error)     { return nil, nil }
+
+// RoleOf: everybody's login can write there, so one of the main host that is
+// asked about there is seen.
+func (changeRepo) RoleOf(context.Context, string) (codehost.Role, error) {
+	return codehost.RoleMember, nil
+}
+func (changeRepo) Writers(context.Context) ([]string, error) { return []string{"octo"}, nil }
+
+// Whether a change on another host may merge is decided from that host alone. A
+// reviewer is asked about by their account on the main host, not by a login that
+// someone else can have there.
+func TestAMergeDecisionElsewhere(t *testing.T) {
+	t.Parallel()
+	app, hits := appCountingHost(t)
+	const repo = "forge.example:acme/web"
+	store, _ := lease.Open("")
+	app.Router = &route.Router{Src: app.GitHub, Leases: store, Config: app.Config, Now: time.Now}
+	app.AgentClaimed = func(context.Context, string, string) (bool, error) { return false, nil }
+	app.KeyClaimed = app.AgentClaimed
+	app.Router.SourceOf = func(name string) route.Source {
+		if name == repo {
+			return changeRepo{roleRepo{user: 7, role: codehost.RoleMember}}
+		}
+		return nil
+	}
+	ctx := context.Background()
+	approve := func(login string, id int64) {
+		t.Helper()
+		if _, _, err := app.Approvals.Record(ctx, approvals.Approval{Repo: repo, PR: 5, SHA: "abc123", Agent: login + "/reviewer", MakerID: id, Base: "main", At: app.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	decide := func(want bool) {
+		t.Helper()
+		app.forgetPR(repo, 5)
+		app.forgetMerge(repo)
+		if ans, err := app.decideMerge(ctx, repo, 5); err != nil || ans.Allowed != want || ans.CI != github.ChecksPassing || ans.Head != "abc123" {
+			t.Errorf("allowed %v, CI %s, head %s, %v; want %v (%s)", ans.Allowed, ans.CI, ans.Head, err, want, ans.Why)
+		}
+	}
+	decide(false)
+	approve("ben", 8) // no access there, though his login has
+	decide(false)
+	approve("ana", 7)
+	decide(true)
+	if _, posted := app.postCheck(ctx, repo, 5, 0, true); posted != checkNotTried {
+		t.Errorf("its check was posted (%v)", posted)
+	}
+	b, err := app.prBuildersOf(ctx, repo, builtFrom{})
+	if err != nil || !b.unknown {
+		t.Errorf("who built it is known (%v), %v", b, err)
 	}
 	if n := hits.Load(); n != 0 {
 		t.Errorf("the main host was asked %d times", n)
