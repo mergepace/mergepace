@@ -130,7 +130,7 @@ func TestSheetTestLineAndRows(t *testing.T) {
 // the first card.
 func TestAddMethodsPick(t *testing.T) {
 	t.Parallel()
-	a := &addAgentsData{Routine: &routineForm{ID: "routine", Title: "R"}, Forms: []*routineForm{{ID: "launcher-hook", Title: "Webhook"}}}
+	a := &addAgentsData{Open: true, Routine: &routineForm{ID: "routine", Title: "R"}, Forms: []*routineForm{{ID: "launcher-hook", Title: "Webhook"}}}
 	d := &pageData{ConnectorURL: "https://x/mcp", TokensOn: true}
 	for how, want := range map[string]string{"": "routine", "launcher-hook": "launcher-hook", "connector": "connector", "ci": "ci", "nope": "routine"} {
 		ms, got := addMethods(d, a, url.Values{"how": {how}})
@@ -152,6 +152,36 @@ func TestAddMethodsPick(t *testing.T) {
 	}
 	if ms, _ := addMethods(d, &addAgentsData{}, nil); ms != nil {
 		t.Error("no routine, yet there are cards")
+	}
+}
+
+// A card shows as picked only while its steps show: a marked card whose
+// steps are hidden can't be pressed to open them (#1082).
+func TestAddMethodsMarkedOnlyWithSteps(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c, _, _ := routineSite(t)
+	settleBackground(t, app)
+	seen := &agents.Memory{}
+	if _, err := seen.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	app.SeenAgents = &agents.Book{Store: seen}
+	marked := regexp.MustCompile(`name="how" value="([^"]*)" checked`)
+	for query, want := range map[string]string{"": "", "?add=1": "routine", "?how=routine": "routine"} {
+		_, page := get(t, c, srv.URL+"/r/acme/app/team"+query)
+		if !strings.Contains(page, `name="how" value="routine"`) {
+			t.Fatalf("%q: no cards", query)
+		}
+		got := ""
+		if m := marked.FindStringSubmatch(page); m != nil {
+			got = m[1]
+		}
+		if got != want {
+			t.Errorf("%q marks %q, want %q", query, got, want)
+		}
+		if steps := strings.Contains(page, `id="add-steps"`); steps != (want != "") {
+			t.Errorf("%q: steps show %v with %q marked", query, steps, got)
+		}
 	}
 }
 
