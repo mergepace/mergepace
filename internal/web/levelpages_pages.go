@@ -486,7 +486,7 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		if start {
-			ctx, cancel := context.WithTimeout(context.WithValue(context.WithoutCancel(r.Context()), soonKey{}, true), soonBuildFor)
+			ctx, cancel := context.WithTimeout(onePageChains(context.WithValue(context.WithoutCancel(r.Context()), soonKey{}, true)), soonBuildFor)
 			br := r.WithContext(ctx)
 			s.goBackground("page", func() {
 				defer cancel()

@@ -97,16 +97,19 @@ func (s *Server) rulesSnapFor(r *http.Request, repo string) *rulesSnapView {
 	if !has || res.unreadable {
 		return &rulesSnapView{}
 	}
-	if !res.saved {
-		// This copy's own build: the page builds as always (it is quick,
-		// its reads are kept). Only data a copy found saved answers at
-		// once: a new copy, a deploy, a restart.
+	if !res.saved && res.age < time.Minute {
+		// This copy's own build from moments ago: the page builds as always
+		// (it is quick, its reads are kept). Data a copy found saved (a new
+		// copy, a deploy, a restart) answers at once, and so does its own
+		// after a pause: its reads are due again, so a build isn't quick.
 		return &rulesSnapView{}
 	}
-	v := &rulesSnapView{rulesPageFacts: res.d, Has: true, Updating: res.updating}
+	// This copy's own always asks for the build that would have been waited
+	// for, so what is shown is never the last word.
+	v := &rulesSnapView{rulesPageFacts: res.d, Has: true, Updating: res.updating || !res.saved}
 	if res.age >= time.Minute {
 		v.Updated = "Updated " + agoText(res.age)
-		if res.updating {
+		if v.Updating {
 			v.Updated += " · updating"
 		}
 	}

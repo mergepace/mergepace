@@ -268,6 +268,13 @@ type keptChains struct {
 }
 
 func (k keptChains) ReadChain(ctx context.Context, repo store.Repository) (store.StoredChain, error) {
+	if v, ok := ctx.Value(pageChainsKey{}).(*pageChains); ok {
+		return v.read(ctx, repo, k.readChain)
+	}
+	return k.readChain(ctx, repo)
+}
+
+func (k keptChains) readChain(ctx context.Context, repo store.Repository) (store.StoredChain, error) {
 	c, err := k.LevelsStore.ReadChain(ctx, repo)
 	if err != nil {
 		return store.StoredChain{}, err
@@ -276,6 +283,57 @@ func (k keptChains) ReadChain(ctx context.Context, repo store.Repository) (store
 		return store.StoredChain{}, err
 	}
 	return c, nil
+}
+
+// pageChains is what one page's build has read of its repositories'
+// settings at levels, so every part of the page uses one read: Rules has
+// about fifteen parts that each need them. An answer is used for
+// levelsCheckEvery, as long as settings kept in memory go unchecked
+// (levelsFresh); a failed read isn't kept.
+type pageChains struct {
+	mu sync.Mutex
+	m  map[store.Repository]pageChain
+}
+
+type pageChain struct {
+	c  store.StoredChain
+	at time.Time
+}
+
+type pageChainsKey struct{}
+
+// onePageChains is ctx for building one page: its settings are read once.
+// Never for a request that changes something.
+func onePageChains(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pageChainsKey{}, &pageChains{m: map[store.Repository]pageChain{}})
+}
+
+func (p *pageChains) read(ctx context.Context, repo store.Repository, read func(context.Context, store.Repository) (store.StoredChain, error)) (store.StoredChain, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock() // parts that ask together wait for the one read
+	if k, ok := p.m[repo]; ok && time.Since(k.at) < levelsCheckEvery {
+		return copyChain(k.c), nil
+	}
+	at := time.Now()
+	c, err := read(ctx, repo)
+	if err != nil {
+		return store.StoredChain{}, err
+	}
+	p.m[repo] = pageChain{c: copyChain(c), at: at}
+	return c, nil
+}
+
+// copyChain is c with levels of its own: a caller may name a level or set
+// a value in the chain it read.
+func copyChain(c store.StoredChain) store.StoredChain {
+	for _, l := range []**store.StoredLevel{&c.Org, &c.Project, &c.Repo} {
+		if *l != nil {
+			own := **l
+			own.Level.Settings = maps.Clone(own.Level.Settings)
+			*l = &own
+		}
+	}
+	return c
 }
 
 // keptError is why a given-up saved row (store.StoredChain.Kept) can't be
@@ -666,6 +724,11 @@ func (s *Server) levelsRepo(ctx context.Context, repo string, rid repoIDRead) (s
 	s.levels.mu.Unlock()
 	match := ok && (!rid.byID || o.repo.RepoID == rid.id)
 	if match && now.Sub(o.at) < levelsOwnerFor {
+		return o.repo, nil
+	}
+	if match && ctx.Value(pageChainsKey{}) != nil {
+		// A page being built (onePageChains) uses the owner kept, as below.
+		s.refreshOwner(repo, rid)
 		return o.repo, nil
 	}
 	if keptIDs(ctx) {
