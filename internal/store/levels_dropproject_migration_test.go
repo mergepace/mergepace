@@ -30,34 +30,30 @@ func TestDropProjectMigrationRunsTwice(t *testing.T) {
 
 // With a project value left unmoved, migration 0218 refuses: its error
 // names each table with how many rows, and nothing changes (the rows stay,
-// no check is added).
+// the leftover usage buckets too, no check is added). Usage buckets left at
+// a project are counted by no budget, so they are never a reason to refuse.
 func TestDropProjectMigrationRefusesLeftovers(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
 	mustAllowProjectRows(t, db)
 	const p = "0190d1a2-0000-7000-8000-000000000001"
-	for _, q := range []string{
-		`INSERT INTO level_settings (level_kind, level_key, setting, value, version) VALUES ('project', '` + p + `', 'label', '"mobile"', 1)`,
-		`INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', '` + p + `', '', now(), 7)`,
-		`INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', '` + p + `', 'strong', now(), 3)`,
-	} {
-		if _, err := db.pool.Exec(ctx, q); err != nil {
-			t.Fatalf("%s: %v", q, err)
-		}
+	insertProjectBuckets(t, db, p)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO level_settings (level_kind, level_key, setting, value, version) VALUES ('project', '`+p+`', 'label', '"mobile"', 1)`); err != nil {
+		t.Fatal(err)
 	}
 	_, err := db.pool.Exec(ctx, dropProjectSQL(t))
 	if err == nil {
 		t.Fatal("migration 0218 ran with project values left")
 	}
-	for _, want := range []string{"1 in level_settings", "2 in usage_buckets", "Nothing was changed."} {
+	for _, want := range []string{"1 in level_settings", "Nothing was changed."} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the refusal %q doesn't say %q", err, want)
 		}
 	}
-	for _, other := range []string{"launchers", "connections", "grants", "invites", "level_pause_periods", "level_rechecks"} {
+	for _, other := range []string{"usage_buckets", "launchers", "connections", "grants", "invites", "level_pause_periods", "level_rechecks"} {
 		if strings.Contains(err.Error(), " in "+other) {
-			t.Errorf("the refusal %q names %s, which holds no project row", err, other)
+			t.Errorf("the refusal %q names %s, which holds no unmoved project value", err, other)
 		}
 	}
 	if n := countRows(t, db, `SELECT count(*) FROM level_settings WHERE level_kind = 'project'`); n != 1 {
@@ -69,11 +65,54 @@ func TestDropProjectMigrationRefusesLeftovers(t *testing.T) {
 	if n := countRows(t, db, dropProjectChecks); n != 0 {
 		t.Errorf("%d of its checks added by the refusal, want none", n)
 	}
-	// Once they are moved, it runs.
-	if _, err := db.pool.Exec(ctx, `DELETE FROM level_settings WHERE level_kind = 'project'; DELETE FROM usage_buckets WHERE level_kind = 'project'`); err != nil {
+	// Once the value is moved, it runs.
+	if _, err := db.pool.Exec(ctx, `DELETE FROM level_settings WHERE level_kind = 'project'`); err != nil {
 		t.Fatal(err)
 	}
 	runDropProject(t, db)
+	if n := countRows(t, db, `SELECT count(*) FROM usage_buckets WHERE level_kind = 'project'`); n != 0 {
+		t.Errorf("%d project buckets after the run, want none", n)
+	}
+}
+
+// Usage buckets left at a project (its budget removed, or the project
+// deleted, before 0212 moved the budgets) don't stop migration 0218: it
+// deletes them and goes on, and keeps every other bucket.
+func TestDropProjectMigrationDeletesLeftoverBuckets(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	mustAllowProjectRows(t, db)
+	insertProjectBuckets(t, db, "0190d1a2-0000-7000-8000-000000000003")
+	if _, err := db.pool.Exec(ctx, `INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('repo', 'github.com:300', '', now(), 5)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, dropProjectSQL(t)); err != nil {
+		t.Fatalf("migration 0218 refused on leftover project buckets: %v", err)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM usage_buckets WHERE level_kind = 'project'`); n != 0 {
+		t.Errorf("%d project buckets after the run, want none", n)
+	}
+	if n := countRows(t, db, `SELECT count(*) FROM usage_buckets WHERE level_kind = 'repo' AND level_key = 'github.com:300'`); n != 1 {
+		t.Errorf("%d repository buckets after the run, want 1 kept", n)
+	}
+	if n := countRows(t, db, dropProjectChecks); n != 4 {
+		t.Errorf("%d of its checks in place, want 4", n)
+	}
+}
+
+// insertProjectBuckets saves two usage buckets at project p, as a project
+// whose budget no longer counts them leaves behind.
+func insertProjectBuckets(t *testing.T, db *DB, p string) {
+	t.Helper()
+	for _, q := range []string{
+		`INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', '` + p + `', '', now(), 7)`,
+		`INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', '` + p + `', 'strong', now(), 3)`,
+	} {
+		if _, err := db.pool.Exec(context.Background(), q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
 }
 
 // After migration 0218 no project value can be written again: a value, a
