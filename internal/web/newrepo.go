@@ -106,9 +106,15 @@ func carryOverAllowed(ctx context.Context, s *Server, repo string) bool {
 	if err != nil {
 		return false
 	}
-	if chain.Repo == nil {
-		chain.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(r.Host, r.RepoID), Name: r.Name}}}
-	}
+	ensureRepoLevel(&chain.Repo, r)
 	server, _ := s.serverLevel()
 	return heldAllowed(chain, server, []store.Change{{Setting: levels.ApprovalCarriesOver, Op: store.SetValue, Value: true}}) == nil
+}
+
+// ensureRepoLevel gives a chain an empty repository level for r when none is
+// saved yet, so a check or a save can treat it like any other level.
+func ensureRepoLevel(level **store.StoredLevel, r store.Repository) {
+	if *level == nil {
+		*level = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(r.Host, r.RepoID), Name: r.Name}}}
+	}
 }

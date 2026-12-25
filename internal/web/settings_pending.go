@@ -438,9 +438,7 @@ func (s *Server) heldFrom(ctx context.Context, repo string, row settings.Setting
 	if err != nil {
 		return heldUnreadable
 	}
-	if chain.Repo == nil {
-		chain.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(r.Host, r.RepoID), Name: r.Name}}}
-	}
+	ensureRepoLevel(&chain.Repo, r)
 	own := chain.Repo.Level.Settings
 	if slices.Contains(names, levels.Agents) {
 		// Mergepace's own Small preset for a new repository sets Agent

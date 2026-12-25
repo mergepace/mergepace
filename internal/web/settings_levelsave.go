@@ -266,9 +266,7 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		s.Log.Warn("levels: couldn't read the repository's settings, so a save waits", "repo", repo, "err", err)
 		return none, none, heldUnreadable
 	}
-	if chain.Repo == nil {
-		chain.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(r.Host, r.RepoID), Name: r.Name}}}
-	}
+	ensureRepoLevel(&chain.Repo, r)
 	ref, lvl := chain.Repo.Level.Ref, chain.Repo.Level
 	base := s.Settings.Base
 	// shown is the row as the save starts from it: with the settings

@@ -380,9 +380,7 @@ func keepGivenUp(c *store.StoredChain, repo store.Repository, base config.Config
 	if k == nil {
 		return nil
 	}
-	if c.Repo == nil {
-		c.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(repo.Host, repo.RepoID), Name: repo.Name}}}
-	}
+	ensureRepoLevel(&c.Repo, repo)
 	switch {
 	case k.Unreadable:
 		return &levelsUnusableError{err: errKeptUnreadable}
@@ -641,9 +639,7 @@ func (s *Server) copyLater(ctx context.Context, db LevelsStore, repo string, rid
 	if s.Settings == nil || chain.Kept != nil {
 		return false
 	}
-	if chain.Repo == nil {
-		chain.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(r.Host, r.RepoID), Name: r.Name}}}
-	}
+	ensureRepoLevel(&chain.Repo, r)
 	st, own, err := s.settingsAt(repo, rid)
 	if err != nil || !own {
 		return false
