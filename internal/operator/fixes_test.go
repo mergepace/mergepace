@@ -2,6 +2,7 @@ package operator
 
 import (
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/recovery"
 )
@@ -100,5 +101,66 @@ func TestFixBy(t *testing.T) {
 	}
 	if !MayRunAsked(applied, recovery.ModeOff) || MayRunAsked(press, recovery.ModeTell) || !MayRunAsked(press, recovery.ModeFix) {
 		t.Fatal("MayRunAsked")
+	}
+}
+
+// A suggestion waits for the workspace's admins for 3 days; one with no
+// time saved, or not suggested, never shows (#828).
+func TestSuggestionOpen(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		state    FixState
+		at, now  time.Time
+		want     bool
+		describe string
+	}{
+		{FixSuggested, at, at.Add(time.Hour), true, "an hour old"},
+		{FixSuggested, at, at.Add(SuggestFor - time.Second), true, "just under 3 days"},
+		{FixSuggested, at, at.Add(SuggestFor), false, "3 days old"},
+		{FixSuggested, time.Time{}, at, false, "no time saved"},
+		{FixOffered, at, at, false, "only offered"},
+		{FixAsked, at, at, false, "applied already"},
+		{FixRefused, at, at, false, "ended"},
+	} {
+		if got := SuggestionOpen(tc.state, tc.at, tc.now); got != tc.want {
+			t.Errorf("%s: SuggestionOpen = %v, want %v", tc.describe, got, tc.want)
+		}
+	}
+}
+
+// A fix joins a stuck thing's item when its target or what it is for is
+// one of that thing's refs (#828).
+func TestSameThing(t *testing.T) {
+	t.Parallel()
+	refs := []string{"", "#12", " task-x "}
+	for _, tc := range []struct {
+		target, forRef string
+		want           bool
+	}{
+		{"#12", "#12", true},
+		{"connection 1", "#12", true},
+		{"TASK-X", "", true},
+		{"#13", "#14", false},
+		{"", "", false},
+	} {
+		if got := SameThing(tc.target, tc.forRef, refs); got != tc.want {
+			t.Errorf("SameThing(%q, %q) = %v, want %v", tc.target, tc.forRef, got, tc.want)
+		}
+	}
+}
+
+// Every safe action has a button's words, and nothing else has (#828).
+func TestLabelOnlySafeActions(t *testing.T) {
+	t.Parallel()
+	for _, a := range recovery.SafeList {
+		if a != recovery.AskPerson && Label(a) == "" {
+			t.Errorf("safe action %s has no button", a)
+		}
+	}
+	for _, a := range []recovery.Action{recovery.AskPerson, "merge_now", ""} {
+		if Label(a) != "" {
+			t.Errorf("Label(%q) = %q, want none", a, Label(a))
+		}
 	}
 }
