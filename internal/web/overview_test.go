@@ -16,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -856,5 +857,31 @@ func TestOverviewPullKnowsItsTasks(t *testing.T) {
 	d := liveData{Repo: "acme/app", Over: o, Working: []working{{Lease: lease.Lease{Agent: "octo/a", Task: "#30"}}}}
 	if rows := d.line(overviewNow, time.UTC).Rows; len(rows) != 1 {
 		t.Errorf("one change has %d rows: %+v", len(rows), rows)
+	}
+}
+
+// A fix that no builder will make says who acts next, from the same hold as
+// Needs you; with no such hold, or in another phase, the card keeps its
+// sentence (#6).
+func TestNoBuilderNext(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	holds := []dispatch.HeldReason{
+		{Code: dispatch.HeldPersonPushes, PR: 7, Why: "person pushes"},
+		{Code: dispatch.HeldFilesHeld, PR: 8, Why: "files held"},
+	}
+	for _, phase := range []string{stats.PhaseChangesAsked, stats.PhaseTestsFailed, stateConflict} {
+		if got := noBuilderNext(phase, holds, 7, now); got == "" || strings.Contains(got, "next run") {
+			t.Errorf("%s: %q", phase, got)
+		}
+		if got := noBuilderNext(phase, holds, 8, now); got != "" {
+			t.Errorf("%s: a builder is on its way for #8, got %q", phase, got)
+		}
+		if got := noBuilderNext(phase, holds, 9, now); got != "" {
+			t.Errorf("%s: no hold for #9, got %q", phase, got)
+		}
+	}
+	if got := noBuilderNext(stats.PhaseReady, holds, 7, now); got != "" {
+		t.Errorf("ready: %q", got)
 	}
 }

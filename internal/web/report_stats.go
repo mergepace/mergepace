@@ -63,7 +63,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.Applied = reportAppliedOf(repo, days, shown.window, mayUndo)
 	v.inWindow = shown.inWindow
 	v.suggestions(s, repo, a)
-	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
+	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to), flowNowFor(ctx, s.Router, repo, now, s.usageNow))
 	v.Flow = flowStripFrom(flow)
 	endedFlow, endedN := endedFlowOf(rows.pulls, from, to)
 	v.timeStack, v.timeLine = timeStackOf(endedFlow, endedN)
