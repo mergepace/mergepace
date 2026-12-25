@@ -263,7 +263,7 @@ func TestLevelsAPIWhoMayChange(t *testing.T) {
 	problemOK(t, "token, organization", code, out, hd, http.StatusForbidden, levelKeyOrgText)
 	// A level the person can't see is missing.
 	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=other", "", signedIn)
-	problemOK(t, "another organization", code, out, hd, http.StatusNotFound, "Mergepace can't find the organization other among the repositories you can open. Check the name.")
+	problemOK(t, "another organization", code, out, hd, http.StatusNotFound, "Mergepace can't find the workspace other among the repositories you can open. Check the name.")
 }
 
 // Merge rules at a level carry neither trusted reviewer accounts nor the
