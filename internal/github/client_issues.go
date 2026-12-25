@@ -253,7 +253,9 @@ const maxCloses = 50
 // ClosedBy is the issue numbers a pull request description says it closes
 // ("Fixes #12"), in order, without repeats. A closing word right after a
 // "not" ("does not fix #12", "cannot fix #12") or a "n't" ("doesn't fix #12",
-// "won't close #12") doesn't count.
+// "won't close #12") doesn't count, and neither does one quoted or in code
+// marks (quotedSpans): a description that quotes "Fixes #12" closes
+// nothing (#1210).
 func ClosedBy(body string) []int {
 	return issueRefs(closingRef, body)
 }
@@ -277,8 +279,9 @@ func PartOf(body string) []int {
 func issueRefs(re *regexp.Regexp, body string) []int {
 	var out []int
 	seen := map[int]bool{}
+	var q quotedSpans
 	for _, m := range re.FindAllStringSubmatchIndex(body, maxCloses) {
-		if negated(body, m[0]) {
+		if negated(body, m[0]) || q.in(body, m[0]) {
 			continue
 		}
 		n, err := strconv.Atoi(body[m[2]:m[3]])
@@ -300,14 +303,15 @@ var fixingTask = regexp.MustCompile(`(?i)\b(?:close[sd]?|fix(?:e[sd])?|resolve[s
 // fixes ("Fixes mergepace:fix-main"), in lower case and order, without
 // repeats. The ref must end there ("mergepace:fix-main2" or
 // "mergepace:fix-main-x" is another ref), and, as for ClosedBy, a closing
-// word right after "not" or "n't" doesn't count.
+// word right after "not" or "n't", or quoted, doesn't count.
 func FixedTasks(body string) []string {
 	var out []string
+	var q quotedSpans
 	for _, m := range fixingTask.FindAllStringSubmatchIndex(body, maxCloses) {
 		if end := m[3]; end < len(body) && (isWordChar(body[end]) || body[end] == '-') {
 			continue // a longer ref than the pattern takes
 		}
-		if negated(body, m[0]) {
+		if negated(body, m[0]) || q.in(body, m[0]) {
 			continue
 		}
 		ref := strings.ToLower(body[m[2]:m[3]])
@@ -341,6 +345,120 @@ func negated(body string, at int) bool {
 		return start == 0 || !isWordChar(body[start-1])
 	}
 	return false
+}
+
+// quotedSpans is where a description quotes text (#1210), worked out from
+// the body once, at the first match asked about: fenced code blocks (``` or
+// ~~~), lines starting with ">", and, within one line, code marks (`...`,
+// any number of backticks) and double quotes ("..." or “...”). A quote
+// mark that isn't closed quotes nothing, except a code fence, which runs to
+// the end as Markdown has it.
+type quotedSpans struct {
+	done  bool
+	spans [][2]int // [start, end) in body, in order
+}
+
+// in reports whether the byte at of body is inside a quote.
+func (q *quotedSpans) in(body string, at int) bool {
+	if !q.done {
+		q.spans, q.done = quoted(body), true
+	}
+	for _, s := range q.spans {
+		if at < s[0] {
+			return false
+		}
+		if at < s[1] {
+			return true
+		}
+	}
+	return false
+}
+
+// quoted lists the spans of body that quotedSpans describes.
+func quoted(body string) [][2]int {
+	var out [][2]int
+	fence, fenceAt := "", 0
+	for start := 0; start <= len(body); {
+		end := strings.IndexByte(body[start:], '\n')
+		if end < 0 {
+			end = len(body)
+		} else {
+			end += start
+		}
+		line := body[start:end]
+		trim := strings.TrimLeft(line, " ")
+		indent := len(line) - len(trim)
+		switch {
+		case fence != "":
+			if indent <= 3 && strings.HasPrefix(trim, fence) && strings.Trim(trim, fence[:1]+" \t\r") == "" {
+				out, fence = append(out, [2]int{fenceAt, end}), ""
+			}
+		case indent <= 3 && (strings.HasPrefix(trim, "```") || strings.HasPrefix(trim, "~~~")):
+			c := trim[:1]
+			fence, fenceAt = trim[:len(trim)-len(strings.TrimLeft(trim, c))], start
+		case strings.HasPrefix(strings.TrimLeft(line, " \t"), ">"):
+			out = append(out, [2]int{start, end})
+		default:
+			out = append(out, quotedInLine(line, start)...)
+		}
+		start = end + 1
+	}
+	if fence != "" {
+		out = append(out, [2]int{fenceAt, len(body)})
+	}
+	return out
+}
+
+// quotedInLine lists the code marks and double quotes of line, which starts
+// at off in the body.
+func quotedInLine(line string, off int) [][2]int {
+	var out [][2]int
+	for i := 0; i < len(line); {
+		switch {
+		case line[i] == '`':
+			n := len(line[i:]) - len(strings.TrimLeft(line[i:], "`"))
+			if j := closingTicks(line, i+n, n); j >= 0 {
+				out = append(out, [2]int{off + i, off + j + n})
+				i = j + n
+				continue
+			}
+			i += n
+		case line[i] == '"':
+			if j := strings.IndexByte(line[i+1:], '"'); j >= 0 {
+				out = append(out, [2]int{off + i, off + i + 1 + j + 1})
+				i += j + 2
+				continue
+			}
+			i++
+		case strings.HasPrefix(line[i:], "\u201c"):
+			if j := strings.Index(line[i:], "\u201d"); j >= 0 {
+				out = append(out, [2]int{off + i, off + i + j + len("\u201d")})
+				i += j + len("\u201d")
+				continue
+			}
+			i += len("\u201c")
+		default:
+			i++
+		}
+	}
+	return out
+}
+
+// closingTicks is where in line, from from on, a run of exactly n
+// backticks starts, or -1.
+func closingTicks(line string, from, n int) int {
+	for i := from; i < len(line); {
+		if line[i] != '`' {
+			i++
+			continue
+		}
+		run := len(line[i:]) - len(strings.TrimLeft(line[i:], "`"))
+		if run == n {
+			return i
+		}
+		i += run
+	}
+	return -1
 }
 
 // isWordChar reports whether c is an ASCII letter, digit or underscore.

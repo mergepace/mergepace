@@ -647,6 +647,10 @@ func useDatabase(app *web.Server, keeper *persister) {
 		// so a new server copy or a restart doesn't read each of them
 		// again (#3696).
 		app.Router.Closed = closedIssuesDB{keeper.conn.Load}
+		// When each issue was reopened is kept in the database, so no
+		// server copy, nor a restart, calls a task done by a merge from
+		// before the reopen (#1210).
+		app.Router.Reopened = reopenedIssuesDB{keeper.conn.Load}
 		// Each repository's snapshot parts are kept in the database, so
 		// a new server copy or a restart doesn't read the young ones from
 		// the git host again (#3698).

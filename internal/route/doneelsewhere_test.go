@@ -2,7 +2,9 @@ package route
 
 import (
 	"context"
+	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,5 +161,176 @@ func TestIssuesDoneElsewhereIsBoundedOldestFirst(t *testing.T) {
 	got := r.issuesDoneElsewhere("a/b", tasks, merged)
 	if len(got) != MaxDoneElsewhere || got[0].Issue != MaxDoneElsewhere+5 {
 		t.Fatalf("got %d items, first %+v; want %d, oldest merge first", len(got), got[0], MaxDoneElsewhere)
+	}
+}
+
+// reopenedMem is a ReopenedStore in memory, shared by router copies as the
+// database would be; with down set every call fails.
+type reopenedMem struct {
+	mu   sync.Mutex
+	at   map[string]map[int]time.Time
+	down bool
+}
+
+func (m *reopenedMem) SaveReopenedIssue(_ context.Context, repo string, n int, at time.Time, _ time.Duration, _ int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.down {
+		return errors.New("database down")
+	}
+	key := strings.ToLower(repo)
+	if m.at == nil {
+		m.at = map[string]map[int]time.Time{}
+	}
+	if m.at[key] == nil {
+		m.at[key] = map[int]time.Time{}
+	}
+	if at.After(m.at[key][n]) {
+		m.at[key][n] = at
+	}
+	return nil
+}
+
+func (m *reopenedMem) ReopenedIssues(_ context.Context, repo string, since time.Time, _ int) (map[int]time.Time, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.down {
+		return nil, errors.New("database down")
+	}
+	out := map[int]time.Time{}
+	for n, at := range m.at[strings.ToLower(repo)] {
+		if at.After(since) {
+			out[n] = at
+		}
+	}
+	return out, nil
+}
+
+// reopenedFake is doneElsewhereFake (#20 says "Fixes #155", and #30, merged
+// an hour ago, closes #155) with #155 a ready task.
+func reopenedFake() *fake {
+	f := doneElsewhereFake(github.PullRequest{Closes: []int{155}}, mergedBy(30, "main", 155))
+	f.issues = []github.Issue{{Number: 155, Title: "Fix the thing", Body: "Paths: cmd/main.go"}}
+	return f
+}
+
+// doneElsewhereSeen is whether r calls #20 and #155 done by #30: the
+// status (#20 holds no files) and the queue (#155 done elsewhere).
+func doneElsewhereSeen(t *testing.T, r *Router) (prDone, taskDone bool) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := r.Status(ctx, "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prDone = len(st.DoneElsewhere) == 1
+	if held := len(st.InFlight) == 1; held == prDone {
+		t.Fatalf("done elsewhere %+v, in flight %+v: want #20 in exactly one", st.DoneElsewhere, st.InFlight)
+	}
+	q, err := r.Queue(ctx, "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return prDone, len(q.IssuesDoneElsewhere) == 1
+}
+
+// A task reopened after the merge that closed it is no longer done
+// elsewhere (#1210): its pull request holds its files again, and neither is
+// called done, on this server, after a restart and on a second copy (the
+// reopen is saved).
+func TestReopenedTaskHoldsItsPullRequestsFiles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	saved := &reopenedMem{}
+	r := newRouter(t, reopenedFake())
+	r.Reopened = saved
+	if pr, task := doneElsewhereSeen(t, r); !pr || !task {
+		t.Fatalf("before the reopen: pull request done %v, task done %v; want both", pr, task)
+	}
+	r.RestoreTask("acme/app", 155) // the "reopened" webhook
+	r.Invalidate("acme/app")
+	if pr, task := doneElsewhereSeen(t, r); pr || task {
+		t.Fatalf("after the reopen: pull request done %v, task done %v; want neither", pr, task)
+	}
+	res, err := r.Claim(ctx, "acme/app", "builder-1", "#900", []string{"cmd/main.go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Status == Assigned {
+		t.Fatalf("claimed #20's file after the reopen: %+v", res)
+	}
+	// A restart, or another copy, reads the saved reopen.
+	other := newRouter(t, reopenedFake())
+	other.Reopened = saved
+	if pr, task := doneElsewhereSeen(t, other); pr || task {
+		t.Fatalf("another copy: pull request done %v, task done %v; want neither", pr, task)
+	}
+	// Without the saved reopen, another copy can't know: as before.
+	if pr, _ := doneElsewhereSeen(t, newRouter(t, reopenedFake())); !pr {
+		t.Fatal("a copy with no store and no reopen should still call #20 done")
+	}
+}
+
+// A task really done elsewhere (put back before the merge, or never) still
+// reads as done; reopens that can't be read leave the pull request holding
+// its files (fail closed).
+func TestDoneElsewhereWithSavedReopens(t *testing.T) {
+	t.Parallel()
+	before := &reopenedMem{}
+	if err := before.SaveReopenedIssue(context.Background(), "acme/app", 155, now.Add(-2*time.Hour), mergedFor, maxDropped); err != nil {
+		t.Fatal(err)
+	}
+	r := newRouter(t, reopenedFake())
+	r.Reopened = before
+	if pr, task := doneElsewhereSeen(t, r); !pr || !task {
+		t.Fatalf("reopened before the merge: pull request done %v, task done %v; want both", pr, task)
+	}
+	down := newRouter(t, reopenedFake())
+	down.Reopened = &reopenedMem{down: true}
+	if pr, _ := doneElsewhereSeen(t, down); pr {
+		t.Fatal("reopens unreadable: #20 should hold its files")
+	}
+}
+
+func TestMarkDoneElsewhereReopenOrder(t *testing.T) {
+	t.Parallel()
+	at := now.Add(-time.Hour)
+	merged := []mergedCloses{{pr: 30, closes: []int{5}, at: at}, {pr: 31, closes: []int{6}}}
+	for name, c := range map[string]struct {
+		closes   []int
+		reopened map[int]time.Time
+		known    bool
+		by       int
+	}{
+		"not reopened":                  {[]int{5}, nil, true, 30},
+		"reopened before":               {[]int{5}, map[int]time.Time{5: at.Add(-time.Minute)}, true, 30},
+		"reopened after":                {[]int{5}, map[int]time.Time{5: at.Add(time.Minute)}, true, 0},
+		"reopened at the merge":         {[]int{5}, map[int]time.Time{5: at}, true, 0},
+		"merge time unknown":            {[]int{6}, map[int]time.Time{6: at}, true, 0},
+		"merge time unknown, no reopen": {[]int{6}, nil, true, 31},
+		"one of two reopened":           {[]int{5, 6}, map[int]time.Time{6: at}, true, 0},
+		"reopens unreadable":            {[]int{5}, nil, false, 0},
+	} {
+		in := []InFlight{{PR: 20, closes: c.closes}}
+		markDoneElsewhere(in, merged, c.reopened, c.known)
+		if in[0].doneBy != c.by {
+			t.Errorf("%s: done by %d, want %d", name, in[0].doneBy, c.by)
+		}
+	}
+}
+
+// A reopen read from the database never replaces a later one this copy
+// knows, and one past the day the merged list covers is left out.
+func TestNoteReopenedAtKeepsTheLatest(t *testing.T) {
+	t.Parallel()
+	r := &Router{}
+	r.noteReopenedAt("a/b", 1, now, now)
+	r.noteReopenedAt("a/b", 1, now.Add(-time.Minute), now)
+	if got := r.reopened["a/b"][1]; !got.Equal(now) {
+		t.Fatalf("an older reopen replaced the later one: %v", got)
+	}
+	r.noteReopenedAt("a/b", 2, now.Add(-mergedFor), now)
+	if _, ok := r.reopened["a/b"][2]; ok {
+		t.Fatal("kept a reopen older than the merged list")
 	}
 }

@@ -960,7 +960,8 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 			snap.merged = nil // merges into another branch don't count
 		}
 	}
-	markDoneElsewhere(snap.inFlight, snap.merged)
+	reopened, known := r.reopensFor(ctx, repo, snap.merged)
+	markDoneElsewhere(snap.inFlight, snap.merged, reopened, known)
 	if was != nil {
 		r.releaseClosedBranches(repo, was, open, func(pr int) bool {
 			if mergedNums[pr] {

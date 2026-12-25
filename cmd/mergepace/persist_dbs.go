@@ -588,6 +588,28 @@ func (d closedIssuesDB) ForgetClosedIssue(ctx context.Context, repo string, numb
 	return db.ForgetClosedIssue(ctx, repo, number)
 }
 
+// reopenedIssuesDB is route.ReopenedStore on the database the persister
+// holds now; without one each call is an error: the router then keeps
+// reopens in memory, and holds pull requests' files while it can't read
+// them.
+type reopenedIssuesDB struct{ conn func() *store.DB }
+
+func (d reopenedIssuesDB) SaveReopenedIssue(ctx context.Context, repo string, number int, at time.Time, keep time.Duration, most int) error {
+	db := d.conn()
+	if db == nil {
+		return errNoDB
+	}
+	return db.SaveReopenedIssue(ctx, repo, number, at, keep, most)
+}
+
+func (d reopenedIssuesDB) ReopenedIssues(ctx context.Context, repo string, since time.Time, most int) (map[int]time.Time, error) {
+	db := d.conn()
+	if db == nil {
+		return nil, errNoDB
+	}
+	return db.ReopenedIssues(ctx, repo, since, most)
+}
+
 // snapshotsDB is route.SnapshotStore on the database the persister holds
 // now; without one each call is an error, and the router reads the git
 // host as without the database.
