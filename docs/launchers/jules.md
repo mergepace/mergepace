@@ -9,12 +9,13 @@ free task for you, so you paste no key and no address.
 1. **Connect Jules to this repository.** In Jules, give its GitHub app access
    to mergepace/mergepace.
 
-2. **Let Mergepace hand it tasks.** When a task is free, Mergepace adds the
-   label `jules` to the issue and Jules starts. Mergepace counts Jules' pull
-   requests as agent work. If Mergepace can't manage labels yet, this button
-   takes you to Setup first.
-
-   Press **Save and test**, the last step of the sheet.
+2. **Let Mergepace hand it tasks.** Add the connection through the API
+   (`POST /api/v1/launchers` with `{"repo": "<owner>/<name>", "kind":
+   "issue_label", "url": "jules"}`; see [Start by a label](issue-label.md)).
+   Mergepace checks that it may manage labels first: if it can't yet, it
+   says to turn on Issues: write (Setup, Optional). Then, when a task is
+   free, Mergepace adds the label `jules` to the issue and Jules starts.
+   Mergepace counts Jules' pull requests as agent work.
 
 ## Tips
 
@@ -36,7 +37,8 @@ agent work.
 
 Adding the label needs the optional **Issues: write** permission for the
 Mergepace GitHub App (Setup, Optional). Without it, Mergepace can't add the
-label, and the Jules connection says so. Turn the permission on, then test
+label: adding the connection says so, and a connection whose permission was
+taken away later is marked broken. Turn the permission on, then add or test
 the connection again.
 
 Mergepace starts builders only: Jules never reviews or approves.

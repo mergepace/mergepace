@@ -243,12 +243,16 @@ type Settings struct {
 	// RerunFailedOnMain is ci.rerun_failed_on_main for this repository: nil
 	// keeps the server's (off unless its file says on), true or false
 	// replaces it (#29). Off is stricter.
-	RerunFailedOnMain *bool    `json:"rerun_failed_on_main,omitempty"`
-	TrainSize         int      `json:"train_size,omitempty"`
-	DocsPaths         []string `json:"docs_paths,omitempty"`
-	DocsWatch         []string `json:"docs_watch,omitempty"`
-	ReleaseNotes      string   `json:"release_notes,omitempty"`
-	ReleaseNotesPath  string   `json:"release_notes_path,omitempty"`
+	RerunFailedOnMain *bool `json:"rerun_failed_on_main,omitempty"`
+	// SkillsOnly is skills_only for this repository: nil keeps the server's
+	// (off unless its file says on), true turns it on. On is stricter, so
+	// false never turns off what the server's file turned on (#965).
+	SkillsOnly       *bool    `json:"skills_only,omitempty"`
+	TrainSize        int      `json:"train_size,omitempty"`
+	DocsPaths        []string `json:"docs_paths,omitempty"`
+	DocsWatch        []string `json:"docs_watch,omitempty"`
+	ReleaseNotes     string   `json:"release_notes,omitempty"`
+	ReleaseNotesPath string   `json:"release_notes_path,omitempty"`
 	// Planner and PlannerDaily are the planner setting and the most
 	// planner starts a day (config.Config of the same names; launch
 	// design, "The planner role"), put over the server's. Empty and 0 keep
@@ -517,6 +521,11 @@ func (st Settings) Apply(base config.Config) config.Config {
 	}
 	if st.FoldersFirst != nil {
 		c.Routing.FoldersFirst = st.FoldersFirst
+	}
+	if st.SkillsOnly != nil {
+		// On only gets stricter: the repository can turn it on, never off
+		// what the server's file turned on.
+		c.SkillsOnly = c.SkillsOnly || *st.SkillsOnly
 	}
 	// The server's lock: keeps ci.rerun_failed_on_main as it allows (#98),
 	// also where no levels are read; a lock that holds it off holds the
