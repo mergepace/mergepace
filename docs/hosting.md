@@ -1307,9 +1307,9 @@ never treats an unknown as "nothing waits" or "all clear".
   one copy (on Cloud Run, maximum instances 1).
 - **Background jobs that run on one copy at a time.** With the database,
   a second server copy (during a deploy, or one started by mistake) doesn't
-  double these up: each runs on whichever copy holds its lock in the
-  database, and moves to another copy within about a minute when that one
-  stops: the Setup checks of every repository (each result is saved, so
+  double these up. The database keeps when each is due and which copy runs
+  it; any copy takes the next one that is due, and one a stopped copy left
+  halfway goes to another within about 5 minutes: the Setup checks of every repository (each result is saved, so
   every copy shows the same Setup rows, and how the last check post went, the
   last status issue refusal and when a first run was seen done; **Check
   again** works on any copy),
