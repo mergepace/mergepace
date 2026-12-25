@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/identity"
@@ -1098,6 +1099,28 @@ var (
 	_ web.WorkerStarts   = launcherDB{}
 	_ web.StartReofferer = launcherDB{}
 )
+
+// launcherDB keeps which CI jobs and runs failed (#26), so a task's
+// history names the tests or jobs that failed: without these, the
+// web.FailedNamesStore type assertion fails and it says only "Tests
+// failed".
+var _ web.FailedNamesStore = launcherDB{}
+
+func (l launcherDB) SaveFailedJob(ctx context.Context, repo string, j events.FailedJob, at time.Time) error {
+	return dbDo(l, func(db *store.DB) error { return db.SaveFailedJob(ctx, repo, j, at) })
+}
+
+func (l launcherDB) SaveFailedRun(ctx context.Context, repo string, runID int64, attempt int, sha, name string, prs []int, at time.Time) error {
+	return dbDo(l, func(db *store.DB) error { return db.SaveFailedRun(ctx, repo, runID, attempt, sha, name, prs, at) })
+}
+
+func (l launcherDB) FailedRuns(ctx context.Context, repo string, pr int) (runs []events.FailedRun, err error) {
+	err = dbDo(l, func(db *store.DB) error {
+		runs, err = db.FailedRuns(ctx, repo, pr)
+		return err
+	})
+	return runs, err
+}
 
 // notifyDB is the server's notification store (notify.Store): the
 // persister's database, or web.ErrNoDatabase while it isn't connected.
