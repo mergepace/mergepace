@@ -160,6 +160,11 @@ type Queue struct {
 	// and the merged list: no extra reads.
 	IssuesDoneElsewhere []IssueDoneElsewhere
 	Tasks               []Queued // up to MaxQueue, plus held ones up to MaxHeldQueue, in the order agents get them
+	// HeldInWork are the tasks held for a person's allow (NeedsPersonWaits
+	// or NeedsFixWaits) that Tasks leaves out because an agent's open pull
+	// request already does them (#978): claim_task still refuses their files
+	// that steer agents until a person allows them. At most MaxHeldQueue.
+	HeldInWork []Queued
 	// Ready counts the free tasks no agent holds that could all be claimed
 	// at once: in hand-out order, a task whose Paths overlap one already
 	// counted is listed but not counted.
@@ -347,6 +352,15 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		ref := task.Ref
 		q.Titles[ref] = task.Title
 		if leased[ref] {
+			if task.needsPerson && len(q.HeldInWork) < MaxHeldQueue && agentPullDoes(snap, ref) {
+				waits := NeedsPersonWaits
+				if task.PathsUnread != "" {
+					waits = NeedsFixWaits
+				}
+				in := Queued{Task: task, WaitsFor: waits}
+				in.Paths = slices.Clone(task.Paths) // the cached list stays as read
+				q.HeldInWork = append(q.HeldInWork, in)
+			}
 			continue
 		}
 		t := Queued{Task: task}
@@ -413,6 +427,15 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 		q.ReadySince = slices.MinFunc(written, time.Time.Compare)
 	}
 	return q, nil
+}
+
+// agentPullDoes says whether an agent's open pull request, not a fork's,
+// says it closes the issue ref.
+func agentPullDoes(snap *snapshot, ref string) bool {
+	n := issueNumber(ref)
+	return n > 0 && slices.ContainsFunc(snap.inFlight, func(f InFlight) bool {
+		return f.PR != 0 && !f.fork && f.agent && slices.Contains(f.closes, n)
+	})
 }
 
 // claimedTitles adds to titles the title of each claimed task it lacks (a
