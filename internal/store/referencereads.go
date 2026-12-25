@@ -240,8 +240,5 @@ func (db *DB) ReferenceReceiptCounts(ctx context.Context, repo string, since tim
 // returns how many went.
 func (db *DB) DeleteOldReferenceReceipts(ctx context.Context, before time.Time) (int64, error) {
 	tag, err := db.pool.Exec(ctx, `DELETE FROM reference_reads WHERE at < $1`, before.UTC())
-	if err != nil {
-		return 0, err
-	}
-	return tag.RowsAffected(), nil
+	return tag.RowsAffected(), err // a failed delete's tag counts 0
 }
