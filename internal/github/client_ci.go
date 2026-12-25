@@ -57,6 +57,8 @@ type CIJob struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	StartedAt   *time.Time `json:"started_at"`
 	CompletedAt *time.Time `json:"completed_at"`
+	// Labels are what the job asks of its runner (runs-on).
+	Labels []string `json:"labels"`
 }
 
 const (
@@ -451,12 +453,16 @@ func (c *Client) RunnerWaits(ctx context.Context, owner, name string, since time
 }
 
 // feedWaits is RunnerWaits from the kept runs all (newest first) and their
-// kept jobs: those of each run's latest attempt, at most maxRunJobs a run,
+// kept jobs (with the older runs that aren't done): those of each run's latest attempt, at most maxRunJobs a run,
 // as GitHub lists them. ok is false when the jobs can't be read.
 func (c *Client) feedWaits(ctx context.Context, owner, name string, all []Run, since time.Time) (out []pace.JobWait, ok bool) {
+	// The newest runs, and every older one that isn't done: its jobs may be
+	// the ones that wait the longest. Reading a kept run asks GitHub nothing.
+	queuedSince := c.now().Add(-pace.RunnerQueuedWindow)
 	var runs []Run
 	for _, r := range all {
-		if !r.CreatedAt.Before(since) && len(runs) < maxWaitRuns {
+		newest := !r.CreatedAt.Before(since) && len(runs) < maxWaitRuns
+		if newest || r.Status != "completed" && !r.CreatedAt.Before(queuedSince) {
 			runs = append(runs, r)
 		}
 	}
@@ -491,7 +497,7 @@ func (c *Client) feedWaits(ctx context.Context, owner, name string, all []Run, s
 // approval, was skipped, or was cancelled before a runner took it.
 func appendWaits(out []pace.JobWait, jobs []CIJob) []pace.JobWait {
 	for _, j := range jobs {
-		w := pace.JobWait{Created: j.CreatedAt}
+		w := pace.JobWait{Created: j.CreatedAt, Kind: j.runnerKind()}
 		switch {
 		case j.neverRan():
 			continue
@@ -504,6 +510,17 @@ func appendWaits(out []pace.JobWait, jobs []CIJob) []pace.JobWait {
 		out = append(out, w)
 	}
 	return out
+}
+
+// runnerKind names the kind of runner the job needs: its labels, in one order
+// ("" when it has none, as for a job kept before labels were).
+func (j CIJob) runnerKind() string {
+	labels := slices.Clone(j.Labels)
+	for i, l := range labels {
+		labels[i] = strings.ToLower(l)
+	}
+	slices.Sort(labels)
+	return strings.Join(slices.Compact(labels), ",")
 }
 
 // neverRan reports whether the job ended without a runner: skipped, or
