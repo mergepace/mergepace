@@ -36,28 +36,30 @@ func (o *openedIssues) opened() []string {
 	return slices.Clone(o.got)
 }
 
-// taskDB keeps the operator's log lines and the keys claimed, on top of
-// the operator's fake database.
+// taskDB keeps the operator's log lines by case, and the keys claimed, on
+// top of the operator's fake database.
 type taskDB struct {
 	*fakeOperatorDB
-	mu   sync.Mutex
-	acts []store.OperatorAct
-	once map[string]bool
+	mu     sync.Mutex
+	byCase map[int64][]store.OperatorAct
+	lines  int64
+	once   map[string]bool
 }
 
 func (d *taskDB) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	d.acts = append(d.acts, a)
-	return int64(len(d.acts)), nil
+	d.lines++
+	d.byCase[a.Case] = append(d.byCase[a.Case], a)
+	return d.lines, nil
 }
 
 func (d *taskDB) OperatorCaseAct(_ context.Context, id int64, what string) (store.OperatorAct, bool, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for i := len(d.acts) - 1; i >= 0; i-- {
-		if d.acts[i].Case == id && d.acts[i].What == what {
-			return d.acts[i], true, nil
+	for _, a := range slices.Backward(d.byCase[id]) {
+		if a.What == what {
+			return a, true, nil
 		}
 	}
 	return store.OperatorAct{}, false, nil
@@ -123,15 +125,10 @@ func TestOperatorTasksFromTheEnvironment(t *testing.T) {
 // the operator's words, and the case then links to it.
 func TestOperatorMakesAReportATaskInTheServer(t *testing.T) {
 	t.Setenv("MERGEPACE_PROBLEMS_REPO", "mp/problems") // read when the routes are made
-	app, site, c := removeSite(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
+	app, site, c, base := operatorReportSite(t, "/today", "The Today page shows nothing at all after I sign in.")
 	issues := &openedIssues{}
 	app.StatusIssues = issues
-	reports := &fakeReports{byID: map[int64]*store.SavedReport{9: {
-		ReportFacts: operator.ReportFacts{PersonID: 77, Login: "mona", Owner: "acme", Route: "/today"},
-		Case:        9, Happened: "The Today page shows nothing at all after I sign in.", Expected: "A list", Sent: time.Now(),
-	}}}
-	db := &taskDB{once: map[string]bool{}, fakeOperatorDB: &fakeOperatorDB{adminDB: app.Launch.Store.(adminDB), reports: reports,
-		cases: []store.OperatorCase{{ID: 9, Owner: "acme", Source: operator.Report, Cause: "report:9", Opened: time.Now()}}}}
+	db := &taskDB{once: map[string]bool{}, byCase: map[int64][]store.OperatorAct{}, fakeOperatorDB: base}
 	app.Launch.Store = db
 
 	_, page := get(t, c, site.URL+"/admin/case/9")
@@ -152,7 +149,7 @@ func TestOperatorMakesAReportATaskInTheServer(t *testing.T) {
 	if len(got) != 1 || !strings.HasPrefix(got[0], "mp/problems | Today is empty after sign-in | Check what Today reads first. | ") {
 		t.Errorf("opened %q, want one issue with only the operator's words", got)
 	}
-	if len(db.acts) != 1 || db.acts[0].What != operator.TaskAct || db.acts[0].By != "octo" || db.acts[0].Case != 9 {
-		t.Errorf("log %+v", db.acts)
+	if acts := db.byCase[9]; len(acts) != 1 || acts[0].What != operator.TaskAct || acts[0].By != "octo" || acts[0].Why != "Mergepace task #41" {
+		t.Errorf("log %+v", acts)
 	}
 }

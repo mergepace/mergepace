@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -139,20 +140,30 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 	}
 }
 
+// operatorReportSite is the server with the operator signed in, and db its
+// database with one report, mona's, sent from route with happened: case 9,
+// in acme. Set app.Launch.Store to db (or a database on top of it).
+func operatorReportSite(t *testing.T, route, happened string) (app *Server, site *httptest.Server, c *http.Client, db *fakeOperatorDB) {
+	t.Helper()
+	app, site, c = removeSite(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
+	reports := &fakeReports{byID: map[int64]*store.SavedReport{9: {
+		ReportFacts: operator.ReportFacts{PersonID: 77, Login: "mona", Owner: "acme", Route: route},
+		Case:        9, Happened: happened, Expected: "A list", Sent: time.Now(),
+	}}}
+	db = &fakeOperatorDB{adminDB: app.Launch.Store.(adminDB), reports: reports,
+		cases: []store.OperatorCase{{ID: 9, Owner: "acme", Source: operator.Report, Cause: "report:9", Opened: time.Now()}}}
+	return app, site, c, db
+}
+
 // A report's case in the real server (#862): its words are text only, an
 // answer goes only from a person signed in on the page (never a key with
 // no sign-in), and the person is told once, as from Mergepace's team.
 func TestOperatorAnswersAReportInTheServer(t *testing.T) {
 	t.Parallel()
-	app, site, c := removeSite(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
+	app, site, c, db := operatorReportSite(t, "/r/{owner}/{name}", `See <a href="https://evil.example">here</a> <img src=x onerror=alert(1)> **bold**`)
 	notes := notify.NewMemory()
 	app.Notify = notes
-	reports := &fakeReports{byID: map[int64]*store.SavedReport{9: {
-		ReportFacts: operator.ReportFacts{PersonID: 77, Login: "mona", Owner: "acme", Route: "/r/{owner}/{name}"},
-		Case:        9, Happened: `See <a href="https://evil.example">here</a> <img src=x onerror=alert(1)> **bold**`, Expected: "A list", Sent: time.Now(),
-	}}}
-	app.Launch.Store = &fakeOperatorDB{adminDB: app.Launch.Store.(adminDB), reports: reports,
-		cases: []store.OperatorCase{{ID: 9, Owner: "acme", Source: operator.Report, Cause: "report:9", Opened: time.Now()}}}
+	app.Launch.Store = db
 
 	_, page := get(t, c, site.URL+"/admin/case/9")
 	inOrder(t, page, "What they sent", "See &lt;a href=", "&lt;img src=x onerror=alert(1)&gt; **bold**", "Messages", `action="/admin/case/9/answer"`, `name="after" value="0"`, "Send answer")
