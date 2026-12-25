@@ -369,3 +369,25 @@ func TestRenameOrgMovesSharedLaunchers(t *testing.T) {
 		t.Errorf("acme-co/api in force: %q, %v", launcherIDs(ls), err)
 	}
 }
+
+// Removing the last shared launcher from a repository removes the lock that
+// came with them, so its own launchers work again; the lock on the other
+// repositories stays (#958).
+func TestRemoveLastSharedLauncherDropsLock(t *testing.T) {
+	t.Parallel()
+	db := migratedSharedLaunchers(t)
+	ctx := context.Background()
+	const locks = `SELECT coalesce(string_agg(level_key, ' ' ORDER BY level_key), '') FROM level_settings WHERE setting = 'launchers' AND level_kind = 'repo'`
+	if _, err := db.RemoveSharedLauncher(ctx, sharedLWeb, "l-one-run"); err != nil {
+		t.Fatal(err)
+	}
+	if got := joinedRows(t, db, locks); got != "github.com:7 github.com:8 github.com:9" {
+		t.Fatalf("locks while acme/web still has a shared launcher: %q", got)
+	}
+	if _, err := db.RemoveSharedLauncher(ctx, sharedLWeb, "l-one-paused"); err != nil {
+		t.Fatal(err)
+	}
+	if got := joinedRows(t, db, locks); got != "github.com:7 github.com:9" {
+		t.Errorf("locks after acme/web's last shared launcher went: %q, want acme/web's gone", got)
+	}
+}
