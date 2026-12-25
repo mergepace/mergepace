@@ -21,6 +21,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/ghapp"
@@ -28,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/repoprompt"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/taskbrief"
 )
@@ -783,7 +785,10 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	// The role's own instructions, then what Mergepace worked out about
 	// the code (builders and reviewers only), then the blocks for its role
 	// (those naming it or no role), the server's first.
-	about := s.aboutCodeFor(ctx, st)
+	about := aboutCodeFor(st, s.trees(), s.briefFindings, func() bool {
+		read := func() (*levelsRead, error) { return s.readLevels(ctx, st.Repo, s.readRepoID(ctx, st.Repo)) }
+		return aboutCodeOn(s.Router, st.Repo, s.Settings != nil, read)
+	})
 	blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role)))
 	// Then, on a trial's new side, the block it adds after the admins'
 	// text (builders only, #557); its trial and side are saved with the
@@ -1424,17 +1429,18 @@ func (s *Server) skillsOnly(ctx context.Context, repo string) bool {
 // only: "" for any other role, while no file list of the repository is
 // kept (it never reads one, so the start is answered at once), while
 // prompts.about_code is off or can't be read, or when there is nothing
-// true to say. It is made from the kept file list and the saved review
-// findings: no code host call and no model.
-func (s *Server) aboutCodeFor(ctx context.Context, st launcher.Start) string {
+// true to say. It is made from the kept file list (trees) and the saved
+// review findings: no code host call and no model. on is asked only once
+// a file list is kept.
+func aboutCodeFor(st launcher.Start, trees *codehost.Trees, findings func(repo string) []taskbrief.Finding, on func() bool) string {
 	if st.Role != launcher.RoleBuilder && st.Role != launcher.RoleReviewer {
 		return ""
 	}
-	tree, ok := s.trees().Cached(st.Repo)
-	if !ok || !s.aboutCodeOn(ctx, st.Repo) {
+	tree, ok := trees.Cached(st.Repo)
+	if !ok || !on() {
 		return ""
 	}
-	return aboutCodeText(tree.Files, s.briefFindings(st.Repo))
+	return aboutCodeText(tree.Files, findings(st.Repo))
 }
 
 // aboutCodeText is part 2's text for a file list and saved findings.
@@ -1447,20 +1453,21 @@ func aboutCodeText(files []string, found []taskbrief.Finding) string {
 }
 
 // aboutCodeOn reports whether prompts.about_code is on for repo: the
-// settings in force at its levels, else the server's file (not set is on).
-// Settings that can't be read count as off, the stricter (fail closed).
-func (s *Server) aboutCodeOn(ctx context.Context, repo string) bool {
-	if s.Router == nil {
+// settings in force at its levels (read, used only when leveled settings
+// are kept), else the server's file (not set is on). Settings that can't
+// be read count as off, the stricter (fail closed).
+func aboutCodeOn(router *route.Router, repo string, leveled bool, read func() (*levelsRead, error)) bool {
+	if router == nil {
 		return false
 	}
-	cfg, err := s.Router.ConfigOf(repo)
+	cfg, err := router.ConfigOf(repo)
 	if err != nil {
 		return false
 	}
-	if s.Settings == nil {
+	if !leveled {
 		return cfg.AboutCodeIn()
 	}
-	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	lv, err := read()
 	if err != nil {
 		return false
 	}

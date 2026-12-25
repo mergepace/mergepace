@@ -74,7 +74,7 @@ func TestStartInfoTellsAboutCode(t *testing.T) {
 	}
 	// Recovery starts are answered elsewhere; the text is never made for them.
 	for _, role := range append(aboutCodeOthers, launcher.RoleRecovery) {
-		if got := app.aboutCodeFor(context.Background(), launcher.Start{Repo: "acme/app", Role: role}); got != "" {
+		if got := aboutCodeFor(launcher.Start{Repo: "acme/app", Role: role}, app.trees(), app.briefFindings, func() bool { return true }); got != "" {
 			t.Errorf("%s: %q", role, got)
 		}
 	}
@@ -94,7 +94,8 @@ func TestStartInfoAboutCodeWithoutTree(t *testing.T) {
 	// A server with no code host at all: the briefHost would fail the test
 	// if anything read through it.
 	bare := &Server{Now: time.Now}
-	if got := bare.aboutCodeFor(context.Background(), launcher.Start{Repo: "acme/app", Role: launcher.RoleBuilder}); got != "" {
+	asked := func() bool { t.Error("the setting was read with no file list kept"); return true }
+	if got := aboutCodeFor(launcher.Start{Repo: "acme/app", Role: launcher.RoleBuilder}, bare.trees(), bare.briefFindings, asked); got != "" {
 		t.Fatalf("bare server: %q", got)
 	}
 }
