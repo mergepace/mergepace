@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -215,5 +216,74 @@ func TestChangeLauncher(t *testing.T) {
 	}
 	if err := now.Validate(); err != nil {
 		t.Fatalf("the saved launcher isn't valid: %v", err)
+	}
+}
+
+// A new address saves only with a new secret in the same change (#843),
+// only while the address is still the one read, and only a plain https://
+// one.
+func TestChangeLauncherAddress(t *testing.T) {
+	t.Parallel()
+
+	db := testDB(t)
+	ctx := context.Background()
+	read := launcherReader(t, db, "acme/app")
+	a := testLauncher(t, "l-addr0000000", "acme/app")
+	a.Role, a.URL = launcher.RoleBuilder, "https://old.example.com/start"
+	if err := db.SaveLauncher(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	a = read(a.ID)
+	s, err := secret.NewSealer("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := LauncherChange{Roles: []launcher.Role{launcher.RoleBuilder}, Tier: "standard", By: "admin", ByID: 3, At: time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)}
+
+	noSecret := base
+	noSecret.URL = "https://new.example.com/start"
+	if ok, err := db.ChangeLauncher(ctx, "acme/app", a.ID, a, noSecret); !errors.Is(err, ErrAddressNeedsSecret) || ok {
+		t.Fatalf("a new address without a secret: %v %v, want ErrAddressNeedsSecret", ok, err)
+	}
+	bad := base
+	bad.URL, bad.Sealed = "http://new.example.com/start", s.Seal(a.ID, "t")
+	if ok, err := db.ChangeLauncher(ctx, "acme/app", a.ID, a, bad); err == nil || ok {
+		t.Fatalf("a plain http address: %v %v, want refused", ok, err)
+	}
+	if got := read(a.ID); got.URL != a.URL || !slices.Equal(got.Sealed, a.Sealed) {
+		t.Fatalf("a refused address saved something: %+v", got)
+	}
+
+	// The same address, given again, needs no secret.
+	same := base
+	same.URL, same.Tier = a.URL, "light"
+	if ok, err := db.ChangeLauncher(ctx, "acme/app", a.ID, a, same); err != nil || !ok {
+		t.Fatalf("the same address: %v %v", ok, err)
+	}
+	a = read(a.ID)
+
+	to := base
+	to.Tier = "light"
+	to.URL, to.Sealed = "https://new.example.com/start", s.Seal(a.ID, "new-token")
+	if ok, err := db.ChangeLauncher(ctx, "acme/app", a.ID, a, to); err != nil || !ok {
+		t.Fatalf("a new address: %v %v", ok, err)
+	}
+	got := read(a.ID)
+	if got.URL != to.URL || !slices.Equal(got.Sealed, to.Sealed) {
+		t.Fatalf("after: url %q, want %q with the new secret", got.URL, to.URL)
+	}
+
+	// From a read made before the address changed: nothing changes, even
+	// with the secret it has now.
+	stale := a
+	stale.Sealed = got.Sealed
+	again := base
+	again.Tier = "light"
+	again.URL, again.Sealed = "https://third.example.com/start", s.Seal(a.ID, "third")
+	if ok, err := db.ChangeLauncher(ctx, "acme/app", a.ID, stale, again); err != nil || ok {
+		t.Fatalf("a stale address: %v %v, want no change", ok, err)
+	}
+	if now := read(a.ID); now.URL != to.URL {
+		t.Fatalf("a stale change saved the address %q", now.URL)
 	}
 }

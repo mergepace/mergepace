@@ -262,9 +262,10 @@ func (f *fakeLaunchers) SetLauncherRoles(_ context.Context, repo, id string, fro
 }
 
 // ChangeLauncher saves to only while the launcher is still as from says
-// (its roles, tier, runs_as and, with a new secret, its secret), as the
-// store does; a new runs_as makes By its maker. beforeChange, when set,
-// runs first (a change landing between the form's read and its save).
+// (its roles, tier, runs_as, address and, with a new secret, its secret),
+// as the store does; a new runs_as makes By its maker, and a new address
+// without a new secret is refused. beforeChange, when set, runs first (a
+// change landing between the form's read and its save).
 func (f *fakeLaunchers) ChangeLauncher(_ context.Context, repo, id string, from launcher.Launcher, to store.LauncherChange) (bool, error) {
 	if f.beforeChange != nil {
 		f.beforeChange()
@@ -276,8 +277,14 @@ func (f *fakeLaunchers) ChangeLauncher(_ context.Context, repo, id string, from 
 	}
 	l, ok := f.saved[id]
 	if !ok || !strings.EqualFold(l.Repo, repo) || !slices.Equal(l.Serves(), from.Serves()) || launcher.TierOf(l) != launcher.TierOf(from) ||
-		!strings.EqualFold(l.RunsAs, from.RunsAs) || (to.Sealed != nil && !slices.Equal(l.Sealed, from.Sealed)) {
+		!strings.EqualFold(l.RunsAs, from.RunsAs) || (to.Sealed != nil && !slices.Equal(l.Sealed, from.Sealed)) || l.URL != from.URL {
 		return false, nil
+	}
+	if to.URL != "" && to.URL != l.URL {
+		if to.Sealed == nil {
+			return false, store.ErrAddressNeedsSecret
+		}
+		l.URL = to.URL
 	}
 	l.Role, l.Roles, l.Tier = to.Roles[0], nil, to.Tier
 	if len(to.Roles) > 1 {

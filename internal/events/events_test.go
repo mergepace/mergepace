@@ -247,6 +247,8 @@ func TestAuditKinds(t *testing.T) {
 		LauncherRebound,
 		// Accept on a held task's page (#5320).
 		TaskAccepted,
+		// A new address on the Team page (#843).
+		LauncherAddressChanged,
 	}
 	sort.Strings(want)
 	got := AuditKinds()

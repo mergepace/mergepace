@@ -211,6 +211,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 	}
 	// The newest launcher_broken and launcher_fixed event of each launcher.
 	broke, fixed := map[string]events.Event{}, map[string]events.Event{}
+	moved := addressChanges(s.Events.KeptLonger(repo))
 	for _, e := range s.Events.Recent(repo, events.KeepPerRepo) {
 		var into map[string]events.Event
 		switch e.Kind {
@@ -249,7 +250,8 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		if l.Kind == launcher.KindWorker {
 			continue
 		}
-		as := agentStatus{Name: l.ID, Launcher: l.ID, LauncherName: s.kindWords(string(l.Kind)), Role: string(l.Role), Tier: launcher.TierOf(l), IsLauncher: true}
+		// Role names every role it starts, as its Change form does (#843).
+		as := agentStatus{Name: l.ID, Launcher: l.ID, LauncherName: s.kindWords(string(l.Kind)), Role: connRoles(l), Tier: launcher.TierOf(l), IsLauncher: true}
 		as.Title = launcherTitle(s.kindTitle(string(l.Kind)), l.URL)
 		as.SkillsTold = s.skillsTold(string(l.Kind))
 		as.Same = sameLauncher(seen, l, as.Title)
@@ -281,7 +283,8 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 				recentRead = true
 				recent, _ = s.Launch.Store.RecentStarts(ctx, repo, now.Add(-startedAgainShown))
 			}
-			as.Status, as.Detail, as.LastSeen = launcherTestRow(l.ID, recent, now, func(id string) string {
+			mine := startsSince(recent, l.ID, moved[l.ID])
+			as.Status, as.Detail, as.LastSeen = launcherTestRow(l.ID, mine, now, func(id string) string {
 				o, ok := s.Launch.Store.(startOutcomer)
 				if !ok {
 					return ""
@@ -293,7 +296,11 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 				lastRead = true
 				last = s.lastStartTimes(ctx, repo, recent)
 			}
-			as.Status, as.Detail, as.LastSeen = withLastStart(as.Status, as.Detail, as.LastSeen, last[l.ID], now)
+			lastAt := last[l.ID]
+			if lastAt.Before(moved[l.ID]) {
+				lastAt = time.Time{} // started at its old address: it asks for Test, as a new one does
+			}
+			as.Status, as.Detail, as.LastSeen = withLastStart(as.Status, as.Detail, as.LastSeen, lastAt, now)
 		}
 		// A row that already says its test failed, or is running, says more.
 		if l.Broken == "" && as.Status != statusTesting && as.Status != statusTestFailed && as.Status != statusNoCallBack {
@@ -353,6 +360,31 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		out = append(out, as)
 	}
 	s.replacedRows(ctx, repo, all, out) // #56
+	return out
+}
+
+// addressChanges is when each launcher last got a new address (#843), from
+// kept (the events kept longer): its row then asks for Test, as a new
+// connection's does, until a test or a start after it.
+func addressChanges(kept []events.Event) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, e := range kept {
+		if e.Kind == events.LauncherAddressChanged && e.Launcher != "" && e.At.After(out[e.Launcher]) {
+			out[e.Launcher] = e.At
+		}
+	}
+	return out
+}
+
+// startsSince are launcher id's starts among starts made at since or after
+// (all of them when since is zero).
+func startsSince(starts []launcher.Start, id string, since time.Time) []launcher.Start {
+	var out []launcher.Start
+	for _, st := range starts {
+		if st.LauncherID == id && !st.At.Before(since) {
+			out = append(out, st)
+		}
+	}
 	return out
 }
 
@@ -525,12 +557,12 @@ func withLastStart(status, detail string, seen, at, now time.Time) (string, stri
 func testFailureText(detail string) string {
 	d := launcher.CleanReason(detail)
 	low := strings.ToLower(d)
-	fix := "Check the address and token you gave Mergepace, then press Test."
+	fix := "Check its address and token under Change on this row, then press Test."
 	switch {
 	case strings.Contains(low, "token was refused"), strings.Contains(low, " 401"), strings.Contains(low, " 403"), strings.Contains(low, "signing secret"):
 		fix = "Fix: the token is wrong or was regenerated. Paste the current one under Change on this row."
 	case strings.Contains(low, " 404"):
-		fix = "Fix: the address is wrong, or the routine's API trigger was deleted. Remove this connection and add it again with the trigger's address."
+		fix = "Fix: the address is wrong, or the routine's API trigger was deleted. Put the trigger's address under Change on this row, with its token, then press Test."
 	}
 	if d == "" {
 		return fix

@@ -429,6 +429,13 @@ const (
 	// LauncherSecretReplaced: a person gave a launcher a new token on the
 	// Team page (#3932). Detail names the launcher only: never the token.
 	LauncherSecretReplaced = "launcher_secret_replaced"
+	// LauncherAddressChanged: a person gave a launcher a new address on the
+	// Team page (#843), with its new token or secret in the same Save.
+	// Detail: the launcher (its new host only), then ": was at <old host>".
+	// Never the whole address, which can hold a key in its path. Kept
+	// longer (keptLonger): Recent changes lists it, and the row asks for
+	// Test until a test after it.
+	LauncherAddressChanged = "launcher_address_changed"
 	// LauncherRunsAsSeen: an admin opened the Today › Needs you item about
 	// launcher runs_as changes that make approvals count (#3661). Agent is
 	// the admin's login; it ends the item for every admin for the changes
@@ -900,6 +907,8 @@ var keptLonger = map[string]bool{
 	LauncherRolesChanged: true,
 	// And so does removing a launcher that makes them count (#4924).
 	LauncherRemoved: true,
+	// And a new address (#843).
+	LauncherAddressChanged: true,
 }
 
 // StuckWhat is what a StuckSeen event is about (its Detail's second word).
@@ -1068,8 +1077,9 @@ var auditKinds = map[string]bool{
 	LauncherAdded: true, LauncherRemoved: true, LauncherPaused: true,
 	LauncherResumed: true, LauncherTierChanged: true, LauncherRolesChanged: true,
 	LauncherRunsAsChanged: true, LauncherSecretReplaced: true, LauncherRebound: true,
-	UsageReportIgnored: true,
-	AwayStarted:        true, AwayEnded: true, AgentForgotten: true, MergeResumed: true, CheckRequired: true,
+	LauncherAddressChanged: true,
+	UsageReportIgnored:     true,
+	AwayStarted:            true, AwayEnded: true, AgentForgotten: true, MergeResumed: true, CheckRequired: true,
 	// The changes to a repository's own task list (tasks design, "Secret").
 	TaskAdded: true, TaskChanged: true, TaskRemoved: true,
 	// A pin moved by a push (projects design, "Who moves a pin").
