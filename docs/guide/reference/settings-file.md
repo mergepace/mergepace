@@ -78,7 +78,7 @@ hot_files: [src/routes.ts, package-lock.json]
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `skills_only` | on or off | `false` | Start the agent with only the skills Mergepace puts in place, where the agent tool can do that (Claude Code can). For an agent tool that can't, the start line says "This agent tool can't limit skills" and the run goes on. It only applies to runs Mergepace starts itself (`mergepace work` and the CI launcher); for routines and webhooks, skills are told, not put in place. Turning it off is looser, so Mergepace lists a "Looser:" line first. A repository can turn it on, not off, when a level above locks it `stricter`. |
+| `skills_only` | on or off | `false` | Start the agent with only the skills Mergepace puts in place, where the agent tool can do that (Claude Code can). For an agent tool that can't, the start line says "This agent tool can't limit skills" and the run goes on. It only applies to runs Mergepace starts itself (`mergepace work` and the CI launcher); for routines and webhooks, skills are told, not put in place. Turning it off is looser, so Mergepace lists a "Looser:" line first. A repository changes its own with **Only these skills** on its Rules page; it can turn it on, never off what the server's file or a level above turned on, and with a `stricter` lock it can only turn it on. |
 
 ```yaml
 skills_only: true

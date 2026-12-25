@@ -104,7 +104,7 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 // (#5892), the trusted CI statuses (#5914), and the most open tasks and
 // waiting workers (#6042). Starting agents paused isn't one: the saved row stays the
 // repository's own switch (Overlay).
-var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain}
+var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain, SkillsOnly}
 
 // CopyLater is Copy for the settings in Later alone, for a repository whose
 // saved settings were moved to levels before those settings joined them
@@ -197,6 +197,9 @@ func values(c config.Config, st *settings.Settings) map[Setting]any {
 		}
 		if st.RerunFailedOnMain != nil {
 			v[RerunFailedOnMain] = *st.RerunFailedOnMain
+		}
+		if st.SkillsOnly != nil {
+			v[SkillsOnly] = *st.SkillsOnly
 		}
 		v[StartsPaused] = st.StartsPaused
 	}
@@ -412,6 +415,10 @@ func Overlay(st settings.Settings, lvl Level, base config.Config) settings.Setti
 	if v, ok := val2[bool](val(RerunFailedOnMain)); ok {
 		st.RerunFailedOnMain = &v
 	}
+	st.SkillsOnly = nil // the server's
+	if v, ok := val2[bool](val(SkillsOnly)); ok {
+		st.SkillsOnly = &v
+	}
 	st.Instructions = str(Instructions)
 	st.AgentBranchName, st.AgentBranchTypes = str(BranchName), nil
 	if v, ok := val2[map[string]string](val(BranchTypes)); ok {
@@ -516,6 +523,7 @@ func KeepHeld(edited, kept settings.Settings) settings.Settings {
 	edited.MaxOpenPerFolder = kept.MaxOpenPerFolder
 	edited.FoldersFirst = kept.FoldersFirst
 	edited.RerunFailedOnMain = kept.RerunFailedOnMain
+	edited.SkillsOnly = kept.SkillsOnly
 	edited.Instructions = kept.Instructions
 	edited.AgentBranchName, edited.AgentBranchTypes = kept.AgentBranchName, kept.AgentBranchTypes
 	edited.Mode = kept.Mode
