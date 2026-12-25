@@ -137,6 +137,9 @@ type Row struct {
 	Times bool
 	// New marks a row the person hasn't seen yet.
 	New bool
+	// OnIt: Mergepace is already dealing with it, so it doesn't count as
+	// something that needs a person.
+	OnIt bool
 	// ID and Data become the row's id and its data-* attributes, for links
 	// and scripts that find a row.
 	ID   string

@@ -26,6 +26,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -78,6 +79,22 @@ func (n *recoveryNeed) Items() int {
 		c++
 	}
 	return c
+}
+
+// onIt says that Mergepace is dealing with every stuck thing the check is
+// about (lines, as Today lists them), so the helper's note asks nothing of a
+// person. A note with something to press, or that only a person can clear,
+// is a person's; so is one about a thing no longer listed.
+func (n *recoveryNeed) onIt(lines []stuckLine) bool {
+	if n == nil || n.NoCheck || n.Person != "" || n.Undo != "" || n.HandOut || n.Team != nil || len(n.Stuck) == 0 {
+		return false
+	}
+	for _, x := range n.Stuck {
+		if !slices.ContainsFunc(lines, func(l stuckLine) bool { return l.OnIt && l.Kind == x.Kind && recovery.CleanRef(l.Ref) == x.Ref }) {
+			return false
+		}
+	}
+	return true
 }
 
 // recoveryStuck is one stuck thing of a check.
