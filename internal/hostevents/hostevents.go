@@ -7,6 +7,7 @@ package hostevents
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -41,11 +42,9 @@ type Fixes interface {
 // Handler acts on the steps of changes.
 type Handler struct {
 	Claims Claims
-	// EndMerged ends the tasks with these refs, those that exist
-	// (route.Router.EndMerged): safe to repeat.
+	// EndMerged and Fixed are as Ends has them.
 	EndMerged func(ctx context.Context, repo string, refs []string) ([]string, error)
-	// Fixed is Fixes, asked before the tasks end.
-	Fixed func(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
+	Fixed     func(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
 	// Record keeps the step for the pages, the stats and the merge brake.
 	Record func(ctx context.Context, repo string, number int, step codehost.Step)
 	Now    func() time.Time // nil: time.Now
@@ -103,29 +102,73 @@ func (h Handler) merged(ctx context.Context, repo string, step codehost.Step) er
 	err := h.branch(repo, step.Head, func() (int, error) {
 		return h.Claims.ReleaseTaskEnded(repo, step.Head, "done", lease.EndPRMerged)
 	})
-	refs := route.ClosingRefs(step.Body)
-	if step.DefaultBranch == "" || step.Base != step.DefaultBranch || len(refs) == 0 {
+	m := Merge{DefaultBranch: step.DefaultBranch, Base: step.Base, Body: step.Body, Commit: step.MergeCommit, At: step.At}
+	if len(m.refs()) == 0 {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, endFor)
 	defer cancel()
+	ends := Ends{EndMerged: h.EndMerged, Fixed: h.Fixed, Log: h.Log}
 	// A host may not send an event again by itself, so a failure is tried once
 	// more here.
-	end := h.end(ctx, repo, refs, step)
+	end := ends.End(ctx, repo, m)
 	if end != nil && ctx.Err() == nil {
-		end = h.end(ctx, repo, refs, step)
+		end = ends.End(ctx, repo, m)
 	}
 	return errors.Join(err, end)
 }
 
-func (h Handler) end(ctx context.Context, repo string, refs []string, step codehost.Step) error {
-	// Before its task is done: how it was made is still on it.
-	if err := h.Fixed(ctx, repo, refs, step.MergeCommit, step.At); err != nil {
-		return err
+// Merge is a change merged into Base: what ending its tasks reads.
+type Merge struct {
+	// DefaultBranch is the repository's; unknown ("") counts as not Base.
+	DefaultBranch, Base string
+	// Body is the change's text: only its closing refs are read
+	// (route.ClosingRefs).
+	Body   string
+	Commit string // the merge commit
+	At     time.Time
+}
+
+// refs are the tasks the merge ends: none unless it went into the default
+// branch.
+func (m Merge) refs() []string {
+	if m.DefaultBranch == "" || m.Base != m.DefaultBranch {
+		return nil
 	}
-	released, err := h.EndMerged(ctx, repo, refs)
+	return route.ClosingRefs(m.Body)
+}
+
+// Ends are what ending a merged change's tasks asks, for every host (the main host's
+// webhook and the connected hosts' alike).
+type Ends struct {
+	// EndMerged ends the tasks with these refs, those that exist
+	// (route.Router.EndMerged): safe to repeat.
+	EndMerged func(ctx context.Context, repo string, refs []string) ([]string, error)
+	// Fixed is Fixes, asked before the tasks end; nil watches no fix.
+	Fixed func(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
+	Log   *slog.Logger
+}
+
+// End ends the tasks merge m of a change says it finishes ("Done LIN-482"),
+// when it merged into the default branch: their claims are released and the
+// source that owns each is told it is done. The caller has checked the change
+// isn't from a fork. An error: they couldn't be ended (the settings or a task
+// source couldn't be read), and it should be tried again; nothing is done
+// twice then.
+func (e Ends) End(ctx context.Context, repo string, m Merge) error {
+	refs := m.refs()
+	if len(refs) == 0 {
+		return nil
+	}
+	// Before its task is done: how it was made is still on it.
+	if e.Fixed != nil {
+		if err := e.Fixed(ctx, repo, refs, m.Commit, m.At); err != nil {
+			return fmt.Errorf("app errors: watching a merged fix: %w", err)
+		}
+	}
+	released, err := e.EndMerged(ctx, repo, refs)
 	for _, ref := range released {
-		h.Log.Info("host events: claim released", "repo", repo, "task", ref)
+		e.Log.Info("claim released", "repo", repo, "task", ref)
 	}
 	return err
 }

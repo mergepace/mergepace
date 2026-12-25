@@ -101,3 +101,45 @@ func TestWhatAStepDoes(t *testing.T) {
 		t.Errorf("a claim that can't be ended: %v after %q; want an error and the tasks ended", err, f.did)
 	}
 }
+
+// TestEndingAMerge is the step every host's merge shares (the main host's
+// too): only a merge into the default branch ends tasks, a fix is watched
+// first when anyone watches, and a fix that can't be watched ends nothing.
+func TestEndingAMerge(t *testing.T) {
+	t.Parallel()
+	merge := Merge{DefaultBranch: "main", Base: "main", Body: "Fixes mp-1", Commit: "c1"}
+	for name, c := range map[string]struct {
+		m        Merge
+		noFixes  bool
+		fixFails bool
+		want     []string
+		err      bool
+	}{
+		"merged":                    {m: merge, want: []string{"fixed mp-1 c1", "end mp-1"}},
+		"no fixes watched":          {m: merge, noFixes: true, want: []string{"end mp-1"}},
+		"a fix that can't be saved": {m: merge, fixFails: true, want: []string{"fixed mp-1 c1"}, err: true},
+		"into another branch":       {m: Merge{DefaultBranch: "main", Base: "next", Body: "Fixes mp-1"}},
+		"default branch not known":  {m: Merge{Base: "main", Body: "Fixes mp-1"}},
+		"naming no task":            {m: Merge{DefaultBranch: "main", Base: "main"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := &team{}
+			h := f.handler(time.Now())
+			e := Ends{EndMerged: h.EndMerged, Fixed: h.Fixed, Log: h.Log}
+			if c.noFixes {
+				e.Fixed = nil
+			}
+			if c.fixFails {
+				e.Fixed = func(_ context.Context, _ string, refs []string, commit string, _ time.Time) error {
+					f.did = append(f.did, "fixed "+strings.Join(refs, ",")+" "+commit)
+					return errors.New("the errors can't be saved")
+				}
+			}
+			err := e.End(context.Background(), repo, c.m)
+			if (err != nil) != c.err || !slices.Equal(f.did, c.want) {
+				t.Errorf("End: %v, did %q; want error %v, did %q", err, f.did, c.err, c.want)
+			}
+		})
+	}
+}
