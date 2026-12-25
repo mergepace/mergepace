@@ -2,12 +2,14 @@
 
 {{define "operatorblock"}}{{with .OperatorPage}}
 <section id="operator">
-  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
+  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else if or (eq .Page "people") (eq .Page "person")}}{{template "operatortabs" (dict "Current" "people" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
   {{template "mp-head" .Head}}
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
   {{if .NoDB}}<p>Cases need Mergepace's database, and this server has none.</p>
   {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read this just now. Reload in a minute.</p>
+  {{else if eq .Page "people"}}{{template "operatorpeople" .}}
+  {{else if eq .Page "person"}}{{template "operatorperson" .}}
   {{else if eq .Page "case"}}{{template "operatorcase" .}}
   {{else if eq .Page "workspace"}}{{template "operatorworkspace" .}}
   {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
@@ -34,6 +36,27 @@
 {{else}}<p role="status">{{.EndedLine}}</p>{{end}}
 {{end}}{{end}}
 
+{{/* The accounts, newest first, a page at a time, with a search by name or login. */}}
+{{define "operatorpeople"}}{{with .People}}
+<form method="get" action="/admin/people" role="search" class="card" aria-labelledby="people-search">
+  <h2 id="people-search">Search</h2>
+  <p><label for="people-q">Name or login</label> <input id="people-q" type="search" name="q" value="{{.Q}}" maxlength="60" autocomplete="off"> <button type="submit" class="secondary">Search</button></p>
+</form>
+{{if $.Empty}}<p class="muted" role="status">{{$.Empty}}</p>{{else}}{{template "rows" .Rows}}{{end}}
+{{with .Older}}<p><a href="{{.}}">Older accounts</a></p>{{end}}
+{{end}}{{end}}
+
+{{/* One account: how they sign in, their roles, and how far each workspace got. */}}
+{{define "operatorperson"}}{{with .Person}}
+<p><a href="/admin/people">All people</a></p>
+<section class="card" aria-labelledby="person-in"><h2 id="person-in">How they sign in</h2><p>{{.SignIns}}</p></section>
+<section class="card" aria-labelledby="person-ws"><h2 id="person-ws">Workspaces</h2>
+  {{if .Workspaces}}{{template "table" .Workspaces}}{{else}}<p class="muted">Mergepace gave them no role in a workspace.</p>{{end}}
+  <p class="hint">{{.Note}}</p>
+</section>
+{{with .Steps}}<section class="card" aria-labelledby="person-steps"><h2 id="person-steps">How far they got</h2>{{template "table" .}}</section>{{end}}
+{{end}}{{end}}
+
 {{/* One workspace: stuck work, plan and limits, cases before, what operators did, Remove. A part that couldn't be read says so; the others still show. */}}
 {{define "operatorworkspace"}}{{with .Workspace}}
 <p><a href="/admin/workspaces">All workspaces</a></p>
@@ -56,6 +79,12 @@
   {{else if .Log.Events}}{{template "mp-timeline" .Log}}
   {{else}}<p class="muted">Nothing has been done here yet.</p>{{end}}
 </section>
+{{with .People}}<section class="card" aria-labelledby="ws-people"><h2 id="ws-people">People</h2>
+  {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read the roles just now. Reload in a minute.</p>
+  {{else if .Rows}}{{template "rows" .Rows}}
+  {{else}}<p class="muted">Mergepace gave nobody a role here.</p>{{end}}
+  <p class="hint">{{.Note}}</p>
+</section>{{end}}
 {{with .Remove}}<section class="card" aria-labelledby="ws-remove"><h2 id="ws-remove">Remove its data</h2>
   {{if .Removing}}<p role="status">Removing {{.Org}}… <a href="/admin/workspaces?removed={{.Org}}">See how far it got</a>.</p>
   {{else}}{{template "adminRemove" (dict "Org" .Org "NoHost" .NoHost)}}{{end}}
