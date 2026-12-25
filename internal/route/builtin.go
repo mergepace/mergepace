@@ -80,6 +80,16 @@ func IsRepoFilesRef(ref string) bool { return repoFilesRefForm.MatchString(ref) 
 // ("Waits for a person to start it").
 const askWaits = "a person to start it"
 
+// ErrorAgainBy is the "by" of a task made from an error that was seen again
+// after its second fix (docs/design/errors, "Seen again after the second
+// fix"): it opens again but no agent starts on it, and it is a Needs-you
+// item until a person starts it (Start) or closes it. It is saved as the
+// task's "by", so a restart or another server copy reads the same.
+const ErrorAgainBy = "app-errors-again"
+
+// ErrorAgainWaits is why such a task isn't handed out (Queued.WaitsFor).
+const ErrorAgainWaits = "a person: its error came back after a second fix"
+
 // OwnTaskStore keeps the tasks of Builtin: *store.DB is one.
 type OwnTaskStore interface {
 	PutOwnTask(ctx context.Context, t store.OwnTask, opts store.OwnTaskPut, now time.Time) (string, error)
@@ -259,10 +269,14 @@ func (b *Builtin) tasksBy(ctx context.Context, repo string) ([]Task, []string, e
 			// waits for those of its After line (markAfterRefs).
 			after: slices.Clone(t.After),
 		}
-		if t.By == apperrors.AskBy {
+		switch t.By {
+		case apperrors.AskBy:
 			// A task made from an error under "Make tasks, I start them"
 			// waits for a person: it is never handed out by itself.
 			task.afterWait = askWaits
+		case ErrorAgainBy:
+			// Its error came back after a second fix: a person decides.
+			task.afterWait = ErrorAgainWaits
 		}
 		if IsRepoFilesRef(t.Ref) {
 			// The task that adds missing repository files is standard
@@ -311,7 +325,7 @@ func (b *Builtin) Put(ctx context.Context, repo, by string, in TaskInput) (PutRe
 	}
 	now := b.now()
 	t.Repo, t.By = repo, by
-	opts := store.OwnTaskPut{MaxOpen: b.maxOpen(repo)}
+	opts := store.OwnTaskPut{MaxOpen: b.maxOpen(repo), KeepBy: ErrorAgainBy}
 	switch {
 	case in.CreatedAt.IsZero():
 		t.Order, opts.KeepOrder = now, true
@@ -415,7 +429,7 @@ func (b *Builtin) Edit(ctx context.Context, repo, by, ref string, p TaskPatch) e
 	}
 	now := b.now()
 	var title string
-	opts := store.OwnTaskPut{MaxOpen: b.maxOpen(repo), Edit: func(cur store.OwnTask) (store.OwnTask, error) {
+	opts := store.OwnTaskPut{MaxOpen: b.maxOpen(repo), KeepBy: ErrorAgainBy, Edit: func(cur store.OwnTask) (store.OwnTask, error) {
 		in := p.Apply(TaskInput{Ref: ref, Title: cur.Title, URL: cur.URL, Paths: cur.Paths, DoneWhen: cur.DoneWhen, Priority: cur.Priority,
 			OwnTaskFields: cur.OwnTaskFields})
 		next, err := b.check(in)
@@ -775,6 +789,39 @@ func (b *Builtin) note(ctx context.Context, repo, ref, by, note string, reopen b
 	return nil
 }
 
+// ownTaskPasser is a store that can pass an open task from one "by" to
+// another.
+type ownTaskPasser interface {
+	PassOwnTask(ctx context.Context, repo, ref, from, by string, now time.Time) (store.OwnTask, bool, error)
+}
+
+// ReopenForPerson opens repo's done task ref again with note on top, as a
+// Needs-you item no agent starts on (ErrorAgainBy).
+func (b *Builtin) ReopenForPerson(ctx context.Context, repo, ref, note string) error {
+	return b.note(ctx, repo, ref, ErrorAgainBy, note, true)
+}
+
+// Start hands repo's task ref out for login, a person who may hand out a
+// set-aside task (the caller checked it), when it waits for a person after
+// its error came back (ErrorAgainBy): it is an agent's error task from then
+// on (apperrors.FixBy, so it is read where the list is off for people's
+// tasks too) and the next next_task hands it out; the change is recorded
+// as login's. Started reports whether it was such a task; one that isn't,
+// or that another press started first, changes nothing.
+func (b *Builtin) Start(ctx context.Context, repo, ref, login string) (started bool, err error) {
+	db, ok := b.Store.(ownTaskPasser)
+	if !ok || !b.Owns(ref) || strings.TrimSpace(login) == "" {
+		return false, nil // no task here waits for this
+	}
+	now := b.now()
+	t, changed, err := db.PassOwnTask(ctx, repo, ref, ErrorAgainBy, apperrors.FixBy, now)
+	if err != nil || !changed {
+		return false, err
+	}
+	b.changed(repo, events.TaskChanged, login, t.Ref, t.Title, now)
+	return true, nil
+}
+
 // Task is repo's task ref, open or done, and whether the list has it.
 func (b *Builtin) Task(ctx context.Context, repo, ref string) (store.OwnTask, bool, error) {
 	db, ok := b.Store.(ownTaskReader)
@@ -861,7 +908,7 @@ func (r repoFilesOnly) Tasks(ctx context.Context, repo string) ([]Task, error) {
 	}
 	out := all[:0:0]
 	for i, t := range all {
-		fromError := strings.HasPrefix(t.Ref, apperrors.RefPrefix) && (bys[i] == apperrors.AskBy || bys[i] == apperrors.FixBy)
+		fromError := strings.HasPrefix(t.Ref, apperrors.RefPrefix) && (bys[i] == apperrors.AskBy || bys[i] == apperrors.FixBy || bys[i] == ErrorAgainBy)
 		if IsRepoFilesRef(t.Ref) || fromError {
 			out = append(out, t)
 		}
