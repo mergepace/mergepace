@@ -137,7 +137,7 @@ func (db *DB) RecheckDone(ctx context.Context, r levels.Recheck) error {
 	return err
 }
 
-// TryRecheckLock takes the advisory lock of repo's recheck without
+// TryRecheckLock takes the lock of repo's recheck without
 // waiting, so only one server copy holds its results and queues its pull
 // requests at a time: ok is false, with no error, when another holds it.
 func (db *DB) TryRecheckLock(ctx context.Context, repo string) (*RepoLock, bool, error) {

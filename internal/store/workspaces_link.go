@@ -223,7 +223,8 @@ func accountName(a workspaces.Account) string {
 
 // DeleteWorkspace deletes the organization (workspaces.Store): workspaces.ErrHasProjects
 // while it has projects (deleted ones waiting for their 30 days count).
-// Its keys go first (deleteOrgKeys), then its settings and their history,
+// Its keys go first (deleteOrgKeys), then its roles, invite links and
+// stops under its ID (deleteWorkspaceRoles), its settings and their history,
 // its code accounts are unlinked and its old slugs freed; its places are
 // no longer marked as its.
 func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error {
@@ -258,6 +259,9 @@ func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Pers
 			return err
 		}
 		if _, err := deleteOrgKeys(ctx, tx, o.ID, logins); err != nil {
+			return err
+		}
+		if err := deleteWorkspaceRoles(ctx, tx, []string{o.ID}); err != nil {
 			return err
 		}
 		for _, q := range []string{
@@ -366,8 +370,8 @@ type WorkspaceAccountDelete struct {
 // of its secrets opens from then on; then the deletion of each linked
 // code account's data is asked (AskOrgDelete: its projects, settings below, history,
 // connections and key go in batches, as "Delete this organization's
-// data" does), then the organization goes with its own settings, their
-// history and its audit rows (both kinds: under its ID and under each
+// data" does), then the organization goes with its roles, invite links
+// and stops (deleteWorkspaceRoles), its own settings, their history and its audit rows (both kinds: under its ID and under each
 // code account's key, host:ID), its links (so its code accounts are
 // unlinked) and its old slugs. Its projects no longer name it: the
 // deletions remove them. A code account with no login known can't be
@@ -420,6 +424,9 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 			asked = append(asked, WorkspaceAccountDelete{Account: a, Org: d.Org})
 			keys = append(keys, a.Host+":"+a.OwnerID)
 		}
+		if err := deleteWorkspaceRoles(ctx, tx, keys); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			`DELETE FROM level_settings WHERE level_kind = 'org' AND level_key = ANY($1)`,
 			`DELETE FROM level_settings_history WHERE level_kind = 'org' AND level_key = ANY($1)`,
@@ -451,6 +458,20 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 		return nil, err
 	}
 	return asked, nil
+}
+
+// deleteWorkspaceRoles deletes, in tx, the roles (grants), invite links
+// and stops of group roles (grant_stops) kept at the organization level
+// under any of keys (#1154): the workspace's own ID, and for
+// DeleteWorkspaceWithData its code accounts' keys too, so nobody keeps a
+// role in a workspace that is gone.
+func deleteWorkspaceRoles(ctx context.Context, tx pgx.Tx, keys []string) error {
+	for _, table := range []string{"grants", "invites", "grant_stops"} {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE level = 'org' AND level_id = ANY($1)`, keys); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ErrNoAccountLogin is DeleteWorkspaceWithData's refusal when a linked code

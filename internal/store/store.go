@@ -76,10 +76,12 @@ type DB struct {
 	// byteOrder caches whether the database sorts text byte by byte
 	// (byteOrdered): 0 not read yet, 1 yes, 2 no.
 	byteOrder atomic.Int32
-	// repoLocks is the lock connection and the locks held on it (dispatch.go),
-	// made by the first lock taken.
+	// claims are the locks this copy holds (claims.go), made by the first
+	// one taken; repoLocks is the lock connection of the advisory locks taken
+	// beside them while a copy of an older version may run (dispatch.go).
+	claims    atomic.Pointer[claims]
 	repoLocks atomic.Pointer[repoLocks]
-	// renameSlots limits the rename locks taken at once (locks.go), made by
+	// renameSlots limits the older kind of rename lock (locks.go), made by
 	// the first one.
 	renameSlots atomic.Pointer[chan struct{}]
 	// recheckKick is what a save calls once a recheck is queued (OnRechecks).
@@ -180,10 +182,13 @@ func maxConns(v string) int32 {
 }
 
 // Close waits for a background clean-up still running (none starts
-// after), then closes the lock connection (as soon as its last lock is let
-// go) and the connection pool.
+// after), then lets go of every lock, and closes the lock connection and
+// the connection pool.
 func (db *DB) Close() {
 	db.holdsClean.close()
+	if c := db.claims.Load(); c != nil {
+		c.stop()
+	}
 	if l := db.repoLocks.Load(); l != nil {
 		l.stop()
 	}
@@ -1448,24 +1453,19 @@ type RawCleanup struct {
 // launcher starts, and usage reports, reservations and assumed rows (the
 // stats rows keep their own limits, DeleteOldStats). It deletes RawBatch
 // rows per statement until none are left, on one server copy at a time
-// (an advisory lock; a copy that doesn't get it returns Busy). It stops
+// (tryLock; a copy that doesn't get it returns Busy). It stops
 // when ctx ends, with what it did so far.
 func (db *DB) CleanupRaw(ctx context.Context, now time.Time, keep time.Duration) (RawCleanup, error) {
 	var r RawCleanup
-	conn, err := db.pool.Acquire(ctx)
+	lock, got, err := db.tryLock(ctx, rawCleanupLock)
 	if err != nil {
-		return r, err
-	}
-	defer conn.Release()
-	var got bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", rawCleanupLock).Scan(&got); err != nil {
 		return r, err
 	}
 	if !got {
 		r.Busy = true
 		return r, nil
 	}
-	defer conn.Exec(context.Background(), "SELECT pg_advisory_unlock($1)", rawCleanupLock) //nolint:errcheck
+	defer lock.Unlock()
 	if r.Events, err = db.DeleteOldEvents(ctx, now, keep); err != nil {
 		return r, err
 	}
@@ -1480,7 +1480,7 @@ func (db *DB) CleanupRaw(ctx context.Context, now time.Time, keep time.Duration)
 	if err != nil {
 		return r, err
 	}
-	err = conn.QueryRow(ctx, "SELECT pg_total_relation_size('events')").Scan(&r.EventsBytes)
+	err = db.pool.QueryRow(ctx, "SELECT pg_total_relation_size('events')").Scan(&r.EventsBytes)
 	return r, err
 }
 

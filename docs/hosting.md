@@ -664,10 +664,11 @@ database from step 4b: the copies share their claims through it):
    to the service and use the socket form,
    `host=/cloudsql/PROJECT:REGION:INSTANCE user=... password=... dbname=...`.
    Each copy keeps up to `MERGEPACE_DB_MAX_CONNS` connections (default 4);
-   keep copies × this below the database's limit. A copy also opens a few
-   connections besides that pool (the listener and the locks), and a deploy
-   runs the old and the new version together for a while, so leave room for
-   both.
+   and one more, the listener. A deploy runs the old and the new version
+   together for a while, so leave room for one more copy: with 3 copies and
+   the default, that is (3 + 1) × 5 = 20 connections. For the first hour
+   after an update from a version before 25 December 2026, each copy keeps
+   one more, for the locks the older version uses.
 4. Set `MERGEPACE_PUBLIC_URL` to the service's URL, and point the GitHub
    webhook at `<service URL>/webhooks/github`.
 5. Set `MERGEPACE_CLIENT_IP_HEADER` to `X-Forwarded-For`, so each visitor
@@ -1306,9 +1307,9 @@ never treats an unknown as "nothing waits" or "all clear".
   one copy (on Cloud Run, maximum instances 1).
 - **Background jobs that run on one copy at a time.** With the database,
   a second server copy (during a deploy, or one started by mistake) doesn't
-  double these up: each runs on whichever copy holds its lock in the
-  database, and moves to another copy within about a minute when that one
-  stops: the Setup checks of every repository (each result is saved, so
+  double these up. The database keeps when each is due and which copy runs
+  it; any copy takes the next one that is due, and one a stopped copy left
+  halfway goes to another within about 5 minutes: the Setup checks of every repository (each result is saved, so
   every copy shows the same Setup rows, and how the last check post went, the
   last status issue refusal and when a first run was seen done; **Check
   again** works on any copy),

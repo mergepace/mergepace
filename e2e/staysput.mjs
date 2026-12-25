@@ -79,6 +79,26 @@ for (const width of [390, 1280]) {
   await answered(() => team.locator(".ui-looser button", { hasText: "Use it" }).click());
   check(await team.locator("#usage-sizes .choice:has(input[value=small])").locator("input").isChecked() === false, "Sizes: Undo left Low picked");
 
+  // Rules › Customize: a save in one fold leaves the page and the other
+  // folds as they are, and a looser choice asks where it can be seen.
+  await team.goto(process.env.E2E_BASE + "/r/acme/app/rules");
+  await team.waitForLoadState("networkidle");
+  await team.locator("#customize-fold > summary").click();
+  await team.locator("#fold-safety > summary").click();
+  const tick = team.locator("#agent-checks input");
+  await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  const folds = () => team.evaluate(() => [...document.querySelectorAll("#customize-fold .limit-group")].filter((d) => d.open).map((d) => d.id).join());
+  const tickAt = () => tick.evaluate((el) => el.getBoundingClientRect().top);
+  const at0 = await tickAt();
+  await answered(() => tick.click());
+  check(Math.abs(await tickAt() - at0) < 2, `Merge safety: a save moved the row from ${at0} to ${await tickAt()}`);
+  check(await folds() === "fold-safety", `Merge safety: a save left these folds open: ${await folds()}`);
+  await answered(() => tick.click());
+  check(await onScreen("#brake-looser button"), "Merge safety: the question isn't on screen");
+  await answered(() => team.locator("#brake-looser button", { hasText: "Use it" }).click());
+  check(await tick.isChecked() === false, "Merge safety: Use it left the choice on");
+  check(await folds() === "fold-safety", `Merge safety: the answer left these folds open: ${await folds()}`);
+
   // Rules: the question about errors has nothing to ask, and its empty
   // answer comes before the page's own refresh. The page keeps its contents.
   const rules = await signedIn(process.env.E2E_RULES_BASE, process.env.E2E_RULES_COOKIE);

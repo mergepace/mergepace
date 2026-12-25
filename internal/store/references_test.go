@@ -854,3 +854,43 @@ func TestForeignSkillPushHeld(t *testing.T) {
 		t.Error("a protected push of the level's own skill doesn't move it")
 	}
 }
+
+// A rename moves the references of a project a repository still names even
+// when the project was deleted more than 30 days ago (its row is gone from
+// deleted_projects): they are found by the repository's own row.
+func TestRenameMovesLongDeletedProjectReferences(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	c := context.Background()
+	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	const gone, other = "5d1f0a52-3c1e-4b52-9f0e-0d6f3d9a1a01", "5d1f0a52-3c1e-4b52-9f0e-0d6f3d9a1a02"
+	for _, id := range []string{gone, other} {
+		if _, err := db.SaveReferences(c, RefLevelProject, RefAt("fabrikam", id), []agentrules.Reference{webRef(1)}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Only gone is named by a repository of the organization.
+	if _, err := db.pool.Exec(c, `INSERT INTO level_settings (level_kind, level_key, setting, version, owner_id, repo_name, workspace_set_by, workspace_value, workspace_from)
+		VALUES ('repo', 'github.com:900', 'references', 1, '100', 'fabrikam/app', 'workspace', '[]'::jsonb, $1)`, gone); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := db.pool.Begin(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, err := moveOrgReferences(c, tx, "github.com", "100", "Contoso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(c); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.pool.Query(c, `SELECT repo FROM agent_references ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if want := []string{"contoso/" + gone, "fabrikam/" + other}; err != nil || n != 1 || !slices.Equal(left, want) {
+		t.Fatalf("moved %d, rows %q, %v; want 1 and %q", n, left, err, want)
+	}
+}

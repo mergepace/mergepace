@@ -159,8 +159,8 @@ type Result struct {
 // the latest result per installed repository. Without Saved, that is in
 // memory: after a restart the rows are rebuilt from the code host. With
 // Saved, each result is saved there too and Latest reads it, so several
-// server copies show the same rows while one of them runs Run (see
-// store.RunAlone); a Refresh on any copy saves its result as well. A
+// server copies show the same rows while one of them runs Run (the
+// due-work scheduler's job, which calls Refresh); a Refresh on any copy saves its result as well. A
 // repository is checked by one caller at a time on each copy.
 //
 // Set the fields, then call Run. Latest and Refresh are safe to call at
@@ -192,8 +192,8 @@ type Runner struct {
 	// again. A pace shorter than Every counts as Every. Without it every
 	// repository is checked every Every, as before.
 	Pace func(repo string) (every time.Duration, stopped bool)
-	// Wake, optional (requests mode, where the due-work scheduler runs the
-	// checks), brings repo's Setup checks job forward, so it checks repo
+	// Wake, optional (where the due-work scheduler runs the checks),
+	// brings repo's Setup checks job forward, so it checks repo
 	// at the next tick or request and goes on at its pace. Woken calls it.
 	Wake    func(repo string)
 	Timeout time.Duration
@@ -704,7 +704,7 @@ func (r *Runner) Opened(repo string) {
 // Woken says an event arrived for repo while its pace had stopped (Pace,
 // after a long quiet), and the event started the pace again: repo is
 // checked again at once, as when someone opens its Setup page (Opened).
-// With Wake (requests mode), its job is woken instead and checks it,
+// With Wake, its job is woken instead and checks it,
 // so the check is made once, by the job, which then goes on at its pace.
 // The caller calls it once per wake (the first event after the quiet),
 // so a burst of events makes one wake.

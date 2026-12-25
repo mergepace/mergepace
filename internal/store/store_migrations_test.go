@@ -372,7 +372,9 @@ func TestCleanupRaw(t *testing.T) {
 		return n
 	}
 
-	// Another copy holds the lock: nothing is deleted.
+	// Another copy, of an older version (an advisory lock), holds the lock:
+	// nothing is deleted.
+	setBoth(t, db, true)
 	other, err := db.pool.Acquire(ctx)
 	if err != nil {
 		t.Fatal(err)
