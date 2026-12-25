@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -919,7 +920,7 @@ type FailedNamesStore interface {
 // or a failed run of a completed workflow_run delivery for its pull
 // requests, in st, at now. It reads nothing from the git host. The names
 // are outside text: the store cuts them and they are only ever shown.
-func noteFailedNames(ctx context.Context, st FailedNamesStore, log interface{ Warn(string, ...any) }, now time.Time, event, action, repo string, body []byte, run *checkEvent) {
+func noteFailedNames(ctx context.Context, st FailedNamesStore, log *slog.Logger, now time.Time, event, action, repo string, body []byte, run *checkEvent) {
 	if action != "completed" || repo == "" {
 		return
 	}

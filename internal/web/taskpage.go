@@ -24,6 +24,7 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -428,12 +429,13 @@ func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
 	return a
 }
 
-// failedRuns is what was saved about pull request pr's failed runs, so
-// its history names the tests or jobs that failed (#26). None when the
-// history wasn't read, there is no store for them or it can't be read:
-// each failure then reads "Tests failed" as before.
-func (s *Server) failedRuns(ctx context.Context, repo string, pr int, read bool) []events.FailedRun {
-	st, ok := s.Launch.Store.(FailedNamesStore)
+// failedRuns is what launchers (the server's store) saved about pull
+// request pr's failed runs, so its history names the tests or jobs that
+// failed (#26). None when the history wasn't read, there is no store for
+// them or it can't be read: each failure then reads "Tests failed" as
+// before.
+func failedRuns(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo string, pr int, read bool) []events.FailedRun {
+	st, ok := launchers.(FailedNamesStore)
 	if !read || !ok || pr <= 0 {
 		return nil
 	}
@@ -441,7 +443,7 @@ func (s *Server) failedRuns(ctx context.Context, repo string, pr int, read bool)
 	defer cancel()
 	runs, err := st.FailedRuns(ctx, repo, pr)
 	if err != nil {
-		s.Log.Warn("task page: reading which tests failed", "repo", repo, "pr", pr, "err", err)
+		log.Warn("task page: reading which tests failed", "repo", repo, "pr", pr, "err", err)
 		return nil
 	}
 	return runs
@@ -473,7 +475,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if task != "" {
 		v.Self = whyTaskPath(repo, task)
 	}
-	lines := why.ForTaskAndPR(evs, task, pr, s.failedRuns(ctx, repo, pr, histRead)...)
+	lines := why.ForTaskAndPR(evs, task, pr, failedRuns(ctx, s.Launch.Store, s.Log, repo, pr, histRead)...)
 	for _, l := range lines {
 		state := ui.StateDone
 		if l.Waits {
