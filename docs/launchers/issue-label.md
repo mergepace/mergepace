@@ -39,11 +39,14 @@ words, and gives the claim back, so the task isn't held.
 
 ## Add it
 
-The Team page lists this kind under **Other ways**, with this page. Add it
-through the API (`POST /api/v1/launchers`): `kind` is `issue_label` and `url`
-holds the label (1 to 50 characters, no commas). Leave `secret` and `roles`
-out: Mergepace keeps no secret for it, and it starts builders only. The label
-must already exist on the repository.
+On the Team page, open **Add an agent** and pick this kind. The label is
+filled in (`jules`): change it only if your agent starts on another one,
+then press **Save and test**. Leave the label alone otherwise: the label
+must already exist on the repository (1 to 50 characters, no commas).
+
+To add it from a script instead, use the API (`POST /api/v1/launchers`):
+`kind` is `issue_label` and `url` holds the label. Leave `secret` and `roles`
+out: Mergepace keeps no secret for it, and it starts builders only.
 
 ```json
 {"repo": "acme/app", "kind": "issue_label", "url": "jules"}

@@ -102,3 +102,32 @@ func TestRunnerWaitReadSpreadOverTime(t *testing.T) {
 		t.Fatalf("wait %v, want unknown once the last answer is older than the window", got)
 	}
 }
+
+// The kinds of runner nothing serves come from the same read of the job
+// times as the wait, and nothing is read for them.
+func TestRunnerBlockedFromTheSameRead(t *testing.T) {
+	ctx := context.Background()
+	ago := func(m int) time.Time { return now.Add(-time.Duration(m) * time.Minute) }
+	wf := &waitFake{fake: baseFake(), jobs: []pace.JobWait{
+		{Created: ago(50), Kind: "self-hosted,gpu"}, {Created: ago(45), Kind: "self-hosted,gpu"}, {Created: ago(40), Kind: "self-hosted,gpu"},
+		{Created: ago(20), Started: ago(19), Kind: "ubuntu-latest"}}}
+	r := newRouter(t, wf.fake)
+	r.Src = wf
+	if got := r.RunnerBlocked("acme/app", now); got != nil {
+		t.Fatalf("before any read: %v", got)
+	}
+	if _, err := r.Status(ctx, "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	reads := wf.reads
+	got := r.RunnerBlocked("acme/app", now)
+	if len(got) != 1 || got[0].Kind != "self-hosted,gpu" || got[0].Jobs != 3 {
+		t.Fatalf("blocked = %v", got)
+	}
+	if wf.reads != reads {
+		t.Fatal("RunnerBlocked read the host")
+	}
+	if got := r.RunnerBlocked("acme/app", now.Add(pace.RunnerWaitWindow)); got != nil {
+		t.Fatalf("an old read still says %v", got)
+	}
+}

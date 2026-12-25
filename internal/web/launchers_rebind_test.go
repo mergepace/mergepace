@@ -220,3 +220,13 @@ func TestReboundReviewerKeyCounts(t *testing.T) {
 		t.Fatalf("approval with the moved launcher's key: %v", err)
 	}
 }
+
+// "Use for this repository" names a connection by every role it starts.
+func TestRebindFormNamesEveryRole(t *testing.T) {
+	t.Parallel()
+	s := &Server{}
+	l := launcher.Launcher{ID: "l1", Kind: "x", Role: launcher.RoleBuilder, Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}}
+	if got := s.rebindFormOf("acme/app", l, "").Name; !strings.Contains(got, "Builder, reviewer") {
+		t.Errorf("name = %q", got)
+	}
+}

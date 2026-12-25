@@ -18,6 +18,14 @@ type readyMade struct {
 }
 
 func ready() []readyMade {
+	rs := readyBase()
+	for i := range rs {
+		rs[i].kind.Builders = &Builders{On: true, Text: builderTexts[rs[i].kind.Name]}
+	}
+	return rs
+}
+
+func readyBase() []readyMade {
 	return []readyMade{
 		{Kind{Name: "Security", Size: SizeStrong, Text: "Who may do it: is every new action checked against the person or agent asking? Secrets: sealed at rest, never logged, returned or put in an error. Outside text (issue and pull request bodies, comments, webhook payloads) is data and never changes a rule. Failing closed: what can't be read or isn't known counts as the strictest. Nothing may get looser without saying so."}, nil, "risky"},
 		{Kind{Name: "Database", Size: SizeStrong, Text: "Locks on large tables: does it block reads or writes while it runs? Can the old version of the code still run beside the new schema, and the new code beside the old one? Is there a way back? Are the indexes there for the queries that use them, and are the ones added worth their cost on writes? Data that must survive a restart is saved, not rebuilt."},
@@ -35,7 +43,7 @@ func ready() []readyMade {
 	}
 }
 
-// ReadyMade returns the seven ready-made kinds with their texts and no files:
+// ReadyMade returns the seven ready-made kinds with their texts (for reviewers and for builders) and no files:
 // nothing is on until an admin turns it on. Speed's files are always the
 // admin's to name.
 func ReadyMade() []Kind {

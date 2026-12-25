@@ -485,8 +485,8 @@ type routineKind interface {
 }
 
 // formKindOf is k as a kind the Agents page can add with a form: it has a
-// Spec whose one option is the launcher's address (what addLauncherBy
-// keeps) and at most one secret, and it isn't a waiting worker's or one
+// Spec whose one option is the launcher's address or, for a kind that
+// starts by a label, that label (what addLauncherBy keeps) and at most one secret, and it isn't a waiting worker's or one
 // that starts agents through the code host (those are set up under "Other
 // ways"). Any other kind is added through the API, with its docs.
 func formKindOf(k launcher.Kind) (formKind, bool) {
@@ -501,7 +501,7 @@ func formKindOf(k launcher.Kind) (formKind, bool) {
 		return nil, false
 	}
 	spec := fk.Spec()
-	if len(spec.Options) != 1 || spec.Options[0].Kind != integration.OptionURL || len(spec.Secrets) > 1 {
+	if len(spec.Options) != 1 || (spec.Options[0].Kind != integration.OptionURL && spec.Options[0].Kind != integration.OptionText) || len(spec.Secrets) > 1 {
 		return nil, false
 	}
 	// A pasted secret is asked for, a made one shown once: the Spec must
@@ -1113,7 +1113,7 @@ func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func
 				return
 			}
 		}
-		if o.Kind == integration.OptionURL && req.URL == "" {
+		if (o.Kind == integration.OptionURL || o.Kind == integration.OptionText) && req.URL == "" {
 			req.URL = v
 		}
 	}

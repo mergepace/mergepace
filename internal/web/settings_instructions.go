@@ -52,7 +52,7 @@ func (s *Server) editChecked(ctx context.Context, repo string) (st settings.Sett
 	if chain.Repo != nil {
 		lvl = chain.Repo.Level
 	}
-	return levels.Overlay(st, lvl, s.Settings.Base), own || len(lvl.Settings) > 0, err
+	return levels.Overlay(st, lvl, s.Settings.Base), own || setsOwn(lvl), err
 }
 
 // editSaved is editChecked on the saved row alone.
@@ -309,4 +309,16 @@ func (s *Server) quietMinutes(repo string) int {
 		return 0
 	}
 	return int(cfg.QuietAfter() / time.Minute)
+}
+
+// setsOwn reports whether the repository's level holds anything of its own:
+// a value, or a lock other than open. An entry that only carries the value
+// the workspace set on the repository (Entry.Workspace) is not its own.
+func setsOwn(l levels.Level) bool {
+	for _, e := range l.Settings {
+		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) {
+			return true
+		}
+	}
+	return false
 }
