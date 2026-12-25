@@ -21,10 +21,10 @@ import (
 // › "After launch" › Team › How agents start, and "Saving (one model)";
 // mockup after-launch/ChangeStarter.dc.html): one small form per
 // connection, opened from its row, with what it starts, its tier, the
-// account it runs as and a new token, and one Save. A change that lets
-// more through asks "Looser:" first, listing every line, and saves only
-// on "Use it". The form also holds Remove, which asks first and lists
-// what stops.
+// account it runs as, its address (#843) and a new token, and one Save. A
+// change that lets more through asks "Looser:" first, listing every line,
+// and saves only on "Use it". The form also holds Remove, which asks first
+// and lists what stops.
 
 // LauncherChanger is a LauncherStore that saves a launcher's roles, tier,
 // runs_as and secret in one go, only while it is still as it was read
@@ -62,6 +62,10 @@ type connChange struct {
 	// TokenLabel is its name.
 	Token      bool
 	TokenLabel string
+	// Address is how the form asks for its address, nil for a kind with
+	// none to change here (connAddressOf); URL is the address now.
+	Address *connAddr
+	URL     string
 	// Stops is what Remove stops, each its own line. RemoveLooser, when
 	// not nil, is what removing it lets through ("Looser:",
 	// connRemoveLooser), and RemoveConfirm the value Remove sends for
@@ -86,6 +90,59 @@ type connAsk struct {
 	// Again says to paste the token again (a page without htmx can't keep
 	// it).
 	Again string
+}
+
+// connAddr is how the Change form asks for a kind's address (#843): its
+// label and help from the kind's Spec ("Fire URL"), and, for a kind whose
+// secret Mergepace makes (Made), that secret's label and help, since a new
+// address gets a new one, shown once.
+type connAddr struct {
+	Label, Help         string
+	Made                bool
+	MadeLabel, MadeHelp string
+	check               func(string) error
+}
+
+// connAddressOf is how the Change form asks for the address of a launcher
+// of kind; false for a kind with no address to change here: a waiting
+// worker, the code host's start event (a workflow file) or a label.
+func (d *launchDeps) connAddressOf(kind string) (connAddr, bool) {
+	k, found := d.kindFor(kind)
+	if !found || kind == launcher.KindWorker {
+		return connAddr{}, false
+	}
+	if _, onHost := k.(launcher.CodeHostKind); onHost {
+		return connAddr{}, false
+	}
+	if _, label := k.(launcher.LabelKind); label {
+		return connAddr{}, false
+	}
+	a := connAddr{Label: "Address", Made: !k.PastedSecret(), MadeLabel: "secret", check: k.CheckURL}
+	if sp, ok := k.(interface{ Spec() integration.Spec }); ok {
+		spec := sp.Spec()
+		for _, o := range spec.Options {
+			if o.Kind == integration.OptionURL && o.Label != "" {
+				a.Label, a.Help = o.Label, o.Help
+				break
+			}
+		}
+		for _, sec := range spec.Secrets {
+			if sec.Made && sec.Label != "" {
+				a.MadeLabel, a.MadeHelp = strings.ToLower(sec.Label), sec.Help
+				break
+			}
+		}
+	}
+	return a, true
+}
+
+// Hint is the line under the address box: what a new address needs in the
+// same Save.
+func (a connAddr) Hint(tokenLabel string) string {
+	if a.Made {
+		return "A new address gets a new " + a.MadeLabel + ", shown once when you save. Leave the address as it is to keep both."
+	}
+	return "A new address needs the " + strings.ToLower(cmp.Or(tokenLabel, "token")) + " again in the same Save. Leave the address as it is to keep both."
 }
 
 // Words of the Change form.
@@ -170,26 +227,28 @@ func connTierHint(tier string) string {
 // connName is a connection's name on the page: its roles and tier
 // ("Reviewer · standard", "Builder, reviewer · strong"), never its ID.
 func connName(l launcher.Launcher) string {
+	return upperFirst(connRoles(l)) + " · " + launcher.TierOf(l)
+}
+
+// connRoles is every role l starts, in the words of its name ("builder,
+// reviewer"): its row on Team is named from it too (#843).
+func connRoles(l launcher.Launcher) string {
 	var roles []string
 	for _, r := range l.Serves() {
 		roles = append(roles, string(r))
 	}
-	n := strings.Join(roles, ", ")
-	if n != "" {
-		n = strings.ToUpper(n[:1]) + n[1:]
-	}
-	return n + " · " + launcher.TierOf(l)
+	return strings.Join(roles, ", ")
 }
 
 // connVersion is l as the Change form shows it: what it starts, its tier,
-// its account and its secret (hashed). A Save whose version isn't the
-// launcher's now is refused (connChangedMeanwhile).
+// its account, its address and its secret (hashed). A Save whose version
+// isn't the launcher's now is refused (connChangedMeanwhile).
 func connVersion(l launcher.Launcher) string {
 	h := fnv.New64a()
 	for _, r := range l.Serves() {
 		_, _ = io.WriteString(h, string(r)+",")
 	}
-	_, _ = io.WriteString(h, "\x00"+launcher.TierOf(l)+"\x00"+strings.ToLower(strings.TrimSpace(l.RunsAs))+"\x00")
+	_, _ = io.WriteString(h, "\x00"+launcher.TierOf(l)+"\x00"+strings.ToLower(strings.TrimSpace(l.RunsAs))+"\x00"+l.URL+"\x00")
 	_, _ = h.Write(l.Sealed)
 	return strconv.FormatUint(h.Sum64(), 16)
 }
@@ -347,6 +406,8 @@ func connNowCounting(before, after []launcher.Launcher) []launcher.Launcher {
 }
 
 // connChanges are what changed from was to now, in words, for "Saved:".
+// A new address is said by its host alone: the whole address can hold a
+// key.
 func connChanges(was, now launcher.Launcher, token bool) []string {
 	var out []string
 	if !slices.Equal(was.Serves(), now.Serves()) {
@@ -357,6 +418,9 @@ func connChanges(was, now launcher.Launcher, token bool) []string {
 	}
 	if b, a := strings.TrimSpace(was.RunsAs), strings.TrimSpace(now.RunsAs); !strings.EqualFold(a, b) {
 		out = append(out, "runs as "+cmp.Or(b, runsAsNobody)+" → "+cmp.Or(a, runsAsNobody))
+	}
+	if was.URL != now.URL {
+		out = append(out, "address → "+urlHost(now.URL))
 	}
 	if token {
 		out = append(out, "new token")
@@ -428,6 +492,9 @@ func (s *Server) connChangeOf(repo string, l launcher.Launcher, all []launcher.L
 		c.AccountNote = connNoAccountNote
 	}
 	c.TokenLabel, c.Token = s.connTakesToken(l.Kind)
+	if a, ok := s.Launch.connAddressOf(l.Kind); ok && !l.Shared() {
+		c.Address, c.URL = &a, l.URL
+	}
 	c.Stops = connStops(l, all)
 	if lines := connRemoveLooser(l, all); len(lines) > 0 {
 		c.RemoveLooser, c.RemoveConfirm = uiLooserAsk("remove-looser-"+l.ID, nil, nil, lines...), connConfirm(lines)
@@ -555,9 +622,10 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	// The token never goes back to the page, in a log or in a message.
 	r.PostForm.Del("token")
 	r.Form.Del("token")
+	pasted := token != ""
 	ask := func(status int, a connAsk) {
 		a.Repo, a.ID = repo, id
-		if token != "" && !isHX(r) {
+		if pasted && !isHX(r) {
 			a.Again = "Paste the new token again: it isn't kept on the page."
 		}
 		if isHX(r) {
@@ -571,6 +639,17 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 			msg = "Looser: " + strings.Join(a.Looser, " ")
 		}
 		http.Error(w, msg, status)
+	}
+	// failed answers what to fix, or a store's failure, when there is one.
+	failed := func(status int, problem string, err error) bool {
+		if err != nil {
+			f := s.storeFail(err, "change", launchersCantSave)
+			status, problem = f.status, f.msg
+		}
+		if problem != "" {
+			ask(status, connAsk{Problem: problem})
+		}
+		return problem != ""
 	}
 	ctx := r.Context()
 	switch may, problem := s.mayEdit(ctx, r, repo); {
@@ -614,23 +693,18 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now, problem := s.connPicked(r, was, all, login)
-	if problem != "" {
-		ask(http.StatusUnprocessableEntity, connAsk{Problem: problem})
+	if failed(http.StatusUnprocessableEntity, problem, nil) {
 		return
 	}
 	tokenLabel, takesToken := s.connTakesToken(was.Kind)
-	switch {
-	case token != "" && !takesToken:
-		ask(http.StatusUnprocessableEntity, connAsk{Problem: "This connection takes no token here. Leave it empty."})
-		return
-	case token != "" && (strings.ContainsFunc(token, func(c rune) bool { return c <= ' ' || c == 0x7f }) || len(token) > launcher.MaxSecret):
-		ask(http.StatusUnprocessableEntity, connAsk{Problem: "Paste the " + strings.ToLower(tokenLabel) + " again, on one line."})
-		return
-	case token != "" && s.Launch.Sealer == nil:
-		ask(http.StatusServiceUnavailable, connAsk{Problem: routineNoStore})
+	sec, status, problem, err := s.Launch.connSecret(ctx, r, was, &now, token, tokenLabel, takesToken)
+	if token = ""; failed(status, problem, err) {
 		return
 	}
-	changes := connChanges(was, now, token != "")
+	changes := connChanges(was, now, sec.token)
+	if sec.made != "" {
+		changes = append(changes, "new "+sec.addr.MadeLabel) // its own words: "new signing secret"
+	}
 	if len(changes) == 0 {
 		if s.rowDone(w, r, repo, launcherRow(id), connNothing, "") {
 			return
@@ -642,47 +716,134 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		ask(http.StatusOK, connAsk{Looser: looser, Confirm: connConfirm(looser)})
 		return
 	}
-	to := store.LauncherChange{Roles: now.Serves(), Tier: launcher.TierOf(now), RunsAs: strings.TrimSpace(now.RunsAs), By: pagePauseBy(login), ByID: uid, At: s.Now().UTC()}
-	moved := !strings.EqualFold(to.RunsAs, strings.TrimSpace(was.RunsAs))
-	if moved && to.RunsAs != "" {
-		id, status, msg := s.runsAsID(ctx, repo, to.RunsAs)
-		if msg != "" {
-			ask(status, connAsk{Problem: msg})
-			return
-		}
-		to.RunsAsID = id
-	}
-	if token != "" {
-		sealed, err := store.SealLauncherSecret(ctx, s.Launch.Sealer, was, token)
-		token = ""
-		if err != nil {
-			f := s.storeFail(err, "change", launchersCantSave)
-			ask(f.status, connAsk{Problem: f.msg})
-			return
-		}
-		to.Sealed = sealed
-	}
-	saved, err := changer.ChangeLauncher(ctx, repo, was.ID, was, to)
-	switch {
-	case err != nil:
-		f := s.storeFail(err, "change", launchersCantSave)
-		ask(f.status, connAsk{Problem: f.msg})
-		return
-	case !saved:
-		ask(http.StatusConflict, connAsk{Problem: connChangedMeanwhile + " Reload the Team page."})
+	to := store.LauncherChange{Roles: now.Serves(), Tier: launcher.TierOf(now), RunsAs: strings.TrimSpace(now.RunsAs), URL: now.URL,
+		By: pagePauseBy(login), ByID: uid, At: s.Now().UTC(), Sealed: sec.sealed}
+	if failed(connSave(ctx, changer, s.runsAsID, was, to)) {
 		return
 	}
-	s.recordConnChange(was, now, all, pagePauseBy(login), to.Sealed != nil)
+	s.recordConnChange(was, now, all, pagePauseBy(login), sec.sealed != nil)
 	s.forgetSameAccount(repo) // roles, tier and account can each clear or make a reviewer hold
 	s.Launch.kick(repo)
 	note := "Saved: " + strings.Join(changes, "; ") + "."
-	if to.Sealed != nil {
+	switch {
+	case sec.made != "":
+		// Shown once (#843), never in an address, a cookie or a log, on a
+		// page no cache keeps: over htmx in the Change form's place,
+		// otherwise on Team as a new connection's made secret is.
+		w.Header().Set("Cache-Control", "no-store")
+		if isHX(r) {
+			w.Header().Set("HX-Retarget", "#change-body-"+id)
+			w.Header().Set("HX-Reswap", "innerHTML")
+			s.renderHX(w, r, "agents", "connmade", connMade{Repo: repo, ID: id, Note: note, Label: sec.addr.MadeLabel, Help: sec.addr.MadeHelp, Secret: sec.made})
+			return
+		}
+		s.renderAgents(w, r.WithContext(context.WithValue(ctx, madeSecretKey{}, &madeSecret{Label: sec.addr.MadeLabel, Help: sec.addr.MadeHelp, Secret: sec.made})), repo, nil)
+		return
+	case was.URL != now.URL:
+		note += " Press Test to check that it reaches your agent at the new address."
+	case sec.sealed != nil:
 		note += " Press Test to check that it connects with the new token."
 	}
 	if s.rowDone(w, r, repo, launcherRow(id), note, "") {
 		return
 	}
 	http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+}
+
+// connSecretChange is the secret a Change saves with: sealed, nil to keep
+// the one it has; token, a pasted token; made, one Mergepace made for a new
+// address (#843), shown once in the answer and never again; addr, how the
+// kind takes its address.
+type connSecretChange struct {
+	sealed []byte
+	token  bool
+	made   string
+	addr   connAddr
+}
+
+// connSecret reads the Change form's "url" into now (empty, or the address
+// it has, keeps it) and seals the secret the change saves with: token, the
+// one pasted, or for a new address of a kind whose secret Mergepace makes,
+// a new one. A new address never keeps the saved secret (#843): a kind
+// whose token is pasted needs it again in the same Save, or nothing is
+// saved. The address gets the checks it gets when a connection is added
+// (its kind's CheckURL, then Validate); a refusal never repeats it. err is
+// a sealing failure, for storeFail.
+func (d *launchDeps) connSecret(ctx context.Context, r *http.Request, was launcher.Launcher, now *launcher.Launcher, token, tokenLabel string, takesToken bool) (sec connSecretChange, status int, problem string, err error) {
+	switch {
+	case token != "" && !takesToken:
+		return sec, http.StatusUnprocessableEntity, "This connection takes no token here. Leave it empty.", nil
+	case token != "" && (strings.ContainsFunc(token, func(c rune) bool { return c <= ' ' || c == 0x7f }) || len(token) > launcher.MaxSecret):
+		return sec, http.StatusUnprocessableEntity, "Paste the " + strings.ToLower(tokenLabel) + " again, on one line.", nil
+	}
+	if v := strings.TrimSpace(r.PostFormValue("url")); v != "" && v != was.URL {
+		a, ok := d.connAddressOf(was.Kind)
+		if !ok || was.Shared() {
+			return sec, http.StatusUnprocessableEntity, "This connection's address can't be changed here. Leave it as it is.", nil
+		}
+		sec.addr = a
+		next := *now
+		next.URL, next.Secret, next.Sealed = v, "", was.Sealed
+		if err := a.check(v); err != nil {
+			return sec, http.StatusUnprocessableEntity, "The address can't be used: " + strings.TrimSuffix(err.Error(), ".") + ". Type it again.", nil
+		}
+		if err := next.Validate(); err != nil {
+			return sec, http.StatusUnprocessableEntity, err.Error() + " Type the address again.", nil
+		}
+		if !a.Made && token == "" {
+			return sec, http.StatusUnprocessableEntity, "A new address needs the " + strings.ToLower(tokenLabel) +
+				" again: paste it here and press Save. Nothing was saved, so the saved one never goes to another address.", nil
+		}
+		now.URL = v
+		if a.Made {
+			sec.made = newLauncherSecret()
+		}
+	}
+	plain := cmp.Or(sec.made, token)
+	if plain == "" {
+		return sec, 0, "", nil
+	}
+	if d.Sealer == nil {
+		return connSecretChange{}, http.StatusServiceUnavailable, routineNoStore, nil
+	}
+	sealed, err := store.SealLauncherSecret(ctx, d.Sealer, was, plain)
+	plain = ""
+	if err != nil {
+		return connSecretChange{}, 0, "", err
+	}
+	sec.sealed, sec.token = sealed, token != ""
+	return sec, 0, "", nil
+}
+
+// connSave saves was becoming to, through the store's one-go change
+// (LauncherChanger), with runsAsID reading the account a new runs_as is
+// (Server.runsAsID): its status and what to fix when nothing was saved,
+// and err for storeFail.
+func connSave(ctx context.Context, changer LauncherChanger, runsAsID func(ctx context.Context, repo, login string) (int64, int, string), was launcher.Launcher, to store.LauncherChange) (int, string, error) {
+	if moved := !strings.EqualFold(to.RunsAs, strings.TrimSpace(was.RunsAs)); moved && to.RunsAs != "" {
+		id, status, msg := runsAsID(ctx, was.Repo, to.RunsAs)
+		if msg != "" {
+			return status, msg, nil
+		}
+		to.RunsAsID = id
+	}
+	saved, err := changer.ChangeLauncher(ctx, was.Repo, was.ID, was, to)
+	switch {
+	case err != nil:
+		return 0, "", err
+	case !saved:
+		return http.StatusConflict, connChangedMeanwhile + " Reload the Team page.", nil
+	}
+	return 0, "", nil
+}
+
+// connMade is the Change form's answer when a new address got a secret
+// Mergepace made ("connmade" in agents.html): what was saved, and the
+// secret, shown this once (launcherChangePage).
+type connMade struct {
+	Repo, ID, Note string
+	Label, Help    string
+	Secret         string
 }
 
 // launcherRow picks launcher id's row on the Team page.
@@ -740,8 +901,12 @@ func (s *Server) connPicked(r *http.Request, was launcher.Launcher, all []launch
 	return now, ""
 }
 
+// addressWas is how a launcher_address_changed event's Detail goes on after
+// the launcher: ": was at <old host>".
+const addressWas = ": was at "
+
 // recordConnChange puts a Change in What happened, by who, one line for
-// each part that changed (roles, tier, account), as Your team, the
+// each part that changed (roles, tier, account, address), as Your team, the
 // launcher API and Setup record them. A new token is logged without the
 // token.
 // A roles change is judged against all, the repository's launchers before
@@ -757,6 +922,11 @@ func (s *Server) recordConnChange(was, now launcher.Launcher, all []launcher.Lau
 	if b, a := strings.TrimSpace(was.RunsAs), strings.TrimSpace(now.RunsAs); !strings.EqualFold(a, b) {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherRunsAsChanged, Agent: who, Launcher: now.ID,
 			Detail: describe(now) + ": now runs as " + cmp.Or(a, runsAsNobody) + " (was " + cmp.Or(b, runsAsNobody) + ")"})
+	}
+	if was.URL != now.URL {
+		// Its new host and the old one, never the whole address (#843).
+		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherAddressChanged, Agent: who, Launcher: now.ID,
+			Detail: describe(now) + addressWas + urlHost(was.URL)})
 	}
 	if token {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherSecretReplaced, Agent: who, Launcher: now.ID, Detail: describe(now)})

@@ -4,6 +4,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -350,4 +351,110 @@ func TestConnectionChangeBuilderAccountLooser(t *testing.T) {
 	stricter := url.Values{"launcher": {"l-r"}, "v": {formValue(t, changeForm(t, browser, site, "l-r"), "v")}, "role": {"reviewer"}, "tier": {"standard"}, "runs_as": {"octo"}}
 	code, hd, body = postHX(t, browser, site, path, stricter)
 	onlyRow(t, code, hd, html.UnescapeString(body), "Saved: runs as mallory → octo.")
+}
+
+// #843: Change has a box for the address. A new one needs the token again
+// in the same Save, gets the add form's checks, is said by its host alone
+// in What happened and Recent changes, and only admins can change it.
+func TestConnectionChangeAddress(t *testing.T) {
+	t.Parallel()
+	site, app, db, browser, set := connSite(t)
+	const path = "/r/acme/app/agents/launcher-change"
+	before := connOf(t, db, "l-b")
+	form := changeForm(t, browser, site, "l-b")
+	if !strings.Contains(form, `name="url"`) || !strings.Contains(form, `value="`+fakeURL+`"`) || !strings.Contains(form, "needs the token again") {
+		t.Fatalf("no address box:\n%s", form)
+	}
+	ok := url.Values{"launcher": {"l-b"}, "v": {formValue(t, form, "v")}, "role": {"builder"}, "tier": {"standard"}, "runs_as": {"mallory"},
+		"url": {"https://new.example.com/start/trig_NEWPART"}}
+	unchanged := func(what string) {
+		t.Helper()
+		if l := connOf(t, db, "l-b"); l.URL != before.URL || !slices.Equal(l.Sealed, before.Sealed) {
+			t.Fatalf("%s saved: %+v", what, l)
+		}
+	}
+	// Without the token: nothing saved, so the saved one never goes there.
+	code, hd, body := postHX(t, browser, site, path, ok)
+	if code != http.StatusOK || hd.Get("HX-Retarget") != "#change-ask-l-b" || !strings.Contains(body, "needs the token again") || strings.Contains(body, "NEWPART") {
+		t.Errorf("no token: %d %v\n%s", code, hd, body)
+	}
+	unchanged("a new address without its token")
+	// The add form's checks: a plain http:// address is refused.
+	bad := url.Values{}
+	for k, v := range ok {
+		bad[k] = slices.Clone(v)
+	}
+	bad.Set("url", "http://new.example.com/start")
+	bad.Set("token", "tok-new")
+	if _, hd, body := postHX(t, browser, site, path, bad); hd.Get("HX-Retarget") != "#change-ask-l-b" || !strings.Contains(body, "https://") {
+		t.Errorf("an http address: %v\n%s", hd, body)
+	}
+	unchanged("an http address")
+	// Write access only: refused.
+	set("write")
+	withToken := url.Values{}
+	for k, v := range ok {
+		withToken[k] = slices.Clone(v)
+	}
+	withToken.Set("token", "tok-new")
+	if _, _, body := postHX(t, browser, site, path, withToken); !strings.Contains(body, "Only the admins") {
+		t.Errorf("write access: %s", body)
+	}
+	unchanged("write access")
+	set("admin")
+
+	code, hd, body = postHX(t, browser, site, path, withToken)
+	onlyRow(t, code, hd, html.UnescapeString(body), "Saved: address → new.example.com; new token. Press Test to check that it reaches your agent at the new address.")
+	if strings.Contains(body, "NEWPART") || strings.Contains(body, "tok-new") {
+		t.Fatalf("the answer shows the address or the token:\n%s", body)
+	}
+	l := connOf(t, db, "l-b")
+	if plain, err := app.Launch.Sealer.Open("l-b", l.Sealed); l.URL != "https://new.example.com/start/trig_NEWPART" || err != nil || plain != "tok-new" {
+		t.Fatalf("saved %q with %q, %v", l.URL, plain, err)
+	}
+	var moved []events.Event
+	for _, e := range launcherEvents(app) {
+		if e.Kind == events.LauncherAddressChanged {
+			moved = append(moved, e)
+		}
+	}
+	if len(moved) != 1 || moved[0].Agent != "octo" || moved[0].Launcher != "l-b" || strings.Contains(moved[0].Detail, "NEWPART") || strings.Contains(moved[0].Detail, "SECRETPART") {
+		t.Fatalf("address events: %+v", moved)
+	}
+	if got := eventText(moved[0]); !strings.Contains(got, "changed the address of a builder launcher: hooks.example.com → new.example.com") {
+		t.Errorf("What happened: %q", got)
+	}
+	lines := app.withEventChanges("acme/app", nil)
+	if len(lines) != 1 || lines[0].Who != "octo" || lines[0].What != "Builder address" || lines[0].Change != "hooks.example.com → new.example.com" {
+		t.Errorf("Recent changes: %+v", lines)
+	}
+}
+
+// #843: a new address for a kind whose secret Mergepace makes gets a new
+// one, saved with it and shown once in the Change form's place.
+func TestConnectionChangeAddressMadeSecret(t *testing.T) {
+	t.Parallel()
+	site, app, db, browser, _ := connSite(t)
+	db.mu.Lock()
+	m := db.saved["l-b"]
+	m.Kind = "made"
+	db.saved["l-b"] = m
+	db.mu.Unlock()
+	form := changeForm(t, browser, site, "l-b")
+	if !strings.Contains(form, `name="url"`) || !strings.Contains(form, "gets a new secret, shown once") {
+		t.Fatalf("no address box:\n%s", form)
+	}
+	code, hd, body := postHX(t, browser, site, "/r/acme/app/agents/launcher-change", url.Values{"launcher": {"l-b"}, "v": {formValue(t, form, "v")},
+		"role": {"builder"}, "tier": {"standard"}, "runs_as": {"mallory"}, "url": {"https://new.example.com/hook"}})
+	if code != http.StatusOK || hd.Get("HX-Retarget") != "#change-body-l-b" || hd.Get("Cache-Control") != "no-store" || !strings.Contains(body, "Copy the secret now: it's shown once.") {
+		t.Fatalf("answer: %d %v\n%s", code, hd, body)
+	}
+	l := connOf(t, db, "l-b")
+	plain, err := app.Launch.Sealer.Open("l-b", l.Sealed)
+	if err != nil || l.URL != "https://new.example.com/hook" || len(plain) < 32 || !strings.Contains(body, plain) {
+		t.Fatalf("saved %q, secret %d bytes, %v; shown: %v", l.URL, len(plain), err, strings.Contains(body, plain))
+	}
+	if form := changeForm(t, browser, site, "l-b"); strings.Contains(form, plain) {
+		t.Error("the secret is shown again")
+	}
 }

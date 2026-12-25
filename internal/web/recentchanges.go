@@ -8,8 +8,10 @@ package web
 // version check, "Looser:" asked first, and a saved change of its own.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -117,14 +119,20 @@ func (s *Server) recentChangesFor(ctx context.Context, repo string) *recentChang
 // dismissed finding is gone.
 var eventChanges = []string{letMergeName, securityDismissedName}
 
-// withEventChanges adds to list the eventChanges of repo: who, when and
-// what, newest first.
+// withEventChanges adds to list the eventChanges of repo and its
+// connections' new addresses (addressChangeOf, #843): who, when and what,
+// newest first.
 func (s *Server) withEventChanges(repo string, list []recentChange) []recentChange {
 	if s.Events == nil {
 		return list
 	}
 	added := false
 	for _, e := range s.Events.KeptLonger(repo) { // newest first
+		if e.Kind == events.LauncherAddressChanged {
+			list = append(list, addressChangeOf(e))
+			added = true
+			continue
+		}
 		if e.Kind != events.SettingChanged {
 			continue
 		}
@@ -141,6 +149,29 @@ func (s *Server) withEventChanges(repo string, list []recentChange) []recentChan
 		return list
 	}
 	return newestChanges(list)
+}
+
+// addressDetail reads a launcher_address_changed event's Detail
+// (recordConnChange): the launcher as describe says it, its new host
+// among its words, then ": was at <old host>".
+var addressDetail = regexp.MustCompile(`^\S+ \(\S+ ([^,()]*), ([^()]*)\)` + addressWas + `(.*)$`)
+
+// addressChangeOf is e, a launcher_address_changed event, as a line of
+// Recent changes: "Builder + reviewer address: old.example.com →
+// new.example.com". Hosts only: the event never keeps the whole address.
+func addressChangeOf(e events.Event) recentChange {
+	line := recentChange{Who: recentWho(store.Who{Login: e.Agent}), What: "Launcher address", Change: "changed", At: e.At}
+	m := addressDetail.FindStringSubmatch(e.Detail)
+	if m == nil {
+		return line
+	}
+	if roles := strings.TrimSpace(m[1]); roles != "" {
+		line.What = upperFirst(strings.ReplaceAll(roles, "+", " + ")) + " address"
+	}
+	if to := strings.TrimSpace(m[2]); to != "" {
+		line.Change = cmp.Or(strings.TrimSpace(m[3]), "not known") + " → " + to
+	}
+	return line
 }
 
 // newestChanges is list newest first, cut to recentChangesShown.

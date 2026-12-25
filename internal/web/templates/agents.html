@@ -102,9 +102,7 @@
 {{if .Tab}}{{template "needs" .}}{{end}}
 {{if .Tab}}{{with .Add.Made}}
 <div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus{{if $.Repo}} data-replace-url="/r/{{$.Repo}}/team"{{end}}>
-  <p><strong>Saved. Copy the {{.Label}} now: it's shown once.</strong></p>
-  {{template "copyline" (dict "Rows" 1 "ID" "made-secret-value" "Label" (printf "The %s" .Label) "Text" .Secret "ButtonLabel" (printf "Copy the %s" .Label))}}
-  {{with .Help}}<p class="hint">{{.}}</p>{{end}}
+  {{template "madecopy" (dict "Lead" "Saved. " "ID" "made-secret-value" "Label" .Label "Secret" .Secret "Help" .Help)}}
   <p class="hint">{{if .Tested}}Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test on the row.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test on its row under Your agents.{{end}}</p>
 </div>
 {{end}}{{with .Add.Saved}}<p class="card ok" role="status" id="saved">{{.}}</p>{{end}}{{end}}
@@ -452,6 +450,8 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   </fieldset>
   {{if .Accounts}}<p><label for="runs-as-{{.ID}}">Runs as</label> <select id="runs-as-{{.ID}}" name="runs_as" aria-describedby="runs-as-hint-{{.ID}}">{{range .Accounts}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Word}}</option>{{end}}</select></p>
   <p class="hint" id="runs-as-hint-{{.ID}}">{{.AccountHint}}</p>{{else}}<p class="hint">{{.AccountNote}}</p>{{end}}
+  {{with .Address}}<p><label for="url-{{$.ID}}">{{.Label}}</label> <input id="url-{{$.ID}}" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="{{$.URL}}" aria-describedby="url-hint-{{$.ID}}"></p>
+  <p class="hint" id="url-hint-{{$.ID}}">{{.Hint $.TokenLabel}}</p>{{end}}
   {{if .Token}}<p><label for="token-{{.ID}}">{{.TokenLabel}}</label> <input id="token-{{.ID}}" name="token" type="password" autocomplete="off" spellcheck="false" aria-describedby="token-hint-{{.ID}}"></p>
   <p class="hint" id="token-hint-{{.ID}}">Saved sealed and never shown again. Paste a new one only if you made a new one; leave it empty to keep it.</p>{{end}}
   <div id="change-ask-{{.ID}}">{{with .Ask}}{{template "connask" .}}{{end}}</div>
@@ -467,6 +467,18 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     <button type="submit" class="danger">Remove<span class="sr-only"> {{.Name}}</span></button>
   </form>
 </details>{{end}}
+
+{{/* A secret Mergepace made, shown once with its Copy (a new connection's, and a new address's on Change, #843): dict Lead (words before it, or none), ID, Label, Secret, Help. */}}
+{{define "madecopy"}}<p><strong>{{.Lead}}Copy the {{.Label}} now: it's shown once.</strong></p>
+  {{template "copyline" (dict "Rows" 1 "ID" .ID "Label" (printf "The %s" .Label) "Text" .Secret "ButtonLabel" (printf "Copy the %s" .Label))}}
+  {{with .Help}}<p class="hint">{{.}}</p>{{end}}{{end}}
+
+{{/* What the Change form's Save answers in its place when a new address got a secret Mergepace made (launchers_change.go connMadeAnswer, #843): what was saved, the secret once, and the one next step. */}}
+{{define "connmade"}}<div class="card just-made" role="status">
+  <p class="ok">{{.Note}}</p>
+  {{template "madecopy" (dict "Lead" "" "ID" (printf "made-secret-%s" .ID) "Label" .Label "Secret" .Secret "Help" .Help)}}
+  <p class="hint">Put it on your side, then press Test on this row.</p>
+</div>{{end}}
 
 {{/* What the Change form's Save answers in the form when it saved nothing (launchers.go connAsk): what to fix, or the "Looser:" lines with Use it and Keep it as it is. */}}
 {{define "connask"}}{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}{{with .Again}}<p class="hint">{{.}}</p>{{end}}

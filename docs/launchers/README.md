@@ -273,13 +273,27 @@ says how it went.
 
 **Change** opens one small form on the row, without leaving the page: what it
 starts (builders, reviewers, the planner, the improver), its tier, the account
-it runs as and its token. The account is picked from the ones Mergepace knows:
+it runs as, its address and its token. The account is picked from the ones Mergepace knows:
 yours and those your connections run as. Saving it with another account makes
 you the person who stands behind its runs' approvals. The token field is
 always empty: the saved token is sealed and never shown again. Paste a new one
 only if you made a new one where the agent runs (it is sealed the same way);
 leave it empty to keep the old one. A kind whose secret Mergepace makes, or
 that keeps none, has no token field.
+
+The address box holds the address it calls now; a kind with no address (a
+label, a CI workflow file, a waiting worker) has none. A new address
+gets the same checks as when a connection is added, and the saved token never
+goes to it: for a kind whose token you paste, paste it again in the same Save,
+or nothing is saved. For a kind whose secret Mergepace makes (a webhook),
+Mergepace makes a new one and shows it once in the form's place; put it on your
+side. Either way the row then shows **Not tested yet** until you press
+**Test**, as a new connection does. What happened and **Rules › Recent
+changes** show who changed the address and its new host, never the whole
+address.
+
+Each row is named by every role its connection starts and its tier, in the
+same words as the form ("Builder, reviewer · standard").
 
 **Save** saves it all at once, or nothing. A change that lets less through
 saves straight away and the row says what changed ("Saved: tier Strong →
@@ -294,8 +308,8 @@ looser, under "Before you save":
 Nothing is saved until you press **Use it**; **Keep it as it is** puts the
 form back. If someone else changed the connection after you opened the form,
 Save saves nothing and shows the form again as it is now. Each change goes in
-What happened with who made it (roles, tier, and the account it runs as, from
-before to after).
+What happened with who made it (roles, tier, the account it runs as and the
+address's host, from before to after).
 
 The form's last part is **Remove this connection**. It asks first and lists
 what stops, role by role: for example "Reviewers stop starting: no other
@@ -373,12 +387,12 @@ no **Stop this run**: pause them, or close them where they run.
   an ID that starts your agent.
 
 Every add, remove, pause, resume and press of Test, and every change of
-tier, of roles or of the account it runs as (on the Team page's **Change**,
+tier, of roles, of the address or of the account it runs as (on the Team page's **Change**,
 or when "Who works here" gives a launcher new roles), goes in the
 repository's event log (`launcher_added`, `launcher_removed`,
 `launcher_paused`, `launcher_resumed`, `launcher_tested`,
 `launcher_tier_changed`, `launcher_roles_changed`,
-`launcher_runs_as_changed`),
+`launcher_runs_as_changed`, `launcher_address_changed`),
 with who did it and the launcher's ID, kind, roles and
 URL host. Never its secret or its full URL. So do the changes Mergepace
 makes itself: `launcher_broken` and `launcher_fixed` (see below), and

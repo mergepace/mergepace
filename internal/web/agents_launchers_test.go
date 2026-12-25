@@ -7,7 +7,9 @@ import (
 	"strings"
 	"testing"
 	"text/template"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 )
 
@@ -91,6 +93,80 @@ func TestRunsThatDidNothingLinksToWhatToChange(t *testing.T) {
 		}
 		if !strings.Contains(got, "/r/acme/app/report?days=7") {
 			t.Errorf("the Report link is gone: %q", got)
+		}
+	}
+}
+
+// #843: a connection's row names every role it starts, in the words of
+// its Change form.
+func TestLauncherRowNamesEveryRole(t *testing.T) {
+	t.Parallel()
+	_, app, db, _, _ := connSite(t)
+	db.mu.Lock()
+	l := db.saved["l-b"]
+	l.Roles = []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}
+	db.saved["l-b"] = l
+	db.mu.Unlock()
+	for _, a := range app.launcherStatuses(t.Context(), "acme/app", time.Now()) {
+		if a.Name != "l-b" {
+			continue
+		}
+		if got := (agentRow{Slot: slotText(a.Role, a.Tier)}).ConnName(); got != connName(l) || got != "Builder, reviewer · standard" {
+			t.Errorf("row named %q, form %q", got, connName(l))
+		}
+		return
+	}
+	t.Fatal("no row for l-b")
+}
+
+// #843: after a new address the row asks for Test, as a new connection's
+// does, until a test after it.
+func TestLauncherRowAsksTestAfterNewAddress(t *testing.T) {
+	t.Parallel()
+	_, app, db, _, _ := connSite(t)
+	now := time.Now()
+	status := func() string {
+		t.Helper()
+		for _, a := range app.launcherStatuses(t.Context(), "acme/app", now) {
+			if a.Name == "l-b" {
+				return a.Status
+			}
+		}
+		t.Fatal("no row for l-b")
+		return ""
+	}
+	db.mu.Lock()
+	l := db.saved["l-b"]
+	l.CreatedBy, l.CreatedByID = "", 0 // no adder to check: the row shows its tests alone
+	db.saved["l-b"] = l
+	db.starts = append(db.starts, launcher.Start{ID: "s-old", Repo: "acme/app", LauncherID: "l-b", Rule: testRule, Result: launcher.ResultSent,
+		At: now.Add(-20 * time.Minute), CalledIn: now.Add(-19 * time.Minute)})
+	db.mu.Unlock()
+	if got := status(); got != statusConnected {
+		t.Fatalf("before: %q, want %q", got, statusConnected)
+	}
+	app.Events.Add(events.Event{At: now.Add(-10 * time.Minute), Repo: "acme/app", Kind: events.LauncherAddressChanged, Agent: "octo", Launcher: "l-b",
+		Detail: "l-b (pasted builder, new.example.com): was at hooks.example.com"})
+	if got := status(); got != statusNotTested {
+		t.Fatalf("after a new address: %q, want %q", got, statusNotTested)
+	}
+	db.mu.Lock()
+	db.starts = append(db.starts, launcher.Start{ID: "s-new", Repo: "acme/app", LauncherID: "l-b", Rule: testRule, Result: launcher.ResultSent,
+		At: now.Add(-2 * time.Minute), CalledIn: now.Add(-time.Minute)})
+	db.mu.Unlock()
+	if got := status(); got != statusConnected {
+		t.Fatalf("after a test: %q, want %q", got, statusConnected)
+	}
+}
+
+// #843: a test that failed for its address says to change it under
+// Change, never to remove the connection.
+func TestTestFailureTextSaysChange(t *testing.T) {
+	t.Parallel()
+	for _, d := range []string{"", "it answered 404"} {
+		got := testFailureText(d)
+		if !strings.Contains(got, "under Change on this row") || strings.Contains(got, "Remove") {
+			t.Errorf("testFailureText(%q) = %q", d, got)
 		}
 	}
 }
