@@ -53,6 +53,7 @@ func decidedElsewhere(t *testing.T, p mergerule.Policy, r approvedRepo, through 
 	app.AgentClaimed = func(context.Context, string, string) (bool, error) { return false, nil }
 	app.KeyClaimed = app.AgentClaimed
 	app.TaskClaims = func(context.Context, string, []string) ([]events.Event, error) { return nil, nil }
+	app.Events.UseClaims(savedClaims{})
 	app.Events.Add(events.Event{Kind: events.ClaimGranted, Repo: awayRepo, Task: "feat", Agent: "ben/builder", Maker: "ben", MakerID: 9, Paths: "main.go", At: app.Now()})
 	ctx := context.Background()
 	for _, a := range through {
