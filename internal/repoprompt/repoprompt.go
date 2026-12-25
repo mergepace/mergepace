@@ -8,10 +8,11 @@
 package repoprompt
 
 import (
+	"cmp"
 	"fmt"
 	"path"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/match"
@@ -55,16 +56,37 @@ type Facts struct {
 	SentBack  []Share // at most 3 folders; N is pull requests
 }
 
-var languageOf = map[string]string{
-	".go": "Go", ".ts": "TypeScript", ".tsx": "TypeScript",
-	".js": "JavaScript", ".jsx": "JavaScript", ".mjs": "JavaScript", ".cjs": "JavaScript",
-	".py": "Python", ".rb": "Ruby", ".java": "Java", ".kt": "Kotlin", ".kts": "Kotlin",
-	".cs": "C#", ".c": "C", ".h": "C",
-	".cc": "C++", ".cpp": "C++", ".cxx": "C++", ".hpp": "C++", ".hh": "C++",
-	".rs": "Rust", ".php": "PHP", ".swift": "Swift", ".sql": "SQL",
-	".html": "HTML", ".htm": "HTML", ".css": "CSS", ".scss": "CSS",
-	".sh": "Shell", ".bash": "Shell",
+// languageExts lists each language's file endings.
+var languageExts = []struct{ lang, exts string }{
+	{"Go", ".go"},
+	{"TypeScript", ".ts .tsx"},
+	{"JavaScript", ".js .jsx .mjs .cjs"},
+	{"Python", ".py"},
+	{"Ruby", ".rb"},
+	{"Java", ".java"},
+	{"Kotlin", ".kt .kts"},
+	{"C#", ".cs"},
+	{"C", ".c .h"},
+	{"C++", ".cc .cpp .cxx .hpp .hh"},
+	{"Rust", ".rs"},
+	{"PHP", ".php"},
+	{"Swift", ".swift"},
+	{"SQL", ".sql"},
+	{"HTML", ".html .htm"},
+	{"CSS", ".css .scss"},
+	{"Shell", ".sh .bash"},
 }
+
+// languageOf maps a file ending to its language.
+var languageOf = func() map[string]string {
+	m := map[string]string{}
+	for _, l := range languageExts {
+		for _, e := range strings.Fields(l.exts) {
+			m[e] = l.lang
+		}
+	}
+	return m
+}()
 
 var skipFolder = map[string]bool{
 	"vendor": true, "node_modules": true, "dist": true, "build": true, "third_party": true,
@@ -176,11 +198,8 @@ func sortShares(m map[string]int) []Share {
 	for k, v := range m {
 		out = append(out, Share{k, v})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].N != out[j].N {
-			return out[i].N > out[j].N
-		}
-		return out[i].Name < out[j].Name
+	slices.SortFunc(out, func(x, y Share) int {
+		return cmp.Or(y.N-x.N, strings.Compare(x.Name, y.Name))
 	})
 	return out
 }
