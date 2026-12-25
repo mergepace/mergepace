@@ -39,7 +39,8 @@ func ownerFixes(t *testing.T, db *DB, owner string) map[string]OperatorFix {
 }
 
 // A fix is offered while its stuck thing is there and turns gone when it
-// isn't; one that was asked or suggested keeps its state and record.
+// isn't, a suggested one too (#828); one that was asked keeps its state
+// and record.
 // ask_person is never a fix (#826).
 func TestOperatorFixesOfferedAndGone(t *testing.T) {
 	t.Parallel()
@@ -75,8 +76,8 @@ func TestOperatorFixesOfferedAndGone(t *testing.T) {
 	if a := got["acme/app run_again #5 asked"]; a.ID != run.ID || a.AskedBy != "op" || a.AskedWhy != "stuck for hours" || !a.AskedAt.Equal(opNow) || !a.Ended.IsZero() {
 		t.Errorf("the asked fix lost its record: %+v", a)
 	}
-	if s := got["acme/app recheck_merge #6 suggested"]; s.ID != recheck.ID || s.SuggestedBy != "op" || s.SuggestedWhy != "their admins decide" {
-		t.Errorf("the suggested fix lost its record: %+v", s)
+	if s := got["acme/app recheck_merge #6 gone"]; s.ID != recheck.ID || s.SuggestedBy != "op" || s.SuggestedWhy != "their admins decide" || !s.Ended.Equal(later) {
+		t.Errorf("the suggested fix didn't go with its stuck thing, record kept (#828): %+v", s)
 	}
 
 	// Stuck again: a new offer, the gone one kept; the asked one is seen.
@@ -93,6 +94,46 @@ func TestOperatorFixesOfferedAndGone(t *testing.T) {
 	}
 	if other := ownerFixes(t, db, "acme-two"); len(other) != 0 {
 		t.Errorf("another owner lists %v", other)
+	}
+}
+
+// A suggestion nobody answered in 3 days ends by itself at the next sync,
+// saying so; a younger one, and one an admin applied, stay (#828).
+func TestOperatorFixSuggestionEndsUnanswered(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	all := []recovery.Candidate{fixOf(recovery.RunAgain, "#5"), fixOf(recovery.RecheckMerge, "#6"), fixOf(recovery.UpdateBranch, "#7")}
+	syncFixes(t, db, "acme/app", all, opNow)
+	got := ownerFixes(t, db, "acme")
+	old, young, applied := got["acme/app run_again #5 offered"], got["acme/app recheck_merge #6 offered"], got["acme/app update_branch #7 offered"]
+	for _, f := range []OperatorFix{old, applied} {
+		if ok, err := db.AskOperatorFix(ctx, f.ID, operator.FixSuggested, "op", "their admins decide", opNow); err != nil || !ok {
+			t.Fatalf("suggest: %v %v", ok, err)
+		}
+	}
+	if ok, err := db.AskOperatorFix(ctx, young.ID, operator.FixSuggested, "op", "later", opNow.Add(48*time.Hour)); err != nil || !ok {
+		t.Fatalf("suggest: %v %v", ok, err)
+	}
+	if ok, err := db.AskOperatorFix(ctx, applied.ID, operator.FixAsked, "admin", "their admins decide", opNow.Add(time.Hour)); err != nil || !ok {
+		t.Fatalf("apply: %v %v", ok, err)
+	}
+
+	syncFixes(t, db, "acme/app", all, opNow.Add(operator.SuggestFor-time.Minute))
+	if got := ownerFixes(t, db, "acme"); got["acme/app run_again #5 suggested"].ID != old.ID {
+		t.Fatalf("ended before 3 days: %v", got)
+	}
+	at := opNow.Add(operator.SuggestFor)
+	syncFixes(t, db, "acme/app", all, at)
+	got = ownerFixes(t, db, "acme")
+	if e := got["acme/app run_again #5 refused"]; e.ID != old.ID || e.Result != operator.Unanswered || !e.Ended.Equal(at) {
+		t.Errorf("the unanswered suggestion didn't end: %v", got)
+	}
+	if got["acme/app recheck_merge #6 suggested"].ID != young.ID {
+		t.Errorf("a suggestion 1 day old ended: %v", got)
+	}
+	if got["acme/app update_branch #7 asked"].ID != applied.ID {
+		t.Errorf("an applied suggestion ended: %v", got)
 	}
 }
 
