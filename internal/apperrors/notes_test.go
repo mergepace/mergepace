@@ -460,3 +460,36 @@ func TestNotesWaitForManyEndsWhenOneKindSeen(t *testing.T) {
 		t.Fatalf("one of its kinds seen: %v, %+v", err, g.made())
 	}
 }
+
+// Start now ends a task's wait at once and hands it out as after 7 days; a
+// second press, or a task that doesn't wait, changes nothing.
+func TestStartNowEndsTheWait(t *testing.T) {
+	t.Parallel()
+	g := newNotesRig(notesAnswer(otherRef))
+	ctx := context.Background()
+	r := rep("TypeError")
+	r.Count = 3
+	if err := g.m.Saw(ctx, "acme/app", []Report{r}); err != nil {
+		t.Fatal(err)
+	}
+	ref := g.made()[0].Ref
+	if w, err := g.m.Waiting(ctx, "acme/app", ref); err != nil || !w {
+		t.Fatalf("waiting = %v, %v; want true", w, err)
+	}
+	if ok, err := g.m.StartNow(ctx, "acme/app", "err-nothing"); err != nil || ok || len(g.made()) != 1 {
+		t.Fatalf("a task that doesn't wait: %v, %v", ok, err)
+	}
+	if ok, err := g.m.StartNow(ctx, "acme/app", ref); err != nil || !ok {
+		t.Fatalf("start now: %v, %v", ok, err)
+	}
+	made := g.made()
+	if len(made) != 2 || made[1].By != FixBy || made[1].WaitsFor != "" || strings.Contains(made[1].DoneWhen, "Waits for") || g.waits.count() != 0 {
+		t.Fatalf("after start now: %+v, waits %d", made, g.waits.count())
+	}
+	if ok, err := g.m.StartNow(ctx, "acme/app", ref); err != nil || ok || len(g.made()) != 2 {
+		t.Errorf("second press: %v, %v, %d tasks", ok, err, len(g.made()))
+	}
+	if w, _ := g.m.Waiting(ctx, "acme/app", ref); w {
+		t.Error("still waiting after it was started")
+	}
+}

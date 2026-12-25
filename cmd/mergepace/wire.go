@@ -897,6 +897,15 @@ type errorTasksDB struct {
 	log   *slog.Logger
 }
 
+// Waiting and StartNow are the task page's Start now (web's errorStarter).
+func (d errorTasksDB) Waiting(ctx context.Context, repo, ref string) (bool, error) {
+	return d.maker.Waiting(ctx, repo, ref)
+}
+
+func (d errorTasksDB) StartNow(ctx context.Context, repo, ref string) (bool, error) {
+	return d.maker.StartNow(ctx, repo, ref)
+}
+
 // SaveErrors saves the errors, then makes the tasks they ask for. A task
 // that couldn't be made never fails the request: the errors are saved, and
 // the kind's next sighting tries again.
