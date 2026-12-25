@@ -332,6 +332,14 @@ func (s *Server) repoPrivate(ctx context.Context, repo string) (private, known b
 // the same read gave it (0 when it didn't). withOwner reads the
 // repository again when the kept answer has no owner.
 func (s *Server) repoVisibilityOf(ctx context.Context, repo string, withOwner bool) (private bool, ownerID int64, known bool) {
+	private, ownerID, err := readVisibility(ctx, s, repo, withOwner)
+	return private, ownerID, err == nil
+}
+
+// readVisibility is repoVisibilityOf, saying why there is no answer:
+// github.ErrNoRepo when the repository isn't there under its name (or none
+// can be read at all), any other error when the code host couldn't be asked.
+func readVisibility(ctx context.Context, s *Server, repo string, withOwner bool) (private bool, ownerID int64, err error) {
 	key := strings.ToLower(repo)
 	q := s.queue()
 	q.mu.Lock()
@@ -339,14 +347,14 @@ func (s *Server) repoVisibilityOf(ctx context.Context, repo string, withOwner bo
 	q.mu.Unlock()
 	now := s.Now()
 	if found && !now.Before(v.at) && now.Sub(v.at) < referenceVisibilityAge && (!withOwner || v.ownerID > 0) {
-		return v.private, v.ownerID, true
+		return v.private, v.ownerID, nil
 	}
 	if s.GitHub == nil || s.RepoIDs == nil {
-		return false, 0, false
+		return false, 0, github.ErrNoRepo
 	}
 	id, err := s.RepoIDs.Current(ctx, repo)
 	if err != nil {
-		return false, 0, false
+		return false, 0, err
 	}
 	got, err := s.GitHub.RepoByID(integration.WithCaller(ctx, "references"), id)
 	if err != nil || !strings.EqualFold(got.FullName, repo) {
@@ -354,11 +362,12 @@ func (s *Server) repoVisibilityOf(ctx context.Context, repo string, withOwner bo
 			// The ID kept for the name is no longer this repository's:
 			// read the name's ID again next time.
 			s.RepoIDs.Forget(repo)
+			err = github.ErrNoRepo
 		}
-		return false, 0, false
+		return false, 0, err
 	}
 	s.keepRepoFacts(repo, got.Private, got.Owner.ID)
-	return got.Private, got.Owner.ID, true
+	return got.Private, got.Owner.ID, nil
 }
 
 // serverRefFor says whether the server-level reference st, which isn't

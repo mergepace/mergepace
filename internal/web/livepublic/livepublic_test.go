@@ -38,13 +38,13 @@ type site struct {
 	st      *countStore
 	now     time.Time
 	allowed bool
-	public  bool
+	public  Answer
 	fresh   []bool // how each question about visibility was asked
 	weeks   int
 }
 
 func newSite() *site {
-	s := &site{st: &countStore{}, now: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC), allowed: true, public: true}
+	s := &site{st: &countStore{}, now: time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC), allowed: true, public: Public}
 	s.Page = New(Deps{
 		Listed: func(repo string) (string, bool) { return "acme/app", strings.EqualFold(repo, "acme/app") },
 		Store:  func() snap.Store { return s.st },
@@ -64,7 +64,7 @@ func (s *site) publish(title string, newest int) {
 	s.Publish(context.Background(), "ACME/app", s.now, Facts{
 		Facts:  livepage.Facts{TestsPass: true, Updated: s.now, Changes: []livepage.Change{{Title: title, Place: "Review", Words: "In review", Account: "octo"}}},
 		Newest: newest,
-		Public: func(_ context.Context, fresh bool) bool { s.fresh = append(s.fresh, fresh); return s.public },
+		Public: func(_ context.Context, fresh bool) Answer { s.fresh = append(s.fresh, fresh); return s.public },
 		Week:   func(context.Context) (int, error) { s.weeks++; return 40 + s.weeks, nil },
 		Events: func(context.Context) ([]events.Event, error) {
 			return []events.Event{{Kind: events.PRMerged, At: s.now}}, nil
@@ -86,7 +86,7 @@ func TestNotFoundIsAlwaysTheSame(t *testing.T) {
 	t.Parallel()
 	never := newSite()
 	private := newSite()
-	private.public = false
+	private.public = NotPublic
 	private.publish("secret", 1)
 	turned := newSite()
 	turned.publish("secret", 1)
@@ -281,5 +281,75 @@ func TestRows(t *testing.T) {
 		if got := (Screen{View: v}).Title(); got != want {
 			t.Errorf("%d: %q", n, got)
 		}
+	}
+}
+
+// The code host can't be asked for a while: a page confirmed public stays
+// for an hour, its rows still new, and then goes. A clear "no" hides it at
+// once, and not being able to ask never brings it back.
+func TestCodeHostCannotBeAsked(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	page := func(when, want string) {
+		t.Helper()
+		s.now = s.now.Add(remake)
+		w := s.get("/live/acme/app")
+		if want == "" && w.Code != http.StatusNotFound || want != "" && !strings.Contains(w.Body.String(), want) {
+			t.Errorf("%s: %d %s", when, w.Code, w.Body)
+		}
+	}
+	s.public = NotAsked
+	s.publish("never confirmed", 1)
+	page("never confirmed", "")
+
+	s.public = Public
+	s.publish("one", 1)
+	page("confirmed", "one")
+	s.public = NotAsked
+	s.publish("two", 1)
+	page("not asked", "two")
+	s.now = s.now.Add(unaskedFor / 2)
+	s.publish("three", 1)
+	page("half an hour later", "three")
+	s.now = s.now.Add(unaskedFor / 2)
+	s.publish("four", 1)
+	page("an hour after it was confirmed", "")
+	s.publish("five", 1)
+	page("still not asked", "")
+
+	s.public = Public
+	s.publish("six", 1)
+	page("confirmed again", "six")
+	s.public = NotPublic
+	s.publish("seven", 1)
+	page("private", "")
+	s.public = NotAsked
+	s.publish("eight", 1)
+	page("not asked after private", "")
+}
+
+// With neither the code host nor the last answer to go by, nothing is saved.
+func TestNothingSavedWhenNothingCanBeRead(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	s.publish("one", 1)
+	s.st.err, s.public = errors.New("down"), NotAsked
+	s.now = s.now.Add(time.Second)
+	s.publish("two", 1)
+	s.st.err = nil
+	if w := s.get("/live/acme/app"); !strings.Contains(w.Body.String(), "one") {
+		t.Errorf("%d %s", w.Code, w.Body)
+	}
+}
+
+// A page saved before it kept when it was confirmed still shows.
+func TestRowWithoutConfirmed(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	if err := s.save(context.Background(), "acme/app", Row{Public: true, At: s.now}); err != nil {
+		t.Fatal(err)
+	}
+	if w := s.get("/live/acme/app"); w.Code != http.StatusOK {
+		t.Errorf("%d", w.Code)
 	}
 }

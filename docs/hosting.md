@@ -596,7 +596,7 @@ live_page:
 
 - **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
 - **What it never shows:** account and agent names, settings, usage, costs and keys. A task that isn't an issue in that repository shows as "A task".
-- **Only public repositories.** Mergepace checks with the code host each time it reads the repository again. One that is private, removed, or couldn't be confirmed public for a day answers "not found", the same as one that isn't listed.
+- **Only public repositories.** Mergepace checks with the code host each time it reads the repository again. One that is private or removed answers "not found" at once, the same as one that isn't listed. When the code host can't be asked, the page stays for up to an hour after the repository was last confirmed public. With no newer read at all, it goes after a day.
 - **It costs little.** A visit reads one saved answer, remade at most every 15 seconds, and never calls the code host. One address can ask 60 times a minute. The page needs the database.
 - Search engines are asked not to list it.
 
