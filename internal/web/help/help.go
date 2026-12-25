@@ -73,6 +73,13 @@ type Deps struct {
 	// when they send. Both are false for a name that is no repository's.
 	MayOpen func(r *http.Request, repo string) bool
 	CanOpen func(r *http.Request, repo string) bool
+	// Acts reads what operators did in a workspace, for Help from
+	// Mergepace; nil, or one answering nil, is no database: every
+	// workspace then says nothing was done.
+	Acts func() ActStore
+	// AdminOf is the workspaces the person on r is an admin of, asked on
+	// every open of Help from Mergepace; nil is none.
+	AdminOf func(ctx context.Context, r *http.Request) Admins
 	// Told tells the operators that the report on case caseID opened, as
 	// for any new case; nil tells nobody (it is on their Cases list).
 	Told func(ctx context.Context, caseID int64)
@@ -132,6 +139,8 @@ type View struct {
 	Unread  bool
 	// Report is one report (PageReport).
 	Report *ReportView
+	// From is Help from Mergepace (PageFrom).
+	From *FromView
 	// Problem is what went wrong and what to do; Notice what happened.
 	Problem string
 	Notice  string
@@ -152,6 +161,7 @@ type EmailView struct {
 func Register(mux *http.ServeMux, d Deps) {
 	h := &handler{Deps: d, mux: mux}
 	mux.HandleFunc("GET /support", h.support)
+	mux.Handle("GET "+FromPath, h.Wrap(h.fromPage))
 	mux.Handle("POST /support", h.whenOn(h.send))
 	mux.Handle("GET /support/{id}", h.whenOn(h.report))
 	mux.Handle("GET /support/{id}/live", h.whenOn(h.live))

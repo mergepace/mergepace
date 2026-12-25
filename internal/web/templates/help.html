@@ -1,0 +1,18 @@
+{{define "content"}}{{with .HelpPage}}{{template "helpfrom" .}}{{end}}{{end}}
+
+{{/* Help from Mergepace (internal/web/help, from.go; mockup docs/design/operator/mockups/Customer.dc.html): what the operator did in each workspace the person is an admin of, newest first. A line never names the operator, and one about a report never says whose it is or what it says. Data: help.View with From. */}}
+{{define "helpfrom"}}<section id="help-from">
+{{template "mp-head" .Head}}
+{{with .From}}
+{{if .Reports}}<p>Your questions and their answers are on <a href="{{.Reports}}">Your reports</a>.</p>{{end}}
+{{if .Unchecked}}<p class="error" role="alert">Mergepace couldn't check just now which workspaces you're an admin of, so some may be missing. Reload in a minute.</p>{{end}}
+{{if .None}}<p class="muted">Nothing to show: only a workspace's admins see what was done there.</p>{{end}}
+{{range .Workspaces}}<section class="mp-section" aria-labelledby="help-from-{{.Name}}-title">
+  <h2 id="help-from-{{.Name}}-title">{{.Title}}</h2>
+  {{if .Unread}}<p class="error" role="alert">Mergepace couldn't read this just now. Reload in a minute.</p>
+  {{else if .Empty}}<p class="muted">{{.Empty}}</p>
+  {{else}}{{template "mp-timeline" .Timeline}}{{end}}
+  {{if or .Newer .Older}}<p>{{with .Newer}}<a href="{{.}}">Newest</a>{{end}}{{if and .Newer .Older}} · {{end}}{{with .Older}}<a href="{{.}}">Older</a>{{end}}</p>{{end}}
+</section>{{end}}
+{{end}}
+</section>{{end}}
