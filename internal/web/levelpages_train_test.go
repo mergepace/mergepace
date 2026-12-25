@@ -8,11 +8,11 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 )
 
-// The organization's and a project's Rules show the merge train and its
+// The workspace's Rules show the merge train and its
 // size, and an admin changes both (#5872).
 func TestLevelPagesMergeTrain(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/w/acme/rules", projectPage + "/rules"} {
+	for _, path := range []string{"/w/acme/rules"} {
 		o, _ := newProjectPageSite(t)
 		_, page := o.get(path)
 		wantIn(t, path, page, "Merge train", `id="row-merge-train"`, `id="row-merge-train_size"`, "Most pull requests in a train",

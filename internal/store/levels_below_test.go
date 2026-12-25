@@ -24,10 +24,10 @@ func TestReadOrgAndProjectChain(t *testing.T) {
 	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "org-ready", 0, "Task label: org-ready."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile-2", 1, "Task label: mobile-2."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-2", 1, "Task label: mobile-2."); err != nil {
 		t.Fatal(err)
 	}
 
@@ -88,7 +88,13 @@ func TestLevelsBelow(t *testing.T) {
 	gone := Repository{Host: "github.com", OwnerID: "100", RepoID: "202", OwnerLogin: "fabrikam", Name: "fabrikam/gone"}
 	set := func(ref levels.Ref, s levels.Setting, v any) {
 		t.Helper()
-		if _, err := db.Save(ctx, ref, alice, []Change{{Setting: s, Op: SetValue, Value: v}}); err != nil {
+		save := db.Save
+		if ref.Kind == levels.Project {
+			save = func(ctx context.Context, ref levels.Ref, who Who, cs []Change) (int64, error) {
+				return savedChangesBeforeTheMove(ctx, db, ref, who, cs)
+			}
+		}
+		if _, err := save(ctx, ref, alice, []Change{{Setting: s, Op: SetValue, Value: v}}); err != nil {
 			t.Fatal(err)
 		}
 	}

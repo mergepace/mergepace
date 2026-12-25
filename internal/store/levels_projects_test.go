@@ -124,7 +124,7 @@ func TestDeleteProject(t *testing.T) {
 	p, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "Mobile app", alice)
 	db.AddRepo(ctx, p.ID, appRepo, alice)
 	db.AddRepo(ctx, p.ID, webRepo, alice)
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
@@ -138,8 +138,8 @@ func TestDeleteProject(t *testing.T) {
 	if len(h) != 2 || h[0].ValueBefore != "mobile" || h[0].By != bob || !strings.Contains(h[0].Summary, "2 repositories") {
 		t.Fatalf("history = %+v", h)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "x", 0, ""); !errors.Is(err, ErrProjectNotFound) {
-		t.Fatalf("err = %v, want not found", err)
+	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "x", 0, ""); !errors.Is(err, ErrProjectNoSettings) {
+		t.Fatalf("err = %v, want refused: projects hold no settings", err)
 	}
 	if err := db.DeleteProject(ctx, p.ID, bob); !errors.Is(err, ErrProjectNotFound) {
 		t.Fatalf("err = %v, want not found", err)
@@ -168,19 +168,19 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 	if err := db.AddRepo(ctx, p.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile-ready", 1, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 1, "Task label."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Save(ctx, p.Ref(), alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
+	if _, err := savedChangesBeforeTheMove(ctx, db, p.Ref(), alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Instructions, "Be brief.", 0, "Instructions."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Instructions, "Be brief.", 0, "Instructions."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.UseParentValue(ctx, p.Ref(), alice, levels.Instructions, 1, "Instructions: use the organization's."); err != nil {
+	if _, err := usedParentBeforeTheMove(ctx, db, p.Ref(), alice, levels.Instructions, 1, "Instructions: use the organization's."); err != nil {
 		t.Fatal(err)
 	}
 	beforeDelete := time.Now()
@@ -224,7 +224,7 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 		t.Fatalf("removed %d (failed %v), %v; want 0", n, failed, err)
 	}
 	// Another deleted project, recent, is kept when the first one goes.
-	if _, err := db.SetSetting(ctx, live.Ref(), alice, levels.Label, "x", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, live.Ref(), alice, levels.Label, "x", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteProject(ctx, live.ID, alice); err != nil {
@@ -290,7 +290,7 @@ func TestDeleteOldProjectsKeepsRestored(t *testing.T) {
 	if err := db.AddRepo(ctx, p.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
@@ -338,7 +338,7 @@ func oldDeletedProject(t *testing.T, db *DB, name string) Project {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {

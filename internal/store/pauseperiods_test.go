@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -82,7 +83,9 @@ func TestLevelPausePeriods(t *testing.T) {
 	}
 	closed := ps[0]
 
-	// The project pauses: a second period, for its repositories only.
+	// The workspace pauses one repository (a project's pause, copied onto
+	// each of its repositories when projects became groups, #326): a
+	// second period, for that repository only.
 	p, err := db.MakeProject(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam", "Mobile app", alice)
 	if err != nil {
 		t.Fatal(err)
@@ -90,20 +93,32 @@ func TestLevelPausePeriods(t *testing.T) {
 	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: "", To: p.ID, Who: alice}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.StartsPaused, true, 0, "Paused"); err != nil {
-		t.Fatal(err)
+	setByWorkspace := func(v string) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, `INSERT INTO level_settings (level_kind, level_key, setting, version, repo_name, workspace_set_by, workspace_value, workspace_from)
+			VALUES ('repo', $1, 'starts_paused', 1, 'fabrikam/app', 'workspace', $2::jsonb, $3)
+			ON CONFLICT (level_kind, level_key, setting) DO UPDATE SET workspace_value = EXCLUDED.workspace_value, version = level_settings.version + 1`,
+			RepoKey(appRepo.Host, appRepo.RepoID), v, p.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
+	setByWorkspace("true")
 	if ps := periods("fabrikam/app"); len(ps) != 2 || !ps[0].From.Equal(closed.From) || !ps[1].From.After(closed.From) {
-		t.Fatalf("with the project paused: %+v", ps)
+		t.Fatalf("with the repository paused by the workspace: %+v", ps)
 	}
 	if ps := periods("fabrikam/web"); len(ps) != 1 {
-		t.Fatalf("a repository outside the project has only the organization's: %+v", ps)
+		t.Fatalf("another repository has only the organization's: %+v", ps)
 	}
-	if _, err := db.UseParentValue(ctx, p.Ref(), alice, levels.StartsPaused, 1, "Follows the organization"); err != nil {
+	// Out of the project, the pause stays: it is the repository's now.
+	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: p.ID, To: "", Who: alice}); err != nil {
 		t.Fatal(err)
 	}
+	if ps := periods("fabrikam/app"); len(ps) != 2 || ps[1].To.Before(time.Now().Add(-time.Minute)) {
+		t.Fatalf("after leaving the project: %+v", ps)
+	}
+	setByWorkspace("false")
 	if ps := periods("fabrikam/app"); len(ps) != 2 || ps[1].To.After(time.Now()) {
-		t.Fatalf("the project's pause ends when it follows the organization again: %+v", ps)
+		t.Fatalf("the pause ends when the workspace lifts it: %+v", ps)
 	}
 
 	// Saved, so a new connection (a restart) reads the same.
@@ -120,15 +135,11 @@ func TestLevelPausePeriods(t *testing.T) {
 	if ps := periods("other/app"); len(ps) != 1 {
 		t.Fatalf("other organization: %+v", ps)
 	}
-	// A paused project that is deleted ends its pause.
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.StartsPaused, true, 2, "Paused"); err != nil {
-		t.Fatal(err)
+	// A project takes no pause any more.
+	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.StartsPaused, true, 0, "Paused"); !errors.Is(err, ErrProjectNoSettings) {
+		t.Fatalf("a project's pause: %v, want refused", err)
 	}
-	if err := db.DeleteProject(ctx, p.ID, alice); err != nil {
-		t.Fatal(err)
-	}
-	var open int
-	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM level_pause_periods WHERE level_kind = 'project' AND to_at IS NULL`).Scan(&open); err != nil || open != 0 {
-		t.Fatalf("open project pauses after the delete: %d, %v", open, err)
+	if _, err := db.pool.Exec(ctx, `INSERT INTO level_pause_periods (level_kind, level_key, from_at) VALUES ('project', $1, now())`, p.ID); err == nil {
+		t.Fatal("a project's pause period was saved")
 	}
 }
