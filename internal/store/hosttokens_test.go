@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -145,5 +146,62 @@ func TestRenewHostTokenDrops(t *testing.T) {
 	})
 	if found || err != nil {
 		t.Errorf("a pair that is gone: %v, %v", found, err)
+	}
+}
+
+// Another code host's sign-in is kept beside a GitHub session of the same
+// account, and only there; unlinking it leaves the session without it.
+func TestAddHostSignIn(t *testing.T) {
+	t.Parallel()
+	db, ctx := testDB(t), context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	sealer := hostTokenSealer(t)
+	session := func(id string, user int64) int64 {
+		t.Helper()
+		account, err := db.SaveSignIn(ctx, auth.SavedSession{ID: id, User: auth.User{ID: user, Login: "u" + id}, Token: sealer.Seal("t", "token"), Created: now,
+			Expires: now.Add(time.Hour), Identity: auth.Identity{Provider: auth.ProviderGitHub, Issuer: "https://github.com", Subject: strconv.FormatInt(user, 10), Display: "u" + id}}, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account
+	}
+	mine, other := session("mine", 1), session("other", 2)
+	forge := auth.Identity{Provider: "forge.example", Issuer: "https://forge.example", Subject: "77", Display: "ana"}
+	si, pair := access.SignIn{Provider: "forge.example", Tenant: "https://forge.example", At: now}, sealer.Seal("p", "pair")
+	add := func(name, id string, account int64, who auth.Identity, want bool) {
+		t.Helper()
+		kept, err := db.AddHostSignIn(ctx, id, account, who, si, pair)
+		if err != nil || kept != want {
+			t.Errorf("%s: %v, %v; want %v", name, kept, err, want)
+		}
+		if _, ok, err := db.HostToken(ctx, hosttoken.ID(id, "forge.example")); err != nil || ok != want {
+			t.Errorf("%s: token kept %v, %v; want %v", name, ok, err, want)
+		}
+	}
+	add("before it is linked", "mine", mine, forge, false)
+	if _, err := db.LinkIdentity(ctx, LinkRequest{Account: mine, Identity: forge, Now: now}); err != nil {
+		t.Fatal(err)
+	}
+	add("another account's session", "other", other, forge, false)
+	add("another account's session, asked for this one", "other", mine, forge, false)
+	stranger := forge
+	stranger.Subject = "78"
+	add("somebody else there", "mine", mine, stranger, false)
+	add("no session", "gone", mine, forge, false)
+	add("linked", "mine", mine, forge, true)
+	add("signed in again", "mine", mine, forge, true)
+
+	list, err := db.AccountIdentities(ctx, mine)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	if _, err := db.UnlinkIdentity(ctx, mine, list[1].ID, list[0].Identity, now); err != nil {
+		t.Fatal(err)
+	}
+	if s, ok, err := db.LoadSignIn(ctx, "mine", now); !ok || err != nil || s.User.ID != 1 || len(s.SignIns) > 1 {
+		t.Errorf("the GitHub session after unlinking: %+v, %v, %v", s, ok, err)
+	}
+	if _, ok, _ := db.HostToken(ctx, hosttoken.ID("mine", "forge.example")); ok {
+		t.Error("the token outlived its unlinked sign-in")
 	}
 }
