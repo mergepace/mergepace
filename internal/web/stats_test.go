@@ -908,9 +908,14 @@ func TestStatsFlowRulesFromSavedFlowFacts(t *testing.T) {
 		return stats.FlowDay{Repo: "acme/app", Date: d, FolderWaits: 6, FolderWaitSeconds: 6 * 3600, FolderWaitLongest: 7200,
 			Folders: map[string]int{"internal/web": 6}, TestRunsQueued: 6, QueuedSeconds: 6 * 1800, QueuedLongest: 3000}
 	}
+	var last *Server
 	read := func(t *testing.T, f *fakeStats) statsAnswer {
 		t.Helper()
-		a, err := statsPage(t, f).readStats(httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"}, 3)
+		if last != nil {
+			settleBackground(t, last) // a refresh behind the last read still holds the fake
+		}
+		last = statsPage(t, f)
+		a, err := last.readStats(httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"}, 3)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -947,6 +952,7 @@ func TestStatsFlowRulesFromSavedFlowFacts(t *testing.T) {
 	if got := flowRuleIDs(read(t, f)); len(got) != 0 {
 		t.Fatalf("no rows show %v", got)
 	}
+	settleBackground(t, last)
 	f.flow, f.flowErr = []stats.FlowDay{slow(day(11))}, errors.New("database gone")
 	a := read(t, f)
 	if got := flowRuleIDs(a); len(got) != 0 || a.State == statsFailed {
