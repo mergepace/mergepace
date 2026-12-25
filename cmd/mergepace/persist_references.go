@@ -120,6 +120,7 @@ func (rr *referenceReader) readDocsThrough(sealer *secret.Sealer, client *integr
 			return docconnect.OpenSecrets(ctx, sealer, c)
 		},
 		Client: client,
+		Now:    func() time.Time { return rr.now() },
 		Log: func(c store.Connection, org, forRepo string) func(context.Context, integration.Use) {
 			db := rr.conn()
 			if db == nil {

@@ -47,7 +47,11 @@ func TestConfluencePageReadThroughSavedConnection(t *testing.T) {
 		Options: map[string]string{"url": f.URL + "/wiki"}, Scope: map[string]string{"spaces": "ENG"},
 		Audience: store.ConnectionAudienceAdmins, MayServe: []string{"acme/app"}, AddedBy: "octo", At: now, ChangedBy: "octo", Changed: now,
 		SecretsSet: map[string]store.SecretSet{"token": {At: now, By: "octo"}}}
-	conn.SealedSecret = sealer.Seal(conn.ID, `{"token":"`+f.Secret+`"}`)
+	sealed, err := json.Marshal(map[string]string{"token": f.Secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.SealedSecret = sealer.Seal(conn.ID, string(sealed))
 	if err := db.AddConnection(ctx, conn); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +73,9 @@ func TestConfluencePageReadThroughSavedConnection(t *testing.T) {
 	got, _, err := db.LevelConnection(ctx, docconnect.Level, ws, "confluence")
 	if err != nil || !got.InUse() {
 		t.Errorf("the connection isn't in use after a read: %+v %v", got.FirstUsed, err)
+	}
+	if got.FirstUsed != nil && !got.FirstUsed.Equal(now) {
+		t.Errorf("in use since %v, want the reader's clock %v", got.FirstUsed, now)
 	}
 	if strings.Contains(logs.String(), f.Secret) {
 		t.Error("the token shows in the log")
