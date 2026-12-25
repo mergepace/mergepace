@@ -41,6 +41,15 @@ A case closes by itself when its error stayed away for 2 days on a newer version
 
 The log line's own words, the kind of page (`GET /r/{owner}/{name}`), the files and functions it came from, the type of the error, the version, and how often it happened. It has the label `bug` and the label that makes an issue a task (`tasks.label`), and a `Paths:` line, so an agent can start on it.
 
+Agents may take a new issue without a person allowing it, while its text is exactly what Mergepace wrote. Change the text, and it waits for you: take the task label off and add it again. These wait for a person to add the task label from the start:
+
+- the one issue for many kinds of errors at once,
+- an error in the browser, because anyone signed in can send one,
+- an error whose line held something that looked like it came from outside, and
+- an issue that was opened before the server had this version.
+
+What merges is decided by the repository's merge rules, as for any pull request.
+
 It never holds the error's own text, an address, a repository's or a person's name, or a secret. Those can be in the server's log, next to the same line.
 
 ## Errors in the browser

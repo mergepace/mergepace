@@ -381,12 +381,6 @@ type Server struct {
 	// #1334). An error counts as yes (nothing changes). Without it, only
 	// the events kept in memory and RepoClaimed count.
 	RepoHasEvents func(ctx context.Context, repo string) (bool, error)
-	// ModeAbove, when set, is the mode set for repo above it (a project,
-	// its organization or the server: docs/design/projects), "" when none
-	// is. A new repository starts in Watch only only when none is, and
-	// not when it can't be read (startWatching). nil: nothing above sets a
-	// mode.
-	ModeAbove func(ctx context.Context, repo string) (string, error)
 	// Events records what happens to work (claims, pull requests, CI,
 	// merge decisions). New makes it; the persister writes it.
 	Events *events.Log
