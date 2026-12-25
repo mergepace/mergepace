@@ -1474,7 +1474,7 @@ const msgSessionUnconfirmed = "Mergepace can't reach its database right now. Try
 // ui protects a page: with GitHub sign-in when it is on, otherwise with the
 // web password when one is set (see passwordGate).
 func (s *Server) ui(h http.HandlerFunc) http.Handler {
-	h = s.soon(h)
+	h = finishPress(s.soon(h))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Auth != nil {
 			if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
@@ -1523,6 +1523,26 @@ func (s *Server) ui(h http.HandlerFunc) http.Handler {
 		}
 		s.sameOrigin(h).ServeHTTP(w, r)
 	})
+}
+
+// pressLimit is the longest a press (a POST on a page) goes on after its
+// connection ends, so a person who leaves the page doesn't lose it (#968).
+const pressLimit = 30 * time.Second
+
+// finishPress makes a press (POST) outlive its connection, up to pressLimit.
+// It sits inside the sign-in, same-site and password checks, which run first
+// on the request's own context. Reads (GET) keep the request's context and
+// stop when the connection ends.
+func finishPress(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			h(w, r)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pressLimit)
+		defer cancel()
+		h(w, r.WithContext(ctx))
+	}
 }
 
 // msgSignInAgain is the JSON answer to a signed-out call: it may be someone
