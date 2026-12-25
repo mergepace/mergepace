@@ -53,6 +53,7 @@ A trial's value is laid over the saved setting or text and never written into it
 - **Where the text came from decides who starts the trial:**
   - From the helper, which reads only Mergepace's own facts, the role texts and the admins' rules: Mergepace starts it.
   - From an agent that can read comments, issues or code (the improver, through `propose_change`): an admin presses **Try it** first. That text is outside text, and a comment must never steer agents.
+- Added text about the code passes the fixed check in docs/design/prompts before it is tried (amended 2026-12-25).
 - The goal is one of: tasks given back without a pull request, or pull requests with changes asked.
 
 ### 3. Lessons
