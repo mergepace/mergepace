@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -229,6 +231,61 @@ func TestAMergeDecisionElsewhere(t *testing.T) {
 	}
 	if n := hits.Load(); n != 0 {
 		t.Errorf("the main host was asked %d times", n)
+	}
+}
+
+var _ hostActs = (*hostsource.Repo)(nil)
+
+// openRepo is changeRepo with the open changes an event can be about.
+type openRepo struct{ changeRepo }
+
+func (openRepo) OpenChanges(context.Context, string, string) ([]codehost.Change, error) {
+	return []codehost.Change{{Number: 5, HeadSHA: "abc123"}, {Number: 6, HeadSHA: "def456"}, {Number: 7, HeadSHA: "abc123"}}, nil
+}
+
+// An event checks the change it is about, or those with the commit whose runs it
+// tells of, and no other.
+func TestAnEventElsewhere(t *testing.T) {
+	t.Parallel()
+	const repo = "forge.example:acme/web"
+	for name, c := range map[string]struct {
+		about codehost.Event
+		want  []int
+	}{
+		"a change":       {codehost.Event{Change: 6}, []int{6}},
+		"both":           {codehost.Event{Change: 6, SHA: "abc123"}, []int{6}},
+		"a commit":       {codehost.Event{SHA: "abc123"}, []int{5, 7}},
+		"another commit": {codehost.Event{SHA: "none"}, nil},
+		"neither":        {codehost.Event{}, nil},
+	} {
+		app, hits := appCountingHost(t)
+		app.Router = &route.Router{SourceOf: func(string) route.Source { return openRepo{} }}
+		app.App = &ghapp.App{ID: 1} // checks are on
+		HostEvent(app, repo, c.about)
+		app.waitBackground()
+		var got []int
+		for n := 5; n <= 7; n++ {
+			if app.checkWaiting(repo, n) {
+				got = append(got, n)
+			}
+		}
+		if !slices.Equal(got, c.want) || hits.Load() != 0 {
+			t.Errorf("%s: checks %v, want %v; the main host was asked %d times", name, got, c.want, hits.Load())
+		}
+	}
+}
+
+// What a hold says names the main host only for its own repositories.
+func TestWordsForAnotherHost(t *testing.T) {
+	t.Parallel()
+	const why = "GitHub refused Mergepace's merge: give the app Contents and Pull requests: Read and write. Mergepace tries again with the next check after 12:00."
+	if got := hostWords("acme/web", why); got != why {
+		t.Errorf("changed for the main host: %s", got)
+	}
+	for _, msg := range []string{why, heldUnreachedWhy, "GitHub didn't merge this commit when Mergepace tried.", "Couldn't read the pull request from GitHub just now."} {
+		if got := hostWords("forge.example:acme/web", msg); strings.Contains(got, "GitHub") || strings.Contains(got, "the app") {
+			t.Errorf("still says: %s", got)
+		}
 	}
 }
 

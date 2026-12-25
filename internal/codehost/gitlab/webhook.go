@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/integration/sign"
 )
 
@@ -49,6 +50,34 @@ func EventRepo(body []byte) string {
 		return ""
 	}
 	return id
+}
+
+// EventAbout is the merge request, or the commit, a webhook's body is about.
+func EventAbout(body []byte) codehost.Event {
+	var e struct {
+		Kind       string `json:"object_kind"`
+		Attributes struct {
+			IID int    `json:"iid"`
+			SHA string `json:"sha"`
+		} `json:"object_attributes"`
+		MergeRequest struct {
+			IID int `json:"iid"`
+		} `json:"merge_request"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return codehost.Event{}
+	}
+	var out codehost.Event
+	switch e.Kind {
+	case "merge_request":
+		out.Change = max(e.Attributes.IID, 0)
+	case "note", "pipeline":
+		out.Change = max(e.MergeRequest.IID, 0)
+	}
+	if e.Kind == "pipeline" && fullSHA(e.Attributes.SHA) {
+		out.SHA = e.Attributes.SHA
+	}
+	return out
 }
 
 // CheckEvent is CheckWebhook behind codehost.Hooker: GitLab doesn't sign

@@ -237,7 +237,9 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 			if code, msg := s.checkOrgRepo(r.Context(), c.Repo); !apiOrgRefuse(w, code, msg) {
 				return
 			}
-			if s.App != nil {
+			// The app is installed on the main host only: elsewhere the maker's
+			// access, read below with the group's connection, says it all.
+			if s.App != nil && sourceElsewhere(s.Router, c.Repo) == nil {
 				owner, name, _ := strings.Cut(c.Repo, "/")
 				if _, err := s.App.Installation(r.Context(), owner, name); err != nil {
 					if errors.Is(err, ghapp.ErrNotInstalled) {

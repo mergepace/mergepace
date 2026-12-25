@@ -709,6 +709,9 @@ func (s *Server) openPulls(ctx context.Context, repo string) ([]codehost.Change,
 	owner, name, _ := strings.Cut(repo, "/")
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		return src.OpenChanges(ctx, owner, name)
+	}
 	return s.GitHub.OpenChanges(ctx, owner, name)
 }
 

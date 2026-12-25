@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -338,6 +339,12 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 	// Merging is a merge check's last step: urgent, so it goes on while the
 	// git host's budget is kept for merge checks (#573).
 	merge := func() error {
+		if acts, elsewhere, err := actsElsewhere(s, ans.Repo); elsewhere {
+			if err == nil {
+				err = acts.Merge(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), ans.PR, ans.Head)
+			}
+			return err
+		}
 		return codehost.MergeByPath(integration.WithPriority(integration.WithCaller(ctx, "merge check"), integration.Urgent), s.revertHost(), ans.PR, ans.Head,
 			func(ctx context.Context, reread bool) (string, error) { return s.checkRepoID(ctx, ans.Repo, reread) })
 	}
@@ -510,6 +517,15 @@ func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) 
 	if err != nil || !made {
 		return false, err
 	}
+	if opened, elsewhere := openedElsewhere(ctx, s, ans); elsewhere {
+		var unread error
+		made, err = s.taskClaimedWhere(ctx, ans.Repo, ans.tasks, func(e events.Event) bool {
+			ok, err := opened(e.MakerID)
+			unread = cmp.Or(unread, err)
+			return ok
+		})
+		return made, cmp.Or(err, unread)
+	}
 	owner, name, _ := strings.Cut(ans.Repo, "/")
 	pd, err := s.GitHub.GetPull(integration.WithCaller(ctx, "merge check"), owner, name, ans.PR)
 	if err != nil {
@@ -519,6 +535,31 @@ func (s *Server) agentsWork(ctx context.Context, ans mergeAnswer) (bool, error) 
 		return false, nil
 	}
 	return s.taskClaimedWhere(ctx, ans.Repo, ans.tasks, func(e events.Event) bool { return e.MakerID == pd.User.ID })
+}
+
+// openedElsewhere asks whether a person of the main host, by their number
+// there, opened ans's change on another host, with the account they linked;
+// elsewhere is false for a pull request of the main host. Each is asked about
+// once.
+func openedElsewhere(ctx context.Context, s *Server, ans mergeAnswer) (opened func(user int64) (bool, error), elsewhere bool) {
+	acts, elsewhere, err := actsElsewhere(s, ans.Repo)
+	if !elsewhere {
+		return nil, false
+	}
+	known := map[int64]bool{}
+	return func(user int64) (bool, error) {
+		if err != nil {
+			return false, err
+		}
+		if ok, asked := known[user]; asked {
+			return ok, nil
+		}
+		ok, err := acts.OpenedBy(ctx, ans.PR, user)
+		if err == nil {
+			known[user] = ok
+		}
+		return ok, err
+	}, true
 }
 
 // unclaimedWhy is what a hold says when an agent's pull request names no task
@@ -597,6 +638,14 @@ func (s *Server) unclaimedAgentPull(ctx context.Context, ans mergeAnswer) bool {
 		}
 	}
 	if len(makers) == 0 {
+		return false
+	}
+	if opened, elsewhere := openedElsewhere(ctx, s, ans); elsewhere {
+		for id := range makers {
+			if ok, err := opened(id); ok && err == nil {
+				return true
+			}
+		}
 		return false
 	}
 	owner, name, _ := strings.Cut(ans.Repo, "/")
@@ -839,7 +888,7 @@ const (
 // lifts doesn't leave it waiting for the next sweep. A check queued
 // sooner keeps its time.
 func (s *Server) holdMerge(ans mergeAnswer, why string, recheck time.Time) {
-	s.setMergeHeld(ans, why)
+	s.setMergeHeld(ans, hostWords(ans.Repo, why))
 	if !recheck.IsZero() {
 		s.scheduleRetry(checkJob{repo: ans.Repo, pr: ans.PR, at: recheck})
 	}
