@@ -72,5 +72,8 @@ There, use instead:
 - a wait on the event itself (a channel the fake closes when the request
   arrives), with a safety-net timeout far longer than the test needs.
 
-If none of these fits, add a line to `internal/testclockcheck/allow.txt`
-with the reason or the issue that removes it.
+If none of these fits, use one of the ways above anyway: the real-time
+allow list (`internal/testclockcheck/allow/`) can't grow. The most it may
+hold is 0 (`maxAllowed` in `internal/testclockcheck/max.go`), so a new line
+there fails the check. Raising that number is a rule change a person
+approves, never part of a test change.
