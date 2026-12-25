@@ -319,13 +319,13 @@ func (db *DB) HostConnectionsActive(ctx context.Context, ids []string, at time.T
 }
 
 // HostHookKeyOfRepo is hosthooks.Store's.
-func (db *DB) HostHookKeyOfRepo(ctx context.Context, host, repoID string) (connection string, key []byte, ok bool, err error) {
-	err = db.pool.QueryRow(ctx, `SELECT c.id, c.hook_secret FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
-		WHERE r.host = $1 AND r.repo_id = $2`, host, repoID).Scan(&connection, &key)
+func (db *DB) HostHookKeyOfRepo(ctx context.Context, host, repoID string) (k hosthooks.HookKey, ok bool, err error) {
+	err = db.pool.QueryRow(ctx, `SELECT c.id, r.repo_path, c.hook_secret FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+		WHERE r.host = $1 AND r.repo_id = $2`, host, repoID).Scan(&k.Connection, &k.Path, &k.Key)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, false, nil
+		return hosthooks.HookKey{}, false, nil
 	}
-	return connection, key, err == nil, err
+	return k, err == nil, err
 }
 
 // HostHooksMissing says, for each connected group of one of ownerIDs on host

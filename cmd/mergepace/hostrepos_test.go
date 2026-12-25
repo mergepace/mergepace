@@ -1,0 +1,171 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/codehost/codehosttest"
+	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosttoken"
+	"github.com/mergepace/mergepace/internal/integration/oauthclient"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+// otherHost is gitlab.com in memory: the group's connection and ana read
+// project 70, nobody else does.
+type otherHost struct {
+	*codehosttest.Fake
+	token func(context.Context) (string, error)
+}
+
+func (h otherHost) reads(ctx context.Context) error {
+	if tok, err := h.token(ctx); err != nil || tok != "the group's" && tok != "ana's" {
+		return codehost.ErrNotFound
+	}
+	return nil
+}
+
+func (h otherHost) Repo(ctx context.Context, path string) (codehost.Repo, error) {
+	if err := h.reads(ctx); err != nil {
+		return codehost.Repo{}, err
+	}
+	return h.Fake.Repo(ctx, path)
+}
+
+func (h otherHost) DefaultBranch(context.Context, string, string) (string, error) { return "main", nil }
+
+func (h otherHost) BranchHead(ctx context.Context, _, _, _ string) (string, error) {
+	return strings.Repeat("a", 40), h.reads(ctx)
+}
+
+func (h otherHost) TreePaths(ctx context.Context, _, _, _ string) ([]string, bool, error) {
+	return []string{"main.go"}, true, h.reads(ctx)
+}
+
+func (h otherHost) ReadFile(ctx context.Context, _, _, _, _ string) ([]byte, bool, error) {
+	return nil, false, h.reads(ctx)
+}
+
+// signedIn is a browser signed in with GitHub as user id, and with gitlab.com
+// as its account there when they have a token of it.
+func signedIn(t *testing.T, p *serverParts, id int64, login, there, token string) *http.Cookie {
+	t.Helper()
+	ctx, db, sealer, now := context.Background(), p.Persister.conn.Load(), p.App.Launch.Sealer, time.Now().UTC()
+	sid := strings.Repeat(strconv.FormatInt(id%10, 10), 64)
+	sum := sha256.Sum256([]byte(sid))
+	hash := hex.EncodeToString(sum[:])
+	account, err := db.SaveSignIn(ctx, auth.SavedSession{ID: hash, User: auth.User{ID: id, Login: login}, Token: sealer.Seal("sign-in:"+hash, "fake"),
+		Created: now, Expires: now.Add(time.Hour), IdleUntil: now.Add(time.Hour),
+		Identity: auth.Identity{Provider: auth.ProviderGitHub, Issuer: "https://github.com", Subject: strconv.FormatInt(id, 10), Display: login}}, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if token != "" {
+		who := auth.Identity{Provider: "gitlab.com", Issuer: "https://gitlab.com", Subject: there, Display: login}
+		if _, err := db.LinkIdentity(ctx, store.LinkRequest{Account: account, Now: now, Identity: who}); err != nil {
+			t.Fatal(err)
+		}
+		pair := sealer.Seal(hosttoken.SealID(hosttoken.ID(hash, "gitlab.com")), hosttoken.Encode(oauthclient.Token{Access: token}))
+		if ok, err := db.AddHostSignIn(ctx, hash, account, who, access.SignIn{Provider: "gitlab.com", At: now}, pair); !ok || err != nil {
+			t.Fatalf("signing in there: %v, %v", ok, err)
+		}
+	}
+	return &http.Cookie{Name: "__Host-mp_session", Value: sid}
+}
+
+// The whole server, as it starts, shows a connected repository to those who can
+// read it on its own host, and to nobody else. An event of it reads it again.
+func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
+	t.Parallel()
+	p := hostServer(t, freshDB(t))
+	repos := p.App.MoreSignIns.Repos
+	if repos == nil || repos.Hosts["gitlab.com"] == nil {
+		t.Fatal("nothing reads gitlab.com's repositories")
+	}
+	fake := codehosttest.NewFake("77", "79")
+	fake.AddRepo("70", "acme/web")
+	fake.AddChange("70", 5, strings.Repeat("b", 40), codehost.Files{Paths: []string{"main.go"}})
+	repos.Hosts["gitlab.com"] = otherHost{fake, repos.Token("gitlab.com")}
+	key := connectAcme(t, p)
+
+	get := func(path string, c *http.Cookie) (int, string) {
+		r := httptest.NewRequest(http.MethodGet, "https://mergepace.example"+path, http.NoBody)
+		if c != nil {
+			r.AddCookie(c)
+		}
+		w := httptest.NewRecorder()
+		p.Handler.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	ana := signedIn(t, p, 1, "ana", "79", "ana's")
+	ben := signedIn(t, p, 2, "ben", "78", "ben's") // signed in there, and not a member
+	cleo := signedIn(t, p, 77, "cleo", "", "")     // not signed in there; has the number here of a member there
+	const page = "/r/gitlab.com:acme/web/today"
+	// A page can come before the answer of the code host, and is read again.
+	eventually(t, "Today of who can read it there", func() bool {
+		code, body := get(page, ana)
+		return code == http.StatusOK && strings.Contains(body, "gitlab.com:acme/web")
+	})
+	eventually(t, "its open change on its page", func() bool {
+		code, body := get("/r/gitlab.com:acme/web/tasks", ana)
+		return code == http.StatusOK && strings.Contains(body, "#5")
+	})
+	refused := func(name, path string, c *http.Cookie) {
+		t.Helper()
+		eventually(t, name+" is refused", func() bool {
+			code, body := get(path, c)
+			if strings.Contains(body, "on the way to main") {
+				t.Errorf("%s: gets the page", name)
+			}
+			return code == http.StatusNotFound
+		})
+	}
+	refused("someone who isn't a member there", page, ben)
+	refused("someone not signed in there", page, cleo)
+	refused("a repository nobody connected", "/r/gitlab.com:acme/other/today", ana)
+
+	// What a person may do there, by their number on GitHub.
+	src := p.App.Router.SourceOf("gitlab.com:acme/web")
+	role, ok := src.(interface {
+		Role(context.Context, int64) (codehost.Role, error)
+	})
+	if !ok {
+		t.Fatal("its reader knows nobody's role")
+	}
+	for user, want := range map[int64]codehost.Role{1: codehost.RoleMember, 2: codehost.RoleNone, 77: codehost.RoleNone} {
+		if got, err := role.Role(t.Context(), user); err != nil || got != want {
+			t.Errorf("user %d is %q there, %v; want %q", user, got, err, want)
+		}
+	}
+	if p.App.Router.SourceOf("acme/web") != nil {
+		t.Error("GitHub's acme/web is read from another host")
+	}
+
+	// A new change is seen once its event arrives.
+	changes := func() int {
+		list, err := src.OpenChanges(t.Context(), "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	if n := changes(); n != 1 {
+		t.Errorf("%d open changes, want 1", n)
+	}
+	if code, text := hostEvent(p, string(hostconnect.HookSecret(key, "70"))); code != http.StatusNoContent {
+		t.Errorf("an event: %d %s", code, text)
+	}
+	if p.App.MoreSignIns.Hooks.Arrived == nil {
+		t.Error("an event wakes nothing")
+	}
+}
