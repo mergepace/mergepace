@@ -101,7 +101,7 @@
 </section>
 {{if .Tab}}{{template "needs" .}}{{end}}
 {{if .Tab}}{{with .Add.Made}}
-<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus>
+<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus{{if $.Repo}} data-replace-url="/r/{{$.Repo}}/team"{{end}}>
   <p><strong>Saved. Copy the {{.Label}} now: it's shown once.</strong></p>
   {{template "copyline" (dict "Rows" 1 "ID" "made-secret-value" "Label" (printf "The %s" .Label) "Text" .Secret "ButtonLabel" (printf "Copy the %s" .Label))}}
   {{with .Help}}<p class="hint">{{.}}</p>{{end}}

@@ -38,6 +38,14 @@ function mpAsk(root) {
   mpShow(q);
 }
 
+// data-replace-url: a page that answered a post and shows something once (a
+// secret) takes this address in the bar, so a reload asks for that page
+// with a get and does not send the post again.
+(function () {
+  var q = document.querySelector("[data-replace-url]");
+  if (q && window.history && history.replaceState) history.replaceState(null, "", q.getAttribute("data-replace-url"));
+})();
+
 // Copy buttons: <button data-copy="input-id">.
 document.addEventListener("click", function (e) {
   var b = e.target.closest("[data-copy]");

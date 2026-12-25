@@ -434,3 +434,36 @@ func TestBudgetFormReachedLocked(t *testing.T) {
 		t.Errorf("a post under a lock:\n%s", card)
 	}
 }
+
+// A wrong amount keeps what was typed in the box, with the problem beside
+// it, and the fold stays open (nothing is saved).
+func TestBudgetFormKeepsAWrongAmount(t *testing.T) {
+	t.Parallel()
+	e := budgetEnvOf(t, "admin", &budgetDB{})
+	_, card := e.postHX(budgetForm("lots of tokens", "week", e.version()))
+	if !strings.Contains(card, `name="amount" inputmode="text" autocomplete="off" value="lots of tokens"`) || !strings.Contains(card, "Nothing was saved: type the usage budget") {
+		t.Errorf("the typed amount or the problem is missing:\n%s", card)
+	}
+	if got, _ := savedBudgets(e.fl); len(got) != 0 {
+		t.Errorf("saved %+v", got)
+	}
+}
+
+// With the fold open the meter shows once (inside the fold), not also
+// above it; closed, the one above it shows.
+func TestBudgetMeterShowsOnceWithTheFoldOpen(t *testing.T) {
+	t.Parallel()
+	e := budgetEnvOf(t, "admin", &budgetDB{})
+	_, card := e.postHX(budgetForm("2M", "week", e.version()))
+	above := func(body string) string {
+		_, after, _ := strings.Cut(body, `id="usage-budget-title"`)
+		before, _, _ := strings.Cut(after, `<details id="budget"`)
+		return before
+	}
+	if !strings.Contains(card, `<details id="budget" class="usage-budget" open>`) {
+		t.Fatalf("the fold isn't open after a save:\n%s", card)
+	}
+	if got := above(card); strings.Contains(got, "mp-range") {
+		t.Errorf("the meter shows above the open fold too:\n%s", got)
+	}
+}
