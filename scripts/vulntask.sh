@@ -13,12 +13,16 @@
 set -euo pipefail
 
 issue="repos/$REPO/issues/$ISSUE"
-# Only lines of the shape vulncheck.sh writes, at most 50.
-found=$(grep -E '^GO-[0-9]+-[0-9]+( [A-Za-z0-9./_~+-]+){3}$' "$1" | head -50 || true)
+# Only lines of the shape vulncheck.sh writes ("?" is a version it wasn't
+# told), at most 50.
+shape='^GO-[0-9]+-[0-9]+ [A-Za-z0-9./_~+-]+ (\?|[A-Za-z0-9./_~+-]+) [A-Za-z0-9./_~+-]+$'
+found=$(grep -E "$shape" "$1" | head -50 || true)
 if [ -s "$1" ] && [ -z "$found" ]; then
 	echo "::error::The list of what was found can't be read."
 	exit 1
 fi
+left=$(grep -cvE "$shape" "$1" || true)
+[ "$left" = 0 ] || echo "::warning::$left lines of what was found can't be read, so the task leaves them out."
 
 try() { # gh's calls, three times: an outage shouldn't lose the task
 	local n out
@@ -56,7 +60,9 @@ body="Found on \`${SHA:0:7}\` (ID, module, version, first fixed version):
 $found
 \`\`\`"
 state=$(try "$issue" --jq .state)
-last=$(try "$issue/comments?per_page=100" --jq 'last | .body // ""')
+# The newest comment is at the end of the last page.
+page=$(try "$issue" --jq '[(.comments / 100 | ceil), 1] | max')
+last=$(try "$issue/comments?per_page=100&page=$page" --jq 'last | .body // ""')
 # Said once: a run for each merge would repeat the same list.
 if [ "$state" != open ] || [ "${last#*$'\n'}" != "${body#*$'\n'}" ]; then
 	try -X POST "$issue/comments" -f body="$body" --silent
