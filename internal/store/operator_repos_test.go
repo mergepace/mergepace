@@ -82,3 +82,64 @@ func TestOperatorCountLeavesOutWorkspacesYouRun(t *testing.T) {
 		}
 	}
 }
+
+// The bar's number is the list's head: open cases but stuck work in a
+// workspace the person runs and reports waiting for their sender (the team
+// wrote last), counted from the same rows the Cases list reads (#1099).
+func TestOperatorOpenCountMatchesTheList(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	if _, err := db.SyncStuckCases(ctx, "acme/app", []operator.Found{{Kind: "merge_failed", Ref: "#1", Since: opNow}}, map[string]bool{"merge_failed": true}, opNow); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := db.SawServerError(ctx, "k", "A page failed", "v1", opNow); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SeeRepo(ctx, notify.Viewer{Person: 7, Login: "octo", Repo: "acme/app", Access: "admin", Seen: opNow}); err != nil {
+		t.Fatal(err)
+	}
+	waiting := saveReport(t, db, reportBy(1, "octo", "acme"), opNow)
+	answered := saveReport(t, db, reportBy(2, "mona", "other"), opNow)
+	saveReport(t, db, reportBy(3, "hubot", "acme"), opNow) // nobody answered yet: needs you
+	for _, m := range []NewReportMessage{
+		{Case: waiting, FromTeam: true, By: "op", Text: "Which page?", At: opNow},
+		{Case: answered, FromTeam: true, By: "op", Text: "Which page?", At: opNow},
+		{Case: answered, Person: 2, By: "mona", Text: "The Work page.", At: opNow.Add(time.Minute)}, // their answer: needs you again
+	} {
+		if _, err := db.AddReportMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// What the Cases list shows in its head, from its own reads.
+	listed := func(person int64) int {
+		t.Helper()
+		cases, err := db.OperatorCases(ctx, true, 0, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs, _ := db.OperatorRuns(ctx, person)
+		var ids []int64
+		for _, c := range cases {
+			ids = append(ids, c.ID)
+		}
+		turns, err := db.ReportTurns(ctx, ids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, c := range cases {
+			if (c.Source == operator.Stuck && slices.Contains(runs, c.Owner)) || turns[c.ID] == operator.TheirsTurn {
+				continue
+			}
+			n++
+		}
+		return n
+	}
+	for person, want := range map[int64]int{7: 3, 8: 4} {
+		n, err := db.OperatorOpenCount(ctx, person)
+		if err != nil || n != want || n != listed(person) {
+			t.Errorf("person %d: bar %d %v, list %d, want %d", person, n, err, listed(person), want)
+		}
+	}
+}
