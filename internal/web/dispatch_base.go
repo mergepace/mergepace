@@ -52,7 +52,7 @@ func (s *Server) dispatchBaseChangesAt(ctx context.Context, repo string, pr int,
 			} else {
 				owner, name, _ := strings.Cut(repo, "/")
 				var err error
-				changes, err = s.GitHub.PullBaseChanges(ctx, owner, name, pr)
+				changes, err = pullReads(s, repo).PullBaseChanges(ctx, owner, name, pr)
 				known = err == nil
 				if err != nil && ctx.Err() == nil {
 					s.Log.Warn(caller+": couldn't read when a pull request's base branch changed; its reviewer's approval still holds it", "repo", repo, "pr", pr, "err", err)

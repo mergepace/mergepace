@@ -221,7 +221,7 @@ func (s *Server) builtFromPull(ctx context.Context, repo string, pd github.PullD
 	owner, name, _ := strings.Cut(repo, "/")
 	// The base commit too, as the merge decision reads it (prFactsWith):
 	// a removed file is looked up there, not taken for a submodule.
-	changes, err := s.GitHub.PullChangesAt(ctx, owner, name, pd.Number, pd.Head.SHA, pd.Base.SHA)
+	changes, err := pullReads(s, repo).PullChangesAt(ctx, owner, name, pd.Number, pd.Head.SHA, pd.Base.SHA)
 	if err != nil {
 		return builtFrom{}, err
 	}
@@ -248,7 +248,12 @@ func pullByAgent(pd github.PullDetail, cfg config.Config) bool {
 // missing is errNoDatabase, one that can't be read errNoHistory, never
 // "nobody", even when GitHub listed only some files; one with too many
 // claims to read is errTooManyClaims.
+// Who opened one on another code host is an account there, which isn't matched
+// to a person here yet: its builders are unknown, so no approval counts.
 func (s *Server) prBuildersOf(ctx context.Context, repo string, f builtFrom) (builders, error) {
+	if sourceElsewhere(s.Router, repo) != nil {
+		return builders{ids: map[int64]bool{}, logins: map[string]bool{}, unknown: true}, nil
+	}
 	b, claims, err := s.textBuilders(ctx, repo, f.pd)
 	if err != nil {
 		return b, err
