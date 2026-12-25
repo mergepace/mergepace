@@ -1156,7 +1156,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-main p { margin: 0 0 var(--sp-4); font-weight: 500; }
 .mp-main-n strong { display: block; font-family: var(--display); font-size: var(--fs-hero); line-height: 1; }
 .mp-main li { display: flex; justify-content: space-between; gap: var(--sp-2); border-top: 1px solid color-mix(in srgb, var(--paper) 40%, transparent); font-size: var(--fs-sm); }
-.mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; white-space: nowrap; }
+.mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; }
 .mp-waits { display: grid; grid-template-columns: minmax(180px, 27%) minmax(0, 1fr); border-top: 1px solid var(--rule); padding: var(--sp-4) var(--sp-5) 0 0; }
 .mp-waits p { margin: 0; padding-right: var(--sp-5); }
 .mp-waits p strong { display: block; color: var(--paper); font-weight: 600; }
@@ -1179,6 +1179,7 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .mp-line-who a { display: flex; align-items: flex-end; min-height: 44px; }
   .mp-line-track > .at { flex: 0 0 auto; padding: 0 var(--sp-1); }
   .mp-main { width: auto; padding: var(--sp-5) var(--sp-4); }
+  .mp-main li a, .mp-main li span { min-width: 44px; }
 }
 
 /* Phone pass (#199, docs/design/app "Accessibility"): 44 px targets on phones.

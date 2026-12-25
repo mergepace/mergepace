@@ -936,7 +936,7 @@ func TestLineLinksAndHoursCSS(t *testing.T) {
 	}
 	for _, want := range []string{
 		`.mp-line-who a::after { content: ""; position: absolute; inset: -12px 0; }`,
-		".mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px;",
+		".mp-main li a, .mp-main li span { display: inline-flex; align-items: center; min-height: 44px; }",
 		".mp-hours .mp-range { grid-column: 1 / -1; grid-template-columns: subgrid;",
 	} {
 		if !strings.Contains(string(css), want) {
