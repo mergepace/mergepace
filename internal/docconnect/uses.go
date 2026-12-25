@@ -19,6 +19,15 @@ type UseStore interface {
 
 var _ UseStore = (*store.DB)(nil)
 
+// RefusedStore saves that a connection's source refused its sign-in
+// (*store.DB is one). A UseStore that is one too gets each refusal
+// Uses.Log sees.
+type RefusedStore interface {
+	MarkConnectionRefused(ctx context.Context, id string, at time.Time) error
+}
+
+var _ RefusedStore = (*store.DB)(nil)
+
 // Uses is where a connection's calls are logged: the store, and warn for
 // a row that can't be saved (it never holds a secret).
 type Uses struct {
@@ -30,8 +39,11 @@ type Uses struct {
 // workspace's or the repository's owner) listed for repo ("" at a
 // workspace): every call checked goes to the read and write log, made by
 // by when a person is behind it. With inUse, a call that worked puts conn
-// in use from then on (a test by a person doesn't). Saved even when the
-// call's own context has ended.
+// in use from then on and ends a refused sign-in, and a call whose answer
+// says the sign-in was refused (integration.SignInRefusedStatus) marks
+// conn refused, when the store keeps that (RefusedStore); a test by a
+// person does neither, as it may try a secret not saved yet. Saved even
+// when the call's own context has ended.
 func (u Uses) Log(conn store.Connection, org, repo, by string, inUse bool) func(context.Context, integration.Use) {
 	return func(ctx context.Context, use integration.Use) {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -42,9 +54,17 @@ func (u Uses) Log(conn store.Connection, org, repo, by string, inUse bool) func(
 		if err := u.Store.AddConnectionUse(ctx, row); err != nil && u.Warn != nil {
 			u.Warn("integrations: read and write log", err)
 		}
-		if use.Outcome == integration.UseOK && inUse {
+		if !inUse {
+			return
+		}
+		if use.Outcome == integration.UseOK {
 			if err := u.Store.MarkConnectionUsed(ctx, conn.ID, use.Caller, use.At.UTC()); err != nil && u.Warn != nil {
 				u.Warn("integrations: mark in use", err)
+			}
+		}
+		if rs, ok := u.Store.(RefusedStore); ok && integration.SignInRefusedStatus(use.Status) {
+			if err := rs.MarkConnectionRefused(ctx, conn.ID, use.At.UTC()); err != nil && u.Warn != nil {
+				u.Warn("integrations: mark sign-in refused", err)
 			}
 		}
 	}

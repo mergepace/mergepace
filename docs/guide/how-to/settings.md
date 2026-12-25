@@ -55,6 +55,15 @@ the token is never shown again. **Change** opens the form again; leave the
 token empty to keep it. **Disconnect**, inside the form, says first how
 many documents on Rules stop being read.
 
+When the source refuses Mergepace's sign-in (its token ran out or was
+revoked there), the row says **Refused since** and the time, and the
+repository's Today › Needs you shows one item for it (not one for each
+document), with **Sign in again**, to people who may change its rules. Press
+it, paste a new token and press **Save**: the item goes. Until then agents
+keep getting the text read before, marked with the day it was read. A source
+that is only down or slow isn't called refused. A connection you disconnect,
+or whose token you revoke, sends agents nothing.
+
 A public repository is listed as "Public, so it never gets private pages"
 and can't be ticked. Someone who isn't an admin of the workspace sees the
 state and no button. See [Confluence](../../doc-sources/confluence.md).
