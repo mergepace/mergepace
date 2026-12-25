@@ -71,6 +71,9 @@ func (j *Jira) client() *integration.Client {
 
 func init() { sources.Default.Register(&Jira{}) }
 
+// Connected is true once the source reads with a connection.
+func (j *Jira) Connected() bool { return j != nil && j.connected }
+
 // ForConnection makes a Jira that reads with one connection: opts and scope
 // as the Spec names them, secrets holding the API token. It reaches nothing
 // yet. Its errors say in plain words what to fix.

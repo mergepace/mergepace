@@ -61,6 +61,11 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	if st.Role != launcher.RoleBuilder || st.Rule != string(dispatch.RuleChanges) || st.PR <= 0 {
 		return nil
 	}
+	if strings.HasPrefix(st.ReviewID, dispatch.SendBackIDPrefix) {
+		// A rule sent it back, not a review: nobody's review is the thing
+		// to fix (#206), and no git host read is needed to say so.
+		return nil
+	}
 	none := &fixFindings{Note: noFixFindingsNote}
 	owner, name, ok := strings.Cut(st.Repo, "/")
 	if s.GitHub == nil || !ok {
@@ -91,11 +96,8 @@ func (s *Server) startFixFindings(ctx context.Context, st launcher.Start) *fixFi
 	}
 	// The verdict the dispatch decision named, if any: only it is handed
 	// over, so a start never gets another request than the one it was
-	// started for. A send-back round names principles, not a verdict.
+	// started for.
 	named := st.ReviewID
-	if strings.HasPrefix(named, dispatch.SendBackIDPrefix) {
-		named = ""
-	}
 	lookups := 0
 	for i := len(reviews) - 1; i >= 0; i-- {
 		r := reviews[i]

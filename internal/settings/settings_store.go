@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // ErrFull means no more repositories can have settings saved.
@@ -537,7 +538,7 @@ const RepoIDGone = "-"
 var (
 	// ErrReplaced: the settings saved under this name were for another
 	// repository (different ID), so the defaults are used.
-	ErrReplaced = errors.New("This repository was replaced (different ID); its old settings, launchers and access keys are not used.")
+	ErrReplaced = errors.New(wording.RepoReplaced)
 	// ErrNoRepoID: settings saved before repository IDs were kept, not
 	// filled in yet: they aren't used, and neither are the defaults.
 	ErrNoRepoID = errors.New("This repository's saved settings don't record which repository they belong to yet, so they aren't used. Mergepace fills that in from the code host; try again in a few minutes, or save the settings again.")

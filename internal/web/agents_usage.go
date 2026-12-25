@@ -118,6 +118,9 @@ type usageView struct {
 	// People is the People section (its text is in this file): who
 	// has which role here and why, read-only; nil when it can't be read.
 	People *teamPeopleView
+	// PeopleLater: a visit draws a "Reading…" frame for People, and the
+	// section loads behind it (teamPeoplePartHandler).
+	PeopleLater bool
 	// BudgetForm is the Usage budget part of the card (agentsbudget.go),
 	// on the Agents screen only.
 	BudgetForm *usageBudgetView
@@ -416,9 +419,9 @@ func usageValues(cfg config.Config, rev int) map[string]int {
 // settings or they can't be read just now.
 func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState) *usageView {
 	people := func() *teamPeopleView { return s.teamPeople(r, repo) }
-	if back == usageBackAgents && state == nil && r.Method == http.MethodGet {
-		people = teamPeopleAhead(s, r, repo)
-	}
+	// A visit to Team draws People behind the page (team_peoplepart.go): who
+	// has a role asks the code host, and nothing on screen waits for it.
+	laterPeople := back == usageBackAgents && state == nil && r.Method == http.MethodGet && s.levelsOn(r.Context())
 	cfg, rev, lv, ok := s.usageNowFrom(r.Context(), repo)
 	if !ok {
 		return nil
@@ -465,7 +468,11 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 	}
 	if back == usageBackAgents {
 		v.Team = s.teamForm(r, repo, cfg, team)
-		v.People = people()
+		if laterPeople {
+			v.PeopleLater = true
+		} else {
+			v.People = people()
+		}
 		var res *budgetResult
 		if state != nil {
 			res = state.Budget

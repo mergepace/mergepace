@@ -68,6 +68,7 @@ func TestBuild(t *testing.T) {
 		{"a conflict, changes asked", in(func(i *Input) { clash(i); i.Allowed, i.Held = true, true }), "Ready to merge", "completed", "success", "The agent that built it pushes a fix"},
 		{"a conflict, tests failed", ciWait(TestsFailed, clash), "Blocked: tests failed", "completed", "failure", "fixes the failure"},
 		{"a conflict, tests stopped", ciWait(TestsStopped, clash), "Blocked: tests were stopped", "completed", "failure", ""},
+		{"setup failed, no test ran", ciWait(TestsFailed, func(i *Input) { i.SetupStep = "Set up Go" }), "Blocked: tests didn't run", "completed", "failure", "runs the tests again"},
 		{"a conflict, nobody merges", in(func(i *Input) { clash(i); i.Outcome = rule(mergerule.Never, 0) }), "Blocked: your rules say nobody merges this", "completed", "failure", ""},
 		{"a conflict, 1 person", in(func(i *Input) { clash(i); i.Outcome = rule(mergerule.People, 1) }), "Needs a person: approve it", "in_progress", "", ""},
 		{"a conflict, a draft", in(func(i *Input) { clash(i); i.Draft = true }), "Waiting: it's still a draft", "in_progress", "", ""},
@@ -119,6 +120,40 @@ func TestBuildQuotesTheFailedJob(t *testing.T) {
 		FailedJob: "test @octo #12", FailedURL: "https://ci.example/1"}).Message
 	if !strings.HasPrefix(got.Why, "`test @\u200bocto #\u200b12` failed") || got.Action == nil || got.Action.URL != "https://ci.example/1" {
 		t.Errorf("%+v", got)
+	}
+}
+
+// Tests that stopped in a setup step say no test ran and quote the step
+// (#894), still as a failure, never "tests failed".
+func TestBuildSetupFailedNeverRan(t *testing.T) {
+	t.Parallel()
+
+	got := Build(Input{Outcome: mergerule.Outcome{Kind: mergerule.Never}, WaitsForCI: true, Tests: TestsFailed,
+		FailedJob: "test", SetupStep: "Set up `Go` @octo"})
+	if got.Conclusion != "failure" || got.Message.Title() != "Blocked: tests didn't run" ||
+		!strings.HasPrefix(got.Message.Why, "The setup step `Set up 'Go' @\u200bocto` failed before any test ran.") || got.Message.Action != nil {
+		t.Errorf("%q %+v", got.Conclusion, got.Message)
+	}
+}
+
+// A branch's name is outside text: quoted as code wherever a check says
+// it (#493), a backtick or mention in it made harmless.
+func TestBranchNamesQuoted(t *testing.T) {
+	t.Parallel()
+
+	odd := "rel`ease @octo"
+	for name, h := range map[string]Hold{
+		"moved":  FreshBase(false, odd, "folder a", false),
+		"unread": FreshBase(true, odd, "", false),
+		"train":  Train(2, odd, true),
+		"alone":  Train(0, odd, true),
+	} {
+		if !strings.Contains(h.Why, "`rel'ease @\u200bocto`") || strings.Contains(h.Why+h.What, odd) {
+			t.Errorf("%s: %q / %q", name, h.What, h.Why)
+		}
+	}
+	if h := FreshBase(false, "main", "folder a", false); h.Why != "`main` has changed in folder a since the tests ran." {
+		t.Errorf("main: %q", h.Why)
 	}
 }
 

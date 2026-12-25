@@ -120,3 +120,19 @@ func TestLockRefused(t *testing.T) {
 		}
 	}
 }
+
+// lock.tasks.planner_tasks (#965): the server's file can lock who writes
+// the planner's tasks, or lock it only stricter; before, it was refused as
+// an unknown setting.
+func TestLockPlannerTasks(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{LockLocked, LockStricter} {
+		c, err := parse(Default(), "x.yml", []byte("lock:\n  tasks.planner_tasks: {mode: "+mode+"}\n"))
+		if err != nil {
+			t.Fatalf("mode %s: %v", mode, err)
+		}
+		if got := c.Lock.Mode("tasks.planner_tasks"); got != mode {
+			t.Errorf("mode %s: read %q", mode, got)
+		}
+	}
+}

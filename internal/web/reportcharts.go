@@ -96,11 +96,43 @@ var timeStepLabels = map[string]string{
 // waits; waiting in line is the neutral one.
 var timeStepStates = map[string]string{"Writing": ui.StateDone, "Tests": ui.StateNow, "Review": ui.StateHold, "Waiting in line": ""}
 
+// endedFlowOf is the flow of only the agent pull requests that ended in
+// [from, to] (UTC dates), each with its whole time, and how many they are.
+// A pull request still open adds nothing: its wait so far isn't a change's
+// time yet. The flow isn't shown (no steps) with fewer than 5.
+func endedFlowOf(pulls []store.StatsPull, from, to time.Time) (stats.FlowStrip, int) {
+	end := to.AddDate(0, 0, 1)
+	sums := map[string]*stats.FlowPart{}
+	var order []string
+	ended := 0
+	for _, p := range pulls {
+		if p.Outcome == stats.OutcomeOpen || p.Ended.Before(from) || !p.Ended.Before(end) {
+			continue
+		}
+		ended++
+		for name, part := range p.Parts {
+			fp := sums[name]
+			if fp == nil {
+				fp = &stats.FlowPart{Part: name}
+				sums[name] = fp
+				order = append(order, name)
+			}
+			fp.Seconds += part.Seconds
+			fp.Started += part.Starts
+		}
+	}
+	in := stats.FlowStripInput{EndedPulls: ended}
+	for _, name := range order {
+		in.Parts = append(in.Parts, *sums[name])
+	}
+	return stats.Flow(in), ended
+}
+
 // timeStackOf is "Where a change spends its time": the flow's time in each
-// step over the period, divided by the agent pull requests that ended in
-// it, so each part is an average change's. Minutes, or hours when an
-// average change takes three hours or more. nil when the flow isn't shown
-// (too few pull requests).
+// step, divided by the agent pull requests that ended in the period (the
+// flow counts only those, see endedFlowOf), so each part is an average
+// change's. Minutes, or hours when an average change takes three hours or
+// more. nil when the flow isn't shown (too few pull requests).
 func timeStackOf(f stats.FlowStrip, ended int) (*ui.Stack, string) {
 	if len(f.Steps) == 0 || ended <= 0 {
 		return nil, ""

@@ -345,6 +345,14 @@ body.plain .lede { margin: 8px 0 0; }
 body.plain .github { margin-top: 20px; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--ink-fg); font-size: 16px; font-weight: 600; text-decoration: none; }
 body.plain .github:hover { color: var(--ink-fg); }
 body.plain.signin .button.host { margin-top: 12px; display: flex; align-items: center; justify-content: center; min-height: 48px; border-radius: 10px; font-size: 16px; } /* another code host: the same size, not the main one */
+/* Sign in with "What happens next" beside it; under the buttons on a phone. */
+body.plain.signin main:has(.next-steps) { max-width: 860px; }
+body.plain.signin .signin-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5, 24px); }
+@media (min-width: 720px) { body.plain.signin .signin-cols { grid-template-columns: minmax(0, 380px) minmax(0, 1fr); gap: 40px; } body.plain.signin .next-steps { border-left: 1px solid var(--line); padding-left: 40px; } }
+body.plain.signin .next-steps { margin-top: 24px; }
+body.plain.signin .next-steps h2 { margin-top: 0; }
+body.plain.signin .next-steps ol { padding-left: 20px; }
+body.plain.signin .host-note { margin: 6px 0 0; }
 body.plain.signin form { margin: 0; }
 body.plain.signin label { display: flex; flex-direction: column; gap: 6px; margin-top: 18px; font-weight: 600; }
 body.plain.signin input { min-height: 48px; padding: 0 12px; }

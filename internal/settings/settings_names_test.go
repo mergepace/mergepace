@@ -204,7 +204,7 @@ func TestCheckedSameNameNewIDDoesntInherit(t *testing.T) {
 	if !errors.Is(err, ErrReplaced) || cfg.Pace.MaxAgents == 7 || cfg.Merging.Enabled != config.Default().Merging.Enabled {
 		t.Fatalf("ConfigChecked gave the old repository's settings: %+v, %v", cfg.Pace, err)
 	}
-	if err.Error() != "This repository was replaced (different ID); its old settings, launchers and access keys are not used." {
+	if err.Error() != "This repository was replaced (different ID); its old settings, connections and access keys are not used." {
 		t.Fatalf("message: %q", err)
 	}
 	// The new repository saves its own: the old ones are gone for good.

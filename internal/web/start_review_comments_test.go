@@ -59,8 +59,8 @@ func TestFixStartVerdictCommentFailsClosed(t *testing.T) {
 }
 
 // The start's named verdict decides which request is handed over, on the
-// reviews path too: an older writer's review, a comment over a review,
-// and a send-back round (principles, not a verdict) names none.
+// reviews path too: an older writer's review, and a comment over a review.
+// A send-back round gets none (TestSendBackStartGetsNoReview).
 func TestFixStartTakesTheNamedVerdict(t *testing.T) {
 	t.Parallel()
 	twoWriters := `[
@@ -69,7 +69,6 @@ func TestFixStartTakesTheNamedVerdict(t *testing.T) {
 	for name, c := range map[string]struct{ reviews, comments, id, reviewer, body string }{
 		"older review named":  {twoWriters, "", "lead@2026-12-01T10:00:00Z", "lead", "Please fix the names."},
 		"newest unnamed":      {twoWriters, "", "", "boss", "Split the file."},
-		"send-back round":     {twoWriters, "", "principles:abc123:p1", "boss", "Split the file."},
 		"comment over review": {twoWriters, fixVerdictComments, "lead@2026-12-01T10:00:00Z", "lead", "Please fix the names."},
 		"comment named":       {`[{"id":15,"state":"CHANGES_REQUESTED","commit_id":"abc123","body":"Split the file.","user":{"login":"boss","id":7},"submitted_at":"2026-12-01T13:00:00Z"}]`, `[{"body":"Review on abc123: Request changes\nAdd the docs.","user":{"login":"lead"},"created_at":"2026-12-01T14:00:00Z","updated_at":"2026-12-01T14:00:00Z"}]`, "lead@2026-12-01T14:00:00Z", "lead", "Add the docs."},
 	} {

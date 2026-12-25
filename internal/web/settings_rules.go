@@ -75,13 +75,13 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		Train                                  bool
 		TrainSize                              int
 		FoldersFirst                           bool
-		RerunFailedOnMain                      bool
+		RerunFailedOnMain, SkillsOnly          bool
 	}{c.Tasks.Label, c.Tasks.UrgentLabel, c.Tasks.StrongLabel, c.Tasks.LightLabel, c.Tasks.QuestionLabel,
 		list(c.Tasks.Focus), c.Pace.MinAgents, c.Leases.TTLMinutes, c.Pace.TargetMergeHours,
 		strings.ToLower(strings.TrimSpace(c.DocsTasks)), c.ConflictsOn(), c.BranchUpdatesOn(), list(c.Docs.Paths), list(c.Docs.Watch),
 		strings.ToLower(strings.TrimSpace(c.ReleaseNotes)), strings.TrimSpace(c.ReleaseNotesPath), st.Instructions,
 		c.PlannerLevel(), c.PlannerDailyStarts(), c.Tasks.PlanLabel, c.PlannerFollowUpTasks,
-		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain})
+		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain, c.SkillsOnly})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
 }
@@ -138,6 +138,9 @@ type plannerChoice struct {
 	// before the box's "yes", so a box left empty still says no (#6680).
 	foldersFirst    bool
 	hasFoldersFirst bool
+	// skillsOnly is skills_only, sent as foldersFirst is (#965).
+	skillsOnly    bool
+	hasSkillsOnly bool
 	// rerunFailedOnMain is ci.rerun_failed_on_main, sent as foldersFirst is
 	// (#29).
 	rerunFailedOnMain    bool
@@ -268,6 +271,14 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 			problem = "Tick or clear “Hand out tasks in folders with nothing open first”, then save."
 		}
 	}
+	if r.PostForm.Has("skills_only") {
+		on, readable := yesNo(r.PostForm["skills_only"])
+		if readable {
+			p.skillsOnly, p.hasSkillsOnly = on, true
+		} else {
+			problem = "Tick or clear “Only these skills”, then save."
+		}
+	}
 	return p, problem
 }
 
@@ -316,6 +327,10 @@ func (p plannerChoice) apply(st *settings.Settings, base config.Config) {
 	// Likewise: a box equal to what is in force keeps what is saved.
 	if p.hasFoldersFirst && p.foldersFirst != c.FoldersFirstOn() {
 		st.FoldersFirst = &p.foldersFirst
+	}
+	// On is stricter: a box equal to what is in force keeps what is saved.
+	if p.hasSkillsOnly && p.skillsOnly != c.SkillsOnly {
+		st.SkillsOnly = &p.skillsOnly
 	}
 	// In force on the page: what it showed, else the repository's own value.
 	rerunNow := c.CI.RerunFailedOnMain
@@ -471,6 +486,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 			looser = append(looser, settings.IdeasLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.TrainLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.FoldersFirstLooser(cur.Apply(base), withHandout.Apply(base))...)
+			looser = append(looser, settings.SkillsOnlyLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.RerunFailedOnMainLooser(cur.Apply(base), withHandout.Apply(base))...)
 			next = withHandout
 		}

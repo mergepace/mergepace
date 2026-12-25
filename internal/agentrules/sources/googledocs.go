@@ -90,6 +90,9 @@ func (g *GoogleDocs) client() *integration.Client {
 
 func init() { Default.Register(&GoogleDocs{}) }
 
+// Connected is true once a service account key is set.
+func (g *GoogleDocs) Connected() bool { return g != nil && g.key != nil }
+
 // Name is "googledocs".
 func (*GoogleDocs) Name() string { return googleDocsName }
 

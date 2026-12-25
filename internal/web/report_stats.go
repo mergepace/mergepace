@@ -65,7 +65,8 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.suggestions(s, repo, a)
 	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
 	v.Flow = flowStripFrom(flow)
-	v.timeStack, v.timeLine = timeStackOf(flow, a.EndedPulls)
+	endedFlow, endedN := endedFlowOf(rows.pulls, from, to)
+	v.timeStack, v.timeLine = timeStackOf(endedFlow, endedN)
 	if mostlyUnknown(a) {
 		v.timeStack, v.timeLine = nil, "Not known for most of the time: Mergepace's check didn't run on these pull requests."
 	}

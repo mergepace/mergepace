@@ -435,7 +435,12 @@ func (s *Server) checkDraftOf(ans mergeAnswer, held bool) checkDraft {
 		in.NotStartedApps = s.emptySuites(ans.Repo, ans.Head)
 	case ans.CI == github.ChecksFailing:
 		in.FailedJob, in.FailedURL = failedJob(ans.ciFailed, ans.ciFailedMore)
-		in.DidNotFinish = s.cleanupHead(ans.Repo, ans.PR, ans.Head) == notFinished
+		kind := s.cleanupHead(ans.Repo, ans.PR, ans.Head)
+		in.DidNotFinish = kind == notFinished
+		if kind == setupFailed {
+			// No test ran: the check says so, not "tests failed" (#894).
+			in.SetupStep = cleanupApp(s.queue(), ans.Repo, ans.PR, ans.Head, setupFailed)
+		}
 	}
 	if !ans.Allowed && ans.Outcome.Kind == mergerule.ReviewerAgent {
 		in.ReviewerStarts = s.reviewerStarts(ans.Repo)
