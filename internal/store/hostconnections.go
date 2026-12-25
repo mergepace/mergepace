@@ -146,6 +146,17 @@ func (db *DB) LinkedAccounts(ctx context.Context, user int64, host string) ([]st
 	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
+// LinkedUsers are the main host's user IDs of the people who linked one of these
+// accounts on host: LinkedAccounts the other way round.
+func (db *DB) LinkedUsers(ctx context.Context, host string, accounts []string) ([]int64, error) {
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT main.subject::bigint FROM identities main JOIN identities there USING (account_id)
+		WHERE main.provider_config = $1 AND there.provider_config = $2 AND there.subject = ANY($3) ORDER BY 1`, auth.ProviderGitHub, host, accounts)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int64])
+}
+
 func (db *DB) hostConnections(ctx context.Context, where string, args ...any) ([]hostconnect.Connection, error) {
 	var list []hostconnect.Connection
 	// Both reads see one moment, so a connection never comes with another

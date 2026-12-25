@@ -83,6 +83,20 @@ func (k *kept) LinkedAccounts(_ context.Context, user int64, host string) ([]str
 	return k.linked[fmt.Sprintf("%d on %s", user, host)], nil
 }
 
+func (k *kept) LinkedUsers(_ context.Context, host string, accounts []string) (users []int64, err error) {
+	for who, linked := range k.linked {
+		var user int64
+		var at string
+		if _, err := fmt.Sscanf(who, "%d on %s", &user, &at); err != nil {
+			return nil, err
+		}
+		if at == host && slices.ContainsFunc(linked, func(a string) bool { return slices.Contains(accounts, a) }) {
+			users = append(users, user)
+		}
+	}
+	return users, nil
+}
+
 func (k *kept) ConnectedPaths(_ context.Context, host string, ids []string) (paths []string, err error) {
 	for name, f := range k.repos {
 		if at, path, _ := strings.Cut(name, ":"); at == host && slices.Contains(ids, f.RepoID) {
