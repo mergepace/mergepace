@@ -827,7 +827,8 @@ func (s *Server) stopNow(repo string, policy mergerule.Policy, saved *settings.M
 	// The newest main_red or main_green, the newest main_red, and the
 	// oldest main_green after it (main green since then).
 	var newest, red, green events.Event
-	for _, e := range mainTurns(s.Events, repo) {
+	turns := mainTurns(s.Events, repo)
+	for _, e := range turns {
 		if newest.Kind == "" {
 			newest = e
 		}
@@ -898,10 +899,49 @@ func (s *Server) stopNow(repo string, policy mergerule.Policy, saved *settings.M
 	case stopMainUnknown:
 		return &c
 	}
-	if !c.GreenSince.IsZero() && now.Sub(c.GreenSince) >= mergerule.BreakGreenFor {
+	if !c.GreenSince.IsZero() && (now.Sub(c.GreenSince) >= mergerule.BreakGreenFor || stopFalseRed(turns, c)) {
 		c.Ended, c.EndedBy = now, ""
 	}
 	return &c
+}
+
+// stopFalseRed says whether stop, with until_green, ends at once because
+// main's failure wasn't real (#1167): the newest of turns (repo's main_red
+// and main_green events, newest first) is a main_green after the stop
+// began, on the commit the stop's own main_red failed on, and no other
+// commit failed on main since then (mergerule.FalseRed). A green only read
+// (mainStateForStop), with no event, doesn't count, nor does a stop whose
+// own main_red is no longer among turns: what can't be read keeps the 30
+// minutes (fail closed).
+func stopFalseRed(turns []events.Event, stop settings.MergeStop) bool {
+	if len(turns) == 0 || turns[0].Kind != events.MainGreen || !turns[0].At.After(stop.Since) {
+		return false
+	}
+	var green string // the main_green right after the newest main_red
+	var others []string
+	own := false
+	for _, e := range turns {
+		if e.At.Before(stop.Since) {
+			break
+		}
+		switch {
+		case e.Kind == events.MainGreen:
+			green = e.Detail
+		case e.Detail != stop.Commit:
+			others = append(others, e.Detail)
+		case e.At.Equal(stop.Since):
+			own = true
+		}
+	}
+	return own && mergerule.FalseRed(stop.Commit, green, others)
+}
+
+// endedFalseRed says whether stop ended by itself before main had been
+// green for 30 minutes: only a false red (stopFalseRed) ends it so. It is
+// read from the saved stop, so nothing more needs saving.
+func endedFalseRed(stop *settings.MergeStop) bool {
+	return stop != nil && !stop.On() && stop.EndedBy == "" && !stop.GreenSince.IsZero() &&
+		stop.Ended.Sub(stop.GreenSince) < mergerule.BreakGreenFor
 }
 
 // stopMain is main's state as the stop after a bad merge reads it
@@ -1129,6 +1169,14 @@ func (s *Server) saveStop(repo string, saved, want *settings.MergeStop) {
 		// Saved, so the hours nothing could merge stay out of the time to
 		// merge after a restart too (#5623).
 		s.addHold(repo, events.MergeHoldStarted, want.PR)
+	case ended && endedFalseRed(want):
+		s.Log.Info("merge brake: main's failure passed when it was run again, so merging goes on", "repo", repo, "pr", want.PR, "commit", want.Commit)
+		s.addHold(repo, events.MergeHoldEnded, want.PR)
+		// Today says so: unlike the hold's own events, this one is shown.
+		if s.Events != nil {
+			s.Events.Add(events.Event{At: s.now(), Repo: repo, Kind: events.MergeFalseRed, PR: want.PR, Detail: want.Commit})
+		}
+		s.afterBrake(repo)
 	case ended:
 		s.Log.Info("merge brake: main was green for 30 minutes, so merging goes on", "repo", repo, "pr", want.PR)
 		s.addHold(repo, events.MergeHoldEnded, want.PR)
