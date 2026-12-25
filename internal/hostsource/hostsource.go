@@ -66,7 +66,12 @@ type Sources struct {
 	Hosts map[string]Reader
 	Now   func() time.Time // nil: time.Now
 
+	// People gives a person's own access token by their web session's hash
+	// (another hosttoken.Keeper); nil: nobody can open a repository here.
+	People Tokens
+
 	kept *listcache.LRU[string, keptRepo]
+	seen *listcache.LRU[string, seenBy] // see person.go
 }
 
 type keptRepo struct {
@@ -77,16 +82,28 @@ type keptRepo struct {
 // New is a Sources with no host yet.
 func New(store func() Store, tokens Tokens) *Sources {
 	return &Sources{Store: store, Tokens: tokens, Hosts: map[string]Reader{},
-		kept: listcache.NewLRU[string, keptRepo](keptMost, keptMost, func(string) string { return "" })}
+		kept: listcache.NewLRU[string, keptRepo](keptMost, keptMost, nil),
+		seen: listcache.NewLRU[string, seenBy](seenMost, seenEach, sessionOf)}
+}
+
+func (s *Sources) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
 }
 
 type groupKey struct{}
 
 // Token is the token function of host's adapter: the token of the group whose
-// repository the call is for. A call for no group gets none, so one group's
-// repository is never read with another's connection.
+// repository the call is for, or the person's own when it asks what they can
+// open (CanSee). A call for neither gets none, so one group's repository is
+// never read with another's connection.
 func (s *Sources) Token(host string) func(context.Context) (string, error) {
 	return func(ctx context.Context) (string, error) {
+		if session, ok := ctx.Value(personKey{}).(string); ok {
+			return s.People.Token(ctx, session, host)
+		}
 		group, _ := ctx.Value(groupKey{}).(string)
 		if group == "" {
 			return "", errNoGroup
@@ -110,10 +127,7 @@ func (s *Sources) Of(repo string) *Repo {
 
 // find is which connection has the repository, as read in the last keptFor.
 func (s *Sources) find(ctx context.Context, host, path string) (Found, error) {
-	now := time.Now
-	if s.Now != nil {
-		now = s.Now
-	}
+	now := s.now
 	key := host + ":" + strings.ToLower(path)
 	if k, ok := s.kept.Get(key); ok && now().Sub(k.at) < keptFor {
 		return k.Found, nil
@@ -215,12 +229,8 @@ func (r *Repo) ChangesActiveSince(ctx context.Context, _, _ string, since time.T
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now
-	if r.s.Now != nil {
-		now = r.s.Now
-	}
 	// A minute more, for a host whose clock is ahead.
-	return h.ChangesBetween(ctx, id, since, now().Add(time.Minute))
+	return h.ChangesBetween(ctx, id, since, r.s.now().Add(time.Minute))
 }
 
 // CIRuns lists the newest runs on branch.
