@@ -22,6 +22,22 @@ func TestOpen(t *testing.T) {
 	}
 }
 
+func TestMore(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		jump          string
+		swapped, want bool
+	}{
+		{"", false, false}, {"loaded", false, false}, {"loaded", true, false},
+		{"agents", false, true}, {"agents", true, false}, // its own fold
+		{"no-tests", false, true}, {"no-tests", true, true}, // in More
+	} {
+		if got := More(c.jump, c.swapped); got != c.want {
+			t.Errorf("More(%q, %v) = %v", c.jump, c.swapped, got)
+		}
+	}
+}
+
 func TestSafety(t *testing.T) {
 	t.Parallel()
 	if got := Safety(30, nil); got != "At most 30 merges an hour" {

@@ -146,6 +146,15 @@
   {{$f := .}}
   {{/* Merge safety as rows (#4181): each row's head is the shared ui-row look (name, value, where it comes from); its control opens under "Change". A choice saves as soon as it changes (#5510: the form posts action=save on change), or shows its "Looser:" lines first. */}}
   {{$dis := or (not .CanEdit) .Loading .Moving}}
+  {{if .BrakeLooser}}
+  <div class="card error-card" role="alert" id="brake-looser">
+    <p>Nothing is saved yet. This change is looser:{{range .BrakeLooser}}<br><strong>{{.}}</strong>{{end}}</p>
+    <input type="hidden" name="confirm" value="{{.BrakeConfirm}}">
+    <input type="hidden" name="looser_action" value="{{.BrakeAction}}">
+    <button type="submit" name="action" value="confirm_looser" hx-post="/r/{{.Repo}}/settings/merge" hx-vals='{"action":"confirm_looser"}' hx-target="#rules-body" hx-swap="outerHTML" hx-sync="closest form:drop" class="primary">Use it</button>
+    <a class="button secondary" href="/r/{{.Repo}}/rules#merge-brake-choices">Cancel</a>
+  </div>
+  {{end}}
   <ul class="ui-rows" id="safety-rows">
     <li class="ui-row ui-row-wrap" id="other-person">
       {{template "safety-head" (index .Safety "other-person")}}
@@ -193,17 +202,8 @@
       </details></div>
     </li>
   </ul>
-  {{if .BrakeLooser}}
-  <div class="card error-card" role="alert" id="brake-looser">
-    <p>Nothing is saved yet. This change is looser:{{range .BrakeLooser}}<br><strong>{{.}}</strong>{{end}}</p>
-    <input type="hidden" name="confirm" value="{{.BrakeConfirm}}">
-    <input type="hidden" name="looser_action" value="{{.BrakeAction}}">
-    <button type="submit" name="action" value="confirm_looser" hx-post="/r/{{.Repo}}/settings/merge" hx-vals='{"action":"confirm_looser"}' hx-target="#rules-body" hx-swap="outerHTML" hx-sync="closest form:drop" class="primary">Use it</button>
-    <a class="button secondary" href="/r/{{.Repo}}/rules#merge-brake-choices">Cancel</a>
-  </div>
-  {{end}}
   {{if and .CanEdit (not .Loading)}}
-  {{if .Dirty}}<div class="actions"><span class="hint">Not saved yet: Save is at the bottom of the page.</span></div>{{end}}
+  {{if and .Dirty (not .BrakeLooser)}}<div class="actions"><span class="hint">Not saved yet: Save is at the bottom of the page.</span></div>{{end}}
   {{else if not .CanEdit}}<p class="hint">{{if .EditNote}}{{.EditNote}}{{else}}Only the repository's admins can change these rules.{{end}}</p>{{end}}
 </form>
 </details>
@@ -211,10 +211,10 @@
 {{with $.Form}}{{with .CIStatuses}}{{template "lazyfold" (dict "ID" "ci-statuses" "Part" "ci-statuses" "Page" "rules" "Class" "limit-group" "Title" "Trusted CI statuses" "Hint" .Summary "Repo" $.Repo "Open" .Open "Body" (lazyBody "rules" .Open "rules-part-ci-statuses" $))}}{{end}}{{end}}
 </section>
 {{template "recent-changes" .}}
-{{/* Everything but the one merge question is folded under "More settings": closed unless something in it has news (a saved line, a problem, a "Looser:" ask) or a link's #anchor points into it (the script below). */}}
-{{$more := not (not (or (and .Jump (ne .Jump "loaded")) .Dirty .Saved .Open .TryPR .TryErr .AdvancedOpen .Set.Saved .Set.Unchanged .Set.Problem .Set.Stale .Set.Confirm .BrakeLooser (and .Tasks (or .Tasks.Open .Tasks.Jumped)) (and $.Form (or $.Form.Problem $.Form.Looser $.Form.Saved $.Form.Cleared $.Form.Open $.Form.BarProblem $.Form.BarSaved))))}}
-{{$loaded := or $more (eq .Jump "loaded")}}
-{{template "lazyfold" (dict "ID" "more-settings" "Class" "limit-group more-settings" "Title" "More" "Hint" "Agent rules, labels, planner, merge train and where tasks come from" "Repo" .Repo "Href" (printf "/r/%s/rules/more" .Repo) "Show" (printf "/r/%s/rules?open=more#more-settings" .Repo) "Open" $more "Loaded" $loaded "Body" (lazyBody "rules" $loaded "rules-more-body" $))}}
+{{/* Everything but the one merge question is folded under "More settings": closed unless something in it has news (a saved line, a problem, a "Looser:" ask) or a link's #anchor points into it (the script below). An answer swapped into the page opens it only for news of its own: the page's script keeps it as the person had it. */}}
+{{$more := not (not (or .MoreJump (and (not .Swapped) (or .Dirty .Saved .Open .TryPR .TryErr .AdvancedOpen .Set.Saved .Set.Unchanged .Set.Problem .Set.Stale .Set.Confirm .BrakeLooser)) (and .Tasks (or .Tasks.Open .Tasks.Jumped)) (and $.Form (or $.Form.Problem $.Form.Looser $.Form.Saved $.Form.Cleared $.Form.Open $.Form.BarProblem $.Form.BarSaved))))}}
+{{$loaded := or $more (eq .Jump "loaded") (and .Swapped .Jump)}}
+{{template "lazyfold" (dict "ID" "more-settings" "Class" "limit-group more-settings" "Title" "More" "Hint" "Rules for agents, labels, the planner and where tasks come from" "Repo" .Repo "Href" (printf "/r/%s/rules/more" .Repo) "Show" (printf "/r/%s/rules?open=more#more-settings" .Repo) "Open" $more "Loaded" $loaded "Body" (lazyBody "rules" $loaded "rules-more-body" $))}}
 {{/* "Set for you" is open under the merge choice, never folded (#3037). */}}
 {{with .SetForYou}}{{$m := $.Merge}}{{$edit := and $m.CanEdit (not $m.Loading) (not $m.Moving) $m.Set.Version}}
 <section class="card" id="set-for-you" aria-labelledby="set-for-you-title">

@@ -320,6 +320,9 @@ func (f *mergeForm) CustomizeOpen() bool { return f.Jump != "" }
 // FoldOpen says a fold inside Customize starts open (rulefolds.Open).
 func (f *mergeForm) FoldOpen(id string) bool { return rulefolds.Open(f.Jump, id, f.Swapped) }
 
+// MoreJump says the part the page was asked to show opens More.
+func (f *mergeForm) MoreJump() bool { return rulefolds.More(f.Jump, f.Swapped) }
+
 // AnswersNow is what the fold about when agents' pull requests merge says
 // while closed: the choice at the top of the page.
 func (f *mergeForm) AnswersNow() string {

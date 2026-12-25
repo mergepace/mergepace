@@ -32,6 +32,17 @@ func Open(jump, fold string, swapped bool) bool {
 	return jump == "loaded"
 }
 
+// More says the part jump names opens Rules › More: on a full page any part
+// does, as More was always open then; in an answer swapped into the page only
+// one that is in it.
+func More(jump string, swapped bool) bool {
+	if jump == "" || jump == "loaded" {
+		return false
+	}
+	_, outside := home[jump]
+	return !swapped || !outside
+}
+
 // Safety says Merge safety in a line: the pace, then what is switched on.
 func Safety(perHour int, on []string) string {
 	return strings.Join(append([]string{fmt.Sprintf("At most %d merges an hour", perHour)}, on...), " · ")
