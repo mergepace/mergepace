@@ -7,9 +7,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/duework"
-	"github.com/mergepace/mergepace/internal/faults"
-	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/operator/told"
 	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
@@ -171,33 +170,12 @@ func (t operatorTold) Told(ctx context.Context, ids []int64) {
 	if db == nil {
 		return
 	}
-	now := t.now()
-	people, err := db.OperatorPeople(ctx, t.admins(), now)
-	if err != nil || len(people) == 0 {
-		if err != nil {
-			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
-		}
-		return
-	}
-	times, err := db.OperatorCaseTimes(ctx, now.Add(-faults.Gather))
-	if err != nil {
-		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
-		return
-	}
-	told := 0 // stuck work opens quietly, so it is no part of a burst
-	for _, c := range times {
-		if c.Source != operator.Stuck {
-			told++
-		}
-	}
 	base := ""
 	if t.base != nil {
 		base = t.base()
 	}
-	for _, d := range notify.OperatorCaseDrafts(ids, told, now, base) {
-		if _, err := notify.DeliverToOperators(ctx, db, d, people, 0, now); err != nil {
-			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
-		}
+	if err := told.Operators(ctx, db, db, t.admins(), ids, t.now(), base); err != nil {
+		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
 	}
 }
 
