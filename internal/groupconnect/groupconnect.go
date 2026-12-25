@@ -118,6 +118,9 @@ type Store interface {
 	// AdminWorkspaces lists up to two organizations the person is an Admin of.
 	AdminWorkspaces(ctx context.Context, who workspaces.Person, account int64) ([]workspaces.Workspace, error)
 	LinkWorkspaceSource(ctx context.Context, id string, a workspaces.Account, by workspaces.Person) error
+	// WorkspaceAccounts lists the code accounts linked to an organization: how
+	// many tells whether another still fits.
+	WorkspaceAccounts(ctx context.Context, id string) ([]workspaces.Account, error)
 	DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error
 }
 
@@ -590,14 +593,27 @@ func (v *visit) orgFor(ctx context.Context, g Group) (makes bool, joins string, 
 	if makes, err = v.makesOrg(ctx, g); err != nil || !makes {
 		return false, "", err
 	}
+	o, err := v.joinable(ctx)
+	if err != nil || o == nil {
+		return true, "", err
+	}
+	return false, o.Name, nil
+}
+
+// joinable is the one organization g's top-level group would join: the one
+// the person is an Admin of, when it is only one and has room for another
+// code account. nil when a new one is made. The page and link both ask, so
+// what the page says is what Connect does.
+func (v *visit) joinable(ctx context.Context) (*workspaces.Workspace, error) {
 	mine, err := v.store.AdminWorkspaces(ctx, v.person(), v.account)
-	if err != nil {
-		return false, "", err
+	if err != nil || len(mine) != 1 {
+		return nil, err
 	}
-	if len(mine) == 1 {
-		return false, mine[0].Name, nil
+	linked, err := v.store.WorkspaceAccounts(ctx, mine[0].ID)
+	if err != nil || len(linked) >= workspaces.MaxAccounts {
+		return nil, err
 	}
-	return true, "", nil
+	return &mine[0], nil
 }
 
 // picks is what a person picked, kept while they are on the host.
@@ -760,20 +776,20 @@ func (v *visit) allowed(ctx context.Context, code, verifier string) (oauthclient
 func (v *visit) link(ctx context.Context, g Group) error {
 	by := v.person()
 	var o workspaces.Workspace
-	mine, err := v.store.AdminWorkspaces(ctx, by, v.account)
+	join, err := v.joinable(ctx)
 	if err != nil {
 		return err
 	}
-	if len(mine) == 1 {
+	if join != nil {
 		// Nothing to undo if it fails: it was there before.
-		err = v.store.LinkWorkspaceSource(ctx, mine[0].ID, workspaces.Account{Host: v.host.ID, OwnerID: g.TopID, Login: g.TopPath}, by)
+		err = v.store.LinkWorkspaceSource(ctx, join.ID, workspaces.Account{Host: v.host.ID, OwnerID: g.TopID, Login: g.TopPath}, by)
 		switch {
 		case errors.Is(err, workspaces.ErrLinkedElsewhere):
 			return nil
 		case !errors.Is(err, workspaces.ErrTooManyAccounts):
 			return err
 		}
-		// It holds as many as it may: this group gets one of its own.
+		// It filled up since the page said so: this group gets one of its own.
 	}
 	for _, suffix := range []string{"", " (" + v.host.Title + ")", " 2", " 3", " 4", " 5"} {
 		name := g.TopPath
