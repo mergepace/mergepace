@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
@@ -56,6 +57,20 @@ func openPull(t *testing.T, h *Host, repo, branch string, files ...string) int {
 	return out.Number
 }
 
+// fakeHostAdapter is the GitHub adapter reading h with the server's token
+// on clk's time, and repository path as it reads it.
+func fakeHostAdapter(t *testing.T, h *Host, clk *clock, path string) (*githubhost.Adapter, codehost.Repo) {
+	t.Helper()
+	gh := &github.Client{BaseURL: h.URL(), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: h.Client().Transport}, Now: clk.now,
+		RepoToken: func(context.Context, string, string) (string, error) { return serverToken, nil }}
+	host := githubhost.NewAdapter(gh, "github", "", "")
+	repo, err := host.Repo(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return host, repo
+}
+
 // A merge train built through the GitHub adapter on the fake host (#5868):
 // with no host queue and three ready pull requests, the train branch holds
 // exactly the heads that merge together, in order; the one that changes a
@@ -72,13 +87,7 @@ func TestTrainBranchOnTheFakeHost(t *testing.T) {
 	p2 := openPull(t, h, "acme/app", "feat/two", "a/main.go", "b/main.go")
 	p3 := openPull(t, h, "acme/app", "feat/three", "c/main.go")
 
-	gh := &github.Client{BaseURL: h.URL(), HTTP: &http.Client{Timeout: 30 * time.Second, Transport: h.Client().Transport}, Now: clk.now,
-		RepoToken: func(context.Context, string, string) (string, error) { return serverToken, nil }}
-	host := githubhost.NewAdapter(gh, "github", "", "")
-	repo, err := host.Repo(ctx, "acme/app")
-	if err != nil {
-		t.Fatal(err)
-	}
+	host, repo := fakeHostAdapter(t, h, clk, "acme/app")
 	changes, err := host.OpenChanges(ctx, repo.ID)
 	if err != nil {
 		t.Fatal(err)

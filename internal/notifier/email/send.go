@@ -113,7 +113,15 @@ func (n *Notifier) deliver(ctx context.Context, rcpt string, msg []byte) (reason
 		return fail("refused the From address", err)
 	}
 	if err := c.Rcpt(rcpt); err != nil {
-		return fail("refused the recipient", err)
+		what, cerr := fail("refused the recipient", err)
+		var te *textproto.Error
+		if errors.As(err, &te) && te.Code >= 500 && te.Code < 560 {
+			// The server answered and said no to this one address: that
+			// says nothing about the server, so it isn't marked as not
+			// answering and the next emails still go out.
+			return "", cerr
+		}
+		return what, cerr
 	}
 	w, err := c.Data()
 	if err != nil {
