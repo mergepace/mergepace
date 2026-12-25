@@ -164,6 +164,17 @@ type firstRun struct {
 	// What Setup's steps read (setFlow): the agent connected, the task
 	// label is there (or a task was taken), a first task was taken.
 	AgentDone, TasksOn, Took bool
+
+	// Join is the one question after installing, before the steps: which
+	// workspace the code account joins (#756); nil when it isn't asked.
+	Join *joinAsk
+}
+
+// ask puts the question q, titled title, on the screen in place of the
+// step's own, and stops the screen's checks, which would take it away.
+func (fr *firstRun) ask(q *joinAsk, title string) {
+	fr.Join, fr.Title, fr.Poll, fr.Quiet = q, title, 0, false
+	fr.Line = "A workspace holds your team's repositories, people and rules. Mergepace made a new one for this account; pick where it goes."
 }
 
 // firstStep is one step of the first run.
@@ -1321,6 +1332,9 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 	d := s.page(r, pageData{Title: "Get started", Repos: mine})
 	if action == "install" {
 		d.First = s.installedRun(ctx, r, added[0])
+		if q, title := joinQuestion(ctx, s, r, added[0]); q != nil {
+			d.First.ask(q, title)
+		}
 	} else {
 		// Asked for: wait from what the person sees now.
 		d.First, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax))

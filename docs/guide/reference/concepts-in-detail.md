@@ -89,18 +89,18 @@ fixer for a broken main, the planner and the improver don't.
 
 ### How many agents at once
 
-The **Team** tab's **How many agents at once?** card shows Most agents at once
-as one number with − and + (it saves at once; lowering it lowers Fewest with
+The **Team** tab's **How many agents at once?** card starts with the sizes, then
+shows Most agents at once as one number with − and + (it saves at once; lowering it lowers Fewest with
 it), a picture of the lanes in use, and a line on what to expect: past three
 at once, more agents start waiting on each other's folders. **When do they
 work?** draws the hours agents may start new tasks (outside the quiet hours,
 on your own clock) as a bar per group of days, with **Change hours** under it,
 and **How much may agents use?** draws the usage budget used so far; the
-budget form and **More limits** are under them.
+budget form is under it. **More limits** is a card of its own after them, in four
+groups that say their numbers while they are closed.
 
-The sizes and the other numbers are in the fold **Sizes, fewest agents,
-reviewers and agent starts a day**, so a small plan doesn't run out halfway.
-Pick a size:
+A size sets several numbers at once, so a small plan doesn't run out halfway.
+Pick one:
 
 | Size | Most agents at once | Agent starts a day | Reviewers at once |
 |---|---|---|---|
@@ -114,17 +114,17 @@ starts a day", and the one in force is ticked. A
 repository you add starts on **Low**. Repositories added before that keep the
 numbers they have. Choosing a size changes only those numbers.
 
-Under the sizes there is one row for each other number: **Fewest agents at
-once**, **Reviewers at once** and **Agent starts a day**. Their − and + go
+The fold **Fewest agents, reviewers and agent starts a day** has one row for each
+other number: **Fewest agents at once**, **Reviewers at once** and **Agent starts
+a day**. It is open when one of them is your own. Their − and + go
 from 1 to 50 for most and fewest agents (fewest never past most), 1 to 5 for
 reviewers and 1 to 1,000 for agent starts a day; a number already set above
 that stays in reach, and server admins get the full ranges.
 Each has − and + and a box to type in (what you type saves when you leave the box or press Enter),
-shows the range it accepts and its default, and says where the value comes
-from with a small label: "Set here", "From server", "From project X" or "From
+shows the range it accepts and its default. A small label says where the value
+comes from when that isn't the server: "Set here", "From project X" or "From
 organization X". "From project X" and "From organization X" link to that
-level's **How much** tab. More limits and the usage budget use the same
-labels.
+level's **How much** tab. More limits and the usage budget use the same labels.
 
 **Open pull requests limit new work.** Apart from how many agents work at once,
 Mergepace hands out no new task while the agent pull requests open (reviewed
@@ -145,8 +145,7 @@ saved. The other numbers stay yours to change.
 
 Two buttons take back a number you set here:
 
-- On a row that says "Set here", **Use the project X value** (or the
-  organization's, or **Use the server's value**) removes this repository's own
+- On a row that says "Set here", **Reset** removes this repository's own
   number, so the one above applies. If that makes things looser, it lists the
   "Looser: …" lines first and saves only when you press **Use it**.
 - If you had set a number here and a level above then locked it, the row says
