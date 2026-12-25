@@ -283,14 +283,19 @@ func noNumbers[T any](id func(*T) *string) func([]T, error) ([]T, error) {
 	}
 }
 
+var (
+	reviewsThere = noNumbers(func(r *codehost.Review) *string { return &r.AccountID })
+	notesThere   = noNumbers(func(n *codehost.Note) *string { return &n.AccountID })
+)
+
 // ChangeReviews is the reviews there, without account numbers.
 func (h *HostPulls) ChangeReviews(ctx context.Context, _, _ string, number int) ([]codehost.Review, error) {
-	return noNumbers(func(r *codehost.Review) *string { return &r.AccountID })(h.Repo.Reviews(ctx, number))
+	return reviewsThere(h.Repo.Reviews(ctx, number))
 }
 
 // ChangeNotes is the comments there, without account numbers.
 func (h *HostPulls) ChangeNotes(ctx context.Context, _, _ string, number int) ([]codehost.Note, error) {
-	return noNumbers(func(r *codehost.Note) *string { return &r.AccountID })(h.Repo.Notes(ctx, number))
+	return notesThere(h.Repo.Notes(ctx, number))
 }
 
 // CompareCommits is what head has that base hasn't, without the patches.
