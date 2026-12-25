@@ -19,6 +19,9 @@ jobs:
     name: vulnerabilities and secrets
     timeout-minutes: 10
     runs-on: ubuntu-latest
+    outputs:
+      scanned: ${{ steps.vulns.outputs.scanned }}
+      found: ${{ steps.vulns.outputs.found }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -45,11 +48,50 @@ jobs:
             range=HEAD # nothing to compare with: every commit
           fi
           go run "github.com/zricethezav/gitleaks/v8@$GITLEAKS_VERSION" git . --redact --no-banner --verbose --log-opts="$range"
-      # On a pull request, only what it brings: one main has too is main's to fix.
+      # On a pull request, only what it brings: one main has too is main's to
+      # fix. On main it is a warning and a task (the job below), so merges go on.
       - name: Known vulnerabilities
+        id: vulns
         if: ${{ !cancelled() }}
         env:
           VULNCHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+          PULL: ${{ github.event_name == 'pull_request' }}
         run: |
           scripts/vulncheck_test.sh
+          scripts/vulntask_test.sh
+          if [ "$PULL" != true ]; then export VULNCHECK_FOUND="$RUNNER_TEMP/found"; fi
           scripts/vulncheck.sh
+          if [ "$PULL" != true ]; then
+            {
+              echo "scanned=true"
+              echo "found<<END_OF_FOUND"
+              cat "$VULNCHECK_FOUND"
+              echo "END_OF_FOUND"
+            } >>"$GITHUB_OUTPUT"
+          fi
+
+  # Apart from the scan, so that no scanner runs with a token that can write.
+  task:
+    name: vulnerability task
+    needs: scan
+    if: ${{ !cancelled() && github.event_name == 'push' && github.repository == 'mergepace/mergepace' && needs.scan.outputs.scanned == 'true' }}
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open or close the task
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          ISSUE: "1271"
+          FOUND: ${{ needs.scan.outputs.found }}
+        run: |
+          printf '%s' "$FOUND" >"$RUNNER_TEMP/found"
+          scripts/vulntask.sh "$RUNNER_TEMP/found"
