@@ -138,12 +138,13 @@ await step("its pull request opens", async () => {
 });
 await step("its tests pass", async () => {
   await happens("tests pass");
-  await shows(env.E2E_BASE, "/r/acme/app/tasks", "#42");
+  await columnHas("Merging", "#42 · ready to merge");
+  await shows(env.E2E_BASE, "/r/acme/app/today", "Next to merge");
 });
 await step("it merges", async () => {
   await happens("merge");
   await columnHas("Merged today", "#42");
-  await shows(env.E2E_BASE, "/r/acme/app/today", "merged");
+  await shows(env.E2E_BASE, "/r/acme/app/today", "1 merged today");
 });
 
 // Someone who may only read.
