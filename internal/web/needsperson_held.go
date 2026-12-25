@@ -54,6 +54,9 @@ type heldRow struct {
 	// shown as data, never followed), at most maxHeldTodo.
 	GivenBack bool
 	Todo      []string
+	// PR is the open pull request that already does it, whoever opened it
+	// (route.Queued.PR, #1084); 0 when none does.
+	PR int
 }
 
 // heldWhyGivenBack is what a task set aside for its claims given back
@@ -75,7 +78,7 @@ func heldRows(web, repo string, queue []route.Queued) []heldRow {
 func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []string) string) []heldRow {
 	var out []heldRow
 	for _, q := range queue {
-		row := heldRow{Ref: q.Ref, Title: q.Title, Link: q.URL}
+		row := heldRow{Ref: q.Ref, Title: q.Title, Link: q.URL, PR: q.PR}
 		if row.Link == "" && q.Number > 0 && strings.HasPrefix(q.Ref, "#") {
 			row.Link = issueURL(web, repo, q.Number)
 		}
@@ -124,6 +127,29 @@ func heldInWork(ctx context.Context, s *Server, repo string, tasks []route.Queue
 		}
 	}
 	return s.heldRowsFor(ctx, repo, left)
+}
+
+// heldInWorkFor is the row of rows (Today's d.Held) held for an allow
+// whose open pull request already does it, for task or, when task is
+// unknown, for pull request pr (#1084), so the pull request's page offers
+// the same Allow as Today. A row whose Paths line can't be read has no
+// Allow, so it isn't one.
+func heldInWorkFor(rows []heldRow, task string, pr int) (heldRow, bool) {
+	for _, h := range rows {
+		if h.PR == 0 || h.Fix || h.GivenBack {
+			continue
+		}
+		if (task != "" && h.Ref == task) || (task == "" && pr > 0 && h.PR == pr) {
+			return h, true
+		}
+	}
+	return heldRow{}, false
+}
+
+// heldInWorkLine is what the page of a task held for an allow says when its
+// pull request pr is open already: what is missing, and what Allow does.
+func heldInWorkLine(why string, pr int) string {
+	return "Its pull request #" + strconv.Itoa(pr) + " is open, but the task isn't allowed yet. " + why + " Once allowed, it can be claimed and the merge rules decide the pull request as usual."
 }
 
 // withGiveBackWhys adds to the Why of each row set aside for its claims

@@ -54,7 +54,10 @@ func keySite(t *testing.T) (app *Server, site *httptest.Server, c *http.Client, 
 	proxy := httputil.NewSingleHostReverseProxy(u)
 	fail = new(atomic.Bool)
 	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if fail.Load() && r.URL.Path == "/repos/acme/app" {
+		// A failed read fails the repository's check and the person's list
+		// of repositories alike: a yes kept from the list would let the page
+		// paint without ever reading the repository.
+		if fail.Load() && (r.URL.Path == "/repos/acme/app" || strings.HasPrefix(r.URL.Path, "/user/installations")) {
 			http.Error(w, "try later", http.StatusBadGateway)
 			return
 		}

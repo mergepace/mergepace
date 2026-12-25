@@ -156,7 +156,7 @@ curl -H "Authorization: Bearer $MERGEPACE_TOKEN" -o events.jsonl.gz \
 
 What you get:
 - The same fields as the tables, in table order, and nothing else:
-  - `events`: `id`, `at`, `repo`, `kind`, `agent`, `task`, `pr`, `detail`, `maker_id`, `maker`.
+  - `events`: `id`, `at`, `repo`, `kind`, `agent`, `task`, `pr`, `detail`, `maker_id`, `maker`, `title`.
   - `usage`: `id`, `received_at`, `repo`, `report_id`, `start_id`, `agent`, `login`, `run` (the hash of the run ID, as hex), `role`, `task`, `pr`, `kind`, `started_at`, `ended_at`, `end_reason`, `tokens_read`, `tokens_written`, `tokens_cache_read`, `tokens_cache_write`, `tokens_reasoning`, `models`, `plan`, `cost_micros`, `cost_currency`, `cost_estimate`, `steps`, `findings_high`, `findings_medium`, `findings_low`, `source`, `ignored_by`, `ignored_at`, `resets_at` (when the code host's API limit resets, for a run that ended on it). Ignored reports are included, with who ignored them.
 - Times in UTC (RFC 3339). A value not known is `null` in JSON lines and an empty cell in CSV.
 - CSV: a header row, then one column per field. The JSON lists are flattened: `models_1_model`, `models_1_read`, … `models_8_reasoning` (every model a report may hold), and `plan_1_window`, `plan_1_used_percent`, `plan_1_resets_at`, … `plan_4_resets_at`.

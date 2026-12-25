@@ -461,3 +461,24 @@ func TestListDrawsTheLast24HoursBySource(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 }
+
+// A report whose answer's email didn't go says so on its case, in its
+// place among the messages (#864); a log that can't be read leaves the
+// page as it is.
+func TestCaseSaysTheAnswersEmailDidntGo(t *testing.T) {
+	t.Parallel()
+	f := withReports()
+	f.acts = append(f.acts, store.OperatorAct{At: t0.Add(-8 * time.Hour).Add(time.Minute), What: AnswerEmailAct, Why: AnswerEmailWhy, Case: 4})
+	_, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/4", nil)
+	want := "me answered, for Mergepace's team | \nThe answer's email didn't go | They still see the answer in Mergepace.\n"
+	if !strings.Contains(body, want) {
+		t.Errorf("no %q:\n%s", want, body)
+	}
+	if _, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/3", nil); strings.Contains(body, AnswerEmailAct) {
+		t.Errorf("another case says it:\n%s", body)
+	}
+	f.actsDown = true
+	if code, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/4", nil); code != http.StatusOK || strings.Contains(body, AnswerEmailAct) || !strings.Contains(body, "me answered, for Mergepace's team |") {
+		t.Errorf("log unread: %d\n%s", code, body)
+	}
+}

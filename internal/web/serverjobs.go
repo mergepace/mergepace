@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/safe"
 	"net/http"
 	"sort"
 	"strconv"
@@ -51,7 +52,7 @@ func (s *Server) startReplay(w http.ResponseWriter, r *http.Request) {
 			Error: "Other replays are still running. Try again in a minute."}))
 		return
 	}
-	go s.run(j)
+	safe.Go("replay run", func() { s.run(j) })
 	http.Redirect(w, r, "/replay/"+j.ID, http.StatusSeeOther)
 }
 
@@ -317,7 +318,7 @@ func (s *Server) refreshLocked(repo string, maxAge time.Duration, limit int) int
 		if s.runReport != nil {
 			s.runReport(j)
 		} else {
-			go s.run(j)
+			safe.Go("replay run", func() { s.run(j) })
 		}
 		n++
 	}
@@ -546,7 +547,7 @@ func (s *Server) beat(j *job) (stop func()) {
 		}
 	}
 	done := make(chan struct{})
-	go func() {
+	safe.Go("replay beat", func() {
 		t := time.NewTicker(replayBeatEvery)
 		defer t.Stop()
 		for {
@@ -557,7 +558,7 @@ func (s *Server) beat(j *job) (stop func()) {
 				return
 			}
 		}
-	}()
+	})
 	return func() {
 		close(done)
 		s.share(j, true)

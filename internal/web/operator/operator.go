@@ -11,11 +11,13 @@
 package operator
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -528,6 +530,7 @@ func (h *handler) caseOf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.withReport(ctx, db, v, id, r)
+	h.withAnswerEmail(ctx, db, v, id)
 	h.withTask(ctx, db, v, r)
 	switch done := r.URL.Query().Get("done"); {
 	case v.Report != nil && done == "sent":
@@ -536,6 +539,37 @@ func (h *handler) caseOf(w http.ResponseWriter, r *http.Request) {
 		v.Notice = msgTaskOpened
 	}
 	h.show(w, r, http.StatusOK, v)
+}
+
+// AnswerEmailAct is the log line Mergepace writes on a report's case when
+// the email with an answer didn't go (#864): the answer is saved and shows
+// in the app either way.
+const AnswerEmailAct = "The answer's email didn't go"
+
+// AnswerEmailWhy is that line's why.
+const AnswerEmailWhy = "They still see the answer in Mergepace."
+
+// withAnswerEmail adds to a report's timeline that the email with an
+// answer didn't go, when the newest such line is in the log. A log that
+// can't be read leaves the page as it is.
+func (h *handler) withAnswerEmail(ctx context.Context, db Store, v *View, id int64) {
+	if v.Report == nil {
+		return
+	}
+	a, found, err := db.OperatorCaseAct(ctx, id, AnswerEmailAct)
+	if err != nil {
+		h.Log.Warn("operator page: couldn't read whether an answer's email went", "err", err)
+		return
+	}
+	if !found {
+		return
+	}
+	ev := ui.Event{At: a.At, State: ui.StateHold, What: AnswerEmailAct, Why: cmp.Or(a.Why, AnswerEmailWhy)}
+	i := len(v.Timeline.Events)
+	for i > 0 && v.Timeline.Events[i-1].At.After(a.At) {
+		i--
+	}
+	v.Timeline.Events = slices.Insert(v.Timeline.Events, i, ev)
 }
 
 // closeCase is POST /admin/case/{id}/close: a reason from the list, a line

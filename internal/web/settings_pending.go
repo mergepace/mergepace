@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"github.com/mergepace/mergepace/internal/safe"
 	"net/http"
 	"slices"
 	"strings"
@@ -71,7 +72,7 @@ func (s *Server) recordPending(ctx context.Context, repo string, by heldBy, add 
 	if !ok && len(s.levels.pending) >= levelsCacheMax {
 		if fresh && kept.seq != 0 {
 			// Refused after all (filled meanwhile): take back the row.
-			go s.dropRefused(k, kept.seq)
+			safe.Go("drop refused level", func() { s.dropRefused(k, kept.seq) })
 		}
 		return pendingMark{}, false
 	}
@@ -349,14 +350,14 @@ func (s *Server) sweepPendingDue() bool {
 		return false
 	}
 	st.sweeping, st.sweptAt = true, now
-	go func() {
+	safe.Go("sweep pending levels", func() {
 		defer func() {
 			st.mu.Lock()
 			st.sweeping = false
 			st.mu.Unlock()
 		}()
 		s.sweepPending(context.Background())
-	}()
+	})
 	return true
 }
 
