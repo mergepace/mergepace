@@ -303,3 +303,59 @@ func TestWorkspaceSettingsMigrationFails(t *testing.T) {
 		t.Fatalf("after the failure: %d project values, column %d, %d project pauses, recorded %d; want 6, 0, 1, 0", project, copied, pauses, recorded)
 	}
 }
+
+// A deleted project's references stay saved while a repository still
+// names them (its rules copied there, #326), so they are still served;
+// those of a project whose repositories name none go with it.
+func TestDeletedProjectKeepsMovedReferences(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	style := []agentrules.Reference{{Source: "web", Address: "https://example.com/style", Title: "Style guide"}}
+	saved := func(p Project) int {
+		t.Helper()
+		refs, err := db.References(ctx, RefLevelProject, RefAt("fabrikam", p.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(refs)
+	}
+	var moved, plain Project
+	for i, name := range []string{"Mobile app", "Web"} {
+		p, err := db.MakeProject(ctx, appRepo.Host, appRepo.OwnerID, "fabrikam", name, alice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.SaveReferences(ctx, RefLevelProject, RefAt("fabrikam", p.ID), style, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			moved = p
+		} else {
+			plain = p
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO level_settings (level_kind, level_key, setting, version, repo_name, workspace_set_by, workspace_value, workspace_from)
+		VALUES ('repo', $1, 'references', 1, 'fabrikam/app', 'workspace', $2::jsonb, $3)`, RepoKey(appRepo.Host, appRepo.RepoID), `[{"source":"web","address":"https://example.com/style","title":"Style guide"}]`, moved.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []Project{moved, plain} {
+		if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := saved(moved); n != 1 {
+		t.Errorf("the moved project's references after its delete: %d, want 1 kept", n)
+	}
+	if n := saved(plain); n != 0 {
+		t.Errorf("the other project's references after its delete: %d, want none", n)
+	}
+	// Still named after the project, as it was deleted.
+	c, err := db.ReadChain(ctx, appRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := c.Repo.Level.Settings[levels.References].Workspace; w == nil || w.CopiedFrom == nil || w.CopiedFrom.ID != moved.ID || w.CopiedFrom.Name != "Mobile app" {
+		t.Errorf("copied from: %+v", w)
+	}
+}

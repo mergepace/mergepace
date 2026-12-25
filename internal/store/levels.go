@@ -415,8 +415,8 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	rows, err := tx.Query(ctx, `SELECT ls.setting, ls.value, ls.lock, ls.version, ls.workspace_set_by, ls.workspace_value, ls.workspace_lock,
 			ls.workspace_from, coalesce(p.name, d.name, '')
 		FROM level_settings ls
-		LEFT JOIN projects p ON ls.workspace_from <> '' AND p.id::text = ls.workspace_from
-		LEFT JOIN deleted_projects d ON ls.workspace_from <> '' AND d.id::text = ls.workspace_from
+		LEFT JOIN projects p ON p.id = `+copiedFromID+`
+		LEFT JOIN deleted_projects d ON d.id = `+copiedFromID+`
 		WHERE ls.level_kind = $1 AND ls.level_key = $2`,
 		string(l.Level.Ref.Kind), key)
 	if err != nil {
@@ -458,6 +458,10 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 	}
 	return rows.Err()
 }
+
+// copiedFromID is level_settings.workspace_from (ls) as a project's ID, so
+// the join uses the projects' primary key; NULL when it names none.
+const copiedFromID = `(CASE WHEN ls.workspace_from ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN ls.workspace_from::uuid END)`
 
 // decodeValue reads a stored value into the setting's Go type.
 func decodeValue(d levels.Def, raw []byte) (any, error) {
