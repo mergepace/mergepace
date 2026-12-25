@@ -486,21 +486,37 @@ func (c *Client) feedWaits(ctx context.Context, owner, name string, all []Run, s
 }
 
 // appendWaits adds the runner waits of jobs to out: a queued job's
-// creation, a started one's creation and start; a job neither queued nor
-// started isn't waiting for a runner (waiting on approval, or skipped).
+// creation, a started one's creation and start. A job that never needed a
+// runner says nothing about the wait for one and is left out: it waits on
+// approval, was skipped, or was cancelled before a runner took it.
 func appendWaits(out []pace.JobWait, jobs []CIJob) []pace.JobWait {
 	for _, j := range jobs {
 		w := pace.JobWait{Created: j.CreatedAt}
 		switch {
+		case j.neverRan():
+			continue
 		case j.Status == "queued":
 		case j.StartedAt != nil && !j.StartedAt.IsZero():
 			w.Started = *j.StartedAt
 		default:
-			continue // not waiting for a runner (waiting on approval, or skipped)
+			continue // waiting on approval
 		}
 		out = append(out, w)
 	}
 	return out
+}
+
+// neverRan reports whether the job ended without a runner: skipped, or
+// cancelled while it was still queued. GitHub gives such a job the time it
+// was created as its start.
+func (j CIJob) neverRan() bool {
+	switch j.Conclusion {
+	case "skipped":
+		return true
+	case "cancelled":
+		return j.StartedAt == nil || !j.StartedAt.After(j.CreatedAt)
+	}
+	return false
 }
 
 // MergedPullForCommit is the pull request whose merge commit is sha (0 when

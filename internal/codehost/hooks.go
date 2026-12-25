@@ -5,6 +5,13 @@ import (
 	"net/http"
 )
 
+// Event is what a webhook event is about, as far as it names it: outside
+// text, believed only once CheckEvent passed.
+type Event struct {
+	Change int    // a change's number; 0 when it names none
+	SHA    string // the commit whose runs it tells of; "" for none
+}
+
 // Hooker is the optional webhook part of a host (CapWebhooks;
 // docs/design/hosts, section 1: one webhook per repository with a secret
 // only Mergepace knows, re-checked daily and re-added if removed). It sits

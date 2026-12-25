@@ -207,6 +207,8 @@ func eventTextAt(e events.Event, now time.Time) string {
 		return what + " failed and then passed on the same commit " + commit
 	case events.MainGreen:
 		return "Tests pass on main again. Tasks are handed out again."
+	case events.MergeFalseRed:
+		return "Merging started again: main's failure passed when it was run again."
 	case events.MergeFailed:
 		head, rest, _ := strings.Cut(e.Detail, " ")
 		_, answer, _ := strings.Cut(rest, " ")

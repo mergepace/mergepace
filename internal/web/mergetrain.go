@@ -286,7 +286,7 @@ func (o serverTrainOps) size(repo string) int {
 // up to date (TrainAllowed), trains can be saved, and the code host can
 // build a train's branch. Anything not known says no.
 func (s *Server) trainOn(ctx context.Context, repo string) bool {
-	if s.trainStore() == nil {
+	if s.trainStore() == nil || sourceElsewhere(s.Router, repo) != nil { // the train's branch is made on the main host
 		return false
 	}
 	h := s.trainHost()
