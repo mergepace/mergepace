@@ -105,9 +105,10 @@ groups. Each group says its numbers while it is closed.
 
 ### Projects
 
-A project groups some of an organization's repositories so they share
-settings. Make one on the organization's **Projects** tab. See
-[Organizations and projects](organizations-and-projects.md).
+A project groups some of a workspace's repositories, so you see them
+together. It holds no settings: those are on the workspace and on each
+repository. Make one on the workspace's **Projects** tab. See
+[Workspaces and projects](workspaces-and-projects.md).
 
 ### Who works here
 

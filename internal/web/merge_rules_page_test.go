@@ -219,8 +219,8 @@ func TestRulesMarksUnreadablePattern(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	_, rules := get(t, browser, site.URL+"/r/acme/app/rules")
 	for _, want := range []string{
-		`<span class="ui-row-title">Docs</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo. · From server</span></div><div class="ui-row-side"><span class="ui-pill warn">1 reviewer agent</span><a class="button ui-act" href="/r/acme/app/rules/customize#line-2">Fix it</a>`,
-		`<span class="ui-row-title">Keys</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo. · From server</span></div><div class="ui-row-side"><span class="ui-pill warn">The builder merges it</span><a class="button ui-act" href="/r/acme/app/rules/customize#line-4">Fix it</a>`,
+		`<span class="ui-row-title">Docs</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo.</span></div><div class="ui-row-side"><span class="ui-pill warn">1 reviewer agent</span><a class="button ui-act" href="/r/acme/app/rules/customize#line-2">Fix it</a>`,
+		`<span class="ui-row-title">Keys</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo.</span></div><div class="ui-row-side"><span class="ui-pill warn">The builder merges it</span><a class="button ui-act" href="/r/acme/app/rules/customize#line-4">Fix it</a>`,
 		`Needs no tests: <code>notes/[b</code> <span class="warn">This pattern can't be read: <a href="/docs/reference/settings-file">fix it</a>`,
 	} {
 		if !strings.Contains(rules, want) {
@@ -300,7 +300,7 @@ func TestMarkUnreadableFollowsCustomize(t *testing.T) {
 func TestReviewersShortSameOnSetupRulesAndCustomize(t *testing.T) {
 	t.Parallel()
 	const setupTitle = "A merge rule needs 2 reviewer agents, but Mergepace&#39;s own starts count as one"
-	const flag = `Can&#39;t be met now. · From server</span></div><div class="ui-row-side"><span class="ui-pill warn">2 reviewer agents</span><a class="button ui-act" href="/r/acme/app/team?add#add">Fix it</a>`
+	const flag = `Can&#39;t be met now.</span></div><div class="ui-row-side"><span class="ui-pill warn">2 reviewer agents</span><a class="button ui-act" href="/r/acme/app/team?add#add">Fix it</a>`
 	const hint = `Your agents can give 1 review that counts here. With 2, these pull requests wait for a person. <a href="/r/acme/app/team?add#add">Fix it</a>`
 	for _, c := range []struct {
 		name    string
@@ -400,7 +400,7 @@ func TestCustomizeReviewersHintWhileEditing(t *testing.T) {
 	}
 }
 
-// The "Always" line is there, "From server · locked" with it, only while a
+// The "Always" line is there, "Fixed on this server" with it, only while a
 // tests line really is in force: not when lock.merge is open or the floor
 // has no such line. Its own-rules CI-not-green line that doesn't say never
 // is listed next to it, not under "When tests pass:". The block has its
@@ -444,7 +444,7 @@ func TestRulesWhatsOnNowAlwaysLine(t *testing.T) {
 		if got := strings.Contains(block, "Always:"); got != c.guard {
 			t.Errorf("%s: Always shown %v, want %v", c.name, got, c.guard)
 		}
-		if got := strings.Contains(block, "From server · locked"); got != c.byLck {
+		if got := strings.Contains(block, "Fixed on this server"); got != c.byLck {
 			t.Errorf("%s: From server shown %v, want %v", c.name, got, c.byLck)
 		}
 	}

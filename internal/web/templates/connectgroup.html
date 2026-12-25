@@ -38,8 +38,8 @@
         {{end}}
       </fieldset>
       <p class="hint">Mergepace will act on {{$.Host}} as you ({{$.Login}}): read these repositories, add a webhook to each, post its check and, when your rules allow, merge. Use a bot account if you'd rather it wasn't you.</p>
-      {{if .Joins}}<p class="hint">This adds {{.Top}} to {{.Joins}}, the organization you run on Mergepace.</p>
-      {{else if .MakesOrg}}<p class="hint">This also makes an organization on Mergepace for {{.Top}}, with you as its owner.</p>{{end}}
+      {{if .Joins}}<p class="hint">This adds {{.Top}} to {{.Joins}}, the workspace you run on Mergepace.</p>
+      {{else if .MakesOrg}}<p class="hint">This also makes a workspace on Mergepace for {{.Top}}, with you as its owner.</p>{{end}}
       <button type="submit" class="primary">Continue on {{$.Host}}</button>
     </form>
     <p class="back"><a href="{{$.Action}}">Pick another group</a></p>

@@ -291,10 +291,10 @@ func TestAgentsBudgetSharedHidesNumbers(t *testing.T) {
 	page, fl, _ := budgetSite(t, "write", db)
 	fl.set(&fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	b := budgetSection(t, page())
-	if !strings.Contains(b, "Organization acme has a weekly budget (amounts shown to its admins).") {
+	if !strings.Contains(b, "Workspace acme has a weekly budget (amounts shown to its admins).") {
 		t.Errorf("Budget block %q", b)
 	}
-	if !strings.Contains(b, "Held by a shared budget of organization acme; starts again about") {
+	if !strings.Contains(b, "Held by a shared budget of workspace acme; starts again about") {
 		t.Errorf("hold %q", b)
 	}
 	// The Plan limits row's own setting (95% unless set) isn't usage.
@@ -490,7 +490,7 @@ func wantAmounts(t *testing.T, name, page string, shown bool, hidden string) {
 // can't see one of them, or whose access can't be read, doesn't.
 func TestAgentsBudgetOrgAmountsForWhoSeesEveryRepo(t *testing.T) {
 	t.Parallel()
-	const hidden = "Organization acme has a weekly budget (amounts shown to its admins)."
+	const hidden = "Workspace acme has a weekly budget (amounts shown to its admins)."
 	for _, c := range []struct {
 		name            string
 		mine, installed []string

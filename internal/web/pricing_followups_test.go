@@ -44,7 +44,7 @@ func TestPlanUpgradeUnreadPlanRefuses(t *testing.T) {
 func TestUsageLineUnread(t *testing.T) {
 	t.Parallel()
 	c := orglimits.CapState{Org: "acme", Cap: 300, Unread: true, Slowed: true, MonthEnd: capLineEnd}
-	if got := capLine(c); got != "Mergepace couldn't read this organization's plan or merge count just now: new work is held until it can" {
+	if got := capLine(c); got != "Mergepace couldn't read this workspace's plan or merge count just now: new work is held until it can" {
 		t.Fatalf("unread line %q", got)
 	}
 	needs := capNeeds(c, "")

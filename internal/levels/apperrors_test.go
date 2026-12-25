@@ -77,8 +77,8 @@ func TestAppErrorsLooserPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`Looser: errors from your app was "ask" (from organization fabrikam), now "fix" (from this repository).`,
-		`Looser: where error tasks go was "list" (from organization fabrikam), now "issues" (from this repository).`,
+		`Looser: errors from your app was "ask" (from workspace fabrikam), now "fix" (from this repository).`,
+		`Looser: where error tasks go was "list" (from workspace fabrikam), now "issues" (from this repository).`,
 	} {
 		if !slices.Contains(p.Lines, want) {
 			t.Errorf("missing %q in:\n%s", want, strings.Join(p.Lines, "\n"))

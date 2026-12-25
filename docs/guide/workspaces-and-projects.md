@@ -67,7 +67,8 @@ the one you came from first. Press **Open** next to one
 - **Name and address**: its owners change them and press **Save**. The old
   address keeps leading there for 90 days. Anyone else sees them as text.
 - **Connected**: each account whose repositories are in the workspace, with
-  how many of them you can see, and **Disconnect** for those who may.
+  how many of them you can see, and **Move to another workspace** and
+  **Disconnect** for those who may.
 - **Connect another account**: the accounts of your repositories that
   aren't in it yet.
 - **Plan**, on a server that sells plans: it leads to **Settings › Plan**.
@@ -81,8 +82,8 @@ Admin of the workspace. If you are an Admin but not the owner, the page says
 "Ask an owner of GitHub organization acme to connect it".
 
 Each code account can belong to only one workspace. If it is already in
-another, the list says so and you can't pick it here. Moving one from
-another workspace isn't offered yet: disconnect it there first.
+another, the list says so and you can't pick it here: move it from that
+workspace's settings.
 
 Use **Connect work** to add a tracker. Its connection belongs to this
 workspace, and only this workspace's projects use it.
@@ -90,6 +91,25 @@ workspace, and only this workspace's projects use it.
 Once a code account is connected, its repositories can join the workspace's
 projects. A repository that isn't in a project gets no agents and no merges
 from Mergepace.
+
+## Move an account to another workspace
+
+1. In **Settings › Workspace**, press **Move to another workspace** next to
+   the account under **Connected**. With several workspaces to choose from,
+   pick one.
+2. Read what it changes: what gets looser or stricter on each repository,
+   who gains and who loses access. Nothing has changed yet.
+3. Press **Move it**, or **Keep it here**.
+
+You need to be an admin of both workspaces. When anything gets looser, it also
+takes an owner of the account on its code host. A repository you can't see
+counts as looser, because Mergepace can't show you its lines.
+
+Each repository keeps its own changes, its agents and this month's counts. It
+leaves the old workspace's projects. Roles, invites and stops given in the
+old workspace stay there: nobody gets a role in the new one by the move. If
+something changed since the question was shown, nothing moves and you get
+the new one.
 
 ## Projects
 
@@ -105,7 +125,7 @@ many there are and how many need you, what needs you, each repository as a
 card, and this week's numbers. It shows only the project's repositories you
 can see. A project has no settings and no tabs: its rules come from the
 workspace and from each repository. The old addresses of a project's
-**Rules**, **How much** and **People** lead to its page.
+**Rules**, **How much agents may do** and **People** lead to its page.
 
 Admins of the workspace get:
 
@@ -126,7 +146,7 @@ the project then: what they had used this period, and the work already
 running, still count in it. Work in one of those repositories needs room in
 its own budget, in the shared budget and in the workspace's budget.
 
-The workspace's **How much** tab lists each shared budget under **Usage
+The workspace's **Team** tab lists each shared budget under **Usage
 budget**, with the repositories that share it. A repository added to the
 project later doesn't join the shared budget, and a repository whose code
 account leaves the workspace leaves it. Saving a budget on a project is
@@ -142,7 +162,7 @@ here** keeps that pause. If the project allowed only its own connections, its
 repositories still do: their own connections don't start agents while the
 shared ones serve them.
 
-On a repository's **Team** tab, a shared connection shows **From organization
+On a repository's **Team** tab, a shared connection shows **From workspace
 acme**: the workspace's admins look after it, as for one set on the workspace.
 A repository added to the project later doesn't get it. A tracker connected to
 a project moved the same way.
@@ -210,10 +230,11 @@ has a lower role."), and each moved role is in the project's history.
 
 ## Rules and limits
 
-**Rules** and **How much** apply to every repository in the workspace's
-projects, unless a repository sets its own. See [How to set rules
-for a workspace](how-to/set-rules-for-an-organization.md) and
-[Workspace rules in detail](reference/organization-rules-in-detail.md).
+**Rules** and **Team** apply to every repository in the workspace, unless a
+repository changes them. Each value can be a default repositories may change,
+one they may only make stricter, or one the workspace holds. See [How to set
+rules for a workspace](how-to/set-rules-for-a-workspace.md) and
+[Workspace rules in detail](reference/workspace-rules-in-detail.md).
 
 ## Decisions
 

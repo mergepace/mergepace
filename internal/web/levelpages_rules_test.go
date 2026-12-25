@@ -206,7 +206,7 @@ func TestLevelAgentRulesNotShown(t *testing.T) {
 	wantNotIn(t, "reader on project", page, "Org secret rule", "Org text.")
 	_, page = o.get("/w/acme/rules")
 	fold := agentRulesFold(t, page)
-	wantIn(t, "reader on organization", fold, "From organization acme (not shown)", "Only the admins of acme on GitHub can change them.")
+	wantIn(t, "reader on organization", fold, "From the workspace (not shown)", "Only the admins of acme on GitHub can change them.")
 	wantNotIn(t, "reader on organization", fold, "Org secret rule", "<form")
 	// A project takes no rules any more (#326): refused before anything.
 	gone := func(who string) {
@@ -247,7 +247,7 @@ func TestLevelAgentRulesGrantAlone(t *testing.T) {
 		t.Fatalf("cat opens acme's Rules: %d\n%s", code, page)
 	}
 	fold := agentRulesFold(t, html.UnescapeString(page))
-	wantIn(t, "grant", fold, "From organization acme (not shown)", "Only an owner of acme on GitHub can change these.")
+	wantIn(t, "grant", fold, "From the workspace (not shown)", "Only an owner of acme on GitHub can change these.")
 	wantNotIn(t, "grant", fold, "Org secret rule", "Org text.", "<form")
 	code, page = ps.page("cat", http.MethodPost, "/w/acme/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x"))
 	if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(page), "Nothing was saved: changing rules for agents needs an owner of acme on GitHub.") {

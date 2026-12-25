@@ -22,12 +22,12 @@ repositories.
   add an agent, write a first task, watch it merge.
 - [Concepts](guide/concepts.md): tasks, claims and files, pace, tiers,
   merge rules, launchers, main red.
-- [Organizations and projects](guide/organizations-and-projects.md): make an
-  organization, link code and work, roles, delete.
+- [Workspaces and projects](guide/workspaces-and-projects.md): make a
+  workspace, connect code and work, move an account, roles, delete.
 - How to:
   - [Write a good task](guide/how-to/write-a-good-task.md)
   - [Set merge rules for a solo owner](guide/how-to/set-merge-rules-solo.md)
-  - [Set rules for an organization](guide/how-to/set-rules-for-an-organization.md)
+  - [Set rules for a workspace](guide/how-to/set-rules-for-a-workspace.md)
   - [Add a second agent](guide/how-to/add-a-second-agent.md)
   - [Pause everything](guide/how-to/pause-everything.md)
   - [Pause for a holiday](guide/how-to/pause-for-a-holiday.md)

@@ -61,14 +61,14 @@ const (
 
 // Company sign-in's sentences.
 const (
-	msgCompanyName      = "Type your organization's name on Mergepace, for example fabrikam."
+	msgCompanyName      = "Type your workspace's name on Mergepace, for example fabrikam."
 	msgCompanyNone      = "%s has no company sign-in on Mergepace. Check the name, or sign in with GitHub."
 	msgCompanyOff       = "Company sign-in isn't available on this server. Sign in with GitHub."
-	msgCompanyLookup    = "Mergepace can't look up your organization just now. Try again in a minute, or sign in with GitHub."
+	msgCompanyLookup    = "Mergepace can't look up your workspace just now. Try again in a minute, or sign in with GitHub."
 	msgCompanyUnset     = "%s's company sign-in isn't set up completely. Ask an Owner of %s to finish it, or sign in with GitHub."
 	msgCompanyExpired   = "This sign-in has expired or was started in another browser. Sign in with your company again."
 	msgCompanyCancelled = "The sign-in was cancelled at your company's sign-in page. Try again, or sign in with GitHub."
-	msgCompanyChanged   = "Your organization's company sign-in changed while you were signing in. Sign in with your company again."
+	msgCompanyChanged   = "Your workspace's company sign-in changed while you were signing in. Sign in with your company again."
 )
 
 // MoreSignIns are the ways to sign in besides GitHub's.

@@ -1,12 +1,15 @@
 package main
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	docjira "github.com/mergepace/mergepace/internal/agentrules/sources/jira"
 	githubqueue "github.com/mergepace/mergepace/internal/codehost/githubhost/mergequeue"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/mergequeue"
+	taskjira "github.com/mergepace/mergepace/internal/route/sources/jira"
 
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/launcher/claudecode"
@@ -39,17 +42,69 @@ func TestLauncherKindsShareOneClient(t *testing.T) {
 	}
 }
 
-// Confluence can be connected: it is in the registry the integrations
-// page and API read, and it uses the shared doc source client.
-func TestConfluenceIsConnectable(t *testing.T) {
+// Every registered doc source that reads only through a connection can be
+// connected (Confluence and Jira today): it is in the registry the
+// integrations page and API read, as the same kind of source, and it uses
+// the shared doc source client. kinds.go has no line for each.
+func TestThroughSourcesAreConnectable(t *testing.T) {
 	t.Parallel()
-	c, ok := integration.Connectables().Lookup("confluence")
-	if !ok {
-		t.Fatal("confluence isn't in integration.Connectables()")
+	seen := map[string]bool{}
+	for _, src := range sources.Default.All() {
+		if _, ok := sources.ThroughOf(src); !ok {
+			continue
+		}
+		seen[src.Name()] = true
+		c, ok := integration.Connectables().Lookup(src.Name())
+		if !ok {
+			t.Errorf("%s reads through a connection but can't be connected", src.Name())
+			continue
+		}
+		if reflect.TypeOf(c) != reflect.TypeOf(src) {
+			t.Errorf("%s is connected as a %T, not as the doc source (%T)", src.Name(), c, src)
+		}
+		if f := reflect.ValueOf(c).Elem().FieldByName("Client"); !f.IsValid() || f.Interface() != docSourceClient {
+			t.Errorf("%s doesn't use the shared doc source client", src.Name())
+		}
 	}
-	k, ok := c.(*sources.Confluence)
-	if !ok || k.Client != docSourceClient {
-		t.Errorf("confluence doesn't use the shared doc source client: %T", c)
+	for _, name := range []string{"confluence", docjira.Name, "notion"} {
+		if !seen[name] {
+			t.Errorf("%s isn't a registered doc source that reads through a connection", name)
+		}
+	}
+}
+
+// A doc source that reads through a connection but has no connection test
+// isn't offered (it couldn't be tested), and one that reads with no
+// connection isn't either.
+func TestThroughConnectablesSkipsOthers(t *testing.T) {
+	t.Parallel()
+	var reg integration.Registry[sources.DocSource]
+	reg.Register(&sources.Web{})
+	reg.Register(&sources.Confluence{})
+	got := throughConnectables(&reg, docSourceClient)
+	if len(got) != 1 || got[0].Name() != "confluence" {
+		t.Fatalf("connectables: %v", got)
+	}
+}
+
+// Jira for documents and the Jira that hands out tasks are two
+// integrations with two names, so a workspace's connection for documents
+// and a repository's for tasks are never taken for each other.
+func TestJiraForDocumentsIsNotJiraForTasks(t *testing.T) {
+	t.Parallel()
+	if docjira.Name == taskjira.Name {
+		t.Fatalf("both are named %q", docjira.Name)
+	}
+	docs, ok := integration.Connectables().Lookup(docjira.Name)
+	if !ok || docs.Spec().Area != integration.AreaDocSource {
+		t.Errorf("%s: %v %v", docjira.Name, docs, ok)
+	}
+	tasks, ok := integration.Connectables().Lookup(taskjira.Name)
+	if !ok || tasks.Spec().Area == integration.AreaDocSource {
+		t.Errorf("%s: %v %v", taskjira.Name, tasks, ok)
+	}
+	if _, ok := sources.Default.Lookup(taskjira.Name); ok {
+		t.Errorf("%s is also a doc source: a workspace could connect it", taskjira.Name)
 	}
 }
 

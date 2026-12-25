@@ -552,36 +552,19 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 	}
 	for _, x := range orgRuleSettings {
 		res := eff.Get(x.setting)
-		line := levelTryLine{Title: orgRowName(x.setting), From: tryFrom(res, orgPlace)}
+		line := levelTryLine{Title: orgRowName(x.setting), From: tryFrom(res)}
 		line.Value, line.Lines = levelValueText(x.setting, res.Value)
 		t.Lines = append(t.Lines, line)
 	}
 	return t
 }
 
-// tryFrom says where a value "Try it" shows comes from; orgPlace names
-// the organization.
-func tryFrom(res levels.Resolved, orgPlace string) string {
-	place := func(l levels.Ref) string {
-		if l.Kind == levels.Org {
-			return orgPlace
-		}
-		return heldPlace(l)
+// tryFrom says where a value "Try it" shows comes from, in the words of the
+// repository's own pages; "" for the workspace's value.
+func tryFrom(res levels.Resolved) string {
+	var from levels.Ref
+	if res.Set {
+		from = res.From
 	}
-	if l := res.LockedBy; l != nil {
-		if levelRank(l.Kind) < levelRank(levels.Org) {
-			return levelLockedServer
-		}
-		return "Locked by " + place(*l)
-	}
-	if !res.Set {
-		return levelFromServer
-	}
-	switch res.From.Kind {
-	case levels.Org, levels.Group:
-		return "From " + place(res.From)
-	case levels.Repo:
-		return "Set by the repository itself"
-	}
-	return levelFromServer
+	return repoMarker("", from, res.LockedBy).From
 }

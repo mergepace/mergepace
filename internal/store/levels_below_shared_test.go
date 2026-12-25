@@ -32,7 +32,7 @@ func TestLevelsBelowShared(t *testing.T) {
 	}
 	p := levels.LockPreview(levels.LockChange{Setting: levels.UsageBudgets, At: acme, Was: levels.Open, Now: levels.Locked,
 		Below: []levels.Held{{Level: b.Level, Value: b.Value}}})
-	if want := "Locking stops 1 lower level from using its own value: shared budget One."; len(p.Lines) != 1 || p.Lines[0] != want {
+	if want := "Locking stops 1 repository from using its own value: shared budget One."; len(p.Lines) != 1 || p.Lines[0] != want {
 		t.Errorf("lock preview: %q; want %q", p.Lines, want)
 	}
 

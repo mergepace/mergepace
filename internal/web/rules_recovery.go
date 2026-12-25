@@ -549,7 +549,7 @@ var errorsSeesTexts = map[string]string{
 
 // errorsSeesAdminOnly is the fold's line for someone who isn't an
 // organization admin, where the text choice would be.
-const errorsSeesAdminOnly = "Only an organization admin can let the helper see the text of errors too."
+const errorsSeesAdminOnly = "Only a workspace admin can let the helper see the text of errors too."
 
 // errorsLooserText is the line shown before Fix is chosen.
 const errorsLooserText = "Looser: agents may start work from errors your app hits, without you starting each task."

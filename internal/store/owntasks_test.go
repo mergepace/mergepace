@@ -433,3 +433,48 @@ func TestOwnTaskEditOutsideTheDatabase(t *testing.T) {
 		t.Fatalf("refused: %+v %v", got, err)
 	}
 }
+
+// A task passes from one "by" to another only while it is open and still
+// the first's: a second pass, or one of a done task, changes nothing.
+func TestPassOwnTask(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	for _, ref := range []string{"err-a", "err-b"} {
+		if _, err := db.PutOwnTask(ctx, OwnTask{Repo: "acme/app", Ref: ref, Title: "Fix", Order: ownT0, By: "app-errors-again"}, OwnTaskPut{}, ownT0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Sent again or edited with KeepBy, it stays the first's.
+	keep := OwnTaskPut{KeepBy: "app-errors-again", KeepOrder: true}
+	if _, err := db.PutOwnTask(ctx, OwnTask{Repo: "acme/app", Ref: "err-a", Title: "Fix it", By: "api"}, keep, ownT0); err != nil {
+		t.Fatal(err)
+	}
+	keep.Edit = func(cur OwnTask) (OwnTask, error) { cur.Title = "Fix it now"; return cur, nil }
+	if _, err := db.PutOwnTask(ctx, OwnTask{Repo: "acme/app", Ref: "err-a", By: "octo"}, keep, ownT0); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _, _ := db.OwnTaskFor(ctx, "acme/app", "err-a"); kept.By != "app-errors-again" || kept.Title != "Fix it now" {
+		t.Fatalf("after an edit: by %q, title %q", kept.By, kept.Title)
+	}
+	at := ownT0.Add(time.Hour)
+	got, ok, err := db.PassOwnTask(ctx, "Acme/App", "err-a", "app-errors-again", "octo", at)
+	if err != nil || !ok || got.By != "octo" || !got.Changed.Equal(at) || got.State != OwnTaskOpen {
+		t.Fatalf("pass: %+v %v %v", got, ok, err)
+	}
+	if _, ok, err := db.PassOwnTask(ctx, "acme/app", "err-a", "app-errors-again", "hubot", at); err != nil || ok {
+		t.Fatalf("passed twice: %v %v", ok, err)
+	}
+	if kept, _, _ := db.OwnTaskFor(ctx, "acme/app", "err-a"); kept.By != "octo" {
+		t.Fatalf("by %q after a second pass", kept.By)
+	}
+	if _, _, err := db.DoneOwnTask(ctx, "acme/app", "err-b", "mergepace", at); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := db.PassOwnTask(ctx, "acme/app", "err-b", "mergepace", "octo", at); err != nil || ok {
+		t.Fatalf("passed a done task: %v %v", ok, err)
+	}
+	if _, ok, err := db.PassOwnTask(ctx, "acme/app", "err-none", "app-errors-again", "octo", at); err != nil || ok {
+		t.Fatalf("passed no task: %v %v", ok, err)
+	}
+}

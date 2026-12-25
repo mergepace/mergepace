@@ -353,8 +353,8 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 	if strings.Contains(p, retry) || strings.Contains(p, "didn't go through") {
 		t.Errorf("says a batch failed:\n%s", p)
 	}
-	inOrder(t, p, "Deleting…", "without knowing its GitHub server, so its projects and its repositories' settings wait. Press <strong>Delete this organization's data</strong> below to delete them too.",
-		`name="delete" value="org"`, "Delete this organization's data</button>")
+	inOrder(t, p, "Deleting…", "without knowing its GitHub server, so its projects and its repositories' settings wait. Press <strong>Delete this account's data</strong> below to delete them too.",
+		`name="delete" value="org"`, "Delete this account's data</button>")
 
 	// A real failure is said next to it (#2437), without "nothing to do":
 	// the button above is still the next step.
@@ -400,7 +400,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 	rec = httptest.NewRecorder()
 	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
 	if p := rec.Body.String(); strings.Contains(p, "ask whoever runs this server") ||
-		!strings.Contains(p, "This server isn't connected to GitHub: they stay until it is, then press <strong>Delete this organization's data</strong> again.") ||
+		!strings.Contains(p, "This server isn't connected to GitHub: they stay until it is, then press <strong>Delete this account's data</strong> again.") ||
 		strings.Contains(p, `name="delete" value="org"`) {
 		t.Errorf("server admin, can't fill the code host:\n%s", p)
 	}

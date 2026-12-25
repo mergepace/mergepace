@@ -147,13 +147,13 @@ type Queued struct {
 const MaxQueue = 20
 
 // MaxHeldQueue is the most tasks held for a person (NeedsPersonWaits,
-// NeedsFixWaits, GivenBackWaits) Queue lists, also past the MaxQueue cut,
+// NeedsFixWaits, GivenBackWaits, ErrorAgainWaits) Queue lists, also past the MaxQueue cut,
 // so each one can be allowed wherever it sits in the queue.
 const MaxHeldQueue = 50
 
 // waitsForPerson says a task waits for a person to act on it.
 func waitsForPerson(waitsFor string) bool {
-	return waitsFor == NeedsPersonWaits || waitsFor == NeedsFixWaits || waitsFor == GivenBackWaits
+	return waitsFor == NeedsPersonWaits || waitsFor == NeedsFixWaits || waitsFor == GivenBackWaits || waitsFor == ErrorAgainWaits
 }
 
 // Queue is what comes next in a repository.

@@ -263,8 +263,8 @@ func TestLevelsMergeRulesFromEachLevel(t *testing.T) {
 	}
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: levelsNever, Lock: levels.Stricter})
 	out := ask()
-	if out["allowed"] != false || outcomeKind(out) != mergerule.Never || !strings.Contains(str(out["why"]), "from organization acme") {
-		t.Fatalf("the organization's floor: %v, want never, from organization acme", out)
+	if out["allowed"] != false || outcomeKind(out) != mergerule.Never || !strings.Contains(str(out["why"]), "from workspace acme") {
+		t.Fatalf("the organization's floor: %v, want never, from the workspace", out)
 	}
 }
 
@@ -283,7 +283,7 @@ func TestLevelsFloorTrustsItsOwnReviewers(t *testing.T) {
 	fl.set(&fl.repo, levelsRepo, levels.Reviewers, levels.Entry{Value: []string{"helper[bot]"}})
 	app.LevelsChanged()
 	_, out := canMerge(t, srv.URL, 42)
-	if out["allowed"] != false || !strings.Contains(str(out["why"]), "organization acme") {
+	if out["allowed"] != false || !strings.Contains(str(out["why"]), "workspace acme") {
 		t.Fatalf("trusted only by the repository: %v, want the organization's floor to refuse", out)
 	}
 	fl.set(&fl.org, levelsOrg, levels.Reviewers, levels.Entry{Value: []string{"helper[bot]"}})
@@ -521,7 +521,7 @@ func TestLevelsCanMergeSaysWhichLevelDecided(t *testing.T) {
 	if got := levelWord(out["rules_from"]); got != "org|github.com:5|acme" {
 		t.Fatalf("workspace: rules_from %q (%v)", got, out)
 	}
-	if !strings.Contains(str(out["why"]), "Line 1 (Risky files), from organization acme") {
+	if !strings.Contains(str(out["why"]), "Line 1 (Risky files), from workspace acme") {
 		t.Fatalf("workspace: why %q, want the line and the workspace", out["why"])
 	}
 	if m, _ := out["rules_from"].(map[string]any); m["locked"] != nil {
@@ -542,7 +542,7 @@ func TestLevelsCanMergeSaysWhichLevelDecided(t *testing.T) {
 	if m, _ := out["rules_from"].(map[string]any); levelWord(m) != "org|github.com:5|acme" || m["locked"] != nil {
 		t.Fatalf("floor: rules_from %v, want the workspace's still, not locked", out["rules_from"])
 	}
-	if !strings.Contains(str(out["why"]), "from organization acme, which every repository's own rules") {
+	if !strings.Contains(str(out["why"]), "from workspace acme, which every repository's own rules") {
 		t.Fatalf("floor: why %q", out["why"])
 	}
 }

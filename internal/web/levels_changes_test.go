@@ -75,7 +75,7 @@ func TestLevelsAPIEachLevelNearestWins(t *testing.T) {
 	if len(saves) != 3 {
 		t.Fatalf("%d saves, want 3", len(saves))
 	}
-	if s := saves[0]; s.level != apiOrg || s.who.ID != "1" || s.who.Login != "octo" || s.changes[0].Summary != "Task label: changed for organization acme." {
+	if s := saves[0]; s.level != apiOrg || s.who.ID != "1" || s.who.Login != "octo" || s.changes[0].Summary != "Task label: changed for the workspace." {
 		t.Errorf("first save %+v", s)
 	}
 	if s := saves[2]; s.changes[0].Op != store.UseParent || s.changes[0].Summary != "Task label: this repository now uses the level above's value." {
@@ -116,9 +116,9 @@ func TestLevelsAPIRefusedUnderLock(t *testing.T) {
 	for _, q := range []string{"repo=acme%2Fapp"} {
 		code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?"+q, putBody(t, "mine", 0), signedIn)
 		this := "this repository"
-		problemOK(t, q, code, out, hd, http.StatusConflict, "Task label is locked by organization acme, so "+this+" can't change it. An admin of acme can unlock it.")
+		problemOK(t, q, code, out, hd, http.StatusConflict, "Task label is locked by the workspace, so "+this+" can't change it. Only workspace admins can change this.")
 		lb, _ := out["locked_by"].(map[string]any)
-		if lb["level"] != "org" || lb["id"] != "github.com:50" || lb["name"] != "acme" || lb["can_unlock"] != "organization admins" {
+		if lb["level"] != "org" || lb["id"] != "github.com:50" || lb["name"] != "acme" || lb["can_unlock"] != "workspace admins" {
 			t.Errorf("%s: locked_by %v", q, out["locked_by"])
 		}
 	}
@@ -130,7 +130,7 @@ func TestLevelsAPIRefusedUnderLock(t *testing.T) {
 	fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}, Lock: levels.Stricter})
 	code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?repo=acme%2Fapp", putBody(t, levels.AgentRange{Fewest: 1, Most: 5}, 0), signedIn)
 	problemOK(t, "looser agents", code, out, hd, http.StatusConflict,
-		"This repository may only make agents at the same time stricter (from organization acme): the most can only go down. Pick a stricter value.")
+		"This repository may only make agents at the same time stricter (from the workspace): the most can only go down. Pick a stricter value.")
 	if code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?repo=acme%2Fapp", putBody(t, levels.AgentRange{Fewest: 1, Most: 1}, 0), signedIn); code != http.StatusOK {
 		t.Fatalf("stricter agents: %d %v", code, out)
 	}
@@ -159,12 +159,12 @@ func TestLevelsAPIMergeSaveCheck(t *testing.T) {
 		_, cur, _ := levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/merge?repo=acme%2Fapp", "", signedIn)
 		return levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/merge?repo=acme%2Fapp", putBody(t, rules, cur["version"].(float64)), signedIn)
 	}
-	ask := "ask an admin of organization acme to change the organization's rules."
-	head := "These rules can't be saved: organization acme lets its projects and repositories only make the merge rules stricter."
+	ask := "ask an admin of the workspace to change its rules."
+	head := "These rules can't be saved: workspace acme lets its repositories only make the merge rules stricter."
 	for _, tc := range []struct{ floor, now, line, choose string }{
-		{mergerule.MergeOnlyDocs, mergerule.MergeEverything, `Looser: question 1 was "Only docs" (organization acme), now "Everything".`, `Choose "Only docs" or "Nothing", or ` + ask},
-		{mergerule.MergeOnlyDocs, mergerule.MergeSmall, `Looser: question 1 was "Only docs" (organization acme), now "Small changes".`, `Choose "Only docs" or "Nothing", or ` + ask},
-		{mergerule.MergeSmall, mergerule.MergeOnlyDocs, `Looser: question 1 was "Small changes" (organization acme), now "Only docs".`, `Choose "Small changes" or "Nothing", or ` + ask},
+		{mergerule.MergeOnlyDocs, mergerule.MergeEverything, `Looser: question 1 was "Only docs" (workspace acme), now "Everything".`, `Choose "Only docs" or "Nothing", or ` + ask},
+		{mergerule.MergeOnlyDocs, mergerule.MergeSmall, `Looser: question 1 was "Only docs" (workspace acme), now "Small changes".`, `Choose "Only docs" or "Nothing", or ` + ask},
+		{mergerule.MergeSmall, mergerule.MergeOnlyDocs, `Looser: question 1 was "Small changes" (workspace acme), now "Only docs".`, `Choose "Small changes" or "Nothing", or ` + ask},
 	} {
 		fl.put(apiOrg, levels.Merge, levels.Entry{Value: answersRules(tc.floor), Lock: levels.Stricter})
 		code, out, hd := put(answersRules(tc.now))
@@ -199,7 +199,7 @@ func TestLevelsAPIMergeSaveCheck(t *testing.T) {
 	own := mergerule.Policy{Rules: []mergerule.Rule{{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
 		Default: mergerule.Outcome{Kind: mergerule.AgentMerges}}
 	code, out, _ = put(own)
-	if code != http.StatusOK || out["message"] != "Saved. Where these rules are looser, organization acme's rules decide." {
+	if code != http.StatusOK || out["message"] != "Saved. Where these rules are looser, workspace acme's rules decide." {
 		t.Fatalf("hand-written: %d %v", code, out)
 	}
 	l, _ := out["looser"].([]any)
@@ -456,7 +456,7 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 	// Looser: refused, saying what gets looser and who can.
 	code, out := grantPut(t, ps, "ana", org, levels.Agents, agents(1, 8))
 	if d := str(out["detail"]); code != http.StatusForbidden ||
-		!strings.HasPrefix(d, "This change makes the repositories in this organization looser, so only an owner of acme on GitHub can make it.\nLooser: ") {
+		!strings.HasPrefix(d, "This change makes the repositories in this workspace looser, so only an owner of acme on GitHub can make it.\nLooser: ") {
 		t.Errorf("ana, looser: %d %v", code, out)
 	}
 	if l, _ := out["looser"].([]any); len(l) == 0 {
@@ -468,7 +468,7 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 		t.Fatalf("ana reads: %d %v", code, cur)
 	}
 	code, out = ps.call("ana", http.MethodPut, "/api/v1/levels/settings/agents/restore?"+org, fmt.Sprintf(`{"version":%d}`, int64(cur["version"].(float64))))
-	if code != http.StatusForbidden || !strings.HasPrefix(str(out["detail"]), "This change makes the repositories in this organization looser") {
+	if code != http.StatusForbidden || !strings.HasPrefix(str(out["detail"]), "This change makes the repositories in this workspace looser") {
 		t.Errorf("ana restores a looser version: %d %v", code, out)
 	}
 	saved(org, agents(1, 4))
@@ -492,7 +492,7 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 		t.Errorf("ana, stricter merge rules: %d %v", code, out)
 	}
 	if code, out := grantPut(t, ps, "ana", org, levels.Merge, answersRules(mergerule.MergeEverything)); code != http.StatusForbidden ||
-		!strings.HasPrefix(str(out["detail"]), "This change makes the repositories in this organization looser") {
+		!strings.HasPrefix(str(out["detail"]), "This change makes the repositories in this workspace looser") {
 		t.Errorf("ana, looser merge rules: %d %v", code, out)
 	}
 	own := mergerule.Policy{Rules: []mergerule.Rule{{Name: "Tests not passing", When: mergerule.Cond{CI: mergerule.NotPassing}, Then: mergerule.Outcome{Kind: mergerule.Never}}},

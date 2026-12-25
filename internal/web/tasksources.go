@@ -809,7 +809,7 @@ func plannerTasksViewFor(ctx context.Context, s *Server, repo string, cfg config
 	v.Version = strconv.FormatInt(c.own.Version(levels.PlannerTasks), 10)
 	v.CanEdit = canEdit
 	if l := res.LockedBy; l != nil && l.Kind != levels.Repo {
-		v.CanEdit, v.Note = false, "Locked by "+heldPlace(*l)+", so it can't be changed here."
+		v.CanEdit, v.Note = false, "Set by "+heldPlace(*l)+", so it can't be changed here."
 	}
 	return v
 }

@@ -986,7 +986,7 @@ type inheritedLauncher struct {
 // pausedText is the row's line when it is paused.
 func (i inheritedLauncher) pausedText() string {
 	if i.PausedAtLevel {
-		return "Paused at " + i.From + " · Mergepace starts no agents with it until it is resumed there"
+		return "Paused in " + i.From + " · Mergepace starts no agents with it until it is resumed there"
 	}
 	return "Paused here · Mergepace starts no agents with it for this repository until you resume it here"
 }

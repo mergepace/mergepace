@@ -702,7 +702,7 @@ func TestWorkspaceHome(t *testing.T) {
 		`<h2><a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `<h2>Not in a project</h2>`,
 		"5 things need you. 2 agents working.", "Tests failing on main.", "All good.", "2 more",
 		`href="/w/acme/projects#make">Make a project</a>`, `class="button primary" href="/w/acme/people#invite">Invite people</a>`)
-	wantNotIn(t, "home", page, "secret", "Group repositories your team follows", "Client X", "Rules for every repository here")
+	wantNotIn(t, "home", page, "secret", "Group repositories your team follows", "Client X", "Rules for every repository")
 	if n := strings.Count(page, `class="button primary"`); n != 1 {
 		t.Errorf("%d filled buttons, want 1", n)
 	}

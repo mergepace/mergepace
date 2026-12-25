@@ -718,7 +718,7 @@ func TestSetupShowsPendingLinksToServerAdmins(t *testing.T) {
 	}
 	body := page("octo", list())
 	inOrder(t, body, `id="setup-pending_links"`, "Waiting for GitHub to confirm beta",
-		"The server&#39;s file adds beta to the organization FABRIKAM. Install Mergepace on beta on GitHub: it joins FABRIKAM as soon as GitHub confirms.")
+		"The server&#39;s file adds beta to the workspace FABRIKAM. Install Mergepace on beta on GitHub: it joins FABRIKAM as soon as GitHub confirms.")
 	if strings.Contains(body, "gamma") {
 		t.Error("an account on another code host is shown")
 	}

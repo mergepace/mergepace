@@ -216,7 +216,7 @@ func (s *Server) peopleAPI(h func(http.ResponseWriter, *http.Request, peopleCall
 				org = org.Within[n-1]
 			}
 			if p.u = s.companyScope(r.Context(), p.u, org); p.u == nil {
-				writeProblem(w, http.StatusNotFound, "Mergepace can't find this organization among the ones you can open. Check the name.", nil)
+				writeProblem(w, http.StatusNotFound, "Mergepace can't find this workspace among the ones you can open. Check the name.", nil)
 				return
 			}
 		}
@@ -632,7 +632,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 			}
 		case store.GranteeGroup:
 			o.Group = g.Grantee
-			o.Why += ", from a group of the organization's sign-in"
+			o.Why += ", from a group of the workspace's sign-in"
 		}
 		people = append(people, o)
 	}
@@ -1236,7 +1236,7 @@ func (s *Server) ownsAt(ctx context.Context, db PeopleStore, lv *peopleLevel) fu
 	here := func(level, key string) bool {
 		return (level == launcher.LevelOrg || level == launcher.LevelShared) && key == orgKey
 	}
-	where := "organization " + lv.ref.Name
+	where := "the workspace"
 	return func(a store.Account) (*ownsOut, bool) {
 		got, err := db.OwnedBy(ctx, a, false)
 		if err != nil {

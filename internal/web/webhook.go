@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostevents"
 	signature "github.com/mergepace/mergepace/internal/integration/sign"
@@ -259,6 +261,9 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 		defaultBranch = p.Repository.DefaultBranch
 	}
 	s.recordEventsIn(r.Context(), event, p.Action, repoName(p.Repository), defaultBranch, p.PullRequest, p.WorkflowRun, p.Review)
+	if st, ok := s.Launch.Store.(FailedNamesStore); ok {
+		noteFailedNames(r.Context(), st, s.Log, s.Now(), event, p.Action, repoName(p.Repository), body, p.WorkflowRun)
+	}
 	s.recordIssueEvents(event, repoName(p.Repository), &p)
 	s.noteDecisionComment(r.Context(), event, p.Action, repoName(p.Repository), &p)
 	s.noteAskedEvent(r.Context(), event, repoName(p.Repository), &p) // recovery's kept questions (recovery_asked.go)
@@ -871,5 +876,54 @@ func (s *Server) setupEvent(event string, p *webhookPayload) {
 				s.dropAnswers(repo)
 			}
 		}
+	}
+}
+
+// FailedNamesStore keeps what a task's history names when tests fail
+// (#26; store.DB's failed names): the failed jobs and each pull request's
+// failed runs, from deliveries already received, and reads them back.
+type FailedNamesStore interface {
+	SaveFailedJob(ctx context.Context, repo string, j events.FailedJob, at time.Time) error
+	SaveFailedRun(ctx context.Context, repo string, runID int64, attempt int, sha, name string, prs []int, at time.Time) error
+	FailedRuns(ctx context.Context, repo string, pr int) ([]events.FailedRun, error)
+}
+
+// noteFailedNames saves a failed job of a completed workflow_job delivery,
+// or a failed run of a completed workflow_run delivery for its pull
+// requests, in st, at now. It reads nothing from the git host. The names
+// are outside text: the store cuts them and they are only ever shown.
+func noteFailedNames(ctx context.Context, st FailedNamesStore, log *slog.Logger, now time.Time, event, action, repo string, body []byte, run *checkEvent) {
+	if action != "completed" || repo == "" {
+		return
+	}
+	var err error
+	switch event {
+	case "workflow_job":
+		var p struct {
+			Job *struct {
+				ID         int64  `json:"id"`
+				RunID      int64  `json:"run_id"`
+				RunAttempt int    `json:"run_attempt"`
+				HeadSHA    string `json:"head_sha"`
+				Name       string `json:"name"`
+				Conclusion string `json:"conclusion"`
+			} `json:"workflow_job"`
+		}
+		if json.Unmarshal(body, &p) != nil || p.Job == nil || p.Job.ID <= 0 || p.Job.RunID <= 0 || !events.FailedConclusion(p.Job.Conclusion) {
+			return
+		}
+		err = st.SaveFailedJob(ctx, repo, events.FailedJob{ID: p.Job.ID, RunID: p.Job.RunID, Attempt: p.Job.RunAttempt, SHA: p.Job.HeadSHA, Name: p.Job.Name}, now)
+	case "workflow_run":
+		if run == nil || run.ID <= 0 || !events.FailedConclusion(run.Conclusion) {
+			return
+		}
+		prs := run.prNumbers(repo)
+		if len(prs) == 0 {
+			return
+		}
+		err = st.SaveFailedRun(ctx, repo, run.ID, run.RunAttempt, run.HeadSHA, run.Name, prs, now)
+	}
+	if err != nil {
+		log.Warn("webhook: couldn't save which CI job failed; the task's history says only that tests failed", "event", event, "repo", repo, "err", err)
 	}
 }

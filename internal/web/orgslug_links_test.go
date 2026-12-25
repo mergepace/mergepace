@@ -68,7 +68,7 @@ func TestMarkerLinksUseTheSlug(t *testing.T) {
 		t.Errorf("no organization: %q", got)
 	}
 	proj := levels.Ref{Kind: levels.Group, ID: "0190a1b2-0000-7000-8000-0000000000d0", Name: "Mobile"}
-	if got := markerLinkAt("fabrikam", "acme/app", proj, orgTabHowMuch); got != "/w/fabrikam/p/"+proj.ID+"/team" {
+	if got := markerLinkAt("fabrikam", "acme/app", proj, orgTabHowMuch); got != "/w/fabrikam/team" {
 		t.Errorf("project: %q", got)
 	}
 	m := repoMarkerAt("fabrikam", "acme/app", orgTabRules, levels.Ref{}, &org)

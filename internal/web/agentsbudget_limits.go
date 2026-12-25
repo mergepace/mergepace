@@ -265,9 +265,6 @@ type limitFacts struct {
 	// forms are the values in force of the small forms (Biggest task, Plan
 	// limits, Use what's left); a key with no value has none set.
 	forms map[string]any
-	// above says where a setting's value comes from without the
-	// repository's own level (nil until a row needs it).
-	above func(levels.Setting) levels.Ref
 }
 
 // markerOf is the marker of a setting read at levels: where its value in
@@ -296,8 +293,8 @@ func (f *limitFacts) useOf(set levels.Setting, r levels.Resolved, fmtKept func(a
 		}
 		return "", ""
 	}
-	if r.From.Kind == levels.Repo && f.above != nil {
-		return usageUseText(f.above(set)), ""
+	if r.From.Kind == levels.Repo {
+		return useWorkspaceValue, ""
 	}
 	return "", ""
 }
@@ -359,10 +356,6 @@ func (s *Server) limitFactsFor(ctx context.Context, repo string, c quiethours.Cl
 		return r, r.Set
 	}
 	f := limitFacts{repo: repo, clock: c, vals: map[string]int{}, forms: map[string]any{}}
-	if on {
-		// Only a row set here needs to know what it would go back to.
-		f.above = s.levelsAbove(ctx, repo)
-	}
 	add := func(d limitDef, now, def int, m levelMarker, locked, use, kept string) {
 		f.vals[d.Key] = now
 		f.rows = append(f.rows, limitRow{Key: d.Key, Name: d.Name, Text: d.Unit(now), Value: now, Min: d.Min, Max: d.Max,
