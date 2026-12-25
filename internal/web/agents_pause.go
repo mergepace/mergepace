@@ -184,6 +184,7 @@ func (s *Server) agentPauseRoutes(mux *http.ServeMux) {
 	// and "What this repository needs" once a slow read finishes.
 	mux.Handle("GET /r/{owner}/{name}/agents/list", s.ui(s.agentsListPart))
 	mux.Handle("GET /r/{owner}/{name}/agents/needs", s.ui(s.agentsNeedsPart))
+	mux.Handle("GET /r/{owner}/{name}/agents/people", s.ui(teamPeoplePartHandler(s))) // agents_teamview.go
 }
 
 // agentsListPart is GET /r/{owner}/{name}/agents/list: the Agents page's

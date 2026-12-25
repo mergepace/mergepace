@@ -45,7 +45,9 @@ func (s *Server) setupRulesRows(r *http.Request, repo string, canEdit bool) ([]s
 			view = &setupRulesView{}
 			if canEdit {
 				view.Links = append(view.Links, setupLink{Text: "Add rules here", Href: rulesPageHere(repo)})
-				if s.viewerOrgAdmin(ctx, r, repo) {
+				// Not on a press's answer: the organization link asks the code
+				// host who the person is there, and the next load shows it (#846).
+				if r.Method != http.MethodPost && s.viewerOrgAdmin(ctx, r, repo) {
 					view.Links = append(view.Links, setupLink{Text: "Set rules for the organization", Href: s.orgPageKept(ctx, repo) + "/rules"})
 				}
 			}

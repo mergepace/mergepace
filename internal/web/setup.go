@@ -981,6 +981,12 @@ func (s *Server) renderSetupPage(w http.ResponseWriter, r *http.Request, repo st
 func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageData {
 	d := s.page(r, pageData{Title: "Setup for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabSetup})
 	var live setupLive
+	if r.Method == http.MethodPost {
+		// The answer to a button shows one card from what Mergepace keeps,
+		// plus the check that was just made: it reads nothing more from the
+		// code host before it answers (#846).
+		r = r.WithContext(withKeptHost(r.Context()))
+	}
 	if setupQuickView(r, p) {
 		live = s.setupAtOnce(r, repo)
 	} else {
@@ -1152,7 +1158,9 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 			// The agent plan's row, once a gap has lasted 30 minutes;
 			// this view notes the plan too, so a repository nobody's
 			// agents ask about still gets it.
-			if s.Router != nil {
+			if s.Router != nil && r.Method != http.MethodPost {
+				// Not on a press's answer: it shows one card and must not
+				// wait for the task list to be read (#846).
 				if st, err := s.Router.Status(r.Context(), repo); err == nil {
 					s.planNow(r.Context(), repo, st)
 				}
@@ -1198,7 +1206,7 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 			}
 			if s.plannerAgentNeeded(r.Context(), repo) {
 				rows = append(slices.Clone(rows), plannerAgentRow)
-			} else if s.plannerSuggested(r.Context(), repo) {
+			} else if r.Method != http.MethodPost && s.plannerSuggested(r.Context(), repo) { // not on a press: it reads the questions (#846)
 				rows = append(slices.Clone(rows), plannerSuggestRow)
 			}
 			if row, ok := setupcheck.ReviewersRow(s.setupReviewers(r.Context(), repo)); ok && !reviewersHeld {
