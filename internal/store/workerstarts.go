@@ -411,6 +411,9 @@ func (db *DB) DropCopyWaits(ctx context.Context, copy string) error {
 // count.
 func (db *DB) WaitsFor(ctx context.Context, copy, repo, role, tier string, paused []string, now time.Time) (bool, error) {
 	var ok bool
+	if paused == nil {
+		paused = []string{} // a nil slice is NULL, and NOT (x = ANY(NULL)) matches nothing
+	}
 	err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM worker_waits
 		WHERE repo = lower($1) AND copy <> $2 AND role = $3 AND $4 = ANY(tiers) AND ready AND slots > 0 AND until > $5
 		AND NOT (nonce = ANY($7))
