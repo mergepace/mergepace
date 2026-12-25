@@ -19,6 +19,14 @@ agent's own app account (a login ending in `[bot]`) is already one.
 
 This kind starts **builders only**. It never starts a reviewer.
 
+## Stop this run
+
+The agent runs on its own platform, which Mergepace only reaches through the
+label, and taking a label off doesn't stop a run. So **Stop this run** on the
+Team page ([README.md](README.md#stopping-one-run)) refuses the run's next
+call to Mergepace, and the run ends there. To end it sooner, stop it on the
+agent's own page.
+
 ## Needs Issues: write
 
 Adding a label writes to your repository's issues, so the Mergepace GitHub
