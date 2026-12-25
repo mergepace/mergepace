@@ -200,9 +200,16 @@ const (
 	// nothing could merge, so time to merge leaves them out (#5623). Stats
 	// only: saved to the database, not kept among the newest events.
 	MergeHoldStarted = "merge_hold_started"
-	// MergeHoldEnded: main stayed green long enough and merging went on
-	// again. Stats only, like MergeHoldStarted.
+	// MergeHoldEnded: main stayed green long enough, or its failure
+	// passed when run again (MergeFalseRed), and merging went on again.
+	// Stats only, like MergeHoldStarted.
 	MergeHoldEnded = "merge_hold_ended"
+	// MergeFalseRed: a stop after a bad merge ended at once, because the
+	// commit that failed on main passed when it was run again and no
+	// other commit failed since the stop began (#1167). PR is the pull
+	// request whose merge the stop followed; Detail is the commit (12
+	// characters). Shown on Today.
+	MergeFalseRed = "merge_false_red"
 	// TaskClosed: Mergepace closed a task it made itself, without a pull
 	// request: a builder found that a docs task ("mergepace:docs-12")
 	// needs no docs change (release_claim reason no_docs_needed). Task is
