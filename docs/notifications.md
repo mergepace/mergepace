@@ -82,7 +82,10 @@ about what happens after you first opened the repository's pages.
   what to do. Once it works again, it shows as **Started again** for a day.
 - Tests aren't starting, so new work is on hold.
 - The newest commit on main isn't deployed an hour after its tests passed
-  (only where a deploy has happened in the last 7 days). This works with the
+  (only where a deploy has happened in the last 7 days). It waits while that
+  commit is being deployed, for up to an hour. If your deploys start at set
+  times or by hand, it comes when one fails or leaves the commit out, or after
+  a day without one. This works with the
   GitHub App and with the server's own GitHub token alone.
   If `deploy.workflow` names a file the repository doesn't have, there are no
   deploy alerts, and Set up says so until the name is fixed.
