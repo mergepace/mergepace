@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/planpick"
 
+	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -190,6 +191,12 @@ func (s *Server) settingsHelp(r *http.Request) []uiRow {
 	}
 	if l := s.reportURL(r); l != "" {
 		rows = append(rows, uiRow{Title: "Report a problem", Line: "Tell whoever runs Mergepace what went wrong, with the page you were on.", Action: &uiAction{Label: "Report", Href: l}})
+	}
+	if _, id := s.userID(r); s.Auth != nil && id > 0 {
+		// Every signed-in person gets the row: the page shows only the
+		// workspaces they're an admin of.
+		rows = append(rows, uiRow{Title: "Help from Mergepace", Line: "What whoever runs Mergepace did in the workspaces you're an admin of, and why.",
+			Action: &uiAction{Label: "Open", Href: help.FromPath}})
 	}
 	return rows
 }

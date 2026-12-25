@@ -12,7 +12,7 @@ Approved by the owner on 25 December 2026. Mockups: `mockups/Live.dc.html`, `moc
 
 - A list in the server's settings, empty by default: no live page exists until whoever runs the server names a repository.
 - The hosted service names one repository, its own. Letting an admin turn it on for their own public repository may come later: the list must not make that harder.
-- Only a public repository. One that turns private, is removed or can't be confirmed public answers "not found" at once, the same as one that was never listed.
+- Only a public repository. One that turns private or is removed answers "not found" at once, the same as one that was never listed. When the code host can't be asked, the page stays for up to an hour after the repository was last confirmed public, and one that was never confirmed isn't shown (owner, 25 December 2026).
 
 ### Address and what it shows
 

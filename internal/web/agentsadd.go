@@ -84,6 +84,9 @@ type addAgentsData struct {
 	planWait time.Duration
 	// Everything is true when no line misses an agent.
 	Everything bool
+	// SetupReq and SetupOptional are the Setup steps left, as Today counts
+	// them (setupStateFor): those that need a person, and those that don't.
+	SetupReq, SetupOptional int
 	// Where is whereComputer or whereCI; the links keep the choices.
 	Where string
 	// Agents is "Which agent?".
@@ -208,6 +211,8 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		slots = max(slots, l.Missing)
 	}
 	a.Everything = a.PlanOK && !plan.Gap
+	st := s.setupStateFor(r.Context(), d.Repo)
+	a.SetupReq, a.SetupOptional = st.Req, max(st.Todo-st.Req, 0)
 	a.Builder, a.Reviewer = startRoles(a.Where, builderGap, reviewerGap)
 	for _, t := range agentpkg.Tiers {
 		if tiers[t] {

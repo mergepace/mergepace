@@ -272,3 +272,38 @@ func TestDecideDeployOnlyStartsNoFixer(t *testing.T) {
 		t.Fatalf("starts = %+v, want a fixer when a test run fails", got.Starts)
 	}
 }
+
+// Fixers that take the fix-main task and leave main red don't go on for
+// ever: after MaxFixTriesPerHead for one commit a person is told, and a new
+// commit counts from zero.
+func TestDecideFixMainTriesEnd(t *testing.T) {
+	t.Parallel()
+	tried := func(n int, head string) Facts {
+		f := base()
+		f.MainRed, f.MainHead = true, "bbb"
+		for i := range n {
+			at := ago(time.Duration(i+1) * time.Hour)
+			f.Starts = append(f.Starts, Start{Role: RoleBuilder, Rule: RuleFixMain, Task: FixMainTask, Head: head, At: at, CalledIn: true, ClaimGranted: true, LastSeen: at, Ended: true})
+		}
+		return f
+	}
+	tests := []struct {
+		name  string
+		n     int
+		head  string
+		fixer bool
+	}{
+		{"a try left", MaxFixTriesPerHead - 1, "bbb", true},
+		{"no try left", MaxFixTriesPerHead, "bbb", false},
+		{"tries at an older commit", MaxFixTriesPerHead, "aaa", true},
+	}
+	for _, tc := range tests {
+		got := Decide(tried(tc.n, tc.head))
+		if starts := slices.ContainsFunc(got.Starts, func(s StartRequest) bool { return s.Rule == RuleFixMain }); starts != tc.fixer {
+			t.Errorf("%s: fixer started %v, want %v", tc.name, starts, tc.fixer)
+		}
+		if held := slices.ContainsFunc(got.Held, func(h Hold) bool { return h.Why == TriedFixMainWhy(MaxFixTriesPerHead) }); held == tc.fixer {
+			t.Errorf("%s: held as tried %v, want %v", tc.name, held, !tc.fixer)
+		}
+	}
+}
