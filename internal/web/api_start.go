@@ -1304,14 +1304,14 @@ func apiOrgRefuse(w http.ResponseWriter, code int, msg string) bool {
 }
 
 // workerMayStart checks that worker key c's maker may still work on repo
-// and that the app is still installed there.
+// and that the app is still installed there (on the main host).
 func (s *Server) workerMayStart(ctx context.Context, c agenttoken.Claims, repo string) error {
 	// Its organization's cap of repositories before anything is read
 	// from the code host for it.
 	if code, msg := s.checkOrgRepo(ctx, repo); code != 0 {
 		return &startInfoErr{code, msg}
 	}
-	if s.App != nil {
+	if s.App != nil && sourceElsewhere(s.Router, repo) == nil { // the app is installed on the main host only
 		owner, name, _ := strings.Cut(repo, "/")
 		if _, err := s.App.Installation(ctx, owner, name); err != nil {
 			if errors.Is(err, ghapp.ErrNotInstalled) {
@@ -1330,7 +1330,7 @@ func (s *Server) workerMayStart(ctx context.Context, c agenttoken.Claims, repo s
 	if s.makerChecked(c.By, c.ID) {
 		ok, err := s.makerMayWrite(ctx, c.By, c.ID, repo)
 		if err != nil {
-			return &startInfoErr{http.StatusServiceUnavailable, "Couldn't check with GitHub whether " + c.By + " still has write access to " + repo + ". Try again in a minute."}
+			return &startInfoErr{http.StatusServiceUnavailable, hostWords(repo, "Couldn't check with GitHub whether "+c.By+" still has write access to "+repo+". Try again in a minute.")}
 		}
 		if !ok {
 			return &startInfoErr{http.StatusForbidden, "Stopped: " + c.By + " made this access key and no longer has write access to " + repo + "."}
