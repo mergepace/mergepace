@@ -1,6 +1,7 @@
 package learn
 
 import (
+	"context"
 	"math"
 	"regexp"
 	"strconv"
@@ -40,6 +41,10 @@ const (
 )
 
 var checkNumbers = map[string]bool{NumberReviewerWait: true, NumberTaskTime: true, NumberMerged: true, NumberRefused: true}
+
+// IsCheckNumber reports whether name is one of the numbers a Check line
+// may name.
+func IsCheckNumber(name string) bool { return checkNumbers[name] }
 
 // Check is a parsed Check line.
 type Check struct {
@@ -177,3 +182,115 @@ func CheckWords(r CheckResult) string {
 }
 
 func trim(f float64) string { return strconv.FormatFloat(math.Round(f*10)/10, 'f', -1, 64) }
+
+// CheckLive is when the issue's change went live: the first deploy at or
+// after merged within CheckDays days of it, where Mergepace saw one, else
+// merged itself. Zero when there is no merge. A deploy later than that
+// window is left out, so the answer's day never moves once it is due: by
+// then every deploy that could count is known.
+func CheckLive(merged time.Time, deploys []time.Time) time.Time {
+	if merged.IsZero() {
+		return time.Time{}
+	}
+	live := time.Time{}
+	last := merged.Add(CheckDays * 24 * time.Hour)
+	for _, d := range deploys {
+		if d.Before(merged) || d.After(last) {
+			continue
+		}
+		if live.IsZero() || d.Before(live) {
+			live = d
+		}
+	}
+	if live.IsZero() {
+		return merged
+	}
+	return live
+}
+
+// CheckFacts are one day's saved numbers a Check line's number is worked
+// out from: the Report's daily numbers.
+type CheckFacts struct {
+	Day time.Time
+	// Counted: the day has the repository's daily numbers (Mergepace was
+	// counting then). A day without them has no value for any number.
+	Counted bool
+	// Waits is how many times a pull request waited for the reviewer
+	// agent, and WaitSeconds how long in all.
+	Waits       int
+	WaitSeconds int64
+	// FlowSeconds is the time spent that day in every part of a task, from
+	// its start to merged; Merged how many pull requests merged.
+	FlowSeconds int64
+	Merged      int
+	// Refused is how many merges the code host refused.
+	Refused int
+}
+
+// CheckValue is f's value of number, and whether f has one: the average
+// wait for the reviewer agent on a day with a wait, the time a task took
+// per pull request merged on a day with a merge, and the merges and
+// refused merges of any counted day.
+func CheckValue(number string, f CheckFacts) CheckDay {
+	d := CheckDay{Day: f.Day}
+	if !f.Counted {
+		return d
+	}
+	switch number {
+	case NumberReviewerWait:
+		if f.Waits > 0 {
+			d.Value, d.Has = float64(f.WaitSeconds)/float64(f.Waits), true
+		}
+	case NumberTaskTime:
+		if f.Merged > 0 {
+			d.Value, d.Has = float64(f.FlowSeconds)/float64(f.Merged), true
+		}
+	case NumberMerged:
+		d.Value, d.Has = float64(f.Merged), true
+	case NumberRefused:
+		d.Value, d.Has = float64(f.Refused), true
+	}
+	return d
+}
+
+// CheckValues is each day's value of number (CheckValue).
+func CheckValues(number string, facts []CheckFacts) []CheckDay {
+	out := make([]CheckDay, 0, len(facts))
+	for _, f := range facts {
+		out = append(out, CheckValue(number, f))
+	}
+	return out
+}
+
+// CheckWindow is the first and last day EvaluateCheck reads for a change
+// live at live: the 14 days before it and the 14 after.
+func CheckWindow(live time.Time) (from, to time.Time) {
+	d0 := live.UTC().Truncate(24 * time.Hour)
+	return d0.Add(-CheckDays * 24 * time.Hour), d0.Add(CheckDays * 24 * time.Hour)
+}
+
+// CheckSaver keeps the Check lines of agent-found issues: a number and a
+// direction per issue, never the issue's text (store.DB.SaveCheckLine).
+type CheckSaver interface {
+	SaveCheckLine(ctx context.Context, repo string, issue int, c Check, at time.Time) error
+	ForgetCheckLine(ctx context.Context, repo string, issue int) error
+}
+
+// NoteCheckLine saves or drops issue's Check line after a change to the
+// issue the code host told Mergepace about (action: what happened to it):
+// a new issue, a new text, a label added or taken off, or a reopen saves
+// the line it has (ParseCheck) or drops one it lost; an issue deleted or
+// moved away drops it. Anything else changes nothing. Only the number and
+// the direction are kept.
+func NoteCheckLine(ctx context.Context, x CheckSaver, repo string, issue int, action string, labels []string, body string, now time.Time) error {
+	switch action {
+	case "deleted", "transferred":
+		return x.ForgetCheckLine(ctx, repo, issue)
+	case "opened", "edited", "labeled", "unlabeled", "reopened":
+		if c, ok := ParseCheck(labels, body); ok {
+			return x.SaveCheckLine(ctx, repo, issue, c, now)
+		}
+		return x.ForgetCheckLine(ctx, repo, issue)
+	}
+	return nil
+}
