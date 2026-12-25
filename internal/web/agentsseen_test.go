@@ -237,7 +237,12 @@ func TestAgentsSeenPage(t *testing.T) {
 	if a, _, _ := app.SeenAgents.Store.AgentSeen(ctx, "acme/app", "builder-x"); a.AcceptedBy != "octo" {
 		t.Fatalf("accepted by %q", a.AcceptedBy)
 	}
-	if code, loc := post("only-known", url.Values{"on": {"0"}}); code != http.StatusSeeOther || loc != fold || app.Settings.For("acme/app").OnlyKnownAgents {
+	if code, _ := post("only-known", url.Values{"on": {"0"}}); code != http.StatusOK || !app.Settings.For("acme/app").OnlyKnownAgents {
+		t.Fatalf("turning it off without Use it must ask first: %d", code)
+	}
+	list, _ := app.SeenAgents.Store.AgentsSeen(ctx, "acme/app")
+	key := looserKey(onlyKnownLooser(list))
+	if code, loc := post("only-known", url.Values{"on": {"0"}, "confirm": {key}}); code != http.StatusSeeOther || loc != fold || app.Settings.For("acme/app").OnlyKnownAgents {
 		t.Fatalf("admin turning it off: %d %q", code, loc)
 	}
 	// Turning it off is looser: recorded as looser, like other looser changes.
@@ -1133,5 +1138,81 @@ func TestAgentAcceptedTextIsPlain(t *testing.T) {
 	}
 	if name, n := events.ParseAgentAccepted(events.AgentsAcceptedDetail(3)); name != "" || n != 3 {
 		t.Fatalf("parsed %q %d", name, n)
+	}
+}
+
+// postOnlyKnownBody is postOnlyKnown with a confirm value; it gives the
+// status and the page.
+func postOnlyKnownBody(t *testing.T, srv *httptest.Server, c *http.Client, v url.Values) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/agents/only-known", strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", srv.URL)
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+// #845: turning "Only known agents" off asks first with the "Looser:"
+// lines (how many wait, up to three names); Use it saves, Keep (a plain
+// link) changes nothing, and a page made before another agent started to
+// wait asks again with the list as it is now.
+func TestOnlyKnownOffAsksFirst(t *testing.T) {
+	t.Parallel()
+
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.octo = "admin"
+	h.mu.Unlock()
+	ctx := context.Background()
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.OnlyKnownAgents = true }); err != nil {
+		t.Fatal(err)
+	}
+	app.SeenAgents.Note(ctx, "acme/app", agents.Sighting{Name: "w-b"}, time.Now())
+	app.SeenAgents.Note(ctx, "acme/app", agents.Sighting{Name: "w-a"}, time.Now())
+
+	code, page := postOnlyKnownBody(t, srv, c, url.Values{"on": {"0"}})
+	if code != http.StatusOK || !app.Settings.For("acme/app").OnlyKnownAgents {
+		t.Fatalf("first press: %d, on still %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
+	}
+	for _, want := range []string{"Looser: a new agent gets work without being accepted.", "2 agents waiting to be accepted get work at once (w-a, w-b).", "Use it", "Keep"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("question lacks %q:\n%s", want, page)
+		}
+	}
+	list, _ := app.SeenAgents.Store.AgentsSeen(ctx, "acme/app")
+	oldKey := looserKey(onlyKnownLooser(list))
+
+	// Another agent starts to wait after the page was made: asks again.
+	app.SeenAgents.Note(ctx, "acme/app", agents.Sighting{Name: "w-c"}, time.Now())
+	app.SeenAgents.Forget("acme/app")
+	code, page = postOnlyKnownBody(t, srv, c, url.Values{"on": {"0"}, "confirm": {oldKey}})
+	if code != http.StatusOK || !app.Settings.For("acme/app").OnlyKnownAgents || !strings.Contains(page, "3 agents waiting") {
+		t.Fatalf("stale Use it: %d %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
+	}
+	list, _ = app.SeenAgents.Store.AgentsSeen(ctx, "acme/app")
+	if code, _ := postOnlyKnownBody(t, srv, c, url.Values{"on": {"0"}, "confirm": {looserKey(onlyKnownLooser(list))}}); code != http.StatusSeeOther || app.Settings.For("acme/app").OnlyKnownAgents {
+		t.Fatalf("Use it: %d, on %v", code, app.Settings.For("acme/app").OnlyKnownAgents)
+	}
+	// Turning it on stays one press.
+	if code, _ := postOnlyKnownBody(t, srv, c, url.Values{"on": {"1"}}); code != http.StatusSeeOther || !app.Settings.For("acme/app").OnlyKnownAgents {
+		t.Fatalf("turning it on: %d", code)
+	}
+}
+
+func TestOnlyKnownLooserLines(t *testing.T) {
+	t.Parallel()
+
+	got := onlyKnownLooser([]agents.Agent{{Name: "d"}, {Name: "c"}, {Name: "b"}, {Name: "a"}})
+	if len(got) != 2 || got[1] != "Looser: 4 agents waiting to be accepted get work at once (a, b, c and 1 more)." {
+		t.Fatalf("%q", got)
+	}
+	if got := onlyKnownLooser(nil); len(got) != 1 {
+		t.Fatalf("%q", got)
 	}
 }
