@@ -77,7 +77,7 @@ func seedProjectRoles(t *testing.T, db *DB) rolesFixture {
 		t.Fatal(err)
 	}
 	f.sealer = s
-	f.emailed = s.Seal(InviteAddressSealID(levels.Project, f.one), "ana@example.com")
+	f.emailed = s.Seal(InviteAddressSealID(levels.Group, f.one), "ana@example.com")
 	// A role the grants table doesn't take today, saved by an older
 	// version: the check goes for the fixed data only.
 	if _, err := db.pool.Exec(ctx, `ALTER TABLE grants DROP CONSTRAINT grants_role_check`); err != nil {
@@ -210,6 +210,8 @@ func TestWorkspaceRolesMigration(t *testing.T) {
 	if n := countRows(t, db, `SELECT count(*) FROM audit WHERE level_key = $1 AND what = 'role removed'`, f.old); n != 1 {
 		t.Errorf("history of Old: %d removals, want 1", n)
 	}
+	// It leaves nothing migration 0218 refuses.
+	runDropProject(t, db)
 	// A project takes no new role or invite.
 	if _, err := db.pool.Exec(ctx, `INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, role, by, at)
 		VALUES ('project', $1, 'account', '19', 'github.com', 'u19', 'viewer', '7', now())`, f.one); err == nil {

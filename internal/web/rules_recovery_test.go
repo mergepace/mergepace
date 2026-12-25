@@ -569,7 +569,7 @@ func TestAppErrorsTextSaveEnds(t *testing.T) {
 	calls := map[string]*levelCall{
 		"repo":    {ref: levels.Ref{Kind: levels.Repo, ID: "github.com:9"}, repo: "acme/app", sr: store.Repository{Host: "github.com", OwnerID: "50", RepoID: "9", Name: "acme/app"}, db: fl},
 		"org":     {ref: levels.Ref{Kind: levels.Org, ID: "github.com:50"}, target: levelTarget{Kind: levels.Org, Owner: "acme", OwnerID: 50, Repo: "acme/app"}, db: fl},
-		"project": {ref: levels.Ref{Kind: levels.Project, ID: apiProjectID}, target: levelTarget{Kind: levels.Project, Owner: "acme", OwnerID: 50, Repo: "acme/app"}, db: fl},
+		"project": {ref: levels.Ref{Kind: levels.Group, ID: apiProjectID}, target: levelTarget{Kind: levels.Group, Owner: "acme", OwnerID: 50, Repo: "acme/app"}, db: fl},
 	}
 	refused := func(err error) bool {
 		var r appErrorsRefused

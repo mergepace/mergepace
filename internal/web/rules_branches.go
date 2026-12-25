@@ -164,7 +164,17 @@ func (s *Server) branchExample(r *http.Request, repo string, v *branchView, base
 	var paths []string
 	// A page drawn from kept state never reads the code host (#5658): it shows
 	// the made-up example rather than wait on the task list.
-	if s.Router != nil && r != nil && !keptHost(r.Context()) {
+	if s.Router != nil && r != nil && afterSaveAnswer(r) {
+		// A save's answer uses the tasks last read, never reading them
+		// again before it answers (#846).
+		for _, t := range s.Router.CachedTasks(repo) {
+			if settings.IsIssue(t.Ref) {
+				task, title, tier, paths, labels = t.Ref, t.Title, t.Tier, t.Paths, t.Labels()
+				v.ExampleFor = "for " + task
+				break
+			}
+		}
+	} else if s.Router != nil && r != nil && !keptHost(r.Context()) {
 		if q, err := s.Router.Queue(r.Context(), repo); err == nil {
 			for _, t := range q.Tasks {
 				if settings.IsIssue(t.Task.Ref) {

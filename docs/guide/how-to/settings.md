@@ -22,7 +22,9 @@ undone still asks first there.
   [Stop using Mergepace](stop-using.md) (admins only).
 - **Server**: only for whoever runs a self-hosted server: the
   organizations on it.
-- **Help**: **Read the docs**, **What's new** and **Report a problem**.
+- **Help**: **Read the docs**, **What's new** and **Report a problem**. Where the server keeps reports, each report's
+  page lets you write an answer, or press **It's solved** to close it
+  (writing again opens it again).
 
 Settings opened from a repository's page shows that repository's rows.
 Opened anywhere else, the Repository section says to open it from a

@@ -121,6 +121,14 @@ Mergepace follows no redirects and waits at most 10 seconds for an answer.
 
 Mergepace never logs or shows the body of the answer.
 
+## Stop this run
+
+Claude Code's API documents no way to stop one run it started (source:
+[Trigger a routine through the API](https://platform.claude.com/docs/en/api/claude-code/routines-fire)),
+so **Stop this run** on the Team page ([README.md](README.md#stopping-one-run))
+leaves the run on claude.ai: Mergepace refuses its next call, and the run
+ends there. To end it sooner, open the run on claude.ai and stop it.
+
 ## Limits
 
 - **30 starts an hour per scheduled task**, shared with "Run now" on

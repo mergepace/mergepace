@@ -1,5 +1,7 @@
 # Jira doc source
 
+> **Can't be connected yet.** This server has no way to connect Jira, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
+
 The `jira` source reads the description of one Jira issue or epic as text, so
 an agent can be given it as a reference.
 

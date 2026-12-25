@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,49 @@ func TestReportTimeStack(t *testing.T) {
 	}
 }
 
+// The average change counts only pull requests that ended in the period,
+// with their whole time: one still open, however long it waits, changes
+// neither the average nor its bar, and a week and a month over the same
+// changes say the same.
+func TestReportTimeStackIgnoresOpen(t *testing.T) {
+	t.Parallel()
+	from, to := statsPeriod(7, statsNow)
+	var pulls []store.StatsPull
+	for i := range 5 {
+		p := mergedPull(from.Add(time.Duration(i+1) * 3 * time.Hour))
+		p.Parts = map[string]store.StatsPart{
+			stats.PartWorking: {Seconds: 600, Starts: 1},
+			stats.PartMerge:   {Seconds: 300, Starts: 1},
+		}
+		pulls = append(pulls, p)
+	}
+	stack := func(ps []store.StatsPull, days int) (string, string) {
+		f, t2 := statsPeriod(days, statsNow)
+		fl, n := endedFlowOf(ps, f, t2)
+		s, line := timeStackOf(fl, n)
+		if s == nil {
+			t.Fatal("no stack")
+		}
+		return s.Text(), line
+	}
+	text, line := stack(pulls, 7)
+	if line != "Average change: 15 min from start to main." {
+		t.Errorf("line = %q", line)
+	}
+	open := store.StatsPull{Repo: "acme/app", Outcome: stats.OutcomeOpen, Opened: from,
+		Parts: map[string]store.StatsPart{stats.PartReviewPeople: {Seconds: 9 * 3600, Starts: 1}}}
+	withOpen := append(slices.Clone(pulls), open)
+	if t2, l2 := stack(withOpen, 7); t2 != text || l2 != line {
+		t.Errorf("an open pull request changed the average: %q, %q", t2, l2)
+	}
+	if t3, l3 := stack(withOpen, 30); t3 != text || l3 != line {
+		t.Errorf("a month says %q, %q; the week said %q, %q", t3, l3, text, line)
+	}
+	if fl, n := endedFlowOf(pulls[:4], from, to); len(fl.Steps) != 0 || n != 4 {
+		t.Errorf("4 ended pull requests: no flow, got %d steps", len(fl.Steps))
+	}
+}
+
 // Was main green: a row a day, a cell an hour; a cell is broken when main
 // was red at any time in it; today's row stops at the current hour.
 func TestReportMainStrip(t *testing.T) {
@@ -153,7 +197,18 @@ func TestReportAnswer(t *testing.T) {
 		{"up", answerFacts{Days: 7, Counted: true, Merged: 164, ThisWeek: 164, LastWeek: 134, HasWeek: true, MainRed: 18*time.Hour + 42*time.Minute, Flaky: 3},
 			"Agents merged 164 changes, up 22% on last week.", "The one thing to fix: main was broken for 18 h 42 min, and 3 tests fail at random."},
 		{"down", answerFacts{Days: 7, Counted: true, Merged: 5, ThisWeek: 5, LastWeek: 10, HasWeek: true, BigName: "the reviewer agent", BigShare: "31%"},
-			"Agents merged 5 changes, down 50% on last week.", "The biggest wait: the reviewer agent, 31% of the time."},
+			"Agents merged 5 changes, down 50% on last week.", "The biggest wait: the reviewer agent, 31% of all waiting."},
+		{"three times as many", answerFacts{Days: 7, Counted: true, Merged: 405, ThisWeek: 405, LastWeek: 14, HasWeek: true},
+			"Agents merged 405 changes, up from 14 last week.", ""},
+		{"just under three times", answerFacts{Days: 7, Counted: true, Merged: 29, ThisWeek: 29, LastWeek: 10, HasWeek: true},
+			"Agents merged 29 changes, up 190% on last week.", ""},
+		// Main was broken for 1.5% of the week while changes waited (#1055).
+		{"main broke briefly, work waited", answerFacts{Days: 7, Counted: true, Merged: 5, MainRed: 151 * time.Minute, Flaky: 8, BigName: "an agent", BigShare: "52%"},
+			"Agents merged 5 changes.", "The biggest wait: an agent, 52% of all waiting."},
+		{"main broke briefly, no wait known", answerFacts{Days: 7, Counted: true, Merged: 5, MainRed: 151 * time.Minute},
+			"Agents merged 5 changes.", "The one thing to fix: main was broken for 2 h 31 min."},
+		{"main broke for a twentieth of the week", answerFacts{Days: 7, Counted: true, Merged: 5, MainRed: 504 * time.Minute, BigName: "an agent", BigShare: "52%"},
+			"Agents merged 5 changes.", "The one thing to fix: main was broken for 8 h 24 min."},
 		{"same", answerFacts{Days: 7, Counted: true, Merged: 1, ThisWeek: 1, LastWeek: 1, HasWeek: true},
 			"Agents merged 1 change, the same as last week.", ""},
 		// Today calls a change this small "about the same" (#528).

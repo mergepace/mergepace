@@ -12,11 +12,13 @@ folded away. It shows, in this order:
   30 days; everything on the page covers that period. Links to 3 or 14 days
   (`?days=3`, `?days=14`) still open, headed "Last 3 days" and so on.
 - **The answer**: "Agents merged 164 changes, up 22% on last week." A
-  change under 20% reads "about the same as last week", as on Today. For a
+  change under 20% reads "about the same as last week", as on Today, and
+  three times as many or more reads "up from 14 last week". For a
   month it says "in the last 30 days" instead of comparing. Under it, the
   one thing to fix: "The one thing to fix: main was broken for 18.7 h, and
-  3 tests fail at random." when main's tests failed in the period, else the
-  biggest wait ("The biggest wait: the reviewer agent, 31% of the time.").
+  3 tests fail at random." when main's tests failed for at least 5% of the
+  period, or no wait is known; else the biggest wait ("The biggest wait: the
+  reviewer agent, 31% of all waiting.").
   Until Mergepace has counted anything, it gives GitHub's count of all pull
   requests merged instead. Under it, once the repository has had its first
   agent pull request merged, one more line says how long that took: "First
@@ -38,8 +40,12 @@ folded away. It shows, in this order:
   - **Changes merged per day**: a bar a day of pull requests from agents
     merged (the same count as **Numbers › Merged**), with a dashed line at
     last week's daily average.
-  - **Where a change spends its time**: the flow's time divided by the pull
-    requests from agents that ended in the period: **Writing**, **Tests**,
+  - **Where a change spends its time**: the whole time of the pull requests
+    from agents that ended in the period (merged or closed), divided by how
+    many they are. A pull request still open, however long it has waited,
+    counts for nothing here until it ends, so a week and a month over the
+    same changes give the same average. (**Where the time went**, below,
+    does count open ones.) The parts are **Writing**, **Tests**,
     **Review** and **Waiting in line** (waiting for an agent and waiting to
     merge), in minutes, or hours for long changes. The line above says the
     average change from start to main. It needs 5 pull requests from agents.

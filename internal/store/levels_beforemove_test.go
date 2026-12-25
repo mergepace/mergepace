@@ -3,28 +3,20 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
-// savedBeforeTheMove writes a project's value as a save wrote it before
+// beforeTheMove writes a project's value as a save wrote it before
 // projects became groups (#326): the row, its history entry and the
 // settings version, straight to the tables, since Save refuses any value
-// at a project now. It is for tests of data saved back then (a project
-// deleted before the move, its history, migration 0216). It takes
-// SetSetting's arguments; the version is the row's.
-func savedBeforeTheMove(ctx context.Context, db *DB, p levels.Ref, who Who, s levels.Setting, value any, _ int64, summary string) (int64, error) {
-	return beforeTheMove(ctx, db, p, who, s, value, false, "", summary)
-}
-
-// usedParentBeforeTheMove is savedBeforeTheMove for UseParentValue: the
-// value goes, the lock stays.
-func usedParentBeforeTheMove(ctx context.Context, db *DB, p levels.Ref, who Who, s levels.Setting, _ int64, summary string) (int64, error) {
-	return beforeTheMove(ctx, db, p, who, s, nil, true, "", summary)
-}
-
+// at a project now. It is for tests of data saved back then (migration
+// 0216). It writes the row with allowProjectRows first: migration 0218
+// refuses any value at a project now.
 func beforeTheMove(ctx context.Context, db *DB, p levels.Ref, who Who, s levels.Setting, value any, clear bool, lock levels.Lock, summary string) (int64, error) {
+	if err := allowProjectRows(ctx, db); err != nil {
+		return 0, err
+	}
 	var raw []byte
 	if value != nil {
 		b, err := json.Marshal(value)
@@ -59,33 +51,4 @@ func beforeTheMove(ctx context.Context, db *DB, p levels.Ref, who Who, s levels.
 		return 0, err
 	}
 	return v, tx.Commit(ctx)
-}
-
-// savedChangesBeforeTheMove is savedBeforeTheMove for Save's changes.
-func savedChangesBeforeTheMove(ctx context.Context, db *DB, p levels.Ref, who Who, changes []Change) (int64, error) {
-	var v int64
-	var err error
-	for _, c := range changes {
-		switch c.Op {
-		case SetValue:
-			v, err = beforeTheMove(ctx, db, p, who, c.Setting, c.Value, false, "", c.Summary)
-		case UseParent:
-			v, err = beforeTheMove(ctx, db, p, who, c.Setting, nil, true, "", c.Summary)
-		case SetLock:
-			v, err = beforeTheMove(ctx, db, p, who, c.Setting, c.Value, false, c.Lock, c.Summary)
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-	return v, nil
-}
-
-// stricterAgentsBeforeTheMove is the project p's "only stricter" agents,
-// 1 to 3, saved before the move.
-func stricterAgentsBeforeTheMove(t *testing.T, db *DB, p levels.Ref) {
-	t.Helper()
-	if _, err := savedChangesBeforeTheMove(context.Background(), db, p, alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
-		t.Fatal(err)
-	}
 }

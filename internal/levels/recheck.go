@@ -27,7 +27,7 @@ func background(ctx context.Context) context.Context {
 
 // Recheck is one queued recheck: the open pull requests of a repository,
 // or of every repository of an organization, are checked again. A
-// project's change is queued as its repositories, one each.
+// project's rename is queued as its repositories, one each.
 type Recheck struct {
 	Kind Kind // Org or Repo
 	// Key is the level's key (an organization's host and owner ID, a

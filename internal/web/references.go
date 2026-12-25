@@ -241,7 +241,7 @@ func refStoreLevel(k levels.Kind) (string, bool) {
 	switch k {
 	case levels.Org:
 		return store.RefLevelOrganization, true
-	case levels.Project:
+	case levels.Group:
 		return store.RefLevelProject, true
 	}
 	return "", false
@@ -251,7 +251,7 @@ func refStoreLevel(k levels.Kind) (string, bool) {
 // in answers, as its rules say it: {level, id, name}.
 func refFrom(r levels.Ref) agentrules.From {
 	var f agentrules.From
-	if r.Kind == levels.Project {
+	if r.Kind == levels.Group {
 		f = agentrules.Project(r.Name, nil).From
 	} else {
 		f = agentrules.Organization(r.Name, nil).From
@@ -370,11 +370,27 @@ func (s *Server) repoVisibilityOf(ctx context.Context, repo string, withOwner bo
 // repository (never read, or read through a connection) isn't sent (fail
 // closed); owner is repo's owner's ID, read once per answer (owner).
 func (s *Server) serverRefFor(st store.StoredReference, owner func() (int64, bool)) bool {
+	if s.GitHub != nil && serverPublicSkill(st, s.GitHub.Host()) {
+		return true
+	}
 	if !s.serverRefOfOrg(st, st.Target.Host, st.Target.OwnerID) {
 		return false
 	}
 	id, ok := owner()
 	return ok && id > 0 && st.Target.OwnerID == strconv.FormatInt(id, 10)
+}
+
+// serverPublicSkill says whether the server-level reference st is a skill
+// from a public repository of any organization, as the design allows
+// ("any public repository at any level", docs/design/projects, "Where
+// skills may come from"): its first read found the repository public and
+// saved it as foreign, on this server's code host. Every later read needs
+// it public still and holds each new version for Accept, so one that turned
+// private is stopped (Served is empty) and never reaches here. Anything
+// else, a skill with no saved repository included, isn't one (fail closed).
+func serverPublicSkill(st store.StoredReference, host string) bool {
+	return st.Reference.IsSkill() && st.Target.Known() && st.Target.Public && st.Target.Foreign &&
+		host != "" && st.Target.Host == host
 }
 
 // serverRefOfOrg says whether the server-level reference st reads a
@@ -454,7 +470,7 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			if !ok || st.Served() == "" {
 				continue
 			}
-			public := referencePublic(r)
+			public := referencePublic(r) || (level == store.RefLevelServer && s.GitHub != nil && serverPublicSkill(st, s.GitHub.Host()))
 			// A server-level reference that isn't public reaches only the
 			// repositories of the organization it reads from, by the
 			// owner ID its first read saved (serverRefFor). Below, it is

@@ -122,7 +122,7 @@ func (db *DB) HostConnectionOfRepo(ctx context.Context, host, repoID string) (c 
 // its path before the first was read again, two rows can have it: then neither
 // is given, as which one is meant can't be told.
 func (db *DB) ConnectedRepo(ctx context.Context, host, path string) (hostsource.Found, bool, error) {
-	rows, err := db.pool.Query(ctx, `SELECT r.repo_id, c.group_id FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+	rows, err := db.pool.Query(ctx, `SELECT r.repo_id, c.group_id, c.owner_id FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
 		WHERE r.host = $1 AND lower(r.repo_path) = lower($2) LIMIT 2`, host, path)
 	if err != nil {
 		return hostsource.Found{}, false, err

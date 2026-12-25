@@ -206,8 +206,6 @@ func reportLevel(from, repo string, plan []store.BudgetLevel, refs map[store.Bud
 			if strings.EqualFold(fromOwner, owner) {
 				return ref, true
 			}
-		case store.BudgetProject:
-			best, found = ref, true
 		case store.BudgetServer:
 			if !found {
 				best, found = ref, true

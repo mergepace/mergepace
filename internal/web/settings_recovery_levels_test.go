@@ -60,14 +60,14 @@ func TestRecoverySettingsFromLevels(t *testing.T) {
 		levels.RecoveryChecks:  {Value: 20},
 	}
 	want := inForce{"fix", "model", "c-1", 45, 3, 20}
-	for _, at := range []string{"organization", "project", "repository"} {
+	for _, at := range []string{"organization", "workspace", "repository"} {
 		lvl := func(ref levels.Ref) *levels.Level { return &levels.Level{Ref: ref, Settings: below} }
 		var c levels.Chain
 		switch at {
 		case "organization":
 			c = levels.Chain{Org: lvl(levelsOrg), Repo: &levels.Level{Ref: levelsRepo}}
-		case "project":
-			c = levels.Chain{Project: lvl(levelsProject), Repo: &levels.Level{Ref: levelsRepo}}
+		case "workspace":
+			c = levels.Chain{Repo: workspaceOn(levelsRepo, below)}
 		default:
 			c = levels.Chain{Repo: lvl(levelsRepo)}
 		}

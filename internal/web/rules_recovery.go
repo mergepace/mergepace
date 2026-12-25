@@ -376,8 +376,9 @@ func learnPostedRanges(r *http.Request, base config.TrialRanges) (out config.Tri
 }
 
 // learnRangeSteppers are the question's boxes, one pair for each number
-// that may be tried, filled in with want and bounded by its limits and by
-// a range a level above locks (locked).
+// that may be tried, filled in with want. A number whose range a level
+// above locks gets no boxes (they would refuse every change): it shows as
+// text instead (learnLockedRanges).
 func learnRangeSteppers(want, locked config.TrialRanges) []stepper {
 	var out []stepper
 	for _, n := range config.TrialNumbers {
@@ -385,11 +386,25 @@ func learnRangeSteppers(want, locked config.TrialRanges) []stepper {
 		if !ok {
 			continue
 		}
-		l, _ := locked.Range(n)
-		lo, hi := learnRangeBounds(n, l)
+		if l, _ := locked.Range(n); l.Set() {
+			continue
+		}
+		lo, hi := learnRangeBounds(n, config.TrialRange{})
 		out = append(out,
 			intStepper(learnRangeField(n, "fewest"), learnRangeNames[n]+": fewest", w.Fewest, lo, hi),
 			intStepper(learnRangeField(n, "most"), learnRangeNames[n]+": most", w.Most, lo, hi))
+	}
+	return out
+}
+
+// learnLockedRanges are the lines of the numbers whose range a level above
+// locks: the range in force, as words, with nothing to change.
+func learnLockedRanges(locked config.TrialRanges) []string {
+	var out []string
+	for _, n := range config.TrialNumbers {
+		if l, _ := locked.Range(n); l.Set() {
+			out = append(out, fmt.Sprintf("%s: %d to %d, set by a level above.", learnRangeNames[n], l.Fewest, l.Most))
+		}
 	}
 	return out
 }
@@ -447,8 +462,6 @@ func learnTryLines(s learnSaver, c *levelCall, apply store.Change, ranges *check
 	switch c.ref.Kind {
 	case levels.Org:
 		cur = &after.Org
-	case levels.Project:
-		cur = &after.Project
 	default:
 		return nil, false
 	}
@@ -878,4 +891,35 @@ func saveErrorsQuestion(s *Server, w http.ResponseWriter, r *http.Request) {
 		saved.Version = c2.own.Version(setting)
 	}
 	errorsShow(s, w, r, repo, saved)
+}
+
+// undoCompanion is the change that takes back the ranges saved in the same
+// save as an "Apply suggestions" choice (version is that save's), so Undo
+// after "Try changes" doesn't leave them behind (#960). Nil for any other
+// setting, when the ranges weren't part of that save (their own version
+// differs), when they can't be put back, or when putting them back would
+// make anything looser: then they stay, and the question's own lines stay
+// the ones the person confirms (fail closed).
+func undoCompanion(ctx context.Context, s *Server, c *levelCall, setting levels.Setting, version int64) *checkedChange {
+	if setting != levels.SuggestionsApply || version == 0 || c.own.Version(levels.SuggestionsRanges) != version {
+		return nil
+	}
+	d, ok := levels.Lookup(levels.SuggestionsRanges)
+	if !ok {
+		return nil
+	}
+	change, p := s.planRestore(ctx, c, d, version)
+	if p != nil {
+		return nil
+	}
+	ck, p := s.checkLevelChange(ctx, c, d, change)
+	if p != nil || len(ck.allLooser()) > 0 {
+		return nil
+	}
+	cur, errCur := s.valueWith(c, d, c.own.Level.Settings[d.Setting].Value)
+	to, errTo := s.valueWith(c, d, change.Value)
+	if len(undoFailClosed(d, nil, cur, to, errCur != nil || errTo != nil)) > 0 {
+		return nil
+	}
+	return ck
 }

@@ -39,16 +39,10 @@ const (
 	limitLeft    = "use_leftover"
 )
 
-// The whole More limits form saves with one button (saveAllLimits): its
-// post carries save_all, every control by its own name, and has=<key> for
-// each small form it holds (a ticked-off box sends nothing, so the form
-// says it is there).
-const (
-	saveAllField  = "save_all"
-	limitHasField = "has"
-	// limitsFormID is the id of the one form (and of its Save bar).
-	limitsFormID = "limits-form"
-)
+// saveAllField marks the post of a page from before 25 December 2026, when
+// one Save sent the whole of More limits: nothing of it is saved, and the
+// page says so and shows what is in force.
+const saveAllField = "save_all"
 
 // limitField names the limit a press of a small form saves (the form posts
 // limit=<key>).
@@ -101,10 +95,9 @@ type limitForm struct {
 	// where it means nothing (a repository's own value reaches only it).
 	AllLabel string
 	All      bool
-	// Attach, when set, is the form the boxes belong to (the repository's
-	// More limits form, which saves them all with one Save): the boxes
-	// then sit in no form of their own and have no Save.
-	Attach string
+	// Auto: a box saves when it is left or ticked, with no Save button (the
+	// repository's More limits).
+	Auto bool
 }
 
 // limitFormText is a value of one of these limits in words. Nil is a level
@@ -185,30 +178,6 @@ func limitFormOf(set levels.Setting, v any, holdsAll string) *limitForm {
 		f.Check, _ = v.(bool)
 	}
 	return f
-}
-
-// formLimitDefault is the value a small form shows when no level sets it.
-func formLimitDefault(set levels.Setting) any {
-	switch set {
-	case levels.BiggestTask:
-		return settings.BiggestTask{}
-	case levels.PlanLimit:
-		return settings.PlanLimit{Percent: settings.DefaultPlanLimitPercent}
-	}
-	return false
-}
-
-// formLimitNormal is v with what shows when it is nothing set: the form's
-// default, and the plan limit's percent filled in.
-func formLimitNormal(set levels.Setting, v any) any {
-	if v == nil {
-		return formLimitDefault(set)
-	}
-	if p, ok := v.(settings.PlanLimit); ok && p.Percent == 0 {
-		p.Percent = settings.DefaultPlanLimitPercent
-		return p
-	}
-	return v
 }
 
 // formLimitHash is a number that changes whenever the value does (a form's
@@ -391,8 +360,7 @@ func (s *Server) levelsAbove(ctx context.Context, repo string) func(levels.Setti
 				defer cancel()
 				if r, err := s.levelsRepo(rctx, repo, s.readRepoID(rctx, repo)); err == nil {
 					if chain, err := db.ReadChain(rctx, r); err == nil {
-						c := chain.Chain()
-						c.Repo = nil
+						c := levels.Above(chain.Chain())
 						server, _ := s.serverLevel()
 						if e, err := levels.Resolve(c, server); err == nil {
 							eff = &e
@@ -512,8 +480,7 @@ func (f *limitFacts) addFormLimit(d limitDef, on bool, held func(levels.Setting)
 		// is in force.
 		row.Form = limitFormOf(set, value, "")
 		row.Form.ID, row.Form.Post = "limit-"+d.Key+"-form", "/r/"+f.repo+"/"+limitsPost
-		row.Form.Hidden = []uiField{{Name: limitHasField, Value: d.Key}}
-		row.Form.Attach = limitsFormID
+		row.Form.Hidden, row.Form.Auto = []uiField{{Name: limitField, Value: d.Key}}, true
 	}
 	f.rows = append(f.rows, row)
 }
@@ -534,10 +501,7 @@ func formLimitReadable(set levels.Setting, v any) bool {
 	return false
 }
 
-// limitStep is one limit's save, worked out and checked but not yet made:
-// Save on its own (saveLimits) makes one, the whole form's Save
-// (saveAllLimits) checks every changed one first and makes them together,
-// or none.
+// limitStep is one limit's save, worked out and checked but not yet made.
 type limitStep struct {
 	def limitDef
 	// res, when set, says why nothing is saved for this limit (already set
@@ -913,130 +877,4 @@ func limitFormDeref(p any) any {
 		return *x
 	}
 	return nil
-}
-
-// limitsAllFields are the boxes of the form that make the whole post (what
-// "Use it" sends back for the question).
-func limitsAllPosted(r *http.Request) []stepperField {
-	var extra []stepperField
-	for k, vs := range r.PostForm {
-		if k == "v" || k == "confirm" {
-			continue
-		}
-		for _, v := range vs {
-			extra = append(extra, stepperField{k, v})
-		}
-	}
-	slices.SortFunc(extra, func(a, b stepperField) int {
-		if c := strings.Compare(a.Name, b.Name); c != 0 {
-			return c
-		}
-		return strings.Compare(a.Value, b.Value)
-	})
-	return extra
-}
-
-// saveAllLimits is the form's one Save (POST …/agents/limits with save_all):
-// every control the person changed is checked first (a stale form, a lock,
-// a number out of range, a "Looser:" change asked about once for all), and
-// they are saved only when every one passes: otherwise nothing is.
-func (s *Server) saveAllLimits(w http.ResponseWriter, r *http.Request, repo string) {
-	ctx, cancel, f, ok := s.limitsReady(w, r, repo)
-	if !ok {
-		return
-	}
-	defer cancel()
-	if r.PostForm.Has(quietStartField) {
-		// Quiet hours have a form of their own: a page from before that still
-		// sends them here is shown the new one, not told they were saved.
-		s.limitsBack(w, r, repo, http.StatusConflict, limitsResult{Stale: true})
-		return
-	}
-	problem := func(code int, text string) { s.limitsBack(w, r, repo, code, limitsResult{Problem: text}) }
-	var steps []limitStep
-	// The numbers: a box whose number is the one in force isn't a change.
-	for _, d := range limitDefs {
-		raw := strings.TrimSpace(r.PostFormValue(d.Key))
-		if raw == "" {
-			continue
-		}
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < d.Min || n > d.Max {
-			problem(http.StatusUnprocessableEntity, fmt.Sprintf("Nothing was saved: %s must be a whole number from %d to %d. Type one in that range.", d.Name, d.Min, d.Max))
-			return
-		}
-		if n != f.vals[d.Key] {
-			steps = append(steps, s.prepareLimit(ctx, w, r, repo, d, n, f))
-		}
-	}
-	for _, key := range r.PostForm[limitHasField] {
-		d, ok := limitFormDefByKey(key)
-		if !ok {
-			continue
-		}
-		var blank bool
-		if d.Level == levels.BiggestTask {
-			blank = strings.TrimSpace(r.PostFormValue("amount")) == ""
-		}
-		v, text := limitFormValue(d.Level, r.PostFormValue)
-		switch {
-		case text != "" && blank && formLimitNormal(d.Level, f.forms[key]) == any(settings.BiggestTask{}):
-			// Nothing typed and none in force: nothing to change.
-			continue
-		case text != "":
-			problem(http.StatusUnprocessableEntity, text)
-			return
-		case sameJSON(formLimitNormal(d.Level, f.forms[key]), formLimitNormal(d.Level, v)):
-			continue
-		}
-		steps = append(steps, s.prepareLimit(ctx, w, r, repo, d, 0, f))
-	}
-	// Nothing is saved unless every change can be.
-	var lines []string
-	kept := steps[:0]
-	for _, st := range steps {
-		switch {
-		case st.res == nil:
-			kept = append(kept, st)
-			lines = append(lines, st.lines...)
-		case st.res.Stale || st.res.Problem != "":
-			s.limitsBack(w, r, repo, st.code, *st.res)
-			return
-		}
-	}
-	steps = kept
-	if len(steps) == 0 {
-		s.limitsBack(w, r, repo, http.StatusOK, limitsResult{Saved: true, Unchanged: true})
-		return
-	}
-	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		s.limitsBack(w, r, repo, http.StatusOK, limitsResult{Ask: &limitsAsk{Key: saveAllField, Name: "Limits", Lines: lines,
-			Keep: "Keep the limits as they are", Version: limitsVersion(f.vals), Extra: limitsAllPosted(r), Confirm: key}})
-		return
-	}
-	var done []string
-	var last limitsResult
-	for _, st := range steps {
-		res, code := st.commit()
-		if code != http.StatusOK {
-			if len(done) > 0 {
-				// An earlier one was saved before this one was refused (it
-				// changed in between): say so, so nobody trusts the page.
-				why := "changed while you were looking"
-				if res.Problem != "" {
-					why = "was refused: " + strings.TrimPrefix(res.Problem, "Nothing was saved: ")
-				}
-				res = limitsResult{Problem: "Saved: " + strings.Join(done, "; ") + ". " + st.def.Name + " was not saved, it " + why + " Reload the page to see what is in force."}
-			}
-			s.limitsBack(w, r, repo, code, res)
-			return
-		}
-		res = s.savedLimit(ctx, repo, st, res, f)
-		done = append(done, res.Name+" "+res.From+" → "+res.To)
-		last = res
-	}
-	if len(steps) > 1 {
-		last = s.savedLimit(ctx, repo, limitStep{}, limitsResult{Saved: true, Lines: done}, f)
-	}
-	s.limitsBack(w, r, repo, http.StatusOK, last)
 }

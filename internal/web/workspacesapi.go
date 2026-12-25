@@ -201,7 +201,7 @@ func (s *Server) orgOfSlug(w http.ResponseWriter, r *http.Request) (workspaces.W
 		return workspaces.Workspace{}, workspaces.Service{}, false
 	}
 	q := r.URL.Query()
-	for _, k := range []levels.Kind{levels.Org, levels.Project, levels.Repo} {
+	for _, k := range []levels.Kind{levels.Org, levels.Group, levels.Repo} {
 		if q.Has(string(k)) {
 			writeProblem(w, http.StatusBadRequest, orgsQueryText, nil)
 			return workspaces.Workspace{}, workspaces.Service{}, false

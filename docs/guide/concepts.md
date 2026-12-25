@@ -17,7 +17,9 @@ under it. When the page shows what Mergepace saved, it says how old it is
 ("Updated 3 minutes ago"). Beside it are the first three things that need
 you. The first is open, with its button and a **Why** where there is one;
 press **Show** to open another. The rest are folded under "N more need you",
-and suggestions that can wait fold under "N suggestions, no rush".
+what Mergepace is already dealing with folds under "Mergepace is on it" and
+isn't counted, and suggestions that can wait fold under "N suggestions, no
+rush".
 
 Below is the line to **main**: one row for each change on its way, with its
 title and who works on it. A mark on the row says where it is (**Building**,

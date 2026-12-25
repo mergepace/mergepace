@@ -10,9 +10,9 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
-// deletedForUndo makes project Mobile app with fabrikam/app and fabrikam/web, a
-// value and a lock, deletes it, and reads it back as the undo's preview
-// does.
+// deletedForUndo makes project Mobile app with fabrikam/app and
+// fabrikam/web and the history of a value it set before projects held no
+// settings, deletes it, and reads it back as the undo's preview does.
 func deletedForUndo(t *testing.T, db *DB) (Project, DeletedProject) {
 	t.Helper()
 	ctx := context.Background()
@@ -25,10 +25,7 @@ func deletedForUndo(t *testing.T, db *DB) (Project, DeletedProject) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
-	stricterAgentsBeforeTheMove(t, db, p.Ref())
+	historyBeforeTheMove(t, db, p.Ref(), levels.Label, "Task label.")
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}
@@ -51,8 +48,8 @@ func undoOf(d DeletedProject, who Who) ProjectUndo {
 	return u
 }
 
-// "Undo the delete" within 30 days brings back the project, its settings
-// and locks, and its repositories, with an audit entry and rechecks; it is
+// "Undo the delete" within 30 days brings back the project and its
+// repositories, with an audit entry and rechecks; it is
 // then no longer a deleted project.
 func TestUndoProjectDelete(t *testing.T) {
 	t.Parallel()
@@ -75,15 +72,12 @@ func TestUndoProjectDelete(t *testing.T) {
 		t.Fatalf("brought back = %+v", got)
 	}
 	c, err := db.ReadChain(ctx, appRepo)
-	if err != nil || c.Project == nil || c.Project.Level.Ref.ID != p.ID {
+	if err != nil || c.Project == nil || c.Project.ID != p.ID {
 		t.Fatalf("fabrikam/app's chain = %+v, %v; want in Mobile app", c, err)
 	}
-	// Its settings don't come back: projects hold none since they became
-	// groups (#326). What it set stays in its history.
-	if st := c.Project.Level.Settings; len(st) != 0 {
-		t.Fatalf("settings = %+v, want none", st)
-	}
-	if h, _ := db.History(ctx, p.Ref(), levels.Label); len(h) != 2 || strings.Contains(h[0].Summary, "Brought back") {
+	// No settings come back: projects hold none (#327). What it set
+	// before stays in its history.
+	if h, _ := db.History(ctx, p.Ref(), levels.Label); len(h) != 1 || h[0].Summary != "Task label." {
 		t.Fatalf("history = %+v", h)
 	}
 	if repos, _ := db.ProjectRepos(ctx, p.ID); len(repos) != 2 {
@@ -110,7 +104,7 @@ func TestUndoProjectDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	d2, err := db.DeletedProject(ctx, p.ID)
-	if err != nil || len(d2.Level.Level.Settings) != 0 {
+	if err != nil || len(d2.Repos) != 2 {
 		t.Fatalf("deleted again = %+v, %v", d2, err)
 	}
 	if _, err := db.UndoProjectDelete(ctx, undoOf(d2, alice)); err != nil {
@@ -143,10 +137,10 @@ func TestUndoProjectDeleteLeavesMovedRepo(t *testing.T) {
 	if _, err := db.UndoProjectDelete(ctx, u); err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := db.ReadChain(ctx, webRepo); c.Project == nil || c.Project.Level.Ref.ID != other.ID {
+	if c, _ := db.ReadChain(ctx, webRepo); c.Project == nil || c.Project.ID != other.ID {
 		t.Fatalf("fabrikam/web = %+v, want still in Client X", c.Project)
 	}
-	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.Level.Ref.ID != p.ID {
+	if c, _ := db.ReadChain(ctx, appRepo); c.Project == nil || c.Project.ID != p.ID {
 		t.Fatalf("fabrikam/app = %+v, want back in Mobile app", c.Project)
 	}
 	if a, _ := db.AuditFor(ctx, p.Ref(), 1); len(a) != 1 || !strings.Contains(a[0].Summary, "1 of its 2 repositories (the others are in another project now)") {
@@ -222,27 +216,5 @@ func TestUndoProjectDeleteRefused(t *testing.T) {
 	db.pool.QueryRow(ctx, `SELECT count(*) FROM level_settings WHERE level_kind = 'project' AND level_key = $1`, p.ID).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d settings rows came back", n)
-	}
-}
-
-// Bringing a project back with a usage budget of its own rebuilds its
-// buckets in the undo's transaction.
-func TestUndoProjectDeleteRebuildsBuckets(t *testing.T) {
-	t.Parallel()
-	db := testDB(t)
-	ctx := context.Background()
-	p, d := deletedForUndo(t, db)
-	now := time.Now().UTC()
-	if _, err := db.pool.Exec(ctx, `INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', $1, '', $2, 7)`,
-		p.ID, now.Truncate(10*time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	u := undoOf(d, alice)
-	u.Buckets = &UndoBuckets{Now: now, Counts: func(string) (*BudgetCount, error) { return &BudgetCount{}, nil }}
-	if _, err := db.UndoProjectDelete(ctx, u); err != nil {
-		t.Fatal(err)
-	}
-	if rep, _ := bucketSum(t, db, BudgetProject, p.ID); rep != 0 {
-		t.Errorf("buckets after the undo: %v, want rebuilt empty", rep)
 	}
 }

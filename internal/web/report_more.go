@@ -43,8 +43,8 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, repo string, ro
 }
 
 // revertsOf are the merged reverts in evs: a pull request opened as a revert
-// ("Reverts #41") counts when it merged, and Mergepace's own revert counts
-// when it was made. Only numbers are read, never text.
+// ("Reverts #41") counts when it merged, and Mergepace's own revert (by itself or
+// by "Undo this merge") counts when it was made. Only numbers are read, never text.
 func revertsOf(evs []events.Event) []stats.Revert {
 	mergedAt := map[int]time.Time{}
 	for _, e := range evs {
@@ -60,7 +60,9 @@ func revertsOf(evs []events.Event) []stats.Revert {
 			if at, ok := mergedAt[e.PR]; ok && err == nil && n > 0 {
 				out = append(out, stats.Revert{Undone: n, At: at})
 			}
-		case events.AutoReverted:
+		case events.AutoReverted, events.MergeUndone:
+			// Mergepace opened the revert as a pull request: it counts
+			// when it was made (#960).
 			if e.PR > 0 {
 				out = append(out, stats.Revert{Undone: e.PR, At: e.At})
 			}

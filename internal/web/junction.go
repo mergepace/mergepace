@@ -9,10 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/livepage"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/todayline"
+	"github.com/mergepace/mergepace/internal/web/livepublic"
+	"github.com/mergepace/mergepace/internal/web/snap"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -77,7 +81,7 @@ func mergesOf(evs []events.Event) (out []todayline.Merge) {
 func (d liveData) linePull(p overviewPull) todayline.Pull {
 	out := todayline.Pull{Number: p.Number, Title: p.Title, Href: whyPRPath(d.Repo, p.Number), Who: p.Opener, Phase: p.Phase, YouMerge: p.YouMerge,
 		// Ready, but its merge is held back (pullStateWords), or all merging waits.
-		Held:    d.Brake != nil || d.Paused || p.Phase == stats.PhaseReady && !p.YouMerge && p.State != "" && p.State != overviewLabel[stats.PhaseReady],
+		Held:    d.Brake != nil || d.Paused || p.Phase == stats.PhaseReady && !p.YouMerge && p.State != "" && p.State != overviewLabel[stats.PhaseReady] && !onlyWaitsForTrain(p.State),
 		InTrain: slices.ContainsFunc(d.Trains, func(t trainView) bool { return slices.Contains(t.PRs, p.Number) })}
 	if p.Phase == stateConflict {
 		out.Phase = todayline.PhaseConflict
@@ -211,9 +215,25 @@ func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.
 	n, last := todayline.MergedToday(list, now, zone)
 	m.Merged = n
 	for _, x := range last {
-		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Href: whyPRPath(d.Repo, x.PR), When: clockOrDay(x.At, day)})
+		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
 	}
 	return m
+}
+
+// onlyWaitsForTrain is whether state ("Waits for: <reason>", heldWords) says
+// the pull request only waits for the next merge train or for the one
+// before it: that is the line's "Next to merge", not "Held".
+func onlyWaitsForTrain(state string) bool {
+	return state == heldWords(trainFormingWhy) || strings.HasPrefix(state, heldWords("Next to merge after #"))
+}
+
+// mergedWhen is when a merge happened for the line: "35 minutes ago" for
+// the last day (kept current in the page), the date after that.
+func mergedWhen(t, now time.Time) string {
+	if now.Sub(t) >= 24*time.Hour {
+		return whenText(t)
+	}
+	return agoMark(t, now)
 }
 
 // clockOrDay is t's time ("15:04 UTC") since day began, else with its day;
@@ -268,4 +288,162 @@ func (s *Server) repoJunction(w http.ResponseWriter, r *http.Request) {
 	d := e.d
 	d.agoWords(s.Now())
 	s.render(w, "repo", "junction", s.lineView(r, &d))
+}
+
+// The live page (internal/web/livepublic; docs/design/visitors): the same
+// line for anyone, from its own saved row, for the repositories the server's
+// file lists.
+const (
+	// liveVisits is how many times one address may ask for a live page or
+	// its JSON within rateWindow.
+	liveVisits = 60
+	// liveQuietRead is how often a listed repository's cards are read again
+	// when no event does it: well inside livepage.BehindAfter.
+	liveQuietRead      = 30 * time.Minute
+	msgTooManyLiveAsks = "Too many visits from this address. Wait a minute, then try again."
+)
+
+// liveNextRead is when repo's cards are read next, given what their job says
+// (zero: not until an event). A live page says how old it is, and on a quiet
+// day nothing else would read its cards again.
+func liveNextRead(cfg config.Config, repo string, next, now time.Time) time.Time {
+	if _, listed := cfg.LivePageOf(repo); listed && next.IsZero() {
+		return now.Add(liveQuietRead)
+	}
+	return next
+}
+
+// livePage is s's live pages.
+func livePage(s *Server) *livepublic.Page {
+	return s.per.livePage.get(func() *livepublic.Page {
+		visits := newRateLimiter(liveVisits, rateWindow)
+		return livepublic.New(livepublic.Deps{
+			Listed: s.Config.LivePageOf,
+			Store: func() snap.Store {
+				if _, cardsOnly := s.live.Store.(liveCardsSnaps); cardsOnly {
+					return nil // it keeps one row per repository: Today's cards
+				}
+				return s.live.Store
+			},
+			Allow:  func(r *http.Request) (bool, time.Duration) { return visits.allow(s.clientAddr(r), s.Now()) },
+			Refuse: func(w http.ResponseWriter, wait time.Duration) { tooMany(w, wait, msgTooManyLiveAsks) },
+			Render: func(w http.ResponseWriter, code int, v livepublic.Screen) {
+				renderPlainAs(s, w, "livepublic", "livepublic", code, v)
+			},
+			Now: func() time.Time { return s.Now() },
+			Log: s.Log,
+		})
+	})
+}
+
+// publishLive gives repo's live page, when it has one, what its cards d say.
+// A read that missed something keeps the page as it was.
+func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d liveData) {
+	if _, listed := s.Config.LivePageOf(repo); !listed {
+		return
+	}
+	if d.Removed {
+		livePage(s).Hide(ctx, repo)
+		return
+	}
+	if d.Err != "" || d.Limited || d.PullsUnread {
+		return
+	}
+	now := s.Now()
+	f := livepublic.Facts{Facts: d.publicFacts(now, s.webBase())}
+	f.Updated = at
+	if len(d.Merges) > 0 {
+		f.Newest = d.Merges[0].PR
+	}
+	f.Public = func(ctx context.Context, fresh bool) bool {
+		if fresh {
+			s.forgetVisibility(repo)
+		}
+		private, known := s.repoPrivate(ctx, repo)
+		return known && !private
+	}
+	f.Week = func(ctx context.Context) (int, error) {
+		return mergesCounted(ctx, s, repo, now.Add(-7*24*time.Hour), now)
+	}
+	f.Events = func(ctx context.Context) ([]events.Event, error) {
+		if s.Why == nil || f.Newest == 0 {
+			return nil, nil
+		}
+		return s.Why.WhyEventsForPR(ctx, repo, f.Newest, now)
+	}
+	livePage(s).Publish(ctx, repo, at, f)
+}
+
+// mergesCounted counts repo's merges from since to now, from the saved events
+// and the ones in memory, never the git host.
+func mergesCounted(ctx context.Context, s *Server, repo string, since, now time.Time) (int, error) {
+	var evs []events.Event
+	if x, _ := s.statsStore().(MainEventReader); x != nil {
+		saved, err := x.MainEvents(ctx, repo, since, now)
+		if err != nil {
+			return 0, err
+		}
+		evs = saved
+	}
+	if s.Events != nil {
+		evs = append(slices.Clone(evs), s.Events.Recent(repo, events.KeepPerRepo)...)
+	}
+	n := 0
+	for _, m := range todayline.Newest(mergesOf(evs), now) {
+		if !m.At.Before(since) {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// publicFacts is the cards as the live page may use them. A task that isn't
+// an issue of the repository itself (Mergepace's own list, another tracker)
+// isn't public there, so it has no title and no name.
+func (d liveData) publicFacts(now time.Time, webBase string) livepage.Facts {
+	const aTask = "A task"
+	d.Working = slices.Clone(d.Working)
+	for i := range d.Working {
+		if w := &d.Working[i]; !isIssueRef(w.Task) {
+			w.Title = aTask
+		}
+	}
+	d.Status.Taken = slices.Clone(d.Status.Taken)
+	for i := range d.Status.Taken {
+		if t := &d.Status.Taken[i]; !isIssueRef(t.Task) {
+			t.Title = aTask
+		}
+	}
+	d.Status.Running = slices.Clone(d.Status.Running)
+	for i := range d.Status.Running {
+		if a := &d.Status.Running[i]; !isIssueRef(a.Task) {
+			a.Task = ""
+		}
+	}
+	c := d.changes(now)
+	f := livepage.Facts{TestsPass: !d.Status.MainRed}
+	for _, r := range c.Rows {
+		f.Changes = append(f.Changes, livepage.Change{Title: r.Title, Place: ui.Places[r.Place], Words: r.Words})
+	}
+	f.Changes = append(f.Changes, make([]livepage.Change, c.More)...) // counted, never shown
+	if red := d.Over.MainRed; red != nil {
+		f.TestsFailSince = red.Since
+	}
+	for _, m := range d.Merges {
+		f.Merges = append(f.Merges, livepage.Merge{Title: cmp.Or(m.Title, "Pull request #"+strconv.Itoa(m.PR)), URL: pullURL(webBase, d.Repo, m.PR), At: m.At})
+	}
+	if len(f.Merges) > 0 {
+		f.FollowedTitle = f.Merges[0].Title
+	}
+	for _, g := range todayline.Groups(d.Waits, "") {
+		f.Waiting = append(f.Waiting, livepage.Wait{For: g.Text, Count: g.N})
+	}
+	return f
+}
+
+// isIssueRef reports whether task is an issue of the repository ("#12").
+func isIssueRef(task string) bool {
+	n, ok := strings.CutPrefix(task, "#")
+	v, err := strconv.Atoi(n)
+	return ok && err == nil && v > 0
 }

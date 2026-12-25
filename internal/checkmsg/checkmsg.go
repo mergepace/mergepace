@@ -111,6 +111,9 @@ type Input struct {
 	FailedJob, FailedURL string
 	// DidNotFinish: a test job was cancelled, timed out or lost its runner; nothing failed.
 	DidNotFinish bool
+	// SetupStep: the setup step the failing tests stopped in before any
+	// test ran ("" when that isn't so).
+	SetupStep string
 	// Brake: the title saved with a hold, "" when nothing holds it; Hold:
 	// that hold's words on the check.
 	Brake string
@@ -223,6 +226,14 @@ var DidNotFinish = message.Message{State: message.Blocked, What: "tests didn't f
 	Why:  "A test job was cancelled, timed out or lost its runner before it finished. Nothing failed.",
 	Next: "Someone with write access runs the tests again once."}
 
+// setupFailedCheck is the check for tests that stopped in the setup step
+// step before any test ran: nothing in the code failed a test (#894).
+func setupFailedCheck(step string) message.Message {
+	return message.Message{State: message.Blocked, What: "tests didn't run",
+		Why:  "The setup step " + message.Quote(step, 80) + " failed before any test ran. Nothing in the code failed a test.",
+		Next: "Someone with write access runs the tests again once."}
+}
+
 // testsCheck is the check for a rule that waits for tests that haven't
 // passed.
 func testsCheck(in Input) Check {
@@ -244,6 +255,9 @@ func testsCheck(in Input) Check {
 	case TestsFailed:
 		if in.DidNotFinish {
 			return failed(DidNotFinish)
+		}
+		if in.SetupStep != "" {
+			return failed(setupFailedCheck(in.SetupStep))
 		}
 		// Still a failure (it mustn't read as green or waiting), but named
 		// for its cause, so it isn't taken for a second failure (#910).
@@ -505,7 +519,9 @@ func FreshFirst(other int, folders string) Hold {
 // pull request in folders (as "folder internal/web"; anyFolder when it may
 // change any folder), or what changed on it can't be read (unknown).
 func FreshBase(unknown bool, branch, folders string, anyFolder bool) Hold {
-	name, code := branch, "`"+branch+"`"
+	// The branch's name is outside text: quoted as code, as everywhere.
+	code := message.Quote(branch, 40)
+	name := strings.Trim(code, "`")
 	if branch == "" {
 		name, code = "base branch", "the base branch"
 	}
@@ -536,10 +552,10 @@ func Train(others int, branch string, now bool) Hold {
 			Next: "Nothing to do. Mergepace merges it once its group's tests pass."}
 	}
 	h := Hold{State: message.Waiting, What: "being tested together with " + wording.Count(others, "other", "others"),
-		Why:  fmt.Sprintf("Its tests run together with %s on `%s`.", wording.Count(others, "other pull request", "other pull requests"), branch),
+		Why:  fmt.Sprintf("Its tests run together with %s on %s.", wording.Count(others, "other pull request", "other pull requests"), message.Quote(branch, 40)),
 		Next: "Nothing to do. Mergepace merges them once those tests pass."}
 	if others < 1 {
-		h.What, h.Why = "being tested on its own", fmt.Sprintf("Its tests run on `%s` in a group of its own.", branch)
+		h.What, h.Why = "being tested on its own", fmt.Sprintf("Its tests run on %s in a group of its own.", message.Quote(branch, 40))
 	}
 	return h
 }

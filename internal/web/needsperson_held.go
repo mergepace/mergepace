@@ -54,6 +54,9 @@ type heldRow struct {
 	// shown as data, never followed), at most maxHeldTodo.
 	GivenBack bool
 	Todo      []string
+	// PR is the open pull request that already does it, whoever opened it
+	// (route.Queued.PR, #1084); 0 when none does.
+	PR int
 }
 
 // heldWhyGivenBack is what a task set aside for its claims given back
@@ -75,7 +78,7 @@ func heldRows(web, repo string, queue []route.Queued) []heldRow {
 func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []string) string) []heldRow {
 	var out []heldRow
 	for _, q := range queue {
-		row := heldRow{Ref: q.Ref, Title: q.Title, Link: q.URL}
+		row := heldRow{Ref: q.Ref, Title: q.Title, Link: q.URL, PR: q.PR}
 		if row.Link == "" && q.Number > 0 && strings.HasPrefix(q.Ref, "#") {
 			row.Link = issueURL(web, repo, q.Number)
 		}
@@ -124,6 +127,29 @@ func heldInWork(ctx context.Context, s *Server, repo string, tasks []route.Queue
 		}
 	}
 	return s.heldRowsFor(ctx, repo, left)
+}
+
+// heldInWorkFor is the row of rows (Today's d.Held) held for an allow
+// whose open pull request already does it, for task or, when task is
+// unknown, for pull request pr (#1084), so the pull request's page offers
+// the same Allow as Today. A row whose Paths line can't be read has no
+// Allow, so it isn't one.
+func heldInWorkFor(rows []heldRow, task string, pr int) (heldRow, bool) {
+	for _, h := range rows {
+		if h.PR == 0 || h.Fix || h.GivenBack {
+			continue
+		}
+		if (task != "" && h.Ref == task) || (task == "" && pr > 0 && h.PR == pr) {
+			return h, true
+		}
+	}
+	return heldRow{}, false
+}
+
+// heldInWorkLine is what the page of a task held for an allow says when its
+// pull request pr is open already: what is missing, and what Allow does.
+func heldInWorkLine(why string, pr int) string {
+	return "Its pull request #" + strconv.Itoa(pr) + " is open, but the task isn't allowed yet. " + why + " Once allowed, it can be claimed and the merge rules decide the pull request as usual."
 }
 
 // withGiveBackWhys adds to the Why of each row set aside for its claims
@@ -284,39 +310,26 @@ func (s *Server) personWith(w http.ResponseWriter, r *http.Request, repo string,
 }
 
 // needsPersonFacts are Facts.NeedsPerson and Facts.NeedsPersonFiles for
-// a pull request with facts f (its Task, Files and Partial read): while
-// ideas is decide (agents may write tasks themselves, the hand-out hold of
-// route/needsperson.go), an agent's pull request that changes files
-// steering agents, Mergepace or CI (route.NeedsPersonFiles) needs a
-// person unless a person allowed its task for the Paths line Mergepace
-// reads (route.Router.TaskAllowOf). A list of changed files that was cut
-// counts as changing such a file, and an allow that can't be read as none:
-// fail closed. A pull request that names no task Mergepace can find (no
-// task at all, or only "Part of #N", whose task is its branch) has no
-// allow to count, so it needs a person too (#4823): noTask says so, and
-// Today shows it with no Allow button.
+// a pull request with facts f (its Task, Files and Partial read), and
+// noTask when it names no task Mergepace can find, so Today shows it with
+// no Allow button (#4823). Only an agent's pull request can need a person;
+// route.Router.PullNeedsPerson decides it, where handing the task out
+// holds it: with ideas at decide any task, and at any level a task
+// Mergepace wrote for a planner (#964). With no router, ideas at decide
+// fails closed: no allow can be read.
 func (s *Server) needsPersonFacts(ctx context.Context, repo string, cfg config.Config, f mergerule.Facts) (needs bool, files []string, noTask bool) {
-	if cfg.IdeasLevel() != config.IdeasDecide || !f.ByAgent {
+	if !f.ByAgent {
 		return false, nil, false
-	}
-	files = route.NeedsPersonChanged(f.Files)
-	if len(files) == 0 && !f.Partial {
-		return false, nil, false
-	}
-	if f.Task == "" {
-		return true, files, true
 	}
 	if s.Router == nil {
-		return true, files, false
+		files = route.NeedsPersonChanged(f.Files)
+		if cfg.IdeasLevel() != config.IdeasDecide || (len(files) == 0 && !f.Partial) {
+			return false, nil, false
+		}
+		return true, files, f.Task == ""
 	}
-	a, err := s.Router.TaskAllowOf(ctx, repo, f.Task)
-	if err != nil {
-		// Whether the task exists can't be told either: Today keeps its
-		// Allow, which reads the task again when pressed.
-		s.Log.Warn("needs a person: the task's allow can't be read; it counts as none", "repo", repo, "task", f.Task, "err", err)
-		return true, files, false
-	}
-	return !a.Allowed, files, !a.Found
+	h := s.Router.PullNeedsPerson(ctx, repo, cfg, f.Task, f.Files, f.Partial)
+	return h.Needs, h.Files, h.NoTask
 }
 
 // heldForPerson says whether q waits for a person to allow it (or to correct its

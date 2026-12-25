@@ -2,12 +2,20 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/notify"
+	opcase "github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/operator"
@@ -153,6 +161,12 @@ type OperatorStore interface {
 	OperatorRepoOrder(ctx context.Context, owner string) ([]string, error)
 	OperatorOpenCount(ctx context.Context, person int64) (int, error)
 	OperatorRuns(ctx context.Context, person int64) ([]string, error)
+	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
+	ReportTurns(ctx context.Context, cases []int64) (map[int64]opcase.Turn, error)
+	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
+	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
+	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
+	ForgetEventOnce(ctx context.Context, repo, key string) error
 }
 
 var _ operator.Store = OperatorStore(nil)
@@ -186,6 +200,7 @@ func operatorOpen(ctx context.Context, db any, admin bool, person int64) int {
 
 // registerOperator adds the operator's routes.
 func registerOperator(s *Server, mux *http.ServeMux) {
+	tasks := operatorTasks(s, os.Getenv)
 	operator.Register(mux, operator.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
@@ -214,10 +229,96 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 		},
 		SignedInAt:  func(r *http.Request) time.Time { return operatorSignedIn(s, r) },
 		SignInAgain: operatorSignInAgain,
-		IsHX:        isHX,
-		Render:      func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:        s.ui,
+		Answered: func(ctx context.Context, person, caseID, msg int64) error {
+			return reportAnswered(ctx, s, person, caseID, msg)
+		},
+		Tasks: func() *operator.Tasks {
+			if _, ok := s.StatusIssues.(operatorIssues); !ok || tasks == nil {
+				return nil
+			}
+			return tasks
+		},
+		IsHX:   isHX,
+		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:   s.ui,
 	})
+}
+
+// operatorIssues opens an issue: the status issue writer does, once the
+// GitHub App is set up.
+type operatorIssues interface {
+	OpenIssue(ctx context.Context, owner, name, title, body string, labels []string) (int, error)
+}
+
+// ProblemsRepo is operator.ProblemsRepoEnv as getenv has it: repo is ""
+// when it isn't set (set false) or isn't a repository as owner/name (set
+// true).
+func ProblemsRepo(getenv func(string) string) (repo string, set bool) {
+	repo = strings.TrimSpace(getenv(operator.ProblemsRepoEnv))
+	if repo == "" {
+		return "", false
+	}
+	if owner, name, ok := strings.Cut(repo, "/"); !ok || !github.ValidRepo(owner, name) {
+		return "", true
+	}
+	return repo, true
+}
+
+// operatorTasks is where Make it a Mergepace task opens its issues: the
+// repository of operator.ProblemsRepoEnv, read from getenv, with the
+// labels of the server's own error issues; nil when it isn't set or isn't
+// a repository. It reads the server's issue writer, task texts and
+// repository reads when it is used, since they are set after the routes.
+func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
+	repo, _ := ProblemsRepo(getenv)
+	if repo == "" {
+		return nil
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	return &operator.Tasks{
+		Repo: repo,
+		Open: func(ctx context.Context, title, body string) (int, error) {
+			w, ok := s.StatusIssues.(operatorIssues)
+			if !ok {
+				return 0, errors.New("operator: no GitHub App to open issues with")
+			}
+			return w.OpenIssue(ctx, owner, name, title, body, opcase.TaskLabels(s.Config.Tasks.Label))
+		},
+		Approve: func(ctx context.Context, n int, body, by string) error {
+			if s.Router == nil || s.Router.TaskTexts == nil {
+				return nil
+			}
+			return s.Router.TaskTexts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), by, s.Now(), time.Time{})
+		},
+		Public: func(ctx context.Context) (bool, error) {
+			if s.RepoPublic == nil {
+				return true, nil // can't be read: it counts as public
+			}
+			return s.RepoPublic(ctx, repo)
+		},
+		URL: func(n int) string { return issueURL(s.webBase(), repo, n) },
+		Go:  func(name string, f func()) { s.goBackground(name, f) },
+	}
+}
+
+// reportAnswered tells the sender of the report on case caseID, in the
+// app, that Mergepace's team answered it (message msg): once per message,
+// however many server copies tell it. Nothing without notifications. The
+// answer's email (#864) goes behind it, so a slow or failed one never
+// holds up or loses the answer.
+func reportAnswered(ctx context.Context, s *Server, person, caseID, msg int64) error {
+	if s.Notify == nil || person <= 0 {
+		return nil
+	}
+	base := ""
+	if s.Auth != nil {
+		base = s.Auth.PublicURL()
+	}
+	d := notify.ReportAnswerDraft(caseID, msg, base)
+	_, err := notify.DeliverToOperators(ctx, s.Notify, d, []int64{person}, 1, s.Now())
+	bg := context.WithoutCancel(ctx)
+	s.goBackground("report answer email", func() { emailReportAnswer(bg, s, person, caseID, msg, d.Link) })
+	return err
 }
 
 // operatorMode is repo's recovery mode from its saved settings, read fresh

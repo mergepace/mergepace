@@ -330,7 +330,7 @@ func reservationKeys(ctx context.Context, tx pgx.Tx, repo string, budgets []Rese
 		switch b.Level.Kind {
 		case BudgetOrg:
 			k.org = key
-		case BudgetProject, BudgetShared:
+		case BudgetShared:
 			// A workspace budget's ID is the project's it was moved
 			// from: reservations made in either count in it.
 			k.project = strings.ToLower(key)
@@ -501,16 +501,6 @@ func budgetSums(ctx context.Context, tx pgx.Tx, repo string, lv []BudgetLevel, b
 					OR ($3 <> '' AND repo_key = $3)
 					OR (repo_key <> '' AND repo_key IN (` + orgRepoKeysSQL(2) + `))
 					OR (org_key = '' AND lower(split_part(repo, '/', 1)) = lower(split_part($1, '/', 1))))`
-				args = append(args, l.Key, rk)
-			case BudgetProject:
-				// The project's repositories now, by the repository's key
-				// (a repository that moved takes its reservations along);
-				// where that isn't known, by the project the reservation
-				// was made in, or by name. The work's own always counts.
-				where = `start_id <> '' AND (lower(repo) = lower($1) OR ($3 <> '' AND repo_key = $3)
-					OR repo_key IN (SELECT host || ':' || repo_id FROM project_repos WHERE project_id::text = lower($2))
-					OR (repo_key = '' AND ((project_key <> '' AND project_key = lower($2)) OR lower(repo) IN
-						(SELECT lower(repo_name) FROM project_repos WHERE project_id::text = lower($2) AND repo_name <> ''))))`
 				args = append(args, l.Key, rk)
 			case BudgetShared:
 				// A workspace budget: the repositories it holds, by the

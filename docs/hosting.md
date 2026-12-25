@@ -585,6 +585,21 @@ Alert emails (main failing for over an hour, nothing merged for two hours, stuck
 
 On the hosted server (`MERGEPACE_HOSTED=1`), these three are required. While one is off, `/readyz` answers 503 with the reason, so a deploy that lost one never takes traffic. Fix the setting and deploy again.
 
+### A live page anyone can open
+
+A public repository can have a page that shows its work without signing in: `/live/<owner>/<name>`. There is none until you list a repository in the server's own `.mergepace.yml`, then restart:
+
+```yaml
+live_page:
+  repositories: [acme/app]
+```
+
+- **What it shows:** the changes on their way to main (title, place and state), whether tests pass on main, how many changes merged in the last 7 days, the newest three merges, how many tasks wait and for what, and the steps of the last merged change. The same facts are at `/live/<owner>/<name>.json`, which any website can read.
+- **What it never shows:** account and agent names, settings, usage, costs and keys. A task that isn't an issue in that repository shows as "A task".
+- **Only public repositories.** Mergepace checks with the code host each time it reads the repository again. One that is private, removed, or couldn't be confirmed public for a day answers "not found", the same as one that isn't listed.
+- **It costs little.** A visit reads one saved answer, remade at most every 15 seconds, and never calls the code host. One address can ask 60 times a minute. The page needs the database.
+- Search engines are asked not to list it.
+
 ### Find errors in the log
 
 By default the server writes plain text. To let a log service tell an error from a normal line, set `MERGEPACE_LOG=json` and restart. Each line is then one JSON object with `severity` (`DEBUG`, `INFO`, `WARNING` or `ERROR`), `message`, `time` and `version`, plus the line's own fields. A crash that Mergepace caught in background work is an `ERROR` line with `stack_trace`, which many log services group by.
@@ -1401,6 +1416,21 @@ never treats an unknown as "nothing waits" or "all clear".
   never named there: it reads "Repository 2", numbered by when the
   workspace added it. Anyone else gets "not found". A case about a
   workspace links to that workspace's page (below).
+  A report someone sent with **Report a problem** says **Needs you** while
+  it waits for an answer and **Waiting for them** once you answered; the
+  ones that need you come first. Its case shows their words as plain text
+  (a link or a picture in them never works), the page they sent it from
+  and the names they agreed to send, and the messages. Write an answer
+  and press **Send answer**: they get one notification in the app that
+  opens their report, and see the answer as from "Mergepace's team",
+  never with your login. When they chose emails under **Email me** and
+  confirmed an address, the answer also goes there once, as plain text
+  with a link to their report (needs email set up, see [Email](email.md));
+  if that email doesn't go, the case says so and the answer is still in
+  the app. The log gets a line without the answer's words.
+  Only someone signed in on the page can send: no access key, the API or
+  an agent can. Pressing twice sends once, and if they wrote again while
+  you were writing, nothing is sent and your answer stays in the box.
 - **One workspace (`/admin/workspace/{name}`).** The name is the owner's,
   in lower case. Open it from the list of workspaces or from one of its
   cases. Its head says in one sentence that it is running, or what is stuck
@@ -1643,6 +1673,23 @@ never treats an unknown as "nothing waits" or "all clear".
   with "MERGEPACE_SUPPORT_URL must start with https:// or mailto:", a bare
   email address too: only `setup.sh` adds `mailto:` for you, so anywhere
   else write `MERGEPACE_SUPPORT_URL=mailto:help@example.com`.
+- **Reports as cases (`MERGEPACE_REPORTS=on`).** With it and a database,
+  **Report a problem** opens a short form at `/support` for anyone signed
+  in, wherever `MERGEPACE_SUPPORT_URL` points: what happened, and what they
+  expected. Sending it opens a case on your **Cases** list (`/admin`) and
+  tells you as other cases do; the person sees their reports below the
+  form, each saying whose turn it is, and `/support/{id}` shows one with
+  its answers. Mergepace adds the kind of page they were on (its route,
+  such as `/r/{owner}/{name}/pr/{n}`, never its address), the version and
+  the time. The names on that page (the repository, and the pull request
+  or task) go only when they tick the box that lists them, and only for a
+  repository they can open on GitHub when they send. Someone signed out
+  still sees the email address, or a **Sign in** button when there is
+  none. Without the setting, or without a database, everything stays as
+  above. **Before you turn it on for a server other people use, say on
+  its privacy page (`privacy_file`) what is kept** (their words, the page,
+  the names they chose to send, the answers, for 180 days after the case
+  closes) **and who reads it** (whoever runs the server).
 - **Webhooks and how fresh the lists are.** Mergepace reads a repository's
   open pull requests at most once a minute and reuses that list for the
   pages, agents and the part that decides whom to start. A GitHub webhook

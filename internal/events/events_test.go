@@ -380,3 +380,20 @@ func TestPendingMarksLetAPrefixBeWritten(t *testing.T) {
 		t.Error("no log: nothing pending")
 	}
 }
+
+// A revert opened on the code host (pr_reverts) is kept longer, so the
+// Report and a trial still count the merge as undone after busy days or a
+// restart, which read only the kept-longer kinds (#960).
+func TestPRRevertsKeptLonger(t *testing.T) {
+	t.Parallel()
+	var l Log
+	at := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	l.Add(Event{At: at, Repo: "acme/app", Kind: PRReverts, PR: 52, Detail: "41"})
+	for i := range 3 * KeepPerRepo {
+		l.Add(Event{At: at.Add(time.Minute), Repo: "acme/app", Kind: CIPassed, PR: i})
+	}
+	got := l.KeptLonger("acme/app")
+	if len(got) != 1 || got[0].Kind != PRReverts || got[0].Detail != "41" {
+		t.Fatalf("KeptLonger: %+v", got)
+	}
+}

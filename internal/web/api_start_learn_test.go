@@ -160,7 +160,7 @@ func TestTrialTasksOf(t *testing.T) {
 		{Task: "#2", Round: 1, Taken: at.Add(time.Minute), Ended: at.Add(2 * time.Hour), Seconds: &merged, ReviewRounds: 2, Reverted: true},
 		{Task: "#3", Round: 1, Taken: at.Add(time.Minute)},
 	}
-	got := trialTasksOf(starts, runs, rounds)
+	got := trialTasksOf(starts, runs, rounds, map[int]bool{7: true})
 	if len(got) != 2 {
 		t.Fatalf("tasks %+v", got)
 	}
@@ -169,7 +169,7 @@ func TestTrialTasksOf(t *testing.T) {
 		!a.GivenBack || a.ChangesAsked || !a.TokensKnown || a.Tokens != 900 {
 		t.Fatalf("s-a's task %+v", a)
 	}
-	if b.Task != "#2" || b.Side != learn.SideOld || b.GivenBack || !b.ChangesAsked || !b.Undone || b.TokensKnown {
+	if b.Task != "#2" || b.Side != learn.SideOld || b.GivenBack || !b.ChangesAsked || !b.Undone || b.TokensKnown || !b.BrokeMain || a.BrokeMain {
 		t.Fatalf("s-b's task %+v", b)
 	}
 }

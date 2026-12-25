@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/safe"
 	"html/template"
 	"math"
 	"net/http"
@@ -505,7 +506,7 @@ func (s *Server) retryRead(repo string, days int) {
 	}
 	j := &job{ID: newID(), Repo: repo, Days: days, Started: s.Now(), Progress: "Starting", rid: rid}
 	if s.addJobLocked(j) {
-		go s.run(j)
+		safe.Go("replay run", func() { s.run(j) })
 	}
 }
 

@@ -111,11 +111,17 @@ func TestRulesFactsWithoutAppKeepTenMinutes(t *testing.T) {
 	page("/r/acme/app/rules")
 	app.WaitRulesReads()
 	settleBackground(t, app)
+	if *reads != 1 {
+		t.Fatalf("cold view read #42 %d times, want 1", *reads)
+	}
 	now.Add(rulesFactsFresh + time.Minute)
 	page("/r/acme/app/rules")
 	app.WaitRulesReads()
 	settleBackground(t, app)
-	if *reads != 2 {
-		t.Errorf("#42 read %d times, want 2", *reads)
+	// Past the limit the visit starts the page's own read and the snapshot's
+	// refresh at once: when they overlap both read #42 (3), when one ends
+	// first the other finds its facts (2). Kept too long would be 1.
+	if *reads < 2 || *reads > 3 {
+		t.Errorf("#42 read %d times, want 2 (or 3 when the page's read and the snapshot's refresh overlap)", *reads)
 	}
 }

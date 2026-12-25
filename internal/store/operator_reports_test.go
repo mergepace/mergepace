@@ -180,10 +180,12 @@ func TestReportDayLimits(t *testing.T) {
 	if refused != 4 {
 		t.Fatalf("refused %d messages, want 4", refused)
 	}
-	if _, err := copies[0].AddReportMessage(ctx, NewReportMessage{Case: id, FromTeam: true, By: "op", Text: "on it", At: opNow}); err != nil {
+	r, _, _ := copies[0].ReportFor(ctx, 1, id)
+	newest := r.Messages[len(r.Messages)-1].ID
+	if _, err := copies[0].AddReportMessage(ctx, NewReportMessage{Case: id, FromTeam: true, By: "op", Text: "on it", At: opNow, After: newest}); err != nil {
 		t.Errorf("the team's answer: %v", err)
 	}
-	r, _, _ := copies[0].ReportFor(ctx, 1, id)
+	r, _, _ = copies[0].ReportFor(ctx, 1, id)
 	if len(r.Messages) != operator.MessagesADay+1 {
 		t.Errorf("%d messages saved", len(r.Messages))
 	}
@@ -199,7 +201,7 @@ func TestReportSolveAndReopen(t *testing.T) {
 	if _, err := db.AddReportMessage(ctx, NewReportMessage{Case: id, FromTeam: true, By: "op", Text: "Which page?", At: opNow.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
-	if r, _, _ := db.ReportFor(ctx, 1, id); r.Turn != operator.TheirsTurn || len(r.Messages) != 1 || r.Messages[0].By != "op" || !r.Messages[0].FromTeam {
+	if r, _, _ := db.ReportFor(ctx, 1, id); r.Turn != operator.TheirsTurn || len(r.Messages) != 1 || r.Messages[0].By != "" || !r.Messages[0].FromTeam {
 		t.Errorf("after the team's answer: %+v", r)
 	}
 	if ok, err := db.SolveReport(ctx, 1, id, opNow.Add(2*time.Minute)); err != nil || !ok {
@@ -341,5 +343,76 @@ func TestReportTextNeverLogged(t *testing.T) {
 	defer mu.Unlock()
 	if strings.Contains(buf.String(), "private-words") {
 		t.Errorf("the log has a report's text:\n%s", buf.String())
+	}
+}
+
+// A team answer goes in only after the newest message its writer read:
+// pressing Send twice, through two server copies at once, sends once, and
+// an answer written before the sender's newer message is refused (#862).
+func TestReportTeamAnswerSendsOnce(t *testing.T) {
+	t.Parallel()
+	url := testdb.Fresh(t, SchemaKey(), buildTemplate)
+	first := openTest(t, url)
+	copies := []*DB{first, openTest(t, url)}
+	ctx := context.Background()
+	id := saveReport(t, first, reportBy(1, "octo", "acme"), opNow)
+	var wg sync.WaitGroup
+	errs := make([]error, 6)
+	for i := range errs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			_, errs[i] = copies[i%2].AddReportMessage(ctx, NewReportMessage{Case: id, FromTeam: true, By: "op", Text: "Which page?", At: opNow})
+		}(i)
+	}
+	wg.Wait()
+	sent := 0
+	for _, err := range errs {
+		switch {
+		case err == nil:
+			sent++
+		case !errors.Is(err, ErrReportMoved):
+			t.Errorf("answer: %v", err)
+		}
+	}
+	r, _, _ := first.ReportOfCase(ctx, id)
+	if sent != 1 || len(r.Messages) != 1 {
+		t.Fatalf("sent %d, saved %d, want 1", sent, len(r.Messages))
+	}
+	seen := r.Messages[0].ID
+	if _, err := first.AddReportMessage(ctx, NewReportMessage{Case: id, Person: 1, Text: "The Today page", At: opNow.Add(time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.AddReportMessage(ctx, NewReportMessage{Case: id, FromTeam: true, By: "op", Text: "Thanks", At: opNow.Add(2 * time.Minute), After: seen}); !errors.Is(err, ErrReportMoved) {
+		t.Errorf("an answer to an older message: %v, want ErrReportMoved", err)
+	}
+	r, _, _ = first.ReportOfCase(ctx, id)
+	if _, err := first.AddReportMessage(ctx, NewReportMessage{Case: id, FromTeam: true, By: "op", Text: "Thanks", At: opNow.Add(2 * time.Minute), After: r.Messages[1].ID}); err != nil {
+		t.Errorf("an answer to the newest message: %v", err)
+	}
+}
+
+// Whose turn each report is, for the Cases list in one read; the person's
+// own read never names who in the team answered (#862).
+func TestReportTurnsAndTheTeamUnnamed(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	waiting := saveReport(t, db, reportBy(1, "octo", "acme"), opNow)
+	ours := saveReport(t, db, reportBy(1, "octo", "acme"), opNow)
+	if _, err := db.AddReportMessage(ctx, NewReportMessage{Case: waiting, FromTeam: true, By: "op-login", Text: "Which page?", At: opNow}); err != nil {
+		t.Fatal(err)
+	}
+	turns, err := db.ReportTurns(ctx, []int64{waiting, ours, 999999})
+	if err != nil || len(turns) != 2 || turns[waiting] != operator.TheirsTurn || turns[ours] != operator.OursTurn {
+		t.Errorf("turns %v %v", turns, err)
+	}
+	if none, err := db.ReportTurns(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("no cases: %v %v", none, err)
+	}
+	mine, _, _ := db.ReportFor(ctx, 1, waiting)
+	team, _, _ := db.ReportOfCase(ctx, waiting)
+	if len(mine.Messages) != 1 || mine.Messages[0].By != "" || !mine.Messages[0].FromTeam || team.Messages[0].By != "op-login" {
+		t.Errorf("the person reads %+v, the team %+v", mine.Messages, team.Messages)
 	}
 }

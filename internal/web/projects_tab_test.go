@@ -95,10 +95,11 @@ func TestProjectsMoveShowsPreviewThenMoves(t *testing.T) {
 func TestProjectsMoveOutAndLooserLinesFirst(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
-	// The project asks for a reviewer agent; the organization asks for nobody.
-	fp.put(levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, levels.Reviewers, levels.Entry{Value: map[string]any{"mode": "agent"}})
+	// The repository asks for a reviewer agent; the organization asks for
+	// nobody. A project holds no settings (#327): moving out changes none.
+	fp.put(apiRepo, levels.Reviewers, levels.Entry{Value: map[string]any{"mode": "agent"}})
 	_, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", ""))
-	wantIn(t, "out", page, "Moving acme/app from project Mobile app to", "Nothing changes until you move it.")
+	wantIn(t, "out", page, "Moving acme/app from project Mobile app to", "Nothing gets looser.", "Nothing changes until you move it.")
 	if i, j := strings.Index(page, "Looser:"), strings.Index(page, "Nothing changes until"); strings.Contains(page, "Looser:") && i > j {
 		t.Errorf("a looser line comes after the end of the preview:\n%s", page)
 	}
@@ -258,7 +259,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("make preview: %d\n%s", code, page)
 	}
-	wantIn(t, "make preview", page, "Making project Website with 2 repositories changes:", "A new project sets nothing", "Nothing changes until you make it.", ">Make it<", "Cancel")
+	wantIn(t, "make preview", page, "Making project Website with 2 repositories changes:", "Nothing changes until you make it.", ">Make it<", "Cancel")
 	if len(fp.made) != 0 || len(fp.projects) != 2 {
 		t.Fatal("the preview made a project")
 	}

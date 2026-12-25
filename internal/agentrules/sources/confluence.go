@@ -57,6 +57,9 @@ type Confluence struct {
 
 func init() { Default.Register(&Confluence{}) }
 
+// Connected is true once a connection is set; the registered source has none.
+func (c *Confluence) Connected() bool { return c != nil && c.Connection != nil }
+
 // Name is "confluence".
 func (*Confluence) Name() string { return confluenceName }
 

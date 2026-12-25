@@ -481,7 +481,7 @@ func readSetupChoice(f map[string][]string) (setupChoice, string) {
 func (s *Server) cliSetupMake(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Couldn't read the form.", http.StatusBadRequest)
+		http.Error(w, msgFormUnread, http.StatusBadRequest)
 		return
 	}
 	if s.Tokens == nil {
@@ -657,7 +657,7 @@ func (s *Server) updateSetup(ctx context.Context, db SignInStore, id string, byR
 func (s *Server) cliSetupDecide(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Couldn't read the form.", http.StatusBadRequest)
+		http.Error(w, msgFormUnread, http.StatusBadRequest)
 		return
 	}
 	owner := s.setupOwner(nil, r, false)

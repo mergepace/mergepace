@@ -216,11 +216,11 @@ func TestOrgsMigration(t *testing.T) {
 	}
 	// The project's label is set by the workspace on its repository now
 	// (migration 0216, #326), next to the repository's own.
-	if e := c.Repo.Level.Settings[levels.Label].Workspace; e == nil || e.Value != "web" || e.CopiedFrom == nil || e.CopiedFrom.ID != c.Project.Level.Ref.ID {
+	if e := c.Repo.Level.Settings[levels.Label].Workspace; e == nil || e.Value != "web" || e.CopiedFrom == nil || e.CopiedFrom.ID != c.Project.ID {
 		t.Fatalf("project label on the repository = %+v", e)
 	}
-	if len(c.Project.Level.Settings) != 0 {
-		t.Fatalf("project still holds %+v", c.Project.Level.Settings)
+	if n := countRows(t, db, `SELECT count(*) FROM level_settings WHERE level_kind = 'project'`); n != 0 {
+		t.Fatalf("projects still hold %d values", n)
 	}
 	// Its own value stays; its version moves on once, with the copy.
 	if e := c.Repo.Level.Settings[levels.Label]; e.Value != "app" || c.Repo.Version(levels.Label) != 3 {

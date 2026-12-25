@@ -3,7 +3,6 @@ package web
 import (
 	"html/template"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -138,9 +137,6 @@ func (v *limitsView) SavedUI() *uiSaved {
 	if r == nil || !r.Saved || r.Unchanged {
 		return nil
 	}
-	if len(r.Lines) > 0 {
-		return &uiSaved{What: strings.Join(r.Lines, "; ")}
-	}
 	sv := &uiSaved{What: r.Name + " " + r.From + " → " + r.To}
 	if v.CanEdit {
 		fields := limitFields(r.Version, r.Undo, r.Key, r.FromN, "")
@@ -252,25 +248,8 @@ func (v *limitsView) forget(label string, r limitRow) *uiAction {
 	return &uiAction{Label: label, Post: v.limitsPostURL(), Target: usageTarget, Fields: fields}
 }
 
-// Editing: the fold has controls to change and a form to save them with.
-func (v *limitsView) Editing() bool {
-	return v.CanEdit && slices.ContainsFunc(v.Rows, func(r limitRow) bool { return r.Edit })
-}
-
-// PostURL is where the form posts.
+// PostURL is where the hours' form posts.
 func (v *limitsView) PostURL() string { return v.limitsPostURL() }
-
-// SaveBarUI is the one Save and Discard under the fold's controls, nil when
-// there is nothing to change.
-func (v *limitsView) SaveBarUI() *uiSaveBar {
-	if !v.Editing() {
-		return nil
-	}
-	return &uiSaveBar{ID: "limits-save-bar",
-		Save:    &uiAction{Label: "Save", Form: limitsFormID},
-		Discard: &uiAction{Label: "Discard", Href: "/r/" + v.Repo + "/agents#more-limits", Get: "/r/" + v.Repo + "/agents", Target: usageTarget},
-		Hint:    "Saves every limit here together. Discard puts them back as saved."}
-}
 
 // levelUsage is How much's usage part on an organization's or a project's
 // page: one line over the repositories below, and their budgets.

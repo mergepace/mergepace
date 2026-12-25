@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,13 +96,13 @@ func (d liveData) FirstNeed() *needLine {
 		// Its buttons post, so the banner goes to the item; the
 		// operator's reason stays in the item.
 		return &needLine{Text: "Mergepace's team suggests a fix", Action: "See it", Href: "#waiting"}
-	case d.Recovery != nil && !d.Recovery.NoCheck:
+	case d.Recovery != nil && !d.Recovery.NoCheck && !d.Recovery.onIt(d.Stuck):
 		// Its button may post, so the banner goes to the item. Fixed words:
 		// the helper's cause stays in the item, quoted and labelled.
 		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
 	case len(d.Stuck) > 0:
 		for _, it := range d.Stuck {
-			if it.Kind == stuck.MainRed {
+			if it.Kind == stuck.MainRed || it.OnIt {
 				continue
 			}
 			href := it.URL
@@ -210,7 +211,7 @@ var needKindTitles = map[string]string{
 	stuck.WaitingDone:        "Blocking work is done",
 	stuck.MainRed:            "Tests on main fail",
 	stuck.NoMerges:           "Nothing has merged lately",
-	stuck.Held:               "Held for you",
+	stuck.Held:               "Task held",
 	stuck.CINotStarted:       "CI doesn't start",
 	stuck.CIStopped:          "CI stopped",
 	stuck.FlakyTest:          "A test fails at random",
@@ -226,6 +227,28 @@ var needKindTitles = map[string]string{
 	stuck.AbandonedDraft:     "Draft pull request abandoned",
 	stuck.PullBlocksTasks:    "A pull request blocks tasks",
 	stuck.ChecksMissing:      "Checks are missing",
+}
+
+// squashSpace is s on one line: every run of white space becomes one space.
+func squashSpace(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// stuckPill is the pill's word: what kind of thing the item is about.
+func stuckPill(l stuckLine) string {
+	switch l.Kind {
+	case stuck.NeedsAnswer, stuck.QuestionSettled:
+		return "Question"
+	case stuck.MainRed, stuck.FlakyTest, stuck.FailingNotFixed, stuck.CIStopped, stuck.CINotStarted, stuck.ChecksMissing:
+		return "Test"
+	case stuck.Held, stuck.TaskDoneElsewhere, stuck.IssueDoneElsewhere, stuck.PathsUnread, stuck.WaitingDone, stuck.WaitingNotTask:
+		return "Task"
+	}
+	if l.SetAside != "" {
+		return "Task"
+	}
+	if strings.HasPrefix(strings.TrimSpace(l.Ref), "PR #") {
+		return "Pull request"
+	}
+	return "Stuck"
 }
 
 // needPost is a Needs-you button that posts to the repository's path and
@@ -272,8 +295,13 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		if q := askedWords(l); q != "" {
 			// What it asks, above the answers; the details needn't quote it.
 			line := template.HTML(template.HTMLEscapeString(q))
-			if r.LineHTML != "" {
+			if r.Title == squashSpace(q) {
+				line = "" // the title already is the whole question
+			}
+			if line != "" && r.LineHTML != "" {
 				line += "<br>" + r.LineHTML
+			} else if line == "" {
+				line = r.LineHTML
 			}
 			r.LineHTML, r.Details = line, r.Details[1:]
 		}
@@ -293,7 +321,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 
 func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	repo := repoPath(d.Repo)
-	r := uiRow{Href: l.URL, Pill: &uiPill{Text: "Stuck", Tone: toneWarn}, LineHTML: needSince(l.Since)}
+	r := uiRow{Href: l.URL, Pill: &uiPill{Text: stuckPill(l), Tone: toneWarn}, LineHTML: needSince(l.Since)}
 	switch {
 	case l.GivenBack:
 		r.Title = l.SetAside
@@ -319,12 +347,17 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		}
 		if strings.HasPrefix(l.Ref, "#") || strings.HasPrefix(l.Ref, "PR #") {
 			r.Title += " " + strings.TrimPrefix(l.Ref, "PR ")
+		} else if l.Kind == stuck.Held {
+			r.Title = "New work is held" // no task named: the repository's new work
 		} else if l.Kind == stuck.FlakyTest && len(l.Refs) > 0 {
 			r.Title = strconv.Itoa(len(l.Refs)) + " tests failed together"
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
 			r.Title = r.Title + ": " + cutRunes(ref, 80)
+		}
+		if q := cutRunes(squashSpace(askedWords(l)), 90); l.Kind == stuck.NeedsAnswer && q != "" {
+			r.Title = q // the question itself, as text
 		}
 		fix := l.Fix
 		if l.URL != "" || l.RulesPage() != "" || l.AgentsPage() != "" || l.Copy != "" {
@@ -431,6 +464,25 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	return r
 }
 
+// markOnIt is lines with OnIt set on those Mergepace is dealing with at now.
+// A task set aside always waits for a person. It is a copy: the cached lines
+// are shared.
+func markOnIt(lines []stuckLine, now time.Time) []stuckLine {
+	out := slices.Clone(lines)
+	for i, l := range out {
+		out[i].OnIt = l.SetAside == "" && l.ByItself(now)
+	}
+	return out
+}
+
+// onItRow is r marked as Mergepace's to deal with, when it is.
+func onItRow(r uiRow, onIt bool) uiRow {
+	if onIt {
+		r.OnIt, r.Pill = true, &uiPill{Text: "On it"}
+	}
+	return r
+}
+
 // NeedRows is Needs you as shared rows, in the order the list has always
 // had: agents to accept, what is stuck, pull requests for people, held
 // tasks, then the repository's own questions and setup. The first button is
@@ -465,7 +517,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if n := d.Recovery; n != nil {
 		if !n.NoCheck {
-			add(d.recoveryRow(*n))
+			add(onItRow(d.recoveryRow(*n), n.onIt(d.Stuck)))
 		}
 		for _, f := range n.Apart {
 			add(d.teamFixRow(f, n.TeamAdmin))
@@ -480,7 +532,11 @@ func (d liveData) NeedRows() []uiRow {
 		}
 	}
 	for i, l := range d.Stuck {
-		add(d.stuckRow(i, l))
+		r := onItRow(d.stuckRow(i, l), l.OnIt)
+		if l.OnIt && l.Kind == stuck.Held && !strings.Contains(l.Ref, "#") {
+			r.Title = "New work waits" // for something, not for a person
+		}
+		add(r)
 	}
 	for _, it := range d.FlakyClose {
 		add(d.flakyCloseRow(it))

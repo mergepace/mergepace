@@ -34,6 +34,10 @@ type repoFilesView struct {
 	// Unread says why the setting couldn't be read ("" when it was). The
 	// step then says it can't check, and lists nothing as missing.
 	Unread string
+	// Refused are lines of the repository's own .mergepace.yml that don't
+	// count there (config.RepoAppErrors), from its last read: never a new
+	// read for the page.
+	Refused []string
 }
 
 // repoFileLabelOf is a kind as people read it: its file name.
@@ -55,7 +59,7 @@ func levelWords(ref levels.Ref) string {
 	switch ref.Kind {
 	case levels.Org:
 		return "organization " + ref.Name
-	case levels.Project:
+	case levels.Group:
 		return "project " + ref.Name
 	case levels.Server:
 		return "this server"
@@ -65,10 +69,19 @@ func levelWords(ref levels.Ref) string {
 
 // repoFilesInForce is repo's repo_files setting in force and who sets each
 // required kind: the top-most level whose own value is the one in force.
-// Unread says why it couldn't be read.
-func (s *Server) repoFilesInForce(ctx context.Context, repo string) repoFilesView {
+// Unread says why it couldn't be read; Refused is what the repository's
+// own file says that doesn't count there.
+func (s *Server) repoFilesInForce(ctx context.Context, repo string) (v repoFilesView) {
+	// Refused comes from the read kept for the status issue
+	// (repoAlertsFor): nothing is read for the page, and nothing is said
+	// before the first read.
+	defer func() {
+		if a, ok := s.statusIssue.getAlerts(repo); ok && a.AppErrorsRefused != "" {
+			v.Refused = []string{a.AppErrorsRefused}
+		}
+	}()
 	server, _ := s.serverLevel()
-	v := repoFilesView{Levels: s.Settings.Base.RepoFilesInForce(), By: map[string]string{}}
+	v = repoFilesView{Levels: s.Settings.Base.RepoFilesInForce(), By: map[string]string{}}
 	chain := levels.Chain{}
 	if s.levelsOn(ctx) {
 		db := s.levelsStore()
@@ -100,7 +113,7 @@ func (s *Server) repoFilesInForce(ctx context.Context, repo string) repoFilesVie
 		}
 	}
 	// The server's own value is a level too, named last (it is the base).
-	own := []*levels.Level{chain.Org, chain.Project, chain.Repo, {Ref: levels.Ref{Kind: levels.Server}, Settings: map[levels.Setting]levels.Entry{
+	own := []*levels.Level{chain.Org, chain.Repo, {Ref: levels.Ref{Kind: levels.Server}, Settings: map[levels.Setting]levels.Entry{
 		levels.RepoFiles: {Value: s.Settings.Base.RepoFilesInForce()}}}}
 	for kind, lvl := range v.Levels {
 		if config.CleanRepoFile(lvl) != config.RepoFileRequired {
@@ -135,7 +148,7 @@ func (v *repoFilesView) text(row setupcheck.Row) (string, bool) {
 		return row.Detail, false
 	}
 	if v.Unread != "" {
-		return "Can't check: " + v.Unread + ".", false
+		return strings.Join(append(slices.Clone(v.Refused), "Can't check: "+v.Unread+"."), " "), false
 	}
 	var required, recommended, vendor, whys []string
 	for _, f := range row.Files.Kinds {
@@ -170,6 +183,7 @@ func (v *repoFilesView) text(row setupcheck.Row) (string, bool) {
 		}
 	}
 	var out []string
+	out = append(out, v.Refused...)
 	out = append(out, required...)
 	out = append(out, vendor...)
 	if n := len(recommended); n > 0 {

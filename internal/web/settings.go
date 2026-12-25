@@ -213,6 +213,8 @@ func (s *Server) showPlannerInForce(st *settings.Settings, own settings.Settings
 	st.Train, st.TrainSize = levels.TrainInForce(c)
 	on := c.FoldersFirstOn()
 	st.FoldersFirst = &on
+	only := c.SkillsOnly
+	st.SkillsOnly = &only
 	rerun := c.CI.RerunFailedOnMain
 	st.RerunFailedOnMain = &rerun
 	if l := strings.TrimSpace(st.PlanLabel); l != "" && config.BadQuestionLabel(l) {
@@ -266,6 +268,11 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 		if mf.PRs, mf.PRsUpdated = s.rulesSavedPRs(r.Context(), repo, s.policyWithFound(r.Context(), repo, mf.Policy)); mf.PRs == nil {
 			mf.PRsWaiting = true
 		}
+	} else if rulesPressAnswer(r, mf) {
+		// The answer to a save shows the list kept for these rules; a new
+		// one is read behind it (rulessnap.go).
+		mf.PRs, mf.PRsUpdated, mf.RefreshHref = rulesAfterPress(s, r, repo, s.policyWithFound(r.Context(), repo, mf.Policy))
+		mf.PRsWaiting = mf.PRs == nil
 	} else {
 		mf.PRs = s.rulesPRs(s.asPerson(r.Context(), r, repo), repo, s.policyWithFound(r.Context(), repo, mf.Policy), all, mf.Dirty)
 	}
@@ -414,7 +421,7 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 			next.Form, next.PostForm = nil, nil
 			next.URL = &url.URL{Path: loc.Path, RawQuery: loc.RawQuery}
 			next.RequestURI = next.URL.RequestURI()
-			w.s.rulesPage(w.ResponseWriter, next)
+			w.s.rulesPage(w.ResponseWriter, asSaveAnswer(next))
 			return
 		}
 	case code == http.StatusOK && w.Header().Get("Content-Type") == "",

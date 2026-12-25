@@ -391,6 +391,9 @@ type Config struct {
 	// AppErrors is what happens with errors from the team's own app
 	// (docs/design/errors/README.md, "Settings"; config_apperrors.go).
 	AppErrors AppErrors `yaml:"app_errors"`
+	// LivePage is the server file's live_page (docs/design/visitors, "The
+	// live page"; config_livepage.go).
+	LivePage LivePage `yaml:"live_page"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -728,6 +731,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := AppErrorsError(c.AppErrors); err != nil {
+		return err
+	}
+	if err := LivePageError(c.LivePage); err != nil {
 		return err
 	}
 	if err := PlannerTasksError(c.Tasks.PlannerTasks); err != nil {

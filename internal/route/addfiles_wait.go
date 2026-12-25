@@ -3,6 +3,7 @@ package route
 import (
 	"cmp"
 	"context"
+	"github.com/mergepace/mergepace/internal/taskform"
 	"maps"
 	"slices"
 	"strconv"
@@ -364,7 +365,7 @@ func (r *Router) reservedTexts(ctx context.Context, repo string, nums []int) map
 		if is, ok := byNumber[n]; ok {
 			var unread PathsUnread
 			c.found = true
-			c.paths, unread = ParsePathsChecked(is.Body)
+			c.paths, unread = issueFilePaths(is.Body)
 			c.unread = unread != ""
 			c.after = lowerRefs(ParseAfter(is.Body))
 		}
@@ -707,4 +708,17 @@ func waitsReason(prs []int) string {
 		them = "they merge or close"
 	}
 	return "This task now waits for " + who + ". Release the claim (release_claim) and stop: Mergepace hands the task out again once " + them + "."
+}
+
+// issueFilePaths reads an issue's files as the task form does: its "Paths:"
+// line, or, when it has none, the list under a "## Paths" heading
+// (taskform.Read), so a task written with headings counts when files are
+// added. A line that can't be read is still reported (fail closed).
+func issueFilePaths(body string) ([]string, PathsUnread) {
+	paths, unread := ParsePathsChecked(body)
+	if len(paths) > 0 || unread != "" {
+		return paths, unread
+	}
+	t := taskform.Read(body)
+	return t.PathNames(), PathsUnread(t.PathsUnread)
 }

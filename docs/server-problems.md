@@ -21,6 +21,17 @@ A background job that stops (the log line "background job keeps failing") makes 
 
 A case closes by itself when its error stayed away for 2 days on a newer version of the server. The job that closes them (`operator-error-cases`) runs again in an hour while an error case is open, and doesn't run while none is: a new case starts it.
 
+## Tasks from reports
+
+With `MERGEPACE_PROBLEMS_REPO` set and the GitHub App installed there, a report someone sent with **Report a problem** can become a Mergepace task in that repository too. On the report's case (`/admin/case/{id}`), press **Make it a Mergepace task**, write a title and what to do, and press **Open the issue**. Without the setting, the case has no such button.
+
+- The case says, before the button, whether the repository is public (anyone can read the issue) or private. Until Mergepace has read it, and whenever it can't, it says public. If the repository became public after the page said private, nothing is sent and the page says so.
+- Both boxes start empty: the person's words are never filled in. Mergepace sends nothing that has their login, their workspace's name, a name they sent from their page, the case's address, or 8 or more words in a row from their report or their messages. The page lists what to take out and keeps what you wrote.
+- The issue holds only your title and text, with the labels `bug` and the task label, so nothing on it leads back to the case or the person. Agents may take it while its text is what you wrote, if you can write to that repository; otherwise it waits for a person to add the task label.
+- The case then links to the issue. Pressing again, on any server copy, opens no second one.
+- The operator log gets a line "Made it a Mergepace task", with the issue's number.
+- Only someone signed in on the page can do it: no access key, the API or an agent can.
+
 ## What makes an issue
 
 | What happened | Issue |

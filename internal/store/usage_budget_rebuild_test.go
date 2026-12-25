@@ -83,10 +83,10 @@ func TestRebuildBucketsMatchesIncremental(t *testing.T) {
 		t.Fatal("the stray report didn't change the buckets")
 	}
 	// Another level's buckets are left alone.
-	if _, err := db.pool.Exec(ctx, `INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('project', 'p-9', '', $1, 7)`, at); err != nil {
+	if _, err := db.pool.Exec(ctx, `INSERT INTO usage_buckets (level_kind, level_key, tier, bucket, reported) VALUES ('shared', 'p-9', '', $1, 7)`, at); err != nil {
 		t.Fatal(err)
 	}
-	want["project p-9  "+at.Format(time.RFC3339)] = [2]float64{7, 0}
+	want["shared p-9  "+at.Format(time.RFC3339)] = [2]float64{7, 0}
 
 	counts := func(repo string) (*BudgetCount, error) {
 		if !strings.EqualFold(repo, "acme/app") {
@@ -116,17 +116,16 @@ func TestRebuildBucketsMatchesIncremental(t *testing.T) {
 		}
 	}
 
-	// A repository moved out of a project: the project's buckets rebuilt
-	// without it are empty, and an error reading how reports count stops
-	// the rebuild.
+	// A shared budget left with no repositories: its buckets rebuilt are
+	// empty, and an error reading how reports count stops the rebuild.
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		return RebuildBudgetBucketsTx(ctx, tx, []BucketScope{{Level: BudgetLevel{Kind: BudgetProject, Key: "p-9"}}}, counts, time.Hour, at.Add(5*time.Hour))
+		return RebuildBudgetBucketsTx(ctx, tx, []BucketScope{{Level: BudgetLevel{Kind: BudgetShared, Key: "p-9"}}}, counts, time.Hour, at.Add(5*time.Hour))
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rep, as := bucketSum(t, db, BudgetProject, "p-9"); rep != 0 || as != 0 {
-		t.Errorf("project without repositories: %v, %v", rep, as)
+	if rep, as := bucketSum(t, db, BudgetShared, "p-9"); rep != 0 || as != 0 {
+		t.Errorf("shared budget without repositories: %v, %v", rep, as)
 	}
 	err = pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
 		return RebuildBudgetBucketsTx(ctx, tx, []BucketScope{{Level: BudgetLevel{Kind: BudgetOrg, Key: "github.com:1"}, Repos: []string{"acme/app"}}},

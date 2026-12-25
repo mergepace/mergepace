@@ -626,7 +626,7 @@ func (s *Server) renderSet(w http.ResponseWriter, r *http.Request, repo string, 
 	if r.Header.Get("HX-Request") != "true" && code != http.StatusOK {
 		w.WriteHeader(code)
 	}
-	s.renderRules(w, r, repo, f, nil)
+	s.renderRules(w, asSaveAnswer(r), repo, f, nil)
 }
 
 // foundView is what "Set for you › Risky files" says about the entries

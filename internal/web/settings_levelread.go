@@ -327,7 +327,11 @@ func (p *pageChains) read(ctx context.Context, repo store.Repository, read func(
 // copyChain is c with levels of its own: a caller may name a level or set
 // a value in the chain it read.
 func copyChain(c store.StoredChain) store.StoredChain {
-	for _, l := range []**store.StoredLevel{&c.Org, &c.Project, &c.Repo} {
+	if c.Project != nil {
+		p := *c.Project
+		c.Project = &p
+	}
+	for _, l := range []**store.StoredLevel{&c.Org, &c.Repo} {
 		if *l != nil {
 			own := **l
 			own.Level.Settings = maps.Clone(own.Level.Settings)
@@ -611,9 +615,9 @@ func (s *Server) readLevels(ctx context.Context, repo string, rid repoIDRead) (*
 	}
 	// The workspace budgets it counts in add to its budgets (#805).
 	eff = store.AddShared(eff, chain.Shared)
-	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + storedLevelKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept) + store.SharedKey(chain.Shared), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
+	lr := levelsRead{eff: eff, key: serverKey + "|" + storedLevelKey(chain.Org) + "|" + projectKey(chain.Project) + "|" + storedLevelKey(chain.Repo) + keptKey(chain.Kept) + store.SharedKey(chain.Shared), given: chain.Kept != nil, slug: chain.Slug, workspace: chain.Workspace}
 	if chain.Project != nil {
-		lr.project = chain.Project.Level.Ref.Name
+		lr.project = chain.Project.Name
 	}
 	s.levels.cache.Put(key, lr, chain.SettingsVersion, gen)
 	return &lr, nil
@@ -644,7 +648,7 @@ func (s *Server) copyLater(ctx context.Context, db LevelsStore, repo string, rid
 	if err != nil || !own {
 		return false
 	}
-	lvl := levels.CopyLater(chain.Repo.Level.Ref, st, s.Settings.Base, func(x levels.Setting) bool { return chain.Repo.Version(x) == 0 })
+	lvl := levels.CopyLater(chain.Repo.Level.Ref, st, s.Settings.Base, func(x levels.Setting) bool { return !ownRow(chain.Repo, x) })
 	if len(lvl.Settings) == 0 {
 		return false
 	}
@@ -658,7 +662,9 @@ func (s *Server) copyLater(ctx context.Context, db LevelsStore, repo string, rid
 		if !ok {
 			continue
 		}
-		c := store.Change{Setting: x, Op: store.SetValue, Value: e.Value, Summary: levels.CopySummary}
+		// A row that carries only the workspace's value has a version: the
+		// copy is made over it.
+		c := store.Change{Setting: x, Op: store.SetValue, Value: e.Value, Version: chain.Repo.Version(x), Summary: levels.CopySummary}
 		if heldAllowed(chain, server, []store.Change{c}) != nil {
 			continue
 		}
@@ -783,6 +789,16 @@ func (s *Server) refreshOwner(repo string, rid repoIDRead) {
 func (s *Server) readOwner(ctx context.Context, repo string, rid repoIDRead) (store.Repository, error) {
 	k := strings.ToLower(repo)
 	now := s.Now()
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		r, err := ownerElsewhere(ctx, src, repo, rid)
+		if err != nil {
+			return store.Repository{}, err
+		}
+		s.levels.mu.Lock()
+		s.levels.ownerCache().Put(k, levelsOwner{repo: r, at: now})
+		s.levels.mu.Unlock()
+		return r, nil
+	}
 	if s.GitHub == nil {
 		return store.Repository{}, errors.New("no code host to read the repository from")
 	}
@@ -813,6 +829,26 @@ func (s *Server) readOwner(ctx context.Context, repo string, rid repoIDRead) (st
 	return r, nil
 }
 
+// ownerElsewhere is repo's IDs and owner when src reads it from another code
+// host: as its group's connection has them (hostsource.Repo).
+func ownerElsewhere(ctx context.Context, src route.Source, repo string, rid repoIDRead) (store.Repository, error) {
+	o, ok := src.(interface {
+		Owner(ctx context.Context) (host, owner, id string, err error)
+	})
+	if !ok {
+		return store.Repository{}, errors.New("its code host can't say whose the repository is")
+	}
+	host, owner, id, err := o.Owner(ctx)
+	if err != nil {
+		return store.Repository{}, err
+	}
+	if rid.byID && (id != rid.id || rid.host != "" && host != rid.host) {
+		return store.Repository{}, errors.New("the repository's ID changed while it was read")
+	}
+	login, _, _ := strings.Cut(repo, "/")
+	return store.Repository{Host: host, OwnerID: owner, RepoID: id, OwnerLogin: login, Name: repo}, nil
+}
+
 // storedLevelKey is one level's part of a chain of versions: its kind, key
 // and the version of each setting it has a row for. "-" for a missing
 // level.
@@ -823,6 +859,26 @@ func keptKey(k *store.KeptRow) string {
 		return ""
 	}
 	return "|kept:" + k.Name + "@" + strconv.FormatInt(k.Version, 10)
+}
+
+// ownRow reports whether the repository's level has a row of its own for
+// x: a version and its own value or lock. A row that only carries the value
+// the workspace set on it (Entry.Workspace) isn't the repository's own.
+func ownRow(l *store.StoredLevel, x levels.Setting) bool {
+	if l.Version(x) == 0 {
+		return false
+	}
+	e, ok := l.Level.Settings[x]
+	return !ok || e.Workspace == nil || e.IsSet() || (e.Lock != "" && e.Lock != levels.Open)
+}
+
+// projectKey is the part of a cache key for the project a repository is
+// in: it holds no settings, but its name is shown (levelsRead.project).
+func projectKey(p *store.Project) string {
+	if p == nil {
+		return "-"
+	}
+	return "project:" + p.ID + "=" + p.Name
 }
 
 func storedLevelKey(l *store.StoredLevel) string {
@@ -876,6 +932,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.FoldersFirst:        c.FoldersFirstOn(),
 		levels.RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		levels.Planner:             c.PlannerLevel(),
+		levels.PlannerTasks:        config.CleanPlannerTasks(c.Tasks.PlannerTasks),
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),
 		levels.QAURL:               c.QAAddress(), // empty: the deploy fact's address

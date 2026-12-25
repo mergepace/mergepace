@@ -759,9 +759,13 @@ when you open it.
 
 **Still stuck?** If your server shows **Report a problem** in the account menu (in the top
 bar when sign-in is off), use it: it tells whoever runs Mergepace which page you were on and which
-version runs, and nothing else. If it opens a page with an email address,
-press **Copy** and write to that address, or **Open in your email app**. If there's no such link, ask whoever runs
-the server.
+version runs, and nothing else. If it opens a short form, say what happened and what you
+expected, and press **Send**. The names on the page (the repository, the pull request) go
+only if you tick the box that lists them. The answer comes back on the same page, under
+**Your reports**, and Mergepace tells you in your notifications. Don't put passwords, keys
+or security problems in it: report those privately as the page says. If it opens a page
+with an email address, press **Copy** and write to that address, or **Open in your email
+app**. If there's no such link, ask whoever runs the server.
 
 Next: open the repository's **Report**, or read
 [Concepts](concepts.md) for what each state means.

@@ -43,7 +43,12 @@ func (r cancelRun) stoppable(branch, sha string) bool {
 	if r.ID <= 0 || r.HeadBranch != branch || !strings.EqualFold(r.HeadSHA, sha) {
 		return false
 	}
-	switch r.Status {
+	return active(r.Status)
+}
+
+// active says whether a workflow run's status is queued or running.
+func active(status string) bool {
+	switch status {
 	case "queued", "in_progress", "requested", "pending", "waiting":
 		return true
 	}
@@ -130,4 +135,58 @@ func (c *Client) cancelRun(ctx context.Context, owner, name string, id int64) (b
 		return false, ErrCancelNotAllowed
 	}
 	return false, fmt.Errorf("GitHub answered %d; run %d in %s/%s wasn't stopped and runs to its end.", code, id, owner, name)
+}
+
+// stopRun is a workflow run as StopRun reads it: what shows it is the
+// start event's own run.
+type stopRun struct {
+	ID     int64  `json:"id"`
+	Status string `json:"status"`
+	Event  string `json:"event"`
+	Path   string `json:"path"`
+}
+
+// startedFrom says whether run is a run GitHub started from the workflow
+// file file with workflow_dispatch, and is still queued or running: only
+// such a run is a start event's own run that StopRun may stop.
+func (r stopRun) startedFrom(id int64, file string) bool {
+	want := workflowFolder + file
+	if r.ID != id || r.Event != "workflow_dispatch" || (r.Path != want && !strings.HasPrefix(r.Path, want+"@")) {
+		return false
+	}
+	return active(r.Status)
+}
+
+// StopRun stops one run of the start event (launcher.Stopper, through
+// startevent.RunStopper): the workflow run runID that Dispatch started from
+// file in repo, when it is still queued or running. It reads the run first
+// and stops it only when it was started from exactly that file with
+// workflow_dispatch: any other run, or one that isn't found, is left alone.
+// stopped is true when GitHub accepted the stop; a run that finished
+// meanwhile is false with no error. Errors are in plain words, never with
+// GitHub's answer or a token; ErrCancelNotAllowed when GitHub refuses (the
+// App lacks Actions: read and write).
+func (d *Dispatcher) StopRun(ctx context.Context, repo, file, runID string) (stopped bool, err error) {
+	owner, name, err := splitRepo(repo)
+	if err != nil || !validWorkflowFile(file) {
+		return false, errors.New("The run to stop isn't named exactly; this is a bug in Mergepace.")
+	}
+	id, err := strconv.ParseInt(runID, 10, 64)
+	if err != nil || id <= 0 || strconv.FormatInt(id, 10) != runID {
+		return false, errors.New("GitHub gave no run ID for this start, so Mergepace can't stop it there; it stops at its next call to Mergepace.")
+	}
+	var run stopRun
+	if err := d.Client.get(ctx, repoPath(owner, name)+"/actions/runs/"+runID, &run); err != nil {
+		var ge *Error
+		if errors.As(err, &ge) && (ge.Status == http.StatusForbidden || ge.Status == http.StatusNotFound) &&
+			!strings.Contains(strings.ToLower(ge.Body), "rate limit") {
+			return false, ErrCancelNotAllowed
+		}
+		// GitHub's answer stays out: it is outside text.
+		return false, fmt.Errorf("Mergepace couldn't read run %d in %s, so it didn't stop it there; it stops at its next call to Mergepace.", id, repo)
+	}
+	if !run.startedFrom(id, file) {
+		return false, nil // finished, or not this launcher's run: left alone
+	}
+	return d.Client.cancelRun(ctx, owner, name, id)
 }

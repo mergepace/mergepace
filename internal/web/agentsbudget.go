@@ -45,7 +45,7 @@ const (
 	budgetHiddenText = "Usage is shown to people with write access."
 	budgetNoDBText   = "Usage budgets need a database. Whoever runs this server sets DATABASE_URL."
 	// budgetsHelp is where the server's budgets are changed: the settings
-	// API (an organization's and a project's are on their How much tab,
+	// API (an organization's is on its How much tab,
 	// budgetChangeHref).
 	budgetsHelp = "/docs/reference/agent-tools-and-api#settings"
 	// notSnapshotText goes next to a launcher whose runs report only at
@@ -178,7 +178,7 @@ func (s *Server) teamUsageShown(r *http.Request, repo string, canWrite bool) boo
 // repository's usage. It fails closed: a check that can't be made is no.
 //
 //   - the repository's own budget: whoever may see its usage;
-//   - an organization's or a project's: its admins (the owner's admins)
+//   - an organization's: its admins (the owner's admins)
 //     and people who can see every repository at that level (asked
 //     fresh); without sign-in, everyone past the web password, who sees
 //     every repository;
@@ -243,14 +243,14 @@ func (s *Server) budgetViewerFor(r *http.Request, repo string) budgetViewer {
 			return true
 		case levels.Server:
 			return s.serverAdmin(r)
-		case levels.Org, levels.Project, store.SharedKind:
+		case levels.Org, store.SharedKind:
 			return s.Auth == nil || ownerAdmin() || seesAll(ref)
 		}
 		return false
 	}
 	may := func(ref levels.Ref) bool {
 		t := levelTarget{Kind: ref.Kind, Repo: repo}
-		if ref.Kind == levels.Org || ref.Kind == levels.Project {
+		if ref.Kind == levels.Org {
 			got, found := owner()
 			if !found {
 				return false
@@ -274,9 +274,9 @@ type workspaceBudgetRepos interface {
 // count as every repository.
 const budgetOrgReposMax = 3000
 
-// budgetLevelRepos is every repository at ref's level (an organization's
-// or a project's) for the repository owner reads: a project's from the
-// store, an organization's from the app's installed repositories. known
+// budgetLevelRepos is every repository at ref's level (an organization's,
+// or a workspace budget's) for the repository owner reads: an
+// organization's from the app's installed repositories. known
 // is false when the list can't be read in budgetRead or may be cut short
 // (fail closed).
 func (s *Server) budgetLevelRepos(ctx context.Context, ref levels.Ref, owner func() (store.Repository, bool)) (repos []string, known bool) {
@@ -294,24 +294,6 @@ func (s *Server) budgetLevelRepos(ctx context.Context, ref levels.Ref, owner fun
 			return nil, false
 		}
 		return list, true
-	case levels.Project:
-		db := s.levelsStore()
-		if db == nil {
-			return nil, false
-		}
-		pdb, has := projectsStoreOf(db)
-		if !has {
-			return nil, false
-		}
-		list, err := pdb.ProjectRepos(ctx, ref.ID)
-		if err != nil {
-			s.Log.Warn("agents: couldn't read the project's repositories for the Budget block", "project", ref.ID, "err", err)
-			return nil, false
-		}
-		for _, sr := range list {
-			repos = append(repos, sr.Name)
-		}
-		return repos, true
 	case levels.Org:
 		got, found := owner()
 		if !found || got.OwnerLogin == "" || s.App == nil {
@@ -440,14 +422,12 @@ func (s *Server) budgetBlockFor(ctx context.Context, repo string, v budgetViewer
 
 // budgetChangeHref is where a budget set at level l is changed, for a
 // repository of the organization whose page is org (orgPageOf): the
-// usage budget on its organization's or project's How much tab
+// usage budget on its organization's How much tab
 // (levelhowmuch.go), else the settings API.
 func budgetChangeHref(org string, l levels.Ref) string {
 	switch {
 	case l.Kind == levels.Org:
 		return org + "/" + workspaceTabPath(orgTabHowMuch) + "#row-usage_budgets"
-	case l.Kind == levels.Project && projectIDShape(l.ID):
-		return org + "/p/" + l.ID + "/" + workspaceTabPath(orgTabHowMuch) + "#row-usage_budgets"
 	case l.Kind == store.SharedKind:
 		return org + "/" + workspaceTabPath(orgTabHowMuch) + "#" + sharedBudgetRowID(l.ID)
 	}
@@ -480,7 +460,7 @@ func tierPart(tier, sep string) string {
 }
 
 // budgetPlace names a level as the block does: "organization mergepace",
-// "project Mobile app", "shared budget Mobile app" (a workspace budget
+// "shared budget Mobile app" (a workspace budget
 // for some of its repositories), "this repository", "this server".
 func budgetPlace(r levels.Ref) string {
 	switch r.Kind {
@@ -490,8 +470,6 @@ func budgetPlace(r levels.Ref) string {
 		return "this server"
 	case levels.Org:
 		return "organization " + r.Name
-	case levels.Project:
-		return "project " + r.Name
 	}
 	return "this repository"
 }

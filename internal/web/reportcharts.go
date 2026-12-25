@@ -96,11 +96,43 @@ var timeStepLabels = map[string]string{
 // waits; waiting in line is the neutral one.
 var timeStepStates = map[string]string{"Writing": ui.StateDone, "Tests": ui.StateNow, "Review": ui.StateHold, "Waiting in line": ""}
 
+// endedFlowOf is the flow of only the agent pull requests that ended in
+// [from, to] (UTC dates), each with its whole time, and how many they are.
+// A pull request still open adds nothing: its wait so far isn't a change's
+// time yet. The flow isn't shown (no steps) with fewer than 5.
+func endedFlowOf(pulls []store.StatsPull, from, to time.Time) (stats.FlowStrip, int) {
+	end := to.AddDate(0, 0, 1)
+	sums := map[string]*stats.FlowPart{}
+	var order []string
+	ended := 0
+	for _, p := range pulls {
+		if p.Outcome == stats.OutcomeOpen || p.Ended.Before(from) || !p.Ended.Before(end) {
+			continue
+		}
+		ended++
+		for name, part := range p.Parts {
+			fp := sums[name]
+			if fp == nil {
+				fp = &stats.FlowPart{Part: name}
+				sums[name] = fp
+				order = append(order, name)
+			}
+			fp.Seconds += part.Seconds
+			fp.Started += part.Starts
+		}
+	}
+	in := stats.FlowStripInput{EndedPulls: ended}
+	for _, name := range order {
+		in.Parts = append(in.Parts, *sums[name])
+	}
+	return stats.Flow(in), ended
+}
+
 // timeStackOf is "Where a change spends its time": the flow's time in each
-// step over the period, divided by the agent pull requests that ended in
-// it, so each part is an average change's. Minutes, or hours when an
-// average change takes three hours or more. nil when the flow isn't shown
-// (too few pull requests).
+// step, divided by the agent pull requests that ended in the period (the
+// flow counts only those, see endedFlowOf), so each part is an average
+// change's. Minutes, or hours when an average change takes three hours or
+// more. nil when the flow isn't shown (too few pull requests).
 func timeStackOf(f stats.FlowStrip, ended int) (*ui.Stack, string) {
 	if len(f.Steps) == 0 || ended <= 0 {
 		return nil, ""
@@ -264,6 +296,22 @@ type answerFacts struct {
 	HostMerged int
 }
 
+const (
+	// manyTimesPct is the change from last week, in percent, from which the
+	// answer gives last week's count instead: "up 2793%" says nothing.
+	manyTimesPct = 200
+	// mainRedMinShare is the part of the period main must have been broken
+	// for it to be the one thing to fix while a biggest wait is known.
+	mainRedMinShare = 0.05
+)
+
+// mainRedIsWorst says that main being broken is what to fix first: nothing
+// is known to wait, or main was broken for mainRedMinShare of the period.
+func (f answerFacts) mainRedIsWorst() bool {
+	period := time.Duration(f.Days) * 24 * time.Hour
+	return f.MainRed > 0 && (f.BigName == "" || f.MainRed.Seconds() >= mainRedMinShare*period.Seconds())
+}
+
 // reportAnswerOf is the Report's answer card: what merged (against last
 // week, for a week), then the one thing to fix.
 func reportAnswerOf(f answerFacts) *uiStatus {
@@ -282,6 +330,8 @@ func reportAnswerOf(f answerFacts) *uiStatus {
 		case changePct(f.ThisWeek, f.LastWeek) < stats.HeadlineChangePct:
 			// The limit Today and the digest use, so they agree.
 			a.Title += ", about the same as last week"
+		case f.ThisWeek > f.LastWeek && changePct(f.ThisWeek, f.LastWeek) >= manyTimesPct:
+			a.Title += ", up from " + strconv.Itoa(f.LastWeek) + " last week"
 		case f.ThisWeek > f.LastWeek:
 			a.Title += ", up " + strconv.Itoa(changePct(f.ThisWeek, f.LastWeek)) + "% on last week"
 		default:
@@ -290,14 +340,14 @@ func reportAnswerOf(f answerFacts) *uiStatus {
 		a.Title += "."
 	}
 	switch {
-	case f.MainRed > 0:
+	case f.mainRedIsWorst():
 		a.Text = "The one thing to fix: main was broken for " + stats.Duration(f.MainRed)
 		if f.Flaky > 0 {
 			a.Text += ", and " + plural(f.Flaky, "test fails", "tests fail") + " at random"
 		}
 		a.Text += "."
 	case f.BigName != "":
-		a.Text = "The biggest wait: " + f.BigName + ", " + f.BigShare + " of the time."
+		a.Text = "The biggest wait: " + f.BigName + ", " + f.BigShare + " of all waiting."
 	}
 	return a
 }

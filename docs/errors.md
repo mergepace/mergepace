@@ -89,6 +89,8 @@ What happens with errors from your app is the setting `app_errors.act`:
 
 Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. You set it with the question on Rules (above); the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice) gives the starting value.
 
+Only the server's own file names who is offered the choice. `app_errors.orgs` in a repository's own `.mergepace.yml` never counts: Setup says so in the **Repository files** row until it is removed from that file.
+
 **When an error becomes a task** (the same rules as [the server's own errors](server-problems.md)):
 
 - A crash, or an error your tool calls fatal: the first time it is seen.

@@ -78,7 +78,7 @@ hot_files: [src/routes.ts, package-lock.json]
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `skills_only` | on or off | `false` | Start the agent with only the skills Mergepace puts in place, where the agent tool can do that (Claude Code can). For an agent tool that can't, the start line says "This agent tool can't limit skills" and the run goes on. It only applies to runs Mergepace starts itself (`mergepace work` and the CI launcher); for routines and webhooks, skills are told, not put in place. Turning it off is looser, so Mergepace lists a "Looser:" line first. A repository can turn it on, not off, when a level above locks it `stricter`. |
+| `skills_only` | on or off | `false` | Start the agent with only the skills Mergepace puts in place, where the agent tool can do that (Claude Code can). For an agent tool that can't, the start line says "This agent tool can't limit skills" and the run goes on. It only applies to runs Mergepace starts itself (`mergepace work` and the CI launcher); for routines and webhooks, skills are told, not put in place. Turning it off is looser, so Mergepace lists a "Looser:" line first. A repository changes its own with **Only these skills** on its Rules page; it can turn it on, never off what the server's file or a level above turned on, and with a `stricter` lock it can only turn it on. |
 
 ```yaml
 skills_only: true
@@ -117,6 +117,17 @@ suggestions:
     review_parallel: {fewest: 2, most: 4}
     max_open_per_folder: {fewest: 1, most: 4}
   try_orgs: [fabrikam]
+```
+
+### live_page
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `live_page.repositories` | list | empty | Only in the server's file: the public repositories, as `owner/name`, with a page anyone can open at `/live/<owner>/<name>` without signing in. Empty, no repository has one. See [a live page anyone can open](../../hosting.md#a-live-page-anyone-can-open). |
+
+```yaml
+live_page:
+  repositories: [acme/app]
 ```
 
 ### generated
@@ -191,7 +202,7 @@ Tasks are open issues that someone marks for agents.
 | `tasks.plan_label` | text | `plan` | Add it to an issue and the planner turns the issue into tasks for builders (with `planner` set to `questions_and_plans` or `all`). Same rules as the question label, and different from it. |
 | `tasks.focus` | list | none | Up to 10 labels, in order. Tasks with the first label go first, then the second, and so on. Each is 1 to 50 characters, with no commas and no invisible characters. |
 | `tasks.create_label` | yes or no | `false` | Lets Mergepace create the task label when the repository doesn't have it. It writes to the repository, so it is off by default. |
-| `tasks.planner_tasks` | text | `planner` | Who writes the planner's tasks. `planner`: the planner opens its own task issues. `github`: Mergepace writes them as GitHub issues, while GitHub issues is a place tasks come from. Picking `github` on the Rules page asks "Looser:" first. A value Mergepace can't read counts as `planner`. A repository's own file can't set it: only the server's file and the Rules page do. See [Who writes the planner's tasks](../../tasks.md#who-writes-the-planners-tasks). |
+| `tasks.planner_tasks` | text | `planner` | Who writes the planner's tasks. `planner`: the planner opens its own task issues. `github`: Mergepace writes them as GitHub issues, while GitHub issues is a place tasks come from. Picking `github` on the Rules page asks "Looser:" first. A value Mergepace can't read counts as `planner`. A repository's own file can't set it: only the server's file and the Rules page do. The server's file can lock it with `lock:` (see `lock.<setting>.mode` below; `locked`, or `stricter`: lower levels may only move towards `planner`). See [Who writes the planner's tasks](../../tasks.md#who-writes-the-planners-tasks). |
 
 "Invisible characters" in a label are characters that draw nothing or hide what you see, such as zero-width spaces, line separators or direction marks. Emoji made of joined emoji, such as 👩‍💻, are fine in every label.
 
@@ -620,7 +631,7 @@ open. Read [the merge rules](../../merge-rules.md) for what stricter means.
 | `lock.merge.mode` | `open`, `locked` or `stricter` | `stricter` | Under `lock:`, the merge rules. `stricter` keeps the server's minimum: repositories' rules may only be stricter than it. `open` turns the minimum off. `locked` makes every repository use the server's own rules. |
 | `lock.merge.floor` | rules, `default`, `agent_checks` and `needs_no_tests` (not `queue`) | the minimum | Only with `stricter`: the server's minimum, the same rules as `merge.rules`. Leave it out to keep the default minimum: failing tests block every merge. Its `needs_no_tests` caps every repository's: a repository can use only those folders, or fewer. |
 | `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
-| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
+| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `tasks.planner_tasks`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `tasks.planner_tasks`, only move towards `planner`; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
 
 A setting name that Mergepace doesn't know is refused, and it lists the names
 it does know.

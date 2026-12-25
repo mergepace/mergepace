@@ -78,6 +78,42 @@ func TestMergepaceMergesOnceTheDescriptionNamesTheTask(t *testing.T) {
 	}
 }
 
+// A pull request that names its task, which nobody claimed yet (a person's
+// chat opened it before the task was allowed, #1084), is held saying what
+// is missing: the claim, maybe after an Allow on Today, not a named task.
+func TestMergepaceHoldSaysTheNamedTaskIsntClaimed(t *testing.T) {
+	t.Parallel()
+
+	app, h := unclaimedSite(t, true)
+	h.mu.Lock()
+	h.body = "Closes #1027"
+	h.mu.Unlock()
+	app.runCheck(context.Background(), "acme/app", 42, 0)
+	if got := merges(h); len(got) != 0 {
+		t.Fatalf("merged %v", got)
+	}
+	line := heldLine(t, app)
+	if strings.Contains(line, "names no task") || !strings.Contains(line, "it names #1027, but no agent claimed that task") || !strings.Contains(line, "Needs you") {
+		t.Fatalf("held line %q doesn't say the task isn't claimed", line)
+	}
+	if !isUnclaimedWhy(unclaimedNamedWhy([]string{"fix/x", "#1027"})) {
+		t.Fatal("isUnclaimedWhy doesn't tell the named wording")
+	}
+	for _, c := range []struct {
+		tasks []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"fix/x", "LIN-482"}, ""},
+		{[]string{"fix/x", "#4", "#4"}, "it names #4, but no agent claimed that task"},
+		{[]string{"#4", "#5"}, "it names #4, #5, but no agent claimed those tasks"},
+	} {
+		if got := unclaimedNamedWhy(c.tasks); (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("unclaimedNamedWhy(%q) = %q, want %q in it", c.tasks, got, c.want)
+		}
+	}
+}
+
 // A person's pull request with no claim in the repository gets no line, and
 // the code host isn't asked about its author.
 func TestMergepaceSaysNothingForAPersonsPullRequest(t *testing.T) {

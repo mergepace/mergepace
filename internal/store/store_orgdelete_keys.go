@@ -159,17 +159,6 @@ func orgGrantKeys(_ context.Context, _ pgx.Tx, d OrgDelete) ([]string, error) {
 	return []string{OrgKey(d.Host, d.OwnerID)}, nil
 }
 
-// orgAllProjects are the IDs of org's projects, deleted ones waiting for
-// their 30 days included.
-func orgAllProjects(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, error) {
-	live, err := orgProjects(ctx, tx, d)
-	if err != nil {
-		return nil, err
-	}
-	gone, err := orgDeletedProjects(ctx, tx, d)
-	return append(live, gone...), err
-}
-
 // orgProjects are org's projects (their repositories go with them).
 func orgProjects(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, error) {
 	return orgIDs(ctx, tx, `SELECT id::text FROM projects WHERE host = $1 AND owner_id = $2 AND `+notShared("projects", "$1", "$2"), d)

@@ -102,7 +102,7 @@
 {{/* stepper: one number as − value + (stepper.go), the one markup every number on Rules, Customize and Agents › How much uses. The box takes typing and arrow keys; its range is the hint beside it. With .Post each press saves at once, and so does a typed number as soon as it changes (leaving the box, or Enter: one form, and without script a first hidden button makes Enter save the typed number, not step it; app.js keeps an empty or out-of-range box from posting); otherwise − and + step the box in the page (app.js), marked aria-disabled at either end (never disabled: the form around them isn't), and that form saves. */}}
 {{define "stepper"}}<div class="stepper" role="group" aria-label="{{.Label}}">
 {{- if .Post}}{{$s := .}}
-<form method="post" action="{{.Post.URL}}" hx-post="{{.Post.URL}}" hx-trigger="submit, change" hx-sync="this:drop" class="inline">{{range .Post.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="sr-only" aria-label="Set: {{.Label}}"></button><button type="submit" class="secondary" name="{{.StepName}}" value="{{.Post.Down}}"{{if .AtMin}} disabled{{end}} aria-label="One less: {{.Label}}">−</button>{{template "stepper-box" $s}}<button type="submit" class="secondary" name="{{.StepName}}" value="{{.Post.Up}}"{{if .AtMax}} disabled{{end}} aria-label="One more: {{.Label}}">+</button></form>
+<form method="post" action="{{.Post.URL}}" hx-post="{{.Post.URL}}" hx-trigger="submit, change" hx-sync="{{or .Post.Sync "this"}}:drop" class="inline">{{range .Post.Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit" class="sr-only" aria-label="Set: {{.Label}}"></button><button type="submit" class="secondary" name="{{.StepName}}" value="{{.Post.Down}}"{{if .AtMin}} disabled{{end}} aria-label="One less: {{.Label}}">−</button>{{template "stepper-box" $s}}<button type="submit" class="secondary" name="{{.StepName}}" value="{{.Post.Up}}"{{if .AtMax}} disabled{{end}} aria-label="One more: {{.Label}}">+</button></form>
 {{- else}}
 <button type="button" class="secondary" data-step="-1"{{if .AtMin}} aria-disabled="true"{{end}} aria-label="One less: {{.Label}}">−</button>
 {{template "stepper-box" .}}{{with .Unit}} <span>{{.}}</span>{{end}}
@@ -130,10 +130,6 @@
 {{define "said-close"}}<button type="button" class="secondary" data-said-close>Close</button>{{end}}
 {{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
-{{define "savebar"}}{{with .}}<section class="card save-bar" id="{{.ID}}" aria-label="Save or discard changes">
-  <div class="actions">{{template "ui-action" .Save}}{{template "ui-action" .Discard}}<span class="hint" data-unsaved hidden>Not saved yet.</span></div>
-  {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
-</section>{{end}}{{end}}
 {{/* decisions-link leads to a Decisions page (its address) from Rules: the repository's (rules.html) and the organization's (levels.html). */}}
 {{define "decisions-link"}}<p id="decisions-link" class="customize-link"><a href="{{.}}">Decisions</a> <span class="hint">What people decided, for agents to read.</span></p>{{end}}
 {{define "empty"}}{{with .}}<div class="ui-empty"><p>{{.Text}}</p>{{with .Action}}<p>{{template "ui-action" .}}</p>{{end}}</div>{{end}}{{end}}

@@ -122,11 +122,16 @@ func (l *StoredLevel) Version(s levels.Setting) int64 {
 	return l.Versions[s]
 }
 
-// StoredChain is a repository's levels as stored: its organization, its
-// project (nil when it is in none) and itself, read in one snapshot, with
-// the settings version counter read before the rows.
+// StoredChain is a repository's levels as stored: its organization and
+// itself, read in one snapshot, with the settings version counter read
+// before the rows, and the project it is in (nil when it is in none).
 type StoredChain struct {
-	Org, Project, Repo *StoredLevel
+	Org, Repo *StoredLevel
+	// Project is the project the repository is in (or, for
+	// ReadProjectChain, the project read), nil when none. A project holds
+	// no settings (#327): it is only a group, so it is no level of the
+	// chain.
+	Project *Project
 	// Slug is the address of the workspace the Org
 	// level's code account is linked to (#5505), read with the chain: links
 	// to the organization's pages are built from it, never from the
@@ -166,11 +171,11 @@ func (c StoredChain) Chain() levels.Chain {
 		l := s.Level
 		return &l
 	}
-	return levels.Chain{Org: lv(c.Org), Project: lv(c.Project), Repo: lv(c.Repo)}
+	return levels.Chain{Org: lv(c.Org), Repo: lv(c.Repo)}
 }
 
-// ReadChain reads repo's organization, project and own settings, with
-// their versions, in one consistent snapshot.
+// ReadChain reads repo's organization and own settings, with their
+// versions, and the project it is in, in one consistent snapshot.
 func (db *DB) ReadChain(ctx context.Context, repo Repository) (StoredChain, error) {
 	if err := repo.check(); err != nil {
 		return StoredChain{}, err
@@ -199,24 +204,24 @@ func readChainTx(ctx context.Context, tx pgx.Tx, repo Repository) (StoredChain, 
 		return StoredChain{}, err
 	}
 	out.Repo = &StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: RepoKey(repo.Host, repo.RepoID), Name: repo.Name}}}
-	// One parent per level (docs/design/orgs, "Levels and values"): the
-	// project applies only when it is in the organization the
-	// repository's code account is linked to. A project of another
-	// organization (the repository was transferred, or its code account
-	// unlinked) doesn't apply, and a repository whose code account is
-	// linked to no organization has no project (nor organization values:
-	// orgSettingsKey finds no rows for it).
-	var pid, pname string
+	// The project counts only when it is in the workspace the repository's
+	// code account is linked to. A project of another workspace (the
+	// repository was transferred, or its code account unlinked) doesn't,
+	// and a repository whose code account is linked to no workspace has
+	// no project (nor organization values: orgSettingsKey finds no rows
+	// for it).
+	var p Project
 	err = tx.QueryRow(ctx, `SELECT p.id::text, p.name FROM project_repos r JOIN projects p ON p.id = r.project_id
 		JOIN workspace_sources l ON l.org_id = p.org_id AND l.host = $1 AND l.owner_id = $3
-		WHERE r.host = $1 AND r.repo_id = $2`, repo.Host, repo.RepoID, repo.OwnerID).Scan(&pid, &pname)
+		WHERE r.host = $1 AND r.repo_id = $2`, repo.Host, repo.RepoID, repo.OwnerID).Scan(&p.ID, &p.Name)
 	switch {
 	case err == nil:
-		out.Project = &StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Project, ID: pid, Name: pname}}}
+		p.Host, p.OwnerID = repo.Host, repo.OwnerID
+		out.Project = &p
 	case !errors.Is(err, pgx.ErrNoRows):
 		return StoredChain{}, err
 	}
-	for _, l := range []*StoredLevel{out.Org, out.Project, out.Repo} {
+	for _, l := range []*StoredLevel{out.Org, out.Repo} {
 		if l == nil {
 			continue
 		}
@@ -261,8 +266,8 @@ func (db *DB) ReadOrgChain(ctx context.Context, host, ownerID, ownerLogin string
 	return out, nil
 }
 
-// ReadProjectChain reads a project's own settings and its organization's,
-// with their versions, in one snapshot: a chain with Org and Project and no
+// ReadProjectChain reads a project and its organization's settings, with
+// their versions, in one snapshot: a chain with Org and Project and no
 // Repo, and the project. ErrProjectNotFound when there is no such project.
 // The organization's name is the one it was last seen with (orgs), else "".
 func (db *DB) ReadProjectChain(ctx context.Context, id string) (StoredChain, Project, error) {
@@ -286,13 +291,8 @@ func (db *DB) ReadProjectChain(ctx context.Context, id string) (StoredChain, Pro
 		if out.Org, err = orgLevel(ctx, tx, p.Host, p.OwnerID, "", &out); err != nil {
 			return err
 		}
-		out.Project = &StoredLevel{Level: levels.Level{Ref: p.Ref()}}
-		for _, l := range []*StoredLevel{out.Org, out.Project} {
-			if err := readLevel(ctx, tx, l); err != nil {
-				return err
-			}
-		}
-		return nil
+		out.Project = &p
+		return readLevel(ctx, tx, out.Org)
 	})
 	if err != nil {
 		return StoredChain{}, Project{}, err
@@ -449,7 +449,7 @@ func readLevel(ctx context.Context, tx pgx.Tx, l *StoredLevel) error {
 			return err
 		}
 		if e.Workspace != nil && copied != "" {
-			e.Workspace.CopiedFrom = &levels.Ref{Kind: levels.Project, ID: copied, Name: cmp.Or(copiedName, goneProjectName)}
+			e.Workspace.CopiedFrom = &levels.Ref{Kind: levels.Group, ID: copied, Name: cmp.Or(copiedName, goneProjectName)}
 		}
 		l.Versions[s] = version
 		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) || e.Workspace != nil {
@@ -642,9 +642,6 @@ func (db *DB) save(ctx context.Context, level levels.Ref, who Who, repo *Reposit
 		return 0, errors.New("Nothing to save.")
 	}
 	seen := map[levels.Setting]bool{}
-	if level.Kind == levels.Project {
-		return 0, ErrProjectNoSettings
-	}
 	for _, c := range changes {
 		if seen[c.Setting] {
 			return 0, fmt.Errorf("%s is changed twice in one save. Change it once.", c.Setting)
@@ -727,10 +724,10 @@ func (db *DB) LockSetting(ctx context.Context, level levels.Ref, who Who, s leve
 	return db.Save(ctx, level, who, []Change{{Setting: s, Op: SetLock, Lock: lock, Version: version, Summary: summary}})
 }
 
-// storedRef is level with its key as stored: a project's key is its ID as
-// PostgreSQL prints a uuid (lower case).
+// storedRef is level with its key as stored: a project's key (in its
+// history) is its ID as PostgreSQL prints a uuid (lower case).
 func storedRef(level levels.Ref) levels.Ref {
-	if level.Kind == levels.Project {
+	if level.Kind == levels.Group {
 		level.ID = strings.ToLower(level.ID)
 	}
 	return level
@@ -739,11 +736,13 @@ func storedRef(level levels.Ref) levels.Ref {
 // checkLevel refuses a level that isn't stored here.
 func checkLevel(level levels.Ref) error {
 	switch level.Kind {
-	case levels.Org, levels.Project, levels.Repo:
+	case levels.Org, levels.Repo:
+	case levels.Group:
+		return ErrProjectNoSettings
 	case levels.Server:
 		return errors.New("The server's settings are in its file (.mergepace.yml); whoever runs the server changes them there.")
 	default:
-		return fmt.Errorf("Unknown level kind %q: use org, project or repo.", level.Kind)
+		return fmt.Errorf("Unknown level kind %q: use org or repo.", level.Kind)
 	}
 	if level.ID == "" {
 		return errors.New("A level needs its key. Read it again from the code host.")
@@ -754,9 +753,6 @@ func checkLevel(level levels.Ref) error {
 // applyChange makes one change inside tx, to level's rows kept under key
 // (orgSettingsKey). It reports whether anything changed.
 func applyChange(ctx context.Context, tx pgx.Tx, level levels.Ref, key string, who Who, owner rowOwner, c Change) (bool, error) {
-	if level.Kind == levels.Project {
-		return false, ErrProjectNoSettings
-	}
 	d, ok := levels.Lookup(c.Setting)
 	if !ok {
 		// Only known settings are stored: none of them holds a secret.
@@ -874,8 +870,7 @@ func applyChange(ctx context.Context, tx pgx.Tx, level levels.Ref, key string, w
 	return true, addAudit(ctx, tx, who, level, string(c.Setting), summary)
 }
 
-// capitalLevel is "Organization fabrikam", "Project Mobile app" or
-// "Repository fabrikam/app".
+// capitalLevel is "Organization fabrikam" or "Repository fabrikam/app".
 // ErrLockNeedsValue is what errors.Is matches for a change refused
 // because a lock needs a value at its level (the projects design,
 // "Locks"): a lock without one, or "Use the parent value" at the level
@@ -900,8 +895,6 @@ func capitalLevel(r levels.Ref) string {
 	switch r.Kind {
 	case levels.Org:
 		return "Organization " + r.Name
-	case levels.Project:
-		return "Project " + r.Name
 	}
 	return "Repository " + r.Name
 }

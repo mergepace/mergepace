@@ -928,7 +928,7 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 // under it still starts in Watch only.
 func modeSetAbove(eff levels.Effective) bool {
 	from := eff.Get(levels.Mode).From.Kind
-	return from == levels.Org || from == levels.Project
+	return from == levels.Org || from == levels.Group
 }
 
 // heldToLevel brings names, just saved stricter in repo's saved row by
