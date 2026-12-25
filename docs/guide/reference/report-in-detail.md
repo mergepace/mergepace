@@ -12,11 +12,13 @@ folded away. It shows, in this order:
   30 days; everything on the page covers that period. Links to 3 or 14 days
   (`?days=3`, `?days=14`) still open, headed "Last 3 days" and so on.
 - **The answer**: "Agents merged 164 changes, up 22% on last week." A
-  change under 20% reads "about the same as last week", as on Today. For a
+  change under 20% reads "about the same as last week", as on Today, and
+  three times as many or more reads "up from 14 last week". For a
   month it says "in the last 30 days" instead of comparing. Under it, the
   one thing to fix: "The one thing to fix: main was broken for 18.7 h, and
-  3 tests fail at random." when main's tests failed in the period, else the
-  biggest wait ("The biggest wait: the reviewer agent, 31% of the time.").
+  3 tests fail at random." when main's tests failed for at least 5% of the
+  period, or no wait is known; else the biggest wait ("The biggest wait: the
+  reviewer agent, 31% of all waiting.").
   Until Mergepace has counted anything, it gives GitHub's count of all pull
   requests merged instead. Under it, once the repository has had its first
   agent pull request merged, one more line says how long that took: "First
