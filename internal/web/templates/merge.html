@@ -315,8 +315,8 @@
   {{else}}
   {{if .None}}<p id="no-sources"><strong>{{.NoneText}}.</strong></p>{{end}}
   <ul class="rows">
-    <li id="source-github"><span><strong>GitHub issues with the label <code>{{.Label}}</code></strong></span>
-      {{template "source-switch" ($t.Switch "github")}}</li>
+    {{if not .NotOnGitHub}}<li id="source-github"><span><strong>GitHub issues with the label <code>{{.Label}}</code></strong></span>
+      {{template "source-switch" ($t.Switch "github")}}</li>{{end}}
     <li id="source-builtin"><span><strong>Mergepace's list</strong>{{if not .ListReady}} <span class="hint">Needs the database: whoever runs Mergepace sets DATABASE_URL.</span>{{end}}</span>
       {{template "source-switch" ($t.Switch "builtin")}}
       {{if .AddHref}}<a href="{{.AddHref}}" rel="noopener noreferrer">Add a task</a>{{else}}<span class="hint">Add a task: ask your agent to "add a task to Mergepace's list", or use <code>mergepace task add</code>.</span>{{end}}</li>

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -413,4 +414,30 @@ func (s *Server) setListRepos(fn func(context.Context, *http.Request) ([]string,
 	s.mu.Lock()
 	s.listReposFn = fn
 	s.mu.Unlock()
+}
+
+// finishHostSignIn is h.Finish that first forgets the "no" answers kept for
+// the person on the request: a no given before they signed in with the host
+// is out of date the moment they have, so the first page after the sign-in
+// asks the host again instead of being refused by it.
+func finishHostSignIn(s *Server, h *hostsignin.Handler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if key, ok := s.repoListKey(r); ok {
+			s.accessSeen.forgetNos(key + " ")
+		}
+		h.Finish(w, r)
+	}
+}
+
+// forgetNos drops the no kept for every entry whose key starts with prefix (a
+// person's), and with it the run behind it, so a later page starts its own.
+func (a *accessSeen) forgetNos(prefix string) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for key, el := range a.by {
+		if strings.HasPrefix(key, prefix) {
+			e := el.Value.(*accessEntry)
+			e.no, e.run = time.Time{}, nil
+		}
+	}
 }
