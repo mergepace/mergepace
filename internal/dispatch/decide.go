@@ -391,6 +391,10 @@ type RepoFacts struct {
 	// need a builder but that no builder may own (not a hand-off on
 	// record): each gets a HeldNotOwned hold, no start (#228).
 	NotOwned []int
+	// NotOwnedBot is the same for pull requests any other account opened
+	// that no builder may own (a dependency bot's that agents.authors
+	// doesn't list): the same HeldNotOwned hold with its own sentence (#927).
+	NotOwnedBot []int
 	// PlannerLevel is the planner setting in force (config.Config.
 	// PlannerLevel: one Mergepace can't read is "off"); PlannerDaily is the
 	// most planner starts a day (PlannerDailyStarts, 0: the default).

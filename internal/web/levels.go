@@ -8,6 +8,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 	"net/http"
@@ -52,20 +53,24 @@ const (
 	levelOwnerTries = 20
 )
 
+// Errors of the settings pages and API: the shared sentences of the messages design.
+var (
+	levelReadFailedText = message.CouldntRead("these settings").Text()
+	levelSaveFailedText = message.CouldntSave("this change").Text()
+)
+
 // Sentences of the settings API.
 const (
-	levelsOffText  = "Settings at levels aren't in use on this server yet. Change this repository's settings on its Rules page."
-	levelsNoDBText = "Organization and project settings need a database. Whoever runs this server sets DATABASE_URL."
+	levelsOffText  = "Workspace and project settings aren't in use on this server yet. Change this repository's settings on its Rules page."
+	levelsNoDBText = "Workspace and project settings need a database. Whoever runs this server sets DATABASE_URL."
 	// levelsNoReposText: without sign-in with GitHub and without the GitHub
 	// App, Mergepace has no list of the repositories a person can open, so
 	// it can't find any organization or project (#2902).
-	levelsNoReposText   = "Organization and project settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open. Whoever runs this server sets one of them up. Until then, change settings one repository at a time: ?repo={owner}/{name}."
-	levelQueryText      = "Name one level: ?org={owner}, ?project={project id} or ?repo={owner}/{name}."
-	levelKeyOrgText     = "Access keys read only their own repository's settings. Use ?repo={owner}/{name}."
-	levelReadFailedText = "Mergepace can't read these settings just now. Try again in a minute."
-	levelSaveFailedText = "Mergepace couldn't save this just now, so nothing was changed. Try again in a minute."
-	levelSignInText     = "Sign in to Mergepace in your browser to see these settings."
-	levelVersionText    = "Send the version you read (version, from GET on the same address), so a change made meanwhile isn't overwritten."
+	levelsNoReposText = "Workspace and project settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open. Whoever runs this server sets one of them up. Until then, change settings one repository at a time: ?repo={owner}/{name}."
+	levelQueryText    = "Name a workspace, project or repository: ?org={owner}, ?project={project id} or ?repo={owner}/{name}."
+	levelKeyOrgText   = "Access keys read only their own repository's settings. Use ?repo={owner}/{name}."
+	levelSignInText   = "Sign in to Mergepace in your browser to see these settings."
+	levelVersionText  = "Send the version you read (version, from GET on the same address), so a change made meanwhile isn't overwritten."
 )
 
 // levelCall is one call of the settings API, with its level read.
@@ -418,7 +423,7 @@ func (s *Server) firstRepo(ctx context.Context, mine []string, owner string, acc
 // readOrgLevel reads an organization's level (?org=): one with a
 // repository the person can see.
 func (s *Server) readOrgLevel(ctx context.Context, r *http.Request, c *levelCall, owner string) error {
-	missing := notFoundProblem("Mergepace can't find the organization " + owner + " among the repositories you can open. Check the name.")
+	missing := notFoundProblem("Mergepace can't find the workspace " + owner + " among the repositories you can open. Check the name.")
 	if !github.ValidRepo(owner, "x") {
 		return missing
 	}
@@ -470,7 +475,7 @@ func companyTarget(kind levels.Kind, a workspaces.Account, projectID string) lev
 // its organization's code accounts, from the organization's saved record,
 // shown only by a grant there (seenByGrant).
 func (s *Server) readCompanyOrgLevel(ctx context.Context, r *http.Request, c *levelCall, u *auth.User, odb ownerLevelsStore, owner string) error {
-	missing := notFoundProblem("Mergepace can't find the organization " + owner + " among the repositories you can open. Check the name.")
+	missing := notFoundProblem("Mergepace can't find the workspace " + owner + " among the repositories you can open. Check the name.")
 	a, ok := s.companyAccount(ctx, u, func(a workspaces.Account) bool { return a.Login != "" && strings.EqualFold(a.Login, owner) })
 	if !ok {
 		return missing

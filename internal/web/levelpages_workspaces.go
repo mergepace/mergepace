@@ -37,7 +37,7 @@ const (
 	orgDeleteOwnsAllText = "Deleting a workspace deletes the data of each code account linked to it, so only someone who owns every one of them on the code host can do it. Ask an owner of each, or unlink the ones you don't own first."
 	orgDeleteTypeText    = "Nothing was deleted: type the workspace's name exactly as it is shown, then press Delete workspace again."
 	orgDeleteNoDBText    = "Deleting a workspace needs Mergepace's database, and this server can't delete one. Ask whoever runs it."
-	orgChangeFailedText  = "Mergepace couldn't make this change just now, so nothing changed. Try again in a minute."
+	orgChangeFailedText  = "Couldn't save this change. Nothing changed. Try again in 1 minute."
 	orgAccountGoneText   = "That code account isn't one Mergepace can link here. Reload the page and pick it again."
 )
 

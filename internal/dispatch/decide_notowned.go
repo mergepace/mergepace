@@ -16,11 +16,20 @@ func NotOwnedWhy(pr int) string {
 	return fmt.Sprintf("#%d was opened by Mergepace's app, but not as a hand-off Mergepace has on record (or that record is older than 30 days), so no builder is started for it. A person pushes the fix, or closes it and hands its task out again.", pr)
 }
 
+// NotOwnedBotWhy is the same hold's sentence for pull request pr that an
+// account other than Mergepace's app opened, which no builder may own (#927).
+func NotOwnedBotWhy(pr int) string {
+	return fmt.Sprintf("#%d was opened by a bot that agents.authors doesn't list, so no builder may own it and none is started. A person pushes the fix or closes it, or lists the bot in agents.authors so builders may fix its pull requests.", pr)
+}
+
 // notOwned holds each pull request in NotOwned with its reason. It runs
 // before the start budget and usage checks, so the reason shows whatever
 // else holds the run.
 func (d *decider) notOwned() {
 	for _, pr := range d.f.NotOwned {
 		d.holdReason(HeldNotOwned, pr, "", NotOwnedWhy(pr))
+	}
+	for _, pr := range d.f.NotOwnedBot {
+		d.holdReason(HeldNotOwned, pr, "", NotOwnedBotWhy(pr))
 	}
 }

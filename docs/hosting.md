@@ -1413,6 +1413,20 @@ never treats an unknown as "nothing waits" or "all clear".
   title or report text is on it. A part that can't be read says so and the
   others still show. Anyone who doesn't run the server, and anyone asking
   for a workspace that doesn't exist, gets "not found".
+- **People (`/admin/people`, `/admin/person/{id}`).** The **People** tab
+  lists the accounts, newest first, 25 at a time (**Older accounts** goes
+  to the next page), with a search by name or login. A person's page says
+  how they sign in, when they joined and were last here (from the saved
+  sign-ins), and where they stopped and for how long: someone who signed in
+  and did nothing else reads "no workspace yet". Below: the workspaces where
+  Mergepace gave them a role, with the access keys they made and agents they
+  added in each, and how far each workspace got (repository, agent, first
+  task, first merge). A workspace's page has a **People** section with the
+  roles given in Mergepace, each linking to the person. Roles that come from
+  GitHub aren't saved, so they aren't listed. No email address, key, secret,
+  repository name or title is on either page; a name that looks like an
+  address reads "Account 12". Anyone who doesn't run the server, and anyone
+  asking for an account that doesn't exist, gets "not found".
 - **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
   workspace's page, and on its case, shows its safe fix, or "None, a person
   there decides". Where the repository chose "Fix what's safe" the button

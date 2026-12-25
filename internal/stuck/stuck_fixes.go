@@ -707,10 +707,11 @@ func personPushesFix(pr string) string {
 }
 
 // notOwnedFix is what a person does about pull request pr (e.g. "#12")
-// that Mergepace's app opened but has no hand-off on record
-// (dispatch.HeldNotOwned, #228): no builder is started for it.
+// that no builder may own: Mergepace's app opened it with no hand-off on
+// record, or another bot did (dispatch.HeldNotOwned, #228, #927). No
+// builder is started for it.
 func notOwnedFix(pr string) string {
-	return "Push the fix to " + cmp.Or(pr, "the pull request") + " yourself, or close it and hand its task out again: no builder is started for it."
+	return "Push the fix to " + cmp.Or(pr, "the pull request") + " yourself, or close it (and hand its task out again, if it was a hand-off): no builder is started for it."
 }
 
 // NoChangesFix is what a person does about a pull request whose head

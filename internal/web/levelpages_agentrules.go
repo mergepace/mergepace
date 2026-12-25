@@ -307,7 +307,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 	}
 	starter := r.PostFormValue("action") == agentRulesStarter
 	if !starter && r.PostFormValue("action") != agentRulesSave {
-		problem(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
+		problem(http.StatusUnprocessableEntity, "Couldn't save the rules. Nothing changed. Reload the page and try again.")
 		return
 	}
 	if starter && c.ref.Kind != levels.Org {
@@ -442,7 +442,7 @@ func (s *Server) levelAcceptReference(ctx context.Context, r *http.Request, c *l
 	level, at, ok := levelRefSpot(c)
 	if db == nil || !ok {
 		show(http.StatusServiceUnavailable, func(a *agentRulesView) {
-			a.Problem = "Nothing was changed: saved references can't be reached just now. Try again in a minute."
+			a.Problem = "Couldn't read the saved rules. Nothing changed. Try again in 1 minute."
 		})
 		return
 	}
@@ -458,7 +458,7 @@ func (s *Server) levelAcceptReference(ctx context.Context, r *http.Request, c *l
 	case err != nil:
 		s.Log.Warn("rules for agents: couldn't accept a reference", "owner", c.target.Owner, "err", err)
 		show(http.StatusServiceUnavailable, func(a *agentRulesView) {
-			a.Problem = "Nothing was changed: the new version couldn't be accepted just now. Try again in a minute."
+			a.Problem = "Couldn't accept the new version. Nothing changed. Try again in 1 minute."
 		})
 	case !moved:
 		show(http.StatusConflict, func(a *agentRulesView) { a.Stale = true })

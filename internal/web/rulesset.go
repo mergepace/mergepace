@@ -743,6 +743,14 @@ func foundVersion(off []string) string {
 // foundNow is repo's found entries, as withFound and the pages read them:
 // once per head through the pages' code host, else the last saved ones.
 func (s *Server) foundNow(ctx context.Context, repo string) codehost.FoundNow {
+	if keptHost(ctx) {
+		// A page drawn from kept state: the entries in force, and the read
+		// behind the page brings them up to date. With none kept they are
+		// read as always.
+		if now, ok := s.trees().KeptFound(repo); ok {
+			return now
+		}
+	}
 	var rd codehost.TreeReader
 	if host := s.pickerSource(repo); host != nil {
 		rd = pickerTrees{host}

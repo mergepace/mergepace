@@ -625,7 +625,7 @@ func (h mergeHold) check(s *Server, save mergerule.Policy) (levelCheck, *levelPr
 	case h.lock != nil:
 		return levelCheck{}, &levelProblem{code: http.StatusConflict, detail: "Nothing was saved: " + heldLockedText(d, *h.lock)}
 	case h.unread:
-		return levelCheck{}, &levelProblem{code: http.StatusServiceUnavailable, detail: "Nothing was saved: Mergepace can't read the settings above this repository just now. Try again in a minute."}
+		return levelCheck{}, &levelProblem{code: http.StatusServiceUnavailable, detail: "Couldn't read the settings above this repository. Nothing changed. Try again in 1 minute."}
 	case !h.levels:
 		return levelCheck{}, nil
 	}
@@ -806,7 +806,7 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if f.Loading {
-		fail(http.StatusServiceUnavailable, "Saved settings are still loading. Try again in a minute.")
+		fail(http.StatusServiceUnavailable, "Couldn't read the saved settings. Nothing changed. Try again in 1 minute.")
 		return
 	}
 	confirmed := false
@@ -815,7 +815,7 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		// confirms, checked again against those lines (saveMergePolicy).
 		action, confirmed = r.PostFormValue("looser_action"), true
 		if action != "save" && action != "reset" {
-			fail(http.StatusUnprocessableEntity, "Nothing was saved. Reload the page and try again.")
+			fail(http.StatusUnprocessableEntity, "Couldn't save the merge rules. Nothing changed. Reload the page and try again.")
 			return
 		}
 	}

@@ -899,7 +899,10 @@ func TestRulesPageRiskyWhereNobodyElseCanApprove(t *testing.T) {
 	mu.Unlock()
 	now.Add(approversTTL)
 	keepFacts(app, 21, "h21", mergerule.Facts{Files: []string{"internal/auth/login.go"}, Lines: 3, CI: mergerule.Passing}, now.Now())
-	if r := prRow(t, page("/r/acme/app/rules"), 21); !strings.Contains(r, "Risky files: waits for you") {
+	// The kept list shows first; the page's own request for the rest (#1028)
+	// has the new answer.
+	page("/r/acme/app/rules")
+	if r := prRow(t, page("/r/acme/app/rules?refreshed=1"), 21); !strings.Contains(r, "Risky files: waits for you") {
 		t.Errorf("someone else can approve: %s", r)
 	}
 }

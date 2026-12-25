@@ -22,7 +22,7 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(c), server)
 	if err != nil {
-		v.State = &levelState{Text: "The settings above " + levelThis(c.ref.Kind) + " can't be used just now, so they can't be shown. Try again in a minute."}
+		v.State = &levelState{Text: "The settings above " + levelThis(c.ref.Kind) + " can't be read, so they aren't shown. Reload the page in 1 minute."}
 		return
 	}
 	always := &levelRow{ID: "row-always", Title: "Nothing merges while tests fail"}

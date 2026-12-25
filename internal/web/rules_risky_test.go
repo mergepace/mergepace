@@ -219,7 +219,12 @@ func TestRulesRiskyCantRead(t *testing.T) {
 	fake.fail = true
 	fake.mu.Unlock()
 	*now = now.Add(48 * time.Hour)
-	_, body := get(t, noFollow(), site+"/r/acme/app/rules")
+	// The page answers at once from what it keeps, and says so; its own
+	// request for the rest (#1028) says the repository can't be read.
+	if _, first := get(t, noFollow(), site+"/r/acme/app/rules"); !strings.Contains(first, "Updated 2 days ago · updating") || !strings.Contains(first, `hx-get="/r/acme/app/rules?refreshed=1"`) {
+		t.Errorf("kept list without its age or its refresh:\n%s", first)
+	}
+	_, body := get(t, noFollow(), site+"/r/acme/app/rules?refreshed=1")
 	if !strings.Contains(body, "Can't read your repository right now: using what was found on 8 Nov 2026.") {
 		t.Errorf("cant_read:\n%s", found(body))
 	}
