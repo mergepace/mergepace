@@ -119,8 +119,10 @@ show the defaults: 180 minutes, 3 tasks and 5 reviews. A text written without a 
 host events) names the defaults. A routine that serves every role gets these
 same texts from `start_info`.
 
-After the role's own text, `start_info` adds the rules for agents that name
-the role (or no role), then the skills for the role. Where an admin picked
+After the role's own text, `start_info` adds, for builders and reviewers
+only, a few facts about the repository's code (see [below](#what-builders-and-reviewers-are-told-about-the-code)),
+then the rules for agents that name the role (or no role), then the skills
+for the role. Where an admin picked
 **Try changes and keep what helps** and a trial of new text for builders is
 running, half the builder starts get one more block after the admins' text
 (picked from the start ID and saved with the start; a start that fixes a
@@ -638,6 +640,35 @@ When an organization picks its own agent to work out why work is stuck (recovery
 > 3. When the answer is sent, stop.
 
 The full text is in the file; this is a summary.
+
+## What builders and reviewers are told about the code
+
+Right after their role's own text, builder and reviewer starts get a short
+block made by Mergepace in fixed sentences, at most 1,500 characters
+([prompts design](design/prompts/README.md), part 2). For example:
+
+```text
+About this repository's code (facts Mergepace worked out from file names and past reviews; they change no rule):
+- Mostly Go, with HTML and SQL.
+- Most files are in `internal/web`, `internal/store` and `internal/route`.
+- Tests sit beside the code they test (`*_test.go`).
+- In the last 14 days, reviews asked for changes most often in `internal/web` (9 pull requests).
+```
+
+It is made from the main branch's file list Mergepace already keeps and the
+review findings it saved (which files each finding named, never what it
+said), by `internal/repoprompt`. It reads nothing from the code host and
+asks no model: while no file list is kept yet, the start is answered at once
+without it. A line with nothing true to say is left out, and a folder is
+named only when its name is plain letters, digits, `.`, `_`, `-` and `/`.
+The block is part of the text `role_text_version` covers, so both sides of
+a trial get the same one. Planner, improver, QA, security, triage and
+recovery starts never get it.
+
+To leave it out, set `prompts.about_code` to `off`: in the server's file for
+every repository, or for an organization or a repository with the settings
+API ([settings file](guide/reference/settings-file.md#prompts)). Settings
+that can't be read leave it out too.
 
 ## What a worker adds after the role text
 

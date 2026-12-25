@@ -5,10 +5,7 @@
   <span id="usage"></span>
   <h2 id="usage-title">How many agents at once?</h2>
   <p class="hint">More agents finish more work, until they start waiting on each other's folders.</p>
-  {{template "saved" .SavedUI}}
-  {{if and .Saved (not .Changes) (not .Forgot)}}{{template "notice" (uiInfo "Nothing changed: it was already set that way.")}}{{end}}
-  {{template "notice" .NoticeUI}}
-  {{template "looser" .LooserUI}}
+  {{template "answer" .TopAnswer}}
   <div class="team-howmany">
     {{template "rows" .MostRowUI}}
     {{template "mp-lanes" .Lanes}}
@@ -28,7 +25,7 @@
 {{with $l := .LimitsForm}}<section class="mp-section" id="work-hours" aria-labelledby="work-hours-title" data-zone="{{.Clock.Zone}}">
   <h2 id="work-hours-title">When do they work?</h2>
   <p class="hint">Agents start new tasks only in the green hours. Work already started always finishes.</p>
-  {{if .Res.Hours}}{{template "limitsanswer" .}}{{end}}
+  {{if .Res.Hours}}{{template "answer" .Answer}}{{end}}
   {{with $.Usage.WorkHours}}<div class="mp-hours">{{range .}}{{template "mp-range" .}}{{end}}</div><p class="hint">Hours are {{$l.Clock.Text}}.</p>{{else}}{{with $.Usage.WorkHoursNote}}<p class="hint">{{.}}</p>{{end}}{{end}}
   {{template "usagequiet" .}}
   {{template "usagelimits" $}}
@@ -46,9 +43,7 @@
 {{define "usagebudget"}}{{$p := .}}{{with .Usage.BudgetForm}}{{$v := .}}
 <details id="budget" class="usage-budget"{{if .Open}} open{{end}}>
   <summary>{{.Summary}}</summary>
-  {{template "saved" .SavedUI}}
-  {{template "notice" .NoticeUI}}
-  {{template "looser" .LooserUI}}
+  {{template "answer" .Answer}}
   {{with .Marker.UIPill}}<p>{{template "pill" .}}</p>{{end}}
   {{if .Locked}}<p role="note">{{.Locked}}</p>{{end}}
   {{if .Note}}<p class="hint" role="note">{{.Note}}</p>{{end}}
@@ -96,18 +91,11 @@
   {{end}}
 {{end}}
 
-{{/* What a save of the hours or of More limits left: what was saved, what stopped it, or the question to answer first (data: the limits view). */}}
-{{define "limitsanswer"}}
-  {{template "saved" .SavedUI}}
-  {{template "notice" .NoticeUI}}
-  {{template "looser" .LooserUI}}
-{{end}}
-
 {{/* More limits inside the How much card (agentsbudget.go): closed unless the address names a row or a save was just made in it. */}}
 {{define "usagelimits"}}{{with .Usage.LimitsForm}}{{$v := .}}
 <details id="more-limits" class="usage-limits" data-autosave{{if .Open}} open{{end}}>
   <summary>More limits</summary>
-  {{if not .Res.Hours}}{{template "limitsanswer" .}}{{end}}
+  {{template "answer" .TopAnswer}}
   <ul class="ui-rows">{{range .Rows}}{{if and .Edit .Form}}{{template "row" ($v.RowUIWith . (partial "agents" "limitform" .Form))}}{{else}}{{template "row" ($v.RowUI .)}}{{end}}{{end}}</ul>
 </details>
 {{end}}{{end}}
