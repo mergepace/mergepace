@@ -30,8 +30,10 @@ func renameLockKey(host, id string) int32 {
 // once, each on a connection of its own; more wait for one to end (within
 // their context). A copy's in-memory lock in front (web's renameLocks)
 // keeps it to one per repository, so it only counts renames of different
-// repositories at the same moment, which are rare.
-const maxRenameConns = 8
+// repositories at the same moment, which are rare. Two, so one waiting for
+// another copy doesn't hold up the next, and a burst of renames can't use up
+// the database's connections.
+const maxRenameConns = 2
 
 // slots is db's rename slots (a channel of maxRenameConns), made by the
 // first rename lock taken.
