@@ -121,6 +121,8 @@ func (s *Server) setupAtOnce(r *http.Request, repo string) setupLive {
 	wait := setupQuickWait
 	if refreshed {
 		wait = setupRefreshWait
+	} else if v, ok := ps.lastOf(key, s.Now()); ok && s.Now().Sub(v.At) >= time.Minute {
+		wait = 0 // after a pause the reads are due again: never quick
 	}
 	select {
 	case <-f.done:

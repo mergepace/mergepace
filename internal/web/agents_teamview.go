@@ -451,6 +451,28 @@ func (s *Server) teamPeople(r *http.Request, repo string) *teamPeopleView {
 	return v
 }
 
+// teamPeopleAhead starts teamPeople beside the rest of a visit to Team and
+// gives what waits for it. It asks the code host who the person is at the
+// organization, which nothing else on the page needs, and first: the list
+// needs the person's repositories too, whose read is under way. nil when it
+// broke.
+func teamPeopleAhead(s *Server, r *http.Request, repo string) func() *teamPeopleView {
+	var v *teamPeopleView
+	done := make(chan struct{})
+	s.goBackground("team people", func() {
+		defer close(done)
+		if login, id := s.userID(r); id > 0 {
+			ctx := r.Context()
+			if o, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo)); err == nil {
+				ownerID, _ := strconv.ParseInt(o.OwnerID, 10, 64)
+				_, _ = s.isOwnerAdmin(ctx, id, login, ownerID, repo, false) // kept for the list to use
+			}
+		}
+		v = s.teamPeople(r, repo)
+	})
+	return func() *teamPeopleView { <-done; return v }
+}
+
 // repoProject is the ID and name of the project repo is in, or "" when it
 // is in none or the levels can't be read (the section then shows the
 // organization only).

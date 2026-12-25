@@ -43,14 +43,14 @@ func TestSetupUsageCachesEvictPerOrganization(t *testing.T) {
 		if !c.fresh("small/app", now) || !c.at("small/app").Equal(merged) {
 			t.Fatal("a big organization pushed out another's merged read")
 		}
-		if on, fresh := c.hookOn("small/app", now); !on || !fresh {
+		if on, _, fresh := c.hookOn("small/app", now); !on || !fresh {
 			t.Fatal("a big organization pushed out another's hook read")
 		}
 		if c.fresh("small/app", now.Add(usageMergedFor)) {
 			t.Fatal("merged read kept past usageMergedFor")
 		}
-		if _, fresh := c.hookOn("small/app", now.Add(usageMergedFor)); fresh {
-			t.Fatal("hook read kept past usageMergedFor")
+		if on, known, fresh := c.hookOn("small/app", now.Add(usageMergedFor)); !on || !known || fresh {
+			t.Fatal("past usageMergedFor the hook read is known, but not fresh")
 		}
 		if c.reads().Len() > usageMergedMax || c.hooks().Len() > usageMergedMax {
 			t.Fatal("a cache grew past usageMergedMax")

@@ -1008,7 +1008,9 @@ func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) 
 	if len(repos) > orgReposMax {
 		repos = repos[:orgReposMax]
 	}
-	ctx = keptIDsOnly(ctx)
+	// Every page's app bar asks this: nothing here waits for the code host,
+	// the file lists that are due again included (foundNow).
+	ctx = withKeptHost(keptIDsOnly(ctx))
 	h := s.homeRowsFor(r) // the rows saved for this copy too, as on All repositories
 	rows := buildOrgRows(repos, func(repo string) orgBuilt {
 		if lines, ok := s.needLines(ctx, r, repo); ok {

@@ -934,9 +934,20 @@ func setupLeft(rows []setupcheck.Row, putOff []string) (n int) {
 
 // setupPage is the repository's Setup tab.
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
+	// Who may open the repository is always checked live here. The person's
+	// list and role are read beside it, as on the other pages
+	// (firstPaintAccess), not after it.
+	repoListAhead(s, r)
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
+	}
+	roleAhead(s, r, repo)
+	if s.Router != nil {
+		// The Setup numbers in the page's frame need the settings in force,
+		// which wait for the check of the repository's own file: started
+		// now, they join it.
+		s.goBackground("settings ahead of Setup", func() { _, _ = s.Router.ConfigOf(repo) })
 	}
 	s.rememberRepo(w, r, repo)
 	s.renderSetupPage(w, r, repo, setupProblem{})
@@ -1031,7 +1042,9 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 	// Server-wide, so shown whatever the Setup state: the Overview's notice
 	// links here and must find it.
 	sd.JobLine = jobFailureLine()
-	if s.conflictsOn(repo) && sd.Ready {
+	// As saved, without the repository's own file (conflictsOn): the file
+	// can't change this, and its check is a read of the code host.
+	if cfg, err := s.repoConfigSaved(r.Context(), repo); err == nil && s.Router != nil && cfg.ConflictsOn() && sd.Ready {
 		sd.ConflictsLine = "Mergepace starts a builder to fix an agent's pull request that conflicts with the default branch. That adds builder starts."
 		sd.ConflictsHref = "/r/" + repo + "/rules#conflicts"
 	}
