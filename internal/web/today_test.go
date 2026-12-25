@@ -103,7 +103,7 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
 	wantAll(t, page,
 		`5 things need you</h1>`,
-		`aria-label="5 things need you: open the list">5 need you</a>`,
+		`aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`,
 		`<h2 id="waiting-title" class="sr-only">Needs you</h2>`)
 	needs := between(page, `id="waiting-title"`, `<div id="junction"`)
 	shown, folded, _ := strings.Cut(needs, `<summary>2 more need you</summary>`)
@@ -120,7 +120,7 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 		t.Errorf("Needs you has %d filled buttons, want the first item's only", n)
 	}
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
-	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="5 things need you: open the list">5 need you</a>`)
+	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`)
 }
 
 // Nothing waiting: the answer says so, the pill hides and Needs you says so

@@ -56,7 +56,7 @@ func TestRulesGatesFollowTheChoice(t *testing.T) {
 	_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules")
 	top := rulesTopPart(t, b)
 	has(t, top, `What happens to each change with “Careful”`, `<ol class="mp-gates" aria-label="What happens to each change">`,
-		"Tests pass", "Reviewer reads it", "A reviewer agent reads every change. Docs merge on their own.",
+		"Tests pass", "Reviewer reads it", "A reviewer agent reads every change. Docs merge on their own. Risky files: they wait for a person.",
 		"Up to date with main", "Re-tested on the newest main.", "One at a time", "at most 30 an hour", `<li class="mp-gate-end">main</li>`)
 
 	p, _ := mergerule.Preset("tests_pass")

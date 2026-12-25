@@ -4,11 +4,12 @@
 
 1. On Mergepace, open the merged change's task page (its card under
    **Merged today** on **Work**, or **Why** on Today and in its
-   notifications) and press **Undo this merge**. A "#N was merged"
-   notification for a merge Mergepace made has **Undo this merge** too. It
-   opens a page that asks first (`/r/<owner>/<repo>/undo/<number>`, which
-   links back with **Why it merged**): "Undo #N? Mergepace asks GitHub to open a pull request that
-   reverts it. It goes through the merge rules like any change."
+   notifications) and press **Undo this merge**. The task page asks first, where you
+   pressed it: "Undo #N? Mergepace asks GitHub to open a pull request that
+   reverts it. It goes through the merge rules like any change." A "#N was
+   merged" notification for a merge Mergepace made has **Undo this merge**
+   too; it opens a page that asks the same (`/r/<owner>/<repo>/undo/<number>`,
+   which links back with **Why it merged**).
 2. Press **Undo this merge**, or **Cancel** to leave it.
 
 GitHub opens a pull request that reverts the merge: GitHub writes the

@@ -179,6 +179,9 @@ func TestTaskPageFollow(t *testing.T) {
 	if !strings.Contains(body, `action="/r/acme/app/follow"`) || !strings.Contains(body, `name="back" value="/r/acme/app/pr/42"`) || !strings.Contains(body, ">Follow</button>") {
 		t.Fatalf("no Follow:\n%s", body)
 	}
+	if !strings.Contains(body, "You are told on each change, in your Notifications.") {
+		t.Fatalf("Follow doesn't say what it does:\n%s", body)
+	}
 	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app/follow", url.Values{"pr": {"42"}, "back": {"/r/acme/app/pr/42"}})
 	if code != http.StatusSeeOther || loc != "/r/acme/app/pr/42" {
 		t.Fatalf("follow: %d %q\n%s", code, loc, msg)
@@ -186,7 +189,7 @@ func TestTaskPageFollow(t *testing.T) {
 	if fs, _ := st.Follows(context.Background(), 1, time.Now()); len(fs) != 1 || fs[0].PR != 42 {
 		t.Fatalf("follows %+v", fs)
 	}
-	if _, body := get(t, c, srv.URL+"/r/acme/app/pr/42"); !strings.Contains(body, "Following ✓") || !strings.Contains(body, `action="/r/acme/app/unfollow"`) {
+	if _, body := get(t, c, srv.URL+"/r/acme/app/pr/42"); !strings.Contains(body, "Following ✓") || !strings.Contains(body, `action="/r/acme/app/unfollow"`) || strings.Contains(body, "You are told on each change") {
 		t.Fatalf("not following:\n%s", body)
 	}
 }

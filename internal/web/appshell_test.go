@@ -37,7 +37,7 @@ func TestAppBarTabsInOrder(t *testing.T) {
 func TestNeedsPill(t *testing.T) {
 	t.Parallel()
 	two := renderPart(t, "bell", pageData{Head: header{Bell: &bell{Open: 2, Unread: 5}}})
-	wantAll(t, two, `<a id="bell" class="needs-pill" href="/notifications" aria-label="2 things need you: open the list">2 need you</a>`)
+	wantAll(t, two, `<a id="bell" class="needs-pill" href="/notifications" aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
 	none := renderPart(t, "bell", pageData{Head: header{Bell: &bell{Open: 0, Unread: 3}}})
 	if strings.Contains(none, "need you") || strings.Contains(none, "needs you") || !strings.Contains(none, `id="bell"`) || !strings.Contains(none, "hidden") {
 		t.Errorf("at 0 the pill hides but keeps its place for live updates: %q", none)
@@ -107,7 +107,7 @@ func TestNeedsPillDoesNotWaitOnHost(t *testing.T) {
 	close(held.release)
 	settleBackground(t, app)
 	_, body = fetch(t, c, srv.URL+"/")
-	wantAll(t, body, `aria-label="2 things need you: open the list">2 need you</a>`)
+	wantAll(t, body, `aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
 }
 
 // #260: with nothing saved for the person the page still shows its app bar
