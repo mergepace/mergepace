@@ -711,6 +711,14 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "agent_references", key: "repo"},
 	// Skills waiting for an admin, keyed as agent_references (#179).
 	{table: "skill_reviews", key: "repo"},
+	// Must-read: the versions the repositories' claims and pull requests
+	// use, and what their runs received, by the repository in lower case
+	// (#1226); then the kept texts nothing uses any more, the
+	// organization's own documents' among them.
+	{table: "reference_version_uses", key: "repo"},
+	{table: "reference_reads", key: "repo"},
+	{table: "reference_versions", match: `$1::text <> '' AND NOT EXISTS (SELECT 1 FROM reference_version_uses u
+		WHERE u.reference_id = reference_versions.reference_id AND u.version = reference_versions.version)`},
 	// Quarantined flaky tests and the failed tests read for them keep
 	// their repository in lower case (#3940).
 	{table: "quarantine", key: "repo"},

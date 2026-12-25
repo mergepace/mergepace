@@ -971,6 +971,9 @@ func referencesLines(c *change, b, a Resolved) {
 	for _, g := range referencesMissing(br, ar) {
 		c.looserLine(settings.ReferencesNotSentLine(g.from, g.titles))
 	}
+	for _, line := range mustReadLooser(br, ar) {
+		c.looserLine(line)
+	}
 	for _, g := range referencesMissing(ar, br) {
 		c.other = append(c.other, fmt.Sprintf("References: %s added (from %s): %s.", wording.Count(len(g.titles), "reference", "references"), g.from, titleList(g.titles)))
 	}

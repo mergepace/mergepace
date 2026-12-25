@@ -211,6 +211,11 @@ func (rr *referenceReader) look(ctx context.Context) {
 			rr.serverSaved = true
 		}
 	}
+	// Receipts are kept as long as claims are; older ones go here, a
+	// handful of rows on each look.
+	if _, err := db.DeleteOldReferenceReceipts(ctx, now.Add(-store.ReferenceReadsKeep)); err != nil {
+		rr.log.Warn("database: couldn't delete old reads of references; trying again later", "err", err)
+	}
 	due, err := db.DueReferences(ctx, now, referenceLookMost)
 	if err != nil {
 		rr.log.Warn("database: couldn't list the references to read; trying again later", "err", err)
@@ -365,6 +370,18 @@ func (l launcherDB) NoteReferencePush(ctx context.Context, ids []int64, push sto
 		l.refs.kick()
 	}
 	return nil
+}
+
+// launcherDB saves what a run received (web.ReferenceReceiptStore, #1226):
+// without it, the type assertion fails and no read is saved.
+var _ web.ReferenceReceiptStore = launcherDB{}
+
+func (l launcherDB) SaveReferenceReceipt(ctx context.Context, r store.ReferenceReceipt) error {
+	db := l.conn.Load()
+	if db == nil {
+		return web.ErrNoDatabase
+	}
+	return db.SaveReferenceReceipt(ctx, r)
 }
 
 // gitDocs is the GitHub client as the git doc source's reader: branches,

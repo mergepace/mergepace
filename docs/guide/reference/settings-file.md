@@ -832,7 +832,10 @@ read and pinned by Mergepace and kept in its database. None by default. See
 | `agent_references.kind` | `skill`, or left out for a document | none (a document) | `skill` makes the reference a skill: a `git` folder with `SKILL.md` at its top that teaches agents one kind of work. Text files only, at most 50 files and 2 MB. A skill may also come from any public repository: then each new version is held until a person accepts it, even after a push to a protected branch, and it stops being read once the repository turns private. In the server's file, this holds for every skill from a public repository, your workspace's own included. Skills aren't sent to agents yet, so `name`, `when` and `roles` take effect later. |
 | `agent_references.name` | lowercase letters, digits and hyphens, up to 64 characters | none | Skills only: the skill's name, usually its folder's name. It is its title when it has none. Two skills with the same name at one level stop the server at start. |
 | `agent_references.when` | text, one line, up to 200 characters | none | Skills only: when agents should use it, like "Before fixing any bug or failing test". |
-| `agent_references.roles` | list of `builder`, `reviewer`, `planner`, `improver` | none (every role) | Skills only: the roles that will get the skill once skills are sent to agents. |
+| `agent_references.roles` | list of `builder`, `reviewer`, `planner`, `improver` | none (every role) | For a skill: the roles that will get the skill once skills are sent to agents. For a document: the roles it is a must-read for (it counts only with `must_read`). |
+| `agent_references.must_read` | `true` or `false` | `false` | `true` makes it one agents must read: a skill or a document they always get, at the version below. Any level can mark one, and a lower level can add one but never take a mark off one set above. Taking the mark off, or marking it for fewer roles or files, is looser: Mergepace lists a "Looser:" line first. Agents aren't told yet; see [Rules for agents › Must-read](../../agent-rules.md#must-read-skills-and-documents). |
+| `agent_references.version` | `follow` or `stay` | `follow` | `follow` follows the source, as every reference does: a push to a protected branch with required reviews moves it, other changes wait for a person to accept them. `stay` stays on the version read: a newer one is only offered, and nothing moves until a person takes it. Any other value stops the server at start. |
+| `agent_references.files` | list of paths, as in a principle's `applies_to` | none (every task) | With `must_read`: only tasks that touch one of these files must read it. At most 20 patterns. |
 
 At most 10 references, skills included, each document once; more stops the server at start.
 
@@ -847,6 +850,13 @@ agent_references:
     name: systematic-debugging
     when: Before fixing any bug or failing test
     roles: [builder]
+  - source: git
+    address: acme/handbook:guides/database.md
+    title: Database guide
+    must_read: true
+    version: stay
+    roles: [builder, reviewer]
+    files: [internal/store/**]
 ```
 
 ## Private networks
