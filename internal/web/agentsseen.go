@@ -17,6 +17,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -232,6 +233,9 @@ type seenView struct {
 	// (seenOpenQuery).
 	Open bool
 	Err  string
+	// Ask is the "Looser:" question before "Only known agents" goes off
+	// (onlyKnownAsk); the switch waits under it.
+	Ask *uiLooser
 	// OOB: the card is sent out of band (an Overview action's answer, see
 	// liveHX), replacing the one on the page.
 	OOB bool
@@ -334,7 +338,8 @@ func (s *Server) seenOn(r *http.Request, repo string) *seenView {
 		st = s.Settings.For(repo)
 	}
 	v := s.seenFor(r.Context(), repo, st, s.canEdit(r.Context(), r, repo))
-	v.Open = r.URL.Query().Get(seenOpenKey) == seenOpenValue
+	v.Ask, _ = r.Context().Value(seenAskKey{}).(*uiLooser)
+	v.Open = v.Ask != nil || r.URL.Query().Get(seenOpenKey) == seenOpenValue
 	return &v
 }
 
@@ -528,6 +533,20 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 		// server copy turned it on seconds ago.
 		s.Settings.Fresh(repo)
 	}
+	if !on && s.Settings.For(repo).OnlyKnownAgents {
+		ctx, cancel := context.WithTimeout(r.Context(), agentsSeenWait)
+		list, err := s.SeenAgents.Store.AgentsSeen(ctx, repo)
+		cancel()
+		if err != nil {
+			s.Log.Warn("reading the agents seen", "repo", repo, "err", err)
+			http.Error(w, tryAgainText("Couldn't read the agents waiting to be accepted", "\"Only known agents\" stays on"), http.StatusServiceUnavailable)
+			return
+		}
+		if ask := onlyKnownAsk(list, repo, postedConfirm(r)); ask != nil {
+			s.repoPage(w, r.WithContext(context.WithValue(r.Context(), seenAskKey{}, ask)))
+			return
+		}
+	}
 	if on && s.Settings.For(repo).OnlyKnownAgents {
 		// Already on (a stale page, a second submit, or another copy):
 		// accept nobody, as accepting every agent waiting would let them
@@ -589,6 +608,51 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 	s.afterSettings(repo)
 	// Back to the switch, unfolded: it says whether it is on.
 	http.Redirect(w, r, seenView{Repo: repo}.OpenLink(), http.StatusSeeOther)
+}
+
+// seenAskKey carries onlyKnownAsk's question to the repository page.
+type seenAskKey struct{}
+
+// onlyKnownLooser is the "Looser:" lines of turning "Only known agents"
+// off now: a new agent gets work unaccepted, and the agents waiting (how
+// many, up to three names) get it too. They are read fresh, so a page made
+// before another agent started to wait sends a key that no longer matches.
+func onlyKnownLooser(list []agents.Agent) []string {
+	lines := []string{"Looser: a new agent gets work without being accepted."}
+	var names []string
+	for _, a := range list {
+		if !a.Accepted() {
+			names = append(names, a.Name)
+		}
+	}
+	if len(names) == 0 {
+		return lines
+	}
+	slices.Sort(names)
+	word, shown := "agents", strings.Join(names[:min(3, len(names))], ", ")
+	if len(names) == 1 {
+		word = "agent"
+	}
+	if len(names) > 3 {
+		shown += " and " + strconv.Itoa(len(names)-3) + " more"
+	}
+	return append(lines, "Looser: "+strconv.Itoa(len(names))+" "+word+" waiting to be accepted get work at once ("+shown+").")
+}
+
+// onlyKnownAsk is the question before "Only known agents" goes off, from
+// the agents list as it is now; nil when posted is already the key of its
+// lines (Use it). A list that can't be read gives an error.
+func onlyKnownAsk(list []agents.Agent, repo, posted string) *uiLooser {
+	lines := onlyKnownLooser(list)
+	key := looserKey(lines)
+	if posted == key {
+		return nil
+	}
+	use := uiPostAction("Use it", repoPath(repo)+"/agents/only-known", "on", "0", "confirm", key)
+	use.Plain, use.Primary = true, true
+	ask := uiLooserAsk("only-known-ask", use, &uiAction{Label: "Keep", Href: seenView{Repo: repo}.OpenLink()}, lines...)
+	ask.Title = "Nothing is changed yet."
+	return ask
 }
 
 // acceptSeenBefore accepts, by who, each of repo's agents not accepted yet

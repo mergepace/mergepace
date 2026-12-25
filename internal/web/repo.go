@@ -2253,7 +2253,7 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 const agentsIdleDays = 7
 
 func (s *Server) agentsData(r *http.Request, d *pageData) {
-	s.agentsListData(r, d)
+	s.agentsListData(r, d, true)
 	if id := r.URL.Query().Get("open"); teamFolds[id].block != "" {
 		d.FoldOpen = id
 	}
@@ -2264,7 +2264,7 @@ func (s *Server) agentsData(r *http.Request, d *pageData) {
 // agentsListData fills what "Your agents" shows (the list part,
 // agentsListPart, is only that card): the rows, the counts above them and
 // whether this person may pause agents and test launchers.
-func (s *Server) agentsListData(r *http.Request, d *pageData) {
+func (s *Server) agentsListData(r *http.Request, d *pageData, withIdle bool) {
 	d.AgentRows, d.AgentsErr, d.AgentsTesting = nil, "", false
 	rows, starting, err := s.agentsView(r.Context(), d.Repo, s.Now())
 	if err != nil {
@@ -2301,6 +2301,13 @@ func (s *Server) agentsListData(r *http.Request, d *pageData) {
 	}
 	d.AgentGroups = groupAgents(rows, d.AgentRows)
 	d.AgentsStarting = starting
+	may, _, _ := s.pageAccess(r.Context(), r, d.Repo, false)
+	d.CanWrite = may
+	d.CanAdmin = s.canEdit(r.Context(), r, d.Repo)
+	d.RepoPage = &repoData{Repo: d.Repo, RunsAsFix: runsAsFix, Inherited: inherited, SetUpAgainAsk: s.setUpAgainAsks(r, d.Repo, atLevel)}
+	if !withIdle { // a row's answer (agentSlotData) needs no Report numbers
+		return
+	}
 	d.AgentsIdleShow, d.AgentsIdle, d.AgentsIdleDays, d.AgentsIdleLink = false, 0, agentsIdleDays, ""
 	if st, err := s.readStatsAt(r, []string{d.Repo}, agentsIdleDays, s.Now()); err == nil && st.State == statsReady {
 		d.AgentsIdleShow = true
@@ -2311,10 +2318,6 @@ func (s *Server) agentsListData(r *http.Request, d *pageData) {
 			}
 		}
 	}
-	may, _, _ := s.pageAccess(r.Context(), r, d.Repo, false)
-	d.CanWrite = may
-	d.CanAdmin = s.canEdit(r.Context(), r, d.Repo)
-	d.RepoPage = &repoData{Repo: d.Repo, RunsAsFix: runsAsFix, Inherited: inherited, SetUpAgainAsk: s.setUpAgainAsks(r, d.Repo, atLevel)}
 }
 
 // How long the Agents page waits for a fresh "What this repository needs"
