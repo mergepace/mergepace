@@ -37,7 +37,7 @@ func TestUsageShowsReviewersAndStartsFromLevels(t *testing.T) {
 	if r := row(b, settings.UsageStarts); !strings.Contains(r, "From organization acme") || !strings.Contains(r, `value="6"`) {
 		t.Errorf("Agent starts a day row:\n%s", r)
 	}
-	if r := row(b, settings.UsageMost); !strings.Contains(r, "From server") {
+	if r := row(b, settings.UsageMost); strings.Contains(r, "From ") || !strings.Contains(r, "default 8") {
 		t.Errorf("Most agents at once row:\n%s", r)
 	}
 
