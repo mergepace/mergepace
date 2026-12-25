@@ -151,6 +151,13 @@ agent that asked for work. Turn on **Only known agents** there (or under
 **Team › Advanced**) so a new agent gets nothing until an admin accepts it
 under **Needs you**.
 
+Turning it on is one press. Turning it off asks first: it lists what gets
+looser (a new agent gets work without being accepted, and how many agents
+waiting to be accepted get work at once, with up to three names). **Use it**
+turns it off; **Keep** changes nothing. If something changed since you
+opened the page, for example another agent started to wait, it asks again
+with the list as it is now.
+
 ## Agent statuses
 
 On **Team › Your agents right now**, each agent shows one status: **Paused**, **Key cancelled**,

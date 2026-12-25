@@ -189,12 +189,13 @@
   </ul>
   {{else if not .Err}}<p class="muted">No agent has asked for work here yet.</p>{{end}}
   {{if and .Admin .Switchable}}
+  {{if .Ask}}{{template "looser" .Ask}}{{else}}
   <form method="post" action="/r/{{$.Repo}}/agents/only-known">
     {{if .OnlyKnown}}<p><strong>Only known agents is on.</strong> A new agent gets no work until an admin accepts it under Needs you.</p>
     <button type="submit" name="on" value="0" class="secondary">Turn off</button>
     {{else}}<p><strong>Only known agents</strong> (off): a new agent would get no work until an admin accepts it. Turning it on accepts the agents listed above, so nothing working now stops.</p>
     <button type="submit" name="on" value="1" class="secondary">Turn on</button>{{end}}
-  </form>
+  </form>{{end}}
   {{else if .OnlyKnown}}<p class="hint">A new agent gets no work until an admin of this repository accepts it.</p>{{end}}
 </details>
 {{end}}
