@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,15 @@ type Wait struct {
 	For   string    // the task it waits for
 	Since time.Time // when it started waiting
 	Task  Task
+}
+
+// Covers are the kind refs of the errors w's task is about: all of a
+// task for many errors, else its own ref. Seeing any of them ends the wait.
+func (w Wait) Covers() []string {
+	if k := strings.Fields(w.Task.Kinds); len(k) > 0 {
+		return k
+	}
+	return []string{w.Ref}
 }
 
 // Waits keeps the waits across restarts and server copies.
@@ -244,7 +254,7 @@ func (m *Maker) Release(ctx context.Context, repo string, seen []Report) error {
 	now := m.Now()
 	var errs []error
 	for _, w := range waits {
-		if !again[w.Ref] && now.Sub(w.Since) < WaitFor {
+		if !slices.ContainsFunc(w.Covers(), func(k string) bool { return again[k] }) && now.Sub(w.Since) < WaitFor {
 			continue
 		}
 		ended, err := m.Notes.Waits.EndErrorWait(ctx, repo, w.Ref)
