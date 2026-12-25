@@ -153,7 +153,7 @@ func (s *Server) launcherRebindForm(w http.ResponseWriter, r *http.Request) {
 // rebindFormOf is the confirm step for l, with problem above it.
 func (s *Server) rebindFormOf(repo string, l launcher.Launcher, problem string) rebindForm {
 	label, _ := s.connTakesToken(string(l.Kind))
-	name := launcherLabel(agentStatus{Name: l.ID, Role: string(l.Role), Tier: launcher.TierOf(l), IsLauncher: true,
+	name := launcherLabel(agentStatus{Name: l.ID, Role: connRoles(l), Tier: launcher.TierOf(l), IsLauncher: true,
 		Title: launcherTitle(s.kindTitle(string(l.Kind)), l.URL)})
 	return rebindForm{Repo: repo, ID: l.ID, Name: name, TokenLabel: label, Problem: problem}
 }

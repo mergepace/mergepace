@@ -6,6 +6,7 @@
 #   - a reachable one with a fix: fails, and names the version to take;
 #   - a reachable one with no fix, or that the base has too: warns;
 #   - a new one beside a known one: fails;
+#   - on main (VULNCHECK_FOUND): warns, and lists those with a fix;
 #   - no result, or a scan that breaks: fails.
 #
 # Usage: scripts/vulncheck_test.sh   (needs git and jq)
@@ -72,6 +73,18 @@ expect "main's own run" 1 "::error::GO-1"
 
 { echo "$config"; found GO-1 v1.0.1; found GO-3 v2.0.0; } >scan
 expect "a new one beside a known one" 1 "::error::GO-3" HEAD
+
+export VULNCHECK_FOUND="$repo/found"
+echo old >found
+{ echo "$config"; found GO-1 v1.0.1; found GO-2 ""; } >scan
+expect "on main, one with a fix" 0 "::warning::GO-1"
+[ "$(cat found)" = "GO-1 example.com/m v1.0.0 v1.0.1" ] || { echo "FAIL: the list for the task: $(cat found)"; exit 1; }
+echo "$config" >scan
+expect "on main, nothing found" 0 "No known vulnerability"
+[ ! -s found ] || { echo "FAIL: the list isn't empty: $(cat found)"; exit 1; }
+echo broken >scan
+expect "on main, a scan that breaks" 1 ""
+unset VULNCHECK_FOUND
 
 : >scan
 expect "no result" 1 "gave no result"

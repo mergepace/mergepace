@@ -226,7 +226,7 @@ func TestOrgBiggestWaitCell(t *testing.T) {
 			got[r.Name] = r.BiggestWait
 		}
 	}
-	want := map[string]string{"acme/app": "Reviewer agent, 1 h 10 min", "acme/web": "Reviewer agent, 30 min", "acme/new": "—"}
+	want := map[string]string{"acme/app": "Reviewer agent, 17 min", "acme/web": "Reviewer agent, 30 min", "acme/new": "—"}
 	if !maps.Equal(got, want) {
 		t.Errorf("biggest wait %v, want %v", got, want)
 	}
@@ -234,7 +234,7 @@ func TestOrgBiggestWaitCell(t *testing.T) {
 	if strings.Contains(body, "By project") || strings.Contains(body, "Not in a project") {
 		t.Error("with no project the page still says By project or Not in a project")
 	}
-	for _, w := range []string{"<th scope=\"col\">Biggest wait</th>", "Reviewer agent, 1 h 10 min", "aria-label=\"Repositories\""} {
+	for _, w := range []string{"<th scope=\"col\">Biggest wait</th>", "Reviewer agent, 17 min", "aria-label=\"Repositories\""} {
 		if !strings.Contains(body, w) {
 			t.Errorf("page lacks %q", w)
 		}

@@ -49,3 +49,24 @@ func TestLevelsBelowShared(t *testing.T) {
 		t.Errorf("levels below an organization outside the workspace: %+v, %v; want none", below, err)
 	}
 }
+
+// A value the workspace set on a repository is below an organization's
+// lock too: LevelsBelow lists it, and the repository's own value where it
+// has one.
+func TestLevelsBelowWorkspaceValues(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	setWorkspaceValue(t, db, appRepo, levels.Agents, "workspace", `{"fewest":1,"most":3}`, "")
+	if _, err := db.pool.Exec(ctx, `UPDATE level_settings SET owner_id = $2, repo_name = $3 WHERE level_kind = 'repo' AND level_key = $1`,
+		repoRef(appRepo).ID, appRepo.OwnerID, appRepo.Name); err != nil {
+		t.Fatal(err)
+	}
+	b, err := db.LevelsBelow(ctx, orgRef(appRepo), levels.Agents)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.Values) != 1 || b.Values[0].Level.Kind != levels.Repo || b.Values[0].Unreadable || b.Values[0].Value != (levels.AgentRange{Fewest: 1, Most: 3}) {
+		t.Fatalf("below with only the workspace's value: %+v; want the repository with {1 3}", b)
+	}
+}
