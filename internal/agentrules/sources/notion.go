@@ -90,14 +90,12 @@ func (n *Notion) Connected() bool { return n != nil && n.Connection != nil }
 // Through is a copy of n that reads through open's connection, with client
 // (nil keeps n's).
 func (n *Notion) Through(client *integration.Client, open Opener) DocSource {
-	out := &Notion{Connection: open}
-	if n != nil {
-		out.Client, out.Base = n.Client, n.Base
-	}
-	if client != nil {
-		out.Client = client
-	}
-	return out
+	return throughCopy(n, func(out *Notion) {
+		out.Connection = open
+		if client != nil {
+			out.Client = client
+		}
+	})
 }
 
 // Within says, with no call, whether the page at address is one of conn's
