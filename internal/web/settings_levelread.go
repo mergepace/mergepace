@@ -783,6 +783,16 @@ func (s *Server) refreshOwner(repo string, rid repoIDRead) {
 func (s *Server) readOwner(ctx context.Context, repo string, rid repoIDRead) (store.Repository, error) {
 	k := strings.ToLower(repo)
 	now := s.Now()
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		r, err := ownerElsewhere(ctx, src, repo, rid)
+		if err != nil {
+			return store.Repository{}, err
+		}
+		s.levels.mu.Lock()
+		s.levels.ownerCache().Put(k, levelsOwner{repo: r, at: now})
+		s.levels.mu.Unlock()
+		return r, nil
+	}
 	if s.GitHub == nil {
 		return store.Repository{}, errors.New("no code host to read the repository from")
 	}
@@ -811,6 +821,26 @@ func (s *Server) readOwner(ctx context.Context, repo string, rid repoIDRead) (st
 	s.levels.ownerCache().Put(k, levelsOwner{repo: r, at: now})
 	s.levels.mu.Unlock()
 	return r, nil
+}
+
+// ownerElsewhere is repo's IDs and owner when src reads it from another code
+// host: as its group's connection has them (hostsource.Repo).
+func ownerElsewhere(ctx context.Context, src route.Source, repo string, rid repoIDRead) (store.Repository, error) {
+	o, ok := src.(interface {
+		Owner(ctx context.Context) (host, owner, id string, err error)
+	})
+	if !ok {
+		return store.Repository{}, errors.New("its code host can't say whose the repository is")
+	}
+	host, owner, id, err := o.Owner(ctx)
+	if err != nil {
+		return store.Repository{}, err
+	}
+	if rid.byID && (id != rid.id || rid.host != "" && host != rid.host) {
+		return store.Repository{}, errors.New("the repository's ID changed while it was read")
+	}
+	login, _, _ := strings.Cut(repo, "/")
+	return store.Repository{Host: host, OwnerID: owner, RepoID: id, OwnerLogin: login, Name: repo}, nil
 }
 
 // storedLevelKey is one level's part of a chain of versions: its kind, key

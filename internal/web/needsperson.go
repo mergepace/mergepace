@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -95,13 +96,13 @@ func (d liveData) FirstNeed() *needLine {
 		// Its buttons post, so the banner goes to the item; the
 		// operator's reason stays in the item.
 		return &needLine{Text: "Mergepace's team suggests a fix", Action: "See it", Href: "#waiting"}
-	case d.Recovery != nil && !d.Recovery.NoCheck:
+	case d.Recovery != nil && !d.Recovery.NoCheck && !d.Recovery.onIt(d.Stuck):
 		// Its button may post, so the banner goes to the item. Fixed words:
 		// the helper's cause stays in the item, quoted and labelled.
 		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
 	case len(d.Stuck) > 0:
 		for _, it := range d.Stuck {
-			if it.Kind == stuck.MainRed {
+			if it.Kind == stuck.MainRed || it.OnIt {
 				continue
 			}
 			href := it.URL
@@ -431,6 +432,25 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	return r
 }
 
+// markOnIt is lines with OnIt set on those Mergepace is dealing with at now.
+// A task set aside always waits for a person. It is a copy: the cached lines
+// are shared.
+func markOnIt(lines []stuckLine, now time.Time) []stuckLine {
+	out := slices.Clone(lines)
+	for i, l := range out {
+		out[i].OnIt = l.SetAside == "" && l.ByItself(now)
+	}
+	return out
+}
+
+// onItRow is r marked as Mergepace's to deal with, when it is.
+func onItRow(r uiRow, onIt bool) uiRow {
+	if onIt {
+		r.OnIt, r.Pill = true, &uiPill{Text: "On it"}
+	}
+	return r
+}
+
 // NeedRows is Needs you as shared rows, in the order the list has always
 // had: agents to accept, what is stuck, pull requests for people, held
 // tasks, then the repository's own questions and setup. The first button is
@@ -465,7 +485,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if n := d.Recovery; n != nil {
 		if !n.NoCheck {
-			add(d.recoveryRow(*n))
+			add(onItRow(d.recoveryRow(*n), n.onIt(d.Stuck)))
 		}
 		for _, f := range n.Apart {
 			add(d.teamFixRow(f, n.TeamAdmin))
@@ -480,7 +500,11 @@ func (d liveData) NeedRows() []uiRow {
 		}
 	}
 	for i, l := range d.Stuck {
-		add(d.stuckRow(i, l))
+		r := onItRow(d.stuckRow(i, l), l.OnIt)
+		if l.OnIt && l.Kind == stuck.Held && !strings.Contains(l.Ref, "#") {
+			r.Title = "New work waits" // for something, not for a person
+		}
+		add(r)
 	}
 	for _, it := range d.FlakyClose {
 		add(d.flakyCloseRow(it))

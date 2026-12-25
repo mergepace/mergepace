@@ -96,7 +96,7 @@
 {{/* liveloading is /live's answer while there are no cards yet: a loading row that asks again in a few seconds (#4692). */}}
 {{define "liveloading"}}<div hx-get="/r/{{.Repo}}/live" hx-trigger="load delay:3s" hx-target="#live" hx-swap="innerHTML">{{template "skeleton-live"}}</div>{{end}}
 
-{{/* livebody is Needs you (liveData.Needs): at most three items, the first open and the others one line each, the rest folded, then the suggestions, folded as no rush. */}}
+{{/* livebody is Needs you (liveData.Needs): at most three items, the first open and the others one line each, the rest folded, then what Mergepace is dealing with itself and the suggestions, folded. */}}
 {{define "livebody"}}{{if .Removed}}{{else}}
 {{if or .Limited .Err}}{{else}}{{$n := .Needs}}
 <section class="today-needs-list" id="waiting" aria-labelledby="waiting-title">
@@ -105,6 +105,7 @@
   {{with $n.More}}<details class="ui-fold" id="needs-more"><summary>{{len .}} more need{{if eq (len .) 1}}s{{end}} you</summary>{{template "rows" .}}</details>{{end}}
   {{else if .Older}}<p class="today-none">Reading what needs you…</p>
   {{else}}<p class="today-none">What needs you next shows up here.</p>{{end}}
+  {{with $n.OnIt}}<details class="ui-fold" id="needs-on-it"><summary>Mergepace is on it: {{plural (len .) "thing" "things"}}</summary>{{template "rows" .}}</details>{{end}}
   {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
   {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{$.Repo}}/setup">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
