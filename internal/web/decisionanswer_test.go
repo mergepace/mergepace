@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // questionsSource is a task source listing the questions waiting, which a
@@ -269,5 +270,37 @@ func TestAnswerWithoutScript(t *testing.T) {
 	_, body := get(t, c, srv.URL+loc)
 	if !strings.Contains(html.UnescapeString(body), "Decision recorded. Answer on #448 and remove the label needs-answer to hand the task out again.") {
 		t.Fatalf("no notice:\n%s", body)
+	}
+}
+
+// The question itself is above its answers, whole and as text only, on Today
+// and on the task's page, also for someone who can't answer it; cards saved
+// before it was kept show the line cut short.
+func TestQuestionIsAboveItsAnswers(t *testing.T) {
+	t.Parallel()
+	asks := "Where should a repository's file be refused, and who <b>sees</b> it? The design names only the server's file, and nothing says where a refusal goes."
+	line := "Needs a person: " + asks + " Options: (1) keep it (2) drop it Recommended: (2)"
+	escaped := html.EscapeString(asks)
+	for _, perm := range []string{"write", "read"} {
+		srv, _, c, _, _, _ := answerSite(t, perm, line)
+		_, live := get(t, c, srv.URL+"/r/acme/app/live")
+		inOrder(t, live, "A question waits for you #448", escaped, "Waiting since", "See all decisions")
+		if perm == "write" {
+			inOrder(t, live, escaped, "(2) drop it")
+		}
+		if strings.Count(live, escaped) != 1 {
+			t.Errorf("%s: the question shows %d times", perm, strings.Count(live, escaped))
+		}
+		_, page := get(t, c, srv.URL+"/r/acme/app/task/%23448")
+		if !strings.Contains(page, escaped) {
+			t.Errorf("%s: the task page cuts the question", perm)
+		}
+	}
+	old := liveData{Repo: "acme/app"}.stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#9", Why: "#9 has waited 3 h for an answer: Move them or <i>freeze</i> them?"}})
+	if !strings.Contains(string(old.LineHTML), "Move them or &lt;i&gt;freeze&lt;/i&gt; them?") {
+		t.Errorf("older card: %q", old.LineHTML)
+	}
+	if none := (liveData{Repo: "acme/app"}).stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#9", Since: time.Now(), Why: "#9 has waited 3 h for an answer to a question."}}); !strings.HasPrefix(string(none.LineHTML), "Waiting since") {
+		t.Errorf("no question read: %q", none.LineHTML)
 	}
 }
