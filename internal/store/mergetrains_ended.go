@@ -14,9 +14,12 @@ import (
 // and how many pull requests it held. A train that ended "landed" merged
 // every one of them (web.trainEnd, #5872).
 type EndedMergeTrain struct {
-	Number  int
-	Why     string
-	Pulls   int
+	Number int
+	Why    string
+	Pulls  int
+	// Numbers are its pull requests' numbers, for telling which of them
+	// merged (Report's trains that merged nothing).
+	Numbers []int
 	Started time.Time
 	Ended   time.Time
 }
@@ -48,6 +51,9 @@ func (db *DB) EndedMergeTrains(ctx context.Context, repo string, since time.Time
 			return nil, err
 		}
 		t.Pulls = len(ps)
+		for _, p := range ps {
+			t.Numbers = append(t.Numbers, p.PR)
+		}
 		t.Started, t.Ended = t.Started.UTC(), t.Ended.UTC()
 		out = append(out, t)
 	}
