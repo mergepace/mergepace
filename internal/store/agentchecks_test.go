@@ -99,7 +99,7 @@ func TestAgentChecksBounded(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' agent checks
+// "Delete this account's data" takes its repositories' agent checks
 // (and the agent names in them), and leaves other organizations' alone.
 func TestDeleteOrgAgentChecks(t *testing.T) {
 	t.Parallel()

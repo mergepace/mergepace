@@ -9,9 +9,9 @@ import (
 // first); without a preview it never reads as if nothing got looser.
 func TestTransferText(t *testing.T) {
 	t.Parallel()
-	pv := &Preview{Lines: []string{"Transferring acme/app from organization fabrikam to organization acme changes:", "Looser: x."}, Looser: true}
+	pv := &Preview{Lines: []string{"Transferring acme/app from workspace fabrikam to workspace acme changes:", "Looser: x."}, Looser: true}
 	got := TransferText("fabrikam/app", "acme/app", pv)
-	want := "fabrikam/app is now acme/app. Transferring acme/app from organization fabrikam to organization acme changes: Looser: x."
+	want := "fabrikam/app is now acme/app. Transferring acme/app from workspace fabrikam to workspace acme changes: Looser: x."
 	if got != want {
 		t.Errorf("TransferText =\n%q\nwant\n%q", got, want)
 	}
@@ -32,7 +32,7 @@ func TestHostEventTexts(t *testing.T) {
 		RenamedText("fabrikam/old", "fabrikam/new"): "fabrikam/old is now fabrikam/new.",
 		PausedText("acme/app", 2):                   "Paused: its 2 launchers were set up for the old owner. Someone with write access to acme/app resumes them on its Team tab.",
 		PausedText("acme/app", 1):                   "Paused: its launcher was set up for the old owner. Someone with write access to acme/app resumes it on its Team tab.",
-		LeftProjectText("acme/app", "Mobile"):       "acme/app left project Mobile: it moved to another organization, and a project holds its own organization's repositories only.",
+		LeftProjectText("acme/app", "Mobile"):       "acme/app left project Mobile: it moved to another account, and a project holds its own workspace's repositories only.",
 		UninstalledText("fabrikam"):                 "Mergepace was uninstalled from fabrikam. Its settings are kept 30 days: installing Mergepace again before then brings them back.",
 		ReinstalledText("fabrikam"):                 "Mergepace was installed again on fabrikam: its settings are back.",
 		UninstalledGoneText("fabrikam"):             "fabrikam's settings were deleted: Mergepace was uninstalled from it more than 30 days ago.",

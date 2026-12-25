@@ -642,7 +642,7 @@ func TestDeleteOrgListsEveryRepoTable(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' own task list,
+// "Delete this account's data" takes its repositories' own task list,
 // its change counter and its improvement proposals, and leaves other
 // organizations' alone (#3402).
 func TestDeleteOrgOwnTasksAndProposals(t *testing.T) {

@@ -12,7 +12,7 @@ import (
 func fewerDef(s Setting, name string, most, unset int) Def {
 	return Def{Setting: s, Name: name, Today: "none: new",
 		allowed:     fmt.Sprintf("a whole number from 1 to %d", most),
-		StricterWay: "fewer: lower levels can only lower it", zero: 0,
+		StricterWay: "fewer: repositories can only lower it", zero: 0,
 		ok:      func(v any) bool { n := v.(int); return n >= 1 && n <= most },
 		fix:     func(any) any { return 1 },
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }, unsetFloor: unset}

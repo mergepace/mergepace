@@ -60,22 +60,22 @@ func LockPreview(c LockChange) Preview {
 		p.Lines = []string{"Nothing changes: the lock is already " + lockWords(c.Now) + "."}
 	case now > was && now == 2 && d.keepBelow:
 		// Rules for agents and references: a lock only stops new ones.
-		p.Lines = []string{fmt.Sprintf("Lower levels can then only remove their own %s, not add any.", strings.ToLower(d.Name))}
+		p.Lines = []string{fmt.Sprintf("Repositories can then only remove their own %s, not add any.", strings.ToLower(d.Name))}
 		if n > 0 {
 			p.Lines = append(p.Lines, fmt.Sprintf("%s their own, and they keep being sent: %s.", capital(setsOwn(n)), list))
 		}
 	case now > was && now == 2:
 		if n == 0 {
-			p.Lines = []string{"No lower level sets its own value, so locking stops none."}
+			p.Lines = []string{"No repository sets its own value, so locking stops none."}
 		} else {
-			p.Lines = []string{fmt.Sprintf("Locking stops %s from using their own value: %s.", wording.Count(n, "lower level", "lower levels"), list)}
+			p.Lines = []string{fmt.Sprintf("Locking stops %s from using their own value: %s.", wording.Count(n, "repository", "repositories"), list)}
 			if n == 1 {
-				p.Lines = []string{fmt.Sprintf("Locking stops 1 lower level from using its own value: %s.", list)}
+				p.Lines = []string{fmt.Sprintf("Locking stops 1 repository from using its own value: %s.", list)}
 			}
 		}
 	case now > was:
 		// "Only stricter": lower values stay, the value here is a floor.
-		p.Lines = []string{"Lower levels can then change " + noun(d.Setting) + " only to make it stricter (" + d.StricterWay + ")."}
+		p.Lines = []string{"Repositories can then change " + noun(d.Setting) + " only to make it stricter (" + d.StricterWay + ")."}
 		if n > 0 {
 			p.Lines = append(p.Lines, fmt.Sprintf("%s their own value: %s. Where one is looser, %s's value decides.",
 				capital(setsOwn(n)), list, levelWords(c.At)))
@@ -83,7 +83,7 @@ func LockPreview(c LockChange) Preview {
 	case d.keepBelow:
 		// Unlocking rules for agents or references: what lower levels set
 		// was sent all along, so nothing gets looser.
-		p.Lines = []string{"Nothing gets looser.", fmt.Sprintf("Lower levels can then add %s again.", strings.ToLower(d.Name))}
+		p.Lines = []string{"Nothing gets looser.", fmt.Sprintf("Repositories can then add %s again.", strings.ToLower(d.Name))}
 	default:
 		// Unlocking (or locked to "only stricter"): what was kept applies
 		// again; "Looser:" first.
@@ -96,29 +96,29 @@ func LockPreview(c LockChange) Preview {
 		if c.More > 0 {
 			// Values not listed can't be compared: they may be looser.
 			p.Looser = true
-			p.Lines = append(p.Lines, fmt.Sprintf("Looser: %s not listed here may be looser than the locked value.", wording.Count(c.More, "more lower level", "more lower levels")))
+			p.Lines = append(p.Lines, fmt.Sprintf("Looser: %s not listed here may be looser than the locked value.", wording.Count(c.More, "more repository", "more repositories")))
 		}
 		if !p.Looser {
 			p.Lines = append(p.Lines, "Nothing gets looser.")
 		}
 		switch {
 		case n == 0:
-			p.Lines = append(p.Lines, "No lower level sets its own value, so unlocking changes nothing below.")
+			p.Lines = append(p.Lines, "No repository sets its own value, so unlocking changes nothing below.")
 		case n == 1:
-			p.Lines = append(p.Lines, fmt.Sprintf("Unlocking lets 1 lower level use its own value again: %s.", list))
+			p.Lines = append(p.Lines, fmt.Sprintf("Unlocking lets 1 repository use its own value again: %s.", list))
 		default:
-			p.Lines = append(p.Lines, fmt.Sprintf("Unlocking lets %d lower levels use their own value again: %s.", n, list))
+			p.Lines = append(p.Lines, fmt.Sprintf("Unlocking lets %d repositories use their own value again: %s.", n, list))
 		}
 	}
 	return p
 }
 
-// setsOwn is "1 lower level sets" or "3 lower levels set".
+// setsOwn is "1 repository sets" or "3 lower levels set".
 func setsOwn(n int) string {
 	if n == 1 {
-		return "1 lower level sets"
+		return "1 repository sets"
 	}
-	return fmt.Sprintf("%d lower levels set", n)
+	return fmt.Sprintf("%d repositories set", n)
 }
 
 // lockWords is a lock as the lock question's answers say it.
@@ -157,7 +157,7 @@ func belowList(c LockChange) string {
 func levelWords(r Ref) string {
 	switch r.Kind {
 	case Org:
-		return "organization " + r.Name
+		return workspaceNamed(r.Name)
 	case Shared:
 		return "shared budget " + r.Name
 	case Repo:
