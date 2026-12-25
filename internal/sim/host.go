@@ -1268,6 +1268,8 @@ func (h *Host) route(rp *repo, r *http.Request, sub string, body []byte) (int, a
 			}
 		}
 		return 200, jsonObj{"total_count": total, "workflow_runs": out}
+	case len(seg) == 4 && seg[0] == "actions" && seg[1] == "runs" && seg[3] == "cancel" && r.Method == http.MethodPost:
+		return h.cancelRunLocked(rp, seg[2])
 	case len(seg) == 3 && seg[0] == "actions" && seg[1] == "runs" && get:
 		for _, run := range rp.runs {
 			if strconv.FormatInt(run.id, 10) == seg[2] {
@@ -1483,6 +1485,30 @@ func (h *Host) postCheckRun(rp *repo, id int64, body []byte) (int, any) {
 				return 200, c
 			}
 		}
+	}
+	return 404, jsonObj{"message": "Not Found"}
+}
+
+// cancelRunLocked stops workflow run id, as GitHub's cancel does: its
+// newest attempt, queued or running, ends cancelled at once and frees its
+// runner (202); one already finished is 409 (h.mu held).
+func (h *Host) cancelRunLocked(rp *repo, id string) (int, any) {
+	for i := len(rp.runs) - 1; i >= 0; i-- {
+		run := rp.runs[i]
+		if strconv.FormatInt(run.workflowID(), 10) != id {
+			continue
+		}
+		if !run.done.IsZero() {
+			return 409, jsonObj{"message": "Cannot cancel a workflow run that is completed."}
+		}
+		now := h.now()
+		if run.started.IsZero() {
+			run.started = now
+		}
+		run.end, run.done, run.conclude = now, now, "cancelled"
+		h.noteEventLocked(rp, hostEvent{kind: "workflow_run", action: "completed", repo: rp.name, branch: run.branch, sha: run.sha, conclude: run.conclude})
+		h.startRunsLocked(rp)
+		return 202, jsonObj{}
 	}
 	return 404, jsonObj{"message": "Not Found"}
 }
