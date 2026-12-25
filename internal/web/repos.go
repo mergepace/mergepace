@@ -26,6 +26,8 @@ const (
 	repoListKept = 1000             // people whose last list is kept; the oldest is dropped first
 	repoListTTL  = 10 * time.Minute // how long a last list read by this copy may draw the frame
 	frameWait    = 300 * time.Millisecond
+	// elsewhereWait is the longest a list waits for other code hosts.
+	elsewhereWait = 2 * time.Second
 	// repoListSavedFor is how old a saved list may be and still draw a
 	// page: an older one is never shown (the person waits for the read).
 	repoListSavedFor = store.RepoListsKeep
@@ -114,11 +116,33 @@ func (s *Server) listRepos(ctx context.Context, r *http.Request) ([]string, erro
 	defer cancel()
 	switch {
 	case s.Auth != nil:
-		return s.Auth.Repos(ctx, r)
+		repos, err := s.Auth.Repos(ctx, r)
+		if err != nil {
+			return repos, err
+		}
+		return append(slices.Clone(repos), reposElsewhere(ctx, s, r)...), nil
 	case s.App != nil:
 		return s.App.InstalledRepos(ctx)
 	}
 	return nil, nil
+}
+
+// reposElsewhere lists the repositories of other code hosts that the person on r
+// can read, with their own sign-ins there in this browser. A host that can't
+// answer now leaves out its own: the rest of the list never waits on it for
+// longer than elsewhereWait.
+func reposElsewhere(ctx context.Context, s *Server, r *http.Request) []string {
+	src := s.MoreSignIns.Repos
+	if src == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, elsewhereWait)
+	defer cancel()
+	names, err := src.Mine(ctx, s.Auth.SessionHash(r))
+	if err != nil {
+		s.Log.Warn("listing repositories on another code host", "err", err)
+	}
+	return names
 }
 
 // myRepos is the person's repositories for drawing a page (the menu, the

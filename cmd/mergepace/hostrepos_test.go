@@ -42,6 +42,13 @@ func (h otherHost) Repo(ctx context.Context, path string) (codehost.Repo, error)
 	return h.Fake.Repo(ctx, path)
 }
 
+func (h otherHost) MemberRepos(ctx context.Context) ([]string, error) {
+	if h.reads(ctx) != nil {
+		return nil, nil // a member of nothing
+	}
+	return h.Fake.MemberRepos(ctx)
+}
+
 func (h otherHost) DefaultBranch(context.Context, string, string) (string, error) { return "main", nil }
 
 func (h otherHost) BranchHead(ctx context.Context, _, _, _ string) (string, error) {
@@ -120,6 +127,16 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 		code, body := get("/r/gitlab.com:acme/web/tasks", ana)
 		return code == http.StatusOK && strings.Contains(body, "#5")
 	})
+	// It is in the list of who is a member there, and in nobody else's.
+	eventually(t, "it is in ana's list", func() bool {
+		_, body := get("/account", ana)
+		return strings.Contains(body, "gitlab.com:acme/web")
+	})
+	for name, c := range map[string]*http.Cookie{"not a member there": ben, "not signed in there": cleo} {
+		if _, body := get("/account", c); strings.Contains(body, "gitlab.com:acme") {
+			t.Errorf("%s: it is in their list", name)
+		}
+	}
 	refused := func(name, path string, c *http.Cookie) {
 		t.Helper()
 		eventually(t, name+" is refused", func() bool {

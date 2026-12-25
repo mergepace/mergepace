@@ -317,6 +317,9 @@ func TestConnectAGroup(t *testing.T) {
 	if s.view.Done != "top is connected, with 2 repositories. Mergepace can't hand out work there yet." || s.view.Groups[1].Repos != 2 {
 		t.Errorf("after: %q %+v", s.view.Done, s.view.Groups)
 	}
+	if want := []Link{{"top/sub/app", "/r/forge.example:top/sub:app/today"}, {"top/web", "/r/forge.example:top/web/today"}}; !slices.Equal(s.view.Groups[1].Open, want) || s.view.Groups[0].Open != nil {
+		t.Errorf("links %+v, want %+v", s.view.Groups[1].Open, want)
+	}
 	if !slices.Equal(s.hooked, []string{"11:forge.example"}) || len(s.removed) != 0 {
 		t.Errorf("webhooks added for %q, taken from %q", s.hooked, s.removed)
 	}
