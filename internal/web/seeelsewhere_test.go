@@ -171,6 +171,9 @@ func (changeRepo) Runs(context.Context, int, string) ([]codehost.Run, error) {
 	return []codehost.Run{{Status: codehost.RunFinished, Result: codehost.RunPassed}}, nil
 }
 
+func (changeRepo) DefaultBranch(context.Context, string, string) (string, error) {
+	return "", errors.New("the router reads nothing here")
+}
 func (changeRepo) BaseChanges(context.Context, int) ([]time.Time, error) { return nil, nil }
 func (changeRepo) AheadOf(context.Context, string, string) (codehost.Ahead, error) {
 	return codehost.Ahead{Complete: true}, nil
@@ -259,7 +262,8 @@ func TestAnEventElsewhere(t *testing.T) {
 		"neither":        {codehost.Event{}, nil},
 	} {
 		app, hits := appCountingHost(t)
-		app.Router = &route.Router{SourceOf: func(string) route.Source { return openRepo{} }}
+		leases, _ := lease.Open("")
+		app.Router = &route.Router{Src: app.GitHub, Leases: leases, Config: app.Config, Now: time.Now, SourceOf: func(string) route.Source { return openRepo{} }}
 		app.App = &ghapp.App{ID: 1} // checks are on
 		HostEvent(app, repo, c.about)
 		app.waitBackground()
@@ -272,6 +276,30 @@ func TestAnEventElsewhere(t *testing.T) {
 		if !slices.Equal(got, c.want) || hits.Load() != 0 {
 			t.Errorf("%s: checks %v, want %v; the main host was asked %d times", name, got, c.want, hits.Load())
 		}
+	}
+}
+
+// What the main host's client does for merge trains and approvals carried over
+// is off for a repository elsewhere: it would be asked about one it hasn't.
+func TestOnlyOnTheMainHost(t *testing.T) {
+	t.Parallel()
+	trains, _, _, _ := trainSite(t)
+	carries, _, host := carrySite(t, true)
+	from := carryFrom{on: true, base: "main", baseSHA: strings.Repeat("9", 40)}
+	const repo = "acme/app"
+	ctx := context.Background()
+	if _, over := carries.carriedOver(ctx, repo, 42, carryHead, from); !trains.trainOn(ctx, repo) || !over {
+		t.Fatal("neither is on for the main host's repository, so this shows nothing")
+	}
+	reads := host.readsMade()
+	for _, app := range []*Server{trains, carries} {
+		app.Router.SourceOf = func(string) route.Source { return changeRepo{} }
+	}
+	if trains.trainOn(ctx, repo) {
+		t.Error("trains are on elsewhere")
+	}
+	if _, over := carries.carriedOver(ctx, repo, 42, carryHead, from); over || host.readsMade() != reads {
+		t.Errorf("an approval is carried over elsewhere (%v), after %d reads", over, host.readsMade()-reads)
 	}
 }
 
