@@ -215,8 +215,9 @@ func revertedNumber(repo, body string) int {
 // recordIssueEvents notes, for an issue (not a pull request): its closing
 // with the reason, the question label set or removed on a ready task, the
 // "Caused by: #N" numbers a new or edited text adds, and its Check line
-// (learn.NoteCheckLine: a number and a direction, never the text). Stats only; each delivery is recorded once (a
-// redelivery carries the same updated_at).
+// (learn.NoteCheckLine: a number and a direction, never the text). Stats
+// only; each delivery is recorded once (a redelivery carries the same
+// updated_at).
 func (s *Server) recordIssueEvents(event, repo string, p *webhookPayload) {
 	if event != "issues" || repo == "" || p.Issue == nil || p.Issue.PullRequest != nil || p.Issue.Number <= 0 {
 		return
@@ -226,7 +227,10 @@ func (s *Server) recordIssueEvents(event, repo string, p *webhookPayload) {
 		for _, l := range p.Issue.Labels {
 			labels = append(labels, l.Name)
 		}
-		if err := learn.NoteCheckLine(context.Background(), x, repo, p.Issue.Number, p.Action, labels, p.Issue.Body, s.Now()); err != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), eventOnceWait)
+		err := learn.NoteCheckLine(ctx, x, repo, p.Issue.Number, p.Action, labels, p.Issue.Body, s.Now())
+		cancel()
+		if err != nil {
 			s.Log.Warn("webhook: couldn't save an issue's Check line", "repo", repo, "issue", p.Issue.Number, "err", err)
 		}
 	}

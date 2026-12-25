@@ -317,19 +317,10 @@ func (l learnSource) Days(ctx context.Context, repo string, from, to time.Time) 
 		byDay[k] = d
 		return d
 	}
-	for _, r := range whole {
-		d := at(r.Day)
-		p := r.Parts[stats.PartReviewAgent]
-		d.Waits, d.WaitSeconds = p.Starts, p.Seconds
-		for _, part := range r.Parts {
-			d.FlowSeconds += part.Seconds
-		}
-		d.Breaks, d.Reviewed, d.Asked = r.MainBreaks, r.PRsReviewed, r.PRsChangesAsked
-	}
-	for _, r := range agents {
-		if !r.Account {
-			at(r.Day).Merged += r.Merged
-		}
+	for _, f := range store.FlowDays(whole, agents) {
+		d := at(f.Day)
+		d.Waits, d.WaitSeconds, d.FlowSeconds, d.Merged = f.Waits, f.WaitSeconds, f.FlowSeconds, f.Merged
+		d.Breaks, d.Reviewed, d.Asked = f.Breaks, f.Reviewed, f.Asked
 	}
 	if s.Events != nil {
 		for _, m := range undoneMerges(s.Events.KeptLonger(repo)) {

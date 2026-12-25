@@ -18,7 +18,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/learn"
-	"github.com/mergepace/mergepace/internal/stats"
 )
 
 // Limits of the Check lines kept.
@@ -156,26 +155,14 @@ func (db *DB) checkFacts(ctx context.Context, repo string, from, to time.Time) (
 	if err != nil {
 		return nil, err
 	}
-	byDay := map[time.Time]*learn.CheckFacts{}
-	var out []*learn.CheckFacts
-	for _, r := range whole {
-		f := &learn.CheckFacts{Day: r.Day, Counted: true, Refused: refused[r.Day]}
-		p := r.Parts[stats.PartReviewAgent]
-		f.Waits, f.WaitSeconds = p.Starts, p.Seconds
-		for _, part := range r.Parts {
-			f.FlowSeconds += part.Seconds
+	days := FlowDays(whole, agents)
+	list := make([]learn.CheckFacts, 0, len(days))
+	for _, d := range days {
+		if !d.Whole {
+			continue
 		}
-		byDay[r.Day] = f
-		out = append(out, f)
-	}
-	for _, r := range agents {
-		if f := byDay[r.Day]; f != nil && !r.Account {
-			f.Merged += r.Merged
-		}
-	}
-	list := make([]learn.CheckFacts, 0, len(out))
-	for _, f := range out {
-		list = append(list, *f)
+		list = append(list, learn.CheckFacts{Day: d.Day, Counted: true, Refused: refused[d.Day],
+			Waits: d.Waits, WaitSeconds: d.WaitSeconds, FlowSeconds: d.FlowSeconds, Merged: d.Merged})
 	}
 	return list, nil
 }
