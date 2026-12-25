@@ -407,13 +407,15 @@ func (db *DB) DropCopyWaits(ctx context.Context, copy string) error {
 
 // WaitsFor reports whether a worker whose agent is ready, with a free slot, waits for repo,
 // role and tier on a copy other than copy seen within CopySeenWithin, at
-// now.
-func (db *DB) WaitsFor(ctx context.Context, copy, repo, role, tier string, now time.Time) (bool, error) {
+// now. A wait whose key is in paused (the keys a pause holds, #41) doesn't
+// count.
+func (db *DB) WaitsFor(ctx context.Context, copy, repo, role, tier string, paused []string, now time.Time) (bool, error) {
 	var ok bool
 	err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM worker_waits
 		WHERE repo = lower($1) AND copy <> $2 AND role = $3 AND $4 = ANY(tiers) AND ready AND slots > 0 AND until > $5
+		AND NOT (nonce = ANY($7))
 		AND copy IN (SELECT copy FROM worker_copies WHERE seen > $6))`,
-		repo, copy, role, tier, now, now.Add(-CopySeenWithin)).Scan(&ok)
+		repo, copy, role, tier, now, now.Add(-CopySeenWithin), paused).Scan(&ok)
 	return ok, err
 }
 

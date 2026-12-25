@@ -31,6 +31,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -526,9 +527,15 @@ func (h *workHub) hostHeldFor(repo, role, tier string, now time.Time) (time.Time
 // slot that may get an offer now, or nil (h.mu held). An open wait comes
 // before a lingering one, which gets the offer only at its next wait.
 func (h *workHub) pickLocked(repo, role, tier, launcherID string, now time.Time) *waiter {
+	return h.pickExcept(repo, role, tier, launcherID, nil, now)
+}
+
+// pickExcept is pickLocked without the waits whose key is in paused (the
+// keys a pause holds, workerPauses).
+func (h *workHub) pickExcept(repo, role, tier, launcherID string, paused []string, now time.Time) *waiter {
 	var later *waiter
 	for _, w := range h.perRepo[strings.ToLower(repo)] {
-		if w.free() <= 0 || !w.ready() || !serves(w, repo, role, tier, launcherID) || h.skipped(w.key.Nonce, now) || h.held[w.key.Nonce] || h.hostWaits(w.key.Nonce, now) {
+		if slices.Contains(paused, w.key.Nonce) || w.free() <= 0 || !w.ready() || !serves(w, repo, role, tier, launcherID) || h.skipped(w.key.Nonce, now) || h.held[w.key.Nonce] || h.hostWaits(w.key.Nonce, now) {
 			continue
 		}
 		if !w.ended {
@@ -624,12 +631,16 @@ func serves(w *waiter, repo, role, tier, launcherID string) bool {
 // Available reports whether a worker serving repo, role and tier waits,
 // on this server copy or another.
 func (k workerKind) Available(repo string, role launcher.Role, tier string) bool {
+	paused, ok := k.s.workerPauses(repo)
+	if !ok {
+		return false // the pause can't be read: fail closed
+	}
 	h := &k.s.hub
 	h.mu.Lock()
 	h.init()
-	here := h.pickLocked(repo, string(role), tier, "", k.s.Now()) != nil
+	here := h.pickExcept(repo, string(role), tier, "", paused, k.s.Now()) != nil
 	h.mu.Unlock()
-	return here || k.s.waitsElsewhere(context.Background(), repo, string(role), tier)
+	return here || k.s.waitsElsewhere(context.Background(), repo, string(role), tier, paused)
 }
 
 // HeldUntil reports, when no worker serving repo, role and tier is
@@ -659,9 +670,13 @@ func (k workerKind) Start(ctx context.Context, l launcher.Launcher, _ string, re
 	// The worker launcher's tier: the start goes to a worker serving it
 	// (the dispatcher picked it: the task's tier or the nearest above).
 	tier := launcher.TierOf(l)
+	paused, readable := s.workerPauses(req.Repo)
+	if !readable {
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: pauseUnreadDetail}, nil
+	}
 	h.mu.Lock()
 	h.init()
-	anyone := h.pickLocked(req.Repo, string(req.Role), tier, l.ID, s.Now()) != nil
+	anyone := h.pickExcept(req.Repo, string(req.Role), tier, l.ID, paused, s.Now()) != nil
 	h.mu.Unlock()
 	if !anyone {
 		// Another copy's workers: a recovery start goes to a worker of
@@ -670,10 +685,10 @@ func (k workerKind) Start(ctx context.Context, l launcher.Launcher, _ string, re
 		if role == launcher.RoleRecovery {
 			role = l.Role
 		}
-		anyone = s.waitsElsewhere(ctx, req.Repo, string(role), tier)
+		anyone = s.waitsElsewhere(ctx, req.Repo, string(role), tier, paused)
 	}
 	if !anyone {
-		return launcher.Outcome{Result: launcher.ResultFailed, Detail: "No worker serving it was waiting."}, nil
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: s.noWorkerDetail(req.Repo, string(req.Role), tier, l.ID, paused)}, nil
 	}
 	ok, err := ws.OfferStart(ctx, req.Repo, req.StartID, tier, s.Now())
 	if err != nil || !ok {
@@ -746,6 +761,10 @@ func (s *Server) offerStart(ctx context.Context, ws WorkerStarts, st launcher.St
 	if code, _ := s.checkOrgRepo(ctx, st.Repo); code != 0 {
 		return false
 	}
+	paused, readable := s.workerPauses(st.Repo) // read before h.mu is held
+	if !readable {
+		return false
+	}
 	h := &s.hub
 	h.mu.Lock()
 	h.init()
@@ -756,7 +775,7 @@ func (s *Server) offerStart(ctx context.Context, ws WorkerStarts, st launcher.St
 		h.mu.Unlock()
 		return true
 	}
-	w := h.pickLocked(st.Repo, string(st.Role), st.Tier, st.LauncherID, s.Now())
+	w := h.pickExcept(st.Repo, string(st.Role), st.Tier, st.LauncherID, paused, s.Now())
 	if w == nil {
 		h.mu.Unlock()
 		return false
@@ -1069,4 +1088,44 @@ func (s *Server) RepoOpenTasksMax(repo string) int {
 		return n
 	}
 	return 0
+}
+
+// Waiting workers whose agent is paused on Team get no start (#41).
+
+// pauseUnreadDetail is the outcome of a start while a repository's pauses
+// can't be read: nothing is offered (fail closed).
+const pauseUnreadDetail = "Mergepace couldn't check whether the waiting workers are paused, so it offered the start to none. It tries again on the next run."
+
+// workerPauses are the access keys a pause on Team holds in repo (by the
+// agent's name once it saved its key, or by the key), read from the saved
+// settings with no call to the code host, so every server copy sees a pause
+// or a resume at once. ok is false when the settings can't be read: the
+// caller then offers nothing.
+func (s *Server) workerPauses(repo string) (keys []string, ok bool) {
+	_, st, err := s.pauseChecked(repo)
+	if err != nil {
+		return nil, false
+	}
+	for _, p := range st.PausedAgents {
+		if p.Key != "" && !slices.Contains(keys, p.Key) {
+			keys = append(keys, p.Key)
+		}
+	}
+	return keys, true
+}
+
+// noWorkerDetail is the reason no worker took a start: it names the pause
+// when a paused agent's worker would have served it.
+func (s *Server) noWorkerDetail(repo, role, tier, launcherID string, paused []string) string {
+	if len(paused) > 0 {
+		h := &s.hub
+		h.mu.Lock()
+		h.init()
+		n := h.pickExcept(repo, role, tier, launcherID, nil, s.Now())
+		h.mu.Unlock()
+		if n != nil {
+			return "The worker waiting for it is paused on Team in Mergepace, so it got no start. Someone with write access resumes it there."
+		}
+	}
+	return "No worker serving it was waiting."
 }
