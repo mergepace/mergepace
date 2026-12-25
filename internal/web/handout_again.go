@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -29,7 +30,7 @@ type handOutErr struct {
 // second fix (route.ErrorAgainWaits) is set aside the same way, and the
 // same press starts it, once: the next agent may take it.
 func (s *Server) handOutTask(ctx context.Context, repo, ref, login string, accountID int64) *handOutErr {
-	if e, done := s.startErrorAgain(ctx, repo, ref, login); done {
+	if e, done := startErrorAgain(ctx, s.ownList(), s.Log, s.Launch.kick, repo, ref, login); done {
 		return e
 	}
 	if s.TaskRounds == nil && !s.keepsGiveBacks() && s.ownList() == nil {
@@ -90,21 +91,20 @@ func (s *Server) handOutTask(ctx context.Context, repo, ref, login string, accou
 // startErrorAgain starts repo's own task ref for login when it waits for a
 // person after its error came back past a second fix. done says the press
 // is answered: started (e nil), or refused because it couldn't be saved.
-func (s *Server) startErrorAgain(ctx context.Context, repo, ref, login string) (e *handOutErr, done bool) {
-	own := s.ownList()
+func startErrorAgain(ctx context.Context, own *route.Builtin, log *slog.Logger, kick func(repo string), repo, ref, login string) (e *handOutErr, done bool) {
 	if own == nil || !own.Owns(ref) {
 		return nil, false
 	}
 	started, err := own.Start(ctx, repo, ref, login)
 	if err != nil {
-		s.Log.Warn("hand a task out again: start a task whose error came back", "repo", repo, "task", ref, "err", err)
+		log.Warn("hand a task out again: start a task whose error came back", "repo", repo, "task", ref, "err", err)
 		return &handOutErr{"Couldn't save it, so " + ref + " stays set aside. Try again in a minute.", http.StatusServiceUnavailable}, true
 	}
 	if !started {
 		return nil, false
 	}
-	s.Log.Info("task handed out again", "repo", repo, "task", ref, "by", login)
-	s.Launch.kick(repo)
+	log.Info("task handed out again", "repo", repo, "task", ref, "by", login)
+	kick(repo)
 	return nil, true
 }
 
