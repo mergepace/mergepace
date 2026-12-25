@@ -193,7 +193,10 @@ func needsReadAgain(ctx context.Context, s *Server, r *http.Request, repos []str
 		if needy[strings.ToLower(repo)] == 0 {
 			continue
 		}
-		if _, has, age, wait := s.livePeekFor(r, repo); wait != nil && (!has || age >= liveFresh) {
+		if _, kept := todaySnap.held(s, repo); !kept {
+			continue // counted from its row on All repositories, not from cards
+		}
+		if _, _, age, wait := s.livePeekFor(r, repo); wait != nil && age >= liveFresh {
 			reads[repo] = wait
 		}
 	}
