@@ -949,11 +949,13 @@ func (r *Router) rebuild(ctx context.Context, repo string, full bool) (*snapshot
 			snap.signals.MergeHours = hours[len(hours)/2]
 		}
 		snap.merged = mergedInto(recent, snap.branch)
+		snap.endedBranches = endedBranchesOf(recent)
 		snap.partAt[partRecent] = now
 		fresh[partRecent] = true
 	} else {
 		snap.signals.MergeHours, snap.partAt[partRecent] = base.signals.MergeHours, base.partAt[partRecent]
 		snap.merged = base.merged
+		snap.endedBranches = base.endedBranches
 		if base.branch != snap.branch {
 			snap.merged = nil // merges into another branch don't count
 		}
