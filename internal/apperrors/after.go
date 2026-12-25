@@ -191,7 +191,7 @@ func (a *After) watchWaiting(ctx context.Context, repo string, w Watch) error {
 			continue
 		}
 		ww := w
-		ww.Ref, ww.By, ww.Kinds, ww.WaitsFor, ww.Fixes = wt.Ref, wt.Task.By, []string{wt.Ref}, w.Ref, 0
+		ww.Ref, ww.By, ww.Kinds, ww.WaitsFor, ww.Fixes = wt.Ref, wt.Task.By, bound(wt.Covers()), w.Ref, 0
 		if ww.Old, err = a.Watches.ErrorVersions(ctx, repo, ww.Kinds); err == nil {
 			ww.Old = keepNewest(ww.Old)
 			_, err = a.Watches.StartErrorWatch(ctx, repo, ww)

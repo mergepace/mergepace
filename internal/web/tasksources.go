@@ -108,6 +108,9 @@ type taskSourcesView struct {
 	// Label is the GitHub issues' task label.
 	Label                 string
 	GitHub, Builtin, Hook bool
+	// NotOnGitHub: the repository is on another code host, so GitHub issues
+	// are not offered.
+	NotOnGitHub bool
 	// Version is the sources the rows were shown with, sent back with a
 	// change: one made from a page that is out of date saves nothing.
 	Version string
@@ -256,6 +259,11 @@ func (s *Server) taskSourcesViewFor(ctx context.Context, repo string, cfg config
 	}
 	src := sourcesOf(cfg)
 	v.GitHub, v.Builtin, v.Hook = bool(src.GitHub), bool(src.Builtin), bool(src.Hook)
+	// A repository on another code host has no GitHub issues: the row isn't
+	// offered and never counts as a source that is on.
+	if sourceElsewhere(s.Router, repo) != nil {
+		v.NotOnGitHub, v.GitHub = true, false
+	}
 	v.Version = sourcesVersion(src)
 	v.Label = cfg.Tasks.Label
 	if v.Label == "" {

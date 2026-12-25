@@ -690,3 +690,76 @@ func TestServerPublicSkillOfAnotherOrganizationIsSent(t *testing.T) {
 		}
 	}
 }
+
+// A Confluence page on the workspace's Rules, or on a repository's, is
+// served only while the workspace's connection, as saved now, serves the
+// repository with its secret and still holds the page's space: removing
+// the repository, the space or the connection stops it at once, never
+// falling back to the text read before, and a public repository never
+// gets it.
+func TestConnectedPageServedOnlyWhileItsConnectionServes(t *testing.T) {
+	t.Parallel()
+	app, fl, db := orgRefsApp(t, "write")
+	page := agentrules.Reference{Source: "confluence", Address: "ENG:7", Title: "Team rules"}
+	own := agentrules.Reference{Source: "confluence", Address: "ENG:8", Title: "App rules"}
+	onProject := agentrules.Reference{Source: "confluence", Address: "ENG:9", Title: "Project rules"}
+	fl.set(&fl.org, levelsOrg, levels.References, levels.Entry{Value: []agentrules.Reference{refOrgPage, page}})
+	fl.setWorkspace(levels.References, levels.Entry{Value: []agentrules.Reference{refProject, onProject}})
+	app.LevelsChanged()
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{own} }); err != nil {
+		t.Fatal(err)
+	}
+	orgAt := store.RefAt("acme", levelsOrg.ID)
+	db.mu.Lock()
+	db.at[store.RefLevelOrganization+" "+orgAt] = []store.StoredReference{
+		{ID: 20, Level: store.RefLevelOrganization, Repo: orgAt, Org: "acme", Reference: refOrgPage, Pinned: agentrules.Pinned{Pin: "o1", PinnedText: "Org.", State: agentrules.StatePinned}},
+		{ID: 22, Level: store.RefLevelOrganization, Repo: orgAt, Org: "acme", Reference: page, Pinned: agentrules.Pinned{Pin: "3", PinnedText: "Be kind.", State: agentrules.StatePinned}},
+	}
+	projectAt := store.RefAt("acme", levelsProject.ID)
+	db.at[store.RefLevelProject+" "+projectAt] = append(db.at[store.RefLevelProject+" "+projectAt], store.StoredReference{ID: 31, Level: store.RefLevelProject,
+		Repo: projectAt, Org: "acme", Reference: onProject, Pinned: agentrules.Pinned{Pin: "5", PinnedText: "Project text.", State: agentrules.StatePinned}})
+	db.repo = []store.StoredReference{{ID: 23, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: own,
+		Pinned: agentrules.Pinned{Pin: "4", PinnedText: "Ship small.", State: agentrules.StatePinned}}}
+	db.mu.Unlock()
+	conns := &fakeConnections{}
+	conn := store.Connection{ID: "c-1", Level: string(levels.Org), LevelID: levelsOrg.ID, Integration: "confluence",
+		Options: map[string]string{"url": "https://acme.atlassian.net/wiki"}, Scope: map[string]string{"spaces": "ENG"},
+		Audience: store.ConnectionAudienceAdmins, MayServe: []string{"acme/app"}, SealedSecret: []byte("sealed")}
+	conns.rows = map[string]store.Connection{conn.ID: conn}
+	app.Connections = conns
+	ctx := connectorCtx("octo", 1)
+	listed := func() []int64 { return refIDs(app.rulesFor(ctx, "acme/app").References) }
+	if got := listed(); !sameIDs(got, 20, 22, 30, 23) {
+		t.Fatalf("listed %v, want the pages on the workspace's Rules and the repository's, not the project's", got)
+	}
+	if got, err := app.serveReference(ctx, "acme/app", 22, "", "", true); err != nil || got.Text != "Be kind." {
+		t.Fatalf("served: %+v %v", got, err)
+	}
+	change := func(f func(*store.Connection)) {
+		conns.mu.Lock()
+		c := conn
+		c.Scope = map[string]string{"spaces": "ENG"}
+		f(&c)
+		conns.rows = map[string]store.Connection{c.ID: c}
+		conns.mu.Unlock()
+	}
+	for name, f := range map[string]func(*store.Connection){
+		"its repository removed": func(c *store.Connection) { c.MayServe = []string{"acme/api"} },
+		"its space removed":      func(c *store.Connection) { c.Scope["spaces"] = "OPS" },
+		"its secret revoked":     func(c *store.Connection) { c.SealedSecret = nil },
+		"removed":                func(c *store.Connection) { c.Level = "repo" },
+	} {
+		change(f)
+		if got := listed(); !sameIDs(got, 20, 30) {
+			t.Errorf("%s: listed %v, want none of the pages read through it", name, got)
+		}
+		if _, err := app.serveReference(ctx, "acme/app", 22, "", "", true); err == nil {
+			t.Errorf("%s: still served", name)
+		}
+	}
+	change(func(*store.Connection) {})
+	app.keepRepoFacts("acme/app", false, 5)
+	if got := listed(); !sameIDs(got, 20) {
+		t.Errorf("public repository: listed %v, want only the public page", got)
+	}
+}

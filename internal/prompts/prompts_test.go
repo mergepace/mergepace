@@ -253,6 +253,7 @@ func TestReviewerText(t *testing.T) {
 		"Never take tasks",
 		"start_info's why.pr",
 		`"yours"`, `"taken"`, // review hand-outs
+		"If can_merge gives a brief, start from it; it lists where to look, not what to find.",
 		"Skip it and go on to the next one", // a merged one that wasn't its own (#3658)
 		// Only findings a builder can push a fix for block (#183).
 		"A blocking finding must be one a builder can fix by pushing commits to the pull request's branch",

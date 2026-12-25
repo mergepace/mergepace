@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -261,15 +262,28 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 	return out
 }
 
-// sourceChoices are the doc sources this server reads, for the picker.
-func sourceChoices() []sourceChoice {
+// sourceChoices are the doc sources this server reads, for the picker:
+// each one offered says (sources.Readable when nil). A source that reads
+// through a workspace's connection is offered only where it is connected
+// (docconnect.OfferedForRepo, OfferedForWorkspace), never server-wide.
+func sourceChoices(offered func(sources.DocSource) bool) []sourceChoice {
+	if offered == nil {
+		offered = sources.Readable
+	}
 	var out []sourceChoice
 	for _, n := range sources.Default.Names() {
-		if src, ok := sources.Default.Lookup(n); ok && sources.Readable(src) {
+		if src, ok := sources.Default.Lookup(n); ok && offered(src) {
 			out = append(out, sourceChoice{Name: n, Title: src.Spec().Title})
 		}
 	}
 	return out
+}
+
+// repoSourceChoices are sourceChoices for repo's Rules: a workspace's
+// connection counts where it serves repo, read from the database only.
+func repoSourceChoices(ctx context.Context, s *Server, repo string) []sourceChoice {
+	serving, _ := s.connectionStore().(docconnect.Serving)
+	return sourceChoices(func(src sources.DocSource) bool { return docconnect.OfferedForRepo(ctx, serving, src, repo) })
 }
 
 // refRows are refs with what is saved of each: its pin, when it was read,
@@ -469,7 +483,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	}
 	st, base := sf.Settings, s.Settings.Base
 	v := newAgentRulesView(r)
-	v.Repo, v.CanEdit, v.Version, v.Sources, v.RefsHere = repo, sf.CanEdit && !sf.Loading && !sf.Moving, agentRulesVersion(st), sourceChoices(), true
+	v.Repo, v.CanEdit, v.Version, v.Sources, v.RefsHere = repo, sf.CanEdit && !sf.Loading && !sf.Moving, agentRulesVersion(st), repoSourceChoices(r.Context(), s, repo), true
 	v.RefsOrg, v.RefsHiddenWho = "this repository's organization", "only people who can push to this repository see them"
 	v.Post, v.Page, v.Target = repoPath(repo)+"/rules/agent-rules", repoPath(repo)+"/rules", "#"+rulesBodyID
 	v.Here, v.None, v.EditWho = "This repository's rules", agentRulesNoneRepo, "Only the repository's admins can change these."

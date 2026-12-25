@@ -15,10 +15,10 @@ import (
 // "Report the merge check"). GitLab keeps one status per name on a commit:
 // posting the same name again replaces the earlier one.
 //
-// Mergepace's own status must never count as CI. The adapter reads
-// pipelines only (BranchRuns, QueuedRuns), never commit statuses, so the
-// status named checkName can't change a run. If a reader of statuses is
-// ever added, it must leave out checkName.
+// Mergepace's own status must never count as CI, though GitLab puts it in the
+// commit's pipeline: ChangeRuns, which merge decisions read, leaves it out
+// (withoutOwn). BranchRuns and QueuedRuns read whole pipelines, of branches
+// Mergepace posts nothing on.
 
 // checkName is the status name people require on GitLab.
 const checkName = "mergepace"

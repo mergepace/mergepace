@@ -3,6 +3,7 @@ package main
 import (
 	"log/slog"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/gitlab"
 	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/route"
@@ -43,9 +44,10 @@ func readHostRepos(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 	if main, ok := app.RepoFiles.(hostsource.MainFiles); ok {
 		app.RepoFiles = hostsource.Files{Main: main, Sources: m.Repos}
 	}
-	m.Hooks.Arrived = func(repo string) {
+	m.Hooks.Arrived = func(repo string, about codehost.Event) {
 		// Which event it was isn't read yet, so everything is read again, once
 		// a burst of them settles.
 		app.Router.Changed(repo, route.Change{Tasks: true, Pulls: true, Merged: true, Queue: true, Main: true})
+		web.HostEvent(app, repo, about)
 	}
 }

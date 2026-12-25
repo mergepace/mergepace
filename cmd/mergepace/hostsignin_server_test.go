@@ -22,7 +22,7 @@ import (
 )
 
 // hostServer is a whole server as it starts, one that lists gitlab.com.
-func hostServer(t *testing.T, dbURL string) *serverParts {
+func hostServer(t *testing.T, dbURL string, change ...func(*serverInputs)) *serverParts {
 	t.Helper()
 	ts := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/user/installations" { // everyone's list on GitHub is empty
@@ -40,9 +40,13 @@ func hostServer(t *testing.T, dbURL string) *serverParts {
 	env := map[string]string{"MERGEPACE_TOKEN_KEY": rotNewKey, "GL": "fake"}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	parts, err := buildServer(ctx, serverInputs{Cfg: cfg, DatabaseURL: dbURL, SignIn: sessions,
+	in := serverInputs{Cfg: cfg, DatabaseURL: dbURL, SignIn: sessions,
 		GH: &github.Client{BaseURL: ts.URL, HTTP: githubtest.HTTP(ts)}, Log: slog.New(slog.DiscardHandler),
-		Getenv: func(k string) string { return env[k] }, Background: duework.Requests})
+		Getenv: func(k string) string { return env[k] }, Background: duework.Requests}
+	for _, f := range change {
+		f(&in)
+	}
+	parts, err := buildServer(ctx, in)
 	if err != nil {
 		t.Fatal(err)
 	}
