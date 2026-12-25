@@ -123,14 +123,14 @@ func TestAnswerButtonsOnlyForWriteAccess(t *testing.T) {
 	t.Parallel()
 	srv, _, c, _, _, _ := answerSite(t, "write", optionsLine)
 	body := needsYou(t, c, srv)
-	inOrder(t, body, "A question waits for you #448", "Recommended: (2) drop it", "(1) keep it", "See all decisions")
+	inOrder(t, body, "which way?", "Recommended: (2) drop it", "(1) keep it", "See all decisions")
 	if !strings.Contains(body, `action="/r/acme/app/questions/answer"`) || !strings.Contains(body, `name="text" value="drop it"`) {
 		t.Fatalf("no answer buttons for a writer:\n%s", body)
 	}
 
 	srv, _, c, _, _, _ = answerSite(t, "read", optionsLine)
 	body = needsYou(t, c, srv)
-	if !strings.Contains(body, "A question waits for you #448") || !strings.Contains(body, "See all decisions") {
+	if !strings.Contains(body, "which way?") || !strings.Contains(body, "See all decisions") {
 		t.Fatalf("the item is gone for a reader:\n%s", body)
 	}
 	if strings.Contains(body, "/questions/answer") || strings.Contains(body, "Recommended: drop it") {
@@ -144,7 +144,7 @@ func TestAnswerButtonsNotGuessed(t *testing.T) {
 	t.Parallel()
 	srv, app, c, fake, _, host := answerSite(t, "write", "Needs a person: q? Options: (1) like (2) above (2) b")
 	body := needsYou(t, c, srv)
-	if !strings.Contains(body, "A question waits for you #448") || strings.Contains(body, "/questions/answer") {
+	if !strings.Contains(body, "above") || strings.Contains(body, "/questions/answer") {
 		t.Fatalf("buttons guessed from options that can't be read:\n%s", body)
 	}
 	if code, msg := pressAnswer(t, c, srv, "#448", 1, "like"); code != http.StatusOK || !strings.Contains(msg, "changed since this page was drawn") {
@@ -176,7 +176,7 @@ func TestAnswerRecordsAndPostsAsThePerson(t *testing.T) {
 	if ev := app.Events.Recent("acme/app", 10); len(ev) != 1 || ev[0].Kind != events.SettingChanged || !strings.Contains(ev[0].Detail, "Decision recorded: drop it (answers #448)") {
 		t.Fatalf("audit: %+v", ev)
 	}
-	if strings.Contains(body, "A question waits for you #448") {
+	if strings.Contains(body, "which way?") {
 		t.Fatalf("the answered question is still listed:\n%s", body)
 	}
 
@@ -284,7 +284,7 @@ func TestQuestionIsAboveItsAnswers(t *testing.T) {
 	for _, perm := range []string{"write", "read"} {
 		srv, _, c, _, _, _ := answerSite(t, perm, line)
 		_, live := get(t, c, srv.URL+"/r/acme/app/live")
-		inOrder(t, live, "A question waits for you #448", escaped, "Waiting since", "See all decisions")
+		inOrder(t, live, escaped[:40], escaped, "Waiting since", "See all decisions")
 		if perm == "write" {
 			inOrder(t, live, escaped, "(2) drop it")
 		}
@@ -297,8 +297,8 @@ func TestQuestionIsAboveItsAnswers(t *testing.T) {
 		}
 	}
 	old := liveData{Repo: "acme/app"}.stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#9", Why: "#9 has waited 3 h for an answer: Move them or <i>freeze</i> them?"}})
-	if !strings.Contains(string(old.LineHTML), "Move them or &lt;i&gt;freeze&lt;/i&gt; them?") {
-		t.Errorf("older card: %q", old.LineHTML)
+	if old.Title != "Move them or <i>freeze</i> them?" {
+		t.Errorf("older card title: %q", old.Title)
 	}
 	if none := (liveData{Repo: "acme/app"}).stuckRow(0, stuckLine{Item: stuck.Item{Kind: stuck.NeedsAnswer, Ref: "#9", Since: time.Now(), Why: "#9 has waited 3 h for an answer to a question."}}); !strings.HasPrefix(string(none.LineHTML), "Waiting since") {
 		t.Errorf("no question read: %q", none.LineHTML)
