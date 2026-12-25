@@ -11,10 +11,12 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -614,7 +616,8 @@ func (s *Server) permissionWithID(ctx context.Context, login string, userID int6
 	s.permMu.Unlock()
 	// A read may use the answer saved by any copy, before a restart too,
 	// while it is younger than its backstop. A write never does.
-	if !fresh && !byLogin {
+	elsewhere := sourceElsewhere(s.Router, repo) != nil // its answers are never saved
+	if !fresh && !byLogin && !elsewhere {
 		if perm, id, ok := s.savedPermission(ctx, key, repo, now); ok {
 			return perm, id, nil
 		}
@@ -646,7 +649,7 @@ func (s *Server) permissionWithID(ctx context.Context, login string, userID int6
 		// Saved only when GitHub answered about an account (not for a
 		// repository the app isn't installed on or is suspended from), and
 		// never by login alone: a login can change hands.
-		if id != 0 && !byLogin {
+		if id != 0 && !byLogin && !elsewhere {
 			s.saveAccessFact(ctx, factPerm, repo, key, perm+"|"+strconv.FormatInt(id, 10), now)
 		}
 		return accountAnswer{perm: perm, id: id}, nil
@@ -692,9 +695,48 @@ func (s *Server) savedPermission(ctx context.Context, key, repo string, now time
 	return perm, id, true
 }
 
+// roleReader is a reader that knows what a person of the main host, by user ID,
+// may do in its repository (hostsource.Repo).
+type roleReader interface {
+	Role(ctx context.Context, user int64) (codehost.Role, error)
+}
+
+// roleElsewhere is the access, in the common names, that the person with this
+// GitHub user ID has to repo when it isn't on the main host; elsewhere is false
+// for one that is. Someone known only by a login (user 0) has none there: a
+// login of one host says nothing on another.
+func roleElsewhere(ctx context.Context, rt *route.Router, repo string, user int64) (perm string, elsewhere bool, err error) {
+	src := sourceElsewhere(rt, repo)
+	if src == nil {
+		return "", false, nil
+	}
+	r, ok := src.(roleReader)
+	if !ok || user <= 0 {
+		return "none", true, nil
+	}
+	role, err := r.Role(ctx, user)
+	if err != nil {
+		return "", true, err
+	}
+	switch role {
+	case codehost.RoleAdmin, codehost.RoleOwner:
+		return "admin", true, nil
+	case codehost.RoleMember:
+		return "write", true, nil
+	case codehost.RoleViewer:
+		return "read", true, nil
+	}
+	return "none", true, nil
+}
+
 // lookupPermission asks GitHub for the person's access to repo, with the
 // account ID its answer named (0 when no account was asked about).
 func (s *Server) lookupPermission(ctx context.Context, login string, userID int64, repo string, byLogin bool) (string, int64, error) {
+	if role, elsewhere, err := roleElsewhere(ctx, s.Router, repo, userID); elsewhere {
+		// The person asked about, not an account of the other host: the two
+		// hosts give the same numbers to different people.
+		return role, userID, err
+	}
 	owner, name, _ := strings.Cut(repo, "/")
 	perm, id := "none", int64(0)
 	_, err := s.App.Installation(ctx, owner, name)

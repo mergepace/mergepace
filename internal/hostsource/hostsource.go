@@ -38,6 +38,7 @@ type Reader interface {
 	codehost.Windowed
 	codehost.TreeReader
 	codehost.FileReader
+	codehost.AccountRoles
 }
 
 // Found is a connected repository: its stable ID on its host, and the group
@@ -49,6 +50,10 @@ type Store interface {
 	// ConnectedRepo finds the repository at path on host; ok is false when no
 	// group's connection has it.
 	ConnectedRepo(ctx context.Context, host, path string) (f Found, ok bool, err error)
+	// LinkedAccounts are the stable IDs on host of the sign-ins linked to the
+	// account of the person who is user on the main host; none when they
+	// linked none.
+	LinkedAccounts(ctx context.Context, user int64, host string) ([]string, error)
 }
 
 // Tokens gives a group's access token (hosttoken.Keeper).
