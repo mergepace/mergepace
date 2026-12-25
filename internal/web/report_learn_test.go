@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -234,5 +235,85 @@ func TestReportLearnedRefused(t *testing.T) {
 	}
 	if tl.state(1) != "trying" || tl.state(2) != "kept" {
 		t.Errorf("a refused press changed a trial: %s %s", tl.state(1), tl.state(2))
+	}
+}
+
+// Every kept number shows Undo and puts back the old value, and a kept
+// number changed since is left alone.
+func TestReportLearnedUndoEachNumber(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	for _, setting := range []string{config.TrialAgents, config.TrialMaxOpenPerFolder} {
+		for _, changed := range []bool{false, true} {
+			t.Run(setting+"/changed="+strconv.FormatBool(changed), func(t *testing.T) {
+				t.Parallel()
+				tr := learnedTrial(2, "kept", learn.Why{}, at)
+				tr.Setting = setting
+				x, tl := learnedSite(t, tr)
+				value := 3
+				if changed {
+					value = 5
+				}
+				if err := (learnSource{x.app}).SaveKept(context.Background(), "acme/app", runner.Target{Setting: setting}, value, "kept"); err != nil {
+					t.Fatal(err)
+				}
+				if body := learnedGet(t, x.site.URL, ""); !strings.Contains(body, ">Undo<") {
+					t.Fatalf("no Undo for %s: %s", setting, body)
+				}
+				saves := len(x.fl.savesMade())
+				code, msg := learnedPost(t, x.site.URL, "undo", 2)
+				if changed {
+					if code != http.StatusConflict || tl.state(2) != "kept" || len(x.fl.savesMade()) != saves || !strings.Contains(msg, "changed since") {
+						t.Fatalf("undo after a change: %d %q, state %s", code, msg, tl.state(2))
+					}
+					return
+				}
+				if code != http.StatusSeeOther || tl.state(2) != "undone" || len(x.fl.savesMade()) != saves+1 {
+					t.Fatalf("undo: %d %q, state %s", code, msg, tl.state(2))
+				}
+			})
+		}
+	}
+}
+
+// A kept text trial shows Undo, takes out only what it added and leaves
+// the admins' words; if the block was changed since, nothing changes.
+func TestReportLearnedUndoText(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 27, 12, 0, 0, 0, time.UTC)
+	was, added := "Run the tests.", "Name the files you changed."
+	oldV, _ := json.Marshal(was)
+	newV, _ := json.Marshal(added)
+	tr := store.TrialResult{Trial: learn.Trial{ID: 4, Repo: "acme/app", State: "kept", Role: runner.RoleBuilder, Source: "proposal:1", Old: oldV, New: newV,
+		Started: at.AddDate(0, 0, -60), Ends: at}, Finished: at}
+	for _, changed := range []bool{false, true} {
+		x, tl := learnedSite(t, tr)
+		x.app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentRules = nil })
+		src := learnSource{x.app}
+		ctx := context.Background()
+		x.app.Settings.Update("acme/app", func(st *settings.Settings) {
+			st.AgentRules = setRoleBlock(nil, -1, runner.RoleBuilder, was)
+		})
+		if err := src.SaveKeptText(ctx, "acme/app", runner.RoleBuilder, added, "kept"); err != nil {
+			t.Fatal(err)
+		}
+		if body := learnedGet(t, x.site.URL, ""); !strings.Contains(body, ">Undo<") {
+			t.Fatalf("no Undo for kept text: %s", body)
+		}
+		if changed {
+			x.app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentRules[0].Text += "\n\nAn admin's later line." })
+		}
+		code, msg := learnedPost(t, x.site.URL, "undo", 4)
+		st, _ := x.app.Settings.Get("acme/app")
+		got := st.AgentRules[0].Text
+		if changed {
+			if code != http.StatusConflict || tl.state(4) != "kept" || !strings.Contains(got, "later line") || !strings.Contains(msg, "changed since") {
+				t.Fatalf("undo after a change: %d %q, %q, %s", code, msg, got, tl.state(4))
+			}
+			continue
+		}
+		if code != http.StatusSeeOther || tl.state(4) != "undone" || got != was {
+			t.Fatalf("undo: %d %q, text %q, state %s", code, msg, got, tl.state(4))
+		}
 	}
 }
