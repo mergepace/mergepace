@@ -28,9 +28,7 @@ func deletedForUndo(t *testing.T, db *DB) (Project, DeletedProject) {
 	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedChangesBeforeTheMove(ctx, db, p.Ref(), alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
-		t.Fatal(err)
-	}
+	stricterAgentsBeforeTheMove(t, db, p.Ref())
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}

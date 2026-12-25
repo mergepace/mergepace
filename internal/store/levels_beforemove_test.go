@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
 )
@@ -78,4 +79,13 @@ func savedChangesBeforeTheMove(ctx context.Context, db *DB, p levels.Ref, who Wh
 		}
 	}
 	return v, nil
+}
+
+// stricterAgentsBeforeTheMove is the project p's "only stricter" agents,
+// 1 to 3, saved before the move.
+func stricterAgentsBeforeTheMove(t *testing.T, db *DB, p levels.Ref) {
+	t.Helper()
+	if _, err := savedChangesBeforeTheMove(context.Background(), db, p, alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
+		t.Fatal(err)
+	}
 }

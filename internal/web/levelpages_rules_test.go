@@ -215,18 +215,20 @@ func TestLevelAgentRulesNotShown(t *testing.T) {
 	wantIn(t, "reader on organization", fold, "From organization acme (not shown)", "Only the admins of acme on GitHub can change them.")
 	wantNotIn(t, "reader on organization", fold, "Org secret rule", "<form")
 	// A project takes no rules any more (#326): refused before anything.
-	if code, _ := o.post(projectPage+"/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x")); code != http.StatusGone || len(o.fl.savesMade()) != 0 {
-		t.Errorf("reader's post: %d, %d saves", code, len(o.fl.savesMade()))
+	gone := func(who string) {
+		t.Helper()
+		if code, _ := o.post(projectPage+"/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x")); code != http.StatusGone || len(o.fl.savesMade()) != 0 {
+			t.Errorf("%s's post: %d, %d saves", who, code, len(o.fl.savesMade()))
+		}
 	}
+	gone("reader")
 
 	o = setup("write")
 	_, page = o.get(projectPage + "/rules")
 	fold = agentRulesFold(t, page)
 	wantIn(t, "writer", fold, "Org secret rule", "Project secret rule", "Only the admins of acme on GitHub can change them.")
 	wantNotIn(t, "writer", fold, "(not shown)", "<form")
-	if code, _ := o.post(projectPage+"/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x")); code != http.StatusGone || len(o.fl.savesMade()) != 0 {
-		t.Errorf("writer's post: %d, %d saves", code, len(o.fl.savesMade()))
-	}
+	gone("writer")
 	o.role(acmeAdmin, http.StatusOK)
 	if code, _ := o.post(projectPage+"/rules", levelRulesForm("1", "new_title", "Sneaky", "new_text", "x"), bearer("shared-token")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 		t.Errorf("a token's post: %d, %d saves", code, len(o.fl.savesMade()))

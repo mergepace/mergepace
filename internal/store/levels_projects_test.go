@@ -174,9 +174,7 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 1, "Task label."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedChangesBeforeTheMove(ctx, db, p.Ref(), alice, []Change{{Setting: levels.Agents, Op: SetLock, Lock: levels.Stricter, Value: levels.AgentRange{Fewest: 1, Most: 3}, Summary: "Only stricter below."}}); err != nil {
-		t.Fatal(err)
-	}
+	stricterAgentsBeforeTheMove(t, db, p.Ref())
 	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Instructions, "Be brief.", 0, "Instructions."); err != nil {
 		t.Fatal(err)
 	}
