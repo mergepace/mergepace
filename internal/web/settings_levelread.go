@@ -906,6 +906,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.FoldersFirst:        c.FoldersFirstOn(),
 		levels.RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		levels.Planner:             c.PlannerLevel(),
+		levels.PlannerTasks:        config.CleanPlannerTasks(c.Tasks.PlannerTasks),
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),
 		levels.QAURL:               c.QAAddress(), // empty: the deploy fact's address

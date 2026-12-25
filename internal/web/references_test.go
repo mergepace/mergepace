@@ -643,3 +643,50 @@ func TestReferenceDocs(t *testing.T) {
 		t.Fatalf("folder: %v %v %v", names, bodies, ok)
 	}
 }
+
+// A skill added for the whole server from another organization's public
+// repository reaches agents (docs/design/projects, "Where skills may come
+// from": any public repository at any level), on a private repository and
+// on a public one. A document from that organization, and a skill with no
+// saved repository or one that isn't marked as another organization's
+// public one, still isn't sent (fail closed).
+func TestServerPublicSkillOfAnotherOrganizationIsSent(t *testing.T) {
+	t.Parallel()
+	app, db := refsApp(t, "write")
+	host := app.GitHub.Host()
+	mk := func(name string) agentrules.Reference {
+		return agentrules.Reference{Source: "git", Address: "other/skills:" + name, Kind: agentrules.KindSkill, Name: name, When: "Always."}
+	}
+	skill, unread, own := mk("debugging"), mk("testing"), mk("review")
+	doc := agentrules.Reference{Source: "git", Address: "other/handbook:rules.md", Title: "Other rules"}
+	app.Settings.Base.AgentReferences = []agentrules.Reference{skill, doc, unread, own}
+	pinned := func(text string) agentrules.Pinned {
+		return agentrules.Pinned{Pin: "ccc", PinnedText: text, State: agentrules.StatePinned}
+	}
+	foreign := store.ReferenceTarget{Host: host, RepoID: "51", OwnerID: "8", Public: true, Foreign: true}
+	db.mu.Lock()
+	db.server = []store.StoredReference{
+		{ID: 3, Level: store.RefLevelServer, Reference: skill, Pinned: pinned(skillText("debugging")), Target: foreign},
+		{ID: 4, Level: store.RefLevelServer, Reference: doc, Pinned: pinned("text"), Target: foreign},
+		{ID: 5, Level: store.RefLevelServer, Reference: unread, Pinned: pinned(skillText("testing"))},
+		{ID: 6, Level: store.RefLevelServer, Reference: own, Pinned: pinned(skillText("review")),
+			Target: store.ReferenceTarget{Host: host, RepoID: "52", OwnerID: "8", Public: true}},
+	}
+	db.mu.Unlock()
+	ctx := connectorCtx("octo", 1)
+	for _, private := range []bool{true, false} {
+		app.keepRepoFacts("acme/app", private, 7)
+		if got := skillNames(app.rulesFor(ctx, "acme/app").Skills); !skillsInOrder(got, "debugging") {
+			t.Errorf("private=%v: skills %v, want only the public one", private, got)
+		}
+		if _, err := app.serveReference(ctx, "acme/app", 3, "", "", true); err != nil {
+			t.Errorf("private=%v: public skill not served: %v", private, err)
+		}
+		var re *refError
+		for _, id := range []int64{4, 5, 6} {
+			if _, err := app.serveReference(ctx, "acme/app", id, "", "", true); !errors.As(err, &re) || re.code != http.StatusNotFound {
+				t.Errorf("private=%v: reference %d served: %v", private, id, err)
+			}
+		}
+	}
+}
