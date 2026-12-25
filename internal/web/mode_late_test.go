@@ -235,7 +235,6 @@ func TestSavedEventsKeepFull(t *testing.T) {
 		})
 	}
 	s, _, _, _, _ := watchApp(t)
-	s.ModeAbove = func(context.Context, string) (string, error) { return "", nil }
 	s.RepoClaimed = func(context.Context, string) (bool, error) { return false, nil }
 	s.RepoHasEvents = func(context.Context, string) (bool, error) { return false, nil }
 	if !s.startWatching(ctx, "acme/app") {
