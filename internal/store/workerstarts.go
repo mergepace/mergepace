@@ -233,10 +233,11 @@ const OfferChannel = "work_offer"
 // 10 s). A copy that died without DropCopyWaits stops counting by then.
 const CopySeenWithin = 30 * time.Second
 
-// SeeCopy records that copy is alive at now.
+// SeeCopy records that copy is alive at now, and that it holds its locks as
+// claims (claims.go), which a copy of an older version doesn't say.
 func (db *DB) SeeCopy(ctx context.Context, copy string, now time.Time) error {
-	_, err := db.pool.Exec(ctx, `INSERT INTO worker_copies (copy, seen) VALUES ($1, $2)
-		ON CONFLICT (copy) DO UPDATE SET seen = greatest(worker_copies.seen, EXCLUDED.seen)`, copy, now)
+	_, err := db.pool.Exec(ctx, `INSERT INTO worker_copies (copy, seen, locks) VALUES ($1, $2, true)
+		ON CONFLICT (copy) DO UPDATE SET seen = greatest(worker_copies.seen, EXCLUDED.seen), locks = true`, copy, now)
 	return err
 }
 

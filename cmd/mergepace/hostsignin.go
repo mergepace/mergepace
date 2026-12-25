@@ -157,10 +157,9 @@ func (conn hostTokensDB) RenewHostToken(ctx context.Context, id string, renew fu
 // have this name: keep it the same between versions.
 const jobHostHooks = "host webhooks"
 
-// registerHostHooks runs k as a due-work job in requests mode; in always mode
-// it is a loop, as every job is.
-func registerHostHooks(k *hosthooks.Keeper, due *duework.Scheduler, mode duework.Mode) error {
-	if due == nil || mode != duework.Requests {
+// registerHostHooks runs k as a due-work job, one copy at a time.
+func registerHostHooks(k *hosthooks.Keeper, due *duework.Scheduler) error {
+	if due == nil {
 		return nil
 	}
 	return due.Register(pass(jobHostHooks, hosthooks.Every, k.Run))

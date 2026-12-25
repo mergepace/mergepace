@@ -11,7 +11,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/route"
@@ -91,7 +90,7 @@ func TestErrorsAreCountedWithoutARepository(t *testing.T) {
 	if _, _, err := e.SawServerError(context.Background(), "k", "t", "v", time.Now()); err == nil || woke {
 		t.Fatalf("no database: err %v, woke %v", err, woke)
 	}
-	keepErrorCases(nil, e.conn, duework.Requests, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
+	keepErrorCases(nil, e.conn, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
 }
 
 // The git host's issue writer is what the tasks from a team's errors go to

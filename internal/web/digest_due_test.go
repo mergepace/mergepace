@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/ghapp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/ghapp"
 
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/duework"
@@ -160,7 +161,7 @@ func TestDigestAsDueWork(t *testing.T) {
 }
 
 // #4914: two server copies on one database run due work at the same time:
-// one digest goes out, not two (the pair's lease, no store.RunAlone).
+// one digest goes out, not two (the pair's lease).
 func TestDigestDueTwoCopies(t *testing.T) {
 	t.Parallel()
 	srv, a, db, c, _, recv := digestSite(t)

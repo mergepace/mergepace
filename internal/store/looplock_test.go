@@ -7,7 +7,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -196,202 +195,7 @@ func (pg *fakePG) copy(t *testing.T) *copyDB {
 	return c
 }
 
-// loopCopy runs a loop under RunAlone's logic on copy c, with a short
-// interval, counting how many copies run it at once.
-type loopCopy struct {
-	running atomic.Bool
-	runs    atomic.Int32
-	cancel  context.CancelFunc
-	done    chan struct{}
-	release chan struct{} // nil: the loop returns as soon as its context ends
-}
-
-type loopRun struct {
-	every time.Duration // how often a copy tries the lock or checks it (fake time)
-	mu    sync.Mutex
-	now   int // copies running the loop now
-	peak  int // the most at once
-}
-
-func (r *loopRun) start(t *testing.T, c *copyDB, release chan struct{}) *loopCopy {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	lc := &loopCopy{cancel: cancel, done: make(chan struct{}), release: release}
-	a := alone{name: "test loop", every: r.every, wait: func(d time.Duration) time.Duration { return d },
-		log: testLog(),
-		try: func(ctx context.Context) (aloneLock, bool) {
-			l, ok, err := c.db.TryLoopLock(ctx, "test loop")
-			if err != nil || !ok {
-				return nil, false
-			}
-			return l, true
-		},
-		loop: func(ctx context.Context) {
-			r.mu.Lock()
-			r.now++
-			r.peak = max(r.peak, r.now)
-			r.mu.Unlock()
-			lc.running.Store(true)
-			lc.runs.Add(1)
-			<-ctx.Done()
-			if lc.release != nil {
-				<-lc.release
-			}
-			lc.running.Store(false)
-			r.mu.Lock()
-			r.now--
-			r.mu.Unlock()
-		}}
-	go func() {
-		defer close(lc.done)
-		a.run(ctx)
-	}()
-	t.Cleanup(func() { cancel(); <-lc.done })
-	return lc
-}
-
-func (r *loopRun) most() int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.peak
-}
-
 func testLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
-
-// waitFor waits, in a synctest bubble, until cond holds: it lets every
-// goroutine settle, and lets a little fake time pass while cond doesn't.
-func waitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for range 100_000 {
-		synctest.Wait()
-		if cond() {
-			return
-		}
-		time.Sleep(time.Microsecond)
-	}
-	t.Fatalf("gave up waiting for %s", what)
-}
-
-// Two server copies: the loop runs on exactly one; once that copy stops,
-// the other takes it over.
-func TestRunAloneOneCopyAtATime(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		pg := &fakePG{owner: map[int64]*pgConn{}}
-		r := &loopRun{every: 5 * time.Millisecond}
-		a := r.start(t, pg.copy(t), nil)
-		waitFor(t, "copy A to run the loop", a.running.Load)
-		b := r.start(t, pg.copy(t), nil)
-		time.Sleep(10 * r.every) // B tries about ten times
-		synctest.Wait()
-		if b.runs.Load() != 0 || !a.running.Load() {
-			t.Fatalf("B ran the loop %d times while A held it", b.runs.Load())
-		}
-		// Checked while A holds the lock: on shutdown A lets go of it before its
-		// loop has returned (see TestRunAloneShutdownLetsGoFirst), so B may start
-		// while A's loop is still ending, and the count must not include that.
-		if m := r.most(); m != 1 {
-			t.Fatalf("%d copies ran the loop at once, want 1", m)
-		}
-		a.cancel()
-		<-a.done
-		waitFor(t, "copy B to take the loop over", b.running.Load)
-	})
-}
-
-// A copy whose database session ends (a network break) stops its loop at
-// its next check, and the other copy takes the loop over.
-func TestRunAloneLostConnectionHandsOver(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		pg := &fakePG{owner: map[int64]*pgConn{}}
-		ca := pg.copy(t)
-		r := &loopRun{every: 5 * time.Millisecond}
-		a := r.start(t, ca, nil)
-		waitFor(t, "copy A to run the loop", a.running.Load)
-		b := r.start(t, pg.copy(t), nil)
-		// A can't reconnect until B has the loop: otherwise A could notice the
-		// break and retake the freed lock before B's next try.
-		ca.refuse.Store(true)
-		pg.kill(&ca.conns, &ca.mu)
-		waitFor(t, "copy A to stop the loop", func() bool { return !a.running.Load() })
-		waitFor(t, "copy B to take the loop over", b.running.Load)
-		ca.refuse.Store(false)
-		// A tries again with a new connection, and finds B holding it.
-		time.Sleep(6 * r.every)
-		synctest.Wait()
-		if a.running.Load() {
-			t.Fatal("A ran the loop again while B held it")
-		}
-	})
-}
-
-// On shutdown a copy lets go of the lock before its loop has returned, so
-// another copy can take it over at once.
-func TestRunAloneShutdownLetsGoFirst(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		pg := &fakePG{owner: map[int64]*pgConn{}}
-		release := make(chan struct{})
-		r := &loopRun{every: 5 * time.Millisecond}
-		a := r.start(t, pg.copy(t), release)
-		waitFor(t, "copy A to run the loop", a.running.Load)
-		a.cancel()
-		other := pg.copy(t)
-		waitFor(t, "the lock to be free while A's loop still returns", func() bool {
-			l, ok, _ := other.db.TryLoopLock(context.Background(), "test loop")
-			if ok {
-				l.Unlock()
-			}
-			return ok
-		})
-		if !a.running.Load() {
-			t.Fatal("A's loop returned before the lock was let go; the test proves nothing")
-		}
-		close(release)
-		<-a.done
-	})
-}
-
-// Without a database (not open yet) the loop doesn't run: whether another
-// copy runs it can't be told. A loop that returns by itself ends RunAlone
-// and lets go of the lock.
-func TestRunAloneNoDatabaseAndLoopEnding(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-		defer cancel()
-		ran := false
-		RunAlone(ctx, "test loop", func() *DB { return nil }, func(context.Context) { ran = true }, nil)
-		if ran {
-			t.Fatal("the loop ran without a database")
-		}
-
-		pg := &fakePG{owner: map[int64]*pgConn{}}
-		c := pg.copy(t)
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			a := alone{name: "test loop", every: time.Millisecond, wait: func(d time.Duration) time.Duration { return d }, log: testLog(),
-				try: func(ctx context.Context) (aloneLock, bool) {
-					l, ok, err := c.db.TryLoopLock(ctx, "test loop")
-					return l, ok && err == nil
-				},
-				loop: func(context.Context) {}}
-			a.run(context.Background())
-		}()
-		select {
-		case <-done:
-		case <-time.After(time.Minute):
-			t.Fatal("a loop that returned by itself didn't end RunAlone")
-		}
-		l, ok, err := c.db.TryLoopLock(context.Background(), "test loop")
-		if err != nil || !ok {
-			t.Fatalf("the lock wasn't let go: %v, %v", ok, err)
-		}
-		l.Unlock()
-	})
-}
 
 // Loop, merge check and dispatcher keys don't collide, and a name's case
 // doesn't matter.
@@ -406,8 +210,7 @@ func TestLoopLockKeys(t *testing.T) {
 	}
 }
 
-// Against PostgreSQL: two copies (two DBs, each with its own lock
-// connection) can't hold one loop's lock, nor one pull request's check
+// Against PostgreSQL: two copies (two DBs) can't hold one loop's lock, nor one pull request's check
 // lock, at once; Alive says whether it holds.
 func TestLoopLockPostgres(t *testing.T) {
 	t.Parallel()

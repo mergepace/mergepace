@@ -14,7 +14,6 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -174,15 +173,11 @@ func TestRegisterHostHooks(t *testing.T) {
 	t.Parallel()
 
 	k := &hosthooks.Keeper{}
-	_, always := testDueApp(t)
-	if err := registerHostHooks(k, always, duework.Always); err != nil || registered(always, jobHostHooks) {
-		t.Errorf("in always mode it is a loop, not a job: %v", err)
+	_, due := testDueApp(t)
+	if err := registerHostHooks(k, due); err != nil || !registered(due, jobHostHooks) {
+		t.Errorf("it isn't registered: %v", err)
 	}
-	_, requests := testDueApp(t)
-	if err := registerHostHooks(k, requests, duework.Requests); err != nil || !registered(requests, jobHostHooks) {
-		t.Errorf("in requests mode it isn't registered: %v", err)
-	}
-	if err := registerHostHooks(k, nil, duework.Requests); err != nil {
+	if err := registerHostHooks(k, nil); err != nil {
 		t.Errorf("with no scheduler: %v", err)
 	}
 }

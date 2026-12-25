@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -195,39 +194,6 @@ func TestDeployFactOff(t *testing.T) {
 	app.KeepDeployFacts(context.Background()) // returns at once: nothing to keep facts in
 	if err := (&Server{}).checkDeploy(context.Background(), "../x"); err == nil {
 		t.Fatal("a bad name was read")
-	}
-}
-
-// #2895 review: the loop starts at a random point, waits a whole round
-// after a failed list, and spreads the repositories over the round.
-func TestKeepDeployFactsLoop(t *testing.T) {
-	t.Parallel()
-	facts := &deployFacts{}
-	app := &Server{Deploys: facts, RepoFiles: &deployFiles{head: "aaa1111"}, deployHost: &deployReads{}, Now: time.Now, Log: slog.New(slog.DiscardHandler)}
-	lists := 0
-	list := func(context.Context) ([]string, error) {
-		lists++
-		if lists == 1 {
-			return nil, errors.New("down")
-		}
-		return []string{"acme/app", "acme/web"}, nil
-	}
-	var waits []time.Duration
-	wait := func(d time.Duration) bool {
-		waits = append(waits, d)
-		return len(waits) < 4
-	}
-	var startMax time.Duration
-	start := func(d time.Duration) time.Duration { startMax = d; return 7 * time.Second }
-	app.keepDeployFacts(context.Background(), list, wait, start)
-	want := []time.Duration{7 * time.Second, deployEvery, deployEvery / 2, deployEvery / 2}
-	if fmt.Sprint(waits) != fmt.Sprint(want) || startMax != deployEvery/4 || lists != 2 {
-		t.Fatalf("waits %v (want %v), start below %v, %d lists", waits, want, startMax, lists)
-	}
-	for _, r := range []string{"acme/app", "acme/web"} {
-		if _, found, _ := facts.DeployFact(context.Background(), r); !found {
-			t.Errorf("%s not read", r)
-		}
 	}
 }
 

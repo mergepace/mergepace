@@ -33,14 +33,13 @@ type lockConn interface {
 	IsClosed() bool
 }
 
-// repoLocks holds the dispatcher's repository locks of one DB on a single
-// connection of its own, outside the pool. Advisory locks belong to the
-// connection that took them, so the connection has to stay with them for
-// the whole run; keeping them all on one connection means runs never take
-// the pool's few connections away from the queries they make while they
-// hold the lock. The connection is opened by the first lock and kept until
-// nobody has used it for lockIdle (lockconn.go), so a scale-to-zero database
-// can still sleep.
+// repoLocks holds one DB's advisory locks on a single connection of its
+// own, outside the pool: the locks of versions before claims.go, which this
+// version still takes beside its own while a copy of such a version may run
+// (claims.follow), and not at all after. Advisory locks belong to the
+// connection that took them, so the connection has to stay with them. It is
+// opened by the first lock and kept until nobody has used it for lockIdle
+// (lockconn.go).
 //
 // PostgreSQL gives a lock again to the connection that already holds it, so
 // held refuses a second holder within this server copy; other copies have
@@ -48,10 +47,10 @@ type lockConn interface {
 //
 // Every database call made while mu is held has a time limit (lockTimeout),
 // and none uses a caller's context as is: pgx closes a connection whose
-// query is cancelled, which would drop every repository's lock of this
-// copy. Each RepoLock keeps the connection it was taken on, so a lock whose
+// query is cancelled, which would drop every lock of this copy. Each
+// sessionLock keeps the connection it was taken on, so a lock whose
 // connection has since closed or been replaced is known to be gone
-// (RepoLock.Held), whoever opened the new one.
+// (sessionLock.Held), whoever opened the new one.
 type repoLocks struct {
 	mu   sync.Mutex
 	conn lockConn
@@ -91,8 +90,9 @@ func RepoLockKey(repo string) int64 {
 	return int64(h.Sum64())
 }
 
-// RepoLock is one repository's dispatcher lock, from TryRepoLock.
-type RepoLock struct {
+// sessionLock is one advisory lock on the lock connection, from
+// trySessionLock.
+type sessionLock struct {
 	l    *repoLocks
 	key  int64
 	conn lockConn // the connection it was taken on
@@ -114,22 +114,17 @@ func (db *DB) TryLockRepo(ctx context.Context, repo string) (unlock func(), ok b
 // another one). When ok is true, call the lock's Unlock once the run is
 // over; calling it again does nothing.
 //
-// The whole call takes at most lockTimeout, and cancelling ctx once it has
-// begun doesn't cut its database calls short (see repoLocks).
-//
-// If the lock's connection breaks, PostgreSQL lets go of its locks, and so
-// another run (in another copy) may take the repository's lock. What keeps
-// two runs from sending the same start is the lock itself: a run asks
-// Held before recording each start, and stops once its lock is gone.
+// A run asks Held before recording each start, and stops once its lock is
+// gone, so two runs never send the same start.
 func (db *DB) TryRepoLock(ctx context.Context, repo string) (*RepoLock, bool, error) {
 	return db.tryLock(ctx, RepoLockKey(repo))
 }
 
-// tryLock takes advisory lock key on the lock connection without waiting,
-// as TryRepoLock says. Every lock of one DB (the dispatcher's, the stats
-// refresh's, the background loops' and the merge checks') lives on that one
-// connection.
-func (db *DB) tryLock(ctx context.Context, key int64) (*RepoLock, bool, error) {
+// trySessionLock takes advisory lock key on the lock connection without
+// waiting: ok is false, with no error, when it is held, here or elsewhere.
+// The whole call takes at most lockTimeout, and cancelling ctx once it has
+// begun doesn't cut its database calls short (see repoLocks).
+func (db *DB) trySessionLock(ctx context.Context, key int64) (*sessionLock, bool, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
@@ -158,7 +153,7 @@ func (db *DB) tryLock(ctx context.Context, key int64) (*RepoLock, bool, error) {
 		return nil, false, nil
 	}
 	l.held[key] = true
-	return &RepoLock{l: l, key: key, conn: l.conn}, true, nil
+	return &sessionLock{l: l, key: key, conn: l.conn}, true, nil
 }
 
 // ask asks for lock key on the lock connection, opening it when there is
@@ -191,9 +186,8 @@ func (l *repoLocks) dial(ctx context.Context, db *DB) (lockConn, error) {
 }
 
 // Held reports whether the lock is still held: not let go, and its
-// connection is the one it was taken on and still open. A run asks before
-// each start it records.
-func (k *RepoLock) Held() bool {
+// connection is the one it was taken on and still open.
+func (k *sessionLock) Held() bool {
 	l := k.l
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -202,7 +196,7 @@ func (k *RepoLock) Held() bool {
 
 // Unlock lets go of the lock, within lockTimeout. Calling it again does
 // nothing. A lock already gone with its connection is only forgotten.
-func (k *RepoLock) Unlock() {
+func (k *sessionLock) Unlock() {
 	k.once.Do(func() {
 		l := k.l
 		ctx, cancel := context.WithTimeout(context.Background(), lockTimeout)

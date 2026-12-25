@@ -664,10 +664,11 @@ database from step 4b: the copies share their claims through it):
    to the service and use the socket form,
    `host=/cloudsql/PROJECT:REGION:INSTANCE user=... password=... dbname=...`.
    Each copy keeps up to `MERGEPACE_DB_MAX_CONNS` connections (default 4);
-   keep copies × this below the database's limit. A copy also opens a few
-   connections besides that pool (the listener and the locks), and a deploy
-   runs the old and the new version together for a while, so leave room for
-   both.
+   and one more, the listener. A deploy runs the old and the new version
+   together for a while, so leave room for one more copy: with 3 copies and
+   the default, that is (3 + 1) × 5 = 20 connections. For the first hour
+   after an update from a version before 25 December 2026, each copy keeps
+   one more, for the locks the older version uses.
 4. Set `MERGEPACE_PUBLIC_URL` to the service's URL, and point the GitHub
    webhook at `<service URL>/webhooks/github`.
 5. Set `MERGEPACE_CLIENT_IP_HEADER` to `X-Forwarded-For`, so each visitor
