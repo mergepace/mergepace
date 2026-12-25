@@ -67,6 +67,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
+	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/livepublic"
 	"github.com/mergepace/mergepace/internal/web/offsite"
 	"github.com/mergepace/mergepace/internal/web/operator"
@@ -946,8 +947,8 @@ func (s *Server) hostPage(p codehost.Page, repo, fallback string) string {
 func New(gh *github.Client, cfg config.Config, log *slog.Logger) (*Server, error) {
 	s := &Server{GitHub: gh, Config: cfg, Log: log, Now: time.Now, PublicURL: os.Getenv("MERGEPACE_PUBLIC_URL"), DocsBase: os.Getenv("MERGEPACE_DOCS_URL"), WorkerImage: os.Getenv(workerImageEnv), ClientIPHeader: os.Getenv("MERGEPACE_CLIENT_IP_HEADER"), Events: &events.Log{}, SeenAgents: &agents.Book{Store: &agents.Memory{}}, Approvals: &approvals.Store{}, Issued: &agenttoken.Registry{}, jobs: map[string]*job{}, pages: map[string]*template.Template{},
 		hooks: make(chan struct{}, maxWebhookCalls)}
-	s.SupportURL = strings.TrimSpace(os.Getenv(supportEnv))
-	if err := checkSupportURL(s.SupportURL); err != nil {
+	s.SupportURL = strings.TrimSpace(os.Getenv(help.SupportEnv))
+	if err := help.CheckSupportURL(s.SupportURL); err != nil {
 		return nil, err
 	}
 	var err error
@@ -1168,7 +1169,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.siteFileRoutes(mux) // favicon.ico, robots.txt, security.txt (sitefiles.go)
 	mux.HandleFunc("GET /privacy", s.legalPage("privacy"))
 	mux.HandleFunc("GET /terms", s.legalPage("terms"))
-	mux.HandleFunc("GET /support", s.supportPage)
+	registerHelp(s, mux) // /support (helppage.go)
 	mux.HandleFunc("GET /docs", s.docs)
 	mux.HandleFunc("GET /docs/{page...}", s.docs)
 	// The worker's install script and builds: public, for curl (install.go).
@@ -1473,7 +1474,7 @@ const msgSessionUnconfirmed = "Mergepace can't reach its database right now. Try
 // ui protects a page: with GitHub sign-in when it is on, otherwise with the
 // web password when one is set (see passwordGate).
 func (s *Server) ui(h http.HandlerFunc) http.Handler {
-	h = s.soon(h)
+	h = finishPress(s.soon(h))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.Auth != nil {
 			if r.Method == http.MethodGet && r.Header.Get("HX-Request") == "" {
@@ -1522,6 +1523,26 @@ func (s *Server) ui(h http.HandlerFunc) http.Handler {
 		}
 		s.sameOrigin(h).ServeHTTP(w, r)
 	})
+}
+
+// pressLimit is the longest a press (a POST on a page) goes on after its
+// connection ends, so a person who leaves the page doesn't lose it (#968).
+const pressLimit = 30 * time.Second
+
+// finishPress makes a press (POST) outlive its connection, up to pressLimit.
+// It sits inside the sign-in, same-site and password checks, which run first
+// on the request's own context. Reads (GET) keep the request's context and
+// stop when the connection ends.
+func finishPress(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			h(w, r)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), pressLimit)
+		defer cancel()
+		h(w, r.WithContext(ctx))
+	}
 }
 
 // msgSignInAgain is the JSON answer to a signed-out call: it may be someone
@@ -2091,8 +2112,8 @@ type pageData struct {
 	Help string
 	// Doc is a page of the guide at /docs.
 	Doc *docView
-	// Support is the /support page's (support.go).
-	Support *supportView
+	// HelpPage is a /support page's (helppage.go).
+	HelpPage *help.View
 	// Notes is the Notifications page.
 	Notes *notesPage
 	// Account is the person's own page (account.go).
@@ -2147,7 +2168,7 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 		}
 	}
 	d.Head.Labels = s.menuLabels(r, d.Repos)
-	d.Head.Report = s.reportURL(r.URL.Path)
+	d.Head.Report = s.reportURL(r)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
 		st, known := s.frameSetupState(r.Context(), d.Repo)

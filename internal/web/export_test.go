@@ -71,11 +71,11 @@ func exportServer(t *testing.T) (*Server, string, *fakeExport) {
 	models := json.RawMessage(`[{"model":"m1","read":10,"cache_read":500},{"model":"m2","written":7}]`)
 	f := &fakeExport{fakeUsage: &fakeUsage{ids: map[string]bool{}}, busy: map[string]bool{}, rows: map[string][][]any{
 		"events": {
-			{int64(1), at, "acme/app", "claim_granted", "builder-1", "#7", int64(0), "", int64(42), "octo"},
-			{int64(2), at.Add(time.Hour), "acme/app", "pr_opened", "builder-1", "#7", int64(12), "a, \"quoted\" detail", int64(0), ""},
+			{int64(1), at, "acme/app", "claim_granted", "builder-1", "#7", int64(0), "", int64(42), "octo", ""},
+			{int64(2), at.Add(time.Hour), "acme/app", "pr_opened", "builder-1", "#7", int64(12), "a, \"quoted\" detail", int64(0), "", "Add the thing"},
 		},
 		"audit": {
-			{int64(3), at, "acme/app", "setting_changed", "", "", int64(0), "", int64(42), "octo"},
+			{int64(3), at, "acme/app", "setting_changed", "", "", int64(0), "", int64(42), "octo", ""},
 		},
 		"usage": {{int64(5), at, "acme/app", "r1", "", "builder-1", "octo", "0a0b", "builder", "#7", int64(0), "final",
 			nil, nil, "", int64(10), nil, int64(500), nil, nil, models, json.RawMessage(`[]`), nil, "", false, nil, nil, nil, nil, "", "", nil, at.Add(30 * time.Minute)}},
@@ -128,8 +128,11 @@ func TestExportEventsWithAKeyForTheRepository(t *testing.T) {
 		t.Fatalf("%q", body)
 	}
 	// The table's fields, in its order, and nothing else.
-	if lines[0] != `{"id":1,"at":"2026-11-03T09:00:00Z","repo":"acme/app","kind":"claim_granted","agent":"builder-1","task":"#7","pr":0,"detail":"","maker_id":42,"maker":"octo"}` {
+	if lines[0] != `{"id":1,"at":"2026-11-03T09:00:00Z","repo":"acme/app","kind":"claim_granted","agent":"builder-1","task":"#7","pr":0,"detail":"","maker_id":42,"maker":"octo","title":""}` {
 		t.Fatalf("line: %s", lines[0])
+	}
+	if !strings.HasSuffix(lines[1], `"title":"Add the thing"}`) {
+		t.Fatalf("second line has no title: %s", lines[1])
 	}
 	// A date as "to" includes that whole day.
 	if p := f.periods[0]; !p[0].Equal(time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)) || !p[1].Equal(time.Date(2026, 11, 6, 0, 0, 0, 0, time.UTC)) {

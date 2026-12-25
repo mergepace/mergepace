@@ -81,7 +81,7 @@ func mergesOf(evs []events.Event) (out []todayline.Merge) {
 func (d liveData) linePull(p overviewPull) todayline.Pull {
 	out := todayline.Pull{Number: p.Number, Title: p.Title, Href: whyPRPath(d.Repo, p.Number), Who: p.Opener, Phase: p.Phase, YouMerge: p.YouMerge,
 		// Ready, but its merge is held back (pullStateWords), or all merging waits.
-		Held:    d.Brake != nil || d.Paused || p.Phase == stats.PhaseReady && !p.YouMerge && p.State != "" && p.State != overviewLabel[stats.PhaseReady],
+		Held:    d.Brake != nil || d.Paused || p.Phase == stats.PhaseReady && !p.YouMerge && p.State != "" && p.State != overviewLabel[stats.PhaseReady] && !onlyWaitsForTrain(p.State),
 		InTrain: slices.ContainsFunc(d.Trains, func(t trainView) bool { return slices.Contains(t.PRs, p.Number) })}
 	if p.Phase == stateConflict {
 		out.Phase = todayline.PhaseConflict
@@ -215,9 +215,25 @@ func (d liveData) mainBlock(now time.Time, zone *time.Location, unread bool) ui.
 	n, last := todayline.MergedToday(list, now, zone)
 	m.Merged = n
 	for _, x := range last {
-		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Href: whyPRPath(d.Repo, x.PR), When: clockOrDay(x.At, day)})
+		m.Last = append(m.Last, ui.MergedPull{Number: x.PR, Href: whyPRPath(d.Repo, x.PR), When: mergedWhen(x.At, now), Full: whenText(x.At)})
 	}
 	return m
+}
+
+// onlyWaitsForTrain is whether state ("Waits for: <reason>", heldWords) says
+// the pull request only waits for the next merge train or for the one
+// before it: that is the line's "Next to merge", not "Held".
+func onlyWaitsForTrain(state string) bool {
+	return state == heldWords(trainFormingWhy) || strings.HasPrefix(state, heldWords("Next to merge after #"))
+}
+
+// mergedWhen is when a merge happened for the line: "35 minutes ago" for
+// the last day (kept current in the page), the date after that.
+func mergedWhen(t, now time.Time) string {
+	if now.Sub(t) >= 24*time.Hour {
+		return whenText(t)
+	}
+	return agoMark(t, now)
 }
 
 // clockOrDay is t's time ("15:04 UTC") since day began, else with its day;

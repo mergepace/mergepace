@@ -191,6 +191,9 @@ no key and stops at once. That is also why the file has no schedule and no
 is missed, Mergepace starts again by itself (the 10-minute call-in rule,
 [README.md](README.md)).
 
+**Stop this run** on the Team page cancels that run on GitHub too, and no
+other run of the file ([start-event.md](start-event.md#stop-this-run)).
+
 ## If it doesn't work
 
 - Check the two secrets are set, with exactly these names.
