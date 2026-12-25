@@ -91,7 +91,13 @@ func (s *Server) saveMerged(repo string, pull int, head string, mergedAt time.Ti
 			}
 			return
 		}
-		files, err := s.GitHub.PullFilesAt(ctx, owner, name, pull, head)
+		var files []string
+		var err error
+		if sourceElsewhere(s.Router, repo) != nil {
+			files, _, err = pullReads(s, repo).PullFileList(ctx, owner, name, pull)
+		} else {
+			files, err = s.GitHub.PullFilesAt(ctx, owner, name, pull, head)
+		}
 		if err != nil {
 			s.Log.Warn("couldn't read a merged pull request's files", "repo", repo, "pr", pull, "err", err)
 			return

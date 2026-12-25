@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -445,6 +446,28 @@ func pullReads(s *Server, repo string) github.PullReads {
 		return github.NewHostPulls(src)
 	}
 	return s.GitHub
+}
+
+// hostActs is what Mergepace does on a repository's own host
+// (hostsource.Repo).
+type hostActs interface {
+	Merge(ctx context.Context, number int, sha string) error
+	ReportCheck(ctx context.Context, sha string, c codehost.Check) error
+	OpenedBy(ctx context.Context, number int, user int64) (bool, error)
+}
+
+// actsElsewhere is what acts on repo when it isn't on the main host; elsewhere
+// is false for one that is. An error is a host nothing can be done on.
+func actsElsewhere(s *Server, repo string) (acts hostActs, elsewhere bool, err error) {
+	src := sourceElsewhere(s.Router, repo)
+	if src == nil {
+		return nil, false, nil
+	}
+	acts, ok := src.(hostActs)
+	if !ok {
+		return nil, true, codehost.ErrUnsupported
+	}
+	return acts, true, nil
 }
 
 // repoIdent is a reader that knows its repository's code host and stable ID

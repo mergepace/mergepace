@@ -32,6 +32,30 @@ func (s *Server) queue() *checkQueue {
 // queueCheck asks for pull request pr of repo to be checked again soon.
 func (s *Server) queueCheck(repo string, pr int) { s.queueCheckAfter(repo, pr, checkDelay) }
 
+// HostEvent checks the change an event of a repository on another host is about.
+// The host names no change for the runs of a branch: then it is the open ones
+// with that commit.
+func HostEvent(s *Server, repo string, about codehost.Event) {
+	s.noteRepoActive(repo)
+	switch {
+	case about.Change > 0:
+		s.queueCheck(repo, about.Change)
+	case about.SHA != "":
+		s.goBackground("merge check: a commit's changes", func() {
+			open, err := s.openPulls(context.Background(), repo)
+			if err != nil {
+				s.Log.Warn("merge check: finding a commit's changes", "repo", repo, "err", err)
+				return
+			}
+			for _, c := range open {
+				if c.HeadSHA == about.SHA {
+					s.queueCICheck(repo, c.Number)
+				}
+			}
+		})
+	}
+}
+
 // queueCICheck is queueCheck for an event from CI: a run's jobs finish one
 // after another, so it waits for the burst to end (checkBurst).
 func (s *Server) queueCICheck(repo string, pr int) { s.queueCheckAfter(repo, pr, checkBurst) }
