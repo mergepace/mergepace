@@ -7,7 +7,8 @@ package web
 // Linking needs proof from both sides. "Link another" is a same-origin
 // POST from the account page (linkOrigin); it starts the second sign-in
 // with a one-time state bound to this browser's session (GitHub:
-// auth.Sessions.StartLink; a company: companyGo with Link set). The
+// auth.Sessions.StartLink; another code host: hostsignin's StartLink; a
+// company: companyGo with Link set). The
 // second sign-in comes back to the confirmation page (auth.LinkPath)
 // carrying a proof bound to the same session, never signing in or making
 // an account; a same-origin POST there links it (store.LinkIdentity),
@@ -42,6 +43,7 @@ import (
 const (
 	linkGitHubPath  = "/account/link/github"
 	linkCompanyPath = "/account/link/company"
+	linkHostPath    = "/account/link/host/{host}" // another code host's config ID
 	unlinkPath      = "/account/unlink"
 )
 
@@ -182,6 +184,9 @@ func (s *Server) methodsOn(r *http.Request, who accountWho, v *accountView, noti
 		}
 		v.GitHubLink = !who.companyOnly() || !hasGitHub
 		v.CompanyLink = !who.companyOnly() && s.companyAvailable()
+		if !who.companyOnly() {
+			v.HostLinks = s.MoreSignIns.Hosts.LinkButtons(strings.TrimSuffix(linkHostPath, "{host}"))
+		}
 		if who.companyOnly() && v.Login == "" && len(list) > 0 {
 			v.Login = list[0].Identity.Display
 		}
@@ -266,6 +271,41 @@ func (s *Server) linkGitHub(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	goTo(w, r, to)
+}
+
+// linkHostRoutes serves linking another code host's sign-in, and says on the
+// account page what goes wrong with one.
+func linkHostRoutes(s *Server, mux *http.ServeMux) {
+	mux.Handle("POST "+linkHostPath, s.linkOrigin(linkHost(s)))
+	if h := s.MoreSignIns.Hosts; h != nil {
+		h.LinkProblem = func(w http.ResponseWriter, r *http.Request, code int, problem string) {
+			s.accountAnswer(w, r, code, problem+msgNothingLinked)
+		}
+	}
+}
+
+// linkHost is POST linkHostPath: "Link another", another code host.
+func linkHost(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		who, ok := s.accountWho(r)
+		if !ok || s.linkStore() == nil {
+			http.NotFound(w, r)
+			return
+		}
+		// A company-only account links only GitHub through its company.
+		if ok, again := s.mayChange(r, who, false); !ok {
+			goTo(w, r, again)
+			return
+		}
+		switch to, listed, problem := s.MoreSignIns.Hosts.StartLink(w, r, r.PathValue("host")); {
+		case !listed:
+			http.NotFound(w, r)
+		case problem != "":
+			s.accountAnswer(w, r, http.StatusInternalServerError, problem+msgNothingLinked)
+		default:
+			goTo(w, r, to)
+		}
+	}
 }
 
 // linkCompany is POST linkCompanyPath: "Link another", your company: the
@@ -401,7 +441,13 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	if plan.Move {
 		changed = "moved"
 	}
-	http.Redirect(w, r, "/account?changed="+changed, http.StatusSeeOther)
+	next := "/account?changed=" + changed
+	if at := s.MoreSignIns.Hosts.Page(id.Provider, next); at != "" {
+		// The code host's sign-in was only read to prove it: signing in with it
+		// once more, which asks nothing, keeps it with this session.
+		next = at
+	}
+	goTo(w, r, next)
 }
 
 // unlink is POST unlinkPath: Unlink on one sign-in method.

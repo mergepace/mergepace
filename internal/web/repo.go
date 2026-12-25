@@ -1373,7 +1373,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := s.recoveryNeedForViewer(ctx, r, d.Repo); n != nil {
 		d.Recovery = n
-		d.Waiting++
+		d.Waiting += n.Items()
 	}
 	if n := s.tokenNeedFor(ctx, r, d.Repo); n != nil {
 		d.TokenReport = n

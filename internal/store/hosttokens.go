@@ -9,6 +9,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 )
@@ -25,6 +27,27 @@ func (db *DB) SaveHostToken(ctx context.Context, session, host string, sealed []
 	_, err := db.pool.Exec(ctx, `INSERT INTO host_tokens (id, session_hash, pair) VALUES ($1, $2, $3)
 		ON CONFLICT (id) DO UPDATE SET pair = $3, changed = now()`, hosttoken.ID(session, host), session, sealed)
 	return err
+}
+
+// AddHostSignIn adds the sign-in si, of identity id, to the live session with
+// hash session, with its sealed token pair, when id is on account and the session
+// is that account's; false, with nothing kept, when either isn't.
+func (db *DB) AddHostSignIn(ctx context.Context, session string, account int64, id auth.Identity, si access.SignIn, sealed []byte) (bool, error) {
+	var identity int64
+	err := db.pool.QueryRow(ctx, `SELECT i.id FROM identities i JOIN sign_in_sessions s ON s.account_id = i.account_id
+		WHERE s.id = $1 AND s.expires > now() AND i.account_id = $2 AND i.provider_config = $3 AND i.issuer = $4 AND i.subject = $5`,
+		session, account, id.Provider, id.Issuer, id.Subject).Scan(&identity)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := db.SaveSessionSignIn(ctx, session, identity, si); err != nil {
+		return false, err
+	}
+	err = db.SaveHostToken(ctx, session, id.Provider, sealed)
+	return err == nil, err
 }
 
 // HostToken reads the pair named id (hosttoken.ID); ok is false when there
