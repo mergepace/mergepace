@@ -106,6 +106,24 @@ for (const width of [390, 1280]) {
   check(await page.evaluate(() => !window.wasCopy.isConnected), at("the refresh didn't redraw the text to copy"));
   check(await copy.evaluate((el) => el === document.activeElement && el.selectionStart === 2 && el.selectionEnd === 9), at("a refresh let go of selected text"));
 
+  // A scroll right after a refresh was asked for, before it is drawn: the page
+  // stays where the scroll put it, not where it was when the refresh began.
+  await copy.evaluate((el) => el.focus());
+  const moved = await page.evaluate(() => new Promise((done) => {
+    const el = document.getElementById("live");
+    const field = document.activeElement;
+    // Added after the page's own, so it runs once the page has measured.
+    document.addEventListener("htmx:beforeSwap", () => {
+      scrollBy(0, 150);
+      window.scrolledTo = field.getBoundingClientRect().top;
+    }, { once: true });
+    el.addEventListener("htmx:afterRequest", () => setTimeout(done, 300), { once: true });
+    htmx.trigger(el, "mp:changed");
+  }));
+  const wasAt = await page.evaluate(() => window.scrolledTo);
+  const nowAt = await page.evaluate(() => (document.activeElement.getBoundingClientRect().top));
+  check(Math.abs(nowAt - wasAt) < 20, at(`a refresh right after a scroll moved the page ${Math.round(nowAt - wasAt)} px`));
+
   // A press while a refresh lands: the tap still counts, once.
   let posts = 0;
   page.on("request", (r) => { if (r.method() === "POST" && r.url().endsWith("/apply")) posts++; });

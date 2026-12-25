@@ -481,7 +481,7 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (mpNoFocus()) at = sent && sent._mpAt;
     if (at) {
       if (at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
-      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top };
+      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top, y: scrollY };
     }
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
       var own = d.requestConfig.elt.closest("details");
@@ -519,7 +519,9 @@ document.addEventListener("htmx:configRequest", function (e) {
     }
     // It stays where it is on screen: what is drawn above it pushes it away,
     // and some browsers follow what the answer replaced.
-    var by = f.getClientRects().length ? f.getBoundingClientRect().top - at.top : 0;
+    // A scroll since it was measured moved it on screen by itself: that is
+    // the person's, not the redraw's, and is not scrolled back.
+    var by = f.getClientRects().length ? f.getBoundingClientRect().top - (at.top - (scrollY - at.y)) : 0;
     if (!settled && at.top >= 0 && at.top < innerHeight && Math.abs(by) >= 1) scrollBy(0, by);
   }
   // again is what had the focus, or the one drawn in its stead.
