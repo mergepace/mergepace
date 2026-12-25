@@ -168,7 +168,7 @@ func TestLabelLauncherEndToEnd(t *testing.T) {
 	clock := &fakeClock{t: time.Now()}
 	add := func(t *testing.T, can bool) (*lease.Store, *web.Server, int, string) {
 		app, _, log := dispatchApp(t, true)
-		app.APIToken = "shared-token"
+		app.APIToken = "test-key"
 		leases, _ := lease.Open("")
 		app.Router = &route.Router{Src: gh, Leases: leases, Config: config.Default(), Now: time.Now}
 		db := &fakeDispatchDB{}
@@ -182,7 +182,7 @@ func TestLabelLauncherEndToEnd(t *testing.T) {
 		srv := httptest.NewServer(app.Handler())
 		t.Cleanup(srv.Close)
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/launchers", strings.NewReader(`{"repo":"acme/app","kind":"issue_label","url":"jules"}`))
-		req.Header.Set("Authorization", "Bearer shared-token")
+		req.Header.Set("Authorization", "Bearer test-key")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
