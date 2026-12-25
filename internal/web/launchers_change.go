@@ -21,10 +21,10 @@ import (
 // › "After launch" › Team › How agents start, and "Saving (one model)";
 // mockup after-launch/ChangeStarter.dc.html): one small form per
 // connection, opened from its row, with what it starts, its tier, the
-// account it runs as, its address (#843) and a new token, and one Save. A change that lets
-// more through asks "Looser:" first, listing every line, and saves only
-// on "Use it". The form also holds Remove, which asks first and lists
-// what stops.
+// account it runs as, its address (#843) and a new token, and one Save. A
+// change that lets more through asks "Looser:" first, listing every line,
+// and saves only on "Use it". The form also holds Remove, which asks first
+// and lists what stops.
 
 // LauncherChanger is a LauncherStore that saves a launcher's roles, tier,
 // runs_as and secret in one go, only while it is still as it was read
@@ -241,8 +241,8 @@ func connRoles(l launcher.Launcher) string {
 }
 
 // connVersion is l as the Change form shows it: what it starts, its tier,
-// its account, its address and its secret (hashed). A Save whose version isn't the
-// launcher's now is refused (connChangedMeanwhile).
+// its account, its address and its secret (hashed). A Save whose version
+// isn't the launcher's now is refused (connChangedMeanwhile).
 func connVersion(l launcher.Launcher) string {
 	h := fnv.New64a()
 	for _, r := range l.Serves() {
