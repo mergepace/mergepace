@@ -28,7 +28,7 @@ var teamFolds = map[string]teamFold{
 }
 
 // fillTeamRows fills the agents' rows: what the Paused and Older folds show.
-func (s *Server) fillTeamRows(r *http.Request, d *pageData) { s.agentsListData(r, d) }
+func (s *Server) fillTeamRows(r *http.Request, d *pageData) { s.agentsListData(r, d, true) }
 
 // lazyBody is a fold's body when it is open, and nothing while it is
 // closed, so a closed fold costs no rendering. page is the template page
