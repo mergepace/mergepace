@@ -211,7 +211,7 @@ var needKindTitles = map[string]string{
 	stuck.WaitingDone:        "Blocking work is done",
 	stuck.MainRed:            "Tests on main fail",
 	stuck.NoMerges:           "Nothing has merged lately",
-	stuck.Held:               "Held for you",
+	stuck.Held:               "Task held",
 	stuck.CINotStarted:       "CI doesn't start",
 	stuck.CIStopped:          "CI stopped",
 	stuck.FlakyTest:          "A test fails at random",
@@ -227,6 +227,28 @@ var needKindTitles = map[string]string{
 	stuck.AbandonedDraft:     "Draft pull request abandoned",
 	stuck.PullBlocksTasks:    "A pull request blocks tasks",
 	stuck.ChecksMissing:      "Checks are missing",
+}
+
+// squashSpace is s on one line: every run of white space becomes one space.
+func squashSpace(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// stuckPill is the pill's word: what kind of thing the item is about.
+func stuckPill(l stuckLine) string {
+	switch l.Kind {
+	case stuck.NeedsAnswer, stuck.QuestionSettled:
+		return "Question"
+	case stuck.MainRed, stuck.FlakyTest, stuck.FailingNotFixed, stuck.CIStopped, stuck.CINotStarted, stuck.ChecksMissing:
+		return "Test"
+	case stuck.Held, stuck.TaskDoneElsewhere, stuck.IssueDoneElsewhere, stuck.PathsUnread, stuck.WaitingDone, stuck.WaitingNotTask:
+		return "Task"
+	}
+	if l.SetAside != "" {
+		return "Task"
+	}
+	if strings.HasPrefix(strings.TrimSpace(l.Ref), "PR #") {
+		return "Pull request"
+	}
+	return "Stuck"
 }
 
 // needPost is a Needs-you button that posts to the repository's path and
@@ -273,8 +295,13 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		if q := askedWords(l); q != "" {
 			// What it asks, above the answers; the details needn't quote it.
 			line := template.HTML(template.HTMLEscapeString(q))
-			if r.LineHTML != "" {
+			if r.Title == squashSpace(q) {
+				line = "" // the title already is the whole question
+			}
+			if line != "" && r.LineHTML != "" {
 				line += "<br>" + r.LineHTML
+			} else if line == "" {
+				line = r.LineHTML
 			}
 			r.LineHTML, r.Details = line, r.Details[1:]
 		}
@@ -294,7 +321,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 
 func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	repo := repoPath(d.Repo)
-	r := uiRow{Href: l.URL, Pill: &uiPill{Text: "Stuck", Tone: toneWarn}, LineHTML: needSince(l.Since)}
+	r := uiRow{Href: l.URL, Pill: &uiPill{Text: stuckPill(l), Tone: toneWarn}, LineHTML: needSince(l.Since)}
 	switch {
 	case l.GivenBack:
 		r.Title = l.SetAside
@@ -320,12 +347,17 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		}
 		if strings.HasPrefix(l.Ref, "#") || strings.HasPrefix(l.Ref, "PR #") {
 			r.Title += " " + strings.TrimPrefix(l.Ref, "PR ")
+		} else if l.Kind == stuck.Held {
+			r.Title = "New work is held" // no task named: the repository's new work
 		} else if l.Kind == stuck.FlakyTest && len(l.Refs) > 0 {
 			r.Title = strconv.Itoa(len(l.Refs)) + " tests failed together"
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
 			r.Title = r.Title + ": " + cutRunes(ref, 80)
+		}
+		if q := cutRunes(squashSpace(askedWords(l)), 90); l.Kind == stuck.NeedsAnswer && q != "" {
+			r.Title = q // the question itself, as text
 		}
 		fix := l.Fix
 		if l.URL != "" || l.RulesPage() != "" || l.AgentsPage() != "" || l.Copy != "" {
