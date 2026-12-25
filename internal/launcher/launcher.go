@@ -31,6 +31,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/plaintext"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Role is the kind of agent a launcher starts.
@@ -295,7 +296,7 @@ const RepoIDGone = "-"
 var (
 	// ErrReplaced: the repository at the launcher's name now is another one
 	// (different ID).
-	ErrReplaced = errors.New("This repository was replaced (different ID); its old settings, launchers and access keys are not used.")
+	ErrReplaced = errors.New(wording.RepoReplaced)
 	// ErrNoRepoID: the launcher was saved before repository IDs were kept
 	// and its ID isn't filled in yet, so it isn't used.
 	ErrNoRepoID = errors.New("This connection doesn't record which repository it belongs to yet, so it isn't used. Mergepace fills that in by itself, or add the connection again.")

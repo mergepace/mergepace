@@ -24,21 +24,21 @@
   {{if not $.Repo}}<p class="hint">Since {{when .Since}}</p>{{end}}
   {{if $.Kept}}<p class="hint">Updated {{when .Until}}</p>{{end}}
   {{with .Unread}}<p class="error" role="alert">Couldn't read {{unreadWords .}} just now. Reload in a minute.</p>{{end}}
-  <h3>Merged: {{.Merged.Count}}</h3>
+  {{if .Merged.Count}}<h3>Merged: {{.Merged.Count}}</h3>{{end}}
   {{if .Merged.Pulls}}<ul class="rows">{{range .Merged.Pulls}}<li><span class="what"><a href="{{pullURL $d.Repo .Number}}" rel="noopener noreferrer">#{{.Number}}</a> {{.Title}}</span><span class="muted when">{{when .MergedAt}}</span></li>{{end}}</ul>{{end}}
-  <h3>Stuck now: {{.StuckCount}}</h3>
+  {{with .StuckCount}}<h3>Stuck now: {{.}}</h3>{{end}}
   {{if .Stuck}}<ul class="rows">{{range .Stuck}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}</ul>{{end}}
-  <h3>Needs you: {{.NeedsYouCount}}</h3>
+  {{with .NeedsYouCount}}<h3>Needs you: {{.}}</h3>{{end}}
   {{if .NeedsYou}}<ul class="rows">{{range .NeedsYou}}<li>{{if .Link}}<a href="{{.Link}}"{{if hasPrefix .Link "https://"}} rel="noopener noreferrer"{{end}}>{{.Text}}</a>{{else}}{{.Text}}{{end}}</li>{{end}}</ul>{{end}}
   {{if .Applied}}<h3>Mergepace did: {{len .Applied}}</h3>
   <ul class="rows">{{range .Applied}}<li>{{.Text}}{{if .Link}} <a href="{{.Link}}"{{if hasPrefix .Link "https://"}} rel="noopener noreferrer"{{end}}>Undo</a>{{end}}</li>{{end}}</ul>{{end}}
   <ul class="rows">
-    <li>Tasks ready: {{.TasksReady}}</li>
+    {{with .TasksReady}}<li>Tasks ready: {{.}}</li>{{end}}
     {{with .NewAgents}}<li>New agents: {{.Words}}{{if .Link}} <a href="{{.Link}}">Accept them on the Team tab</a>{{end}}</li>{{end}}
-    <li>Agents seen: {{.Agents.Count}}{{if .Agents.Names}} <span class="muted">({{join .Agents.Names ", "}})</span>{{end}}</li>
+    {{if .Agents.Count}}<li>Agents seen: {{.Agents.Count}}{{if .Agents.Names}} <span class="muted">({{join .Agents.Names ", "}})</span>{{end}}</li>{{end}}
     <li>Main: {{if .Main.TestsFailing}}tests failing{{else}}tests passing{{end}}</li>
     <li>Mergepace version: <code>{{.VersionShort}}</code></li>
-    <li>Questions waiting: {{.QuestionsWaiting}}</li>
+    {{with .QuestionsWaiting}}<li>Questions waiting: {{.}}</li>{{end}}
     {{with .Deploy}}<li>Deploy: {{.Words}}</li>{{end}}
     {{with .Improvements}}<li>Improvements: {{.Words}}{{if .Best}} <span class="muted">(best: {{range $i, $b := .Best}}{{if $i}}, {{end}}<a href="{{$.IssueURL $d.Repo $b.Number}}" rel="noopener noreferrer">#{{$b.Number}}</a> {{$b.Title}}{{end}})</span>{{end}}</li>{{end}}
     {{with .NewFindings}}<li>New security findings: {{.}}</li>{{end}}

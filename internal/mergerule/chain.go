@@ -105,7 +105,7 @@ func decideChain(chain []Set) ChainDecision {
 				Name:    "Everything else",
 				Outcome: Outcome{Kind: Never},
 				Why:     "There are no merge rules to decide with. It can't be merged yet.",
-				Needs:   "These rules don't allow merging it. A person can change the rules.",
+				Needs:   NeedsRuleChange,
 			},
 			Set: -1,
 		}

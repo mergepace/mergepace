@@ -513,7 +513,8 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 }
 
 // The repository page's notice for a replaced repository starts with
-// settings.ErrReplaced's text, so the two can't drift apart, and goes on
+// settings.ErrReplaced's text (wording.RepoReplaced, which launchers say
+// too), so the two can't drift apart, and goes on
 // with what is true and what to do next, by what is stale:
 //   - replacedRulesNext: only its settings: the default rules apply until it
 //     has its own (the Rules tab);
