@@ -162,3 +162,37 @@ func TestStopKeptWithNoEvent(t *testing.T) {
 		}
 	})
 }
+
+// The stop's own main_red read back from the database (after a restart, or
+// on another server copy) has its time to the microsecond, while the saved
+// stop keeps nanoseconds: it is still the stop's own red, and the stop ends.
+func TestStopEndsWithRedReadBack(t *testing.T) {
+	t.Parallel()
+
+	since := time.Date(2026, 12, 25, 10, 21, 0, 123456789, time.UTC)
+	stop := settings.MergeStop{PR: 41, Commit: falseRedCommit, Since: since}
+	red := events.Event{At: since.Truncate(time.Microsecond), Kind: events.MainRed, PR: 41, Detail: falseRedCommit}
+	green := events.Event{At: since.Add(time.Hour).Truncate(time.Microsecond), Kind: events.MainGreen, Detail: falseRedCommit}
+	if !stopFalseRed([]events.Event{green, red}, stop) {
+		t.Fatal("the stop's own red read back with microsecond time didn't end it")
+	}
+}
+
+// Only the main_green right after the newest main_red counts: the same
+// commit passing, failing again, then another commit passing keeps the
+// stop, since the newest pass is on another commit.
+func TestStopKeptWhenGreenAfterNewestRedIsAnother(t *testing.T) {
+	t.Parallel()
+
+	since := time.Unix(1000, 0)
+	stop := settings.MergeStop{PR: 41, Commit: falseRedCommit, Since: since}
+	turns := []events.Event{
+		{At: since.Add(3 * time.Minute), Kind: events.MainGreen, Detail: otherCommit},
+		{At: since.Add(2 * time.Minute), Kind: events.MainRed, Detail: falseRedCommit},
+		{At: since.Add(time.Minute), Kind: events.MainGreen, Detail: falseRedCommit},
+		{At: since, Kind: events.MainRed, PR: 41, Detail: falseRedCommit},
+	}
+	if stopFalseRed(turns, stop) {
+		t.Fatal("ended on an older green, though the green after the newest red is on another commit")
+	}
+}

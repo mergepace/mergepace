@@ -908,29 +908,38 @@ func (s *Server) stopNow(repo string, policy mergerule.Policy, saved *settings.M
 // stopFalseRed says whether stop, with until_green, ends at once because
 // main's failure wasn't real (#1167): the newest of turns (repo's main_red
 // and main_green events, newest first) is a main_green after the stop
-// began, on the commit the stop's own main_red failed on, and no other
-// commit failed on main since then (mergerule.FalseRed). A green only read
-// (mainStateForStop), with no event, doesn't count, nor does a stop whose
-// own main_red is no longer among turns: what can't be read keeps the 30
-// minutes (fail closed).
+// began, the main_green right after the newest main_red is on the commit
+// the stop's own main_red failed on, and no other commit failed on main
+// since then (mergerule.FalseRed). A green only read (mainStateForStop),
+// with no event, doesn't count, nor does a stop whose own main_red is no
+// longer among turns: what can't be read keeps the 30 minutes (fail
+// closed). Times compare at the database's precision (the microsecond, as
+// events read back), so the stop's own red still counts after a restart
+// or on another server copy.
 func stopFalseRed(turns []events.Event, stop settings.MergeStop) bool {
-	if len(turns) == 0 || turns[0].Kind != events.MainGreen || !turns[0].At.After(stop.Since) {
+	since := stop.Since.Truncate(time.Microsecond)
+	if len(turns) == 0 || turns[0].Kind != events.MainGreen || !turns[0].At.Truncate(time.Microsecond).After(since) {
 		return false
 	}
 	var green string // the main_green right after the newest main_red
 	var others []string
-	own := false
+	own, redSeen := false, false
 	for _, e := range turns {
-		if e.At.Before(stop.Since) {
+		at := e.At.Truncate(time.Microsecond)
+		if at.Before(since) {
 			break
 		}
 		switch {
 		case e.Kind == events.MainGreen:
-			green = e.Detail
+			if !redSeen {
+				green = e.Detail
+			}
 		case e.Detail != stop.Commit:
+			redSeen = true
 			others = append(others, e.Detail)
-		case e.At.Equal(stop.Since):
-			own = true
+		default:
+			redSeen = true
+			own = own || at.Equal(since)
 		}
 	}
 	return own && mergerule.FalseRed(stop.Commit, green, others)
