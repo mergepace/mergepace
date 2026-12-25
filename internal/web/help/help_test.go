@@ -245,7 +245,7 @@ func TestReportRouteHoldsNoName(t *testing.T) {
 	s := newSite(t)
 	s.mux.HandleFunc("GET /w/{owner}/", func(http.ResponseWriter, *http.Request) {})
 	for from, want := range map[string]string{
-		"/r/acme/app?x=secret":     "/r/{owner}/{name}",
+		"/r/acme/app?x=1&y=2":      "/r/{owner}/{name}",
 		"/r/acme/app/pr/7/../../x": "",
 		"/nowhere/acme":            "",
 		"/w/acme":                  "/w/{owner}/", // a redirect to the page that pattern serves
