@@ -53,6 +53,9 @@ var LockSettings = []struct {
 	{"routing.folders_first", true},
 	// skills_only: on is stricter (only the skills in force).
 	{"skills_only", true},
+	// tasks.planner_tasks: the planner writing its own tasks is stricter
+	// than Mergepace writing them in a task source.
+	{"tasks.planner_tasks", true},
 	// ci.rerun_failed_on_main: off is stricter (the re-run writes to the
 	// repository's CI).
 	{"ci.rerun_failed_on_main", true},

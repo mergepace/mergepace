@@ -521,3 +521,28 @@ func tryAgainText(what, state string) string {
 func launcherGone(repo string) string {
 	return message.Changed("The list of " + repo + "'s connections").Text()
 }
+
+// Team's People section loads behind the page (#846). Who has a role asks
+// the code host (the person's place in the organization and their
+// repositories), which took seconds on a first visit; the page now draws a
+// "Reading…" frame at once (teampeople-loading) and this part fills it in.
+
+// teamPeoplePartHandler is GET /r/{owner}/{name}/agents/people: the People
+// section alone. Whoever may open the page may open it (pathRepo); without
+// htmx it goes to Team. A section that can't be made is left out, as on
+// the page before.
+func teamPeoplePartHandler(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		if !isHX(r) {
+			http.Redirect(w, r, teamPath(repo)+"#people", http.StatusSeeOther)
+			return
+		}
+		d := pageData{Repo: repo, Tab: tabAgents, Usage: &usageView{People: teamPeopleAhead(s, r, repo)()}}
+		w.Header().Set("Cache-Control", "no-store")
+		s.renderHX(w, r, "agents", "peoplepart", d)
+	}
+}
