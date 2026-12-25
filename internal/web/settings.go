@@ -213,6 +213,8 @@ func (s *Server) showPlannerInForce(st *settings.Settings, own settings.Settings
 	st.Train, st.TrainSize = levels.TrainInForce(c)
 	on := c.FoldersFirstOn()
 	st.FoldersFirst = &on
+	only := c.SkillsOnly
+	st.SkillsOnly = &only
 	rerun := c.CI.RerunFailedOnMain
 	st.RerunFailedOnMain = &rerun
 	if l := strings.TrimSpace(st.PlanLabel); l != "" && config.BadQuestionLabel(l) {
