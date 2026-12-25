@@ -208,6 +208,6 @@ func (s *Server) noteStartEmpty(ctx context.Context, repo, agent string, res rou
 	if tier == "" {
 		tier = "-"
 	}
-	s.Events.AddOnce(events.Event{Repo: repo, Kind: events.StartEmpty, Agent: agent, Detail: events.StartEmptyDetailFor(tier, skipKindsOf(res), skipsOf(res), s.startRuleOf(ctx, repo, agent), string(res.Why))},
+	s.Events.AddOnce(events.Event{Repo: repo, Kind: events.StartEmpty, Agent: agent, Detail: events.StartEmptyDetailFor(tier, skipKindsOf(res), skipsOf(res), s.startRuleOf(ctx, repo, agent), res.EmptyWhy())},
 		"start_empty|"+strings.ToLower(agent), time.Time{})
 }
