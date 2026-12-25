@@ -18,6 +18,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hostsignin"
+	"github.com/mergepace/mergepace/internal/planpick"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -131,6 +132,9 @@ type signinData struct {
 	Problem string
 	// Next is a safe local path to go to after signing in ("" for /).
 	Next string
+	// Plan is the label of the plan picked on the website, when the
+	// server's plan provider offers it (internal/planpick); "" for none.
+	Plan string
 	// Company offers "Sign in with your company" (companysignin.go);
 	// CompanyOpen shows its form unfolded, with CompanyOrg (the name
 	// typed) and CompanyProblem (what went wrong and what to do next).
@@ -151,6 +155,16 @@ type signinData struct {
 	Hosts        []hostsignin.MarkedButton
 	HostProblem  string
 	SignedInHost string
+}
+
+// PlanLine is what the page says about the plan picked on the website.
+func (d signinData) PlanLine() string { return planpick.SignInLine(d.Plan) }
+
+// setPickedPlan sets (maxAge > 0) or drops (maxAge < 0) the cookie keeping
+// a plan picked on the website (internal/planpick).
+func setPickedPlan(w http.ResponseWriter, secure bool, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: planpick.CookieName(secure), Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
 }
 
 // GitHubURL starts GitHub sign-in, keeping next.
@@ -648,7 +662,17 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	if !auth.SafeNext(next) {
 		next = ""
 	}
-	s.renderSignin(w, r, http.StatusOK, signinData{Next: next})
+	d := signinData{Next: next}
+	// A plan picked on the website (internal/planpick): named, kept, and
+	// confirmed on Settings › Plan after signing in.
+	if c, ok := planpick.Find(s.Plans.Provider, r.URL.Query().Get("plan")); ok {
+		setPickedPlan(w, s.pwSecure(r), planpick.Value(c.Key, s.Now()), int(planpick.TTL.Seconds()))
+		d.Plan = c.Label
+		if d.Next == "" {
+			d.Next = planpick.Next
+		}
+	}
+	s.renderSignin(w, r, http.StatusOK, d)
 }
 
 // signedOutPage is the Sign in page with "You're signed out." on top, or,
