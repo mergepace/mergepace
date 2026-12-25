@@ -3,6 +3,7 @@ package web
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
@@ -649,5 +650,20 @@ func TestRuleLevelWordsWithoutName(t *testing.T) {
 		if got := ruleLevelWords(tc.f); got != tc.want {
 			t.Errorf("%s: ruleLevelWords = %q, want %q", tc.name, got, tc.want)
 		}
+	}
+}
+
+// #1028: a viewer who may see the principles anyway doesn't wait for the
+// repository's visibility, a read of the code host.
+func TestPrinciplesAboveAsksVisibilityOnlyWhenItDecides(t *testing.T) {
+	t.Parallel()
+	_, app, _, _, _ := undoSite(t)
+	app.Auth = nil // everyone who reaches the page may see them
+	app.principlesAbove(httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil), "acme/app", true)
+	q := app.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if v, asked := q.visible["acme/app"]; asked {
+		t.Fatalf("the visibility was read: %+v", v)
 	}
 }
