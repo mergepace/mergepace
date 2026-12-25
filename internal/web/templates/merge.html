@@ -74,7 +74,7 @@
 </details>
 {{end}}
 {{if .PRsWaiting}}
-{{template "rules-fold" (dict "ID" "open-prs" "Title" "What this means for your open pull requests" "Now" "Reading them now" "Open" (.FoldOpen "open-prs"))}}
+{{template "rules-fold" (dict "ID" "open-prs" "Title" "Your open pull requests" "Now" "Reading them now" "Open" (.FoldOpen "open-prs"))}}
 <section class="card" id="open-prs" aria-labelledby="open-prs-title">
   <h3 id="open-prs-title">What this means for your open pull requests</h3>
   <p class="hint" role="status">Reading your open pull requests from {{hostName}}. They show here in a moment.</p>
@@ -82,7 +82,7 @@
 </details>
 {{end}}
 {{with .PRs}}
-{{$n := printf "%d open" .Total}}{{if .Err}}{{$n = "Can't list them right now"}}{{else if not .Rows}}{{$n = "None open"}}{{end}}{{template "rules-fold" (dict "ID" "open-prs" "Title" "What this means for your open pull requests" "Now" $n "Open" ($.Merge.FoldOpen "open-prs"))}}
+{{$n := printf "%d open" .Total}}{{if .Err}}{{$n = "Can't list them right now"}}{{else if not .Rows}}{{$n = "None open"}}{{end}}{{template "rules-fold" (dict "ID" "open-prs" "Title" "Your open pull requests" "Now" $n "Open" ($.Merge.FoldOpen "open-prs"))}}
 <section class="card" id="open-prs" aria-labelledby="open-prs-title">
   <h3 id="open-prs-title">What this means for your open pull requests</h3>
   {{if .Err}}<p class="hint" role="status">Can't list your open pull requests right now. Reload in a minute.</p>
