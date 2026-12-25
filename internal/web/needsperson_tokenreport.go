@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
 )
@@ -205,7 +206,9 @@ func emptyRunsFix(why string) string {
 	switch why {
 	case "no_free_task":
 		return "Add a task, or start fewer agents."
-	case "pace_reached":
+	case route.CauseOpenLimit:
+		return "Pull requests come faster than they merge: merge or close some, or start fewer agents."
+	case "pace_reached", route.CauseFixPlace, route.CauseMostAgents:
 		return "Enough agents are already working: start fewer agents."
 	case "files_in_use":
 		return "Free tasks wait on files that open pull requests hold: merge or close them, or split the tasks."

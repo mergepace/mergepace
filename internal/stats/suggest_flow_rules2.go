@@ -192,6 +192,8 @@ var startWhyWords = map[string]string{
 	"no_free_task":    "no free task fit the agent",
 	"pace_reached":    "enough agents were already working",
 	"files_in_use":    "the free tasks' files were in use",
+	"fix_place":       "the last place was kept for a fix",
+	"most_agents":     "as many agents were working as you allow",
 }
 
 // Rule 27: in the last 24 h, 20 or more agent starts found no task. The

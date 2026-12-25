@@ -512,6 +512,12 @@ func emptyWhyWords(code string) string {
 		return "enough agents are working (pace reached)"
 	case "files_in_use":
 		return "the free tasks' files are in use"
+	case route.CauseOpenLimit:
+		return "too many pull requests are open"
+	case route.CauseFixPlace:
+		return "the last place was kept for a fix"
+	case route.CauseMostAgents:
+		return "as many agents are working as you allow"
 	}
 	return strings.ReplaceAll(code, "_", " ")
 }

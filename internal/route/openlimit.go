@@ -15,7 +15,7 @@ func openCheck(snap *snapshot, lim pace.Limits, aside map[int]bool) (Result, boo
 	if !o.Reached() {
 		return Result{}, true
 	}
-	return Result{Status: Wait, Why: PaceReached, Reason: o.Hold()}, false
+	return Result{Status: Wait, Why: PaceReached, Cause: CauseOpenLimit, Reason: o.Hold()}, false
 }
 
 // asideAgentPulls lists the open agent pull requests in aside: set aside
