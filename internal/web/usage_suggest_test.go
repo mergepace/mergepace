@@ -334,8 +334,8 @@ func TestTokenSettingChecked(t *testing.T) {
 	}
 }
 
-// On a server whose background work is on timers nothing else runs the
-// scheduler, so the weekly runs start by themselves, once a week, and no
+// On a server that has CPU all the time the scheduler's loop runs the
+// weekly runs: they start by themselves, once a week, and no
 // other job on it runs with them. In requests mode they wait for a tick.
 func TestWeeklySuggestionsStartByThemselves(t *testing.T) {
 	t.Parallel()
@@ -363,13 +363,20 @@ func TestWeeklySuggestionsStartByThemselves(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			done := make(chan struct{})
 			go func() { defer close(done); s.KeepTokenReports(ctx) }()
-			time.Sleep(2*weeklyFirstLook + time.Second)
+			looped := make(chan struct{})
+			if mode == duework.Always {
+				go func() { defer close(looped); due.Loop(ctx, 1, nil) }()
+			} else {
+				close(looped)
+			}
+			time.Sleep(5 * time.Minute)
 			synctest.Wait()
 			early := len(asker.asked)
 			time.Sleep(24 * time.Hour)
 			synctest.Wait()
 			cancel()
 			<-done
+			<-looped
 			want := 2 // the token report and the prompt suggestions
 			if mode == duework.Requests {
 				want = 0

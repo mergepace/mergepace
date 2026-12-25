@@ -8,12 +8,12 @@ package web
 // memory.
 //
 //   - The leader is the copy holding the repository's leader lock (a
-//     PostgreSQL advisory lock, store.DB.TryLeadLock). A copy takes it the
+//     claim in the database, store.DB.TryLeadLock). A copy takes it the
 //     first time it has work for the repository and nobody holds it, keeps
 //     it, checks it every store.AloneEvery (spread), and lets go of it
 //     on shutdown (once the checks running here for it end, at most
 //     leadStopWithin later; #4283), after an hour without work for the repository, or
-//     when it holds too many. It is lost with the lock connection, when the
+//     when it holds too many. It is lost when the
 //     copy stops or can't reach the database.
 //   - Another copy given work for the repository passes it to the leader
 //     through the database (leader_handoffs): a verified webhook delivery
@@ -297,6 +297,29 @@ func (s *Server) leadsNow(repo string) bool {
 	return ok && e.lock.Held()
 }
 
+type leadKey struct{}
+
+// withLead is ctx for work decided as repo's leader: leadConfirmed asks
+// about the lead held now.
+func (s *Server) withLead(ctx context.Context, repo string) context.Context {
+	l := &s.leaders
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if e, ok := l.held[strings.ToLower(repo)]; ok {
+		return context.WithValue(ctx, leadKey{}, e.lock)
+	}
+	return ctx
+}
+
+// leadConfirmed says whether the lead ctx's work was decided under
+// (withLead) still holds, asking the database, which renews it; false when
+// that can't be told. Work with no lead to keep (one copy) is always
+// confirmed.
+func leadConfirmed(ctx context.Context) bool {
+	lock, ok := ctx.Value(leadKey{}).(LeadLock)
+	return !ok || lock.Alive(ctx)
+}
+
 // HandoffNotified is told each payload on store.HandoffChannel: work was
 // passed for that repository (lower case), taken here if this copy leads
 // it.
@@ -423,7 +446,7 @@ func (s *Server) leaderRound(ctx context.Context) {
 }
 
 // checkLeads drops the leads no longer held, asking the database once
-// whether the lock connection still answers (every lead is on it).
+// whether its session still holds (every lead is under it).
 func (s *Server) checkLeads(ctx context.Context) {
 	l := &s.leaders
 	l.mu.Lock()

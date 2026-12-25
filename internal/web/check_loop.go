@@ -175,18 +175,6 @@ func (q *checkQueue) ciWaitQuietLocked(key string, l postedCheck, now time.Time)
 	return quiet
 }
 
-// SweepOpenPulls re-checks the open agent pull requests read from the
-// code host, the first round within sweepFirstWithin of starting (a
-// re-check another copy queued is lost when it shuts down), then about
-// every CheckEvery (each wait between half and one and a half of it),
-// until ctx ends. The sweep in StartChecks re-checks only the
-// pull requests this server copy posted a check on; with several copies,
-// main runs this on one copy at a time (store.RunAlone), so a pull request
-// whose last check another copy posted (or no copy since a restart) is
-// re-checked too. Each round lists at most checkSweep installed
-// repositories, the next ones each round, spread over half the round, and
-// queues at most checkSweep pull requests. It returns at once when
-// Mergepace doesn't post its check.
 // background names a loop that reads the git host on its own and runs its
 // calls at Background priority: Report > GitHub calls shows them by name,
 // and they pause when the hourly budget runs low (#3502). Merge checks the
@@ -375,6 +363,7 @@ func (s *Server) checkTurn(ctx context.Context, j checkJob) (passed, mine bool, 
 	if lead != leadHere {
 		return false, false, 0
 	}
+	c = s.withLead(c, j.repo)
 	unlock, mine := s.checkLocked(c, j)
 	if !mine {
 		return false, false, 0
@@ -480,8 +469,8 @@ const (
 	checkWakeEvery = time.Minute
 )
 
-// CheckJobs are the merge check's due-work jobs (see above) for requests
-// mode. In always mode they aren't registered and the loops run. repos
+// CheckJobs are the merge check's due-work jobs (see above). In always mode
+// only the sweep is registered (Loop), and the loops run the rest. repos
 // lists the repositories the sweep runs for, from what is saved: it must
 // not call another service (duework.Job.Repos), as the Runner's DueJobs.
 func (s *Server) CheckJobs(repos func(context.Context) ([]string, error)) []duework.Job {
@@ -505,7 +494,7 @@ func (s *Server) CheckJobs(repos func(context.Context) ([]string, error)) []duew
 	}
 	return []duework.Job{
 		{Name: checkQueueJob, Run: s.runChecksJob},
-		{Name: checkSweepJob, Repos: list, Run: s.runSweepJob},
+		{Name: checkSweepJob, Repos: list, Run: s.runSweepJob, Loop: true},
 		{Name: checkStaleJob, Run: s.runStaleJob},
 	}
 }
@@ -545,7 +534,7 @@ func (s *Server) wakeChecks(at time.Time) {
 // repository back, also after a restart. A burst of events makes one wake
 // per checkWakeEvery on this copy.
 func (s *Server) wakeSweep(repo string) {
-	if !s.requestsMode() || s.Due == nil {
+	if s.Due == nil {
 		return
 	}
 	q := s.queue()

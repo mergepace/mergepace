@@ -114,92 +114,11 @@ func TestProjectPurgeOnceSkipsFailures(t *testing.T) {
 	}
 }
 
-// The first run waits a random time within one period, later runs half a
-// period plus a random time within one, so copies started together spread
-// out; it stops when ctx ends.
-func TestProjectPurgeRunJitter(t *testing.T) {
-	ctx := context.Background()
-	f := &fakePurger{left: []int64{1}}
-	var asked, slept []time.Duration
-	p := newProjectPurge(func() projectPurger { return f }, quietLog())
-	p.every = time.Hour
-	p.wait = func(d time.Duration) time.Duration { asked = append(asked, d); return d / 4 }
-	p.sleep = func(_ context.Context, d time.Duration) bool {
-		slept = append(slept, d)
-		return len(slept) <= 2 // two runs, then ctx "ends"
-	}
-	p.run(ctx)
-	want := []time.Duration{15 * time.Minute, 45 * time.Minute, 45 * time.Minute}
-	if len(slept) != len(want) {
-		t.Fatalf("slept %v, want %v", slept, want)
-	}
-	for i := range want {
-		if slept[i] != want[i] || asked[i] != time.Hour {
-			t.Fatalf("slept %v (jitter asked %v), want %v", slept, asked, want)
-		}
-	}
-	if f.calls != 3 { // run 1: 1 then 0; run 2: 0
-		t.Fatalf("calls = %d, want 3", f.calls)
-	}
-	// The real jitter stays within its period.
-	for range 100 {
-		if d := jitter(time.Hour); d < 0 || d > time.Hour {
-			t.Fatalf("jitter = %v, outside 0..1h", d)
-		}
-	}
-}
-
-// repeat waits a random time within the first period, then half to one
-// and a half periods between runs, and stops when the sleep is cut short.
-func TestRepeatSpreadsRuns(t *testing.T) {
-	t.Parallel()
-	var slept []time.Duration
-	runs := 0
-	sleep := func(_ context.Context, d time.Duration) bool {
-		slept = append(slept, d)
-		return len(slept) <= 3
-	}
-	wait := func(d time.Duration) time.Duration { return d / 4 }
-	repeat(context.Background(), "test", time.Hour, wait, sleep, func(context.Context) { runs++ })
-	want := []time.Duration{15 * time.Minute, 45 * time.Minute, 45 * time.Minute, 45 * time.Minute}
-	if runs != 3 || !slices.Equal(slept, want) {
-		t.Fatalf("runs %d, waits %v; want 3 runs, waits %v", runs, slept, want)
-	}
-}
-
 // A deletion that is due starts within minutes, on its own.
 func TestOrgDeleteEverySoon(t *testing.T) {
 	t.Parallel()
 	if orgDeleteEvery <= 0 || orgDeleteEvery > 10*time.Minute {
 		t.Fatalf("orgDeleteEvery is %v: a due deletion should start within minutes", orgDeleteEvery)
-	}
-}
-
-// orgDeletes calls its deleteDue at each run, with the context it was
-// given, until that context ends (#2182).
-func TestOrgDeletesCallsDeleteDue(t *testing.T) {
-	t.Parallel()
-	type key struct{}
-	ctx := context.WithValue(context.Background(), key{}, "run")
-	var waits []time.Duration
-	sleeps, calls := 0, 0
-	sleep := func(_ context.Context, d time.Duration) bool {
-		waits = append(waits, d)
-		sleeps++
-		return sleeps <= 2
-	}
-	wait := func(d time.Duration) time.Duration { return d / 2 }
-	orgDeletesWith(func(c context.Context) {
-		if c.Value(key{}) != "run" {
-			t.Error("deleteDue got another context")
-		}
-		calls++
-	}, wait, sleep)(ctx)
-	if calls != 2 {
-		t.Fatalf("deleteDue ran %d times, want 2", calls)
-	}
-	if waits[0] != orgDeleteEvery/2 {
-		t.Errorf("first wait %v, want %v (within orgDeleteEvery)", waits[0], orgDeleteEvery/2)
 	}
 }
 
@@ -256,5 +175,23 @@ func TestProjectPurgeOnceDeletesUninstalledOrgs(t *testing.T) {
 	p.once(ctx)
 	if plain.calls != 1 {
 		t.Errorf("plain store: %d calls", plain.calls)
+	}
+}
+
+// pass spreads its runs: each is due half to one and a half times its pace
+// after the last, and it runs in the due-work loop.
+func TestPassSpreadsRuns(t *testing.T) {
+	t.Parallel()
+	runs := 0
+	job := pass("test", time.Hour, func(context.Context) { runs++ })
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	for range 100 {
+		next, err := job.Run(context.Background(), "", now)
+		if d := next.Sub(now); err != nil || d < 30*time.Minute || d > 90*time.Minute {
+			t.Fatalf("next run in %v (%v), want 30 to 90 minutes", d, err)
+		}
+	}
+	if runs != 100 || !job.Loop {
+		t.Fatalf("%d runs, in the loop: %v", runs, job.Loop)
 	}
 }

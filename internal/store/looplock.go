@@ -1,14 +1,12 @@
 package store
 
-// One server copy at a time (#920): a background loop that must not run on
-// two copies at once runs while its copy holds the loop's advisory lock,
-// and passes to another copy when that one stops or loses its database
-// connection.
+// The locks of work one server copy at a time does (claims.go): a named
+// piece of background work, one pull request's check, and the lead of a
+// repository.
 
 import (
 	"context"
 	"hash/fnv"
-	"log/slog"
 	"math/rand/v2"
 	"sort"
 	"strconv"
@@ -16,17 +14,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/mergepace/mergepace/internal/safe"
 )
 
-// AloneEvery is about how often a copy that doesn't run a loop tries to
-// take it over, and how often the copy running it checks that its lock
-// still holds (each wait is between half and one and a half of it, so
-// copies started together don't ask together).
+// AloneEvery is about how often a copy looks at the leads it holds and at
+// the work nobody took (each wait is between half and one and a half of it,
+// so copies started together don't ask together).
 const AloneEvery = 30 * time.Second
 
-// LoopLockKey is the advisory lock key of background loop name: a hash of
+// LoopLockKey is the lock key of background work name: a hash of
 // the lower-case name, apart from the dispatcher's (RepoLockKey) and the
 // stats refresh's (StatsLockKey).
 func LoopLockKey(name string) int64 {
@@ -35,8 +30,7 @@ func LoopLockKey(name string) int64 {
 	return int64(h.Sum64())
 }
 
-// TryLoopLock takes background loop name's lock without waiting, on the
-// lock connection the dispatcher's locks use (see TryRepoLock): ok is
+// TryLoopLock takes background work name's lock without waiting: ok is
 // false, with no error, when another copy (or this one) holds it.
 func (db *DB) TryLoopLock(ctx context.Context, name string) (*RepoLock, bool, error) {
 	return db.tryLock(ctx, LoopLockKey(name))
@@ -44,79 +38,9 @@ func (db *DB) TryLoopLock(ctx context.Context, name string) (*RepoLock, bool, er
 
 // TryCheckLock takes the lock of the merge rules check of pull request pr
 // in repo without waiting, so one copy at a time checks it and posts the
-// result. The lock is on the lock connection the dispatcher's locks use.
+// result.
 func (db *DB) TryCheckLock(ctx context.Context, repo string, pr int) (*RepoLock, bool, error) {
 	return db.tryLock(ctx, LoopLockKey("merge check "+strings.ToLower(repo)+"#"+strconv.Itoa(pr)))
-}
-
-// Alive reports whether the lock still holds, asking the database (within
-// lockTimeout): false when it was let go, or its connection closed or
-// doesn't answer. A connection that doesn't answer is closed, and so every
-// lock on it is let go (RepoLock.Held then says so), as PostgreSQL does
-// with a session that went away.
-func (k *RepoLock) Alive(ctx context.Context) bool {
-	l := k.l
-	qctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lockTimeout)
-	defer cancel()
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.dropClosed()
-	if l.conn == nil || l.conn != k.conn || !l.held[k.key] {
-		return false
-	}
-	var ok bool
-	if err := l.conn.QueryRow(qctx, "SELECT true").Scan(&ok); err != nil || !ok {
-		l.closeConn()
-		return false
-	}
-	return true
-}
-
-// aloneLock is a held loop lock: a *RepoLock, or a fake in tests.
-type aloneLock interface {
-	Alive(ctx context.Context) bool
-	Unlock()
-}
-
-// RunAlone runs loop while this server copy holds background loop name's
-// lock, until ctx ends. db gives the database; nil while it isn't open,
-// and then the loop doesn't run here, since whether another copy runs it
-// can't be told. Each wait (AloneEvery, spread) it either tries to take
-// the lock, or checks the lock it holds: once the lock is lost (the
-// connection broke), loop's context ends, and another copy takes it over
-// at its next try. When ctx ends, the lock is let go first, so another
-// copy can take the loop over at once (scale down), then RunAlone waits
-// for loop to return. A loop that returns by itself ends RunAlone. A
-// loop that panics is run again (safe.Restart) while
-// the lock holds.
-//
-// loop must return soon after its context ends: RunAlone waits for it, so
-// a loop that ignores its context (a sleep or a call without ctx) blocks
-// shutdown, and keeps the loop's work going on this copy after another
-// copy has taken it over.
-func RunAlone(ctx context.Context, name string, db func() *DB, loop func(context.Context), log *slog.Logger) {
-	if log == nil {
-		log = slog.New(slog.DiscardHandler)
-	}
-	a := alone{name: name, every: AloneEvery, log: log, wait: Spread, loop: loop,
-		try: func(ctx context.Context) (aloneLock, bool) {
-			d := db()
-			if d == nil {
-				return nil, false
-			}
-			l, ok, err := d.TryLoopLock(ctx, name)
-			if err != nil {
-				if ctx.Err() == nil {
-					log.Warn("couldn't ask the database which server copy runs this; trying again soon", "loop", name, "err", err)
-				}
-				return nil, false
-			}
-			if !ok {
-				return nil, false
-			}
-			return l, true
-		}}
-	a.run(ctx)
 }
 
 // Spread is a wait of half to one and a half of d, so copies started
@@ -125,85 +49,15 @@ func Spread(d time.Duration) time.Duration {
 	return d/2 + rand.N(d)
 }
 
-// alone is RunAlone's state: its parts are fields so tests can replace
-// them.
-type alone struct {
-	name  string
-	every time.Duration
-	try   func(ctx context.Context) (aloneLock, bool)
-	wait  func(time.Duration) time.Duration
-	loop  func(context.Context)
-	log   *slog.Logger
-}
-
-func (a alone) run(ctx context.Context) {
-	for {
-		if lock, ok := a.try(ctx); ok && a.hold(ctx, lock) {
-			return // the loop ended by itself: it has nothing to run
-		}
-		if !a.sleep(ctx) {
-			return
-		}
-	}
-}
-
-// hold runs the loop while lock holds, or until ctx ends. ended is true
-// when the loop returned by itself.
-func (a alone) hold(ctx context.Context, lock aloneLock) (ended bool) {
-	a.log.Info("running on this server copy", "loop", a.name)
-	lctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		safe.Restart(lctx, a.name, a.loop)
-	}()
-	defer func() {
-		cancel()
-		lock.Unlock() // first, so another copy can take over at once
-		<-done
-	}()
-	for {
-		t := time.NewTimer(a.wait(a.every))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return false
-		case <-done:
-			t.Stop()
-			return ctx.Err() == nil
-		case <-t.C:
-		}
-		if !lock.Alive(ctx) {
-			if ctx.Err() == nil {
-				a.log.Warn("lost the database lock; another server copy takes this over", "loop", a.name)
-			}
-			return false
-		}
-	}
-}
-
-// sleep waits one spread interval; false when ctx ended first.
-func (a alone) sleep(ctx context.Context) bool {
-	t := time.NewTimer(a.wait(a.every))
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
-}
-
 // One leader copy per repository (#3953): every decision for a repository
 // (merge checks and what they do: the brake, merges, branch updates) is
 // made on the copy that holds its leader lock. A copy keeps the lock once
-// it has taken it, and loses it when it stops or its lock connection
-// breaks; work another copy is given for the repository is passed to the
+// it has taken it, and loses it when it stops or can't reach the
+// database for claimTTL; work another copy is given for the repository is passed to the
 // leader through leader_handoffs.
 
-// TryLeadLock takes repo's leader lock without waiting, on the lock
-// connection the dispatcher's locks use (see TryRepoLock): ok is false,
-// with no error, when another copy (or this one) holds it.
+// TryLeadLock takes repo's leader lock without waiting: ok is false, with no
+// error, when another copy (or this one) holds it.
 func (db *DB) TryLeadLock(ctx context.Context, repo string) (*RepoLock, bool, error) {
 	return db.tryLock(ctx, LoopLockKey("leader "+strings.ToLower(repo)))
 }

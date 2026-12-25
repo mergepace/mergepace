@@ -32,7 +32,7 @@ import (
 //     brake holds a repository, its pull requests that keep an earlier
 //     copy's check are noted held again (reconcileHeld); the others are
 //     noted when their own check runs.
-//   - After that, the sweep (sweepOpenPulls) looks again at each
+//   - After that, the sweep (runSweepJob) looks again at each
 //     repository's own pace: the backstop for a missed event.
 
 // startupChecks queues the open pull requests of the installed
