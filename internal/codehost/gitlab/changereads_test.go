@@ -7,7 +7,9 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -115,7 +117,18 @@ func decisions(w http.ResponseWriter, r *http.Request, p string) bool {
 			obj("id", 3, "username", "left", "access_level", 40, "state", "blocked"),
 			obj("id", 4, "username", "project_101_bot_ab", "access_level", 40, "state", "active"),
 			obj("id", 5, "username", "ben", "access_level", 50, "state", "active"),
+			obj("id", 6, "username", "duo-code-review-top", "access_level", 30, "state", "active"), // a service account
+			obj("id", 8, "username", "unread", "access_level", 30, "state", "active"),
 		})
+	case "/users/1", "/users/5", "/users/6":
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/users/"))
+		_ = json.NewEncoder(w).Encode(obj("id", id, "state", "active", "bot", id == 6))
+	case "/projects/102/members/all":
+		var many []any
+		for id := 201; id <= 230; id++ {
+			many = append(many, obj("id", id, "username", "m"+strconv.Itoa(id), "access_level", 30, "state", "active"))
+		}
+		pageOf(w, r, many)
 	default:
 		return false
 	}
@@ -191,7 +204,7 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 	if err != nil || !ahead.Complete || !slices.Equal(ahead.Commits, []string{manySHA}) || !slices.Equal(ahead.Files, []string{"n", "lib", "y", "x"}) || !slices.Equal(ahead.Added, []string{"n"}) {
 		t.Errorf("what main has that the change hasn't: %+v, %v", ahead, err)
 	}
-	if who, err := a.Writers(ctx, "101"); err != nil || !slices.Equal(who, []string{"ana", "ben"}) {
+	if who, err := a.Writers(ctx, "101"); err != nil || !slices.Equal(who, []string{"ana", "ben", "unread"}) {
 		t.Errorf("who can write: %v, %v", who, err)
 	}
 	for name, err := range map[string]error{
@@ -203,6 +216,24 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 		if !errors.Is(err, codehost.ErrNotFound) {
 			t.Errorf("%s that isn't there: %v", name, err)
 		}
+	}
+}
+
+// TestManyWritersCostFewReads: only some of the accounts are asked about.
+func TestManyWritersCostFewReads(t *testing.T) {
+	t.Parallel()
+	var asked atomic.Int32
+	srv, _ := fakeGitLabWith(t, func(w http.ResponseWriter, r *http.Request, p string) bool {
+		if id, ok := strings.CutPrefix(p, "/users/2"); ok {
+			asked.Add(1)
+			_, _ = w.Write([]byte(`{"id": 2` + id + `, "bot": true}`))
+			return true
+		}
+		return decisions(w, r, p)
+	})
+	who, err := newAdapter(t, srv).Writers(context.Background(), "102")
+	if err != nil || len(who) != 30-botReadsMax || asked.Load() != botReadsMax {
+		t.Errorf("of 30 bots %d stay after %d reads, %v; want %d after %d", len(who), asked.Load(), err, 30-botReadsMax, botReadsMax)
 	}
 }
 
