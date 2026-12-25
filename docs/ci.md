@@ -217,6 +217,13 @@ when one CI job names 3 or more flaky tests at once, they get one issue for
 the job and none of them is quarantined, so a failure of them on main breaks
 main as usual.
 
+A job that failed only in a setup step (a runner that couldn't pull a
+container image, say) and then passed on a re-run is not a flaky test: no
+test ran. Mergepace opens, reopens and comments on no "Flaky test" issue for
+it and doesn't quarantine anything. It uses the same check as for a failed
+pull request (the built-in setup steps and your `ci.setup_steps`). If it
+can't read which step failed, the job counts as before.
+
 - When a quarantined test fails on main, Mergepace comments on its
   "Flaky test: [name]" issue with the commit and the run, at most once a
   day (when `flaky: {issues: true}` is on, as for the other comments there).
