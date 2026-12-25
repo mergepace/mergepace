@@ -56,6 +56,17 @@ type Host interface {
 	HasWorkflow(ctx context.Context, repo, file string) (bool, error)
 }
 
+// RunStopper is a Host that can stop one run it started (the code host
+// documents a way to cancel one workflow run): "Stop this run" asks it
+// through Kind.Stop. StopRun stops the run runID only when the code host
+// shows it was started from file, and is still queued or running; any
+// other run is left alone. stopped is true when the code host accepted
+// the stop. Its error is in plain words, without a secret or the code
+// host's answer.
+type RunStopper interface {
+	StopRun(ctx context.Context, repo, file, runID string) (stopped bool, err error)
+}
+
 // Kind starts agents by starting a CI workflow. Without Host or Enabled it
 // starts nothing and refuses new launchers (fail closed).
 type Kind struct {
@@ -70,6 +81,7 @@ type Kind struct {
 var (
 	_ launcher.Kind         = (*Kind)(nil)
 	_ launcher.CodeHostKind = (*Kind)(nil)
+	_ launcher.Stopper      = (*Kind)(nil)
 )
 
 // Name returns "code_host_event".
@@ -195,4 +207,26 @@ func (k *Kind) Start(ctx context.Context, l launcher.Launcher, _ string, req lau
 		}
 	}
 	return out, err
+}
+
+// Stop stops the stopped start's own workflow run on the code host
+// (launcher.Stopper), when the Host can (RunStopper): only the run runID,
+// started from the launcher's workflow file, never another run of the
+// launcher. secret and startID are unused: the run ID names the run. With
+// a Host that can't, or no run ID (a code host that gave none), nothing is
+// asked and the error says so: the run then stops at its next call to
+// Mergepace. Stopping needs no start event switch: it only ends a run that
+// is already refused.
+func (k *Kind) Stop(ctx context.Context, l launcher.Launcher, _, _, runID string) error {
+	rs, ok := k.Host.(RunStopper)
+	switch {
+	case !ok:
+		return errors.New("this code host can't stop a workflow run, so the run stops at its next call to Mergepace")
+	case runID == "":
+		return errors.New("the code host gave no run ID for this start, so the run stops at its next call to Mergepace")
+	case k.CheckURL(l.URL) != nil:
+		return errors.New("the connection's workflow file can't be used, so the run stops at its next call to Mergepace")
+	}
+	_, err := rs.StopRun(ctx, l.Repo, l.URL, runID)
+	return err
 }

@@ -277,7 +277,12 @@ only for a merge train that ended without landing (main moved, a pull
 request left it, or its tests failed), and only for that train's runs that
 are still queued or running on its own `mergepace/train/<n>` branch at its
 exact commit: never a run on main, a pull request's or another branch's.
-Without the permission the train's CI runs to its end, as before. A test
+Without the permission the train's CI runs to its end, as before. The same
+call is also made when someone presses **Stop this run** on a run a start
+event launcher started: once, for that start's own run, only when GitHub
+shows it was started from the launcher's workflow file with
+`workflow_dispatch` and still runs (see
+[launchers/start-event.md](launchers/start-event.md#stop-this-run)). A test
 enforces that there are no others. Protect deploy workflows with environments
 that need a reviewer, so a started workflow can't deploy on its own.
 
