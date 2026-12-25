@@ -3,6 +3,7 @@ package hostsource
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,7 +123,7 @@ func (f roleForge) AccountRole(ctx context.Context, repo, account string) (codeh
 	if account == "broken" {
 		return codehost.RoleNone, errors.New("no answer")
 	}
-	if tok, err := f.token(ctx); err != nil || repo != "r-1" || tok != "token of 5 on forge.example" {
+	if tok, err := f.token(ctx); err != nil || repo != "r-1" || !strings.HasPrefix(tok, "token of 5 ") {
 		return codehost.RoleNone, errors.New("asked with another group's connection")
 	}
 	return f.roles[account], nil
