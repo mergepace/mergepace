@@ -16,6 +16,7 @@ package web
 import (
 	"context"
 	"encoding/hex"
+	"log/slog"
 	"math"
 	"net/http"
 	"slices"
@@ -611,23 +612,16 @@ func (s *Server) teamReportFor(ctx context.Context, repo string, from time.Time,
 		f.Starts = list
 	}
 
-	if x, ok := s.Usage.(teamUsageReader); !ok {
-		f.Unread = append(f.Unread, teamPartUsage)
-	} else if list, err := x.UsageReports(ctx, repo, from, now); err != nil {
-		s.Log.Warn("team report: reading the usage reports", "repo", repo, "err", err)
-		f.Unread = append(f.Unread, teamPartUsage)
-	} else {
-		f.Reports = list
+	var reports func() ([]store.UsageReport, error)
+	if x, ok := s.Usage.(teamUsageReader); ok {
+		reports = func() ([]store.UsageReport, error) { return x.UsageReports(ctx, repo, from, now) }
 	}
-
-	if x, ok := s.Usage.(teamCheckReader); !ok {
-		f.Unread = append(f.Unread, teamPartChecks)
-	} else if list, err := x.CheckAnswers(ctx, repo, from, now); err != nil {
-		s.Log.Warn("team report: reading the Check answers", "repo", repo, "err", err)
-		f.Unread = append(f.Unread, teamPartChecks)
-	} else {
-		f.Checks = list
+	f.Reports = teamRead(s.Log, &f.Unread, teamPartUsage, repo, reports)
+	var checks func() ([]learn.CheckResult, error)
+	if x, ok := s.Usage.(teamCheckReader); ok {
+		checks = func() ([]learn.CheckResult, error) { return x.CheckAnswers(ctx, repo, from, now) }
 	}
+	f.Checks = teamRead(s.Log, &f.Unread, teamPartChecks, repo, checks)
 
 	if s.Launch.Held != nil {
 		for _, h := range s.Launch.Held(repo) {
@@ -669,6 +663,23 @@ func (s *Server) teamReportFor(ctx context.Context, repo string, from time.Time,
 		}
 	}
 	return buildTeamReport(f)
+}
+
+// teamRead is what read gives for one part of repo's report, or nil with
+// part added to unread (and logged) when there is no reader or it fails, so
+// a missing list is never taken for an empty one.
+func teamRead[T any](log *slog.Logger, unread *[]string, part, repo string, read func() ([]T, error)) []T {
+	if read == nil {
+		*unread = append(*unread, part)
+		return nil
+	}
+	list, err := read()
+	if err != nil {
+		log.Warn("team report: couldn't read a part", "part", part, "repo", repo, "err", err)
+		*unread = append(*unread, part)
+		return nil
+	}
+	return list
 }
 
 // teamEvents reads repo's events from from to to, with every earlier event
