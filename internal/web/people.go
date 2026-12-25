@@ -64,7 +64,7 @@ type PeopleStore interface {
 	CodeHostAccount(ctx context.Context, provider, subject, display string, like int64, now time.Time) (int64, error)
 	AccountNames(ctx context.Context, accounts []int64) (map[int64]string, error)
 	MakeInvite(ctx context.Context, level levels.Kind, levelID, role string, by store.Who, now time.Time) (store.Invite, string, error)
-	MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by store.Who, now time.Time) ([]store.MadeInvite, error)
+	MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, role, workspace string, sealed [][]byte, by store.Who, now time.Time, check func(open []store.Invite) error) ([]store.MadeInvite, error)
 	WithdrawInvite(ctx context.Context, level levels.Kind, levelID string, id int64, by store.Who, now time.Time) (store.Invite, bool, error)
 	OpenInvites(ctx context.Context, level levels.Kind, levelID string, now time.Time) ([]store.Invite, error)
 	AcceptInvite(ctx context.Context, token string, who store.InviteAccept) (store.Invite, store.GrantChange, error)
@@ -885,25 +885,24 @@ func emailInvites(ctx context.Context, s *Server, w http.ResponseWriter, p peopl
 		return
 	}
 	now := s.Now()
-	open, err := p.db.OpenInvites(ctx, lv.ref.Kind, lv.ref.ID, now)
-	if err != nil {
-		s.peopleFailed(w, "list invites", err, peopleSaveText)
-		return
-	}
-	for _, inv := range open {
-		have := inviteOf(inv, s.Launch.Sealer).Email
-		for _, a := range to {
-			if strings.EqualFold(a, have) {
-				refuse(http.StatusConflict, invitemail.AlreadyOpen(a))
-				return
+	// Checked inside the send's own lock, so two sends at once to one
+	// address make one invite.
+	notOpen := func(open []store.Invite) error {
+		for _, inv := range open {
+			have := inviteOf(inv, s.Launch.Sealer).Email
+			for _, a := range to {
+				if strings.EqualFold(a, have) {
+					return invitemail.AlreadyOpen(a)
+				}
 			}
 		}
+		return nil
 	}
 	sealed := make([][]byte, len(to))
 	for i, a := range to {
 		sealed[i] = s.Launch.Sealer.Seal(store.InviteAddressSealID(lv.ref.Kind, lv.ref.ID), a)
 	}
-	made, err := p.db.MakeEmailInvites(ctx, lv.ref.Kind, lv.ref.ID, grantRoleOf(role), lv.codeHostOrgID(), sealed, p.by(), now)
+	made, err := p.db.MakeEmailInvites(ctx, lv.ref.Kind, lv.ref.ID, grantRoleOf(role), lv.codeHostOrgID(), sealed, p.by(), now, notOpen)
 	var refused invitemail.Refusal
 	switch {
 	case errors.As(err, &refused), errors.Is(err, store.ErrInvitesFull):
