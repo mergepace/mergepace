@@ -3,7 +3,7 @@
 Every detail is in [Changes and undo in detail](../reference/changes-in-detail.md).
 
 1. On the repository, open **Rules**.
-2. Open **Customize** at the bottom and scroll to **Recent changes**: the
+2. Open **Customize** at the bottom, then **Recent changes**: the
    last 5 changes, each as "who · what: before → after · when".
 
 ## Put a value back

@@ -608,7 +608,9 @@ func AcceptedSummary(ref, from, to string) string {
 
 // moveOrgReferences moves an organization's own references and its
 // projects' (agent_references, levels 'organization' and 'project'; a
-// deleted project's too, as its repositories may still name them: #326) to its
+// deleted project's too, as its repositories may still name them: #326, also
+// one deleted more than 30 days ago, found by the repositories' own rows
+// that name it) to its
 // new login, with their pins, held versions and text, so a rename on the
 // code host leaves them served and pins nothing again. The rows are found
 // by the level's key (the organization's host and owner ID, or a project's
@@ -628,7 +630,9 @@ func moveOrgReferences(ctx context.Context, tx pgx.Tx, host, ownerID, login stri
 	// levels that aren't under the new login yet.
 	moving := `(o.level = 'organization' AND split_part(o.repo, '/', 2) = lower($1 || ':' || $2)
 			OR o.level = 'project' AND split_part(o.repo, '/', 2) IN (SELECT lower(id::text) FROM projects WHERE host = $1 AND owner_id = $2
-				UNION ALL SELECT lower(id::text) FROM deleted_projects WHERE host = $1 AND owner_id = $2))
+				UNION ALL SELECT lower(id::text) FROM deleted_projects WHERE host = $1 AND owner_id = $2
+				UNION ALL SELECT lower(workspace_from) FROM level_settings WHERE level_kind = 'repo' AND setting = 'references'
+					AND workspace_from <> '' AND owner_id = $2 AND level_key LIKE $1 || ':%'))
 		AND o.repo <> $3 || '/' || split_part(o.repo, '/', 2)`
 	if _, err := tx.Exec(ctx, `DELETE FROM agent_references k USING agent_references o
 		WHERE `+moving+` AND k.level = o.level AND k.source = o.source AND k.address = o.address

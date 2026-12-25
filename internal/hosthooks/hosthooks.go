@@ -164,20 +164,6 @@ func (k *Keeper) address(id string) string {
 // Run looks at the webhooks due now, for a job that runs Every.
 func (k *Keeper) Run(ctx context.Context) { k.look(ctx, "") }
 
-// Loop is Run at its pace until ctx ends.
-func (k *Keeper) Loop(ctx context.Context) {
-	tick := time.NewTicker(Every)
-	defer tick.Stop()
-	for {
-		k.Run(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
-
 // Added looks at the webhooks of the connection with this ID now, as far as
 // ctx's time allows; Run does the rest.
 func (k *Keeper) Added(ctx context.Context, connection string) {

@@ -333,6 +333,12 @@ The parts under **More** (in **For engineers**):
   entries; they keep the filter. **Changes and actions** ignores the
   period: it goes back 400 days, 50 entries at a time, so a change from
   months ago is still there to find (and to change back).
+- **A read that didn't finish**: the red box names the cause Mergepace
+  knows. The hourly limit is named only when GitHub said it was reached,
+  with the time it resets. A short-term limit (too many calls at once) says
+  to try again in a few minutes. A read that ran past 10 minutes says so.
+  When the cause isn't known, it says that and doesn't guess. **Try again**
+  starts a new read. A read whose server restarted starts again by itself.
 - **GitHub calls**: how many calls Mergepace made to GitHub this hour for
   the repository's installation (every copy of the server added up),
   against GitHub's limit, and how many are left until it resets, in your

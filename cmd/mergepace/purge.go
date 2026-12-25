@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -37,38 +36,17 @@ type orgLevelPurger interface {
 
 // projectPurge removes deleted projects past their 30 days, now and then,
 // and the settings of organizations uninstalled more than 30 days ago.
-// It runs on one server copy at a time (store.RunAlone, #920). Should two
-// ever run it at once (a copy that just lost its lock), each call still
-// skips the projects another copy is removing, and the waits are random.
+// It runs on one server copy at a time (jobPurge, #920). Should two ever
+// run it at once, each call still skips the projects another copy is
+// removing.
 type projectPurge struct {
-	db    func() projectPurger // nil while the database isn't open
-	every time.Duration
-	wait  func(time.Duration) time.Duration         // a random time from 0 to d
-	sleep func(context.Context, time.Duration) bool // false when ctx ends
-	now   func() time.Time
-	log   *slog.Logger
+	db  func() projectPurger // nil while the database isn't open
+	now func() time.Time
+	log *slog.Logger
 }
 
 func newProjectPurge(db func() projectPurger, log *slog.Logger) projectPurge {
-	return projectPurge{db: db, every: purgeEvery, wait: jitter, sleep: sleepCtx, now: time.Now, log: log}
-}
-
-// run purges at a random time within the first period, then every half to
-// one and a half periods, until ctx ends.
-func (p projectPurge) run(ctx context.Context) {
-	repeat(ctx, "project purge", p.every, p.wait, p.sleep, func(ctx context.Context) { p.once(ctx) })
-}
-
-// repeat runs step at a random time within the first period (wait), then
-// every half to one and a half periods, until ctx ends, so copies started
-// together don't all run it at once. sleep returns false when ctx ends.
-func repeat(ctx context.Context, name string, every time.Duration, wait func(time.Duration) time.Duration,
-	sleep func(context.Context, time.Duration) bool, step func(context.Context)) {
-	d := wait(every)
-	for sleep(ctx, d) {
-		safe.Step(ctx, name, func() { step(ctx) })
-		d = every/2 + wait(every)
-	}
+	return projectPurge{db: db, now: time.Now, log: log}
 }
 
 // orgDeleteEvery is about how often the server copy running it starts the
@@ -76,23 +54,6 @@ func repeat(ctx context.Context, name string, every time.Duration, wait func(tim
 // the data of an organization whose app was uninstalled everywhere goes
 // 30 days later even when nobody opens a page and no delivery comes.
 const orgDeleteEvery = 5 * time.Minute
-
-// orgDeletes runs deleteDue (web.Server.DeleteOrgsDue) about every
-// orgDeleteEvery, at random times, until ctx ends. It runs on one server
-// copy at a time (store.RunAlone); should two ever run batches at once,
-// each batch still takes its organization alone.
-func orgDeletes(deleteDue func(context.Context)) func(context.Context) {
-	return orgDeletesWith(deleteDue, jitter, sleepCtx)
-}
-
-// orgDeletesWith is orgDeletes with its random wait and its sleep given,
-// so a test can run it without waiting minutes.
-func orgDeletesWith(deleteDue func(context.Context), wait func(time.Duration) time.Duration,
-	sleep func(context.Context, time.Duration) bool) func(context.Context) {
-	return func(ctx context.Context) {
-		repeat(ctx, "organization deletes", orgDeleteEvery, wait, sleep, deleteDue)
-	}
-}
 
 // once calls DeleteOldProjects until it reports 0 and no failures, at most
 // maxPurgeRounds times, and reports how many it removed. A project that

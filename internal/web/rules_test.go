@@ -211,7 +211,6 @@ func TestRulesEveryActionHasAHome(t *testing.T) {
 		`href="/r/acme/app/rules/loaded"`,    // the rules file Mergepace loaded
 		`href="/r/acme/app/decisions"`,       // every decision, Strike
 		`href="/r/acme/app/security"`,        // security findings (admins)
-		`href="#enforce"`,                    // required checks
 		`id="rules-form"`, `id="mode"`, `id="answers"`, `id="more-settings"`)
 	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=pace")
 	has(t, b, `<details class="ui-fold rules-customize" id="customize-fold" open>`)

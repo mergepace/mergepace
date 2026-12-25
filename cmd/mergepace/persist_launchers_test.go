@@ -221,6 +221,9 @@ func TestLauncherDBMovesRepoOwner(t *testing.T) {
 // before the database is up rather than renaming without it.
 func TestLauncherDBLocksRenames(t *testing.T) {
 	url := freshDB(t)
+	// The wait below is seen on the advisory lock, taken beside the claim
+	// for an hour after an update (the test database may be older).
+	sqlExec(t, url, `UPDATE lock_both SET until = now() + interval '1 hour'`)
 	p, _, app := newPersister(t, url)
 	useDatabase(app, p)
 	rl, ok := app.Launch.Store.(web.RenameLocker)

@@ -32,7 +32,7 @@ func TestBackgroundLoopsNameThemselves(t *testing.T) {
 	loops := []struct {
 		file, fn, want string
 	}{
-		{"check_sweep.go", "SweepOpenPulls", `background(ctx, "merge check sweep")`},
+		{"check_loop.go", "runSweepJob", `background(ctx, "merge check sweep")`},
 		{"check_stale.go", "RecheckStale", `background(ctx, "settings recheck")`},
 		{"statusissue.go", "KeepStatusIssues", `background(ctx, "status issue")`},
 		{"deploy.go", "KeepDeployFacts", `background(ctx, "deploy facts")`},

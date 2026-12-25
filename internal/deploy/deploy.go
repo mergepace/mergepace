@@ -25,6 +25,9 @@ const (
 	// MissingAfter: deploy_missing comes this long after the newest
 	// commit's CI passed, when it still isn't deployed.
 	MissingAfter = 60 * time.Minute
+	// ApartAfter replaces MissingAfter where deploys start apart from the
+	// push (Starter) and none went by yet: long enough for one a day.
+	ApartAfter = 24 * time.Hour
 	// NormallyWithin: a deploy "normally follows" when one was seen this
 	// recently; otherwise no alert, so a repository that doesn't deploy
 	// from its default branch is never told.
@@ -66,6 +69,14 @@ type Host interface {
 	CIPassed(ctx context.Context, repo, commit, workflow string) (time.Time, error)
 }
 
+// Starter is a Host that can tell how deploys start.
+type Starter interface {
+	// StartedApart says whether the newest deploys of branch were all
+	// started by a timer or a person, not by the push of their commit.
+	// False when one was, when there is none, or when it can't tell.
+	StartedApart(ctx context.Context, repo, branch, workflow string) (bool, error)
+}
+
 // Fact is what Mergepace knows about a repository's deploys.
 type Fact struct {
 	Repo   string
@@ -92,6 +103,10 @@ type Fact struct {
 	Checked time.Time
 	// Alerted: deploy_missing was given for Commit.
 	Alerted bool
+	// Held: a deploy of Commit is running, or the next one hasn't come yet,
+	// so deploy_missing waits. Check sets it from what it just read; it
+	// isn't saved, as it is only true at that moment.
+	Held bool
 }
 
 // Store keeps one Fact per repository (names compare in any case).
@@ -117,8 +132,8 @@ func Moved(f Fact, repo, branch, head, workflow string, now time.Time) Fact {
 }
 
 // Watched says whether f's commit is still read at now: for WatchFor
-// after it became the newest, and in any case until MissingAfter twice
-// over after its CI passed, so a commit whose CI passed late in the
+// after it became the newest, and in any case until MissingAfter past
+// ApartAfter after its CI passed, so a commit whose CI passed late in the
 // window still has its deploys read before deploy_missing is decided.
 func (f Fact) Watched(now time.Time) bool {
 	if f.Commit == "" {
@@ -127,7 +142,7 @@ func (f Fact) Watched(now time.Time) bool {
 	if now.Sub(f.First) <= WatchFor {
 		return true
 	}
-	return !f.CIPassed.IsZero() && now.Sub(f.CIPassed) <= 2*MissingAfter
+	return !f.CIPassed.IsZero() && now.Sub(f.CIPassed) <= ApartAfter+MissingAfter
 }
 
 // Due says what to read for f at now, only while f's commit is Watched:
@@ -172,10 +187,11 @@ func Apply(f Fact, seen []Seen) Fact {
 
 // Missing says whether f calls for deploy_missing at now: its commit isn't
 // deployed MissingAfter after its CI passed, a deploy was seen within
-// NormallyWithin, it wasn't given yet, and its commit is still Watched (so
-// its deploys were read just now, not a stale "not deployed").
+// NormallyWithin, it wasn't given yet, nothing holds it back (Held), and its
+// commit is still Watched (so its deploys were read just now, not a stale
+// "not deployed").
 func (f Fact) Missing(now time.Time) bool {
-	return f.Watched(now) && !f.Deployed && !f.Alerted && !f.CIPassed.IsZero() &&
+	return f.Watched(now) && !f.Deployed && !f.Alerted && !f.Held && !f.CIPassed.IsZero() &&
 		now.Sub(f.CIPassed) >= MissingAfter && f.Follows(now)
 }
 
@@ -183,6 +199,47 @@ func (f Fact) Missing(now time.Time) bool {
 // was seen within NormallyWithin.
 func (f Fact) Follows(now time.Time) bool {
 	return !f.LastDeploy.IsZero() && now.Sub(f.LastDeploy) <= NormallyWithin
+}
+
+// running says whether a deploy of f's commit is running at now, and wentBy
+// whether one came and didn't bring it: it failed, or it was of another
+// commit and started after f's CI passed. seen is newest first; only the
+// newest deploy of the commit counts in each environment, and one that has
+// run for MissingAfter isn't waited for any longer.
+func (f Fact) running(seen []Seen, now time.Time) (running, wentBy bool) {
+	read := map[string]bool{}
+	for _, s := range seen {
+		switch {
+		case !strings.EqualFold(s.Commit, f.Commit):
+			wentBy = wentBy || s.At.After(f.CIPassed)
+		case read[s.Environment]:
+		default:
+			read[s.Environment] = true
+			if !s.Done && now.Sub(s.At) < MissingAfter {
+				running = true
+			} else if !s.OK {
+				wentBy = true
+			}
+		}
+	}
+	return running, wentBy
+}
+
+// held says whether deploy_missing, due for f at now, waits (Fact.Held).
+// How deploys start is asked only when nothing else decides.
+func held(ctx context.Context, h Host, f Fact, seen []Seen, now time.Time) (bool, error) {
+	if !f.Missing(now) {
+		return false, nil
+	}
+	running, wentBy := f.running(seen, now)
+	if running {
+		return true, nil
+	}
+	st, ok := h.(Starter)
+	if !ok || wentBy || now.Sub(f.CIPassed) >= ApartAfter {
+		return false, nil
+	}
+	return st.StartedApart(ctx, f.Repo, f.Branch, f.Workflow)
 }
 
 // Check reads what f needs at now from h (Due) and returns the fact after
@@ -208,6 +265,10 @@ func Check(ctx context.Context, h Host, f Fact, now time.Time) (Fact, error) {
 			seen = seen[:MaxDeploys]
 		}
 		f = Apply(f, seen)
+		f.Held = false
+		if f.Held, err = held(ctx, h, f, seen, now); err != nil {
+			return f, err
+		}
 	}
 	f.Checked = now
 	return f, nil

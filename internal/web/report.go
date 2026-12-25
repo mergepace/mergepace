@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/readfail"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
@@ -1118,11 +1119,11 @@ func (u *reportUsage) TiersTable() *uiTable {
 	return t
 }
 
-// FailedNotice is the read that stopped on GitHub's limit, with its retry.
+// FailedNotice is the read that stopped, with its cause (readFailText) and its retry.
 func (b *reportBody) FailedNotice() *uiNotice {
-	text := "GitHub stopped answering partway through. It limits how much one app can read per hour. Try again in a few minutes."
-	if b.Err != "" {
-		text += " " + b.Err
+	text := b.Err
+	if text == "" {
+		text = readfail.Unknown
 	}
 	return &uiNotice{Tone: toneBad, Text: text, Action: &uiAction{Label: "Try again", Href: fmt.Sprintf("/r/%s/report?days=%d", b.Repo, b.Days),
 		Get: fmt.Sprintf("/r/%s/report/part?days=%d&full=1&retry=1", b.Repo, b.Days), Target: "#report-body"}}

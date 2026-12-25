@@ -1,9 +1,13 @@
 package web
 
 import (
+	"context"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
@@ -54,5 +58,31 @@ func TestReportShowsFlowStrip(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q", want)
 		}
+	}
+}
+
+// callFailSource is a code host that fails the test when anything reads it.
+type callFailSource struct {
+	route.Source
+	t *testing.T
+}
+
+func (c callFailSource) DefaultBranch(context.Context, string, string) (string, error) {
+	c.t.Error("the strip read the code host")
+	return "", context.Canceled
+}
+
+// flowNowFor leaves the strip's "now" empty, without asking the code host,
+// when nothing is known: no router, no snapshot read yet, settings unreadable.
+func TestFlowNowForKnowsNothingWithoutReading(t *testing.T) {
+	t.Parallel()
+	usage := func(context.Context, string) (config.Config, int, bool) { return config.Default(), 0, true }
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	if got := flowNowFor(context.Background(), nil, "acme/app", now, usage); got != (flowNow{}) {
+		t.Fatalf("no router: %+v", got)
+	}
+	r := &route.Router{Src: callFailSource{t: t}, Config: config.Default(), Now: func() time.Time { return now }}
+	if got := flowNowFor(context.Background(), r, "acme/app", now, usage); got != (flowNow{}) {
+		t.Fatalf("no snapshot read yet: %+v", got)
 	}
 }

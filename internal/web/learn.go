@@ -26,10 +26,6 @@ import (
 // dispatcher lays over the saved one. The logic is internal/learn/runner;
 // nothing here reads the code host.
 
-// learnEvery is how often, outside requests mode, the server runs the
-// trial job's due pairs (each repository says its own next time).
-const learnEvery = 10 * time.Minute
-
 // learnName is Mergepace's name on a kept value's line in What happened.
 const learnName = "Mergepace (trial)"
 
@@ -91,9 +87,8 @@ func routerTrial(store func() LevelsStore) func(repo string) (learn.Trial, bool)
 	}
 }
 
-// KeepLearning returns s's trial job loop on trials: it registers the
-// job on the due-work scheduler for the repositories with saved settings,
-// and outside requests mode runs its due pairs every learnEvery until ctx
+// KeepLearning returns s's trial job on trials: it registers the job on the
+// due-work scheduler for the repositories with saved settings, until ctx
 // ends. Without a scheduler or saved settings it does nothing.
 func KeepLearning(s *Server, trials learn.Store) func(context.Context) {
 	return func(ctx context.Context) {
@@ -104,23 +99,7 @@ func KeepLearning(s *Server, trials learn.Store) func(context.Context) {
 		if !registerDue(s.Due, s.Log, runner.JobName, s.savedDeployRepos, r.Run) {
 			return
 		}
-		if s.requestsMode() {
-			<-ctx.Done()
-			return
-		}
-		ctx = background(ctx, runner.JobName)
-		t := time.NewTicker(learnEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			if _, err := s.Due.RunJobs(ctx, time.Minute, runner.JobName); err != nil && ctx.Err() == nil {
-				s.Log.Warn("learning trials: some saved facts couldn't be read; they are read again later", "err", err)
-			}
-		}
+		<-ctx.Done()
 	}
 }
 

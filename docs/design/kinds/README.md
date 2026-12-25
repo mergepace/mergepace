@@ -2,7 +2,7 @@
 
 Owner request (owner, 2026-12-25): reviewers for security, databases, design, tests and more, each with its own skills and documents.
 
-> This design adds to the launch design (roles and launchers), the merge rules and the prompts design. Builders get kinds in a later design, with the same record.
+> This design adds to the launch design (roles and launchers), the merge rules and the prompts design. Builders use the same kinds: see [Kinds of builders](builders.md), which also names the setting `kinds`.
 
 ## Problem
 
@@ -33,7 +33,7 @@ A name for a way to review. It is **not a role**: what it may do is what a revie
 | Skills and documents | those whose roles name it (`reviewer/database`) |
 | Its approval | **Needed** (default) or **Advice only** |
 
-One list, `reviewer_kinds`, at every level. It adds up: a repository gets the workspace's kinds and its own, at most 8. A lower level can add a kind, or make one stricter. It can't take one away.
+One list, `kinds`, at every level. It adds up: a repository gets the workspace's kinds and its own, at most 8. A lower level can add a kind, or make one stricter. It can't take one away.
 
 ### Ready-made kinds
 
@@ -93,7 +93,7 @@ On the check:
 
 ## Data
 
-- `reviewer_kinds`: a setting at levels, with `adds up` and locks as rules for agents have.
+- `kinds`: a setting at levels, with `adds up` and locks as rules for agents have.
 - A start, a review hand-out and an approval gain `kind` (empty: the general one). Approvals saved before stay general.
 - References' `roles` accept `reviewer/<kind>`. `reviewer` still means all of them.
 
