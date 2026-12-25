@@ -50,39 +50,35 @@ func TestLevelsAPIEachLevelNearestWins(t *testing.T) {
 	if m := inForceLabel(); m["value"] != "org-ready" || fromOf(m) != "org github.com:50 acme" {
 		t.Fatalf("after the organization's: %v", m)
 	}
-	set("project="+apiProjectID, "mobile-ready")
-	if m := inForceLabel(); m["value"] != "mobile-ready" || fromOf(m) != "project "+apiProjectID+" Mobile app" {
-		t.Fatalf("after the project's: %v", m)
+	// A project holds no settings since projects became groups (#326):
+	// every call that names one is gone, before anything is read.
+	for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
+		code, out, hd := levelsCall(t, h, m, "/api/v1/levels/settings/label?project="+apiProjectID+"&version=0", putBody(t, "mobile-ready", 0), signedIn)
+		problemOK(t, m+" at a project", code, out, hd, http.StatusGone, "Projects no longer hold settings: set it on the workspace or the repository.")
 	}
 	set("repo=acme%2Fapp", "app-ready")
 	if m := inForceLabel(); m["value"] != "app-ready" || fromOf(m) != "repo github.com:9 acme/app" {
 		t.Fatalf("after the repository's: %v", m)
 	}
 
-	// Remove the repository's, then the project's: the nearest left wins.
+	// Remove the repository's: the organization's wins again.
 	code, out, _ := levelsCall(t, h, http.MethodDelete, "/api/v1/levels/settings/label?repo=acme%2Fapp&version=1", "", signedIn)
 	if code != http.StatusOK || out["set"] != false || out["version"] != float64(2) {
 		t.Fatalf("DELETE at the repository: %d %v", code, out)
 	}
-	if m := inForceLabel(); m["value"] != "mobile-ready" || fromOf(m) != "project "+apiProjectID+" Mobile app" {
-		t.Fatalf("after removing the repository's: %v", m)
-	}
-	if code, out, _ := levelsCall(t, h, http.MethodDelete, "/api/v1/levels/settings/label?project="+apiProjectID+"&version=1", "", signedIn); code != http.StatusOK {
-		t.Fatalf("DELETE at the project: %d %v", code, out)
-	}
 	if m := inForceLabel(); m["value"] != "org-ready" || fromOf(m) != "org github.com:50 acme" {
-		t.Fatalf("after removing the project's: %v", m)
+		t.Fatalf("after removing the repository's: %v", m)
 	}
 
 	// Each change was saved by the person, with its one line.
 	saves := fl.savesMade()
-	if len(saves) != 5 {
-		t.Fatalf("%d saves, want 5", len(saves))
+	if len(saves) != 3 {
+		t.Fatalf("%d saves, want 3", len(saves))
 	}
 	if s := saves[0]; s.level != apiOrg || s.who.ID != "1" || s.who.Login != "octo" || s.changes[0].Summary != "Task label: changed for organization acme." {
 		t.Errorf("first save %+v", s)
 	}
-	if s := saves[3]; s.changes[0].Op != store.UseParent || s.changes[0].Summary != "Task label: this repository now uses the level above's value." {
+	if s := saves[2]; s.changes[0].Op != store.UseParent || s.changes[0].Summary != "Task label: this repository now uses the level above's value." {
 		t.Errorf("remove %+v", s)
 	}
 }
@@ -117,12 +113,9 @@ func TestLevelsAPIRefusedUnderLock(t *testing.T) {
 	h, fl, answer, signedIn := ownerLevelsSite(t)
 	answer("octo", acmeAdmin, http.StatusOK)
 	fl.put(apiOrg, levels.Label, levels.Entry{Value: "org-ready", Lock: levels.Locked})
-	for _, q := range []string{"project=" + apiProjectID, "repo=acme%2Fapp"} {
+	for _, q := range []string{"repo=acme%2Fapp"} {
 		code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?"+q, putBody(t, "mine", 0), signedIn)
-		this := "this project"
-		if strings.HasPrefix(q, "repo") {
-			this = "this repository"
-		}
+		this := "this repository"
 		problemOK(t, q, code, out, hd, http.StatusConflict, "Task label is locked by organization acme, so "+this+" can't change it. An admin of acme can unlock it.")
 		lb, _ := out["locked_by"].(map[string]any)
 		if lb["level"] != "org" || lb["id"] != "github.com:50" || lb["name"] != "acme" || lb["can_unlock"] != "organization admins" {
@@ -135,10 +128,10 @@ func TestLevelsAPIRefusedUnderLock(t *testing.T) {
 	}
 
 	fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}, Lock: levels.Stricter})
-	code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?project="+apiProjectID, putBody(t, levels.AgentRange{Fewest: 1, Most: 5}, 0), signedIn)
+	code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?repo=acme%2Fapp", putBody(t, levels.AgentRange{Fewest: 1, Most: 5}, 0), signedIn)
 	problemOK(t, "looser agents", code, out, hd, http.StatusConflict,
-		"This project may only make agents at the same time stricter (from organization acme): the most can only go down. Pick a stricter value.")
-	if code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?project="+apiProjectID, putBody(t, levels.AgentRange{Fewest: 1, Most: 1}, 0), signedIn); code != http.StatusOK {
+		"This repository may only make agents at the same time stricter (from organization acme): the most can only go down. Pick a stricter value.")
+	if code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/agents?repo=acme%2Fapp", putBody(t, levels.AgentRange{Fewest: 1, Most: 1}, 0), signedIn); code != http.StatusOK {
 		t.Fatalf("stricter agents: %d %v", code, out)
 	}
 	if n := len(fl.savesMade()); n != 2 {
@@ -163,8 +156,8 @@ func TestLevelsAPIMergeSaveCheck(t *testing.T) {
 	answer("octo", acmeAdmin, http.StatusOK)
 	put := func(rules mergerule.Policy) (int, map[string]any, http.Header) {
 		t.Helper()
-		_, cur, _ := levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/merge?project="+apiProjectID, "", signedIn)
-		return levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/merge?project="+apiProjectID, putBody(t, rules, cur["version"].(float64)), signedIn)
+		_, cur, _ := levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/merge?repo=acme%2Fapp", "", signedIn)
+		return levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/merge?repo=acme%2Fapp", putBody(t, rules, cur["version"].(float64)), signedIn)
 	}
 	ask := "ask an admin of organization acme to change the organization's rules."
 	head := "These rules can't be saved: organization acme lets its projects and repositories only make the merge rules stricter."
@@ -214,7 +207,7 @@ func TestLevelsAPIMergeSaveCheck(t *testing.T) {
 		t.Fatalf("hand-written: no lines that may be looser: %v", out)
 	}
 	// The floor's lines that may be looser, then what gets looser than
-	// the project's rules before ("Nothing": #3071).
+	// the repository's rules before ("Nothing": #3071).
 	mayBe := 0
 	for _, x := range l {
 		s := str(x)
@@ -229,7 +222,7 @@ func TestLevelsAPIMergeSaveCheck(t *testing.T) {
 		t.Errorf("hand-written: want lines that may be looser under the floor and lines looser than before, got %v", l)
 	}
 	saves := fl.savesMade()
-	if sum := saves[len(saves)-1].changes[0].Summary; !strings.HasPrefix(sum, "Merge rules: changed for project Mobile app. Looser: ") || !strings.Contains(sum, "(may be looser).") {
+	if sum := saves[len(saves)-1].changes[0].Summary; !strings.HasPrefix(sum, "Merge rules: changed for repository acme/app. Looser: ") || !strings.Contains(sum, "(may be looser).") {
 		t.Errorf("summary for history and the audit log: %q", sum)
 	}
 }
@@ -251,8 +244,6 @@ func TestLevelsAPIWhoMayChange(t *testing.T) {
 	answer("octo", acmeMember, http.StatusOK)
 	code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?org=acme", putBody(t, "x", 0), signedIn)
 	problemOK(t, "member", code, out, hd, http.StatusForbidden, "Only the admins of acme on GitHub can change them.")
-	code, out, hd = levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?project="+apiProjectID, putBody(t, "x", 0), signedIn)
-	problemOK(t, "member, project", code, out, hd, http.StatusForbidden, "Only the admins of acme on GitHub can change them.")
 	// A check that fails refuses, and says to try again.
 	answer("octo", `{"message":"oops"}`, http.StatusInternalServerError)
 	code, out, hd = levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?org=acme", putBody(t, "x", 0), signedIn)
@@ -273,8 +264,6 @@ func TestLevelsAPIWhoMayChange(t *testing.T) {
 	// A level the person can't see is missing.
 	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=other", "", signedIn)
 	problemOK(t, "another organization", code, out, hd, http.StatusNotFound, "Mergepace can't find the organization other among the repositories you can open. Check the name.")
-	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?project=0190a1b2-0000-7000-8000-00000000000b", "", signedIn)
-	problemOK(t, "another project", code, out, hd, http.StatusNotFound, store.ErrProjectNotFound.Error())
 }
 
 // Merge rules at a level carry neither trusted reviewer accounts nor the
@@ -373,17 +362,17 @@ func TestLevelsAPIRepoChecksAcrossSettings(t *testing.T) {
 		}
 	})
 
-	t.Run("organization and project", func(t *testing.T) {
+	t.Run("organization", func(t *testing.T) {
 		t.Parallel()
 		h, fl, answer, signedIn := ownerLevelsSite(t)
 		answer("octo", acmeAdmin, http.StatusOK)
-		for _, q := range []string{"org=acme", "project=" + apiProjectID} {
+		for _, q := range []string{"org=acme"} {
 			if code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?"+q, putBody(t, config.DefaultQuestionLabel, 0), signedIn); code != http.StatusOK {
 				t.Errorf("%s: %d %v, want saved as before", q, code, out)
 			}
 		}
-		if n := len(fl.savesMade()); n != 2 {
-			t.Errorf("%d saves, want 2", n)
+		if n := len(fl.savesMade()); n != 1 {
+			t.Errorf("%d saves, want 1", n)
 		}
 	})
 }
@@ -444,7 +433,7 @@ func grantValue(t *testing.T, ps *peopleSite, q string, s levels.Setting) any {
 func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 	t.Parallel()
 	ps := grantLevels(t)
-	org, project := peopleOrg, "project="+apiProjectID
+	org := peopleOrg
 	needsOwner := "Only an owner of acme on GitHub can make this change."
 	unsure := "Mergepace can't tell whether these rules are stricter. Only an owner of acme on GitHub can save them."
 	agents := func(fewest, most int) levels.AgentRange { return levels.AgentRange{Fewest: fewest, Most: most} }
@@ -512,20 +501,7 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 		t.Errorf("ana, hand-written merge rules: %d %v", code, out)
 	}
 
-	// Locks. The project sets agents of its own, stricter than acme's:
-	// locking acme would make it looser, so the preview and the answer
-	// say so.
-	if code, out := grantPut(t, ps, "owner", project, levels.Agents, agents(1, 3)); code != http.StatusOK {
-		t.Fatalf("owner sets the project's agents: %d %v", code, out)
-	}
-	lockLooser := "Locking this makes 1 lower level looser: project Mobile app. " + needsOwner
-	preview, code, out := grantLock(t, ps, "ana", org, levels.Agents, "locked")
-	if preview["blocked"] != lockLooser || preview["looser"] != true {
-		t.Errorf("ana's lock preview: %v", preview)
-	}
-	if code != http.StatusForbidden || out["detail"] != lockLooser {
-		t.Errorf("ana locks: %d %v", code, out)
-	}
+	// Locks.
 	// "Only stricter" only adds a floor: saved.
 	if preview, code, out := grantLock(t, ps, "ana", org, levels.Agents, "stricter"); preview["blocked"] != nil || code != http.StatusOK {
 		t.Errorf("ana, only stricter: %v; %d %v", preview, code, out)
@@ -535,9 +511,6 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 		t.Errorf("ana unlocks: %d %v", code, out)
 	}
 	// With nothing below stricter than acme's value, locking is stricter.
-	if code, out := grantPut(t, ps, "owner", project, levels.Agents, agents(1, 4)); code != http.StatusOK {
-		t.Fatalf("owner sets the project's agents again: %d %v", code, out)
-	}
 	if preview, code, out := grantLock(t, ps, "ana", org, levels.Agents, "locked"); preview["blocked"] != nil || code != http.StatusOK {
 		t.Errorf("ana locks, nothing looser: %v; %d %v", preview, code, out)
 	}
@@ -550,11 +523,8 @@ func TestLevelsAPIGrantsStricterOnly(t *testing.T) {
 		t.Errorf("ana locks the label: %v; %d %v", preview, code, out)
 	}
 
-	// Roles reach down: ana makes the project and its repository
-	// stricter, and not looser.
-	if code, out := grantPut(t, ps, "ana", project, levels.MaxPerHour, 2); code != http.StatusOK {
-		t.Errorf("ana, the project: %d %v", code, out)
-	}
+	// Roles reach down: ana makes the repository stricter, and not
+	// looser.
 	if code, out := grantPut(t, ps, "ana", "repo=acme/app", levels.MaxPerHour, 1); code != http.StatusOK {
 		t.Errorf("ana, the repository: %d %v", code, out)
 	}

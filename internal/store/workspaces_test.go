@@ -214,10 +214,16 @@ func TestOrgsMigration(t *testing.T) {
 	if e := c.Org.Level.Settings[levels.Label]; e.Value != "ready" || e.Lock != levels.Locked || c.Org.Version(levels.Label) != 3 {
 		t.Fatalf("fabrikam's label after the move = %+v version %d; want ready, locked, 3", e, c.Org.Version(levels.Label))
 	}
-	if e := c.Project.Level.Settings[levels.Label]; e.Value != "web" {
-		t.Fatalf("project label = %+v", e)
+	// The project's label is set by the workspace on its repository now
+	// (migration 0216, #326), next to the repository's own.
+	if e := c.Repo.Level.Settings[levels.Label].Workspace; e == nil || e.Value != "web" || e.CopiedFrom == nil || e.CopiedFrom.ID != c.Project.Level.Ref.ID {
+		t.Fatalf("project label on the repository = %+v", e)
 	}
-	if e := c.Repo.Level.Settings[levels.Label]; e.Value != "app" || c.Repo.Version(levels.Label) != 2 {
+	if len(c.Project.Level.Settings) != 0 {
+		t.Fatalf("project still holds %+v", c.Project.Level.Settings)
+	}
+	// Its own value stays; its version moves on once, with the copy.
+	if e := c.Repo.Level.Settings[levels.Label]; e.Value != "app" || c.Repo.Version(levels.Label) != 3 {
 		t.Fatalf("repository label = %+v", e)
 	}
 	h, err := db.History(ctx, orgRef(appRepo), levels.Label)

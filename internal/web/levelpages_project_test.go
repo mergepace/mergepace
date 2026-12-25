@@ -123,69 +123,29 @@ func TestProjectPageInherited(t *testing.T) {
 	wantIn(t, "projects tab", page, `<a href="`+projectPage+`/rules">Open<span class="sr-only"> project Mobile app</span></a>`)
 }
 
-// Overridden: a value set on the project says "Set here"; Change offers
-// "Use the workspace value" and the lock question for the project's
-// repositories, and a change saves at the project, not the organization.
-func TestProjectPageOverridden(t *testing.T) {
+// A project holds no settings since projects became groups (#326): every
+// post to its Rules (a value, "Use the workspace value", a lock) is gone,
+// says where to set it instead, and saves nothing.
+func TestProjectPageTakesNoSettings(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
-	code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"))
-	if code != http.StatusOK {
-		t.Fatalf("set: %d\n%s", code, page)
-	}
-	saves := o.fl.savesMade()
-	if len(saves) != 1 || saves[0].level != apiProject || saves[0].changes[0].Value != settings.ModeWatch {
-		t.Fatalf("saves: %+v", saves)
-	}
-	wantIn(t, "saved", page, "Saved: Agents take tasks: Agents take tasks and merge → Watch only", ">Undo<", `action="`+projectPage+`/rules"`)
-	wantIn(t, "set here", rowOf(t, page, "row-mode"), "Set here")
-	_, page = o.get(projectPage + "/rules?change=mode")
-	wantIn(t, "change", page, "Use the workspace value", "Can repositories in Mobile app change this?", "Save the lock",
-		`href="`+projectPage+`/rules#row-mode">Close`)
-	wantNotIn(t, "change", page, "Use this server's value", "can repositories in acme")
-	// "Use the workspace value" takes it back.
-	code, page = o.post(projectPage+"/rules", form("setting", "mode", "act", "use_server", "v", "1"))
-	if code != http.StatusOK || len(o.fl.savesMade()) != 1 {
-		// Back to the server's Full is looser: asked first.
-		t.Fatalf("use parent: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
-	}
-	wantIn(t, "looser", page, "Looser:", `href="`+projectPage+`/rules">Keep Watch only`)
-
-	// Read-only: the value set here shows as text, and a post is refused.
-	o, _ = newProjectPageSite(t)
-	o.role(acmeMember, http.StatusOK)
-	o.fl.put(apiProject, levels.Mode, levels.Entry{Value: settings.ModeWatch})
-	_, page = o.get(projectPage + "/rules?change=mode")
-	wantIn(t, "read-only", rowOf(t, page, "row-mode"), "Set here")
-	wantNotIn(t, "read-only", page, "?change=", "Use the workspace value", "Save the lock")
-	if code, _ := o.post(projectPage+"/rules", form("setting", "mode", "act", "use_server", "v", "1")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
-		t.Errorf("member's post: %d", code)
-	}
-}
-
-// save_conflict: a post sent with a version that moved saves nothing and
-// says when it changed; others are refused before that.
-func TestProjectPageSaveConflict(t *testing.T) {
-	t.Parallel()
-	o, _ := newProjectPageSite(t)
-	if code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusOK {
-		t.Fatalf("first save: %d\n%s", code, page)
-	}
-	code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeHandOut, "v", "0"))
-	if code != http.StatusConflict || len(o.fl.savesMade()) != 1 {
-		t.Fatalf("stale: %d, %d saves\n%s", code, len(o.fl.savesMade()), page)
-	}
-	wantIn(t, "conflict", page, "Someone else changed this at 14:02. Reload to see their change, then make yours again.")
-	o.role(acmeMember, http.StatusOK)
-	if code, page := o.post(projectPage+"/rules", form("setting", "mode", "act", "set", "value", settings.ModeHandOut, "v", "0")); code != http.StatusForbidden ||
-		strings.Contains(page, "Someone else changed this") || len(o.fl.savesMade()) != 1 {
-		t.Errorf("member's stale post: %d\n%s", code, page)
+	for _, f := range []url.Values{
+		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
+		form("setting", "mode", "act", "use_server", "v", "1"),
+		form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"),
+	} {
+		code, page := o.post(projectPage+"/rules", f)
+		if code != http.StatusGone || len(o.fl.savesMade()) != 0 {
+			t.Errorf("%s: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
+		}
+		wantIn(t, f.Get("act"), page, "Projects no longer hold settings: set it on the workspace or the repository.")
 	}
 }
 
 // A value locked at the organization shows as text with its marker, who
 // can unlock it and a link to the organization; the project can't change
-// or lock it, whatever a post says. A floor from the organization says so.
+// or lock it, whatever a post says (a project holds no settings: #326). A
+// floor from the organization says so.
 func TestProjectPageLockedAtOrg(t *testing.T) {
 	t.Parallel()
 	o, _ := newProjectPageSite(t)
@@ -199,11 +159,11 @@ func TestProjectPageLockedAtOrg(t *testing.T) {
 	wantNotIn(t, "locked", mode, "?change=", "Save the lock")
 	wantIn(t, "floor", rowOf(t, page, "row-merge-stop_after_break"), "Set here",
 		"Projects and repositories in acme may only make it stricter (from workspace acme).")
-	for _, f := range []url.Values{
-		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
-		form("setting", "mode", "act", "lock", "lock", "locked", "v", "0"),
+	for f, want := range map[*url.Values]int{
+		ptr(form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")): http.StatusGone,
+		ptr(form("setting", "mode", "act", "lock", "lock", "locked", "v", "0")):           http.StatusGone,
 	} {
-		if code, page := o.post(projectPage+"/rules", f); code != http.StatusConflict || len(o.fl.savesMade()) != 0 {
+		if code, page := o.post(projectPage+"/rules", *f); code != want || len(o.fl.savesMade()) != 0 {
 			t.Errorf("%s under the organization's lock: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
 		}
 	}
