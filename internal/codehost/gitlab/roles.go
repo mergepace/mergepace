@@ -52,16 +52,47 @@ func ownerRole(level int) codehost.Role {
 // its membership there, inherited from groups included. Anything it can't
 // read is RoleNone: an ID or login that isn't one, an account that isn't
 // active, a repository the connection can't see, a membership that isn't
-// active. A failed call is RoleNone with its error.
+// active. A failed call is RoleNone with its error. So is a bot, and one GitLab
+// doesn't say it isn't: a service account can have write access and a name like
+// anyone's (GitLab Duo's reviewer has), and it is no person who approves.
 func (a *Adapter) Role(ctx context.Context, repoID, login string) (codehost.Role, error) {
 	if !numeric(repoID) {
 		return codehost.RoleNone, nil
 	}
-	level, err := a.level(ctx, "/projects/"+repoID, login)
-	if err != nil {
+	uid, err := a.userID(ctx, login)
+	if err != nil || uid == 0 {
+		return codehost.RoleNone, err
+	}
+	level, err := a.memberLevel(ctx, "/projects/"+repoID, uid)
+	if err != nil || repoRole(level) == codehost.RoleNone {
+		return codehost.RoleNone, err
+	}
+	u, err := a.account(ctx, strconv.FormatInt(uid, 10))
+	if err != nil || u.Bot == nil || *u.Bot {
 		return codehost.RoleNone, err
 	}
 	return repoRole(level), nil
+}
+
+// account reads the account with this ID.
+func (a *Adapter) account(ctx context.Context, id string) (mrUser, error) {
+	var u mrUser
+	if !numeric(id) {
+		return u, codehost.ErrNotFound
+	}
+	if err := a.get(ctx, "/users/"+id, &u); err != nil {
+		return u, fail(err)
+	}
+	if strconv.FormatInt(u.ID, 10) != id || u.Username == "" {
+		return u, codehost.ErrNotFound
+	}
+	return u, nil
+}
+
+// AccountLogin is the name now of the account with this ID.
+func (a *Adapter) AccountLogin(ctx context.Context, id string) (string, error) {
+	u, err := a.account(ctx, id)
+	return u.Username, err
 }
 
 // AccountRole is Role for the active account with this stable ID.

@@ -87,7 +87,7 @@ func fakeGitLabWith(t *testing.T, extra func(w http.ResponseWriter, r *http.Requ
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		p := strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4")
+		p := strings.TrimPrefix(r.URL.EscapedPath(), "/api/v4") // GraphQL is at /api/graphql
 		if strings.HasPrefix(p, "/projects/403/") {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -143,7 +143,7 @@ func fakeGitLabWith(t *testing.T, extra func(w http.ResponseWriter, r *http.Requ
 		}
 		for name, u := range fakeUsers {
 			if p == "/users/"+itoa(u.id) {
-				write(w, map[string]any{"id": u.id, "username": name, "state": u.state})
+				write(w, map[string]any{"id": u.id, "username": name, "state": u.state, "bot": false})
 				return
 			}
 		}

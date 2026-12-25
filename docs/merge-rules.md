@@ -537,6 +537,13 @@ Then one outcome:
     by key and by account); without it, these approvals don't count. Agents
     choose their own names, so renaming a session doesn't get around this.
     Use "People approve" when a different *person* must review it.
+  - **Approvals on GitLab** (connected repositories): a person's approval
+    counts for the commit that was the newest when they gave it. After a
+    push, take the approval back and approve again. It doesn't count from whoever
+    opened the merge request, pushed to it or made one of its commits, nor
+    from a bot or a service account. When GitLab can't match a commit's email address
+    to an account, Mergepace can't tell who made it, so no person's approval
+    counts there: commit with an address confirmed on your GitLab account.
   - **Only another person** (`review.other_person`, a box on the Rules tab,
     off by default; repository admins change it): when on, an approval
     from a person who built the pull request doesn't count. Who built it:
@@ -559,6 +566,11 @@ Then one outcome:
       more files than GitHub lists (3,000), has builders Mergepace can't
       tell: no approval through Mergepace counts on it. Approve it on
       GitHub from another person's account.
+
+    On a connected GitLab repository, people are matched by the GitLab account
+    they linked on their Account page, never by name: whoever built it can't
+    approve it with either account. While someone who claimed its work has
+    linked none, no approval given on GitLab counts.
 
     Mergepace keeps who made the key behind each claim, and the files each
     claim covered, for this. A solo owner's second key counts while it's

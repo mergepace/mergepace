@@ -50,14 +50,15 @@ type HostRepo interface {
 	Notes(ctx context.Context, number int) ([]codehost.Note, error)
 	RoleOf(ctx context.Context, login string) (codehost.Role, error)
 	Writers(ctx context.Context) ([]string, error)
+	Makers(ctx context.Context, number int) ([]string, error)
 }
 
 // HostPulls reads the pull requests of a repository on another code host, in
 // this client's types. Make one for each decision: it keeps the files it read.
 //
-// What the host doesn't tell never makes a merge easier: nobody is known to
-// have made a commit, so no person's approval there counts (ErrTooManyCommits);
-// its security alerts aren't read (ErrNoAccess); and the lines of a file it
+// What the host doesn't tell never makes a merge easier: when not everyone who
+// made the change can be told, no person's approval there counts
+// (ErrTooManyCommits); its security alerts aren't read (ErrNoAccess); and the lines of a file it
 // left out count as more than any limit. It gives no account number: this
 // client's hosts give the same numbers to other people.
 type HostPulls struct {
@@ -99,7 +100,8 @@ func (noRepo) AheadOf(context.Context, string, string) (codehost.Ahead, error) {
 func (noRepo) RoleOf(context.Context, string) (codehost.Role, error) {
 	return codehost.RoleNone, errNoReads
 }
-func (noRepo) Writers(context.Context) ([]string, error) { return nil, errNoReads }
+func (noRepo) Writers(context.Context) ([]string, error)     { return nil, errNoReads }
+func (noRepo) Makers(context.Context, int) ([]string, error) { return nil, errNoReads }
 
 // manyLines is the size of a change whose lines can't all be counted.
 const manyLines = 1 << 30
@@ -210,12 +212,21 @@ func (h *HostPulls) PullBaseChanges(ctx context.Context, _, _ string, number int
 	return at, hostErr(err)
 }
 
-// PullCommitPeople knows nobody.
-func (h *HostPulls) PullCommitPeople(context.Context, string, string, int) ([]CommitPerson, error) {
-	return nil, ErrTooManyCommits
+// PullCommitPeople is who opened the change, pushed to it or made its commits,
+// by login there; ErrTooManyCommits with the ones known when some can't be told.
+func (h *HostPulls) PullCommitPeople(ctx context.Context, _, _ string, number int) ([]CommitPerson, error) {
+	made, err := h.Repo.Makers(ctx, number)
+	if errors.Is(err, codehost.ErrMakersUnknown) {
+		err = ErrTooManyCommits
+	}
+	people := make([]CommitPerson, 0, len(made))
+	for _, login := range made {
+		people = append(people, CommitPerson{Login: login})
+	}
+	return people, hostErr(err)
 }
 
-// CommitAccounts knows nobody.
+// CommitAccounts knows nobody: PullCommitPeople has the newest commit's too.
 func (h *HostPulls) CommitAccounts(context.Context, string, string, string) (author, committer CommitPerson, err error) {
 	return CommitPerson{}, CommitPerson{}, nil
 }

@@ -60,6 +60,9 @@ type Store interface {
 	// account of the person who is user on the main host; none when they
 	// linked none.
 	LinkedAccounts(ctx context.Context, user int64, host string) ([]string, error)
+	// LinkedUsers are the main host's user IDs of the people who linked one of
+	// these accounts on host.
+	LinkedUsers(ctx context.Context, host string, accounts []string) ([]int64, error)
 	// ConnectedPaths are the paths of those of the repositories with these IDs
 	// on host that a group's connection has.
 	ConnectedPaths(ctx context.Context, host string, ids []string) ([]string, error)

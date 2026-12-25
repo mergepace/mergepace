@@ -752,7 +752,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 		built = &b
 		who.built, who.builtIDs, who.builtKnown = b.logins, b.ids, true
-		for l := range b.logins {
+		tooMany = tooMany || b.thereUnknown
+		for l := range b.reviewers() {
 			excluded[l] = true
 			own[l] = true
 		}
