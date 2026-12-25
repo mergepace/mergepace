@@ -250,6 +250,20 @@ func TestAfterLaterCommitCounts(t *testing.T) {
 	}
 }
 
+// A commit read a few seconds after the merge (by a clock that may differ a
+// little) may have been the newest before it: its deploy doesn't count.
+func TestAfterCommitReadJustAfterMergeDoesNotCount(t *testing.T) {
+	t.Parallel()
+	at := newAfter()
+	at.merge(t, "fix1")
+	at.deployAt("near", afterT0.Add(ClockSkew-time.Second), afterT0.Add(time.Hour))
+	at.clock.now = afterT0.Add(time.Hour + QuietFor + time.Hour)
+	at.tick(t, at.a)
+	if got := at.tasks.all(); len(got) != 0 {
+		t.Fatalf("a commit read within the clock skew of the merge counted: %q", got)
+	}
+}
+
 // #573: seen again in a version with the fix, the first time, the task
 // opens again for an agent. In an older version, or before the deploy,
 // nothing changes. Seen again later, nothing more happens.

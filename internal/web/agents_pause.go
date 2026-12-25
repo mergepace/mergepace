@@ -200,7 +200,7 @@ func (s *Server) agentsListPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := pageData{Repo: repo, Tab: tabAgents}
-	s.agentsListData(r, &d)
+	s.agentsListData(r, &d, true)
 	s.renderHX(w, r, "agents", "yours", d)
 }
 
