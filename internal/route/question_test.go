@@ -540,18 +540,18 @@ func TestAskedKeepsAnswersWhenASourceIsRemoved(t *testing.T) {
 // when they can be read as buttons, without its options.
 func TestQuestionText(t *testing.T) {
 	t.Parallel()
-	for line, want := range map[string]string{
-		"Needs a person: Where does it go? The design doesn't say. Options: (1) here (2) there Recommended: (1)": "Where does it go? The design doesn't say.",
-		"Question: Owner? Which way?":                     "Which way?",
-		"**Owner? Which way?**":                           "Which way?",
-		"Question: which one? Options: (1) a (2) b (2) c": "which one? Options: (1) a (2) b (2) c", // not readable as buttons: kept
-		"Question: Options: (1) a (2) b":                  "",
-		"Question:":                                       "",
-		"Not a question":                                  "",
-		"":                                                "",
+	for _, c := range [][2]string{
+		{"Needs a person: Where does it go? The design doesn't say. Options: (1) here (2) there Recommended: (1)", "Where does it go? The design doesn't say."},
+		{"Question: Owner? Which way?", "Which way?"},
+		{"**Owner? Which way?**", "Which way?"},
+		{"Question: which one? Options: (1) a (2) b (2) c", "which one? Options: (1) a (2) b (2) c"}, // not readable as buttons: kept
+		{"Question: Options: (1) a (2) b", ""},
+		{"Question:", ""},
+		{"Not a question", ""},
+		{"", ""},
 	} {
-		if got := QuestionText(line); got != want {
-			t.Errorf("%q: %q, want %q", line, got, want)
+		if got := QuestionText(c[0]); got != c[1] {
+			t.Errorf("%q: %q, want %q", c[0], got, c[1])
 		}
 	}
 }
