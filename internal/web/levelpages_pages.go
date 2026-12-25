@@ -172,14 +172,22 @@ func (s *Server) orgPageKept(ctx context.Context, repo string) string {
 // says; the owner's login stands for both when the code account is linked to
 // no workspace or the chain can't be read.
 func workspaceKept(ctx context.Context, s *Server, repo string) crumb {
+	c, _ := workspaceKeptIn(ctx, s, repo)
+	return c
+}
+
+// workspaceKeptIn is workspaceKept, and whether repo's code account is
+// known to be in a workspace (false when it is in none, or that can't be
+// read: the owner's login then stands for it).
+func workspaceKeptIn(ctx context.Context, s *Server, repo string) (crumb, bool) {
 	owner, _, _ := strings.Cut(repo, "/")
 	ctx, cancel := context.WithTimeout(keptIDsOnly(ctx), pageWait(levelsReadWait))
 	defer cancel()
 	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
 	if err != nil || lv == nil {
-		return crumb{owner, orgPageOf("", owner)}
+		return crumb{owner, orgPageOf("", owner)}, false
 	}
-	return crumb{cmp.Or(lv.workspace, owner), orgPageOf(lv.slug, owner)}
+	return crumb{cmp.Or(lv.workspace, owner), orgPageOf(lv.slug, owner)}, lv.slug != ""
 }
 
 // ownerPage shows the organization's page on tab.

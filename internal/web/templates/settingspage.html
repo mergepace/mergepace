@@ -1,4 +1,4 @@
-{{/* The Settings page (settingspage.go; docs/design/app, "Screens › Settings", mockup Settings.dc.html): the list of sections beside them, each a section card of rows whose outlined button leads to the page or dialog that does it. A "Workspace" section joins the list later (docs/design/workspace). */}}
+{{/* The Settings page (settingspage.go; docs/design/app, "Screens › Settings", mockup Settings.dc.html): the list of sections beside them, each a section card of rows whose outlined button leads to the page or dialog that does it. The Workspace section lists the person's workspaces, each leading to its Settings › Workspace page (docs/design/workspace, #235). */}}
 {{define "content"}}{{with .SettingsView}}<div class="settings-page">
 <nav class="settings-nav" aria-label="Settings">
   {{template "mp-head" .Head}}
