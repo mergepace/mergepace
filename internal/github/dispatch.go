@@ -23,9 +23,9 @@ import (
 // It needs the App permission Actions: read and write, which allows much
 // more than starting workflows (docs/github-app.md), so this file makes one
 // write call only, POST .../actions/workflows/{file}/dispatches, on the one
-// file a launcher names; the only other Actions write is the re-run in rerun.go,
-// and dispatch_test.go checks that the package has no
-// third.
+// file a launcher names; the only other Actions writes are the re-run in
+// rerun.go and the cancel in runcancel.go, and dispatch_test.go checks that
+// the package has no fourth.
 
 // workflowFolder is where GitHub keeps workflow files.
 const workflowFolder = ".github/workflows/"
