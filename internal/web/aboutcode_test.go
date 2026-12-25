@@ -107,14 +107,8 @@ func TestStartInfoAboutCodeOff(t *testing.T) {
 		"off at the repository": func(fl *fakeLevels) {
 			fl.set(&fl.repo, levelsRepo, levels.AboutCode, levels.Entry{Value: config.AboutCodeOff})
 		},
-		"off and locked at the workspace": func(fl *fakeLevels) {
-			fl.set(&fl.org, levelsOrg, levels.AboutCode, levels.Entry{Value: config.AboutCodeOff, Lock: levels.Locked})
-			fl.set(&fl.repo, levelsRepo, levels.AboutCode, levels.Entry{Value: config.AboutCodeOn})
-		},
-		"a floor of off at the workspace": func(fl *fakeLevels) {
-			fl.set(&fl.org, levelsOrg, levels.AboutCode, levels.Entry{Value: config.AboutCodeOff, Lock: levels.Stricter})
-			fl.set(&fl.repo, levelsRepo, levels.AboutCode, levels.Entry{Value: config.AboutCodeOn})
-		},
+		"off and locked at the workspace": offAtWorkspace(levels.Locked),
+		"a floor of off at the workspace": offAtWorkspace(levels.Stricter),
 		"settings that can't be read": func(fl *fakeLevels) {
 			fl.mu.Lock()
 			fl.fail = true
@@ -133,5 +127,14 @@ func TestStartInfoAboutCodeOff(t *testing.T) {
 	app, _ := aboutCodeApp(t, true, config.AboutCodeOff)
 	if text := startInfoAs(t, app, "s-00000000a1").RoleText; strings.Contains(text, aboutCodeHeader) {
 		t.Errorf("off in the server's file:\n%s", text)
+	}
+}
+
+// offAtWorkspace sets off at the workspace with lock, and on at the
+// repository below it.
+func offAtWorkspace(lock levels.Lock) func(fl *fakeLevels) {
+	return func(fl *fakeLevels) {
+		fl.set(&fl.org, levelsOrg, levels.AboutCode, levels.Entry{Value: config.AboutCodeOff, Lock: lock})
+		fl.set(&fl.repo, levelsRepo, levels.AboutCode, levels.Entry{Value: config.AboutCodeOn})
 	}
 }
