@@ -275,8 +275,9 @@ jobs:
   # The app's pages in a real browser (#43, e2e/README.md): layout on a phone
   # and a desktop, light and dark, accessibility, and what a press
   # or a refresh does. Pull requests that change the app, and merge trains. Not on main:
-  # each change ran here before it landed. TestPressEverythingBrowser is left
-  # out: one of its 16 setups takes minutes.
+  # each change ran here before it landed. Left out: TestPressEverythingBrowser
+  # (one of its 16 setups takes minutes), and TestPagesStayPutBrowser and
+  # TestSlowAnswersStayPutBrowser, until repeated runs show they are steady.
   browser:
     name: test (browser)
     if: github.ref != 'refs/heads/main'

@@ -56,11 +56,13 @@ few minutes.
 
 ## In CI
 
-The job `test (browser)` (`.github/workflows/ci.yml`) runs all of these but
-`press.mjs`, which takes minutes for each world. It runs on pull requests that
+The job `test (browser)` (`.github/workflows/ci.yml`) runs `phone.mjs`,
+`refresh.mjs` and `answers.mjs`. Three are left out: `press.mjs`, which takes
+minutes for each world, and `staysput.mjs` and `slowanswers.mjs`, which haven't
+had the repeated runs a test needs before it joins. It runs on pull requests that
 change `internal/web`, `e2e` or the workflow, and on merge trains. A failed run
 keeps its screenshots for 7 days, under the run's artifacts. A new test joins by
-its name in that job's `-run`.
+its name in that job's `-run`, once repeated runs pass.
 
 A step that finds something on the page and then uses it does both in one
 `page.evaluate`: the page's own refresh can redraw it in between.
