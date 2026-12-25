@@ -1,6 +1,10 @@
 package web
 
 import (
+	"context"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 )
 
@@ -31,14 +35,35 @@ type reportFlowStep struct {
 // answer and merged numbers; nil when it isn't shown (fewer than 5 ended
 // agent pull requests: the "Not enough yet" line stands).
 func flowStripFor(a statsAnswer, m mergedNumbers) *reportFlow {
-	return flowStripFrom(reportFlowOf(a, m))
+	return flowStripFrom(reportFlowOf(a, m, flowNow{}))
+}
+
+// flowNow is what the strip reads of the present: ready tasks waiting, agents
+// working and the repository's "Fewest" setting. The zero value (nothing
+// known) leaves the strip's wording as it is for the period alone.
+type flowNow struct{ Ready, Agents, Fewest int }
+
+// flowNowFor reads flowNow from what Mergepace already holds (the router's
+// snapshot and the settings): nothing is read from the code host. Anything
+// not known leaves flowNow empty.
+func flowNowFor(ctx context.Context, router *route.Router, repo string, usageNow func(context.Context, string) (config.Config, int, bool)) flowNow {
+	if router == nil {
+		return flowNow{}
+	}
+	refs, _, known := router.CachedReadyTasks(repo)
+	st, err := router.Status(ctx, repo)
+	cfg, _, ok := usageNow(ctx, repo)
+	if !known || err != nil || !ok {
+		return flowNow{}
+	}
+	return flowNow{Ready: len(refs), Agents: st.Agents, Fewest: cfg.Pace.MinAgents}
 }
 
 // reportFlowOf is the strip's numbers: the Report's charts read them too (#196).
-func reportFlowOf(a statsAnswer, m mergedNumbers) stats.FlowStrip {
+func reportFlowOf(a statsAnswer, m mergedNumbers, now flowNow) stats.FlowStrip {
 	in := stats.FlowStripInput{
 		EndedPulls: a.EndedPulls, Merged: m.N, MergeUsual: m.Usual, MergeSlow: m.Slow,
-		Suggestions: a.suggested,
+		Suggestions: a.suggested, ReadyWaiting: now.Ready, AgentsNow: now.Agents, FewestAgents: now.Fewest,
 	}
 	for _, p := range a.Parts {
 		in.Parts = append(in.Parts, stats.FlowPart{Part: p.Part, Seconds: p.Seconds, Started: p.Started})

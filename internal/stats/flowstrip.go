@@ -79,6 +79,13 @@ type FlowStripInput struct {
 	Deploys int
 	// Suggestions are the period's suggestions, most important first.
 	Suggestions []Suggestion
+	// ReadyWaiting is the ready tasks waiting now, AgentsNow the agents
+	// working now and FewestAgents the repository's "Fewest" setting
+	// (0 when not known). With tasks waiting and fewer agents than the
+	// fewest, a slow Ready → Agent step has a cause to name (#6).
+	ReadyWaiting int
+	AgentsNow    int
+	FewestAgents int
 }
 
 // FlowStep is one step of the strip.
@@ -158,7 +165,14 @@ func Flow(in FlowStripInput) FlowStrip {
 				break
 			}
 		}
-		if out.Suggestion == nil {
+		switch {
+		case out.Suggestion != nil:
+		case slowest == StepAgent && in.ReadyWaiting > 0 && in.FewestAgents > 0 && in.AgentsNow < in.FewestAgents:
+			// Work waits for agents that fewer run than the repository's
+			// own fewest: name that, not "nothing to change" (#6).
+			line += " Now " + plural(in.ReadyWaiting, "ready task", "ready tasks") + " waiting and " + plural(in.AgentsNow, "agent", "agents") +
+				" working: fewer than the fewest you set (" + strconv.Itoa(in.FewestAgents) + "). Check that your agents are connected on the Team page."
+		default:
 			line += " Nothing to change here yet."
 		}
 		out.Slowest = line
