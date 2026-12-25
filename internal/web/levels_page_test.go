@@ -61,7 +61,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 			t.Errorf("cat, Viewer, reads %s: %d %v", q, code, out)
 		}
 	}
-	for _, path := range []string{"/w/acme/rules", "/w/acme/team", "/w/acme/people", "/w/acme/p/" + apiProjectID + "/rules"} {
+	for _, path := range []string{"/w/acme/rules", "/w/acme/team", "/w/acme/people", projectPage} {
 		code, body := ps.page("cat", http.MethodGet, path, nil)
 		if code != http.StatusOK {
 			t.Fatalf("cat, Viewer, opens %s: %d\n%s", path, code, body)
