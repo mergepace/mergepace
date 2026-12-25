@@ -134,6 +134,61 @@ func TestReportCheckRefusalsSayWhatToDo(t *testing.T) {
 	}
 }
 
+// A GitLab that keeps a status as the real one does: one that is pending can
+// end, but can't become pending again.
+func TestAWaitingCheckIsPostedAgain(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var at, words string
+	var seen []string
+	refuse := false
+	srv, _ := fakeGitLabWith(t, func(w http.ResponseWriter, r *http.Request, p string) bool {
+		if p != "/projects/101/statuses/"+headSHA {
+			return false
+		}
+		var b statusBody
+		if err := json.NewDecoder(r.Body).Decode(&b); err != nil {
+			t.Errorf("status body: %v", err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if refuse || at == "pending" && b.State == "pending" || at != "pending" && b.State == "canceled" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"Cannot transition status via :enqueue from :pending"}`))
+			return true
+		}
+		at, words = b.State, b.Description
+		seen = append(seen, at)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":1}`))
+		return true
+	})
+	a := newAdapter(t, srv)
+	report := func(state codehost.CheckState, title string) error {
+		return a.ReportCheck(context.Background(), "101", headSHA, codehost.Check{State: state, Title: title})
+	}
+	for _, title := range []string{"Needs a person", "Needs a reviewer agent"} {
+		if err := report(codehost.CheckPending, title); err != nil || at != "pending" || words != title {
+			t.Errorf("%s: the check is %s, %q, %v", title, at, words, err)
+		}
+	}
+	if err := report(codehost.CheckPass, "Ready to merge"); err != nil {
+		t.Error(err)
+	}
+	if err := report(codehost.CheckPending, "Changes asked"); err != nil {
+		t.Error(err)
+	}
+	if got, want := strings.Join(seen, " "), "pending canceled pending success pending"; got != want {
+		t.Errorf("the check went through %q, want %q", got, want)
+	}
+	refuse = true
+	for _, state := range []codehost.CheckState{codehost.CheckPending, codehost.CheckPass} {
+		if err := report(state, "x"); err == nil {
+			t.Errorf("%s: a refused post is no error", state)
+		}
+	}
+}
+
 func TestReportCheckSendsNothingForABadTarget(t *testing.T) {
 	t.Parallel()
 	f := &statusFake{}

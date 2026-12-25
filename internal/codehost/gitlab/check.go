@@ -12,8 +12,9 @@ import (
 )
 
 // This file reports the merge check as a commit status (docs/design/hosts,
-// "Report the merge check"). GitLab keeps one status per name on a commit:
-// posting the same name again replaces the earlier one.
+// "Report the merge check"). GitLab shows one status per name on a commit: a
+// post changes the one there while it is pending or running, and makes a new
+// one once that has ended.
 //
 // Mergepace's own status must never count as CI, though GitLab puts it in the
 // commit's pipeline: ChangeRuns, which merge decisions read, leaves it out
@@ -22,6 +23,9 @@ import (
 
 // checkName is the status name people require on GitLab.
 const checkName = "mergepace"
+
+// statusPending is GitLab's word for a status that waits.
+const statusPending = "pending"
 
 // maxDescription is GitLab's limit for a status description, in characters.
 const maxDescription = 255
@@ -41,7 +45,7 @@ type statusBody struct {
 func statusState(s codehost.CheckState) string {
 	switch s {
 	case codehost.CheckPending:
-		return "pending"
+		return statusPending
 	case codehost.CheckPass:
 		return "success"
 	}
@@ -61,7 +65,7 @@ func statusDescription(title, summary string) string {
 
 // ReportCheck posts the merge check as the commit status "mergepace" on
 // sha of repoID (a numeric project ID), replacing the one already there.
-// The call is sent once, never again on its own.
+// Each call is sent once, never again on its own.
 func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehost.Check) error {
 	if !numeric(repoID) || !hexSHA.MatchString(sha) {
 		return codehost.ErrNotFound
@@ -75,14 +79,25 @@ func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehos
 	if strings.HasPrefix(c.URL, "https://") || strings.HasPrefix(c.URL, "http://") {
 		body.TargetURL = c.URL
 	}
-	err := a.call(ctx, http.MethodPost, "/projects/"+repoID+"/statuses/"+sha, body, nil)
+	post := func(b statusBody) error {
+		return a.call(ctx, http.MethodPost, "/projects/"+repoID+"/statuses/"+sha, b, nil)
+	}
+	var e *integration.Error
+	err := post(body)
+	if body.State == statusPending && errors.As(err, &e) && e.Status == http.StatusBadRequest {
+		// A pending status can't become pending, not even with other words
+		// (GitLab's Ci::CreateCommitStatusService). So the one there is ended
+		// first, as canceled, which passes nothing, and a new one is made.
+		if post(statusBody{Name: checkName, State: "canceled"}) == nil {
+			err = post(body)
+		}
+	}
 	if err == nil {
 		return nil
 	}
 	if errors.Is(err, errToken) {
 		return err
 	}
-	var e *integration.Error
 	if errors.As(err, &e) {
 		switch e.Status {
 		case http.StatusUnauthorized, http.StatusForbidden:
