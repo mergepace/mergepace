@@ -247,12 +247,14 @@ func TestDispatchWithoutTokenIsNotCounted(t *testing.T) {
 	}
 }
 
-// The package's only Actions writes are the dispatches call in dispatch.go
-// and the rerun-failed-jobs call in rerun.go (design: "it has no other
-// Actions write call, and a test enforces that"). Writes go through send (or,
-// for these two, their own request); no send names an Actions path, only
-// dispatch.go names dispatches, only rerun.go names rerun-failed-jobs, and
-// each makes exactly one POST of its own.
+// The package's only Actions writes are the dispatches call in dispatch.go,
+// the rerun-failed-jobs call in rerun.go and the cancel of an ended merge
+// train's runs in runcancel.go (design: "it has no other Actions write call,
+// and a test enforces that"; the cancel: owner, 2026-12-24, #936). Writes go
+// through send (or, for these three, their own request); no send names an
+// Actions path, only dispatch.go names dispatches, only rerun.go names
+// rerun-failed-jobs, only runcancel.go names cancel, and each makes exactly
+// one POST of its own.
 func TestNoOtherActionsWrite(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -275,14 +277,14 @@ func TestNoOtherActionsWrite(t *testing.T) {
 }
 
 // actionsWriteProblems lists where the package's sources (file name to
-// text) break the rule of exactly two Actions writes.
+// text) break the rule of exactly three Actions writes.
 func actionsWriteProblems(src map[string]string) []string {
 	var out []string
 	sendActions := regexp.MustCompile(`c\.send\([^\n]*actions`)
-	owner := map[string]string{"dispatch.go": "/dispatches", "rerun.go": "rerun-failed-jobs"}
+	owner := map[string]string{"dispatch.go": "/dispatches", "rerun.go": "rerun-failed-jobs", "runcancel.go": `"/cancel"`}
 	for name, text := range src {
 		if sendActions.MatchString(text) {
-			out = append(out, name+" sends a write to an Actions path; the only Actions writes are dispatches (dispatch.go) and rerun-failed-jobs (rerun.go)")
+			out = append(out, name+" sends a write to an Actions path; the only Actions writes are dispatches (dispatch.go), rerun-failed-jobs (rerun.go) and cancel (runcancel.go)")
 		}
 		if mine, ok := owner[name]; ok {
 			if n := strings.Count(text, "http.MethodPost"); n != 1 {
@@ -307,23 +309,26 @@ func actionsWriteProblems(src map[string]string) []string {
 	return out
 }
 
-// The rule fails when a third Actions write appears: here a send to an
+// The rule fails when a fourth Actions write appears: here a send to an
 // Actions path, and a second POST in rerun.go.
 func TestActionsWriteRuleCatchesAThird(t *testing.T) {
 	t.Parallel()
 	ok := map[string]string{
-		"dispatch.go": "http.MethodPost /dispatches",
-		"rerun.go":    "http.MethodPost rerun-failed-jobs",
-		"other.go":    "c.send(ctx, http.MethodPost, path, nil, nil)",
+		"dispatch.go":  "http.MethodPost /dispatches",
+		"rerun.go":     "http.MethodPost rerun-failed-jobs",
+		"runcancel.go": `http.MethodPost "/cancel"`,
+		"other.go":     "c.send(ctx, http.MethodPost, path, nil, nil)",
 	}
 	if p := actionsWriteProblems(ok); len(p) != 0 {
-		t.Fatalf("the two allowed calls were flagged: %v", p)
+		t.Fatalf("the three allowed calls were flagged: %v", p)
 	}
 	for name, bad := range map[string]map[string]string{
-		"send to actions": {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"],
+		"send to actions": {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"], "runcancel.go": ok["runcancel.go"],
 			"cancel.go": "c.send(ctx, http.MethodPost, repoPath(o, r)+\"/actions/runs/1/cancel\", nil, nil)"},
-		"second POST": {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"] + " http.MethodPost"},
-		"stray name":  {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"], "x.go": "rerun-failed-jobs"},
+		"second POST": {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"] + " http.MethodPost", "runcancel.go": ok["runcancel.go"]},
+		"stray name":  {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"], "runcancel.go": ok["runcancel.go"], "x.go": "rerun-failed-jobs"},
+		"stray cancel": {"dispatch.go": ok["dispatch.go"], "rerun.go": ok["rerun.go"], "runcancel.go": ok["runcancel.go"],
+			"y.go": `path + "/cancel"`},
 	} {
 		if len(actionsWriteProblems(bad)) == 0 {
 			t.Errorf("%s: a third Actions write wasn't flagged", name)
