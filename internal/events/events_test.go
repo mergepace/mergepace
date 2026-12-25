@@ -397,3 +397,11 @@ func TestPRRevertsKeptLonger(t *testing.T) {
 		t.Fatalf("KeptLonger: %+v", got)
 	}
 }
+
+func TestFixerDetailRoundTrip(t *testing.T) {
+	t.Parallel()
+	id, rule := ParseFixerDetail(FixerDetail("s-1", "ci_failing"))
+	if id != "s-1" || rule != "ci_failing" {
+		t.Fatalf("got %q %q", id, rule)
+	}
+}
