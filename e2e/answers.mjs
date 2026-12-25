@@ -334,6 +334,77 @@ for (const width of [390, 1280]) {
   await press("Use it");
   await says("Team: hours removed", "Saved: Quiet hours 22:00 to 06:00, Mon–Fri → none", "any hour");
 
+  // More limits on Team: a limit saves when its box is left, without Enter or
+  // a Save button; what is typed in the next box while a save is on its way
+  // stays, and saves next; a question is asked before anything looser, and a
+  // box typed in meanwhile waits for its answer.
+  const limits = team.locator("#more-limits");
+  const limitBox = (name) => limits.locator(`input[name=${name}]:not([type=hidden])`);
+  const limitSaved = async (words) => {
+    await limits.locator(".ui-saved", { hasText: words }).waitFor({ timeout: 5000 })
+      .catch(async () => check(false, `More limits: "${words}" isn't said, but: ${(await limits.locator(".ui-saved, .ui-notice, .ui-looser").allInnerTexts()).join(" | ")}`));
+    await team.waitForTimeout(100); // the new part is set up a moment after it is drawn
+  };
+  const holds = async (name, want) => { const v = await limitBox(name).inputValue(); check(v === want, `More limits: ${name} shows ${v}, not ${want}`); };
+  const lower = (phone, wide) => String(width === 390 ? phone : wide); // each width saves lower numbers than the last
+  let sent = [], hold = null;
+  await team.route("**/agents/limits", async (route) => {
+    sent.push(route.request().postData());
+    if (hold) await hold;
+    await route.continue();
+  });
+  await limits.locator("> summary").click();
+  await limitBox("run_minutes").fill(lower(120, 100));
+  await limitBox("review_rounds").focus();
+  await limitSaved(`→ ${lower(120, 100)} minutes`);
+  check(sent.length === 1, `More limits: leaving a box sent ${sent.length} saves, not 1`);
+  check(await team.evaluate(() => document.activeElement.name) === "review_rounds", "More limits: the save took the focus from the next box");
+
+  let go;
+  hold = new Promise((r) => { go = r; });
+  await limitBox("run_minutes").fill(lower(110, 90));
+  await limitBox("improver_daily").click();
+  await limitBox("improver_daily").fill("3");
+  await limitBox("planner_daily").click();
+  await limitBox("planner_daily").fill(lower(15, 10));
+  hold = (go(), null);
+  await limitSaved("Improver starts a day");
+  await holds("run_minutes", lower(110, 90));
+  await holds("planner_daily", lower(15, 10));
+  await limitBox("merges_per_hour").focus();
+  await limitSaved("Planner starts a day");
+
+  sent = [];
+  hold = new Promise((r) => { go = r; });
+  await limitBox("run_minutes").fill("300");
+  await limitBox("improver_daily").click();
+  await limitBox("improver_daily").fill("2");
+  hold = (go(), null);
+  await limits.locator(".ui-looser").waitFor({ timeout: 5000 });
+  await team.waitForTimeout(400);
+  check(sent.length === 1, `More limits: ${sent.length - 1} more saves were sent over an open question`);
+  await holds("improver_daily", "2");
+  await limits.locator(".ui-looser a").click();
+  await limitSaved("Improver starts a day");
+  await holds("run_minutes", lower(110, 90));
+
+  sent = [];
+  await limitBox("hold").check();
+  await team.waitForTimeout(300);
+  check(sent.length === 0 && await limitBox("hold").isChecked(), "More limits: Also hold big tasks was sent with no amount, or lost its tick");
+  await limitBox("amount").fill("900k");
+  await limitBox("percent").focus();
+  await limitSaved("900k tokens, big tasks held");
+  await limits.locator(".ui-saved button", { hasText: "Undo" }).click();
+  const use = limits.locator(".ui-looser button", { hasText: "Use it" });
+  await use.click();
+  await limitSaved("Biggest task");
+  // Back to where it began, for the next width.
+  await limitBox("improver_daily").fill("4");
+  await limitBox("percent").focus();
+  await use.click();
+  await limitSaved("4 a day");
+
   await team.context().close();
   await first.context().close();
   await page.context().close();

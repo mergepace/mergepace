@@ -503,3 +503,24 @@ func TestTierDetail(t *testing.T) {
 		t.Errorf("ShownOn tiers = %q, %q; want strong and none", shown[0].Tier, shown[1].Tier)
 	}
 }
+
+// A revert Mergepace opened as a pull request ("Undo this merge", or by
+// itself after main broke) counts as undone, as one merged by hand does
+// (#960).
+func TestLaterWrongCountsRevertsMergepaceOpened(t *testing.T) {
+	t.Parallel()
+	l := laterWrong([]events.Event{
+		{At: at(1), Kind: events.MergeUndone, PR: 21, Detail: "30"},
+		{At: at(2), Kind: events.AutoReverted, PR: 22, Detail: "31"},
+		{At: at(3), Kind: events.PRReverts, PR: 40, Detail: "23"},
+		{At: at(4), Kind: events.MergeUndone, PR: 0, Detail: "32"},
+	})
+	for _, n := range []int{21, 22, 23} {
+		if !l.reverted[n] {
+			t.Errorf("#%d not counted as undone", n)
+		}
+	}
+	if len(l.reverted) != 3 {
+		t.Errorf("reverted = %v", l.reverted)
+	}
+}

@@ -455,6 +455,10 @@ type TaskAllow struct {
 	Key string
 	// Allowed: a person allowed it for that Paths line.
 	Allowed bool
+	// PlannerOnly: it counts as a task only because Mergepace wrote it for
+	// a planner start, so it is held for a person whatever the ideas
+	// setting says (markNeedsPerson).
+	PlannerOnly bool
 }
 
 // TaskAllowOf reads whether a person allowed repo's ready task ref for its
@@ -473,13 +477,59 @@ func (r *Router) TaskAllowOf(ctx context.Context, repo, ref string) (TaskAllow, 
 		if t.Ref != ref {
 			continue
 		}
-		a := TaskAllow{Found: true, Unread: t.PathsUnread != "", Key: PathsKey(t.Paths)}
+		a := TaskAllow{Found: true, Unread: t.PathsUnread != "", Key: PathsKey(t.Paths), PlannerOnly: t.plannerOnly}
 		if !a.Unread {
 			a.Allowed = allowedFor(t, r.allows(ctx, repo, []string{ref}))
 		}
 		return a, nil
 	}
 	return TaskAllow{}, nil
+}
+
+// PullHold is whether an agent's pull request needs a person to merge
+// (PullNeedsPerson): Needs, with the changed files behind it (Files), and
+// NoTask when it names no task Mergepace can find, so there is no allow to
+// count.
+type PullHold struct {
+	Needs  bool
+	Files  []string
+	NoTask bool
+}
+
+// PullNeedsPerson is the merge side of the needs_person hold, for an
+// agent's pull request of task (its ref, "" for none) that changes changed
+// (partial: that list was cut). It needs a person when it changes
+// NeedsPersonFiles, or a cut list may, and no person allowed its task for
+// the Paths line Mergepace reads now (TaskAllowOf), exactly where handing
+// the task out holds it (markNeedsPerson): with ideas at decide, any task,
+// and one Mergepace can't find (NoTask); at any other level, a task that
+// counts only because Mergepace wrote it for a planner start, as handing
+// it out holds one (#964). Fail closed: when the tasks can't be read, it
+// needs a person at every level where a planner's task can count.
+func (r *Router) PullNeedsPerson(ctx context.Context, repo string, cfg config.Config, task string, changed []string, partial bool) PullHold {
+	files := NeedsPersonChanged(changed)
+	if len(files) == 0 && !partial {
+		return PullHold{}
+	}
+	decide := cfg.IdeasLevel() == config.IdeasDecide
+	if !decide && r.PlannerTasks == nil {
+		return PullHold{} // no task can count as a planner's
+	}
+	if task == "" {
+		// A task of no one: only decide holds it.
+		return PullHold{Needs: decide, Files: files, NoTask: decide}
+	}
+	a, err := r.TaskAllowOf(ctx, repo, task)
+	if err != nil {
+		// Whether the task exists can't be told either: Today keeps its
+		// Allow, which reads the task again when pressed.
+		r.logger().Warn("route: the task's allow can't be read; its pull request needs a person", "repo", repo, "task", task, "err", err)
+		return PullHold{Needs: true, Files: files}
+	}
+	if !decide && (!a.Found || !a.PlannerOnly) {
+		return PullHold{}
+	}
+	return PullHold{Needs: !a.Allowed, Files: files, NoTask: !a.Found}
 }
 
 // NeedsPersonChanged are the files of changed (a pull request's) that are

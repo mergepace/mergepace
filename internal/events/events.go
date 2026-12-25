@@ -893,7 +893,7 @@ var keptLonger = map[string]bool{
 	PausedEverything: true, ResumedEverything: true, PauseUntilChanged: true,
 	AgentPaused: true, AgentResumed: true, AgentAccepted: true, RunStopped: true,
 	ModeChanged: true, WouldHave: true, AgentMergedInHandOut: true, SettingChanged: true,
-	MergeRecorded: true, MergeUndone: true, AutoReverted: true, TaskAccepted: true, RiskyMerged: true, TriageAsked: true,
+	MergeRecorded: true, MergeUndone: true, AutoReverted: true, TaskAccepted: true, RiskyMerged: true, TriageAsked: true, PRReverts: true,
 	ProposalApplied: true, ProposalSkipped: true, ProposalAgreed: true, ProposalDropped: true,
 	MainRed: true, MainGreen: true, Flaky: true, PRRerunAfterMain: true, PRFlakyRerun: true,
 	TokenCancelledAll: true, TokenCancelled: true, HandoffPROpened: true,

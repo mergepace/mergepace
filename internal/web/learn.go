@@ -317,19 +317,10 @@ func (l learnSource) Days(ctx context.Context, repo string, from, to time.Time) 
 		byDay[k] = d
 		return d
 	}
-	for _, r := range whole {
-		d := at(r.Day)
-		p := r.Parts[stats.PartReviewAgent]
-		d.Waits, d.WaitSeconds = p.Starts, p.Seconds
-		for _, part := range r.Parts {
-			d.FlowSeconds += part.Seconds
-		}
-		d.Breaks, d.Reviewed, d.Asked = r.MainBreaks, r.PRsReviewed, r.PRsChangesAsked
-	}
-	for _, r := range agents {
-		if !r.Account {
-			at(r.Day).Merged += r.Merged
-		}
+	for _, f := range store.FlowDays(whole, agents) {
+		d := at(f.Day)
+		d.Waits, d.WaitSeconds, d.FlowSeconds, d.Merged = f.Waits, f.WaitSeconds, f.FlowSeconds, f.Merged
+		d.Breaks, d.Reviewed, d.Asked = f.Breaks, f.Reviewed, f.Asked
 	}
 	if s.Events != nil {
 		for _, m := range undoneMerges(s.Events.KeptLonger(repo)) {
@@ -536,11 +527,28 @@ func (l learnSource) TrialTasks(ctx context.Context, repo string, t learn.Trial,
 	if err != nil {
 		return nil, err
 	}
-	return trialTasksOf(starts, runs, rounds), nil
+	var broke map[int]bool
+	if s.Events != nil {
+		broke = brokeMain(s.Events.KeptLonger(repo))
+	}
+	return trialTasksOf(starts, runs, rounds, broke), nil
 }
 
-// trialTasksOf joins a trial's starts with their runs and task rounds.
-func trialTasksOf(starts []store.TrialStart, runs []store.UsageRun, rounds []store.UsageTask) []runner.TrialTask {
+// brokeMain are the pull requests whose merge broke main's tests, from the
+// saved main_red events (numbers only).
+func brokeMain(evs []events.Event) map[int]bool {
+	out := map[int]bool{}
+	for _, e := range evs {
+		if e.Kind == events.MainRed && e.PR > 0 {
+			out[e.PR] = true
+		}
+	}
+	return out
+}
+
+// trialTasksOf joins a trial's starts with their runs and task rounds;
+// broke are the pull requests whose merge broke main.
+func trialTasksOf(starts []store.TrialStart, runs []store.UsageRun, rounds []store.UsageTask, broke map[int]bool) []runner.TrialTask {
 	byRun := make(map[string]store.UsageRun, len(runs))
 	for _, r := range runs {
 		byRun[r.Run] = r
@@ -573,7 +581,8 @@ func trialTasksOf(starts []store.TrialStart, runs []store.UsageRun, rounds []sto
 			}
 			x := runner.TrialTask{Task: task, Start: st.ID, Side: st.Side, Taken: mine.Taken, FirstTaken: firstTaken, Ended: mine.Ended,
 				GivenBack:    !mine.Ended.IsZero() && mine.Seconds == nil && len(run.PRs) == 0,
-				ChangesAsked: mine.ReviewRounds > 0, Undone: mine.Reverted}
+				ChangesAsked: mine.ReviewRounds > 0, Undone: mine.Reverted,
+				BrokeMain: slices.ContainsFunc(run.PRs, func(n int) bool { return broke[n] })}
 			if run.Status == store.RunReported && run.Usage != nil {
 				x.Tokens, x.TokensKnown = *run.Usage, true
 			}

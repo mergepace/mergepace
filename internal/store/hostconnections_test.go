@@ -538,7 +538,7 @@ func TestConnectedRepoByPath(t *testing.T) {
 	} {
 		want := hostsource.Found{}
 		if c.repo != "" {
-			want = hostsource.Found{RepoID: c.repo, GroupID: "5"}
+			want = hostsource.Found{RepoID: c.repo, GroupID: "5", OwnerID: "4"}
 		}
 		if got, ok, err := s.ConnectedRepo(ctx, c.host, c.path); err != nil || got != want || ok != (c.repo != "") {
 			t.Errorf("%s on %s: %+v, %v, %v; want %+v", c.path, c.host, got, ok, err, want)

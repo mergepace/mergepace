@@ -31,7 +31,6 @@ type (
 	uiStatus  = ui.Status
 	uiNotice  = ui.Notice
 	uiLooser  = ui.Looser
-	uiSaveBar = ui.SaveBar
 	uiSaved   = ui.Saved
 	uiEmpty   = ui.Empty
 	uiTable   = ui.Table

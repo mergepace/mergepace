@@ -72,6 +72,8 @@ type UsageReaders interface {
 	alertRunStore
 	budgetForecaster
 	budgetReader
+	checkLineSaver
+	teamCheckReader
 	teamEventReader
 	teamUsageReader
 	tokenReportReader

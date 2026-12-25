@@ -276,8 +276,8 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		a.OtherOpen = a.OtherOpen || q.Has(k)
 	}
 	// The plan's Add link (?add=routine) opens the box at the routine, not
-	// at the other ways.
-	a.Open = a.OtherOpen || q.Has("add") || !calledIn(d.AgentRows)
+	// at the other ways; a ?how= link opens it at the way it names.
+	a.Open = a.OtherOpen || q.Has("add") || q.Has("how") || !calledIn(d.AgentRows)
 	if a.Routine != nil && a.Routine.Err != "" ||
 		slices.ContainsFunc(a.Forms, func(f *routineForm) bool { return f.Err != "" }) {
 		a.Open = true // a refused Save shows with its form
@@ -330,7 +330,9 @@ const (
 // addMethods are the choice cards of "How should agents start?" and the
 // one picked: ?how=, or the old ?where= links, else the first card (the
 // routine, the recommended way). Only the picked way's steps show, and its
-// card shows as picked. nil when there is no routine to lead with.
+// card shows as picked. While the steps are folded away (a.Open unset) no
+// card does: pressing a card already picked changes nothing, so its steps
+// could never be opened (#1082). nil when there is no routine to lead with.
 func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string) {
 	if a.Routine == nil {
 		return nil, ""
@@ -365,7 +367,7 @@ func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string
 		pick = a.Routine.ID // the recommended way
 	}
 	for i := range ms.Items {
-		ms.Items[i].On = ms.Items[i].Value == pick
+		ms.Items[i].On = a.Open && ms.Items[i].Value == pick
 	}
 	return ms, pick
 }

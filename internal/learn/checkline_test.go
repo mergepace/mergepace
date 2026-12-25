@@ -108,3 +108,70 @@ func TestCheckWordsNeverSaysCaused(t *testing.T) {
 		t.Errorf("words %q", w)
 	}
 }
+
+// Live is the first deploy at or after the merge within the 14 days after
+// it, else the merge; no merge, no live.
+func TestCheckLive(t *testing.T) {
+	t.Parallel()
+	m := time.Date(2026, 11, 10, 15, 0, 0, 0, time.UTC)
+	h := time.Hour
+	for _, c := range []struct {
+		name    string
+		merged  time.Time
+		deploys []time.Time
+		want    time.Time
+	}{
+		{"no merge", time.Time{}, []time.Time{m}, time.Time{}},
+		{"no deploy", m, nil, m},
+		{"first after", m, []time.Time{m.Add(-h), m.Add(5 * h), m.Add(2 * h)}, m.Add(2 * h)},
+		{"at the merge", m, []time.Time{m}, m},
+		{"too late", m, []time.Time{m.Add(CheckDays*24*h + h)}, m},
+		{"last day", m, []time.Time{m.Add(CheckDays * 24 * h)}, m.Add(CheckDays * 24 * h)},
+	} {
+		if got := CheckLive(c.merged, c.deploys); !got.Equal(c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// Each number's value of a day, as the Report counts it; a day without the
+// daily numbers has none, and an unknown number has none.
+func TestCheckValue(t *testing.T) {
+	t.Parallel()
+	day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	f := CheckFacts{Day: day, Counted: true, Waits: 2, WaitSeconds: 300, FlowSeconds: 900, Merged: 3, Refused: 1}
+	for number, want := range map[string]float64{NumberReviewerWait: 150, NumberTaskTime: 300, NumberMerged: 3, NumberRefused: 1} {
+		if !IsCheckNumber(number) {
+			t.Errorf("%s isn't a number", number)
+		}
+		if d := CheckValue(number, f); !d.Has || d.Value != want || !d.Day.Equal(day) {
+			t.Errorf("%s: %+v, want %v", number, d, want)
+		}
+	}
+	if d := CheckValue("lines", f); d.Has || IsCheckNumber("lines") {
+		t.Errorf("unknown number: %+v", d)
+	}
+	quiet := CheckFacts{Day: day, Counted: true}
+	if CheckValue(NumberReviewerWait, quiet).Has || CheckValue(NumberTaskTime, quiet).Has {
+		t.Error("a day with no wait or merge has an average")
+	}
+	if d := CheckValue(NumberMerged, quiet); !d.Has || d.Value != 0 {
+		t.Errorf("a counted day with no merge: %+v", d)
+	}
+	if d := CheckValue(NumberMerged, CheckFacts{Day: day, Merged: 3}); d.Has {
+		t.Errorf("a day not counted: %+v", d)
+	}
+	if got := CheckValues(NumberMerged, []CheckFacts{f, quiet}); len(got) != 2 || got[0].Value != 3 || got[1].Value != 0 {
+		t.Errorf("values: %+v", got)
+	}
+}
+
+// The window is the 14 days before live's day and the 14 after.
+func TestCheckWindow(t *testing.T) {
+	t.Parallel()
+	live := time.Date(2026, 11, 10, 15, 0, 0, 0, time.UTC)
+	from, to := CheckWindow(live)
+	if !from.Equal(time.Date(2026, 10, 27, 0, 0, 0, 0, time.UTC)) || !to.Equal(time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("window %v to %v", from, to)
+	}
+}

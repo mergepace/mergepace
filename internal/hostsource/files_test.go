@@ -51,6 +51,24 @@ func TestIdent(t *testing.T) {
 	}
 }
 
+// Whose a repository is comes from its connection; the host isn't asked.
+func TestOwner(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newForge(t)
+	ctx := context.Background()
+	if host, owner, id, err := s.Of("forge.example:acme/apps:web").Owner(ctx); host != "forge.example" || owner != "4" || id != "r-1" || err != nil {
+		t.Errorf("%s, %s, %s, %v", host, owner, id, err)
+	}
+	if len(f.asked) != 0 {
+		t.Errorf("the host was asked: %q", f.asked)
+	}
+	for repo, want := range map[string]error{"forge.example:acme/unpicked": ErrNotConnected, "gone.example:acme/web": errNotListed, "forge.example:other/web": errNoOwner} {
+		if _, owner, _, err := s.Of(repo).Owner(ctx); owner != "" || !errors.Is(err, want) {
+			t.Errorf("%s: %s, %v; want %v", repo, owner, err, want)
+		}
+	}
+}
+
 // Each repository's files come from its own host.
 func TestFilesFromTheirOwnHost(t *testing.T) {
 	t.Parallel()

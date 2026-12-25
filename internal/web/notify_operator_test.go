@@ -82,3 +82,13 @@ func TestNoteRowsForAnOperatorCase(t *testing.T) {
 		t.Errorf("rows %+v", rows)
 	}
 }
+
+// The team's answer to a report opens the person's report, never a
+// repository's page (#862).
+func TestNoteRowsForAReportAnswer(t *testing.T) {
+	t.Parallel()
+	rows := noteRows([]notify.Item{notify.ReportAnswerDraft(12, 3, "").Item, {Kind: notify.KindReportAnswer}}, nil, time.Now())
+	if rows[0].Home != "/support/12" || rows[0].Label != "Read the answer" || rows[1].Home != "/support" {
+		t.Errorf("rows %+v", rows)
+	}
+}

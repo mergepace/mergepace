@@ -160,7 +160,7 @@
 {{define "level-row"}}{{if .Open}}{{template "row" (.UIWith (partial "levels" "level-change" .))}}{{else}}{{template "row" .UI}}{{end}}{{end}}
 
 {{/* level-result is what a post left: "Saved: X → Y" with Undo, a question asked first ("Looser:" lines, a lock's confirmation), or why nothing was saved. */}}
-{{define "level-result"}}{{with .}}{{template "notice" .NoticeUI}}{{template "saved" .SavedUI}}{{with .Ranges}}<div class="panel" id="level-ranges" role="group" aria-label="How far each number may move"><p class="hint">How far each number may move. Change them here, or press Use it as they are.</p>{{range .}}<p><label for="{{.ID}}">{{.Label}}</label> {{template "stepper" .}}</p>{{end}}</div>{{end}}{{template "looser" .LooserUI}}{{end}}{{end}}
+{{define "level-result"}}{{with .}}{{template "notice" .NoticeUI}}{{template "saved" .SavedUI}}{{with .Ranges}}<div class="panel" id="level-ranges" role="group" aria-label="How far each number may move"><p class="hint">How far each number may move. Change them here, or press Use it as they are.</p>{{range .}}<p><label for="{{.ID}}">{{.Label}}</label> {{template "stepper" .}}</p>{{end}}</div>{{end}}{{with .RangesText}}<div class="panel" id="level-ranges-locked"><p class="hint">How far these numbers may move is set above and can't be changed here.</p>{{range .}}<p>{{.}}</p>{{end}}</div>{{end}}{{template "looser" .LooserUI}}{{end}}{{end}}
 
 {{/* level-change is one row's Change, for the level's admins: its choices (each saves at once, unless it makes things looser) or its list, on How much its steppers (each press saves at once) or the usage budget's small form, then the lock question. */}}
 {{define "level-change"}}{{$p := .}}{{with .}}

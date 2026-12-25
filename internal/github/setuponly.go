@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -120,4 +121,22 @@ func setupFailedStep(j cleanupJob, named []string) (string, bool) {
 		}
 	}
 	return failed, failed != ""
+}
+
+// SetupFailedAttempt reports whether the failed job attempt checkRunID (a
+// check run of GitHub Actions has its job's ID) failed only in a setup step,
+// by the same check as SetupOnly (setupFailedStep: a built-in setup step or
+// one of named, nothing but clean-up or skipped steps after it): no test ran
+// (#969). A job that can't be read is an error, and one with any other
+// failed or unfinished step is false.
+func (c *Client) SetupFailedAttempt(ctx context.Context, owner, name string, checkRunID int64, named []string) (bool, error) {
+	var job cleanupJob
+	if err := c.get(ctx, fmt.Sprintf("%s/actions/jobs/%d", repoPath(owner, name), checkRunID), &job); err != nil {
+		return false, err
+	}
+	if job.Status != "completed" || job.Conclusion != "failure" {
+		return false, nil
+	}
+	_, ok := setupFailedStep(job, named)
+	return ok, nil
 }

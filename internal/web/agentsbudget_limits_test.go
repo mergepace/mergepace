@@ -18,12 +18,8 @@ import (
 
 func (u usageSite) limitsVersion() string {
 	u.t.Helper()
-	b := u.page()
-	m := regexp.MustCompile(`id="limits-form"[^>]*>\s*<input type="hidden" name="v" value="([0-9a-f]+)"`).FindStringSubmatch(b)
-	if m == nil {
-		u.t.Fatalf("no limits version on the page:\n%s", b)
-	}
-	return m[1]
+	_, form, _ := strings.Cut(u.page(), `action="/r/acme/app/agents/limits"`)
+	return fieldAfter(form, `name="v" value="`, `"`)
 }
 
 func (u usageSite) postLimits(v url.Values, hx bool) (int, string) {
@@ -50,7 +46,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	b := u.page()
-	if !strings.Contains(b, `<details id="more-limits" class="usage-limits">`) {
+	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" data-autosave>`) {
 		t.Fatalf("the fold is missing or open:\n%s", b)
 	}
 	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "How long a task is held",
@@ -72,7 +68,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	}
 	// The address names a row: the fold opens.
 	_, b = get(t, u.c, u.srv.URL+"/r/acme/app/team?limit=claim_minutes")
-	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" open>`) {
+	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" data-autosave open>`) {
 		t.Errorf("the fold stays closed for a named row")
 	}
 }
