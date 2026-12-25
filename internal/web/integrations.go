@@ -1242,14 +1242,34 @@ type integrationAnswer struct {
 // handler h, so the checks are the same. call is the method and what comes
 // after the integration's name in the path ("PUT /secret").
 func callIntegration(s *Server, r *http.Request, repo, name, call string, body any, adds bool, action access.Action, h func(http.ResponseWriter, *http.Request, integrationCall)) integrationAnswer {
+	return callIntegrationAt(r, "/api/v1/repos/"+repo+"/integrations", name, call, body, s.integrationAPI(adds, action, h), nil)
+}
+
+// callWorkspaceIntegration is callIntegration for the workspace whose
+// address is slug: through its integrations API's own handler
+// (workspaceIntegrationAPI), so a page's press is checked as a call of
+// that API is (#1141).
+func callWorkspaceIntegration(s *Server, r *http.Request, slug, name, call string, body any, action access.Action, h func(http.ResponseWriter, *http.Request, integrationCall)) integrationAnswer {
+	return callIntegrationAt(r, workspacesAPI+"/"+slug+"/integrations", name, call, body, workspaceIntegrationAPI(s, action, h), func(req *http.Request) {
+		req.SetPathValue("slug", slug)
+		req.URL.RawQuery = "" // the page's own query names no level
+	})
+}
+
+// callIntegrationAt makes the call through api, the handler of the
+// integrations at base; prep, when set, finishes the request first.
+func callIntegrationAt(r *http.Request, base, name, call string, body any, api http.HandlerFunc, prep func(*http.Request)) integrationAnswer {
 	b, _ := json.Marshal(body)
 	req := r.Clone(r.Context())
 	method, suffix, _ := strings.Cut(call, " ")
 	req.Method, req.Body, req.ContentLength = method, io.NopCloser(bytes.NewReader(b)), int64(len(b))
-	req.URL.Path = "/api/v1/repos/" + repo + "/integrations/" + name + suffix
+	req.URL.Path = base + "/" + name + suffix
 	req.SetPathValue("integration", name)
+	if prep != nil {
+		prep(req)
+	}
 	rec := &recorded{header: http.Header{}}
-	s.integrationAPI(adds, action, h)(rec, req)
+	api(rec, req)
 	ans := integrationAnswer{Code: rec.code}
 	_ = json.Unmarshal(rec.body.Bytes(), &ans)
 	if rec.code >= 300 && ans.Error == "" {
