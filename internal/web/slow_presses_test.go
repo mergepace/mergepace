@@ -146,6 +146,13 @@ func TestRulesSavedLineStaysAfterTheRefresh(t *testing.T) {
 	if m == nil {
 		t.Fatalf("the answer asks for no refresh: the test proves nothing\n%s", body)
 	}
+	// While the page asks for itself again, a part that names no target of
+	// its own would put its answer in place of the whole page.
+	for _, tag := range regexp.MustCompile(`<[a-z]+[^>]* hx-(?:get|post)=[^>]*>`).FindAllString(body, -1) {
+		if !strings.Contains(tag, " hx-target=") {
+			t.Errorf("no target of its own: %s", tag)
+		}
+	}
 	app.WaitRulesReads()
 	b := ask(http.MethodGet, html.UnescapeString(m[1]), nil)
 	if !strings.Contains(b, `id="saved-line"`) || !strings.Contains(b, "Undo") {
