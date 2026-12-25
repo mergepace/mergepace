@@ -780,22 +780,16 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	}
 	// The role's own instructions, then the blocks for its role (those
 	// naming it or no role), the server's first.
-	if blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role))); blocks != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n" + blocks
-	}
+	blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role)))
 	// Then, on a trial's new side, the block it adds after the admins'
 	// text (builders only, #557); its trial and side are saved with the
 	// start.
-	if added := (learnSource{s}).trialText(ctx, st); added != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n" + added
-	}
+	added := (learnSource{s}).trialText(ctx, st)
 	// Then the skills for its role, as references are listed: only to a
 	// caller with live write on the repository, each fetched with
 	// get_reference (docs/design/projects, "Who gets them").
 	_, skills := s.answerReferences(ctx, st.Repo, string(st.Role))
-	if listed := prompts.SkillsText(promptSkills(skills)); listed != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n" + listed
-	}
+	text = joinStartText(text, blocks, added, prompts.SkillsText(promptSkills(skills)))
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo)}
@@ -832,6 +826,18 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	ans.ReviewFindings = s.startFixFindings(ctx, st)
 	ans.Decisions = s.startDecisions(ctx, st.Repo)
 	return ans, nil
+}
+
+// joinStartText is a start's instructions: the role's own text, then each
+// part that isn't empty, in order, a blank line before each.
+func joinStartText(role string, parts ...string) string {
+	text := role
+	for _, p := range parts {
+		if p != "" {
+			text = strings.TrimRight(text, "\n") + "\n\n" + p
+		}
+	}
+	return text
 }
 
 // StartTextSaver saves which instructions a start's run was given: the
