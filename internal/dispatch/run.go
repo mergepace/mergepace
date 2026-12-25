@@ -642,7 +642,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 		if factsUnread {
 			held.addHold(r.factsUnreadHold(repo, now))
 		}
-		return fmt.Errorf("Couldn't read the facts of %s: %w", repo, err)
+		return fmt.Errorf("Couldn't read the facts of %s: %w", repo, &FactsUnreadError{Err: err})
 	}
 	if facts.Repo == "" {
 		facts.Repo = repo
