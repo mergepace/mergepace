@@ -4,26 +4,24 @@ import (
 	"testing"
 )
 
-// A limit in no group would be nowhere on Team, and one in two would save
-// twice.
+// Every limit is in one of the named groups, not under "Other".
 func TestEveryLimitHasAGroup(t *testing.T) {
 	t.Parallel()
-	in := map[string]int{}
-	for _, g := range limitGroups {
-		for _, k := range g.keys {
-			in[k]++
-		}
-	}
+	v := &limitsView{}
 	for _, defs := range [][]limitDef{limitDefs, limitFormDefs} {
 		for _, d := range defs {
-			if in[d.Key] != 1 {
-				t.Errorf("%s (%s) is in %d groups, want 1", d.Name, d.Key, in[d.Key])
-			}
-			delete(in, d.Key)
+			v.Rows = append(v.Rows, limitRow{Key: d.Key, Name: d.Name})
 		}
 	}
-	for k := range in {
-		t.Errorf("a group names %s, which is no limit", k)
+	n := 0
+	for _, g := range v.Groups() {
+		n += len(g.Rows)
+		if g.ID == "other" {
+			t.Errorf("no group names %v: add them to internal/limitgroups", g.Keys)
+		}
+	}
+	if n != len(limitDefs)+len(limitFormDefs) {
+		t.Errorf("%d limits in the groups, want %d", n, len(limitDefs)+len(limitFormDefs))
 	}
 }
 

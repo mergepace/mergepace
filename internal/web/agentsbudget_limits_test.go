@@ -46,9 +46,9 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	b := u.page()
-	for _, g := range limitGroups {
-		if !strings.Contains(b, `<details class="limit-group" id="limits-`+g.id+`"><summary>`) {
-			t.Fatalf("the group %s is missing or open:\n%s", g.title, b)
+	for _, id := range []string{"pace", "time", "queue", "tokens"} {
+		if !strings.Contains(b, `<details class="limit-group" id="limits-`+id+`"><summary>`) {
+			t.Fatalf("the group %s is missing or open:\n%s", id, b)
 		}
 	}
 	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "How long a task is held",
@@ -70,7 +70,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	}
 	// The address names a row: the fold opens.
 	_, b = get(t, u.c, u.srv.URL+"/r/acme/app/team?limit=claim_minutes")
-	if !strings.Contains(b, `id="limits-time" open>`) || strings.Count(b, `<details class="limit-group" id=`) != len(limitGroups) || strings.Contains(b, `id="limits-pace" open`) {
+	if !strings.Contains(b, `id="limits-time" open>`) || strings.Count(b, `<details class="limit-group" id=`) != 4 || strings.Contains(b, `id="limits-pace" open`) {
 		t.Errorf("a named row opens its group, and only that")
 	}
 }
