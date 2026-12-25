@@ -85,6 +85,51 @@ func TestDefaultHead(t *testing.T) {
 	}
 }
 
+// The default branch's name and its head are read at the same time when the
+// branch was known: the name's answer waits here for the head's request. A
+// default branch that changed gets its own head, and a refusal stays one.
+func TestDefaultHeadSince(t *testing.T) {
+	asked := make(chan struct{}, 4)
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/o/r":
+			select {
+			case <-asked:
+			case <-r.Context().Done():
+				return
+			}
+			io.WriteString(w, `{"id":1,"full_name":"o/r","default_branch":"trunk"}`)
+		case "/repos/o/r/branches/trunk":
+			asked <- struct{}{}
+			io.WriteString(w, `{"commit":{"sha":"h1"}}`)
+		case "/repos/o/r/branches/old":
+			asked <- struct{}{}
+			asked <- struct{}{} // the name is asked for again
+			http.NotFound(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	for _, was := range []string{"trunk", "old"} {
+		branch, head, err := c.DefaultHeadSince(ctx, "o", "r", was)
+		if err != nil || branch != "trunk" || head != "h1" {
+			t.Fatalf("was %s: got %q %q %v", was, branch, head, err)
+		}
+		for len(asked) > 0 {
+			<-asked
+		}
+	}
+	var ge *Error
+	asked <- struct{}{}
+	if _, _, err := c.DefaultHeadSince(ctx, "o", "gone", "trunk"); !errors.As(err, &ge) || ge.Status != http.StatusNotFound {
+		t.Fatalf("a repository that isn't there: %v", err)
+	}
+}
+
 func TestIssueWriter(t *testing.T) {
 	var queries []string
 	var sent []map[string]string
