@@ -64,10 +64,7 @@ func TestAgentPauseRowHX(t *testing.T) {
 		app.perms = nil
 		app.permMu.Unlock()
 	}
-	now := app.Now()
-	if _, err := app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder-a", Via: agents.ViaStart, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
+	noteSeenAgent(t, app, "octo/builder-a")
 	agent := url.Values{"agent": {"octo/builder-a"}}
 
 	set("read")
@@ -183,10 +180,7 @@ func TestAgentPauseRowReadsOnlyRow(t *testing.T) {
 	h.mu.Unlock()
 	trap := &statsTrap{UsageStore: app.Usage}
 	app.Usage = trap
-	now := app.Now()
-	if _, err := app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder-a", Via: agents.ViaStart, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Minute)}); err != nil {
-		t.Fatal(err)
-	}
+	noteSeenAgent(t, app, "octo/builder-a")
 	agent := url.Values{"agent": {"octo/builder-a"}}
 	code, hd, body := postHX(t, c, srv.URL, "/r/acme/app/agents/pause", agent)
 	onlyRow(t, code, hd, body, "Paused", `aria-label="Resume octo/builder-a"`)
@@ -194,5 +188,14 @@ func TestAgentPauseRowReadsOnlyRow(t *testing.T) {
 	onlyRow(t, code, hd, body, `aria-label="Pause octo/builder-a"`)
 	if n := trap.reads.Load(); n != 0 {
 		t.Fatalf("the answer read the Report's numbers %d times", n)
+	}
+}
+
+// noteSeenAgent records an agent as seen a minute ago on acme/app.
+func noteSeenAgent(t *testing.T, app *Server, name string) {
+	t.Helper()
+	now := app.Now()
+	if _, err := app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: name, Via: agents.ViaStart, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
 	}
 }
