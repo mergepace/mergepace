@@ -19,6 +19,11 @@ func read[T any](ctx context.Context, r *Repo, ask func(ctx context.Context, h R
 	return ask(ctx, h, id)
 }
 
+// ofChange is read for one of a change's reads.
+func ofChange[T any](ctx context.Context, r *Repo, number int, ask func(h Reader, ctx context.Context, id string, number int) (T, error)) (T, error) {
+	return read(ctx, r, func(ctx context.Context, h Reader, id string) (T, error) { return ask(h, ctx, id, number) })
+}
+
 // About is the repository itself.
 func (r *Repo) About(ctx context.Context) (codehost.Repo, error) {
 	return read(ctx, r, func(ctx context.Context, h Reader, id string) (codehost.Repo, error) {
@@ -32,16 +37,12 @@ func (r *Repo) About(ctx context.Context) (codehost.Repo, error) {
 
 // Change is one change.
 func (r *Repo) Change(ctx context.Context, number int) (codehost.ChangeDetail, error) {
-	return read(ctx, r, func(ctx context.Context, h Reader, id string) (codehost.ChangeDetail, error) {
-		return h.ChangeDetail(ctx, id, number)
-	})
+	return ofChange(ctx, r, number, Reader.ChangeDetail)
 }
 
 // Patches is what a change's files add.
 func (r *Repo) Patches(ctx context.Context, number int) (codehost.Patches, error) {
-	return read(ctx, r, func(ctx context.Context, h Reader, id string) (codehost.Patches, error) {
-		return h.ChangePatches(ctx, id, number)
-	})
+	return ofChange(ctx, r, number, Reader.ChangePatches)
 }
 
 // Runs are the runs that say whether commit sha of a change passes.
@@ -53,9 +54,7 @@ func (r *Repo) Runs(ctx context.Context, number int, sha string) ([]codehost.Run
 
 // BaseChanges are the times a change was pointed at another base branch.
 func (r *Repo) BaseChanges(ctx context.Context, number int) ([]time.Time, error) {
-	return read(ctx, r, func(ctx context.Context, h Reader, id string) ([]time.Time, error) {
-		return h.BaseChanges(ctx, id, number)
-	})
+	return ofChange(ctx, r, number, Reader.BaseChanges)
 }
 
 // AheadOf is what head has that base hasn't.
@@ -67,16 +66,12 @@ func (r *Repo) AheadOf(ctx context.Context, base, head string) (codehost.Ahead, 
 
 // Reviews are the reviews of a change on its host.
 func (r *Repo) Reviews(ctx context.Context, number int) ([]codehost.Review, error) {
-	return read(ctx, r, func(ctx context.Context, h Reader, id string) ([]codehost.Review, error) {
-		return h.Reviews(ctx, id, number)
-	})
+	return ofChange(ctx, r, number, Reader.Reviews)
 }
 
 // Notes are the comments on a change.
 func (r *Repo) Notes(ctx context.Context, number int) ([]codehost.Note, error) {
-	return read(ctx, r, func(ctx context.Context, h Reader, id string) ([]codehost.Note, error) {
-		return h.Notes(ctx, id, number)
-	})
+	return ofChange(ctx, r, number, Reader.Notes)
 }
 
 // RoleOf is what the account with this login on the repository's host may do in
