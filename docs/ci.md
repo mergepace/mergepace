@@ -98,6 +98,20 @@ from failing the job on the skip.
 It reads GitLab (`CI_COMMIT_REF_NAME`, `CI_COMMIT_SHA`), Buildkite and CircleCI variables
 automatically. The repository must be on GitHub for now.
 
+## Tests wait for a kind of machine nobody runs
+
+When a self-hosted machine goes offline, the jobs that ask for its label
+wait and nothing says why. Mergepace now shows **Tests wait for a machine**
+under Needs you: it names the labels (as `runs-on` lists them), how many
+jobs wait and since when. It shows when 3 or more jobs of one kind have
+waited 30 minutes or more, none of that kind started in that time, and jobs
+of other kinds did. Start a machine that has those labels, or change the
+job's `runs-on` to one that is running. It goes away as soon as one of that
+kind starts. A long line behind a busy machine of the same kind is not this,
+as its jobs keep starting. It reads only the job times and labels Mergepace
+already keeps: no extra call to your code host. A host that sends no labels
+shows nothing.
+
 ## When no tests run on a pull request
 
 If no check has run on a pull request 15 minutes after its last push, and

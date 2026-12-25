@@ -12,9 +12,11 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/helperuse"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -64,9 +66,12 @@ func (s *Server) promptSuggestRun(ctx context.Context, repo string, now time.Tim
 // (docs/design/learning/README.md, "Instructions"; #557): the helper reads
 // only Mergepace's own facts, so Mergepace starts its trial itself. The
 // suggestion stays listed, marked as being tried (promptTried). Any other
-// suggestion (one that
-// changes or removes text, a rule, another role's text) still waits for an
-// admin's Apply, and so does this one when a trial can't start now.
+// suggestion (one that changes or removes text, a rule, another role's
+// text) still waits for an admin's Apply, and so does this one when a trial
+// can't start now or the fixed check (repoprompt.Why) gives a reason: it
+// names a command, a path that isn't in the repository, or approving,
+// merging, permissions or secrets (docs/design/prompts, "Text a model
+// writes"; #1080). Its row then shows the reason (promptWaits).
 func (l learnSource) tryPromptSuggestions(ctx context.Context, repo string, now time.Time) {
 	if l.s.HelperUses.Store == nil {
 		return
@@ -79,9 +84,10 @@ func (l learnSource) tryPromptSuggestions(ctx context.Context, repo string, now 
 	if err != nil || !runner.AllowsText(f) {
 		return
 	}
+	tree := keptFiles(l.s.trees(), repo)
 	for _, sg := range slices.Backward(list) { // oldest first
 		idea, ok := promptIdea(sg, f.Was)
-		if !ok {
+		if !ok || repoprompt.Why(idea.Added, tree) != "" {
 			continue
 		}
 		_, err := l.startTextTrial(ctx, repo, idea, now)
@@ -101,6 +107,10 @@ func (l learnSource) tryPromptSuggestions(ctx context.Context, repo string, now 
 // the trial.
 const promptTried = "Being tried on half the builder starts. The Report shows how it goes under What Mergepace learned; Apply saves it now instead."
 
+// promptWaits is the line of a waiting suggestion that only adds text for
+// builders but that the fixed check keeps from being tried by itself.
+func promptWaits(why string) string { return "Waits for you: " + why }
+
 // promptIdea is sg as a trial of the builders' text, when it only adds to
 // was (their own text now); ok false for anything else.
 func promptIdea(sg helperuse.Suggestion, was string) (runner.TextIdea, bool) {
@@ -111,7 +121,10 @@ func promptIdea(sg helperuse.Suggestion, was string) (runner.TextIdea, bool) {
 // promptFacts reads what the helper may know about repo: the texts and
 // rules from the saved settings, and the runs and tasks of the last
 // tokenReportWeeks weeks. Settings still loading are an error, so a rule
-// that is there is never taken for one that isn't.
+// that is there is never taken for one that isn't. About is part 2's
+// fixed sentences about the code, as agents get them (aboutCodeFor): from
+// the kept file list and saved findings only, and none while
+// prompts.about_code is off.
 func (s *Server) promptFacts(ctx context.Context, repo string, now time.Time) (recovery.PromptFacts, error) {
 	rd, _ := s.Usage.(tokenReportReader)
 	if rd == nil || s.Settings == nil {
@@ -146,6 +159,10 @@ func (s *Server) promptFacts(ctx context.Context, repo string, now time.Time) (r
 		}
 		f.Stuck = promptCounts(kinds)
 	}
+	f.About = aboutCodeFor(launcher.Start{Repo: repo, Role: launcher.RoleBuilder}, s.trees(), s.briefFindings, func() bool {
+		read := func() (*levelsRead, error) { return s.readLevels(ctx, repo, s.readRepoID(ctx, repo)) }
+		return aboutCodeOn(s.Router, repo, s.Settings != nil, read)
+	})
 	return f, nil
 }
 
@@ -269,14 +286,17 @@ func (s *Server) fillPromptSuggestions(ctx context.Context, v *agentRulesView, b
 	}
 	v.SuggestedBy = s.tokenBy(ctx, v.Repo)
 	trial, open := openTrialOf(ctx, s.levelsStore(), v.Repo)
+	tree := keptFiles(s.trees(), v.Repo)
 	for _, sg := range list {
 		_, was, _, ok := promptEdit(blocks, sg)
 		row := uiRow{ID: "suggestion-" + strconv.FormatInt(sg.ID, 10), Title: promptTitle(sg), LineHTML: "Made " + when(sg.Made), Details: tokenNumbers(sg),
 			Fold: &uiFold{Summary: "The text now and the new text", Extra: promptTexts(was, sg.Change.Text)}}
 		if !ok {
 			row.LineHTML, row.Line = "", "The rule it is about isn't here any more."
-		} else if idea, tried := promptIdea(sg, was); tried && open && trial.ChangeKey == runner.TextKey(idea.Role, idea.Added) {
+		} else if idea, adds := promptIdea(sg, was); adds && open && trial.ChangeKey == runner.TextKey(idea.Role, idea.Added) {
 			row.LineHTML, row.Line = "", promptTried
+		} else if why := repoprompt.Why(idea.Added, tree); adds && why != "" {
+			row.LineHTML, row.Line = "", promptWaits(why)
 		}
 		if v.CanEdit {
 			press := func(label, action string) *uiAction {
