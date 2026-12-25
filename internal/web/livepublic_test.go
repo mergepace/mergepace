@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/livepage"
 	"github.com/mergepace/mergepace/internal/route"
@@ -198,5 +200,27 @@ func TestLivePageReadsOnAQuietDay(t *testing.T) {
 	}
 	if got := liveNextRead(cfg, "acme/other", time.Time{}, lineNow); !got.IsZero() {
 		t.Errorf("not listed: %v", got)
+	}
+}
+
+// #1139: when the code host can't be asked for a moment the page stays; one
+// that is gone from the code host goes at once.
+func TestLivePageWhenTheCodeHostCannotBeAsked(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		err  error
+		want int
+	}{
+		"not asked": {errors.New("unreachable"), http.StatusOK},
+		"gone":      {github.ErrNoRepo, http.StatusNotFound},
+	} {
+		w, _, _ := livePageSite(t, true)
+		publishLive(context.Background(), w.App, "acme/app", w.App.Now(), lineCards())
+		w.App.forgetVisibility("acme/app")
+		w.App.RepoIDs = &github.RepoIDs{Fetch: func(context.Context, string, string) (string, error) { return "", tc.err }}
+		publishLive(context.Background(), w.App, "acme/app", w.App.Now(), lineCards())
+		if code, _, _ := liveGet(t, w, "/live/acme/app"); code != tc.want {
+			t.Errorf("%s: %d, want %d", name, code, tc.want)
+		}
 	}
 }

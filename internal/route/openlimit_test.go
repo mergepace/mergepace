@@ -39,7 +39,7 @@ func TestOpenLimitHoldsNewWorkNotFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Status != Wait || res.Why != PaceReached || !strings.Contains(res.Reason, "Too many pull requests are open: 6") || res.Task != nil {
+	if res.Status != Wait || res.Why != PaceReached || res.EmptyWhy() != CauseOpenLimit || !strings.Contains(res.Reason, "Too many pull requests are open: 6") || res.Task != nil {
 		t.Fatalf("next_task %+v, want a wait for the open pull request limit", res)
 	}
 	st, err := r.Status(ctx, "acme/app")

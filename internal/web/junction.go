@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strconv"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/livepage"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -355,12 +357,18 @@ func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d li
 	if len(d.Merges) > 0 {
 		f.Newest = d.Merges[0].PR
 	}
-	f.Public = func(ctx context.Context, fresh bool) bool {
+	f.Public = func(ctx context.Context, fresh bool) livepublic.Answer {
 		if fresh {
 			s.forgetVisibility(repo)
 		}
-		private, known := s.repoPrivate(ctx, repo)
-		return known && !private
+		private, _, err := readVisibility(ctx, s, repo, false)
+		switch {
+		case err != nil && !errors.Is(err, github.ErrNoRepo):
+			return livepublic.NotAsked
+		case err != nil || private:
+			return livepublic.NotPublic
+		}
+		return livepublic.Public
 	}
 	f.Week = func(ctx context.Context) (int, error) {
 		return mergesCounted(ctx, s, repo, now.Add(-7*24*time.Hour), now)

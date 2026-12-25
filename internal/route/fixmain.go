@@ -777,7 +777,7 @@ type PullWorkflowStore interface {
 // deployOnlyReason is the answer while main is red only because a deploy
 // workflow failed (%s: the failing runs' names): the code may be fine, so no
 // agent is sent to fix it.
-const deployOnlyReason = "%s failed on main. That isn't a workflow that runs on pull requests, so the code may be fine and no agent is sent to fix it: a person needs to look at it and re-run it. Merges wait until it passes; call next_task for other work."
+const deployOnlyReason = "%s failed on main. That isn't a workflow that runs on pull requests, so the code may be fine and no agent is sent to fix it yet: re-run it. If it fails again, an agent gets the task to fix it. Merges wait until it passes; call next_task for other work."
 
 // onlyDeploys is true when every one of failing is a workflow run whose file
 // isn't among those the repository's kept runs show on pull requests or
