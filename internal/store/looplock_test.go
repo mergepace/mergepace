@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -194,8 +193,6 @@ func (pg *fakePG) copy(t *testing.T) *copyDB {
 	}})
 	return c
 }
-
-func testLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
 
 // Loop, merge check and dispatcher keys don't collide, and a name's case
 // doesn't matter.
