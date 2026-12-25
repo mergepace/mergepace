@@ -479,7 +479,10 @@ func (s *Server) stopRun(ctx context.Context, repo, startID, login string, byID 
 	}
 	if stop.First {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.RunStopped, Agent: pagePauseBy(login), Detail: startID, Launcher: stop.LauncherID})
-		s.stopOnPlatform(context.WithoutCancel(ctx), repo, startID, stop)
+		// The platform's own stop runs behind the answer: the person
+		// waits on no other service, and the run is already refused.
+		bg := context.WithoutCancel(ctx)
+		s.goBackground("stop a run on its platform", func() { s.stopOnPlatform(bg, repo, startID, stop) })
 	}
 	// The run no longer counts as running: the dispatcher may start
 	// another for its work.
