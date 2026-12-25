@@ -185,7 +185,7 @@ func TestBellCountsOpenItemsLikeTheCard(t *testing.T) {
 	for _, path := range []string{"/notifications", "/account", "/docs/notifications"} {
 		keep()
 		_, page := get(t, c, srv.URL+path)
-		if !strings.Contains(page, `aria-label="2 things need you: open the list">2 need you</a>`) {
+		if !strings.Contains(page, `aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`) {
 			t.Errorf("%s: the bell doesn't count the 2 open items\n%s", path, page)
 		}
 	}
