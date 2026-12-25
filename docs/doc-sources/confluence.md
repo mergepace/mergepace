@@ -7,20 +7,35 @@ read and the repositories that may use it.
 
 ## How to connect it
 
-For now the connection is made through the API (the page to do it on comes
-later): someone who may change the workspace's settings, signed in on
-Mergepace, sends the calls in [Integrations](../integrations.md#options-and-credentials)
-to `/api/v1/workspaces/{slug}/integrations/confluence`:
+An admin of the workspace connects it on the workspace's settings:
+
+1. Open **Settings** in the app bar, then **Open** on the workspace.
+2. Under **Documents**, press **Connect** on Confluence.
+3. Fill in the address, the account email, the spaces and the token, tick
+   the repositories that may use it (or **Select all**), and press **Save**.
+
+Then Confluence shows in the list of documents on the workspace's Rules,
+and on the Rules of each repository it may serve. Elsewhere it isn't
+offered. Where a Confluence page is listed and no connection covers it, the
+Rules say "Confluence isn't connected for this repository." (or "for this
+workspace"): an admin gets a link to **Documents**, anyone else is asked to
+ask an admin of the workspace.
+
+To change the spaces or the repositories, press **Change**; leave the token
+empty to keep it. **Disconnect** says first how many documents on Rules
+stop being read. Only someone who may change the workspace's settings can
+connect it, give it more spaces or more repositories, or disconnect it.
+
+The same is possible through the API: someone who may change the
+workspace's settings, signed in on Mergepace, sends the calls in
+[Integrations](../integrations.md#options-and-credentials) to
+`/api/v1/workspaces/{slug}/integrations/confluence`:
 
 1. `PUT` the address, the account email, the spaces and the repositories:
    `{"options": {"url": "https://acme.atlassian.net/wiki", "email": "bot@example.com"}, "scope": {"spaces": "ENG"}, "may_serve": ["acme/app"]}`.
 2. `PUT .../secret` the token: `{"secrets": {"token": "..."}}`.
 3. `POST .../test`: Mergepace reads each space once and says what it found,
    or what to fix.
-
-Then Confluence shows in the list of documents on the workspace's Rules,
-and on the Rules of each repository it may serve. Elsewhere it isn't
-offered.
 
 ## What to connect
 
@@ -32,7 +47,8 @@ offered.
   a personal access token and leave the email empty.
 - **Spaces**: the space keys Mergepace may read, one per line, like `ENG`.
 - **Repositories**: the workspace's repositories that may use it. A public
-  repository can't be picked.
+  repository is listed as "Public, so it never gets private pages" and
+  can't be picked.
 
 ## The narrowest permission needed
 
