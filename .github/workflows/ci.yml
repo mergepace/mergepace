@@ -226,29 +226,33 @@ jobs:
               # times slower, so its parts get 180s. Every other part keeps 60s.
               limit=60s
               case "$SHARD" in sim) limit=120s ;; web-*) limit=180s ;; esac
-              go test $RACE -json -timeout 20m -run "$run" $pkgs | go run ./internal/testbudget -limit "$limit" \
-                -allow sim.TestNoisyShort=180s
-              # Then -race on what this pull request changes (#3758), so a race
+              # What this pull request changes runs with -race (#3758), so a race
               # fails the pull request that adds it instead of turning main red
               # for everyone. Main still runs everything with -race.
-              # - internal/web: all of it ran with -race just above;
-              # - internal/sim: all of it, only when it changed;
-              # - every other changed package: all of it.
+              # - internal/web: all of it runs with -race just below;
+              # - every other changed package: all of it, with -race only (#293:
+              #   it ran twice, without and with, and the first told nothing the
+              #   second doesn't). First, as it is the likeliest to fail, with
+              #   the budget internal/web has under -race;
+              # - internal/sim: when it changed, all of it again with -race, last.
               changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- '*.go')
-              race_pkgs= race_run=.
-              case "$SHARD" in
-                web-*) ;; # it ran with -race above
-                sim)
-                  if echo "$changed" | grep -q '^internal/sim/'; then race_pkgs=./internal/sim; fi ;;
-                *)
-                  dirs=$(echo "$changed" | xargs -r -n1 dirname | sort -u | grep -v -x -e internal/web -e internal/sim || true)
-                  for d in $dirs; do if go list "./$d" >/dev/null 2>&1; then race_pkgs="$race_pkgs ./$d"; fi; done ;;
-              esac
-              if [ -n "$race_pkgs" ]; then
-                echo "-race on what this pull request changes: $race_pkgs ${race_run#.}"
-                go test -race -timeout 10m -run "$race_run" $race_pkgs
-              else
-                echo "-race: nothing this shard runs was changed."
+              if [ "$SHARD" = rest ]; then
+                race_pkgs=
+                dirs=$(echo "$changed" | xargs -r -n1 dirname | sort -u | grep -v -x -e internal/web -e internal/sim || true)
+                for d in $dirs; do if p=$(go list "./$d" 2>/dev/null); then race_pkgs="$race_pkgs $p"; fi; done
+                if [ -n "$race_pkgs" ]; then
+                  echo "-race on what this pull request changes:$race_pkgs"
+                  go test -race -json -timeout 10m $race_pkgs | go run ./internal/testbudget -limit 180s
+                  pkgs=$(grep -v -x -F -f <(printf '%s\n' $race_pkgs) <<< "$pkgs")
+                else
+                  echo "-race: no package here was changed."
+                fi
+              fi
+              go test $RACE -json -timeout 20m -run "$run" $pkgs | go run ./internal/testbudget -limit "$limit" \
+                -allow sim.TestNoisyShort=180s
+              if [ "$SHARD" = sim ] && grep -q '^internal/sim/' <<< "$changed"; then
+                echo "-race on internal/sim, which this pull request changes."
+                go test -race -timeout 10m ./internal/sim
               fi
             fi
           }
