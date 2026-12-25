@@ -630,6 +630,49 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
   ask(3);
 }); });
 
+// Where every box saves by itself ([data-autosave]: Team › How much › More
+// limits), one save goes at a time and its answer draws the part again. A box
+// changed meanwhile keeps what was typed and saves next: when it is left, or
+// at once when it already was. While a question ("Looser:") waits for its
+// answer it stays in its box and nothing more is sent.
+(function () {
+  var boxes = "[data-autosave] input:not([type=hidden])", left = [], back = [];
+  function changed(b) { return b.type === "checkbox" ? b.checked !== b.defaultChecked : b.value !== b.defaultValue; }
+  function send(b) {
+    if (!b.isConnected || !changed(b) || !b.form.checkValidity() || document.querySelector("[data-autosave] .ui-looser")) return false;
+    b.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail, sent = d && d.requestConfig && d.requestConfig.elt;
+    left = [];
+    if (!d || d.boosted || !d.shouldSwap || !d.target) return;
+    d.target.querySelectorAll(boxes).forEach(function (b) {
+      if (changed(b) && !(sent && sent.contains(b))) left.push({ name: b.name, value: b.value, checked: b.checked });
+    });
+  });
+  document.addEventListener("htmx:afterSwap", function () {
+    left.forEach(function (w) {
+      document.querySelectorAll(boxes).forEach(function (b) {
+        if (b.name !== w.name) return;
+        b.value = w.value;
+        b.checked = w.checked;
+        back.push(b);
+      });
+    });
+    left = [];
+  });
+  // Sent once htmx has set the new part up.
+  document.addEventListener("htmx:afterSettle", function () {
+    var kept = back, sent = false;
+    back = [];
+    kept.forEach(function (b) {
+      if (b !== document.activeElement) sent = sent || send(b);
+      else b.addEventListener("blur", function () { setTimeout(function () { send(b); }); }, { once: true });
+    });
+  });
+})();
+
 // A page swapped in whole (boosted) brings its own look: the Sign in and
 // CLI pages are plain pages (<body class="plain">), the others aren't.
 // htmx swaps only what is inside <body>, so its class is copied over.
@@ -1053,49 +1096,6 @@ document.addEventListener("change", function (e) {
   if (!part || part.getAttribute("data-zone") === zone) return;
   var id = "#" + part.id;
   htmx.ajax("GET", location.pathname + location.search, { source: part, target: id, select: id, swap: "outerHTML" });
-})();
-
-// Where every box saves by itself ([data-autosave]: Team › How much › More
-// limits), one save goes at a time and its answer draws the part again. A box
-// changed meanwhile keeps what was typed and saves next: when it is left, or
-// at once when it already was. While a question ("Looser:") waits for its
-// answer it stays in its box and nothing more is sent.
-(function () {
-  var boxes = "[data-autosave] input:not([type=hidden])", left = [], back = [];
-  function changed(b) { return b.type === "checkbox" ? b.checked !== b.defaultChecked : b.value !== b.defaultValue; }
-  function send(b) {
-    if (!b.isConnected || !changed(b) || !b.form.checkValidity() || document.querySelector("[data-autosave] .ui-looser")) return false;
-    b.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  }
-  document.addEventListener("htmx:beforeSwap", function (e) {
-    var d = e.detail, sent = d && d.requestConfig && d.requestConfig.elt;
-    left = [];
-    if (!d || d.boosted || !d.shouldSwap || !d.target) return;
-    d.target.querySelectorAll(boxes).forEach(function (b) {
-      if (changed(b) && !(sent && sent.contains(b))) left.push({ name: b.name, value: b.value, checked: b.checked });
-    });
-  });
-  document.addEventListener("htmx:afterSwap", function () {
-    left.forEach(function (w) {
-      document.querySelectorAll(boxes).forEach(function (b) {
-        if (b.name !== w.name) return;
-        b.value = w.value;
-        b.checked = w.checked;
-        back.push(b);
-      });
-    });
-    left = [];
-  });
-  // Sent once htmx has set the new part up.
-  document.addEventListener("htmx:afterSettle", function () {
-    var kept = back, sent = false;
-    back = [];
-    kept.forEach(function (b) {
-      if (b !== document.activeElement) sent = sent || send(b);
-      else b.addEventListener("blur", function () { setTimeout(function () { send(b); }); }, { once: true });
-    });
-  });
 })();
 
 // Right now, the line to main (#190). The part swaps itself on the
