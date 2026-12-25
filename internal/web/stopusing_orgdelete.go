@@ -103,7 +103,7 @@ func (s *Server) deleteOrgData(w http.ResponseWriter, r *http.Request, repo stri
 		refuse(http.StatusServiceUnavailable, &orgDeleteView{Refused: ownerUncheckedText})
 		return
 	case ownerID <= 0:
-		refuse(http.StatusForbidden, &orgDeleteView{Refused: "Only the account's owner, or an admin of the organization, can delete its data here. Sign in as one of them."})
+		refuse(http.StatusForbidden, &orgDeleteView{Refused: "Only the account's owner, or an admin of the workspace, can delete its data here. Sign in as one of them."})
 		return
 	case db == nil:
 		refuse(http.StatusServiceUnavailable, &orgDeleteView{Refused: "Deleting data needs Mergepace's database, and this server has none. Ask whoever runs it."})

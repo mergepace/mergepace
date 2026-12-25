@@ -622,7 +622,7 @@ func canUnlock(k levels.Kind) string {
 	case levels.Server:
 		return "whoever runs the server"
 	case levels.Org, levels.Group:
-		return "organization admins"
+		return "workspace admins"
 	}
 	return "repository admins"
 }
@@ -662,7 +662,7 @@ func inForceOf(d levels.Def, res levels.Resolved) inForceOut {
 // force for the repository, as decisions read them.
 func (s *Server) apiEffectiveSettings(w http.ResponseWriter, r *http.Request, c *levelCall) {
 	if c.ref.Kind != levels.Repo {
-		writeProblem(w, http.StatusBadRequest, "Settings in force are a repository's: use ?repo={owner}/{name}. For an organization's or a project's own values, use /api/v1/levels/settings/{setting}.", nil)
+		writeProblem(w, http.StatusBadRequest, "Settings in force are a repository's: use ?repo={owner}/{name}. For a workspace's own values, use /api/v1/levels/settings/{setting}.", nil)
 		return
 	}
 	eff, err := s.resolveCall(c)

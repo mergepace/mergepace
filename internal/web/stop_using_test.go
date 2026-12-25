@@ -216,7 +216,7 @@ func TestStopUsingDoneWithoutApp(t *testing.T) {
 	app.Launch.Store = orgDeleteLaunchers{fl, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}}}
 	// The page offers the button, so "Done" points to it (one next action),
 	// for the server admin too.
-	if body := done(&orgDeleteView{Owner: "acme"}); !strings.Contains(body, paused+"To leave for good, press <strong>Delete this organization's data</strong> below.") ||
+	if body := done(&orgDeleteView{Owner: "acme"}); !strings.Contains(body, paused+"To leave for good, press <strong>Delete this account's data</strong> below.") ||
 		strings.Contains(body, `href="/admin"`) {
 		t.Fatalf("with the button:\n%s", body)
 	}

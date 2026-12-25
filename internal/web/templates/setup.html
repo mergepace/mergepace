@@ -14,7 +14,7 @@
 {{with .SetupPage}}
 {{with .JobLine}}{{template "notice" ($.Info .)}}{{end}}
 {{if .OrgLimits}}<section class="card" aria-labelledby="org-limits-title">
-  <h2 id="org-limits-title">Organizations near this server's limits</h2>
+  <h2 id="org-limits-title">Workspaces near this server's limits</h2>
   {{template "rows" .OrgLimitRows}}
 </section>{{end}}
 {{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/team#how-much">Team</a>.</p>{{end}}

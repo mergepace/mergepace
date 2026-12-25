@@ -104,7 +104,7 @@ func TestRulesStackOrganizationAndProject(t *testing.T) {
 		t.Errorf("rules_note = %q", rp.RulesNote)
 	}
 	org := rp.Rules[len(starterTitles())]
-	if org.From.Label != "Rules from organization acme" || org.From.ID != levelsOrg.ID {
+	if org.From.Label != "Rules from the workspace" || org.From.ID != levelsOrg.ID {
 		t.Errorf("organization's block from = %+v", org.From)
 	}
 	if rp.RulesVersion != agentrules.Version(rp.Rules, nil) {
@@ -357,25 +357,30 @@ func TestRulesMarkersFromLevels(t *testing.T) {
 
 	docs, _ := mergerule.Preset("only_docs")
 	people, _ := mergerule.Preset("people_approve")
+	bots := levels.Entry{Value: []string{"review-bot[bot]"}}
 	for _, c := range []struct {
 		name  string
 		set   func(fl *fakeLevels)
 		want  string
 		safer string // the trusted reviewers row's marker
 	}{
-		{"nothing above", func(*fakeLevels) {}, "From server", "From server"},
+		{"nothing above", func(*fakeLevels) {}, "", ""},
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs})
-			fl.set(&fl.org, levelsOrg, levels.Reviewers, levels.Entry{Value: []string{"review-bot[bot]"}})
-		}, `<a href="/w/acme/rules">From organization acme</a>`, `<a class="ui-pill" href="/w/acme/rules">From organization acme</a>`},
+			fl.set(&fl.org, levelsOrg, levels.Reviewers, bots)
+		}, "", ""},
 		{"set by the workspace", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs})
 			fl.setWorkspace(levels.Merge, levels.Entry{Value: people})
-		}, `<a href="/w/acme/rules">From organization acme</a>`, "From server"},
+		}, "", ""},
 		{"own, under only stricter", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs, Lock: levels.Stricter})
 			fl.set(&fl.repo, levelsRepo, levels.Merge, levels.Entry{Value: people})
-		}, "Set here · only stricter", "From server"},
+		}, "Changed here · only stricter", ""},
+		{"own", func(fl *fakeLevels) {
+			fl.set(&fl.repo, levelsRepo, levels.Reviewers, bots)
+			fl.set(&fl.repo, levelsRepo, levels.Merge, levels.Entry{Value: people})
+		}, "Changed here", `<span class="ui-pill">Changed here</span>`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -388,11 +393,16 @@ func TestRulesMarkersFromLevels(t *testing.T) {
 				t.Fatalf("no What's on now:\n%s", page)
 			}
 			lines := page[i:j]
-			if n, rows := strings.Count(lines, `class="ui-row-line">`+c.want), strings.Count(lines, `class="ui-row"`); n == 0 || n != rows {
+			if c.want == "" {
+				// Simply the workspace's value: nothing says so (#234).
+				if strings.Contains(lines, "Changed here") || strings.Contains(lines, "From ") || strings.Contains(page, `id="rules-differs"`) {
+					t.Fatalf("lines say where they come from:\n%s", lines)
+				}
+			} else if n, rows := strings.Count(lines, `class="ui-row-line">`+c.want), strings.Count(lines, `class="ui-row"`); n == 0 || n != rows {
 				t.Fatalf("%d of %d lines say %q:\n%s", n, rows, c.want, lines)
 			}
 			k := strings.Index(page, `Trusted reviewer accounts</span>`)
-			if k < 0 || !strings.Contains(page[k:k+300], c.safer) {
+			if k < 0 || !strings.Contains(page[k:k+300], c.safer) || c.safer == "" && strings.Contains(page[k:k+300], "ui-pill") {
 				t.Fatalf("trusted reviewers row lacks %q:\n%s", c.safer, page[max(k, 0):])
 			}
 			if !strings.Contains(page, `href="/r/acme/app/rules/merge">Change who may merge</a>`) {
@@ -415,10 +425,10 @@ func TestRulesLockedAbove(t *testing.T) {
 		name, text string
 		lock       func(app *Server, fl *fakeLevels)
 	}{
-		{"organization", "Locked by organization acme. An admin of acme can unlock it.", func(_ *Server, fl *fakeLevels) {
+		{"organization", "Set by the workspace. Only workspace admins can change this.", func(_ *Server, fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: people, Lock: levels.Locked})
 		}},
-		{"server", "Locked by this server&#39;s settings. Whoever runs the server can change it.", func(app *Server, _ *fakeLevels) {
+		{"server", "Fixed on this server. Whoever runs Mergepace can change it.", func(app *Server, _ *fakeLevels) {
 			app.Config.Lock = config.Lock{Merge: config.MergeLock{Mode: config.LockLocked}}
 			app.Settings.Base.Merge = people
 		}},
@@ -431,10 +441,10 @@ func TestRulesLockedAbove(t *testing.T) {
 			app.LevelsChanged()
 			page := getPage(t, srv.URL)
 			if !strings.Contains(page, c.text) || strings.Contains(page, `href="/r/acme/app/rules/merge">Change who may merge</a>`) ||
-				strings.Contains(page, `id="advanced-rules"`) || !strings.Contains(page, "🔒 Locked by") {
+				strings.Contains(page, `id="advanced-rules"`) || (!strings.Contains(page, ">Set by the workspace</a>") && !strings.Contains(page, "· Fixed on this server<")) {
 				t.Fatalf("locked Rules:\n%s", page)
 			}
-			if c.name == "organization" && (!strings.Contains(page, "rules are kept but don&#39;t apply while organization acme locks them") ||
+			if c.name == "organization" && (!strings.Contains(page, "rules are kept but don&#39;t apply while the workspace locks them") ||
 				!strings.Contains(page, `<span class="ui-pill">1 person approves</span>`) || !strings.Contains(page, "Waits for you to approve")) {
 				t.Fatalf("Rules doesn't show the locked rules, or the kept note:\n%s", page)
 			}
@@ -469,16 +479,16 @@ func TestChangeMergeOnlyStricterRefused(t *testing.T) {
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: docs, Lock: levels.Stricter})
 	app.LevelsChanged()
 	page := getPage(t, srv.URL)
-	if !strings.Contains(page, `<a href="/w/acme/rules">From organization acme · only stricter</a>`) {
+	if !strings.Contains(page, `May only be made stricter`) {
 		t.Fatalf("no only-stricter marker:\n%s", page)
 	}
 	v := rulesVersionOn(t, page)
 	before := len(fl.savesMade())
 	resp, b := pickChange(t, noFollow(), srv.URL, "tests_pass", v)
 	for _, want := range []string{
-		htmlText("These rules can't be saved: organization acme lets its projects and repositories only make the merge rules stricter."),
+		htmlText("These rules can't be saved: workspace acme lets its repositories only make the merge rules stricter."),
 		"Looser: question 1",
-		htmlText(`or ask an admin of organization acme to change the organization's rules.`),
+		htmlText(`or ask an admin of the workspace to change its rules.`),
 		`value="answer:tests_pass" aria-invalid="true" aria-describedby="answers-refused" autofocus data-focus`,
 		`<div id="answers-refused">`,
 	} {
@@ -524,13 +534,13 @@ func TestCustomizeUnderOnlyStricter(t *testing.T) {
 		t.Fatalf("save: %d\n%s", resp.StatusCode, b)
 	}
 	_, saved := get(t, c, srv.URL+"/r/acme/app/rules/customize?saved=1")
-	if !strings.Contains(saved, "Saved. Where these rules are looser, organization acme&#39;s rules decide.") || !strings.Contains(saved, "(may be looser).") {
+	if !strings.Contains(saved, "Saved. Where these rules are looser, workspace acme&#39;s rules decide.") || !strings.Contains(saved, "(may be looser).") {
 		t.Fatalf("saved page lacks the floor's notes:\n%s", saved)
 	}
 	app.LevelsChanged()
 	code, out := canMerge(t, srv.URL, 42) // changes web/app.ts, tests pass
-	if code != http.StatusOK || out["allowed"] != false || outcomeKind(out) != mergerule.People || !strings.Contains(str(out["why"]), "organization acme") {
-		t.Fatalf("decision after the save: %d %v, want 1 person from organization acme", code, out)
+	if code != http.StatusOK || out["allowed"] != false || outcomeKind(out) != mergerule.People || !strings.Contains(str(out["why"]), "workspace acme") {
+		t.Fatalf("decision after the save: %d %v, want 1 person from the workspace", code, out)
 	}
 }
 
@@ -603,7 +613,7 @@ func TestNoTestsUnderOnlyStricterRefused(t *testing.T) {
 	fl.set(&fl.repo, levelsRepo, levels.Merge, levels.Entry{Value: answersRules(mergerule.MergeEverything)})
 	app.LevelsChanged()
 	resp, body := noTestsSend(t, noFollow(), srv.URL, noTestsAdd, nil, "docs/**")
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "These rules can&#39;t be saved: organization acme lets") || !strings.Contains(body, "only make the merge rules stricter.") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "These rules can&#39;t be saved: workspace acme lets") || !strings.Contains(body, "only make the merge rules stricter.") {
 		t.Fatalf("add: %d, want the refusal:\n%s", resp.StatusCode, body)
 	}
 	if p, _ := fl.repo.Level.Settings[levels.Merge].Value.(mergerule.Policy); len(p.NeedsNoTests) != 0 {
@@ -633,7 +643,7 @@ func TestRulesFromAboveHeldWhileRepositoryMoved(t *testing.T) {
 	ctx := connectorCtx("octo", 1)
 	all := starterThen("organization: Org rule", "project: Project rule", "repository: Repo rule")
 	held := starterThen("repository: Repo rule")
-	moved := "Rules from organization acme aren't sent: this repository moved. They come back once Mergepace has seen the move."
+	moved := "Rules from the workspace of acme aren't sent: this repository moved. They come back once Mergepace has seen the move."
 
 	// Still acme's (ID 5, as saved): every block, as before.
 	app.keepRepoFacts("acme/app", true, 5)

@@ -355,17 +355,17 @@ func TestRecoveryAgentOnlyTheOrganizationsOwnConnection(t *testing.T) {
 		"shared by its organization's repositories": {conn: "l-8", started: true, change: func(s *Server, ls *fakeLaunchers, host string) {
 			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{sharedAgent(host, "acme", "42")}}
 		}},
-		"shared by another organization's repositories": {conn: "l-8", why: "isn't this organization's", change: func(s *Server, ls *fakeLaunchers, host string) {
+		"shared by another organization's repositories": {conn: "l-8", why: "isn't this workspace's", change: func(s *Server, ls *fakeLaunchers, host string) {
 			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{sharedAgent(host, "fabrikam", "77")}}
 		}},
 		"the repository's own": {conn: "l-1", started: true},
 		"set at its organization": {conn: "l-9", started: true, change: func(s *Server, ls *fakeLaunchers, host string) {
 			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{orgAgent(host, "42")}}
 		}},
-		"set at another organization": {conn: "l-9", why: "isn't this organization's", change: func(s *Server, ls *fakeLaunchers, host string) {
+		"set at another organization": {conn: "l-9", why: "isn't this workspace's", change: func(s *Server, ls *fakeLaunchers, host string) {
 			s.Launch.Store = atLevelLaunchers{ls, []launcher.Launcher{orgAgent(host, "77")}}
 		}},
-		"another organization's repository of the same name": {conn: "l-1", why: "isn't this organization's", change: func(s *Server, ls *fakeLaunchers, host string) {
+		"another organization's repository of the same name": {conn: "l-1", why: "isn't this workspace's", change: func(s *Server, ls *fakeLaunchers, host string) {
 			l := ls.saved["l-1"]
 			l.RepoID = "5" // organization 77's acme/app, since replaced
 			ls.saved["l-1"] = l
@@ -500,7 +500,7 @@ func TestRecoveryAgentFollowDropsAnotherOrganizationsConnection(t *testing.T) {
 	now = now.Add(time.Minute)
 	runAgentCheck(t, s, cfg, approvedNotMerged(4, now), now)
 	c, _, _ := db.LastRecoveryCheck(context.Background(), "acme/app")
-	if c.Open() || c.Action != string(recovery.AskPerson) || !strings.Contains(c.Result, "isn't this organization's") {
+	if c.Open() || c.Action != string(recovery.AskPerson) || !strings.Contains(c.Result, "isn't this workspace's") {
 		t.Fatalf("check: %+v", c)
 	}
 }

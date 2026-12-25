@@ -91,7 +91,7 @@ func TestUsageRowsLowerSavesWithUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := u.page()
-	for _, want := range []string{"Fewest agents at once", "Most agents at once", "Reviewers at once", "Agent starts a day", "Set here", "default 8"} {
+	for _, want := range []string{"Fewest agents at once", "Most agents at once", "Reviewers at once", "Agent starts a day", "Changed here", "default 8"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the rows don't say %q:\n%s", want, b)
 		}
@@ -281,13 +281,13 @@ func TestUsageFewestAboveProjectMostRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, body := u.post(url.Values{"fewest": {"6"}, "v": {u.version()}, "back": {"agents"}})
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "Most (4 from organization acme") {
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "Most (4 from the workspace") {
 		t.Fatalf("fewest above the workspace's Most: %d\n%s", code, body)
 	}
 }
 
-// Each row says where its value comes from: a value the workspace set on
-// the repository shows as "From organization X".
+// A value that is simply the workspace's says nothing about where it comes
+// from (#234).
 func TestUsageRowsShowTheLevel(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
@@ -296,8 +296,8 @@ func TestUsageRowsShowTheLevel(t *testing.T) {
 	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 	u.app.LevelsChanged()
 	b := u.page()
-	if !strings.Contains(b, "From organization acme") || strings.Contains(b, "From server") {
-		t.Errorf("a row says where its value comes from only when that isn't the server:\n%s", b)
+	if strings.Contains(b, "From organization") || strings.Contains(b, "From server") || strings.Contains(b, "Changed here") || strings.Contains(b, `id="team-differs"`) || !strings.Contains(b, `name="most" value="4"`) || !strings.Contains(b, "default 4<") {
+		t.Errorf("a row says where the workspace's value comes from:\n%s", b)
 	}
 }
 
@@ -408,7 +408,7 @@ func TestUsageRowLockedFromAbove(t *testing.T) {
 		fl.set(&fl.org, levelsOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}, Lock: levels.Locked})
 	})
 	b := u.page()
-	for _, want := range []string{"Locked by organization acme", `href="/w/acme/team"`, "An admin of acme can unlock it."} {
+	for _, want := range []string{"Set by the workspace", `href="/w/acme/team"`, "Only workspace admins can change this."} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the page lacks %q", want)
 		}
@@ -426,7 +426,7 @@ func TestUsageRowLockedFromAbove(t *testing.T) {
 		v.Set("v", u.version())
 		v.Set("back", "agents")
 		code, _, body := u.post(v)
-		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "is locked. Locked by organization acme. An admin of acme can unlock it.") {
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "is locked. Set by the workspace. Only workspace admins can change this.") {
 			t.Errorf("%s: %d\n%s", name, code, body)
 		}
 		if st := u.app.Settings.For("acme/app"); st.MaxAgents != before.MaxAgents || st.MinAgents != before.MinAgents || st.DailyStarts != before.DailyStarts {
@@ -449,7 +449,7 @@ func TestUsageRowKeptBelowLockAndForget(t *testing.T) {
 		st.MinAgents, st.MaxAgents = 1, 3
 	})
 	b := u.page()
-	for _, want := range []string{"This repository&#39;s own value (1 to 3 agents) is kept but doesn&#39;t apply while organization acme locks this. It applies again if they unlock.",
+	for _, want := range []string{"This repository&#39;s own value (1 to 3 agents) is kept but doesn&#39;t apply while the workspace locks this. It applies again if they unlock.",
 		"Use the locked value and forget mine"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("the page lacks %q\n%s", want, b)
@@ -482,7 +482,7 @@ func TestUsageRowUseTheLevelValue(t *testing.T) {
 	}
 	// Stricter: the workspace's 4 is below the own 6.
 	u, fl := usageLevelSite(t, "admin", own(6))
-	if b := u.page(); !strings.Contains(b, "Use the organization acme value") || !strings.Contains(b, ">Set here</span>") {
+	if b := u.page(); !strings.Contains(b, "Use the workspace value") || !strings.Contains(b, ">Changed here</span>") {
 		t.Fatalf("set here, no button:\n%s", b)
 	}
 	if code, _, body := u.post(url.Values{"forget": {"most"}, "v": {u.version()}, "back": {"agents"}}); code != http.StatusSeeOther {
@@ -491,7 +491,7 @@ func TestUsageRowUseTheLevelValue(t *testing.T) {
 	if n := ownMost(fl); n != 0 {
 		t.Errorf("own value kept: %d", n)
 	}
-	if b := u.page(); !strings.Contains(b, "From organization acme") || strings.Contains(b, "Use the organization acme value") {
+	if b := u.page(); strings.Contains(b, "Changed here") || strings.Contains(b, "Use the workspace value") {
 		t.Errorf("after: %s", b)
 	}
 	// Looser: asked first, then saved.
@@ -508,7 +508,7 @@ func TestUsageRowUseTheLevelValue(t *testing.T) {
 	}
 	// Someone who can't change it sees the marker and no button.
 	r, _ := usageLevelSite(t, "write", own(6))
-	if b := r.page(); !strings.Contains(b, ">Set here</span>") || strings.Contains(b, "Use the organization acme value") || strings.Contains(b, `name="forget"`) {
+	if b := r.page(); !strings.Contains(b, ">Changed here</span>") || strings.Contains(b, "Use the workspace value") || strings.Contains(b, `name="forget"`) {
 		t.Errorf("read-only:\n%s", b)
 	}
 }

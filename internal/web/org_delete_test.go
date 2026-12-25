@@ -17,7 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// "Delete this organization's data" shows only to the owner of a personal
+// "Delete this account's data" shows only to the owner of a personal
 // account: for an organization (octo is an admin of acme/app, not acme)
 // it is hidden, and pressing it anyway deletes nothing.
 func TestDeleteOrgDataHiddenForOrganizations(t *testing.T) {
@@ -38,7 +38,7 @@ func TestDeleteOrgDataHiddenForOrganizations(t *testing.T) {
 	}
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(b), "Only the account&#39;s owner, or an admin of the organization") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(string(b), "Only the account&#39;s owner, or an admin of the workspace") {
 		t.Errorf("pressed by a repository admin: %d\n%s", resp.StatusCode, b)
 	}
 	od.mu.Lock()
@@ -220,7 +220,7 @@ func TestDeleteOrgDataUnrecordedWithoutAppServerAdmin(t *testing.T) {
 }
 
 // #2184: an admin of an organization (octo, admin of acme/app, whom GitHub
-// names an admin of acme) sees "Delete this organization's data" and
+// names an admin of acme) sees "Delete this account's data" and
 // pressing it asks for acme's data by acme's own account ID. A member, a
 // repository admin who isn't the organization's admin, someone who isn't a
 // repository admin, or an answer that fails is refused as before.
@@ -292,7 +292,7 @@ func TestDeleteOrgDataOrgAdmin(t *testing.T) {
 				}
 				rec := httptest.NewRecorder()
 				app.renderStop(rec, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, "")
-				if p := rec.Body.String(); !strings.Contains(p, "administers organization acme yet. An owner of acme gives the Mergepace app") || !strings.Contains(p, `/organizations/acme/settings/installations" rel="noopener noreferrer">How ↗</a>`) || strings.Contains(p, `delete" value="org"`) {
+				if p := rec.Body.String(); !strings.Contains(p, "administers acme yet. An owner of acme gives the Mergepace app") || !strings.Contains(p, `/organizations/acme/settings/installations" rel="noopener noreferrer">How ↗</a>`) || strings.Contains(p, `delete" value="org"`) {
 					t.Fatalf("page:\n%s", p)
 				}
 			case tc.allowed != (v != nil) || v != nil && (v.Owner != "acme" || v.Refused != ""):
@@ -317,7 +317,7 @@ func TestDeleteOrgDataOrgAdmin(t *testing.T) {
 	}
 }
 
-// #3105: an htmx press of "Delete this organization's data" swaps the
+// #3105: an htmx press of "Delete this account's data" swaps the
 // block as the form does and brings the card into view, as the redirect
 // to #org-delete-title does without script; a refusal in the card too.
 func TestDeleteOrgDataHXShowsItsCard(t *testing.T) {

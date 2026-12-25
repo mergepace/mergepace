@@ -268,7 +268,7 @@ func TestAgentRulesRefusesBadReferences(t *testing.T) {
 	}{
 		{"not an address", url.Values{"new_ref_source": {"web"}, "new_ref_address": {"not a web address"}, "new_ref_title": {"Doc"}}, "Reference 1"},
 		{"no title", url.Values{"new_ref_source": {"web"}, "new_ref_address": {"https://docs.example.com/a"}}, "no title"},
-		{"another organization", url.Values{"new_ref_source": {"git"}, "new_ref_address": {"other/handbook:docs/a.md"}, "new_ref_title": {"Doc"}}, "other belongs to another organization. Copy the document into acme."},
+		{"another organization", url.Values{"new_ref_source": {"git"}, "new_ref_address": {"other/handbook:docs/a.md"}, "new_ref_title": {"Doc"}}, "other belongs to another account. Copy the document into acme."},
 	}
 	for _, tc := range cases {
 		form := tc.form
@@ -829,7 +829,7 @@ func TestAgentRulesRepoShowsLevelsAbove(t *testing.T) {
 	}
 	v := view(true)
 	got := strings.Join(titles(v.Above), "|")
-	if !strings.Contains(got, "Org rule (from organization acme)|Project rule (from project Mobile app)") || !strings.HasPrefix(got, "Stay inside the task's Paths (from this server)") {
+	if !strings.Contains(got, "Org rule (from the workspace)|Project rule (from project Mobile app)") || !strings.HasPrefix(got, "Stay inside the task's Paths (from this server)") {
 		t.Errorf("admin's rules from above: %s", got)
 	}
 	if !strings.Contains(v.LockNote, "acme locked rules") || len(v.Rules) != 1 || v.Rules[0].BeforeLock != "Added before acme locked rules" || v.Starter != "" {
@@ -839,7 +839,7 @@ func TestAgentRulesRepoShowsLevelsAbove(t *testing.T) {
 	v = view(false)
 	got = strings.Join(titles(v.Above), "|")
 	if strings.Contains(got, "Org rule") || strings.Contains(got, "Project rule") ||
-		!strings.Contains(got, "From organization acme (not shown)|From project Mobile app (not shown)") {
+		!strings.Contains(got, "From the workspace (not shown)|From project Mobile app (not shown)") {
 		t.Errorf("reader on a public repository: %s", got)
 	}
 	app.keepRepoFacts("acme/app", true, 5)

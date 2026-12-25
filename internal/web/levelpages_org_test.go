@@ -24,24 +24,20 @@ func TestOrgPageForAdmins(t *testing.T) {
 		t.Fatalf("GET /w/acme/rules: %d\n%s", code, page)
 	}
 	wantIn(t, "rules", page, "Workspace: acme", `href="/w/acme/projects"`, `href="/w/acme/rules" aria-current="page"`, `href="/w/acme/team"`,
-		"1 repository you can see here follows these rules.", "Nothing is set here yet",
-		"Rules for every repository here", "Nothing merges while tests fail", "Always", "🔒 Locked by this server",
-		"When tests pass", "Merge safety", "Risky files", "Agents take tasks", "From this server",
-		"Repositories may set anything, unless a row says otherwise.", "Recent changes here", "No changes yet.",
+		"1 repository you can see here follows these rules, unless it changes them.",
+		"Rules for every repository", "Nothing merges while tests fail", "Always", "Fixed on this server",
+		"What Mergepace does", "Agents take tasks", "When agents' pull requests can merge", "Which files are risky", "Merge safety", "Merge train", "When work gets stuck", "Recent changes here", "No changes yet.",
 		`href="?change=mode#row-mode"`)
-	wantNotIn(t, "rules", page, "How work is handed out", "Save the lock")
-	if n := strings.Count(page, "Repositories may set anything"); n != 1 {
-		t.Errorf("Repositories may set anything said %d times, want once, at the top", n)
-	}
-	if code, page := o.get("/w/acme/team"); code != http.StatusOK || !strings.Contains(page, "How much agents may do, for every repository here") ||
-		strings.Contains(page, "Rules for every repository here") {
+	wantNotIn(t, "rules", page, "How work is handed out", "Can repositories change this?", "Set here", "From this server", "Below this level", "Changed in")
+	if code, page := o.get("/w/acme/team"); code != http.StatusOK || !strings.Contains(page, "Team for every repository") ||
+		strings.Contains(page, "Rules for every repository") {
 		t.Errorf("how-much: %d, want the How much card alone:\n%s", code, page)
 	}
 	// Change opens the value's choices and the lock question; "only
 	// stricter" only where a stricter direction exists.
 	_, page = o.get("/w/acme/rules?change=mode")
 	wantIn(t, "change mode", page, "Watch only", "Agents take tasks, people merge", "Agents take tasks and merge",
-		"Below this level: can repositories in acme change this?", `value="stricter"`, "Save the lock")
+		"Can repositories change this?", `<span class="hint">Yes</span>`, `value="stricter"`)
 	o.fl.put(apiOrg, levels.Label, levels.Entry{Value: "agents"})
 	_, page = o.get("/w/acme/rules?change=risky_files")
 	wantIn(t, "change risky files", page, "Which files are risky, one on each line", `value="stricter"`, "Mergepace's built-in list (")
@@ -62,7 +58,7 @@ func TestOrgPageChangeValues(t *testing.T) {
 		t.Fatalf("stricter mode: %d\n%s", code, page)
 	}
 	wantIn(t, "stricter", page, "Saved: Agents take tasks: Agents take tasks and merge → Watch only", ">Undo<",
-		"Agents take tasks: not set → Watch only", "octo ·", "Set here")
+		"Agents take tasks: not set → Watch only", "octo ·")
 	saves := o.fl.savesMade()
 	if len(saves) != 1 || saves[0].level != apiOrg || saves[0].who.Login != "octo" || saves[0].changes[0].Value != settings.ModeWatch {
 		t.Fatalf("saves: %+v", saves)
@@ -132,7 +128,8 @@ func TestOrgPageLockQuestion(t *testing.T) {
 	if code != http.StatusOK || len(saves) != 1 || saves[0].changes[0].Op != store.SetLock || saves[0].changes[0].Lock != levels.Locked {
 		t.Fatalf("lock confirmed: %d, %+v\n%s", code, saves, page)
 	}
-	wantIn(t, "locked", page, "Agents take tasks: Locked.", "Below this level: Locked", "Set here")
+	wantIn(t, "locked", page, "Agents take tasks: Locked.", "Set by the workspace", "1 rule is set by the workspace or may only be made stricter.")
+	wantIn(t, "locked row", rowOf(t, page, "row-mode"), "Set by the workspace")
 
 	// A value set below shows in the unlock's confirmation.
 	o.fl.put(apiRepo, levels.Mode, levels.Entry{Value: settings.ModeFull})
@@ -165,9 +162,9 @@ func TestOrgPageReadOnly(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET: %d", code)
 	}
-	wantIn(t, "member", page, "Only the admins of acme on GitHub can change them.", "Repositories may set anything, unless a row says otherwise.")
-	wantNotIn(t, "member", page, "?change=", "Save the lock")
-	if _, page := o.get("/w/acme/rules?change=mode"); strings.Contains(page, "Save the lock") {
+	wantIn(t, "member", page, "Only the admins of acme on GitHub can change them.")
+	wantNotIn(t, "member", page, "?change=", "Can repositories change this?")
+	if _, page := o.get("/w/acme/rules?change=mode"); strings.Contains(page, "Can repositories change this?") {
 		t.Errorf("a member got the lock question")
 	}
 	if code, page := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
@@ -195,7 +192,7 @@ func TestOrgPageStates(t *testing.T) {
 		o := newLevelPageSite(t)
 		o.role(`{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
 		_, page := o.get("/w/acme/rules")
-		wantIn(t, "no members", page, `Mergepace can't tell who administers organization acme yet.`, `"Members: read"`)
+		wantIn(t, "no members", page, `Mergepace can't tell who administers acme yet.`, `"Members: read"`)
 		wantNotIn(t, "no members", page, "?change=")
 	})
 	t.Run("no database", func(t *testing.T) {
@@ -208,14 +205,14 @@ func TestOrgPageStates(t *testing.T) {
 			t.Fatalf("%d", code)
 		}
 		wantIn(t, "no database", page, levelsNoDBText)
-		wantNotIn(t, "no database", page, "Rules for every repository here")
+		wantNotIn(t, "no database", page, "Rules for every repository")
 	})
 	t.Run("no sign-in", func(t *testing.T) {
 		t.Parallel()
 		o := newLevelPageSite(t)
 		o.app.Auth = nil
 		_, page := o.get("/w/acme/rules")
-		wantIn(t, "no sign-in", page, levelsNeedSignInText, "Rules for every repository here")
+		wantIn(t, "no sign-in", page, levelsNeedSignInText, "Rules for every repository")
 		wantNotIn(t, "no sign-in", page, "?change=")
 		if code, _ := o.post("/w/acme/rules", form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0")); code != http.StatusForbidden || len(o.fl.savesMade()) != 0 {
 			t.Errorf("post without sign-in: %d", code)
@@ -243,8 +240,8 @@ func TestOrgPageStates(t *testing.T) {
 	})
 }
 
-// Markers from each level: set here, from this server, locked by this
-// server (as text, with no Change).
+// A row speaks only where it matters (#234): a rule repositories may only make
+// stricter, and one fixed on this server (as text, with no Change).
 func TestOrgPageMarkers(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
@@ -261,19 +258,18 @@ func TestOrgPageMarkers(t *testing.T) {
 		j := strings.Index(page[i:], "</li>")
 		return page[i : i+j]
 	}
-	wantIn(t, "set here", row("row-merge-stop_after_break"), "Set here", "Below this level: Only stricter", "?change=")
-	wantIn(t, "from server", row("row-reviewers"), "From this server")
-	wantNotIn(t, "from server", row("row-reviewers"), "Repositories may set anything")
+	wantIn(t, "set here", row("row-merge-stop_after_break"), "Only stricter in repositories", "?change=")
+	wantNotIn(t, "nothing to say", row("row-reviewers"), "ui-pill", "server", "stricter", "Set by")
 	locked := row("row-mode")
-	wantIn(t, "locked by server", locked, "🔒 Locked by this server", "Whoever runs the server can change it.", "(by this server)")
-	wantNotIn(t, "locked by server", locked, "?change=")
+	wantIn(t, "locked by server", locked, "Fixed on this server", "Whoever runs Mergepace can change it.")
+	wantNotIn(t, "locked by server", locked, "?change=", "Set by the workspace")
 	// A post that tries anyway is refused, whatever the page showed.
 	for _, f := range []url.Values{
 		form("setting", "mode", "act", "set", "value", settings.ModeWatch, "v", "0"),
 		form("setting", "mode", "act", "lock", "lock", "stricter", "v", "0"),
 	} {
 		if code, page := o.post("/w/acme/rules", f); code != http.StatusConflict || len(o.fl.savesMade()) != 0 ||
-			!strings.Contains(page, "locked by this server's settings") {
+			!strings.Contains(page, "locked by this server") {
 			t.Errorf("%s under the server's lock: %d, %d saves\n%s", f.Get("act"), code, len(o.fl.savesMade()), page)
 		}
 	}
@@ -292,8 +288,8 @@ func TestLevelPageTryIt(t *testing.T) {
 	wantNotIn(t, "question", page, "these rules apply:")
 
 	_, page = o.get("/w/acme/rules?try=ACME/app")
-	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Locked by workspace acme",
-		"Set by the repository itself", "rev-bot", `href="/r/acme/app/rules#try-it"`)
+	wantIn(t, "org try", page, "For acme/app, these rules apply:", "Set by the workspace",
+		"Changed here", "rev-bot", `href="/r/acme/app/rules#try-it"`)
 
 	for _, target := range []string{"/w/acme/rules?try=other/app"} {
 		_, page := o.get(target)
@@ -309,7 +305,7 @@ func TestOrgPageFreshBaseRow(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
 	_, page := o.get("/w/acme/rules")
-	wantIn(t, "row", rowOf(t, page, "row-merge-fresh_base"), "Wait for a fresh base before merging", "<strong>On</strong>", "From this server")
+	wantIn(t, "row", rowOf(t, page, "row-merge-fresh_base"), "Wait for a fresh base before merging", "<strong>On</strong>")
 	_, page = o.get("/w/acme/rules?change=merge.fresh_base")
 	wantIn(t, "choices", rowOf(t, page, "row-merge-fresh_base"), "On", "Off")
 	code, page := o.post("/w/acme/rules", form("setting", "merge.fresh_base", "act", "set", "value", "off", "v", "0"))
@@ -338,7 +334,7 @@ func TestOrgPageOffSwitchRows(t *testing.T) {
 		o := newLevelPageSite(t)
 		row := "row-" + strings.ReplaceAll(setting, ".", "-")
 		_, page := o.get("/w/acme/rules")
-		wantIn(t, setting+" row", rowOf(t, page, row), title, "<strong>Off</strong>", "From this server")
+		wantIn(t, setting+" row", rowOf(t, page, row), title, "<strong>Off</strong>")
 		code, page := o.post("/w/acme/rules", form("setting", setting, "act", "set", "value", "on", "v", "0"))
 		if code != http.StatusOK || len(o.fl.savesMade()) != 0 {
 			t.Fatalf("%s on: %d, %d saves; want a question and no save\n%s", setting, code, len(o.fl.savesMade()), page)
@@ -352,5 +348,67 @@ func TestOrgPageOffSwitchRows(t *testing.T) {
 		if code, _ := o.post("/w/acme/rules", form("setting", setting, "act", "set", "value", "maybe", "v", "1")); code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 1 {
 			t.Errorf("%s unknown choice: %d, %d saves", setting, code, len(o.fl.savesMade()))
 		}
+	}
+}
+
+// A rule or limit repositories changed says in how many, and lists them with
+// a link to the control in each: only the ones the viewer can see (#234).
+func TestOrgPageChangedIn(t *testing.T) {
+	t.Parallel()
+	o := newLevelPageSite(t)
+	o.fl.put(apiRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
+	o.fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
+	o.fl.put(apiRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
+	_, page := o.get("/w/acme/rules")
+	wantIn(t, "rule", rowOf(t, page, "row-merge-stop_after_break"), "<summary>Changed in 1 repository</summary>", `<a href="/r/acme/app/rules?open=approvers#row-merge-brake">acme/app</a>`)
+	wantNotIn(t, "another rule", rowOf(t, page, "row-mode"), "Changed in")
+	_, page = o.get("/w/acme/team")
+	wantIn(t, "limit", rowOf(t, page, "row-review_rounds"), "Changed in 1 repository", `href="/r/acme/app/team?limit=review_rounds#more-limits"`)
+	// Budgets add up: a repository's own changes nothing here.
+	wantNotIn(t, "budget", rowOf(t, page, "row-usage_budgets"), "Changed in")
+
+	// A repository the viewer can't see is neither named nor counted.
+	c := &levelCall{db: o.fl, ref: apiOrg}
+	if got := o.app.changedIn(context.Background(), c, []string{"acme/other"}); len(got[levels.ReviewRounds]) != 0 {
+		t.Errorf("a repository out of sight: %+v", got)
+	}
+	if got := o.app.changedIn(context.Background(), c, []string{"ACME/app"}); len(got[levels.ReviewRounds]) != 1 || got[levels.ReviewRounds][0].Name != "ACME/app" {
+		t.Errorf("one in sight: %+v", got)
+	}
+}
+
+// The top of a repository's Rules and Team says how many workspace defaults
+// it changes, each a link to its control, and nothing when it changes none
+// or the workspace holds the value (#234).
+func TestRepoDiffers(t *testing.T) {
+	t.Parallel()
+	line := func(page, id string) string {
+		_, rest, _ := strings.Cut(page, `<p id="`+id+`">`)
+		line, _, _ := strings.Cut(rest, "</p>")
+		return line
+	}
+	u, fl := limitsLevelsSite(t)
+	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
+	if got := line(u.page(), "team-differs"); got != "" {
+		t.Errorf("Team with nothing changed: %q", got)
+	}
+	fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
+	fl.put(apiRepo, levels.ClaimMinutes, levels.Entry{Value: 60})
+	u.app.LevelsChanged()
+	if got := line(u.page(), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a> · <a href="/r/acme/app/team?limit=review_rounds#more-limits">Review rounds</a>` {
+		t.Errorf("Team: %q", got)
+	}
+	// Held by the workspace: its own value doesn't apply, so it changes nothing.
+	fl.put(apiOrg, levels.ReviewRounds, levels.Entry{Value: 3, Lock: levels.Locked})
+	u.app.LevelsChanged()
+	if got := line(u.page(), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a>` {
+		t.Errorf("Team, one held: %q", got)
+	}
+
+	srv, app, _, rl, _ := levelsSite(t)
+	rl.set(&rl.repo, levelsRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
+	app.LevelsChanged()
+	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/rules?open=approvers#row-merge-brake">When a merge breaks main</a>` {
+		t.Errorf("Rules: %q", got)
 	}
 }

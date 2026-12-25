@@ -65,10 +65,10 @@ func TestUsageFewestAboveMostInForceRefused(t *testing.T) {
 		{"server", func(*fakeLevels) {}, "Most (8 from this server)"},
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
-		}, "Most (4 from organization "},
+		}, "Most (4 from the workspace"},
 		{"set by the workspace", func(fl *fakeLevels) {
 			fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
-		}, "Most (4 from organization "},
+		}, "Most (4 from the workspace"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

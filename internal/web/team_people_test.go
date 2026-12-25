@@ -49,7 +49,7 @@ func TestTeamPeopleSection(t *testing.T) {
 		t.Fatalf("org grant: %d %s", c, b)
 	}
 	_, body = teamWithPeople(ps, "owner")
-	mustHave(t, "grants", body, "ana", "granted by owner, at organization acme", "Admin", "Change who has a role at organization acme")
+	mustHave(t, "grants", body, "ana", "granted by owner, in the workspace", "Admin", "Change who has a role in the workspace")
 	mustNot(t, "grants", body, "Nobody has been given a role in Mergepace here yet.", `name="act" value="remove"`, "Give the role",
 		"Change who has a role at project Mobile app")
 }

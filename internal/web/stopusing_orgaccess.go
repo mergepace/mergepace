@@ -132,7 +132,7 @@ func (noMembersReadError) Is(target error) bool { return target == errNoMembersR
 // followed by the link to MembersURL: the projects design's words for the
 // same missing permission (docs/design/projects, "New app permission").
 func noMembersReadText(owner string) string {
-	return "Mergepace can't tell who administers organization " + owner + " yet. An owner of " + owner + ` gives the Mergepace app "Members: read" on ` + hostName + "."
+	return "Mergepace can't tell who administers " + owner + " yet. An owner of " + owner + ` gives the Mergepace app "Members: read" on ` + hostName + "."
 }
 
 // errOwnerUnrecorded is mayDeleteOrg's error when the code host says the

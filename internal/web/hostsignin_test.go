@@ -246,7 +246,7 @@ func TestConnectAGroup(t *testing.T) {
 		t.Fatalf("the list:\n%s", body)
 	}
 	body := open(page+"?group=5", page+"/part?group=5")
-	for _, want := range []string{`name="repo" value="70" checked> groupsite/&lt;web&gt;`, "act on Forge as you (ana)", "makes an organization on Mergepace for groupsite", "Continue on Forge"} {
+	for _, want := range []string{`name="repo" value="70" checked> groupsite/&lt;web&gt;`, "act on Forge as you (ana)", "makes a workspace on Mergepace for groupsite", "Continue on Forge"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the group's page lacks %q:\n%s", want, body)
 		}

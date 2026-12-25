@@ -1,6 +1,7 @@
 {{define "usage"}}{{with .Usage}}
 {{/* How many at once, When do they work and How much may agents use (mockup Team.dc.html), three section cards in one block: each press posts with htmx and swaps the block (and "Who works here", which the same numbers change) in place, #3106; without script the forms post as before. */}}
 <div id="how-much" class="team-usage-block" hx-target="this" hx-swap="outerHTML" hx-select="#how-much" hx-select-oob="#team">
+{{with .Differs}}<p id="team-differs">{{.Line}}</p>{{end}}
 <section class="mp-section" id="how-many" aria-labelledby="usage-title">
   <span id="usage"></span>
   <h2 id="usage-title">How many agents at once?</h2>
@@ -107,7 +108,7 @@
 {{define "usagequiet"}}{{$v := .}}{{with $r := .Hours}}{{if and .Edit .Quiet}}
 <details id="quiet-hours" class="ui-fold"{{if $v.HoursOpen}} open{{end}}>
   <summary>Change hours</summary>
-  {{if and .Hours (not .Quiet.Own)}}{{with .Marker.UIPill}}<p>{{template "pill" .}}</p>{{end}}{{end}}
+  {{with .Marker.UIPill}}<p>{{template "pill" .}}</p>{{end}}
   {{with .Quiet}}{{with .Unshown}}<p class="hint">{{.}}</p>{{end}}
   <form id="quiet-hours-form" method="post" action="{{$v.PostURL}}" hx-post="{{$v.PostURL}}" hx-sync="this:drop">
     <input type="hidden" name="v" value="{{$v.Version}}">

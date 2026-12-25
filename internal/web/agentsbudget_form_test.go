@@ -199,11 +199,11 @@ func TestBudgetFormLocks(t *testing.T) {
 	e := budgetEnvOf(t, "admin", &budgetDB{})
 	e.fl.set(&e.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(9_000_000), Lock: levels.Locked})
 	body := e.page()
-	if !strings.Contains(body, "Locked by organization acme") || !strings.Contains(body, `href="/w/acme/team"`) || strings.Contains(body, `class="usage-budget-form"`) {
+	if !strings.Contains(body, "Set by the workspace") || !strings.Contains(body, `href="/w/acme/team"`) || strings.Contains(body, `class="usage-budget-form"`) {
 		t.Errorf("a locked budget:\n%s", budgetSection(t, body))
 	}
 	_, card := e.postHX(budgetForm("1M", "week", "0"))
-	if !strings.Contains(card, "locked by organization acme") || len(e.fl.savesMade()) != 0 {
+	if !strings.Contains(card, "locked by the workspace") || len(e.fl.savesMade()) != 0 {
 		t.Errorf("a post under a lock:\n%s", card)
 	}
 }
@@ -255,7 +255,7 @@ func TestBudgetFormMoreBudgets(t *testing.T) {
 	e.fl.set(&e.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(9_000_000)})
 	e.fl.set(&e.fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	body := e.page()
-	inOrder(t, body, `id="budget"`, "Usage budget: 5M tokens a week · hold new starts", "<summary>More budgets</summary>", "Organization acme has a weekly budget")
+	inOrder(t, body, `id="budget"`, "Usage budget: 5M tokens a week · hold new starts", "<summary>More budgets</summary>", "Workspace acme has a weekly budget")
 	// Saving the repository's budget keeps its other budgets as they are.
 	e.fl.set(&e.fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: append(weekly(5_000_000), settings.Budget{Amount: 100_000, Window: settings.WindowRolling, Hours: 5})})
 	e.postHX(budgetForm("4M", "week", e.version()))
@@ -367,7 +367,7 @@ func TestBudgetFormAndAPIAgree(t *testing.T) {
 	}
 	_, card := page.postHX(budgetForm("1M", "week", pv))
 	code, out = put(api, weekly(1_000_000), av)
-	if code != http.StatusConflict || !strings.Contains(card, "locked by organization acme") || !strings.Contains(fmt.Sprint(out["detail"]), "locked by organization acme") {
+	if code != http.StatusConflict || !strings.Contains(card, "locked by the workspace") || !strings.Contains(fmt.Sprint(out["detail"]), "locked by the workspace") {
 		t.Errorf("under a lock: API %d %v\n%s", code, out, card)
 	}
 }
@@ -425,12 +425,12 @@ func TestBudgetFormReachedLocked(t *testing.T) {
 	e := budgetEnvOf(t, "admin", &budgetDB{})
 	e.fl.set(&e.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Amount: 9_000_000, Window: settings.WindowFixed, Every: settings.EveryWeek, Day: "mon", At: "00:00", Reached: settings.ReachedNotify}}, Lock: levels.Locked})
 	body := budgetSection(t, e.page())
-	if !strings.Contains(body, "Locked by organization acme") || strings.Contains(body, `name="reached"`) {
+	if !strings.Contains(body, "Set by the workspace") || strings.Contains(body, `name="reached"`) {
 		t.Errorf("a locked budget still offers the choice:\n%s", body)
 	}
 	v := budgetForm("1M", "week", "0")
 	v.Set("reached", "notify")
-	if _, card := e.postHX(v); len(e.fl.savesMade()) != 0 || !strings.Contains(card, "locked by organization acme") {
+	if _, card := e.postHX(v); len(e.fl.savesMade()) != 0 || !strings.Contains(card, "locked by the workspace") {
 		t.Errorf("a post under a lock:\n%s", card)
 	}
 }

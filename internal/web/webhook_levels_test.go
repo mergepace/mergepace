@@ -88,7 +88,7 @@ func TestWebhookTransferMovesLevels(t *testing.T) {
 		t.Errorf("repository's audit = %q, want its launcher paused", got)
 	}
 	got := firstAudit(t, db, levels.Ref{Kind: levels.Org, ID: store.OrgKey(host, "100")})
-	for _, want := range []string{"repository transferred: acme/new is now other/new.", "Transferring other/new from organization acme to organization other changes:"} {
+	for _, want := range []string{"repository transferred: acme/new is now other/new.", "Transferring other/new from acme to other changes:"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("old organization's audit %q lacks %q", got, want)
 		}
@@ -283,7 +283,7 @@ func TestWebhookAppRemovalUnlinksOneAccount(t *testing.T) {
 		t.Errorf("the other code account: %+v, %v, %v; want still linked", held, linked, err)
 	}
 	list, err := svc.Unlinked(ctx, o.ID)
-	want := "GitHub organization acme was unlinked on 30 Nov 2026: the app was removed."
+	want := "GitHub organization acme was disconnected on 30 Nov 2026: the app was removed."
 	if err != nil || len(list) != 1 || list[0].Text != want || !list[0].ByCodeHost {
 		t.Errorf("Unlinked = %+v, %v; want one: %q", list, err, want)
 	}
