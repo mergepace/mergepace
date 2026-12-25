@@ -415,7 +415,7 @@ func (c *trustCheck) appApproved(ctx context.Context, is github.Issue, adders []
 
 // OwnTaskText stands in TaskText.ApprovedBy for the text of an issue
 // Mergepace opened and wrote itself, from its own facts, with no person
-// asking (an unreliable test, #616). It has spaces, so it is never a login
+// asking (an unreliable test, #616; an error of its own server, #675). It has spaces, so it is never a login
 // a git host sends, and no delivery can save it.
 const OwnTaskText = "Mergepace wrote it"
 
