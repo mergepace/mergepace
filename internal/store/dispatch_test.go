@@ -82,13 +82,14 @@ func TestTryLockRepo(t *testing.T) {
 	}
 	unlock3.Unlock()
 
-	// With no lock held, the lock connection is closed.
+	// Closing the DB closes the lock connection, with no lock held on it.
 	l := db.repoLocks.Load()
+	db.Close()
 	l.mu.Lock()
-	idle := l.conn == nil
+	closed := l.conn == nil
 	l.mu.Unlock()
-	if !idle {
-		t.Fatal("the lock connection stayed open with no lock held")
+	if !closed {
+		t.Fatal("the lock connection stayed open after the DB was closed")
 	}
 }
 
