@@ -757,3 +757,45 @@ func TestFoundFailureStillCounts(t *testing.T) {
 		t.Fatalf("a failed save wasn't counted")
 	}
 }
+
+// KeptFound gives the entries in force from memory: no read of the code
+// host or the database, and no wait for a read under way.
+func TestKeptFoundWaitsForNothing(t *testing.T) {
+	t.Parallel()
+
+	db := &memStore{}
+	now := t0
+	c := withStore(db, &now)
+	if _, ok := c.KeptFound("acme/app"); ok {
+		t.Fatal("entries kept before any read")
+	}
+	h := fileHost{&treeHost{head: "c1", paths: []string{"package.json"}}}
+	want := c.Found(context.Background(), h, "acme/app", "", time.Time{})
+	now = now.Add(time.Hour) // due again
+	e := c.get("acme/app")
+	e.sem <- struct{}{} // another read holds the turn
+	defer func() { <-e.sem }()
+	got, ok := c.KeptFound("Acme/App")
+	if !ok || !got.Saved || got.CantRead || got.CantLoad || !slices.Equal(got.Lists.Risky, want.Lists.Risky) {
+		t.Fatalf("kept %+v %v; want %+v", got, ok, want)
+	}
+	if _, _, tr := h.counts(); tr != 1 {
+		t.Errorf("%d tree reads", tr)
+	}
+}
+
+// Fail closed: while the saved entries can't be read, what this copy read
+// may lack some, so none are given as kept.
+func TestKeptFoundNeedsTheSavedOnes(t *testing.T) {
+	t.Parallel()
+
+	now := t0
+	c := &Trees{Now: func() time.Time { return now }, Saved: func() FoundStore { return nil }}
+	h := fileHost{&treeHost{head: "c1", paths: []string{"package.json"}}}
+	if got := c.Found(context.Background(), h, "acme/app", "", time.Time{}); !got.CantLoad {
+		t.Fatalf("not a copy without its database: %+v", got)
+	}
+	if got, ok := c.KeptFound("acme/app"); ok {
+		t.Fatalf("given as kept: %+v", got)
+	}
+}

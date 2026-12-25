@@ -240,12 +240,18 @@ func (s *Server) rulesPageQuick(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	n, _ := strconv.Atoi(r.URL.Query().Get("refreshed"))
-	if plainRulesLoad(r) {
+	if n == 0 && plainRulesLoad(r) {
 		// The last saved list answers at once, however old (rulessnap.go);
-		// with none saved, or access not kept yet, the build below runs.
+		// with none saved, or no role to be had, the build below runs. The
+		// page's own request for the rest waits for that build: answered
+		// with the same list, it would use up its tries (rulesRefreshMax)
+		// before the new one is there.
 		if rulesSnap.known(s, repo) {
-			if v := s.rulesSnapFor(r, repo); v.Has && s.rulesFromSavedWith(w, r, repo, n, v) {
-				return
+			if v := s.rulesSnapFor(r, repo); v.Has {
+				rulesRoleReady(s, r, repo)
+				if s.rulesFromSavedWith(w, r, repo, n, v) {
+					return
+				}
 			}
 		}
 	}
@@ -392,6 +398,23 @@ func (s *Server) rulesFromSavedWith(w http.ResponseWriter, r *http.Request, repo
 	}
 	_, _ = w.Write(fw.b.Bytes())
 	return true
+}
+
+// rulesRoleReady waits, at most rulesQuickWait, for the role on repo of the
+// person on r when none is kept: the saved list is drawn for a known role,
+// and after a pause the role's read, started with the page (roleAhead), is
+// still under way. A read that fails or takes longer is the build's to say.
+func rulesRoleReady(s *Server, r *http.Request, repo string) {
+	if s.Auth == nil || s.App == nil || s.keptAccessKnown(r, repo) {
+		return
+	}
+	u := s.Auth.Current(r)
+	if u == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(rulesQuickWait))
+	defer cancel()
+	_, _ = s.permission(ctx, u.Login, u.ID, repo, false)
 }
 
 // keptAccessKnown is whether the person's access to repo is answered from

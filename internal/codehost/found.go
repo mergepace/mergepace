@@ -3,6 +3,7 @@ package codehost
 import (
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/match"
@@ -362,6 +363,26 @@ func (c *Trees) load(ctx context.Context, e *treeRepo, cantRead bool) {
 		cur, _ = Merge(saved, true, *e.found.pending)
 	}
 	e.found.cur, e.found.have = cur, true
+}
+
+// KeptFound is repo's found entries in force as this copy last read them,
+// without asking the code host or the database and without waiting for a
+// read under way: for a page that is brought up to date behind. ok is false
+// when it keeps none, or hasn't read the saved ones yet.
+func (c *Trees) KeptFound(repo string) (now FoundNow, ok bool) {
+	c.mu.Lock()
+	el := c.byKey[strings.ToLower(repo)]
+	c.mu.Unlock()
+	if el == nil {
+		return FoundNow{}, false
+	}
+	e := el.Value.(*treeRepo)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.found.have || (c.Saved != nil && !e.found.synced) {
+		return FoundNow{}, false
+	}
+	return FoundNow{Found: e.found.cur, Saved: true}, true
 }
 
 // Found is repo's found entries in force: from the tree at the head of its

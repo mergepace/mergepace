@@ -481,3 +481,33 @@ func TestPeopleCallsAddUpAcrossCopies(t *testing.T) {
 		}
 	}
 }
+
+// LimitUse is the limit's numbers alone, from memory: the saved counts
+// aren't read.
+func TestLimitUseReadsNoDatabase(t *testing.T) {
+	t.Parallel()
+
+	reset := time.Date(2026, 11, 20, 12, 50, 0, 0, time.UTC)
+	clk := &safeClock{t: time.Date(2026, 11, 20, 12, 10, 0, 0, time.UTC)}
+	c := countClient(countServer(t, reset, func() int { return 1000 }), clk, quiet)
+	c.KeepCalls(noCallReads{t: t}, "")
+	if _, ok := c.LimitUse("acme", "app"); ok {
+		t.Fatal("a limit known before any call")
+	}
+	calls(t, c, "page", 1)
+	u, ok := c.LimitUse("acme", "app")
+	if used, known := u.Used(clk.now()); !ok || !known || used != 4000 || u.Limit != 5000 || !u.Reset.Equal(reset) {
+		t.Fatalf("got %+v %v", u, ok)
+	}
+}
+
+// noCallReads is a CallStore nobody may read the hour's calls from.
+type noCallReads struct {
+	CallStore
+	t *testing.T
+}
+
+func (n noCallReads) HourCalls(context.Context, string, time.Time, time.Time, string) (HourCalls, error) {
+	n.t.Error("the saved counts were read")
+	return HourCalls{}, nil
+}
