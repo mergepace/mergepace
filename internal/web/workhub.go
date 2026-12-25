@@ -688,7 +688,7 @@ func (k workerKind) Start(ctx context.Context, l launcher.Launcher, _ string, re
 		anyone = s.waitsElsewhere(ctx, req.Repo, string(role), tier, paused)
 	}
 	if !anyone {
-		return launcher.Outcome{Result: launcher.ResultFailed, Detail: s.noWorkerDetail(req.Repo, string(req.Role), tier, l.ID, paused)}, nil
+		return launcher.Outcome{Result: launcher.ResultFailed, Detail: h.noWorkerDetail(req.Repo, string(req.Role), tier, l.ID, paused, s.Now())}, nil
 	}
 	ok, err := ws.OfferStart(ctx, req.Repo, req.StartID, tier, s.Now())
 	if err != nil || !ok {
@@ -1106,22 +1106,27 @@ func (s *Server) workerPauses(repo string) (keys []string, ok bool) {
 	if err != nil {
 		return nil, false
 	}
+	return pausedKeys(st), true
+}
+
+// pausedKeys are the saved access keys of the agents st has paused. A pause
+// by name with no saved key holds no worker yet: a wait carries only its key.
+func pausedKeys(st settings.Settings) (keys []string) {
 	for _, p := range st.PausedAgents {
 		if p.Key != "" && !slices.Contains(keys, p.Key) {
 			keys = append(keys, p.Key)
 		}
 	}
-	return keys, true
+	return keys
 }
 
 // noWorkerDetail is the reason no worker took a start: it names the pause
 // when a paused agent's worker would have served it.
-func (s *Server) noWorkerDetail(repo, role, tier, launcherID string, paused []string) string {
+func (h *workHub) noWorkerDetail(repo, role, tier, launcherID string, paused []string, now time.Time) string {
 	if len(paused) > 0 {
-		h := &s.hub
 		h.mu.Lock()
 		h.init()
-		n := h.pickExcept(repo, role, tier, launcherID, nil, s.Now())
+		n := h.pickExcept(repo, role, tier, launcherID, nil, now)
 		h.mu.Unlock()
 		if n != nil {
 			return "The worker waiting for it is paused on Team in Mergepace, so it got no start. Someone with write access resumes it there."

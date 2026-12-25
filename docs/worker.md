@@ -166,7 +166,7 @@ Options:
   {"agent": "claude", "tiers": "light,standard,strong", "slots": 3, "clone": "https://git.example.com/{repo}.git"}
   ```
 
-- **Slots.** Each wait asks for one start per free slot, so several slots fill at once. The repository's **Team** tab shows the machine once, with one line per slot under it (its role and task size, and whether it is busy or waiting). A slot no launcher started shows the task sizes its key last waited for (the largest); just after the server restarts, it shows none until the worker waits again. Keys made by one setup count as one machine; **Pause** and **Resume** stay on each line. A worker whose agent is paused (by name or by its key) is offered no start, on any server copy, until you resume it; Mergepace's reason for the missing start says it is paused on Team.
+- **Slots.** Each wait asks for one start per free slot, so several slots fill at once. The repository's **Team** tab shows the machine once, with one line per slot under it (its role and task size, and whether it is busy or waiting). A slot no launcher started shows the task sizes its key last waited for (the largest); just after the server restarts, it shows none until the worker waits again. Keys made by one setup count as one machine; **Pause** and **Resume** stay on each line. A worker whose agent is paused (by its key, or by its name once its key is saved) is offered no start, on any server copy, until you resume it; Mergepace's reason for the missing start says it is paused on Team.
 
 ### Agents that can't read the worker's keys
 
