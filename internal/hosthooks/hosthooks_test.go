@@ -137,8 +137,8 @@ func (s *site) HostConnectionsActive(_ context.Context, ids []string, at time.Ti
 	return nil
 }
 
-func (s *site) HostHookKeyOfRepo(_ context.Context, _, repo string) (string, []byte, bool, error) {
-	return connection, []byte(hostconnect.HookKeySealID(connection) + "|key"), repo == "70" || repo == "71", s.down
+func (s *site) HostHookKeyOfRepo(_ context.Context, _, repo string) (HookKey, bool, error) {
+	return HookKey{Connection: connection, Path: "acme/apps/" + repo, Key: []byte(hostconnect.HookKeySealID(connection) + "|key")}, repo == "70" || repo == "71", s.down
 }
 
 func TestRunAddsWebhooks(t *testing.T) {
@@ -265,6 +265,8 @@ func TestReceive(t *testing.T) {
 		if c.change != nil {
 			c.change(s)
 		}
+		var told []string
+		s.Arrived = func(repo string) { told = append(told, repo) }
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST "+ReceivePath, s.Receive)
 		r := httptest.NewRequest("POST", "/webhooks/host/"+c.host, strings.NewReader(c.repo))
@@ -280,6 +282,8 @@ func TestReceive(t *testing.T) {
 		// Only an event that is believed wakes its group.
 		if woke := c.code == http.StatusNoContent; !slices.Equal(s.active, map[bool][]string{true: {connection + " at 0s"}}[woke]) {
 			t.Errorf("%s: active %q, want woken %v", name, s.active, woke)
+		} else if !slices.Equal(told, map[bool][]string{true: {"forge.example:acme/apps:70"}}[woke]) {
+			t.Errorf("%s: told of %q", name, told)
 		}
 	}
 }

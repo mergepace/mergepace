@@ -26,7 +26,7 @@ func TestHowMuchSettingsNotWritableByAgents(t *testing.T) {
 		t.Fatalf("How much settings: %v", hm)
 	}
 	for _, token := range []string{"shared-token", "mpt_abc"} {
-		for _, q := range []string{"org=acme", "project=" + apiProjectID, "repo=acme/app"} {
+		for _, q := range []string{"org=acme", "repo=acme/app"} {
 			for _, s := range hm {
 				base := "/api/v1/levels/settings/" + string(s)
 				for _, c := range []struct{ method, path, body string }{

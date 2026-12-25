@@ -488,8 +488,13 @@ type snapshot struct {
 	inFlight   []InFlight
 	// merged is what the pull requests merged into the default branch in the
 	// last 24 hours say they close (read with the recent pull requests).
-	merged  []mergedCloses
-	signals pace.Signals
+	merged []mergedCloses
+	// endedBranches are the head branches (lower case) of the pull requests
+	// merged or closed in the last 24 hours (read with the recent pull
+	// requests): a task named by its branch is done with them
+	// (endedtaskpulls.go).
+	endedBranches map[string]bool
+	signals       pace.Signals
 	// runnerWait is the median wait of CI jobs for a runner over the last
 	// 30 minutes (runnerwait.go); runnerWaitKnown is false when it can't be
 	// told, and nothing is held for it.

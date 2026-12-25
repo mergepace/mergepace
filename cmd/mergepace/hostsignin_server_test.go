@@ -16,6 +16,8 @@ import (
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostconnect"
+	"github.com/mergepace/mergepace/internal/hosttoken"
+	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -69,8 +71,21 @@ func TestHostWebhooksBeforeTheDatabase(t *testing.T) {
 // added, and from nobody else.
 func TestHostWebhooksOnTheWholeServer(t *testing.T) {
 	t.Parallel()
-	p, ctx := hostServer(t, freshDB(t)), context.Background()
-	db := p.Persister.conn.Load()
+	p := hostServer(t, freshDB(t))
+	key := connectAcme(t, p)
+	if code, text := hostEvent(p, string(hostconnect.HookSecret(key, "70"))); code != http.StatusNoContent {
+		t.Errorf("Mergepace's webhook: %d %s", code, text)
+	}
+	if code, text := hostEvent(p, "another"); code != http.StatusUnauthorized || !strings.Contains(text, "isn't one Mergepace added") {
+		t.Errorf("another webhook: %d %s", code, text)
+	}
+}
+
+// connectAcme connects gitlab.com's group acme, with its project 70 at
+// acme/web, and gives the connection's webhook key.
+func connectAcme(t *testing.T, p *serverParts) (key string) {
+	t.Helper()
+	ctx, db := context.Background(), p.Persister.conn.Load()
 	if db == nil {
 		t.Fatal("the database isn't connected")
 	}
@@ -91,14 +106,10 @@ func TestHostWebhooksOnTheWholeServer(t *testing.T) {
 	}
 	c := hostconnect.Connection{Host: "gitlab.com", GroupID: "5", GroupPath: "acme", OwnerID: "4", Account: account, Login: "ana",
 		Repos: []hostconnect.Repo{{ID: "70", Path: "acme/web"}}, Made: now}
-	key := hostconnect.NewHookKey()
-	if _, err := db.SaveHostConnection(ctx, c, sealer.Seal("p", "pair"), sealer.Seal(hostconnect.HookKeySealID(c.ID()), key), by); err != nil {
+	key = hostconnect.NewHookKey()
+	pair := sealer.Seal(hosttoken.SealID(c.ID()), hosttoken.Encode(oauthclient.Token{Access: "the group's"}))
+	if _, err := db.SaveHostConnection(ctx, c, pair, sealer.Seal(hostconnect.HookKeySealID(c.ID()), key), by); err != nil {
 		t.Fatal(err)
 	}
-	if code, text := hostEvent(p, string(hostconnect.HookSecret(key, "70"))); code != http.StatusNoContent {
-		t.Errorf("Mergepace's webhook: %d %s", code, text)
-	}
-	if code, text := hostEvent(p, "another"); code != http.StatusUnauthorized || !strings.Contains(text, "isn't one Mergepace added") {
-		t.Errorf("another webhook: %d %s", code, text)
-	}
+	return key
 }

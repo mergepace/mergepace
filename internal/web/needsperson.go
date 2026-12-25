@@ -269,6 +269,14 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		r.Note = &uiNotice{Tone: toneOK, Text: l.Note}
 	}
 	if l.Kind == stuck.NeedsAnswer {
+		if q := askedWords(l); q != "" {
+			// What it asks, above the answers; the details needn't quote it.
+			line := template.HTML(template.HTMLEscapeString(q))
+			if r.LineHTML != "" {
+				line += "<br>" + r.LineHTML
+			}
+			r.LineHTML, r.Details = line, r.Details[1:]
+		}
 		// A question's options as buttons, for a person who may answer
 		// (#5269); after a press, what it did instead. Decisions are one
 		// link away for everyone.

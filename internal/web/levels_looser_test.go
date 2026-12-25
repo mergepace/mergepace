@@ -135,8 +135,8 @@ func TestLevelsAPILooserLinesAbove(t *testing.T) {
 		t.Errorf("org 5 → 1 an hour: %d %v", code, out)
 	}
 
-	// Merge rules at the project: Nothing → Everything is looser.
-	const mergeURL = "/api/v1/levels/settings/merge?project=" + apiProjectID
+	// Merge rules at the repository: Nothing → Everything is looser.
+	const mergeURL = "/api/v1/levels/settings/merge?repo=acme%2Fapp"
 	if code, out, _ := levelsCall(t, h, http.MethodPut, mergeURL, putBody(t, answersRules(mergerule.MergeNothing), 0), signedIn); code != http.StatusOK {
 		t.Fatalf("project Nothing: %d %v", code, out)
 	}

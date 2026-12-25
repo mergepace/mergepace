@@ -114,12 +114,28 @@ func (s *Server) levelsRoutes(mux *http.ServeMux) {
 	// One setting's own value at a level, by ?org=, ?project= or ?repo=.
 	// An organization's moved to /api/v1/orgs/{slug}/settings (orgsapi.go,
 	// #5558): with ?org= these answer workspaceMoved's redirect or refusal.
+	// With ?project= they answer 410: projects hold no settings (#326).
 	for _, rt := range levelSettingRoutes {
-		mux.Handle(rt.method+" /api/v1/levels/settings/{setting}"+rt.tail, s.levelsAPI(rt.write, s.workspaceMoved(rt.handler(s))))
+		mux.Handle(rt.method+" /api/v1/levels/settings/{setting}"+rt.tail, projectSettingsGone(s.levelsAPI(rt.write, s.workspaceMoved(rt.handler(s)))))
 	}
 	s.workspacesAPIRoutes(mux)
 	s.projectsRoutes(mux)
 	s.ciStatusesRoutes(mux) // the Rules page's form for ci.trusted_statuses (rules_ci.go)
+}
+
+// projectSettingsGone answers 410 to a settings call that names a project
+// (?project=), before anything is read: a project's settings, rules for
+// agents and pauses were copied onto its repositories when projects became
+// groups (migration 0216), and a project takes no new one
+// (docs/design/workspace/README.md, "API and MCP").
+func projectSettingsGone(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, there := r.URL.Query()[string(levels.Project)]; there {
+			writeProblem(w, http.StatusGone, store.ErrProjectNoSettings.Error(), nil)
+			return
+		}
+		h.ServeHTTP(w, r)
+	})
 }
 
 // levelSettingRoute is one route of a setting at one level: its method,

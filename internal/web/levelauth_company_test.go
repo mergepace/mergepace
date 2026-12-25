@@ -249,7 +249,6 @@ func TestCompanyOnlySessionOpensItsOrganization(t *testing.T) {
 
 	for _, path := range []string{
 		"/api/v1/workspaces/fabrikam/settings/mode",
-		"/api/v1/levels/settings/mode?project=" + apiProjectID,
 		"/api/v1/levels/settings/mode?repo=acme/app",
 		"/api/v1/levels/people?org=acme",
 	} {

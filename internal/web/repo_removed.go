@@ -191,7 +191,7 @@ func (s *Server) removedPage(w http.ResponseWriter, r *http.Request, repo string
 	if s.App == nil || s.Auth == nil {
 		return false
 	}
-	if s.Router != nil && s.Router.SourceOf != nil && s.Router.SourceOf(repo) != nil {
+	if sourceElsewhere(s.Router, repo) != nil {
 		return false // the app is never on another code host
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

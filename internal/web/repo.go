@@ -1015,6 +1015,10 @@ type stuckLine struct {
 	Options     []string
 	Recommended int
 	Note        string
+	// Question is a needs_answer item's question, whole and without its
+	// options (route.QuestionText; outside text); "" when it couldn't be
+	// read, and on cards saved before it was kept (questionWords).
+	Question string
 	// RefURLs are the links of Refs, one each ("" when a ref isn't a pull
 	// request), for a grouped item's folded list (#5808).
 	RefURLs []string

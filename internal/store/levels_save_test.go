@@ -31,7 +31,7 @@ func TestSaveAndReadChain(t *testing.T) {
 	if _, err := db.LockSetting(ctx, orgRef(appRepo), alice, levels.Agents, levels.Stricter, 1, "Only stricter below."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.SetSetting(ctx, repoRef(appRepo), bob, levels.Agents, levels.AgentRange{Fewest: 2, Most: 5}, 0, "Agents at the same time: 2 to 5."); err != nil {

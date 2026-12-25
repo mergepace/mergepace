@@ -222,11 +222,11 @@ func (ck *checkedChange) allLooser() []string {
 // changeLevel makes before it saves, and saves nothing: a problem says what
 // is wrong, else the change is ready for saveLevelChange.
 func (s *Server) checkLevelChange(ctx context.Context, c *levelCall, d levels.Def, change store.Change) (*checkedChange, *levelProblem) {
-	if c.ref.Kind == levels.Project && d.Setting == levels.UsageBudgets {
-		// A project's shared budget became a workspace budget (#805): a
-		// project takes no new one, gone for good (the store refuses it
-		// too).
-		return nil, &levelProblem{code: http.StatusGone, detail: store.ErrProjectNoBudgets.Error()}
+	if c.ref.Kind == levels.Project {
+		// A project's settings, budgets, rules and pauses moved to its
+		// repositories and its workspace (#805, #326): a project takes no
+		// new one, gone for good (the store refuses it too).
+		return nil, &levelProblem{code: http.StatusGone, detail: store.ErrProjectNoSettings.Error()}
 	}
 	if change.Op == store.UseParent && c.ref.Kind != levels.Repo {
 		// A lock needs a value at its level: refused here, in the

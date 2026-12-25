@@ -12,8 +12,6 @@
   </ol>
 </section>{{end}}{{end}}{{if .First.Done}}{{/* With a Setup step left, "Every step is done" would contradict the list below: nothing shows. */}}{{if eq .First.Left 0}}<details class="card"><summary><strong>Get started: every step is done</strong></summary>{{template "firstrun" .}}</details>{{end}}{{else}}{{template "firstrun" .}}{{end}}{{end}}
 {{with .SetupPage}}
-{{if .Reading}}<div{{if .Refresh}} hx-get="/r/{{.Repo}}/setup?refreshed=1" hx-trigger="load delay:3s" hx-target="#setup-part" hx-select="#setup-part" hx-swap="outerHTML"{{end}}>{{template "notice" .ReadingNotice}}</div>
-{{else if .Failed}}{{template "notice" (.FailedNotice)}}{{end}}
 {{with .JobLine}}{{template "notice" ($.Info .)}}{{end}}
 {{if .OrgLimits}}<section class="card" aria-labelledby="org-limits-title">
   <h2 id="org-limits-title">Organizations near this server's limits</h2>
@@ -65,6 +63,9 @@
 {{end}}
 </details>
 {{end}}
+{{/* #841: the notices stand under the steps, so nothing moves when they go. */}}
+{{if .Reading}}<div{{if .Refresh}} hx-get="/r/{{.Repo}}/setup?refreshed=1" hx-trigger="load delay:3s" hx-target="#setup-part" hx-select="#setup-part" hx-swap="outerHTML"{{end}}>{{template "notice" .ReadingNotice}}</div>
+{{else if .Failed}}{{template "notice" (.FailedNotice)}}{{end}}
 {{with .ConflictsLine}}<div id="setup-conflicts">{{template "notice" $.SetupPage.ConflictsNotice}}</div>{{end}}
 {{end}}
 </div>{{end}}

@@ -255,7 +255,7 @@ func (r *Router) readTaskWaits(ctx context.Context, repo string, snap *snapshot)
 			reserve(w)
 		}
 	}
-	r.dropClosedReservations(ctx, repo, ws.reserved)
+	r.dropClosedReservations(ctx, repo, snap, ws.reserved)
 	r.dropStaleReservations(ctx, repo, ws.reserved, ws.since)
 	for key := range ws.reserved {
 		slices.Sort(ws.reserved[key])
@@ -266,12 +266,14 @@ func (r *Router) readTaskWaits(ctx context.Context, repo string, snap *snapshot)
 // dropClosedReservations ends the reservations (by task ref, lower case)
 // whose task's issue is closed (#4992): it is deleted from the database
 // and from reserved, so the file isn't kept for a task that will never be
-// handed out. A task in the cached ready list is open, with no read. For
+// handed out. A task with no issue (a plain name, its branch) ends the
+// same way once its own pull request has merged or closed with none open
+// (taskPullEnded, #1001), from the snapshot's recent pull requests. A task in the cached ready list is open, with no read. For
 // any other issue the state is read as After: reads it (remembered in
 // memory and, when closed, in the database, a bounded number a decision),
 // and only a closed state ends it: open, unreadable, a task that isn't an
 // issue or a task list that can't be read keep it (fail closed).
-func (r *Router) dropClosedReservations(ctx context.Context, repo string, reserved map[string][]string) {
+func (r *Router) dropClosedReservations(ctx context.Context, repo string, snap *snapshot, reserved map[string][]string) {
 	if len(reserved) == 0 {
 		return
 	}
@@ -286,7 +288,12 @@ func (r *Router) dropClosedReservations(ctx context.Context, repo string, reserv
 	look := &stateLookup{r: r, ctx: ctx, repo: repo, budget: maxStateReads}
 	for _, key := range slices.Sorted(maps.Keys(reserved)) {
 		n := issueNumber(key)
-		if n <= 0 || ready[key] || look.state(n) != refClosed {
+		if ready[key] {
+			continue
+		}
+		// A task with no issue is over once its own pull request has
+		// merged or closed with none open (#1001): saved facts only.
+		if n > 0 && look.state(n) != refClosed || n <= 0 && !taskPullEnded(snap, key) {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, prWaitStoreWait)

@@ -92,9 +92,16 @@ type Store interface {
 	// SetHostHook says how d's webhook is: in place at at (zero: not known
 	// to be) or with problem, and when to look next.
 	SetHostHook(ctx context.Context, d Due, at time.Time, problem string, next time.Time) error
-	// HostHookKeyOfRepo is the sealed key of the connection that has the
-	// repository, with that connection's ID; ok is false when none has.
-	HostHookKeyOfRepo(ctx context.Context, host, repoID string) (connection string, key []byte, ok bool, err error)
+	// HostHookKeyOfRepo is the connection that has the repository, and its
+	// key; ok is false when none has.
+	HostHookKeyOfRepo(ctx context.Context, host, repoID string) (k HookKey, ok bool, err error)
+}
+
+// HookKey is a connected repository's connection, by ID, with its sealed key,
+// and the repository's path on its host.
+type HookKey struct {
+	Connection, Path string
+	Key              []byte
 }
 
 // Tokens gives the connections' access tokens (*hosttoken.Keeper).
@@ -113,6 +120,9 @@ type Keeper struct {
 	Sealer hosttoken.Sealer
 	Log    *slog.Logger
 	Now    func() time.Time // nil: time.Now
+	// Arrived is told of each event that was believed, with its repository's
+	// name (hostconnect.RepoName); nil: nobody is.
+	Arrived func(repo string)
 
 	// Blocked answers a request from an address that sent too many bad ones,
 	// and says so; Refuse answers a bad one and counts it.
@@ -298,14 +308,14 @@ func (k *Keeper) Receive(w http.ResponseWriter, r *http.Request) {
 		k.Refuse(w, r, http.StatusUnauthorized, refused)
 		return
 	}
-	connection, sealed, ok, err := store.HostHookKeyOfRepo(r.Context(), host.ID, repo)
+	found, ok, err := store.HostHookKeyOfRepo(r.Context(), host.ID, repo)
 	if err != nil {
 		k.Log.Warn("host webhooks: couldn't read a repository's connection", "host", host.ID, "err", err)
 		http.Error(w, "Mergepace couldn't check it just now. Send it again.", http.StatusServiceUnavailable)
 		return
 	}
 	if ok {
-		key, err := k.Sealer.Open(hostconnect.HookKeySealID(connection), sealed)
+		key, err := k.Sealer.Open(hostconnect.HookKeySealID(found.Connection), found.Key)
 		secret := hostconnect.HookSecret(key, repo)
 		ok = err == nil && len(secret) > 0 && host.Check(r.Header, body, secret) == nil
 	}
@@ -314,9 +324,11 @@ func (k *Keeper) Receive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Its group isn't quiet now, so its webhooks are looked at again.
-	if err := store.HostConnectionsActive(r.Context(), []string{connection}, k.now()); err != nil {
+	if err := store.HostConnectionsActive(r.Context(), []string{found.Connection}, k.now()); err != nil {
 		k.Log.Warn("host webhooks: couldn't save that a group had an event", "host", host.ID, "err", err)
 	}
-	// Nothing reads these repositories yet (#531): it is only answered.
+	if k.Arrived != nil {
+		k.Arrived(hostconnect.RepoName(host.ID, found.Path))
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

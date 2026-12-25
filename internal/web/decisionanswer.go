@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -37,8 +38,8 @@ type personAnswerer interface {
 	AnswerAsPerson(ctx context.Context, owner, name string, number int, body, label, login, token string) error
 }
 
-// questionOptions fills the options of lines' needs_answer items from the
-// questions waiting in repo (the same cached list Stuck now read): an item
+// questionOptions fills the question and the options of lines' needs_answer
+// items from the questions waiting in repo (the same cached list Stuck now read): an item
 // whose options can't be read gets none.
 func (s *Server) questionOptions(ctx context.Context, repo string, lines []stuckLine) {
 	if s.Router == nil {
@@ -53,6 +54,7 @@ func (s *Server) questionOptions(ctx context.Context, repo string, lines []stuck
 			if q.Ref == lines[i].Ref && !q.Settled {
 				a := askedOf(q)
 				lines[i].Options, lines[i].Recommended = a.Options, a.Recommended
+				lines[i].Question = route.QuestionText(q.FullLine)
 				break
 			}
 		}

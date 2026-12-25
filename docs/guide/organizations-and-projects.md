@@ -109,6 +109,30 @@ acme**: the workspace's admins look after it, as for one set on the workspace.
 A repository added to the project later doesn't get it. A tracker connected to
 a project moved the same way.
 
+### Settings, rules and pauses
+
+A project no longer holds settings. Each setting a project had, its rules for
+agents and their references, and its pause, are now **set by the workspace**
+on each repository that was in the project then, with the project's lock:
+
+- a locked value can't be changed on the repository;
+- an only-stricter value can only be made stricter there;
+- an open value is the repository's default, which it can change.
+
+A repository's own values stay as they were, so every repository works
+exactly as before. The project's rules for agents are still shown and sent as
+**Rules from project Mobile app**, with the same names, so a principle you let
+merge still matches. Their references stay as they were, read once for all of
+the project's repositories. They don't count in the repository's own list: its
+own limit of 10 references and 10 rules doesn't change. A paused project's
+repositories stay paused, from the same time.
+
+Each copied value is in the repository's history ("Copied from project Mobile
+app when projects became groups"), and open pull requests are checked again.
+A repository added to the project later gets none of this, and one moved out
+keeps it. Saving a setting on a project is refused: set it on the workspace
+or on the repository.
+
 ## Who can do what
 
 Each person has one role in the workspace:
@@ -149,7 +173,7 @@ has a lower role."), and each moved role is in the project's history.
 ## Rules and limits
 
 **Rules** and **How much** apply to every repository in the workspace's
-projects, unless a project or a repository sets its own. See [How to set rules
+projects, unless a repository sets its own. See [How to set rules
 for a workspace](how-to/set-rules-for-an-organization.md) and
 [Workspace rules in detail](reference/organization-rules-in-detail.md).
 

@@ -418,7 +418,7 @@ func TestDeleteOrgDeletedProjectHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
