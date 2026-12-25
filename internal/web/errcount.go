@@ -85,9 +85,11 @@ func (s *Server) errSpikeProblem(now time.Time) string {
 	return fmt.Sprintf("%d server errors in the last %d minutes: see the server log", n, int(errWindow/time.Minute))
 }
 
-// panicText is the answer to a request whose handler panicked.
-func (s *Server) panicText() string {
-	if s.SupportURL != "" {
+// panicText is the answer to a request whose handler panicked. It names
+// Report a problem when r's page has that link (a support address, or
+// reports on for a signed-in person).
+func (s *Server) panicText(r *http.Request) string {
+	if s.reportURL(r) != "" {
 		return "Something went wrong on our side. Try again; if it keeps happening, use Report a problem."
 	}
 	return "Something went wrong on our side. Try again."
@@ -124,7 +126,7 @@ func (s *Server) countErrors(next http.Handler) http.Handler {
 				for _, k := range []string{"Content-Encoding", "Content-Length", "Content-Disposition", "ETag", "Last-Modified"} {
 					h.Del(k)
 				}
-				http.Error(rec.ResponseWriter, s.panicText(), http.StatusInternalServerError)
+				http.Error(rec.ResponseWriter, s.panicText(r), http.StatusInternalServerError)
 			}
 		}()
 		next.ServeHTTP(rec, r)
