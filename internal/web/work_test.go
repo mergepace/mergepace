@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -479,5 +480,29 @@ func TestWorkWorkingTitleFromTheList(t *testing.T) {
 	}
 	if strings.Join(got, ", ") != "Tidy the docs, #46" {
 		t.Fatalf("Working cards %v; want the list's title, then the number", got)
+	}
+}
+
+// Merged today is the viewer's own day (#850), and counts the same merges
+// as main on Today: a merge with no event left in memory has its number.
+func TestWorkMergedTodayIsTheViewersDay(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", Merges: []mergeSeen{{15, lineNow.Add(-time.Hour)}, {9, lineNow.Add(-8 * time.Hour)}, {8, lineNow.Add(-14 * time.Hour)}}} // 11:00, 04:00 and 22:00 UTC
+	merged := []events.Event{{Kind: events.PRMerged, PR: 15, At: lineNow.Add(-time.Hour), Title: "Add dark mode"}}
+	for name, c := range map[string]struct {
+		zone *time.Location
+		want []string
+	}{
+		"none":       {nil, []string{"Add dark mode", "Pull request #9"}},
+		"behind UTC": {time.FixedZone("", -5*3600), []string{"Add dark mode"}},
+		"ahead":      {time.FixedZone("", 9*3600), []string{"Add dark mode", "Pull request #9", "Pull request #8"}},
+	} {
+		var got []string
+		for _, card := range buildWorkBoard(workIn{d: d, merged: merged, now: lineNow, zone: c.zone}).Columns[colMerged].Cards {
+			got = append(got, card.Title)
+		}
+		if n := d.line(lineNow, c.zone).Main.Merged; !slices.Equal(got, c.want) || n != len(c.want) {
+			t.Errorf("%s: %v, and Today counts %d; want %v", name, got, n, c.want)
+		}
 	}
 }
