@@ -16,7 +16,8 @@ A person attaches a screenshot or a Word file to an issue. The agent sees a link
 
 ## Decided (owner, 2026-12-25)
 
-Files from people who can write are given to agents. Others wait for a person to accept.
+- Files from people who can write are given to agents. Others wait for a person to accept.
+- **Count first.** Only step 1 is built now. The owner decides on the rest from its numbers.
 
 ## How an agent gets it
 
@@ -84,4 +85,4 @@ On a task's page on Work, one line: "2 files: login.png, spec.docx · agents get
 4. Word, then PDF, each opened with limits on size and time.
 5. Files in comments, then GitLab, Linear, Jira and ClickUp.
 
-If step 1 finds almost none after 30 days, stop there.
+Step 1's numbers are looked at after 30 days. If almost no task has a file, it stops there.

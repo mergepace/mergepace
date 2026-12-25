@@ -18,7 +18,7 @@ All four readers are written and tested, but nobody can connect them: only Confl
 | --- | --- | --- | --- |
 | Jira | site, email, token | projects | `MOB-123` |
 | Notion | an integration's token | pages, and their child pages | the page's address |
-| Google Docs | a service account's key | documents shared with that account | the document's address |
+| Google Docs | a sign-in with Google, or a service account's key | the documents picked, or shared with that account | picked, or the document's address |
 | SharePoint and OneDrive | an Entra app's three values | sites | the document's address |
 
 They are drawn by #1141's page from each `Spec`. No new page, table or permission.
@@ -45,13 +45,20 @@ A token that ran out makes each document fail alone today. New: when a source re
 
 A connection an admin removed or revoked is different: then nothing is sent, as today.
 
-## Connecting with a button
+## Google Docs: a button first
 
-Keys work on every server, also one a team runs itself, so they come first. But a Google key needs a Google Cloud project, which most admins don't have. Where whoever runs the server has set up a sign-in with the source, the form starts with **Connect with Google** and keeps "Use a key" under it.
+Decided (owner, 2026-12-25): the button comes before the key. A Google key needs a Google Cloud project, which most admins don't have.
 
-- **Google first.** Its narrowest permission covers only the files a person picks in Google's own window ([Google's guide](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). Picking a folder doesn't include the files in it.
-- The connection stays the workspace's. It stops when the person who connected it loses access there, and says so as above.
-- Notion, Atlassian and Microsoft can follow with the same parts.
+1. **Connect with Google** sends the admin to Google, which shows its own file chooser as part of the sign-in. They pick the documents, and come back with those connected.
+2. **Choose documents in Google** opens the same chooser again to add more. It takes the place of "Let it read this document" for this source.
+
+- It asks for Google's narrowest permission: only the files a person picks. Picking a folder doesn't include the files in it, so the page asks for documents. Google's permission would also allow changing a picked file; Mergepace's reader only makes reads, and refuses any other call before it is sent.
+- The chooser is Google's page, reached by a redirect ([its guide](https://developers.google.com/workspace/drive/picker/guides/desktop-mobile-picker)). None of Google's script runs on Mergepace's pages.
+- The sign-in uses the parts code hosts use (`internal/integration/oauthclient`): one-time state bound to the session, PKCE, tokens sealed.
+- Whoever runs the server sets up its sign-in with Google once. Where they haven't, the button isn't shown and the key is.
+- The connection is the workspace's, and says whose account it reads with. It stops when that person loses access there, and says so as above.
+
+**Use a key** comes after, for servers a team runs itself. Notion, Atlassian and Microsoft can get a button later with the same parts.
 
 ## Changes
 
@@ -68,18 +75,19 @@ Mergepace reads a document again once a day, as today. A signed event from the s
 
 | Way | For | Against |
 | --- | --- | --- |
-| Finish the four readers on Confluence's connection (picked) | One page, one set of checks, small steps | A key to paste, until the button |
+| Finish the four readers on Confluence's connection (picked) | One page, one set of checks, small steps | A key to paste, except for Google |
 | Agents use their own connections to these tools | Nothing to build | Each agent set up by hand, nothing says which text it read, and no limit by repository |
 | Copy documents into the repository | Always readable | Goes out of date, and private text in the code |
 
 ## Build order
 
-1. Jira for documents, and **Use the same account**.
-2. Notion.
-3. Google Docs, with a key.
-4. SharePoint and OneDrive.
-5. **Let it read this document**, for all five.
-6. One Needs-you item when a source refuses the sign-in.
-7. The button, Google first (strong; the owner sets up the hosted app's sign-in).
+1. Jira for documents. Every reader that uses a workspace's connection is offered by itself, with no line for each.
+2. **Use the same account**, for Jira and Confluence.
+3. Notion.
+4. Google Docs, with the button (strong; tried on the hosted service once the owner has set up its sign-in with Google).
+5. Google Docs, with a key.
+6. SharePoint and OneDrive.
+7. **Let it read this document**.
+8. One Needs-you item when a source refuses the sign-in.
 
-1 to 4 don't wait for each other. Each is tried once with a real account before its guide drops "Can't be connected yet".
+2 to 6 don't wait for each other, except 5 for 4. Each source is tried once with a real account before its guide drops "Can't be connected yet".
