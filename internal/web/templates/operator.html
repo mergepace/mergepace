@@ -180,7 +180,8 @@
     <input type="hidden" name="org" value="{{.Org}}">
     <p>Remove {{.Org}}? For every repository of {{.Org}}, this goes:</p>
     <ul>
-      {{if not .NoHost}}<li>Settings of its repositories</li>
+      {{if not .NoHost}}<li>Its own settings and their history</li>
+      <li>Settings of its repositories</li>
       <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Org}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
       <li>Launchers and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>

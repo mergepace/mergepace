@@ -388,6 +388,9 @@ func TestAdminPageRemovingStates(t *testing.T) {
 	if !strings.Contains(body, "Remove nohost?") {
 		t.Errorf("no Remove again on the page of a removal without its code host:\n%s", body)
 	}
+	if !strings.Contains(body, "<li>Its own settings and their history</li>") {
+		t.Errorf("the confirmation doesn't name the workspace's own settings:\n%s", body)
+	}
 	_, body = get(t, c, site.URL+"/admin/workspace/acme")
 	if strings.Contains(body, "Remove acme?") || !strings.Contains(body, "Removing acme…") {
 		t.Errorf("Remove offered for a removal under way with its code host:\n%s", body)
@@ -466,6 +469,9 @@ func TestAdminPageRemoveSwapsItsBlock(t *testing.T) {
 			t.Fatalf("page lacks %q\n%s", want, page)
 		}
 	}
+	if !strings.Contains(page, "<li>Its own settings and their history</li>") {
+		t.Errorf("the confirmation doesn't name the workspace's own settings:\n%s", page)
+	}
 	if _, list := get(t, c, site.URL+"/admin/workspaces"); strings.Contains(list, `action="/admin/remove"`) {
 		t.Errorf("the list still has Remove:\n%s", list)
 	}
@@ -519,5 +525,30 @@ func TestWorkspacePageInTheServer(t *testing.T) {
 	app.Hosted = true // nobody signed in runs the hosted server
 	if code, _ := get(t, c, site.URL+"/admin/workspace/acme"); code != http.StatusNotFound {
 		t.Errorf("for someone who doesn't run the server: %d, want 404", code)
+	}
+}
+
+// The Remove confirmation lists the workspace's own settings, as the Stop
+// using page does, and leaves the line out when this server can't tell which
+// projects are the workspace's (they stay, and so do its own settings).
+func TestAdminRemoveListsOwnSettings(t *testing.T) {
+	t.Parallel()
+	const line = "<li>Its own settings and their history</li>"
+	part := func(noHost bool) string {
+		app, err := New(nil, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := app.pageTemplates("operator").ExecuteTemplate(&b, "adminRemove", map[string]any{"Org": "acme", "NoHost": noHost, "Reasons": nil}); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	with := part(false)
+	wantAll(t, with, line, "<li>Settings of its repositories</li>")
+	without := part(true)
+	if strings.Contains(without, line) || !strings.Contains(without, "Its projects and its repositories' settings stay") {
+		t.Errorf("without its code host:\n%s", without)
 	}
 }
