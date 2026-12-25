@@ -31,6 +31,41 @@ type HelpStore interface {
 
 var _ help.Store = HelpStore(nil)
 
+// HelpActStore is what Help from Mergepace reads: what operators did in a
+// workspace. It works with reports off too.
+type HelpActStore interface {
+	WorkspaceActs(ctx context.Context, owner string, before int64, limit int) ([]store.WorkspaceAct, error)
+}
+
+var _ help.ActStore = HelpActStore(nil)
+
+// helpAdmins is the workspaces the person on r is an admin of now, for
+// Help from Mergepace: of the person's repositories' owners, the one that
+// is their own account, and each organization the code host names them
+// an admin of (orgAdminOf, asked on every open). Without sign-in with
+// GitHub nobody is (fail closed).
+func helpAdmins(ctx context.Context, s *Server, r *http.Request) help.Admins {
+	login, id := s.userID(r)
+	if s.Auth == nil || id <= 0 || login == "" {
+		return help.Admins{}
+	}
+	var out help.Admins
+	for _, ws := range help.WorkspacesOf(s.repoListOf(r, true).repos) {
+		if strings.EqualFold(login, ws.Owner) {
+			out.Owners = append(out.Owners, ws.Owner)
+			continue
+		}
+		admin, err := s.orgAdminOf(ctx, login, id, ws.Repo, false)
+		switch {
+		case err != nil:
+			out.Unchecked = true
+		case admin:
+			out.Owners = append(out.Owners, ws.Owner)
+		}
+	}
+	return out
+}
+
 // ToldStore is what telling the operators of a new report reads, or is
 // none here.
 type ToldStore interface {
@@ -86,6 +121,11 @@ func registerHelp(s *Server, mux *http.ServeMux) {
 			open, ok := s.canOpen(r, []string{repo})
 			return ok && open[strings.ToLower(repo)]
 		},
+		Acts: func() help.ActStore {
+			db, _ := s.Launch.Store.(HelpActStore)
+			return db
+		},
+		AdminOf:     func(ctx context.Context, r *http.Request) help.Admins { return helpAdmins(ctx, s, r) },
 		Told:        func(ctx context.Context, caseID int64) { reportTold(ctx, s, caseID) },
 		Version:     s.commit,
 		SecurityURL: securityContact,
@@ -119,6 +159,10 @@ func renderHelp(s *Server, w http.ResponseWriter, r *http.Request, v *help.View)
 	w.Header().Set("Cache-Control", "no-store")
 	d := s.openPageData(r)
 	d.Title, d.HelpPage = v.Head.Title, v
+	if v.Page == help.PageFrom {
+		s.render(w, "help", "layout.html", d)
+		return
+	}
 	if s.renderHX(w, r, "support", "supportblock", d) {
 		return
 	}

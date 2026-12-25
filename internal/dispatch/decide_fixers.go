@@ -47,6 +47,13 @@ func (d *decider) fixer() {
 			d.holdReason(HeldSilentFixer, 0, FixMainTask, UnclaimedFixMainWhy(n, launcher))
 			return
 		}
+		// Fixers that took the task and left main as red as before: the
+		// cause is likely outside the code (a server, a setting), so more
+		// would only burn starts, as for any other fix (#6458).
+		if _, n := d.fixTries(RuleFixMain, 0, f.MainHead); n >= MaxFixTriesPerHead {
+			d.holdReason(HeldSilentFixer, 0, FixMainTask, TriedFixMainWhy(n))
+			return
+		}
 	}
 	req := StartRequest{
 		Role:   RoleBuilder,
@@ -78,6 +85,12 @@ func UnclaimedFixMainWhy(n int, launcher string) string {
 		where = launcher
 	}
 	return fmt.Sprintf("%d fixers for main ended without claiming anything: check the agent behind %s, or fix main yourself.", n, where)
+}
+
+// TriedFixMainWhy is the held line for a red main that n fixers took and
+// couldn't fix.
+func TriedFixMainWhy(n int) string {
+	return fmt.Sprintf("%d fixers tried to fix main at this commit and it still fails, so none more is started. Open the failing run: if the cause isn't in the code (a server, a setting), fix that and run it again.", n)
 }
 
 // neverCame reports whether hand-out h is held by a start whose run never
