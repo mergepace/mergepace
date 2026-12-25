@@ -50,9 +50,8 @@ few minutes.
 
 ## In CI
 
-The job `test (browser)` (`.github/workflows/ci.yml`) runs
-`phone.mjs` and `answers.mjs`. Left out: `press.mjs`, which takes minutes for
-each world, and `refresh.mjs`, until #1026 is fixed. The job runs on pull requests that
+The job `test (browser)` (`.github/workflows/ci.yml`) runs all of these but
+`press.mjs`, which takes minutes for each world. It runs on pull requests that
 change `internal/web`, `e2e` or the workflow, and on merge trains. A failed run
 keeps its screenshots for 7 days, under the run's artifacts. A new test joins by
 its name in that job's `-run`.

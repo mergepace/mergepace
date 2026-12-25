@@ -110,7 +110,7 @@ for (const width of [390, 1280]) {
 
   // A scroll right after a refresh was asked for, before it is drawn: the page
   // stays where the scroll put it, not where it was when the refresh began.
-  await copy.evaluate((el) => el.focus());
+  await copy((el) => el.focus());
   const moved = await page.evaluate(() => new Promise((done) => {
     const el = document.getElementById("live");
     const field = document.activeElement;
