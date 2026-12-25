@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -337,6 +338,10 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 // strongWaits reports whether l says strong work waits because no
 // connection of that size or stronger works (the dispatcher's tier-only
 // no_launcher hold, as stuck lists it), not because of a limit.
+// errorAgainNext is what a person does with a task whose error came back
+// after a second fix.
+const errorAgainNext = "Decide what to do next: look at the error yourself, hand it out again for an agent, or close it."
+
 func strongWaits(l stuckLine) bool {
 	return l.Kind == stuck.StartBlocked && strings.Contains(l.Why, ": the work needs a strong agent and no ")
 }
@@ -355,6 +360,13 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		for _, t := range l.Todo {
 			r.Details = append(r.Details, "Still to do: "+t)
 		}
+	case l.ErrorAgain:
+		r.Title = l.SetAside
+		if l.Title != "" {
+			r.Title += " “" + l.Title + "”"
+		}
+		r.LineHTML = "Its error came back after a second fix"
+		r.Details = []string{l.Reason, errorAgainNext}
 	case l.SetAside != "":
 		r.Title = l.SetAside
 		r.LineHTML = "Needs a person or a split: " + template.HTML(plural(l.Rounds, "review round", "review rounds"))
@@ -405,6 +417,9 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		}
 		if l.GivenBack && l.URL != "" && d.CanHandOut {
 			r.Also = []*uiAction{{Label: "Close on GitHub ↗", Href: l.URL}}
+		}
+		if l.ErrorAgain && d.CanHandOut {
+			r.Also = append(r.Also, needLink("Close it", repoPath(d.Repo)+"/tasks?remove="+url.QueryEscape(l.SetAside)))
 		}
 		return r
 	}
