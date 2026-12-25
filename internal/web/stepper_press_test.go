@@ -75,7 +75,7 @@ func TestPressedSteps(t *testing.T) {
 }
 
 // The fold under Most opens for the numbers in it only: − on Most moves
-// nothing else on the page.
+// nothing else on the page. A visit shows the numbers no size says.
 func TestUsageFoldOpensForItsOwnNumbers(t *testing.T) {
 	t.Parallel()
 
@@ -95,6 +95,7 @@ func TestUsageFoldOpensForItsOwnNumbers(t *testing.T) {
 	lacks(t, after(settings.UsageMost, "7"), open)
 	lacks(t, u.page(), open)
 	has(t, after(settings.UsageReviewers, "1"), open)
+	has(t, u.page(), open) // a number of its own shows on the next visit too
 	// A size changes the numbers in the fold too: its question opens it.
 	_, _, body := u.post(url.Values{"preset": {settings.UsageLarge}, "v": {u.version()}, "back": {"agents"}})
 	has(t, body, "Looser:", open)
