@@ -882,6 +882,8 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		ans, ok := s.prDecision(ctx, repo, p, &decides)
 		if !fixable && ok && s.notOwnedAppPull(ctx, repo, p, ans) {
 			f.NotOwned = append(f.NotOwned, p.Number) // said, not skipped (#228)
+		} else if !fixable && ok && notOwnedBotPull(p, ans, s.appAuthoredPull(ctx, p)) {
+			f.NotOwnedBot = append(f.NotOwnedBot, p.Number) // any bot's too (#927)
 		}
 		if ok && !ans.Draft && ans.Head == p.HeadSHA {
 			// Green and approved for an agent or Mergepace to merge: the

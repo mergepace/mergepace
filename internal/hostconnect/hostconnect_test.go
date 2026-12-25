@@ -3,6 +3,7 @@ package hostconnect
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -95,11 +96,20 @@ func TestRepoName(t *testing.T) {
 		if host, back, ok := SplitRepo(got); !ok || host != "forge.example" || back != path {
 			t.Errorf("%s leads to %s on %s, %v", got, back, host, ok)
 		}
+		if !ValidRepo(got) {
+			t.Errorf("%s isn't taken for a name", got)
+		}
 	}
 	for _, name := range []string{"", "acme/web", "acme", "forge.example:acme", "forge.example:acme/", "forge.example:/web", ":acme/web",
 		"forge.example:acme/apps/web", "forge.example:acme/apps::web", "forge.example:acme/..:web", "forge.example:a:b/web"} {
-		if host, path, ok := SplitRepo(name); ok {
+		if host, path, ok := SplitRepo(name); ok || ValidRepo(name) {
 			t.Errorf("%q is taken for %s on %s", name, path, host)
+		}
+	}
+	for _, name := range []string{"forge example:acme/web", "forge.example:ac me/web", "forge.example:acme/we\nb", "forge.example:acme/<b>", "forge.example:acme/a:%2e%2e",
+		"forge.example:acme/web?x", "forge.example:acme/web#1", "forge.example:acme/" + strings.Repeat("a", 256), "forge.example:acme" + strings.Repeat("/a", 1) + strings.Repeat(":a", 600)} {
+		if ValidRepo(name) {
+			t.Errorf("%.60q is taken for a name", name)
 		}
 	}
 }

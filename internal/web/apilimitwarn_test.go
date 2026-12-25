@@ -77,3 +77,38 @@ func TestAPILimitNeedOnToday(t *testing.T) {
 		t.Fatal("item below 70%")
 	}
 }
+
+// limitSource knows the limit's numbers from memory; counted counts the
+// reads of the callers' counts, which come from the database.
+type limitSource struct {
+	useSource
+	counted *int
+}
+
+func (l limitSource) LimitUse(string, string) (github.HourUse, bool) {
+	return github.HourUse{Limit: l.use.Limit, Remaining: l.use.Remaining, Reset: l.use.Reset}, true
+}
+
+func (l limitSource) HourUse(ctx context.Context, owner, name string) (github.HourUse, bool) {
+	*l.counted++
+	return l.useSource.HourUse(ctx, owner, name)
+}
+
+// #1028: every page asks for every repository, so below the warning level
+// the callers' counts aren't read; at it they are, for the line's words.
+func TestAPILimitNeedReadsCountsOnlyWhenDue(t *testing.T) {
+	t.Parallel()
+	reset := time.Date(2026, 11, 22, 17, 0, 0, 0, time.UTC)
+	for _, c := range []struct {
+		remaining, counted int
+		shown              bool
+	}{{1501, 0, false}, {1500, 1, true}} {
+		n := 0
+		src := limitSource{useSource{use: github.HourUse{Calls: map[string]int{"page": 9}, Limit: 5000, Remaining: c.remaining, Reset: reset}}, &n}
+		s := &Server{Router: &route.Router{Src: src}, Now: func() time.Time { return reset.Add(-time.Minute) }}
+		need := s.apiLimitNeedFor(context.Background(), "acme/app")
+		if (need != nil) != c.shown || n != c.counted {
+			t.Errorf("%d left: item %+v, counts read %d times, want %d", c.remaining, need, n, c.counted)
+		}
+	}
+}

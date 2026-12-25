@@ -407,6 +407,20 @@ func (u HourUse) Used(now time.Time) (used int, ok bool) {
 	return max(0, u.Limit-u.Remaining), true
 }
 
+// LimitUse is owner/name's installation's limit as GitHub last sent it to
+// this server copy (Limit, Remaining and Reset, as HourUse has them), from
+// memory only: no counts, no database. ok is false when none came yet.
+func (c *Client) LimitUse(owner, name string) (u HourUse, ok bool) {
+	key, _ := c.keyFor(repoPath(owner, name))
+	c.st.mu.Lock()
+	defer c.st.mu.Unlock()
+	e := c.st.keys[key]
+	if e == nil {
+		return HourUse{Remaining: -1}, false
+	}
+	return HourUse{Limit: e.limit, Remaining: e.remaining, Reset: e.reset}, true
+}
+
 // HourUse is owner/name's installation's calls this hour, summed over
 // every server copy when a CallStore is kept (KeepCalls), this copy's
 // otherwise. It never calls GitHub. ok is false when nothing is known.

@@ -9,17 +9,12 @@
 {{define "rules-reading"}}<div id="rules-body" role="status"{{with .Merge.RefreshHref}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
 {{template "merge-stop-card" .}}
 {{template "rules-top" .}}
-  <section class="card" id="mode-loading" aria-label="What Mergepace does"><h2>What Mergepace does</h2>{{template "skeleton"}}</section>
-  {{if .Merge.SavedKnown}}
-  <section class="card answers" id="saved-rules" aria-labelledby="saved-rules-title">
-    <h2 id="saved-rules-title">What's on now</h2>
-    {{template "rows" (.Merge.SavedRows true)}}
-    <p><strong>When tests pass:</strong></p>
-    {{template "rows" (.Merge.SavedRows false)}}
-  </section>
-  {{end}}
+  {{/* #841: the same cards in the same places as rules-full; what isn't known yet is grey inside the fold, and the note comes in below what is on screen. */}}
+  <details class="ui-fold rules-customize" id="customize-fold" aria-busy="true">
+  <summary>Customize: per-folder rules, required checks, security, loaded rules</summary>
+  <div id="rest-loading" aria-label="Loading the rest of the rules">{{template "skeleton"}}</div>
+  </details>
   <p class="hint" role="status">{{with .Merge.Limit}}{{.}} {{end}}Updating the rest from {{hostName}}. It shows here in a moment.{{with .Merge.RefreshHref}} <a href="{{.}}">Update now</a>{{else}} <a href="/r/{{$.Repo}}/rules">Reload this page</a> if it doesn't.{{end}}</p>
-  <section class="card" id="rest-loading" aria-label="Loading the rest of the rules">{{template "skeleton"}}</section>
 </div>{{end}}
 
 {{define "merge-stop-card"}}{{with .Merge}}{{with .Stop}}{{if not .Hidden}}

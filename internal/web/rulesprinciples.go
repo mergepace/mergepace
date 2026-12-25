@@ -624,8 +624,12 @@ func (s *Server) principlesAbove(r *http.Request, repo string, canEdit bool) []a
 	ctx := r.Context()
 	server := agentrules.Server(s.Settings.Base.AgentRules)
 	above := []agentrules.Level{server}
-	private, known := s.repoPrivate(ctx, repo)
-	if (known && private) || s.refsShown(r, repo, &settingsForm{CanEdit: canEdit}) {
+	shown := s.refsShown(r, repo, &settingsForm{CanEdit: canEdit})
+	if !shown { // the visibility may be a read of the code host: only when it decides
+		private, known := s.repoPrivate(ctx, repo)
+		shown = known && private
+	}
+	if shown {
 		if lv, ok := s.rulesLevels(ctx, repo, server); ok && len(lv) >= 3 {
 			above = lv[:3]
 		}

@@ -172,6 +172,11 @@ func TestSetupShowsLastAnswerAtOnce(t *testing.T) {
 	if strings.Contains(b, couldntFinish) {
 		t.Errorf("the first view says it couldn't finish")
 	}
+	// #841: the notice goes away by itself, so it stands under the steps and
+	// nothing above it moves when it leaves.
+	if strings.Index(b, stillReading) < strings.Index(b, `id="setup-flow"`) {
+		t.Errorf("the still-reading notice stands above the steps")
+	}
 
 	// The refresh, still held: the last answer, with its time, and no
 	// second refresh.

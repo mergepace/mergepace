@@ -578,10 +578,13 @@ func TestHeldFixNotOwned(t *testing.T) {
 		t.Fatal("stuck's not_owned code differs from the dispatcher's")
 	}
 	h := HeldReason{Why: dispatch.NotOwnedWhy(9), Since: now.Add(-time.Hour), Code: string(dispatch.HeldNotOwned), PR: "#9"}
-	want := "Push the fix to #9 yourself, or close it and hand its task out again: no builder is started for it."
+	want := "Push the fix to #9 yourself, or close it (and hand its task out again, if it was a hand-off): no builder is started for it."
+	bot := HeldReason{Why: dispatch.NotOwnedBotWhy(9), Since: h.Since, Code: h.Code, PR: h.PR}
 	for _, paused := range []string{PauseNone, PauseStarts} {
-		if fix := heldFixPaused(h, now, paused); fix != want {
-			t.Errorf("paused %q: fix %q, want %q", paused, fix, want)
+		for _, r := range []HeldReason{h, bot} {
+			if fix := heldFixPaused(r, now, paused); fix != want {
+				t.Errorf("paused %q: fix %q, want %q", paused, fix, want)
+			}
 		}
 	}
 }

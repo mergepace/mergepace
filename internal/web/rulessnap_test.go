@@ -35,7 +35,14 @@ func rulesSnapSite(t *testing.T, st PageSnapStore, d func(policy mergerule.Polic
 		inner = http.DefaultTransport
 	}
 	host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
-	t.Cleanup(func() { close(host.release); app.WaitRulesReads() })
+	t.Cleanup(func() {
+		select {
+		case <-host.release: // the test let the calls go
+		default:
+			close(host.release)
+		}
+		app.WaitRulesReads()
+	})
 	app.GitHub.HTTP.Transport = host
 	// The person's access is kept from an earlier page.
 	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
@@ -139,5 +146,77 @@ func TestRulesSavedListOnlyForPlainLoads(t *testing.T) {
 	_, app, _, _ := signedInMergeSite(t)
 	if l, _ := app.rulesSavedPRs(context.Background(), "acme/app", mergerule.Policy{}); l != nil {
 		t.Error("an action used the saved list")
+	}
+}
+
+// #1028: after a pause this copy's own list is drawn at once too, with its
+// age, instead of waiting for a build whose reads are due again.
+func TestRulesOwnListAfterAPause(t *testing.T) {
+	t.Parallel()
+
+	_, app, _, _ := signedInMergeSite(t)
+	own := func(age time.Duration) *rulesSnapView {
+		app.WaitRulesReads()
+		app.rulesSnapFacts.Mu.Lock()
+		app.rulesSnapFacts.M = map[string]*snapSlot[rulesPageFacts]{"acme/app": {D: rulesPageFacts{PRs: rulesPRList{Total: 1}}, Has: true, At: time.Now().Add(-age)}}
+		app.rulesSnapFacts.Mu.Unlock()
+		return app.rulesSnapFor(nil, "acme/app")
+	}
+	if v := own(10 * time.Second); v.Has {
+		t.Errorf("a list from moments ago isn't built again: %+v", v)
+	}
+	// Always with a refresh to come, also while the list still counts as
+	// current (rulesFresh).
+	for age, says := range map[time.Duration]string{90 * time.Second: "Updated 1 minute ago · updating", 5 * time.Minute: "Updated 5 minutes ago · updating"} {
+		if v := own(age); !v.Has || !v.Updating || v.PRs.Total != 1 || v.Updated != says {
+			t.Errorf("after %v: %+v", age, v)
+		}
+	}
+	app.WaitRulesReads()
+}
+
+// #1028: with no role kept for the person (it is kept permTTL), Rules reads
+// it and draws the saved list, rather than building the page.
+func TestRulesSavedListWaitsForTheRole(t *testing.T) {
+	t.Parallel()
+
+	st := &MemoryPageSnaps{}
+	srv, app, _, c := signedInMergeSite(t)
+	app.KeepPageSnaps(st)
+	app.rulesWait = noWait
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+		t.Fatalf("warming: %d", code)
+	}
+	app.WaitTeamReads()
+	app.WaitRulesReads()
+	policy := app.policyWithFound(context.Background(), "acme/app", policyOf(t, app, "acme/app"))
+	saveRulesFacts(t, st, rulesPageFacts{Policy: policy, PRs: rulesPRList{Total: 1, Rows: []rulesPR{{Number: 77, Title: "Saved change", Text: "Merges after CI passes"}}}}, time.Now().Add(-15*time.Minute))
+	app.rulesSnapFacts.Mu.Lock()
+	app.rulesSnapFacts.M = nil
+	app.rulesSnapFacts.Mu.Unlock()
+	app.permMu.Lock()
+	app.perms = nil
+	app.permMu.Unlock()
+	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); !strings.Contains(b, "Saved change") {
+		t.Fatalf("not the saved list:\n%s", b)
+	}
+	app.WaitRulesReads()
+}
+
+// The page's own request for the rest is never answered with the kept list
+// again: it would use up its tries before the new one is there.
+func TestRulesRefreshIsNotTheSavedListAgain(t *testing.T) {
+	t.Parallel()
+
+	base, app, c, host := rulesSnapSite(t, &MemoryPageSnaps{}, func(p mergerule.Policy) rulesPageFacts {
+		return rulesPageFacts{Policy: p, PRs: rulesPRList{Total: 1, Rows: []rulesPR{{Number: 77, Title: "Saved change", Text: "Merges after CI passes"}}}}
+	}, 15*time.Minute)
+	if _, b := get(t, c, base+"/r/acme/app/rules"); !strings.Contains(b, "Saved change") {
+		t.Fatalf("the saved list isn't shown first:\n%s", b)
+	}
+	app.rulesWait = 0 // as long as the page waits
+	close(host.release)
+	if _, b := get(t, c, base+"/r/acme/app/rules?refreshed=1"); strings.Contains(b, "Saved change") {
+		t.Fatalf("the refresh shows the saved list again:\n%s", b)
 	}
 }
