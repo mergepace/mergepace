@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/pace"
 )
 
@@ -91,5 +92,31 @@ func TestOldRunsThatStillWaitCount(t *testing.T) {
 	got, ok := c.feedWaits(ctx, "o", "r", all, now.Add(-pace.RunnerWaitWindow))
 	if !ok || len(got) != 2 || !got[1].Created.Equal(now.Add(-50*time.Minute)) {
 		t.Fatalf("waits %+v, %v; want those of runs 1 and 2", got, ok)
+	}
+}
+
+// Without job events GitHub is read: the same old runs count, and a finished
+// one costs no call.
+func TestOldRunsThatStillWaitAreReadWithoutEvents(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+	host := &ciHost{}
+	srv := githubtest.NewServer(t, host)
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), Now: func() time.Time { return now }}
+	run := func(id int64, ago time.Duration, status string) Run {
+		return Run{ID: id, RunAttempt: 1, Status: status, CreatedAt: now.Add(-ago)}
+	}
+	job := func(id int64, ago time.Duration) CIJob {
+		return CIJob{ID: id, RunID: id, RunAttempt: 1, Status: "queued", CreatedAt: now.Add(-ago)}
+	}
+	host.set([]Run{run(1, 5*time.Minute, "in_progress"), run(2, 50*time.Minute, "queued"), run(3, 50*time.Minute, "completed")},
+		[]CIJob{job(1, 5*time.Minute), job(2, 50*time.Minute), job(3, 50*time.Minute)})
+	got, err := c.RunnerWaits(context.Background(), "o", "r", now.Add(-pace.RunnerWaitWindow))
+	if err != nil || len(got) != 2 || !got[1].Created.Equal(now.Add(-50*time.Minute)) {
+		t.Fatalf("waits %+v, %v; want those of runs 1 and 2", got, err)
+	}
+	if host.count() != 3 {
+		t.Errorf("%d calls, want 3: the runs, and the jobs of two", host.count())
 	}
 }

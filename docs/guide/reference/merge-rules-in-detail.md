@@ -56,7 +56,7 @@ a person, or a reviewer agent. When only you can approve pull requests, a
 person never could, so the question says that a reviewer agent does.
 
 For all four answers, open **Customize ›
-Who may merge** (or **See every choice**, shown when none of the three is
+When agents' pull requests can merge** and press **Change who may merge** (or **See every choice**, shown when none of the three is
 in force): it opens **Change who may merge**. Pick one of the four answers
 there. The answer marked **Recommended**
 is the default. With the mouse, an answer saves at once unless it's looser
@@ -80,15 +80,14 @@ first, and waits for you to press **Use it**.
 
 ## Set for you
 
-**Set for you** is under **Rules › Customize**, right under **What's on
-now**. It
+**Set for you** is under **Rules › Customize**, below the folds. It
 shows what Mergepace worked out from your repository, and whether Mergepace
 merges. How many agents may work at once and how many agents start a day
 are set on the **Team** tab, under **How many agents at once?**; the page
-shows them in one line with a link there. Merge safety (reviewer accounts,
-agent checks) has its own section above it, and the rest of the settings are
-folded under **More** (closed until you open it; a link to a part of it opens
-it there). There is nothing to type. Each choice saves as
+shows them in one line with a link there. Above it, each part of Customize is
+a fold that says what it is set to while it is closed: **Merge safety**
+(reviewer accounts, agent checks) is one, and the rest of the settings are
+under **More** (a link to a part opens the fold it is in). There is nothing to type. Each choice saves as
 soon as you pick it. If a choice makes things looser (more agents, or
 turning **Mergepace merges** on), the page lists the **Looser:** lines
 first and waits until you press **Use it**.
@@ -215,7 +214,7 @@ use (for example a self-hosted CI that posts with your token), its green
 never counts and pull requests wait.
 
 On the repository's **Rules** tab, open **Customize**, then **Trusted CI
-statuses** (under **Merge safety**), type the **Status name** your CI posts (such as `ci`) and the account
+statuses** (after **Merge safety**), type the **Status name** your CI posts (such as `ci`) and the account
 it is **Posted by**, then press **Add**. Mergepace looks the account up on
 GitHub and keeps its ID, so a login someone else takes after a rename never
 counts; a name that isn't an account is refused. It shows what gets looser first and

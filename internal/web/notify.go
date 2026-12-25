@@ -336,7 +336,7 @@ const notifyJobName = "notifications"
 // keepNotifyJob is WatchNotifications in requests mode (#4895): no timer.
 // The watch is one server-wide job (repository ""), due every notifyEvery,
 // and its clean-up still runs at most every notifyCleanEvery inside it.
-// Whichever copy holds the pair's lease runs it (no store.RunAlone); the
+// Whichever copy holds the pair's lease runs it; the
 // store keeps each change once per person, so a copy that reads events
 // another copy already delivered adds nothing. It returns when ctx ends.
 func (s *Server) keepNotifyJob(ctx context.Context, w *notifyWatch) {

@@ -127,7 +127,7 @@ func TestRunnerWaits(t *testing.T) {
 		switch r.URL.Path {
 		case "/repos/o/r/actions/runs":
 			runsQuery = r.URL.Query().Get("created")
-			fmt.Fprint(w, `{"workflow_runs":[{"id":1},{"id":2}]}`)
+			fmt.Fprint(w, `{"workflow_runs":[{"id":1,"created_at":"2026-11-17T12:00:00Z"},{"id":2,"created_at":"2026-11-17T12:00:00Z"}]}`)
 		case "/repos/o/r/actions/runs/1/jobs":
 			jobPaths = append(jobPaths, r.URL.Path)
 			fmt.Fprint(w, `{"jobs":[
@@ -148,7 +148,8 @@ func TestRunnerWaits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if runsQuery != ">=2026-11-17T11:45:00Z" {
+	// Two hours back in all: older runs may still wait.
+	if runsQuery != ">=2026-11-17T10:15:00Z" {
 		t.Errorf("runs asked for created=%q", runsQuery)
 	}
 	if len(got) != 3 {
@@ -166,14 +167,14 @@ func TestRunnerWaitsErrors(t *testing.T) {
 	t.Parallel()
 	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/repos/o/r/actions/runs" {
-			fmt.Fprint(w, `{"workflow_runs":[{"id":1}]}`)
+			fmt.Fprint(w, `{"workflow_runs":[{"id":1,"created_at":"2026-11-17T12:00:00Z"}]}`)
 			return
 		}
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	}))
 	defer srv.Close()
 	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
-	if got, err := c.RunnerWaits(context.Background(), "o", "r", time.Now()); err == nil {
+	if got, err := c.RunnerWaits(context.Background(), "o", "r", time.Date(2026, 11, 17, 11, 45, 0, 0, time.UTC)); err == nil {
 		t.Fatalf("jobs that can't be read must be an error, got %v", got)
 	}
 }

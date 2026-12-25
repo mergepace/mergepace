@@ -550,7 +550,10 @@ ask whoever runs Mergepace to look at its load.
 **"Tests running", "Tests failing", "Conflicts with main" or "Waits for: …"** (on Today, and under
 **What this means for your open pull requests** on Rules).
 Both pages word a pull request the same way. "Tests running" means wait;
-"Tests failing" means the agent fixes them on its next run. "Conflicts with
+"Tests failing" means the agent fixes them on its next run, unless Mergepace
+starts no builder for that pull request (a question waits for an answer, review
+rounds are used up, a person must push): then the line under it says who acts
+next, the same as Needs you. "Conflicts with
 main" means it can't merge until `main` is merged into its branch and the
 conflict is fixed; GitHub starts no pull request tests on it before that.
 "Waits for: …" is an approved pull request with passing tests that Mergepace

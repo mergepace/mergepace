@@ -166,7 +166,7 @@ func TestDeleteAccountNeedsAFreshSignInAndAReason(t *testing.T) {
 	post := func(id, why string, hx bool) (int, string, string) {
 		t.Helper()
 		if hx {
-			c := &http.Client{}
+			c := newClient()
 			req, _ := http.NewRequest("POST", g.url+"/admin/person/"+id+"/delete", strings.NewReader(url.Values{"why": {why}}.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			req.Header.Set("HX-Request", "true")

@@ -299,6 +299,7 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	if mf.Jump == "" && !(r.Method == http.MethodGet && onlyRefresh(r)) && !levelAnswered(r) {
 		mf.Jump = moreLoaded // more than the plain load: More's contents are in the page
 	}
+	mf.Swapped = isHX(r)
 	mf.SetForYou = s.setForYou(r.Context(), repo, mf.Policy, mf)
 	// The versions of the repository's level the page is shown with, read
 	// fresh each time, so a part a save swaps in sends the new ones.

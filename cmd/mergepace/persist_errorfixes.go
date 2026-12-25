@@ -33,7 +33,7 @@ const jobErrorFixes = "app error fixes"
 
 // errorFixesEvery is how often it does: they end after hours or days. It
 // reads saved rows only.
-const errorFixesEvery = errorLook
+const errorFixesEvery = 30 * time.Minute
 
 // errorWaitsDB keeps the waits in the database, for tasks in Mergepace's own
 // list only: an issue can't be handed out later by itself, so it never waits.

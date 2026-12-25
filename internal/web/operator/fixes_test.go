@@ -121,7 +121,8 @@ func (m *modes) set(mode recovery.Mode) {
 // press posts to fix id with htmx, as the page does.
 func press(t *testing.T, base string, id string, form url.Values, hx bool, auth string) (int, string, string) {
 	t.Helper()
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := newClient()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, _ := http.NewRequest("POST", base+"/admin/workspace/acme/fix/"+id, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	if hx {
@@ -276,7 +277,7 @@ func TestOnlyAPersonSignedInOnThePageCanPress(t *testing.T) {
 		t.Errorf("something was asked: %s, log %v, woken %v", f.state(11), f.logged(), m.woken)
 	}
 	// Another workspace's address finds nothing.
-	c := &http.Client{}
+	c := newClient()
 	req, _ := http.NewRequest("POST", served(t, f, m, "me")+"/admin/workspace/other/fix/11", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.Do(req)
@@ -323,7 +324,7 @@ func TestAFixSaysHowItWent(t *testing.T) {
 		base := served(t, f, m, "me")
 		req, _ := http.NewRequest("GET", base+"/admin/workspace/acme/fix/11", nil)
 		req.Header.Set("HX-Request", "true")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := newClient().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

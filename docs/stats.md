@@ -163,3 +163,5 @@ The digest's **This week** also shows:
 The Report's **Tests on main** part in **More** shows how long main's tests were failing in the period, from any workflow, merge or not. It is a different measure from the merges that broke main above (see [Replay](replay.md#how-long-main-was-red)).
 
 The suggestions are in **What to change**, at the top of the Report, where the first 3 are open. Until the repository has at least 5 pull requests from agents in the period, it says "Not enough yet" instead of suggestions. The numbers show either way.
+
+The Report's Flow strip names the wait when **Ready → Agent** is its slowest step and no suggestion reads it: with ready tasks waiting now and fewer agents working than the repository's "Fewest", the line under the strip says so and where to check, instead of "Nothing to change here yet." The ready tasks and agents are read from what Mergepace already holds, never from the code host.
