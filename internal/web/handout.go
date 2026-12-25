@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/taskbrief"
 	"net/http"
 	"strconv"
 	"strings"
@@ -63,6 +64,9 @@ type reviewHandout struct {
 	// quiet_hours, plan_limit or usage_budget.
 	Why     string `json:"why,omitempty"`
 	Message string `json:"message"`
+	// Brief is where to look: the changed files, tests beside them that
+	// didn't change, and past findings on them. Only on "yours".
+	Brief string `json:"brief,omitempty"`
 }
 
 // canMergeReply is a can_merge answer, with the hand-out for a reviewer run.
@@ -143,7 +147,7 @@ func (s *Server) handOutIf(ctx context.Context, agent string, connector bool, an
 	if h, ok := dispatch.HandoutFor(live, ans.PR, ans.Head); ok {
 		until := h.At.Add(dispatch.HandoutIdle)
 		if sameHolder(h, mine) {
-			return yours(ans.PR, until)
+			return withBrief(s, yours(ans.PR, until), ans)
 		}
 		return &reviewHandout{Status: handoutTaken, Until: until,
 			Message: fmt.Sprintf("Another reviewer has pull request #%d at this commit, until %s or until it gives a verdict. Don't review it: ask can_merge about another pull request that waits for a review, or stop.",
@@ -168,7 +172,7 @@ func (s *Server) handOutIf(ctx context.Context, agent string, connector bool, an
 	// with it (ReviewersCantApprove, #2015).
 	e.Holder = b.self()
 	s.Events.Add(e)
-	return yours(ans.PR, now.Add(dispatch.HandoutIdle))
+	return withBrief(s, yours(ans.PR, now.Add(dispatch.HandoutIdle)), ans)
 }
 
 // reviewerPaused reports whether agent, calling with ctx, is paused on
@@ -928,4 +932,16 @@ func (m *bindingMemo) cache() *listcache.LRU[string, time.Time] {
 		})
 	}
 	return m.reads
+}
+
+// withBrief adds the review brief (taskbrief.ForReview) to a "yours"
+// hand-out, from the changed files can_merge already read, the cached tree
+// and the saved findings: no code host call. Recent merges are left out.
+func withBrief(s *Server, h *reviewHandout, ans mergeAnswer) *reviewHandout {
+	var tree []string
+	if t, ok := s.trees().Cached(ans.Repo); ok {
+		tree = t.Paths()
+	}
+	h.Brief = taskbrief.ForReview(ans.files, tree, s.briefFindings(ans.Repo)).Text()
+	return h
 }
