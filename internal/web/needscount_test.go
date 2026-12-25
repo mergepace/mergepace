@@ -360,6 +360,8 @@ func TestNotificationsCountIsNow(t *testing.T) {
 	}
 	// An hour later nothing is stuck any more, and no event said so.
 	ageCards(app, "acme/app")
+	get(t, c, srv.URL+"/notifications") // answers at once and starts the read
+	settleBackground(t, app)
 	_, page := get(t, c, srv.URL+"/notifications")
 	get(t, c, srv.URL+"/r/acme/app/today")
 	settleBackground(t, app) // Today shows old cards at once, and new ones as they come in
@@ -372,18 +374,19 @@ func TestNotificationsCountIsNow(t *testing.T) {
 	}
 }
 
-// A read that doesn't end holds the page only for a moment: it then shows
-// the last count.
+// A read that never ends holds the page no time at all: it answers at once
+// with the last count (no timer: the client would fail on a wait).
 func TestNotificationsCountDoesNotHang(t *testing.T) {
 	t.Parallel()
 	srv, app, c := stuckNeedsSite(t, 3)
 	settleBackground(t, app)
 	_, kept := get(t, c, srv.URL+"/notifications")
 	ageCards(app, "acme/app")
+	never := make(chan struct{}) // a read that never ends
 	app.live.Mu.Lock()
-	app.live.SlotLocked("acme/app").Loading = make(chan struct{}) // a read that never ends
+	app.live.SlotLocked("acme/app").Loading = never
 	app.live.Mu.Unlock()
-	c.Timeout = 30 * time.Second
+	t.Cleanup(func() { close(never) })
 	_, page := get(t, c, srv.URL+"/notifications")
 	if n, was := noteCount(t, page, "acme/app"), noteCount(t, kept, "acme/app"); n != was || n == 0 {
 		t.Errorf("while the read runs the page says %d things, want the last count %d", n, was)

@@ -31,10 +31,9 @@ const (
 	needLinesFor = 30 * time.Second
 	needLinesMax = 5000
 
-	// needsReadWait is how long the Notifications page waits for old cards
-	// to be read again, and needsReadMax for how many repositories.
-	needsReadWait = 2 * time.Second
-	needsReadMax  = 10
+	// needsReadMax is how many repositories the Notifications page starts
+	// a read of old cards for at once.
+	needsReadMax = 10
 )
 
 // needLinesKept is one person's lines for one repository.
@@ -174,20 +173,18 @@ func (s *Server) needsOpen(ctx context.Context, r *http.Request, repos []string,
 	return n + s.viewerNeeds(ctx, r, repos)
 }
 
-// needsReadAgain reads the cards of the repositories the Notifications page
-// lists (needy, of repos) again when they are old: with no event, a thing
-// that ended by itself stayed in their count until someone opened Today. It
-// says whether to count again. What isn't in after needsReadWait goes on
-// behind the page, which then shows the last count.
-func needsReadAgain(ctx context.Context, s *Server, r *http.Request, repos []string, needy map[string]int) (again bool) {
+// needsReadAgain starts a read of the cards of the repositories the
+// Notifications page lists (needy, of repos) when they are old: with no
+// event, a thing that ended by itself stayed in their count until someone
+// opened Today. It never waits: the page answers at once with the last
+// count, and the next count, a refresh later, is from the new cards.
+func needsReadAgain(s *Server, r *http.Request, repos []string, needy map[string]int) {
 	if s.Router == nil {
-		return false
+		return
 	}
-	ctx, cancel := context.WithTimeout(ctx, needsReadWait)
-	defer cancel()
-	reads := map[string]chan struct{}{}
+	started := 0
 	for _, repo := range repos {
-		if len(reads) == needsReadMax {
+		if started == needsReadMax {
 			break
 		}
 		if needy[strings.ToLower(repo)] == 0 {
@@ -197,20 +194,11 @@ func needsReadAgain(ctx context.Context, s *Server, r *http.Request, repos []str
 			continue // counted from its row on All repositories, not from cards
 		}
 		if _, _, age, wait := s.livePeekFor(r, repo); wait != nil && age >= liveFresh {
-			reads[repo] = wait
+			started++
+			s.goBackground("needs-read-again", func() {
+				<-wait
+				s.needLinesStale(repo)
+			})
 		}
 	}
-	for repo, wait := range reads {
-		select {
-		case <-wait:
-		case <-ctx.Done():
-		}
-		select {
-		case <-wait: // also when it ended just as the time ran out
-			s.needLinesStale(repo)
-			again = true
-		default:
-		}
-	}
-	return again
 }
