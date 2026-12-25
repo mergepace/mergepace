@@ -172,20 +172,18 @@ func (s *Server) recoveryNeedFor(ctx context.Context, repo string) *recoveryNeed
 	}
 	if d := recoveryDidOf(c); d.did != "" {
 		n.Did = d.did
-		if strings.HasPrefix(d.did, "paused ") {
-			n.Undo = s.recoveryPausedLauncher(repo, d.at)
+		if strings.HasPrefix(d.did, "paused ") && s.Events != nil {
+			n.Undo = recoveryPausedLauncher(s.Events.Recent(repo, events.KeepPerRepo), d.at)
 		}
 	}
 	return n
 }
 
 // recoveryPausedLauncher is the connection recovery paused for the check
-// opened at since: the newest pause recorded by recoveryWho since then.
-func (s *Server) recoveryPausedLauncher(repo string, since time.Time) string {
-	if s.Events == nil {
-		return ""
-	}
-	for _, e := range s.Events.Recent(repo, events.KeepPerRepo) { // newest first
+// opened at since: the newest pause recorded by recoveryWho since then, in
+// recent (newest first).
+func recoveryPausedLauncher(recent []events.Event, since time.Time) string {
+	for _, e := range recent {
 		if e.At.Before(since) {
 			break
 		}
