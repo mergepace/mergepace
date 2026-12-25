@@ -40,7 +40,7 @@ import (
 const agentRulesWarning = "Never put secrets in rules: every agent reads them."
 
 // agentRulesOrder ends the section: the order rules win in.
-const agentRulesOrder = "If rules disagree, the higher level wins: server, then organization, then project, then repository."
+const agentRulesOrder = "If rules disagree, the higher level wins: server, then workspace, then project, then repository."
 
 // agentRulesMaxForm bounds the form: ten rules and ten references with
 // room to spare.
@@ -193,7 +193,7 @@ type agentRulesView struct {
 	// organization's or a project's page, the version of its references
 	// the form read (Version is its rules'); on a repository's page
 	// Version covers both. RefsOrg names the organization a repository
-	// file must be in ("this repository's organization"), RefsHiddenWho
+	// file must be in ("this repository's workspace"), RefsHiddenWho
 	// who sees the references not shown, and RefsLocked says a level above
 	// locked references.
 	RefsHere                                        bool
@@ -211,6 +211,10 @@ type agentRulesView struct {
 	// LooserUI is the "Looser:" confirm (the shared looser block).
 	LooserUI *uiLooser
 	Sources  []sourceChoice
+	// NotConnected says, for each source that reads through the
+	// workspace's connection and has none here, where it is connected
+	// (#1141).
+	NotConnected []docconnect.NotConnected
 	// RoomRule, RoomRef: another rule, another reference fits.
 	RoomRule, RoomRef bool
 	// What the form posted again when it was refused, so nothing typed is lost.
@@ -287,8 +291,42 @@ func sourceChoices(offered func(sources.DocSource) bool) []sourceChoice {
 // repoSourceChoices are sourceChoices for repo's Rules: a workspace's
 // connection counts where it serves repo, read from the database only.
 func repoSourceChoices(ctx context.Context, s *Server, repo string) []sourceChoice {
+	return sourceChoices(repoOffered(ctx, s, repo))
+}
+
+// repoOffered says whether a source counts as connected for repo
+// (docconnect.OfferedForRepo), read from the database only.
+func repoOffered(ctx context.Context, s *Server, repo string) func(sources.DocSource) bool {
 	serving, _ := s.connectionStore().(docconnect.Serving)
-	return sourceChoices(func(src sources.DocSource) bool { return docconnect.OfferedForRepo(ctx, serving, src, repo) })
+	return func(src sources.DocSource) bool { return docconnect.OfferedForRepo(ctx, serving, src, repo) }
+}
+
+// refSources are the source names of rows, for docconnect.NotConnectedLines.
+func refSources(rows []refRow) []string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Source)
+	}
+	return out
+}
+
+// docsSettingsLink is the address of Settings › Workspace › Documents of
+// the workspace whose page is page (/w/{slug}).
+func docsSettingsLink(page string) string { return page + "/settings#documents" }
+
+// repoNotConnected are the Rules lines of repo for the sources that read
+// through its workspace's connection, have none serving it and have a
+// document listed (listed, as refSources) (#1141):
+// with a link to the workspace's Documents for someone who may change the
+// repository's rules (canEdit), who reaches the page that says whether
+// they may connect it there; "Ask an admin of the workspace." for anyone
+// else. Read from what is kept: the page never waits on another service.
+func repoNotConnected(ctx context.Context, s *Server, repo string, listed []string, canEdit bool) []docconnect.NotConnected {
+	href := ""
+	if ws, in := workspaceKeptIn(ctx, s, repo); in && canEdit {
+		href = docsSettingsLink(ws.Link)
+	}
+	return docconnect.NotConnectedLines(sources.Default.All(), repoOffered(ctx, s, repo), "repository", listed, href)
 }
 
 // refRows are refs with what is saved of each: its pin, when it was read,
@@ -489,7 +527,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	st, base := sf.Settings, s.Settings.Base
 	v := newAgentRulesView(r)
 	v.Repo, v.CanEdit, v.Version, v.Sources, v.RefsHere = repo, sf.CanEdit && !sf.Loading && !sf.Moving, agentRulesVersion(st), repoSourceChoices(r.Context(), s, repo), true
-	v.RefsOrg, v.RefsHiddenWho = "this repository's organization", "only people who can push to this repository see them"
+	v.RefsOrg, v.RefsHiddenWho = "this repository's workspace", "only people who can push to this repository see them"
 	v.Post, v.Page, v.Target = repoPath(repo)+"/rules/agent-rules", repoPath(repo)+"/rules", "#"+rulesBodyID
 	v.Here, v.None, v.EditWho = "This repository's rules", agentRulesNoneRepo, "Only the repository's admins can change these."
 	switch {
@@ -519,7 +557,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	if lv, ok := s.rulesLevels(r.Context(), repo, server); ok {
 		stack = lv
 	} else if s.levelsOn(r.Context()) {
-		v.Note = strings.TrimSpace(v.Note + " The organization's and project's rules can't be read just now, so they aren't shown.")
+		v.Note = strings.TrimSpace(v.Note + " The workspace's rules can't be read just now, so they aren't shown.")
 	}
 	seeAbove := showRefs
 	if !seeAbove {
@@ -548,6 +586,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 			showID, _ = strconv.ParseInt(r.URL.Query().Get("changes"), 10, 64)
 		}
 		v.Refs = refRows(st.AgentReferences, repoSaved, showID)
+		v.NotConnected = repoNotConnected(r.Context(), s, repo, refSources(v.Refs), v.CanEdit)
 	} else {
 		v.RefsHidden = s.refsHiddenCount(r.Context(), repo, base.AgentReferences)
 	}
@@ -647,7 +686,7 @@ func rulesFromText(f agentrules.From) string {
 	case agentrules.LevelServer:
 		return "from this server"
 	case agentrules.LevelOrganization:
-		return "from organization " + f.Name
+		return "from the workspace"
 	case agentrules.LevelProject:
 		return "from project " + f.Name
 	}
@@ -911,7 +950,7 @@ func newReferenceRefused(ref agentrules.Reference, owner string, signedIn bool) 
 		if other == "" {
 			other = "that repository"
 		}
-		return other + " belongs to another organization. Copy the document into " + owner + "."
+		return other + " belongs to another account. Copy the document into " + owner + "."
 	}
 	return ""
 }
@@ -1455,7 +1494,7 @@ func aboutCodeBlock(s *Server, ctx context.Context, repo string, canEdit bool) *
 	}
 	if lv != nil {
 		if by := lv.eff.Get(levels.AboutCode).LockedBy; by != nil && by.Kind != levels.Repo {
-			v.Locked = "Locked by " + heldPlace(*by) + ": " + heldUnlocker(*by)
+			v.Locked = "Set by " + heldPlace(*by) + ": " + heldUnlocker(*by)
 			return v
 		}
 	}

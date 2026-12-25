@@ -124,10 +124,18 @@ func newGraph(t *testing.T, base string) *graph {
 func (g *graph) source(f *integrationtest.Fake) *sources.SharePoint {
 	return &sources.SharePoint{
 		Client: f.Client, GraphURL: f.URL + "/v1.0", LoginURL: f.URL,
-		Connection: integration.Connection{
+		Connection: spOpener(f.Secret, "contoso.sharepoint.com/sites/handbook\ncontoso.sharepoint.com/sites/finance"),
+	}
+}
+
+// spOpener opens a connection of the Entra app with the sites given.
+func spOpener(secret, sites string) sources.Opener {
+	return func(context.Context) (integration.Connection, error) {
+		return integration.Connection{
 			Options: map[string]string{"tenant": "contoso-tenant", "client_id": "app-1"},
-			Secrets: map[string]string{"client_secret": f.Secret},
-		},
+			Secrets: map[string]string{"client_secret": secret},
+			Scope:   map[string]string{"sites": sites},
+		}, nil
 	}
 }
 
@@ -402,5 +410,126 @@ func TestSharePointCheckNotification(t *testing.T) {
 		if _, err := sources.CheckNotification([]byte(c.body), c.state); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// Within places an address on the connection's sites with no call, and a
+// short link is refused with the way forward.
+func TestSharePointWithin(t *testing.T) {
+	t.Parallel()
+	sp := &sources.SharePoint{}
+	conn := func(sites string) integration.Connection {
+		return integration.Connection{Scope: map[string]string{"sites": sites}}
+	}
+	for _, tc := range []struct {
+		sites, address string
+		ok             bool
+	}{
+		{"contoso.sharepoint.com/sites/handbook", spDoc, true},
+		{"Contoso.SharePoint.com/Sites/Handbook/", spPage, true},
+		{"contoso.sharepoint.com/sites/finance\ncontoso.sharepoint.com/sites/handbook", spFolder, true},
+		{"contoso.sharepoint.com/sites/finance", spDoc, false},
+		{"contoso.sharepoint.com/sites/handbook", "https://other.sharepoint.com/sites/handbook/a.docx", false},
+		{"", spDoc, false},
+		{"contoso.sharepoint.com/sites/handbook", "https://example.com/a.docx", false},
+	} {
+		if err := sp.Within(conn(tc.sites), tc.address); (err == nil) != tc.ok {
+			t.Errorf("Within(%q, %q) = %v, want ok %v", tc.sites, tc.address, err, tc.ok)
+		}
+	}
+}
+
+func TestSharePointShortLinkIsRefused(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.SharePoint{}).Spec())
+	var hits atomic.Int32
+	f.Serve(func(http.ResponseWriter, *http.Request) { hits.Add(1) })
+	src := (&sources.SharePoint{Client: f.Client, Connection: spOpener(f.Secret, "1drv.ms")})
+	const link = "https://1drv.ms/w/s!AbCdEf"
+	for name, err := range map[string]error{
+		"Check":  src.Check(link),
+		"Within": src.Within(integration.Connection{Scope: map[string]string{"sites": "1drv.ms"}}, link),
+		"Fetch":  func() error { _, err := sources.Fetch(context.Background(), src, link); return err }(),
+	} {
+		if err == nil || !strings.Contains(err.Error(), "Open it and copy the address from your browser") {
+			t.Errorf("%s: %v, want the short link refused with the way forward", name, err)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Error("a short link caused a call")
+	}
+}
+
+// A document on a site the connection doesn't list is refused before any
+// call, and Through reads with the connection given.
+func TestSharePointThrough(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.SharePoint{}).Spec())
+	g := newGraph(t, f.URL)
+	var hits atomic.Int32
+	g.items[spDoc] = gItem{name: "Rules.docx", etag: `"e"`, download: "rules"}
+	g.drive["rules"] = docxOf(t, para("Read me."))
+	h := g.handler()
+	f.Serve(func(w http.ResponseWriter, r *http.Request) { hits.Add(1); h(w, r) })
+	registered, _ := sources.Default.Lookup("sharepoint")
+	if _, ok := sources.ThroughOf(registered); !ok {
+		t.Fatal("the registered sharepoint source doesn't read through a connection")
+	}
+	base := &sources.SharePoint{GraphURL: f.URL + "/v1.0", LoginURL: f.URL}
+	reader := base.Through(f.Client, spOpener(f.Secret, "contoso.sharepoint.com/sites/handbook"))
+	if d, err := sources.Fetch(context.Background(), reader, spDoc); err != nil || d.Text != "Read me." {
+		t.Fatalf("read through: %q %v", d.Text, err)
+	}
+	before := hits.Load()
+	closed := base.Through(f.Client, spOpener(f.Secret, ""))
+	if _, err := sources.Fetch(context.Background(), closed, spDoc); err == nil || !strings.Contains(err.Error(), "may not read") {
+		t.Errorf("a connection with no sites read a document: %v", err)
+	}
+	if hits.Load() != before {
+		t.Error("a document outside the sites caused a call")
+	}
+	if sources.Readable(registered) {
+		t.Error("the registered source became connected")
+	}
+}
+
+// Test signs in for each site, and says plainly what is missing.
+func TestSharePointTest(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.SharePoint{}).Spec())
+	g := newGraph(t, f.URL)
+	f.Serve(g.handler())
+	src := &sources.SharePoint{Client: f.Client, GraphURL: f.URL + "/v1.0", LoginURL: f.URL}
+	conn, _ := spOpener(f.Secret, "contoso.sharepoint.com/sites/handbook\ncontoso.sharepoint.com/sites/finance")(context.Background())
+	msg, err := src.Test(context.Background(), conn)
+	if err != nil || !strings.Contains(msg, "2 of the connection's sites") || strings.Contains(msg, f.Secret) {
+		t.Fatalf("Test = %q, %v", msg, err)
+	}
+	if g.tokens.Load() != 2 {
+		t.Errorf("signed in %d times, want once for each site", g.tokens.Load())
+	}
+	conn.Scope = nil
+	if _, err := src.Test(context.Background(), conn); err == nil || !strings.Contains(err.Error(), "lists no sites") {
+		t.Errorf("no sites: %v", err)
+	}
+	conn.Secrets = nil
+	if _, err := src.Test(context.Background(), conn); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Errorf("no secret: %v", err)
+	}
+}
+
+// A shared client that reads less than a Word file can be never hands over
+// half a file: a file that fills it is refused in plain words.
+func TestSharePointRefusesFileCutByClient(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.SharePoint{}).Spec())
+	g := newGraph(t, f.URL)
+	g.items[spDoc] = gItem{name: "Rules.docx", etag: `"e"`, download: "big"}
+	g.drive["big"] = bytes.Repeat([]byte("x"), 2<<20)
+	f.Serve(g.handler())
+	f.Client.MaxBody = 1 << 20
+	_, err := sources.Fetch(context.Background(), g.source(f), spDoc)
+	if err == nil || !strings.Contains(err.Error(), "bigger than Mergepace reads here") {
+		t.Errorf("a file the client cut: %v", err)
 	}
 }

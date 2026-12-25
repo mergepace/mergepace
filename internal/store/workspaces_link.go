@@ -65,7 +65,7 @@ func (db *DB) LinkWorkspaceSource(ctx context.Context, id string, a workspaces.A
 		if err := bumpVersion(ctx, tx, &v); err != nil {
 			return err
 		}
-		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "code account linked", fmt.Sprintf("Linked %s to organization %s.", accountName(a), o.Name))
+		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "code account linked", fmt.Sprintf("Connected %s to workspace %s.", accountName(a), o.Name))
 	})
 }
 
@@ -90,7 +90,7 @@ func (db *DB) UnlinkWorkspaceSource(ctx context.Context, id string, a workspaces
 			return err
 		}
 		return unlinkTx(ctx, tx, o, a, whoOf(by), func(left int64) string {
-			what := fmt.Sprintf("Unlinked %s from organization %s.", accountName(a), o.Name)
+			what := fmt.Sprintf("Disconnected %s from workspace %s.", accountName(a), o.Name)
 			if left > 0 {
 				what += fmt.Sprintf(" %d repositories left their projects.", left)
 			}
@@ -164,7 +164,7 @@ func (db *DB) UnlinkAccountGone(ctx context.Context, a workspaces.Account, name,
 			return err
 		}
 		err = unlinkTx(ctx, tx, o, a, CodeHostWho, func(int64) string {
-			return fmt.Sprintf("%s was unlinked on %s: %s.", cmp.Or(strings.TrimSpace(name), accountName(a)), now.UTC().Format("2 Jan 2006"), why)
+			return fmt.Sprintf("%s was disconnected on %s: %s.", cmp.Or(strings.TrimSpace(name), accountName(a)), now.UTC().Format("2 Jan 2006"), why)
 		})
 		if errors.Is(err, workspaces.ErrNotLinked) {
 			return nil // unlinked meanwhile
@@ -278,7 +278,7 @@ func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Pers
 		if err := bumpVersion(ctx, tx, &v); err != nil {
 			return err
 		}
-		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization deleted", fmt.Sprintf("Deleted organization %s.", o.Name))
+		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization deleted", fmt.Sprintf("Deleted workspace %s.", o.Name))
 	})
 }
 
@@ -452,7 +452,7 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 		}
 		// Its own audit rows are gone: the server's keeps that it was.
 		return addAudit(ctx, tx, whoOf(by), levels.Ref{Kind: levels.Server}, "organization deleted",
-			fmt.Sprintf("Deleted organization %s and asked to delete the data of its %d code accounts.", o.Name, len(asked)))
+			fmt.Sprintf("Deleted workspace %s and asked to delete the data of its %d connected accounts.", o.Name, len(asked)))
 	})
 	if err != nil {
 		return nil, err
@@ -476,7 +476,7 @@ func deleteWorkspaceRoles(ctx context.Context, tx pgx.Tx, keys []string) error {
 
 // ErrNoAccountLogin is DeleteWorkspaceWithData's refusal when a linked code
 // account's login isn't known yet.
-var ErrNoAccountLogin = errors.New("Mergepace doesn't know the name of one of this organization's code accounts yet, so it can't delete its data. Open one of its repositories here, then try again.")
+var ErrNoAccountLogin = errors.New("Mergepace doesn't know the name of one of this workspace's accounts yet, so it can't delete its data. Open one of its repositories here, then try again.")
 
 // WorkspaceProjectRepoCounts is how many repositories the organization's
 // projects hold, by the code account they're under (its login in lower

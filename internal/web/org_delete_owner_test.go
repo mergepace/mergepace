@@ -40,7 +40,7 @@ func TestDeleteOrgDataOwner(t *testing.T) {
 		return rec.Body.String()
 	}
 	page := render(v)
-	for _, want := range []string{"Delete this organization's data", "Launchers and their secrets", "Stats and history", `href="#stop-title"`, `name="delete" value="org"`} {
+	for _, want := range []string{"Delete this account's data", "Launchers and their secrets", "Stats and history", `href="#stop-title"`, `name="delete" value="org"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q\n%s", want, page)
 		}
@@ -139,7 +139,7 @@ func TestDeleteOrgDataNeedsTheOwnersAccountID(t *testing.T) {
 					t.Errorf("503 page:\n%s", page)
 				}
 			case http.StatusForbidden:
-				if !strings.Contains(page, "Only the account&#39;s owner, or an admin of the organization, can delete its data here. Sign in as one of them.") {
+				if !strings.Contains(page, "Only the account&#39;s owner, or an admin of the workspace, can delete its data here. Sign in as one of them.") {
 					t.Errorf("403 page:\n%s", page)
 				}
 			}

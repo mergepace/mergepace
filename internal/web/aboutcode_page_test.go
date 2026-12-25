@@ -123,7 +123,7 @@ func TestAboutCodeBlockLockedAbove(t *testing.T) {
 	hl.set(&hl.org, levelsOrg, levels.AboutCode, levels.Entry{Value: config.AboutCodeOn, Lock: levels.Locked})
 	app.LevelsChanged()
 	sec := aboutCodePage(t, c, srv.URL)
-	if !strings.Contains(sec, "Locked by") || strings.Contains(sec, "<button") {
+	if !strings.Contains(sec, "Set by the workspace") || strings.Contains(sec, "<button") {
 		t.Fatalf("block:\n%s", sec)
 	}
 	code, _ := undoPost(t, c, srv.URL, "/r/acme/app/rules/about-code", url.Values{"value": {config.AboutCodeOff}})

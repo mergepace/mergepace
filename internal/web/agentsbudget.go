@@ -469,7 +469,7 @@ func budgetPlace(r levels.Ref) string {
 	case levels.Server:
 		return "this server"
 	case levels.Org:
-		return "organization " + r.Name
+		return "workspace " + r.Name
 	}
 	return "this repository"
 }

@@ -1,10 +1,12 @@
 package sources_test
 
 import (
+	"context"
 	"slices"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/integration"
 )
 
 // A source that can only answer "isn't connected" is never readable, so no
@@ -28,7 +30,7 @@ func TestRegisteredSourcesNeedingAConnectionAreNotReadable(t *testing.T) {
 			t.Errorf("%s needs no connection and must be readable", n)
 		}
 	}
-	if !sources.Readable(&sources.Notion{Token: "x"}) {
+	if !sources.Readable(&sources.Notion{Connection: func(context.Context) (integration.Connection, error) { return integration.Connection{}, nil }}) {
 		t.Error("a source with a connection must be readable")
 	}
 }

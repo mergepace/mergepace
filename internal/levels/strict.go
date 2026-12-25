@@ -191,7 +191,7 @@ func SetName(r Ref) string {
 	case Server:
 		return "this server's minimum"
 	case Org:
-		return "organization " + r.Name
+		return workspaceNamed(r.Name)
 	}
 	return string(r.Kind) + " " + r.Name
 }

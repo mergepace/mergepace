@@ -225,7 +225,7 @@ func gitMoved(org string) *GitRefusal {
 	if org != "" {
 		next = "Copy the document into a repository of " + org + ", then point this reference there."
 	}
-	return &GitRefusal{"it moved to another organization. " + next}
+	return &GitRefusal{"it moved to another account. " + next}
 }
 
 // ReadByID reads the file or folder of address from the repository
@@ -268,7 +268,7 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 	var repo GitRepo
 	if want.ID != "" {
 		unchecked := func(why string) error {
-			return &GitRefusal{fmt.Sprintf("Mergepace couldn't check which organization the repository it was added for (first %s/%s) belongs to just now (%s), so it isn't sent. It tries again at its next read; if the repository was deleted, remove this reference.", a.owner, a.repo, why)}
+			return &GitRefusal{fmt.Sprintf("Mergepace couldn't check which account the repository it was added for (first %s/%s) belongs to just now (%s), so it isn't sent. It tries again at its next read; if the repository was deleted, remove this reference.", a.owner, a.repo, why)}
 		}
 		if want.OwnerID == "" {
 			return Doc{}, GitRepo{}, unchecked("no owner was saved for it")
@@ -288,7 +288,7 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 		if want.Foreign && !repo.Public {
 			// Another organization's public skill turned private (or the
 			// answer doesn't say it's public): never served, no fallback.
-			return Doc{}, GitRepo{}, &GitRefusal{"it's private now. Mergepace sends another organization's skill only while its repository is public. Remove it, or copy the skill into a repository of your own."}
+			return Doc{}, GitRepo{}, &GitRefusal{"it's private now. Mergepace sends another account's skill only while its repository is public. Remove it, or copy the skill into a repository of your own."}
 		}
 	} else {
 		if repo, err = repos.RepoNamed(ctx, a.owner, name); err != nil {
@@ -299,9 +299,9 @@ func (g *Git) ReadByID(ctx context.Context, address string, want GitWant) (Doc, 
 		}
 		if want.Org != "" && !strings.EqualFold(repo.Owner, want.Org) && (want.Skill == "" || !repo.Public) {
 			if want.Skill != "" {
-				return Doc{}, GitRepo{}, fmt.Errorf("%s/%s belongs to another organization and isn't public, so this skill isn't read. Use a public repository, or copy the skill into a repository of %s.", a.owner, name, want.Org)
+				return Doc{}, GitRepo{}, fmt.Errorf("%s/%s belongs to another account and isn't public, so this skill isn't read. Use a public repository, or copy the skill into a repository of %s.", a.owner, name, want.Org)
 			}
-			return Doc{}, GitRepo{}, fmt.Errorf("%s/%s belongs to another organization now, so this reference isn't read. Copy the document into a repository of %s and point the reference there.", a.owner, name, want.Org)
+			return Doc{}, GitRepo{}, fmt.Errorf("%s/%s belongs to another account now, so this reference isn't read. Copy the document into a repository of %s and point the reference there.", a.owner, name, want.Org)
 		}
 	}
 	if !gitPart.MatchString(repo.Owner) || !gitPart.MatchString(repo.Name) {

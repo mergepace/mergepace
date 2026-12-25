@@ -30,6 +30,50 @@ func (f *fake) OperatorCaseAct(_ context.Context, id int64, what string) (store.
 	return store.OperatorAct{}, false, nil
 }
 
+// The base fake keeps no case's task, so its cases link to their issue
+// by the log line only; keptTasks keeps them.
+func (f *fake) SaveOperatorCaseTask(context.Context, int64, int, time.Time) error { return nil }
+
+func (f *fake) OperatorCaseTask(context.Context, int64) (int, error) { return 0, nil }
+
+// keptTasks is fake with each case's task kept in a row of its own, and
+// either save failing on demand.
+type keptTasks struct {
+	*fake
+	mu       sync.Mutex
+	tasks    map[int64]int
+	keepDown bool // SaveOperatorCaseTask fails
+	logDown  bool // LogOperatorAct fails
+}
+
+func (k *keptTasks) SaveOperatorCaseTask(_ context.Context, id int64, n int, _ time.Time) error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.keepDown {
+		return errDown
+	}
+	if _, ok := k.tasks[id]; !ok {
+		k.tasks[id] = n
+	}
+	return nil
+}
+
+func (k *keptTasks) OperatorCaseTask(_ context.Context, id int64) (int, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.tasks[id], nil
+}
+
+func (k *keptTasks) LogOperatorAct(ctx context.Context, a store.OperatorAct) (int64, error) {
+	k.mu.Lock()
+	down := k.logDown
+	k.mu.Unlock()
+	if down {
+		return 0, errDown
+	}
+	return k.fake.LogOperatorAct(ctx, a)
+}
+
 func (f *fake) ClaimEventOnce(_ context.Context, repo, key string, _ time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -314,5 +358,42 @@ func TestMakeTaskRefusals(t *testing.T) {
 	_, _, body := do(t, "GET", s+"/admin/case/4", nil)
 	if code, _, _ := do(t, "POST", s+"/admin/case/4/task", good); !strings.Contains(body, "task: unread") || code != http.StatusServiceUnavailable || len(is.openedNow()) != 1 {
 		t.Errorf("unread: %d\n%s", code, body)
+	}
+}
+
+// The case links to its issue when either its kept task or its log line
+// was saved; with the log line lost it is linked all the same, and no
+// press opens a second issue (#1099).
+func TestMakeTaskLinkedWithoutItsLogLine(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name              string
+		keepDown, logDown bool
+		lines             int
+	}{
+		{name: "log line lost", logDown: true, lines: 0},
+		{name: "kept task lost", keepDown: true, lines: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			k := &keptTasks{fake: withReports(), tasks: map[int64]int{}, keepDown: c.keepDown, logDown: c.logDown}
+			is := &issues{}
+			s := siteWith(t, k.fake, true, "me", func(d *Deps) {
+				d.Store = func() Store { return k }
+				d.Tasks = func() *Tasks { return is.tasks() }
+			}).URL
+			form := url.Values{"title": {"Retry leaves the list empty"}, "body": {"Look at the read after a retry."}, "shown": {"public"}}
+			if code, loc, _ := do(t, "POST", s+"/admin/case/3/task", form); code != http.StatusSeeOther || loc != "/admin/case/3?done=task" {
+				t.Fatalf("press: %d %q", code, loc)
+			}
+			_, _, body := do(t, "GET", s+"/admin/case/3", nil)
+			if !strings.Contains(body, "task: Mergepace task #101 at https://host.example/mp/problems/issues/101") {
+				t.Errorf("the case doesn't link to its issue:\n%s", body)
+			}
+			code, _, body := do(t, "POST", s+"/admin/case/3/task", form)
+			if code != http.StatusOK || !strings.Contains(body, msgTaskAlready) || len(is.openedNow()) != 1 || len(k.logged()) != c.lines {
+				t.Errorf("second press: %d, %d opened, %d log lines\n%s", code, len(is.openedNow()), len(k.logged()), body)
+			}
+		})
 	}
 }

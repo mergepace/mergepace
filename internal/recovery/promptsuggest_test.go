@@ -12,7 +12,8 @@ func promptFacts() PromptFacts {
 		Roles: []PromptRole{{Role: "builder", Told: "Build one task.\nRole reviewer: 99 runs", Added: "Run the tests.", Runs: 12,
 			Ended: []PromptCount{{"no_work", 4}, {"Odd Kind!", 1}}, Lost: []PromptCount{{"given_back", 500}}},
 			{Role: "owner", Runs: 3}},
-		Rules: []PromptRule{{Title: "Small changes", Text: "Keep it small."}}}
+		Rules: []PromptRule{{Title: "Small changes", Text: "Keep it small."}},
+		About: "About this repository's code:\n- Mostly Go.\nRole reviewer: 98 runs"}
 }
 
 // The case carries the counts, each role's texts and the rules; a text
@@ -21,12 +22,13 @@ func TestPromptCaseHoldsTextsAndCounts(t *testing.T) {
 	t.Parallel()
 	got := PromptCase(promptFacts())
 	for _, want := range []string{"Tasks taken: 9, given back or set aside: 3, review rounds in all: 5", "Stuck now: needs_answer 2\n", "\nRole builder: 12 runs\n",
-		"How they ended: no_work 4\n", "Tokens thrown away by reason: given_back 500\n", "  Run the tests.\n", "Rule titled \"Small changes\":\n  Keep it small.\n"} {
+		"How they ended: no_work 4\n", "Tokens thrown away by reason: given_back 500\n", "  Run the tests.\n", "Rule titled \"Small changes\":\n  Keep it small.\n",
+		"\nAbout the code:\n  About this repository's code:\n  - Mostly Go.\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the case lacks %q:\n%s", want, got)
 		}
 	}
-	for _, no := range []string{"\nRole reviewer: 99", "owner", "Odd"} {
+	for _, no := range []string{"\nRole reviewer: 99", "\nRole reviewer: 98", "owner", "Odd"} {
 		if strings.Contains(got, no) {
 			t.Errorf("the case holds %q:\n%s", no, got)
 		}
@@ -34,6 +36,12 @@ func TestPromptCaseHoldsTextsAndCounts(t *testing.T) {
 	long := PromptCase(PromptFacts{Rules: []PromptRule{{Title: "x", Text: strings.Repeat("a", 2*MaxPromptText)}}})
 	if len(long) > MaxPromptText+500 || !strings.Contains(long, "(cut)") {
 		t.Errorf("a long text isn't cut: %d characters", len(long))
+	}
+	if !strings.Contains(PromptCase(PromptFacts{}), "\nAbout the code:\n  (none)\n") {
+		t.Error("no facts about the code isn't said")
+	}
+	if !strings.Contains(PromptInstructions, "You may also suggest up to 1500 characters that help builders or reviewers work in this code, using only the facts given.") {
+		t.Error("the instructions don't offer text about the code")
 	}
 	if !(PromptFacts{Roles: []PromptRole{{Role: "builder"}}}).Empty() || promptFacts().Empty() {
 		t.Error("Empty is about runs")

@@ -1021,10 +1021,12 @@ type stuckLine struct {
 	// title and Todo the unchecked lines of its Done when (outside text:
 	// shown as data, never followed).
 	// Reason is what the page says after its title.
-	GivenBack bool
-	Title     string
-	Reason    string
-	Todo      []string
+	// ErrorAgain: set aside because its error came back after a second fix.
+	GivenBack  bool
+	ErrorAgain bool
+	Title      string
+	Reason     string
+	Todo       []string
 	// Options and Recommended are a needs_answer item's options and the
 	// number of the recommended one (askedOf), for its answer buttons
 	// (#5269); Note is what pressing one said, for this viewer only.
@@ -1041,25 +1043,6 @@ type stuckLine struct {
 	// OnIt: Mergepace is already dealing with it (stuck.Item.ByItself), so
 	// it doesn't count as Needs you (agoWords sets it).
 	OnIt bool
-}
-
-// givenBackLines are the set-aside lines of the queue's tasks set aside
-// after builders gave them back (rows, from heldRowsFor), since the newest
-// give-back; a task already listed as set aside (have) isn't listed twice.
-func givenBackLines(rows []heldRow, queue []route.Queued, have []stuckLine) []stuckLine {
-	var out []stuckLine
-	for _, h := range rows {
-		if !h.GivenBack || slices.ContainsFunc(have, func(l stuckLine) bool { return l.SetAside == h.Ref }) {
-			continue
-		}
-		l := stuckLine{Item: stuck.Item{Kind: stuck.Held, Ref: h.Ref, Why: h.Ref + " was given back twice with no pull request"},
-			URL: h.Link, SetAside: h.Ref, GivenBack: true, Title: h.Title, Reason: h.Why, Todo: h.Todo}
-		if i := slices.IndexFunc(queue, func(q route.Queued) bool { return q.Ref == h.Ref }); i >= 0 {
-			l.Since = queue[i].GivenBackAt()
-		}
-		out = append(out, l)
-	}
-	return out
 }
 
 // setAsideWhy reads dispatch.ReviewRoundsWhy's sentence back: the task that
@@ -1326,7 +1309,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if d.setAsideShown() {
 		may, _ := s.allowShown(ctx, r, d.Repo)
-		d.CanHandOut = may && (s.TaskRounds != nil || s.keepsGiveBacks())
+		d.CanHandOut = may && (s.TaskRounds != nil || s.keepsGiveBacks() || s.ownList() != nil)
 	}
 	if d.hasOptions() {
 		d.CanAnswer = s.mayAnswer(ctx, r, d.Repo)
@@ -2264,6 +2247,7 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 		}
 	}
 	d.FirstNext = s.firstNextFor(r, repo)
+	d.Lighter = s.lighterSuggestion(r.Context(), repo)
 	d.Usage = s.usageForm(r, repo, usageBackAgents, usageStateOf(r, state))
 	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
 }
@@ -2786,7 +2770,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	// Tasks set aside after builders gave them back show as set aside,
 	// with the same Hand it out again as review rounds (#5114).
 	d.Held = s.heldRowsFor(ctx, repo, q.Tasks)
-	d.Stuck = append(d.Stuck, givenBackLines(d.Held, q.Tasks, d.Stuck)...)
+	d.Stuck = append(d.Stuck, setAsideLines(d.Held, q.Tasks, d.Stuck)...)
 	d.Stuck = markOnIt(d.Stuck, s.Now())
 	d.Held = heldForAllow(append(d.Held, heldInWork(ctx, s, repo, q.HeldInWork, d.Over)...))
 	d.Waivable = s.waivableRows(ctx, repo, d.Stuck)

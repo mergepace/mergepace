@@ -102,7 +102,7 @@ func TestIsOwnerAdminFailsClosed(t *testing.T) {
 	if n := asked.Load(); n != 2 {
 		t.Fatalf("%d reads, want 2 (the second page view reuses the answer)", n)
 	}
-	if got := noMembersReadText("acme"); got != `Mergepace can't tell who administers organization acme yet. An owner of acme gives the Mergepace app "Members: read" on GitHub.` {
+	if got := noMembersReadText("acme"); got != `Mergepace can't tell who administers acme yet. An owner of acme gives the Mergepace app "Members: read" on GitHub.` {
 		t.Errorf("text: %q", got)
 	}
 	// Accepted: the installation's delivery drops the kept refusal, so the
@@ -257,7 +257,7 @@ func TestCanEditLevelWithoutSignIn(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil)
 	for _, kind := range []levels.Kind{levels.Org, levels.Group} {
 		got := app.mayEditLevel(ctx, r, levelTarget{Kind: kind, Owner: "acme", OwnerID: 50, Repo: "acme/app"})
-		if got.OK || got.Why != "Organization and project settings can't be changed without sign-in with GitHub. Whoever runs this server turns it on (docs/github-app.md)." {
+		if got.OK || got.Why != "Workspace settings can't be changed without sign-in with GitHub. Whoever runs this server turns it on (docs/github-app.md)." {
 			t.Errorf("%s: %+v; want read-only with the sentence", kind, got)
 		}
 	}

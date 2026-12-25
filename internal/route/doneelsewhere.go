@@ -1,7 +1,9 @@
 package route
 
 import (
+	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -34,38 +36,51 @@ func mergedInto(recent []codehost.Change, branch string) []mergedCloses {
 // markDoneElsewhere sets doneBy on each open pull request whose task was
 // done by another pull request: it says it closes issues (and fixes no
 // Mergepace task), and every one of them is closed by some other pull
-// request merged into the default branch. doneBy is the first merged pull
+// request merged into the default branch and not put back as a task since
+// (reopened: when each issue was, #1210). doneBy is the first merged pull
 // request found for the first issue. Anything it can't tell leaves the
-// pull request holding its files (fail closed).
-func markDoneElsewhere(inFlight []InFlight, merged []mergedCloses) {
+// pull request holding its files (fail closed): with known false (the
+// reopens couldn't be read) none is marked, and a merge with no known time
+// doesn't count against a reopen.
+func markDoneElsewhere(inFlight []InFlight, merged []mergedCloses, reopened map[int]time.Time, known bool) {
 	for i := range inFlight {
 		f := &inFlight[i]
 		f.doneBy, f.doneIssue = 0, 0
-		if f.PR == 0 || len(f.closes) == 0 || len(f.fixes) > 0 {
+		if !known || f.PR == 0 || len(f.closes) == 0 || len(f.fixes) > 0 {
 			continue
 		}
 		by := 0
-		all := true
 		for _, issue := range f.closes {
-			found := 0
-			for _, m := range merged {
-				if m.pr != f.PR && slices.Contains(m.closes, issue) {
-					found = m.pr
-					break
-				}
-			}
+			found := mergedBefore(f.PR, issue, merged, reopened)
 			if found == 0 {
-				all = false
+				by = 0
 				break
 			}
 			if by == 0 {
 				by = found
 			}
 		}
-		if all {
+		if by != 0 {
 			f.doneBy, f.doneIssue = by, f.closes[0]
 		}
 	}
+}
+
+// mergedBefore is the first pull request of merged, other than pr, that
+// closes issue and merged after the issue was last put back as a task
+// (reopened), or 0.
+func mergedBefore(pr, issue int, merged []mergedCloses, reopened map[int]time.Time) int {
+	back, wasBack := reopened[issue]
+	for _, m := range merged {
+		if m.pr == pr || !slices.Contains(m.closes, issue) {
+			continue
+		}
+		if wasBack && (m.at.IsZero() || !back.Before(m.at)) {
+			continue // put back after this merge, or can't tell
+		}
+		return m.pr
+	}
+	return 0
 }
 
 // stillHolding is inFlight without the pull requests whose task another
@@ -113,15 +128,38 @@ func doneElsewhere(inFlight []InFlight) []DoneElsewhere {
 // closes: the window of the merged list (PullsActiveSince, 24 hours).
 const mergedFor = 24 * time.Hour
 
-// noteReopened remembers that issue number was put back at now (r.mu not
+// ReopenedStore keeps when each issue was put back as a task (reopened,
+// or given the task label again) in the database (#1210), so every server
+// copy, and the same one after a restart, knows a pull request merged
+// before then didn't finish it.
+type ReopenedStore interface {
+	// SaveReopenedIssue keeps that number was put back at at (a later
+	// time wins), and deletes repo's rows older than keep and past most.
+	SaveReopenedIssue(ctx context.Context, repo string, number int, at time.Time, keep time.Duration, most int) error
+	// ReopenedIssues is repo's issues put back after since, with when.
+	ReopenedIssues(ctx context.Context, repo string, since time.Time, most int) (map[int]time.Time, error)
+}
+
+// noteReopened remembers that issue number was put back at now (r.mu
 // held), at most maxDropped per repository, the oldest first out.
 func (r *Router) noteReopened(key string, number int, now time.Time) {
+	r.noteReopenedAt(key, number, now, now)
+}
+
+// noteReopenedAt is noteReopened for a reopen at at, learnt at now (from
+// the database, ReopenedStore): a later time already remembered is kept,
+// and when the repository is full a reopen older than all of them is
+// left out.
+func (r *Router) noteReopenedAt(key string, number int, at, now time.Time) {
+	if now.Sub(at) >= mergedFor {
+		return
+	}
 	if r.reopened == nil {
 		r.reopened = map[string]map[int]time.Time{}
 	}
 	d := r.reopened[key]
-	for n, at := range d {
-		if now.Sub(at) >= mergedFor {
+	for n, t := range d {
+		if now.Sub(t) >= mergedFor {
 			delete(d, n)
 		}
 	}
@@ -129,16 +167,64 @@ func (r *Router) noteReopened(key string, number int, now time.Time) {
 		d = map[int]time.Time{}
 		r.reopened[key] = d
 	}
-	if _, ok := d[number]; !ok && len(d) >= maxDropped {
+	if was, ok := d[number]; ok {
+		if was.After(at) {
+			return
+		}
+	} else if len(d) >= maxDropped {
 		oldest, first := 0, true
-		for n, at := range d {
-			if first || at.Before(d[oldest]) {
+		for n, t := range d {
+			if first || t.Before(d[oldest]) {
 				oldest, first = n, false
 			}
 		}
+		if at.Before(d[oldest]) {
+			return
+		}
 		delete(d, oldest)
 	}
-	d[number] = now
+	d[number] = at
+}
+
+// saveReopened keeps that issue n of repo was put back at at in the
+// database (Reopened), so other server copies and a restart know it too.
+// A failure is logged: this copy still knows it.
+func (r *Router) saveReopened(repo string, n int, at time.Time) {
+	if r.Reopened == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), closedStoreWait)
+	err := r.Reopened.SaveReopenedIssue(ctx, repo, n, at, mergedFor, maxDropped)
+	cancel()
+	if err != nil {
+		r.logger().Warn("done elsewhere: couldn't save that an issue was reopened; other server copies may still call it done", "repo", repo, "issue", n, "err", err)
+	}
+}
+
+// reopensFor is when repo's issues were put back as tasks, for
+// markDoneElsewhere: the saved ones (Reopened) read in with this copy's
+// own, when merged has anything they could count against. known is false
+// when the saved ones couldn't be read.
+func (r *Router) reopensFor(ctx context.Context, repo string, merged []mergedCloses) (reopened map[int]time.Time, known bool) {
+	key := strings.ToLower(repo)
+	if r.Reopened != nil && len(merged) > 0 {
+		now := r.now()
+		c, cancel := context.WithTimeout(ctx, closedStoreWait)
+		saved, err := r.Reopened.ReopenedIssues(c, repo, now.Add(-mergedFor), maxDropped)
+		cancel()
+		if err != nil {
+			r.logger().Warn("done elsewhere: couldn't read the reopened issues; pull requests keep their files", "repo", repo, "err", err)
+			return nil, false
+		}
+		r.mu.Lock()
+		for n, at := range saved {
+			r.noteReopenedAt(key, n, at, now)
+		}
+		r.mu.Unlock()
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return maps.Clone(r.reopened[key]), true
 }
 
 // doneByMerge is the newest pull request in merged that closes GitHub issue

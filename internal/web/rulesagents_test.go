@@ -16,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -267,7 +268,7 @@ func TestAgentRulesRefusesBadReferences(t *testing.T) {
 	}{
 		{"not an address", url.Values{"new_ref_source": {"web"}, "new_ref_address": {"not a web address"}, "new_ref_title": {"Doc"}}, "Reference 1"},
 		{"no title", url.Values{"new_ref_source": {"web"}, "new_ref_address": {"https://docs.example.com/a"}}, "no title"},
-		{"another organization", url.Values{"new_ref_source": {"git"}, "new_ref_address": {"other/handbook:docs/a.md"}, "new_ref_title": {"Doc"}}, "other belongs to another organization. Copy the document into acme."},
+		{"another organization", url.Values{"new_ref_source": {"git"}, "new_ref_address": {"other/handbook:docs/a.md"}, "new_ref_title": {"Doc"}}, "other belongs to another account. Copy the document into acme."},
 	}
 	for _, tc := range cases {
 		form := tc.form
@@ -828,7 +829,7 @@ func TestAgentRulesRepoShowsLevelsAbove(t *testing.T) {
 	}
 	v := view(true)
 	got := strings.Join(titles(v.Above), "|")
-	if !strings.Contains(got, "Org rule (from organization acme)|Project rule (from project Mobile app)") || !strings.HasPrefix(got, "Stay inside the task's Paths (from this server)") {
+	if !strings.Contains(got, "Org rule (from the workspace)|Project rule (from project Mobile app)") || !strings.HasPrefix(got, "Stay inside the task's Paths (from this server)") {
 		t.Errorf("admin's rules from above: %s", got)
 	}
 	if !strings.Contains(v.LockNote, "acme locked rules") || len(v.Rules) != 1 || v.Rules[0].BeforeLock != "Added before acme locked rules" || v.Starter != "" {
@@ -838,7 +839,7 @@ func TestAgentRulesRepoShowsLevelsAbove(t *testing.T) {
 	v = view(false)
 	got = strings.Join(titles(v.Above), "|")
 	if strings.Contains(got, "Org rule") || strings.Contains(got, "Project rule") ||
-		!strings.Contains(got, "From organization acme (not shown)|From project Mobile app (not shown)") {
+		!strings.Contains(got, "From the workspace (not shown)|From project Mobile app (not shown)") {
 		t.Errorf("reader on a public repository: %s", got)
 	}
 	app.keepRepoFacts("acme/app", true, 5)
@@ -935,5 +936,40 @@ func TestSourceChoicesOfferConnectedSourcesWhereConnected(t *testing.T) {
 	project := &levelCall{ref: levels.Ref{Kind: levels.Group, ID: "github.com:5"}}
 	if offered(repoSourceChoices(ctx, app, "acme/other")) || offered(levelSourceChoices(ctx, app, project)) || offered(sourceChoices(nil)) {
 		t.Error("offered where it isn't connected")
+	}
+}
+
+// A Confluence page listed on a repository's Rules that no workspace
+// connection covers says so (#1141), and stops saying it once one serves
+// the repository; on a workspace's Rules its admin gets a link to
+// Settings › Workspace › Documents, anyone else "Ask an admin of the
+// workspace."
+func TestAgentRulesSaysConfluenceIsNotConnected(t *testing.T) {
+	t.Parallel()
+	page := agentrules.Reference{Source: "confluence", Address: "https://acme.atlassian.net/wiki/spaces/ENG/pages/1", Title: "Runbook", AddedBy: "1"}
+	srv, app, _, _, c := undoSite(t)
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{page} }); err != nil {
+		t.Fatal(err)
+	}
+	conns := &fakeConnections{}
+	app.Connections = conns
+	app.Launch.Store = &fakeRefs{}
+	_, sec := agentRulesGet(t, c, srv.URL, "")
+	wantIn(t, "not connected", sec, "Confluence isn&#39;t connected for this repository.", "Ask an admin of the workspace.")
+	conns.mu.Lock()
+	conns.rows = map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "confluence",
+		MayServe: []string{"acme/app"}, SealedSecret: []byte("sealed")}}
+	conns.mu.Unlock()
+	_, sec = agentRulesGet(t, c, srv.URL, "")
+	wantNotIn(t, "connected", sec, "isn&#39;t connected")
+
+	o := newLevelPageSite(t)
+	o.app.Connections = &fakeConnections{}
+	o.app.Launch.Store = &refsDB{}
+	o.fl.put(apiOrg, levels.References, levels.Entry{Value: []agentrules.Reference{page}})
+	_, got := o.get("/w/acme/rules")
+	wantIn(t, "workspace admin", agentRulesFold(t, got), "Confluence isn't connected for this workspace.", `<a href="/w/acme/settings#documents">Connect it on Settings › Workspace</a>`)
+	if len(docconnect.NotConnectedLines(sources.Default.All(), nil, "workspace", []string{"web"}, "")) != 0 {
+		t.Error("a line for a source with no document listed")
 	}
 }

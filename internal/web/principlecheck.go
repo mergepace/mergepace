@@ -577,7 +577,11 @@ func principleLines(rep principleReport) []string {
 	for _, line := range order {
 		if c := counts[line]; c != nil {
 			parts := strings.SplitN(line, "\x00", 3)
-			line = fmt.Sprintf("%s from %s %s: %d %s, %d %s", plural(c.n, "principle", "principles"), parts[1], parts[2],
+			from := parts[1] + " " + parts[2]
+			if parts[1] == agentrules.LevelOrganization {
+				from = "the workspace"
+			}
+			line = fmt.Sprintf("%s from %s: %d %s, %d %s", plural(c.n, "principle", "principles"), from,
 				c.pass, oneOr(c.pass == 1, "passes", "pass"), c.fail, oneOr(c.fail == 1, "fails", "fail"))
 			if c.wait > 0 {
 				line += fmt.Sprintf(", %d %s for review", c.wait, oneOr(c.wait == 1, "waits", "wait"))
@@ -1279,7 +1283,7 @@ func principlesWhy(rep principleReport, approveOnly bool) string {
 	w := rep.waiting()
 	for _, l := range w {
 		if approveOnly && countedOnly(l.Rule.From) {
-			return "It doesn't merge until a review answers " + name(w) + ": the reviewer answers " + oneOr(len(w) == 1, "it", "them") + " with approve_pr's principles. This repository is public, so organization and project principles are never answered in a comment."
+			return "It doesn't merge until a review answers " + name(w) + ": the reviewer answers " + oneOr(len(w) == 1, "it", "them") + " with approve_pr's principles. This repository is public, so a workspace's principles are never answered in a comment."
 		}
 	}
 	return "It doesn't merge until a review answers " + name(w) + ": the reviewer answers it with approve_pr's principles, or adds a line \"Principle <id>: Pass\" or \"Principle <id>: Fail: <reason>\" next to its verdict line."

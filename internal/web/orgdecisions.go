@@ -138,7 +138,7 @@ func orgDecisionRow(repo string, d decisions.Decision) uiRow {
 // orgDecisionsAnswer is the answer card's sentence on the Decisions page.
 func orgDecisionsAnswer(n int) string {
 	if n == 0 {
-		return "None of this organization's repositories is shown to you, so there are no decisions to list."
+		return "None of this workspace's repositories is shown to you, so there are no decisions to list."
 	}
 	return "What people decided in the " + plural(n, "repository you can see here", "repositories you can see here") + ". Agents read the newest of each repository's when they start."
 }

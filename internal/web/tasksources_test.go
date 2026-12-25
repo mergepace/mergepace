@@ -678,7 +678,7 @@ func TestPlannerTasksRowRefuses(t *testing.T) {
 	form.Set("v", version())
 	fl.set(&fl.org, levelsOrg, levels.PlannerTasks, levels.Entry{Value: config.PlannerTasksPlanner, Lock: levels.Locked})
 	row = plannerTasksRow(t, st.page(t))
-	if strings.Contains(row, `name="planner_tasks"`) || !strings.Contains(row, "Locked by organization acme, so it can&#39;t be changed here.") {
+	if strings.Contains(row, `name="planner_tasks"`) || !strings.Contains(row, "Set by the workspace, so it can&#39;t be changed here.") {
 		t.Fatalf("locked:\n%s", row)
 	}
 	if code, body := st.post(t, form, false); code != http.StatusConflict || !strings.Contains(plannerTasksRow(t, body), "Nothing was saved") {

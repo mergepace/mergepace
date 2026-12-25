@@ -119,7 +119,7 @@ func (s *Server) levelLauncherOf(ctx context.Context, repo, id string) (l launch
 // it: "organization acme", for one shared by its repositories too (a
 // project's, moved to them, #806): its organization's admins look after it.
 func levelFrom(l launcher.Launcher) string {
-	return "organization " + l.Repo
+	return "the workspace"
 }
 
 // setUpAgainAsk is what a person who may not set up again launcher at a
@@ -204,7 +204,7 @@ func (s *Server) setUpAgainAsks(r *http.Request, repo string, ids []string) map[
 	for _, id := range ids {
 		i := slices.IndexFunc(rows, func(in inheritedRow) bool { return in.l.ID == id })
 		if i < 0 {
-			out[id] = setUpAgainAsk("its organization or project")
+			out[id] = setUpAgainAsk("its workspace")
 			continue
 		}
 		switch e := s.setUpAgainLevel(ctx, r, repo, rows[i].l, false); {

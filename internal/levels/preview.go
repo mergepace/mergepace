@@ -135,12 +135,23 @@ func MovesPreview(project string, isNew bool, moves []Move, server Level) (Previ
 // by being added) and its lines as in MovePreview, "Looser:" lines first.
 // Nothing is added until it is confirmed.
 func LinkPreview(account, org string, moves []Move, server Level) (Preview, error) {
+	return sourcePreview("Adding", "add", account, org, moves, server)
+}
+
+// MoveSourcePreview is LinkPreview for a code account that leaves another
+// workspace for org (docs/design/workspace, "Connected source"; #1199): Before
+// is each repository's chain in the workspace it is in now.
+func MoveSourcePreview(account, org string, moves []Move, server Level) (Preview, error) {
+	return sourcePreview("Moving", "move", account, org, moves, server)
+}
+
+func sourcePreview(doing, do, account, org string, moves []Move, server Level) (Preview, error) {
 	var p Preview
 	switch len(moves) {
 	case 0:
-		p.Lines = append(p.Lines, fmt.Sprintf("Adding %s to workspace %s changes no repositories: Mergepace serves none of its repositories yet.", account, org))
+		p.Lines = append(p.Lines, fmt.Sprintf("%s %s to workspace %s changes no repositories: Mergepace serves none of its repositories yet.", doing, account, org))
 	default:
-		p.Lines = append(p.Lines, fmt.Sprintf("Adding %s to workspace %s changes %s:", account, org,
+		p.Lines = append(p.Lines, fmt.Sprintf("%s %s to workspace %s changes %s:", doing, account, org,
 			wording.Count(len(moves), "repository", "repositories")))
 	}
 	for _, m := range moves {
@@ -151,7 +162,7 @@ func LinkPreview(account, org string, moves []Move, server Level) (Preview, erro
 		p.Lines = append(p.Lines, fmt.Sprintf("%s changes:", m.Repo))
 		p.add(ch)
 	}
-	p.Lines = append(p.Lines, "Nothing changes until you add it.")
+	p.Lines = append(p.Lines, "Nothing changes until you "+do+" it.")
 	return p, nil
 }
 
@@ -189,7 +200,7 @@ func ownerName(c Chain) string {
 	if c.Org == nil {
 		return "an owner Mergepace doesn't know"
 	}
-	return "organization " + c.Org.Ref.Name
+	return c.Org.Ref.Name
 }
 
 // change is one repository's lines: looser first, then the others, then
@@ -394,7 +405,7 @@ func from(r Ref) string {
 	case Server:
 		return "this server's settings"
 	case Org:
-		return "organization " + r.Name
+		return workspaceNamed(r.Name)
 	case Group:
 		return "project " + r.Name
 	case Repo:

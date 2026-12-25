@@ -49,7 +49,7 @@ const (
 	projectPreviewBodyText = `Send JSON: {"repo": "owner/name", "to": "project ID"} ("to": "" takes it out of its project), {"repos": ["owner/name", …], "to": "project ID"}, {"name": "Mobile app", "repos": ["owner/name", …]} for a new project, or {"delete": "project ID"}.`
 	projectReposText       = `Send the repositories to move as {"repos": ["owner/name", …]}.`
 	projectNoTargetText    = "Name the project to move them to (to), or a name (name) to make a new one."
-	projectMakeOrgText     = "Name the organization to make the project in: ?org={owner}."
+	projectMakeOrgText     = "Name the workspace to make the project in: ?org={owner}."
 	projectRepoQueryText   = "Name the repository: ?repo={owner}/{name}."
 )
 

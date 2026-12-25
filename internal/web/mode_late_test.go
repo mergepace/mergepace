@@ -287,7 +287,7 @@ func TestModeSavedAtLevel(t *testing.T) {
 	_, err := app.setMode(context.Background(), "acme/app", by, settings.ModeHandOut, "")
 	var me *modeErr
 	if !errors.As(err, &me) || me.code != http.StatusConflict ||
-		me.msg != "Nothing was changed: Mode is locked by organization acme, so this repository can't change it. An admin of acme can unlock it." {
+		me.msg != "Nothing was changed: Mode is locked by the workspace, so this repository can't change it. Only workspace admins can change this." {
 		t.Fatalf("locked: %v", err)
 	}
 	if got := app.Settings.For("acme/app").ModeNow(); got != settings.ModeFull || len(fl.savesMade()) != 0 {

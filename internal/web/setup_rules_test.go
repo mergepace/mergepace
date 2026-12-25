@@ -43,7 +43,7 @@ func TestSetupRulesRowWhenOnlyStarterRules(t *testing.T) {
 			t.Errorf("setup lacks %q\n%s", want, body)
 		}
 	}
-	if strings.Contains(body, "Set rules for the organization") {
+	if strings.Contains(body, "Set rules for the workspace") {
 		t.Error("someone who isn't an organization admin is offered the organization's rules")
 	}
 	if strings.Contains(body, "Setup (") {
@@ -99,7 +99,7 @@ func TestSetupRulesRowOffersTheOrganizationToItsAdmins(t *testing.T) {
 	t.Cleanup(gh.Close)
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	body := setupRulesPage(t, c, srv, app)
-	for _, want := range []string{"Set rules for the organization", `href="/w/acme/rules"`, "Add rules here"} {
+	for _, want := range []string{"Set rules for the workspace", `href="/w/acme/rules"`, "Add rules here"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup lacks %q\n%s", want, body)
 		}

@@ -361,6 +361,16 @@ Checks are queued and none starts, so nothing can merge. See
 [CI isn't starting](ci-not-starting.md): no runner has the job's labels, the
 branch is on an older workflow, or your Actions minutes ran out.
 
+<a id="tests-failed-names"></a>
+**"Tests failed: TestX and 2 more"** in a task's **What happened**.
+CI finished on the pull request and those tests failed. Mergepace names the
+first test and says how many more; the line below lists up to three. When it
+hasn't read the tests' names (it reads them only when it starts an agent to
+fix the failure), it names the CI job that failed instead. A failure from
+before Mergepace kept these names, or one whose job it never heard about,
+says only **Tests failed**: open the pull request's checks on the code host
+to see which test it was.
+
 <a id="behind-main"></a>
 **"… is approved and held … only because main moved under it, and nothing will update its branch."**
 The pull request is approved, but its base branch moved, and nothing is
@@ -444,9 +454,9 @@ the risky files in the repository and lists what else it found, with where
 each came from. To stop a found entry counting, a repository admin presses
 **Don't treat as risky** next to it there (it asks first, because it is
 looser), or you can change or remove the file the entry came from.
-When the organization or project locks this, the button isn't there and
-the list shows **Locked by** with who can unlock it. When it allows only
-stricter, only the entries it doesn't treat as risky itself can be turned
+When the workspace holds this, the button isn't there and the list shows
+**Set by the workspace**: only workspace admins can change it. When it allows
+only stricter, only the entries it doesn't treat as risky itself can be turned
 off; **Treat as risky again** always works. If the page says Mergepace
 can't read the settings above the repository, nothing can be turned off or
 on: try again in a minute.
@@ -631,9 +641,9 @@ minute (`mergepace work` does so by itself).
 Usage numbers need the server's database. Ask whoever runs the server.
 
 <a id="levels-no-repos"></a>
-**"Organization and project settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open."**
+**"Workspace and project settings need sign-in with GitHub or the GitHub App on this server, so Mergepace knows which repositories you can open."**
 Without sign-in with GitHub and without the GitHub App, Mergepace can't tell
-which repositories, and so which organizations and projects, you can open, so
+which repositories, and so which workspaces and projects, you can open, so
 it can't find any of them, even when the name is right. Ask whoever runs the
 server to set up sign-in with GitHub or the GitHub App
 ([hosting](../hosting.md)). Until then, change settings one repository at a
@@ -641,14 +651,13 @@ time, with `?repo={owner}/{name}`.
 
 <a id="org-limits"></a>
 **"acme already has 300 agent keys, the most this server allows."**
-The server caps how many agent access keys one organization can have (the
-repository owner on GitHub; it counts worker and agent keys not
-cancelled). Cancel keys you no longer use under **Team**, then make the
+The server caps how many agent access keys one workspace can have (it
+counts worker and agent keys not cancelled). Cancel keys you no longer use under **Team**, then make the
 new one. If you need more, ask whoever runs the server: they can raise it
-for your organization ([`org_limits:`](../hosting.md)).
+for your workspace ([`org_limits:`](../hosting.md)).
 
 **"acme already has 500 repositories on this server, the most it allows."**
-The server caps how many repositories one organization can use Mergepace
+The server caps how many repositories one workspace can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
 To make room, open a repository you no longer use with Mergepace and
 press **Stop** under **Settings › Repository › Stop using Mergepace here**, or remove the Mergepace
@@ -656,25 +665,25 @@ app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 
 **"Mergepace couldn't read its database to count acme's repositories just now."**
-Mergepace couldn't reach its database to count the organization's
+Mergepace couldn't reach its database to count the workspace's
 repositories, so it doesn't start on a new one yet. Repositories it
 already works on aren't affected. Try again in a minute; if it keeps
 happening, tell whoever runs the server.
 
 **"acme already has 50 launchers, the most this server allows."**
-The same for launchers, across all of the organization's repositories.
+The same for launchers, across all of the workspace's repositories.
 Remove launchers you no longer use under **Team › Your agents right now › Each agent** (a row's **More**, then **Remove**), then add
 the new one, or ask whoever runs the server for more.
 
 **"acme's agents already have 1,000 worker slots waiting, the most at once."**
-The server caps how many worker slots one organization can have waiting
+The server caps how many worker slots one workspace can have waiting
 for work at once, across all its repositories. The worker waits a minute
 and asks again by itself, so nothing is lost; to stay under it, run fewer
 `mergepace work` machines (or fewer slots each), or ask whoever runs the
 server for more.
 
 **"Too many calls from acme this minute. Wait a minute, then try again."**
-All of the organization's agents and people together made as many calls
+All of the workspace's agents and people together made as many calls
 to Mergepace's API or connector this minute as the server allows. Wait a
 minute (the answer's `Retry-After` says how long), then try again. If your
 agents hit it often, make them ask less often, or ask whoever runs the
@@ -683,7 +692,7 @@ can always stop the repository's agents.
 
 <a id="fair-share"></a>
 **"This server holds as many waiting workers as it can, and acme's agents already have their share. Ask for work every minute instead, or try again later."**
-The server is full of workers waiting for work, and your organization
+The server is full of workers waiting for work, and your workspace
 already has its fair share of them. Nothing to do: the worker asks again
 by itself a minute later. If it happens often, ask whoever runs the server
 to run another copy.

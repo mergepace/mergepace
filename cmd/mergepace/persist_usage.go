@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	agentpkg "github.com/mergepace/mergepace/internal/agent"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -13,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/tierread"
 	mpusage "github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/web"
 )
@@ -29,7 +32,21 @@ func (u usageDB) AddUsageReport(ctx context.Context, r mpusage.Report, meta stor
 	if db == nil {
 		return 0, false, web.ErrNoDatabase
 	}
-	return db.AddUsageReport(ctx, r, meta)
+	id, isNew, err := db.AddUsageReport(ctx, r, meta)
+	if err == nil && isNew {
+		noteTierRead(ctx, db, r, meta.ReceivedAt, u.p.log)
+	}
+	return id, isNew, err
+}
+
+// noteTierRead saves the size a new usage report's model says for the
+// connection its start went through (#21, internal/tierread): an event,
+// read from the report itself, so no timer and no other read. When it
+// can't be saved the report still is, and the size saved before stays.
+func noteTierRead(ctx context.Context, s tierread.Saver, r mpusage.Report, at time.Time, log *slog.Logger) {
+	if err := tierread.Note(ctx, s, r, at, agentpkg.TierOfModel); err != nil && log != nil {
+		log.Warn("usage: couldn't save the connection size read from a report; the one saved before stays", "repo", r.Repo, "start", r.StartID, "err", err)
+	}
 }
 
 var _ web.QuarantineReader = usageDB{}

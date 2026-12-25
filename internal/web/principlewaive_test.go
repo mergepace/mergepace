@@ -327,7 +327,7 @@ func TestMayWaive(t *testing.T) {
 		{"repository", rule(repoFrom, nil), true, ""},
 		{"server", rule(serverFrom, nil), true, ""},
 		{"organization", rule(orgFrom, nil), false, "only its admins can let it merge. Ask one of them. " + levelsNeedSignInText},
-		{"project", rule(projFrom, nil), false, "only its organization's admins can let it merge"},
+		{"project", rule(projFrom, nil), false, "only its workspace's admins can let it merge"},
 		// The organization's own "when it fails" can't be found (no
 		// levels here): only its admins (#5529).
 		{"organization made stricter by the repository, own unknown", rule(orgFrom, &repoFrom), false, "only its admins can let it merge"},

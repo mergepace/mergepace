@@ -50,7 +50,7 @@ func TestFloorDoesntTrustTheRepositorysReviewer(t *testing.T) {
 		t.Errorf("set in force trusts %v", got)
 	}
 	d := decide(eff, []string{"Rev-Bot"}, "fix/x")
-	if d.Allowed || d.Set != 0 || d.Level != "organization fabrikam" {
+	if d.Allowed || d.Set != 0 || d.Level != "workspace fabrikam" {
 		t.Errorf("rev-bot alone: %+v", d)
 	}
 	// The repository's own set alone would allow it.
@@ -135,7 +135,7 @@ func TestRemovedBranchPrefixStillAnAgentForTheFloor(t *testing.T) {
 		t.Errorf("detection per set: %+v", eff.MergeSets)
 	}
 	d := decide(eff, nil, "codex/fix")
-	if d.Allowed || d.Level != "organization fabrikam" || d.Rule != 1 {
+	if d.Allowed || d.Level != "workspace fabrikam" || d.Rule != 1 {
 		t.Errorf("codex/ branch: %+v", d)
 	}
 	if d := decide(eff, nil, "people/fix"); !d.Allowed {
@@ -275,7 +275,7 @@ func TestMergeSetsTopFirstEachAtItsLevel(t *testing.T) {
 		t.Errorf("set in force %+v", eff.MergeSets[1].Policy)
 	}
 	chain := eff.MergeChain(green, []string{"project-bot", "repo-bot"}, nil)
-	if chain[0].Level != "this server's minimum" || chain[1].Level != "organization fabrikam" {
+	if chain[0].Level != "this server's minimum" || chain[1].Level != "workspace fabrikam" {
 		t.Errorf("names %q, %q", chain[0].Level, chain[1].Level)
 	}
 	if !slices.Equal(chain[0].Facts.Reviewers, nil) || !slices.Equal(chain[1].Facts.Reviewers, []string{"project-bot"}) {

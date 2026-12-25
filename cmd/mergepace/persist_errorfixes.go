@@ -71,7 +71,13 @@ func (d taskHooksDB) saveErrorIssue(now func() time.Time) func(context.Context, 
 // errorTasksAfter changes a task of Mergepace's own list after its fix.
 type errorTasksAfter struct{ list *route.Builtin }
 
-func (a errorTasksAfter) ReopenErrorTask(ctx context.Context, repo, ref, by, note string, _ bool) error {
+// ReopenErrorTask opens ref again for by; needsYou (after the second fix)
+// opens it for a person instead, so no agent starts on it and Today lists
+// it under Needs you until a person starts or closes it.
+func (a errorTasksAfter) ReopenErrorTask(ctx context.Context, repo, ref, by, note string, needsYou bool) error {
+	if needsYou {
+		return a.list.ReopenForPerson(ctx, repo, ref, note)
+	}
 	return a.list.Reopen(ctx, repo, ref, by, note)
 }
 

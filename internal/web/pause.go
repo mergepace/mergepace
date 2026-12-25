@@ -1083,7 +1083,7 @@ func resumeAbove(r levels.Ref) string {
 	case levels.Server:
 		return "Whoever runs the server can resume them in its settings."
 	case levels.Org:
-		return "An admin of " + r.Name + " can resume them on its page."
+		return "A workspace admin can resume them on the workspace's page."
 	}
-	return "An admin of the organization can resume them on the project's page."
+	return "A workspace admin can resume them on the workspace's page."
 }

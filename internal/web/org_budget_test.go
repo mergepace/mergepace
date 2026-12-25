@@ -25,7 +25,7 @@ func TestOrgBudgetTightest(t *testing.T) {
 		runsOut: map[string]time.Time{"org github.com:5": runsOut}}
 	d := usageOrg()
 	budgetsOnPage(app, &d, rd, "", true)
-	want := "From 1 of 4 repositories. Tightest budget: organization acme, 82% of this week’s · runs out Sun Nov 22, 16:00 UTC at this pace"
+	want := "From 1 of 4 repositories. Tightest budget: workspace acme, 82% of this week’s · runs out Sun Nov 22, 16:00 UTC at this pace"
 	if d.Usage.Note != want {
 		t.Fatalf("note %q, want %q", d.Usage.Note, want)
 	}
@@ -42,7 +42,7 @@ func TestOrgBudgetTightest(t *testing.T) {
 		t.Errorf("a banner while nothing is held: %+v", d.BudgetHeld)
 	}
 	body := renderOrg(t, app, d)
-	if !strings.Contains(body, "Tightest budget: organization acme, 82% of this week’s · runs out <time") || strings.Contains(body, `aria-label="Usage budget"`) {
+	if !strings.Contains(body, "Tightest budget: workspace acme, 82% of this week’s · runs out <time") || strings.Contains(body, `aria-label="Usage budget"`) {
 		t.Errorf("page:\n%s", body)
 	}
 	// withUsage reads them through the store of usage reports.
@@ -107,16 +107,16 @@ func TestOrgBudgetHeld(t *testing.T) {
 	}
 	// The weekly budget frees up at its reset, Sunday 18:00: later than
 	// the dispatcher's 14:20.
-	if b.Title != "Starts are on hold: the weekly budget for organization acme is used up" ||
+	if b.Title != "Starts are on hold: the weekly budget for workspace acme is used up" ||
 		b.Text != "About 5M of 5M tokens, including about 300k set aside for 2 runs still going. Mergepace starts work again about Sun Nov 22, 18:00 UTC; runs already going finish the task they hold. 1 task is waiting in acme/app. Repositories of other owners aren't affected." ||
 		b.Href != "/r/acme/app/agents#budget" {
 		t.Errorf("banner %+v", b)
 	}
-	if want := "From 1 of 4 repositories. Organization acme: weekly budget used up until about Sun Nov 22, 18:00 UTC"; d.Usage.Note != want {
+	if want := "From 1 of 4 repositories. Workspace acme: weekly budget used up until about Sun Nov 22, 18:00 UTC"; d.Usage.Note != want {
 		t.Errorf("note %q, want %q", d.Usage.Note, want)
 	}
 	body := renderOrg(t, app, d)
-	for _, w := range []string{`class="ui-notice warn" role="status"`, "Starts are on hold: the weekly budget for organization acme is used up",
+	for _, w := range []string{`class="ui-notice warn" role="status"`, "Starts are on hold: the weekly budget for workspace acme is used up",
 		`<a class="button ui-act" href="/r/acme/app/agents#budget">See the budget</a>`} {
 		if !strings.Contains(body, w) {
 			t.Errorf("page lacks %q", w)
@@ -140,7 +140,7 @@ func TestOrgBudgetOnlyWhatThePersonMaySee(t *testing.T) {
 			t.Fatalf("read the budgets of a repository whose usage the person may not see: %v", rd.asked)
 		}
 	}
-	if want := "From 1 of 3 repositories. Tightest budget: organization acme, 20% of this week’s"; d.Usage.Note != want {
+	if want := "From 1 of 3 repositories. Tightest budget: workspace acme, 20% of this week’s"; d.Usage.Note != want {
 		t.Errorf("note %q, want %q", d.Usage.Note, want)
 	}
 
@@ -161,7 +161,7 @@ func TestOrgBudgetOnlyWhatThePersonMaySee(t *testing.T) {
 	budgetsOnPage(app, &d, rd, "beta/api", false)
 	b := d.BudgetHeld
 	if b == nil || b.Title != "Starts are on hold: a usage budget is used up" ||
-		b.Text != "Held by a shared budget of organization acme; starts again about 14:20 UTC. Runs already going finish the task they hold." {
+		b.Text != "Held by a shared budget of workspace acme; starts again about 14:20 UTC. Runs already going finish the task they hold." {
 		t.Fatalf("banner %+v", b)
 	}
 	body := renderOrg(t, app, d)

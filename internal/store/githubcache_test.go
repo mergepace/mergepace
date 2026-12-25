@@ -117,7 +117,7 @@ func TestGitHubAnswersSaveAndRead(t *testing.T) {
 	}
 }
 
-// #3239: "Delete this organization's data" removes the organization's
+// #3239: "Delete this account's data" removes the organization's
 // cached GitHub answers, in batches, and leaves other organizations' alone.
 func TestDeleteOrgGitHubAnswers(t *testing.T) {
 	t.Parallel()
