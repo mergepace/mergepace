@@ -3,10 +3,14 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // The usage card's choices, rows and answers, as the shared pieces
@@ -29,7 +33,7 @@ func (u usageView) PresetChoices() *uiChoices {
 func (u usageView) RowsUI() []uiRow {
 	var out []uiRow
 	for _, r := range u.Rows {
-		row := uiRow{ID: "usage-row-" + r.Key, Title: r.Name, Line: "default " + strconv.Itoa(r.Default), Pill: r.Marker.UIPill()}
+		row := uiRow{Answer: u.rowAnswer(r.Key), ID: "usage-row-" + r.Key, Title: r.Name, Line: "default " + strconv.Itoa(r.Default), Pill: r.Marker.UIPill()}
 		if r.Locked != "" {
 			// A lock from above: the value is text, with who can unlock.
 			row.Line += " · " + r.Marker.Note
@@ -53,6 +57,49 @@ func (u usageView) RowsUI() []uiRow {
 		out = append(out, row)
 	}
 	return out
+}
+
+// Answer is what the last press left, nil when there was none.
+func (u usageView) Answer() *uiAnswer {
+	return ui.AnswerOf(u.SavedUI(), u.NoticeUI(), u.LooserUI())
+}
+
+// TopAnswer is the answer that stands over the rows: a size's, or one about
+// no row. A row's own stands under it.
+func (u usageView) TopAnswer() *uiAnswer {
+	if u.Pressed != "" {
+		return nil
+	}
+	return u.Answer()
+}
+
+// rowAnswer is the answer when it is about the row key.
+func (u usageView) rowAnswer(key string) *uiAnswer {
+	if u.Pressed != key {
+		return nil
+	}
+	return u.Answer()
+}
+
+// usageRowPressed is the row a post of the choice is about, "" for a size or
+// for none. Most lowered below Fewest changes both: it is about Most.
+func usageRowPressed(form url.Values) string {
+	if form.Has("preset") {
+		return ""
+	}
+	var keys []string
+	for _, row := range settings.UsageRows {
+		if form.Has(row.Key) || slices.Contains(form["forget"], row.Key) || slices.Contains(form["restore"], row.Key) {
+			keys = append(keys, row.Key)
+		}
+	}
+	switch {
+	case len(keys) == 1:
+		return keys[0]
+	case len(keys) == 2 && slices.Contains(keys, settings.UsageMost) && slices.Contains(keys, settings.UsageFewest):
+		return settings.UsageMost
+	}
+	return ""
 }
 
 // forget is the button that removes the repository's own value of a row
@@ -112,6 +159,11 @@ func (v *usageBudgetView) NoticeUI() *uiNotice {
 	return nil
 }
 
+// Answer is what the last press on the budget left.
+func (v *usageBudgetView) Answer() *uiAnswer {
+	return ui.AnswerOf(v.SavedUI(), v.NoticeUI(), v.LooserUI())
+}
+
 // LooserUI is the question before a budget that lets agents do more.
 func (v *usageBudgetView) LooserUI() *uiLooser {
 	if v.Res == nil || v.Res.Ask == nil {
@@ -143,6 +195,18 @@ func (v *limitsView) SavedUI() *uiSaved {
 		sv.Undo = &uiAction{Label: "Undo", Post: v.limitsPostURL(), Target: usageTarget, Fields: fields}
 	}
 	return sv
+}
+
+// Answer is what the last press left, nil when there was none.
+func (v *limitsView) Answer() *uiAnswer { return ui.AnswerOf(v.SavedUI(), v.NoticeUI(), v.LooserUI()) }
+
+// TopAnswer is the answer that stands over the rows: nil when it stands under
+// the row that was pressed, or over the picture of the hours.
+func (v *limitsView) TopAnswer() *uiAnswer {
+	if r := v.Res; r != nil && (r.Hours || slices.ContainsFunc(v.Rows, func(row limitRow) bool { return row.Key == r.Row })) {
+		return nil
+	}
+	return v.Answer()
 }
 
 // limitFields is a limit form's hidden fields: the version read, then
@@ -207,6 +271,9 @@ func (v *limitsView) RowUIWith(r limitRow, extra template.HTML) uiRow {
 		extra += template.HTML(`<p class="hint">` + template.HTMLEscapeString(r.Hint) + `</p>`)
 	}
 	row := uiRow{ID: "limit-" + r.Key, Title: r.Name, Line: "default " + r.Default, Pill: r.Marker.UIPill(), Extra: extra}
+	if v.Res != nil && !v.Res.Hours && v.Res.Row == r.Key {
+		row.Answer = v.Answer()
+	}
 	switch {
 	case r.Edit && r.Form != nil:
 		row.Line += " · " + r.Text

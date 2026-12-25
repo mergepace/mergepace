@@ -32,6 +32,7 @@ type (
 	uiNotice  = ui.Notice
 	uiLooser  = ui.Looser
 	uiSaved   = ui.Saved
+	uiAnswer  = ui.Answer
 	uiEmpty   = ui.Empty
 	uiTable   = ui.Table
 	uiMsg     = ui.Msg

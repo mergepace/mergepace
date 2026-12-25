@@ -8,7 +8,7 @@
 {{end}}
 
 {{define "digest-part"}}
-<div id="digest-part"{{with .Part}} hx-get="{{.}}" hx-trigger="load" hx-swap="outerHTML" hx-request='{"timeout":60000}' data-load-part{{end}}>
+<div id="digest-part"{{with .Part}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" hx-request='{"timeout":60000}' data-load-part{{end}}>
 {{if and .Part (lt (len .Loading) (len .Repos))}}<p class="error" role="alert" data-load-failed hidden>Couldn't load the newest digest, so this is the last one kept. Reload in a minute.</p>{{end}}
 {{if not .Repos}}<p class="card muted">No repositories to show yet.</p>{{end}}
 {{range $d := .Repos}}
