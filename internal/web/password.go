@@ -148,7 +148,7 @@ type signinData struct {
 	// session opens no repository yet, and ConnectGroup is its page to
 	// connect a group ("" for none).
 	ConnectGroup string
-	Hosts        []hostsignin.Button
+	Hosts        []hostsignin.MarkedButton
 	HostProblem  string
 	SignedInHost string
 }
@@ -664,7 +664,7 @@ func (s *Server) renderSignin(w http.ResponseWriter, r *http.Request, code int, 
 		d.GitHub = true
 		d.Company = s.companyAvailable()
 		d.SignedInCompany = s.companySignedIn(r)
-		d.Hosts = s.MoreSignIns.Hosts.Buttons(d.Next)
+		d.Hosts = s.MoreSignIns.Hosts.MarkedButtons(d.Next, s.MoreSignIns.Groups.Offered)
 		if len(d.Hosts) > 0 {
 			u := s.Auth.Account(r)
 			d.SignedInHost = s.MoreSignIns.Hosts.SignedIn(u)
