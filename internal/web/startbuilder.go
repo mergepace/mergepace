@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -220,6 +221,12 @@ func (s *Server) startBuilderHeld(ctx context.Context, r *http.Request, repo str
 		s.Log.Warn("start a builder: reading the agents working", "repo", repo, "err", err)
 		return startBuilderUnread, http.StatusServiceUnavailable
 	}
+	if open, err := s.Router.OpenPulls(ctx, repo); err == nil {
+		mayOwn := func(p codehost.Change) bool { return s.builderMayOwnPull(ctx, repo, p, st.DefaultBranch, cfg) }
+		if msg := startBuilderNotOwned(open, pr, mayOwn); msg != "" {
+			return msg, http.StatusConflict
+		}
+	}
 	if most := cfg.Pace.MaxAgents; most > 0 && st.Agents >= most {
 		return fmt.Sprintf("%s working in %s, as many as “Most agents at once” allows, so no builder was started. Press it again when one finishes, or raise “Most agents at once” on Team › How much agents may do.",
 			plural(st.Agents, "agent is", "agents are"), repo), http.StatusConflict
@@ -240,4 +247,15 @@ func startBuilderNote(pr int) string {
 // started for it works.
 func startBuilderGoingNote(pr int) string {
 	return fmt.Sprintf("A builder is on #%d. It shows under the agents working until its run ends.", pr)
+}
+
+// startBuilderNotOwned is why no builder may own pull request pr among open
+// (a bot's that agents.authors doesn't list), so a press starts none, or ""
+// when one may or pr isn't in the list (#927).
+func startBuilderNotOwned(open []codehost.Change, pr int, mayOwn func(codehost.Change) bool) string {
+	i := slices.IndexFunc(open, func(p codehost.Change) bool { return p.Number == pr })
+	if i < 0 || mayOwn(open[i]) {
+		return ""
+	}
+	return dispatch.NotOwnedBotWhy(pr)
 }
