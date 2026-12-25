@@ -184,7 +184,8 @@ func TestPageSettingsAreEachPartsOwn(t *testing.T) {
 	repo := store.Repository{Host: "github.com", OwnerID: "5", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}
 	db := &fakeLevels{version: 1, fail: true, repo: &store.StoredLevel{Level: levels.Level{Ref: levelsRepo, Settings: map[levels.Setting]levels.Entry{}}}}
 	k := keptChains{LevelsStore: db}
-	ctx := onePageChains(context.Background())
+	now := time.Now()
+	ctx := onePageChains(context.Background(), func() time.Time { return now })
 	if _, err := k.ReadChain(ctx, repo); err == nil {
 		t.Fatal("a failed read answered")
 	}
@@ -205,9 +206,13 @@ func TestPageSettingsAreEachPartsOwn(t *testing.T) {
 	if db.chainReads != 2 {
 		t.Fatalf("%d reads for one page, want the failed one and one more", db.chainReads)
 	}
+	now = now.Add(levelsCheckEvery) // a page still being built then asks again
+	if _, _ = k.ReadChain(ctx, repo); db.chainReads != 3 {
+		t.Fatalf("%d reads after levelsCheckEvery", db.chainReads)
+	}
 	_, _ = k.ReadChain(context.Background(), repo)
 	_, _ = k.ReadChain(context.Background(), repo)
-	if db.chainReads != 4 {
+	if db.chainReads != 5 {
 		t.Fatalf("%d reads: outside a page each asks", db.chainReads)
 	}
 }
@@ -228,7 +233,7 @@ func TestPageDoesNotWaitForTheOwner(t *testing.T) {
 	s.levels.ownerCache().Put("acme/app", levelsOwner{repo: old, at: time.Now().Add(-2 * levelsOwnerFor)})
 	s.levels.mu.Unlock()
 	rid := repoIDRead{byID: true, host: "github.com", id: "9"}
-	got, err := s.levelsRepo(onePageChains(context.Background()), "acme/app", rid) // the host answers nobody yet
+	got, err := s.levelsRepo(onePageChains(context.Background(), time.Now), "acme/app", rid) // the host answers nobody yet
 	if err != nil || got != old {
 		t.Fatalf("page got %+v %v", got, err)
 	}
@@ -237,7 +242,7 @@ func TestPageDoesNotWaitForTheOwner(t *testing.T) {
 		t.Fatalf("outside a page: %+v %v", got, err)
 	}
 	// Another repository under the name: never the owner kept.
-	if _, err := s.levelsRepo(onePageChains(context.Background()), "acme/app", repoIDRead{byID: true, host: "github.com", id: "10"}); err == nil {
+	if _, err := s.levelsRepo(onePageChains(context.Background(), time.Now), "acme/app", repoIDRead{byID: true, host: "github.com", id: "10"}); err == nil {
 		t.Fatal("the owner of another repository's ID was used")
 	}
 }

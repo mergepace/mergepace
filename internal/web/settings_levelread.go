@@ -291,8 +291,9 @@ func (k keptChains) readChain(ctx context.Context, repo store.Repository) (store
 // levelsCheckEvery, as long as settings kept in memory go unchecked
 // (levelsFresh); a failed read isn't kept.
 type pageChains struct {
-	mu sync.Mutex
-	m  map[store.Repository]pageChain
+	now func() time.Time
+	mu  sync.Mutex
+	m   map[store.Repository]pageChain
 }
 
 type pageChain struct {
@@ -304,17 +305,17 @@ type pageChainsKey struct{}
 
 // onePageChains is ctx for building one page: its settings are read once.
 // Never for a request that changes something.
-func onePageChains(ctx context.Context) context.Context {
-	return context.WithValue(ctx, pageChainsKey{}, &pageChains{m: map[store.Repository]pageChain{}})
+func onePageChains(ctx context.Context, now func() time.Time) context.Context {
+	return context.WithValue(ctx, pageChainsKey{}, &pageChains{now: now, m: map[store.Repository]pageChain{}})
 }
 
 func (p *pageChains) read(ctx context.Context, repo store.Repository, read func(context.Context, store.Repository) (store.StoredChain, error)) (store.StoredChain, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock() // parts that ask together wait for the one read
-	if k, ok := p.m[repo]; ok && time.Since(k.at) < levelsCheckEvery {
+	at := p.now()
+	if k, ok := p.m[repo]; ok && at.Sub(k.at) < levelsCheckEvery {
 		return copyChain(k.c), nil
 	}
-	at := time.Now()
 	c, err := read(ctx, repo)
 	if err != nil {
 		return store.StoredChain{}, err
