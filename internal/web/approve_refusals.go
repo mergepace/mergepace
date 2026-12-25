@@ -161,7 +161,7 @@ const baseChangeSkew = approvals.BaseChangeSkew
 // (newNamedStart; nil reads it here).
 func (s *Server) baseChangedRefusal(ctx context.Context, repo string, p github.PullDetail, agent string, b binding, ns *namedStart) error {
 	owner, name, _ := strings.Cut(repo, "/")
-	changes, err := s.GitHub.PullBaseChanges(ctx, owner, name, p.Number)
+	changes, err := pullReads(s, repo).PullBaseChanges(ctx, owner, name, p.Number)
 	if errors.Is(err, github.ErrTimelineTooLong) {
 		return &approveError{fmt.Sprintf("Pull request #%d has a longer history than Mergepace reads, so it can't tell whether its base branch changed after you reviewed it: no new approval can count, from an agent or on GitHub. Open a new pull request for this change, or have someone who can bypass the branch's rules merge it by hand.", p.Number)}
 	}

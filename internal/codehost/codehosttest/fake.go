@@ -281,6 +281,76 @@ func (f *Fake) MemberRepos(context.Context) ([]string, error) {
 func (f *Fake) Reviews(context.Context, string, int) ([]codehost.Review, error) { return nil, nil }
 func (f *Fake) Notes(context.Context, string, int) ([]codehost.Note, error)     { return nil, nil }
 
+// change is change number of repository id; f.mu must be held.
+func (f *Fake) change(id string, number int) (*fakeChange, error) {
+	r, err := f.get(id)
+	if err != nil {
+		return nil, err
+	}
+	if c, ok := r.changes[number]; ok {
+		return c, nil
+	}
+	return nil, codehost.ErrNotFound
+}
+
+// ChangeDetail is the change as it was put, with no description.
+func (f *Fake) ChangeDetail(_ context.Context, id string, number int) (codehost.ChangeDetail, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.change(id, number)
+	if err != nil {
+		return codehost.ChangeDetail{}, err
+	}
+	return codehost.ChangeDetail{Change: c.Change}, nil
+}
+
+// ChangePatches adds one line to each of the change's files.
+func (f *Fake) ChangePatches(_ context.Context, id string, number int) (codehost.Patches, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c, err := f.change(id, number)
+	if err != nil {
+		return codehost.Patches{}, err
+	}
+	out := codehost.Patches{Complete: !c.files.TooMany}
+	for _, p := range c.files.Paths {
+		out.Files = append(out.Files, codehost.FilePatch{Path: p, Additions: 1, Added: []codehost.AddedLine{{Line: 1, Text: "new"}}})
+	}
+	return out, nil
+}
+
+// ChangeRuns are the runs added for sha.
+func (f *Fake) ChangeRuns(_ context.Context, id string, _ int, sha string) ([]codehost.Run, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, err := f.get(id)
+	if err != nil {
+		return nil, err
+	}
+	var out []codehost.Run
+	for _, run := range r.runs {
+		if run.SHA == sha {
+			out = append(out, run)
+		}
+	}
+	return out, nil
+}
+
+// BaseChanges: nobody points a made-up change at another branch.
+func (f *Fake) BaseChanges(context.Context, string, int) ([]time.Time, error) { return nil, nil }
+
+// AheadOf: a made-up base branch never moves.
+func (f *Fake) AheadOf(context.Context, string, string, string) (codehost.Ahead, error) {
+	return codehost.Ahead{Complete: true}, nil
+}
+
+// Writers are the members.
+func (f *Fake) Writers(context.Context, string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Sorted(maps.Keys(f.members)), nil
+}
+
 func (f *Fake) Merge(_ context.Context, id string, number int, sha string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
