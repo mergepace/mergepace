@@ -1,0 +1,15 @@
+# What the secret scan of new commits skips (.github/workflows/security.yml).
+title = "mergepace"
+
+[extend]
+useDefault = true
+
+# This rule looks for any long random-looking value beside a word such as
+# "key" or "token". Tests are full of made-up ones, so Go test files are left
+# out of it. Every rule for a real key's own shape (a code host's token, a
+# cloud key, a private key, a signed web token) still reads them.
+[[rules]]
+id = "generic-api-key"
+[[rules.allowlists]]
+description = "made-up values in Go tests"
+paths = ['''_test\.go$''']
