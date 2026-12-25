@@ -126,6 +126,6 @@ func (s *Server) openPageData(r *http.Request) pageData {
 	if s.Auth != nil || s.UIToken == "" || s.pwSignedIn(r) {
 		d.Head, d.User, d.Admin = s.headerFor(r), s.user(r), s.serverAdmin(r)
 	}
-	d.Head.Report = s.reportURL(r.URL.Path)
+	d.Head.Report = s.reportURL(r)
 	return d
 }

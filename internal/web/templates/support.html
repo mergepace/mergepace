@@ -1,11 +1,58 @@
-{{define "content"}}
-<h1>Report a problem</h1>
-{{with .Support}}<p class="lede">Look in <a href="/docs/troubleshooting">Troubleshooting</a> first: most problems have a fix there. If yours doesn't, send what happened to {{if .Hosted}}the Mergepace team{{else}}whoever runs this Mergepace{{end}}.</p>
+{{define "content"}}{{template "supportblock" .}}{{end}}
+
+{{/* Report a problem (internal/web/help). A person's words are drawn as text only, keeping their lines. Data: help.View. */}}
+{{define "supportblock"}}{{with .HelpPage}}<section id="support">
+{{template "mp-head" .Head}}
+{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
+{{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
+{{if eq .Page "email"}}{{template "support-email" .}}
+{{else if eq .Page "signin"}}<p><a class="button primary" href="{{.SignIn}}">Sign in</a></p>
+{{else if eq .Page "form"}}{{template "support-form" .}}
+{{else if eq .Page "report"}}{{template "support-report" .}}{{end}}
+</section>{{end}}{{end}}
+
+{{define "support-email"}}{{$who := .Who}}{{with .Email}}<p class="lede">Look in <a href="/docs/troubleshooting">Troubleshooting</a> first: most problems have a fix there. If yours doesn't, send what happened to {{$who}}.</p>
 <section class="card">
   <p><strong>Email this address</strong></p>
   {{template "copyline" (dict "Rows" 1 "ID" "support-address" "Label" "The support address" "Text" .Address "ButtonLabel" "Copy the support address")}}
   <p class="hint">Say which page you were on and what you expected. Don't send passwords or keys.</p>
   <p><a class="button primary" href="{{.Open}}">Open in your email app</a></p>
 </section>
+{{end}}{{end}}
+
+{{define "support-safe"}}<p class="hint">Don't send passwords or keys. Found a security problem? Don't send it here: <a href="{{.}}" rel="noopener noreferrer">report it privately</a>.</p>{{end}}
+
+{{define "support-form"}}{{$sec := .SecurityURL}}{{with .Form}}
+<p>Look in <a href="/docs/troubleshooting">Troubleshooting</a> first: most problems have a fix there.</p>
+<form method="post" action="/support" hx-post="/support" hx-target="#support" hx-swap="outerHTML" hx-sync="this:drop" class="mp-section" aria-labelledby="report-form-title">
+  <h2 id="report-form-title">Your report</h2>
+  <input type="hidden" name="from" value="{{.From}}">
+  <p class="field"><label for="report-happened">What happened?</label><br><textarea id="report-happened" name="happened" rows="4" maxlength="{{.TextMax}}" required>{{.Happened}}</textarea></p>
+  <p class="field"><label for="report-expected">What did you expect?</label><br><textarea id="report-expected" name="expected" rows="3" maxlength="{{.TextMax}}" required>{{.Expected}}</textarea></p>
+  {{if .Names}}<p class="field"><label><input type="checkbox" name="names" value="on"{{if .Send}} checked{{end}}> Also send the names on this page: {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</label></p>{{end}}
+  <p class="hint">Mergepace adds the kind of page you were on{{with .Route}} ({{.}}){{end}}, its version and the time{{if .Names}}; names from the page only if you tick the box{{end}}.</p>
+  {{template "support-safe" $sec}}
+  <p><button type="submit" class="primary">Send</button></p>
+</form>
 {{end}}
+<section class="mp-section" aria-labelledby="report-list-title"><h2 id="report-list-title">Your reports</h2>
+{{if .Unread}}<p class="error" role="alert">Mergepace couldn't read your earlier reports just now. Reload in a minute.</p>
+{{else if .Reports}}{{template "rows" .Reports}}
+{{else}}<p class="muted">You haven't sent any reports.</p>{{end}}
+</section>
 {{end}}
+
+{{define "support-report"}}<p><a href="/support">Your reports</a></p>{{with .Report}}
+<p>{{template "pill" .State}}</p>
+<section class="mp-section" aria-labelledby="report-sent-title"><h2 id="report-sent-title">What you sent</h2>
+  <h3>What happened</h3><p class="lines">{{.Happened}}</p>
+  <h3>What you expected</h3><p class="lines">{{.Expected}}</p>
+  <h3>What Mergepace added</h3>
+  <ul><li>The kind of page: {{if .Route}}{{.Route}}{{else}}not known{{end}}</li>
+  {{if .Names}}<li>The names you sent: {{range $i, $n := .Names}}{{if $i}}, {{end}}{{$n}}{{end}}</li>{{else}}<li>No names from the page.</li>{{end}}</ul>
+</section>
+<section class="mp-section" aria-labelledby="report-messages-title"><h2 id="report-messages-title">Answers</h2>
+  {{if .Messages}}{{range .Messages}}<article><p><strong>{{.Who}}</strong> <span class="muted">{{localTimes .When}}</span></p><p class="lines">{{.Text}}</p></article>{{end}}
+  {{else}}<p class="muted">No answer yet. It shows here, and Mergepace tells you in your notifications.</p>{{end}}
+</section>
+{{end}}{{end}}
