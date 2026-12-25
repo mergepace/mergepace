@@ -225,7 +225,11 @@ func (c *claims) nextLocked() {
 	c.timer = time.AfterFunc(claimEvery, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), claimEvery)
 		defer cancel()
-		c.renew(ctx)
+		if safe.Do("lock renewal", func() { c.renew(ctx) }) {
+			c.mu.Lock()
+			c.nextLocked()
+			c.mu.Unlock()
+		}
 	})
 }
 

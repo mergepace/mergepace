@@ -345,6 +345,7 @@ type fakeClaims struct {
 	sessions map[string]time.Time
 	locks    map[int64]string
 	down     bool
+	crash    bool // the next renewal panics
 	renews   int
 }
 
@@ -369,6 +370,10 @@ func (f *fakeClaims) renewSession(_ context.Context, id string, ttl time.Duratio
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renews++
+	if f.crash {
+		f.crash = false
+		panic("renewal")
+	}
 	if err := f.call(); err != nil {
 		return false, err
 	}
@@ -460,6 +465,26 @@ func TestClaimKeptWhileRunningAndLostInTime(t *testing.T) {
 		}
 		a.claimState().stop()
 		b.claimState().stop()
+	})
+}
+
+// A renewal that panics doesn't stop the server, and the next one keeps the
+// lock.
+func TestClaimRenewalPanics(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		f := &fakeClaims{sessions: map[string]time.Time{}, locks: map[int64]string{}, crash: true}
+		a := f.copyDB()
+		l, ok, err := a.TryLeadLock(context.Background(), "acme/app")
+		if err != nil || !ok {
+			t.Fatalf("lock: %v, %v", ok, err)
+		}
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		if !l.Held() {
+			t.Error("the lock was lost: no renewal came after the one that panicked")
+		}
+		a.claimState().stop()
 	})
 }
 
