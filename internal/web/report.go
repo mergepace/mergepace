@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/safe"
@@ -1261,17 +1262,25 @@ func learnedFor(ctx context.Context, log trialLog, repo string, days int, all, c
 	for _, r := range rows {
 		l := learn.Words(learn.Row{Trial: r.Trial, Why: r.Why, Finished: r.Finished, Undone: r.Undone}, now)
 		row := learnedRow{Pill: &uiPill{Text: strings.ToUpper(l.State[:1]) + l.State[1:], Tone: pillTone(learnedTone(l.State))}, Text: l.Text, Detail: l.Detail}
+		undo := l.Undo && undoable(r.Trial)
 		switch {
-		case (l.Stop || l.Undo) && !can:
+		case (l.Stop || undo) && !can:
 			row.Hint = "Only the repository's admins can change this."
 		case l.Stop:
 			row.Action = learnedAction("Stop", repo+"/report/learn/stop", r.ID, days)
-		case l.Undo && r.Setting == config.TrialReviewParallel:
+		case undo:
 			row.Action = learnedAction("Undo", repo+"/report/learn/undo", r.ID, days)
 		}
 		v.Rows = append(v.Rows, row)
 	}
 	return v
+}
+
+// undoable says whether a kept change can be put back: the three numbers
+// and the text added for builders. The two changes Mergepace already makes
+// are undone from their own notice.
+func undoable(t learn.Trial) bool {
+	return runner.IsNumber(t.Setting) || (runner.IsText(t) && runner.MayTryText(t.Role))
 }
 
 func learnedAction(label, path string, id int64, days int) *uiAction {
@@ -1373,9 +1382,15 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 		}
 		return 0, ""
 	}
+	if t.State != "kept" || !t.Undone.IsZero() || !undoable(t.Trial) {
+		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
+	}
+	if runner.IsText(t.Trial) {
+		return undoText(ctx, s, log, repo, t, now)
+	}
 	old, errOld := strconv.Atoi(string(t.Old))
 	nv, errNew := strconv.Atoi(string(t.New))
-	if t.State != "kept" || !t.Undone.IsZero() || !runner.IsNumber(t.Setting) || errOld != nil || errNew != nil {
+	if errOld != nil || errNew != nil {
 		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
 	}
 	tg := runner.Target{Setting: t.Setting}
@@ -1392,6 +1407,27 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 	}
 	if err := (learnSource{s}).SaveKept(ctx, repo, tg, old, because); err != nil {
 		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Rules."
+	}
+	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
+		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)
+	}
+	return 0, ""
+}
+
+// undoText takes the text a kept trial added out of what builders are told,
+// only when nobody changed that text since, and tells the trial log (the
+// same text isn't tried again for 90 days).
+func undoText(ctx context.Context, s *Server, log trialLog, repo string, t store.TrialResult, now time.Time) (int, string) {
+	var was, added string
+	if json.Unmarshal(t.Old, &was) != nil || json.Unmarshal(t.New, &added) != nil {
+		return http.StatusConflict, "There is nothing to undo here any more. To change the text now, open Rules."
+	}
+	because := "undone after a trial: the text it added is taken out again"
+	if err := (learnSource{s}).UndoKeptText(ctx, repo, t.Role, was, added, because); err != nil {
+		if errors.Is(err, errTextChanged) {
+			return http.StatusConflict, "Nothing was undone: the text was changed since. To change it now, open Rules."
+		}
+		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the text yourself, open Rules."
 	}
 	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
 		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)
