@@ -60,15 +60,14 @@ func TestReaderTellsARefusedSignIn(t *testing.T) {
 	}
 }
 
-// refusedUses is fakeUses that also keeps refusals (docconnect.RefusedStore).
+// refusedUses is fakeUses that also keeps refusals (docconnect.RefusedStore),
+// for a log called in turn (no lock).
 type refusedUses struct {
 	fakeUses
 	refused []time.Time
 }
 
 func (f *refusedUses) MarkConnectionRefused(_ context.Context, _ string, at time.Time) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.refused = append(f.refused, at)
 	return nil
 }
