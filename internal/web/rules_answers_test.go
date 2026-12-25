@@ -445,6 +445,7 @@ func TestAnswersKeepServerBrake(t *testing.T) {
 	if got := savedMerge(app); got == nil || got.MaxPerHour != 0 || !sameRules(*got, mustPreset(t, "people_approve")) {
 		t.Fatalf("people_approve saved %+v", got)
 	}
+	settleBackground(t, app)
 	app.Settings.Base.Merge.MaxPerHour = 2
 	if got := app.Settings.Config("acme/app").Merge.MaxPerHour; got != 2 {
 		t.Fatalf("server tightened its brake to 2, repository allows %d an hour", got)
