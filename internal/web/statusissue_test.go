@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/route"
@@ -308,3 +310,54 @@ func flakyWrite(tests ...string) events.Event {
 }
 
 var _ route.FlakyIssues = (*fakeFlakyHost)(nil)
+
+// refusingFiles answers err for the default branch's head, and counts.
+type refusingFiles struct {
+	fakeRepoFiles
+	err   error
+	asked *int
+}
+
+func (f refusingFiles) DefaultHead(context.Context, string, string) (string, string, error) {
+	*f.asked++
+	return "", "", f.err
+}
+
+// A repository whose head the code host refuses to say (one with no commits)
+// is asked about once a minute, not by every part of a page; any other
+// failure is asked again at once, and the status issue's own round (fresh 0)
+// always asks.
+func TestRefusedHeadIsNotAskedAgainAtOnce(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		err  error
+		want int // asks after three in a row
+	}{
+		{"refused", &github.Error{Status: http.StatusNotFound}, 1},
+		{"slow", context.DeadlineExceeded, 3},
+	} {
+		app, _ := tokenServer(t)
+		now, asked := statsNow, 0
+		app.Now = func() time.Time { return now }
+		app.RepoFiles = refusingFiles{err: c.err, asked: &asked}
+		ctx, cfg := context.Background(), config.Default()
+		for range 3 {
+			if got := app.RepoFileSettings("acme/app", cfg); !reflect.DeepEqual(got, cfg) {
+				t.Errorf("%s: a read that failed changed the settings", c.name)
+			}
+		}
+		if asked != c.want {
+			t.Errorf("%s: asked %d times, want %d", c.name, asked, c.want)
+		}
+		app.repoAlertsFor(ctx, "acme/app", 0)
+		if asked != c.want+1 {
+			t.Errorf("%s: a round of the status issue didn't ask", c.name)
+		}
+		now = now.Add(statusIssueFresh)
+		app.RepoFileSettings("acme/app", cfg)
+		if asked != c.want+2 {
+			t.Errorf("%s: not asked again after a minute", c.name)
+		}
+	}
+}
