@@ -1,16 +1,14 @@
 package web
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/help"
@@ -37,11 +35,12 @@ func TestHelpFromMergepaceWiring(t *testing.T) {
 	t.Setenv(help.SupportEnv, "")
 	base := fakeOAuth(t)
 	t.Cleanup(base.Close)
-	to, _ := url.Parse(base.URL)
-	proxy := httputil.NewSingleHostReverseProxy(to)
+	// fakeOAuth, with octo's own account's repository listed beside acme's.
+	mine := githubtest.Routes{"/user/installations/7/repositories": `{"repositories":[{"full_name":"acme/app"},{"full_name":"octo/tools"}]}`}
+	proxy := githubtest.Proxy(base)
 	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/user/installations/7/repositories" {
-			io.WriteString(w, `{"repositories":[{"full_name":"acme/app"},{"full_name":"octo/tools"}]}`)
+		if _, ok := mine[r.URL.Path]; ok {
+			mine.ServeHTTP(w, r)
 			return
 		}
 		proxy.ServeHTTP(w, r)

@@ -85,13 +85,13 @@ type FromWorkspace struct {
 // workspace's older lines; a workspace the person isn't an admin of is
 // ignored, as one that doesn't exist.
 func (h *handler) fromPage(w http.ResponseWriter, r *http.Request) {
-	head := ui.PageHead{Title: "Help from Mergepace", Line: "Everything " + h.who() + " did in the workspaces you're an admin of, and why."}
+	head := ui.PageHead{Title: "Help from Mergepace", Line: "Everything " + h.actor() + " did in the workspaces you're an admin of, and why."}
 	if _, id := h.person(r); id <= 0 {
 		if h.SignIn == nil {
 			h.NotFound(w, r)
 			return
 		}
-		head.Line = "Sign in to see what " + h.who() + " did in the workspaces you're an admin of."
+		head.Line = "Sign in to see what " + h.actor() + " did in the workspaces you're an admin of."
 		h.render(w, r, &View{Page: PageSignIn, Head: head, SignIn: h.SignIn(FromPath)})
 		return
 	}
