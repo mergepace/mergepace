@@ -571,7 +571,7 @@ func TestMergeHoldUnread(t *testing.T) {
 		t.Error("a Merge safety marker while unread")
 	}
 	_, app := connectorApp(t, "admin")
-	if _, p := h.check(app, mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.AgentMerges}}); p == nil || p.code != http.StatusServiceUnavailable || !strings.Contains(p.detail, "Nothing was saved") {
+	if _, p := h.check(app, mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.AgentMerges}}); p == nil || p.code != http.StatusServiceUnavailable || !strings.Contains(p.detail, "Nothing changed") {
 		t.Errorf("save while unread: %+v", p)
 	}
 	f := mergeForm{Repo: "acme/app", Custom: true, hold: h}

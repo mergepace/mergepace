@@ -59,7 +59,7 @@ func (s *Server) saveCustomize(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusForbidden, "Only the repository's admins can change its merge rules.")
 		return
 	case f.Loading:
-		fail(http.StatusServiceUnavailable, "Saved settings are still loading. Try again in a minute.")
+		fail(http.StatusServiceUnavailable, "Couldn't read the saved settings. Nothing changed. Try again in 1 minute.")
 		return
 	}
 	verb, arg, _ := strings.Cut(r.PostFormValue("action"), ":")
