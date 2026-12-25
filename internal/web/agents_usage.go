@@ -50,7 +50,7 @@ type usageRow struct {
 	// Locked is the lock's sentence ("Locked by organization acme. An
 	// admin of acme can unlock it."): the value is then text, with no
 	// stepper. Kept is the sentence for the repository's own value kept
-	// below that lock. UseText is "Use the project Mobile app value", on a
+	// below that lock. UseText is "Use the organization fabrikam value", on a
 	// row set here under a level that sets the value (empty: none).
 	Locked, Kept, UseText string
 }
@@ -306,7 +306,7 @@ func (s *Server) usageBaseFrom(ctx context.Context, repo string) (usageLevels, e
 	if u.inForce, u.inForceRev, u.from, u.held, err = read(c); err != nil {
 		return usageLevels{}, err
 	}
-	c.Repo = nil // what it follows when it sets none of its own
+	c = levels.Above(c) // what it follows when it sets none of its own
 	if u.base, u.baseRev, u.baseFrom, _, err = read(c); err != nil {
 		return usageLevels{}, err
 	}
@@ -397,12 +397,10 @@ func usageKeptText(key string, v any) string {
 	return fmt.Sprint(v)
 }
 
-// usageUseText is "Use the project Mobile app value", for taking the
+// usageUseText is "Use the organization fabrikam value", for taking the
 // repository's own value back to what the levels above it say.
 func usageUseText(from levels.Ref) string {
 	switch from.Kind {
-	case levels.Project:
-		return "Use the project " + from.Name + " value"
 	case levels.Org:
 		return "Use the organization " + from.Name + " value"
 	}
@@ -643,8 +641,6 @@ func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 		setsMost := slices.ContainsFunc(fields, func(f usageField) bool { return f.Key == settings.UsageMost })
 		if !setsMost {
 			switch from.Kind {
-			case levels.Project:
-				mostCap = settings.MostInForce{Most: inForce.Pace.MaxAgents, From: "project " + from.Name}
 			case levels.Org:
 				mostCap = settings.MostInForce{Most: inForce.Pace.MaxAgents, From: "organization " + from.Name}
 			case levels.Server, "": // "": nothing sets it, so the server's own default
@@ -785,7 +781,7 @@ func usageLevelSetting(key string) levels.Setting {
 }
 
 // forgetUsageAtLevels takes the repository's own values of forgets back to
-// what the levels above say ("Use the project X value", "Use the locked
+// what the levels above say ("Use the organization X value", "Use the locked
 // value and forget mine"): each is removed at the repository's level. A
 // value that gets looser is asked about first ("Looser:"); a value kept
 // below a lock changes nothing in force, so it is never asked about.

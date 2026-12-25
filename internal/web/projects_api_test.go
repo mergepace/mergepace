@@ -9,7 +9,6 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -54,12 +53,12 @@ func TestProjectsAPIMakeAndRename(t *testing.T) {
 func TestProjectsAPIMoveWithPreview(t *testing.T) {
 	t.Parallel()
 	h, fp, _, signedIn := projectsSite(t)
-	// Mobile app has a usage budget of its own: its buckets are rebuilt.
-	fp.put(apiProject, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Amount: 1_000_000, Window: settings.WindowRolling, Hours: 5}}})
-	fp.put(apiProject, levels.Instructions, levels.Entry{Value: "Run the tests."})
+	// acme sets instructions: the move's versions carry them. A project
+	// holds no settings (#327), so a move changes no value.
+	fp.put(apiOrg, levels.Instructions, levels.Entry{Value: "Run the tests."})
 	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": apiProject2ID})
 	lines := previewLines(pv)
-	if lines[0] != "Moving acme/app from project Mobile app to project Client X changes:" || lines[len(lines)-1] != "Nothing changes until you move it." {
+	if lines[0] != "Moving acme/app from project Mobile app to project Client X changes:" || lines[1] != "Nothing gets looser." || lines[len(lines)-1] != "Nothing changes until you move it." {
 		t.Fatalf("preview lines: %q", lines)
 	}
 	if _, moves, _, _ := fp.state(); len(moves) != 0 {
@@ -79,11 +78,11 @@ func TestProjectsAPIMoveWithPreview(t *testing.T) {
 		t.Errorf("move recorded: %+v", m)
 	}
 	// The store compares the versions the preview read, under its locks.
-	if got := versionsFor(m.Versions, levels.Project, apiProjectID); got[levels.Instructions] == 0 {
-		t.Errorf("move's versions: %+v, want Mobile app's instructions", m.Versions)
+	if got := versionsFor(m.Versions, levels.Org, apiOrg.ID); got[levels.Instructions] == 0 {
+		t.Errorf("move's versions: %+v, want acme's instructions", m.Versions)
 	}
-	if m.Buckets == nil || !slices.Equal(m.Buckets.Projects, []string{apiProjectID}) || m.Buckets.Counts == nil {
-		t.Errorf("buckets: %+v, want Mobile app's rebuilt", m.Buckets)
+	if got := versionsFor(m.Versions, levels.Group, apiProjectID); got != nil {
+		t.Errorf("move's versions: %+v, want none of a project's (it holds no settings)", m.Versions)
 	}
 
 	// Taken out of Client X: "Not in a project".
@@ -95,7 +94,7 @@ func TestProjectsAPIMoveWithPreview(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(out["message"].(string), `"Not in a project"`) {
 		t.Fatalf("remove: %d %v", code, out)
 	}
-	if in, moves, _, _ := fp.state(); in != "" || moves[1].From != apiProject2ID || moves[1].To != "" || moves[1].Buckets != nil {
+	if in, moves, _, _ := fp.state(); in != "" || moves[1].From != apiProject2ID || moves[1].To != "" {
 		t.Errorf("after removing: in %q, %+v", in, moves[1])
 	}
 	// Again: it isn't there any more.
@@ -109,8 +108,8 @@ func TestProjectsAPIStalePreviewRefused(t *testing.T) {
 	t.Parallel()
 	h, fp, _, signedIn := projectsSite(t)
 	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": apiProject2ID})
-	// Client X sets a value meanwhile.
-	fp.put(levels.Ref{Kind: levels.Project, ID: apiProject2ID, Name: "Client X"}, levels.Instructions, levels.Entry{Value: "Be brief."})
+	// acme/app sets a value meanwhile.
+	fp.put(apiRepo, levels.Instructions, levels.Entry{Value: "Be brief."})
 	code, out, hd := levelsCall(t, h, http.MethodPut, "/api/v1/projects/"+apiProject2ID+"/repos?repo=acme/app", jsonOf(t, map[string]any{"versions": pv["versions"]}), signedIn)
 	problemOK(t, "stale move", code, out, hd, http.StatusConflict, levelPreviewMovedText)
 	if p, ok := out["preview"].(map[string]any); !ok || len(p["versions"].([]any)) == len(pv["versions"].([]any)) {
@@ -207,25 +206,22 @@ func TestProjectsAPIOnlyAdmins(t *testing.T) {
 	}
 }
 
-// "Undo the delete" within 30 days: its preview ("Looser:" lines first in
-// each repository's lines), then the undo with its versions, recorded with
-// the preview's lines; the project and its repository come back.
+// "Undo the delete" within 30 days: its preview (a project holds no
+// settings, #327, so nothing gets looser), then the undo with its
+// versions, recorded with the preview's lines; the project and its
+// repository come back.
 func TestProjectsAPIUndoDelete(t *testing.T) {
 	t.Parallel()
 	h, fp, _, signedIn := projectsSite(t)
-	// Mobile app lets a reviewer agent approve what acme gives a person:
-	// bringing it back loosens merging. It has a usage budget of its own.
 	fp.put(apiOrg, levels.Merge, levels.Entry{Value: mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.People, People: 1}}})
-	fp.put(apiProject, levels.Merge, levels.Entry{Value: mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}})
-	fp.put(apiProject, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Amount: 1_000_000, Window: settings.WindowRolling, Hours: 5}}})
 	deleteForUndo(t, h, signedIn)
 	pv := undoPreviewOf(t, h, signedIn, apiProjectID)
 	lines := previewLines(pv)
 	if len(lines) < 4 || lines[0] != "Undoing the delete brings back project Mobile app and its 1 repository." ||
-		lines[1] != "acme/app changes:" || !strings.HasPrefix(lines[2], "Looser: ") || lines[len(lines)-1] != "Nothing changes until you undo the delete." {
+		lines[1] != "acme/app changes:" || lines[2] != "Nothing gets looser." || lines[len(lines)-1] != "Nothing changes until you undo the delete." {
 		t.Fatalf("undo preview lines: %q", lines)
 	}
-	if pv["looser"] != true {
+	if pv["looser"] != false {
 		t.Errorf("looser: %v", pv["looser"])
 	}
 	if len(fp.undos) != 0 || fp.in != "" {
@@ -246,9 +242,6 @@ func TestProjectsAPIUndoDelete(t *testing.T) {
 	}
 	if versionsFor(u.Versions, levels.Org, "github.com:50")[levels.Merge] == 0 || versionsFor(u.Versions, levels.Repo, "github.com:9") == nil {
 		t.Errorf("undo's versions: %+v, want acme's and acme/app's", u.Versions)
-	}
-	if u.Buckets == nil || u.Buckets.Counts == nil || u.Buckets.Now.IsZero() {
-		t.Errorf("buckets: %+v, want Mobile app's rebuilt", u.Buckets)
 	}
 	// Brought back, it isn't a deleted project any more.
 	code, out, hd := levelsCall(t, h, http.MethodPost, "/api/v1/projects/"+apiProjectID+"/undo/preview", "", signedIn)
@@ -278,7 +271,7 @@ func TestProjectsAPIUndoLeavesMovedRepo(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("undo: %d %v", code, out)
 	}
-	if in, _, _, _ := fp.state(); in != apiProject2ID || len(fp.undos) != 1 || len(fp.undos[0].Repos) != 0 || fp.undos[0].Buckets != nil {
+	if in, _, _, _ := fp.state(); in != apiProject2ID || len(fp.undos) != 1 || len(fp.undos[0].Repos) != 0 {
 		t.Fatalf("after the undo: in %q, %+v", in, fp.undos)
 	}
 }
@@ -338,18 +331,14 @@ func TestProjectsAPIUndoRefused(t *testing.T) {
 	}
 }
 
-// A project made with its repositories: one preview of them all (the
-// "Looser:" lines among them, the note that a new project sets nothing),
-// then one step; a version that changed since the preview is refused with
+// A project made with its repositories: one preview of them all (a
+// project holds no settings, #327, so nothing gets looser), then one step; a version that changed since the preview is refused with
 // the new preview, and nothing is made.
 func TestProjectsAPIMakeWithRepos(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	withWebRepo(o)
-	// Mobile app asks for a person and the organization for a reviewer
-	// agent: leaving Mobile app is looser for acme/app.
 	fp.put(apiOrg, levels.Merge, levels.Entry{Value: mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}})
-	fp.put(apiProject, levels.Merge, levels.Entry{Value: mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.People, People: 1}}})
 	body := map[string]any{"name": "Website", "repos": []string{"acme/app", "acme/web"}}
 	code, pv, _ := o.api(http.MethodPost, "/api/v1/projects/preview", body)
 	if code != http.StatusOK {
@@ -357,13 +346,16 @@ func TestProjectsAPIMakeWithRepos(t *testing.T) {
 	}
 	lines := previewLines(pv)
 	got := strings.Join(lines, "\n")
-	for _, want := range []string{"Making project Website with 2 repositories changes:", "A new project sets nothing, so its repositories keep the organization's values",
-		"acme/app (now in project Mobile app) changes:", `acme/web (now in "Not in a project") changes:`, "Looser:"} {
+	for _, want := range []string{"Making project Website with 2 repositories changes:",
+		"acme/app (now in project Mobile app) changes:", `acme/web (now in "Not in a project") changes:`, "Nothing gets looser."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in the preview:\n%s", want, got)
 		}
 	}
-	if pv["looser"] != true || lines[len(lines)-1] != "Nothing changes until you make it." {
+	if strings.Contains(got, "Looser:") || strings.Contains(got, "A new project sets nothing") {
+		t.Errorf("the preview names a change a project can't make:\n%s", got)
+	}
+	if pv["looser"] != false || lines[len(lines)-1] != "Nothing changes until you make it." {
 		t.Errorf("looser %v, last line %q", pv["looser"], lines[len(lines)-1])
 	}
 	if len(fp.projects) != 2 || len(fp.made) != 0 {

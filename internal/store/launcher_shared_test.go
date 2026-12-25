@@ -161,6 +161,8 @@ func TestWorkspaceLaunchersMigration(t *testing.T) {
 			t.Errorf("run %d: settings version %d, %v; want %d (moved on once)", run, v, err, version0+1)
 		}
 	}
+	// It leaves nothing migration 0218 refuses.
+	runDropProject(t, db)
 }
 
 // After the move: the shared launchers start agents for each of the three

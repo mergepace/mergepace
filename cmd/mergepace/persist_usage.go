@@ -463,8 +463,6 @@ func budgetOf(l store.BudgetLevel) string {
 		return ""
 	case store.BudgetOrg:
 		return "organization " + l.Key
-	case store.BudgetProject:
-		return "this repository's project"
 	case store.BudgetShared:
 		return "a shared budget of this repository's workspace"
 	}

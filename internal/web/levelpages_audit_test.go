@@ -49,7 +49,7 @@ func (a *auditLevels) AuditPage(_ context.Context, level levels.Ref, before stor
 // projectAuditLine is one entry kept at project Mobile app, by alice.
 func projectAuditLine(what, summary string) store.AuditLine {
 	return store.AuditLine{AuditEntry: store.AuditEntry{ID: 9, At: auditAt, By: store.Who{ID: "7", Login: "alice"},
-		Level: levels.Ref{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}, What: what, Summary: summary}}
+		Level: levels.Ref{Kind: levels.Group, ID: apiProjectID, Name: "Mobile app"}, What: what, Summary: summary}}
 }
 
 // withAudit makes o's level store (pl) answer with lines.
@@ -80,7 +80,7 @@ func orgAuditLines() []store.AuditLine {
 	return []store.AuditLine{
 		{AuditEntry: store.AuditEntry{ID: 4, At: auditAt, By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project deleted",
 			Summary: "Deleted project Mobile app; its 2 repositories are now in no project. acme/secret now follows organization acme. Looser: rules for agents: 1 rule no longer sent: Keep it quiet."},
-			Also: []levels.Ref{{Kind: levels.Project, ID: apiProjectID, Name: "Mobile app"}}},
+			Also: []levels.Ref{{Kind: levels.Group, ID: apiProjectID, Name: "Mobile app"}}},
 		{AuditEntry: store.AuditEntry{ID: 3, At: auditAt.Add(-time.Hour), By: store.Who{ID: "8", Login: "bob"}, Level: apiOrg, What: "repository moved",
 			Summary: "Moving acme/app from project Mobile app to project Client X changes: Looser: usage budgets: the budget of 900 a day is removed."},
 			Also: []levels.Ref{{Kind: levels.Repo, ID: "github.com:9", Name: "acme/app"}}},

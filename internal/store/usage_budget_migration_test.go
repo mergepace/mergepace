@@ -57,12 +57,13 @@ func TestReservationLevelsMigration(t *testing.T) {
 	if got := read(dup); got != (levelKeys{}) {
 		t.Errorf("two organizations named dup: %+v, want no keys", got)
 	}
-	// Renamed after the upgrade: still counted in both shared budgets.
+	// Renamed after the upgrade: still counted in the organization's budget
+	// (a project holds none since #327).
 	if _, err := db.pool.Exec(ctx, `UPDATE project_repos SET repo_name = 'acme-labs/web'`); err != nil {
 		t.Fatal(err)
 	}
-	if got := sharedCounted(t, db, ReserveChain{Repo: "acme-labs/web", Budgets: []ReserveBudget{orgBudget(10000), projectBudget(projectOne, 10000)}, Now: now}); got[0] != 300 || got[1] != 300 {
-		t.Errorf("after the renames: %v, want 300 in both", got)
+	if got := sharedCounted(t, db, ReserveChain{Repo: "acme-labs/web", Budgets: []ReserveBudget{orgBudget(10000)}, Now: now}); got[0] != 300 {
+		t.Errorf("after the renames: %v, want 300", got)
 	}
 	// Without a key, the organization's budget matches by name, as before.
 	dupOrg := ReserveBudget{Level: BudgetLevel{Kind: BudgetOrg, Key: "github.com:3"},

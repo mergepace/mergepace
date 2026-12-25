@@ -265,14 +265,15 @@ func TestUsageSavedLineWithoutSignIn(t *testing.T) {
 	}
 }
 
-// Fewest can't be saved above the Most a project holds, even when the
-// repository's own saved Most is higher.
+// Fewest can't be saved above the Most the workspace set on the
+// repository (a project's before #327), even when the repository's own
+// saved Most is higher.
 func TestUsageFewestAboveProjectMostRefused(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	fl := heldLevels(u.app)
 	u.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
+	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 	u.app.LevelsChanged()
 	st := u.app.Settings.For("acme/app")
 	st.MaxAgents = 10
@@ -280,22 +281,22 @@ func TestUsageFewestAboveProjectMostRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, _, body := u.post(url.Values{"fewest": {"6"}, "v": {u.version()}, "back": {"agents"}})
-	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "Most (4 from project ") {
-		t.Fatalf("fewest above the project's Most: %d\n%s", code, body)
+	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, "Most (4 from organization acme") {
+		t.Fatalf("fewest above the workspace's Most: %d\n%s", code, body)
 	}
 }
 
-// Each row says where its value comes from: a project's level shows as
-// "From project X".
+// Each row says where its value comes from: a value the workspace set on
+// the repository shows as "From organization X".
 func TestUsageRowsShowTheLevel(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	fl := heldLevels(u.app)
 	u.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
+	fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 	u.app.LevelsChanged()
 	b := u.page()
-	if !strings.Contains(b, "From project ") || !strings.Contains(b, "From server") {
+	if !strings.Contains(b, "From organization acme") || !strings.Contains(b, "From server") {
 		t.Errorf("sources:\n%s", b)
 	}
 }
@@ -466,22 +467,22 @@ func TestUsageRowKeptBelowLockAndForget(t *testing.T) {
 	}
 }
 
-// A row set here under a level that sets the value gets "Use the project X
-// value"; pressing it removes the own value: at once when that is stricter,
+// A row set here under a level that sets the value (here the workspace,
+// on the repository) gets "Use the organization X value"; pressing it removes the own value: at once when that is stricter,
 // after "Looser:" when it is looser. People who can't change the
 // repository see the markers and no buttons.
 func TestUsageRowUseTheLevelValue(t *testing.T) {
 	t.Parallel()
 	own := func(most int) func(*fakeLevels, *settings.Settings) {
 		return func(fl *fakeLevels, st *settings.Settings) {
-			fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
+			fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 			fl.set(&fl.repo, levelsRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: most}})
 			st.MinAgents, st.MaxAgents = 1, most
 		}
 	}
-	// Stricter: the project's 4 is below the own 6.
+	// Stricter: the workspace's 4 is below the own 6.
 	u, fl := usageLevelSite(t, "admin", own(6))
-	if b := u.page(); !strings.Contains(b, "Use the project Mobile app value") || !strings.Contains(b, ">Set here</span>") {
+	if b := u.page(); !strings.Contains(b, "Use the organization acme value") || !strings.Contains(b, ">Set here</span>") {
 		t.Fatalf("set here, no button:\n%s", b)
 	}
 	if code, _, body := u.post(url.Values{"forget": {"most"}, "v": {u.version()}, "back": {"agents"}}); code != http.StatusSeeOther {
@@ -490,7 +491,7 @@ func TestUsageRowUseTheLevelValue(t *testing.T) {
 	if n := ownMost(fl); n != 0 {
 		t.Errorf("own value kept: %d", n)
 	}
-	if b := u.page(); !strings.Contains(b, "From project Mobile app") || strings.Contains(b, "Use the project Mobile app value") {
+	if b := u.page(); !strings.Contains(b, "From organization acme") || strings.Contains(b, "Use the organization acme value") {
 		t.Errorf("after: %s", b)
 	}
 	// Looser: asked first, then saved.
@@ -507,7 +508,7 @@ func TestUsageRowUseTheLevelValue(t *testing.T) {
 	}
 	// Someone who can't change it sees the marker and no button.
 	r, _ := usageLevelSite(t, "write", own(6))
-	if b := r.page(); !strings.Contains(b, ">Set here</span>") || strings.Contains(b, "Use the project Mobile app value") || strings.Contains(b, `name="forget"`) {
+	if b := r.page(); !strings.Contains(b, ">Set here</span>") || strings.Contains(b, "Use the organization acme value") || strings.Contains(b, `name="forget"`) {
 		t.Errorf("read-only:\n%s", b)
 	}
 }
@@ -535,7 +536,7 @@ func TestUsageRowKeptBelowLockShownOnce(t *testing.T) {
 func TestUsageForgetOffersUndo(t *testing.T) {
 	t.Parallel()
 	u, fl := usageLevelSite(t, "admin", func(fl *fakeLevels, st *settings.Settings) {
-		fl.set(&fl.project, levelsProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
+		fl.setWorkspace(levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 		fl.set(&fl.repo, levelsRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 4}})
 		st.MinAgents, st.MaxAgents = 1, 4
 	})

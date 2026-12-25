@@ -9,8 +9,8 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// ci.trusted_statuses set on an organization or a project applies to its
-// repositories, nearest first; fewer pairs is the stricter way, so under a
+// ci.trusted_statuses set on an organization, or by the workspace on a
+// repository, applies to its repositories, nearest first; fewer pairs is the stricter way, so under a
 // "stricter" level a lower one can only remove pairs, never add one, and a
 // list Mergepace can't read trusts no status (#5914).
 func TestTrustedStatusesAcrossLevels(t *testing.T) {
@@ -27,22 +27,21 @@ func TestTrustedStatusesAcrossLevels(t *testing.T) {
 	}{
 		{"the server's trusts none", Chain{}, list()},
 		{"organization's list", Chain{Org: level(orgRef, one(TrustedStatuses, set(list(ci, lint)))), Repo: level(repoRef, nil)}, list(ci, lint)},
-		{"project's list over the organization's", Chain{Org: level(orgRef, one(TrustedStatuses, set(list(ci)))),
-			Project: level(projectRef, one(TrustedStatuses, set(list(lint)))), Repo: level(repoRef, nil)}, list(lint)},
+		{"workspace's list over the organization's", Chain{Org: level(orgRef, one(TrustedStatuses, set(list(ci)))),
+			Repo: onRepo(one(TrustedStatuses, set(list(lint))), nil)}, list(lint)},
 		{"repository adds under an open organization", Chain{Org: level(orgRef, one(TrustedStatuses, set(list(ci)))),
 			Repo: level(repoRef, one(TrustedStatuses, set(list(ci, deploy))))}, list(ci, deploy)},
 		{"stricter: a repository can only remove", Chain{Org: level(orgRef, one(TrustedStatuses, setLock(list(ci, lint), Stricter))),
 			Repo: level(repoRef, one(TrustedStatuses, set(list(ci, deploy))))}, list(ci)},
-		{"stricter: a project can't add", Chain{Org: level(orgRef, one(TrustedStatuses, setLock(list(ci), Stricter))),
-			Project: level(projectRef, one(TrustedStatuses, set(list(ci, deploy)))), Repo: level(repoRef, nil)}, list(ci)},
+		{"stricter: the workspace can't add", Chain{Org: level(orgRef, one(TrustedStatuses, setLock(list(ci), Stricter))),
+			Repo: onRepo(one(TrustedStatuses, set(list(ci, deploy))), nil)}, list(ci)},
 		{"stricter on none: nothing can be trusted below", Chain{Org: level(orgRef, one(TrustedStatuses, setLock(list(), Stricter))),
 			Repo: level(repoRef, one(TrustedStatuses, set(list(deploy))))}, list()},
 		{"stricter with nothing set above trusts none below", Chain{Org: level(orgRef, one(TrustedStatuses, Entry{Lock: Stricter})),
 			Repo: level(repoRef, one(TrustedStatuses, set(list(deploy))))}, list()},
 		{"stricter on an account ID: dropping the ID is adding", Chain{Org: level(orgRef, one(TrustedStatuses, setLock(list(pinned), Stricter))),
 			Repo: level(repoRef, one(TrustedStatuses, set(list(ci))))}, list()},
-		{"locked keeps the list", Chain{Project: level(projectRef, one(TrustedStatuses, setLock(list(ci), Locked))),
-			Repo: level(repoRef, one(TrustedStatuses, set(list(ci, deploy))))}, list(ci)},
+		{"locked keeps the list", Chain{Repo: onRepo(one(TrustedStatuses, setLock(list(ci), Locked)), one(TrustedStatuses, set(list(ci, deploy))))}, list(ci)},
 		{"a list it can't read trusts none, not the level above's", Chain{Org: level(orgRef, one(TrustedStatuses, set(list(ci)))),
 			Repo: level(repoRef, one(TrustedStatuses, set(list(config.TrustedStatus{Name: "", By: "octo-ci"}))))}, list()},
 	} {

@@ -125,7 +125,7 @@ func TestProjectBudgetChangeGone(t *testing.T) {
 	t.Parallel()
 	app := &Server{Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
 	d, _ := levels.Lookup(levels.UsageBudgets)
-	c := &levelCall{ref: levels.Ref{Kind: levels.Project, ID: sharedBudgetOne.ID, Name: "Mobile app"}}
+	c := &levelCall{ref: levels.Ref{Kind: levels.Group, ID: sharedBudgetOne.ID, Name: "Mobile app"}}
 	for _, op := range []store.Op{store.SetValue, store.UseParent, store.SetLock} {
 		_, p := app.checkLevelChange(context.Background(), c, d, store.Change{Setting: levels.UsageBudgets, Op: op})
 		if p == nil || p.code != http.StatusGone || p.detail != store.ErrProjectNoBudgets.Error() {

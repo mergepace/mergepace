@@ -31,7 +31,7 @@ func TestSaveAndReadChain(t *testing.T) {
 	if _, err := db.LockSetting(ctx, orgRef(appRepo), alice, levels.Agents, levels.Stricter, 1, "Only stricter below."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
+	if _, err := db.SetSetting(ctx, orgRef(appRepo), alice, levels.Label, "mobile-ready", 0, "Task label: mobile-ready."); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.SetSetting(ctx, repoRef(appRepo), bob, levels.Agents, levels.AgentRange{Fewest: 2, Most: 5}, 0, "Agents at the same time: 2 to 5."); err != nil {
@@ -47,11 +47,11 @@ func TestSaveAndReadChain(t *testing.T) {
 	if c.SettingsVersion != 6 { // making a project changes no repository's settings; adding one does, then 5 saves
 		t.Errorf("settings version = %d, want 6", c.SettingsVersion)
 	}
-	if c.Project == nil || c.Project.Level.Ref != p.Ref() {
+	if c.Project == nil || c.Project.Ref() != p.Ref() {
 		t.Fatalf("project = %+v, want %+v", c.Project, p.Ref())
 	}
-	if c.Org.Version(levels.Agents) != 2 || c.Project.Version(levels.Label) != 1 || c.Repo.Version(levels.Agents) != 1 || c.Repo.Version(levels.Label) != 0 {
-		t.Errorf("versions: org %v, project %v, repo %v", c.Org.Versions, c.Project.Versions, c.Repo.Versions)
+	if c.Org.Version(levels.Agents) != 2 || c.Org.Version(levels.Label) != 1 || c.Repo.Version(levels.Agents) != 1 || c.Repo.Version(levels.Label) != 0 {
+		t.Errorf("versions: org %v, repo %v", c.Org.Versions, c.Repo.Versions)
 	}
 	eff, err := levels.Resolve(c.Chain(), levels.Level{Ref: levels.Ref{Kind: levels.Server}})
 	if err != nil {
@@ -60,8 +60,8 @@ func TestSaveAndReadChain(t *testing.T) {
 	if got := eff.Get(levels.Agents).Value; got != (levels.AgentRange{Fewest: 2, Most: 3}) {
 		t.Errorf("agents in force = %+v, want 2 to 3 (the organization's most is a floor)", got)
 	}
-	if got := eff.Get(levels.Label); got.Value != "mobile-ready" || got.From.Kind != levels.Project {
-		t.Errorf("label in force = %+v, want mobile-ready from the project", got)
+	if got := eff.Get(levels.Label); got.Value != "mobile-ready" || got.From.Kind != levels.Org {
+		t.Errorf("label in force = %+v, want mobile-ready from the organization", got)
 	}
 	if got := eff.Get(levels.RiskyFiles).Value; fmt.Sprint(got) != "[**/billing/**]" {
 		t.Errorf("risky files = %v", got)

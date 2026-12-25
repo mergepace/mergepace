@@ -303,7 +303,7 @@ func (s *Server) rulesLevelsOf(ctx context.Context, repo string, server agentrul
 				switch by.Kind {
 				case levels.Server:
 					at = &server
-				case levels.Project:
+				case levels.Group:
 					at = &project
 				}
 				at.Lock = agentrules.Locked

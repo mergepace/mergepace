@@ -173,7 +173,7 @@ func TestCanEditLevel(t *testing.T) {
 	ctx := context.Background()
 	org := levelTarget{Kind: levels.Org, Owner: "acme", OwnerID: 50, Repo: "acme/app"}
 	project := org
-	project.Kind = levels.Project
+	project.Kind = levels.Group
 	post := func() *http.Request {
 		return signedIn(httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil))
 	}
@@ -255,7 +255,7 @@ func TestCanEditLevelWithoutSignIn(t *testing.T) {
 	answer("octo", acmeAdmin, http.StatusOK)
 	ctx := context.Background()
 	r := httptest.NewRequest(http.MethodPost, "/w/acme/rules", nil)
-	for _, kind := range []levels.Kind{levels.Org, levels.Project} {
+	for _, kind := range []levels.Kind{levels.Org, levels.Group} {
 		got := app.mayEditLevel(ctx, r, levelTarget{Kind: kind, Owner: "acme", OwnerID: 50, Repo: "acme/app"})
 		if got.OK || got.Why != "Organization and project settings can't be changed without sign-in with GitHub. Whoever runs this server turns it on (docs/github-app.md)." {
 			t.Errorf("%s: %+v; want read-only with the sentence", kind, got)

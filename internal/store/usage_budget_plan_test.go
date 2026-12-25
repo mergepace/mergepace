@@ -82,7 +82,7 @@ func TestPlanReportsAfterRename(t *testing.T) {
 	if _, err := db.RenameRepo(ctx, "github.com", "7", "acme-labs/web"); err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range []BudgetLevel{{Kind: BudgetOrg, Key: "github.com:1"}, {Kind: BudgetProject, Key: projectOne}} {
+	for _, l := range []BudgetLevel{{Kind: BudgetOrg, Key: "github.com:1"}} {
 		got, err := db.PlanReports(ctx, "acme-labs/api", []BudgetLevel{l}, at.Add(-time.Hour))
 		if err != nil || len(got) != 1 || got[0].Report.Repo != "acme/app" {
 			t.Errorf("through the %s: %+v, %v; want r-p1, under its own name", l.Kind, got, err)

@@ -60,7 +60,10 @@ func queueLevelRecheck(ctx context.Context, tx pgx.Tx, level levels.Ref, v int64
 			name = login
 		}
 		return queueRecheck(ctx, tx, levels.Org, level.ID, name, v)
-	case levels.Project:
+	case levels.Group:
+		// A project holds no settings, but rules for agents copied from it
+		// are named after it: its repositories are checked again when its
+		// name changes.
 		_, err := tx.Exec(ctx, recheckUpsert(`SELECT 'repo', host || ':' || repo_id, repo_name, $2::bigint FROM project_repos WHERE project_id = $1`), level.ID, v)
 		return err
 	case levels.Repo:
@@ -890,9 +893,6 @@ func rebuildSavedLevel(ctx context.Context, tx pgx.Tx, level levels.Ref, b *Buck
 	case levels.Repo:
 		scope.Level = BudgetLevel{Kind: BudgetRepo, Key: level.ID}
 		names = []string{level.Name}
-	case levels.Project:
-		scope.Level = BudgetLevel{Kind: BudgetProject, Key: level.ID}
-		names, err = queryNames(ctx, tx, `SELECT repo_name FROM project_repos WHERE project_id::text = lower($1) AND repo_name <> '' ORDER BY lower(repo_name)`, level.ID)
 	case levels.Org:
 		scope.Level = BudgetLevel{Kind: BudgetOrg, Key: level.ID}
 		names, err = queryNames(ctx, tx, `SELECT n FROM (
@@ -992,8 +992,8 @@ func (db *DB) MoveRules(ctx context.Context, m RulesMove) error {
 	if err := m.Who.check(); err != nil {
 		return err
 	}
-	if m.Level.Kind != levels.Org && m.Level.Kind != levels.Project {
-		return errors.New("Rules move up to an organization or a project only.")
+	if m.Level.Kind != levels.Org {
+		return errors.New("Rules move up to an organization only.")
 	}
 	if m.At.IsZero() {
 		return errors.New("A rules move needs the time it happens.")
@@ -1008,11 +1008,6 @@ func (db *DB) MoveRules(ctx context.Context, m RulesMove) error {
 	queued := false
 	err := pgx.BeginTxFunc(ctx, db.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		queued = false
-		if level.Kind == levels.Project {
-			if err := projectExists(ctx, tx, level.ID); err != nil {
-				return err
-			}
-		}
 		if m.Change.Setting != "" {
 			key, err := orgSettingsKeyMaking(ctx, tx, level)
 			if err != nil {

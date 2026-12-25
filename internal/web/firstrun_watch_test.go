@@ -27,6 +27,8 @@ func watchApp(t *testing.T) (*Server, *firstSetup, func(string) string, *http.Cl
 
 // modeAt has s read acme/app's settings at levels, with mode set at kind,
 // the level above the repository's ("": another setting is set there).
+// Repo is the value the workspace set on the repository (Entry.Workspace),
+// where a project's values are since projects became groups (#327).
 func modeAt(s *Server, kind levels.Kind, mode string) *fakeLevels {
 	fl := heldLevels(s)
 	fl.repo = nil
@@ -35,12 +37,13 @@ func modeAt(s *Server, kind levels.Kind, mode string) *fakeLevels {
 	if mode != "" {
 		set[levels.Mode] = levels.Entry{Value: mode}
 	}
-	l := &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: kind, ID: "5", Name: "acme"}, Settings: set}}
-	if kind == levels.Project {
-		fl.project = l
-	} else {
-		fl.org = l
+	if kind == levels.Repo {
+		for k, e := range set {
+			fl.setWorkspace(k, e)
+		}
+		return fl
 	}
+	fl.org = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: kind, ID: "5", Name: "acme"}, Settings: set}}
 	return fl
 }
 
@@ -171,7 +174,7 @@ func TestOnlyNewRepositoriesStartInWatchOnly(t *testing.T) {
 		{"a mode set above", func(s *Server) {
 			modeAt(s, levels.Org, settings.ModeFull)
 		}},
-		{"a mode set on its project", func(s *Server) { modeAt(s, levels.Project, settings.ModeHandOut) }},
+		{"a mode the workspace set on it", func(s *Server) { modeAt(s, levels.Repo, settings.ModeHandOut) }},
 		{"the mode above can't be read", func(s *Server) {
 			modeAt(s, levels.Org, "").fail = true
 		}},

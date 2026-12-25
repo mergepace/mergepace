@@ -29,7 +29,7 @@ func TestAppRemovalUnlinksOneAccount(t *testing.T) {
 		('github.com', '1', $1, 'acme/app'), ('github.com', '2', $1, 'beta/api')`, p.ID); err != nil {
 		t.Fatal(err)
 	}
-	for _, l := range []struct{ id, kind, key string }{{"l-org", "org", OrgKey("github.com", "1001")}, {"l-web", "project", p.ID}} {
+	for _, l := range []struct{ id, kind, key string }{{"l-org", "org", OrgKey("github.com", "1001")}, {"l-web", "shared", OrgKey("github.com", "1001")}} {
 		if _, err := db.pool.Exec(ctx, `INSERT INTO launchers (id, repo, kind, role, url, secret, created, created_by, host, repo_id, level_kind, level_key)
 			VALUES ($1, 'acme', 'webhook', 'builder', 'https://hooks.example.com/start', 's3cret'::bytea, now(), 'octo', 'github.com', '', $2, $3)`, l.id, l.kind, l.key); err != nil {
 			t.Fatal(err)

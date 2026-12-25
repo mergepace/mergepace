@@ -71,7 +71,7 @@ func rulesFrom(r Ref, blocks []agentrules.Block) agentrules.Level {
 		l = agentrules.Server(blocks)
 	case Org:
 		l = agentrules.Organization(r.Name, blocks)
-	case Project:
+	case Group:
 		l = agentrules.Project(r.Name, blocks)
 	default:
 		l = agentrules.Repository(r.Name, blocks)

@@ -114,9 +114,7 @@ func ownLock(c *levelCall, s levels.Setting) levels.Lock {
 func chainTo(c *levelCall) levels.Chain {
 	ch := c.chain.Chain()
 	switch c.ref.Kind {
-	case levels.Org:
-		ch.Project, ch.Repo = nil, nil
-	case levels.Project:
+	case levels.Org, levels.Group:
 		ch.Repo = nil
 	}
 	return ch
@@ -131,8 +129,6 @@ func valueAt(ch levels.Chain, server levels.Level, k levels.Kind, s levels.Setti
 		l = &server
 	case levels.Org:
 		l = ch.Org
-	case levels.Project:
-		l = ch.Project
 	case levels.Repo:
 		l = ch.Repo
 	}
@@ -156,7 +152,7 @@ func (s *Server) planLock(ctx context.Context, c *levelCall, d levels.Def, to st
 	default:
 		return plan, &levelProblem{code: http.StatusBadRequest, detail: levelLockBodyText}
 	}
-	if c.ref.Kind != levels.Org && c.ref.Kind != levels.Project {
+	if c.ref.Kind != levels.Org && c.ref.Kind != levels.Group {
 		return plan, &levelProblem{code: http.StatusUnprocessableEntity, detail: levelRepoLockText}
 	}
 	if plan.to == levels.Stricter && !d.CanBeStricter() {
@@ -231,8 +227,6 @@ func fromVersion(c *levelCall, from levels.Ref, s levels.Setting) (lockVersion, 
 	switch from.Kind {
 	case levels.Org:
 		l = c.chain.Org
-	case levels.Project:
-		l = c.chain.Project
 	}
 	if l == nil {
 		return lockVersion{}, false

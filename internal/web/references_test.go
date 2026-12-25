@@ -147,7 +147,7 @@ func orgRefsApp(t *testing.T, perm string) (*Server, *fakeLevels, *refsDB) {
 	t.Helper()
 	app, fl, _ := rulesLevelsApp(t, perm)
 	fl.set(&fl.org, levelsOrg, levels.References, levels.Entry{Value: []agentrules.Reference{refOrgPage, refOrgGuides}})
-	fl.set(&fl.project, levelsProject, levels.References, levels.Entry{Value: []agentrules.Reference{refProject}})
+	fl.setWorkspace(levels.References, levels.Entry{Value: []agentrules.Reference{refProject}})
 	app.LevelsChanged()
 	orgAt, projectAt := store.RefAt("acme", levelsOrg.ID), store.RefAt("acme", levelsProject.ID)
 	pinned := func(id int64, level, at string, r agentrules.Reference, pin string) store.StoredReference {

@@ -497,7 +497,7 @@ func (s *Server) repoProject(ctx context.Context, repo string) (id, name string)
 	if err != nil || chain.Project == nil {
 		return "", ""
 	}
-	return chain.Project.Level.Ref.ID, chain.Project.Level.Ref.Name
+	return chain.Project.ID, chain.Project.Name
 }
 
 // waitsForWork is true when l's kind is a worker that waits for work: the

@@ -183,8 +183,10 @@ func TestLevelsAPILooserUnusableAbove(t *testing.T) {
 	if code, out, _ := levelsCall(t, h, http.MethodPut, url, putBody(t, settings.ModeWatch, 0)); code != http.StatusOK {
 		t.Fatalf("Watch only: %d %v", code, out)
 	}
-	fl.put(apiProject, levels.Mode, levels.Entry{Value: 42})
-	code, out, _ := levelsCall(t, h, http.MethodDelete, url+"&version=1", "")
+	// The workspace sets a value on it Mergepace can't use (its save moves
+	// the setting's version to 2).
+	fl.putWorkspace(levels.Mode, 42, "")
+	code, out, _ := levelsCall(t, h, http.MethodDelete, url+"&version=2", "")
 	if code != http.StatusOK || len(looserOf(out)) == 0 {
 		t.Errorf("unusable above: %d %v, want Looser: lines", code, out)
 	}

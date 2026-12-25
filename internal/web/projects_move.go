@@ -21,11 +21,9 @@ import (
 type movePlan struct {
 	preview projectPreviewOut
 	// A move: the repository, where it is now and where it goes ("" is
-	// "Not in a project"), and the projects among them with a usage budget
-	// of their own.
+	// "Not in a project").
 	repo     store.Repository
 	from, to string
-	budgets  []string
 	// Several repositories into one project (planMoves): each with where
 	// it is now, and, for a new project, its name and organization.
 	many                         []store.MovedRepo
@@ -102,12 +100,6 @@ func sameMoveVersions(sent, now []moveVersion) bool {
 	return true
 }
 
-// hasOwnBudget reports whether a project's level sets usage budgets of its
-// own (only then has it buckets to rebuild).
-func hasOwnBudget(l *store.StoredLevel) bool {
-	return l != nil && l.Level.Settings[levels.UsageBudgets].IsSet()
-}
-
 // planMove works out moving repo to the project to ("" is "Not in a
 // project"), checking that the person on r may: the repository must be
 // one they can open, the project one of its organization, and they an
@@ -126,7 +118,7 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	before := rc.chain
 	cur := ""
 	if before.Project != nil {
-		cur = before.Project.Level.Ref.ID
+		cur = before.Project.ID
 	}
 	if from != nil && !strings.EqualFold(cur, *from) {
 		name := "that project"
@@ -138,7 +130,7 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	if strings.EqualFold(cur, to) {
 		where := `"Not in a project"`
 		if before.Project != nil {
-			where = "project " + before.Project.Level.Ref.Name
+			where = "project " + before.Project.Name
 		}
 		return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in " + where + ", so nothing moves."}
 	}
@@ -173,28 +165,32 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 			return plan, p
 		}
 	}
-	after := before
-	after.Project = nil
-	if to != "" {
-		after.Project = pc.chain.Project
+	// A project holds no settings: the repository's chain stays as it is.
+	toName := ""
+	if to != "" && pc.chain.Project != nil {
+		toName = pc.chain.Project.Name
 	}
 	server, _ := s.serverLevel()
-	pv, err := levels.MovePreview(levels.Move{Repo: rc.sr.Name, Before: before.Chain(), After: after.Chain()}, server)
+	pv, err := levels.MovePreview(levels.Move{Repo: rc.sr.Name, Before: before.Chain(), After: before.Chain(),
+		FromProject: projectNameOf(before.Project), ToProject: toName}, server)
 	if err != nil {
 		return plan, &levelProblem{code: http.StatusServiceUnavailable,
 			detail: "Mergepace can't tell what this move changes just now (" + err.Error() + "), so nothing was changed."}
 	}
 	seen := map[string]bool{}
-	vs := versionsOf(nil, seen, before.Org, before.Project, before.Repo, after.Project)
+	vs := versionsOf(nil, seen, before.Org, before.Repo)
 	plan.preview = projectPreviewOut{Lines: pv.Lines, Looser: pv.Looser, Versions: vs}
 	plan.repo, plan.from, plan.to = rc.sr, cur, to
-	plan.versions = storedVersions(before.Org, before.Project, before.Repo, after.Project)
-	for _, l := range []*store.StoredLevel{before.Project, after.Project} {
-		if hasOwnBudget(l) {
-			plan.budgets = append(plan.budgets, l.Level.Ref.ID)
-		}
-	}
+	plan.versions = storedVersions(before.Org, before.Repo)
 	return plan, nil
+}
+
+// projectNameOf is p's name, "" for none ("Not in a project").
+func projectNameOf(p *store.Project) string {
+	if p == nil {
+		return ""
+	}
+	return p.Name
 }
 
 // notHeld refuses repo joining a project of the organization at level c
@@ -275,10 +271,10 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 		}
 		cur := ""
 		if rc.chain.Project != nil {
-			cur = rc.chain.Project.Level.Ref.ID
+			cur = rc.chain.Project.ID
 		}
 		if to != "" && strings.EqualFold(cur, to) {
-			return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in project " + rc.chain.Project.Level.Ref.Name + ", so it doesn't move. Leave it out."}
+			return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in project " + rc.chain.Project.Name + ", so it doesn't move. Leave it out."}
 		}
 		list = append(list, one{rc, cur})
 	}
@@ -322,10 +318,9 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 			return plan, p
 		}
 	}
-	var project *store.StoredLevel
 	label := newName
 	if to != "" {
-		project, label = target.chain.Project, target.ref.Name
+		label = target.ref.Name
 	} else {
 		if pdb, ok := projectsStoreOf(db); ok {
 			existing, err := pdb.Projects(ctx, target.orgHost, target.orgOwnerID)
@@ -338,32 +333,20 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 				}
 			}
 		}
-		project = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Project, Name: newName}}}
 	}
 	server, _ := s.serverLevel()
 	seenV := map[string]bool{}
 	var vs []moveVersion
 	var stored []*store.StoredLevel
 	var moves []levels.Move
-	budget := map[string]bool{}
 	for _, o := range list {
+		// A project holds no settings: each chain stays as it is.
 		before := o.rc.chain
-		after := before
-		after.Project = project
-		moves = append(moves, levels.Move{Repo: o.rc.sr.Name, Before: before.Chain(), After: after.Chain()})
-		vs = versionsOf(vs, seenV, before.Org, before.Project, before.Repo)
-		stored = append(stored, before.Org, before.Project, before.Repo)
+		moves = append(moves, levels.Move{Repo: o.rc.sr.Name, Before: before.Chain(), After: before.Chain(),
+			FromProject: projectNameOf(before.Project), ToProject: label})
+		vs = versionsOf(vs, seenV, before.Org, before.Repo)
+		stored = append(stored, before.Org, before.Repo)
 		plan.many = append(plan.many, store.MovedRepo{Repo: o.rc.sr, From: o.cur})
-		if hasOwnBudget(before.Project) {
-			budget[before.Project.Level.Ref.ID] = true
-		}
-	}
-	if to != "" {
-		vs = versionsOf(vs, seenV, project)
-		stored = append(stored, project)
-		if hasOwnBudget(project) {
-			budget[to] = true
-		}
 	}
 	pv, err := levels.MovesPreview(label, to == "", moves, server)
 	if err != nil {
@@ -377,7 +360,6 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 		plan.newName = ""
 	}
 	plan.orgHost, plan.orgOwnerID, plan.orgName = target.orgHost, target.orgOwnerID, target.chain.Org.Level.Ref.Name
-	plan.budgets = slices.Sorted(maps.Keys(budget))
 	return plan, nil
 }
 
@@ -398,8 +380,8 @@ func (s *Server) planDelete(ctx context.Context, c *levelCall) (movePlan, *level
 	}
 	server, _ := s.serverLevel()
 	seen := map[string]bool{}
-	vs := versionsOf(nil, seen, c.chain.Org, c.chain.Project)
-	plan.versions = storedVersions(c.chain.Org, c.chain.Project)
+	vs := versionsOf(nil, seen, c.chain.Org)
+	plan.versions = storedVersions(c.chain.Org)
 	var moves []levels.Move
 	for i, sr := range repos {
 		plan.repos = append(plan.repos, store.RepoKey(sr.Host, sr.RepoID))
@@ -410,14 +392,12 @@ func (s *Server) planDelete(ctx context.Context, c *levelCall) (movePlan, *level
 		if err != nil {
 			return plan, problemOf(s, err)
 		}
-		if before.Project == nil || !strings.EqualFold(before.Project.Level.Ref.ID, c.ref.ID) {
+		if before.Project == nil || !strings.EqualFold(before.Project.ID, c.ref.ID) {
 			// It left the project since the list was read: the delete's
 			// own check refuses a stale list; read the preview again.
 			return plan, &levelProblem{code: http.StatusConflict, detail: levelPreviewMovedText}
 		}
-		after := before
-		after.Project = nil
-		moves = append(moves, levels.Move{Repo: sr.Name, Before: before.Chain(), After: after.Chain()})
+		moves = append(moves, levels.Move{Repo: sr.Name, Before: before.Chain(), After: before.Chain(), FromProject: c.ref.Name})
 		vs = versionsOf(vs, seen, before.Repo)
 		plan.versions = append(plan.versions, storedVersions(before.Repo)...)
 	}
@@ -605,10 +585,6 @@ func (s *Server) moveProjectRepos(ctx context.Context, w http.ResponseWriter, r 
 // confirmed): the store checks the versions again under its row locks.
 func (s *Server) commitMove(ctx context.Context, r *http.Request, pdb projectsStore, plan movePlan) error {
 	m := store.RepoMove{Repo: plan.repo, From: plan.from, To: plan.to, Who: s.whoOn(r), Summary: auditLines(plan.preview.Lines), Versions: plan.versions}
-	if len(plan.budgets) > 0 {
-		m.Buckets = &store.MoveBuckets{Projects: plan.budgets, Now: s.Now(),
-			Counts: func(repo string) (*store.BudgetCount, error) { return s.budgetCount(ctx, repo) }}
-	}
 	return pdb.MoveProjectRepo(ctx, m)
 }
 
@@ -617,10 +593,6 @@ func (s *Server) commitMove(ctx context.Context, r *http.Request, pdb projectsSt
 // in the same transaction. It returns the project they are in now.
 func (s *Server) commitMoves(ctx context.Context, r *http.Request, pdb projectsStore, plan movePlan) (store.Project, error) {
 	m := store.RepoMoves{Repos: plan.many, To: plan.to, Who: s.whoOn(r), Summary: auditLines(plan.preview.Lines), Versions: plan.versions}
-	if len(plan.budgets) > 0 {
-		m.Buckets = &store.MoveBuckets{Projects: plan.budgets, Now: s.Now(),
-			Counts: func(repo string) (*store.BudgetCount, error) { return s.budgetCount(ctx, repo) }}
-	}
 	if plan.newName != "" {
 		return pdb.MakeProjectWith(ctx, plan.orgHost, plan.orgOwnerID, plan.orgName, plan.newName, m.Who, &m)
 	}

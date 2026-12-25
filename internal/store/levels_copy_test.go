@@ -576,8 +576,8 @@ func pendingRechecks(t *testing.T, db *DB) []string {
 
 // Every change that can change merge decisions queues its recheck in its
 // own transaction, and the saving copy is told at once: a repository's,
-// an organization's, each of a project's repositories, a repository moved
-// in or out, and a deleted project's repositories.
+// an organization's, each of a renamed project's repositories, a
+// repository moved in or out, and a deleted project's repositories.
 func TestSavesQueueRechecks(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
@@ -648,6 +648,14 @@ func TestSavesQueueRechecks(t *testing.T) {
 		t.Fatalf("project lock: %v, want refused", err)
 	}
 	want("project lock refused", 0)
+
+	// Renamed, each of its repositories is checked again: rules copied
+	// from it are named after it (#327).
+	if err := db.RenameProject(ctx, p.ID, "Phone app", alice); err != nil {
+		t.Fatal(err)
+	}
+	v, _ = db.SettingsVersion(ctx)
+	want("project renamed", 1, fmt.Sprintf("%s@%d", app, v), fmt.Sprintf("%s@%d", web, v))
 
 	if _, err := db.RemoveRepo(ctx, p.ID, webRepo, alice); err != nil {
 		t.Fatal(err)

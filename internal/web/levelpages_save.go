@@ -532,8 +532,6 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 	switch c.ref.Kind {
 	case levels.Org:
 		in = rc.chain.Org != nil && strings.EqualFold(rc.chain.Org.Level.Ref.ID, c.ref.ID)
-	case levels.Project:
-		in = rc.chain.Project != nil && strings.EqualFold(rc.chain.Project.Level.Ref.ID, c.ref.ID)
 	}
 	if !in {
 		place := heldPlace(c.ref)
@@ -580,7 +578,7 @@ func tryFrom(res levels.Resolved, orgPlace string) string {
 		return levelFromServer
 	}
 	switch res.From.Kind {
-	case levels.Org, levels.Project:
+	case levels.Org, levels.Group:
 		return "From " + place(res.From)
 	case levels.Repo:
 		return "Set by the repository itself"
