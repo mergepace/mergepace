@@ -1,5 +1,7 @@
 // Package jira is the Jira doc source: it reads the description of one Jira
-// issue or epic for agent references. It registers in sources.Default.
+// issue or epic for agent references, through a workspace's connection
+// (sources.Through; internal/docconnect finds the connection). It registers
+// in sources.Default.
 package jira
 
 import (
@@ -18,11 +20,13 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 )
 
-// name is the registered name of the Jira source.
-const name = "jira"
+// Name is the registered name of the Jira doc source. It isn't "jira", the
+// Jira that hands out tasks: that one is a repository's connection and may
+// write, this one is a workspace's and only reads, so the two connections
+// are kept apart and never taken for each other.
+const Name = "jira-docs"
 
-// The names of Jira's options, scope and secret. The Jira task source (#341)
-// uses the same ones, so one connection serves both.
+// The names of the connection's options, scope and secret.
 const (
 	OptURL      = "url"
 	OptEmail    = "email"
@@ -30,8 +34,15 @@ const (
 	SecretToken = "token"
 )
 
-// issueKey is a Jira issue key: the project key, a dash and a number.
-var issueKey = regexp.MustCompile(`^([A-Z][A-Z0-9_]{1,9})-([1-9][0-9]{0,8})$`)
+// maxTested is the most projects the connection's test reads.
+const maxTested = 10
+
+var (
+	// issueKey is a Jira issue key: the project key, a dash and a number.
+	issueKey = regexp.MustCompile(`^([A-Z][A-Z0-9_]{1,9})-([1-9][0-9]{0,8})$`)
+	// projectKey is a Jira project key, as the scope lists it.
+	projectKey = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{1,9}$`)
+)
 
 // Jira reads the description of one Jira issue or epic as Markdown. A
 // reference's address is the issue key (PROJ-123). Its version is the issue's
@@ -40,19 +51,21 @@ var issueKey = regexp.MustCompile(`^([A-Z][A-Z0-9_]{1,9})-([1-9][0-9]{0,8})$`)
 // is read once a day unless a Jira webhook tells Mergepace first.
 //
 // The Jira registered in Default has no connection and refuses every read;
-// ForConnection makes one that reads with a connection's options, scope and
+// Through makes a copy that reads with a connection's options, scope and
 // token.
 type Jira struct {
 	// Client makes the calls; a shared default client when nil.
 	Client *integration.Client
+	// Connection gives the connection a read goes through (its options,
+	// scope and token, opened for that read). The registered source has
+	// none, so it says to connect Jira first.
+	Connection sources.Opener
 	// Event is true when the connection has a Jira webhook set up: Changes
 	// then says "event".
 	Event bool
-
-	site, email, token string
-	projects           map[string]bool
-	connected          bool
 }
+
+var _ sources.Through = (*Jira)(nil)
 
 var (
 	jiraOnce   sync.Once
@@ -64,45 +77,76 @@ func (j *Jira) client() *integration.Client {
 		return j.Client
 	}
 	jiraOnce.Do(func() {
-		jiraShared = &integration.Client{Name: name, Title: "Jira", Health: &integration.Health{}}
+		jiraShared = &integration.Client{Name: Name, Title: "Jira", Health: &integration.Health{}}
 	})
 	return jiraShared
 }
 
 func init() { sources.Default.Register(&Jira{}) }
 
-// Connected is true once the source reads with a connection.
-func (j *Jira) Connected() bool { return j != nil && j.connected }
+// Connected is true once a connection is set; the registered source has none.
+func (j *Jira) Connected() bool { return j != nil && j.Connection != nil }
 
-// ForConnection makes a Jira that reads with one connection: opts and scope
-// as the Spec names them, secrets holding the API token. It reaches nothing
-// yet. Its errors say in plain words what to fix.
-func (j *Jira) ForConnection(opts, scope, secrets map[string]string) (*Jira, error) {
-	site, err := cleanJiraSite(opts[OptURL])
+// Through is a copy of j that reads through open's connection, with client
+// (nil keeps j's).
+func (j *Jira) Through(client *integration.Client, open sources.Opener) sources.DocSource {
+	out := &Jira{Connection: open}
+	if j != nil {
+		out.Client, out.Event = j.Client, j.Event
+	}
+	if client != nil {
+		out.Client = client
+	}
+	return out
+}
+
+// site is a connection's Jira site and account: what every call needs.
+type site struct {
+	base, email string
+	projects    []string
+}
+
+// placeSite reads conn's site, account email and projects, with no call and
+// no secret. Its errors say in plain words what to fix.
+func placeSite(conn integration.Connection) (site, error) {
+	base, err := cleanJiraSite(conn.Options[OptURL])
 	if err != nil {
-		return nil, err
+		return site{}, errors.New("The connection has no usable Jira site. " + err.Error())
 	}
-	email := strings.TrimSpace(opts[OptEmail])
-	if email == "" || !strings.Contains(email, "@") || strings.ContainsAny(email, ":\r\n ") {
-		return nil, errors.New("Give the email of the Jira account that made the API token, like you@example.com.")
+	email := strings.TrimSpace(conn.Options[OptEmail])
+	if checkEmail(email) != nil {
+		return site{}, errors.New("The connection has no usable account email. Give the email of the Jira account that made the API token, like you@example.com.")
 	}
-	if secrets[SecretToken] == "" {
-		return nil, errors.New("Give the Jira API token: make one at id.atlassian.com, under Security, API tokens.")
+	return site{base: base, email: email, projects: splitLines(conn.Scope[ScopeKey])}, nil
+}
+
+// Within says, with no call, whether the issue at address is in one of
+// conn's projects on its site.
+func (j *Jira) Within(conn integration.Connection, address string) error {
+	if err := j.Check(address); err != nil {
+		return err
 	}
-	projects := map[string]bool{}
-	for _, p := range strings.Split(scope[ScopeKey], "\n") {
-		if p = strings.TrimSpace(p); p != "" {
-			projects[p] = true
+	s, err := placeSite(conn)
+	if err != nil {
+		return err
+	}
+	return s.reaches(issueKey.FindStringSubmatch(strings.TrimSpace(address))[1])
+}
+
+// reaches refuses a project the connection doesn't list.
+func (s site) reaches(project string) error {
+	for _, p := range s.projects {
+		if strings.EqualFold(p, project) {
+			return nil
 		}
 	}
-	if len(projects) == 0 {
-		return nil, errors.New("Name the Jira projects Mergepace may read, one per line, like MOB.")
-	}
-	n := &Jira{Event: j != nil && j.Event, site: site, email: email, token: secrets[SecretToken], projects: projects, connected: true}
-	if j != nil {
-		n.Client = j.Client
-	}
-	return n, nil
+	return fmt.Errorf("This connection can't reach project %s: it isn't in its projects. A workspace admin can add it to the connection's projects.", project)
+}
+
+// header is the sign-in and answer format of every call.
+func (s site) header(token string) http.Header {
+	auth := base64.StdEncoding.EncodeToString([]byte(s.email + ":" + token))
+	return http.Header{"Authorization": {"Basic " + auth}, "Accept": {"application/json"}}
 }
 
 // cleanJiraSite checks the Jira site address: a public https address
@@ -126,8 +170,38 @@ func checkJiraSite(v string) error {
 	return err
 }
 
-// Name is "jira".
-func (*Jira) Name() string { return name }
+// checkEmail is the account email option's check.
+func checkEmail(v string) error {
+	v = strings.TrimSpace(v)
+	if v == "" || !strings.Contains(v, "@") || strings.ContainsAny(v, ":\r\n ") {
+		return errors.New("Give the email of the Jira account that made the API token, like you@example.com.")
+	}
+	return nil
+}
+
+// checkProjects is the projects scope's check: project keys, one per line.
+// An empty list is allowed: such a connection reads nothing.
+func checkProjects(v string) error {
+	for _, p := range splitLines(v) {
+		if !projectKey.MatchString(p) {
+			return errors.New("A Jira project key is letters and digits, like MOB. Put one on each line.")
+		}
+	}
+	return nil
+}
+
+func splitLines(v string) []string {
+	var out []string
+	for _, l := range strings.Split(v, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// Name is "jira-docs".
+func (*Jira) Name() string { return Name }
 
 // Changes is "event" when a Jira webhook is set up, else "daily".
 func (j *Jira) Changes() sources.Changes {
@@ -140,17 +214,17 @@ func (j *Jira) Changes() sources.Changes {
 // Spec describes the source.
 func (*Jira) Spec() integration.Spec {
 	return integration.Spec{
-		Name: name, Title: "Jira", Tagline: "The description of a Jira issue or epic",
+		Name: Name, Title: "Jira", Tagline: "The description of a Jira issue or epic",
 		Area: integration.AreaDocSource, Docs: "docs/doc-sources/jira.md",
 		Options: []integration.Option{
 			{Key: OptURL, Label: "Jira site", Kind: integration.OptionURL,
 				Help: "The address of your Jira site, like https://acme.atlassian.net.", Validate: checkJiraSite},
 			{Key: OptEmail, Label: "Account email", Kind: integration.OptionText,
-				Help: "The email of the Jira account that made the API token."},
+				Help: "The email of the Jira account that made the API token.", Validate: checkEmail},
 		},
 		Scope: []integration.Option{
 			{Key: ScopeKey, Label: "Projects", Kind: integration.OptionList,
-				Help: "The Jira projects Mergepace may read, one key per line, like MOB."},
+				Help: "The Jira projects Mergepace may read, one key per line, like MOB.", Validate: checkProjects},
 		},
 		Reaches: jiraReaches,
 		Secrets: []integration.SecretSpec{{Key: SecretToken, Label: "API token",
@@ -158,23 +232,24 @@ func (*Jira) Spec() integration.Spec {
 	}
 }
 
-// jiraReaches places a call in the connection's projects: the issue it reads
-// belongs to the project in its key. A call for anything else isn't known
+// jiraReaches places a call in the connection's projects: a read of an
+// issue belongs to the project in its key, and a read of a project (the
+// connection's test) to that project. A call for anything else isn't known
 // and is refused.
 func jiraReaches(r integration.Request) (integration.Reach, bool) {
 	u, err := url.Parse(r.URL)
 	if err != nil || (r.Method != "" && r.Method != http.MethodGet) {
 		return integration.Reach{}, false
 	}
-	rest, ok := strings.CutPrefix(u.Path, "/rest/api/3/issue/")
-	if !ok {
-		return integration.Reach{}, false
+	if rest, ok := strings.CutPrefix(u.Path, "/rest/api/3/issue/"); ok {
+		if m := issueKey.FindStringSubmatch(rest); m != nil {
+			return integration.Reach{Key: ScopeKey, Entry: m[1]}, true
+		}
 	}
-	m := issueKey.FindStringSubmatch(rest)
-	if m == nil {
-		return integration.Reach{}, false
+	if rest, ok := strings.CutPrefix(u.Path, "/rest/api/3/project/"); ok && projectKey.MatchString(rest) {
+		return integration.Reach{Key: ScopeKey, Entry: rest}, true
 	}
-	return integration.Reach{Key: ScopeKey, Entry: m[1]}, true
+	return integration.Reach{}, false
 }
 
 // Check accepts an issue key such as PROJ-123.
@@ -185,34 +260,38 @@ func (*Jira) Check(address string) error {
 	return nil
 }
 
+// open is the connection this read goes through, its site and its token.
+func (j *Jira) open(ctx context.Context) (site, string, error) {
+	if !j.Connected() {
+		return site{}, "", errors.New("Jira isn't connected here. A workspace admin can connect it, then add the issue.")
+	}
+	conn, err := j.Connection(ctx)
+	if err != nil {
+		return site{}, "", err
+	}
+	s, err := placeSite(conn)
+	if err != nil {
+		return site{}, "", err
+	}
+	tok := conn.Secrets[SecretToken]
+	if tok == "" {
+		return site{}, "", errors.New("The connection has no API token. A workspace admin can add one to the Jira connection.")
+	}
+	return s, tok, nil
+}
+
 // Read reads the issue's summary and description.
 func (j *Jira) Read(ctx context.Context, address string) (sources.Doc, error) {
 	if err := j.Check(address); err != nil {
 		return sources.Doc{}, err
 	}
-	if j == nil || !j.connected {
-		return sources.Doc{}, errors.New("Jira isn't connected here. Connect Jira first, then add the reference.")
-	}
-	key := strings.TrimSpace(address)
-	project := issueKey.FindStringSubmatch(key)[1]
-	if !j.projects[project] {
-		return sources.Doc{}, fmt.Errorf("This connection can't reach project %s: it isn't in its projects. Someone who manages the connection can add it.", project)
-	}
-	auth := base64.StdEncoding.EncodeToString([]byte(j.email + ":" + j.token))
-	resp, err := j.client().Do(ctx, integration.Request{
-		URL:    j.site + "/rest/api/3/issue/" + key + "?fields=summary,description,updated",
-		Header: http.Header{"Authorization": {"Basic " + auth}, "Accept": {"application/json"}},
-	})
+	s, tok, err := j.open(ctx)
 	if err != nil {
 		return sources.Doc{}, err
 	}
-	switch {
-	case resp.Status == http.StatusUnauthorized:
-		return sources.Doc{}, errors.New("Jira refused the email and token. Check them, and make a new API token if it expired.")
-	case resp.Status == http.StatusForbidden || resp.Status == http.StatusNotFound:
-		return sources.Doc{}, errors.New("Jira can't show that issue. Check the key, and that the account can read its project.")
-	case resp.Status < 200 || resp.Status > 299:
-		return sources.Doc{}, fmt.Errorf("Jira answered with status %d. Try again later.", resp.Status)
+	key := strings.TrimSpace(address)
+	if err := s.reaches(issueKey.FindStringSubmatch(key)[1]); err != nil {
+		return sources.Doc{}, err
 	}
 	var issue struct {
 		Fields struct {
@@ -221,10 +300,69 @@ func (j *Jira) Read(ctx context.Context, address string) (sources.Doc, error) {
 			Updated     string          `json:"updated"`
 		} `json:"fields"`
 	}
-	if err := json.Unmarshal(resp.Body, &issue); err != nil {
-		return sources.Doc{}, errors.New("Jira's answer wasn't what Mergepace expected. Check the site address.")
+	notFound := "Jira can't show that issue. Check the key, and that the account can read its project."
+	if err := j.get(ctx, s.base+"/rest/api/3/issue/"+key+"?fields=summary,description,updated", s.header(tok), notFound, &issue); err != nil {
+		return sources.Doc{}, err
 	}
 	return sources.Doc{Title: key + ": " + strings.TrimSpace(issue.Fields.Summary), Text: ToText(issue.Fields.Description), Version: issue.Fields.Updated}, nil
+}
+
+// get makes one read and decodes its JSON answer into out. notFound is
+// what a 403 or 404 says.
+func (j *Jira) get(ctx context.Context, u string, hdr http.Header, notFound string, out any) error {
+	resp, err := j.client().Do(ctx, integration.Request{URL: u, Header: hdr})
+	if err != nil {
+		return err
+	}
+	switch {
+	case resp.Status == http.StatusUnauthorized:
+		return errors.New("Jira refused the email and token. Check them, and make a new API token if it expired.")
+	case resp.Status == http.StatusForbidden || resp.Status == http.StatusNotFound:
+		return errors.New(notFound)
+	case resp.Status < 200 || resp.Status > 299:
+		return fmt.Errorf("Jira answered with status %d. Try again later.", resp.Status)
+	}
+	if err := json.Unmarshal(resp.Body, out); err != nil {
+		return errors.New("Jira's answer wasn't what Mergepace expected. Check the site address.")
+	}
+	return nil
+}
+
+// Test reads each of the connection's projects (at most 10) and says what
+// it could read, for the connection's own test.
+func (j *Jira) Test(ctx context.Context, conn integration.Connection) (string, error) {
+	s, err := placeSite(conn)
+	if err != nil {
+		return "", err
+	}
+	tok := conn.Secrets[SecretToken]
+	if tok == "" {
+		return "", errors.New("The connection has no API token. Add one to the Jira connection.")
+	}
+	if len(s.projects) == 0 {
+		return "", errors.New("The connection lists no projects, so it reads nothing. Add the project keys Mergepace may read, like MOB.")
+	}
+	list := s.projects
+	if len(list) > maxTested {
+		list = list[:maxTested]
+	}
+	var names []string
+	for _, p := range list {
+		var project struct{}
+		notFound := fmt.Sprintf("Jira can't show the project %s. Check its key, and that the account can browse it.", p)
+		if err := j.get(ctx, s.base+"/rest/api/3/project/"+url.PathEscape(p), s.header(tok), notFound, &project); err != nil {
+			return "", err
+		}
+		names = append(names, strings.ToUpper(p))
+	}
+	msg := "Read the project " + names[0] + "."
+	if len(names) > 1 {
+		msg = "Read the projects " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + "."
+	}
+	if len(s.projects) > maxTested {
+		msg += fmt.Sprintf(" The other %d weren't tried.", len(s.projects)-maxTested)
+	}
+	return msg, nil
 }
 
 // adfNode is one node of Jira's document format.
