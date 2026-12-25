@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,37 +20,41 @@ import (
 )
 
 // answerEmailDB is the operator's database with claims that hold and a log
-// that keeps its lines, so a case can say its answer's email didn't go.
+// that keeps its lines by case, so a case can say its answer's email
+// didn't go.
 type answerEmailDB struct {
 	*fakeOperatorDB
 	mu   sync.Mutex
 	once map[string]bool
-	acts []store.OperatorAct
+	acts map[int64][]store.OperatorAct
 }
 
 func (f *answerEmailDB) ClaimEventOnce(_ context.Context, repo, key string, _ time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.once[repo+" "+key] {
-		return false, nil
-	}
+	first := !f.once[repo+" "+key]
 	f.once[repo+" "+key] = true
-	return true, nil
+	return first, nil
 }
 
 func (f *answerEmailDB) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.acts = append(f.acts, a)
-	return int64(len(f.acts)), nil
+	f.acts[a.Case] = append(f.acts[a.Case], a)
+	return int64(len(f.acts[a.Case])), nil
+}
+
+// caseActs are the log's lines about case id, oldest first.
+func (f *answerEmailDB) caseActs(id int64) []store.OperatorAct {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.acts[id])
 }
 
 func (f *answerEmailDB) OperatorCaseAct(_ context.Context, id int64, what string) (store.OperatorAct, bool, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for i := len(f.acts) - 1; i >= 0; i-- {
-		if f.acts[i].Case == id && f.acts[i].What == what {
-			return f.acts[i], true, nil
+	for _, a := range slices.Backward(f.caseActs(id)) {
+		if a.What == what {
+			return a, true, nil
 		}
 	}
 	return store.OperatorAct{}, false, nil
@@ -108,7 +113,7 @@ func answerEmailSite(t *testing.T, c emailchoice.Choice, confirm bool) (*Server,
 	}{notes, choices}
 	mail := &answerOutbox{}
 	app.AlertEmail = &AlertEmail{Notifier: mail}
-	db := &answerEmailDB{fakeOperatorDB: base, once: map[string]bool{}}
+	db := &answerEmailDB{fakeOperatorDB: base, once: map[string]bool{}, acts: map[int64][]store.OperatorAct{}}
 	app.Launch.Store = db
 	logs := &lockedBuffer{}
 	app.Log = slog.New(slog.NewTextHandler(logs, nil))
@@ -146,11 +151,8 @@ func TestReportAnswerGoesByEmail(t *testing.T) {
 	if !strings.Contains(sent[0].Body, answerWords+"\nOpen it: ") || !strings.Contains(sent[0].Body, "/support/9\n") || strings.Contains(sent[0].Body, "octo") || strings.Contains(sent[0].Body, "acme") {
 		t.Errorf("the email:\n%s", sent[0].Body)
 	}
-	db.mu.Lock()
-	acts := db.acts
-	db.mu.Unlock()
-	if len(acts) != 1 || acts[0].What != "Answered a report" {
-		t.Errorf("the log: %+v", acts)
+	if acts := db.caseActs(9); len(acts) != 1 || acts[0].What != "Answered a report" {
+		t.Errorf("the log: %+v", db.caseActs(9))
 	}
 	if l := logs.String(); strings.Contains(l, "mona@example.com") || strings.Contains(l, answerWords) {
 		t.Errorf("the server's log:\n%s", l)
