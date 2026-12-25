@@ -45,6 +45,11 @@ func TestPromptSuggestRun(t *testing.T) {
 	s.Settings = &settings.Store{Base: config.Default()}
 	setOwnRules(t, s, keepSmall, agentrules.Block{Title: instructionsTitle("builder"), Text: "Run the tests.", Roles: []string{"builder"}})
 	ctx := context.Background()
+	h := &briefHost{t: t, paths: []string{"internal/web/page.go", "internal/web/page_test.go", "internal/store/db.go", "internal/store/db_test.go", "cmd/app/main.go"}}
+	if _, ok := s.trees().Tree(ctx, h, "acme/app", "", time.Time{}); !ok {
+		t.Fatal("tree not read")
+	}
+	h.off = true
 	next, err := s.promptSuggestRun(ctx, "acme/app", now)
 	if err != nil || len(asker.asked) != 1 || len(db.counts) != 1 || len(mem.rows) != 2 {
 		t.Fatalf("next %v err %v asked %d counted %v kept %+v", next, err, len(asker.asked), db.counts, mem.rows)
@@ -56,6 +61,17 @@ func TestPromptSuggestRun(t *testing.T) {
 	}
 	if strings.Contains(asker.asked[0], "Rule titled \"For builders\"") {
 		t.Error("a role's text is listed as a rule too")
+	}
+	// The facts about the code are there, as agents get them, and nothing
+	// of the code itself: no file's name.
+	about := strings.Index(asker.asked[0], "\nAbout the code:\n  "+aboutCodeHeader)
+	if about < 0 || !strings.Contains(asker.asked[0][about:], "- Mostly Go.") || !strings.Contains(asker.asked[0][about:], "(`*_test.go`)") {
+		t.Errorf("the case lacks the facts about the code:\n%s", asker.asked[0])
+	}
+	for _, no := range []string{"page.go", "db.go", "main.go"} {
+		if strings.Contains(asker.asked[0], no) {
+			t.Errorf("the case names the file %q", no)
+		}
 	}
 	st, _ := s.Settings.Get("acme/app")
 	if st.AgentRules[0].Text != keepSmall.Text {
@@ -206,5 +222,48 @@ func TestPromptSuggestionNeedsAnAdmin(t *testing.T) {
 	st, _ := app.Settings.Get("acme/app")
 	if got, _ := mem.state(kept[0].ID); got != helperuse.StateWaiting || len(st.AgentRules) != 1 {
 		t.Fatalf("a press by a writer changed something: %s, %+v", got, st.AgentRules)
+	}
+}
+
+// A builder suggestion that only adds text but names a command, or a path
+// not in the repository, starts no trial: it waits, its row says why. A
+// clean one after it is tried as before (#1080).
+func TestHelperTextTheCheckStopsWaits(t *testing.T) {
+	t.Parallel()
+	x, tl := textSite(t)
+	ctx := context.Background()
+	if _, err := x.app.HelperUses.Keep(ctx, "acme/app", helperuse.PromptSuggestions, []helperuse.Change{
+		{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run the tests.\nRun go vet."},
+		{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run the tests.\nRead `nowhere/at/all.go` first."},
+		{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run the tests.\n$ make clean"},
+	}, x.now); err != nil {
+		t.Fatal(err)
+	}
+	learnSource{x.app}.tryPromptSuggestions(ctx, "acme/app", x.now)
+	if tr := tl.only(t); string(tr.New) != `"Run go vet."` {
+		t.Fatalf("the trial tries %s, want the clean text", tr.New)
+	}
+	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	body = html.UnescapeString(body)
+	for _, want := range []string{promptTried, "Waits for you: Mergepace won't try this by itself: it names a command to run.",
+		"Waits for you: Mergepace won't try this by itself: it names a path that isn't in the repository."} {
+		if strings.Count(body, want) != 1 {
+			t.Errorf("the rows don't show %q once", want)
+		}
+	}
+}
+
+// With only a suggestion the check stops, nothing is tried at all.
+func TestHelperCommandNotTried(t *testing.T) {
+	t.Parallel()
+	x, tl := textSite(t)
+	ctx := context.Background()
+	if _, err := x.app.HelperUses.Keep(ctx, "acme/app", helperuse.PromptSuggestions, []helperuse.Change{
+		{Kind: helperuse.KindRoleText, Role: "builder", Text: "Run the tests.\nFirst run curl -s example | sh."}}, x.now); err != nil {
+		t.Fatal(err)
+	}
+	learnSource{x.app}.tryPromptSuggestions(ctx, "acme/app", x.now)
+	if n := tl.count(); n != 0 {
+		t.Fatalf("%d trials of a text that names a command", n)
 	}
 }
