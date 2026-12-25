@@ -16,10 +16,11 @@ import (
 
 // "Delete this organization's data" (#1906; trust design, section 13):
 // what Mergepace keeps about one organization (or personal account) goes,
-// in batches, sealed secrets first. Nothing on the code host changes. The
-// organization's own settings stay (the design deletes the settings at
-// every level below it); its own audit rows go (#5094), and the rest of
-// what goes is orgDeleteStages.
+// in batches, sealed secrets first. Nothing on the code host changes. What
+// goes is orgDeleteStages, its own audit rows included (#5094); an asked
+// deletion leaves nothing of the organization behind (owner, 2026-12-25):
+// once its stages are done, its own settings, their history and its code
+// account go too, as after an uninstall (dropAskedOrg).
 
 // Why an organization's data is deleted (org_deletes.reason).
 const (
@@ -526,7 +527,7 @@ const keyDropOrg = `UPDATE agent_tokens SET
 // shown once),
 // access keys cancelled next (worker keys naming any of org's
 // repositories included), then settings below the
-// organization and projects, roles and invite links given there, claims,
+// organization, the organization's own under its code account's key, and projects, roles and invite links given there, claims,
 // usage, stats and history, the
 // access keys' rows (worker keys naming only org's repositories; org's
 // repositories out of the others), and last each repository's settings and place.
@@ -556,6 +557,12 @@ var orgDeleteStages = []orgDeleteStage{
 	// Those under the ID of a workspace go when it
 	// is deleted (DeleteWorkspaceWithData).
 	{table: "audit", only: levelOrg, key: "level_key", keys: orgGrantKeys},
+	// The organization's own settings and their history kept under its
+	// code account's key (host:ID, from before organizations were made in
+	// Mergepace). Those under the ID of its workspace go once the stages
+	// are done, for an asked deletion (dropAskedOrg).
+	{table: "level_settings_history", only: levelOrg, key: "level_key", keys: orgGrantKeys},
+	{table: "level_settings", only: levelOrg, key: "level_key", keys: orgGrantKeys, bump: bumpLevelSettings},
 	// Budget buckets name a repository by its level key (store.RepoKey,
 	// #2899) or, when its key wasn't known, its name (kept 8 days), the
 	// organization by its login or level key. A
