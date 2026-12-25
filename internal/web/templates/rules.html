@@ -456,7 +456,17 @@
 
 {{/* The blocks the Rules page's lazy folds fill (rulesparts.go): the page and /rules/fold draw the same ones, from the same page data. */}}
 {{define "rules-part-no-tests"}}{{with .Merge}}{{template "needs-no-tests-body" .}}{{end}}{{end}}
-{{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{end}}{{end}}{{end}}
+{{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{with .About}}{{template "about-code" .}}{{end}}{{end}}{{end}}{{end}}
+{{/* about-code is "What agents know about your code" (aboutcode.go): the text agents get, or why there is none, and one button. */}}
+{{define "about-code"}}<section id="{{.ID}}" class="about-code" aria-labelledby="about-code-title">
+<h3 id="about-code-title">What agents know about your code</h3>
+{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
+{{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
+{{if .Text}}<pre class="about-code-text">{{.Text}}</pre>{{else}}<p class="hint">{{.Words}}</p>{{end}}
+{{with .Locked}}<p class="hint" id="about-code-lock">🔒 {{.}}</p>{{end}}
+{{template "looser" .Looser}}
+{{if and .Action (not .Looser)}}{{template "ui-action" .Action}}{{end}}
+</section>{{end}}
 {{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{template "planner-tasks" .Planner}}{{end}}{{end}}{{end}}
 
 {{/* Who writes the planner's tasks (#626): under the sources, one row. */}}
