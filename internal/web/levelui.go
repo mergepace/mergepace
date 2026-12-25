@@ -251,6 +251,8 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 func controlLink(repo string, set levels.Setting) string {
 	rules, team := repoPath(repo)+"/rules", repoPath(repo)+"/team"
 	switch set {
+	case levels.Merge:
+		return rules + "?open=answers#answers"
 	case levels.Mode:
 		return rules + "?open=recent#mode"
 	case levels.StopAfterBreak, levels.FreshBase, levels.AutoRevert:

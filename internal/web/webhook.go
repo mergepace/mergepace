@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostevents"
 	signature "github.com/mergepace/mergepace/internal/integration/sign"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
@@ -593,40 +594,17 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// errorFixes is told which tasks a merged pull request ends, so an error's
-// fix is watched after its deploy (apperrors.After). refs hold any task's.
-type errorFixes interface {
-	ErrorFixMerged(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
-}
-
-// endMerged ends the tasks merged pull request pr names in its
-// description ("Done LIN-482": route.ClosingRefs), when it merged into
-// repo's default branch (defaultBranch; unknown counts as not): their
-// claims are released and the source that owns each is told it is done
-// (Router.EndMerged). Only refs of tasks or claims that exist count. The
-// caller has checked pr isn't from a fork. False: it couldn't be told
-// (the settings or a task source couldn't be read), and the delivery
-// should come again.
+// endMerged ends the tasks merged pull request pr names in its description,
+// as for every host (hostevents.Ends.End). The caller has checked pr isn't
+// from a fork. False: they couldn't be ended, and the delivery should come
+// again.
 func (s *Server) endMerged(ctx context.Context, repo, defaultBranch string, pr *webhookPR) bool {
-	if defaultBranch == "" || pr.Base.Ref != defaultBranch {
-		return true
+	ends := hostevents.Ends{EndMerged: s.Router.EndMerged, Log: s.Log}
+	if h, ok := s.TaskHooks.(hostevents.Fixes); ok {
+		ends.Fixed = h.ErrorFixMerged
 	}
-	refs := route.ClosingRefs(pr.Body)
-	if len(refs) == 0 {
-		return true
-	}
-	// Before its task is done: how it was made is still on it.
-	if h, ok := s.TaskHooks.(errorFixes); ok {
-		if err := h.ErrorFixMerged(ctx, repo, refs, pr.MergeCommitSHA, s.Now()); err != nil {
-			s.Log.Error("app errors: couldn't watch a merged fix", "repo", repo, "pr", pr.Number, "err", err)
-			return false
-		}
-	}
-	released, err := s.Router.EndMerged(ctx, repo, refs)
-	for _, t := range released {
-		s.Log.Info("claim released", "repo", repo, "task", t, "event", "pull_request")
-	}
-	if err != nil {
+	m := hostevents.Merge{DefaultBranch: defaultBranch, Base: pr.Base.Ref, Body: pr.Body, Commit: pr.MergeCommitSHA, At: s.Now()}
+	if err := ends.End(ctx, repo, m); err != nil {
 		s.Log.Error("ending a merged pull request's tasks", "repo", repo, "pr", pr.Number, "err", err)
 		return false
 	}

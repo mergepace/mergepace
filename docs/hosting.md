@@ -947,8 +947,10 @@ who somebody is. Someone who is Maintainer or Owner of a group can then connect
 it at `/connect/host/gitlab.com`: they pick its repositories, and GitLab asks
 them for `api`. The first group of a top-level group needs an Owner of it.
 Mergepace adds a webhook to each of them, so GitLab must be able to reach
-`https://mergepace.example.com/webhooks/host/gitlab.com`. It can't hand out work
-on GitLab yet.
+`https://mergepace.example.com/webhooks/host/gitlab.com`. Through it Mergepace
+hears of each merge request: a merge into the default branch ends the tasks its
+description says it finishes ("Fixes mp-7f3c1a"), whoever merged it, and one from
+a fork ends nothing.
 
 ## Going back to an older version
 

@@ -637,7 +637,10 @@ Then one outcome:
   approval counts for a new commit that only merges the base branch in,
   when the pull request's own changes are the same." before it saves. An
   organization or project that locks it, or sets it "only stricter" and
-  off, keeps it off. A value Mergepace can't read counts as off.
+  off, keeps it off. A value Mergepace can't read counts as off. A repository the app is installed on from now on
+  starts with it on, saved as its own setting beside Low by "Mergepace (new
+  repository)", unless a level above locks it off or allows only stricter;
+  repositories already connected, and any value not set, stay off.
 
   **A pull request whose history is too long gets no approval.** Mergepace
   reads up to 1,000 events of a pull request's history (comments, pushes,
