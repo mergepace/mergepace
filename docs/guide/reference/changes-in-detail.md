@@ -22,7 +22,7 @@ Anyone who can open Rules sees the list.
 The newest change of each setting has **Restore** (**Restore the earlier rules** for who may merge). Press it to put back the value from before that change.
 
 - If that is the same or stricter, it saves at once and the page says what it saved, for example "Saved: Merges per hour: 3 → 2", with **Undo**.
-- If anything gets looser, nothing is saved yet: the page lists the "Looser:" lines, in the same words as saving that value yourself would show, for example "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from organization acme)." **Use it** saves; **Keep** leaves things as they are. The saved change keeps the same lines in its history.
+- If anything gets looser, nothing is saved yet: the page lists the "Looser:" lines, in the same words as saving that value yourself would show, for example "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from workspace acme)." **Use it** saves; **Keep** leaves things as they are. The saved change keeps the same lines in its history.
 - If Mergepace can't read or compare the values just now, it counts the change as looser and asks the same way.
 - If the setting changed since you opened the page, nothing is saved: the page says so and shows the list as it is now. Press **Restore** again if you still want to.
 

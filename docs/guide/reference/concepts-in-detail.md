@@ -57,8 +57,8 @@ through the settings API. A save that changes nothing adds no line, and
 a change of what Mergepace does keeps its own line. A change Mergepace
 makes on its own reads "Mergepace changed …", and one made with the
 server's own access key reads "Someone using the server's own access key
-…", since no person is known. Changes made for a whole organization or
-project are in that level's history, not in a repository's **What
+…", since no person is known. Changes made for a whole workspace
+are in its history, not in a repository's **What
 happened**.
 
 You see every agent at work, with or without a claim, under **Working now**
@@ -121,10 +121,12 @@ from 1 to 50 for most and fewest agents (fewest never past most), 1 to 5 for
 reviewers and 1 to 1,000 for agent starts a day; a number already set above
 that stays in reach, and server admins get the full ranges.
 Each has − and + and a box to type in (what you type saves when you leave the box or press Enter),
-shows the range it accepts and its default. A small label says where the value
-comes from when that isn't the server: "Set here", "From project X" or "From
-organization X". "From project X" and "From organization X" link to that
-level's **How much** tab. More limits and the usage budget use the same labels.
+shows the range it accepts and its default. A small label shows only where it
+matters: **Changed here** when this repository set the number, **Set by the
+workspace** when only workspace admins can change it, and **Fixed on this
+server** when only whoever runs Mergepace can. More limits and the usage budget
+use the same labels. Above the cards, one line names every workspace default
+this repository changes, each a link to its control.
 
 **Open pull requests limit new work.** Apart from how many agents work at once,
 Mergepace hands out no new task while the agent pull requests open (reviewed
@@ -137,18 +139,17 @@ Fixes for open pull requests, reviews and merges go on. Today and
 merge in 2 hours. New work waits until fewer are open." There is nothing to
 set: merge or close pull requests and new work starts again.
 
-A number can be locked from above. Its label then reads "Locked by
-organization X" (or "project X", or "server"), linking to that level, with who
-can unlock it. The number shows as text, with no − or +, and a size or a
-number that would change it is refused with the same sentence; nothing is
+The workspace can hold a number. Its label then reads **Set by the workspace**,
+with "Only workspace admins can change this." The number shows as text, with no
+− or +, and a size or a number that would change it is refused; nothing is
 saved. The other numbers stay yours to change.
 
 Two buttons take back a number you set here:
 
-- On a row that says "Set here", **Reset** removes this repository's own
-  number, so the one above applies. If that makes things looser, it lists the
+- On a row that says **Changed here**, **Use the workspace value** removes this
+  repository's own number, so the workspace's applies. If that makes things looser, it lists the
   "Looser: …" lines first and saves only when you press **Use it**.
-- If you had set a number here and a level above then locked it, the row says
+- If you had set a number here and the workspace then took it over, the row says
   "This repository's own value (…) is kept but doesn't apply while … locks
   this. It applies again if they unlock." **Use the locked value and forget
   mine** removes it. It never makes anything looser, so it asks nothing.
@@ -165,20 +166,20 @@ access to the repository; others see the numbers.
 
 ### Projects
 
-A **project** groups some of an organization's repositories, so they can share
-settings and their numbers add up. A repository is in one project at most.
-Open the organization's page (`/w/<organization>`) and its **Projects** tab:
+A **project** groups some of a workspace's repositories, so you see them
+together and their numbers add up. It holds no settings. A repository is in one project at most.
+Open the workspace's page (`/w/<workspace>`) and its **Projects** tab:
 each project is listed with its repositories, and the repositories that are in
 no project are under **Not in a project**. Everyone who can see a repository
-sees it in the list; only the organization's admins get the buttons.
+sees it in the list; only the workspace's admins get the buttons.
 
 - **Make a project** asks for a name and, if you like, which repositories go
-  in it: a checklist of the organization's repositories, each with where it is
+  in it: a checklist of the workspace's repositories, each with where it is
   now ("not in a project", "now in Client X"). With none ticked it makes the
   project at once. With some ticked it first shows one preview of them all, by
   repository, with the lines that get looser ("Looser: …") first; **Make it**
-  makes the project and moves them in one step. A new project sets nothing, so
-  its repositories keep the organization's values until something is set on it.
+  makes the project and moves them in one step. The
+  repositories keep the rules they had: a project sets none.
 - **Add repositories** on a project is the same checklist (without the
   repositories already in it), with one preview and **Move here**.
 - **Rename** changes the name.

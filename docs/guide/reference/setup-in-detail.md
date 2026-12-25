@@ -37,8 +37,8 @@ request with a test run**, then merge that pull request on GitHub yourself:
 Mergepace never does. The step goes away once tests run. Once Mergepace has
 looked at the repository, an optional step **Repository files** joins them,
 before the last one. It says which of the files agents and people rely on
-(AGENTS.md, README, CONTRIBUTING and so on) are missing, which of them an
-organization or project requires, and when only some agents' own instruction
+(AGENTS.md, README, CONTRIBUTING and so on) are missing, which of them a
+workspace requires, and when only some agents' own instruction
 files are there, so you should add AGENTS.md. Files you turned off aren't
 listed, and what Mergepace can't read says "Can't check", never "missing".
 Admins get **Add them**: one press makes one task on Mergepace's list, and an
@@ -49,8 +49,8 @@ and who owns the code for CODEOWNERS (you tick people who have write access;
 the file will be public on a public repository). A question you leave empty leaves that file out; Mergepace never
 guesses it. The step then says "An agent is adding them" with links to the task
 and its pull request. If that pull request is closed without merging, nothing is
-made again until an admin presses **Make again**. A file that an organization,
-project or this repository's settings **requires** needs no press: Mergepace
+made again until an admin presses **Make again**. A file that the workspace
+or this repository's settings **requires** needs no press: Mergepace
 makes the task on its own after the next check finds it missing, once, in any
 mode that hands out tasks (in Watch only the step shows what would be added,
 and the task is made after the mode changes). A required license, security
@@ -94,17 +94,17 @@ repository, `/` still shows the list, with **New project** above it; it opens
 its Setup instead until setup is done. Every page's header shows where you are
 (owner › project › repository, each a link, the project left out when it holds
 only this repository). On a phone or a narrow window the header shows only the
-repository; its menu leads to the rest. Its **Switch** menu lists your organizations, projects and
+repository; its menu leads to the rest. Its **Switch** menu lists your workspaces and
 repositories and always ends with **New project**.
 Until a repository is set up, the front page shows **Get started** with the
 next step.
 
-If your organization in Mergepace has its own sign-in (your company's,
+If your workspace in Mergepace has its own sign-in (your company's,
 such as Microsoft Entra), **Sign in with your company** on the Sign in page asks for
-your organization's name in Mergepace and sends you to sign in there. The
+your workspace's name in Mergepace and sends you to sign in there. The
 first time makes your Mergepace account; next time finds the same one,
 by who your company says you are (never your email). A company sign-in
-alone doesn't open repositories or your organization's pages yet: the
+alone doesn't open repositories or your workspace's pages yet: the
 Sign in page says so, and **Sign in with GitHub** opens them.
 
 If you don't see a repository you expect, it isn't connected yet. Go to
@@ -152,10 +152,10 @@ need the strong reviewer, and code without tests is sent back. It comes with
 adds no step of its own. Untick it if you don't want them; you can add or
 remove each on the **Rules** page, under **Principles**, **Add from a pack**.
 
-If the server's settings file lists organizations (`orgs:`), whoever runs
+If the server's settings file lists workspaces (`orgs:`), whoever runs
 the server also sees **Waiting for GitHub to confirm** on Setup for each
 account it names that the app isn't installed on yet. Press **Install on
-GitHub** and install the app there: the account joins its organization, and
+GitHub** and install the app there: the account joins its workspace, and
 the repositories the file lists for its projects join them, as soon as GitHub
 confirms. Nothing else to do; the step goes away by itself.
 

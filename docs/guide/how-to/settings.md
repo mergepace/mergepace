@@ -16,20 +16,20 @@ undone still asks first there.
   where you confirm.
 - **Workspace**: each of your workspaces, the one of the page you were on
   first, with **Open**: its settings page has its **Name and address**
-  (owners change them), the accounts **Connected** to it (**Disconnect**
-  says what gets looser first), **Connect another account**, **Documents**
+  (owners change them), the accounts **Connected** to it (**Move to
+  another workspace** and **Disconnect** say what gets looser first), **Connect another account**, **Documents**
   (the sources of pages for Rules, such as Confluence, connected once for
   the whole workspace: see below), its plan, and **Delete this workspace**
   at the bottom (owners only). **New workspace** ends the list. See
-  [Workspaces and projects](../organizations-and-projects.md#settings--workspace).
-- **Plan**: only on a server with plans. Each of your organizations, with
-  its plan and its merged agent pull requests this month. Only an
-  organization's admins can change its plan.
+  [Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
+- **Plan**: only on a server with plans. Each of your workspaces, with
+  its plan and its merged agent pull requests this month. Only a
+  workspace's admins can change its plan.
 - **Repository**: **Download its data** (opens the Report's download), and
   **Stop using Mergepace here**, whose **Stop** button opens
   [Stop using Mergepace](stop-using.md) (admins only).
 - **Server**: only for whoever runs a self-hosted server: the
-  organizations on it.
+  workspaces on it.
 - **Help**: **Read the docs**, **What's new** and **Report a problem**. Where the server keeps reports, each report's
   page lets you write an answer, or press **It's solved** to close it
   (writing again opens it again).
