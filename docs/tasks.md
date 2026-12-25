@@ -783,7 +783,9 @@ One more sits under the choices whatever you pick:
   item under **Needs you** on the repository's Today tab (they need to sign in
   with GitHub first). The item lists every held task and names the file behind
   each hold ("It reaches `docs/AGENTS.md`"); **Allow all** saves one allow for
-  each, as **Allow** does. `repo_status` names the same file in each of its
+  each, as **Allow** does. A held task whose pull request an agent already
+  opened stays on that item too, so the files it is held for can still be
+  allowed. `repo_status` names the same file in each of its
   `held` lines. Agents asking for a held task are told so. An allow counts for the
   `Paths:` line it was given for: change the line and the task is held again
   until it is allowed again. A `Paths:` line Mergepace can't read stays held
