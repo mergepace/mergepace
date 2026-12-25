@@ -255,7 +255,7 @@ func TestUsableForChecksTheRepositoryID(t *testing.T) {
 	if err := old.UsableFor("acme/web", "github.com", "42"); !errors.Is(err, ErrOtherRepo) {
 		t.Errorf("launcher without an ID, other name: %v, want ErrOtherRepo", err)
 	}
-	if ErrReplaced.Error() != "This repository was replaced (different ID); its old settings, launchers and access keys are not used." {
+	if ErrReplaced.Error() != "This repository was replaced (different ID); its old settings, connections and access keys are not used." {
 		t.Errorf("ErrReplaced's text changed: %q", ErrReplaced)
 	}
 }
