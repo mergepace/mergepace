@@ -165,9 +165,18 @@ func siteWith(t *testing.T, f *fake, admin bool, login string, tune func(*Deps))
 	return s
 }
 
+// newClient is a client with connections of its own. The tests here run side
+// by side, and httptest closes the idle connections of http's default
+// transport each time a server closes: a request another test was sending on
+// one then fails.
+func newClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+}
+
 func do(t *testing.T, method, url string, form url.Values) (int, string, string) {
 	t.Helper()
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := newClient()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, _ := http.NewRequest(method, url, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.Do(req)
@@ -431,7 +440,9 @@ func TestClosingWithHTMXAnswersWithTheListAndSaysSoOnASecondPress(t *testing.T) 
 		req, _ := http.NewRequest("POST", s.URL+"/admin/case/2/close", strings.NewReader(url.Values{"why": {"fixed"}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("HX-Request", "true")
-		resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+		c := newClient()
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
