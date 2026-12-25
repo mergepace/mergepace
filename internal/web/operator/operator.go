@@ -240,6 +240,9 @@ func sentence(c store.OperatorCase) string {
 	}
 	switch c.Source {
 	case operator.Report:
+		if c.Owner == "" {
+			who = "Someone" // sent without names: no workspace to say
+		}
 		if c.Title != "" {
 			return who + " sent a report: " + c.Title
 		}
