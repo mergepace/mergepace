@@ -3,6 +3,11 @@ package web
 import (
 	"context"
 	"errors"
+	"html"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,8 +16,10 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/savedfacts"
 	"github.com/mergepace/mergepace/internal/store"
@@ -274,5 +281,299 @@ func TestRecoveryEmailFolded(t *testing.T) {
 	s.emailAlerts(ctx, repos)
 	if len(mail.sent) != 1 {
 		t.Errorf("sent again: %d emails", len(mail.sent))
+	}
+}
+
+// memTeamFixes is OperatorFixStore in memory, with store.DB's rules for a
+// press (a suggested fix may be asked or end; nothing else moves).
+type memTeamFixes struct {
+	*fakeLaunchers
+	mu    sync.Mutex
+	fixes []store.OperatorFix // newest first, as store.DB lists them
+	fail  bool
+}
+
+func (m *memTeamFixes) OperatorFixes(_ context.Context, owner string) ([]store.OperatorFix, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.fail {
+		return nil, errors.New("database away")
+	}
+	var out []store.OperatorFix
+	for _, f := range m.fixes {
+		if strings.EqualFold(f.Owner, owner) {
+			out = append(out, f)
+		}
+	}
+	return out, nil
+}
+
+func (m *memTeamFixes) AskOperatorFix(_ context.Context, id int64, to operator.FixState, by, why string, at time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.fixes {
+		if f := &m.fixes[i]; f.ID == id && f.State.MayAsk(to) {
+			f.State, f.AskedBy, f.AskedWhy, f.AskedAt = to, by, why, at
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (m *memTeamFixes) EndOperatorFix(_ context.Context, id int64, state operator.FixState, result string, at time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for i := range m.fixes {
+		if f := &m.fixes[i]; f.ID == id && (f.State == operator.FixAsked || f.State == operator.FixSuggested) {
+			f.State, f.Result, f.Ended = state, result, at
+		}
+	}
+	return nil
+}
+
+func (m *memTeamFixes) fix(id int64) store.OperatorFix {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, f := range m.fixes {
+		if f.ID == id {
+			return f
+		}
+	}
+	return store.OperatorFix{}
+}
+
+const teamEvilWhy = `It waits <a href="https://evil.example">here</a>`
+
+// suggested is a fix Mergepace's team suggested to repo's admins at at.
+func suggested(id int64, repo string, a recovery.Action, target string, at time.Time) store.OperatorFix {
+	owner, _, _ := strings.Cut(repo, "/")
+	return store.OperatorFix{ID: id, Owner: owner, Repo: repo, Action: a, Target: target, For: target, State: operator.FixSuggested,
+		SuggestedBy: "op", SuggestedWhy: teamEvilWhy, SuggestedAt: at}
+}
+
+// Only suggestions still waiting for this repository's admins show: not
+// another repository's, not one only offered or already answered, not one
+// 3 days old, and not an action without a button (#828).
+func TestTeamFixesOf(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	offered := suggested(3, "acme/app", recovery.RunAgain, "PR #3", now)
+	offered.State = operator.FixOffered
+	saved := []store.OperatorFix{ // newest first
+		suggested(7, "acme/app", recovery.UpdateBranch, "PR #7", now.Add(-time.Hour)),
+		suggested(6, "acme/other", recovery.UpdateBranch, "PR #6", now),
+		suggested(5, "acme/app", "merge_now", "PR #5", now),
+		suggested(4, "acme/app", recovery.RunAgain, "PR #4", now.Add(-operator.SuggestFor)),
+		offered,
+		suggested(2, "Acme/App", recovery.HandOutAgain, "#2", now.Add(-48*time.Hour)),
+	}
+	got := teamFixesOf(saved, "acme/app", now)
+	if len(got) != 2 || got[0].ID != 2 || got[1].ID != 7 || got[0].Why != teamEvilWhy {
+		t.Fatalf("suggestions %+v, want #2 then #7", got)
+	}
+}
+
+// A suggestion with no recovery item is its own Needs-you item: from
+// Mergepace's team, what it would do and to what, and the operator's
+// reason as text only. An admin gets the fix as the one button and No
+// thanks; anyone else is told who can (#828).
+func TestTeamFixNeedItem(t *testing.T) {
+	t.Parallel()
+	f := teamFix{ID: 9, Action: recovery.UpdateBranch, Target: "PR #12", For: "PR #12", Why: teamEvilWhy}
+	n := &recoveryNeed{NoCheck: true}
+	n.joinTeamFixes([]teamFix{f})
+	n.TeamAdmin = true
+	if n.Items() != 1 || n.Team != nil {
+		t.Fatalf("need %+v, want one item apart", n)
+	}
+	d := liveData{Repo: "acme/app", Recovery: n}
+	rows := d.NeedRows()
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v, want 1", rows)
+	}
+	r := rows[0]
+	if r.Title != "Mergepace's team suggests a fix" || r.Line != "Update the branch · PR #12." || r.Href != "" || r.LineHTML != "" || r.Extra != "" {
+		t.Errorf("row %+v", r)
+	}
+	if !slices.Contains(r.Details, "Their reason: “"+teamEvilWhy+"”") || !slices.Contains(r.Details, "Mergepace's team suggests: update the branch · PR #12.") {
+		t.Errorf("details %q", r.Details)
+	}
+	if r.Action == nil || !r.Action.Primary || r.Action.Label != "Update the branch" || r.Action.Post != "/r/acme/app/team-fix" ||
+		!slices.Contains(r.Action.Fields, uiField{Name: "do", Value: "apply"}) || !slices.Contains(r.Action.Fields, uiField{Name: "fix", Value: "9"}) {
+		t.Errorf("button %+v", r.Action)
+	}
+	if len(r.Also) != 1 || r.Also[0].Label != "No thanks" || !slices.Contains(r.Also[0].Fields, uiField{Name: "do", Value: "no"}) {
+		t.Errorf("also %+v", r.Also)
+	}
+	if b := d.FirstNeed(); b == nil || b.Text != "Mergepace's team suggests a fix" || b.Href != "#waiting" {
+		t.Errorf("banner %+v", b)
+	}
+
+	n.TeamAdmin = false
+	r = d.NeedRows()[0]
+	if r.Action == nil || r.Action.Post != "" || len(r.Also) != 0 || !strings.Contains(r.Line, teamFixWhoCan) {
+		t.Errorf("a writer's row %+v", r)
+	}
+}
+
+// When recovery's own item is about the same stuck thing, the suggestion
+// joins it: one item, with the fix as its button; one about something
+// else is an item of its own (#828).
+func TestTeamFixJoinsRecoveryItem(t *testing.T) {
+	t.Parallel()
+	same := teamFix{ID: 1, Action: recovery.RunAgain, Target: "PR #12", For: "PR #12", Why: "the check is stuck"}
+	other := teamFix{ID: 2, Action: recovery.HandOutAgain, Target: "#40", For: "#40", Why: "it waited all day"}
+	n := &recoveryNeed{Helper: "Mergepace's rules", Stuck: recoveryStuckOf("w:idle_team@PR #12!"), TeamAdmin: true}
+	n.joinTeamFixes([]teamFix{same, other})
+	if n.Team == nil || n.Team.ID != 1 || len(n.Apart) != 1 || n.Apart[0].ID != 2 || n.Items() != 2 {
+		t.Fatalf("need %+v", n)
+	}
+	d := liveData{Repo: "acme/app", Recovery: n}
+	rows := d.NeedRows()
+	if len(rows) != 2 || rows[0].ID != "recovery" || rows[1].ID != "team-fix-2" {
+		t.Fatalf("rows %+v", rows)
+	}
+	r := rows[0]
+	if r.Action == nil || r.Action.Label != "Run the check again" || !slices.Contains(r.Action.Fields, uiField{Name: "fix", Value: "1"}) {
+		t.Errorf("recovery item's button %+v", r.Action)
+	}
+	if len(r.Also) != 2 || r.Also[0].Label != "No thanks" || r.Also[1].Href != whyPRPath("acme/app", 12) {
+		t.Errorf("also %+v", r.Also)
+	}
+	if !slices.Contains(r.Details, "Their reason: “the check is stuck”") {
+		t.Errorf("details %q", r.Details)
+	}
+	if b := d.FirstNeed(); b == nil || b.Text != "Work is stuck" {
+		t.Errorf("banner %+v", b)
+	}
+}
+
+// teamFixSite is heldSite (octo signed in with permission perm) keeping
+// fixes in a memTeamFixes, with one suggested about PR #12 and one about
+// acme/other.
+func teamFixSite(t *testing.T, perm string) (*Server, *memTeamFixes, func(v url.Values) (int, string), func() string) {
+	t.Helper()
+	srv, app, c, _ := heldSite(t, perm)
+	settleBackground(t, app)
+	now := time.Now()
+	db := &memTeamFixes{fakeLaunchers: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, fixes: []store.OperatorFix{
+		suggested(8, "acme/other", recovery.UpdateBranch, "PR #8", now),
+		suggested(7, "acme/app", recovery.UpdateBranch, "PR #12", now.Add(-time.Hour)),
+	}}
+	app.Launch.Store = db
+	press := func(v url.Values) (int, string) {
+		t.Helper()
+		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/team-fix", v)
+		return code, html.UnescapeString(body)
+	}
+	live := func() string {
+		t.Helper()
+		_, body := get(t, c, srv.URL+"/r/acme/app/live")
+		return body
+	}
+	return app, db, press, live
+}
+
+// An admin's press applies the suggestion as their own press, with the
+// team's reason, and never changes the recovery setting; pressing again
+// changes nothing. No thanks ends it as refused (#828).
+func TestTeamFixPress(t *testing.T) {
+	t.Parallel()
+	app, db, press, live := teamFixSite(t, "admin")
+	body := live()
+	if !strings.Contains(body, "Mergepace&#39;s team suggests a fix") || !strings.Contains(body, `action="/r/acme/app/team-fix"`) ||
+		strings.Contains(body, `<a href="https://evil.example">`) || !strings.Contains(body, "&lt;a href=") {
+		t.Fatalf("Needs you doesn't show the suggestion, as text only, with its buttons:\n%s", body)
+	}
+	mode := func() string {
+		t.Helper()
+		cfg, err := app.repoConfigSaved(context.Background(), "acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.RecoveryMode()
+	}
+	before := mode()
+	code, body := press(url.Values{"fix": {"7"}, "do": {"apply"}})
+	if code != http.StatusOK || strings.Contains(body, "Mergepace's team suggests a fix") {
+		t.Fatalf("apply = %d, want the item gone:\n%s", code, body)
+	}
+	f := db.fix(7)
+	if f.State != operator.FixAsked || f.AskedBy != "octo" || f.AskedWhy != teamEvilWhy || f.SuggestedAt.IsZero() {
+		t.Fatalf("applied fix %+v, want asked by octo with the team's reason", f)
+	}
+	a := operator.Asked{ID: f.ID, AskedBy: f.AskedBy, Suggested: !f.SuggestedAt.IsZero(), SuggestedWhy: f.SuggestedWhy}
+	if who, _ := operator.By(a); who != "octo" || !operator.MayRunAsked(a, recovery.ModeTell) {
+		t.Errorf("the applied fix doesn't run as octo's own press: by %q", who)
+	}
+	if after := mode(); after != before {
+		t.Errorf("recovery setting %q → %q", before, after)
+	}
+	if code, body := press(url.Values{"fix": {"7"}, "do": {"no"}}); code != http.StatusOK || !strings.Contains(body, teamFixGone) || db.fix(7).State != operator.FixAsked {
+		t.Fatalf("answering again = %d (%s), fix %+v", code, body, db.fix(7))
+	}
+
+	_, db, press, _ = teamFixSite(t, "admin")
+	if code, body := press(url.Values{"fix": {"7"}, "do": {"no"}}); code != http.StatusOK || strings.Contains(body, "Mergepace's team suggests a fix") {
+		t.Fatalf("no thanks = %d:\n%s", code, body)
+	}
+	if f := db.fix(7); f.State != operator.FixRefused || f.Result != "octo said no thanks" || f.AskedBy != "" {
+		t.Errorf("refused fix %+v", f)
+	}
+}
+
+// Only an admin of this repository may answer, for this repository's own
+// suggestions still waiting (fail closed): a writer, a key's call, another
+// repository's fix, one 3 days old and a database that can't be read
+// change nothing (#828).
+func TestTeamFixPressRefused(t *testing.T) {
+	t.Parallel()
+	app, db, press, live := teamFixSite(t, "write")
+	if body := html.UnescapeString(live()); !strings.Contains(body, teamFixWhoCan) || strings.Contains(body, "/team-fix") {
+		t.Fatalf("a writer's Needs you:\n%s", body)
+	}
+	if code, body := press(url.Values{"fix": {"7"}, "do": {"apply"}}); code != http.StatusOK || !strings.Contains(body, teamFixRefused) || db.fix(7).State != operator.FixSuggested {
+		t.Fatalf("writer's apply = %d:\n%s", code, body)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/r/acme/app/team-fix", strings.NewReader("fix=7&do=apply"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer agent-key")
+	req.SetPathValue("owner", "acme")
+	req.SetPathValue("name", "app")
+	w := httptest.NewRecorder()
+	app.pressTeamFix(w, req)
+	if w.Code < 400 || db.fix(7).State != operator.FixSuggested {
+		t.Fatalf("a key's call = %d %q, want refused", w.Code, w.Body.String())
+	}
+
+	_, db, press, _ = teamFixSite(t, "admin")
+	if code, body := press(url.Values{"fix": {"8"}, "do": {"apply"}}); code != http.StatusOK || !strings.Contains(body, teamFixGone) || db.fix(8).State != operator.FixSuggested {
+		t.Fatalf("another repository's fix = %d:\n%s", code, body)
+	}
+	if code, body := press(url.Values{"fix": {"x"}, "do": {"apply"}}); code != http.StatusOK || !strings.Contains(body, teamFixAsk) {
+		t.Fatalf("no fix named = %d:\n%s", code, body)
+	}
+	db.mu.Lock()
+	db.fixes[1].SuggestedAt = time.Now().Add(-operator.SuggestFor)
+	db.mu.Unlock()
+	if code, body := press(url.Values{"fix": {"7"}, "do": {"apply"}}); code != http.StatusOK || !strings.Contains(body, teamFixGone) {
+		t.Fatalf("a suggestion 3 days old = %d:\n%s", code, body)
+	}
+	if f := db.fix(7); f.State != operator.FixRefused || f.Result != operator.Unanswered {
+		t.Errorf("the 3-day-old suggestion %+v, want ended unanswered", f)
+	}
+
+	_, db, press, _ = teamFixSite(t, "admin")
+	db.mu.Lock()
+	db.fail = true
+	db.mu.Unlock()
+	if code, body := press(url.Values{"fix": {"7"}, "do": {"apply"}}); code != http.StatusOK || !strings.Contains(body, teamFixProblem) {
+		t.Fatalf("apply with the database away = %d:\n%s", code, body)
+	}
+	db.mu.Lock()
+	db.fail = false
+	db.mu.Unlock()
+	if db.fix(7).State != operator.FixSuggested {
+		t.Errorf("a press with the database away changed %+v", db.fix(7))
 	}
 }
