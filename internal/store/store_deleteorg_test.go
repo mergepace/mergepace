@@ -18,8 +18,8 @@ import (
 
 // Deleting an organization's data: launchers (sealed secrets) go in the
 // first batch, keys are cancelled before their rows go, each batch deletes
-// at most its limit, settings below the organization and its projects go
-// while the organization's own settings stay, another organization (even
+// at most its limit, settings below the organization, its projects and the
+// organization's own settings go (#39), another organization (even
 // one whose name starts the same) is untouched, and two copies never work
 // on the same organization at once.
 func TestDeleteOrgBatch(t *testing.T) {
@@ -64,8 +64,8 @@ func TestDeleteOrgBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The organization's own level, and one of another organization's
-	// whose ID equals a repository's ID: both stay.
+	// The organization's own level goes (#39); one of another
+	// organization's whose ID equals a repository's ID stays.
 	exec(`INSERT INTO level_settings (level_kind, level_key, setting, value, version) VALUES ('org', 'github.com:7', 'x', '1', 1)`)
 	exec(`INSERT INTO level_settings (level_kind, level_key, setting, value, version) VALUES ('org', 'github.com:id-acme/web', 'x', '1', 1)`)
 	exec(`INSERT INTO projects (id, host, owner_id, name) VALUES ('0190b2a0-0000-7000-8000-000000000001', 'github.com', '7', 'P')`)
@@ -137,9 +137,9 @@ func TestDeleteOrgBatch(t *testing.T) {
 		t.Errorf("counted: %d repository levels left, want 2 (nothing but secrets yet)", n)
 	}
 	// 3 launchers, 2 new keys, 2 keys, 2 repo settings, 1 project, 3 repo
-	// levels, 5 usage buckets, 14 events, 2 places.
-	if d.Total != 34 {
-		t.Errorf("total = %d, want 34", d.Total)
+	// levels, 1 organization level, 5 usage buckets, 14 events, 2 places.
+	if d.Total != 35 {
+		t.Errorf("total = %d, want 35", d.Total)
 	}
 	// A launcher saved after its stage passed goes in the last pass.
 	late := false
@@ -159,7 +159,7 @@ func TestDeleteOrgBatch(t *testing.T) {
 			t.Fatalf("done %d of %d", d.Done, d.Total)
 		}
 	}
-	if d.Finished.IsZero() || d.Done != 35 || !late {
+	if d.Finished.IsZero() || d.Done != 36 || !late {
 		t.Fatalf("not finished: %+v (late launcher saved: %v)", d, late)
 	}
 	// Every server copy reads settings again.
@@ -180,7 +180,7 @@ func TestDeleteOrgBatch(t *testing.T) {
 		`SELECT count(*) FROM org_repos`:                                             2,
 		`SELECT count(*) FROM events`:                                                14,
 		`SELECT count(*) FROM events WHERE lower(repo) LIKE 'acme/%'`:                0,
-		`SELECT count(*) FROM level_settings WHERE level_kind = 'org'`:               2,
+		`SELECT count(*) FROM level_settings WHERE level_kind = 'org'`:               1,
 		`SELECT count(*) FROM level_settings WHERE level_kind = 'repo'`:              2,
 		`SELECT count(*) FROM level_settings WHERE level_key = 'github.com:id-solo'`: 0,
 		`SELECT count(*) FROM new_keys`:                                              2,
