@@ -235,18 +235,18 @@ func TestRulesReadingSaysTheLimitIsUsedUp(t *testing.T) {
 	app.rulesReading(rec, httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil), "acme/app", 0)
 	b := rec.Body.String()
 	want := html.EscapeString("GitHub's limit for this hour is nearly used up (resets at " + reset.UTC().Format("15:04") + " UTC). Showing what Mergepace saw last.")
-	if !strings.Contains(b, want) || !strings.Contains(b, `id="saved-rules"`) || strings.Contains(b, "ghs_") || strings.Contains(b, "ID 77") {
+	if !strings.Contains(b, want) || strings.Contains(b, "ghs_") || strings.Contains(b, "ID 77") {
 		t.Fatalf("limit page:\n%s", b)
 	}
-	// #5784: placeholders hold the places of What Mergepace does and the
-	// rest, so the page doesn't jump when they arrive.
-	for _, want := range []string{`id="mode-loading"`, `id="rest-loading"`} {
-		if strings.Count(b, `class="ui-skeleton"`) < 2 || !strings.Contains(b, want) {
-			t.Errorf("loading page lacks the placeholder %s:\n%s", want, b)
+	// #841: the loading page has the same cards as the finished one: the
+	// choice and its sections, then one folded Customize line, grey inside.
+	for _, want := range []string{`id="rules-level"`, `id="rules-gates"`, `id="customize-fold"`, `id="rest-loading"`} {
+		if !strings.Contains(b, want) {
+			t.Errorf("loading page lacks %s:\n%s", want, b)
 		}
 	}
-	if strings.Index(b, `id="mode-loading"`) > strings.Index(b, `id="saved-rules"`) {
-		t.Error("the loading page doesn't put What Mergepace does first")
+	if strings.Contains(b, `id="mode-loading"`) || strings.Index(b, `id="customize-fold"`) > strings.Index(b, "Updating the rest from") {
+		t.Error("the loading page draws other cards than the finished one, or its note isn't last")
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
