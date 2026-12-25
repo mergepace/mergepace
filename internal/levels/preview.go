@@ -382,6 +382,8 @@ func noun(s Setting) string {
 		return "where error tasks go"
 	case PlannerTasks:
 		return "who writes the planner's tasks"
+	case AboutCode:
+		return "what agents know about your code"
 	}
 	return strings.ToLower(string(s))
 }
@@ -429,7 +431,7 @@ func valueText(s Setting, v any) string {
 			return `"Full"`
 		case StopAfterBreak:
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
-		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
+		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
@@ -581,6 +583,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(appErrorsOrder(s), v.(string)), true
 	case PlannerTasks:
 		return -slices.Index(config.PlannerTasksChoices, config.CleanPlannerTasks(v.(string))), true
+	case AboutCode:
+		return -slices.Index(config.AboutCodeChoices, config.CleanAboutCode(v.(string))), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -746,6 +750,32 @@ var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
 	RepoFiles:         repoFilesLines,
 	SuggestionsRanges: rangesLines,
 	PlannerTasks:      plannerTasksLines,
+	AboutCode:         aboutCodeLines,
+}
+
+// aboutCodeLines adds the lines of a change of AboutCode, each side as
+// Mergepace reads it (not set is on, a value it can't read is off): the
+// "Looser:" line when it is turned on again, else one line saying what it
+// was and is.
+func aboutCodeLines(c *change, d Def, b, a Resolved) {
+	read := func(r Resolved) string {
+		if !r.Set {
+			return config.AboutCodeOn
+		}
+		v, _ := r.Value.(string)
+		return config.CleanAboutCode(v)
+	}
+	was, now := read(b), read(a)
+	if was == now {
+		return // the same in force, written differently
+	}
+	if lines := settings.AboutCodeLooser(was, now); len(lines) > 0 {
+		for _, l := range lines {
+			c.looserLine(l)
+		}
+		return
+	}
+	c.other = append(c.other, fmt.Sprintf("%s: was %s, now %s.", d.Name, was, now))
 }
 
 // settingLines adds the lines for one setting other than the merge rules:
@@ -1122,7 +1152,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode:
 		return true
 	}
 	return false

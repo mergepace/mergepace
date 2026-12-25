@@ -27,7 +27,9 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/prompts"
+	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/taskbrief"
 )
 
 // apiStartKey makes a start key for one start of the request's worker key:
@@ -778,8 +780,10 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	if why.PR > 0 {
 		why.PRTasks = s.reviewTasks(ctx, st) // reviewer starts only: a builder's needs no git host read
 	}
-	// The role's own instructions, then the blocks for its role (those
-	// naming it or no role), the server's first.
+	// The role's own instructions, then what Mergepace worked out about
+	// the code (builders and reviewers only), then the blocks for its role
+	// (those naming it or no role), the server's first.
+	about := s.aboutCodeFor(ctx, st)
 	blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role)))
 	// Then, on a trial's new side, the block it adds after the admins'
 	// text (builders only, #557); its trial and side are saved with the
@@ -789,7 +793,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	// caller with live write on the repository, each fetched with
 	// get_reference (docs/design/projects, "Who gets them").
 	_, skills := s.answerReferences(ctx, st.Repo, string(st.Role))
-	text = joinStartText(text, blocks, added, prompts.SkillsText(promptSkills(skills)))
+	text = joinStartText(text, about, blocks, added, prompts.SkillsText(promptSkills(skills)))
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo)}
@@ -1413,4 +1417,55 @@ func (s *Server) skillsOnly(ctx context.Context, repo string) bool {
 	}
 	on, _ := lv.eff.Get(levels.SkillsOnly).Value.(bool)
 	return on
+}
+
+// aboutCodeFor is the "About this code" part of st's instructions
+// (docs/design/prompts/README.md, part 2), for builder and reviewer starts
+// only: "" for any other role, while no file list of the repository is
+// kept (it never reads one, so the start is answered at once), while
+// prompts.about_code is off or can't be read, or when there is nothing
+// true to say. It is made from the kept file list and the saved review
+// findings: no code host call and no model.
+func (s *Server) aboutCodeFor(ctx context.Context, st launcher.Start) string {
+	if st.Role != launcher.RoleBuilder && st.Role != launcher.RoleReviewer {
+		return ""
+	}
+	tree, ok := s.trees().Cached(st.Repo)
+	if !ok || !s.aboutCodeOn(ctx, st.Repo) {
+		return ""
+	}
+	return aboutCodeText(tree.Files, s.briefFindings(st.Repo))
+}
+
+// aboutCodeText is part 2's text for a file list and saved findings.
+func aboutCodeText(files []string, found []taskbrief.Finding) string {
+	fs := make([]repoprompt.Finding, len(found))
+	for i, f := range found {
+		fs[i] = repoprompt.Finding(f)
+	}
+	return repoprompt.FactsOf(files, fs).Text()
+}
+
+// aboutCodeOn reports whether prompts.about_code is on for repo: the
+// settings in force at its levels, else the server's file (not set is on).
+// Settings that can't be read count as off, the stricter (fail closed).
+func (s *Server) aboutCodeOn(ctx context.Context, repo string) bool {
+	if s.Router == nil {
+		return false
+	}
+	cfg, err := s.Router.ConfigOf(repo)
+	if err != nil {
+		return false
+	}
+	if s.Settings == nil {
+		return cfg.AboutCodeIn()
+	}
+	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil {
+		return false
+	}
+	if lv == nil {
+		return cfg.AboutCodeIn()
+	}
+	return levels.AboutCodeOn(lv.eff, cfg)
 }

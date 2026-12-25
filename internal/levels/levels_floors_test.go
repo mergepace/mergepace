@@ -189,6 +189,9 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if d.Setting == PlannerTasks {
 			l.Settings[d.Setting] = setLock(config.PlannerTasksPlanner, Stricter)
 		}
+		if d.Setting == AboutCode {
+			l.Settings[d.Setting] = setLock(config.AboutCodeOff, Stricter)
+		}
 		if v, ok := usageSample[d.Setting]; ok {
 			l.Settings[d.Setting] = setLock(v, Stricter)
 		}
