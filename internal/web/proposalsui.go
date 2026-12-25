@@ -48,10 +48,12 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/proposals"
+	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -228,8 +230,12 @@ func (s *Server) proposalsNeedFor(ctx context.Context, r *http.Request, d *liveD
 		n.Admin = true
 	}
 	shown := map[string]bool{}
+	check := proposalChecker{trees: s.trees(), settings: s.Settings, repo: repo}
 	for _, p := range list {
 		row := proposalRowOf(p)
+		if why := check.reason(p); why != "" {
+			row.What += " " + why
+		}
 		if row.Split != nil {
 			l := aside[p.Change.Task]
 			row.Split.TaskURL, row.Split.Rounds = l.URL, l.Rounds
@@ -325,6 +331,55 @@ const (
 	proposalTryFail  = "Nothing was started: the trial couldn't be saved just now. Try again in a minute."
 )
 
+// proposalChecker gives the fixed check's reason (repoprompt.Why) for
+// the proposals of one repository, from saved data only: the kept file
+// list and the roles' own text, each read once and only when a proposal
+// of instructions needs it.
+type proposalChecker struct {
+	trees    *codehost.Trees
+	settings *settings.Store
+	repo     string
+
+	read  bool
+	tree  []string
+	rules []agentrules.Block
+}
+
+// reason is the sentence of repoprompt.Why for p's text, "" for none or
+// for a proposal that sets no text. Only the part p adds to the role's own
+// text is checked; a text that doesn't only add is checked whole.
+func (c *proposalChecker) reason(p proposals.Proposal) string {
+	if p.Change.Kind != proposals.KindInstructions || strings.TrimSpace(p.Change.Text) == "" {
+		return ""
+	}
+	if !c.read {
+		c.read = true
+		c.tree = keptFiles(c.trees, c.repo)
+		if c.settings != nil {
+			st, _ := c.settings.Get(c.repo)
+			c.rules = st.AgentRules
+		}
+	}
+	was := ""
+	if i := instructionsBlock(c.rules, p.Change.Role); i >= 0 {
+		was = c.rules[i].Text
+	}
+	added, ok := runner.Added(was, p.Change.Text)
+	if !ok {
+		added = p.Change.Text
+	}
+	return repoprompt.Why(added, c.tree)
+}
+
+// keptFiles is repo's kept file list, nil when none is kept: it never
+// reads the code host.
+func keptFiles(trees *codehost.Trees, repo string) []string {
+	if t, ok := trees.Cached(repo); ok {
+		return t.Files
+	}
+	return nil
+}
+
 // proposalIdea is p as a trial of the builders' text, when it only adds to
 // was (their own text now); ok false for anything else.
 func proposalIdea(p proposals.Proposal, was string) (runner.TextIdea, bool) {
@@ -365,6 +420,9 @@ func (l learnSource) fillProposalTries(ctx context.Context, v *agentRulesView, b
 			Fold: &uiFold{Summary: "The text it adds", Extra: promptTexts("", idea.Added)}}
 		if p.Why != "" {
 			row.Details = []string{"Why, as the improver wrote it: " + p.Why}
+		}
+		if why := repoprompt.Why(idea.Added, keptFiles(l.s.trees(), v.Repo)); why != "" {
+			row.Details = append(row.Details, why)
 		}
 		if v.CanEdit {
 			row.Action = &uiAction{Label: "Try it", Post: repoPath(v.Repo) + "/proposals/" + id + "/try", Primary: true, Aria: "Try it: " + p.Title}
