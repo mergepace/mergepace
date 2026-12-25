@@ -166,6 +166,7 @@ type trainState struct {
 	landing map[string]mergequeue.TrainPull    // lower-case repo → the train's pull request this copy merges now
 	ciWait  map[string]bool                    // lower-case repo → a CI read is coming
 	lifted  map[string]int                     // lower-case repo → the train whose pause a merge decision found lifted (trainPaused)
+	gathers mergequeue.Gathers                 // the first train after merging starts again (trainGatherChecked)
 	ciDelay time.Duration
 	// Set by tests; nil is the server's own.
 	ops       trainOps
@@ -360,30 +361,50 @@ func (s *Server) trainCandidate(ctx context.Context, ans mergeAnswer) bool {
 }
 
 // waitsForTrain says whether ans, which could merge by itself, waits for
-// repo's running train instead (mergequeue.Running.HoldsSolo), and when it is
-// checked again at the latest: before its ready mark runs out. The fix for a
-// red base branch never waits, nor does one whose commit failed in a train:
-// it merges by itself. When something can't be read it merges, as without
-// trains.
+// repo's running train instead (mergequeue.Running.HoldsSolo), or for the
+// train being gathered after merging started again (trainGatherChecked),
+// and when it is checked again at the latest: before its ready mark runs
+// out. The fix for a red base branch never waits, nor does one whose commit
+// failed in a train: it merges by itself. When something can't be read it
+// merges, as without trains. Every check that may merge asks it first, so it
+// also tells the gather that ans's check finished (trainGatherChecked).
 func waitsForTrain(ctx context.Context, s *Server, ans mergeAnswer) (time.Time, bool) {
+	until, waits := waitsForTrainNow(ctx, s, ans)
+	trainGatherChecked(ctx, s, ans, waits)
+	return until, waits
+}
+
+// waitsForTrainNow is waitsForTrain without telling the gather.
+func waitsForTrainNow(ctx context.Context, s *Server, ans mergeAnswer) (time.Time, bool) {
 	ts := s.trainStore()
 	if !ans.Allowed || ans.fixMain || ans.Draft || ans.sharedHeld || ans.Head == "" || ans.base == "" || ts == nil || !s.trainOn(ctx, ans.Repo) {
 		return time.Time{}, false
 	}
 	run, state, running, err := s.trainRunning(ctx, ans.Repo)
-	// A train still being built has no base branch saved yet, so it holds
-	// for any: a merge now would be missing from what it tests.
-	building := state == store.MergeTrainBuilding && run.BaseBranch == ""
-	if err != nil || !running || (run.BaseBranch != ans.base && !building) {
+	if err != nil {
 		return time.Time{}, false
 	}
 	now := s.Now()
-	until, holds := run.HoldsSolo(now)
+	var until time.Time
+	var holds bool
+	if running {
+		// A train still being built has no base branch saved yet, so it
+		// holds for any: a merge now would be missing from what it tests.
+		building := state == store.MergeTrainBuilding && run.BaseBranch == ""
+		if run.BaseBranch != ans.base && !building {
+			return time.Time{}, false
+		}
+		until, holds = run.HoldsSolo(now)
+		if soon := now.Add(trainBuildingWait); holds && building && soon.Before(until) {
+			until = soon
+		}
+	} else if g, ok := s.train().gathers.Get(ans.Repo); ok && now.Before(g.Until) {
+		// The train gathered after a stop (trainGatherChecked): a merge of
+		// its own now would move the base branch under it. It joins it.
+		until, holds = g.Until, true
+	}
 	if !holds {
 		return time.Time{}, false
-	}
-	if soon := now.Add(trainBuildingWait); building && soon.Before(until) {
-		until = soon
 	}
 	if m, ok, err := s.trainMarkOf(ctx, ans.Repo, ans.PR); err != nil || (ok && m.Head == ans.Head && m.Left) {
 		return time.Time{}, false
@@ -628,8 +649,68 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 			return
 		}
 	}
-	if !s.trainBuild(ctx, ans.Repo, ans.base) {
-		s.holdMerge(ans, readyTrainWhy(), time.Time{})
+	if s.trainBuild(ctx, ans.Repo, ans.base) {
+		return
+	}
+	// After a stop, the train waits for the pull requests still being
+	// checked again (trainGatherChecked). The first one held is checked
+	// again at the gather's limit, so a check that never finishes doesn't
+	// hold the train longer.
+	if g, again, on := s.train().gathers.Hold(ans.Repo, s.Now()); on {
+		s.holdMerge(ans, g.Why(), again)
+		return
+	}
+	s.holdMerge(ans, readyTrainWhy(), time.Time{})
+}
+
+// The first merge train after merging starts again (#932): when a stop ends
+// (by itself, Resume merging, or another hold the brake's recheck lifts),
+// the pull requests it held are checked again one second apart
+// (brakeRecheckHeld). Without a gather the first two checked would leave in
+// a train at once and the rest would wait for it to land. With one
+// (mergequeue.Gathers), no train is built in that repository until each was
+// checked or merge.train_size are ready, whichever comes first; the last
+// check to finish builds it, an event and not a timer of its own. The limit
+// (mergequeue.GatherLimit after the last planned check) builds it with what
+// is ready if a check never finishes.
+//
+// The gather lives in this copy's memory only: a restart or a check on
+// another copy that doesn't know it builds a train as before, with the first
+// two ready, so a lost gather never holds merging longer and never loosens a
+// rule (a train still holds only what the rules allow on its exact head).
+// Saving it would only keep a wait of about a minute across a restart.
+
+// trainGatherStart starts repo's gather for prs, whose last check is planned
+// at last, when a train may run there.
+func trainGatherStart(ctx context.Context, s *Server, repo string, prs []int, last time.Time) {
+	if len(prs) >= 2 && s.trainOn(ctx, repo) {
+		s.train().gathers.Start(repo, prs, last, s.Now())
+	}
+}
+
+// trainGatherChecked notes that ans's check finished, ready or not (every
+// check that may merge passes here: mergeAllowed asks waitsForTrain first);
+// joins says ans waits for a train, and so joins it. When that ends repo's
+// gather (every planned check ran, or its limit passed) and ans doesn't join
+// the train itself, the train is built now with those ready: no check is
+// left to build it. When none is built, the pull request ready, if any, is
+// checked again at once: it merges on its own, as without a gather.
+func trainGatherChecked(ctx context.Context, s *Server, ans mergeAnswer, joins bool) {
+	gs, now := &s.train().gathers, s.Now()
+	g, ok := gs.Checked(ans.Repo, ans.PR)
+	if !ok || g.On(now) {
+		return
+	}
+	// It joins itself: its own trainJoin builds the train, with it.
+	if joins || !ans.Allowed && s.trainCandidate(ctx, ans) {
+		return
+	}
+	gs.End(ans.Repo)
+	if ans.base == "" || s.trainBuild(ctx, ans.Repo, ans.base) {
+		return
+	}
+	for _, r := range s.trainReady(ans.Repo, now) {
+		s.queueCheck(ans.Repo, r.Number)
 	}
 }
 
@@ -674,7 +755,7 @@ func (s *Server) trainDone(repo string) {
 func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 	now := s.Now()
 	ready := s.trainReady(repo, now)
-	if len(ready) < 2 || baseBranch == "" || !s.trainBusy(repo) {
+	if len(ready) < 2 || baseBranch == "" || s.train().gathers.Holds(repo, len(ready), s.train().opsFor(s).size(repo), now) || !s.trainBusy(repo) {
 		return false
 	}
 	defer s.trainDone(repo)

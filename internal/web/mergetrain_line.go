@@ -28,6 +28,9 @@ func (s *Server) trainLine(ctx context.Context, repo string) string {
 	if why := s.trainPauseShown(ctx, repo); why != "" {
 		return "None: " + why
 	}
+	if g, ok := s.train().gathers.Get(repo); ok && g.On(s.Now()) {
+		return "None yet: " + g.Why()
+	}
 	ready, err := s.readyMarks(ctx, repo, s.Now())
 	if err != nil {
 		return "None: Mergepace couldn't read which pull requests are ready for a train; it tries again with the next check."
