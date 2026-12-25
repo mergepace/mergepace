@@ -67,7 +67,10 @@ for (const width of [390, 1280]) {
     const seen = (r) => { if (r.method() === "POST") posts.push(r.url()); };
     page.on("request", seen);
     await items.nth(1).locator(":scope > summary").click();
+    await page.waitForTimeout(500); // a refresh this soon after a tap waits
+    await items.nth(1).evaluate((d) => { window.wasItem = d; });
     await refresh();
+    check(await page.evaluate(() => !window.wasItem.isConnected), at("the refresh didn't redraw what needs you"));
     const now = await items.evaluateAll((all) => all.map((d) => d.open));
     check(now[1] && !now[0], at("a refresh changed which thing that needs you is open: " + now));
     check(!posts.length, at("opening a thing that needs you posted to " + posts));
