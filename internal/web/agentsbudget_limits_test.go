@@ -46,11 +46,13 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	b := u.page()
-	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" data-autosave>`) {
-		t.Fatalf("the fold is missing or open:\n%s", b)
+	for _, id := range []string{"pace", "time", "queue", "tokens"} {
+		if !strings.Contains(b, `<details class="limit-group" id="limits-`+id+`"><summary>`) {
+			t.Fatalf("the group %s is missing or open:\n%s", id, b)
+		}
 	}
 	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "How long a task is held",
-		"Longest run", "Review rounds", "From server", "default 30 an hour", "default 20 a day", "default 4 a day",
+		"Longest run", "Review rounds", "Merges an hour: 30 · Planner starts a day: 20 · Improver starts a day: 4", "Longest run: 180 minutes", "default 30 an hour", "default 20 a day", "default 4 a day",
 		"default 180 minutes", "default 3 rounds", "Not available yet", plannerDailyHint()} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the fold doesn't say %q", want)
@@ -68,8 +70,8 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	}
 	// The address names a row: the fold opens.
 	_, b = get(t, u.c, u.srv.URL+"/r/acme/app/team?limit=claim_minutes")
-	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" data-autosave open>`) {
-		t.Errorf("the fold stays closed for a named row")
+	if !strings.Contains(b, `id="limits-time" open>`) || strings.Count(b, `<details class="limit-group" id=`) != 4 || strings.Contains(b, `id="limits-pace" open`) {
+		t.Errorf("a named row opens its group, and only that")
 	}
 }
 

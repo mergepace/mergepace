@@ -22,8 +22,8 @@ func TestTeamPageOrder(t *testing.T) {
 
 	srv, _, _, c := signedInMergeSite(t)
 	_, b := get(t, c, srv.URL+"/r/acme/app/team")
-	inOrder(t, b, `<h1>Team</h1>`, `id="agents-now-title">Your agents right now</h2>`, `<h2 id="yours">Agents by role</h2>`, `id="add">Add an agent</h2>`,
-		`<h2 id="needs">Needs you</h2>`, `<h2 id="usage-title">How many agents at once?</h2>`,
+	inOrder(t, b, `<h1>Team</h1>`, `id="agents-now-title">Your agents right now</h2>`, `<h2 id="yours">Agents by role</h2>`, `<h2 id="needs">Needs you</h2>`,
+		`id="add">Add an agent</h2>`, `<h2 id="usage-title">How many agents at once?</h2>`,
 		`id="team-advanced"`, `<h2 id="team-title">Who works here</h2>`,
 		`<h2 id="more-title">More</h2>`, `<h2 id="keys">Access keys</h2>`)
 	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/team" aria-current="page">Team</a>`, `href="/r/acme/app/rules"`)

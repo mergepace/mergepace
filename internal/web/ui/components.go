@@ -43,6 +43,9 @@ type Action struct {
 	// Danger draws it as the red, outlined button (the one that undoes or
 	// removes something), in place of the filled one.
 	Danger bool
+	// Quiet draws it as a link: a small way back beside the control that
+	// matters ("Reset").
+	Quiet bool
 	// Target and Swap say what the answer to Post replaces (htmx; no
 	// full reload, #2985): "" is the form itself, swapped whole. The page
 	// that uses the action picks them to match its handler's answer.

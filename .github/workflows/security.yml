@@ -1,0 +1,55 @@
+name: security
+
+# Known vulnerabilities and secrets put in by mistake (#28). Not on merge
+# trains: each pull request in one ran this already, and main runs it again.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  scan:
+    name: vulnerabilities and secrets
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false # nothing below needs git auth
+          fetch-depth: 0 # every commit of a pull request is scanned, not only its result
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Each new commit, so a secret added and taken out again is found too: it
+      # is public once pushed. It prints the file and line, never the value.
+      # Docs are read as well. What to skip: .gitleaks.toml.
+      - name: Secrets in new commits
+        env:
+          GITLEAKS_VERSION: v8.30.1
+          PULL: ${{ github.event_name == 'pull_request' }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$PULL" = true ]; then
+            range=HEAD^1..HEAD^2 # the merge commit's two sides: main, and the pull request
+          elif git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            range=$BEFORE..HEAD
+          else
+            range=HEAD # nothing to compare with: every commit
+          fi
+          go run "github.com/zricethezav/gitleaks/v8@$GITLEAKS_VERSION" git . --redact --no-banner --verbose --log-opts="$range"
+      # On a pull request, only what it brings: one main has too is main's to fix.
+      - name: Known vulnerabilities
+        if: ${{ !cancelled() }}
+        env:
+          VULNCHECK_BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
+        run: |
+          scripts/vulncheck_test.sh
+          scripts/vulncheck.sh
