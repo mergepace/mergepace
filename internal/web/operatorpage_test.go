@@ -96,6 +96,15 @@ func (f *fakeOperatorDB) OperatorOpenCount(context.Context, int64) (int, error) 
 }
 func (f *fakeOperatorDB) OperatorRuns(context.Context, int64) ([]string, error) { return nil, nil }
 
+// No report is a task here (operatortask_test.go keeps them).
+func (f *fakeOperatorDB) OperatorCaseAct(context.Context, int64, string) (store.OperatorAct, bool, error) {
+	return store.OperatorAct{}, false, nil
+}
+func (f *fakeOperatorDB) ClaimEventOnce(context.Context, string, string, time.Time) (bool, error) {
+	return true, nil
+}
+func (f *fakeOperatorDB) ForgetEventOnce(context.Context, string, string) error { return nil }
+
 // #737: the bar's link reads "Operator" with the number of open cases, the
 // cases are at /admin, the old list is at /admin/workspaces, and nobody who
 // doesn't run the server finds any of it.

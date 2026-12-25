@@ -43,6 +43,11 @@ type Store interface {
 	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
 	ReportTurns(ctx context.Context, cases []int64) (map[int64]operator.Turn, error)
 	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
+	// A report made a task (tasks.go): its log line, and the key that
+	// lets one press open its issue.
+	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
+	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
+	ForgetEventOnce(ctx context.Context, repo, key string) error
 }
 
 // Deps is all the pages take from the server.
@@ -94,6 +99,10 @@ type Deps struct {
 	// app that the team answered it with message msg, once per message;
 	// nil: they see it on their report only.
 	Answered func(ctx context.Context, person, caseID, msg int64) error
+	// Tasks is where Make it a Mergepace task opens its issues
+	// (tasks.go), the same every time; nil, or an answer of nil, without
+	// ProblemsRepoEnv or a way to open issues there: no button.
+	Tasks func() *Tasks
 }
 
 // Wait bounds the pages' reads.
@@ -138,8 +147,10 @@ type View struct {
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
 	Case *CaseView
-	// Report is the case's report, when it is one (reports.go).
+	// Report is the case's report, when it is one (reports.go); Task its
+	// Make it a Mergepace task part, when this server has one (tasks.go).
 	Report *ReportView
+	Task   *TaskView
 	// Workspace is the workspace page's parts (Page "workspace").
 	Workspace *WorkspaceView
 	// People is the list of accounts (Page "people"), Person one of them
@@ -187,6 +198,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /admin/case/{id}", d.Wrap(h.caseOf))
 	mux.Handle("POST /admin/case/{id}/close", d.Wrap(h.closeCase))
 	mux.Handle("POST /admin/case/{id}/answer", d.Wrap(h.answer))
+	mux.Handle("POST /admin/case/{id}/task", d.Wrap(h.makeTask))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
 	mux.Handle("GET /admin/people", d.Wrap(h.people))
 	mux.Handle("GET /admin/person/{id}", d.Wrap(h.person))
@@ -516,8 +528,12 @@ func (h *handler) caseOf(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.withReport(ctx, db, v, id, r)
-	if v.Report != nil && r.URL.Query().Get("done") == "sent" {
+	h.withTask(ctx, db, v, r)
+	switch done := r.URL.Query().Get("done"); {
+	case v.Report != nil && done == "sent":
 		v.Notice = msgSent
+	case v.Task != nil && v.Task.Issue > 0 && done == "task":
+		v.Notice = msgTaskOpened
 	}
 	h.show(w, r, http.StatusOK, v)
 }
