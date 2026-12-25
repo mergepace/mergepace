@@ -40,3 +40,36 @@ func TestHostSignInForgetsKeptNo(t *testing.T) {
 		t.Error("another person's no was forgotten")
 	}
 }
+
+// A live check asked before a no that was forgotten at sign-in, and ended
+// with a yes after it, allows nothing and keeps no yes.
+func TestForgottenNoStillOvertakesEarlierYes(t *testing.T) {
+	t.Parallel()
+	var a accessSeen
+	const key = "u1 acme/app"
+	t1 := time.Unix(1000, 0)
+	t2 := t1.Add(time.Minute)
+	run := &accessRun{asked: t1, ok: true}
+	a.mu.Lock()
+	e := a.entryLocked(key, true)
+	e.no = t2
+	a.mu.Unlock()
+
+	a.forgetNos("u1 ")
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	e = a.entryLocked(key, false)
+	if run.yesLocked(e) {
+		t.Error("a yes asked before the forgotten no counted")
+	}
+	if !e.yes.IsZero() {
+		t.Errorf("a yes asked before the forgotten no was kept: %v", e.yes)
+	}
+	if !e.no.IsZero() {
+		t.Error("the no was not forgotten")
+	}
+	if !(&accessRun{asked: t2.Add(time.Second), ok: true}).yesLocked(e) {
+		t.Error("a check asked after the sign-in should count")
+	}
+}
