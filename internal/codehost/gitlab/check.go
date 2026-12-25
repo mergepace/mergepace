@@ -96,29 +96,23 @@ func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehos
 	return err
 }
 
-// postStatus sends the status. GitLab changes a status only while it is
-// pending or running, and refuses (400) a move to the state it already has.
-// So a waiting check whose words changed is sent again as the other waiting
-// state: pending becomes running and running becomes pending. A passed or
-// failed check is never sent as anything else, and the commit never shows a
-// pass meanwhile. Any other refusal is returned as it is.
+// postStatus sends the status. GitLab changes a status only while it is pending
+// or running, and makes a new one once that has ended. It lets nothing become
+// pending again, not even with other words (Ci::CreateCommitStatusService). So
+// when a waiting check is refused, the one there is ended first, as canceled,
+// which passes nothing, and a new one is made. Any other refusal is returned as
+// it is.
 func (a *Adapter) postStatus(ctx context.Context, repoID, sha string, body statusBody) error {
-	path := "/projects/" + repoID + "/statuses/" + sha
-	err := a.call(ctx, http.MethodPost, path, body, nil)
-	if err == nil || (body.State != "pending" && body.State != "running") {
-		return err
+	post := func(b statusBody) error {
+		return a.call(ctx, http.MethodPost, "/projects/"+repoID+"/statuses/"+sha, b, nil)
 	}
+	err := post(body)
 	var e *integration.Error
-	if !errors.As(err, &e) || e.Status != http.StatusBadRequest {
+	if body.State != "pending" || !errors.As(err, &e) || e.Status != http.StatusBadRequest {
 		return err
 	}
-	if body.State == "pending" {
-		body.State = "running"
-	} else {
-		body.State = "pending"
-	}
-	if err2 := a.call(ctx, http.MethodPost, path, body, nil); err2 != nil {
+	if post(statusBody{Name: checkName, State: "canceled"}) != nil {
 		return err
 	}
-	return nil
+	return post(body)
 }

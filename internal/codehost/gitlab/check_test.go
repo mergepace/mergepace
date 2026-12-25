@@ -178,8 +178,9 @@ func TestMergepaceStatusDoesNotChangeBranchRuns(t *testing.T) {
 }
 
 // transitionFake keeps the state of the "mergepace" status like GitLab
-// does: only a pending or running status changes, and a move to the state
-// it already has is refused with 400.
+// does: a pending or running one can end, and pending can become running;
+// any other move of it is refused with 400. After it ended, a post makes a
+// new one.
 type transitionFake struct {
 	mu     sync.Mutex
 	state  string
@@ -199,7 +200,8 @@ func (f *transitionFake) handle(t *testing.T) func(http.ResponseWriter, *http.Re
 		defer f.mu.Unlock()
 		f.sent = append(f.sent, got)
 		w.Header().Set("Content-Type", "application/json")
-		if got == f.state || got == f.refuse {
+		waits := f.state == "pending" || f.state == "running"
+		if got == f.refuse || waits && got == "pending" || f.state == "running" && got == "running" || !waits && got == "canceled" {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = w.Write([]byte(`{"message":"Cannot transition status via :enqueue from :` + f.state + `"}`))
 			return true
@@ -216,15 +218,15 @@ func TestReportCheckPostsAgainWhileItWaits(t *testing.T) {
 	f := &transitionFake{}
 	srv, _ := fakeGitLabWith(t, f.handle(t))
 	a := newAdapter(t, srv)
-	for _, title := range []string{"Needs a person", "Needs a reviewer agent", "Needs a person"} {
+	for _, title := range []string{"Needs a person", "Needs a reviewer agent", "Needs a person", "Its tests run"} {
 		err := a.ReportCheck(context.Background(), "101", headSHA,
 			codehost.Check{State: codehost.CheckPending, Title: title})
 		if err != nil {
 			t.Fatalf("ReportCheck(%q) = %v", title, err)
 		}
 	}
-	if f.state != "pending" && f.state != "running" {
-		t.Errorf("status = %q; want a waiting state", f.state)
+	if f.state != "pending" {
+		t.Errorf("status = %q; want pending", f.state)
 	}
 	for _, s := range f.sent {
 		if s == "success" {
@@ -235,13 +237,13 @@ func TestReportCheckPostsAgainWhileItWaits(t *testing.T) {
 
 func TestReportCheckRefusalOfAWaitingCheckIsStillAnError(t *testing.T) {
 	t.Parallel()
-	f := &transitionFake{state: "pending", refuse: "running"}
+	f := &transitionFake{state: "pending", refuse: "canceled"}
 	srv, _ := fakeGitLabWith(t, f.handle(t))
 	a := newAdapter(t, srv)
 	err := a.ReportCheck(context.Background(), "101", headSHA,
 		codehost.Check{State: codehost.CheckPending, Title: "Needs a person"})
 	if err == nil {
-		t.Fatal("both waiting states refused, yet no error")
+		t.Fatal("GitLab refused to end the one there, yet no error")
 	}
 	for _, s := range f.sent {
 		if s == "success" {
