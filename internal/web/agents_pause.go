@@ -633,6 +633,16 @@ func launcherRemovedNotice(role string) string {
 	return "Removed. Mergepace stops starting " + role + " agents through this connection."
 }
 
+// connRolesAnd is every role l starts in words for a sentence: "builder",
+// "builder and reviewer", "builder, reviewer and improver".
+func connRolesAnd(l launcher.Launcher) string {
+	roles := roleNames(l)
+	if len(roles) < 2 {
+		return strings.Join(roles, "")
+	}
+	return strings.Join(roles[:len(roles)-1], ", ") + " and " + roles[len(roles)-1]
+}
+
 // launcherRemoveLooser is the answer to a Remove that wasn't removed
 // because removing it lets more through than the form said (#4924).
 func launcherRemoveLooser(looser []string) string {
@@ -699,7 +709,7 @@ func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isHX(r) {
-		s.renderHX(w, r, "agents", "agentgone", launcherRemovedNotice(string(l.Role)))
+		s.renderHX(w, r, "agents", "agentgone", launcherRemovedNotice(connRolesAnd(l)))
 		return
 	}
 	http.Redirect(w, r, teamPath(repo)+"?launcher=removed", http.StatusSeeOther)
