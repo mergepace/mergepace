@@ -504,7 +504,8 @@ func noBuilderNext(phase string, holds []dispatch.HeldReason, pr int, now time.T
 }
 
 // noBuilderHold are the holds after which no builder is started for the
-// pull request until a person acts (not those that end by themselves).
+// pull request while they last: some end by themselves (a wait for main or
+// for a task), the others when a person acts.
 var noBuilderHold = map[dispatch.HoldCode]bool{
 	dispatch.HeldOpenQuestion: true, dispatch.HeldSilentFixer: true, dispatch.HeldChangesNotFixed: true,
 	dispatch.HeldNoChanges: true, dispatch.HeldSendBackRounds: true, dispatch.HeldReviewRounds: true,

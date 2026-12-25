@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/route"
@@ -43,15 +44,23 @@ func flowStripFor(a statsAnswer, m mergedNumbers) *reportFlow {
 // known) leaves the strip's wording as it is for the period alone.
 type flowNow struct{ Ready, Agents, Fewest int }
 
+// flowSnapMax is how old the router's snapshot may be for the strip to use it.
+const flowSnapMax = 10 * time.Minute
+
 // flowNowFor reads flowNow from what Mergepace already holds (the router's
 // snapshot and the settings): nothing is read from the code host. Anything
-// not known leaves flowNow empty.
-func flowNowFor(ctx context.Context, router *route.Router, repo string, usageNow func(context.Context, string) (config.Config, int, bool)) flowNow {
+// not known leaves flowNow empty. A page never waits on the code host: with
+// no snapshot read within flowSnapMax (the router's own limit is longer) the
+// numbers are left out, and Status shows the last snapshot (route.ShowLast).
+func flowNowFor(ctx context.Context, router *route.Router, repo string, now time.Time, usageNow func(context.Context, string) (config.Config, int, bool)) flowNow {
 	if router == nil {
 		return flowNow{}
 	}
+	if at := router.LastRead(repo); at.IsZero() || now.Sub(at) >= flowSnapMax {
+		return flowNow{}
+	}
 	refs, _, known := router.CachedReadyTasks(repo)
-	st, err := router.Status(ctx, repo)
+	st, err := router.Status(route.ShowLast(ctx), repo)
 	cfg, _, ok := usageNow(ctx, repo)
 	if !known || err != nil || !ok {
 		return flowNow{}
