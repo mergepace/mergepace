@@ -92,7 +92,7 @@
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
 {{/* error is a page's Error; a single sign-on refusal links to GitHub (#378). */}}
-{{define "error"}}{{if .SSO}}Your organization requires single sign-on. {{if .SSOURL}}<a href="{{.SSOURL}}" rel="noopener noreferrer">Authorize on GitHub</a>{{else}}Authorize on GitHub{{end}}, then reload.{{else}}{{.Error}}{{with troubleshooting .Error}} <a href="{{.}}">What to do</a>{{end}}{{end}}{{end}}
+{{define "error"}}{{if .SSO}}Your organization requires single sign-on. {{if .SSOURL}}<a href="{{.SSOURL}}" rel="noopener noreferrer">Authorize on GitHub</a>{{else}}Authorize on GitHub{{end}}, then reload.{{else}}{{.Error}}{{with .ErrorLink}}{{if .Href}} <a href="{{.Href}}">{{.Title}}</a>{{end}}{{end}}{{with troubleshooting .Error}} <a href="{{.}}">What to do</a>{{end}}{{end}}{{end}}
 {{define "howitworks"}}<section class="card how-it-works" aria-labelledby="how-title">
   <h2 id="how-title">How it works</h2>
   <ol class="rows">{{range .Steps}}

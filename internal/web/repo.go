@@ -27,6 +27,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostsignin"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -115,6 +116,10 @@ func (s *Server) pathRepoSaved(w http.ResponseWriter, r *http.Request) (repo str
 			return "", false, false
 		}
 		msg := "You can't open " + repo + " on GitHub, or the Mergepace app isn't installed on it."
+		var signIn hostsignin.Button
+		if sourceElsewhere(s.Router, repo) != nil {
+			msg, signIn = refusedElsewhere(s, r, repo)
+		}
 		switch {
 		case isJSONRoute(r):
 			writeErr(w, http.StatusNotFound, msg)
@@ -123,7 +128,7 @@ func (s *Server) pathRepoSaved(w http.ResponseWriter, r *http.Request) (repo str
 			http.Error(w, msg, http.StatusNotFound)
 		default:
 			w.WriteHeader(http.StatusNotFound)
-			s.render(w, "home", "layout.html", s.page(r, pageData{Title: "Not found", Repos: s.myRepos(r), Error: msg}))
+			s.render(w, "home", "layout.html", s.page(r, pageData{Title: "Not found", Repos: s.myRepos(r), Error: msg, ErrorLink: signIn}))
 		}
 		return "", false, false
 	}

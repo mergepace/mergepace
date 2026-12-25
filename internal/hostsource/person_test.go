@@ -163,3 +163,35 @@ func TestRole(t *testing.T) {
 		}
 	}
 }
+
+// Whether someone is signed in with the host, and linked an account there, is
+// the same for every repository name.
+func TestSignInsThere(t *testing.T) {
+	t.Parallel()
+	s, _, k := newForge(t)
+	who := &people{in: map[string]string{"ana": "reads"}}
+	s.People = who
+	k.linked = map[string][]string{"1 on forge.example": {"500"}, "2 on far.example": {"500"}}
+	ctx := context.Background()
+	for _, repo := range []string{"forge.example:acme/apps:web", "forge.example:acme/nobody-connected"} {
+		r := s.Of(repo)
+		for session, want := range map[string]bool{"ana": true, "ben": false, "": false} {
+			if in, err := r.SignedIn(ctx, session); in != want || err != nil {
+				t.Errorf("%s: %q is signed in: %v, %v", repo, session, in, err)
+			}
+		}
+		for user, want := range map[int64]bool{1: true, 2: false, 0: false} {
+			if linked, err := r.Linked(ctx, user); linked != want || err != nil {
+				t.Errorf("%s: user %d linked one: %v, %v", repo, user, linked, err)
+			}
+		}
+	}
+	r := s.Of("forge.example:acme/apps:web")
+	who.err, k.away = errors.New("away"), true
+	if in, err := r.SignedIn(ctx, "ana"); in || err == nil {
+		t.Errorf("no answer: signed in %v, %v", in, err)
+	}
+	if linked, err := r.Linked(ctx, 1); linked || err == nil {
+		t.Errorf("no answer: linked %v, %v", linked, err)
+	}
+}
