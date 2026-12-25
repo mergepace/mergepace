@@ -1673,6 +1673,16 @@ Mergepace looks at what changed on its base branch (main) since then:
   `repo_status`'s `train` line says which train runs, or why none does
   ("only one pull request is ready", "merge trains are off", "the code host's
   merge queue is on" …).
+- A merge train that ends without landing (main moved while it was built, a
+  pull request left it, or its tests failed and it is split) has its CI
+  stopped: the runs still queued or running on that train's own branch, at
+  its exact commit, are cancelled once the end is saved, so they don't take
+  test machines the next train waits for. A red train is stopped only after
+  what its split needs was read. Nothing else is ever cancelled, a train that
+  landed is left alone, and a stopped run counts as nothing (no failure, no
+  flaky test, no re-run, no builder). It needs Actions: read and write on
+  GitHub (`docs/github-app.md`); without it, or when the cancel fails, the
+  run goes on and the next train starts as before.
 - When merging starts again after a stop (the stop ended by itself, an
   admin pressed **Resume merging**, or main turned green), Mergepace checks
   the pull requests it held again first, one second apart, and builds one
