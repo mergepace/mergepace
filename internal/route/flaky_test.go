@@ -634,3 +634,45 @@ func TestNewestFailedReadsEveryEnd(t *testing.T) {
 		}
 	}
 }
+
+// attemptsSetupSrc also says which failed attempts failed only in a setup step.
+type attemptsSetupSrc struct {
+	attemptsRunnerSrc
+	setup map[int64]bool
+	err   map[int64]bool
+}
+
+func (a *attemptsSetupSrc) SetupFailedAttempt(_ context.Context, _, _ string, id int64, _ []string) (bool, error) {
+	if a.err[id] {
+		return false, errors.New("boom")
+	}
+	return a.setup[id], nil
+}
+
+func TestNoteFlakyIgnoresSetupFailures(t *testing.T) {
+	t.Parallel()
+	run := codehost.Run{SHA: "0123456789abcdef", Result: codehost.RunPassed, Attempt: 2}
+	pass := at(50, 2, "a", "success")
+	cases := []struct {
+		name     string
+		attempts []codehost.JobAttempt
+		setup    map[int64]bool
+		err      map[int64]bool
+		want     int
+	}{
+		{"failed only in a setup step", []codehost.JobAttempt{at(0, 1, "a", "failure"), pass}, map[int64]bool{1: true}, nil, 0},
+		{"one setup failure, one real", []codehost.JobAttempt{at(0, 1, "a", "failure"), at(5, 3, "a", "failure"), pass}, map[int64]bool{1: true}, nil, 1},
+		{"failing step can't be read", []codehost.JobAttempt{at(0, 1, "a", "failure"), pass}, map[int64]bool{1: true}, map[int64]bool{1: true}, 1},
+		{"failed in a test step", []codehost.JobAttempt{at(0, 1, "a", "failure"), pass}, nil, nil, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			src := &attemptsSetupSrc{attemptsRunnerSrc: attemptsRunnerSrc{attemptsSrc: attemptsSrc{attempts: tc.attempts}}, setup: tc.setup, err: tc.err}
+			got, err := (&Router{Src: src}).NoteFlaky(context.Background(), "acme/app", run, 0)
+			if err != nil || len(got) != tc.want {
+				t.Fatalf("events = %+v, err %v; want %d", got, err, tc.want)
+			}
+		})
+	}
+}

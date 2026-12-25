@@ -140,3 +140,36 @@ func TestClientSetupOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestClientSetupFailedAttempt(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, job string
+		status    int
+		want, err bool
+	}{
+		{"set up job failed", `{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"failure"},{"name":"Test","status":"completed","conclusion":"skipped"}]}`, 200, true, false},
+		{"named step failed", `{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Run ./.github/actions/check-disk","status":"completed","conclusion":"failure"},{"name":"Test","status":"completed","conclusion":"skipped"}]}`, 200, true, false},
+		{"test failed", `{"status":"completed","conclusion":"failure","steps":[{"name":"Set up job","status":"completed","conclusion":"success"},{"name":"Test","status":"completed","conclusion":"failure"}]}`, 200, false, false},
+		{"job not finished", `{"status":"in_progress","conclusion":"","steps":[{"name":"Set up job","status":"completed","conclusion":"failure"}]}`, 200, false, false},
+		{"unreadable job", `{"message":"nope"}`, 500, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "/actions/jobs/9") {
+					http.NotFound(w, r)
+					return
+				}
+				w.WriteHeader(tc.status)
+				fmt.Fprint(w, tc.job)
+			}))
+			defer srv.Close()
+			c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+			got, err := c.SetupFailedAttempt(context.Background(), "o", "r", 9, []string{"Run ./.github/actions/check-disk"})
+			if got != tc.want || (err != nil) != tc.err {
+				t.Errorf("SetupFailedAttempt = %v, %v; want %v (error %v)", got, err, tc.want, tc.err)
+			}
+		})
+	}
+}
