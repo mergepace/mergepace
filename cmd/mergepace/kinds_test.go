@@ -66,7 +66,7 @@ func TestThroughSourcesAreConnectable(t *testing.T) {
 			t.Errorf("%s doesn't use the shared doc source client", src.Name())
 		}
 	}
-	for _, name := range []string{"confluence", docjira.Name} {
+	for _, name := range []string{"confluence", docjira.Name, "notion"} {
 		if !seen[name] {
 			t.Errorf("%s isn't a registered doc source that reads through a connection", name)
 		}

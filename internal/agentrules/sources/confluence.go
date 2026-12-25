@@ -348,14 +348,12 @@ func (*Confluence) Within(conn integration.Connection, address string) error {
 // Through is a copy of c that reads through open's connection, with client
 // (nil keeps c's).
 func (c *Confluence) Through(client *integration.Client, open Opener) DocSource {
-	out := &Confluence{Connection: open}
-	if c != nil {
-		out.Client, out.Events = c.Client, c.Events
-	}
-	if client != nil {
-		out.Client = client
-	}
-	return out
+	return throughCopy(c, func(out *Confluence) {
+		out.Connection = open
+		if client != nil {
+			out.Client = client
+		}
+	})
 }
 
 // cfPage is the part of a page's answer that is read.
@@ -511,4 +509,15 @@ func ConfluenceHTMLToMarkdown(page string) string {
 	})
 	_, text := HTMLToText(page)
 	return text
+}
+
+// throughCopy is a copy of src (a zero value when nil) that set changes: what
+// each source's Through method builds its connected copy with.
+func throughCopy[T any](src *T, set func(out *T)) *T {
+	var out T
+	if src != nil {
+		out = *src
+	}
+	set(&out)
+	return &out
 }
