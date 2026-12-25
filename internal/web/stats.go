@@ -324,10 +324,16 @@ func (s *Server) readStats(r *http.Request, repos []string, days int) (statsAnsw
 	return s.readStatsAt(r, repos, days, s.Now())
 }
 
-// readStatsAt is readStats for the period ending on now's day.
+// readStatsAt is readStats for the period ending on now's day. A page's one
+// repository gets the Report's saved facts (reportFactsFor), so the page
+// never waits for the code host; an API call reads them now.
 func (s *Server) readStatsAt(r *http.Request, repos []string, days int, now time.Time) (statsAnswer, error) {
 	repos, unchecked := s.seeableRepos(r, repos)
-	a, err := s.readSeeableStats(r.Context(), repos, days, now)
+	var facts *reportFacts
+	if _, api := r.Context().Value(callInServer{}).(*Server); !api && len(repos) == 1 {
+		facts, _ = s.reportFactsFor(r, repos[0])
+	}
+	a, err := seeableStatsWith(r.Context(), s, repos, days, now, facts)
 	if unchecked {
 		a.AccessMessage = msgStatsAccessUnchecked
 	}
@@ -362,9 +368,11 @@ func seeableStatsWith(ctx context.Context, s *Server, repos []string, days int, 
 // (already checked), from one read of the rows of all of them: the Org
 // page puts every repository's suggestions in one order. The settings and
 // launchers the suggestions need are read only for a repository with
-// enough data for suggestions. On an error every answer has the state
-// readSeeableStats would give.
-func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days int, now time.Time) ([]statsAnswer, error) {
+// enough data for suggestions, and what the code host knows comes from the
+// Report's saved facts (reportFactsFor, read behind the page on r): the page
+// waited while every open task was listed again (#991). On an error every
+// answer has the state readSeeableStats would give.
+func (s *Server) readSeeableStatsEach(ctx context.Context, r *http.Request, repos []string, days int, now time.Time) ([]statsAnswer, error) {
 	from, to := statsPeriod(days, now)
 	out := make([]statsAnswer, len(repos))
 	failed := func(state, msg string, err error) ([]statsAnswer, error) {
@@ -388,8 +396,8 @@ func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days 
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, statsFactsAtOnce)
 	for i, repo := range repos {
-		one, r := []string{repo}, each[strings.ToLower(repo)]
-		a := sumStats(one, days, now, r, statsFacts{CheckOff: !s.checksOn() || s.checkOff(repo)})
+		one, kept := []string{repo}, each[strings.ToLower(repo)]
+		a := sumStats(one, days, now, kept, statsFacts{CheckOff: !s.checksOn() || s.checkOff(repo)})
 		out[i] = a
 		if !stats.EnoughData(a.EndedPulls) {
 			continue
@@ -398,7 +406,8 @@ func (s *Server) readSeeableStatsEach(ctx context.Context, repos []string, days 
 		slots <- struct{}{}
 		safe.Go("stats facts", func() { // a panic keeps the summary without its facts
 			defer func() { <-slots; wg.Done() }()
-			out[i] = sumStats(one, days, now, r, s.statsFacts(ctx, one))
+			facts, _ := s.reportFactsFor(r, repo)
+			out[i] = sumStats(one, days, now, kept, s.statsFactsOf(ctx, one, facts))
 		})
 	}
 	wg.Wait()
