@@ -17,6 +17,8 @@ const (
 	MaxKinds     = 8    // most kinds for one repository
 	MaxTextLen   = 1500 // most characters in what a kind looks for
 	MaxNameLen   = 60
+	MaxConnLen   = 100 // most characters in a connection's name
+	MaxForTask   = 3   // most kinds given with one task
 	SizeStandard = "standard"
 	SizeStrong   = "strong"
 )
@@ -30,10 +32,17 @@ type Kind struct {
 	Text   string   `json:"text"`             // what it looks for
 	Size   string   `json:"size"`             // SizeStandard or SizeStrong
 	Advice bool     `json:"advice,omitempty"` // advice only; false means needed
+	// NoReview leaves the reviewer half off: the kind says something to
+	// builders only (Bug fix, Clean-up). Then Text and Size may stay empty.
+	NoReview bool `json:"no_review,omitempty"`
+	// Builders is what builders are told. nil reads as reviewers only, so a
+	// record saved before this half existed keeps working.
+	Builders *Builders `json:"builders,omitempty"`
 }
 
-// Needed reports whether the kind's approval is needed (the default).
-func (k Kind) Needed() bool { return !k.Advice }
+// Needed reports whether the kind's approval is needed (the default). A kind
+// that doesn't review is never needed.
+func (k Kind) Needed() bool { return !k.Advice && !k.NoReview }
 
 // Validate says what is wrong with k, in plain words, or returns nil.
 func (k Kind) Validate() error {
@@ -43,11 +52,13 @@ func (k Kind) Validate() error {
 		return fmt.Errorf("A kind needs a name. Give it one.")
 	case utf8.RuneCountInString(name) > MaxNameLen:
 		return fmt.Errorf("The name %q is longer than %d characters. Shorten it.", name, MaxNameLen)
-	case strings.TrimSpace(k.Text) == "":
+	case k.NoReview && (k.Builders == nil || !k.Builders.On):
+		return fmt.Errorf("%s says nothing to reviewers, so it must tell builders something. Turn that on or remove the kind.", name)
+	case !k.NoReview && strings.TrimSpace(k.Text) == "":
 		return fmt.Errorf("%s needs a text saying what it looks for. Write one.", name)
 	case utf8.RuneCountInString(k.Text) > MaxTextLen:
 		return fmt.Errorf("The text of %s is longer than %d characters. Shorten it.", name, MaxTextLen)
-	case k.Size != SizeStandard && k.Size != SizeStrong:
+	case !k.NoReview && k.Size != SizeStandard && k.Size != SizeStrong:
 		return fmt.Errorf("%s needs a size, standard or strong. Pick one.", name)
 	case len(k.Files) == 0 && len(k.Labels) == 0:
 		return fmt.Errorf("%s needs files or labels that call it, or it never reads anything. Add some.", name)
@@ -62,7 +73,7 @@ func (k Kind) Validate() error {
 			return fmt.Errorf("%s has an empty label. Remove it.", name)
 		}
 	}
-	return nil
+	return k.Builders.validate(name)
 }
 
 // ValidateList checks every kind and the list: at most MaxKinds, no name twice.
@@ -101,6 +112,9 @@ type Changes struct {
 func Called(ks []Kind, c Changes) []Kind {
 	var out []Kind
 	for _, k := range ks {
+		if k.NoReview {
+			continue
+		}
 		if (!c.Whole && k.Needed()) || k.calledBy(c) {
 			out = append(out, k)
 		}
