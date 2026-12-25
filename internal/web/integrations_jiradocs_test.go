@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -50,7 +51,8 @@ func TestWorkspaceIntegrationsAPIJiraDocs(t *testing.T) {
 	if code, out := call("PUT", "/"+jira.Name, `{"options":{"url":"`+f.URL+`","email":"bot@example.com"},"scope":{"projects":"MOB"},"may_serve":["acme/site"]}`); code != http.StatusUnprocessableEntity || !strings.Contains(str(out["error"]), "is public") {
 		t.Errorf("a public repository: %d %v", code, out)
 	}
-	if code, out := call("PUT", "/"+jira.Name+"/secret", `{"secrets":{"token":"`+f.Secret+`"}}`); code != http.StatusOK {
+	body, _ := json.Marshal(map[string]any{"secrets": map[string]string{"token": f.Secret}})
+	if code, out := call("PUT", "/"+jira.Name+"/secret", string(body)); code != http.StatusOK {
 		t.Fatalf("token: %d %v", code, out)
 	}
 	saved, _ = db.find("org", apiOrg.ID, jira.Name)
