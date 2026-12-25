@@ -142,7 +142,7 @@ func TestRepoMarker(t *testing.T) {
 func TestControlLink(t *testing.T) {
 	t.Parallel()
 	for _, set := range rulesSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/rules") || set != levels.Merge && !strings.Contains(l, "#") {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/rules") || !strings.Contains(l, "#") {
 			t.Errorf("%s: %q", set, l)
 		}
 	}
@@ -150,6 +150,9 @@ func TestControlLink(t *testing.T) {
 		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/team") || !strings.Contains(l, "#") {
 			t.Errorf("%s: %q", set, l)
 		}
+	}
+	if l := controlLink("acme/app", levels.Merge); l != "/r/acme/app/rules?open=answers#answers" {
+		t.Error(l)
 	}
 	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/team?limit=review_rounds#more-limits" {
 		t.Error(l)

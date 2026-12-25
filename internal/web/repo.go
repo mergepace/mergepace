@@ -867,6 +867,11 @@ type liveData struct {
 	// (needsperson_skills.go, #179): Keep or Remove. Only for its admins;
 	// never saved: liveForViewer adds them.
 	Skills []skillNeed
+	// Refused are the workspace's document connections whose source
+	// refuses Mergepace's sign-in (needsperson_refused.go, #1260): one each,
+	// for a viewer who may change the repository's rules; never saved:
+	// liveForViewer adds them.
+	Refused []refusedNeed
 	// Proposals are the improvement proposals waiting for an admin
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
@@ -1391,6 +1396,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := s.skillNeedsFor(ctx, r, d.Repo); len(n) > 0 {
 		d.Skills = n
+		d.Waiting += len(n)
+	}
+	if n := refusedNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
+		d.Refused = n
 		d.Waiting += len(n)
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {

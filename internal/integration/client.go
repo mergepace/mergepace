@@ -197,6 +197,24 @@ func (e *Error) LimitText(now time.Time) string {
 // Unwrap returns the cause: a *safehttp.Error, a context error or nil.
 func (e *Error) Unwrap() error { return e.err }
 
+// SignInRefused reports whether the service refused the sign-in itself
+// (SignInRefusedStatus): not a call that failed, timed out or was limited.
+func (e *Error) SignInRefused() bool { return !e.RateLimited && SignInRefusedStatus(e.Status) }
+
+// SignInRefusedStatus reports whether an answer's HTTP status says the
+// service refused the sign-in (the token or key ran out, or was revoked
+// there): a 401. A 403 is not one: it is a refusal of one page or call
+// (no access to it, or a rate limit), and a service that is down or slow
+// answers 5xx or nothing.
+func SignInRefusedStatus(status int) bool { return status == http.StatusUnauthorized }
+
+// IsSignInRefused reports whether err is, or wraps, an *Error whose
+// service refused the sign-in.
+func IsSignInRefused(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.SignInRefused()
+}
+
 func (c *Client) now() time.Time {
 	if c.Now != nil {
 		return c.Now()

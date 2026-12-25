@@ -268,7 +268,10 @@ func TestReceive(t *testing.T) {
 			c.change(s)
 		}
 		var told []string
-		s.Arrived = func(repo string, about codehost.Event) { told = append(told, repo+" "+about.SHA) }
+		s.Arrived = func(_ context.Context, repo string, about codehost.Event) error {
+			told = append(told, repo+" "+about.SHA)
+			return nil
+		}
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST "+ReceivePath, s.Receive)
 		r := httptest.NewRequest("POST", "/webhooks/host/"+c.host, strings.NewReader(c.repo))
@@ -287,6 +290,22 @@ func TestReceive(t *testing.T) {
 		} else if !slices.Equal(told, map[bool][]string{true: {"forge.example:acme/apps:70 70"}}[woke]) {
 			t.Errorf("%s: told of %q", name, told)
 		}
+	}
+}
+
+// An event that couldn't be acted on is asked for again.
+func TestAnEventIsAskedForAgain(t *testing.T) {
+	t.Parallel()
+	s := newSite()
+	s.Arrived = func(context.Context, string, codehost.Event) error { return errors.New("the tasks can't be read") }
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+ReceivePath, s.Receive)
+	r := httptest.NewRequest("POST", "/webhooks/host/forge.example", strings.NewReader("70"))
+	r.Header.Set("Secret", string(hostconnect.HookSecret("key", "70")))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, r)
+	if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "tasks") || len(s.failed) != 0 {
+		t.Errorf("%d %q, counted %q; want 503, no reason and nothing counted", w.Code, w.Body, s.failed)
 	}
 }
 

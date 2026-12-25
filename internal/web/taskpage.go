@@ -32,6 +32,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -696,6 +697,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	}
 	v.TaskHref = whyTaskPath(repo, task)
 	v.Errors = taskErrorsFor(ctx, s.TaskHooks, s.Log, s.ownList(), repo, task, s.Now())
+	v.StartNow = startNowFor(s, ctx, r, repo, task, v.Errors)
 	return v
 }
 
@@ -801,3 +803,92 @@ func validTaskID(id string) bool {
 // historyReading is what a page says while the repository's creation time
 // isn't kept yet (#346).
 const historyReading = "Mergepace is still reading when this repository was created, so it shows no history yet. This page checks again in a few seconds."
+
+// errorStarter is what Start now needs of the task webhook's store: whether
+// an error task waits for another one's fix now (from the saved waits), and
+// ending that wait (apperrors.Maker, wired in cmd/mergepace/wire.go).
+type errorStarter interface {
+	Waiting(ctx context.Context, repo, ref string) (bool, error)
+	StartNow(ctx context.Context, repo, ref string) (started bool, err error)
+}
+
+// whyStart is the task page's Start now: Button says whether to show it
+// (the task waits and the viewer may press it); Result and Error answer a
+// press.
+type whyStart struct {
+	Button bool
+	Result string
+	Error  string
+}
+
+// startNowFor is the Start now part of an error task's page, nil when
+// there is nothing to show. It reads saved data and the cached permission
+// only; the press asks the git host fresh.
+func startNowFor(s *Server, ctx context.Context, r *http.Request, repo, task string, e *stats.ErrorTask) *whyStart {
+	st, _ := s.TaskHooks.(errorStarter)
+	if st == nil || e == nil || s.Auth == nil || !strings.HasPrefix(task, apperrors.RefPrefix) {
+		return nil
+	}
+	waiting, err := st.Waiting(ctx, repo, task)
+	if err != nil {
+		s.Log.Warn("start now: reading whether a task waits", "repo", repo, "task", task, "err", err)
+		return nil
+	}
+	if !waiting {
+		e.Waits = "" // the line outlives the wait in the task's text
+		return nil
+	}
+	if may, _, _ := s.pageAccess(ctx, r, repo, false); !may {
+		return nil
+	}
+	return &whyStart{Button: true}
+}
+
+// taskStartNow answers POST /r/{owner}/{name}/task/{id} with start=1: Start
+// now. Only a person on the pages, signed in, with write access asked
+// fresh; a second press finds no wait and changes nothing. false when the
+// form isn't a Start now (Accept's).
+func taskStartNow(s *Server, w http.ResponseWriter, r *http.Request, repo, id string) bool {
+	if err := r.ParseForm(); err != nil || r.PostFormValue("start") == "" {
+		return false
+	}
+	ctx := r.Context()
+	answer := func(res, msg string, code int) {
+		v := s.taskPageFor(ctx, r, repo, id, 0)
+		v.StartNow = &whyStart{Result: res, Error: msg}
+		s.renderWhyCode(w, r, repo, v, code)
+	}
+	st, _ := s.TaskHooks.(errorStarter)
+	switch {
+	case st == nil || !strings.HasPrefix(id, apperrors.RefPrefix):
+		answer("", id+" doesn't wait for another task, so there is nothing to start.", http.StatusBadRequest)
+		return true
+	case s.Auth == nil:
+		answer("", "Start now needs sign-in with GitHub, which this server doesn't use. Ask for the error to be seen again, or wait 7 days.", http.StatusForbidden)
+		return true
+	}
+	may, who, problem := s.pageAccess(ctx, r, repo, true)
+	switch {
+	case problem != "":
+		answer("", problem, http.StatusServiceUnavailable)
+		return true
+	case !may || who == "":
+		answer("", "Only people with write access to "+repo+" can start it. Ask someone who has it.", http.StatusForbidden)
+		return true
+	}
+	started, err := st.StartNow(ctx, repo, id)
+	switch {
+	case err != nil:
+		s.Log.Warn("start now: ending a task's wait", "repo", repo, "task", id, "err", err)
+		answer("", "Mergepace couldn't start "+id+" just now, so nothing changed. Try again in a minute.", http.StatusServiceUnavailable)
+	case !started:
+		answer("It isn't waiting any more, so nothing changed.", "", http.StatusOK)
+	default:
+		s.Log.Info("start now: a task that waited for another's fix", "repo", repo, "task", id, "by", who)
+		if wait, follow := s.Router.Changed(repo, route.Change{Tasks: true, Follow: true}); follow {
+			s.kickAfter(ctx, repo, wait)
+		}
+		answer("Started: Mergepace hands "+id+" out now.", "", http.StatusOK)
+	}
+	return true
+}

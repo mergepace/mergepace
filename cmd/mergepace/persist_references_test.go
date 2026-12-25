@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,16 +19,25 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// A page listed on a workspace's Rules is read through the workspace's
-// saved Confluence connection, on a fake Confluence: its sealed token
-// opened for the read only, the call logged and the connection in use
-// from then on. Removing the connection stops the reference: nothing old
-// is served.
-func TestConfluencePageReadThroughSavedConnection(t *testing.T) {
-	t.Parallel()
-	f := integrationtest.Start(t, (&sources.Confluence{}).Spec())
+// confluenceRead is a workspace's Confluence connection on a fake
+// Confluence, with a page on the workspace's Rules and a reader for it:
+// while refuse is set the fake refuses every sign-in.
+type confluenceRead struct {
+	f      *integrationtest.Fake
+	db     *store.DB
+	rr     *referenceReader
+	now    time.Time
+	ws, at string
+	logs   *strings.Builder
+	refuse atomic.Bool
+}
+
+func newConfluenceRead(t *testing.T) *confluenceRead {
+	t.Helper()
+	cf := &confluenceRead{f: integrationtest.Start(t, (&sources.Confluence{}).Spec())}
+	f := cf.f
 	f.Serve(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+f.Secret || !strings.HasSuffix(r.URL.Path, "/rest/api/content/7") {
+		if cf.refuse.Load() || r.Header.Get("Authorization") != "Bearer "+f.Secret || !strings.HasSuffix(r.URL.Path, "/rest/api/content/7") {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
@@ -60,11 +70,23 @@ func TestConfluencePageReadThroughSavedConnection(t *testing.T) {
 	if _, err := db.SaveReferences(ctx, store.RefLevelOrganization, at, []agentrules.Reference{page}, now); err != nil {
 		t.Fatal(err)
 	}
-	var logs strings.Builder
-	rr := newReferenceReader(func() *store.DB { return db }, nil, slog.New(slog.NewTextHandler(&logs, nil)))
+	cf.logs = &strings.Builder{}
+	rr := newReferenceReader(func() *store.DB { return db }, nil, slog.New(slog.NewTextHandler(cf.logs, nil)))
 	rr.now = func() time.Time { return now }
 	rr.readDocsThrough(sealer, f.Client)
+	cf.db, cf.rr, cf.now, cf.ws, cf.at = db, rr, now, ws, at
+	return cf
+}
 
+// A page listed on a workspace's Rules is read through the workspace's
+// saved Confluence connection, on a fake Confluence: its sealed token
+// opened for the read only, the call logged and the connection in use
+// from then on. Removing the connection stops the reference: nothing old
+// is served.
+func TestConfluencePageReadThroughSavedConnection(t *testing.T) {
+	t.Parallel()
+	cf := newConfluenceRead(t)
+	db, rr, ctx, now, ws, at, f, logs := cf.db, cf.rr, context.Background(), cf.now, cf.ws, cf.at, cf.f, cf.logs
 	rr.look(ctx)
 	refs, err := db.References(ctx, store.RefLevelOrganization, at)
 	if err != nil || len(refs) != 1 || refs[0].Pin != "3" || refs[0].PinnedText != "Be kind." || refs[0].Problem != "" {
@@ -115,5 +137,54 @@ func TestConfluencePageStoppedWithoutWhatItNeeds(t *testing.T) {
 	}
 	if r, _ := rr.readReference(context.Background(), page); r.Err == nil || r.Stop {
 		t.Errorf("no database: %+v; want a failed read, tried again later", r)
+	}
+}
+
+// A source that refuses the sign-in (a token that ran out) is saved on the
+// connection with its time, and the page keeps its pin, still served; the
+// next read that works ends it.
+func TestConfluenceRefusedSignInKeepsTheText(t *testing.T) {
+	t.Parallel()
+	cf := newConfluenceRead(t)
+	ctx := context.Background()
+	cf.rr.look(ctx)
+	refs, err := cf.db.References(ctx, store.RefLevelOrganization, cf.at)
+	if err != nil || len(refs) != 1 || refs[0].Pin != "3" {
+		t.Fatalf("first read: %+v, %v", refs, err)
+	}
+	read := func(at time.Time) store.StoredReference {
+		t.Helper()
+		r, ok, err := cf.db.ReadReference(ctx, refs[0].ID, cf.rr.readReference, nil, referenceNext(at), at, true)
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return r
+	}
+	conn := func() store.Connection {
+		t.Helper()
+		c, _, err := cf.db.LevelConnection(ctx, docconnect.Level, cf.ws, "confluence")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	cf.refuse.Store(true)
+	refusedAt := cf.now.Add(time.Hour)
+	cf.rr.now = func() time.Time { return refusedAt }
+	r := read(refusedAt)
+	if r.Served() != "3" || r.PinnedText != "Be kind." || r.State != agentrules.StateUnreadable || !strings.Contains(r.Problem, "refused Mergepace's sign-in") {
+		t.Fatalf("refused: %+v", r.Pinned)
+	}
+	if c := conn(); !c.Refused() || !c.RefusedAt.Equal(refusedAt) {
+		t.Fatalf("the connection isn't refused since %v: %v", refusedAt, c.RefusedAt)
+	}
+	cf.refuse.Store(false)
+	works := refusedAt.Add(time.Hour)
+	cf.rr.now = func() time.Time { return works }
+	if r := read(works); r.Served() != "3" || r.Problem != "" {
+		t.Fatalf("works again: %+v", r.Pinned)
+	}
+	if c := conn(); c.Refused() {
+		t.Fatalf("still refused after a read that works: %v", c.RefusedAt)
 	}
 }

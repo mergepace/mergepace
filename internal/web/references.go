@@ -56,6 +56,10 @@ type referenceOut struct {
 	Ref   string          `json:"ref"`
 	Pin   string          `json:"pin"`
 	From  agentrules.From `json:"from"`
+	// ReadOn is the day ("2026-12-24") the text was read, set only while
+	// the source of a page read through a connection refuses its sign-in
+	// (docconnect.Gate.ReadOn): the text may be out of date.
+	ReadOn string `json:"read_on,omitempty"`
 }
 
 // referenceAnswer is get_reference's answer: the reference, the note and
@@ -93,6 +97,9 @@ type servedRef struct {
 	ref    agentrules.Reference
 	text   string
 	public bool
+	// stale says why the text may be old (docconnect.Stale's Note), ""
+	// when it isn't.
+	stale string
 }
 
 // Refusals of a reference read; each says what to do next.
@@ -494,8 +501,12 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			if !through.serves(ctx, l, r) {
 				continue
 			}
-			out = append(out, servedRef{out: referenceOut{ID: st.ID, Title: r.Title, Ref: r.Ref(), Pin: st.Pin, From: from},
-				ref: r, text: st.PinnedText, public: public})
+			sr := servedRef{out: referenceOut{ID: st.ID, Title: r.Title, Ref: r.Ref(), Pin: st.Pin, From: from},
+				ref: r, text: st.PinnedText, public: public}
+			if stale, ok := through.readOn(ctx, l, r); ok {
+				sr.out.ReadOn, sr.stale = stale.ReadOn, stale.Note
+			}
+			out = append(out, sr)
 		}
 	}
 	private := false
@@ -551,14 +562,34 @@ func (t *throughServes) serves(ctx context.Context, l refLevel, r agentrules.Ref
 	if !ok {
 		return true
 	}
-	var ws string
+	return t.gate.Serves(ctx, th, t.workspaceOf(ctx, l), t.repo, r.Address)
+}
+
+// readOn is what an agent is told of r, listed at l and allowed by
+// serves, while its source refuses the connection's sign-in: ok is false
+// for a source that reads with no connection, and while it doesn't refuse.
+func (t *throughServes) readOn(ctx context.Context, l refLevel, r agentrules.Reference) (docconnect.Stale, bool) {
+	src, ok := sources.Default.Lookup(r.Source)
+	if !ok {
+		return docconnect.Stale{}, false
+	}
+	th, ok := sources.ThroughOf(src)
+	if !ok {
+		return docconnect.Stale{}, false
+	}
+	return t.gate.ReadOn(ctx, th, t.workspaceOf(ctx, l))
+}
+
+// workspaceOf is the workspace level ID whose connection reads a page
+// listed at l: the workspace's own, or t.repo's ("" when it isn't known).
+func (t *throughServes) workspaceOf(ctx context.Context, l refLevel) string {
 	switch l.level {
 	case store.RefLevelOrganization:
-		ws = l.from.ID
+		return l.from.ID
 	case store.RefLevelRepository:
-		ws = t.repoWorkspace(ctx)
+		return t.repoWorkspace(ctx)
 	}
-	return t.gate.Serves(ctx, th, ws, t.repo, r.Address)
+	return ""
 }
 
 // repoWorkspace is t.repo's workspace level ID, when its saved owner is
@@ -722,6 +753,9 @@ func (s *Server) serveReference(ctx context.Context, repo string, id int64, doc,
 		return referenceAnswer{}, &refError{http.StatusNotFound, errRefMissing(repo, id)}
 	}
 	out := referenceAnswer{referenceOut: ref.out, Note: referenceNote}
+	if ref.stale != "" {
+		out.Note += " " + ref.stale
+	}
 	doc = strings.TrimSpace(doc)
 	if ref.ref.IsSkill() {
 		if err := serveSkill(&out, ref.text, doc); err != nil {

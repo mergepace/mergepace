@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -683,6 +685,9 @@ func (d liveData) NeedRows() []uiRow {
 	for _, rv := range d.Skills {
 		add(d.skillNeedRow(rv))
 	}
+	for _, n := range d.Refused {
+		add(n.row())
+	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
 		use := d.needPost("Let it merge", "/principles/let-merge", "pr", strconv.Itoa(w.PR), "head", w.Head, "principle", w.Principle, "looser", "yes")
@@ -828,4 +833,53 @@ func checklistNeedLines(p overviewPull) []string {
 		return nil
 	}
 	return append([]string{"The pull request checklist (a reminder for the agent that opened it; it doesn't hold the merge):"}, p.Checklist...)
+}
+
+// refusedNeed is the Needs you item of one workspace document connection
+// whose source refuses Mergepace's sign-in (#1260; docs/design/docsources,
+// "When a source says no"): one for the connection, never one for each
+// document. Link opens the connection's form on Settings › Workspace ›
+// Documents.
+type refusedNeed struct {
+	docconnect.Refused
+	Link string
+}
+
+// row is the item as a Needs you row.
+func (n refusedNeed) row() uiRow {
+	return uiRow{Title: n.Text(), Line: n.Line(), Pill: &uiPill{Text: "Sign-in", Tone: toneWarn},
+		Details: []string{docconnect.RefusedLine(whenText(n.Since))},
+		Action:  needLink("Sign in again", n.Link)}
+}
+
+// refusedNeedsFor are repo's workspace's refused document connections, for
+// a viewer who may change repo's rules (as Rules links them to the
+// workspace's Documents, which says whether they may change it there);
+// none for anyone else, or when the repository's owner isn't known. Read from what
+// is kept: the page never waits on another service.
+func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo string) []refusedNeed {
+	st := s.connectionStore()
+	if st == nil || !s.levelsOn(ctx) {
+		return nil
+	}
+	ctx = keptIDsOnly(ctx)
+	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil || sr.Host == "" || sr.OwnerID == "" {
+		return nil
+	}
+	refused := docconnect.RefusedFor(ctx, st, store.OrgKey(sr.Host, sr.OwnerID))
+	if len(refused) == 0 {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	// The page of the code account the connection was made at, whether or
+	// not it is linked to a workspace yet.
+	ws, _ := workspaceKeptIn(ctx, s, repo)
+	out := make([]refusedNeed, 0, len(refused))
+	for _, f := range refused {
+		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
+	}
+	return out
 }

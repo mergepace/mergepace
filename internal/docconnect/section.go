@@ -52,8 +52,11 @@ func State(spec integration.Spec, c *store.Connection, when func(time.Time) stri
 		parts = append(parts, "not used yet")
 	}
 	line := "Connected. " + strings.Join(parts, " · ") + "."
-	if c.SealedSecret == nil {
+	switch {
+	case c.SealedSecret == nil:
 		line += " Nothing is read until its secret is saved."
+	case c.Refused():
+		line += " " + RefusedLine(when(*c.RefusedAt)) + " Change it to sign in again."
 	}
 	return line
 }
