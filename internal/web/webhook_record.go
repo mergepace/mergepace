@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostevents"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
@@ -30,11 +31,19 @@ func (s *Server) recordEvents(event, action, repo, defaultBranch string, pr *web
 	s.recordEventsIn(context.Background(), event, action, repo, defaultBranch, pr, run, review)
 }
 
-// RecordHostStep records what happened to change number of a repository on
+// HostSteps acts on what happens to the changes of repositories on other hosts.
+func HostSteps(s *Server) hostevents.Handler {
+	return hostevents.Handler{Claims: s.Router.Leases, Tasks: endsTasks(s), Closed: s.repoFilesClosed, Now: s.Now, Log: s.Log,
+		Record: func(ctx context.Context, repo string, number int, step codehost.Step) {
+			recordHostStep(ctx, s, repo, number, step)
+		}}
+}
+
+// recordHostStep records what happened to change number of a repository on
 // another host, as recordEvents does for the main one, once whichever server
 // copies hear of it and however often. Who opened or merged it isn't: a login
 // there says nothing of the main host's.
-func RecordHostStep(ctx context.Context, s *Server, repo string, number int, step codehost.Step) {
+func recordHostStep(ctx context.Context, s *Server, repo string, number int, step codehost.Step) {
 	key, action := fmt.Sprintf("host_step:%d:%s", number, step.What), string(step.What)
 	switch step.What {
 	case codehost.StepMerged:
@@ -42,7 +51,7 @@ func RecordHostStep(ctx context.Context, s *Server, repo string, number int, ste
 	case codehost.StepPushed:
 		key, action = key+":"+step.HeadSHA, "synchronize"
 	case codehost.StepReopened, codehost.StepClosed: // can happen again
-		key += ":" + step.At.Format(time.RFC3339)
+		key += ":" + step.HeadSHA + ":" + step.At.Format(time.RFC3339)
 	}
 	if !s.firstEventOnce(repo, key) {
 		return

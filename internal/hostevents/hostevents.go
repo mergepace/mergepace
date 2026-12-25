@@ -1,12 +1,14 @@
 // Package hostevents acts on what happens to a change of a connected
 // repository (docs/design/hosts): it is recorded, a merge ends the tasks it
 // finishes, and one closed without merging stops its agents. The events come
-// from the hosts' webhooks (internal/hosthooks).
+// from the hosts' webhooks (internal/hosthooks). Tasks is also how a merge on
+// the main host ends its tasks.
 package hostevents
 
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -38,94 +40,115 @@ type Fixes interface {
 	ErrorFixMerged(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
 }
 
-// Handler acts on the steps of changes.
-type Handler struct {
-	Claims Claims
+// Tasks ends the tasks that merged changes finish, on any host.
+type Tasks struct {
 	// EndMerged ends the tasks with these refs, those that exist
 	// (route.Router.EndMerged): safe to repeat.
 	EndMerged func(ctx context.Context, repo string, refs []string) ([]string, error)
-	// Fixed is Fixes, asked before the tasks end.
-	Fixed func(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
+	Fixes     Fixes // nil: nobody is told
+	Log       *slog.Logger
+}
+
+// Merge is a merged change, as far as its tasks need it. The caller has checked
+// it isn't from a fork: anyone can open one and name a task in it.
+type Merge struct {
+	Number              int
+	Base, DefaultBranch string // DefaultBranch "" (not known) ends nothing
+	Body, Commit        string
+	At                  time.Time
+}
+
+// End ends the tasks m's text says it finishes ("Done LIN-482":
+// route.ClosingRefs), when it merged into the default branch: their claims are
+// released and the source that owns each is told it is done. Only refs of tasks
+// or claims that exist count. An error means it couldn't be told (the settings
+// or a task source couldn't be read), and the event should come again.
+func (t Tasks) End(ctx context.Context, repo string, m Merge) error {
+	if m.DefaultBranch == "" || m.Base != m.DefaultBranch {
+		return nil
+	}
+	refs := route.ClosingRefs(m.Body)
+	if len(refs) == 0 {
+		return nil
+	}
+	// Before its task is done: how it was made is still on it.
+	if t.Fixes != nil {
+		if err := t.Fixes.ErrorFixMerged(ctx, repo, refs, m.Commit, m.At); err != nil {
+			return fmt.Errorf("couldn't watch a merged fix of an app error: %w", err)
+		}
+	}
+	released, err := t.EndMerged(ctx, repo, refs)
+	for _, ref := range released {
+		t.Log.Info("claim released", "repo", repo, "task", ref, "pr", m.Number, "event", "merged")
+	}
+	return err
+}
+
+// Handler acts on the steps of changes.
+type Handler struct {
+	Claims Claims
+	Tasks  Tasks
 	// Record keeps the step for the pages, the stats and the merge brake.
 	Record func(ctx context.Context, repo string, number int, step codehost.Step)
-	Now    func() time.Time // nil: time.Now
+	// Closed is told the text of a change closed without merging.
+	Closed func(ctx context.Context, repo, body string)
+	Now    func() time.Time
 	Log    *slog.Logger
 }
 
 // Arrived acts on what happened to change number of repo. An error means the
-// tasks or claims couldn't be ended, and the event should come again: nothing
-// is done twice then.
+// tasks or claims of a merge couldn't be ended, and the event should come
+// again: nothing is done twice then.
 func (h Handler) Arrived(ctx context.Context, repo string, number int, step codehost.Step) error {
 	h.Record(ctx, repo, number, step)
-	// Anyone can open a change from a fork and name a task in it.
 	if step.FromFork || !h.recent(step.At) {
 		return nil
 	}
 	switch step.What {
 	case codehost.StepMerged:
-		return h.merged(ctx, repo, step)
+		return h.merged(ctx, repo, number, step)
 	case codehost.StepClosed:
-		return h.branch(repo, step.Head, func() (int, error) {
-			return h.Claims.MarkEnded(repo, step.Head, lease.EndPRClosed)
-		})
+		h.Closed(ctx, repo, step.Body)
+		h.mark(repo, step.Head, h.Claims.MarkEnded)
 	case codehost.StepReopened:
-		return h.branch(repo, step.Head, func() (int, error) {
-			return h.Claims.DropEnded(repo, step.Head, lease.EndPRClosed)
-		})
+		h.mark(repo, step.Head, h.Claims.DropEnded)
 	}
 	return nil
 }
 
 // recent says whether a step at at may still end something.
 func (h Handler) recent(at time.Time) bool {
-	now := time.Now
-	if h.Now != nil {
-		now = h.Now
-	}
-	return !at.IsZero() && at.After(now().Add(-recentFor)) && at.Before(now().Add(aheadMax))
+	now := h.Now()
+	return at.After(now.Add(-recentFor)) && at.Before(now.Add(aheadMax))
 }
 
-// branch changes the claims held under the change's own branch.
-func (h Handler) branch(repo, branch string, change func() (int, error)) error {
+// mark has set say, or take back, that the change of branch closed. A failure is
+// only logged: its agent then works on, or is still told to stop, as before.
+func (h Handler) mark(repo, branch string, set func(repo, task, reason string) (int, error)) {
 	if branch == "" {
-		return nil
+		return
 	}
-	n, err := change()
-	if err == nil && n > 0 {
+	if n, err := set(repo, branch, lease.EndPRClosed); err != nil {
+		h.Log.Warn("host events: couldn't change a change's claims", "repo", repo, "task", branch, "err", err)
+	} else if n > 0 {
 		h.Log.Info("host events: a change's claims changed", "repo", repo, "task", branch)
 	}
-	return err
 }
 
-// merged ends the claims under the change's branch and, for a merge into the
-// default branch, the tasks its text says it finishes.
-func (h Handler) merged(ctx context.Context, repo string, step codehost.Step) error {
-	err := h.branch(repo, step.Head, func() (int, error) {
-		return h.Claims.ReleaseTaskEnded(repo, step.Head, "done", lease.EndPRMerged)
-	})
-	refs := route.ClosingRefs(step.Body)
-	if step.DefaultBranch == "" || step.Base != step.DefaultBranch || len(refs) == 0 {
-		return err
+// merged ends the claims under the change's branch, and its tasks.
+func (h Handler) merged(ctx context.Context, repo string, number int, step codehost.Step) error {
+	var claims error
+	if step.Head != "" {
+		_, claims = h.Claims.ReleaseTaskEnded(repo, step.Head, "done", lease.EndPRMerged)
 	}
 	ctx, cancel := context.WithTimeout(ctx, endFor)
 	defer cancel()
+	m := Merge{Number: number, Base: step.Base, DefaultBranch: step.DefaultBranch, Body: step.Body, Commit: step.MergeCommit, At: step.At}
 	// A host may not send an event again by itself, so a failure is tried once
 	// more here.
-	end := h.end(ctx, repo, refs, step)
-	if end != nil && ctx.Err() == nil {
-		end = h.end(ctx, repo, refs, step)
+	err := h.Tasks.End(ctx, repo, m)
+	if err != nil && ctx.Err() == nil {
+		err = h.Tasks.End(ctx, repo, m)
 	}
-	return errors.Join(err, end)
-}
-
-func (h Handler) end(ctx context.Context, repo string, refs []string, step codehost.Step) error {
-	// Before its task is done: how it was made is still on it.
-	if err := h.Fixed(ctx, repo, refs, step.MergeCommit, step.At); err != nil {
-		return err
-	}
-	released, err := h.EndMerged(ctx, repo, refs)
-	for _, ref := range released {
-		h.Log.Info("host events: claim released", "repo", repo, "task", ref)
-	}
-	return err
+	return errors.Join(claims, err)
 }

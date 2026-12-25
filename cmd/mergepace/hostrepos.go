@@ -3,11 +3,9 @@ package main
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/gitlab"
-	"github.com/mergepace/mergepace/internal/hostevents"
 	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -47,16 +45,6 @@ func readHostRepos(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 	if main, ok := app.RepoFiles.(hostsource.MainFiles); ok {
 		app.RepoFiles = hostsource.Files{Main: main, Sources: m.Repos}
 	}
-	steps := hostevents.Handler{Claims: app.Router.Leases, EndMerged: app.Router.EndMerged, Now: app.Now, Log: log,
-		Fixed: func(ctx context.Context, repo string, refs []string, commit string, at time.Time) error {
-			if h, ok := app.TaskHooks.(hostevents.Fixes); ok { // set after this
-				return h.ErrorFixMerged(ctx, repo, refs, commit, at)
-			}
-			return nil
-		},
-		Record: func(ctx context.Context, repo string, number int, step codehost.Step) {
-			web.RecordHostStep(ctx, app, repo, number, step)
-		}}
 	m.Hooks.Arrived = func(ctx context.Context, repo string, about codehost.Event) error {
 		// Which event it was isn't read yet, so everything is read again, once
 		// a burst of them settles.
@@ -65,6 +53,6 @@ func readHostRepos(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 		if about.Step == nil {
 			return nil
 		}
-		return steps.Arrived(ctx, repo, about.Change, *about.Step)
+		return web.HostSteps(app).Arrived(ctx, repo, about.Change, *about.Step)
 	}
 }
