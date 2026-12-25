@@ -12,7 +12,8 @@ lines are changed) and **Try it** (check one pull request); your open pull
 requests; **What Mergepace does** (**Agents take tasks and merge**,
 **Agents take tasks, people merge** or **Watch only**; a choice that does
 more asks first, with "Looser:"); **Merge safety** (one row for each setting, with its value and **Set here** when this repository has its own, or **From server**; trusted reviewer accounts and "Slow merging down" open under **Change**); **Recent changes**; and
-**More**.
+**More**. Each is a fold that says what it is set to while it is closed. A link
+to a part opens the fold it is in; a save without script opens them all.
 
 The page has one **Save** and one **Discard**, at the bottom, under **More**.
 **Save** saves the settings under **Merge safety** (trusted reviewer accounts, "Only another person's
@@ -49,7 +50,8 @@ anything does, and waits for **Use it**. A pick there keeps who reads risky
 files; when only you can approve pull requests here it gives them to a reviewer
 agent, says so, and lists that as looser too.
 
-**Change who may merge** (**Customize › Who may merge**) is a page of its own
+**Change who may merge** (under **Customize › When agents' pull requests can
+merge**) is a page of its own
 with one question, **Who may merge agents' pull requests?**, and four choices:
 those three and **Only people approve**; the one
 in force is picked. The choice marked **Recommended** is the default. Picking

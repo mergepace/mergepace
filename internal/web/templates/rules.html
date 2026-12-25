@@ -58,8 +58,8 @@
 {{template "rules-top" .}}
 <details class="ui-fold rules-customize" id="customize-fold"{{if .Merge.CustomizeOpen}} open{{end}}>
 <summary>Customize: per-folder rules, required checks, security, loaded rules</summary>
-{{template "rules-customize-links" .}}
 {{template "merge-form" .}}
+{{template "rules-customize-links" .}}
 </details>
 </div>{{end}}
 
@@ -742,11 +742,10 @@
 
 {{/* rules-customize-links: the way into each part of Customize, and the pages Rules leads to. */}}
 {{define "rules-customize-links"}}{{with .Merge}}{{with .Top}}
-<p class="hint">For teams that want different rules for some folders, such as billing or legal. Your choices are saved as this repository's rules.</p>
+<h3>On their own pages</h3>
 <ul class="ui-rows" id="customize-links">
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">Each rule line, for the whole repository or some folders.</span></div></li>
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/merge">Who may merge</a></span><span class="ui-row-line">Every choice, with what it means for your open pull requests.</span></div></li>
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="#enforce">Required checks</a></span><span class="ui-row-line">Make the code host refuse merges these rules don't allow.</span></div></li>
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">For teams that want different rules for some folders, such as billing or legal. Each rule line, for the whole repository or some folders.</span></div></li>
+{{with $.Merge.Set.Limits}}<li class="ui-row" id="pace"><div class="ui-row-main"><span class="ui-row-title"><a href="{{.Href}}">How much agents may do</a></span><span class="ui-row-line">{{.Text}}. Set in one place, on Team.</span></div></li>{{end}}
 {{if .CanSeeSecurity}}<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/security">Security findings</a></span><span class="ui-row-line">What security reviewers found. Only admins see it.</span></div></li>{{end}}
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/loaded">The rules file Mergepace loaded</a></span><span class="ui-row-line">Which settings file is in force, and what it says.</span></div></li>
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/decisions">All decisions</a></span><span class="ui-row-line">Every decision, and Strike for one that no longer holds.</span></div></li>

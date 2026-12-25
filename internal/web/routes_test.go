@@ -126,7 +126,7 @@ func TestRepositoryTabs(t *testing.T) {
 	// The Rules page has one Save/Discard bar for both parts: the hand-out
 	// fields belong to the rule lines' form, and the one Save posts both.
 	_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	for _, want := range []string{`<h2>Merge rules</h2>`, `<h2 id="handout-title">How work is handed out</h2>`,
+	for _, want := range []string{`<h2 class="sr-only">Merge rules</h2>`, `<h2 id="handout-title">How work is handed out</h2>`,
 		`<form class="card rules" method="post" action="/r/acme/app/settings/merge"`, `<input type="hidden" form="rules-form" name="handout" value="1">`,
 		`value="save_all" class="secondary">Save</button>`, `<a class="button secondary" href="/r/acme/app/rules">Discard</a>`, `<form class="try" method="get" action="/r/acme/app/rules">`} {
 		if !strings.Contains(body, want) {

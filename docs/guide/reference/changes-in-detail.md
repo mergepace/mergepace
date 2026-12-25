@@ -5,7 +5,7 @@ Every detail. For the short version, read [How to see and undo a change](../how-
 **Recent changes** on Rules lists the last 5 changes saved at your repository: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Restore** puts the earlier value back. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
 
 1. On the repository, open **Rules**.
-2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and scroll to **Recent changes**, just above **More**.
+2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and then **Recent changes**, just above **More**.
 
 Each line reads "who · what: before → after · when". For example: `alice · Agents at the same time: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone). When the two ends are the same, it is one number: `3 → 3 to 6`.
 

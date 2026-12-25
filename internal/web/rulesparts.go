@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
+	"github.com/mergepace/mergepace/internal/rulefolds"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -253,12 +255,16 @@ func rulesGates(p mergerule.Policy, on string, riskyReviewer bool) ui.Gates {
 	if riskyReviewer {
 		risky = "they get a reviewer agent."
 	}
+	careful := "Risky files: " + risky
+	if riskyReviewer {
+		careful = "Risky files always get one."
+	}
 	review := ui.Gate{Title: "Reviewer reads it"}
 	switch on {
 	case "people_approve":
 		review.Line = "A person approves every change."
 	case "only_docs":
-		review.Line = "A reviewer agent reads every change. Docs merge on their own. Risky files: " + risky
+		review.Line = "A reviewer agent reads every change. Docs merge on their own. " + careful
 	case "small_changes":
 		review.Line = "Only big or risky changes. Risky files: " + risky
 	case "tests_pass":
@@ -310,3 +316,28 @@ func (s *Server) addRulesKnow(ctx context.Context, repo string, t *rulesTop, can
 // plain load (a save, a saved line, a link that names a part), so what a
 // save says is in sight.
 func (f *mergeForm) CustomizeOpen() bool { return f.Jump != "" }
+
+// FoldOpen says a fold inside Customize starts open (rulefolds.Open).
+func (f *mergeForm) FoldOpen(id string) bool { return rulefolds.Open(f.Jump, id, f.Swapped) }
+
+// AnswersNow is what the fold about when agents' pull requests merge says
+// while closed: the choice at the top of the page.
+func (f *mergeForm) AnswersNow() string {
+	if f.Top == nil {
+		return ""
+	}
+	return cmp.Or(f.Top.Chosen, f.Top.Now)
+}
+
+// SafetyNow is Merge safety in a line: the pace and each row that is on.
+func (f *mergeForm) SafetyNow() string {
+	var on []string
+	for _, id := range []string{"other-person", "approvers", "carry", "agent-checks"} {
+		if row := f.Safety[id]; row.Value == "On" {
+			on = append(on, row.Title)
+		} else if id == "approvers" && row.Value != "None" {
+			on = append(on, row.Title+": "+row.Value)
+		}
+	}
+	return rulefolds.Safety(f.Policy.MergesPerHour(), on)
+}

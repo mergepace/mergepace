@@ -428,7 +428,7 @@ document.addEventListener("htmx:configRequest", function (e) {
 // An answer to their own press keeps the other folds too, but may close or
 // open the one the press came from (a form that saved).
 (function () {
-  var folds = ".ui-fold, .more-item, .card, .fold";
+  var folds = ".ui-fold, .more-item, .card, .fold, .limit-group";
   var before = null, down = 0, up = 0, presses = 0, waiting = 0;
   function press(d) { return !!d.requestConfig && String(d.requestConfig.verb).toLowerCase() !== "get"; }
   // byItself: a refresh nobody pressed for (a timer, an event, a load).
