@@ -32,12 +32,22 @@ func (e *undecidedError) Error() string { return e.err.Error() }
 
 func (e *undecidedError) Unwrap() error { return e.err }
 
+// elsewhereWords says for a repository on another host what is said of the main
+// one.
+var elsewhereWords = strings.NewReplacer(
+	"from GitHub", "from its code host",
+	"reach GitHub", "reach its code host",
+	"give the app Contents and Pull requests: Read and write", "connect its group again, as someone who may merge there",
+	"GitHub refused", "Its code host refused",
+	"GitHub didn't merge", "Its code host didn't merge",
+)
+
 // hostWords is msg, which may name the main host, for repo.
 func hostWords(repo, msg string) string {
 	if !strings.Contains(repo, ":") { // hostconnect.RepoName: one on another host has its name in front
 		return msg
 	}
-	return strings.Replace(msg, "from GitHub", "from its code host", 1)
+	return elsewhereWords.Replace(msg)
 }
 
 // mergeFail says in words why a pull request couldn't be judged.

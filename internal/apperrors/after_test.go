@@ -490,3 +490,28 @@ func TestAfterMergedNeedsFacts(t *testing.T) {
 		t.Fatalf("many: %+v", w)
 	}
 }
+
+// #1198: a waiting task that stands for many errors is watched by each of
+// them: one seen again ends the wait, though no error has the task's ref.
+func TestAfterWaitingManyTaskWatchedByEveryKind(t *testing.T) {
+	t.Parallel()
+	a := Report{Type: "RangeError", File: "app/list.js", Function: "page", Count: 1}
+	b := Report{Type: "TypeError", File: "app/view.js", Function: "show", Count: 1}
+	many := togetherTask([]Report{a, b}, FixBy)
+	at := newAfter()
+	ctx := context.Background()
+	_ = at.waits.SaveErrorWait(ctx, "acme/app", Wait{Ref: many.Ref, For: kindRef(afterErr), Since: afterT0, Task: many})
+	at.merge(t, "fix1")
+	w := at.watches.get(many.Ref)
+	if !slices.Equal(w.Kinds, []string{kindRef(a), kindRef(b)}) {
+		t.Fatalf("watched kinds: %+v", w)
+	}
+	r := b
+	r.At = afterT0.Add(30 * time.Minute)
+	if err := at.a.Saw(ctx, "acme/app", []Report{r}); err != nil {
+		t.Fatal(err)
+	}
+	if got := at.watches.get(many.Ref).State; got != Released {
+		t.Fatalf("state after one kind was seen: %q", got)
+	}
+}

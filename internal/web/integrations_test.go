@@ -16,8 +16,11 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/store"
@@ -896,4 +899,142 @@ func TestErrorToolCard(t *testing.T) {
 	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || len(db.rows) != 0 || !strings.Contains(b, "disconnected") {
 		t.Fatalf("remove: %d, %d rows\n%s", resp.StatusCode, len(db.rows), b)
 	}
+}
+
+// workspaceIntegrationsSite is orgsAPISite with a connection store, a key,
+// Confluence and a tracker to connect, and acme/app private and
+// acme/site public.
+func workspaceIntegrationsSite(t *testing.T) (call func(method, path, body string, prep ...func(*http.Request) *http.Request) (int, map[string]any), db *fakeConnections, app *Server, h *http.ServeMux) {
+	t.Helper()
+	app, _, _, _, _, signedIn := orgsAPISite(t)
+	h = http.NewServeMux()
+	app.levelsRoutes(h)
+	app.integrationRoutes(h)
+	db = &fakeConnections{}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, &fakeTracker{})
+	integration.RegisterConnectableIn(app.Connectables, &sources.Confluence{})
+	app.Connections = db
+	sealer, err := secret.NewSealer("integrations test key: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Launch.Sealer = sealer
+	app.RepoPublic = func(_ context.Context, repo string) (bool, error) { return repo == "acme/site", nil }
+	call = func(method, path, body string, prep ...func(*http.Request) *http.Request) (int, map[string]any) {
+		t.Helper()
+		code, out, _ := levelsCall(t, h, method, "/api/v1/workspaces/fabrikam/integrations"+path, body, append([]func(*http.Request) *http.Request{signedIn}, prep...)...)
+		return code, out
+	}
+	return call, db, app, h
+}
+
+// A workspace admin connects Confluence once for the workspace, at its
+// settings' level ID: address, account email, spaces, the repositories it
+// serves (its own, private) and the token, sealed and never answered;
+// then changes and removes it. Only integrations a workspace connects are
+// offered.
+func TestWorkspaceIntegrationsAPI(t *testing.T) {
+	t.Parallel()
+	call, db, _, _ := workspaceIntegrationsSite(t)
+	code, out := call("GET", "", "")
+	list, _ := out["integrations"].([]any)
+	if code != http.StatusOK || out["workspace"] != "fabrikam" || len(list) != 1 || list[0].(map[string]any)["integration"] != "confluence" {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	if code, out := call("PUT", "/tracker", `{}`); code != http.StatusNotFound {
+		t.Errorf("a tracker for a workspace: %d %v", code, out)
+	}
+	add := `{"options":{"url":"https://acme.atlassian.net/wiki","email":"bot@example.com"},"scope":{"spaces":"ENG"},"may_serve":["acme/app"]}`
+	if code, out := call("PUT", "/confluence", add); code != http.StatusCreated || out["connected"] != true {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	saved, ok := db.find("org", apiOrg.ID, "confluence")
+	if !ok || saved.Options["email"] != "bot@example.com" || saved.Scope["spaces"] != "ENG" || strings.Join(saved.MayServe, ",") != "acme/app" || saved.Repo != "" {
+		t.Fatalf("saved: %+v %v", saved, ok)
+	}
+	fake := "confluence-fake-value-1234"
+	code, out = call("PUT", "/confluence/secret", `{"secrets":{"token":"`+fake+`"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("token: %d %v", code, out)
+	}
+	if b, _ := json.Marshal(out); strings.Contains(string(b), fake) {
+		t.Errorf("the token is answered: %s", b)
+	}
+	saved, _ = db.find("org", apiOrg.ID, "confluence")
+	if saved.SealedSecret == nil || bytes.Contains(saved.SealedSecret, []byte(fake)) {
+		t.Errorf("the token isn't sealed: %q", saved.SealedSecret)
+	}
+	for _, tc := range []struct {
+		serve string
+		code  int
+		want  string
+	}{
+		{`["beta/app"]`, http.StatusUnprocessableEntity, "isn't in this workspace"},
+		{`["acme/site"]`, http.StatusUnprocessableEntity, "is public"},
+	} {
+		code, out := call("PUT", "/confluence", `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"},"may_serve":`+tc.serve+`}`)
+		if code != tc.code || !strings.Contains(str(out["error"]), tc.want) {
+			t.Errorf("may serve %s: %d %v, want %q", tc.serve, code, out, tc.want)
+		}
+	}
+	if code, out := call("PUT", "/confluence", `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG\nOPS"},"may_serve":["acme/app","acme/api"]}`); code != http.StatusOK {
+		t.Fatalf("change: %d %v", code, out)
+	}
+	saved, _ = db.find("org", apiOrg.ID, "confluence")
+	if saved.Scope["spaces"] != "ENG\nOPS" || len(saved.MayServe) != 2 || saved.SealedSecret == nil {
+		t.Errorf("changed: %+v", saved)
+	}
+	if code, out := call("DELETE", "/confluence", ""); code != http.StatusOK {
+		t.Fatalf("remove: %d %v", code, out)
+	}
+	if _, ok := db.find("org", apiOrg.ID, "confluence"); ok {
+		t.Error("removed, but still saved")
+	}
+}
+
+// Only an admin of the workspace, signed in on the pages, may: an access
+// key, a person signed out and a member who may only write are refused,
+// and nothing is saved.
+func TestWorkspaceIntegrationsAPIRefusals(t *testing.T) {
+	t.Parallel()
+	call, db, app, h := workspaceIntegrationsSite(t)
+	// octo may write to acme/app, and is a member of acme, not an admin:
+	// set before the first call.
+	gh := httptest.NewTLSServer(githubtest.Routes{
+		"/orgs/acme/memberships/octo":                   acmeMember,
+		"/repos/acme/app/collaborators/octo/permission": `{"permission":"write","user":{"login":"octo","id":1}}`,
+		"/repos/acme/app/installation":                  `{"id":7,"account":{"login":"acme","id":50}}`,
+	})
+	t.Cleanup(gh.Close)
+	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
+	add := `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"}}`
+	if code, out := call("PUT", "/confluence", add, bearer("shared-token")); code != http.StatusForbidden || !strings.Contains(str(out["error"]), "access keys") {
+		t.Errorf("an access key: %d %v", code, out)
+	}
+	signedOut := httptest.NewRecorder()
+	h.ServeHTTP(signedOut, httptest.NewRequest("PUT", "/api/v1/workspaces/fabrikam/integrations/confluence", strings.NewReader(add)))
+	if signedOut.Code != http.StatusUnauthorized {
+		t.Errorf("signed out: %d %s", signedOut.Code, signedOut.Body)
+	}
+	if code, out := call("PUT", "/confluence", add); code != http.StatusForbidden || !strings.Contains(str(out["error"]), "Only the admins of workspace FABRIKAM") {
+		t.Errorf("a member: %d %v", code, out)
+	}
+	if len(db.rows) != 0 {
+		t.Errorf("saved by a refused call: %+v", db.rows)
+	}
+}
+
+// ServingConnections finds the saved connections at level to integ that
+// serve repo (docconnect.Serving).
+func (f *fakeConnections) ServingConnections(_ context.Context, level, integ, repo string) ([]store.Connection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.Connection
+	for _, c := range f.rows {
+		if c.Level == level && c.Integration == integ && c.Serves(repo) {
+			out = append(out, c)
+		}
+	}
+	return out, f.err
 }

@@ -72,7 +72,7 @@ func (r *Router) runnerWait(ctx context.Context, repo string, now time.Time) (ti
 		}
 		return 0, false
 	}
-	wait, known := pace.MedianWait(jobs, now)
+	wait, known := pace.RunnerWaitOf(jobs, now)
 	waits.Put(key, waitRead{at: now, wait: wait, ok: known})
 	return wait, known
 }

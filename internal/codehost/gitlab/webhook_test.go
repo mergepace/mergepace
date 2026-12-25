@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/codehost"
 )
 
 func TestCheckWebhook(t *testing.T) {
@@ -62,6 +64,25 @@ func TestEventRepo(t *testing.T) {
 	} {
 		if got := EventRepo([]byte(body)); got != want {
 			t.Errorf("%s: %q, want %q", body, got, want)
+		}
+	}
+}
+
+func TestWhatAnEventIsAbout(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string]codehost.Event{
+		`{"object_kind":"merge_request","object_attributes":{"iid":7}}`:                                               {Change: 7},
+		`{"object_kind":"note","object_attributes":{"iid":1},"merge_request":{"iid":8}}`:                              {Change: 8},
+		`{"object_kind":"note","object_attributes":{"id":1}}`:                                                         {},
+		`{"object_kind":"pipeline","object_attributes":{"iid":40,"sha":"` + headSHA + `"}}`:                           {SHA: headSHA},
+		`{"object_kind":"pipeline","object_attributes":{"iid":40,"sha":"` + headSHA + `"},"merge_request":{"iid":9}}`: {Change: 9, SHA: headSHA},
+		`{"object_kind":"pipeline","object_attributes":{"sha":"../x"}}`:                                               {},
+		`{"object_kind":"push","project_id":7}`:                                                                       {},
+		`{"object_kind":"merge_request","object_attributes":{"iid":-7}}`:                                              {},
+		`not json`: {},
+	} {
+		if got := EventAbout([]byte(body)); got != want {
+			t.Errorf("%s: %+v, want %+v", body, got, want)
 		}
 	}
 }

@@ -47,8 +47,10 @@ type Confluence struct {
 	Client *integration.Client
 	// Connection gives the connection the reference is read through (its
 	// options, scope and secret, opened for this call: #346's store). The
-	// registered source has none, so it says to connect Confluence first.
-	Connection func(ctx context.Context) (integration.Connection, error)
+	// registered source has none, so it says to connect Confluence first;
+	// internal/docconnect reads through a workspace's connection with a
+	// copy that has one (Through).
+	Connection Opener
 	// Events is true when a signed webhook intake is set up for the
 	// connection (ConfluenceChange reads its payloads): then a change comes
 	// as an event, and the page is otherwise read once a day.
@@ -56,6 +58,8 @@ type Confluence struct {
 }
 
 func init() { Default.Register(&Confluence{}) }
+
+var _ Through = (*Confluence)(nil)
 
 // Connected is true once a connection is set; the registered source has none.
 func (c *Confluence) Connected() bool { return c != nil && c.Connection != nil }
@@ -251,25 +255,12 @@ func (c *Confluence) Read(ctx context.Context, address string) (Doc, error) {
 	if err != nil {
 		return Doc{}, err
 	}
-	base, err := confluenceBase(conn.Options[ConfluenceOptionURL])
+	base, err := placeConfluence(conn, &t)
 	if err != nil {
-		return Doc{}, errors.New("The connection has no usable Confluence address. " + err.Error())
+		return Doc{}, err
 	}
 	if conn.Secrets[ConfluenceSecretToken] == "" {
 		return Doc{}, errors.New("The connection has no token. Add one to the Confluence connection.")
-	}
-	if t.host != "" && !strings.EqualFold(t.host, base.Host) {
-		return Doc{}, fmt.Errorf("That page isn't on %s, the Confluence this connection reads. Use a page from there.", base.Host)
-	}
-	spaces := splitLines(conn.Scope[ConfluenceScopeSpaces])
-	if t.space == "" && len(spaces) == 1 {
-		t.space = spaces[0]
-	}
-	if t.space == "" {
-		return Doc{}, errors.New("Say which space the page is in: write it as ENG:12345, with the space key first.")
-	}
-	if !containsFold(spaces, t.space) {
-		return Doc{}, fmt.Errorf("The space %s isn't one this connection may read. An admin can add it to the connection's spaces.", t.space)
 	}
 	hdr := http.Header{}
 	hdr.Set("Accept", "application/json")
@@ -315,6 +306,56 @@ func (c *Confluence) Read(ctx context.Context, address string) (Doc, error) {
 	}
 	doc.Text, doc.Version = strings.TrimSpace(text.String()), strings.Join(version, ";")
 	return doc, nil
+}
+
+// placeConfluence checks that the page t names is inside conn: on its
+// Confluence, in one of its spaces (t.space filled in when the address
+// names none and the connection lists one). It makes no call and needs no
+// secret, so a serve can check it again against the connection as it is
+// now.
+func placeConfluence(conn integration.Connection, t *target) (*url.URL, error) {
+	base, err := confluenceBase(conn.Options[ConfluenceOptionURL])
+	if err != nil {
+		return nil, errors.New("The connection has no usable Confluence address. " + err.Error())
+	}
+	if t.host != "" && !strings.EqualFold(t.host, base.Host) {
+		return nil, fmt.Errorf("That page isn't on %s, the Confluence this connection reads. Use a page from there.", base.Host)
+	}
+	spaces := splitLines(conn.Scope[ConfluenceScopeSpaces])
+	if t.space == "" && len(spaces) == 1 {
+		t.space = spaces[0]
+	}
+	if t.space == "" {
+		return nil, errors.New("Say which space the page is in: write it as ENG:12345, with the space key first.")
+	}
+	if !containsFold(spaces, t.space) {
+		return nil, fmt.Errorf("The space %s isn't one this connection may read. An admin can add it to the connection's spaces.", t.space)
+	}
+	return base, nil
+}
+
+// Within says whether the page at address is inside conn (its Confluence
+// and its spaces), with no call.
+func (*Confluence) Within(conn integration.Connection, address string) error {
+	t, err := parseConfluence(address)
+	if err != nil {
+		return err
+	}
+	_, err = placeConfluence(conn, &t)
+	return err
+}
+
+// Through is a copy of c that reads through open's connection, with client
+// (nil keeps c's).
+func (c *Confluence) Through(client *integration.Client, open Opener) DocSource {
+	out := &Confluence{Connection: open}
+	if c != nil {
+		out.Client, out.Events = c.Client, c.Events
+	}
+	if client != nil {
+		out.Client = client
+	}
+	return out
 }
 
 // cfPage is the part of a page's answer that is read.

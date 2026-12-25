@@ -1,6 +1,7 @@
 package gitlab
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -56,6 +57,30 @@ func decisions(w http.ResponseWriter, r *http.Request, p string) bool {
 		})
 	case "/projects/101/merge_requests/8/pipelines":
 		pageOf(w, r, []any{pipe(3, 101, headSHA, "feat-8", "external", "failed")})
+	case "/projects/101/merge_requests/20/pipelines":
+		pageOf(w, r, []any{ // each has Mergepace's own status in it, but the last two
+			pipe(20, 101, headSHA, "a", "push", "running"),
+			pipe(21, 101, headSHA, "b", "push", "failed"),
+			pipe(22, 101, headSHA, "c", "push", "running"),
+			pipe(23, 101, headSHA, "d", "external", "pending"),
+			pipe(24, 101, headSHA, "e", "push", "failed"),
+			pipe(25, 101, headSHA, "f", "push", "failed"),
+			pipe(26, 101, headSHA, "g", "push", "canceled"),
+		})
+	case "/projects/101/repository/commits/" + headSHA + "/statuses":
+		own := obj("name", "mergepace", "status", "pending", "target_url", "https://app.example/r/x")
+		job := func(name, status string, allow bool) any {
+			return obj("name", name, "status", status, "allow_failure", allow, "target_url", "https://"+r.Host+"/top/sub/app/-/jobs/1")
+		}
+		pageOf(w, r, map[string][]any{
+			"20": {own, job("test", "success", false), job("lint", "failed", true), job("deploy", "manual", true), job("old", "skipped", false)},
+			"21": {own, job("test", "failed", false), job("next", "created", false)},
+			"22": {own, job("test", "success", false), job("next", "created", false)},
+			"23": {own},
+			"24": {job("mergepace", "failed", false), job("test", "success", false)}, // a job of the project's
+			"25": {own},
+			"26": {own, job("test", "canceled", false)},
+		}[r.URL.Query().Get("pipeline_id")])
 	case "/projects/101/merge_requests/9/pipelines":
 		pageOf(w, r, []any{
 			pipe(13, 101, mergedSHA, "refs/merge-requests/9/merge", "merge_request_event", "success"),
@@ -145,6 +170,18 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 	}
 	if got := ids(8); got != "3" {
 		t.Errorf("a failure someone posted: %q, want 3", got)
+	}
+
+	runs, err := a.ChangeRuns(ctx, "101", 20, headSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, r := range runs {
+		said = append(said, r.ID+" "+cmp.Or(string(r.Result), string(r.Status)))
+	}
+	if want := []string{"20 passed", "21 failed", "22 queued", "24 failed", "25 failed", "26 cancelled"}; !slices.Equal(said, want) {
+		t.Errorf("with Mergepace's own status: %q, want %q", said, want)
 	}
 
 	if at, err := a.BaseChanges(ctx, "101", 7); err != nil || len(at) != 1 || at[0].Minute() != 1 {

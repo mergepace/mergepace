@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -161,11 +162,63 @@ func (a *Adapter) ChangeRuns(ctx context.Context, repoID string, number int, sha
 				continue // it tested an older commit of the change
 			}
 		}
-		if r := newest[k].run(a); k.source != sourceExternal || r.Result != codehost.RunPassed {
+		r, tests := newest[k].run(a), true
+		if r.Result != codehost.RunPassed {
+			var err error
+			if tests, err = a.withoutOwn(ctx, repoID, newest[k], &r); err != nil {
+				return nil, err
+			}
+		}
+		if tests && (k.source != sourceExternal || r.Result != codehost.RunPassed) {
 			out = append(out, r)
 		}
 	}
 	return out, nil
+}
+
+// withoutOwn makes r, pipeline pl's run, what pl says without Mergepace's own
+// status: GitLab puts one posted on a commit in the commit's pipeline, which then
+// waits or fails with it. tests is false when nothing else is in it.
+func (a *Adapter) withoutOwn(ctx context.Context, repoID string, pl pipeline, r *codehost.Run) (tests bool, err error) {
+	p, ok := projectPath(repoID, "/repository/commits/"+pl.SHA+"/statuses"+query("pipeline_id", strconv.FormatInt(pl.ID, 10), "per_page", pageSize))
+	if !ok || !fullSHA(pl.SHA) {
+		return false, codehost.ErrNotFound
+	}
+	type status struct {
+		Name         string `json:"name"`
+		Status       string `json:"status"`
+		TargetURL    string `json:"target_url"`
+		AllowFailure bool   `json:"allow_failure"`
+	}
+	page, err := list[status](ctx, a, p)
+	if err != nil || page.More {
+		return true, err
+	}
+	// A job of the project's own with that name has its page on GitLab.
+	rest := slices.DeleteFunc(slices.Clone(page.Items), func(s status) bool {
+		return s.Name == checkName && !strings.HasPrefix(s.TargetURL, a.base+"/")
+	})
+	if len(rest) == len(page.Items) {
+		return true, nil
+	}
+	if len(rest) == 0 {
+		return pl.Source != sourceExternal, nil // a pipeline of the project's with no job: as it is
+	}
+	r.Status, r.Result, r.Failure = codehost.RunFinished, codehost.RunPassed, ""
+	for _, s := range rest {
+		at, result := runStatus(s.Status)
+		switch {
+		case s.AllowFailure && (s.Status == "manual" || result == codehost.RunFailed), s.Status == "skipped", result == codehost.RunPassed:
+		case result == codehost.RunFailed:
+			r.Status, r.Result = at, result
+			return true, nil
+		case at != codehost.RunFinished:
+			r.Status, r.Result = at, ""
+		case r.Status == codehost.RunFinished:
+			r.Result = result
+		}
+	}
+	return true, nil
 }
 
 // BaseChanges reads the notes GitLab leaves when a merge request gets another

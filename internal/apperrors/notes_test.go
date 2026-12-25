@@ -442,3 +442,21 @@ func TestNotesTextInstructionChangesOnlyNotes(t *testing.T) {
 		t.Errorf("done-when differs beyond the notes' line:\n%s\n---\n%s", with.DoneWhen, without.DoneWhen)
 	}
 }
+
+// #1198: a waiting task for many errors is handed out when any of them is
+// seen again.
+func TestNotesWaitForManyEndsWhenOneKindSeen(t *testing.T) {
+	t.Parallel()
+	g := newNotesRig(notesAnswer(otherRef))
+	a, b := rep("TypeError"), rep("OtherError")
+	many := togetherTask([]Report{a, b}, AskBy)
+	many.WaitsFor = otherRef
+	ctx := context.Background()
+	_ = g.waits.SaveErrorWait(ctx, "acme/app", Wait{Ref: many.Ref, For: otherRef, Since: g.clock.Now(), Task: many})
+	if err := g.m.Release(ctx, "acme/app", []Report{rep("Unrelated")}); err != nil || len(g.made()) != 0 {
+		t.Fatalf("an unrelated kind ended the wait: %v, %+v", err, g.made())
+	}
+	if err := g.m.Release(ctx, "acme/app", []Report{b}); err != nil || len(g.made()) != 1 || g.waits.count() != 0 {
+		t.Fatalf("one of its kinds seen: %v, %+v", err, g.made())
+	}
+}

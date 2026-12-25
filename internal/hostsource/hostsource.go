@@ -41,6 +41,7 @@ type Reader interface {
 	codehost.AccountRoles
 	codehost.MemberRepos
 	codehost.ChangeReader
+	codehost.CheckReporter
 }
 
 // Found is a connected repository: its stable ID on its host, and the group
