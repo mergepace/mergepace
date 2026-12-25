@@ -88,6 +88,12 @@ func (s *Server) levelRulesSave(w http.ResponseWriter, r *http.Request, sp level
 		w.Header().Set("Retry-After", "60")
 		fail(http.StatusServiceUnavailable, "Nothing was saved: "+state.Text)
 		return
+	case sp.project != "":
+		// A project's settings, rules and pauses were copied onto its
+		// repositories when projects became groups (#326): it takes no
+		// change, whatever the post is.
+		fail(http.StatusGone, "Nothing was saved. "+store.ErrProjectNoSettings.Error())
+		return
 	case setting == levels.AgentRules && r.PostFormValue("repeated") != "":
 		s.levelRepeatedPost(ctx, w, r, sp, c, repos)
 		return

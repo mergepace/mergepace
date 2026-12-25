@@ -66,7 +66,10 @@ func seedProjectRoles(t *testing.T, db *DB) rolesFixture {
 	if _, err := db.pool.Exec(ctx, `UPDATE projects SET org_id = $1 WHERE id IN ($2, $3)`, o.ID, f.one, f.two); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.DeleteProject(ctx, f.old, alice); err != nil {
+	// Deleted as before migration 0216, whose column DeleteProject reads.
+	if _, err := db.pool.Exec(ctx, `WITH gone AS (DELETE FROM projects WHERE id = $1 RETURNING *)
+		INSERT INTO deleted_projects (id, host, owner_id, name, made_by_id, made_by_login, made_at, deleted_by_id, deleted_by_login, org_id)
+		SELECT id, host, owner_id, name, made_by_id, made_by_login, made_at, $2, $3, org_id FROM gone`, f.old, alice.ID, alice.Login); err != nil {
 		t.Fatal(err)
 	}
 	s, err := secret.NewSealer("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")

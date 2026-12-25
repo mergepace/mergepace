@@ -17,8 +17,9 @@ package web
 //   - POST /api/v1/projects/{id}/undo/preview: what "Undo the delete" of a
 //     deleted project changes, changing nothing;
 //   - POST /api/v1/projects/{id}/undo with {"versions": […]}: bring it
-//     back, with its settings and locks and those of its repositories that
-//     aren't in another project now (#3029).
+//     back, with those of its repositories that aren't in another project
+//     now (#3029); projects hold no settings since they became groups
+//     (#326), so none come back.
 //
 // Every one is for the organization's admins only, from a web sign-in
 // with a same-origin request, as the settings API's changes (#214); any

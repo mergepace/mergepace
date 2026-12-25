@@ -133,13 +133,13 @@ func TestMoveAndDeleteRefuseChangedSettings(t *testing.T) {
 	if err := db.AddRepo(ctx, a.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.SetSetting(ctx, a.Ref(), alice, levels.Label, "x", 0, ""); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, a.Ref(), alice, levels.Label, "x", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := db.ReadChain(ctx, appRepo)
 	pv := versionsOfChain(c)
 	// A setting at the project changes after the preview.
-	if _, err := db.SetSetting(ctx, a.Ref(), alice, levels.Label, "y", c.Project.Version(levels.Label), ""); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, a.Ref(), alice, levels.Label, "y", c.Project.Version(levels.Label), ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: a.ID, To: b.ID, Who: bob, Versions: pv}); !errors.Is(err, ErrProjectsChanged) {
@@ -373,7 +373,7 @@ func TestMoveProjectReposAndMakeWithRepos(t *testing.T) {
 	b, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "Other", alice)
 	c, _ := db.ReadChain(ctx, appRepo)
 	pv := versionsOfChain(c)
-	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "y", 0, ""); err != nil {
+	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "y", 0, ""); err != nil {
 		t.Fatal(err)
 	}
 	m := RepoMoves{Repos: []MovedRepo{{Repo: appRepo, From: p.ID}, {Repo: webRepo, From: p.ID}}, To: b.ID, Who: bob, Versions: pv}

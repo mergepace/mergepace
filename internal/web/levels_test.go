@@ -413,7 +413,7 @@ func TestLevelsAPIOff(t *testing.T) {
 func TestLevelsAPINoRepoList(t *testing.T) {
 	t.Parallel()
 	h, fl := repoLevelsSite(t)
-	for _, q := range []string{"org=acme", "project=" + apiProjectID, "project=0190a1b2-0000-7000-8000-00000000000b"} {
+	for _, q := range []string{"org=acme"} {
 		code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?"+q, "")
 		problemOK(t, q, code, out, hd, http.StatusServiceUnavailable, levelsNoReposText)
 		code, out, hd = levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?"+q, putBody(t, "x", 0))
