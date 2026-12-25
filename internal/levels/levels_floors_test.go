@@ -39,12 +39,12 @@ func TestEveryFloorAboveTheLevelInForce(t *testing.T) {
 	srv := server()
 	srv.Settings[Agents] = setLock(AgentRange{1, 6}, Stricter)
 	c := Chain{
-		Org:     level(orgRef, one(Agents, setLock(AgentRange{1, 3}, Stricter))),
-		Project: level(projectRef, one(Agents, setLock(AgentRange{2, 5}, Locked))), // below a floor, a level may lock
-		Repo:    level(repoRef, one(Agents, set(AgentRange{4, 4}))),
+		Org: level(orgRef, one(Agents, setLock(AgentRange{1, 3}, Stricter))),
+		// Below a floor, the workspace's value on the repository may lock.
+		Repo: onRepo(one(Agents, setLock(AgentRange{2, 5}, Locked)), one(Agents, set(AgentRange{4, 4}))),
 	}
 	got := resolveOK(t, c, srv).Get(Agents)
-	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 3}, From: projectRef, LockedBy: refPtr(projectRef),
+	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 3}, From: orgRef, LockedBy: refPtr(orgRef),
 		Floors: []Held{{Level: serverRef, Value: AgentRange{1, 6}}, {Level: orgRef, Value: AgentRange{1, 3}}},
 		Kept:   []Held{{Level: repoRef, Value: AgentRange{4, 4}}}}
 	if !reflect.DeepEqual(got, want) {

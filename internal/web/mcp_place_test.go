@@ -4,9 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -25,7 +23,7 @@ func TestRepoPlaceNamesOrganizationAndProject(t *testing.T) {
 	of.unlinkAll()
 	of.link(workspaces.Account{Host: "github.com", OwnerID: "5", Login: "acme"})
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return placeLevels{fl, of} })
-	fl.project = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Project, ID: "p1", Name: "Mobile app"}}}
+	fl.inProject()
 	ctx := context.Background()
 
 	one := map[string]string{"repo": "acme/app", "permission": "write"}
@@ -46,7 +44,7 @@ func TestRepoPlaceNamesOrganizationAndProject(t *testing.T) {
 
 	// Its code account linked to none: nothing extra.
 	of.unlinkAll()
-	fl.project = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Project, ID: "p1", Name: "Mobile app"}}}
+	fl.inProject()
 	app.LevelsChanged()
 	one = map[string]string{"repo": "acme/app", "permission": "write"}
 	app.addPlace(ctx, one)

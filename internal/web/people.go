@@ -190,7 +190,7 @@ func (s *Server) peopleAPI(h func(http.ResponseWriter, *http.Request, peopleCall
 	return s.peopleCall(func(w http.ResponseWriter, r *http.Request, p peopleCaller) {
 		kind, _, ok := levelQuery(r.URL.Query())
 		switch {
-		case ok && kind == levels.Project:
+		case ok && kind == levels.Group:
 			// Roles are given on the workspace only (#808).
 			writeProblem(w, http.StatusGone, store.ErrProjectNoRoles.Error(), nil)
 			return

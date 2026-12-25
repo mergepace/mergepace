@@ -59,7 +59,7 @@ func levelWords(ref levels.Ref) string {
 	switch ref.Kind {
 	case levels.Org:
 		return "organization " + ref.Name
-	case levels.Project:
+	case levels.Group:
 		return "project " + ref.Name
 	case levels.Server:
 		return "this server"
@@ -113,7 +113,7 @@ func (s *Server) repoFilesInForce(ctx context.Context, repo string) (v repoFiles
 		}
 	}
 	// The server's own value is a level too, named last (it is the base).
-	own := []*levels.Level{chain.Org, chain.Project, chain.Repo, {Ref: levels.Ref{Kind: levels.Server}, Settings: map[levels.Setting]levels.Entry{
+	own := []*levels.Level{chain.Org, chain.Repo, {Ref: levels.Ref{Kind: levels.Server}, Settings: map[levels.Setting]levels.Entry{
 		levels.RepoFiles: {Value: s.Settings.Base.RepoFilesInForce()}}}}
 	for kind, lvl := range v.Levels {
 		if config.CleanRepoFile(lvl) != config.RepoFileRequired {

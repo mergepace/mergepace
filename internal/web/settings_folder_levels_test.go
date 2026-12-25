@@ -24,7 +24,7 @@ func TestOpenPerFolderFromLevels(t *testing.T) {
 		"nothing set: the server's":      {levels.Chain{Repo: none}, config.DefaultMaxOpenPerFolder},
 		"repository's own":               {levels.Chain{Repo: at(levelsRepo, 4, "")}, 4},
 		"organization's":                 {levels.Chain{Org: at(levelsOrg, 5, ""), Repo: none}, 5},
-		"project's":                      {levels.Chain{Project: at(levelsProject, 3, ""), Repo: none}, 3},
+		"the workspace's on it":          {levels.Chain{Repo: workspaceOn(levelsRepo, map[levels.Setting]levels.Entry{levels.MaxOpenPerFolder: {Value: 3}})}, 3},
 		"a stricter one above holds":     {levels.Chain{Org: at(levelsOrg, 1, levels.Stricter), Repo: at(levelsRepo, 4, "")}, 1},
 		"a lock above holds":             {levels.Chain{Org: at(levelsOrg, 3, levels.Locked), Repo: at(levelsRepo, 9, "")}, 3},
 		"lower than a stricter one wins": {levels.Chain{Org: at(levelsOrg, 5, levels.Stricter), Repo: at(levelsRepo, 1, "")}, 1},

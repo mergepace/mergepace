@@ -9,12 +9,6 @@ import (
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
-// projectBudget is a budget of amount every 5 hours at project id.
-func projectBudget(id string, amount int64) ReserveBudget {
-	return ReserveBudget{Level: BudgetLevel{Kind: BudgetProject, Key: id},
-		Budget: usage.ChainBudget{Level: id, Budget: settings.Budget{Amount: amount, Window: settings.WindowRolling, Hours: 5}}}
-}
-
 // Projects of acme's organization (github.com:1) for the level key tests.
 const (
 	projectOne = "0192f0a0-0000-7000-8000-000000000001"
@@ -51,15 +45,15 @@ func sharedCounted(t *testing.T, db *DB, chain ReserveChain) []int64 {
 
 // TestReservationCountsAfterRenames: a reservation open while its
 // repository, then its organization, is renamed still counts in the
-// organization's and the project's budgets (#2825), and one of a
-// repository that moved to another project counts in the new one only.
+// organization's budget (#2825). A project holds no budget (#327): a
+// workspace budget's renames are tested with migration 0212's data.
 func TestReservationCountsAfterRenames(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	addProjects(t, db, projectOne, "acme/app")
-	budgets := []ReserveBudget{repoBudget(10000), orgBudget(10000), projectBudget(projectOne, 10000)}
+	budgets := []ReserveBudget{repoBudget(10000), orgBudget(10000)}
 	if r := reserveIn(t, db, ReserveChain{Repo: "acme/app", Budgets: budgets, Now: now},
 		ReserveItem{StartID: "s-r1", Kind: usage.ReserveTask, Tier: "strong", HighEnd: 300}); r.Held {
 		t.Fatalf("held: %+v", r.Hold)
@@ -68,46 +62,32 @@ func TestReservationCountsAfterRenames(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT org_key, project_key, repo_key FROM usage_reservations WHERE start_id = 's-r1'`).Scan(&org, &project, &repo); err != nil {
 		t.Fatal(err)
 	}
-	if org != "github.com:1" || project != projectOne || repo != "github.com:7" {
+	if org != "github.com:1" || project != "" || repo != "github.com:7" {
 		t.Fatalf("keys %q %q %q, want the chain's levels", org, project, repo)
 	}
 
-	shared := func(name string, project ReserveBudget) []int64 {
-		return sharedCounted(t, db, ReserveChain{Repo: name, Budgets: []ReserveBudget{orgBudget(10000), project}, Now: now})
+	shared := func(name string) []int64 {
+		return sharedCounted(t, db, ReserveChain{Repo: name, Budgets: []ReserveBudget{orgBudget(10000)}, Now: now})
 	}
 	// The repository is renamed (its project row follows, AddProjectRepo).
 	if _, err := db.pool.Exec(ctx, `UPDATE project_repos SET repo_name = 'acme/web'`); err != nil {
 		t.Fatal(err)
 	}
-	if got := shared("acme/web", projectBudget(projectOne, 10000)); got[0] != 300 || got[1] != 300 {
-		t.Errorf("after the repository's rename: %v, want 300 in the organization's and the project's budgets", got)
+	if got := shared("acme/web"); got[0] != 300 {
+		t.Errorf("after the repository's rename: %v, want 300 in the organization's budget", got)
 	}
 	// Then the organization is renamed.
 	if _, err := db.pool.Exec(ctx, `UPDATE project_repos SET repo_name = 'acme-labs/web'`); err != nil {
 		t.Fatal(err)
 	}
-	if got := shared("acme-labs/web", projectBudget(projectOne, 10000)); got[0] != 300 || got[1] != 300 {
-		t.Errorf("after the organization's rename: %v, want 300 in both", got)
+	if got := shared("acme-labs/web"); got[0] != 300 {
+		t.Errorf("after the organization's rename: %v, want 300", got)
 	}
 	// Another organization that takes the old name doesn't count it.
 	other := ReserveBudget{Level: BudgetLevel{Kind: BudgetOrg, Key: "github.com:2"},
 		Budget: usage.ChainBudget{Level: "github.com:2", Budget: settings.Budget{Amount: 10000, Window: settings.WindowRolling, Hours: 5}}}
 	if got := sharedCounted(t, db, ReserveChain{Repo: "acme/app", Budgets: []ReserveBudget{other}, Now: now}); got[0] != 0 {
 		t.Errorf("an organization that took the old name counts %v, want 0", got)
-	}
-	// The repository moves to project two: its reservation goes with it.
-	if _, err := db.pool.Exec(ctx, `UPDATE project_repos SET project_id = $1`, projectTwo); err != nil {
-		t.Fatal(err)
-	}
-	if got := shared("acme-labs/web", projectBudget(projectTwo, 10000)); got[1] != 300 {
-		t.Errorf("in the project it moved to: %v, want 300", got)
-	}
-	// The old project counts it no more, seen from a repository still in it.
-	if _, err := db.pool.Exec(ctx, `INSERT INTO project_repos (host, repo_id, project_id, repo_name) VALUES ('github.com', '8', $1, 'acme-labs/api')`, projectOne); err != nil {
-		t.Fatal(err)
-	}
-	if got := shared("acme-labs/api", projectBudget(projectOne, 10000)); got[1] != 0 {
-		t.Errorf("in the project it left: %v, want 0", got)
 	}
 }
 
@@ -157,7 +137,7 @@ func TestReservationKeysFromStore(t *testing.T) {
 	}
 
 	// Reserved with only the repository's budget, then renamed: the
-	// organization's and the project's budgets set later count it.
+	// organization's budget set later counts it.
 	if r := reserveIn(t, db, ReserveChain{Repo: "acme/app", Budgets: []ReserveBudget{repoBudget(10000)}, Now: now},
 		ReserveItem{StartID: "s-k1", Kind: usage.ReserveTask, HighEnd: 200}); r.Held {
 		t.Fatalf("held: %+v", r.Hold)
@@ -165,8 +145,8 @@ func TestReservationKeysFromStore(t *testing.T) {
 	if _, err := db.pool.Exec(ctx, `UPDATE project_repos SET repo_name = 'acme-labs/web' WHERE repo_id = '7'`); err != nil {
 		t.Fatal(err)
 	}
-	if got := sharedCounted(t, db, ReserveChain{Repo: "acme-labs/web", Budgets: []ReserveBudget{orgBudget(10000), projectBudget(projectTwo, 10000)}, Now: now}); got[0] != 200 || got[1] != 200 {
-		t.Errorf("after the renames: %v, want 200 in both", got)
+	if got := sharedCounted(t, db, ReserveChain{Repo: "acme-labs/web", Budgets: []ReserveBudget{orgBudget(10000)}, Now: now}); got[0] != 200 {
+		t.Errorf("after the renames: %v, want 200", got)
 	}
 }
 

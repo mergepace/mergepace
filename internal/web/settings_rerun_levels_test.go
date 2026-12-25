@@ -67,14 +67,12 @@ func TestRerunFailedOnMainHeldOffAbove(t *testing.T) {
 	cfg := config.Default()
 	held := func(entry levels.Entry, project bool) bool {
 		t.Helper()
-		ref := levelsOrg
+		set := map[levels.Setting]levels.Entry{levels.RerunFailedOnMain: entry}
+		chain := levels.Chain{Org: &levels.Level{Ref: levelsOrg, Settings: set}, Repo: &levels.Level{Ref: levelsRepo}}
 		if project {
-			ref = levelsProject
-		}
-		lvl := &levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{levels.RerunFailedOnMain: entry}}
-		chain := levels.Chain{Org: lvl, Repo: &levels.Level{Ref: levelsRepo}}
-		if project {
-			chain = levels.Chain{Project: lvl, Repo: &levels.Level{Ref: levelsRepo}}
+			// Set by the workspace on the repository, where a project's
+			// value is since projects became groups (#327).
+			chain = levels.Chain{Repo: workspaceOn(levelsRepo, set)}
 		}
 		eff, err := levels.Resolve(chain, serverLevelOf(cfg))
 		if err != nil {
@@ -112,7 +110,7 @@ func TestRerunFailedOnMainReachesRouter(t *testing.T) {
 			fl.set(&fl.org, levelsOrg, levels.RerunFailedOnMain, e)
 		},
 		"project": func(fl *fakeLevels, e levels.Entry) {
-			fl.set(&fl.project, levelsProject, levels.RerunFailedOnMain, e)
+			fl.setWorkspace(levels.RerunFailedOnMain, e)
 		},
 		"repository": func(fl *fakeLevels, e levels.Entry) {
 			fl.set(&fl.repo, levelsRepo, levels.RerunFailedOnMain, e)

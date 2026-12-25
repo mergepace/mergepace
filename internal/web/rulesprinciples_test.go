@@ -518,7 +518,7 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	srv, app, _, hl, c := undoSite(t)
 	app.Settings.Base.AgentRules = append(slices.Clone(app.Settings.Base.AgentRules), reviewerPrinciple("p1", "Server principle", agentrules.Warn))
 	hl.set(&hl.org, levelsOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Org principle", agentrules.Warn)}})
-	hl.set(&hl.project, levelsProject, levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Project principle", agentrules.BlockMerge)}})
+	hl.setWorkspace(levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Project principle", agentrules.BlockMerge)}})
 	app.LevelsChanged()
 	app.keepRepoFacts("acme/app", false, 5) // still acme's, as saved for the levels
 
@@ -599,7 +599,7 @@ func TestPrinciplesFromAboveOnlyToWhoMaySeeThem(t *testing.T) {
 			h.octo = c.perm
 			app.Settings.Base.AgentRules = append(slices.Clone(app.Settings.Base.AgentRules), reviewerPrinciple("p1", "Server principle", agentrules.Warn))
 			hl.set(&hl.org, levelsOrg, levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Org principle", agentrules.Warn)}})
-			hl.set(&hl.project, levelsProject, levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Project principle", agentrules.Warn)}})
+			hl.setWorkspace(levels.AgentRules, levels.Entry{Value: []agentrules.Block{reviewerPrinciple("p1", "Project principle", agentrules.Warn)}})
 			app.LevelsChanged()
 			app.keepRepoFacts("acme/app", false, 5) // still acme's, as saved for the levels
 			if c.private {

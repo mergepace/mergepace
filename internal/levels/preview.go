@@ -44,11 +44,16 @@ type Preview struct {
 
 // Move is one repository's chain before and after a change. Repo is the
 // repository's name as people see it ("fabrikam/app"); after a transfer, its
-// new name.
+// new name. FromProject and ToProject name the project it is in before and
+// after a move between projects ("" for none): a project holds no settings,
+// so they only name the move.
 type Move struct {
 	Repo   string
 	Before Chain
 	After  Chain
+	// FromProject and ToProject are project names, for MovePreview and
+	// MovesPreview.
+	FromProject, ToProject string
 }
 
 // notInAProject is where a repository without a project is, on screen.
@@ -61,7 +66,7 @@ func MovePreview(m Move, server Level) (Preview, error) {
 	if err != nil {
 		return Preview{}, err
 	}
-	p := Preview{Lines: []string{fmt.Sprintf("Moving %s from %s to %s changes:", m.Repo, projectName(m.Before), projectName(m.After))}}
+	p := Preview{Lines: []string{fmt.Sprintf("Moving %s from %s to %s changes:", m.Repo, projectName(m.FromProject), projectName(m.ToProject))}}
 	p.add(ch)
 	p.Lines = append(p.Lines, "Nothing changes until you move it.")
 	return p, nil
@@ -102,7 +107,6 @@ func MovesPreview(project string, isNew bool, moves []Move, server Level) (Previ
 	n := wording.Count(len(moves), "repository", "repositories")
 	if isNew {
 		p.Lines = append(p.Lines, fmt.Sprintf("Making project %s with %s changes:", project, n))
-		p.Lines = append(p.Lines, "A new project sets nothing, so its repositories keep the organization's values until something is set on it.")
 	} else {
 		p.Lines = append(p.Lines, fmt.Sprintf("Moving %s into project %s changes:", n, project))
 	}
@@ -111,7 +115,7 @@ func MovesPreview(project string, isNew bool, moves []Move, server Level) (Previ
 		if err != nil {
 			return Preview{}, err
 		}
-		p.Lines = append(p.Lines, fmt.Sprintf("%s (now in %s) changes:", m.Repo, projectName(m.Before)))
+		p.Lines = append(p.Lines, fmt.Sprintf("%s (now in %s) changes:", m.Repo, projectName(m.FromProject)))
 		p.add(ch)
 	}
 	if isNew {
@@ -174,11 +178,11 @@ func (p *Preview) add(ch change) {
 	p.Lines = append(p.Lines, ch.kept...)
 }
 
-func projectName(c Chain) string {
-	if c.Project == nil {
+func projectName(name string) string {
+	if name == "" {
 		return notInAProject
 	}
-	return "project " + c.Project.Ref.Name
+	return "project " + name
 }
 
 func ownerName(c Chain) string {
@@ -389,7 +393,7 @@ func from(r Ref) string {
 		return "this server's settings"
 	case Org:
 		return "organization " + r.Name
-	case Project:
+	case Group:
 		return "project " + r.Name
 	case Repo:
 		return "this repository"
@@ -1028,7 +1032,7 @@ func ruleFromText(f agentrules.From) string {
 	case agentrules.LevelOrganization:
 		return from(Ref{Kind: Org, Name: f.Name})
 	case agentrules.LevelProject:
-		return from(Ref{Kind: Project, Name: f.Name})
+		return from(Ref{Kind: Group, Name: f.Name})
 	case agentrules.LevelRepository:
 		return from(Ref{Kind: Repo, Name: f.Name})
 	}

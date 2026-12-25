@@ -16,15 +16,15 @@ import (
 // "Values below a lock"; #216): when a level locks a setting, the values
 // lower levels set themselves are kept but stop applying, and the
 // confirmation lists them first ("Locking stops 2 lower levels from using
-// their own value: project Mobile app (1 to 3), repository fabrikam/b (2 to
-// 4)."). Unlocking lists them the same way, after the "Looser:" lines of
+// their own value: repository fabrikam/a (1 to 3), repository fabrikam/b (2
+// to 4)."). Unlocking lists them the same way, after the "Looser:" lines of
 // those looser than the value that was locked, or "Nothing gets looser.".
 // Pure: the values come in, the lines go out.
 
 // LockChange is one lock change at one level, with the values below it.
 type LockChange struct {
 	Setting Setting
-	// At is the level whose lock changes (an organization or a project).
+	// At is the level whose lock changes (an organization).
 	At Ref
 	// Was and Now are its lock before and after.
 	Was, Now Lock
@@ -132,7 +132,7 @@ func lockWords(l Lock) string {
 	return "locked"
 }
 
-// belowList is "project Mobile app (1 to 3), repository fabrikam/b (2 to 4)",
+// belowList is "repository fabrikam/a (1 to 3), repository fabrikam/b (2 to 4)",
 // with ", and 3 more" when not all are listed.
 func belowList(c LockChange) string {
 	parts := make([]string, 0, len(c.Below)+1)
@@ -152,14 +152,12 @@ func belowList(c LockChange) string {
 	return strings.Join(parts, ", ")
 }
 
-// levelWords names a level in a list: "organization fabrikam", "project
-// Mobile app", "repository fabrikam/app".
+// levelWords names a level in a list: "organization fabrikam", "shared
+// budget Mobile app", "repository fabrikam/app".
 func levelWords(r Ref) string {
 	switch r.Kind {
 	case Org:
 		return "organization " + r.Name
-	case Project:
-		return "project " + r.Name
 	case Shared:
 		return "shared budget " + r.Name
 	case Repo:

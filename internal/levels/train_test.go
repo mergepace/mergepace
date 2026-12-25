@@ -9,8 +9,8 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// merge.train and merge.train_size set on an organization or a project apply
-// to its repositories, nearest first; off is the stricter way, and a lock
+// merge.train and merge.train_size set on an organization, or by the
+// workspace on a repository, apply to its repositories, nearest first; off is the stricter way, and a lock
 // keeps a lower level from turning the train on (#5892).
 func TestTrainAcrossLevels(t *testing.T) {
 	t.Parallel()
@@ -21,20 +21,19 @@ func TestTrainAcrossLevels(t *testing.T) {
 	}{
 		{"the server's train is auto", Chain{}, config.TrainAuto},
 		{"organization turns it off", Chain{Org: level(orgRef, one(Train, set(config.TrainOff))), Repo: level(repoRef, nil)}, config.TrainOff},
-		{"project turns it off", Chain{Project: level(projectRef, one(Train, set(config.TrainOff))), Repo: level(repoRef, nil)}, config.TrainOff},
+		{"workspace turns it off", Chain{Repo: onRepo(one(Train, set(config.TrainOff)), nil)}, config.TrainOff},
 		{"repository turns it back on under an open organization", Chain{Org: level(orgRef, one(Train, set(config.TrainOff))),
 			Repo: level(repoRef, one(Train, set(config.TrainAuto)))}, config.TrainAuto},
 		{"stricter off keeps a repository from turning it on", Chain{Org: level(orgRef, one(Train, setLock(config.TrainOff, Stricter))),
 			Repo: level(repoRef, one(Train, set(config.TrainAuto)))}, config.TrainOff},
-		{"stricter off keeps a project from turning it on", Chain{Org: level(orgRef, one(Train, setLock(config.TrainOff, Stricter))),
-			Project: level(projectRef, one(Train, set(config.TrainAuto))), Repo: level(repoRef, nil)}, config.TrainOff},
-		{"locked off keeps a repository from turning it on", Chain{Project: level(projectRef, one(Train, setLock(config.TrainOff, Locked))),
-			Repo: level(repoRef, one(Train, set(config.TrainAuto)))}, config.TrainOff},
+		{"stricter off keeps the workspace from turning it on", Chain{Org: level(orgRef, one(Train, setLock(config.TrainOff, Stricter))),
+			Repo: onRepo(one(Train, set(config.TrainAuto)), nil)}, config.TrainOff},
+		{"locked off keeps a repository from turning it on", Chain{Repo: onRepo(one(Train, setLock(config.TrainOff, Locked)), one(Train, set(config.TrainAuto)))}, config.TrainOff},
 		{"stricter auto lets a repository turn it off", Chain{Org: level(orgRef, one(Train, setLock(config.TrainAuto, Stricter))),
 			Repo: level(repoRef, one(Train, set(config.TrainOff)))}, config.TrainOff},
 		{"a value it can't read counts as off", Chain{Repo: level(repoRef, one(Train, set("sometimes")))}, config.TrainOff},
 		{"case and spaces are read as config reads them", Chain{Org: level(orgRef, one(Train, set(" Auto "))),
-			Project: level(projectRef, one(Train, set(config.TrainOff))), Repo: level(repoRef, one(Train, set(" Auto ")))}, config.TrainAuto},
+			Repo: onRepo(one(Train, set(config.TrainOff)), one(Train, set(" Auto ")))}, config.TrainAuto},
 	} {
 		if got := resolveOK(t, tc.c, server()).Get(Train).Value; got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
@@ -48,8 +47,8 @@ func TestTrainAcrossLevels(t *testing.T) {
 	}{
 		{"the server's size", Chain{}, config.DefaultTrainSize},
 		{"organization's size", Chain{Org: level(orgRef, one(TrainSize, set(3))), Repo: level(repoRef, nil)}, 3},
-		{"project's size over the organization's", Chain{Org: level(orgRef, one(TrainSize, set(3))),
-			Project: level(projectRef, one(TrainSize, set(10))), Repo: level(repoRef, nil)}, 10},
+		{"workspace's size over the organization's", Chain{Org: level(orgRef, one(TrainSize, set(3))),
+			Repo: onRepo(one(TrainSize, set(10)), nil)}, 10},
 		{"locked size", Chain{Org: level(orgRef, one(TrainSize, setLock(4, Locked))), Repo: level(repoRef, one(TrainSize, set(12)))}, 4},
 	} {
 		if got := resolveOK(t, tc.c, server()).Get(TrainSize).Value; got != tc.want {
@@ -78,7 +77,7 @@ func TestTrainAcrossLevels(t *testing.T) {
 	}
 	for _, l := range []Level{
 		{Ref: orgRef, Settings: one(Train, setLock(config.TrainOff, Stricter))},
-		{Ref: projectRef, Settings: map[Setting]Entry{Train: set(config.TrainAuto), TrainSize: setLock(config.MaxTrainSize, Locked)}},
+		{Ref: orgRef, Settings: map[Setting]Entry{Train: set(config.TrainAuto), TrainSize: setLock(config.MaxTrainSize, Locked)}},
 	} {
 		if err := l.Validate(); err != nil {
 			t.Errorf("%+v: %v", l.Settings, err)
@@ -118,13 +117,12 @@ func TestTrainOverlayAndKeepHeld(t *testing.T) {
 func TestMovePreviewTrain(t *testing.T) {
 	t.Parallel()
 	before := Chain{Org: level(orgRef, one(Train, set(config.TrainOff))), Repo: level(repoRef, nil)}
-	after := before
-	after.Project = level(projectRef, one(Train, set(config.TrainAuto)))
+	after := Chain{Org: before.Org, Repo: level(repoRef, one(Train, set(config.TrainAuto)))}
 	p, err := MovePreview(Move{Repo: "fabrikam/app", Before: before, After: after}, server())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Looser: merge train was "off" (from organization fabrikam), now "auto" (from project Mobile app).`
+	want := `Looser: merge train was "off" (from organization fabrikam), now "auto" (from this repository).`
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q, want %q", p.Lines, want)
 	}

@@ -19,7 +19,7 @@ func TestMode(t *testing.T) {
 		want string
 	}{
 		{"repository's own", Chain{Repo: level(repoRef, one(Mode, set(settings.ModeHandOut)))}, settings.ModeHandOut},
-		{"project inherited", Chain{Project: level(projectRef, one(Mode, set(settings.ModeWatch))), Repo: level(repoRef, nil)}, settings.ModeWatch},
+		{"workspace's value inherited", Chain{Repo: onRepo(one(Mode, set(settings.ModeWatch)), nil)}, settings.ModeWatch},
 		{"stricter floor holds a looser repository", Chain{Org: level(orgRef, one(Mode, setLock(settings.ModeHandOut, Stricter))),
 			Repo: level(repoRef, one(Mode, set(settings.ModeFull)))}, settings.ModeHandOut},
 		{"stricter floor lets a stricter repository be", Chain{Org: level(orgRef, one(Mode, setLock(settings.ModeHandOut, Stricter))),
@@ -80,7 +80,7 @@ func TestBrake(t *testing.T) {
 		// merge.auto_revert (#5306): off is stricter (it writes).
 		{"server's auto-revert is off", AutoRevert, Chain{}, false},
 		{"repository turns auto-revert on", AutoRevert, Chain{Repo: level(repoRef, one(AutoRevert, set(true)))}, true},
-		{"project turns auto-revert on", AutoRevert, Chain{Project: level(projectRef, one(AutoRevert, set(true)))}, true},
+		{"workspace turns auto-revert on", AutoRevert, Chain{Repo: onRepo(one(AutoRevert, set(true)), nil)}, true},
 		{"repository keeps auto-revert off under an organization's on", AutoRevert, Chain{Org: level(orgRef, one(AutoRevert, set(true))),
 			Repo: level(repoRef, one(AutoRevert, set(false)))}, false},
 		{"stricter floor keeps auto-revert off", AutoRevert, Chain{Org: level(orgRef, one(AutoRevert, setLock(false, Stricter))),

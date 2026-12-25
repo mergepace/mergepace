@@ -23,7 +23,7 @@ func TestUsageShowsReviewersAndStartsFromLevels(t *testing.T) {
 	fl := heldLevels(u.app)
 	u.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
 	fl.set(&fl.org, levelsOrg, levels.ReviewParallel, levels.Entry{Value: 3})
-	fl.set(&fl.project, levelsProject, levels.StartBudget, levels.Entry{Value: 5})
+	fl.setWorkspace(levels.StartBudget, levels.Entry{Value: 5})
 	u.app.LevelsChanged()
 	row := func(page, key string) string {
 		_, r, _ := strings.Cut(page, `id="usage-row-`+key+`"`)
@@ -34,7 +34,7 @@ func TestUsageShowsReviewersAndStartsFromLevels(t *testing.T) {
 	if r := row(b, settings.UsageReviewers); !strings.Contains(r, "From organization acme") || !strings.Contains(r, `value="4"`) {
 		t.Errorf("Reviewers at once row:\n%s", r)
 	}
-	if r := row(b, settings.UsageStarts); !strings.Contains(r, "From project Mobile app") || !strings.Contains(r, `value="6"`) {
+	if r := row(b, settings.UsageStarts); !strings.Contains(r, "From organization acme") || !strings.Contains(r, `value="6"`) {
 		t.Errorf("Agent starts a day row:\n%s", r)
 	}
 	if r := row(b, settings.UsageMost); !strings.Contains(r, "From server") {
@@ -64,7 +64,7 @@ func TestUsageSaveKeepsStricterRowValues(t *testing.T) {
 	fl := heldLevels(u.app)
 	u.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
 	fl.set(&fl.org, levelsOrg, levels.ReviewParallel, levels.Entry{Value: 3})
-	fl.set(&fl.project, levelsProject, levels.StartBudget, levels.Entry{Value: 5})
+	fl.setWorkspace(levels.StartBudget, levels.Entry{Value: 5})
 	u.app.LevelsChanged()
 	st := u.app.Settings.For("acme/app")
 	st.ReviewParallel, st.DailyStarts = 1, 2

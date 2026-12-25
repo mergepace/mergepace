@@ -138,6 +138,8 @@ func TestWorkspaceBudgetsMigration(t *testing.T) {
 			t.Errorf("run %d: settings version %d, %v; want %d (moved on once)", run, v, err, version0+1)
 		}
 	}
+	// It leaves nothing migration 0218 refuses.
+	runDropProject(t, db)
 	// The spend and the open reservations kept: 200 + 300 + 100.
 	if got := sharedCounted(t, db, ReserveChain{Repo: "acme/app", Budgets: []ReserveBudget{sharedOne()}, Now: now}); got[0] != 600 {
 		t.Errorf("the workspace budget counts %v; want 600 (the spend and both open reservations)", got)
@@ -244,7 +246,7 @@ func TestProjectBudgetRefused(t *testing.T) {
 	db := testDB(t)
 	ctx := context.Background()
 	addProjects(t, db, projectOne, "acme/app")
-	ref := levels.Ref{Kind: levels.Project, ID: projectOne, Name: "One"}
+	ref := levels.Ref{Kind: levels.Group, ID: projectOne, Name: "One"}
 	for _, c := range []Change{
 		{Setting: levels.UsageBudgets, Op: SetValue, Value: settings.Budgets{sharedBudgetAt}},
 		{Setting: levels.UsageBudgets, Op: UseParent},

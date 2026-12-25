@@ -30,7 +30,7 @@ type Project struct {
 }
 
 // Ref is the project's level.
-func (p Project) Ref() levels.Ref { return levels.Ref{Kind: levels.Project, ID: p.ID, Name: p.Name} }
+func (p Project) Ref() levels.Ref { return levels.Ref{Kind: levels.Group, ID: p.ID, Name: p.Name} }
 
 // Errors from projects, in the screens' words.
 var (
@@ -81,20 +81,6 @@ func nameErr(err error, name string) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "projects_name" {
 		return &ProjectNameTakenError{Name: name}
-	}
-	return err
-}
-
-// projectExists locks the project's row for the rest of tx (so it isn't
-// deleted meanwhile) and says ErrProjectNotFound when it is gone.
-func projectExists(ctx context.Context, tx pgx.Tx, id string) error {
-	if !isUUID(id) {
-		return ErrProjectNotFound
-	}
-	var one int
-	err := tx.QueryRow(ctx, `SELECT 1 FROM projects WHERE id = $1 FOR SHARE`, id).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrProjectNotFound
 	}
 	return err
 }
@@ -330,14 +316,6 @@ func (db *DB) deleteProject(ctx context.Context, id string, who Who, want []stri
 		if note = strings.TrimSpace(note); note != "" {
 			summary += " " + note
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO level_settings_history (level_kind, level_key, setting, version, value_before, lock_before, by_id, by_login, at, summary)
-			SELECT level_kind, level_key, setting, version + 1, value, lock, $2, $3, now(), $4 FROM level_settings
-			WHERE level_kind = 'project' AND level_key = $1`, p.ID, who.ID, who.Login, oneLine(summary)); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM level_settings WHERE level_kind = 'project' AND level_key = $1`, p.ID); err != nil {
-			return err
-		}
 		orgRef, err := orgRefOf(ctx, tx, p.Host, p.OwnerID)
 		if err != nil {
 			return err
@@ -430,12 +408,9 @@ type DeletedProject struct {
 	DeletedBy Who
 	DeletedAt time.Time
 	// Repos are the repositories it had (some may be in another project by
-	// now), by name, at most MaxProjectRepos.
+	// now), by name, at most MaxProjectRepos. Only DeletedProject fills it
+	// and Elsewhere.
 	Repos []Repository
-	// Level is its settings and locks, each with the version of its history
-	// row from the delete. Only DeletedProject fills it, Repos and
-	// Elsewhere.
-	Level StoredLevel
 	// Elsewhere are those of Repos that are in a project now (by their
 	// level key, RepoKey, in lower case), with that project: "Undo the
 	// delete" leaves them where they are.
@@ -477,10 +452,8 @@ func (db *DB) DeletedProject(ctx context.Context, id string) (DeletedProject, er
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		if d.Elsewhere, err = deletedElsewhere(ctx, tx, d.ID); err != nil {
-			return err
-		}
-		return readDeletedLevel(ctx, tx, &d)
+		d.Elsewhere, err = deletedElsewhere(ctx, tx, d.ID)
+		return err
 	})
 	if err != nil {
 		return DeletedProject{}, err
@@ -510,51 +483,9 @@ func deletedElsewhere(ctx context.Context, tx pgx.Tx, id string) (map[string]Pro
 	return out, rows.Err()
 }
 
-// readDeletedLevel fills d.Level from the history rows the delete wrote
-// (they carry its time). As readLevel: a setting this binary doesn't know is
-// left out, a value that can't be read is an error.
-func readDeletedLevel(ctx context.Context, tx pgx.Tx, d *DeletedProject) error {
-	d.Level = StoredLevel{
-		Level:    levels.Level{Ref: d.Ref(), Settings: map[levels.Setting]levels.Entry{}},
-		Versions: map[levels.Setting]int64{},
-	}
-	rows, err := tx.Query(ctx, `SELECT setting, value_before, lock_before, version FROM level_settings_history
-		WHERE level_kind = 'project' AND level_key = $1 AND at = $2`, d.ID, d.DeletedAt)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var name, lock string
-		var raw []byte
-		var version int64
-		if err := rows.Scan(&name, &raw, &lock, &version); err != nil {
-			return err
-		}
-		s := levels.Setting(name)
-		def, ok := levels.Lookup(s)
-		if !ok {
-			continue
-		}
-		e := levels.Entry{Lock: levels.Lock(lock)}
-		if raw != nil {
-			v, err := decodeValue(def, raw)
-			if err != nil {
-				return fmt.Errorf("The saved value of %s at deleted project %s can't be read (%v).", s, d.Name, err)
-			}
-			e.Value = v
-		}
-		d.Level.Versions[s] = version
-		if e.IsSet() || (e.Lock != "" && e.Lock != levels.Open) {
-			d.Level.Level.Settings[s] = e
-		}
-	}
-	return rows.Err()
-}
-
 // DeletedProjects lists an organization's projects deleted less than
 // DeletedProjectKeep ago, newest delete first, at most MaxProjects. Repos
-// and Level are left empty (DeletedProject reads them).
+// is left empty (DeletedProject reads it).
 func (db *DB) DeletedProjects(ctx context.Context, host, ownerID string) ([]DeletedProject, error) {
 	rows, err := db.pool.Query(ctx, `SELECT id::text, host, owner_id, name, made_by_id, made_by_login, made_at, deleted_by_id, deleted_by_login, deleted_at
 		FROM deleted_projects WHERE host = $1 AND owner_id = $2 AND deleted_at > now() - make_interval(secs => $3)
@@ -592,16 +523,6 @@ type ProjectUndo struct {
 	// Versions are the settings versions the preview read; the undo is
 	// refused with ErrProjectsChanged when any changed (checkVersions).
 	Versions []LevelVersions
-	// Buckets, when set, rebuilds the project's usage buckets in the undo's
-	// transaction (RebuildBudgetBucketsTx), as a move does: set it when the
-	// project has a usage budget of its own.
-	Buckets *UndoBuckets
-}
-
-// UndoBuckets is how an undo rebuilds the project's usage buckets.
-type UndoBuckets struct {
-	Counts func(repo string) (*BudgetCount, error)
-	Now    time.Time
 }
 
 // UndoProjectDelete brings back a project deleted less than
@@ -610,8 +531,7 @@ type UndoBuckets struct {
 // history), and the repositories of its list that aren't in another project
 // now. It is then no longer a deleted project. The settings version moves
 // on, the repositories that came back are queued for a recheck, the
-// organization and the project get an audit entry, and the project's usage
-// buckets are rebuilt (u.Buckets).
+// organization and the project get an audit entry.
 //
 // Refused: ErrDeletedProjectNotFound when it isn't kept (any more);
 // RefusedError when another project of the organization has its name now,
@@ -623,9 +543,6 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 	}
 	if !isUUID(u.ID) {
 		return Project{}, ErrDeletedProjectNotFound
-	}
-	if u.Buckets != nil && (u.Buckets.Counts == nil || u.Buckets.Now.IsZero()) {
-		return Project{}, errors.New("Rebuilding usage buckets needs how reports count and the time")
 	}
 	want := u.Repos
 	if want == nil {
@@ -751,20 +668,6 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 		}
 		if err := addAudit(ctx, tx, u.Who, p.Ref(), "project brought back", summary); err != nil {
 			return err
-		}
-		if u.Buckets != nil {
-			rows, err := tx.Query(ctx, `SELECT repo_name FROM project_repos WHERE project_id = $1 ORDER BY lower(repo_name)`, p.ID)
-			if err != nil {
-				return err
-			}
-			names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-			if err != nil {
-				return err
-			}
-			scopes := []BucketScope{{Level: BudgetLevel{Kind: BudgetProject, Key: p.ID}, Repos: names}}
-			if err := RebuildBudgetBucketsTx(ctx, tx, scopes, u.Buckets.Counts, KeepUsageBuckets, u.Buckets.Now); err != nil {
-				return err
-			}
 		}
 		return nil
 	})
@@ -1068,24 +971,10 @@ type RepoMove struct {
 	// Summary is the audit entries' text: the preview's lines, with any
 	// "Looser:" lines.
 	Summary string
-	// Buckets, when set, rebuilds the usage buckets of the projects among
-	// From and To that have a usage budget of their own, in the move's
-	// transaction (RebuildBudgetBucketsTx), so their budgets count the
-	// repository's usage where it is now.
-	Buckets *MoveBuckets
 	// Versions are the settings versions the preview read; the move is
 	// refused with ErrProjectsChanged when any changed, under the same row
 	// locks as the move.
 	Versions []LevelVersions
-}
-
-// MoveBuckets is how a move rebuilds usage buckets.
-type MoveBuckets struct {
-	// Projects are the project IDs (From, To or both) with a usage budget
-	// of their own; the others have no buckets to rebuild.
-	Projects []string
-	Counts   func(repo string) (*BudgetCount, error)
-	Now      time.Time
 }
 
 // MovedRepo is one repository of a RepoMoves and the project the preview
@@ -1103,9 +992,8 @@ type RepoMoves struct {
 	// repository only). MakeProjectWith sets it to the project it makes.
 	To  string
 	Who Who
-	// Summary, Buckets and Versions are as in RepoMove.
+	// Summary and Versions are as in RepoMove.
 	Summary  string
-	Buckets  *MoveBuckets
 	Versions []LevelVersions
 }
 
@@ -1113,11 +1001,11 @@ type RepoMoves struct {
 // one transaction: it is refused unless the repository is in m.From now;
 // it leaves From, joins To (the project's organization's repositories only,
 // at most MaxProjectRepos), the settings version moves on, the repository
-// is queued for a recheck, each project and the repository get an audit
-// entry, and the budgets' buckets are rebuilt (m.Buckets).
+// is queued for a recheck, and each project and the repository get an
+// audit entry.
 func (db *DB) MoveProjectRepo(ctx context.Context, m RepoMove) error {
 	return db.MoveProjectRepos(ctx, RepoMoves{Repos: []MovedRepo{{Repo: m.Repo, From: m.From}}, To: m.To,
-		Who: m.Who, Summary: m.Summary, Buckets: m.Buckets, Versions: m.Versions})
+		Who: m.Who, Summary: m.Summary, Versions: m.Versions})
 }
 
 // MoveProjectRepos is MoveProjectRepo for several repositories, all or
@@ -1158,9 +1046,6 @@ func (m RepoMoves) check() error {
 	}
 	if err := m.Who.check(); err != nil {
 		return err
-	}
-	if m.Buckets != nil && (m.Buckets.Counts == nil || m.Buckets.Now.IsZero()) {
-		return errors.New("Rebuilding usage buckets needs how reports count and the time")
 	}
 	return nil
 }
@@ -1287,29 +1172,6 @@ func moveReposTx(ctx context.Context, tx pgx.Tx, m RepoMoves) (bool, error) {
 	for _, r := range order {
 		if err := addAudit(ctx, tx, m.Who, levels.Ref{Kind: levels.Repo, ID: RepoKey(r.Repo.Host, r.Repo.RepoID), Name: r.Repo.Name}, "repository moved", summary); err != nil {
 			return false, err
-		}
-	}
-	if m.Buckets != nil {
-		var scopes []BucketScope
-		for _, id := range m.Buckets.Projects {
-			p, ok := got[strings.ToLower(id)]
-			if !ok {
-				continue
-			}
-			rows, err := tx.Query(ctx, `SELECT repo_name FROM project_repos WHERE project_id = $1 ORDER BY lower(repo_name)`, p.ID)
-			if err != nil {
-				return false, err
-			}
-			names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-			if err != nil {
-				return false, err
-			}
-			scopes = append(scopes, BucketScope{Level: BudgetLevel{Kind: BudgetProject, Key: p.ID}, Repos: names})
-		}
-		if len(scopes) > 0 {
-			if err := RebuildBudgetBucketsTx(ctx, tx, scopes, m.Buckets.Counts, KeepUsageBuckets, m.Buckets.Now); err != nil {
-				return false, err
-			}
 		}
 	}
 	return true, nil

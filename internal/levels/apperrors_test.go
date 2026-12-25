@@ -38,8 +38,8 @@ func TestAppErrorsLevels(t *testing.T) {
 			if top == strictest {
 				below = loosest
 			}
-			c = Chain{Project: level(projectRef, one(s, setLock(top, Locked))), Repo: level(repoRef, one(s, set(below)))}
-			if got := resolveOK(t, c, server()).Get(s); got.Value != top || got.LockedBy == nil || *got.LockedBy != projectRef {
+			c = Chain{Org: level(orgRef, nil), Repo: onRepo(one(s, setLock(top, Locked)), one(s, set(below)))}
+			if got := resolveOK(t, c, server()).Get(s); got.Value != top || got.LockedBy == nil || *got.LockedBy != orgRef {
 				t.Errorf("%s: %s below a locked %s: %+v", s, below, top, got)
 			}
 		}
@@ -66,24 +66,19 @@ func TestAppErrorsLevels(t *testing.T) {
 // a "Looser:" line; one that makes it stricter doesn't.
 func TestAppErrorsLooserPreview(t *testing.T) {
 	t.Parallel()
-	before := Chain{
-		Org:  level(orgRef, nil),
-		Repo: level(repoRef, nil),
-		Project: level(clientXRef, map[Setting]Entry{
-			AppErrorsAct: set(config.AppErrorsAsk), AppErrorsTasksIn: set(config.AppErrorsList),
-		}),
-	}
-	after := before
-	after.Project = level(projectRef, map[Setting]Entry{
-		AppErrorsAct: set(config.AppErrorsFix), AppErrorsTasksIn: set(config.AppErrorsIssues),
+	before := withWS(Chain{Org: level(orgRef, nil), Repo: level(repoRef, nil)}, clientXRef, map[Setting]Entry{
+		AppErrorsAct: set(config.AppErrorsAsk), AppErrorsTasksIn: set(config.AppErrorsList),
 	})
+	after := Chain{Org: level(orgRef, nil), Repo: level(repoRef, map[Setting]Entry{
+		AppErrorsAct: set(config.AppErrorsFix), AppErrorsTasksIn: set(config.AppErrorsIssues),
+	})}
 	p, err := MovePreview(Move{Repo: "fabrikam/app", Before: before, After: after}, server())
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`Looser: errors from your app was "ask" (from project Client X), now "fix" (from project Mobile app).`,
-		`Looser: where error tasks go was "list" (from project Client X), now "issues" (from project Mobile app).`,
+		`Looser: errors from your app was "ask" (from organization fabrikam), now "fix" (from this repository).`,
+		`Looser: where error tasks go was "list" (from organization fabrikam), now "issues" (from this repository).`,
 	} {
 		if !slices.Contains(p.Lines, want) {
 			t.Errorf("missing %q in:\n%s", want, strings.Join(p.Lines, "\n"))
@@ -135,7 +130,7 @@ func TestAppErrorsHelperSeesRegistered(t *testing.T) {
 	if !d.CanBeStricter() {
 		t.Fatalf("%s has no stricter direction", AppErrorsHelperSees)
 	}
-	for _, ref := range []Ref{orgRef, projectRef, repoRef} {
+	for _, ref := range []Ref{orgRef, repoRef} {
 		l := Level{Ref: ref, Settings: one(AppErrorsHelperSees, set(config.AppErrorsText))}
 		if err := l.Validate(); err != nil {
 			t.Errorf("text at %v: %v", ref, err)

@@ -241,7 +241,7 @@ func refStoreLevel(k levels.Kind) (string, bool) {
 	switch k {
 	case levels.Org:
 		return store.RefLevelOrganization, true
-	case levels.Project:
+	case levels.Group:
 		return store.RefLevelProject, true
 	}
 	return "", false
@@ -251,7 +251,7 @@ func refStoreLevel(k levels.Kind) (string, bool) {
 // in answers, as its rules say it: {level, id, name}.
 func refFrom(r levels.Ref) agentrules.From {
 	var f agentrules.From
-	if r.Kind == levels.Project {
+	if r.Kind == levels.Group {
 		f = agentrules.Project(r.Name, nil).From
 	} else {
 		f = agentrules.Organization(r.Name, nil).From

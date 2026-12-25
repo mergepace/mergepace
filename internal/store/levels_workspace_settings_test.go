@@ -1,7 +1,9 @@
 package store
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"reflect"
@@ -37,6 +39,9 @@ type settingsFixture struct {
 	style   agentrules.Reference
 	rule    agentrules.Block
 	own     []agentrules.Reference
+	// values are the project's values and locks as seeded (each value as
+	// the store reads it back), for the chain before the move.
+	values map[levels.Setting]levels.Entry
 }
 
 func seedProjectSettings(t *testing.T, db *DB) settingsFixture {
@@ -52,7 +57,7 @@ func seedProjectSettings(t *testing.T, db *DB) settingsFixture {
 			t.Fatal(err)
 		}
 	}
-	f := settingsFixture{project: p, style: agentrules.Reference{Source: "web", Address: "https://example.com/style", Title: "Style guide"}}
+	f := settingsFixture{project: p, values: map[levels.Setting]levels.Entry{}, style: agentrules.Reference{Source: "web", Address: "https://example.com/style", Title: "Style guide"}}
 	f.rule = agentrules.Block{Title: "Follow the style guide", Text: "Code follows the style guide.",
 		Principle: agentrules.Principle{ID: "p1", CheckedBy: "reviewer", References: []string{f.style.Ref()}}}
 	for _, c := range []struct {
@@ -70,6 +75,7 @@ func seedProjectSettings(t *testing.T, db *DB) settingsFixture {
 		if _, err := beforeTheMove(ctx, db, p.Ref(), alice, c.s, c.value, false, c.lock, "Set before the move."); err != nil {
 			t.Fatal(err)
 		}
+		f.values[c.s] = levels.Entry{Value: seededValue(t, c.s, c.value), Lock: cmp.Or(c.lock, levels.Open)}
 	}
 	if _, err := db.SaveReferences(ctx, RefLevelProject, RefAt("fabrikam", p.ID), []agentrules.Reference{f.style}, time.Now()); err != nil {
 		t.Fatal(err)
@@ -89,22 +95,47 @@ func seedProjectSettings(t *testing.T, db *DB) settingsFixture {
 	return f
 }
 
-// before is the chain fabrikam/app or fabrikam/web resolved before the
-// move: c read after it, with the project's values back at the project and
-// none set by the workspace on the repository.
+// before is the chain fabrikam/app or fabrikam/web resolved as it was
+// before the move: c's organization, and the repository's own values (read
+// after the move) under the project's values and locks as the fixture
+// seeded them, not as the migration wrote them. A chain has no project
+// level any more (#327), so the seeded values sit where the move puts
+// them, set by the workspace on the repository and named after the
+// project: comparing the two proves the copied values and locks are the
+// project's.
 func (f settingsFixture) before(c StoredChain) levels.Chain {
-	project := levels.Level{Ref: f.project.Ref(), Settings: map[levels.Setting]levels.Entry{}}
 	repo := levels.Level{Ref: c.Repo.Level.Ref, Settings: map[levels.Setting]levels.Entry{}}
 	for s, e := range c.Repo.Level.Settings {
-		if e.Workspace != nil {
-			project.Settings[s] = levels.Entry{Value: e.Workspace.Value, Lock: e.Workspace.Lock}
-		}
 		e.Workspace = nil
 		if e.IsSet() {
 			repo.Settings[s] = e
 		}
 	}
-	return levels.Chain{Org: &c.Org.Level, Project: &project, Repo: &repo}
+	from := f.project.Ref()
+	for s, v := range f.values {
+		e := repo.Settings[s]
+		e.Workspace = &levels.FromWorkspace{SetBy: levels.SetByWorkspace, Value: v.Value, Lock: v.Lock, CopiedFrom: &from}
+		repo.Settings[s] = e
+	}
+	return levels.Chain{Org: &c.Org.Level, Repo: &repo}
+}
+
+// seededValue is v as the store reads setting s back.
+func seededValue(t *testing.T, s levels.Setting, v any) any {
+	t.Helper()
+	d, ok := levels.Lookup(s)
+	if !ok {
+		t.Fatalf("unknown setting %s", s)
+	}
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := decodeValue(d, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func settingsSnapshot(t *testing.T, db *DB) string {
@@ -132,7 +163,7 @@ func settingsSnapshot(t *testing.T, db *DB) string {
 // served, while the repository's own list keeps its limits; the open
 // pause is the same pause on each repository; each copied value writes one
 // history entry and each repository is checked again; running it twice
-// changes nothing.
+// changes nothing, and migration 0218 then finds nothing left.
 func TestWorkspaceSettingsMigration(t *testing.T) {
 	t.Parallel()
 	db := emptyDB(t)
@@ -163,6 +194,8 @@ func TestWorkspaceSettingsMigration(t *testing.T) {
 	if n := countRows(t, db, `SELECT count(*) FROM level_settings WHERE level_kind = 'project'`); n != 0 {
 		t.Fatalf("the project still holds %d values", n)
 	}
+	// It leaves nothing migration 0218 refuses.
+	runDropProject(t, db)
 	server := levels.Level{Ref: levels.Ref{Kind: levels.Server}}
 	for _, r := range []Repository{appRepo, webRepo} {
 		c, err := db.ReadChain(ctx, r)
@@ -197,7 +230,7 @@ func TestWorkspaceSettingsMigration(t *testing.T) {
 			t.Errorf("%s rules: %+v", r.Name, rules)
 		}
 		refs := after.References()
-		if len(refs) != 1 || refs[0].Level.Kind != levels.Project || refs[0].Level.ID != f.project.ID || refs[0].Reference.Ref() != f.style.Ref() {
+		if len(refs) != 1 || refs[0].Level.Kind != levels.Group || refs[0].Level.ID != f.project.ID || refs[0].Reference.Ref() != f.style.Ref() {
 			t.Errorf("%s references: %+v", r.Name, refs)
 		}
 		// One history entry for each copied value.

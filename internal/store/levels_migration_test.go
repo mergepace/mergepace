@@ -29,9 +29,9 @@ func TestLevelsMigration(t *testing.T) {
 		for _, n := range names {
 			// 0158 moves what the levels tables hold: it comes with them,
 			// and 0197 (which renames what 0158 makes) and 0212 and 0214 (whose rows
-			// hang on it) with it.
+			// hang on it) with it, and 0218 (which checks what they hold).
 			if strings.HasSuffix(n, "_levels.sql") || strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") || n == workspacesMigration ||
-				strings.Contains(n, "_host_connection") {
+				strings.Contains(n, "_host_connection") || n == dropProjectMigration {
 				found = true
 				continue
 			}
