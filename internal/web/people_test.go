@@ -1016,3 +1016,30 @@ func TestInviteByEmailSlowMailServer(t *testing.T) {
 		t.Errorf("open after sending: %v, want the refused one withdrawn", open)
 	}
 }
+
+// Two sends at once to one address make one invite (#961).
+func TestInviteByEmailSameAddressAtOnce(t *testing.T) {
+	t.Parallel()
+	o, log := &inviteOutbox{sent: map[string]notifier.Message{}}, &lockedLog{}
+	ps := newPeopleSite(t, withOutbox(o, log))
+	const invites = "/api/v1/levels/people/invites?" + peopleOrg
+	codes := make([]int, 4)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Go(func() {
+			codes[i], _ = ps.call("owner", "POST", invites, `{"role":"viewer","emails":["cat@example.com"]}`)
+		})
+	}
+	wg.Wait()
+	made := 0
+	for _, c := range codes {
+		if c == http.StatusCreated {
+			made++
+		} else if c != http.StatusConflict {
+			t.Errorf("unexpected answer %d", c)
+		}
+	}
+	if made != 1 {
+		t.Errorf("%d sends made an invite for one address, want 1 (%v)", made, codes)
+	}
+}
