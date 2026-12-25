@@ -63,9 +63,9 @@ uninstalled, Mergepace can't reach the repository to clean up.
 Mergepace keeps your settings and history for 30 days after the App is
 uninstalled from every repository of your account, in case you install it
 again. After that it deletes them. To delete them at once, the owner of a
-personal account can press **Delete this organization's data** at the bottom
+personal account can press **Delete this account's data** at the bottom
 of this page. An admin of the repository who is also an admin of its
-organization can too, once the GitHub App's **Members: read** permission is
+GitHub organization can too, once the GitHub App's **Members: read** permission is
 accepted (see [Optional permissions](../../github-app.md#optional-permissions)).
 The button appears only when Mergepace has recorded this
 repository for your account: it has saved settings for the repository, or
@@ -77,16 +77,16 @@ organization to accept it there. If Mergepace can't confirm your account owns th
 Mergepace app from your account instead: Mergepace deletes the data 30 days
 later. On a server without the GitHub App (one that signs in with a token),
 the page gives the next step once Mergepace has stopped: press **Delete this
-organization's data** when the page offers it. If you run the server, the
-page shows **Remove** for the organization at the bottom, as on the admin page
+account's data** when the page offers it. If you run the server, the
+page shows **Remove** for the account at the bottom, as on the admin page
 (no need to find it in the admin page's list); it says when a removal is
 already under way or was done (pressing it again then deletes what Mergepace
 saved since). If your server has no database, there's nothing to remove:
-restart the server and what Mergepace keeps about the organization goes, and
+restart the server and what Mergepace keeps about the account goes, and
 its agents' claims when they expire. Otherwise ask whoever runs the server to
-remove it. If a deletion started without knowing the organization's GitHub
+remove it. If a deletion started without knowing the account's GitHub
 server, its projects and its repositories' settings wait: on a server
-connected to GitHub, press **Delete this organization's data** (or
+connected to GitHub, press **Delete this account's data** (or
 **Remove**) again to delete them too; on one that isn't, they stay until it
 is. While it deletes, the page says when a batch didn't go through:
 Mergepace tries again on its own. Waiting for GitHub isn't a failed batch.

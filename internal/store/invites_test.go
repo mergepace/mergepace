@@ -499,7 +499,7 @@ func TestInvitePreview(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" removes every invite link made at the
+// "Delete this account's data" removes every invite link made at the
 // organization, open, used or withdrawn, and leaves another organization's
 // alone (#4419).
 func TestDeleteOrgInvites(t *testing.T) {

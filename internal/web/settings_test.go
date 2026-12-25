@@ -686,7 +686,7 @@ func TestOneAtATimeFoldLocks(t *testing.T) {
 	c := noFollow()
 	fl.set(&fl.org, levelsOrg, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}, Lock: levels.Stricter})
 	_, page := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(page, "go.sum</span><span class=\"ui-row-line\">from organization acme</span>") || strings.Contains(page, `aria-label="Remove go.sum`) {
+	if !strings.Contains(page, "go.sum</span><span class=\"ui-row-line\">from the workspace</span>") || strings.Contains(page, `aria-label="Remove go.sum`) {
 		t.Fatalf("stricter:\n%s", page)
 	}
 	if code, body := oneAtATimePost(t, c, site.URL, oneAtATimeRemove, "go.sum", ""); code != http.StatusConflict || !strings.Contains(body, "keeps go.sum on the list") {
@@ -705,7 +705,7 @@ func TestOneAtATimeFoldLocks(t *testing.T) {
 	}
 	fl.set(&fl.org, levelsOrg, levels.OneAtATime, levels.Entry{Value: []string{"go.sum"}, Lock: levels.Locked})
 	_, page = get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(page, "Locked by organization acme, so it can&#39;t be changed here.") || strings.Contains(page, `id="one-at-a-time-add"`) {
+	if !strings.Contains(page, "Set by the workspace, so it can&#39;t be changed here.") || strings.Contains(page, `id="one-at-a-time-add"`) {
 		t.Fatalf("locked:\n%s", page)
 	}
 	resp, body := sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {oneAtATimeAdd}, "path": {"docs/x.md"}, "v": {fieldAfter(page[strings.Index(page, `id="more-one-at-a-time"`):], `name="v" value="`, `"`)}})

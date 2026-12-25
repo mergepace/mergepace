@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/mergepace/mergepace/internal/levels"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -113,6 +114,15 @@ func TestLevelsBelow(t *testing.T) {
 	want := []string{"repo fabrikam/app {2 4} v1", "repo fabrikam/web {1 2} v1"}
 	if fmt.Sprint(got) != fmt.Sprint(want) || b.More != 0 {
 		t.Errorf("below the organization: %q (more %d), want %q", got, b.More, want)
+	}
+	// The page's one read: every setting the repositories set themselves,
+	// not one taken back and not another organization's.
+	changed, err := db.ChangedBelow(ctx, orgRef(appRepo))
+	if want := map[levels.Setting][]string{levels.Agents: {"fabrikam/app", "fabrikam/web"}, levels.Label: {"fabrikam/web"}}; err != nil || !reflect.DeepEqual(changed, want) {
+		t.Errorf("changed below the organization: %v, %v; want %v", changed, err, want)
+	}
+	if changed, err := db.ChangedBelow(ctx, repoRef(appRepo)); err != nil || len(changed) != 0 {
+		t.Errorf("changed below a repository: %v, %v; want nothing", changed, err)
 	}
 	if b, err := db.LevelsBelow(ctx, p.Ref(), levels.Agents); err != nil || len(b.Values) != 0 {
 		t.Errorf("below a project: %+v, %v; want nothing", b, err)

@@ -54,11 +54,11 @@ func TestServerOrgsRefused(t *testing.T) {
 	gl := "hosts:\n  - kind: github\n  - kind: gitlab\n    url: https://gl.example.com\n    app_id: a\n    secret_env: S\n"
 	for _, tc := range []struct{ name, body, want string }{
 		{"account in two organizations", "orgs:\n  - name: A\n    accounts: [{owner: acme}]\n  - name: B\n    accounts: [{owner: Acme}]\n",
-			"code account acme on github.com is listed under A and B"},
+			"account acme on github.com is listed under A and B"},
 		{"repository from an account not linked", "orgs:\n  - name: A\n    accounts: [{owner: acme}]\n    projects: [{name: P, repos: [beta/app]}]\n",
-			"repository beta/app is from code account beta, which isn't linked to A"},
+			"repository beta/app is from account beta, which isn't connected to A"},
 		{"repository from another organization's account", "orgs:\n  - name: A\n    accounts: [{owner: acme}]\n  - name: B\n    accounts: [{owner: beta}]\n    projects: [{name: P, repos: [acme/app]}]\n",
-			"which isn't linked to B (it is listed under A)"},
+			"which isn't connected to B (it is listed under A)"},
 		{"host left out with several hosts", gl + "orgs:\n  - name: A\n    accounts: [{owner: acme}]\n",
 			"account 1 needs host: this server lists several hosts (github.com, gl.example.com)"},
 		{"host not listed", "orgs:\n  - name: A\n    accounts: [{host: gitlab.com, owner: acme}]\n",
@@ -66,7 +66,7 @@ func TestServerOrgsRefused(t *testing.T) {
 		{"an owner ID instead", "orgs:\n  - name: A\n    accounts: [{owner: acme, owner_id: 5}]\n", "owner_id"},
 		{"same name", "orgs:\n  - name: A\n  - name: a\n", "are the same name"},
 		{"same slug", "orgs:\n  - name: A b\n  - name: A-B\n", "both have the address a-b"},
-		{"no name", "orgs:\n  - accounts: [{owner: acme}]\n", "organization 1: An organization needs a name"},
+		{"no name", "orgs:\n  - accounts: [{owner: acme}]\n", "workspace 1: A workspace needs a name"},
 		{"repository twice", "orgs:\n  - name: A\n    accounts: [{owner: acme}]\n    projects:\n      - {name: P, repos: [acme/app]}\n      - {name: Q, repos: [acme/app]}\n",
 			"repository acme/app is listed in A, project P and in A, project Q"},
 		{"not a path", "orgs:\n  - name: A\n    accounts: [{owner: acme}]\n    projects: [{name: P, repos: [app]}]\n", "isn't a repository path"},

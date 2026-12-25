@@ -100,7 +100,7 @@ const agentRulesUnread = "This repository's own rules couldn't be read just now,
 // agentRulesLevelsUnread follows agentRulesUnread when settings at levels
 // are in force: the organization's and project's rules weren't read either,
 // so none of theirs are listed.
-const agentRulesLevelsUnread = "Its organization's and project's rules couldn't be read either."
+const agentRulesLevelsUnread = "Its workspace's rules couldn't be read either."
 
 // agentRulesMoved ends the note when the code host doesn't name, just now,
 // the owner a repository's organization's and project's rules were saved
@@ -112,9 +112,9 @@ const agentRulesMoved = "aren't sent: this repository moved. They come back once
 // from org (agentRulesMoved).
 func rulesMovedNote(org string) string {
 	if org == "" {
-		return "Rules from this repository's organization " + agentRulesMoved
+		return "Rules from this repository's workspace " + agentRulesMoved
 	}
-	return "Rules from organization " + org + " " + agentRulesMoved
+	return "Rules from the workspace of " + org + " " + agentRulesMoved
 }
 
 // held says whether the rules in rp are fewer than the ones in force

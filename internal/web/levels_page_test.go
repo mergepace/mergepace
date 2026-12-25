@@ -93,11 +93,11 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	}
 	// Looser is refused with who can, never asked as "Looser:" to confirm.
 	body = post(url.Values{"setting": {"agents"}, "act": {"set"}, "value": {"1-8"}, "v": {version(org, levels.Agents)}})
-	mustHave(t, "looser", body, "Nothing was saved: This change makes the repositories in this organization looser, so only an owner of acme on GitHub can make it.")
+	mustHave(t, "looser", body, "Nothing was saved: This change makes the repositories in this workspace looser, so only an owner of acme on GitHub can make it.")
 	mustNot(t, "looser", body, ">Use it<")
 	// More agents kept working is looser too.
 	body = post(url.Values{"setting": {"agents"}, "act": {"set"}, "value": {"3-4"}, "v": {version(org, levels.Agents)}})
-	mustHave(t, "more kept working", body, "Nothing was saved: This change makes the repositories in this organization looser")
+	mustHave(t, "more kept working", body, "Nothing was saved: This change makes the repositories in this workspace looser")
 	if got, _ := grantValue(t, ps, org, levels.Agents).(map[string]any); got["most"] != float64(4) || got["fewest"] != float64(1) {
 		t.Errorf("agents after the refused saves: %v", got)
 	}

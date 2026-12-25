@@ -317,9 +317,9 @@ type safetyRow struct {
 func (f *mergeForm) safetyRows() map[string]safetyRow {
 	source := func(here bool) *uiPill {
 		if f.Custom && here {
-			return &uiPill{Text: "Set here"}
+			return &uiPill{Text: levelChangedHere}
 		}
-		return &uiPill{Text: "From server"}
+		return nil
 	}
 	rules := func(here bool) *uiPill {
 		if f.hold.levels {
@@ -577,7 +577,9 @@ func (h mergeHold) marker(repo string, own bool) *levelMarker {
 	}
 	m := repoMarkerAt(h.chain.Slug, repo, orgTabRules, from, h.lock)
 	if !m.Locked && h.stricter {
-		m.From += " · only stricter"
+		if m.From = "May only be made stricter"; from.Kind == levels.Repo {
+			m.From = levelChangedHere + " · only stricter"
+		}
 	}
 	return &m
 }

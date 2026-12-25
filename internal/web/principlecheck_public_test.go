@@ -27,7 +27,7 @@ func TestPrinciplesPublicShowCounts(t *testing.T) {
 		From: agentrules.From{Level: agentrules.LevelRepository}}, Result: principles.Result{Outcome: principles.Pass}}
 	lines := []principleResult{orgRule("Hidden one", "pass"), own, orgRule("Hidden two", "fail"), orgRule("Hidden three", "not_touched")}
 	text := principleText(principleReport{Lines: lines, Public: true})
-	if !strings.Contains(text, "- 3 principles from organization fabrikam: 2 pass, 1 fails") || !strings.Contains(text, "- ✓ Small pull requests") ||
+	if !strings.Contains(text, "- 3 principles from the workspace: 2 pass, 1 fails") || !strings.Contains(text, "- ✓ Small pull requests") ||
 		strings.Contains(text, "Hidden") || strings.Contains(text, "secret reason") {
 		t.Fatalf("public:\n%s", text)
 	}

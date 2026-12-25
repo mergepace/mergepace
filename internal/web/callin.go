@@ -854,7 +854,7 @@ func (s *Server) testLauncher(w http.ResponseWriter, r *http.Request) {
 // error, answered as storeErr does.
 // launchersCantOpenNow answers a Test whose launcher's secret can't be
 // opened because its organization's key can't be read now (#983).
-const launchersCantOpenNow = "Couldn't read this organization's key from the database, so the launcher's secret can't be opened now. Try again in a minute."
+const launchersCantOpenNow = "Couldn't read this workspace's key from the database, so the launcher's secret can't be opened now. Try again in a minute."
 
 type testErr struct {
 	status     int

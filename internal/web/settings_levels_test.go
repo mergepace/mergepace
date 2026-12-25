@@ -550,7 +550,7 @@ func TestHeldAllowedRulesBelowLock(t *testing.T) {
 			"change a rule":     {rules([]agentrules.Block{{Title: a.Title, Text: "Changed."}, b}), "acme locked rules: you can remove this block, not change it."},
 			"keep references":   {store.Change{Setting: levels.References, Op: store.SetValue, Value: []agentrules.Reference{style}}, ""},
 			"add a reference":   {store.Change{Setting: levels.References, Op: store.SetValue, Value: []agentrules.Reference{style, {Source: "web", Address: "https://example.com/new", Title: "New"}}}, "acme locked references: you can't add a reference here."},
-			"another is locked": {store.Change{Setting: levels.Label, Op: store.SetValue, Value: "go"}, "Task label is locked by organization acme"},
+			"another is locked": {store.Change{Setting: levels.Label, Op: store.SetValue, Value: "go"}, "Task label is locked by the workspace"},
 		} {
 			err := heldAllowed(chain, server, []store.Change{tc.c})
 			switch {
@@ -581,7 +581,7 @@ func TestHeldAllowedFoundOffUnderFloor(t *testing.T) {
 	off := func(v any) store.Change {
 		return store.Change{Setting: levels.RiskyFoundOff, Op: store.SetValue, Value: v}
 	}
-	const refused = "may only make found files not treated as risky stricter (from organization acme)"
+	const refused = "may only make found files not treated as risky stricter (from the workspace)"
 	for name, tc := range map[string]struct {
 		c    store.Change
 		want string

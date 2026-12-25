@@ -672,7 +672,7 @@ func levelName(r levels.Ref) string {
 func levelThis(k levels.Kind) string {
 	switch k {
 	case levels.Org:
-		return "this organization"
+		return "this workspace"
 	case levels.Group:
 		return "this project"
 	}
@@ -873,9 +873,9 @@ func mergeRefusal(chain store.StoredChain, floor levels.Ref, was, now mergerule.
 func floorBelow(k levels.Kind) string {
 	switch k {
 	case levels.Server:
-		return "organizations, projects and repositories"
+		return "workspaces and repositories"
 	case levels.Org:
-		return "its projects and repositories"
+		return "its repositories"
 	}
 	return "its repositories"
 }
@@ -886,13 +886,9 @@ func floorAsk(chain store.StoredChain, floor levels.Ref) string {
 	case levels.Server:
 		return "ask whoever runs the server to change its minimum"
 	case levels.Org:
-		return "ask an admin of organization " + floor.Name + " to change the organization's rules"
+		return "ask an admin of the workspace to change its rules"
 	}
-	org := "the organization"
-	if chain.Org != nil && chain.Org.Level.Ref.Name != "" {
-		org = "organization " + chain.Org.Level.Ref.Name
-	}
-	return "ask an admin of " + org + " to change project " + floor.Name + "'s rules"
+	return "ask an admin of the workspace to change project " + floor.Name + "'s rules"
 }
 
 // answer1Choices lists the answers to question 1 that aren't looser than

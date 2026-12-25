@@ -129,7 +129,7 @@ func TestMoveHostRepoTransfer(t *testing.T) {
 	if !got.Transferred || got.LeftProject.ID != p.ID || !got.Looser {
 		t.Fatalf("transfer = %+v, want transferred, out of %s, looser", got, p.Name)
 	}
-	for _, want := range []string{"fabrikam/app is now acme/app.", "Transferring acme/app from organization fabrikam to organization acme changes:", "Looser:"} {
+	for _, want := range []string{"fabrikam/app is now acme/app.", "Transferring acme/app from fabrikam to acme changes:", "Looser:"} {
 		if !strings.Contains(got.Summary, want) {
 			t.Errorf("summary %q lacks %q", got.Summary, want)
 		}

@@ -345,37 +345,6 @@ func asInt(v any) int {
 	return n
 }
 
-// levelsAbove says, for a setting, where its value comes from without the
-// repository's own level: what "Use the ... value" takes it back to. It
-// reads the levels the first time it is asked (a zero Ref, the server's,
-// when they can't be read).
-func (s *Server) levelsAbove(ctx context.Context, repo string) func(levels.Setting) levels.Ref {
-	var eff *levels.Effective
-	var done bool
-	return func(set levels.Setting) levels.Ref {
-		if !done {
-			done = true
-			if db := s.levelsStore(); db != nil {
-				rctx, cancel := context.WithTimeout(ctx, pageWait(levelsReadWait))
-				defer cancel()
-				if r, err := s.levelsRepo(rctx, repo, s.readRepoID(rctx, repo)); err == nil {
-					if chain, err := db.ReadChain(rctx, r); err == nil {
-						c := levels.Above(chain.Chain())
-						server, _ := s.serverLevel()
-						if e, err := levels.Resolve(c, server); err == nil {
-							eff = &e
-						}
-					}
-				}
-			}
-		}
-		if eff == nil {
-			return levels.Ref{}
-		}
-		return eff.Get(set).From
-	}
-}
-
 // addLevelLimits adds Longest run, Review rounds and Quiet hours to the
 // fold: each as the repository's levels give it, with a control unless a
 // level above locks it, the levels aren't in use, or the value can't be

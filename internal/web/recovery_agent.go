@@ -372,7 +372,7 @@ func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id
 	case errors.Is(err, launcher.ErrNoRepoID):
 		return "its connection was saved before Mergepace kept repository IDs: set it up again on the Team page", "", false
 	case err != nil:
-		return "its connection is gone, or isn't this organization's", "", false
+		return "its connection is gone, or isn't this workspace's", "", false
 	case l.Paused:
 		return "its connection is paused", "", false
 	case l.Broken != "":
@@ -395,13 +395,13 @@ func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id
 
 // recoveryOrgUnknown is why an agent check isn't started while the
 // repository's organization, or its ID, isn't known yet.
-const recoveryOrgUnknown = "Mergepace doesn't know this repository's organization yet"
+const recoveryOrgUnknown = "Mergepace doesn't know this repository's workspace yet"
 
 // Errors from recoveryAgentConn besides launcher.UsableFor's.
 var (
-	errAgentOrgUnknown = errors.New("the repository's organization isn't known yet")
+	errAgentOrgUnknown = errors.New("the repository's workspace isn't known yet")
 	errAgentGone       = errors.New("not one of the repository's connections")
-	errAgentOtherOrg   = errors.New("set at a level of another organization")
+	errAgentOtherOrg   = errors.New("set in another workspace")
 )
 
 // recoveryAgentConn is connection conn among those that start agents for

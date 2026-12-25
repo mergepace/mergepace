@@ -52,7 +52,7 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	const previewURL = "/api/v1/levels/settings/agents/lock/preview?org=acme"
 
 	code, preview, _ := levelsCall(t, h, http.MethodPost, previewURL, lockBody(t, "locked", nil), signedIn)
-	want := "Locking stops 1 lower level from using its own value: repository acme/app (2 to 4)."
+	want := "Locking stops 1 repository from using its own value: repository acme/app (2 to 4)."
 	if code != http.StatusOK || strings.Join(previewLines(preview), "\n") != want || preview["lock"] != "open" || preview["to"] != "locked" {
 		t.Fatalf("preview: %d %v", code, preview)
 	}
@@ -83,7 +83,7 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	}
 	saves := fl.savesMade()
 	if len(saves) != 1 || saves[0].changes[0].Op != store.SetLock || saves[0].changes[0].Value != nil ||
-		!strings.HasPrefix(saves[0].changes[0].Summary, "Agents at the same time: locked by organization acme. Locking stops 1 lower level") {
+		!strings.HasPrefix(saves[0].changes[0].Summary, "Agents at the same time: locked by the workspace. Locking stops 1 repository") {
 		t.Fatalf("lock saved %+v", saves)
 	}
 
@@ -110,7 +110,7 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	code, preview, _ = levelsCall(t, h, http.MethodPost, previewURL, lockBody(t, "open", nil), signedIn)
 	wantLines := []string{
 		"Looser: repository acme/app's own value of agents at the same time applies again (1 to 3); it is looser than the locked value (1 to 2).",
-		"Unlocking lets 1 lower level use its own value again: repository acme/app (1 to 3).",
+		"Unlocking lets 1 repository use its own value again: repository acme/app (1 to 3).",
 	}
 	if code != http.StatusOK || strings.Join(previewLines(preview), "\n") != strings.Join(wantLines, "\n") || preview["looser"] != true {
 		t.Fatalf("unlock preview: %d %v", code, preview)
@@ -147,7 +147,7 @@ func TestLevelsAPILockRefusals(t *testing.T) {
 	fl.put(apiOrg, levels.Label, levels.Entry{Value: "org-ready"})
 	code, out, hd := levelsCall(t, h, http.MethodPost, "/api/v1/levels/settings/label/lock/preview?org=acme", lockBody(t, "stricter", nil), signedIn)
 	problemOK(t, "stricter label", code, out, hd, http.StatusUnprocessableEntity,
-		"Task label has no stricter direction, so lower levels can either change it or not: lock it, or leave it open.")
+		"Task label has no stricter direction, so repositories can either change it or not: lock it, or leave it open.")
 	code, out, hd = levelsCall(t, h, http.MethodPost, "/api/v1/levels/settings/label/lock/preview?repo=acme%2Fapp", lockBody(t, "locked", nil), signedIn)
 	problemOK(t, "at a repository", code, out, hd, http.StatusUnprocessableEntity, levelRepoLockText)
 	code, out, hd = levelsCall(t, h, http.MethodPost, "/api/v1/levels/settings/label/lock/preview?org=acme", lockBody(t, "shut", nil), signedIn)
@@ -189,7 +189,7 @@ func TestLevelsAPIRestore(t *testing.T) {
 	if code != http.StatusOK || out["value"] != "one" || out["version"] != float64(3) || out["message"] != "Restored the previous version." {
 		t.Fatalf("restore: %d %v", code, out)
 	}
-	if s := fl.savesMade(); s[len(s)-1].changes[0].Summary != "Task label: restored the version before for organization acme." {
+	if s := fl.savesMade(); s[len(s)-1].changes[0].Summary != "Task label: restored the version before for the workspace." {
 		t.Errorf("the restore's one line: %q", s[len(s)-1].changes[0].Summary)
 	}
 	// Undo the restore.

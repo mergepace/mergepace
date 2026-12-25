@@ -294,7 +294,7 @@ func linkKnownTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a works
 			return false, &heldError{account: accountName(a), held: x}
 		}
 		if err := unlinkTx(ctx, tx, x, a, fileWho, func(int64) string {
-			return fmt.Sprintf("Unlinked %s from organization %s: the server file links it to %s.", accountName(a), x.Name, o.Name)
+			return fmt.Sprintf("Disconnected %s from workspace %s: the server file connects it to %s.", accountName(a), x.Name, o.Name)
 		}); err != nil {
 			return false, err
 		}
@@ -310,7 +310,7 @@ func linkKnownTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a works
 	if err := bumpVersion(ctx, tx, &v); err != nil {
 		return false, err
 	}
-	return true, addAudit(ctx, tx, fileWho, orgLevelRef(o), "code account linked", fmt.Sprintf("Linked %s to organization %s, as the server file says.", accountName(a), o.Name))
+	return true, addAudit(ctx, tx, fileWho, orgLevelRef(o), "code account linked", fmt.Sprintf("Connected %s to workspace %s, as the server file says.", accountName(a), o.Name))
 }
 
 // applyPendingLink links the code account (host, ownerID), just seen with

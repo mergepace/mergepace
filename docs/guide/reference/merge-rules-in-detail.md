@@ -132,10 +132,10 @@ patterns since you saved"). For an admin, the item has two buttons:
 - **Add them**: the line follows the risky-files list from now on, so
   patterns added later are covered too. Every pattern the line had is
   kept. It only makes the rule stricter, so there is no **Looser:** step.
-  When the rules come from the server, an organization or a project, the
+  When the rules come from the server or the workspace, the
   button is **Add them here**: it saves them as the repository's own, so
-  the repository stops following that level. An admin of that level can
-  add them there instead, for every repository that follows it.
+  the repository stops following them. An admin there can
+  add them instead, for every repository that follows it.
 - **Not these**: your line stays as it is, and the item goes away. You're
   asked again only about patterns added after that.
 
@@ -171,35 +171,37 @@ remove the pattern and save. A **Needs no tests** pattern that can't be
 read is marked the same way; it is set in `.mergepace.yml`
 (`merge.needs_no_tests`), so fix it there.
 
-## When an organization or project sets the rules
+## When the workspace sets the rules
 
-Each line of **What's on now**, and each **Merge safety** row, says where
-it comes from: **Set here**, **From server**, **From project** or **From
-organization** (with a link to that level's **Rules** tab), or **Locked
-by …**.
+A repository follows its workspace's merge rules until it saves its own. Each
+line of **What's on now**, and each **Merge safety** row, has a label only where
+it matters: **Changed here**, **Set by the workspace** or **Fixed on this
+server**. The line at the top of **Rules** names every workspace default this
+repository changes.
 
-An organization's or project's **Rules** tab shows the rules set at that
-level, in the same words. A repository that saves its own rules uses those
-instead, so its own **Rules** page is where to see the rules it uses. While
-the rules are this server's built-in ones, the organization's page also
-says that a repository where nobody else can approve gives risky files and
-open security alerts 1 reviewer agent instead of 1 person.
+The workspace's **Rules** tab shows the rules set there, in the same words. A
+repository that saves its own rules uses those instead, so its own **Rules**
+page is where to see the rules it uses. While the rules are this server's
+built-in ones, the workspace's page also says that a repository where nobody
+else can approve gives risky files and open security alerts 1 reviewer agent
+instead of 1 person.
 
-- **Locked by** an organization or project, or by this server's settings:
-  the rules show as text, with who can unlock them, and **Change who may
-  merge** and **Advanced rules** aren't offered. Rules this repository saved
-  before are kept, and apply again once the lock is lifted.
-- **· only stricter**: a level above lets this repository make the rules
+- **Set by the workspace**, or **Fixed on this server**: the rules show as
+  text, with who can change them, and **Change who may merge** and **Advanced
+  rules** aren't offered. Rules this repository saved before are kept, and
+  apply again once repositories may change them.
+- **Changed here · only stricter**, or **May only be made stricter**: the
+  workspace lets this repository make the rules
   stricter, not looser. On **Change who may merge**, a looser answer is
   refused and nothing is saved; the page says which answers you can pick, or
-  whom to ask to change that level's rules. The same goes for a **Needs no
+  whom to ask to change the workspace's rules. The same goes for a **Needs no
   tests** change, an **Undo** and a **Restore** on **Recent changes**: when
-  the rules saved here are looser than that level's, they are refused in the
+  the rules saved here are looser than the workspace's, they are refused in the
   same words, never shown as saved. Rules written in **Customize**
-  save, and the page then says where the level above's rules decide (for
-  example "Where these rules are looser, organization acme's rules
+  save, and the page then says where the workspace's rules decide (for
+  example "Where these rules are looser, workspace acme's rules
   decide."), with the lines that may be looser. Pull requests are
-  always decided by that level's rules too, so a save here never lets more
+  always decided by the workspace's rules too, so a save here never lets more
   merge than they allow.
 
 With this server's minimum on, failing tests block every merge, even when
@@ -222,8 +224,8 @@ saves only when you press **Use it**. Only that status from that account
 counts; every other status from a commit author is still ignored, and a
 failing or pending status counts as usual. **Remove** takes a pair off at once.
 
-Only the repository's admins can change the list. When an organization or
-project locks it, the fold shows the lock and the list, with no form. The same
+Only the repository's admins can change the list. When a
+workspace locks it, the fold shows the lock and the list, with no form. The same
 list can be set in `.mergepace.yml` (`ci.trusted_statuses`, see the
 [settings file](settings-file.md)) or with `PUT
 /api/v1/levels/settings/ci.trusted_statuses?repo=` ([API](agent-tools-and-api.md)).
@@ -252,15 +254,15 @@ The defaults find code, tests and docs in most languages (Go, Python,
 JavaScript, TypeScript, Ruby, Java and more), so most repositories set
 nothing. To change which files count, or to turn a line or the whole
 checklist off, see `pr_checklist` in the [settings file](settings-file.md#pr_checklist).
-Organizations and projects can set it for their repositories and lock it.
+Workspaces can set it for their repositories and lock it.
 
 You can also set it on the **Rules** tab: open **Customize › More**, then
 **Pull request checklist**. Tick the lines you want, and open **Which files count** to edit
 the four lists (code, test, docs and change-note files), one pattern per line.
 What you leave as it is keeps following the level above, so a later change
 there still reaches this repository. **Save** applies the change at once.
-Turning a line off lists what gets looser and asks you to confirm first. If an
-organization or project has locked the checklist, the page says so and nothing
+Turning a line off lists what gets looser and asks you to confirm first. If the
+workspace holds the checklist, the page says so and nothing
 changes here. **Use the inherited values** clears this repository's own
 choices.
 

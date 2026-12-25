@@ -36,7 +36,7 @@
   {{if .Stale}}<p class="card error-card" role="alert" tabindex="-1" data-focus>Nothing was saved: these rules changed since you opened the page. Here they are as they are now; pick again if you still want to change them.</p>{{end}}
   <div class="rule-lines" id="rule-lines">
     <h4>What's on now</h4>
-    {{if .Guard}}<p class="always-on"><strong>Always:</strong> nothing merges while tests fail or haven't run{{if .GuardServer}} <span class="hint">· From server · locked</span>{{end}}</p>{{end}}
+    {{if .Guard}}<p class="always-on"><strong>Always:</strong> nothing merges while tests fail or haven't run{{if .GuardServer}} <span class="hint">· Fixed on this server</span>{{end}}</p>{{end}}
     {{$before := .Rows true}}
     {{template "rows" $before}}
     <p><strong>When tests pass:</strong></p>
@@ -101,7 +101,7 @@
 {{end}}
 <section id="advanced" class="merge-safety" aria-label="Merge safety">
 {{/* Which pull requests come from agents is the first thing here (#323, #3271). */}}
-{{with $.Form}}{{with .Agents}}{{template "rules-fold" (dict "ID" "agents" "Title" "Which pull requests come from agents" "Now" (or (and .Own "Set here") "The server's list") "Open" ($.Merge.FoldOpen "agents"))}}{{template "agent-prs" .}}</details>{{end}}{{end}}
+{{with $.Form}}{{with .Agents}}{{template "rules-fold" (dict "ID" "agents" "Title" "Which pull requests come from agents" "Now" (or (and .Own "Changed here") "The server's list") "Open" ($.Merge.FoldOpen "agents"))}}{{template "agent-prs" .}}</details>{{end}}{{end}}
 {{if .CheckRefused}}<p class="card error-card" role="alert">GitHub refused Mergepace's check on this repository. In the GitHub App's settings, give it <strong>Checks: Read and write</strong>, then accept the new permission on the installation.</p>
 {{else if .CheckOn}}
 {{$now := "Not required yet"}}{{$fix := false}}{{if eq .Require "yes"}}{{$now = "Required"}}{{else if eq .Require "plan"}}{{$now = "Needs a paid GitHub plan, or a public repository"}}{{else if or (eq .Require "other_app") (eq .Require "unpinned")}}{{$now = "Needs fixing on GitHub"}}{{$fix = true}}{{else if ne .Require "no"}}{{$now = "Can't tell right now"}}{{end}}{{template "rules-fold" (dict "ID" "enforce" "Title" "Required checks" "Now" $now "Open" (or $fix (.FoldOpen "enforce")))}}

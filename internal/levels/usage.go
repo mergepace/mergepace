@@ -46,13 +46,13 @@ type LevelBudget struct {
 var usageDefs = withWhy([]Def{
 	{Setting: UsageBudgets, Name: "Usage budgets", Today: "none: new",
 		allowed:     "a list of usage budgets, each with an amount and a period",
-		StricterWay: "budgets add up: lower levels can add budgets but not remove those above",
+		StricterWay: "budgets add up: repositories can add budgets but not remove those above",
 		zero:        settings.Budgets(nil), refuse: true, sum: true,
 		ok:     func(v any) bool { return v.(settings.Budgets).Validate() == nil },
 		strict: func(v any) error { return v.(settings.Budgets).Validate() }},
 	{Setting: RunMinutes, Name: "Most minutes per run", Today: "none: new",
 		allowed:     fmt.Sprintf("a whole number of minutes from %d to %d", settings.MinRunMinutes, settings.MaxRunMinutes),
-		StricterWay: "fewer: lower levels can only lower it", zero: 0,
+		StricterWay: "fewer: repositories can only lower it", zero: 0,
 		ok: func(v any) bool {
 			n := v.(int)
 			return n >= settings.MinRunMinutes && n <= settings.MaxRunMinutes
@@ -61,7 +61,7 @@ var usageDefs = withWhy([]Def{
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }, unsetFloor: settings.DefaultRunMinutes},
 	{Setting: RunUsage, Name: "Most usage per run", Today: "none: new",
 		allowed:     "the most usage for each role, as numbers",
-		StricterWay: "less for each role: lower levels can only lower it", zero: settings.RunUsage(nil), refuse: true,
+		StricterWay: "less for each role: repositories can only lower it", zero: settings.RunUsage(nil), refuse: true,
 		ok:      func(v any) bool { return v.(settings.RunUsage).Validate() == nil },
 		combine: func(floor, v any) any { return lowerRunUsage(floor.(settings.RunUsage), v.(settings.RunUsage)) }},
 	fewerDef(RunReviews, "Most reviews per run", settings.MaxRunReviews, settings.DefaultRunReviews),
@@ -69,7 +69,7 @@ var usageDefs = withWhy([]Def{
 	fewerDef(ReviewRounds, "Most review rounds", settings.MaxReviewRounds, settings.DefaultReviewRounds),
 	{Setting: QuietHours, Name: "Quiet hours", Today: "none: new",
 		allowed:     "the hours of each weekday when no agents start",
-		StricterWay: "more hours: lower levels can only add", zero: settings.QuietHours(nil), refuse: true,
+		StricterWay: "more hours: repositories can only add", zero: settings.QuietHours(nil), refuse: true,
 		ok:         func(v any) bool { return v.(settings.QuietHours).Validate() == nil },
 		combine:    func(floor, v any) any { return floor.(settings.QuietHours).Add(v.(settings.QuietHours)) },
 		unsetFloor: settings.QuietHours{}},
@@ -96,7 +96,7 @@ var usageDefs = withWhy([]Def{
 		}},
 	{Setting: UseLeftover, Name: "Use what's left before the reset", Today: "none: new",
 		allowed:     "true or false",
-		StricterWay: "off: lower levels can only turn it off", zero: false,
+		StricterWay: "off: repositories can only turn it off", zero: false,
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }, unsetFloor: false},
 }, map[Setting]func(any) error{
 	UsageBudgets: func(v any) error { return v.(settings.Budgets).Validate() },

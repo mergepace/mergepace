@@ -124,7 +124,7 @@ func TestLevelsAPILooserLinesAbove(t *testing.T) {
 		t.Fatalf("org 2 an hour: %d %v", code, out)
 	}
 	code, out, _ := levelsCall(t, h, http.MethodPut, orgURL, putBody(t, 5, 1), signedIn)
-	want := "Looser: merges per hour was 2 an hour (from organization acme), now 5 an hour (from organization acme)."
+	want := "Looser: merges per hour was 2 an hour (from workspace acme), now 5 an hour (from workspace acme)."
 	if code != http.StatusOK || len(looserOf(out)) != 1 || looserOf(out)[0] != want {
 		t.Errorf("org 2 → 5 an hour: %d %q, want %q", code, looserOf(out), want)
 	}

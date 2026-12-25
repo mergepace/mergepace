@@ -121,6 +121,44 @@ func (db *DB) LevelsBelow(ctx context.Context, level levels.Ref, s levels.Settin
 	return out, rows.Err()
 }
 
+// ChangedBelow is the repositories below the organization level that set
+// their own value, by setting, each list by name: "Changed in 3 repositories"
+// on the workspace's Rules and Team (docs/design/workspace, "Screens"), in one
+// read for the whole page, of every account connected to the workspace. A value the workspace set on a repository isn't a
+// change the repository made, so it isn't counted.
+func (db *DB) ChangedBelow(ctx context.Context, level levels.Ref) (map[levels.Setting][]string, error) {
+	level = storedRef(level)
+	i := strings.LastIndex(level.ID, ":")
+	if level.Kind != levels.Org || i <= 0 || i == len(level.ID)-1 {
+		return nil, nil // nothing is below it
+	}
+	rows, err := db.pool.Query(ctx, `WITH accounts AS (
+			SELECT $1::text AS host, $2::text AS owner_id
+			UNION SELECT o.host, o.owner_id FROM workspace_sources s JOIN workspace_sources o ON o.org_id = s.org_id
+				WHERE s.host = $1 AND s.owner_id = $2)
+		SELECT DISTINCT l.setting, coalesce(nullif(l.repo_name, ''), r.repo_name, '') AS name
+		FROM accounts a
+		JOIN level_settings l ON l.level_kind = 'repo' AND l.value IS NOT NULL AND l.level_key LIKE a.host || ':%'
+		LEFT JOIN project_repos r ON l.level_key = r.host || ':' || r.repo_id
+		WHERE l.owner_id = a.owner_id OR r.project_id IN (SELECT p.id FROM projects p WHERE p.host = a.host AND p.owner_id = a.owner_id)
+		ORDER BY 1, 2`, level.ID[:i], level.ID[i+1:])
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[levels.Setting][]string{}
+	for rows.Next() {
+		var set, name string
+		if err := rows.Scan(&set, &name); err != nil {
+			return nil, err
+		}
+		if name != "" {
+			out[levels.Setting(set)] = append(out[levels.Setting(set)], name)
+		}
+	}
+	return out, rows.Err()
+}
+
 // HistoryEntry is what a setting at a level was before one change.
 type HistoryEntry struct {
 	Version     int64 // the version the change made

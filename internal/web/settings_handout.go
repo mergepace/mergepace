@@ -174,7 +174,7 @@ func (s *Server) oneAtATimeViewFor(ctx context.Context, repo string, canEdit boo
 	}
 	v.CanEdit = canEdit
 	if l := res.LockedBy; l != nil && l.Kind != levels.Repo {
-		v.CanEdit, v.Note = false, "Locked by "+heldPlace(*l)+", so it can't be changed here."
+		v.CanEdit, v.Note = false, "Set by "+heldPlace(*l)+", so it can't be changed here."
 	}
 	return v
 }

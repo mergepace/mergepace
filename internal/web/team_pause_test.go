@@ -74,7 +74,7 @@ func TestTeamPauseHere(t *testing.T) {
 
 	p := page()
 	// A shared launcher (once a project's, #806) is its organization's too.
-	for _, w := range []string{"From organization acme", "Paused at organization acme", `action="` + pauseHere + `"`} {
+	for _, w := range []string{"From the workspace", "Paused in the workspace", `action="` + pauseHere + `"`} {
 		if !strings.Contains(p, w) {
 			t.Errorf("Team lacks %q", w)
 		}
@@ -120,7 +120,7 @@ func TestTeamPauseHere(t *testing.T) {
 	app2.Launch.Store = &levelsStore{startsDB: db2, levels: ls.levels}
 	set2("write")
 	_, body := get(t, browser2, site2.URL+"/r/acme/app/team")
-	if p := html.UnescapeString(body); !strings.Contains(p, "From organization acme") || strings.Contains(p, "Pause here") {
+	if p := html.UnescapeString(body); !strings.Contains(p, "From the workspace") || strings.Contains(p, "Pause here") {
 		t.Errorf("a non-admin's Team page should show where it is from and no Pause here:\n%s", p)
 	}
 }

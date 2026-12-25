@@ -1,6 +1,6 @@
-{{/* An organization's page (levelpages.go): the tabs Projects · Rules · How much, the answer card, the Rules tab (with Rules for agents under it) and the How much tab (levelhowmuch.go; the Projects tab is the "projects" block at the end). A project's page is the workspace's Home narrowed to it (#656): the path "Workspace acme › Project Mobile app" above it, no tabs and no settings, and for admins Add repositories, Rename and Delete. The forms post without script; each answer is the page again with what happened at the top of the Rules card. */}}
+{{/* An organization's page (levelpages.go): the tabs Home · Projects · People · Rules · Team, the answer card, the Rules tab (with Rules for agents under it) and the Team tab (levelhowmuch.go; the Projects tab is the "projects" block at the end). A project's page is the workspace's Home narrowed to it (#656): the path "Workspace acme › Project Mobile app" above it, no tabs and no settings, and for admins Add repositories, Rename and Delete. The forms post without script; each answer is the page again with what happened at the top of the Rules card. */}}
 {{define "content"}}{{with .Level}}{{$v := .}}{{if .NewOrg}}{{template "new-org" .}}{{else}}
-{{with .Crumbs}}<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline">{{range .}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a> ›{{else}}<span aria-current="page">{{.Text}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
+{{with .Crumbs}}<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline">{{range .}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}<span aria-current="page">{{.Text}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
 <div class="page-head">
   <h1>{{.Heading}}</h1>
   {{if or .Invite .MakeProject}}<div class="links">{{with .MakeProject}}<a class="button{{if not $v.Invite}} primary{{end}}" href="{{.}}">Make a project</a>{{end}}{{with .Invite}}<a class="button{{if $v.Home}} primary{{end}}" href="{{.}}">Invite people</a>{{end}}</div>{{end}}
@@ -22,7 +22,7 @@
 {{if and (eq .Tab "linked") .Linked}}{{template "linked" $v}}{{end}}
 {{if and (eq .Tab "rules") .Groups}}
 <section class="card" id="rules" aria-labelledby="rules-title" hx-target="this" hx-swap="outerHTML" hx-select="#rules" hx-select-oob="#answer">
-  <h2 id="rules-title">Rules for every repository here</h2>
+  <h2 id="rules-title">Rules for every repository</h2>
   {{with .Res}}{{template "level-result" .}}{{end}}
   {{with .Always}}<h3 id="always-title">Always</h3>
   <ul class="ui-rows" aria-labelledby="always-title">{{template "level-row" .}}</ul>{{end}}
@@ -75,7 +75,7 @@
 {{if and (eq .Tab "how-much") .Groups}}
 {{/* The steppers post with htmx and swap this card (and the answer and Recent changes, which a save changes) in place; without script every form posts as on Rules. */}}
 <section class="card" id="how-much" aria-labelledby="how-much-title" hx-target="this" hx-swap="outerHTML" hx-select="#how-much" hx-select-oob="#answer,#recent-changes">
-  <h2 id="how-much-title">How much agents may do, for every repository here</h2>
+  <h2 id="how-much-title">Team for every repository</h2>
   {{with .Res}}{{template "level-result" .}}{{end}}
   {{with .Usage}}{{/* What was used, then the budgets with how much of each is used (usageui.go); the limits follow. */}}
   <div id="level-usage">
@@ -137,9 +137,12 @@
 
 {{/* level-group is one heading of the Rules or How much card and its rows: each value, its marker and, for the level's admins, Change. A row that isn't a level setting yet (Elsewhere) says where it is set, with no marker. */}}
 {{define "level-group"}}
-  <h3 id="{{.ID}}-title">{{.Title}}</h3>
+  {{with .Over}}<h3>{{.}}</h3>{{end}}
+  {{if .Fold}}<details class="limit-group" id="{{.ID}}"{{if .Open}} open{{end}}><summary><strong id="{{.ID}}-title">{{.Title}}</strong> <span class="hint">{{.Now}}</span></summary>
+  {{else}}<h3 id="{{.ID}}-title">{{.Title}}</h3>{{end}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
   <ul class="ui-rows" aria-labelledby="{{.ID}}-title">{{range .Rows}}{{template "level-row" .}}{{end}}</ul>
+  {{if .Fold}}</details>{{end}}
 {{end}}
 
 {{/* level-row is one value as the shared row: its title and hint, the value, where it comes from and, for the level's admins, Change; open, its editor goes under it. */}}
@@ -181,12 +184,15 @@
   {{with .Limit}}{{template "limitform" .}}{{end}}
   {{with .Note}}<p class="hint" role="note">{{.}}</p>{{end}}
   {{with .UseParentUI}}{{template "ui-action" .}}{{end}}
+  <details class="ui-fold" id="{{.ID}}-lock"><summary>{{.LockQ}} <span class="hint">{{.LockNow}}</span></summary>
   <form method="post" action="{{$p.Post}}">
     <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="act" value="lock"><input type="hidden" name="v" value="{{.Version}}">
     {{template "choices" .LockChoices}}
-    <p><button type="submit" class="secondary">Save the lock</button> <a href="{{$p.Page}}#{{.ID}}">Close</a></p>
+    <p><button type="submit" class="secondary">Save</button></p>
     <p class="hint">A choice that lets repositories set more asks “Looser:” first and lists the repositories it affects.</p>
   </form>
+  </details>
+  <p><a href="{{$p.Page}}#{{.ID}}">Close</a></p>
 </div>
 {{end}}{{end}}
 
@@ -306,7 +312,7 @@
   {{range .List}}{{if or (not $skip) (ne .In $skip)}}<p><label><input type="checkbox" name="repo" value="{{.Name}}"{{if .Ticked}} checked{{end}}> {{.Name}} <span class="hint">{{.Now}}</span></label></p>{{end}}{{end}}
 </fieldset>{{end}}
 
-{{/* linked is Settings › Workspace (#235; docs/design/workspace, "Screens"): its name and address (a form for its Owner, text for anyone else), its connected accounts, each with Disconnect for those who may (asked first, with what gets looser), Connect another account, its plan where the server sells plans, and Delete this workspace at the bottom for its Owner. */}}
+{{/* linked is Settings › Workspace (#235; docs/design/workspace, "Screens"): its name and address (a form for its Owner, text for anyone else), its connected accounts, each with Move to another workspace and Disconnect for those who may (asked first, with what gets looser), Connect another account, its plan where the server sells plans, and Delete this workspace at the bottom for its Owner. */}}
 {{define "linked"}}{{with .Linked}}
 <section class="card" id="workspace-name" aria-labelledby="workspace-name-title">
   <h2 id="workspace-name-title">Name and address</h2>
@@ -326,6 +332,12 @@
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   {{with .Done}}{{template "notice" ($.Notice .)}}{{end}}
   {{template "looser" .Ask}}
+  {{with .Move}}{{if .Choices}}<form method="post" action="{{$.Linked.Post}}" id="move" class="ui-looser" hx-boost="true">
+    <p class="ui-looser-title">{{.Title}}</p>
+    {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+    {{template "choices" .Choices}}
+    <p class="actions"><button type="submit" class="primary">Show what changes</button> <a href="{{$.Linked.Post}}">Keep it here</a></p>
+  </form>{{end}}{{end}}
   {{if .Accounts}}{{template "rows" .Accounts}}{{else}}{{template "empty" ($.Empty "No account is connected yet. Connect one below.")}}{{end}}
 </section>
 <section class="card" id="link-code" aria-labelledby="link-code-title">
