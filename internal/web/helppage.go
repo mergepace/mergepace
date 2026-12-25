@@ -25,6 +25,8 @@ type HelpStore interface {
 	ReportFor(ctx context.Context, person, caseID int64) (store.SavedReport, bool, error)
 	ReportsOf(ctx context.Context, person int64, before int64, limit int) ([]store.SavedReport, error)
 	SaveReport(ctx context.Context, r operator.ReportFacts, happened, expected string, now time.Time) (int64, error)
+	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
+	SolveReport(ctx context.Context, person, caseID int64, now time.Time) (solved bool, err error)
 }
 
 var _ help.Store = HelpStore(nil)

@@ -42,6 +42,14 @@ type ReportView struct {
 	Names []string
 	// Messages are the answers both ways, oldest first.
 	Messages []MessageView
+	// Closed says the report is closed: writing again opens it, which
+	// the page says first (Reopen). Draft is what the person typed in the
+	// answer box, kept when sending fails.
+	Closed bool
+	Reopen string
+	Draft  string
+	// TextMax is the most characters of an answer.
+	TextMax int
 }
 
 // MessageView is one message on a report.
@@ -176,36 +184,33 @@ func sendProblem(err error) (string, int) {
 // report is GET /support/{id}: one of the person's reports with its
 // messages. Someone else's is "not found", as one that doesn't exist.
 func (h *handler) report(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	_, person := h.person(r)
-	if err != nil || id <= 0 || person <= 0 {
-		h.NotFound(w, r)
+	id, person, ok := h.reportID(w, r)
+	if !ok {
 		return
 	}
-	ctx, cancel := h.ctx(r)
-	defer cancel()
-	rep, found, err := h.store().ReportFor(ctx, person, id)
-	if err != nil {
-		h.Log.Warn("report a problem: reading a report", "err", err)
-		h.render(w, r, &View{Page: PageReport, Code: http.StatusServiceUnavailable, Head: ui.PageHead{Title: "Your report"},
-			Problem: "Mergepace couldn't read this report just now. Reload in a minute."})
+	rep, ok := h.readReport(w, r, id, person)
+	if !ok {
 		return
 	}
-	if !found {
-		h.NotFound(w, r)
-		return
-	}
-	now := h.Now()
-	v := &View{Page: PageReport, Head: ui.PageHead{Title: "Your report", Line: "Sent " + wording.Time(now, rep.Sent) + "."}, Report: reportView(rep, now)}
+	v := h.reportPage(rep)
 	if r.URL.Query().Get("sent") == "1" {
 		v.Notice = strings.Replace(msgSent, "%s", h.whoAnswers(), 1)
+	}
+	switch {
+	case r.URL.Query().Get("answered") == "1":
+		v.Notice = msgAnswered
+	case r.URL.Query().Get("solved") == "1" && !rep.Open():
+		v.Notice = msgSolved
 	}
 	h.render(w, r, v)
 }
 
 func reportView(rep store.SavedReport, now time.Time) *ReportView {
 	rv := &ReportView{ID: rep.Case, Sent: wording.Time(now, rep.Sent), State: statePill(rep), Happened: strings.TrimSpace(rep.Happened), Expected: strings.TrimSpace(rep.Expected),
-		Route: rep.Route, Names: rep.Names}
+		Route: rep.Route, Names: rep.Names, Closed: !rep.Open(), TextMax: operator.TextMax}
+	if rv.Closed {
+		rv.Reopen = ReopenHint()
+	}
 	for _, m := range rep.Messages {
 		who := "You"
 		if m.FromTeam {
