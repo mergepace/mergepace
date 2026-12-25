@@ -298,6 +298,13 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		s.trainJoin(ctx, ans)
 		return nil
 	}
+	// The check that decided this may have taken minutes: only the copy
+	// that still leads the repository merges. Another one that took the
+	// lead since decides again by itself.
+	if !leadConfirmed(ctx) {
+		s.Log.Warn("Mergepace merges: this server copy lost the repository before it merged; the copy that took it decides", "repo", ans.Repo, "pr", ans.PR)
+		return errOwnHeld
+	}
 	// A place in this hour's merges, taken now so two checks at once
 	// can't both pass the cap (the fix for main passes it); given back
 	// if this doesn't merge.

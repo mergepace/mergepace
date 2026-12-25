@@ -470,7 +470,7 @@ func TestRepoFactsRunnerWaitHoldsNewBuilders(t *testing.T) {
 
 	h := newDispatchHost(t)
 	h.set(func() {
-		h.extra["waitruns"] = `{"workflow_runs":[{"id":7}]}`
+		h.extra["waitruns"] = fmt.Sprintf(`{"workflow_runs":[{"id":7,"created_at":%q}]}`, dts(-20*time.Minute))
 		h.extra["/repos/acme/app/actions/runs/7/jobs"] = fmt.Sprintf(`{"jobs":[
 			{"status":"completed","created_at":%q,"started_at":%q},
 			{"status":"queued","created_at":%q,"started_at":null}]}`, dts(-20*time.Minute), dts(-5*time.Minute), dts(-20*time.Minute))
@@ -494,7 +494,7 @@ func TestRepoFactsRunnerWaitHoldsNewBuilders(t *testing.T) {
 	// Jobs that began at once: no hold, the builder starts.
 	h2 := newDispatchHost(t)
 	h2.set(func() {
-		h2.extra["waitruns"] = `{"workflow_runs":[{"id":7}]}`
+		h2.extra["waitruns"] = fmt.Sprintf(`{"workflow_runs":[{"id":7,"created_at":%q}]}`, dts(-10*time.Minute))
 		h2.extra["/repos/acme/app/actions/runs/7/jobs"] = fmt.Sprintf(`{"jobs":[{"status":"completed","created_at":%q,"started_at":%q}]}`, dts(-10*time.Minute), dts(-10*time.Minute+20*time.Second))
 	})
 	if d := decide(h2.facts(t)); builders(d) != 1 {

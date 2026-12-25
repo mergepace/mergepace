@@ -69,9 +69,9 @@ type serverParts struct {
 	Answers   *github.StoredAnswers // the git host's kept answers (nil without a database)
 	Log       *slog.Logger
 
-	starts                                                    []func()
-	ghCalls                                                   *github.CallCounts
-	dispDone, setupDone, statsDone, purgeDone, orgDeletesDone chan struct{}
+	starts                                   []func()
+	ghCalls                                  *github.CallCounts
+	dispDone, setupDone, statsDone, jobsDone chan struct{}
 }
 
 // Start runs the loops the copy was built with, until the context given to
@@ -354,7 +354,6 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 				return nil
 			}, app.Launch.Sealer, log)
 			jobs.Reseal = func(ctx context.Context) { reseal.once(ctx) }
-			loops.start(func() { store.RunAlone(ctx, "organization secrets re-seal", keeper.conn.Load, reseal.run, log) })
 		}
 		// During a rotation of MERGEPACE_TOKEN_KEY every copy moves what
 		// is still sealed with the old key onto the new one, and saves the
@@ -402,13 +401,11 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		shareWaits(ctx, later, app, keeper.conn.Load, url, in.Getenv, background, log)
 		if app.SignIns != nil { // shared by useDatabase (shareSignIns)
 			jobs.SignIns = true
-			loops.start(func() { store.RunAlone(ctx, "sign-in sweep", keeper.conn.Load, app.SweepSignIns, log) })
 		}
 		if k := app.MoreSignIns.Hooks; k != nil { // set by useDatabase too
-			if err := registerHostHooks(k, due, background); err != nil {
+			if err := registerHostHooks(k, due); err != nil {
 				return nil, err
 			}
-			loops.start(func() { store.RunAlone(ctx, jobHostHooks, keeper.conn.Load, k.Loop, log) })
 		}
 		disp = newDispatcher(app, launcherDB{keeper}, log)
 		if disp != nil && background == duework.Requests {
@@ -509,16 +506,12 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 			return nil
 		}, log)
 		jobs.Purge = func(ctx context.Context) { purge.once(ctx) }
-		p.purgeDone = loops.start(func() { store.RunAlone(ctx, "project purge", keeper.conn.Load, purge.run, log) })
 		// An organization's data is deleted 30 days after the app was
 		// uninstalled from all its repositories, or at once when its owner
 		// asks: the batches start every few minutes, at a random time, on
 		// one server copy at a time, without waiting for a page view or a
 		// delivery (#2008).
 		jobs.OrgDeletes = true
-		p.orgDeletesDone = loops.start(func() {
-			store.RunAlone(ctx, "organization deletes", keeper.conn.Load, orgDeletes(app.DeleteOrgsDue), log)
-		})
 		// Each pull request's merge rules check runs on one server copy at
 		// a time, so its result is posted, and its merge tried, once.
 		// After a settings change, one copy at a time queues each
@@ -641,7 +634,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		app.Setup = setupWithQueue{Runner: runner, ci: queueCI, own: ownEvents, log: log}
 		jobs.Setup = runner
 		p.Setup = runner
-		if background == duework.Requests && due != nil {
+		if due != nil {
 			// The scheduler runs the checks: an event after a long quiet
 			// wakes the repository's job, which checks it and goes on at
 			// its pace (#5126).
@@ -653,9 +646,8 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		if keeper != nil {
 			// Several server copies: the rows are saved in the database,
 			// so every copy shows the same ones, and one copy at a time
-			// checks the repositories (#1200).
+			// checks the repositories (#1200), as a job (jobs.Setup).
 			runner.Saved = setupSaved{db: keeper.conn.Load}
-			p.setupDone = loops.start(func() { store.RunAlone(ctx, "setup checks", keeper.conn.Load, setupRun, log) })
 		} else {
 			p.setupDone = loops.start(func() { safe.Restart(ctx, "setup checks", setupRun) })
 		}
@@ -672,13 +664,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	later(func() { go app.RunLeader(ctx) })
 	// The merge rules check on pull requests (needs the GitHub App).
 	later(func() { go app.StartChecks(ctx) })
-	// With a database (maybe several server copies), one copy at a time
-	// also re-checks the open agent pull requests it reads from the code
-	// host, not only the ones it posted a check on (#1200).
+	// With a database, one copy at a time also re-checks the open agent pull
+	// requests it reads from the code host, not only the ones it posted a
+	// check on (#1200): a job of app.CheckJobs.
 	if keeper != nil {
-		// Requests mode: the sweep is a job of app.CheckJobs, which would
-		// only wait here holding the lock.
-		loops.start(func() { store.RunAlone(ctx, "merge check sweep", keeper.conn.Load, app.SweepOpenPulls, log) })
 		// After a change that can change merge decisions (projects design,
 		// "After a change: recheck open pull requests"): the copy that
 		// saved it holds the "may merge" results posted there (saved in
@@ -707,43 +696,41 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// The status issue (docs/design/ui, "When you're away"), on one server
 	// copy at a time with a database, so two copies never open two issues.
 	if keeper != nil {
-		// Requests mode: KeepStatusIssues, KeepDigests and KeepDeployFacts
-		// register their own jobs, so they run without the lock.
-		loops.alone(ctx, "status issues", keeper.conn.Load, app.KeepStatusIssues, log)
+		loops.keep(ctx, app.KeepStatusIssues)
 	} else {
 		later(func() { go app.KeepStatusIssues(ctx) })
 	}
 	// The daily digest (#155), sent by one server copy at a time; the
 	// connections it is set in live in the database, so none without one.
 	if keeper != nil {
-		loops.alone(ctx, "daily digests", keeper.conn.Load, app.KeepDigests, log)
+		loops.keep(ctx, app.KeepDigests)
 	}
 	// The deploy fact and deploy_missing (#860), read by one server copy
 	// at a time; the facts live in the database, so none without one.
 	if keeper != nil {
-		loops.alone(ctx, "deploy facts", keeper.conn.Load, app.KeepDeployFacts, log)
+		loops.keep(ctx, app.KeepDeployFacts)
 	}
 	// The token report (#159): a weekly job per repository, registered on
 	// the due-work scheduler (one copy runs a repository's pair at a time);
 	// the suggestions live in the database, so none without one.
 	if keeper != nil {
-		loops.alone(ctx, "token reports", keeper.conn.Load, app.KeepTokenReports, log)
+		loops.keep(ctx, app.KeepTokenReports)
 	}
 	// The cases of server errors that stayed away close by themselves
 	// (#736): a job on the due-work scheduler, woken when a case opens.
 	if keeper != nil {
-		loops.alone(ctx, "operator error cases", keeper.conn.Load, keepErrorCases(due, keeper.conn.Load, background, log), log)
+		loops.keep(ctx, keepErrorCases(due, keeper.conn.Load, log))
 	}
 	// The fixes of an app's errors that time alone ends (quiet for two days,
 	// or never deployed), and the tasks that wait for one: saved rows only.
 	if d, ok := app.TaskHooks.(errorTasksDB); ok && keeper != nil {
-		loops.alone(ctx, jobErrorFixes, keeper.conn.Load, keepJob(due, jobErrorFixes, d.lookAtErrorFixes, background, log), log)
+		loops.keep(ctx, keepJob(due, jobErrorFixes, d.lookAtErrorFixes, log))
 	}
 	// Trials of "Mergepace tries changes and keeps what helps" (#553): a
 	// job per repository on the due-work scheduler, reading saved facts
 	// only; the trials live in the database, so none without one.
 	if keeper != nil {
-		loops.alone(ctx, "learning trials", keeper.conn.Load, web.KeepLearning(app, learnTrials(keeper.conn.Load)), log)
+		loops.keep(ctx, web.KeepLearning(app, learnTrials(keeper.conn.Load)))
 	}
 	// Repository-owned keys whose maker lost admin start their grace
 	// even when nobody uses them (#388): with a database, on one server
@@ -752,9 +739,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		app.SweepOwnedKeys(integration.WithPriority(integration.WithCaller(ctx, "key sweep"), integration.Background), time.Hour)
 	}
 	jobs.OwnedKeys = true
-	if keeper != nil {
-		loops.start(func() { store.RunAlone(ctx, "owned key sweep", keeper.conn.Load, sweepKeys, log) })
-	} else {
+	if keeper == nil {
 		later(func() { go sweepKeys(ctx) })
 	}
 	// Every server copy follows the access keys the others make and cancel
@@ -780,6 +765,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	})
 	if err := jobs.register(due, background); err != nil {
 		return nil, err
+	}
+	if due != nil {
+		p.jobsDone = loops.start(func() { due.Loop(ctx, backgroundWorkers, olderCopyRuns(keeper.conn.Load)) })
 	}
 	p.Handler, p.Router, p.Persister, p.Due, p.Leases = routes, app.Router, keeper, due, leases
 	p.ghCalls, p.Answers = ghCalls, ghAnswers

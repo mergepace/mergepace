@@ -58,11 +58,11 @@ func TestRulesLimitsCardLinksToAgents(t *testing.T) {
 	card := strings.Index(outside, `id="pace"`)
 	set := strings.Index(outside, `id="set-for-you"`)
 	question := strings.Index(outside, "When can agents' pull requests merge?")
-	if card < 0 || card > set || card < question {
-		t.Fatalf("the limits card isn't between the merge choice and Set for you (%d, %d, %d)", question, card, set)
+	if card < 0 || set < question || card < set {
+		t.Fatalf("the limits card isn't after the merge choice and Set for you (%d, %d, %d)", question, set, card)
 	}
-	line := outside[card:set]
-	for _, want := range []string{"How much agents may do", " at once · ", " reviewers · ", " agent starts a day", `href="/r/acme/app/team#how-much"`, "Change on Team", "Set in one place, on Team."} {
+	line, _, _ := strings.Cut(outside[card:], "</li>")
+	for _, want := range []string{"How much agents may do", " at once · ", " reviewers · ", " agent starts a day", `href="/r/acme/app/team#how-much"`, "Set in one place, on Team."} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the limits card lacks %q:\n%s", want, line)
 		}

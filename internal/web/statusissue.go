@@ -716,16 +716,16 @@ func (s *Server) closeStatusIssueOff(ctx context.Context, repo string) {
 }
 
 // KeepStatusIssues keeps every installed repository's status issue up to date
-// until ctx ends: one round every statusIssueEvery, the repositories
-// spread evenly over it (no burst on start or on a round). Only one server
-// copy should run it (store.RunAlone); without the GitHub App, or a code
-// host that can keep the issue, it returns at once.
+// until ctx ends: a job on the due-work scheduler, or, without a database
+// (one copy), a round every statusIssueEvery, the repositories spread evenly
+// over it (no burst on start or on a round). Without the GitHub App, or a
+// code host that can keep the issue, it returns at once.
 func (s *Server) KeepStatusIssues(ctx context.Context) {
 	ctx = background(ctx, "status issue")
 	if s.App == nil || !s.statusIssuesOn() {
 		return
 	}
-	if s.requestsMode() && s.Due != nil {
+	if s.Due != nil {
 		s.keepStatusIssueJob(ctx)
 		return
 	}
@@ -782,11 +782,10 @@ func (s *Server) KeepStatusIssues(ctx context.Context) {
 // rows.
 const statusIssueJobName = "status-issues"
 
-// keepStatusIssueJob is KeepStatusIssues in requests mode (#4895): no
-// timer. The update is one job on the server's scheduler, one pair per
+// keepStatusIssueJob is KeepStatusIssues with a database. The update is one job on the server's scheduler, one pair per
 // installed repository, each due again after statusIssueEvery (plus a
-// jitter, so the repositories spread out). The pair's lease, not
-// store.RunAlone, keeps two copies from updating one issue at once. It
+// jitter, so the repositories spread out). The pair's lease keeps
+// two copies from updating one issue at once. It
 // returns when ctx ends.
 func (s *Server) keepStatusIssueJob(ctx context.Context) {
 	s.registerStatusIssueJob()
@@ -797,6 +796,7 @@ func (s *Server) keepStatusIssueJob(ctx context.Context) {
 func (s *Server) registerStatusIssueJob() {
 	err := s.Due.Register(duework.Job{
 		Name: statusIssueJobName,
+		Loop: true,
 		Repos: func(ctx context.Context) ([]string, error) {
 			repos, err := s.App.InstalledRepos(ctx)
 			if err == nil {

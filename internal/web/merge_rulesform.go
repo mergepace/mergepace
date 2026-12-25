@@ -66,6 +66,7 @@ type mergeForm struct {
 	// Jump is the part a link asked to see (?open=, see rulesJumps): its
 	// folds are drawn open, as the server can't see #anchors.
 	Jump    string
+	Swapped bool // an answer swapped into the page (htmx), not a full load
 	Presets []presetChoice
 	// Try is a decision for the pull request in ?pr=, or why there isn't one.
 	TryPR  int

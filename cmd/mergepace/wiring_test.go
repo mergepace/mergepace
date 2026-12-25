@@ -371,8 +371,13 @@ func TestRequestsModeRegistersEveryJob(t *testing.T) {
 	if err := jobs.register(alwaysDue, duework.Always); err != nil {
 		t.Fatal(err)
 	}
-	if registered(alwaysDue, jobClaimExpiry) {
-		t.Fatal("always mode registered a job; its loops run on timers")
+	if registered(alwaysDue, jobClaimExpiry) || registered(alwaysDue, dispatch.JobBackstop) || registered(alwaysDue, stats.RepoJobName) {
+		t.Fatal("always mode registered a job each copy has a loop for")
+	}
+	for _, name := range []string{jobReseal, jobSignIns, jobPurge, jobOrgDeletes, jobOwnedKeys, jobSetup, "merge-check-sweep"} {
+		if !registered(alwaysDue, name) {
+			t.Errorf("job %q isn't registered in always mode: nothing runs it", name)
+		}
 	}
 	if err := jobs.register(due, duework.Requests); err != nil {
 		t.Fatal(err)
@@ -416,10 +421,9 @@ func TestRequestsModeStartsNoLoops(t *testing.T) {
 	default:
 		t.Fatal("requests mode's dispatcher channel should be closed")
 	}
-	// A loop kept to one copy runs without the lock in requests mode, so it
-	// can register its job: no database is needed.
-	req.alone(context.Background(), "x", func() *store.DB { return nil }, func(context.Context) { ran <- "alone" }, slog.Default())
-	if got := <-ran; got != "alone" {
+	// What registers its own job does so in requests mode too.
+	req.keep(context.Background(), func(context.Context) { ran <- "job" })
+	if got := <-ran; got != "job" {
 		t.Fatalf("ran %q", got)
 	}
 	select {

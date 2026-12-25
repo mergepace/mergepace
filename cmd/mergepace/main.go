@@ -405,7 +405,7 @@ func runServe(args []string) error {
 		// dispatcher's 2 s, it all ends within about 8 s (Cloud Run kills
 		// 10 s after SIGTERM).
 		loops := time.After(time.Second)
-		for _, d := range []chan struct{}{p.setupDone, p.statsDone, p.purgeDone, p.orgDeletesDone} {
+		for _, d := range []chan struct{}{p.setupDone, p.statsDone, p.jobsDone} {
 			if d == nil {
 				continue
 			}
@@ -626,11 +626,10 @@ func (l launcherDB) LastRepoStarts(ctx context.Context, repo string, n int) ([]l
 	return db.LastRepoStarts(ctx, repo, n)
 }
 
-// loopStarter starts the background loops of the server. In always mode
-// each runs on its own timer, as before. In requests mode none starts (no
-// timer, no goroutine, no advisory lock held between requests): the same
-// work is a job on the due-work scheduler (dueJobs), whose lease keeps it
-// to one copy (#4905).
+// loopStarter starts the loops each server copy runs for itself. In requests
+// mode none starts (no timer, no goroutine): the same work is a job on the
+// due-work scheduler (dueJobs), as the work of one copy at a time is in both
+// modes (#4905).
 type loopStarter struct {
 	mode duework.Mode
 	// later, when set, takes what would start now and runs it when the
@@ -664,16 +663,28 @@ func (l loopStarter) start(loop func()) chan struct{} {
 	return done
 }
 
-// alone runs loop on one server copy at a time (store.RunAlone) in always
-// mode. In requests mode the loop registers its own job on the scheduler
-// and waits for ctx, so it runs without the lock, which it would otherwise
-// hold between requests.
-func (l loopStarter) alone(ctx context.Context, name string, conn func() *store.DB, loop func(context.Context), log *slog.Logger) {
-	if l.mode == duework.Requests {
-		l.begin(func() { go loop(ctx) })
-		return
+// keep runs f, which registers its work on the due-work scheduler and waits
+// for ctx.
+func (l loopStarter) keep(ctx context.Context, f func(context.Context)) {
+	l.begin(func() { go f(ctx) })
+}
+
+// backgroundWorkers is how many due-work jobs one server copy runs at once:
+// half of the database connections it has by default, so pages always have
+// the others.
+const backgroundWorkers = 2
+
+// olderCopyRuns says whether the due-work loop waits: the database isn't
+// open yet, or a server copy of a version from before that loop still does
+// the work (store.DB.OldCopyRuns).
+func olderCopyRuns(conn func() *store.DB) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		db := conn()
+		if db == nil {
+			return true, nil
+		}
+		return db.OldCopyRuns(ctx)
 	}
-	l.begin(func() { go store.RunAlone(ctx, name, conn, loop, log) })
 }
 
 // dispatcher starts the dispatcher's loop in always mode. In requests mode
@@ -754,7 +765,8 @@ func wakeJob(due *duework.Scheduler, job, repo string) {
 }
 
 // dueJobs are the pieces the server's background jobs are made from. In
-// requests mode each is registered on the due-work scheduler (register);
+// requests mode each is registered on the due-work scheduler (register), in
+// always mode those one copy at a time does (duework.Job.Loop);
 // a piece left empty (no dispatcher, no GitHub App, no database) has no job.
 type dueJobs struct {
 	App    *web.Server
@@ -790,7 +802,7 @@ func pass(name string, every time.Duration, work func(context.Context)) duework.
 	return duework.Job{Name: name, Run: func(ctx context.Context, _ string, now time.Time) (time.Time, error) {
 		safe.Step(ctx, name, func() { work(ctx) })
 		return now.Add(every/2 + jitter(every)), ctx.Err()
-	}}
+	}, Loop: true}
 }
 
 // list is every job, in the order they are registered.
@@ -845,7 +857,7 @@ func (j dueJobs) list() []duework.Job {
 		}))
 	}
 	if j.Setup != nil && j.App != nil {
-		out = append(out, duework.Job{Name: jobSetup, Repos: repos, Run: func(ctx context.Context, repo string, now time.Time) (time.Time, error) {
+		out = append(out, duework.Job{Name: jobSetup, Repos: repos, Loop: true, Run: func(ctx context.Context, repo string, now time.Time) (time.Time, error) {
 			every, stopped := j.App.SetupPace(repo)
 			if stopped {
 				return time.Time{}, nil // a visit or an event checks it again
@@ -863,13 +875,16 @@ func (j dueJobs) list() []duework.Job {
 	return out
 }
 
-// register puts every job on due, in requests mode only (in always mode the
-// loops run on their own timers).
+// register puts every job on due; in always mode only those its loop runs
+// (duework.Job.Loop), the others being loops of each copy.
 func (j dueJobs) register(due *duework.Scheduler, mode duework.Mode) error {
-	if due == nil || mode != duework.Requests {
+	if due == nil {
 		return nil
 	}
 	for _, job := range j.list() {
+		if mode != duework.Requests && !job.Loop {
+			continue
+		}
 		if err := due.Register(job); err != nil {
 			return err
 		}

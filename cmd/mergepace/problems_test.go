@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/apperrors"
@@ -91,7 +94,7 @@ func TestErrorsAreCountedWithoutARepository(t *testing.T) {
 	if _, _, err := e.SawServerError(context.Background(), "k", "t", "v", time.Now()); err == nil || woke {
 		t.Fatalf("no database: err %v, woke %v", err, woke)
 	}
-	keepErrorCases(nil, e.conn, duework.Requests, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
+	keepErrorCases(nil, e.conn, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
 }
 
 // The git host's issue writer is what the tasks from a team's errors go to
@@ -121,6 +124,75 @@ func (h *issuesHost) AddComment(context.Context, string, string, int, string) er
 func (h *issuesHost) ReopenIssue(context.Context, string, string, int) error        { return nil }
 func (h *issuesHost) ClosedAt(context.Context, string, string, int) (time.Time, error) {
 	return time.Time{}, nil
+}
+
+// onceDue is due work in memory: each server-wide job is due until its
+// first run ends.
+type onceDue struct {
+	mu   sync.Mutex
+	done map[string]bool
+}
+
+func (o *onceDue) SyncDueWork(context.Context, string, []string, time.Time) (int64, int64, error) {
+	return 0, 0, nil
+}
+func (o *onceDue) WakeDueWork(context.Context, string, string, time.Time) error { return nil }
+func (o *onceDue) DueWork(_ context.Context, jobs []string, now time.Time, _ int) (out []store.DuePair, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, j := range jobs {
+		if !o.done[j] {
+			out = append(out, store.DuePair{Job: j, Next: now})
+		}
+	}
+	return out, nil
+}
+func (o *onceDue) TakeDueWork(context.Context, string, string, string, time.Time, time.Time) (bool, int, error) {
+	return true, 0, nil
+}
+func (o *onceDue) DoneDueWork(_ context.Context, job, _, _ string, _, _ time.Time, _ int) (bool, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.done[job] = true
+	return true, nil
+}
+
+// The operator's error cases and the error fixes have no loop of their own:
+// the scheduler's loop runs them, only when they are marked for it
+// (duework.Job.Loop).
+func TestKeptJobsRunInAlwaysMode(t *testing.T) {
+	t.Parallel()
+	log := slog.New(slog.DiscardHandler)
+	for name, keep := range map[string]func(due *duework.Scheduler, ran func()) func(context.Context){
+		"error cases": func(due *duework.Scheduler, ran func()) func(context.Context) {
+			return keepErrorCases(due, func() *store.DB { ran(); return nil }, log)
+		},
+		"error fixes": func(due *duework.Scheduler, ran func()) func(context.Context) {
+			return keepJob(due, jobErrorFixes, func(context.Context, time.Time) (time.Time, error) { ran(); return time.Time{}, nil }, log)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				due, err := duework.New(&onceDue{done: map[string]bool{}}, duework.Options{Holder: "copy-a", Now: time.Now, Log: log})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var runs atomic.Int32
+				ctx, cancel := context.WithCancel(t.Context())
+				var on sync.WaitGroup
+				on.Go(func() { keep(due, func() { runs.Add(1) })(ctx) })
+				on.Go(func() { due.Loop(ctx, 1, nil) })
+				time.Sleep(time.Minute)
+				synctest.Wait()
+				cancel()
+				on.Wait()
+				if n := runs.Load(); n != 1 {
+					t.Fatalf("%d runs in a minute, want 1", n)
+				}
+			})
+		})
+	}
 }
 
 // #578: a task goes to issues only where app_errors.tasks_in in force says

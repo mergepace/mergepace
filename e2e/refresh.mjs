@@ -31,8 +31,11 @@ for (const width of [390, 1280]) {
     // Today asks once when it opens: let that refresh end.
     await page.waitForTimeout(700);
   };
-  // A refresh as an event makes one: #live asks again and is redrawn.
+  // A refresh as an event makes one: #live asks again and is redrawn. One
+  // sooner after a tap than 400 ms isn't drawn: it comes 600 ms later, in the
+  // middle of whatever this does next.
   const refresh = async () => {
+    await page.waitForTimeout(500);
     await page.evaluate(() => new Promise((done) => {
       const el = document.getElementById("live");
       el.addEventListener("htmx:afterRequest", () => setTimeout(done, 100), { once: true });
@@ -76,7 +79,6 @@ for (const width of [390, 1280]) {
     const seen = (r) => { if (r.method() === "POST") posts.push(r.url()); };
     page.on("request", seen);
     await items.nth(1).locator(":scope > summary").click();
-    await page.waitForTimeout(500); // a refresh this soon after a tap waits
     await items.nth(1).evaluate((d) => { window.wasItem = d; });
     await refresh();
     check(await page.evaluate(() => !window.wasItem.isConnected), at("the refresh didn't redraw what needs you"));
@@ -89,7 +91,9 @@ for (const width of [390, 1280]) {
   await page.locator("#needs-suggestions > summary").click();
   await page.locator("#needs-suggestions details > summary").first().click();
   await page.evaluate(() => document.querySelector("#needs-suggestions > summary").focus());
+  await page.evaluate(() => { window.wasFold = document.getElementById("needs-suggestions"); });
   await refresh();
+  check(await page.evaluate(() => !window.wasFold.isConnected), at("the refresh didn't redraw the suggestions"));
   check(await isOpen("#right-now-lists"), at("a refresh closed the lists under Right now"));
   check(await isOpen("#needs-suggestions"), at("a refresh closed the suggestions"));
   check(await page.locator("#needs-suggestions details").first().evaluate((d) => d.open), at("a refresh closed a row's details"));
@@ -102,7 +106,6 @@ for (const width of [390, 1280]) {
   await copy((el) => {
     for (let d = el.closest("details"); d; d = d.parentElement.closest("details")) if (!d.open) d.querySelector("summary").click();
   });
-  await page.waitForTimeout(500); // a refresh this soon after a tap waits
   await copy((el) => { window.wasCopy = el; el.focus(); el.setSelectionRange(2, 9); });
   await refresh();
   check(await page.evaluate(() => !window.wasCopy.isConnected), at("the refresh didn't redraw the text to copy"));

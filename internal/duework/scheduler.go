@@ -53,6 +53,11 @@ type Job struct {
 	// event wakes it (Scheduler.Wake). An error makes that repository
 	// alone back off. Run must return soon after ctx ends.
 	Run func(ctx context.Context, repo string, now time.Time) (next time.Time, err error)
+	// Loop marks a job that Loop runs, on a server that has CPU all the
+	// time. A job without it is run there by what the server has for it (a
+	// loop that follows events on each copy), and on the scheduler only
+	// from requests.
+	Loop bool
 }
 
 // Options are a Scheduler's settings; the zero value of each uses its
@@ -107,6 +112,8 @@ type Scheduler struct {
 	jobs   map[string]Job
 	names  []string
 	synced map[string]time.Time // job → when its repositories were last read here
+
+	nudge chan struct{} // a wake on this copy: Loop looks at once
 }
 
 // New makes a Scheduler on st.
@@ -143,7 +150,7 @@ func New(st Store, o Options) (*Scheduler, error) {
 	if o.Log == nil {
 		o.Log = slog.Default()
 	}
-	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, synced: map[string]time.Time{},
+	return &Scheduler{st: st, o: o, watch: jobwatch.New(), jobs: map[string]Job{}, synced: map[string]time.Time{}, nudge: make(chan struct{}, 1),
 		// RunDue backs off by itself, and must never sleep in a request.
 		guard: &safe.Guard{Log: o.Log, Now: o.Now, Sleep: func(context.Context, time.Duration) {}}}, nil
 }
@@ -191,7 +198,14 @@ func (s *Scheduler) WakeAt(ctx context.Context, job, repo string, at time.Time) 
 	if !ok {
 		return fmt.Errorf("due work: no job %q", job)
 	}
-	return s.st.WakeDueWork(ctx, job, repo, at)
+	if err := s.st.WakeDueWork(ctx, job, repo, at); err != nil {
+		return err
+	}
+	select {
+	case s.nudge <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 // Sync reads every job's repositories again and saves them: a new
