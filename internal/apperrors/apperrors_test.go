@@ -24,7 +24,7 @@ func TestWebhookSpec(t *testing.T) {
 	}
 	var r integration.Registry[integration.Connectable]
 	integration.RegisterConnectableIn(&r, Webhook{})
-	if tool, ok := Tools().Lookup(WebhookName); !ok || tool.Name() != WebhookName {
+	if tool, ok := testTools().Lookup(WebhookName); !ok || tool.Name() != WebhookName {
 		t.Fatal("the webhook isn't among the tools")
 	}
 	if _, err := (Webhook{}).Test(context.Background(), integration.Connection{}); err == nil {
