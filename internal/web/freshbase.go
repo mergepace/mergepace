@@ -240,7 +240,7 @@ func (s *Server) readBaseMoved(ctx context.Context, repo, head, branch string, a
 		return baseMoved{}
 	}
 	owner, name, _ := strings.Cut(repo, "/")
-	c, err := s.GitHub.CompareCommits(ctx, owner, name, head, branch)
+	c, err := pullReads(s, repo).CompareCommits(ctx, owner, name, head, branch)
 	if err != nil {
 		if s.mergeLogLimits().brake.allow(repo, s.Now()) {
 			s.Log.Warn("fresh base: couldn't read what changed on the base branch; merges that need it wait", "repo", repo, "head", head12(head), "err", err)
@@ -287,7 +287,7 @@ func leaveOutStandalone(ctx context.Context, s *Server, ans *mergeAnswer, alone 
 		return
 	}
 	owner, name, _ := strings.Cut(ans.Repo, "/")
-	c, err := s.GitHub.CompareCommits(ctx, owner, name, ans.base, ans.Head)
+	c, err := pullReads(s, ans.Repo).CompareCommits(ctx, owner, name, ans.base, ans.Head)
 	if err != nil {
 		if s.mergeLogLimits().brake.allow(ans.Repo, s.Now()) {
 			s.Log.Warn("fresh base: couldn't read which files a pull request adds; they count for their folders", "repo", ans.Repo, "pr", ans.PR, "err", err)

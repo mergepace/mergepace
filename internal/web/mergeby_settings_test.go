@@ -47,6 +47,7 @@ func TestSettingsTurnMergingOnAndOff(t *testing.T) {
 	if st, _ := app.Settings.Get("acme/app"); st.MergepaceMerges != nil || !app.mergingOn(context.Background(), "acme/app") {
 		t.Fatalf("on stored %v", st.MergepaceMerges)
 	}
+	settleBackground(t, app)
 	app.Settings.Base.Merging.Enabled = false
 	if app.mergingOn(context.Background(), "acme/app") {
 		t.Fatal("the server's off should apply")
