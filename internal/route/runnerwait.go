@@ -35,6 +35,8 @@ type waitRead struct {
 	at   time.Time
 	wait time.Duration
 	ok   bool
+	// blocked are the kinds of runner nothing serves, from the same jobs.
+	blocked []pace.Blocked
 }
 
 // waitsLocked is the runner-wait cache, made on first use; when full it
@@ -73,8 +75,23 @@ func (r *Router) runnerWait(ctx context.Context, repo string, now time.Time) (ti
 		return 0, false
 	}
 	wait, known := pace.RunnerWaitOf(jobs, now)
-	waits.Put(key, waitRead{at: now, wait: wait, ok: known})
+	waits.Put(key, waitRead{at: now, wait: wait, ok: known, blocked: pace.BlockedKinds(jobs, now)})
 	return wait, known
+}
+
+// RunnerBlocked is the kinds of runner nothing serves in repo, from the last
+// read of the job times that the runner wait already makes: it reads nothing
+// itself, so a page can ask at any time. A read older than the wait window
+// (or none) says nothing.
+func (r *Router) RunnerBlocked(repo string, now time.Time) []pace.Blocked {
+	r.mu.Lock()
+	waits := r.waitsLocked()
+	r.mu.Unlock()
+	last, have := waits.Get(strings.ToLower(repo))
+	if !have || now.Sub(last.at) >= pace.RunnerWaitWindow {
+		return nil
+	}
+	return last.blocked
 }
 
 // runnerWaitMinutes is the snapshot's runner wait in minutes; 0 when it

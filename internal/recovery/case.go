@@ -89,6 +89,7 @@ issue_done_elsewhere|already fixed by a merged pull request but still open
 abandoned_draft|an agent's draft nobody works on
 ci_not_its_own|fails only in tests that aren't its own
 no_ci|no CI runs
+ci_blocked|tests waiting for a machine nobody runs
 `
 
 // personOnly are the stuck kinds no safe action can clear: only a person

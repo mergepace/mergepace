@@ -262,7 +262,10 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 	// Whether Mergepace re-runs a stopped run once: the server's settings or
 	// the repository's own file, unreadable counts as off.
 	f.RerunStoppedOn = s.Router.RerunStoppedOnFor(ctx, repo, s.RerunStoppedOnPulls)
-	f.Handoffs = s.pendingHandoffs(ctx, repo, now) // saved rows, no host call (#6264)
+	f.Handoffs = s.pendingHandoffs(ctx, repo, now)        // saved rows, no host call (#6264)
+	for _, b := range s.Router.RunnerBlocked(repo, now) { // the last read of the saved job times, no call
+		f.Blocked = append(f.Blocked, stuck.RunnerBlock{Labels: b.Labels(), Jobs: b.Jobs, Since: b.Since})
+	}
 	items := stuck.Find(f)
 	if items == nil {
 		items = []stuck.Item{} // "stuck": [] in JSON
