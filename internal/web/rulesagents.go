@@ -137,6 +137,10 @@ type sourceChoice struct{ Name, Title, Hint string }
 
 // agentRulesView is the section, at any level.
 type agentRulesView struct {
+	// About is the block "What agents know about your code" (aboutcode.go),
+	// on a repository's page only.
+	About *aboutCodeView
+
 	Repo    string
 	CanEdit bool
 	Note    string // why nothing can be changed just now
@@ -548,6 +552,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	}
 	v.fillReadOnly()
 	s.fillPromptSuggestions(r.Context(), v, st.AgentRules)
+	v.About = s.aboutCodeBlock(r.Context(), repo, v.CanEdit)
 	return v
 }
 
