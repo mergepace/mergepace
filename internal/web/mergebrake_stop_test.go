@@ -334,6 +334,7 @@ func TestRulesSaveKeepsTheBrake(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	settleBackground(t, app)
 	app.Settings.Base.Merge.MaxPerHour = 3
 	v = rulesForm()
 	v.Set("action", "save")

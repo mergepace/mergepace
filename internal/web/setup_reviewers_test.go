@@ -515,11 +515,13 @@ func TestSetupHoldsReviewersWithoutRunsAs(t *testing.T) {
 
 	// #3812: with the merge rule also asking for 2 reviewer agents, it is
 	// still one card with one fix, not this one and "A merge rule needs 2".
+	settleBackground(t, app)
 	app.Settings.Base.Merge = mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}}
 	_, both := get(t, browser, site.URL+"/r/acme/app/setup")
 	if strings.Count(both, `id="setup-`+keyReviewerNoKey+`"`) != 1 || strings.Contains(both, `id="setup-`+setupcheck.KeyReviewers+`"`) {
 		t.Fatalf("want the one runs-as card, not two\n%s", both)
 	}
+	settleBackground(t, app)
 	app.Settings.Base.Merge = mergerule.Policy{}
 
 	if code, body := postPage(t, browser, site.URL, "/r/acme/app/setup/reviewers-run-as-me", nil); code != http.StatusOK {
