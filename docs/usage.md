@@ -83,6 +83,14 @@ The steps name this Mergepace server's own address (`MERGEPACE_PUBLIC_URL`, or t
 
 A connection that has sent reports before, and then finishes 10 runs in a row without one, makes one item in **Needs you**: "Token reports stopped", with the date its last silent stretch began and a link to the usage step in Set up. The next report from that connection closes it. A connection that never reported makes no item (Set up's row covers it). Mergepace decides from the saved starts and reports of the last 7 days only; runs that never called in and runs too recent for their report to be here yet aren't counted.
 
+### A connection's size is read from its reports
+
+You don't have to say which size of task a connection is for. While nobody picked one, Mergepace reads it from the model named in the connection's newest usage report: the agent's own presets say which models are light, standard or strong (for Claude Code: haiku, sonnet, opus). Until the first report arrives, and for a model Mergepace doesn't know, the connection counts as standard. A size someone picked on Team stays as it is; picking one later stops the reading.
+
+A strong task never runs on a connection read as lighter. It waits, and Today › Needs you says "1 strong task waits" with one button, **Add a strong connection**.
+
+Once a week of reports exists, Team › Your agents may show one line: "Small tasks could run on a lighter model: about N tokens a week". It shows only when light tasks were at least a quarter of the week's builder starts and no builder connection is light yet. N is how many more tokens a run of your connection's size used than a light task's run, times the week's light starts. **Add a light connection** opens Add an agent with a light builder picked; **Dismiss** hides the line for 30 days.
+
 ## Estimates on ready tasks
 
 Today's "Up next" shows a task's size only when it matters: a task whose estimate is over the repository's `biggest_task` setting (see Big tasks below) gets one line, "Big task: about 900k tokens. Split it." (its own estimate; "Split it" opens the task on its source). Every task's tier and estimate, for example "Standard task · usually 270k to 900k tokens" (the usual range, rounded; a task with no history reads "about 200k tokens (a guess: no history yet)"), sit behind "Details" on its row. The same list, for a planner or a script, is `GET /api/v1/tasks?repo=owner/name` (see `docs/connector.md`); `too_big=1` lists only the tasks above the repository's `biggest_task` setting, and is empty while that setting is off.

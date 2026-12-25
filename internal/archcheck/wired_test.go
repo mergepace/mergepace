@@ -37,28 +37,33 @@ type goPackage struct {
 }
 
 // loadModule type-checks every package of the module, without tests, the
-// ones a package imports before it.
+// ones a package imports before it. The module's own packages are
+// type-checked here from source, so only the packages outside it (the
+// standard library and other modules) need export data: asking `go list
+// -export` for the module too would compile every package a change
+// touches, and everything that imports it, only to throw the result away
+// (88s on CI for a change to internal/store, against a 60s budget).
 func loadModule(root string) (*token.FileSet, []wiredPkg, error) {
-	cmd := exec.Command("go", "list", "-deps", "-export", "-json=ImportPath,Dir,Export,GoFiles,Module", "./...")
-	cmd.Dir = root
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	all, err := goList(root, "-deps", "-json=ImportPath,Dir,GoFiles,Module", "./...")
 	if err != nil {
-		return nil, nil, fmt.Errorf("go list: %w: %s", err, stderr.String())
+		return nil, nil, err
 	}
-	exports := map[string]string{}
 	var own []goPackage
-	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
-		var p goPackage
-		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
-			break
-		} else if err != nil {
-			return nil, nil, err
-		}
+	var outsidePaths []string
+	for _, p := range all {
 		if p.Module != nil && p.Module.Main {
 			own = append(own, p)
 		} else {
+			outsidePaths = append(outsidePaths, p.ImportPath)
+		}
+	}
+	exports := map[string]string{}
+	if len(outsidePaths) > 0 {
+		outsidePkgs, err := goList(root, append([]string{"-export", "-json=ImportPath,Export"}, outsidePaths...)...)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, p := range outsidePkgs {
 			exports[p.ImportPath] = p.Export
 		}
 	}
@@ -101,6 +106,29 @@ func loadModule(root string) (*token.FileSet, []wiredPkg, error) {
 		pkgs = append(pkgs, wiredPkg{p.ImportPath, t, info, parsed[i]})
 	}
 	return fset, pkgs, nil
+}
+
+// goList runs `go list` in root with args and decodes the packages it
+// prints.
+func goList(root string, args ...string) ([]goPackage, error) {
+	cmd := exec.Command("go", append([]string{"list"}, args...)...)
+	cmd.Dir = root
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list: %w: %s", err, stderr.String())
+	}
+	var pkgs []goPackage
+	for dec := json.NewDecoder(bytes.NewReader(out)); ; {
+		var p goPackage
+		if err := dec.Decode(&p); errors.Is(err, io.EOF) {
+			return pkgs, nil
+		} else if err != nil {
+			return nil, err
+		}
+		pkgs = append(pkgs, p)
+	}
 }
 
 type importFunc func(string) (*types.Package, error)

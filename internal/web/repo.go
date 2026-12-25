@@ -2264,6 +2264,7 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 		}
 	}
 	d.FirstNext = s.firstNextFor(r, repo)
+	d.Lighter = s.lighterSuggestion(r.Context(), repo)
 	d.Usage = s.usageForm(r, repo, usageBackAgents, usageStateOf(r, state))
 	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
 }

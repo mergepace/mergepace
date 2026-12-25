@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/tierread"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -688,7 +689,26 @@ var (
 // repository's IDs first: nothing is set at a level of most organizations,
 // and then no code host read is needed. Only when the store needs them
 // (store.ErrLauncherLevelsUnknown) are they read and it asks again.
+//
+// Each launcher nobody picked a size for gets the size read from its
+// newest usage report (#21, tierread.Read), so a strong task goes to one
+// read as strong and never to one read as lighter. When the sizes can't
+// be read, those launchers count as standard (fail closed).
 func (c checkingStore) LaunchersInForce(ctx context.Context, repo string) ([]launcher.Launcher, error) {
+	ls, err := c.launchersInForce(ctx, repo)
+	if err != nil {
+		return ls, err
+	}
+	r, _ := c.Store.(tierread.Reader)
+	read, rerr := tierread.Read(ctx, r, ls)
+	if rerr != nil && c.log != nil {
+		c.log.Warn("dispatch: couldn't read the connection sizes read from usage reports; those count as standard", "repo", repo, "err", rerr)
+	}
+	return read, nil
+}
+
+// launchersInForce is LaunchersInForce before the sizes read are applied.
+func (c checkingStore) launchersInForce(ctx context.Context, repo string) ([]launcher.Launcher, error) {
 	ll, ok := c.Store.(levelLaunchers)
 	if !ok {
 		return c.Store.RepoLaunchers(ctx, repo)
@@ -700,6 +720,46 @@ func (c checkingStore) LaunchersInForce(ctx context.Context, repo string) ([]lau
 	}
 	r.Host, r.RepoID = c.repoID(ctx, repo)
 	return ll.LaunchersInForce(ctx, r)
+}
+
+// launcherDB reads the sizes read from usage reports (#21) for the
+// dispatcher and the pages.
+var _ tierread.Reader = launcherDB{}
+
+// TierWeek, TierSuggestionDismissed and DismissTierSuggestion are the
+// database's, for Team's "Small tasks could run on a lighter model"
+// (#21).
+func (l launcherDB) TierWeek(ctx context.Context, repo string, since time.Time) (tierread.Week, error) {
+	db, err := l.db()
+	if err != nil {
+		return tierread.Week{}, err
+	}
+	return db.TierWeek(ctx, repo, since)
+}
+
+func (l launcherDB) TierSuggestionDismissed(ctx context.Context, repo string) (time.Time, error) {
+	db, err := l.db()
+	if err != nil {
+		return time.Time{}, err
+	}
+	return db.TierSuggestionDismissed(ctx, repo)
+}
+
+func (l launcherDB) DismissTierSuggestion(ctx context.Context, repo, by string, until time.Time) error {
+	db, err := l.db()
+	if err != nil {
+		return err
+	}
+	return db.DismissTierSuggestion(ctx, repo, by, until)
+}
+
+// TiersRead is the database's (store.DB.TiersRead).
+func (l launcherDB) TiersRead(ctx context.Context, ids []string) (map[string]string, error) {
+	db, err := l.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.TiersRead(ctx, ids)
 }
 
 // RepoIDOf is repo's current code host and ID (dispatch.RepoIDReader),

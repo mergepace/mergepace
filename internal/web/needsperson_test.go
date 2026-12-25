@@ -129,3 +129,33 @@ func TestChecklistNeedLines(t *testing.T) {
 		t.Fatalf("Needs you has %d rows for #7, want 1", n)
 	}
 }
+
+// A strong task no connection of its size can take waits under Needs you
+// as "1 strong task waits" with one button, "Add a strong connection"
+// (#21); a hold for the code host's limit, or for standard work, keeps
+// its own row.
+func TestNeedRowsStrongTaskWaits(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	strong := stuckLine{Item: stuck.Item{Kind: stuck.StartBlocked, Ref: "acme/app", Since: since,
+		Why: "No builder can be started for acme/app: the work needs a strong agent and no builder connection of that tier or stronger is working. Give a connection that tier on the Team page."}}
+	limited := stuckLine{Item: stuck.Item{Kind: stuck.StartBlocked, Ref: "acme/app", Since: since,
+		Why: "No builder can be started for acme/app: the work needs a strong agent and the builder connections of that tier or stronger wait, because their runs hit or came close to the code host's API limit."}}
+	d := liveData{Repo: "acme/app", Stuck: []stuckLine{strong, limited}}
+	rows := d.NeedRows()
+	if len(rows) != 2 {
+		t.Fatalf("rows %+v", rows)
+	}
+	r := rows[0]
+	if r.Title != "1 strong task waits" || r.Action == nil || r.Action.Label != "Add a strong connection" ||
+		!strings.Contains(r.Action.Href, "tier=strong") || len(r.Also) != 0 {
+		t.Fatalf("row %+v action %+v", r, r.Action)
+	}
+	if rows[1].Title == r.Title {
+		t.Errorf("the code host limit's hold read as a missing strong connection: %+v", rows[1])
+	}
+	d.Stuck = []stuckLine{strong, strong}
+	if rows := d.NeedRows(); len(rows) != 1 || rows[0].Title != "2 strong tasks wait" {
+		t.Errorf("two: %+v", rows)
+	}
+}
