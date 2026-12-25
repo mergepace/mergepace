@@ -316,7 +316,7 @@ func (s *Server) startNewRepos(list []repoRef) {
 				s.Log.Info("new repository: not started on Small, its organization is at its cap of repositories or can't be counted just now", "repo", repo)
 				continue
 			}
-			done, err := s.Settings.StartNew(repo, newRepoBy, at)
+			done, err := s.Settings.StartNew(repo, newRepoBy, at, newRepoStart(ctx, s, repo)...)
 			switch {
 			case err != nil:
 				s.Log.Warn("new repository: couldn't start it on Small; it keeps the defaults", "repo", repo, "err", err)
@@ -325,7 +325,7 @@ func (s *Server) startNewRepos(list []repoRef) {
 				// Its level too, so it never runs with the server's
 				// larger count once levels are read.
 				lctx, lcancel := context.WithTimeout(context.Background(), takeOnWait)
-				s.heldToLevel(lctx, repo, levels.Agents)
+				s.heldToLevel(lctx, repo, levels.Agents, levels.ApprovalCarriesOver)
 				lcancel()
 				s.afterSettings(repo)
 			}
