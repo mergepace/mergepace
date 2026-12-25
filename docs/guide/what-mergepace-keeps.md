@@ -66,6 +66,26 @@ your code: see "GitHub's answers" below.
 | What the helper suggested (a task's files, lines for the person who approves a pull request, changes from the token report, edits to what agents are told), and who applied or skipped it and when | Showing a suggestion until a person decides, and never asking the helper twice | Waiting: the newest 20 of each weekly kind and the newest 200 of the others, per repository. Applied or skipped: 90 days. Deleted with the organization's data |
 | A deleted project | "Undo the delete" | 30 days, then it is removed |
 
+### What the helper gets for its weekly edits to what agents are told
+
+Once a week, the helper that suggests edits to what agents are told gets:
+
+- what each role is told, and this repository's rules for agents;
+- Mergepace's own numbers of how the runs went;
+- the facts Mergepace worked out about your code, the same lines builders and
+  reviewers get under "About this repository's code": the main languages, the
+  names of the main folders, where tests are, and in which folders reviews most
+  often asked for changes, with the number of pull requests.
+
+Nothing else: no code, file contents, titles, comments or logs. When you turn
+off **What agents know about your code** under **Rules** › **Rules for
+agents**, the helper doesn't get those facts either.
+
+Added text for builders that names a command to run, a path that isn't in the
+repository, or approving, merging, permissions or secrets is never tried by
+itself, even with "Try changes and keep what helps". It waits for you, and its
+row under **Rules** › **Rules for agents** says why.
+
 ## Sign-in and access
 
 | What | Why | How long |
