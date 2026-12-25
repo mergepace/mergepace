@@ -397,3 +397,73 @@ func TestTodaySkillReviewWriter(t *testing.T) {
 		t.Fatalf("a writer's keep closed it: %+v", after)
 	}
 }
+
+// Taking a skill out with the form's Remove box also closes its item
+// (#965): the skill is gone, so the item has nothing left to ask. Before,
+// the item stayed and pressing its Remove then only closed it.
+func TestLevelSkillRemovedByTheFormClosesItsItem(t *testing.T) {
+	t.Parallel()
+	o, db := skillLevelSite(t)
+	o.gh("/repos/acme/skills/collaborators/octo/permission", `{"permission":"read","user":{"login":"octo","id":1}}`)
+	add := levelRulesForm("0", "rv", "0", "new_skill_name", "debugging", "new_skill_when", "Before fixing any bug",
+		"new_skill_role", "builder", "new_skill_address", "acme/skills:debugging")
+	if code, page := o.post("/w/acme/rules", add); code != http.StatusOK {
+		t.Fatalf("add: %d\n%s", code, agentRulesFold(t, page))
+	}
+	if open, _ := db.reviews(); len(open) != 1 {
+		t.Fatalf("after the add: %+v", open)
+	}
+	rm := levelRulesForm("0", "rv", "1", "ref_remove.0", "1")
+	_, page := o.post("/w/acme/rules", rm)
+	rm.Set("confirm", rulesConfirm(t, page)) // removing is looser: asked first
+	code, page := o.post("/w/acme/rules", rm)
+	open, decided := db.reviews()
+	if code != http.StatusOK || len(o.fl.savesMade()) != 2 || len(open) != 0 || len(decided) != 1 || decided[0].decision != store.SkillRemoved || decided[0].level != apiOrg {
+		t.Fatalf("remove: %d, %d saves, open %+v, decided %+v\n%s", code, len(o.fl.savesMade()), open, decided, agentRulesFold(t, page))
+	}
+}
+
+// Taking a skill out of a repository's references with the Rules form's
+// Remove box closes its item on Today too, in the repository's audit
+// (#965).
+func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
+	t.Parallel()
+	db := sharedDB(t)
+	srv, app, c, _ := heldSite(t, "admin")
+	app.Launch.Store = db
+	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
+		return store.Repository{Host: "github.com", OwnerID: "50", RepoID: "9", OwnerLogin: "acme", Name: "acme/app"}, nil
+	}
+	ctx := context.Background()
+	save := func(v ...string) (int, string) {
+		t.Helper()
+		st, _ := app.Settings.Get("acme/app")
+		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/rules/agent-rules", form(append([]string{"action", "save", "v", agentRulesVersion(st)}, v...)...))
+		return code, body
+	}
+	if code, body := save("new_skill_name", "debugging", "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", "other/skills:debugging"); code != http.StatusOK || !strings.Contains(body, "Saved.") {
+		t.Fatalf("add: %d\n%s", code, body)
+	}
+	if got, err := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); err != nil || len(got) != 1 {
+		t.Fatalf("reviews after the add: %+v, %v", got, err)
+	}
+	rm := url.Values{"action": {"save"}, "ref_remove.0": {"1"}}
+	sec := agentRulesPost(t, c, srv.URL, rm) // removing is looser: asked first
+	confirm := regexp.MustCompile(`name="confirm" value="([^"]*)"`).FindStringSubmatch(sec)
+	v := agentRulesVersionField.FindStringSubmatch(sec)
+	if confirm == nil || v == nil {
+		t.Fatalf("no confirm or version:\n%s", sec)
+	}
+	rm.Set("confirm", html.UnescapeString(confirm[1]))
+	rm.Set("v", v[1])
+	if sec = agentRulesPost(t, c, srv.URL, rm); !strings.Contains(sec, "Saved.") {
+		t.Fatalf("remove: %s", sec)
+	}
+	if got, _ := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); len(got) != 0 {
+		t.Fatalf("the removed skill's item is still open: %+v", got)
+	}
+	level := levels.Ref{Kind: levels.Repo, ID: store.RepoKey("github.com", "9"), Name: "acme/app"}
+	if audit, _ := db.AuditFor(ctx, level, 10); len(audit) == 0 || audit[0].What != store.AuditSkillRemoved {
+		t.Fatalf("audit after remove: %+v", audit)
+	}
+}

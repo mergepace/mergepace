@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -103,6 +104,57 @@ func skillChanges(was, next []agentrules.Reference) []store.SkillReview {
 	return out
 }
 
+// removedSkillKeys are the keys of the skills in was that next no longer
+// lists.
+func removedSkillKeys(was, next []agentrules.Reference) map[string]bool {
+	now := map[string]bool{}
+	for _, r := range agentrules.CleanReferences(next) {
+		now[r.Key()] = true
+	}
+	gone := map[string]bool{}
+	for _, r := range agentrules.CleanReferences(was) {
+		if r.IsSkill() && !now[r.Key()] {
+			gone[r.Key()] = true
+		}
+	}
+	return gone
+}
+
+// closeRemovedSkillReviews closes the open reviews of the skills a save of
+// the level's references (level, at) took away, as removed by who: the
+// skill is gone already, so its item has nothing left to ask (#965). It
+// reads nothing from the code host unless a removed skill has an open
+// review: levelRef, the level for the audit, is asked for only then. A
+// review that can't be closed is logged: the save it follows is made, and
+// pressing Remove on the item still closes it.
+func closeRemovedSkillReviews(ctx context.Context, db SkillReviewStore, log *slog.Logger, now time.Time, level, at string, who store.Who, levelRef func() (levels.Ref, error), was, next []agentrules.Reference) {
+	gone := removedSkillKeys(was, next)
+	if len(gone) == 0 || db == nil {
+		return
+	}
+	open, err := db.SkillReviews(ctx, level, at)
+	if err != nil {
+		log.Warn("skills: couldn't read the items waiting for the level's admins", "level", level, "at", at, "err", err)
+		return
+	}
+	var ref levels.Ref
+	for _, rv := range open {
+		if !gone[rv.RefKey] {
+			continue
+		}
+		if ref.ID == "" {
+			var err error
+			if ref, err = levelRef(); err != nil {
+				log.Warn("skills: couldn't read the level to close the items of removed skills", "level", level, "at", at, "err", err)
+				return
+			}
+		}
+		if _, _, err := db.DecideSkillReview(ctx, level, at, rv.ID, store.SkillRemoved, who, ref, now); err != nil {
+			log.Warn("skills: couldn't close the item of a removed skill", "level", level, "at", at, "skill", rv.Name, "err", err)
+		}
+	}
+}
+
 // askSkillReviews saves reviews for the level (level, at) as done by by,
 // now. A review that can't be saved is logged: the save it follows is
 // made already, and the audit has it.
@@ -141,6 +193,7 @@ func (s *Server) levelSkillsChanged(ctx context.Context, by heldBy, c *levelCall
 		next, _ = changes[i].Value.([]agentrules.Reference)
 	}
 	s.askSkillReviews(ctx, level, at, by.who().Login, skillChanges(was, next))
+	closeRemovedSkillReviews(ctx, s.skillReviewStore(), s.Log, s.Now(), level, at, by.who(), func() (levels.Ref, error) { return c.ref, nil }, was, next)
 }
 
 // askSkillAccepted asks for the review of ref's new version, accepted by
