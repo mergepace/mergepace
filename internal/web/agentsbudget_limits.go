@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -171,6 +172,9 @@ type limitsResult struct {
 	// Hours: the hours form was pressed, so the answer stands over their
 	// picture instead of in the fold.
 	Hours bool
+	// Row is the key of the row the press was about: the answer stands under
+	// it. "" when it was about none: then it stands over the rows.
+	Row string
 	// Ask is the "Looser:" question.
 	Ask *limitsAsk
 }
@@ -421,7 +425,7 @@ func (s *Server) agentLimitsRoutes(mux *http.ServeMux) {
 // limitsBack shows the card with res: an htmx press gets the card alone
 // (200 whatever happened, the problem said inside it); else the page.
 func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string, code int, res limitsResult) {
-	res.Hours = r.PostFormValue(limitQuiet) != ""
+	res.Hours, res.Row = r.PostFormValue(limitQuiet) != "", limitPressed(r.PostForm)
 	if s.usageHX(w, r, repo, usageBackAgents, &usageState{Limits: &res}) {
 		return
 	}
@@ -429,6 +433,19 @@ func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string,
 		w.WriteHeader(code)
 	}
 	s.renderAgents(w, r, repo, &usageState{Limits: &res})
+}
+
+// limitPressed is the key of the row a post of the fold is about, "" for
+// none.
+func limitPressed(form url.Values) string {
+	if d, ok := limitFormDefByKey(form.Get(limitField)); ok {
+		return d.Key
+	}
+	i := slices.IndexFunc(limitDefs, func(d limitDef) bool { return form.Has(d.Key) })
+	if i < 0 {
+		return ""
+	}
+	return limitDefs[i].Key
 }
 
 // saveLimits is POST /r/{owner}/{name}/agents/limits: one number of the

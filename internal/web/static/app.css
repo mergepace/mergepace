@@ -871,6 +871,10 @@ details.card:not([open]) > summary::-webkit-details-marker { display: none; }
 details.card:not(.org-group):not([open]) > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
 .mp-dialog { position: static; display: grid; gap: var(--sp-3); max-width: 520px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin: 0 0 var(--sp-4); }
 .mp-said { position: fixed; z-index: 21; left: var(--sp-4); right: var(--sp-4); bottom: var(--sp-4); max-width: 560px; max-height: 60vh; overflow: auto; margin: 0 auto; }
+.mp-held { overflow-anchor: none; } /* app.js holds the page to the focus while an answer is drawn */
+.mp-toast { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); }
+.mp-toast > :first-child { flex: 1 1 16rem; margin: 0; }
+.mp-toast button { margin: 0; }
 .mp-said.in-page { position: static; margin: 0; }
 .mp-said > * { margin: 0; border-color: var(--ctl); box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 25%, transparent); }
 @media (max-width: 599px) { body:has(.appbar > nav[aria-label="Repository"]) .mp-said { bottom: calc(var(--sp-6) * 2 + var(--sp-4)); } }

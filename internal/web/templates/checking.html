@@ -6,4 +6,4 @@
 <p class="lede" role="status">Checking you can still open this repository…</p>
 {{template "checking-ask" .Checking}}
 {{end}}
-{{define "checking-ask"}}<div hx-get="{{.}}" hx-trigger="load delay:1s" hx-swap="outerHTML" aria-hidden="true"></div>{{end}}
+{{define "checking-ask"}}<div hx-get="{{.}}" hx-trigger="load delay:1s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" aria-hidden="true"></div>{{end}}

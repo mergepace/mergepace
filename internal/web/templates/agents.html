@@ -537,7 +537,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <input type="hidden" name="launcher" value="{{.Name}}">
         <button type="submit" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}} {{.Name}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can {{if .Paused}}resume{{else}}pause{{end}} a connection"{{end}}>{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>{{end}}
-      {{if .CanAdmin}}<span hx-get="/r/{{.Repo}}/agents/launcher-more?launcher={{.Name}}" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop" hx-swap="outerHTML"></span>{{end}}
+      {{if .CanAdmin}}<span hx-get="/r/{{.Repo}}/agents/launcher-more?launcher={{.Name}}" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"></span>{{end}}
       {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
         <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
         <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
@@ -598,7 +598,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{/* The People section of the Team page (agents.go, teamPeople): who has which role on this repository and where it comes from, read-only, on the shared rows and pills. Roles are changed on the People tab of the level they come from. */}}
 {{define "peoplepart"}}{{with .Usage}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}
 
-{{define "teampeople-loading"}}<section class="card" id="people" aria-labelledby="people-title" hx-get="/r/{{.Repo}}/agents/people" hx-trigger="load" hx-swap="outerHTML">
+{{define "teampeople-loading"}}<section class="card" id="people" aria-labelledby="people-title" hx-get="/r/{{.Repo}}/agents/people" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <h2 id="people-title">People</h2>
   <p class="hint" role="status">Reading…</p>
 </section>{{end}}
@@ -612,7 +612,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 </section>{{end}}
 
 {{/* Team › Connections, "Error tool" (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
-{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-swap="outerHTML">
+{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <h2 id="error-tool-title">Error tool</h2>
   <p class="hint">Reading…</p>
 </section>{{end}}

@@ -15,7 +15,7 @@
 <p>Check the address, or <a href="/">open Mergepace</a>.</p>
 {{else}}<div class="live-head"><h1>Agents are building {{.Repo}}</h1>
 <p>This is the repository as it is now. Nothing here is staged: when it's quiet or main is broken, you see that too.</p></div>
-<div id="live" hx-get="/live/{{.Repo}}" hx-select="#live" hx-trigger="every 30s, mp:visible" hx-swap="outerHTML">
+<div id="live" hx-get="/live/{{.Repo}}" hx-select="#live" hx-trigger="every 30s, mp:visible" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
 {{if .Behind}}<p class="live-behind" role="status"><strong>{{.Behind}}.</strong> It was last updated {{when .Updated}}.</p>{{end}}
 <section class="mp-line live-line" aria-labelledby="live-line-title"><div class="mp-line-way">
 <div class="mp-line-head"><div><h2 id="live-line-title">{{.Title}}</h2><p>Updated {{.Ago}}</p></div></div>
