@@ -159,6 +159,9 @@ const rulesKnowShown = 3
 // rulesTop is the top of the Rules page.
 type rulesTop struct {
 	Repo string
+	// Differs is the line at the top: the workspace defaults this repository
+	// changes (nil: none).
+	Differs *repoDiffers
 	// Levels is the choice; CanPick lets it be picked (an admin, saved
 	// settings loaded, nothing locking the rules). Version and Held go with
 	// a pick, as on Change who may merge.
@@ -181,7 +184,7 @@ type rulesTop struct {
 // is still reading (f.Reading) it shows the saved rules and can't be
 // picked yet.
 func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *rulesTop {
-	t := &rulesTop{Repo: repo, Held: f.Held}
+	t := &rulesTop{Repo: repo, Held: f.Held, Differs: s.repoDiffersOf(ctx, repo, rulesSettings())}
 	cfg, err := s.repoConfigSaved(ctx, repo)
 	known := !settingsStop(err)
 	p := f.Policy

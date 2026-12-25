@@ -6,14 +6,17 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agentrules/sources/sourcetest"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 const (
@@ -21,6 +24,18 @@ const (
 	notionDashd = "01234567-89ab-cdef-0123-456789abcdef"
 	notionKid   = "fedcba98-7654-3210-fedc-ba9876543210"
 )
+
+// notionOn is a Notion source pointed at the fake, reading through a
+// connection whose pages are scope (one per line) and whose token is the
+// fake's secret.
+func notionOn(f *integrationtest.Fake, scope ...string) *sources.Notion {
+	conn := integration.Connection{
+		Scope:   map[string]string{"pages": strings.Join(scope, "\n")},
+		Secrets: map[string]string{"token": f.Secret},
+	}
+	return &sources.Notion{Client: f.Client, Base: f.URL,
+		Connection: func(context.Context) (integration.Connection, error) { return conn, nil }}
+}
 
 // rt is rich text of one plain run.
 func rt(s string) []map[string]any { return []map[string]any{{"plain_text": s}} }
@@ -58,7 +73,7 @@ func TestNotionConformance(t *testing.T) {
 			"https://www.notion.so/Handbook", "https://u:p@www.notion.so/Handbook-" + notionPage, "0123"},
 		New: func(t *testing.T, f *integrationtest.Fake) sourcetest.Setup {
 			return sourcetest.Setup{
-				Source:  &sources.Notion{Client: f.Client, Token: f.Secret, Base: f.URL},
+				Source:  notionOn(f, notionDashd),
 				Address: notionPage,
 				Render:  func(text string) (string, []byte) { return "application/json", pageBody(text) },
 			}
@@ -80,7 +95,10 @@ func TestNotionRegistered(t *testing.T) {
 		t.Errorf("title %q, changes %q", spec.Title, src.Changes())
 	}
 	if _, err := src.Read(context.Background(), notionPage); err == nil || !strings.Contains(err.Error(), "isn't connected") {
-		t.Errorf("a read with no token: %v", err)
+		t.Errorf("a read with no connection: %v", err)
+	}
+	if sources.Readable(src) {
+		t.Error("the registered source has no connection and must not be readable")
 	}
 }
 
@@ -89,7 +107,7 @@ func TestNotionAddresses(t *testing.T) {
 	n := &sources.Notion{}
 	for _, a := range []string{notionPage, notionDashd, strings.ToUpper(notionPage),
 		"https://www.notion.so/Handbook-" + notionPage + "?pvs=4", "https://notion.so/ws/Team-Rules-" + notionPage + "#frag",
-		"https://acme.notion.site/" + notionPage} {
+		"https://acme.notion.site/" + notionPage, notionPage + "+", "https://www.notion.so/Handbook-" + notionPage + " +"} {
 		if err := n.Check(a); err != nil {
 			t.Errorf("Check(%q) = %v", a, err)
 		}
@@ -175,7 +193,7 @@ func TestNotionReadsAsMarkdown(t *testing.T) {
 	f := integrationtest.Start(t, (&sources.Notion{}).Spec())
 	var seen []string
 	notionFake(t, f, &seen)
-	n := &sources.Notion{Client: f.Client, Token: f.Secret, Base: f.URL}
+	n := notionOn(f, notionDashd)
 	// The read runs under a guard whose scope holds the page, so every call
 	// (the page, its blocks, the nested list and the table) is placed in it.
 	scope := &integration.Guard{Spec: n.Spec(), Scope: map[string]string{"pages": notionDashd}, Name: "Notion", Test: true}
@@ -212,60 +230,208 @@ func TestNotionReadsAsMarkdown(t *testing.T) {
 	}
 }
 
+// A "+" after the address reads the page's child pages too, each inside the
+// scope of the page it was found under; a child on its own is not in scope.
 func TestNotionFolder(t *testing.T) {
 	t.Parallel()
 	f := integrationtest.Start(t, (&sources.Notion{}).Spec())
 	var seen []string
 	notionFake(t, f, &seen)
-	n := &sources.Notion{Client: f.Client, Token: f.Secret, Base: f.URL}
-	ids, note, err := n.Children(context.Background(), notionPage)
-	if err != nil || note != "" || len(ids) != 1 || ids[0] != notionKid {
-		t.Fatalf("children %v, note %q, err %v", ids, note, err)
-	}
-	// A child is read inside the scope of its parent: a connection scoped to
-	// the parent only can read it, and cannot read it on its own.
+	n := notionOn(f, notionDashd)
 	scope := &integration.Guard{Spec: n.Spec(), Scope: map[string]string{"pages": notionDashd}, Name: "Notion", Test: true}
 	ctx := integration.WithGuard(context.Background(), scope)
-	doc, err := n.ReadChild(ctx, notionPage, ids[0])
-	if err != nil || doc.Text != "child text" || doc.Title != "Details" || doc.Version != "2026-11-21T10:00:00.000Z" {
-		t.Fatalf("child: %+v, %v", doc, err)
+	doc, err := sources.Fetch(ctx, n, notionPage+"+")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := n.Read(ctx, notionKid); !errors.Is(err, integration.ErrOutOfScope) {
-		t.Errorf("a child read on its own, outside the scope: %v", err)
+	if !strings.Contains(doc.Text, "\n\n## Details\n\nchild text") || !strings.Contains(doc.Text, "# Rules") {
+		t.Errorf("text:\n%s", doc.Text)
 	}
-	other := "ffffffff-ffff-ffff-ffff-ffffffffffff"
-	if _, err := n.Read(ctx, other); !errors.Is(err, integration.ErrOutOfScope) {
-		t.Errorf("a page outside the scope: %v", err)
+	if want := "2026-11-20T10:00:00.000Z;" + notionKid + "=2026-11-21T10:00:00.000Z"; doc.Version != want {
+		t.Errorf("version %q, want %q", doc.Version, want)
+	}
+	for _, s := range seen {
+		if strings.Contains(s, "/v1/pages/"+bid("table")) || strings.Contains(s, "/v1/pages/"+bid("image")) {
+			t.Errorf("a block that isn't a child page was read as one: %q", s)
+		}
+	}
+	// With no +, the child is not read.
+	seen = nil
+	if _, err := sources.Fetch(ctx, n, notionPage); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range seen {
+		if strings.Contains(s, "/v1/pages/"+notionKid) {
+			t.Errorf("a child page was read without a +: %q", s)
+		}
+	}
+	// A child on its own, or another page, is not one of the connection's.
+	for _, a := range []string{notionKid, "ffffffff-ffff-ffff-ffff-ffffffffffff", notionKid + "+"} {
+		seen = nil
+		if _, err := n.Read(ctx, a); err == nil || !strings.Contains(err.Error(), "isn't one this connection may read") {
+			t.Errorf("Read(%s) outside the connection's pages: %v", a, err)
+		}
+		if len(seen) != 0 {
+			t.Errorf("a page outside the pages made calls: %v", seen)
+		}
+	}
+	// The scope is also held by the guard: a call for a page it doesn't list
+	// is refused even from a connection that lists it.
+	wide := notionOn(f, notionDashd, notionKid)
+	if _, err := wide.Read(ctx, notionKid); !errors.Is(err, integration.ErrOutOfScope) {
+		t.Errorf("a page outside the guard's scope: %v", err)
 	}
 }
 
-// A page passed to ReadChild as a child of an in-scope parent is read only
-// when Notion says that parent is its parent page. Any other page the token
-// can see, or one whose parent can't be told, is refused before its text is
-// read.
-func TestNotionReadChildRefusesAPageNotUnderTheParent(t *testing.T) {
+// A "+" reads at most 50 child pages and says so when there were more.
+func TestNotionFolderCapsAtFifty(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.Notion{}).Spec())
+	kid := func(i int) string { return fmt.Sprintf("cccccccc-0000-0000-0000-%012d", i) }
+	var list []any
+	for i := range 60 {
+		list = append(list, map[string]any{"id": kid(i), "type": "child_page", "child_page": map[string]any{"title": "K"}})
+	}
+	reads := 0
+	f.Serve(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch id := strings.TrimPrefix(r.URL.Path, "/v1/pages/"); {
+		case id == notionDashd:
+			json.NewEncoder(w).Encode(map[string]any{"properties": map[string]any{}})
+		case strings.HasPrefix(id, "cccccccc-"):
+			reads++
+			json.NewEncoder(w).Encode(map[string]any{"parent": map[string]any{"type": "page_id", "page_id": notionDashd}})
+		case r.URL.Path == "/v1/blocks/"+notionDashd+"/children":
+			json.NewEncoder(w).Encode(map[string]any{"results": list})
+		default:
+			json.NewEncoder(w).Encode(map[string]any{"results": []any{block("paragraph", map[string]any{"rich_text": rt("kid")}, false)}})
+		}
+	})
+	n := notionOn(f, notionDashd)
+	doc, err := n.Read(context.Background(), notionPage+"+")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != sources.MaxFolderDocs || !strings.Contains(doc.Text, "Read the first 50 of 60") {
+		t.Errorf("%d child pages read; text ends %q", reads, doc.Text[max(0, len(doc.Text)-80):])
+	}
+}
+
+// A page Notion lists as a child is read only when the page itself says
+// the folder's page is its parent. Any other page the token can see, or one
+// whose parent can't be told, is refused before its text is read.
+func TestNotionFolderRefusesAPageNotUnderTheParent(t *testing.T) {
+	t.Parallel()
+	for id, parent := range notionStrangers {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			f := integrationtest.Start(t, (&sources.Notion{}).Spec())
+			var textRead bool
+			f.Serve(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/v1/pages/" + notionDashd:
+					json.NewEncoder(w).Encode(map[string]any{"properties": map[string]any{}})
+				case "/v1/blocks/" + notionDashd + "/children":
+					json.NewEncoder(w).Encode(map[string]any{"results": []any{map[string]any{"id": id, "type": "child_page", "child_page": map[string]any{"title": "X"}}}})
+				case "/v1/pages/" + id:
+					page := map[string]any{"properties": map[string]any{}}
+					if len(parent) > 0 {
+						page["parent"] = parent
+					}
+					json.NewEncoder(w).Encode(page)
+				default:
+					textRead = true
+					json.NewEncoder(w).Encode(map[string]any{"results": []any{}})
+				}
+			})
+			n := notionOn(f, notionDashd)
+			doc, err := n.Read(context.Background(), notionPage+"+")
+			if err == nil || !strings.Contains(err.Error(), "isn't a child page") {
+				t.Errorf("Read = %+v, %v: want a refusal", doc, err)
+			}
+			if textRead {
+				t.Error("a refused page's text was read")
+			}
+		})
+	}
+}
+
+// Within says, with no call, whether a page is one of the connection's, and
+// a page taken off the list is never read or served again.
+func TestNotionWithin(t *testing.T) {
+	t.Parallel()
+	n := &sources.Notion{}
+	conn := integration.Connection{Scope: map[string]string{"pages": notionKid + "\n" + notionDashd}}
+	for _, a := range []string{notionPage, notionPage + "+", "https://www.notion.so/Handbook-" + notionPage, strings.ToUpper(notionDashd)} {
+		if err := n.Within(conn, a); err != nil {
+			t.Errorf("Within(%q) = %v", a, err)
+		}
+	}
+	removed := integration.Connection{Scope: map[string]string{"pages": notionKid}}
+	empty := integration.Connection{}
+	for _, c := range []integration.Connection{removed, empty, {Scope: map[string]string{"pages": "garbage"}}} {
+		if err := n.Within(c, notionPage); err == nil || !strings.Contains(err.Error(), "An admin can add it") {
+			t.Errorf("Within(%v) = %v: want a refusal that says who can add it", c.Scope, err)
+		}
+	}
+	if err := n.Within(conn, "not a page"); err == nil {
+		t.Error("Within accepted an address that isn't a page")
+	}
+}
+
+type notionStore struct{ c store.Connection }
+
+func (s notionStore) LevelConnection(context.Context, string, string, string) (store.Connection, bool, error) {
+	return s.c, true, nil
+}
+
+// What was read and saved is served only while the connection, as it is now,
+// still lists the page: taking it off the list stops it at once.
+func TestNotionServedOnlyWhileInTheConnection(t *testing.T) {
+	t.Parallel()
+	src, _ := sources.Default.Lookup("notion")
+	th, ok := sources.ThroughOf(src)
+	if !ok {
+		t.Fatal("Notion doesn't read through a connection")
+	}
+	c := store.Connection{Scope: map[string]string{"pages": notionDashd}, MayServe: []string{"acme/app"}, SealedSecret: []byte("sealed")}
+	serves := func(c store.Connection) bool {
+		g := docconnect.Gate{Store: notionStore{c}}
+		return g.Serves(context.Background(), th, "ws", "acme/app", notionPage+"+")
+	}
+	if !serves(c) {
+		t.Error("a page on the connection isn't served")
+	}
+	c.Scope = map[string]string{"pages": notionKid}
+	if serves(c) {
+		t.Error("a page removed from the connection is still served")
+	}
+}
+
+// The connection's own test reads each of its pages, and says what to do
+// when it lists none or has no token.
+func TestNotionTest(t *testing.T) {
 	t.Parallel()
 	f := integrationtest.Start(t, (&sources.Notion{}).Spec())
 	var seen []string
 	notionFake(t, f, &seen)
-	n := &sources.Notion{Client: f.Client, Token: f.Secret, Base: f.URL}
-	scope := &integration.Guard{Spec: n.Spec(), Scope: map[string]string{"pages": notionDashd}, Name: "Notion", Test: true}
-	ctx := integration.WithGuard(context.Background(), scope)
-	for id := range notionStrangers {
-		doc, err := n.ReadChild(ctx, notionPage, id)
-		if err == nil || !strings.Contains(err.Error(), "isn't a child page") {
-			t.Errorf("ReadChild(%s) = %+v, %v: want a refusal", id, doc, err)
-		}
+	n := &sources.Notion{Client: f.Client, Base: f.URL}
+	good := integration.Connection{Scope: map[string]string{"pages": notionDashd}, Secrets: map[string]string{"token": f.Secret}}
+	if msg, err := n.Test(context.Background(), good); err != nil || msg != "Read 1 of the connection's pages." {
+		t.Errorf("Test = %q, %v", msg, err)
 	}
-	// A child named under another parent is refused too: the real parent is
-	// in the scope, but the one the caller gave isn't its parent.
-	if _, err := n.ReadChild(ctx, "bbbbbbbb-0000-0000-0000-000000000002", notionKid); err == nil {
-		t.Error("a child read under a parent that isn't its own")
+	noPages := integration.Connection{Secrets: map[string]string{"token": f.Secret}}
+	if _, err := n.Test(context.Background(), noPages); err == nil || !strings.Contains(err.Error(), "lists no pages") {
+		t.Errorf("no pages: %v", err)
 	}
-	for _, s := range seen {
-		if strings.Contains(s, "/v1/blocks/aaaaaaaa-") {
-			t.Errorf("a refused page's text was read: %q", s)
-		}
+	noToken := integration.Connection{Scope: map[string]string{"pages": notionDashd}}
+	if _, err := n.Test(context.Background(), noToken); err == nil || !strings.Contains(err.Error(), "no token") {
+		t.Errorf("no token: %v", err)
+	}
+	gone := integration.Connection{Scope: map[string]string{"pages": "ffffffff-ffff-ffff-ffff-ffffffffffff"}, Secrets: map[string]string{"token": f.Secret}}
+	if _, err := n.Test(context.Background(), gone); err == nil || !strings.Contains(err.Error(), "Share it with the integration") {
+		t.Errorf("a page nobody shared: %v", err)
 	}
 }
 
@@ -274,7 +440,7 @@ func TestNotionNotSharedSaysWhatToDo(t *testing.T) {
 	f := integrationtest.Start(t, (&sources.Notion{}).Spec())
 	var seen []string
 	notionFake(t, f, &seen)
-	n := &sources.Notion{Client: f.Client, Token: f.Secret, Base: f.URL}
+	n := notionOn(f, "ffffffff-ffff-ffff-ffff-ffffffffffff")
 	_, err := n.Read(context.Background(), "ffffffffffffffffffffffffffffffff")
 	if err == nil || !strings.Contains(err.Error(), "Share it with the integration") {
 		t.Fatalf("a page nobody shared: %v", err)

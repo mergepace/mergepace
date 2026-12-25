@@ -157,7 +157,7 @@ func TestMoreLimitsLevelRowsHonourLocks(t *testing.T) {
 			t.Errorf("%s has a control under a lock", key)
 		}
 	}
-	if !strings.Contains(b, "Locked by organization") {
+	if !strings.Contains(b, "Set by the workspace") {
 		t.Errorf("the lock isn't named:\n%s", b)
 	}
 	code, b := u.postLimits(url.Values{"run_minutes": {"30"}, "v": {u.limitsVersion()}}, true)
@@ -256,7 +256,7 @@ func TestMoreLimitsMarkerAndUseTheLevelValue(t *testing.T) {
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
 	fl.put(apiRepo, levels.RunMinutes, levels.Entry{Value: 90})
 	b := u.page()
-	for _, want := range []string{`aria-label="Use the organization acme value: Longest run">Reset</button>`, ">Set here</span>"} {
+	for _, want := range []string{`aria-label="Use the workspace value: Longest run">Use the workspace value</button>`, ">Changed here</span>"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("the fold lacks %q\n%s", want, b)
 		}
@@ -264,13 +264,13 @@ func TestMoreLimitsMarkerAndUseTheLevelValue(t *testing.T) {
 	if code, b := u.postLimits(url.Values{"run_minutes": {"90"}, unsetField: {"1"}, "v": {u.limitsVersion()}}, true); code != http.StatusOK || fl.level(apiRepo).Level.Settings[levels.RunMinutes].IsSet() {
 		t.Fatalf("use the organization value: %d\n%s", code, b)
 	}
-	if b := u.page(); !strings.Contains(b, "From organization acme") || strings.Contains(b, "Use the organization acme value") {
+	if b := u.page(); strings.Contains(b, "Changed here") || strings.Contains(b, useWorkspaceValue) {
 		t.Errorf("after:\n%s", b)
 	}
 	ro, rfl := limitsLevelsSiteAs(t, "write")
 	rfl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
 	rfl.put(apiRepo, levels.RunMinutes, levels.Entry{Value: 90})
-	if b := ro.page(); !strings.Contains(b, ">Set here</span>") || strings.Contains(b, "Use the organization acme value") {
+	if b := ro.page(); !strings.Contains(b, ">Changed here</span>") || strings.Contains(b, "Use the organization acme value") {
 		t.Errorf("read-only:\n%s", b)
 	}
 }
@@ -284,8 +284,8 @@ func TestMoreLimitsKeptBelowLockAndForget(t *testing.T) {
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60, Lock: levels.Locked})
 	fl.put(apiRepo, levels.RunMinutes, levels.Entry{Value: 30})
 	b := u.page()
-	for _, want := range []string{`href="/w/acme/team"`, "Locked by organization acme", "An admin of acme can unlock it.",
-		"This repository&#39;s own value (30 minutes) is kept but doesn&#39;t apply while organization acme locks this. It applies again if they unlock.",
+	for _, want := range []string{`href="/w/acme/team"`, "Set by the workspace", "Only workspace admins can change this.",
+		"This repository&#39;s own value (30 minutes) is kept but doesn&#39;t apply while the workspace locks this. It applies again if they unlock.",
 		"Use the locked value and forget mine"} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("the fold lacks %q\n%s", want, b)
@@ -402,7 +402,7 @@ func TestMoreLimitsFormRowsLockedAbove(t *testing.T) {
 	u, fl := limitsLevelsSite(t)
 	fl.put(apiOrg, levels.PlanLimit, levels.Entry{Value: settings.PlanLimit{Percent: 70}, Lock: levels.Locked})
 	b := u.page()
-	if strings.Contains(b, `name="percent"`) || !strings.Contains(b, "Locked by organization") {
+	if strings.Contains(b, `name="percent"`) || !strings.Contains(b, "Set by the workspace") {
 		t.Errorf("locked row still has a form:\n%s", b)
 	}
 	code, b := u.postLimits(url.Values{"limit": {"plan_limit"}, "percent": {"50"}, "v": {u.limitsVersion()}}, true)
@@ -577,7 +577,7 @@ func TestMoreLimitsOpenTasksAndWaitingWorkersLocks(t *testing.T) {
 	fl.put(apiOrg, levels.MaxOpenTasks, levels.Entry{Value: 300, Lock: levels.Locked})
 	fl.put(apiOrg, levels.MaxWaiting, levels.Entry{Value: 20, Lock: levels.Stricter})
 	b := u.page()
-	if strings.Contains(b, `name="max_open_tasks" value=`) || !strings.Contains(b, "Locked by organization") {
+	if strings.Contains(b, `name="max_open_tasks" value=`) || !strings.Contains(b, "Set by the workspace") {
 		t.Fatalf("locked row has a control or no lock:\n%s", b)
 	}
 	code, b := u.postLimits(url.Values{"max_open_tasks": {"100"}, "v": {u.limitsVersion()}}, true)

@@ -225,7 +225,7 @@ func TestCIStatusesLocked(t *testing.T) {
 	e := ciEnvOf(t, "admin")
 	e.fl.set(&e.fl.org, levelsOrg, levels.TrustedStatuses, levels.Entry{Value: []config.TrustedStatus{{Name: "build", By: "ci-bot"}}, Lock: levels.Locked})
 	f := e.fold()
-	if !strings.Contains(f, "Locked by") || !strings.Contains(f, "build by ci-bot") || strings.Contains(f, "<form") {
+	if !strings.Contains(f, "Set by the workspace") || !strings.Contains(f, "build by ci-bot") || strings.Contains(f, "<form") {
 		t.Errorf("locked fold:\n%s", f)
 	}
 	_, body := e.post(ciAdd("ci", "octo-ci", "1"))

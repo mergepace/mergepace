@@ -34,7 +34,7 @@ func (u usageView) PresetChoices() *uiChoices {
 func (u usageView) RowsUI() []uiRow {
 	var out []uiRow
 	for _, r := range u.Rows {
-		row := uiRow{Answer: u.rowAnswer(r.Key), ID: "usage-row-" + r.Key, Title: r.Name, Line: "default " + orglimits.Thousands(r.Default), Pill: r.Marker.rowPill()}
+		row := uiRow{Answer: u.rowAnswer(r.Key), ID: "usage-row-" + r.Key, Title: r.Name, Line: "default " + orglimits.Thousands(r.Default), Pill: r.Marker.UIPill()}
 		if r.Locked != "" {
 			// A lock from above: the value is text, with who can unlock.
 			row.Line += " · " + r.Marker.Note
@@ -113,11 +113,10 @@ func groupedText(s string) string {
 	return orglimits.Thousands(n)
 }
 
-// resetAction is use, the button that takes a row's own value back, as a small
-// "Reset": what it goes back to stays its name for screen readers and on
-// hover ("Use the organization acme value: Reviewers at once").
+// resetAction is use, the button that takes a row's own value back ("Use the
+// workspace value"), named with its row for screen readers.
 func resetAction(use *uiAction, row string) *uiAction {
-	use.Aria, use.Label, use.Quiet = use.Label+": "+row, "Reset", true
+	use.Aria, use.Quiet = use.Label+": "+row, true
 	return use
 }
 
@@ -289,7 +288,7 @@ func (v *limitsView) RowUIWith(r limitRow, extra template.HTML) uiRow {
 	if r.Hint != "" {
 		extra += template.HTML(`<p class="hint">` + template.HTMLEscapeString(r.Hint) + `</p>`)
 	}
-	row := uiRow{ID: "limit-" + r.Key, Title: r.Name, Line: "default " + r.Default, Pill: r.Marker.rowPill(), Extra: extra}
+	row := uiRow{ID: "limit-" + r.Key, Title: r.Name, Line: "default " + r.Default, Pill: r.Marker.UIPill(), Extra: extra}
 	if v.Res != nil && !v.Res.Hours && v.Res.Row == r.Key {
 		row.Answer = v.Answer()
 	}

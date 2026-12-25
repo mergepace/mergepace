@@ -177,7 +177,7 @@ func TestTeamHoursFromAboveStartTheForm(t *testing.T) {
 	u, fl := limitsLevelsSite(t)
 	fl.put(apiOrg, levels.QuietHours, levels.Entry{Value: settings.QuietHours{"sat": {1, 2, 3}, "sun": {1, 2, 3}}})
 	card := hoursCard(t, u.page())
-	inOrder(t, card, `<div class="mp-hours">`, "Mon–Fri", "any hour", "Sat–Sun", "00:00 to 01:00", "04:00 to 24:00", "Change hours", "From organization")
+	inOrder(t, card, `<div class="mp-hours">`, "Mon–Fri", "any hour", "Sat–Sun", "00:00 to 01:00", "04:00 to 24:00", "Change hours")
 	form := hoursPost(t, card, nil)
 	if form.Get("quiet_start") != "1" || form.Get("quiet_end") != "4" || !reflect.DeepEqual(form["quiet_days"], []string{"sat", "sun"}) {
 		t.Fatalf("the form starts with %v, want the hours in force", form)
@@ -207,13 +207,13 @@ func TestTeamHoursWithoutAForm(t *testing.T) {
 	reader, fl := limitsLevelsSiteAs(t, "write")
 	fl.put(apiRepo, levels.QuietHours, night)
 	card := hoursCard(t, reader.page())
-	has(t, card, "Quiet hours", "03:00 to 04:00, Mon", "Set here")
+	has(t, card, "Quiet hours", "03:00 to 04:00, Mon", "Changed here")
 	lacks(t, card, "Change hours", "Save the hours", "Remove the hours")
 
 	admin, fl := limitsLevelsSite(t)
 	night.Lock = levels.Locked
 	fl.put(apiOrg, levels.QuietHours, night)
 	card = hoursCard(t, admin.page())
-	has(t, card, "Quiet hours", "03:00 to 04:00, Mon", "Locked by organization")
+	has(t, card, "Quiet hours", "03:00 to 04:00, Mon", "Set by the workspace")
 	lacks(t, card, "Change hours", "Save the hours")
 }

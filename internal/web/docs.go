@@ -97,37 +97,37 @@ var docGroupOrder = []string{groupStart, groupDaily, groupWrong, groupTeam, grou
 // howToGroup gives each how-to (by page name) its one goal. A how-to
 // missing here lands in "More how-tos", so a new page never disappears.
 var howToGroup = map[string]string{
-	"how-to/add-a-second-agent":            groupStart,
-	"how-to/claude-code":                   groupStart,
-	"how-to/webhook":                       groupStart,
-	"how-to/set-merge-rules-solo":          groupStart,
-	"how-to/write-a-good-task":             groupStart,
-	"how-to/i-dont-write-code":             groupStart,
-	"how-to/pause-everything":              groupDaily,
-	"how-to/fix-errors-from-your-app":      groupWrong,
-	"how-to/pause-for-a-holiday":           groupDaily,
-	"how-to/pause-one-agent":               groupDaily,
-	"how-to/go-away":                       groupDaily,
-	"how-to/settings":                      groupDaily,
-	"how-to/read-the-report":               groupDaily,
-	"how-to/get-told-on-github":            groupDaily,
-	"how-to/upgrade":                       groupDaily,
-	"how-to/answer-a-question":             groupDaily,
-	"how-to/fix-main-when-tests-fail":      groupWrong,
-	"how-to/fix-a-flaky-test":              groupWrong,
-	"how-to/when-mergepace-is-down":        groupWrong,
-	"how-to/when-work-gets-stuck":          groupWrong,
-	"how-to/undo-a-merge":                  groupWrong,
-	"how-to/a-claim-whose-run-went-quiet":  groupWrong,
-	"how-to/see-and-undo-a-change":         groupWrong,
-	"troubleshooting":                      groupWrong,
-	"how-to/people":                        groupTeam,
-	"how-to/set-rules-for-an-organization": groupTeam,
-	"how-to/rotate-keys":                   groupTeam,
-	"how-to/plan-providers":                groupTeam,
-	"how-to/someone-leaves":                groupLeaving,
-	"how-to/stop-using":                    groupLeaving,
-	"how-to/uninstall":                     groupLeaving,
+	"how-to/add-a-second-agent":           groupStart,
+	"how-to/claude-code":                  groupStart,
+	"how-to/webhook":                      groupStart,
+	"how-to/set-merge-rules-solo":         groupStart,
+	"how-to/write-a-good-task":            groupStart,
+	"how-to/i-dont-write-code":            groupStart,
+	"how-to/pause-everything":             groupDaily,
+	"how-to/fix-errors-from-your-app":     groupWrong,
+	"how-to/pause-for-a-holiday":          groupDaily,
+	"how-to/pause-one-agent":              groupDaily,
+	"how-to/go-away":                      groupDaily,
+	"how-to/settings":                     groupDaily,
+	"how-to/read-the-report":              groupDaily,
+	"how-to/get-told-on-github":           groupDaily,
+	"how-to/upgrade":                      groupDaily,
+	"how-to/answer-a-question":            groupDaily,
+	"how-to/fix-main-when-tests-fail":     groupWrong,
+	"how-to/fix-a-flaky-test":             groupWrong,
+	"how-to/when-mergepace-is-down":       groupWrong,
+	"how-to/when-work-gets-stuck":         groupWrong,
+	"how-to/undo-a-merge":                 groupWrong,
+	"how-to/a-claim-whose-run-went-quiet": groupWrong,
+	"how-to/see-and-undo-a-change":        groupWrong,
+	"troubleshooting":                     groupWrong,
+	"how-to/people":                       groupTeam,
+	"how-to/set-rules-for-a-workspace":    groupTeam,
+	"how-to/rotate-keys":                  groupTeam,
+	"how-to/plan-providers":               groupTeam,
+	"how-to/someone-leaves":               groupLeaving,
+	"how-to/stop-using":                   groupLeaving,
+	"how-to/uninstall":                    groupLeaving,
 }
 
 // docGroups sorts the ordered pages into groups: Start (the pages in
@@ -640,6 +640,15 @@ func parseNewsEntry(src string) (newsEntry, bool) {
 	return e, true
 }
 
+// docsMoved are pages that have another name now (#237), by their old name.
+// The old address leads to the new one, and so do links to it from What's
+// new entries, which stay as they were written.
+var docsMoved = map[string]string{
+	"organizations-and-projects":             "workspaces-and-projects",
+	"how-to/set-rules-for-an-organization":   "how-to/set-rules-for-a-workspace",
+	"reference/organization-rules-in-detail": "reference/workspace-rules-in-detail",
+}
+
 // docLinker resolves a Markdown link on page name: a guide page becomes
 // /docs/…, another docs file a link to the docs on the code host, a web
 // address stays as it is. Anything else ("" back) is shown as plain text.
@@ -664,8 +673,13 @@ func docLinker(name string, known map[string]bool, outside string) func(string) 
 		if in == whatsNewName+"/README.md" && known[whatsNewName] {
 			return "/docs/" + whatsNewName + frag, false // the page's introduction
 		}
-		if p, ok := strings.CutSuffix(in, ".md"); ok && known[p] && !strings.HasPrefix(in, "../") {
-			return "/docs/" + p + frag, false
+		if p, ok := strings.CutSuffix(in, ".md"); ok && !strings.HasPrefix(in, "../") {
+			if to := docsMoved[p]; to != "" && !known[p] {
+				p = to
+			}
+			if known[p] {
+				return "/docs/" + p + frag, false
+			}
 		}
 		full := path.Join("guide", path.Dir(name), target) // relative to docs/
 		if outside == "" || full == ".." || strings.HasPrefix(full, "../") {
@@ -1129,6 +1143,10 @@ func (s *Server) docs(w http.ResponseWriter, r *http.Request) {
 		d.Title, d.Doc = "Help", v
 	default:
 		p, ok := site.pages[name]
+		if to := docsMoved[name]; !ok && to != "" && r.URL.RawPath == "" {
+			http.Redirect(w, r, "/docs/"+to, http.StatusMovedPermanently)
+			return
+		}
 		if !ok || r.URL.RawPath != "" {
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(http.StatusNotFound)

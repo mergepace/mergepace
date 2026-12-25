@@ -108,7 +108,7 @@ func TestFileOrgsPendingLink(t *testing.T) {
 	}
 	var summary string
 	if err := db.pool.QueryRow(ctx, `SELECT summary FROM audit WHERE what = 'code account linked' AND level_key = $1 ORDER BY id DESC LIMIT 1`, o.ID).Scan(&summary); err != nil ||
-		summary != "Linked Beta to organization FABRIKAM, as the server file says." {
+		summary != "Connected Beta to workspace FABRIKAM, as the server file says." {
 		t.Fatalf("audit %q %v", summary, err)
 	}
 	// A file without it drops the pending link: an account the file no

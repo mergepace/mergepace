@@ -650,10 +650,7 @@ func ruleLevelWords(f agentrules.From) string {
 	case agentrules.LevelServer:
 		return "this server"
 	case agentrules.LevelOrganization:
-		if f.Name == "" {
-			return "your organization"
-		}
-		return "organization " + f.Name
+		return "the workspace"
 	case agentrules.LevelProject:
 		if f.Name == "" {
 			return "your project"

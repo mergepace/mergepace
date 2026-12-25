@@ -139,10 +139,10 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	if strings.Contains(page, "again=o-old") || strings.Contains(page, "again=p-old") {
 		t.Fatal("a repository admin who isn't the organization's admin gets Set up again")
 	}
-	has(t, launcherRowOf(t, page, "o-old"), "Ask an admin of organization acme to set it up again.")
+	has(t, launcherRowOf(t, page, "o-old"), "Ask an admin of the workspace to set it up again.")
 	// A shared launcher is the organization's admins' too: a project holds
 	// none.
-	has(t, launcherRowOf(t, page, "p-old"), "Ask an admin of organization acme to set it up again.")
+	has(t, launcherRowOf(t, page, "p-old"), "Ask an admin of the workspace to set it up again.")
 	// The repository's own stopped launcher is still the repository
 	// admin's.
 	has(t, launcherRowOf(t, page, "l-old"), `href="/r/acme/app/team?again=l-old#routine"`)
@@ -198,7 +198,7 @@ func TestSetUpAgainAtLevelSaves(t *testing.T) {
 	}
 	_, page = get(t, e.c, e.site+onTeam(loc))
 	has(t, page, savedAtLevel)
-	has(t, launcherRowOf(t, page, now.ID), "From organization acme")
+	has(t, launcherRowOf(t, page, now.ID), "From the workspace")
 	for _, leak := range []string{oldSecret, token} {
 		if strings.Contains(page, leak) || strings.Contains(body, leak) {
 			t.Fatalf("%q is on the page", leak)
@@ -221,7 +221,7 @@ func TestSetUpAgainAtLevelRefused(t *testing.T) {
 	m.set("member")
 	v := url.Values{"url": {old.URL}, "token": {"tok-x"}, "tier": {"strong"}, "replaces": {"o-old"}}
 	code, _, body := postRoutine(t, e.c, e.site, "", v)
-	if code != http.StatusForbidden || !strings.Contains(body, "Ask an admin of organization acme to set it up again.") {
+	if code != http.StatusForbidden || !strings.Contains(body, "Ask an admin of the workspace to set it up again.") {
 		t.Fatalf("save by a repository admin only: %d\n%s", code, body)
 	}
 	forgetPerms(e.app)
@@ -229,7 +229,7 @@ func TestSetUpAgainAtLevelRefused(t *testing.T) {
 	if strings.Contains(page, `name="replaces"`) {
 		t.Fatal("the form is filled in for someone who isn't the organization's admin")
 	}
-	has(t, page, "Ask an admin of organization acme to set it up again.")
+	has(t, page, "Ask an admin of the workspace to set it up again.")
 
 	// The API takes only the server-wide access key: a repository's
 	// access key is refused.

@@ -100,7 +100,7 @@ func TestLevelReferencesAdd(t *testing.T) {
 		if code == http.StatusOK || len(o.fl.savesMade()) != 1 || !strings.Contains(page, "Nothing was saved.") {
 			t.Errorf("%s: %d, %d saves", address, code, len(o.fl.savesMade()))
 		}
-		if address == "other/handbook:docs" && !strings.Contains(page, "other belongs to another organization. Copy the document into acme.") {
+		if address == "other/handbook:docs" && !strings.Contains(page, "other belongs to another account. Copy the document into acme.") {
 			t.Errorf("another organization's: %s", agentRulesFold(t, page))
 		}
 	}

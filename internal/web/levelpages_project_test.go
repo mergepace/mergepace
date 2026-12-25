@@ -101,10 +101,10 @@ func TestProjectPageIsHome(t *testing.T) {
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)
 		}
-		wantIn(t, "home", page, `<a href="/w/acme">Workspace acme</a> ›`, `<span aria-current="page">Project Mobile app</span>`,
+		wantIn(t, "home", page, `<a href="/w/acme">Workspace acme</a>`, `<span aria-current="page">Project Mobile app</span>`,
 			"Project: Mobile app", "1 repository. Nothing needs you.", projectNoSettingsText, `href="/r/acme/app"`)
 		wantNotIn(t, "home", page, `class="tabs"`, `href="`+projectPage+`/rules"`, `href="`+projectPage+`/team"`, `href="`+projectPage+`/people"`,
-			"Rules for every repository here", "How much agents may do", "Try it", "?change=", "row-mode", "Locked by",
+			"Rules for every repository", "How much agents may do", "Try it", "?change=", "row-mode", "Locked by",
 			"Make a project", "Invite people", "acme/secret")
 		_, cards, _ := strings.Cut(page, `id="ws-home"`)
 		wantIn(t, "cards", cards, `href="/r/acme/app"`)

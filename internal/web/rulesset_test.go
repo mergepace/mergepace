@@ -350,10 +350,10 @@ func TestRulesFoundOffLockedAbove(t *testing.T) {
 	}{
 		{"organization", func(fl *fakeLevels) {
 			fl.set(&fl.org, levelsOrg, levels.RiskyFoundOff, levels.Entry{Value: []string{}, Lock: levels.Locked})
-		}, "organization acme"},
+		}, "Set by the workspace"},
 		{"set by the workspace", func(fl *fakeLevels) {
 			fl.setWorkspace(levels.RiskyFoundOff, levels.Entry{Value: []string{}, Lock: levels.Locked})
-		}, "organization acme"},
+		}, "Set by the workspace"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -362,11 +362,11 @@ func TestRulesFoundOffLockedAbove(t *testing.T) {
 			app.LevelsChanged()
 			_, page := get(t, noFollow(), site+"/r/acme/app/rules")
 			page = strings.ReplaceAll(page, "&#39;", "'")
-			if strings.Contains(page, `value="found_off"`) || !strings.Contains(found(page), "🔒 Locked by "+c.place) {
+			if strings.Contains(page, `value="found_off"`) || !strings.Contains(found(page), c.place) {
 				t.Fatalf("page offers the button or lacks the marker:\n%s", found(page))
 			}
 			resp, body := sendFound(t, site, setFoundOff, "db/migrate/**", foundVersion(nil), true)
-			if resp.StatusCode != http.StatusForbidden || !strings.Contains(strings.ReplaceAll(body, "&#39;", "'"), "is locked by "+c.place+", so this repository can't change it.") {
+			if resp.StatusCode != http.StatusForbidden || !strings.Contains(strings.ReplaceAll(body, "&#39;", "'"), "is locked by the workspace, so this repository can't change it.") {
 				t.Fatalf("off: %d\n%s", resp.StatusCode, body)
 			}
 			if resp, _ := sendFound(t, site, setFoundOn, "db/migrate/**", foundVersion(nil), false); resp.StatusCode != http.StatusForbidden {
@@ -394,11 +394,11 @@ func TestRulesFoundOffOnlyStricterAbove(t *testing.T) {
 	_, page := get(t, noFollow(), site+"/r/acme/app/rules")
 	page = strings.ReplaceAll(page, "&#39;", "'")
 	if strings.Contains(page, `aria-label="Don't treat db/migrate/** as risky"`) || !strings.Contains(page, `aria-label="Don't treat Gemfile as risky"`) ||
-		!strings.Contains(found(page), "Only stricter from organization acme") {
+		!strings.Contains(found(page), "Only stricter from the workspace") {
 		t.Fatalf("buttons under the floor:\n%s", found(page))
 	}
 	resp, body := sendFound(t, site, setFoundOff, "db/migrate/**", foundVersion(nil), true)
-	if resp.StatusCode != http.StatusForbidden || !strings.Contains(strings.ReplaceAll(body, "&#39;", "'"), "Only stricter from organization acme") {
+	if resp.StatusCode != http.StatusForbidden || !strings.Contains(strings.ReplaceAll(body, "&#39;", "'"), "Only stricter from the workspace") {
 		t.Fatalf("looser off: %d\n%s", resp.StatusCode, body)
 	}
 	if got := ownFoundOff(fl); len(got) != 0 {

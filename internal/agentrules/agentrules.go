@@ -37,7 +37,7 @@ const (
 )
 
 // Note goes with every answer that carries rules.
-const Note = "Follow these rules; reviewers check them. If rules disagree, the higher level wins: server, then organization, then project, then repository."
+const Note = "Follow these rules; reviewers check them. If rules disagree, the higher level wins: server, then workspace, then project, then repository."
 
 // Levels a block comes from, highest first.
 const (
@@ -168,7 +168,7 @@ func Text(rules []Rule) string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("Rules for agents (follow them; the higher level wins: server, then organization, then project, then repository):\n")
+	b.WriteString("Rules for agents (follow them; the higher level wins: server, then workspace, then project, then repository):\n")
 	for _, r := range rules {
 		b.WriteString("\n- " + r.Title + ": " + r.Text + "\n")
 	}
@@ -216,7 +216,7 @@ func Server(blocks []Block) Level {
 // Organization is an organization's level for blocks (name as the code
 // host shows it, e.g. "fabrikam").
 func Organization(name string, blocks []Block) Level {
-	return Level{From: From{Level: LevelOrganization, Name: name, Label: "Rules from organization " + name}, Blocks: blocks}
+	return Level{From: From{Level: LevelOrganization, Name: name, Label: "Rules from the workspace"}, Blocks: blocks}
 }
 
 // Project is a project's level for blocks (its name, e.g. "Mobile app").

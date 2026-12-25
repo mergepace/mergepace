@@ -26,7 +26,7 @@ func capDay(t time.Time) string { return t.UTC().Format("2 Jan") }
 
 // unreadLine is the line and item when the plan or the count can't be
 // read: new work is held (fail closed), so it never shows "0 of N".
-const unreadLine = "Mergepace couldn't read this organization's plan or merge count just now: new work is held until it can"
+const unreadLine = "Mergepace couldn't read this workspace's plan or merge count just now: new work is held until it can"
 
 // capLine is c's line, or "" with no cap.
 func capLine(c orglimits.CapState) string {

@@ -36,20 +36,20 @@ On computers that ran `mergepace work`, stop it and run `mergepace logout`.
 Once the App is uninstalled from every repository of an account or
 organization, Mergepace keeps its rules, settings and history for 30 days,
 in case you add it back. Install the App again within those 30 days and
-everything is as you left it, except launchers set at the organization and
-its projects: their secrets are deleted as soon as the App is uninstalled,
+everything is as you left it, except launchers set at the workspace:
+their secrets are deleted as soon as the App is uninstalled,
 and they come back paused. Set each one's secret again, then resume it. Setup's "Mergepace is installed" row and the
 "Mergepace was removed" page say so too.
 
 After 30 days, Mergepace deletes it by itself: nobody needs to open
 Mergepace for it to happen.
 
-It deletes everything it keeps about that account or organization: the organization's own settings (its level, locks included), settings of its projects and repositories, projects,
+It deletes everything it keeps about that account or organization: the workspace's own settings when no other account is connected to it, settings of its repositories, projects,
 launchers, integration connections and their secrets, access keys, claims, usage, stats and
 history. Nothing on GitHub changes. An access key that also works for
 another account's repositories stops working too: make a new one there.
 
-To delete it at once instead, press **Delete this organization's data** at
+To delete it at once instead, press **Delete this account's data** at
 the bottom of any repository's **Stop using Mergepace** page, if the button
 is there. It shows to the owner of a personal account, and to an admin of
 an organization (an admin of the repository whom GitHub also names an

@@ -81,7 +81,7 @@ func TestAgentPRsSaveAndReadBack(t *testing.T) {
 	srv, app, _, hl, c := undoSite(t)
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
 	sec := agentsSection(t, page)
-	if !strings.Contains(sec, "From server.") || !strings.Contains(sec, `placeholder="claude/`) || !strings.Contains(sec, "…or opened by the GitHub account") ||
+	if !strings.Contains(sec, `placeholder="claude/`) || !strings.Contains(sec, "…or opened by the GitHub account") ||
 		strings.Contains(sec, "disabled") || !strings.Contains(sec, `value="save"`) || strings.Contains(sec, `value="server"`) {
 		t.Fatalf("server's lists:\n%s", sec)
 	}
@@ -185,7 +185,7 @@ func TestAgentPRsClearToServer(t *testing.T) {
 		t.Fatalf("not cleared: %+v", got)
 	}
 	_, page := get(t, c, srv.URL+loc)
-	if sec := agentsSection(t, page); !strings.Contains(sec, "From server.") || strings.Contains(sec, "bot/") {
+	if sec := agentsSection(t, page); strings.Contains(sec, "bot/") {
 		t.Fatalf("after clearing:\n%s", sec)
 	}
 }
@@ -354,7 +354,7 @@ func undoPerHourSiteApp(t *testing.T) (*httptest.Server, *Server, *histLevels, *
 
 // undoPerHourLine is the "Looser:" line of undoPerHourSite's undo: the
 // words a normal save of the same value shows (#4516).
-const undoPerHourLine = "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from organization acme)."
+const undoPerHourLine = "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from workspace acme)."
 
 // perHourOwn is the repository's own merges per hour, or nil.
 func perHourOwn(hl *histLevels) any {
@@ -407,7 +407,7 @@ func TestSavedLineUndoAsksAgainWhenAboveChanged(t *testing.T) {
 		t.Fatalf("saved %d times with lines not shown; own now %v", n-saves, perHourOwn(hl))
 	}
 	_, page = get(t, c, srv.URL+loc)
-	const now = "Looser: merges per hour was 2 an hour (from this repository), now 9 an hour (from organization acme)."
+	const now = "Looser: merges per hour was 2 an hour (from this repository), now 9 an hour (from workspace acme)."
 	again := undoFields(page)
 	if !strings.Contains(page, now) || strings.Contains(page, "now 5 an hour") || again.Get("confirm") != undoKey([]string{now}) {
 		t.Fatalf("question not shown again with the new line (%v):\n%s", again, page)
@@ -636,7 +636,7 @@ func TestBranchNamesSaveExampleAndUndo(t *testing.T) {
 	srv, app, _, hl, c := undoSite(t)
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
 	sec := branchSection(t, page)
-	if !strings.Contains(sec, "From server.") || !strings.Contains(sec, `placeholder="{type}/{issue}-{slug}"`) ||
+	if !strings.Contains(sec, `placeholder="{type}/{issue}-{slug}"`) ||
 		!strings.Contains(sec, "e.g. <code>fix/123-login-page-shows-an-error</code>") || !strings.Contains(sec, "no open task to use") ||
 		strings.Contains(sec, "disabled") || !strings.Contains(sec, `value="branch_save"`) || strings.Contains(sec, `value="branch_server"`) {
 		t.Fatalf("defaults:\n%s", sec)

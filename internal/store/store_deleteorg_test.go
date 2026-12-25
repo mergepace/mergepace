@@ -450,7 +450,7 @@ func TestDeleteOrgDeletedProjectHistory(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its follow-ups and their dropped
+// "Delete this account's data" takes its follow-ups and their dropped
 // counts too (#2403), and leaves other organizations' alone.
 func TestDeleteOrgFollowUps(t *testing.T) {
 	t.Parallel()
@@ -505,7 +505,7 @@ func TestDeleteOrgFollowUps(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes every stats table's rows, the
+// "Delete this account's data" takes every stats table's rows, the
 // code host reviews' accounts included (#2581), and leaves other
 // organizations' alone. A stats table missing from orgDeleteStages fails
 // here, so the next one isn't left behind.
@@ -595,7 +595,7 @@ func TestDeleteOrgStageKeysHaveIndex(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' task allows
+// "Delete this account's data" takes its repositories' task allows
 // (and the logins in them), and leaves other organizations' alone (#2669).
 func TestDeleteOrgTaskAllows(t *testing.T) {
 	t.Parallel()
@@ -629,7 +629,7 @@ func TestDeleteOrgTaskAllows(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes the answers saved about its
+// "Delete this account's data" takes the answers saved about its
 // repositories' commits (accounts and changed files, #3509), however the
 // repository was written, and leaves other organizations' alone.
 func TestDeleteOrgCommitFacts(t *testing.T) {
@@ -664,7 +664,7 @@ func TestDeleteOrgCommitFacts(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' saved merges
+// "Delete this account's data" takes its repositories' saved merges
 // and their changed files (#6195), however the repository was written, and
 // leaves other organizations' alone.
 func TestDeleteOrgMergedFiles(t *testing.T) {
@@ -699,7 +699,7 @@ func TestDeleteOrgMergedFiles(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' connections
+// "Delete this account's data" takes its repositories' connections
 // and their sealed secrets (#346): found by the repository's level key
 // (renamed since) or its name, and leaves other organizations' alone.
 func TestDeleteOrgConnections(t *testing.T) {
@@ -941,7 +941,7 @@ func TestOrgUninstalled(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" removes the roles given at the
+// "Delete this account's data" removes the roles given at the
 // organization, and the stops of group roles there (#1017), and leaves
 // another organization's alone (#4372).
 func TestDeleteOrgGrants(t *testing.T) {

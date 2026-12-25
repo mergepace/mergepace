@@ -69,27 +69,27 @@ var _ orgsMadeStore = (*store.DB)(nil)
 
 // Sentences of the organizations API.
 const (
-	orgsKeyText     = "Access keys read only their own repository's settings. Use /api/v1/settings?repo={owner}/{name}, or sign in to Mergepace in your browser to see organizations."
-	orgsNoStoreText = "Organizations need Mergepace's database, and this server has none for them. Whoever runs it sets DATABASE_URL."
-	orgsQueryText   = "The address already names the organization: leave out ?org=, ?project= and ?repo=."
+	orgsKeyText     = "Access keys read only their own repository's settings. Use /api/v1/settings?repo={owner}/{name}, or sign in to Mergepace in your browser to see workspaces."
+	orgsNoStoreText = "Workspaces need Mergepace's database, and this server has none for them. Whoever runs it sets DATABASE_URL."
+	orgsQueryText   = "The address already names the workspace: leave out ?org=, ?project= and ?repo=."
 )
 
 // orgMissingText is the answer for an organization the caller can't see,
 // the same as for one that doesn't exist.
 func orgMissingText(slug string) string {
-	return "Mergepace can't find the organization " + slug + " among the ones you can see. Check the name."
+	return "Mergepace can't find the workspace " + slug + " among the ones you can see. Check the name."
 }
 
 // orgUnlinkedText is the answer for an old ?org= route whose code account
 // is in no organization.
 func orgUnlinkedText(owner string) string {
-	return owner + " isn't in an organization in Mergepace. Link it to an organization first."
+	return owner + " isn't in a workspace in Mergepace. Connect it to one first."
 }
 
 // orgMovedText is the answer to a call of an old ?org= route: the method
 // and address to use instead.
 func orgMovedText(method, to string) string {
-	return "Organization settings moved: send this " + method + " to " + to + " instead."
+	return "Workspace settings moved: send this " + method + " to " + to + " instead."
 }
 
 // workspacesAPIRoutes adds the workspaces API (from levelsRoutes) under

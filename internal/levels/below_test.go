@@ -27,16 +27,16 @@ func TestLockPreviewLock(t *testing.T) {
 	t.Parallel()
 	c := LockChange{Setting: Agents, At: fabrikamRef, Was: Open, Now: Locked, Value: AgentRange{Fewest: 1, Most: 2}, Below: designBelow()}
 	p := LockPreview(c)
-	linesEqual(t, p, "Locking stops 2 lower levels from using their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
+	linesEqual(t, p, "Locking stops 2 repositories from using their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
 	if p.Looser {
 		t.Error("a lock is never looser")
 	}
 	c.Below = c.Below[:1]
-	linesEqual(t, LockPreview(c), "Locking stops 1 lower level from using its own value: repository fabrikam/repo-a (1 to 3).")
+	linesEqual(t, LockPreview(c), "Locking stops 1 repository from using its own value: repository fabrikam/repo-a (1 to 3).")
 	c.Below, c.More = nil, 0
-	linesEqual(t, LockPreview(c), "No lower level sets its own value, so locking stops none.")
+	linesEqual(t, LockPreview(c), "No repository sets its own value, so locking stops none.")
 	c.Below, c.More = designBelow(), 3
-	linesEqual(t, LockPreview(c), "Locking stops 5 lower levels from using their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4), and 3 more.")
+	linesEqual(t, LockPreview(c), "Locking stops 5 repositories from using their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4), and 3 more.")
 }
 
 func TestLockPreviewUnlock(t *testing.T) {
@@ -46,7 +46,7 @@ func TestLockPreviewUnlock(t *testing.T) {
 	p := LockPreview(c)
 	linesEqual(t, p,
 		"Looser: repository fabrikam/repo-b's own value of agents at the same time applies again (2 to 4); it is looser than the locked value (1 to 3).",
-		"Unlocking lets 2 lower levels use their own value again: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
+		"Unlocking lets 2 repositories use their own value again: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
 	if !p.Looser {
 		t.Error("Looser = false with a Looser: line")
 	}
@@ -55,7 +55,7 @@ func TestLockPreviewUnlock(t *testing.T) {
 	c.Value = AgentRange{Fewest: 2, Most: 5}
 	p = LockPreview(c)
 	linesEqual(t, p, "Nothing gets looser.",
-		"Unlocking lets 2 lower levels use their own value again: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
+		"Unlocking lets 2 repositories use their own value again: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4).")
 	if p.Looser {
 		t.Error("Looser = true with nothing looser")
 	}
@@ -65,13 +65,13 @@ func TestLockPreviewUnlock(t *testing.T) {
 	p = LockPreview(c)
 	linesEqual(t, p,
 		"Looser: repository fabrikam/repo-b's own value of agents at the same time can't be read, so it counts as looser than the locked value.",
-		"Looser: 2 more lower levels not listed here may be looser than the locked value.",
-		"Unlocking lets 3 lower levels use their own value again: repository fabrikam/repo-b (can't be read), and 2 more.")
+		"Looser: 2 more repositories not listed here may be looser than the locked value.",
+		"Unlocking lets 3 repositories use their own value again: repository fabrikam/repo-b (can't be read), and 2 more.")
 	if !p.Looser {
 		t.Error("Looser = false for values that can't be compared")
 	}
 	c.Below, c.More = nil, 0
-	linesEqual(t, LockPreview(c), "Nothing gets looser.", "No lower level sets its own value, so unlocking changes nothing below.")
+	linesEqual(t, LockPreview(c), "Nothing gets looser.", "No repository sets its own value, so unlocking changes nothing below.")
 }
 
 // Merge rules kept below are compared by the Rules design's comparison: a
@@ -84,15 +84,15 @@ func TestLockPreviewUnlockMergeRules(t *testing.T) {
 		Below: []Held{{Level: repoBRef, Value: agent}, {Level: Ref{Kind: Repo, ID: "github.com:9"}, Value: never}}}
 	linesEqual(t, LockPreview(c),
 		"Looser: repository fabrikam/repo-b's own value of merge rules applies again; it is looser than the locked value.",
-		"Unlocking lets 2 lower levels use their own value again: repository fabrikam/repo-b, a repository Mergepace knows only by its ID (github.com:9).")
+		"Unlocking lets 2 repositories use their own value again: repository fabrikam/repo-b, a repository Mergepace knows only by its ID (github.com:9).")
 }
 
 func TestLockPreviewStricterAndSame(t *testing.T) {
 	t.Parallel()
 	c := LockChange{Setting: Agents, At: fabrikamRef, Was: Open, Now: Stricter, Value: AgentRange{Fewest: 1, Most: 3}, Below: designBelow()}
 	linesEqual(t, LockPreview(c),
-		"Lower levels can then change agents at the same time only to make it stricter (the most can only go down).",
-		"2 lower levels set their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4). Where one is looser, organization fabrikam's value decides.")
+		"Repositories can then change agents at the same time only to make it stricter (the most can only go down).",
+		"2 repositories set their own value: repository fabrikam/repo-a (1 to 3), repository fabrikam/repo-b (2 to 4). Where one is looser, workspace fabrikam's value decides.")
 	c.Was = Stricter
 	linesEqual(t, LockPreview(c), "Nothing changes: the lock is already only to make it stricter.")
 	// Locked to "only stricter" is an unlock: the kept values apply again,
@@ -264,21 +264,21 @@ func TestLockPreviewAgentRules(t *testing.T) {
 	below := []Held{{Level: repoARef, Value: blocks("Repo A rule")}, {Level: repoBRef, Value: blocks("Repo rule")}}
 	c := LockChange{Setting: AgentRules, At: fabrikamRef, Was: Open, Now: Locked, Value: blocks("Org rule"), Below: below}
 	p := LockPreview(c)
-	linesEqual(t, p, "Lower levels can then only remove their own rules for agents, not add any.",
-		"2 lower levels set their own, and they keep being sent: repository fabrikam/repo-a, repository fabrikam/repo-b.")
+	linesEqual(t, p, "Repositories can then only remove their own rules for agents, not add any.",
+		"2 repositories set their own, and they keep being sent: repository fabrikam/repo-a, repository fabrikam/repo-b.")
 	if p.Looser {
 		t.Error("a lock is never looser")
 	}
 	c.Below = nil
-	linesEqual(t, LockPreview(c), "Lower levels can then only remove their own rules for agents, not add any.")
+	linesEqual(t, LockPreview(c), "Repositories can then only remove their own rules for agents, not add any.")
 	c.Was, c.Now, c.Below = Locked, Open, below
 	p = LockPreview(c)
-	linesEqual(t, p, "Nothing gets looser.", "Lower levels can then add rules for agents again.")
+	linesEqual(t, p, "Nothing gets looser.", "Repositories can then add rules for agents again.")
 	if p.Looser {
 		t.Error("unlocking rules sent all along is not looser")
 	}
 	c.Setting, c.Value, c.Below = References, nil, nil
-	linesEqual(t, LockPreview(c), "Nothing gets looser.", "Lower levels can then add references again.")
+	linesEqual(t, LockPreview(c), "Nothing gets looser.", "Repositories can then add references again.")
 }
 
 func TestLooserThanAgentRules(t *testing.T) {
@@ -317,5 +317,5 @@ func TestLockPreviewShared(t *testing.T) {
 	t.Parallel()
 	shared := Ref{Kind: Shared, ID: "0192f0a0-0000-7000-8000-000000000001", Name: "Mobile app"}
 	c := LockChange{Setting: UsageBudgets, At: fabrikamRef, Was: Open, Now: Locked, Below: []Held{{Level: shared}}}
-	linesEqual(t, LockPreview(c), "Locking stops 1 lower level from using its own value: shared budget Mobile app.")
+	linesEqual(t, LockPreview(c), "Locking stops 1 repository from using its own value: shared budget Mobile app.")
 }

@@ -138,7 +138,7 @@ func (s *Server) apiExport(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	repo := strings.TrimSpace(q.Get("repo"))
 	if !validRepo(repo) {
-		writeErr(w, http.StatusUnprocessableEntity, `"repo" must be owner/name, for example ?repo=acme/app. For an organization's or a project's changes, use ?org= instead (see the API reference).`)
+		writeErr(w, http.StatusUnprocessableEntity, `"repo" must be owner/name, for example ?repo=acme/app. For a workspace's or a project's changes, use ?org= instead (see the API reference).`)
 		return
 	}
 	if !inScope(w, r, repo) {
@@ -454,9 +454,9 @@ func csvCell(v any) string {
 
 // Words of a level's download.
 const (
-	exportLevelMissing = "Mergepace can't find that organization or project among the ones you can open. Open its Rules tab and press Download (CSV) under Everything changed here."
-	exportLevelKey     = "Access keys download only their own repository: use ?repo={owner}/{name}. An organization's or a project's changes download from its Rules tab, under Everything changed here."
-	exportLevelWhat    = `An organization's or a project's download has its changes only: use what=audit. Events and usage are kept per repository: use ?repo={owner}/{name} for those.`
+	exportLevelMissing = "Mergepace can't find that workspace or project among the ones you can open. Open its Rules tab and press Download (CSV) under Everything changed here."
+	exportLevelKey     = "Access keys download only their own repository: use ?repo={owner}/{name}. A workspace's or a project's changes download from its Rules tab, under Everything changed here."
+	exportLevelWhat    = `A workspace's or a project's download has its changes only: use what=audit. Events and usage are kept per repository: use ?repo={owner}/{name} for those.`
 	exportLevelNames   = `Name one level: ?repo={owner}/{name}, ?org={owner}, or ?org={owner}&project={id} for one of its projects.`
 )
 

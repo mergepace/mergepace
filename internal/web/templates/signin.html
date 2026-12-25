@@ -11,7 +11,7 @@
     <div class="brand"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</div>
     {{if .SignedOut}}{{if .Everywhere}}{{template "notice" (.Notice "Signed out everywhere: agent apps need connecting again.")}}{{else}}{{template "notice" (.Notice "You're signed out.")}}{{end}}{{end}}
     {{if .SignedInCompany}}{{template "notice" (.Notice (printf "You're signed in with your company (%s). Repositories open with a GitHub sign-in: sign in with GitHub to see yours." .SignedInCompany))}}
-    <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your organization's page</a></p>{{end}}
+    <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your workspace</a></p>{{end}}
     {{if .SignedInHost}}{{template "notice" (.Notice (printf "You're signed in with %s. Mergepace can't open repositories there yet. Sign in with GitHub to see yours on GitHub." .SignedInHost))}}
     {{with .ConnectGroup}}<p class="lede"><a href="{{.}}">Connect a {{$.SignedInHost}} group</a></p>{{end}}{{end}}
     <div class="signin-cols">
@@ -33,7 +33,7 @@
       <form method="post" action="/login/company" hx-boost="true">
         {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
         {{if .CompanyProblem}}<div id="co-err">{{template "notice" (.Bad .CompanyProblem)}}</div>{{end}}
-        <label>Your organization's name on Mergepace
+        <label>Your workspace's name on Mergepace
           <input name="org" maxlength="100" autocomplete="organization" required value="{{.CompanyOrg}}"{{if .CompanyProblem}} aria-describedby="co-err" aria-invalid="true"{{end}}></label>
         <button type="submit">Sign in with your company</button>
       </form>

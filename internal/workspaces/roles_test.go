@@ -352,3 +352,52 @@ func TestHolds(t *testing.T) {
 		t.Errorf("no organization: %v", err)
 	}
 }
+
+// Moving a code account needs Admin on both workspaces, and its owner on its
+// host when anything gets looser (#1199); a read that fails is no.
+func TestMayMove(t *testing.T) {
+	t.Parallel()
+	a := workspaces.Account{Host: "host-a.example", OwnerID: "1", Login: "fabrikam"}
+	h := &moveRoles{owner: "ada"}
+	for _, c := range []struct {
+		name     string
+		from, to access.Role
+		looser   bool
+		who      string
+		want     error
+	}{
+		{"admin of both", access.Admin, access.Admin, false, "bob", nil},
+		{"admin here only", access.Admin, access.Member, false, "ada", workspaces.ErrMoveNeedsAdmin},
+		{"admin there only", access.Viewer, access.Owner, false, "ada", workspaces.ErrMoveNeedsAdmin},
+		{"no role", access.None, access.None, false, "ada", workspaces.ErrMoveNeedsAdmin},
+		{"looser, not its owner", access.Admin, access.Admin, true, "bob", workspaces.ErrMoveLooserNeedsOwner},
+		{"looser, its owner", access.Admin, access.Admin, true, "ada", nil},
+		{"looser, the host doesn't answer", access.Owner, access.Owner, true, "down", workspaces.ErrMoveLooserNeedsOwner},
+	} {
+		if got := workspaces.MayMove(context.Background(), a, c.from, c.to, c.looser, workspaces.Person{Login: c.who}, h); !errors.Is(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if err := workspaces.MayMove(context.Background(), workspaces.Account{}, access.Owner, access.Owner, false, workspaces.Person{}, h); !errors.Is(err, workspaces.ErrNoAccount) {
+		t.Errorf("no account: %v", err)
+	}
+	if err := workspaces.MayMove(context.Background(), a, access.Owner, access.Owner, true, workspaces.Person{Login: "ada"}, nil); !errors.Is(err, workspaces.ErrMoveLooserNeedsOwner) {
+		t.Errorf("no host to ask: %v", err)
+	}
+}
+
+type moveRoles struct{ owner string }
+
+func (m *moveRoles) AccountRole(_ context.Context, _ workspaces.Account, who workspaces.Person, _ bool) (codehost.Role, error) {
+	switch who.Login {
+	case m.owner:
+		return codehost.RoleOwner, nil
+	case "down":
+		return codehost.RoleOwner, errors.New("no answer")
+	}
+	return codehost.RoleMember, nil
+}
+
+func (m *moveRoles) RepoRole(context.Context, workspaces.Repo, workspaces.Person, bool) (codehost.Role, error) {
+	return codehost.RoleNone, errors.New("not asked")
+}

@@ -68,10 +68,10 @@ func TestLevelResultSharedPieces(t *testing.T) {
 func TestLevelRowIsOneSharedRow(t *testing.T) {
 	t.Parallel()
 	r := levelRow{ID: "row-mode", Title: "Mode", Hint: "How far agents go", Value: "Watch only", Change: "?change=mode", Lines: []string{"<b>x</b>"},
-		Marker: levelMarker{From: "Locked by organization acme", Locked: true, Link: "/w/acme/rules", Below: "Locked", BelowNote: "by organization acme"}}
+		Marker: levelMarker{From: levelSetByWorkspace, Locked: true, Link: "/w/acme/rules", Below: belowLocked}}
 	u := r.UI()
-	if u.Value != "Watch only" || u.Pill == nil || u.Pill.Href != "/w/acme/rules" || !strings.HasPrefix(u.Pill.Text, "🔒") ||
-		u.Line != "How far agents go · Below this level: Locked (by organization acme)" || u.Action == nil || u.Action.Href != "?change=mode" {
+	if u.Value != "Watch only" || u.Pill == nil || u.Pill.Href != "/w/acme/rules" || u.Pill.Text != "Set by the workspace" ||
+		u.Line != "How far agents go" || u.Action == nil || u.Action.Href != "?change=mode" {
 		t.Errorf("row: %+v", u)
 	}
 	if strings.Contains(string(u.Extra), "<b>") {
@@ -99,44 +99,59 @@ func TestBudgetChoicesFollowTheBudget(t *testing.T) {
 	}
 }
 
-// #225: one function makes the marker every How much row draws: its words,
-// its link to the level's How much tab, and who can unlock a lock.
+// #225, #234: one function makes the marker every row of a repository's Rules
+// and Team draws. It speaks only where it matters: the repository changed the
+// value, or something above holds it (with who can change it).
 func TestRepoMarker(t *testing.T) {
 	t.Parallel()
 	org := levels.Ref{Kind: levels.Org, ID: "github.com:5", Name: "acme"}
 	proj := levels.Ref{Kind: levels.Group, ID: "p1", Name: "Mobile app"}
-	server := levels.Ref{Kind: levels.Server}
+	server, repo := levels.Ref{Kind: levels.Server}, levels.Ref{Kind: levels.Repo}
 	for _, c := range []struct {
-		name      string
-		from      levels.Ref
-		lock      *levels.Ref
-		text, url string
-		note      string
-		locked    bool
+		name            string
+		from            levels.Ref
+		lock            *levels.Ref
+		text, url, note string
 	}{
-		{"set here", levels.Ref{Kind: levels.Repo}, nil, "Set here", "", "", false},
-		{"server", levels.Ref{}, nil, "From server", "", "", false},
-		{"server by name", server, nil, "From server", "", "", false},
-		{"project", proj, nil, "From project Mobile app", "/w/acme/p/p1/team", "", false},
-		{"organization", org, nil, "From organization acme", "/w/acme/team", "", false},
-		{"locked by organization", org, &org, "Locked by organization acme", "/w/acme/team", "An admin of acme can unlock it.", true},
-		{"locked by project", proj, &proj, "Locked by project Mobile app", "/w/acme/p/p1/team", "", true},
-		{"locked by server", server, &server, "Locked by this server's settings", "", "Whoever runs the server can change it.", true},
-		{"a lock at the repository's own level is no lock", levels.Ref{Kind: levels.Repo}, &levels.Ref{Kind: levels.Repo}, "Set here", "", "", false},
+		{"changed here", repo, nil, "Changed here", "", ""},
+		{"server", levels.Ref{}, nil, "", "", ""},
+		{"server by name", server, nil, "", "", ""},
+		{"workspace", org, nil, "", "", ""},
+		{"locked by the workspace", org, &org, "Set by the workspace", "/w/acme/team", "Only workspace admins can change this."},
+		{"a lock copied from a project", proj, &proj, "Set by the workspace", "/w/acme/team", "Only workspace admins can change this."},
+		{"locked by the server", server, &server, "Fixed on this server", "", "Whoever runs Mergepace can change it."},
+		{"a lock of a kind Mergepace doesn't know", org, &levels.Ref{Kind: "later"}, "Fixed on this server", "", "Whoever runs Mergepace can change it."},
+		{"a lock at the repository's own level is no lock", repo, &repo, "Changed here", "", ""},
 	} {
 		m := repoMarker("acme/app", c.from, c.lock)
-		if m.From != c.text || m.Link != c.url || m.Locked != c.locked || (c.note != "" && m.Note != c.note) {
-			t.Errorf("%s: %+v, want %q %q locked=%v", c.name, m, c.text, c.url, c.locked)
+		if m.From != c.text || m.Link != c.url || m.Note != c.note || m.Locked != (c.note != "") {
+			t.Errorf("%s: %+v, want %q %q %q", c.name, m, c.text, c.url, c.note)
 		}
-		if p := m.UIPill(); p == nil || p.Href != c.url || strings.Contains(p.Text, c.text) == false || strings.HasPrefix(p.Text, "🔒") != c.locked {
+		if p := m.UIPill(); (p == nil) != (c.text == "") || p != nil && (p.Href != c.url || p.Text != c.text) {
 			t.Errorf("%s: pill %+v", c.name, p)
 		}
 	}
-	// #5087: on Rules, the same marker links to the level's Rules tab.
-	if m := repoMarkerOn("acme/app", orgTabRules, proj, nil); m.Link != "/w/acme/p/p1/rules" {
-		t.Errorf("project on Rules links to %q", m.Link)
-	}
+	// #5087: on Rules, the same marker links to the workspace's Rules.
 	if m := repoMarkerOn("acme/app", orgTabRules, org, &org); m.Link != "/w/acme/rules" || !m.Locked {
-		t.Errorf("organization's lock on Rules: %+v", m)
+		t.Errorf("the workspace's lock on Rules: %+v", m)
+	}
+}
+
+// Every setting of the workspace's Rules and Team leads to its control on a
+// repository, so "Changed in 1 repository" never leads nowhere.
+func TestControlLink(t *testing.T) {
+	t.Parallel()
+	for _, set := range rulesSettings() {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/rules") || set != levels.Merge && !strings.Contains(l, "#") {
+			t.Errorf("%s: %q", set, l)
+		}
+	}
+	for _, set := range teamSettings() {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/team") || !strings.Contains(l, "#") {
+			t.Errorf("%s: %q", set, l)
+		}
+	}
+	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/team?limit=review_rounds#more-limits" {
+		t.Error(l)
 	}
 }

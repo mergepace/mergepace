@@ -260,7 +260,7 @@ func makeWorkspaceTx(ctx context.Context, tx pgx.Tx, name, slug string, by works
 	if err != nil {
 		return workspaces.Workspace{}, workspaceNameErr(err)
 	}
-	return o, addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization made", fmt.Sprintf("Made organization %s.", o.Name))
+	return o, addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization made", fmt.Sprintf("Made workspace %s.", o.Name))
 }
 
 // workspaceNameErr turns a unique violation of a name or slug into its refusal.
@@ -420,5 +420,5 @@ func renameMadeWorkspaceTx(ctx context.Context, tx pgx.Tx, was workspaces.Worksp
 	if err := bumpVersion(ctx, tx, &v); err != nil {
 		return workspaces.Workspace{}, err
 	}
-	return o, addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization renamed", fmt.Sprintf("Renamed organization %s to %s.", was.Name, o.Name))
+	return o, addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization renamed", fmt.Sprintf("Renamed workspace %s to %s.", was.Name, o.Name))
 }

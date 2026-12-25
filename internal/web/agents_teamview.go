@@ -426,7 +426,7 @@ func (s *Server) teamPeople(r *http.Request, repo string) *teamPeopleView {
 		return nil
 	}
 	spots := []levelSpot{{owner: owner}}
-	names := []string{"organization " + owner}
+	names := []string{"the workspace"}
 	if id, name := s.repoProject(r.Context(), repo); id != "" {
 		spots = append(spots, levelSpot{owner: owner, project: id})
 		names = append(names, "project "+name)
@@ -448,11 +448,11 @@ func (s *Server) teamPeople(r *http.Request, repo string) *teamPeopleView {
 		for _, p := range a.People {
 			who := p.Name
 			if who == "" {
-				who = "A group of the organization's sign-in"
+				who = "A group of the workspace's sign-in"
 			}
-			v.Rows = append(v.Rows, uiRow{Title: who, Line: p.Why + ", at " + names[i], Pill: &uiPill{Text: roleName(p.Role)}})
+			v.Rows = append(v.Rows, uiRow{Title: who, Line: p.Why + ", in " + names[i], Pill: &uiPill{Text: roleName(p.Role)}})
 		}
-		v.Links = append(v.Links, &uiAction{Label: "Change who has a role at " + names[i], Href: sp.base() + "/people"})
+		v.Links = append(v.Links, &uiAction{Label: "Change who has a role in " + names[i], Href: sp.base() + "/people"})
 	}
 	return v
 }

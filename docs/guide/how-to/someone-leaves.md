@@ -3,8 +3,8 @@
 When a person leaves, what they set up keeps working only while they still
 have access. Remove their access first; the rest follows.
 
-1. **See what they own.** Open the **People** tab of the organization or
-   project ([How to give people a role](people.md#see-what-each-person-owns)):
+1. **See what they own.** Open the **People** tab of the workspace
+   ([How to give people a role](people.md#see-what-each-person-owns)):
    under their name it lists the launchers they added, the access keys they
    made and the connections they added, each with a link to where to
    handle it. The steps below say how.
@@ -27,10 +27,9 @@ have access. Remove their access first; the rest follows.
    ([details](../../launchers/README.md#when-the-person-who-added-a-launcher-leaves)).
    - A launcher of the repository is set up again by the repository's
      admins.
-   - A launcher set at the organization or project (its row says "From
-     organization …" or "From project …") is set up again by an admin of
-     that organization or project, from any of its repositories' Team
-     tabs. The new one is saved at the same organization or project, so
+   - A launcher set at the workspace (its row says "From workspace …")
+     is set up again by an admin of the workspace, from any of its
+     repositories' Team tabs. The new one is saved at the workspace, so
      every repository it served keeps it. Anyone else sees "Ask an admin
      of … to set it up again." It isn't tested from one repository:
      Mergepace starts agents with it on its next run.

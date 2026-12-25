@@ -221,3 +221,13 @@ func Above(c Chain) Chain {
 	c.Repo = ws
 	return c
 }
+
+// workspaceNamed names a workspace in a preview or a decision, which can be
+// about two of them: "workspace fabrikam", or "the workspace" when its name
+// isn't known.
+func workspaceNamed(name string) string {
+	if name == "" || name == "workspace" {
+		return "the workspace"
+	}
+	return "workspace " + name
+}

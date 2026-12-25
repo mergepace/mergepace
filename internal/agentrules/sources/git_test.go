@@ -391,7 +391,7 @@ func TestGitReadByIDOrganization(t *testing.T) {
 	// The code host answers acme/handbook with other-org/handbook.
 	g := &sources.Git{Reader: movedRepo{moved}}
 	d, got, err := g.ReadByID(ctx, "acme/handbook:docs/rules.md", sources.GitWant{Org: "acme"})
-	if err == nil || !strings.Contains(err.Error(), "another organization") || got != (sources.GitRepo{}) || d.Text != "" {
+	if err == nil || !strings.Contains(err.Error(), "another account") || got != (sources.GitRepo{}) || d.Text != "" {
 		t.Fatalf("moved to another organization: %+v, %+v, %v; want it refused", d, got, err)
 	}
 	if calls := strings.Join(moved.calls, ","); calls != "named acme/handbook" {
@@ -434,11 +434,11 @@ func TestGitReadByIDOwnerCheckedEveryRead(t *testing.T) {
 		says []string
 		ask  string
 	}{
-		{"moved, repository level", sources.GitWant{ID: "42", OwnerID: "7", Org: "acme"}, []string{"moved to another organization", "repository of acme"}, "id 42"},
-		{"moved, server level", sources.GitWant{ID: "42", OwnerID: "7"}, []string{"moved to another organization", "remove it"}, "id 42"},
-		{"no owner in the answer", sources.GitWant{ID: "43", OwnerID: "7"}, []string{"couldn't check which organization", "didn't say who owns it"}, "id 43"},
-		{"can't be read", sources.GitWant{ID: "99", OwnerID: "7"}, []string{"couldn't check which organization", "next read"}, "id 99"},
-		{"no saved owner", sources.GitWant{ID: "42"}, []string{"couldn't check which organization"}, ""},
+		{"moved, repository level", sources.GitWant{ID: "42", OwnerID: "7", Org: "acme"}, []string{"moved to another account", "repository of acme"}, "id 42"},
+		{"moved, server level", sources.GitWant{ID: "42", OwnerID: "7"}, []string{"moved to another account", "remove it"}, "id 42"},
+		{"no owner in the answer", sources.GitWant{ID: "43", OwnerID: "7"}, []string{"couldn't check which account", "didn't say who owns it"}, "id 43"},
+		{"can't be read", sources.GitWant{ID: "99", OwnerID: "7"}, []string{"couldn't check which account", "next read"}, "id 99"},
+		{"no saved owner", sources.GitWant{ID: "42"}, []string{"couldn't check which account"}, ""},
 	} {
 		r.calls = nil
 		d, got, err := g.ReadByID(ctx, "acme/handbook:docs/rules.md", c.want)
@@ -617,7 +617,7 @@ func TestGitSkillPublicOtherOrganization(t *testing.T) {
 	if err != nil || got != pub || !strings.Contains(d.Text, "Theirs.") {
 		t.Fatalf("public skill of another organization: %+v, %+v, %v", d, got, err)
 	}
-	if _, _, err := (&sources.Git{Reader: r}).ReadByID(context.Background(), "fabrikam/skills:s/SKILL.md", sources.GitWant{Org: "acme"}); err == nil || !strings.Contains(err.Error(), "another organization") {
+	if _, _, err := (&sources.Git{Reader: r}).ReadByID(context.Background(), "fabrikam/skills:s/SKILL.md", sources.GitWant{Org: "acme"}); err == nil || !strings.Contains(err.Error(), "another account") {
 		t.Fatalf("a document of another organization: %v; want it refused", err)
 	}
 	priv := pub

@@ -68,14 +68,19 @@ const (
 
 // Words of the page.
 const (
-	levelSetHere      = "Set here"
-	levelFromServer   = "From this server"
-	levelLockedServer = "Locked by this server"
-	levelServerNote   = "Whoever runs the server can change it."
+	// The words of where a value comes from (docs/design/workspace,
+	// "Words" and "Screens"; #234): a page says so only where it matters.
+	levelChangedHere    = "Changed here"
+	levelSetByWorkspace = "Set by the workspace"
+	levelWorkspaceNote  = "Only workspace admins can change this."
+	levelLockedServer   = "Fixed on this server"
+	levelServerNote     = "Whoever runs Mergepace can change it."
+	useWorkspaceValue   = "Use the workspace value"
 
-	belowAnything = "Repositories may set anything"
-	belowStricter = "Only stricter"
-	belowLocked   = "Locked"
+	// What repositories may do with a workspace's value.
+	belowAnything = "Repositories may change this"
+	belowStricter = "Only stricter in repositories"
+	belowLocked   = levelSetByWorkspace
 
 	levelsPageOffText = "Workspace settings aren't in use on this server yet. Each repository's rules are on its own Rules page."
 	levelStaleText    = "Nothing was saved: this changed since you opened the page. Here it is as it is now; choose again if you still want to change it."
@@ -93,15 +98,15 @@ var orgRuleSettings = []struct {
 	group   string
 	setting levels.Setting
 }{
+	{"mode", levels.Mode},
 	{"tests-pass", levels.Merge},
-	{"safety", levels.Mode},
+	{"tests-pass", levels.RiskyFiles},
 	{"safety", levels.StopAfterBreak},
 	{"safety", levels.FreshBase},
 	{"safety", levels.ApprovalCarriesOver},
 	{"safety", levels.AutoRevert},
-	{"ci", levels.RerunFailedOnMain},
+	{"safety", levels.RerunFailedOnMain},
 	{"safety", levels.Reviewers},
-	{"risky", levels.RiskyFiles},
 	{"train", levels.Train},
 	{"train", levels.TrainSize},
 	{"stuck", levels.RecoveryMode},
@@ -153,17 +158,16 @@ var freshBaseChoices = []choice{
 // levelMarker is one value's marker (levelmarker.html): where it comes
 // from, and what the levels below may do.
 type levelMarker struct {
-	// From is "Set here", "From this server", "Locked by this server",
-	// "From organization acme" or "Locked by organization acme"; Note what
-	// goes with it (who can unlock a lock from above). Link, when set, is
-	// the level's page where the value is set; Locked marks a lock from
-	// above.
+	// From is "Changed here" (a repository's page), "Set by the workspace"
+	// or "Fixed on this server", "" when there is nothing to say; Note who
+	// can change a value from above. Link, when set, is the page where the
+	// value is set; Locked marks a lock from above.
 	From, Note string
 	Link       string
 	Locked     bool
-	// Below is "Repositories may set anything", "Only stricter" or
-	// "Locked"; BelowNote says where a lock above comes from.
-	Below, BelowNote string
+	// Below is what repositories may do with a workspace's value:
+	// belowAnything, belowStricter or belowLocked.
+	Below string
 }
 
 // levelChoice is one choice of a value or of the lock question.
@@ -206,10 +210,9 @@ type levelRow struct {
 	// ActionLink and ActionText are a link under the row's editor ("Add a
 	// model key"); empty for none.
 	ActionLink, ActionText string
-	// BelowOnPage: the row's "Below this level" is "Repositories may set
-	// anything" and the page says it once at the top (How much), so the
-	// row leaves it out.
-	BelowOnPage bool
+	// Changed are the repositories the viewer can see that changed the
+	// value (changedIn).
+	Changed []changedRepo
 	// UseParent: the value is set here and may be taken back to the level
 	// above's; UseParentText says so ("Use this server's value", "Use the
 	// organization value").
@@ -228,6 +231,11 @@ type levelRow struct {
 type levelGroup struct {
 	ID, Title, Hint string
 	Rows            []levelRow
+	// Fold: the group is a fold that says Now while it is closed (Open: drawn
+	// open), as in a repository's More limits; Over is the heading above the
+	// first of them.
+	Fold, Open bool
+	Now, Over  string
 }
 
 // levelAsk is a question asked before a save: the "Looser:" lines of a
@@ -592,32 +600,30 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 func orgTabs(sp levelSpot, tab string) []levelTab {
 	out := []levelTab{{Text: "Home", Link: sp.base(), On: tab == orgTabHome}, {Text: "Projects", Link: sp.base() + "/projects", On: tab == orgTabProjects}}
 	return append(out, levelTab{Text: "People", Link: sp.base() + "/people", On: tab == orgTabPeople},
-		levelTab{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules || tab == orgTabDecisions}, levelTab{Text: "How much", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch})
+		levelTab{Text: "Rules", Link: sp.base() + "/rules", On: tab == orgTabRules || tab == orgTabDecisions}, levelTab{Text: "Team", Link: sp.base() + "/" + workspaceTabPath(orgTabHowMuch), On: tab == orgTabHowMuch})
 }
 
 // levelAnswer is the answer card's sentence: how many repositories the rules
-// reach, and how many values are set or locked here.
+// reach, and whether they may change them.
 func levelAnswer(n int, v *levelPage) string {
-	reach := plural(n, "repository you can see here follows these rules.", "repositories you can see here follow these rules.")
-	set, locked := 0, 0
+	return levelReach(n, v, "follows these rules", "follow these rules", "rule")
+}
+
+// levelReach is the answer of the workspace's Rules and Team: "4 repositories
+// you can see here follow these rules, unless they change them. 2 rules are
+// set by the workspace or may only be made stricter."
+func levelReach(n int, v *levelPage, one, many, what string) string {
+	out := plural(n, "repository you can see here "+one+", unless it changes them.", "repositories you can see here "+many+", unless they change them.")
+	held := 0
 	for _, g := range v.Groups {
 		for _, row := range g.Rows {
-			if row.Marker.From == levelSetHere {
-				set++
-			}
-			if row.Marker.Below != belowAnything && row.Marker.BelowNote == "" {
-				locked++
+			if b := row.Marker.Below; !row.Elsewhere && !row.Marker.Locked && (b == belowStricter || b == belowLocked) {
+				held++
 			}
 		}
 	}
-	if len(v.Groups) == 0 {
-		return reach
+	if held > 0 {
+		out += " " + plural(held, what+" is set by the workspace or may only be made stricter.", what+"s are set by the workspace or may only be made stricter.")
 	}
-	switch {
-	case set == 0 && locked == 0:
-		return reach + " Nothing is set here yet: every value comes from this server. " + belowAnything + ", unless a row says otherwise."
-	case locked == 0:
-		return reach + " " + plural(set, "value is set here", "values are set here") + "; repositories may change any of them."
-	}
-	return reach + " " + plural(set, "value is set here", "values are set here") + ", " + plural(locked, "is", "are") + " locked or only stricter for repositories below."
+	return out
 }

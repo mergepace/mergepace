@@ -609,9 +609,9 @@ func heldLockedText(d levels.Def, lock levels.Ref) string {
 func heldPlace(r levels.Ref) string {
 	switch r.Kind {
 	case levels.Server:
-		return "this server's settings"
+		return "this server"
 	case levels.Org:
-		return "organization " + r.Name
+		return "the workspace"
 	case levels.Group:
 		return "project " + r.Name
 	}
@@ -622,11 +622,11 @@ func heldPlace(r levels.Ref) string {
 func heldUnlocker(r levels.Ref) string {
 	switch r.Kind {
 	case levels.Server:
-		return "Whoever runs the server can change it."
+		return levelServerNote
 	case levels.Org:
-		return "An admin of " + r.Name + " can unlock it."
+		return levelWorkspaceNote
 	}
-	return "An admin of the organization can unlock it."
+	return levelWorkspaceNote
 }
 
 // heldSaveErr is a refused Save as the page says it: a newer version with

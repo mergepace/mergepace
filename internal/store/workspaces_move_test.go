@@ -2,12 +2,15 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // orgsHistoryMigration is migration 0159's file name.
@@ -149,4 +152,258 @@ func TestOrgsHistoryAccountsMigration(t *testing.T) {
 		t.Fatalf("%d history rows still keyed by a code account, %v", left, err)
 	}
 
+}
+
+// moveSite is workspace FABRIKAM with accounts acme (1001) and beta (1002),
+// and Northwind with zed (2001).
+func moveSite(t *testing.T) (db *DB, from, to workspaces.Workspace, acme workspaces.Account) {
+	t.Helper()
+	db = testDB(t)
+	from = testLinkedOrg(t, db, "FABRIKAM", 1001, "acme", "beta")
+	to = testLinkedOrg(t, db, "Northwind", 2001, "zed")
+	return db, from, to, workspaces.Account{Host: "github.com", OwnerID: "1001", Login: "acme"}
+}
+
+// #1199: a connected account moves to another workspace in one step: its
+// repositories keep their own changes, leave the old workspace's projects and
+// take the new one's rules; the other account stays as it was.
+func TestMoveWorkspaceSource(t *testing.T) {
+	t.Parallel()
+	db, from, to, acme := moveSite(t)
+	ctx := context.Background()
+	by := workspaces.Person{ID: alice.ID, Login: alice.Login}
+	app := Repository{Host: "github.com", OwnerID: "1001", RepoID: "1", OwnerLogin: "acme", Name: "acme/app"}
+	api := Repository{Host: "github.com", OwnerID: "1002", RepoID: "2", OwnerLogin: "beta", Name: "beta/api"}
+	p, err := db.MakeProject(ctx, "github.com", "1001", "acme", "Web", alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddRepo(ctx, p.ID, app, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO project_repos (host, repo_id, project_id, repo_name) VALUES ('github.com', '2', $1, 'beta/api')`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	for owner, label := range map[string]string{"1001": "fabrikam-ready", "2001": "northwind-ready"} {
+		if _, err := db.SetSetting(ctx, levels.Ref{Kind: levels.Org, ID: OrgKey("github.com", owner)}, alice, levels.Label, label, 0, "Task label."); err != nil {
+			t.Fatal(err)
+		}
+	}
+	own := levels.AgentRange{Fewest: 1, Most: 3}
+	if _, err := db.SaveRepo(ctx, app, alice, []Change{{Setting: levels.Agents, Op: SetValue, Value: own}}); err != nil {
+		t.Fatal(err)
+	}
+	chain := func(r Repository) (label, project string, agents any) {
+		t.Helper()
+		c, err := db.ReadChain(ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.Project != nil {
+			project = c.Project.Name
+		}
+		label, _ = c.Org.Level.Settings[levels.Label].Value.(string)
+		return label, project, c.Repo.Level.Settings[levels.Agents].Value
+	}
+	if l, pr, _ := chain(app); l != "fabrikam-ready" || pr != "Web" {
+		t.Fatalf("before: label %q, project %q", l, pr)
+	}
+	version, _ := db.SettingsVersion(ctx)
+
+	// Refused moves change nothing.
+	for name, c := range map[string]struct {
+		from, to string
+		a        workspaces.Account
+		want     error
+	}{
+		"an account that isn't in it": {from.ID, to.ID, workspaces.Account{Host: "github.com", OwnerID: "2001"}, workspaces.ErrNotLinked},
+		"to itself":                   {from.ID, from.ID, acme, workspaces.ErrLinkedElsewhere},
+		"to one that is gone":         {from.ID, "0192f0a0-0000-7000-8000-000000000999", acme, workspaces.ErrNotFound},
+		"no workspace at all":         {from.ID, "", acme, workspaces.ErrNotFound},
+		"no account":                  {from.ID, to.ID, workspaces.Account{}, workspaces.ErrNoAccount},
+	} {
+		if _, err := db.MoveWorkspaceSource(ctx, c.from, c.to, c.a, by); !errors.Is(err, c.want) {
+			t.Errorf("%s: %v, want %v", name, err, c.want)
+		}
+	}
+	if v, _ := db.SettingsVersion(ctx); v != version {
+		t.Error("a refused move changed the settings version")
+	}
+	if l, pr, _ := chain(app); l != "fabrikam-ready" || pr != "Web" {
+		t.Errorf("after refused moves: label %q, project %q", l, pr)
+	}
+
+	got, err := db.MoveWorkspaceSource(ctx, from.ID, to.ID, acme, by)
+	if err != nil || got.ID != to.ID {
+		t.Fatalf("moved to %+v, %v", got, err)
+	}
+	if in, ok, err := db.WorkspaceOfAccount(ctx, acme.Host, acme.OwnerID); err != nil || !ok || in.ID != to.ID {
+		t.Errorf("the account is in %+v (%v, %v)", in, ok, err)
+	}
+	if l, pr, a := chain(app); l != "northwind-ready" || pr != "" || a != any(own) {
+		t.Errorf("its repository: label %q, project %q, own %v", l, pr, a)
+	}
+	// Its new workspace counts it among the repositories that changed a
+	// value, asked by its other account; the one it left doesn't.
+	for owner, want := range map[string]string{"2001": "map[agents:[acme/app]]", "1002": "map[]"} {
+		if c, err := db.ChangedBelow(ctx, levels.Ref{Kind: levels.Org, ID: OrgKey("github.com", owner)}); err != nil || fmt.Sprint(c) != want {
+			t.Errorf("changed below %s's workspace: %v, %v; want %s", owner, c, err, want)
+		}
+	}
+	if l, pr, _ := chain(api); l != "fabrikam-ready" || pr != "Web" {
+		t.Errorf("the other account's repository: label %q, project %q", l, pr)
+	}
+	if v, _ := db.SettingsVersion(ctx); v == version {
+		t.Error("the settings version didn't move: its repositories keep the rules they had")
+	}
+	if _, err := db.MoveWorkspaceSource(ctx, from.ID, to.ID, acme, by); !errors.Is(err, workspaces.ErrNotLinked) {
+		t.Errorf("a second time: %v", err)
+	}
+	// Each workspace's history says it, and neither names the other.
+	for id, other := range map[string]string{from.ID: "Northwind", to.ID: "FABRIKAM"} {
+		list, err := db.AuditFor(ctx, levels.Ref{Kind: levels.Org, ID: id}, 5)
+		if err != nil || len(list) == 0 || !strings.Contains(list[0].Summary, "another workspace") || strings.Contains(list[0].Summary, other) {
+			t.Errorf("history of %s: %+v, %v", id, list, err)
+		}
+	}
+}
+
+// A workspace that is full takes no more, and the account stays.
+func TestMoveWorkspaceSourceFull(t *testing.T) {
+	t.Parallel()
+	db, from, to, acme := moveSite(t)
+	ctx := context.Background()
+	if _, err := db.pool.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id, linked_by_id, linked_by_login)
+		SELECT 'github.com', (9000 + n)::text, $1, '', '' FROM generate_series(1, $2) n`, to.ID, workspaces.MaxAccounts); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MoveWorkspaceSource(ctx, from.ID, to.ID, acme, workspaces.Person{}); !errors.Is(err, workspaces.ErrTooManyAccounts) {
+		t.Errorf("into a full workspace: %v", err)
+	}
+	if in, _, _ := db.WorkspaceOfAccount(ctx, acme.Host, acme.OwnerID); in.ID != from.ID {
+		t.Errorf("it moved to %+v", in)
+	}
+}
+
+// Nobody of the old workspace gets into the new one with the account: a role,
+// an open invite and a stop kept under the account's key stay with the
+// workspace they were given on (#1199).
+func TestMoveWorkspaceSourceKeepsRoles(t *testing.T) {
+	t.Parallel()
+	db, from, to, acme := moveSite(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	acmeKey, betaKey, zedKey := OrgKey("github.com", "1001"), OrgKey("github.com", "1002"), OrgKey("github.com", "2001")
+	for _, g := range []Grant{
+		testGrant(acmeKey, 7, "4242", GrantAdmin, t0),
+		testGrant(betaKey, 7, "4242", GrantViewer, t0), // the higher one is kept
+		testGrant(acmeKey, 8, "4343", GrantViewer, t0),
+		testGrant(betaKey, 8, "4343", GrantMember, t0),
+		testGrant(zedKey, 9, "4444", GrantMember, t0),
+	} {
+		if _, err := db.AddGrant(ctx, g, GrantOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO grant_stops (level, level_id, account_id, by, at) VALUES ('org', $1, 7, '1', now())`, acmeKey); err != nil {
+		t.Fatal(err)
+	}
+	var invite int64
+	if err := db.pool.QueryRow(ctx, `INSERT INTO invites (level, level_id, role, token_hash, by, created, expires, address)
+		VALUES ('org', $1, 'member', 'h', '1', now(), now() + interval '7 days', '\x01'::bytea) RETURNING id`, acmeKey).Scan(&invite); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MoveWorkspaceSource(ctx, from.ID, to.ID, acme, workspaces.Person{ID: alice.ID, Login: alice.Login}); err != nil {
+		t.Fatal(err)
+	}
+	role := func(account int64, key string) string {
+		t.Helper()
+		list, err := db.AccountGrants(ctx, account, []levels.Ref{{Kind: levels.Org, ID: key}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(list) == 0 {
+			return ""
+		}
+		return list[0].Role
+	}
+	for _, c := range []struct {
+		account  int64
+		old, new string
+	}{{7, GrantAdmin, ""}, {8, GrantMember, ""}, {9, "", GrantMember}} {
+		if got := role(c.account, betaKey); got != c.old {
+			t.Errorf("person %d in the old workspace: %q, want %q", c.account, got, c.old)
+		}
+		for _, key := range []string{acmeKey, zedKey, to.ID} {
+			if got := role(c.account, key); got != c.new {
+				t.Errorf("person %d in the new workspace (%s): %q, want %q", c.account, key, got, c.new)
+			}
+		}
+	}
+	var stops, level, seal string
+	if err := db.pool.QueryRow(ctx, `SELECT string_agg(level_id, ',') FROM grant_stops`).Scan(&stops); err != nil || stops != betaKey {
+		t.Errorf("the stop is under %q, %v; want %q", stops, err, betaKey)
+	}
+	if err := db.pool.QueryRow(ctx, `SELECT level_id, address_seal FROM invites WHERE id = $1`, invite).Scan(&level, &seal); err != nil || level != betaKey || seal != InviteAddressSealID(levels.Org, acmeKey) {
+		t.Errorf("the invite is under %q, sealed for %q (%v)", level, seal, err)
+	}
+	// Its last account moved: the roles stay with the workspace itself.
+	beta := workspaces.Account{Host: "github.com", OwnerID: "1002", Login: "beta"}
+	if _, err := db.MoveWorkspaceSource(ctx, from.ID, to.ID, beta, workspaces.Person{}); err != nil {
+		t.Fatal(err)
+	}
+	if role(7, betaKey) != "" || role(7, from.ID) != GrantAdmin {
+		t.Errorf("after the last account: %q in the new workspace, %q in the old one", role(7, betaKey), role(7, from.ID))
+	}
+	if _, err := db.WorkspaceByID(ctx, from.ID); err != nil {
+		t.Errorf("a workspace people set up: %v, want it kept", err)
+	}
+}
+
+// The account's key goes with it, so its secrets still open, and what the
+// other accounts sealed with that key is listed to be sealed again.
+func TestMoveWorkspaceSourceKey(t *testing.T) {
+	t.Parallel()
+	db, from, to, acme := moveSite(t)
+	ctx := context.Background()
+	s := hostedTestSealer(t, orgKeysTestKey, db)
+	sealed, err := s.SealOrg(ctx, "acme", "l-a", "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := s.SealOrg(ctx, "beta", "c-b", "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO connections (id, level, level_id, integration, repo, sealed_secret, added_by, at, changed) VALUES ('c-b', 'repo', 'beta/app', 'webhook', 'beta/app', $1, 'alice', now(), now())`, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.MoveWorkspaceSource(ctx, from.ID, to.ID, acme, workspaces.Person{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := hostedTestSealer(t, orgKeysTestKey, db).OpenContext(ctx, "l-a", sealed); err != nil || got != "a" {
+		t.Errorf("its secret opens as %q, %v", got, err)
+	}
+	var mark string
+	if err := db.pool.QueryRow(ctx, `SELECT org_id::text FROM org_keys WHERE id = $1`, hexKeyID(sealed)).Scan(&mark); err != nil || mark != to.ID {
+		t.Errorf("its key is marked %q, %v; want %s", mark, err, to.ID)
+	}
+	if list, err := db.ServerSealedOrgSecrets(ctx, ServerSealedConnections, "", 10); err != nil || len(list) != 1 || list[0].ID != "c-b" {
+		t.Errorf("to seal again: %+v, %v", list, err)
+	}
+}
+
+// One Mergepace made by itself, which nobody set up, goes with its account:
+// nobody could ever open it again.
+func TestMoveWorkspaceSourceFromNewOne(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	to := testLinkedOrg(t, db, "Northwind", 2001, "zed")
+	a, was := autoWorkspace(t, db, "100", "fabrikam-ios")
+	if _, err := db.MoveWorkspaceSource(context.Background(), was.ID, to.ID, a, workspaces.Person{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.WorkspaceByID(context.Background(), was.ID); !errors.Is(err, workspaces.ErrNotFound) {
+		t.Errorf("the workspace it left: %v, want it gone", err)
+	}
 }

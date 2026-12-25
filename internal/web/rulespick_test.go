@@ -167,8 +167,8 @@ func TestRulesPickRefusedInPlace(t *testing.T) {
 		t.Fatalf("refused: %d, %d saves\n%s", resp.StatusCode, len(fl.savesMade())-before, b)
 	}
 	inOrder(t, rulesTopPart(t, b), `value="answer:only_docs" checked>`, focusMark,
-		htmlText("These rules can't be saved: organization acme lets its projects and repositories only make the merge rules stricter."),
-		htmlText("or ask an admin of organization acme to change the organization's rules."))
+		htmlText("These rules can't be saved: workspace acme lets its repositories only make the merge rules stricter."),
+		htmlText("or ask an admin of the workspace to change its rules."))
 
 	site, app2 := pickSite(t, "octo", "ann")
 	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules")

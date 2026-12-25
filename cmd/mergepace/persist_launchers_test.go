@@ -162,7 +162,7 @@ func TestLauncherDBTakesOnRepos(t *testing.T) {
 }
 
 // #2052: the wired server's launcher store records each repository's
-// owner account ID in the database, so "Delete this organization's data"
+// owner account ID in the database, so "Delete this account's data"
 // finds it; before the database is up, reading it is an error (refused).
 func TestLauncherDBRecordsRepoOwners(t *testing.T) {
 	p, _, app := newPersister(t, freshDB(t))
