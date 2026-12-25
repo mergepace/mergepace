@@ -437,3 +437,45 @@ func (l *repoLocks) size() int {
 	defer l.mu.Unlock()
 	return len(l.locks)
 }
+
+// fixRules are the rules whose starts fix an existing pull request.
+var fixRules = map[Rule]bool{RuleChanges: true, RuleCIFailing: true, RuleConflict: true, RuleChecks: true}
+
+// FixerEvents are the history events that starts of fixers still lack in
+// evs (the repository's kept events): fixer_started for each fixer start of
+// a pull request, and fixer_ended for each whose run ended with no commit
+// pushed to the pull request after it started. Starts before since (older
+// work, from before this was recorded) get none. Recorded once per start: a
+// start with an event of that kind already gets no second one. It reads
+// only what is saved, so it makes no call to the code host.
+func FixerEvents(repo string, since time.Time, starts []Start, evs []events.Event) []events.Event {
+	have := map[string]bool{}
+	pushed := map[int][]time.Time{}
+	for _, e := range evs {
+		switch e.Kind {
+		case events.FixerStarted, events.FixerEnded:
+			id, _ := events.ParseFixerDetail(e.Detail)
+			have[e.Kind+" "+id] = true
+		case events.PRPushed:
+			pushed[e.PR] = append(pushed[e.PR], e.At)
+		}
+	}
+	var out []events.Event
+	for _, s := range starts {
+		if s.Role != RoleBuilder || !fixRules[s.Rule] || s.PR <= 0 || s.ID == "" || s.At.Before(since) {
+			continue
+		}
+		detail := events.FixerDetail(s.ID, string(s.Rule))
+		if !have[events.FixerStarted+" "+s.ID] {
+			out = append(out, events.Event{At: s.At, Repo: repo, Kind: events.FixerStarted, Agent: "Mergepace", PR: s.PR, Task: s.Task, Detail: detail})
+		}
+		if !s.Ended || s.EndedAt.IsZero() || have[events.FixerEnded+" "+s.ID] {
+			continue
+		}
+		if slices.ContainsFunc(pushed[s.PR], func(t time.Time) bool { return t.After(s.At) && !t.After(s.EndedAt) }) {
+			continue
+		}
+		out = append(out, events.Event{At: s.EndedAt, Repo: repo, Kind: events.FixerEnded, Agent: "Mergepace", PR: s.PR, Task: s.Task, Detail: detail})
+	}
+	return out
+}
