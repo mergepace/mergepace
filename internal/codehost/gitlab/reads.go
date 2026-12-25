@@ -366,19 +366,20 @@ func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]cod
 
 var errTooManyNotes = errors.New("this merge request has more comments than Mergepace reads, so it can't see the newest ones")
 
-// Notes reads a merge request's comments, oldest first. GitLab's own
-// system notes ("added 1 commit") are left out. A body is outside text.
-func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codehost.Note, error) {
+type note struct {
+	Body      string    `json:"body"`
+	System    bool      `json:"system"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+	Author    mrUser    `json:"author"`
+}
+
+// notes reads everything written on a merge request, by people and by GitLab
+// ("added 1 commit"), oldest first.
+func (a *Adapter) notes(ctx context.Context, repoID string, number int) ([]note, error) {
 	p, ok := mrPath(repoID, number, "/notes"+query("sort", "asc", "order_by", "created_at", "per_page", pageSize))
 	if !ok {
 		return nil, codehost.ErrNotFound
-	}
-	type note struct {
-		Body      string    `json:"body"`
-		System    bool      `json:"system"`
-		CreatedAt time.Time `json:"created_at"`
-		UpdatedAt time.Time `json:"updated_at"`
-		Author    mrUser    `json:"author"`
 	}
 	page, err := list[note](ctx, a, p)
 	if err != nil {
@@ -387,8 +388,18 @@ func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codeh
 	if page.More {
 		return nil, errTooManyNotes
 	}
+	return page.Items, nil
+}
+
+// Notes reads a merge request's comments, oldest first. GitLab's own
+// system notes are left out. A body is outside text.
+func (a *Adapter) Notes(ctx context.Context, repoID string, number int) ([]codehost.Note, error) {
+	notes, err := a.notes(ctx, repoID, number)
+	if err != nil {
+		return nil, err
+	}
 	var out []codehost.Note
-	for _, n := range page.Items {
+	for _, n := range notes {
 		if !n.System && n.Author.ID > 0 {
 			out = append(out, codehost.Note{AccountID: strconv.FormatInt(n.Author.ID, 10), Login: n.Author.Username, Body: n.Body, At: n.CreatedAt,
 				Unedited: !n.CreatedAt.IsZero() && n.UpdatedAt.Equal(n.CreatedAt)})

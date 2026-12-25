@@ -395,8 +395,9 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if and (not .Add.PlanOK) .Add.PlanLoading}}<span class="sr-only" role="status">Loading</span><div class="skeleton" aria-hidden="true">{{range list 1 2}}<span class="skel skel-row"></span>{{end}}</div>
   {{else if not .Add.PlanOK}}<p class="hint">Couldn't work out what this repository needs. Reload the page in 1 minute.</p>
   {{else}}{{$missing := false}}{{with .Usage}}{{with .Team}}{{if .Missing}}{{$missing = true}}{{end}}{{end}}{{end}}
-  {{if and .Add.Everything (not $missing) (not .SetupTodo)}}<p class="ok" role="status">Everything it needs is connected.</p>
-  {{else if and .Add.Everything (not $missing)}}<p role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .SetupTodo "Setup step" "Setup steps"}} left</a>.</p>
+  {{if and .Add.Everything (not $missing) (not .Add.SetupReq)}}<p class="ok" role="status">Everything it needs is connected.</p>
+  {{with .Add.SetupOptional}}<p class="hint">Optional: <a href="/r/{{$.Repo}}/setup">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
+  {{else if and .Add.Everything (not $missing)}}<p role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
   {{else}}{{template "rows" .NeedsRows}}{{end}}{{end}}
 </section>
 {{end}}

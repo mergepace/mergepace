@@ -970,7 +970,7 @@ func (d *decider) conflicts(which prs) {
 		if which.skip(c.FixMain) {
 			continue
 		}
-		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.startsFor(RoleBuilder, RuleConflict, c.PR, c.Head) > 0 || d.refusedStartsFor(RoleBuilder, RuleConflict, c.PR, c.Head) >= MaxRefusedFixStarts || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) {
+		if c.TaskHeld || d.waitsForAnswer(c.PR, c.Task) || d.startsFor(RoleBuilder, RuleConflict, c.PR, c.Head) > 0 || d.refusedConflictCapped(c.PR, c.Head) || d.fixing(c.PR) || d.waitsForFiles(c.PR) || d.waitsForRefusal(c.PR, c.Head, c.Task) {
 			continue
 		}
 		d.start(conflictStart(c, f.Repo))
@@ -1190,3 +1190,10 @@ func (d *decider) builderSinceMerge() bool {
 // UTC" when that is today (UTC), "11 Nov 15:04 UTC" otherwise: the
 // notifications' helper, so both say it alike (Stuck keeps a twin).
 var resetAt = notify.ResetAt
+
+// refusedConflictCapped reports whether too many conflict builders got no
+// claim for this head (see refusedFixCapped).
+func (d *decider) refusedConflictCapped(pr int, head string) bool {
+	capped, _, _ := d.refusedFixCapped(RuleConflict, pr, head)
+	return capped
+}

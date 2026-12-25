@@ -793,6 +793,34 @@ GitHub's merge queue needs Enterprise Cloud on private repositories, so on most 
 - **Screens.** Today: one line per train, "Train: #1431, #1432, #1433 testing (4 min)"; a pull request's card says "In train" with the train's link. Rules › Merging: the `merge.train` switch and size. Report: CI runs saved by trains (pull requests merged by trains minus train runs).
 - **Build order** (each with tests and docs): 1. the `train` kind and building a train branch (strong); 2. Setup's check for CI on train branches; 3. the green path; 4. the red path with halving and the flaky retry (strong); 5. Today, Rules and Report lines.
 
+### Merge planner: one order, and more than one train (amendment, 2026-12-25)
+
+Owner request (owner, 2026-12-25): the best way to order and merge pull requests for long term and growth. Approved the same day, including the one looser rule below. It wins over the merge train section above where they differ. The merge rules stay the only thing that says what may merge.
+
+**Why.** Agents open pull requests faster than one train at a time lands them. A pull request could also lose its place in line, one flaky test could stop a whole repository, and a train with one bad pull request in 6 could take 8 test runs in a row.
+
+- **One order for everything.** Trains, one-by-one updates and the check after a stop use one shared function, first to last:
+  1. the fix for a red main;
+  2. security fixes: the claimed task carries the `security` label, set by someone with write access;
+  3. pull requests past the merge wait (`target_merge_hours`, 60 minutes when unset), longest first;
+  4. the one that unblocks the most tasks, whole `After:` chains counted;
+  5. the one that has waited longest;
+  6. the lowest number.
+
+  Reviewer agents are started in the same order, but keep their own rule that pull requests sharing files, or with changes asked, go oldest first. Security changes the place in line, never the checks.
+- **Waiting time is kept.** It counts from when the pull request was first ready, and is saved. A train that ends, a restart, an update with main or a new push doesn't reset it. Changes asked on it, or its own tests failing, do.
+- **A flaky failure on main doesn't stop merging (looser, approved by the owner).** With `until_green`, when the commit that failed on main is the one that passes on a re-run, merging starts again at once instead of after 30 minutes. A pass on another commit, a second red commit since the stop, or anything Mergepace can't read keeps the 30 minutes. `until_person` still waits for a person.
+- **A train's flaky failure is run again once, before any split,** when every failed job is a known flaky test, or ended without naming a failed test and its machine was lost. Any other failure goes on to the next step at once.
+- **Likely culprit first.** When exactly one pull request in a red train changes the file of a failed test, or else its folder, the others are tested together first and that one alone after them. With none, or several, the train splits in halves as before. The guess only picks what is tested first: a pull request is blamed only when it fails alone, twice.
+- **A second train on top of the first.** It is built on the first train's result, so it tests what main will be. It starts only when 2 or more ready pull requests wait, no test job is queued and the first train isn't being split. It merges only after the first merged in full and main holds exactly those files. If the first fails or loses a pull request, the second ends, its tests are stopped and its pull requests keep their place. Setting `merge.trains_at_once`: `auto` (at most 2), or 1 to 4; more is looser on test machines only, never on rules.
+- **One CI start per train.** The code host sees one push per train that starts CI, whatever its size, also where CI runs on every branch and when the last pull request conflicts.
+- **Screens.** Work shows the merge line: each train with the minutes left, then what comes next, each pull request with its reason in a few words ("security fix", "waited 72 min, past the 60 min limit", "5 tasks wait for it"). `repo_status` says the same. A train that merges nothing always says why.
+- **Later, only if merging is still the limit:** the train size follows the repository (one more after a green train while a backlog waits, half after a red one), pull requests that are likely to fail go last or alone (plain counts from the repository's own history, never a model), and folders that keep breaking each other are suggested for the list of #920. These go through the learning design (`../learning/README.md`).
+
+**What tells us it works** (Report, before and after): time from ready to merged (median and slowest 10%), test runs per merged pull request, minutes merging was stopped by a failure that wasn't real, and green trains that merged nothing.
+
+**Build order:** 1. numbers; 2. one order and kept waiting time; 3. the flaky failure on main; 4. one CI start per train; 5. the re-run and the likely culprit; 6. the second train; 7. the merge line. Each is useful alone.
+
 ## Out of scope (v1)
 
 - Creating scheduled tasks or API tokens automatically. Claude.ai only allows that on the web, so it stays a one-time paste. (Amended 2026-11-03: the worker and the start event avoid the paste; see "Fewer steps to start agents".)

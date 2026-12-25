@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"slices"
@@ -582,27 +583,76 @@ func TestSetupOneStepCount(t *testing.T) {
 	}
 }
 
-// Once every needed step is done the heading says what is left is optional:
-// "Setup is done" stood over "One thing left".
+// Once every needed step is done the heading says what is left by its kind,
+// never "things left" under "Setup is done"; the other checks part is the
+// link to them, with the number their own section shows.
 func TestSetupHeadingWhenDone(t *testing.T) {
 	t.Parallel()
-	other := []setupRow{{Row: row(setupcheck.KeyTests, setupcheck.Problem, "Run your tests on pull requests")}}
-	for _, tc := range []struct {
-		done bool
-		left int
-		todo []setupRow
-		want string
+	optional := func(st setupcheck.State) setupStep {
+		return setupStep{Optional: true, Row: &setupRow{Row: row(setupcheck.KeyUsageReport, st, "Usage reports")}}
+	}
+	open, done := optional(setupcheck.Problem), optional(setupcheck.Done)
+	broken := setupRow{Row: row(setupcheck.KeyTests, setupcheck.Problem, "Run your tests on pull requests")}
+	reading := setupRow{Row: row(setupcheck.KeyEvents, setupcheck.Unknown, "GitHub reaches Mergepace")}
+	for name, tc := range map[string]struct {
+		needed      bool
+		flow        []setupStep
+		todo        []setupRow
+		left        int
+		want, other string
 	}{
-		{true, 1, nil, "One optional step left"},
-		{true, 2, nil, "Two optional steps left"},
-		{true, 0, nil, "as counted"},
-		{false, 1, nil, "as counted"},
-		{true, 1, other, "as counted"}, // a check that isn't a step needs doing
+		"one optional":             {true, []setupStep{open, done}, nil, 1, "One optional step left", ""},
+		"two optional":             {true, []setupStep{open, open}, nil, 2, "Two optional steps left", ""},
+		"nothing left":             {true, []setupStep{done}, nil, 0, "as counted", ""},
+		"a needed step left":       {false, []setupStep{open}, []setupRow{broken}, 3, "as counted", ""},
+		"optional and one check":   {true, []setupStep{open, open}, []setupRow{broken}, 3, "Two optional steps, and", "one other check to look at"},
+		"optional and two checks":  {true, []setupStep{open}, []setupRow{broken, broken}, 3, "One optional step, and", "two other checks to look at"},
+		"only a check":             {true, []setupStep{done}, []setupRow{broken}, 1, "", "One other check to look at"},
+		"a check still being read": {true, []setupStep{open}, []setupRow{reading}, 1, "One optional step left", ""},
 	} {
-		d := &setupData{Flow: []setupStep{{Done: tc.done}, {Optional: true}}, Todo: tc.todo, Left: tc.left, Headline: "as counted"}
-		if got := d.Heading(); got != tc.want {
-			t.Errorf("needed done %v, %d left, %d other: %q, want %q", tc.done, tc.left, len(tc.todo), got, tc.want)
+		d := &setupData{Flow: append([]setupStep{{Done: tc.needed}}, tc.flow...), Todo: tc.todo, Other: len(tc.todo), Left: tc.left, Headline: "as counted"}
+		if got, other := d.Heading(), d.HeadingOther(); got != tc.want || other != tc.other {
+			t.Errorf("%s: %q and %q, want %q and %q", name, got, other, tc.want, tc.other)
 		}
+	}
+}
+
+// With every needed step done, Setup, Team and Today answer "am I done?"
+// the same way: optional steps are optional on all three, and what needs a
+// person is one number on Team and Today.
+func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
+	t.Parallel()
+	usage := row(setupcheck.KeyUsageReport, setupcheck.Problem, "Set up the usage report")
+	usage.Problem = "usage_none"
+	pages := func(rows []setupcheck.Row) (setup, team, today string) {
+		browser, site, app := doneApp(t, "admin", rows, true, true)
+		_, setup = get(t, browser, site+"/r/acme/app/setup")
+		_, today = get(t, browser, site+"/r/acme/app/live")
+		// Team's card with every agent it needs connected.
+		d := pageData{Repo: "acme/app", Tab: tabAgents}
+		r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+		r.Header.Set("HX-Request", "true")
+		app.agentsAdd(r, &d)
+		d.Add.PlanOK, d.Add.PlanLoading, d.Add.Everything = true, false, true
+		w := httptest.NewRecorder()
+		app.renderHX(w, r, "agents", "needs", d)
+		return setup, w.Body.String(), today
+	}
+
+	const optional = `Optional: <a href="/r/acme/app/setup">1 Setup step</a> you can do when you like.`
+	setup, team, today := pages(append(requiredDone(), usage))
+	has(t, setup, "One optional step left")
+	has(t, today, optional)
+	has(t, team, "Everything it needs is connected.", optional)
+
+	broken := row(setupcheck.KeyReferences, setupcheck.Problem, "Agent rules name a file that is gone")
+	setup, team, today = pages(append(requiredDone(), usage, broken))
+	// The second is the choice of rules, which that section counts too.
+	has(t, setup, `One optional step, and <a href="#setup-other">two other checks to look at</a>`, "Other checks · 2 to look at")
+	has(t, today, broken.Title)
+	has(t, team, `<a href="/r/acme/app/setup">1 Setup step left</a>`)
+	if strings.Contains(setup, "things left") || strings.Contains(team, "Everything it needs") {
+		t.Errorf("a page still says it another way: Setup %v, Team:\n%s", strings.Contains(setup, "things left"), team)
 	}
 }
 

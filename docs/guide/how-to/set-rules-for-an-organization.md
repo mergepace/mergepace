@@ -7,8 +7,9 @@ in [Organization rules in detail](../reference/organization-rules-in-detail.md).
 ## Open the page
 
 Open `/w/<organization>` on your Mergepace server, for example
-`/w/acme`. It has five tabs: **Projects**, **Linked**, **People**,
-**Rules** and **How much**.
+`/w/acme`. It has four tabs: **Projects**, **People**, **Rules** and **How
+much**. Its name, connected accounts, plan and deleting it are in
+**Settings › Workspace**: press **Open** next to it.
 
 ## Before any code is linked
 
@@ -18,10 +19,10 @@ from the name. If the name is taken, Mergepace says so and keeps what you
 typed. A hosted server limits how many new organizations it takes a day; when
 it is full, the page says so and to try again tomorrow.
 
-A new organization has no code linked yet. Its page opens on **Linked**,
-for you who made it and nobody else. Press **Link to** next to a GitHub
-organization or account you own. Until then, the other tabs say **Link a
-code account first**.
+A new workspace has no connected account yet. Its page opens on its
+settings, for you who made it and nobody else. Press **Connect to** next to
+a GitHub organization or account you own. Until then, the other tabs say
+**Connect an account first**.
 
 ## See the organization's projects
 
@@ -34,22 +35,24 @@ projects yet" only when the organization has none.
 
 ## Rename the organization
 
-Owners press **Rename**, change the name and address, then **Save**. The old
-address keeps working for 90 days.
+In **Settings › Workspace**, owners change **Name and address**, then press
+**Save**. The old address keeps working for 90 days.
 
-## Link and unlink code
+## Connect and disconnect accounts
 
-On **Linked**, link a GitHub organization or account with **Link to**. You
-need to own it on GitHub and be an admin of the organization. Above the
-buttons, the page says what linking does: the account's repositories join
-the organization's projects and follow its rules, and the people who have
-access to the organization can see them. To undo it, press **Unlink** on
-the same tab. **Unlink** says what gets looser first.
+In **Settings › Workspace**, under **Connect another account**, connect a
+GitHub organization or account with **Connect to**. You need to own it on
+GitHub and be an admin of the workspace. Above the buttons, the page says
+what connecting does: the account's repositories join the workspace's
+projects and follow its rules, and the people who have access to the
+workspace can see them. To undo it, press **Disconnect** under
+**Connected**. **Disconnect** says what gets looser first.
 
 ## Delete the organization
 
-At the bottom of **Rules**, owners open **More: delete this organization**,
-type its name and press **Delete organization**. Nothing changes on GitHub.
+At the bottom of **Settings › Workspace**, owners open **Delete this
+workspace**, type its name and press **Delete workspace**. Nothing changes
+on GitHub.
 
 ## Read the rules
 
