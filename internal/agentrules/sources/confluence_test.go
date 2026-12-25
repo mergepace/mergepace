@@ -309,3 +309,58 @@ func TestConfluenceAddressSaysWhatToDoNext(t *testing.T) {
 		}
 	}
 }
+
+// Within places a page in a connection with no call: on its Confluence,
+// in one of its spaces; a page number alone only when it lists one space.
+func TestConfluenceWithin(t *testing.T) {
+	t.Parallel()
+	c := &sources.Confluence{}
+	conn := func(spaces string) integration.Connection {
+		return integration.Connection{Options: map[string]string{"url": "https://acme.atlassian.net/wiki"}, Scope: map[string]string{"spaces": spaces}}
+	}
+	for _, tc := range []struct {
+		spaces, address string
+		ok              bool
+	}{
+		{"ENG\nOPS", "ENG:12", true},
+		{"ENG\nOPS", "https://acme.atlassian.net/wiki/spaces/OPS/pages/12/Runbook", true},
+		{"ENG\nOPS", "HR:12", false},
+		{"ENG\nOPS", "12", false}, // which space can't be told
+		{"ENG", "12", true},
+		{"ENG", "https://other.atlassian.net/wiki/spaces/ENG/pages/12", false},
+		{"", "ENG:12", false},
+		{"ENG", "not a page", false},
+	} {
+		if err := c.Within(conn(tc.spaces), tc.address); (err == nil) != tc.ok {
+			t.Errorf("Within(%q, %q) = %v, want ok %v", tc.spaces, tc.address, err, tc.ok)
+		}
+	}
+	if c.Within(integration.Connection{Scope: map[string]string{"spaces": "ENG"}}, "ENG:1") == nil {
+		t.Error("a connection with no address placed a page")
+	}
+}
+
+// Through is a copy that reads through the connection given, with the
+// client given, and leaves the registered source unconnected.
+func TestConfluenceThrough(t *testing.T) {
+	t.Parallel()
+	s := &cfServer{pages: map[string]map[string]any{"7": cfPageJSON("7", "Rules", "ENG", 4, "<p>Read me.</p>")}}
+	f := integrationtest.Start(t, (&sources.Confluence{}).Spec())
+	f.Serve(s.handler)
+	registered, _ := sources.Default.Lookup("confluence")
+	th, ok := sources.ThroughOf(registered)
+	if !ok {
+		t.Fatal("the registered confluence source doesn't read through a connection")
+	}
+	reader := th.Through(f.Client, cfConn(f, ""))
+	doc, err := sources.Fetch(context.Background(), reader, "ENG:7")
+	if err != nil || doc.Text != "Read me." {
+		t.Fatalf("read through: %q %v", doc.Text, err)
+	}
+	if sources.Readable(registered) {
+		t.Error("the registered source became connected")
+	}
+	if _, ok := sources.ThroughOf(&sources.Web{}); ok {
+		t.Error("the web source claims to read through a connection")
+	}
+}

@@ -749,3 +749,31 @@ func TestDeleteConnectionOnlyUnused(t *testing.T) {
 		t.Errorf("in use, without the check: %+v, %v, %v", gone, ok, err)
 	}
 }
+
+// ServingConnections finds the connections at a level to an integration
+// that serve a repository, in any case, and no other.
+func TestServingConnections(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	add := func(id, level, levelID, integ string, serves ...string) {
+		t.Helper()
+		c := testConnection(id, levelID, now)
+		c.Level, c.Integration, c.Repo, c.MayServe = level, integ, "", serves
+		if err := db.AddConnection(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("c-1", "org", "github.com:5", "confluence", "acme/app", "acme/api")
+	add("c-2", "org", "github.com:6", "confluence", "beta/app")
+	add("c-3", "org", "github.com:5", "other", "acme/app")
+	add("c-4", "repo", "github.com:41", "confluence", "acme/app")
+	got, err := db.ServingConnections(ctx, "org", "confluence", "ACME/App")
+	if err != nil || len(got) != 1 || got[0].ID != "c-1" {
+		t.Fatalf("got %+v %v", got, err)
+	}
+	if got, err := db.ServingConnections(ctx, "org", "confluence", "acme/none"); err != nil || len(got) != 0 {
+		t.Errorf("a repository nothing serves: %+v %v", got, err)
+	}
+}

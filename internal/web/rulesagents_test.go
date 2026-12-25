@@ -899,10 +899,41 @@ func TestAgentRulesReferenceRemovalSaysLooser(t *testing.T) {
 // connection can only answer "isn't connected".
 func TestSourceChoicesOfferOnlyReadableSources(t *testing.T) {
 	t.Parallel()
-	for _, c := range sourceChoices() {
+	for _, c := range sourceChoices(nil) {
 		src, ok := sources.Default.Lookup(c.Name)
 		if !ok || !sources.Readable(src) {
 			t.Errorf("the picker offers %s, which can't be read", c.Name)
 		}
+	}
+}
+
+// Confluence is offered on a repository's Rules only while its workspace's
+// connection serves that repository, and on a workspace's own Rules only
+// while the workspace has one: never server-wide.
+func TestSourceChoicesOfferConnectedSourcesWhereConnected(t *testing.T) {
+	t.Parallel()
+	offered := func(choices []sourceChoice) bool {
+		for _, c := range choices {
+			if c.Name == "confluence" {
+				return true
+			}
+		}
+		return false
+	}
+	conns := &fakeConnections{}
+	app := &Server{Connections: conns}
+	ctx := context.Background()
+	org := &levelCall{ref: levels.Ref{Kind: levels.Org, ID: "github.com:5"}}
+	if offered(repoSourceChoices(ctx, app, "acme/app")) || offered(levelSourceChoices(ctx, app, org)) || offered(sourceChoices(nil)) {
+		t.Fatal("offered with no connection")
+	}
+	conns.rows = map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "confluence",
+		MayServe: []string{"acme/app"}, SealedSecret: []byte("sealed")}}
+	if !offered(repoSourceChoices(ctx, app, "acme/app")) || !offered(levelSourceChoices(ctx, app, org)) {
+		t.Error("not offered where it is connected")
+	}
+	project := &levelCall{ref: levels.Ref{Kind: levels.Group, ID: "github.com:5"}}
+	if offered(repoSourceChoices(ctx, app, "acme/other")) || offered(levelSourceChoices(ctx, app, project)) || offered(sourceChoices(nil)) {
+		t.Error("offered where it isn't connected")
 	}
 }

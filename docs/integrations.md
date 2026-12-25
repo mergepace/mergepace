@@ -185,6 +185,29 @@ signed-in page):
 | `DELETE /{integration}/secret` | "Revoke the secret": forgets all of the connection's secrets and stops the connection at once; its options stay. Who revoked it and when are recorded (`revoked_at`, `revoked_by`). Once the connection has been in use, a new secret needs admin access. |
 | `POST /{integration}/test` | One harmless read through the integration: `{"ok": true, "message": "Read 12 tasks from team ABC."}`, or what failed. A secret never shows in the message. Until every secret is set it only says which to set (or to save, for one Mergepace makes). |
 
+**A workspace's connections** (#1015). Some integrations are connected
+once for a whole workspace instead: the doc sources that read only through
+a connection (`sources.Through`, Confluence today). The same calls, answers
+and checks are under `/api/v1/workspaces/{slug}/integrations`, and list
+only those integrations. They are made by someone who may change the
+workspace's settings (asked fresh from the code host, as for a change of
+them), signed in on the pages; sign-in with GitHub must be on. The
+connection is kept at the workspace's level, under the level ID its
+settings use, and its secrets are sealed with the workspace's own key.
+`"may_serve"` lists the workspace's own repositories (`owner/name`, at most
+500, at most 50 added in one call): each new one is checked with the code
+host, and a public one, or one that can't be checked, is refused. Changes
+go to the server's log, without a value.
+
+`internal/docconnect` reads with it: a page listed on the workspace's
+Rules, or on the Rules of a repository the connection may serve, is read
+through it (a page anywhere else is refused in plain words), only inside
+its scope and through the shared client, which refuses private addresses.
+Every serve checks the connection as it is now: removed, its secret
+revoked, the repository or the page's space taken out, and nothing read
+through it is served, never the old text. A public repository never gets
+it.
+
 **Fields on the pages.** The page part `integration-fields`
 (`internal/web/templates/integration_fields.html`) shows any integration's
 options, scope ("Can reach") and secrets from its `Spec`, filled with what
@@ -372,6 +395,13 @@ SharePoint (one page each under `docs/doc-sources/`). The interface and the limi
   with a plain "cut at 200 KB" note), 50 documents per folder
   (`sources.CapFolder`), text as Markdown or plain text.
 - Calls go through `integration.Client`, like any integration.
+- A source that reads only through a workspace's connection implements
+  `sources.Through`: `Through(client, open)` is a copy that reads with that
+  connection, and `Within(connection, address)` says, with no call, whether
+  the address is inside the connection's scope. `internal/docconnect` finds
+  the connection, reads with it and checks every serve against it (see "A
+  workspace's connections" above), so a new one (Google Docs, Notion,
+  SharePoint) needs nothing more.
 - Its test runs the suite: `sourcetest.Run(t, sourcetest.Fixture{...})`, in
   `internal/agentrules/sources/sourcetest`. It checks that bad addresses are
   refused, the size limit, that the version changes with the text and not
