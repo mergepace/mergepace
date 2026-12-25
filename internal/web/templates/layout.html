@@ -80,10 +80,11 @@
 </html>
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
 {{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
-{{/* The tabs of the server admin area: Cases, Workspaces, Log. Current is "cases", "workspaces" or "log". */}}
+{{/* The tabs of the server admin area: Cases, Workspaces, People, Log. Current is "cases", "workspaces", "people" or "log". */}}
 {{define "operatortabs"}}<div class="tabs"><nav aria-label="Operator">
   <a href="/admin"{{if eq .Current "cases"}} aria-current="page"{{end}}>Cases{{if .Open}} ({{.Open}}){{end}}</a>
   <a href="/admin/workspaces"{{if eq .Current "workspaces"}} aria-current="page"{{end}}>Workspaces</a>
+  <a href="/admin/people"{{if eq .Current "people"}} aria-current="page"{{end}}>People</a>
   <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
 </nav></div>{{end}}
 {{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}

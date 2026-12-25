@@ -19,6 +19,11 @@ func TestNotOwnedPullsAreHeldWithAReason(t *testing.T) {
 			want: want{held: []string{"#12 was opened by Mergepace's app"}},
 		},
 		{
+			name: "bot pull request no builder may own (#927)",
+			edit: func(f *Facts) { f.NotOwnedBot = []int{12} },
+			want: want{held: []string{"#12 was opened by a bot that agents.authors doesn't list"}},
+		},
+		{
 			name: "starts used up still say why",
 			edit: func(f *Facts) {
 				f.NotOwned = []int{12}
@@ -40,6 +45,16 @@ func TestNotOwnedWhy(t *testing.T) {
 	t.Parallel()
 	got := NotOwnedWhy(12)
 	for _, w := range []string{"#12", "no builder is started", "A person pushes the fix"} {
+		if !strings.Contains(got, w) {
+			t.Errorf("%q lacks %q", got, w)
+		}
+	}
+}
+
+func TestNotOwnedBotWhy(t *testing.T) {
+	t.Parallel()
+	got := NotOwnedBotWhy(12)
+	for _, w := range []string{"#12", "no builder may own it", "agents.authors"} {
 		if !strings.Contains(got, w) {
 			t.Errorf("%q lacks %q", got, w)
 		}

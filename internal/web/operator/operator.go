@@ -86,6 +86,9 @@ const (
 	PageLog   = "log"
 	// PageWorkspace is one workspace (workspace.go).
 	PageWorkspace = "workspace"
+	// PagePeople and PagePerson are the People pages (people.go).
+	PagePeople = "people"
+	PagePerson = "person"
 )
 
 // Reasons for closing a case, by form value.
@@ -116,10 +119,14 @@ type View struct {
 	Case *CaseView
 	// Workspace is the workspace page's parts (Page "workspace").
 	Workspace *WorkspaceView
-	Timeline  ui.Timeline
-	Problem   string
-	Notice    string
-	Reasons   []Reason
+	// People is the list of accounts (Page "people"), Person one of them
+	// (Page "person").
+	People   *PeopleView
+	Person   *PersonView
+	Timeline ui.Timeline
+	Problem  string
+	Notice   string
+	Reasons  []Reason
 }
 
 // CaseView is one case, with no repository name in it.
@@ -154,6 +161,8 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("GET /admin/case/{id}", d.Wrap(h.caseOf))
 	mux.Handle("POST /admin/case/{id}/close", d.Wrap(h.closeCase))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
+	mux.Handle("GET /admin/people", d.Wrap(h.people))
+	mux.Handle("GET /admin/person/{id}", d.Wrap(h.person))
 	mux.Handle("GET /admin/workspace/{name}", d.Wrap(h.workspace))
 	mux.Handle("GET /admin/workspace/{name}/fix/{id}", d.Wrap(h.fixCell))
 	mux.Handle("POST /admin/workspace/{name}/fix/{id}", d.Wrap(h.pressFix))

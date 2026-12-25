@@ -80,11 +80,7 @@ func (s *Server) appAuthoredPull(ctx context.Context, p codehost.Change) bool {
 // conflict or missing checks on its head) that none may own because it
 // isn't a hand-off on record: the dispatcher says so (#228).
 func (s *Server) notOwnedAppPull(ctx context.Context, repo string, p codehost.Change, ans mergeAnswer) bool {
-	if ans.Draft || ans.Head != p.HeadSHA {
-		return false
-	}
-	needs := ans.CI == github.ChecksFailing || ans.changesAsked || ans.conflict || (ans.testsPass() && checksNotReported(ans))
-	return needs && s.appAuthoredPull(ctx, p) && !s.handoffPullOpened(repo, p.Number, p.Head)
+	return needsBuilder(p, ans) && s.appAuthoredPull(ctx, p) && !s.handoffPullOpened(repo, p.Number, p.Head)
 }
 
 // HandoffAppPull is handoffAppPull for the router (route.Router.ListedPull),
@@ -106,4 +102,23 @@ func (s *Server) handoffPullOpened(repo string, number int, branch string) bool 
 		return e.Kind == events.HandoffPROpened && e.PR == number && e.Detail == branch
 	}
 	return slices.ContainsFunc(s.Events.Recent(repo, maxMergeClaimEvents), is) || slices.ContainsFunc(s.Events.KeptLonger(repo), is)
+}
+
+// needsBuilder reports whether merge decision ans for p says it needs a
+// builder: failing tests, changes asked, a conflict or missing checks on
+// its head.
+func needsBuilder(p codehost.Change, ans mergeAnswer) bool {
+	if ans.Draft || ans.Head != p.HeadSHA {
+		return false
+	}
+	return ans.CI == github.ChecksFailing || ans.changesAsked || ans.conflict || (ans.testsPass() && checksNotReported(ans))
+}
+
+// notOwnedBotPull reports whether p, a pull request some other account
+// opened (a "[bot]" account) that no builder may own (the caller checked builderMayOwnPull),
+// needs a builder by ans: the dispatcher says so (#927). Mergepace's app's
+// is notOwnedAppPull's, a fork's and a setup branch's are not Mergepace's
+// to fix.
+func notOwnedBotPull(p codehost.Change, ans mergeAnswer, appAuthored bool) bool {
+	return needsBuilder(p, ans) && !p.FromFork && !mergerule.SetupBranch(p.Head) && strings.HasSuffix(strings.ToLower(p.AuthorLogin), "[bot]") && !appAuthored
 }

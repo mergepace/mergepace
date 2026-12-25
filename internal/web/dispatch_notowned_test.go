@@ -46,3 +46,41 @@ func TestNotOwnedAppPull(t *testing.T) {
 		t.Fatal("a hand-off on record is named as one no builder may own")
 	}
 }
+
+// #927: any other bot's pull request that needs a fix and that no builder
+// may own is named too; a person's, a fork's, the app's own, a draft and
+// one that needs nothing are not.
+func TestNotOwnedBotPull(t *testing.T) {
+	t.Parallel()
+	_, app, _ := mergeSite(t)
+	app.appLogin = func(context.Context) string { return "mergepace-app[bot]" }
+	pull := func(author, ref string, fork bool) github.PullRequest {
+		var p github.PullRequest
+		p.Number, p.User.Login, p.Head.Ref, p.Head.SHA = 42, author, ref, "abc123"
+		p.Base.Repo, p.Head.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
+		if fork {
+			p.Head.Repo = &github.Repo{FullName: "other/app"}
+		}
+		return p
+	}
+	failing := mergeAnswer{Head: "abc123", CI: github.ChecksFailing}
+	asked := mergeAnswer{Head: "abc123", changesAsked: true}
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		p    github.PullRequest
+		ans  mergeAnswer
+		want bool
+	}{
+		"bot's, failing":       {pull("dependabot[bot]", "dependabot/go/x", false), failing, true},
+		"bot's, changes":       {pull("Dependabot[bot]", "dependabot/go/x", false), asked, true},
+		"bot's, needs nothing": {pull("dependabot[bot]", "dependabot/go/x", false), mergeAnswer{Head: "abc123", CI: github.ChecksPending}, false},
+		"bot's, draft":         {pull("dependabot[bot]", "dependabot/go/x", false), mergeAnswer{Head: "abc123", CI: github.ChecksFailing, Draft: true}, false},
+		"bot's, fork":          {pull("dependabot[bot]", "dependabot/go/x", true), failing, false},
+		"the app's own":        {pull("mergepace-app[bot]", "feat/12-a", false), failing, false},
+		"person's":             {pull("octo", "feat/12-a", false), failing, false},
+	} {
+		if got := notOwnedBotPull(c.p.Neutral(), c.ans, app.appAuthoredPull(ctx, c.p.Neutral())); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
