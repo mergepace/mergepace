@@ -67,7 +67,7 @@ func TestOneRowPerTask(t *testing.T) {
 	if len(rows) != 3 || more != 0 {
 		t.Fatalf("rows = %+v, more %d; want 3 and 0", rows, more)
 	}
-	if rows[0].Title != "feat: roles" || rows[0].Who != "Agent, #168" {
+	if rows[0].Title != "roles" || rows[0].Who != "Agent, #168" {
 		t.Errorf("first row = %+v", rows[0])
 	}
 	// With no title, the number says which.
@@ -156,5 +156,22 @@ func TestCounts(t *testing.T) {
 	}
 	if c := Of(f); c.Count() != 9 || c.Moving != 7 || c.Held != 7 || len(c.Rows) != Shown {
 		t.Errorf("counts = %d changes, %d moving, %d held, %d rows", c.Count(), c.Moving, c.Held, len(c.Rows))
+	}
+}
+
+func TestPlainTitle(t *testing.T) {
+	t.Parallel()
+	for in, want := range map[string]string{
+		"feat: Add a thing":  "Add a thing",
+		"fix(web)!: Mend it": "Mend it",
+		"Docs: words":        "words",
+		"feat:":              "feat:",
+		"Today: the line":    "Today: the line",
+		"Fix the thing":      "Fix the thing",
+		"  chore:  tidy  ":   "tidy",
+	} {
+		if got := PlainTitle(in); got != want {
+			t.Errorf("PlainTitle(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

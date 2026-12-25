@@ -175,7 +175,7 @@ func Of(f Facts) (c Changes) {
 			c.Held++
 		}
 		if i < Shown {
-			p.Title = cut(p.Title, titleMax)
+			p.Title = cut(PlainTitle(p.Title), titleMax)
 			c.Rows = append(c.Rows, p.LineRow)
 		}
 	}
@@ -246,4 +246,28 @@ func cut(s string, n int) string {
 		return s
 	}
 	return strings.TrimSpace(string(r[:n-1])) + "…"
+}
+
+// commitTypes are the leading words of a conventional title ("feat: …").
+var commitTypes = map[string]bool{"feat": true, "fix": true, "docs": true, "chore": true, "refactor": true, "test": true, "tests": true,
+	"perf": true, "ci": true, "build": true, "style": true, "revert": true}
+
+// PlainTitle is title without a leading "feat:", "fix(scope):" and the
+// like, which tell a reader nothing on the line. A title that is only the
+// prefix stays as it is.
+func PlainTitle(title string) string {
+	title = strings.TrimSpace(title)
+	head, rest, ok := strings.Cut(title, ":")
+	if !ok {
+		return title
+	}
+	head = strings.TrimSuffix(strings.TrimSpace(head), "!")
+	if i := strings.IndexByte(head, '('); i > 0 && strings.HasSuffix(head, ")") {
+		head = head[:i]
+	}
+	rest = strings.TrimSpace(rest)
+	if !commitTypes[strings.ToLower(head)] || rest == "" {
+		return title
+	}
+	return rest
 }
