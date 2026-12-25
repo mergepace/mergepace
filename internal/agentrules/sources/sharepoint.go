@@ -49,10 +49,11 @@ const (
 type SharePoint struct {
 	// Client makes the calls; a shared default client when nil.
 	Client *integration.Client
-	// Connection holds the options (tenant, client_id), the scope (sites)
-	// and the secret (client_secret) of the connection. A zero one reads
-	// nothing: it only checks addresses.
-	Connection integration.Connection
+	// Connection gives the connection a read goes through (options tenant
+	// and client_id, scope sites, secret client_secret), opened for that
+	// read only. The registered source has none; internal/docconnect reads
+	// through a workspace's connection with a copy that has one (Through).
+	Connection Opener
 	// GraphURL and LoginURL are Microsoft's addresses; tests point them at
 	// a fake.
 	GraphURL, LoginURL string
@@ -66,7 +67,12 @@ type SharePoint struct {
 	mu    sync.Mutex
 	token string
 	until time.Time
+	// tokenFor is who the token was made for (never shown): a changed
+	// connection signs in again.
+	tokenFor string
 }
+
+var _ Through = (*SharePoint)(nil)
 
 var (
 	spOnce   sync.Once
@@ -106,9 +112,37 @@ func (s *SharePoint) login() string {
 
 func init() { Default.Register(&SharePoint{}) }
 
-// Connected is true once the connection holds a tenant, client and secret.
-func (s *SharePoint) Connected() bool {
-	return s != nil && s.Connection.Secrets["client_secret"] != "" && s.Connection.Options["client_id"] != "" && s.Connection.Options["tenant"] != ""
+// Connected is true once a connection is set; the registered source has none.
+func (s *SharePoint) Connected() bool { return s != nil && s.Connection != nil }
+
+// Through is a copy of s that reads through open's connection, with client
+// (nil keeps s's).
+func (s *SharePoint) Through(client *integration.Client, open Opener) DocSource {
+	out := &SharePoint{Connection: open}
+	if s != nil {
+		out.Client, out.GraphURL, out.LoginURL, out.Notifications, out.Now = s.Client, s.GraphURL, s.LoginURL, s.Notifications, s.Now
+	}
+	if client != nil {
+		out.Client = client
+	}
+	return out
+}
+
+// Within says, with no call, whether the address lies on one of conn's
+// sites. A short link is refused before that: which site it is on can't be
+// told without a call.
+func (*SharePoint) Within(conn integration.Connection, address string) error {
+	u, err := parseSPAddress(address)
+	if err != nil {
+		return err
+	}
+	site := siteOf(u)
+	for _, entry := range strings.Split(conn.Scope[sitesKey], "\n") {
+		if strings.EqualFold(strings.Trim(strings.TrimSpace(entry), "/"), site) {
+			return nil
+		}
+	}
+	return fmt.Errorf("This connection may not read %s. An admin of the workspace can add it to the connection's sites.", site)
 }
 
 // Name is "sharepoint".
@@ -143,6 +177,13 @@ func (*SharePoint) Spec() integration.Spec {
 	}
 }
 
+// spConnKey carries the connection a read was opened with, for that read.
+type spConnKey struct{}
+
+func withSPConn(ctx context.Context, c integration.Connection) context.Context {
+	return context.WithValue(ctx, spConnKey{}, c)
+}
+
 // sitesKey is the scope option that lists the sites.
 const sitesKey = "sites"
 
@@ -164,7 +205,10 @@ func parseSPAddress(address string) (*url.URL, error) {
 		return nil, errSPAddress
 	}
 	host := strings.ToLower(u.Hostname())
-	if host != "1drv.ms" && host != "onedrive.live.com" && !strings.HasSuffix(host, ".sharepoint.com") {
+	if host == "1drv.ms" {
+		return nil, errSPShortLink
+	}
+	if host != "onedrive.live.com" && !strings.HasSuffix(host, ".sharepoint.com") {
 		return nil, errSPAddress
 	}
 	if u.User != nil {
@@ -175,6 +219,8 @@ func parseSPAddress(address string) (*url.URL, error) {
 	}
 	return u, nil
 }
+
+var errSPShortLink = errors.New("Open it and copy the address from your browser: a short link (1drv.ms) doesn't say which site the document is on.")
 
 var errSPAmbiguous = errors.New("That address has a part SharePoint could read as another place (\"..\", a backslash or an encoded slash). Copy the address of the document, page or folder from your browser's address bar instead.")
 
@@ -284,9 +330,20 @@ func (s *SharePoint) Read(ctx context.Context, address string) (Doc, error) {
 		return Doc{}, err
 	}
 	address = strings.TrimSpace(address)
-	if s.Connection.Secrets["client_secret"] == "" || s.Connection.Options["client_id"] == "" || s.Connection.Options["tenant"] == "" {
+	if s == nil || s.Connection == nil {
 		return Doc{}, errors.New("SharePoint isn't connected yet. Add the connection with the Microsoft Entra app's tenant ID, client ID and client secret, then try again.")
 	}
+	conn, err := s.Connection(ctx)
+	if err != nil {
+		return Doc{}, err
+	}
+	if err := s.Within(conn, address); err != nil {
+		return Doc{}, err
+	}
+	if conn.Secrets["client_secret"] == "" || conn.Options["client_id"] == "" || conn.Options["tenant"] == "" {
+		return Doc{}, errors.New("The connection is missing the Microsoft Entra app's tenant ID, client ID or client secret. Add what is missing, then try again.")
+	}
+	ctx = withSPConn(ctx, conn)
 	var item spItem
 	if err := s.getJSON(ctx, "/shares/"+shareID(address)+"/driveItem?$select=name,eTag,webUrl,file,folder,@microsoft.graph.downloadUrl", &item); err != nil {
 		return Doc{}, err
@@ -403,7 +460,45 @@ func (s *SharePoint) download(ctx context.Context, address string) ([]byte, erro
 	if err := spStatus(resp.Status); err != nil {
 		return nil, err
 	}
+	// A client that reads less than a Word file can be is cut short without
+	// a sign; a file that fills it whole is refused, not read half.
+	limit := s.client().MaxBody
+	if limit <= 0 {
+		limit = integration.DefaultMaxBody
+	}
+	if limit < sharePointBody && int64(len(resp.Body)) >= limit {
+		return nil, errors.New("That file is bigger than Mergepace reads here. Use a smaller file, or ask whoever runs this Mergepace server to allow files up to 8 MB.")
+	}
 	return resp.Body, nil
+}
+
+// Test signs in once for each of the connection's sites (at most 10), for
+// the connection's own test. It reads no document.
+func (s *SharePoint) Test(ctx context.Context, conn integration.Connection) (string, error) {
+	if conn.Secrets["client_secret"] == "" || conn.Options["client_id"] == "" || conn.Options["tenant"] == "" {
+		return "", errors.New("The connection is missing the Microsoft Entra app's tenant ID, client ID or client secret. Add what is missing, then test again.")
+	}
+	var sites []string
+	for _, e := range strings.Split(conn.Scope[sitesKey], "\n") {
+		if e = strings.Trim(strings.TrimSpace(e), "/"); e != "" {
+			sites = append(sites, e)
+		}
+	}
+	if len(sites) == 0 {
+		return "", errors.New("The connection lists no sites. Add the sites Mergepace may read, like contoso.sharepoint.com/sites/handbook.")
+	}
+	sites = sites[:min(len(sites), 10)]
+	ctx = withSPConn(ctx, conn)
+	for _, site := range sites {
+		// A fresh sign-in each time, so each site is checked against the scope.
+		s.mu.Lock()
+		s.token = ""
+		s.mu.Unlock()
+		if _, err := s.accessToken(ctx, strings.ToLower(site)); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("Signed in to Microsoft for %d of the connection's sites. Add a document to check that the app may read it.", len(sites)), nil
 }
 
 // readPage reads a SharePoint page's text parts as Markdown.
@@ -506,19 +601,21 @@ func spStatus(status int) error {
 // accessToken signs in as the Entra app (client credentials) and keeps the
 // short-lived token in memory until it expires.
 func (s *SharePoint) accessToken(ctx context.Context, site string) (string, error) {
+	conn, _ := ctx.Value(spConnKey{}).(integration.Connection)
+	who := conn.Options["tenant"] + "\x00" + conn.Options["client_id"] + "\x00" + VersionOf(conn.Secrets["client_secret"])
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.token != "" && s.now().Before(s.until) {
+	if s.token != "" && s.tokenFor == who && s.now().Before(s.until) {
 		return s.token, nil
 	}
 	form := url.Values{
 		"grant_type":    {"client_credentials"},
-		"client_id":     {s.Connection.Options["client_id"]},
-		"client_secret": {s.Connection.Secrets["client_secret"]},
+		"client_id":     {conn.Options["client_id"]},
+		"client_secret": {conn.Secrets["client_secret"]},
 		"scope":         {"https://graph.microsoft.com/.default"},
 	}
 	resp, err := s.client().Do(ctx, integration.Request{
-		Method: http.MethodPost, URL: s.login() + "/" + url.PathEscape(s.Connection.Options["tenant"]) + "/oauth2/v2.0/token",
+		Method: http.MethodPost, URL: s.login() + "/" + url.PathEscape(conn.Options["tenant"]) + "/oauth2/v2.0/token",
 		Header: http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, siteHeader: {site}},
 		Body:   []byte(form.Encode()), Idempotent: true,
 	})
@@ -536,7 +633,7 @@ func (s *SharePoint) accessToken(ctx context.Context, site string) (string, erro
 		return "", errors.New("Microsoft's sign-in answered with something Mergepace can't read. Try again later.")
 	}
 	// Renew a minute early.
-	s.token, s.until = tok.Token, s.now().Add(time.Duration(tok.Expires)*time.Second-time.Minute)
+	s.token, s.tokenFor, s.until = tok.Token, who, s.now().Add(time.Duration(tok.Expires)*time.Second-time.Minute)
 	return s.token, nil
 }
 
