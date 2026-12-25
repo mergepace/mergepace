@@ -44,6 +44,10 @@ type fake struct {
 	reportsDown bool
 	turnsDown   bool
 	lastMessage int64
+	// once are the keys claimed (tasks_test.go); actsDown fails the read
+	// of a case's log line.
+	once     map[string]bool
+	actsDown bool
 }
 
 var errDown = errors.New("down")
@@ -220,6 +224,9 @@ func text(v *View) string {
 	}
 	if rv := v.Report; rv != nil {
 		b.WriteString(reportText(rv))
+	}
+	if tv := v.Task; tv != nil {
+		b.WriteString(taskText(tv))
 	}
 	for _, e := range v.Timeline.Events {
 		fmt.Fprintf(&b, "%s | %s\n", e.What, e.Why)

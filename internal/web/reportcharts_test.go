@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,49 @@ func TestReportTimeStack(t *testing.T) {
 	long, _ := timeStackOf(stats.FlowStrip{Steps: []stats.FlowStep{{Name: stats.StepWorking, Seconds: 3600 * 50}}}, 10)
 	if long.Unit != "h" || long.Items[0].Value != 5 {
 		t.Errorf("long changes are in hours: %+v", long)
+	}
+}
+
+// The average change counts only pull requests that ended in the period,
+// with their whole time: one still open, however long it waits, changes
+// neither the average nor its bar, and a week and a month over the same
+// changes say the same.
+func TestReportTimeStackIgnoresOpen(t *testing.T) {
+	t.Parallel()
+	from, to := statsPeriod(7, statsNow)
+	var pulls []store.StatsPull
+	for i := range 5 {
+		p := mergedPull(from.Add(time.Duration(i+1) * 3 * time.Hour))
+		p.Parts = map[string]store.StatsPart{
+			stats.PartWorking: {Seconds: 600, Starts: 1},
+			stats.PartMerge:   {Seconds: 300, Starts: 1},
+		}
+		pulls = append(pulls, p)
+	}
+	stack := func(ps []store.StatsPull, days int) (string, string) {
+		f, t2 := statsPeriod(days, statsNow)
+		fl, n := endedFlowOf(ps, f, t2)
+		s, line := timeStackOf(fl, n)
+		if s == nil {
+			t.Fatal("no stack")
+		}
+		return s.Text(), line
+	}
+	text, line := stack(pulls, 7)
+	if line != "Average change: 15 min from start to main." {
+		t.Errorf("line = %q", line)
+	}
+	open := store.StatsPull{Repo: "acme/app", Outcome: stats.OutcomeOpen, Opened: from,
+		Parts: map[string]store.StatsPart{stats.PartReviewPeople: {Seconds: 9 * 3600, Starts: 1}}}
+	withOpen := append(slices.Clone(pulls), open)
+	if t2, l2 := stack(withOpen, 7); t2 != text || l2 != line {
+		t.Errorf("an open pull request changed the average: %q, %q", t2, l2)
+	}
+	if t3, l3 := stack(withOpen, 30); t3 != text || l3 != line {
+		t.Errorf("a month says %q, %q; the week said %q, %q", t3, l3, text, line)
+	}
+	if fl, n := endedFlowOf(pulls[:4], from, to); len(fl.Steps) != 0 || n != 4 {
+		t.Errorf("4 ended pull requests: no flow, got %d steps", len(fl.Steps))
 	}
 }
 

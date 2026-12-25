@@ -252,15 +252,25 @@ func asSentence(err error) string {
 // answerFail draws the case again with msg over it (a notice for status
 // 200), and draft kept in the answer's box.
 func (h *handler) answerFail(w http.ResponseWriter, r *http.Request, ctx context.Context, db Store, id int64, status int, msg, draft string) {
+	h.redraw(w, r, ctx, db, id, status, msg, func(v *View) {
+		if v.Report != nil {
+			v.Report.Draft = draft
+		}
+	})
+}
+
+// redraw draws report case id again, with its parts, keep changing them
+// first (what the operator typed), and msg over it: a notice for status
+// 200, else a problem.
+func (h *handler) redraw(w http.ResponseWriter, r *http.Request, ctx context.Context, db Store, id int64, status int, msg string, keep func(*View)) {
 	v, found := h.caseView(ctx, db, id)
 	if !found {
 		http.NotFound(w, r)
 		return
 	}
 	h.withReport(ctx, db, v, id, r)
-	if v.Report != nil {
-		v.Report.Draft = draft
-	}
+	h.withTask(ctx, db, v, r)
+	keep(v)
 	if status == http.StatusOK {
 		v.Notice = msg
 	} else {

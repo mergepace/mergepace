@@ -625,3 +625,24 @@ func TestCopyInheritsServerQueue(t *testing.T) {
 		}
 	}
 }
+
+// skills_only moves between a repository's saved settings and its level
+// both ways, and what the server's file turned on is never turned off by
+// the repository's own false (#965).
+func TestSkillsOnlyCopiedBothWays(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+
+	base := config.Config{}
+	if !(settings.Settings{SkillsOnly: &on}).Apply(base).SkillsOnly {
+		t.Error("the repository's true doesn't turn it on")
+	}
+	served := config.Config{SkillsOnly: true}
+	if !(settings.Settings{SkillsOnly: &off}).Apply(served).SkillsOnly {
+		t.Error("the repository's false turned off what the server's file turned on")
+	}
+	v := values(base, &settings.Settings{SkillsOnly: &on})
+	if v[SkillsOnly] != true {
+		t.Errorf("values: skills_only %v", v[SkillsOnly])
+	}
+}

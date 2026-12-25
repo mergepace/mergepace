@@ -476,6 +476,12 @@ func (f *settingsForm) RerunFailedOnMainOn() bool {
 	return f.Settings.RerunFailedOnMain != nil && *f.Settings.RerunFailedOnMain
 }
 
+// SkillsOnlyOn is the box "Only these skills": off unless the settings in
+// force say on (#965).
+func (f *settingsForm) SkillsOnlyOn() bool {
+	return f.Settings.SkillsOnly != nil && *f.Settings.SkillsOnly
+}
+
 // FoldersFirstOn is the box "Hand out tasks in folders with nothing open
 // first": on unless the settings in force say off (#6680).
 func (f *settingsForm) FoldersFirstOn() bool {

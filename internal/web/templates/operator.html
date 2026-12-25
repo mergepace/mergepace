@@ -25,6 +25,7 @@
   {{if .Places}}<ul>{{range .Places}}<li>{{.Text}}{{with .Fix}}<div><strong>Safe fix:</strong> {{.}}</div>{{end}}</li>{{end}}</ul>{{end}}
 </section>
 {{with $.Report}}{{template "operatorreport" .}}{{end}}
+{{with $.Task}}{{template "operatortask" .}}{{end}}
 <section class="card" aria-labelledby="case-happened"><h2 id="case-happened">What happened</h2>{{template "mp-timeline" $.Timeline}}</section>
 {{if .Open}}
 <form method="post" action="/admin/case/{{.ID}}/close" hx-post="/admin/case/{{.ID}}/close" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="case-close">
@@ -61,6 +62,29 @@
   <p><button type="submit" class="primary">Send answer</button></p>
   {{end}}
 </form>
+{{end}}
+
+{{/* Make it a Mergepace task: the operator's own title and text, never the report's; where the issue goes and who reads it there, before the button. Data: operator.TaskView. */}}
+{{define "operatortask"}}
+<section class="card" aria-labelledby="report-task"><h2 id="report-task">Make it a Mergepace task</h2>
+  {{if .Issue}}<p role="status">This report is <a href="{{.URL}}">Mergepace task #{{.Issue}}</a>. Nothing on it leads back to this case or the person.</p>
+  {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read whether this report is a task yet. Reload in a minute.</p>
+  {{else if .SignedOut}}<p class="hint">Making it a task needs you signed in on this page.</p>
+  {{else}}
+  <p>{{.Where}}</p>
+  {{with .Leaks}}<div class="error" role="alert"><p>Take these out: they come from the report.</p><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  <details class="ask-first"{{if or .Title .Body}} open{{end}}>
+    <summary class="button secondary"><span class="ask-go">Make it a Mergepace task</span><span class="ask-back">Not now</span></summary>
+    <form method="post" action="/admin/case/{{.CaseID}}/task" hx-post="/admin/case/{{.CaseID}}/task" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop">
+      <input type="hidden" name="shown" value="{{if .Public}}public{{else}}private{{end}}">
+      <p class="hint">Write it in your own words. Their words, login, workspace and the names they sent aren't sent.</p>
+      <p><label for="task-title">Title</label><br><input id="task-title" name="title" maxlength="200" required value="{{.Title}}"></p>
+      <p><label for="task-body">What to do</label><br><textarea id="task-body" name="body" rows="6" maxlength="10000" required>{{.Body}}</textarea></p>
+      <p><button type="submit" class="primary">Open the issue</button></p>
+    </form>
+  </details>
+  {{end}}
+</section>
 {{end}}
 
 {{/* The accounts, newest first, a page at a time, with a search by name or login. */}}
