@@ -81,9 +81,9 @@ func TestRecoveryHostedFallsBackToOwnKey(t *testing.T) {
 		wantToldContain string // "" for no told line
 	}{
 		{name: "plan without hosted checks, own key", plan: plans.Plan{Name: "Free"}, hasPlan: true, withKey: true,
-			wantOwn: 1, wantHelper: string(recovery.HelperModel), wantConn: fallbackKeyID, wantToldContain: `Suggested by your own model key: "Own key cause."`},
+			wantOwn: 1, wantHelper: string(recovery.HelperModel), wantConn: fallbackKeyID, wantToldContain: `Suggested by your own model key: “Own key cause.”`},
 		{name: "hosted month used up, own key", plan: plans.Plan{HostedChecks: 1}, hasPlan: true, withKey: true, hostedUsed: 1,
-			wantOwn: 1, wantHelper: string(recovery.HelperHosted), wantToldContain: `Suggested by your own model key: "Own key cause."`},
+			wantOwn: 1, wantHelper: string(recovery.HelperHosted), wantToldContain: `Suggested by your own model key: “Own key cause.”`},
 		{name: "plan without hosted checks, no key", plan: plans.Plan{Name: "Free"}, hasPlan: true,
 			wantHelper: string(recovery.HelperRules)},
 		{name: "hosted used up, own key used up", plan: plans.Plan{HostedChecks: 1}, hasPlan: true, withKey: true, hostedUsed: 1, ownUsed: 2,
@@ -91,7 +91,7 @@ func TestRecoveryHostedFallsBackToOwnKey(t *testing.T) {
 		{name: "plan unread, own key", hasPlan: false, withKey: true,
 			wantOwn: 1, wantHelper: string(recovery.HelperModel), wantConn: fallbackKeyID, wantToldContain: "your own model key"},
 		{name: "hosted checks left", plan: plans.Plan{HostedChecks: 5}, hasPlan: true, withKey: true,
-			wantHosted: 1, wantHelper: string(recovery.HelperHosted), wantToldContain: `Suggested by the test model: "Hosted cause."`},
+			wantHosted: 1, wantHelper: string(recovery.HelperHosted), wantToldContain: `Suggested by the test model: “Hosted cause.”`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

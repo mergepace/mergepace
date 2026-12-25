@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
 // kickLog records the repositories the dispatcher is asked to run.
@@ -314,5 +315,53 @@ func TestRecoveryDueKeepsTheEarlierOfTwo(t *testing.T) {
 	s.recoveryDueAt(ctx, "acme/app", sooner)
 	if len(mem.wakes) != 2 || !mem.wakes[1].Equal(sooner) {
 		t.Fatalf("saved due times %v, want %v added", mem.wakes, sooner)
+	}
+}
+
+// An agent's call never waits for the helper: in requests mode a check
+// that is due is saved as due work and nothing is asked in the call; the
+// dispatcher run that work asks for then runs the check, once.
+func TestRecoveryRequestsModeCheckRunsAsDueWork(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	asker := &fakeAsker{answer: `{"cause":"x","action":"ask_person","sure":"low"}`}
+	s, db := recoveryServer(t, &now, asker)
+	s.Background = duework.Requests
+	mem := &countingDue{memDueWork: newMemDueWork()}
+	kicks := &kickLog{}
+	s.Launch.Kick = kicks.kick
+	repos := func(context.Context) ([]string, error) { return []string{"acme/app"}, nil }
+	job := s.recoveryJob(repos)
+	d, err := duework.New(mem, duework.Options{Holder: "copy-a", Now: func() time.Time { return now }, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Register(job); err != nil {
+		t.Fatal(err)
+	}
+	s.Due = d
+	s.Router = &route.Router{Src: &fakeSuites{}, Config: dueCfg}
+	findings := []watchdog.Finding{{Invariant: watchdog.IdleTeam, Since: now.Add(-time.Hour), NeedsYou: "Needs you: ready tasks wait and no agent works"}}
+	ctx := context.Background()
+
+	s.recoveryNote(ctx, "acme/app", &dispatch.RepoFacts{}, findings, nil, nil, nil)
+	if len(asker.asked) != 0 || len(db.checks) != 0 {
+		t.Fatalf("the call waited for the helper: %d asks, %d checks", len(asker.asked), len(db.checks))
+	}
+	if len(mem.wakes) != 1 || !mem.wakes[0].Equal(now) {
+		t.Fatalf("saved as due work at %v, want once at %v", mem.wakes, now)
+	}
+	// Another request meanwhile still doesn't ask.
+	s.recoveryNote(ctx, "acme/app", &dispatch.RepoFacts{}, findings, nil, nil, nil)
+	if len(asker.asked) != 0 {
+		t.Fatal("a second call asked")
+	}
+	// The due work runs: it asks for the dispatcher's run, which asks.
+	if _, err := job.Run(ctx, "acme/app", now); err != nil || len(kicks.list()) != 1 {
+		t.Fatalf("due work: %v, kicks %v", err, kicks.list())
+	}
+	s.recoveryNote(ctx, "acme/app", &dispatch.RepoFacts{}, findings, nil, nil, nil)
+	if len(asker.asked) != 1 || len(db.checks) != 1 || db.checks[0].Open() {
+		t.Fatalf("due work's run: %d asks, checks %+v", len(asker.asked), db.checks)
 	}
 }

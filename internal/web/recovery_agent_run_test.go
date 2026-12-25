@@ -109,7 +109,7 @@ func TestRecoveryAgentAnswerActsOnFreshFacts(t *testing.T) {
 			t.Fatalf("check: %+v, today %d", c, db.today)
 		}
 		line := s.recoveryHeldLine(context.Background(), "acme/app", recovery.StuckKey(facts), now)
-		if !strings.HasPrefix(line, `Stuck. Suggested by test_routine agent: "The merge check missed its last event." Mergepace did:`) {
+		if !strings.HasPrefix(line, `Stuck. Suggested by test_routine agent: “The merge check missed its last event.” Mergepace did:`) {
 			t.Fatalf("held line %q", line)
 		}
 	})

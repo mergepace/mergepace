@@ -50,7 +50,7 @@ func TestRecoveryKeptCauseKeepsWhatWasDone(t *testing.T) {
 				StuckKey: recovery.StuckKey(earlier), Helper: string(recovery.HelperHosted),
 				Answer: `{"cause":"The builder keeps failing.","action":"` + c.action + `","target":"` + c.target + `","sure":"high"}`,
 				Action: c.action, Target: c.target, Sure: "high", Decision: "act", Result: c.did,
-				Told: `Stuck. Suggested by the test model: "The builder keeps failing." Mergepace did: ` + c.did + `.`})
+				Told: `Stuck. Suggested by the test model: “The builder keeps failing.” Mergepace did: ` + c.did + `.`})
 
 			items := []stuck.Item{review, {Kind: stuck.NeedsAnswer, Ref: "#9", Since: now.Add(-time.Hour)}}
 			s.recoveryNote(context.Background(), repo, &dispatch.RepoFacts{}, nil, nil, nil, func() []stuck.Item { return items })
