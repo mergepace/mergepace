@@ -32,6 +32,14 @@ func (e *undecidedError) Error() string { return e.err.Error() }
 
 func (e *undecidedError) Unwrap() error { return e.err }
 
+// hostWords is msg, which may name the main host, for repo.
+func hostWords(repo, msg string) string {
+	if !strings.Contains(repo, ":") { // hostconnect.RepoName: one on another host has its name in front
+		return msg
+	}
+	return strings.Replace(msg, "from GitHub", "from its code host", 1)
+}
+
 // mergeFail says in words why a pull request couldn't be judged.
 func mergeFail(err error) string {
 	if msg, _, ok := limitText(err, time.Now()); ok {
@@ -75,7 +83,7 @@ func mergeFailIn(repo string, err error) string {
 	case errors.As(err, &ge) && ge.Status == http.StatusNotFound:
 		return "No pull request with that number in " + repo + "."
 	}
-	return mergeFail(err)
+	return hostWords(repo, mergeFail(err))
 }
 
 // ---- API -----------------------------------------------------------------

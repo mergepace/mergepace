@@ -84,6 +84,17 @@ hot_files: [src/routes.ts, package-lock.json]
 skills_only: true
 ```
 
+### prompts
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `prompts.about_code` | `on` or `off` | `on` | Tell builders and reviewers a few facts about the repository's code, right after their role's own text: its main languages, the folders that hold most files, where tests go, and the folders where reviews asked for changes most often in the last 14 days. Mergepace works them out in fixed sentences from the file list of the main branch it already keeps and the review findings it saved: it reads nothing from the code host for it, asks no model, and never uses file contents, titles or comments. A folder is named only when its name is plain letters, digits, `.`, `_`, `-` and `/`. The text is at most 1,500 characters, and a line with nothing true to say is left out. While no file list is kept yet the start gets no text, never a wait. Other roles never get it. `off` leaves it out. In the server's file, this is what every repository starts from; an organization or a repository sets its own with the [settings API](agent-tools-and-api.md) (`/api/v1/levels/settings/prompts.about_code`). Off is stricter: under a `stricter` lock lower levels can only turn it off, and turning it on again is looser, so Mergepace lists a "Looser:" line first. Any other value is refused, and a saved value Mergepace can't read counts as `off`. See [the texts Mergepace gives agents](../../prompts.md#what-builders-and-reviewers-are-told-about-the-code). |
+
+```yaml
+prompts:
+  about_code: off
+```
+
 ### routing
 
 | Key | Type | Default | What it does |
@@ -635,7 +646,7 @@ open. Read [the merge rules](../../merge-rules.md) for what stricter means.
 | `lock.merge.mode` | `open`, `locked` or `stricter` | `stricter` | Under `lock:`, the merge rules. `stricter` keeps the server's minimum: repositories' rules may only be stricter than it. `open` turns the minimum off. `locked` makes every repository use the server's own rules. |
 | `lock.merge.floor` | rules, `default`, `agent_checks` and `needs_no_tests` (not `queue`) | the minimum | Only with `stricter`: the server's minimum, the same rules as `merge.rules`. Leave it out to keep the default minimum: failing tests block every merge. Its `needs_no_tests` caps every repository's: a repository can use only those folders, or fewer. |
 | `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
-| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `tasks.planner_tasks`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `tasks.planner_tasks`, only move towards `planner`; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
+| `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `tasks.planner_tasks`, `prompts.about_code`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `tasks.planner_tasks`, only move towards `planner`; for `prompts.about_code`, only turn it `off`; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
 
 A setting name that Mergepace doesn't know is refused, and it lists the names
 it does know.

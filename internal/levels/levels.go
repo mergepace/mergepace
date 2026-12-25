@@ -248,6 +248,13 @@ const (
 	// writes to the repository's CI); a value Mergepace can't read is
 	// refused, never taken as on.
 	RerunFailedOnMain Setting = "ci.rerun_failed_on_main"
+	// AboutCode is prompts.about_code ("What agents know about your
+	// code"; docs/design/prompts/README.md, part 2): on, the default (also
+	// when no level sets it), builders and reviewers are told a few facts
+	// about the repository's code. Off is stricter (agents are sent less):
+	// a "stricter" lock lets lower levels only turn it off, and a value
+	// Mergepace can't read is refused or counts as off, never as on.
+	AboutCode Setting = "prompts.about_code"
 	// SuggestionsApply is suggestions.apply ("Apply suggestions"; stats
 	// design, "Suggestions that act"; learning design, "Settings"): ask (a
 	// person decides each one), auto (Mergepace applies the suggestions
@@ -678,6 +685,7 @@ var defs = append([]Def{
 		// isn't true or false is refused: dropping it could leave it on.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
+	aboutCodeDef(),
 	// A value Mergepace can't read counts as ask, the strictest (as
 	// config.Config.SuggestionsApply reads it), never as not set.
 	rankedDef(SuggestionsApply, "Apply suggestions", "suggestions.apply in the server's .mergepace.yml", "ask, auto or try", "ask, then auto, then try: lower levels can only move towards ask", config.SuggestionsLevels, config.CleanSuggestions),
@@ -703,6 +711,27 @@ var defs = append([]Def{
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
 }, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, plannerTasksDefs...)...)...)...)...)
+
+// aboutCodeDef is AboutCode's Def: on or off, off the stricter. A value of
+// another type is refused rather than dropped for a looser one from above.
+func aboutCodeDef() Def {
+	d := rankedDef(AboutCode, "What agents know about your code", "prompts.about_code in the server's .mergepace.yml", "on or off",
+		"off, then on: lower levels can only turn it off", config.AboutCodeChoices, config.CleanAboutCode)
+	d.refuse = true
+	return d
+}
+
+// AboutCodeOn reports whether builders and reviewers of a repository are
+// told about its code, eff its settings in force and cfg its config (the
+// server file's prompts.about_code, when no level sets it). Not set is on;
+// a value Mergepace can't read is off.
+func AboutCodeOn(eff Effective, cfg config.Config) bool {
+	if r := eff.Get(AboutCode); r.Set {
+		v, ok := r.Value.(string)
+		return ok && config.CleanAboutCode(v) == config.AboutCodeOn
+	}
+	return cfg.AboutCodeIn()
+}
 
 // trainLevels are merge.train's values, the strictest first.
 var trainLevels = []string{config.TrainOff, config.TrainAuto}

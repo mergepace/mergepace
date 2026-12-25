@@ -70,7 +70,7 @@ func (s *Server) approvalVerdict(ctx context.Context, a approvals.Approval) (v a
 		if s.GitHub == nil || login == "" {
 			return false, nil
 		}
-		perm, _, err := s.GitHub.Permission(ctx, owner, repoName, login)
+		perm, _, err := pullReads(s, a.Repo).Permission(ctx, owner, repoName, login)
 		if err != nil {
 			return false, err
 		}
@@ -93,7 +93,7 @@ func (s *Server) approvalVerdict(ctx context.Context, a approvals.Approval) (v a
 			defaultRead = true
 			changedSince = s.baseChangedSince(ctx, owner, repoName, a.PR)
 			if s.GitHub != nil {
-				if r, err := s.GitHub.GetRepo(ctx, owner, repoName); err == nil {
+				if r, err := pullReads(s, a.Repo).GetRepo(ctx, owner, repoName); err == nil {
 					defaultBranch = r.DefaultBranch
 				}
 			}
@@ -166,7 +166,7 @@ func (s *Server) baseChangedSince(ctx context.Context, owner, name string, pr in
 			read = true
 			if s.GitHub != nil {
 				var err error
-				changes, err = s.GitHub.PullBaseChanges(ctx, owner, name, pr)
+				changes, err = pullReads(s, owner+"/"+name).PullBaseChanges(ctx, owner, name, pr)
 				known = err == nil
 			}
 		}
@@ -588,7 +588,13 @@ func (s *Server) mergepaceApprovalsWhy(ctx context.Context, repo string, pr int,
 		} else {
 			// A connector session: its login must still have write access.
 			login, _, _ := strings.Cut(strings.TrimSpace(a.Agent), "/")
-			ok, err := writer(strings.TrimSpace(login))
+			may := writer
+			if sourceElsewhere(s.Router, repo) != nil {
+				// Its login is of the main host, and says nothing on another:
+				// it is asked by its account there.
+				may = func(login string) (bool, error) { return s.makerMayWrite(ctx, login, a.MakerID, repo) }
+			}
+			ok, err := may(strings.TrimSpace(login))
 			if err != nil {
 				s.Log.Warn("write access check failed; the remaining approvals through Mergepace don't count", "repo", repo, "err", err)
 				return true
