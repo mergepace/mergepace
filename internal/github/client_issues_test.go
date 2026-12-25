@@ -375,3 +375,35 @@ func TestLabelAddersError(t *testing.T) {
 		t.Fatalf("got %v, %v; want an error", got, err)
 	}
 }
+
+// Closing words quoted or in code marks close nothing (#1210): a
+// description that quotes another's "Fixes #12" doesn't close #12.
+func TestClosedByIgnoresQuotes(t *testing.T) {
+	t.Parallel()
+	for body, want := range map[string][]int{
+		"Fixes #1":                                                   {1},
+		"The words `Fixes #1` close an issue":                        nil,
+		"Use ``Fixes #1`` or `x`; Fixes #2":                          {2},
+		"An unclosed `Fixes #1":                                      {1},
+		`It said "Closes #1", so Fixes #2`:                           {2},
+		"It said \u201cCloses #1\u201d. Fixes #2":                    {2},
+		"An unclosed \"Fixes #1":                                     {1},
+		"> Resolves #1\nFixes #2":                                    {2},
+		"  > Resolves #1":                                            nil,
+		"```\nFixes #1\n```\nFixes #2":                               {2},
+		"~~~~md\nFixes #1\n~~~\nstill code Fixes #3\n~~~~\nFixes #2": {2},
+		"```\nFixes #1 never closed":                                 nil,
+		"A \"quote\nFixes #1\" across lines":                         {1},
+		"Fixes #3\r\n`Fixes #4`\r\n> Fixes #5\r\nFixes #6":           {3, 6},
+	} {
+		if got := ClosedBy(body); !reflect.DeepEqual(got, want) {
+			t.Errorf("ClosedBy(%q) = %v, want %v", body, got, want)
+		}
+	}
+	if got := PartOf("`Part of #1` and Part of #2"); !reflect.DeepEqual(got, []int{2}) {
+		t.Errorf("PartOf = %v, want [2]", got)
+	}
+	if got := FixedTasks("`Fixes mergepace:fix-main`, Fixes `mergepace:docs-a`"); !reflect.DeepEqual(got, []string{"mergepace:docs-a"}) {
+		t.Errorf("FixedTasks = %v, want only the unquoted one", got)
+	}
+}

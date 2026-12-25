@@ -93,9 +93,16 @@ func trimIssueStates(ctx context.Context, tx pgx.Tx, repo string, before time.Ti
 // reopened since that read, each with when it was read, at most most of
 // them, the newest first.
 func (db *DB) ClosedIssues(ctx context.Context, repo string, since time.Time, most int) (map[int]time.Time, error) {
-	rows, err := db.pool.Query(ctx, `SELECT number, read_at FROM issue_states
+	return db.issueTimes(ctx, `SELECT number, read_at FROM issue_states
 		WHERE repo = $1 AND read_at > $2 AND (reopened_at IS NULL OR reopened_at < read_at)
-		ORDER BY read_at DESC, number LIMIT $3`, strings.ToLower(repo), since.UTC(), max(most, 0))
+		ORDER BY read_at DESC, number LIMIT $3`, repo, since, most)
+}
+
+// issueTimes runs query, which selects an issue's number and a time for
+// repo ($1), after since ($2), at most most rows ($3), and returns them by
+// number (ClosedIssues, ReopenedIssues).
+func (db *DB) issueTimes(ctx context.Context, query, repo string, since time.Time, most int) (map[int]time.Time, error) {
+	rows, err := db.pool.Query(ctx, query, strings.ToLower(repo), since.UTC(), max(most, 0))
 	if err != nil {
 		return nil, err
 	}
