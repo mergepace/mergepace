@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/safe"
 )
 
 // The status issue (docs/design/ui, "When you're away") and the one file
@@ -44,6 +46,37 @@ func (c *Client) DefaultHead(ctx context.Context, owner, name string) (branch, h
 		err = fmt.Errorf("github: %s/%s: no head on %s", owner, name, r.DefaultBranch)
 	}
 	return r.DefaultBranch, head, err
+}
+
+// DefaultHeadSince is DefaultHead when the default branch was was at the last
+// read: its name and was's head are read at the same time, so the answer
+// takes one call's time, not two. When the default branch is another one now,
+// its head is read after.
+func (c *Client) DefaultHeadSince(ctx context.Context, owner, name, was string) (branch, head string, err error) {
+	type answer struct {
+		head string
+		err  error
+	}
+	guess := make(chan answer, 1)
+	gctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	safe.Go("default branch head", func() {
+		a := answer{err: errors.New("github: reading the default branch's head ended early")}
+		defer func() { guess <- a }()
+		a.head, a.err = c.BranchHead(gctx, owner, name, was)
+	})
+	r, err := c.GetRepo(ctx, owner, name)
+	if err != nil {
+		return "", "", err
+	}
+	if r.DefaultBranch != was {
+		return c.DefaultHead(ctx, owner, name)
+	}
+	a := <-guess
+	if a.err == nil && a.head == "" {
+		a.err = fmt.Errorf("github: %s/%s: no head on %s", owner, name, was)
+	}
+	return was, a.head, a.err
 }
 
 // maxFileBytes bounds ReadFile: the files Mergepace reads are small

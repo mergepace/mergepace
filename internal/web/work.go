@@ -304,12 +304,6 @@ func buildWorkBoard(in workIn) workBoard {
 // mergedCards is Merged today: the merges since midnight in the viewer's
 // zone, newest first, the same ones main counts on Today.
 func mergedCards(in workIn) (out []workCard) {
-	titles := map[int]string{}
-	for _, e := range in.merged {
-		if e.Kind == events.PRMerged && e.Title != "" {
-			titles[e.PR] = e.Title
-		}
-	}
 	list := mergesOf(in.merged)
 	for _, m := range in.d.Merges {
 		list = append(list, todayline.Merge(m))
@@ -320,7 +314,7 @@ func mergedCards(in workIn) (out []workCard) {
 			break
 		}
 		n := strconv.Itoa(m.PR)
-		title := cmp.Or(titles[m.PR], "Pull request #"+n) // no title kept: the number
+		title := cmp.Or(m.Title, "Pull request #"+n) // no title kept: the number
 		out = append(out, workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(in.d.Repo, m.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
 	}
 	return out

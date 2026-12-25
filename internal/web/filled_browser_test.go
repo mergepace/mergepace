@@ -43,7 +43,7 @@ func filledSite(t *testing.T) string {
 			{Kind: stuck.FlakyTest, Ref: "TestExportKeepsTheOrderOfEveryColumnTheCustomerPicked", Since: now.Add(-9 * time.Hour), Why: "It failed, then passed on the same commit."},
 			{Kind: stuck.FailingNotFixed, Ref: "PR #60", Since: now.Add(-5 * time.Hour), Why: "Tests fail on PR #60 and nobody fixes them."}}),
 		Waits: route.WaitCounts{Ready: 1, AfterTask: 17, Folder: 11, Files: 2, Person: 3}, Folders: []route.FolderLoad{{Folder: "internal/web", Open: 4, Waiting: 11}},
-		Merges: []mergeSeen{{59, now.Add(-2 * time.Minute)}, {58, now.Add(-50 * time.Minute)}, {57, now.Add(-29 * time.Hour)}}, MergesKnown: true,
+		Merges: []mergeSeen{{PR: 59, At: now.Add(-2 * time.Minute)}, {PR: 58, At: now.Add(-50 * time.Minute)}, {PR: 57, At: now.Add(-29 * time.Hour)}}, MergesKnown: true,
 	}
 	for i := range 3 {
 		d.Working = append(d.Working, working{Title: "", Lease: lease.Lease{Agent: agent(i), Task: fmt.Sprintf("#%d", 50+i),

@@ -11,7 +11,7 @@ func TestMerges(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC) // 15:00 at UTC-5, 05:00 on the 25th at UTC+9
 	at := func(day, hour int) time.Time { return time.Date(2026, 12, day, hour, 30, 0, 0, time.UTC) }
-	list := []Merge{{1, at(23, 23)}, {2, at(24, 4)}, {3, at(24, 5)}, {4, at(24, 14)}, {5, at(24, 15)}, {5, at(24, 15)}, {6, at(24, 19)}, {7, at(24, 23)}}
+	list := []Merge{{PR: 1, At: at(23, 23)}, {PR: 2, At: at(24, 4)}, {PR: 3, At: at(24, 5)}, {PR: 4, At: at(24, 14)}, {PR: 5, At: at(24, 15)}, {PR: 5, At: at(24, 15)}, {PR: 6, At: at(24, 19)}, {PR: 7, At: at(24, 23)}}
 	for _, c := range []struct {
 		zone *time.Location
 		want int
@@ -26,6 +26,17 @@ func TestMerges(t *testing.T) {
 		}
 		if len(last) != 3 || last[0].PR != 6 || last[1].PR != 5 || last[2].PR != 4 {
 			t.Errorf("%v: newest = %+v, want 6, 5, 4", c.zone, last)
+		}
+	}
+}
+
+// Of a merge seen twice, the title is kept whichever has it.
+func TestNewestKeepsTheTitle(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 24, 20, 0, 0, 0, time.UTC)
+	for _, list := range [][]Merge{{{PR: 5, At: now}, {PR: 5, At: now, Title: "Roles"}}, {{PR: 5, At: now, Title: "Roles"}, {PR: 5, At: now}}} {
+		if got := Newest(list, now); len(got) != 1 || got[0].Title != "Roles" {
+			t.Errorf("newest = %+v", got)
 		}
 	}
 }
