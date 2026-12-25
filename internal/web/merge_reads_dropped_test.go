@@ -70,7 +70,7 @@ func TestFactReadsSaveDroppedStatuses(t *testing.T) {
 	}{{"saved", &droppedStore{}}, {"a save that fails changes nothing", &droppedStore{err: errors.New("down")}}} {
 		app := newWebTest(t, withGitHub(gh)).App
 		app.DroppedStatuses = tc.db
-		r := app.startFactReads(context.Background(), "acme", "app", 7, &pr, nil, nil, trusted)
+		r := app.startFactReads(context.Background(), app.GitHub, "acme", "app", 7, &pr, nil, nil, trusted)
 		ci, err := r.ci.Wait()
 		r.stop()
 		if err != nil || ci.State != github.ChecksPassing {

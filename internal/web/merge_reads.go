@@ -31,7 +31,7 @@ type factReads struct {
 // headAccounts is who wrote and who committed the head commit.
 type headAccounts struct{ author, committer github.CommitPerson }
 
-// startFactReads starts pr's reads (factReads) under ctx; stop ends those
+// startFactReads starts pr's reads (factReads) under ctx, from gh; stop ends those
 // still under way once the caller has what it needs. kept is an earlier
 // decision's read of who made pr's commits, used when it still stands
 // (commitPeopleRead.reusableFor). agentAuthors are the agent accounts in
@@ -39,15 +39,15 @@ type headAccounts struct{ author, committer github.CommitPerson }
 // author's and that of anyone who made one of its commits, so CI is read
 // as soon as those are. trusted are the ci.trusted_statuses in force
 // (#5884): a success of one of those pairs counts all the same.
-func (s *Server) startFactReads(ctx context.Context, owner, name string, number int, pr *github.PullDetail, kept *commitPeopleRead, agentAuthors []string, trusted []config.TrustedStatus) *factReads {
+func (s *Server) startFactReads(ctx context.Context, gh github.PullReads, owner, name string, number int, pr *github.PullDetail, kept *commitPeopleRead, agentAuthors []string, trusted []config.TrustedStatus) *factReads {
 	ctx, stop := context.WithCancel(ctx)
 	head, base, baseSHA := pr.Head.SHA, pr.Base.Ref, pr.Base.SHA
 	r := &factReads{stop: stop}
 	r.changes = par.Go(ctx, func(ctx context.Context) (github.PullChanges, error) {
-		return s.GitHub.PullChangesAt(ctx, owner, name, number, head, baseSHA)
+		return gh.PullChangesAt(ctx, owner, name, number, head, baseSHA)
 	})
 	r.accounts = par.Go(ctx, func(ctx context.Context) (headAccounts, error) {
-		a, c, err := s.GitHub.CommitAccounts(ctx, owner, name, head)
+		a, c, err := gh.CommitAccounts(ctx, owner, name, head)
 		return headAccounts{a, c}, err
 	})
 	// Who wrote or committed any commit in the pull request (#1652): past
@@ -58,7 +58,7 @@ func (s *Server) startFactReads(ctx context.Context, owner, name string, number 
 	} else {
 		r.people = par.Go(ctx, func(ctx context.Context) (*commitPeopleRead, error) {
 			at := s.Now()
-			people, err := s.GitHub.PullCommitPeople(ctx, owner, name, number)
+			people, err := gh.PullCommitPeople(ctx, owner, name, number)
 			tooMany := errors.Is(err, github.ErrTooManyCommits)
 			if err != nil && !tooMany {
 				return nil, err
@@ -84,7 +84,7 @@ func (s *Server) startFactReads(ctx context.Context, owner, name string, number 
 		}
 		untrusted := append([]string{opener, a.author.Login, a.committer.Login}, agents...)
 		untrusted = append(untrusted, people.logins()...)
-		ci, err := s.GitHub.CommitCIFor(ctx, owner, name, head, CheckName, app, base, untrusted, trusted)
+		ci, err := gh.CommitCIFor(ctx, owner, name, head, CheckName, app, base, untrusted, trusted)
 		if err == nil {
 			s.noteDroppedStatuses(ctx, owner+"/"+name, number, ci)
 		}
@@ -107,13 +107,13 @@ func (s *Server) startFactReads(ctx context.Context, owner, name string, number 
 		if err := firstOK(); err != nil {
 			return 0, err
 		}
-		return s.GitHub.OpenSecurityAlerts(ctx, owner, name)
+		return gh.OpenSecurityAlerts(ctx, owner, name)
 	})
 	r.reviews = par.Go(ctx, func(ctx context.Context) ([]codehost.Review, error) {
 		if err := firstOK(); err != nil {
 			return nil, err
 		}
-		return s.GitHub.ChangeReviews(ctx, owner, name, number)
+		return gh.ChangeReviews(ctx, owner, name, number)
 	})
 	return r
 }

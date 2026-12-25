@@ -543,7 +543,8 @@ func claimedPull(ctx context.Context, s *Server, repo string, pr github.PullDeta
 // that the caller already read (repoConfigChecked or repoConfigIn).
 func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg config.Config, who *prWho) (mergerule.Facts, time.Time, error) {
 	owner, name, _ := strings.Cut(repo, "/")
-	pr, err := s.GitHub.GetPull(ctx, owner, name, number)
+	gh := pullReads(s, repo)
+	pr, err := gh.GetPull(ctx, owner, name, number)
 	if err != nil {
 		return mergerule.Facts{}, time.Time{}, err
 	}
@@ -607,7 +608,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// (none waits on another's answer), and are taken in the order they
 	// were read one after another before: a read that fails still fails
 	// the decision there (fail closed), and the rest are stopped.
-	reads := s.startFactReads(ctx, owner, name, number, &pr, who.peopleKept, agentAuthors, cfg.CI.TrustedStatuses)
+	reads := s.startFactReads(ctx, gh, owner, name, number, &pr, who.peopleKept, agentAuthors, cfg.CI.TrustedStatuses)
 	defer reads.stop()
 	// Anyone can name a branch without an agent's prefix (#1674), so a pull
 	// request whose task an agent claimed through Mergepace is an agent's
@@ -787,7 +788,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 			return false, false, nil
 		}
 		checks++
-		perm, id, err := s.GitHub.Permission(ctx, owner, name, login)
+		perm, id, err := gh.Permission(ctx, owner, name, login)
 		if err != nil {
 			return false, false, err
 		}
@@ -852,7 +853,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 				baseChanges, baseKnown, who.baseRead = k.changes, true, k
 			} else {
 				at := s.Now()
-				baseChanges, baseErr = s.GitHub.PullBaseChanges(ctx, owner, name, number)
+				baseChanges, baseErr = gh.PullBaseChanges(ctx, owner, name, number)
 				baseKnown = baseErr == nil
 				switch {
 				case baseKnown:
@@ -1054,7 +1055,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	onBase := func(a approvals.Approval) bool {
 		if a.Base == "" && !defaultRead {
 			defaultRead = true
-			if r, err := s.GitHub.GetRepo(ctx, owner, name); err == nil {
+			if r, err := gh.GetRepo(ctx, owner, name); err == nil {
 				defaultBranch = r.DefaultBranch
 			}
 		}
@@ -1082,7 +1083,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	var comments []codehost.Note
 	read := false
 	if tally.count() < need {
-		if comments, err = s.GitHub.ChangeNotes(ctx, owner, name, number); err != nil {
+		if comments, err = gh.ChangeNotes(ctx, owner, name, number); err != nil {
 			return f, time.Time{}, err
 		}
 		read = true
@@ -1165,7 +1166,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		if !read {
 			read = true
 			var rerr error
-			comments, rerr = s.GitHub.ChangeNotes(sctx, owner, name, number)
+			comments, rerr = gh.ChangeNotes(sctx, owner, name, number)
 			commentsOK = rerr == nil // for the stats only: no answer, not an error
 		}
 		return comments, commentsOK
@@ -2082,6 +2083,9 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		}
 		if ans.Allowed {
 			ans.MergeWith = fmt.Sprintf("Merge exactly commit %s, with a merge method the repository allows, for example: gh pr merge %d --repo %s --squash --match-head-commit %s", f.Head, number, repo, f.Head)
+			if sourceElsewhere(s.Router, repo) != nil {
+				ans.MergeWith = fmt.Sprintf("Merge exactly commit %s on the repository's own host, with a merge method the repository allows, and only while it is still the newest one there.", f.Head)
+			}
 		}
 	}
 	if err == nil && !ans.Allowed {
@@ -2128,7 +2132,7 @@ func (s *Server) levelsNotYet(ctx context.Context, repo string, number int, why 
 	owner, name, _ := strings.Cut(repo, "/")
 	rctx, cancel := context.WithTimeout(integration.WithPriority(integration.WithCaller(context.WithoutCancel(ctx), "merge check"), integration.Urgent), 30*time.Second)
 	defer cancel()
-	pr, err := s.GitHub.GetPull(rctx, owner, name, number)
+	pr, err := pullReads(s, repo).GetPull(rctx, owner, name, number)
 	if err != nil {
 		return mergeAnswer{}, err
 	}

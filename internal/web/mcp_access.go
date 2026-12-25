@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/route"
@@ -718,15 +719,7 @@ func roleElsewhere(ctx context.Context, rt *route.Router, repo string, user int6
 	if err != nil {
 		return "", true, err
 	}
-	switch role {
-	case codehost.RoleAdmin, codehost.RoleOwner:
-		return "admin", true, nil
-	case codehost.RoleMember:
-		return "write", true, nil
-	case codehost.RoleViewer:
-		return "read", true, nil
-	}
-	return "none", true, nil
+	return github.RoleWord(role), true, nil
 }
 
 // lookupPermission asks GitHub for the person's access to repo, with the
