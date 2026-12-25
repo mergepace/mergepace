@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/readfail"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -162,7 +163,7 @@ func (s *Server) run(j *job) {
 	data, err := cache.Basics(ctx, host, owner, name, from, to, func(msg string) { s.mu.Lock(); j.Progress = msg; s.mu.Unlock(); s.share(j, false) })
 	if err != nil {
 		s.Log.Error("replay", "repo", j.Repo, "err", err)
-		msg := "Couldn't read this repository. Check the name and that Mergepace has access to it."
+		msg := readfail.Text(ctx, err, host.Info().Title)
 		if errors.Is(err, codehost.ErrNotFound) {
 			msg = "Repository not found, or Mergepace has no access to it."
 		}
