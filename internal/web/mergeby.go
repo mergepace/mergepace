@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -270,7 +271,7 @@ func (s *Server) mergeOwn(ctx context.Context, ans mergeAnswer, mode ownMergeWay
 		// made a key behind a claim here (#5172). Nothing is marked tried:
 		// once the description names a claimed task, the next check merges.
 		if s.unclaimedAgentPull(ctx, ans) {
-			s.holdMerge(ans, unclaimedWhyFor(ctx, s.Router, ans.Repo), time.Time{})
+			s.holdMerge(ans, cmpOr(unclaimedNamedWhy(ans.tasks), unclaimedWhyFor(ctx, s.Router, ans.Repo)), time.Time{})
 		}
 		return errOwnHeld
 	}
@@ -529,8 +530,35 @@ const (
 	unclaimedTrackerWhy = `Mergepace doesn't merge this pull request: it names no task an agent claimed. Write "Part of #N", "Fixes #N" or, for a tracker's task, "Fixes LIN-482" for its task in the description, or merge it yourself.`
 )
 
-// isUnclaimedWhy says whether why is either wording of unclaimedWhy.
-func isUnclaimedWhy(why string) bool { return why == unclaimedWhy || why == unclaimedTrackerWhy }
+// unclaimedNamedStart starts what a hold says when the pull request names
+// an issue as its task but no agent claimed it (unclaimedNamedWhy).
+const unclaimedNamedStart = "Mergepace doesn't merge this pull request yet: it names "
+
+// unclaimedNamedWhy is the unclaimed hold's wording for a pull request whose
+// description names issues as its tasks (tasks, prTasks): what is missing
+// is the claim, maybe after an Allow (#1084), not a task. "" when it names
+// none: unclaimedWhy says to name one.
+func unclaimedNamedWhy(tasks []string) string {
+	var named []string
+	for _, t := range tasks {
+		if strings.HasPrefix(t, "#") && !slices.Contains(named, t) {
+			named = append(named, t)
+		}
+	}
+	if len(named) == 0 {
+		return ""
+	}
+	these, that := strings.Join(named, ", "), "that task"
+	if len(named) > 1 {
+		that = "those tasks"
+	}
+	return unclaimedNamedStart + these + ", but no agent claimed " + that + " through Mergepace yet. If Today lists " + these + " under Needs you, allow it there first, then claim it; or merge the pull request yourself."
+}
+
+// isUnclaimedWhy says whether why is any wording of unclaimedWhy.
+func isUnclaimedWhy(why string) bool {
+	return why == unclaimedWhy || why == unclaimedTrackerWhy || strings.HasPrefix(why, unclaimedNamedStart)
+}
 
 // unclaimedWhyFor is the unclaimed hold's wording for repo: the tracker's
 // form too when one of r's task sources, a tracker, is connected to it, or
