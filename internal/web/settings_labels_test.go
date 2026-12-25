@@ -143,6 +143,7 @@ func TestSettingsQuestionLabel(t *testing.T) {
 		t.Fatal("the server's question label filled in after a save")
 	}
 	// A later change on the server reaches the repository.
+	settleBackground(t, app)
 	app.Settings.Base.Tasks.QuestionLabel = "blocked"
 	if got := app.Settings.Config("acme/app").Tasks.QuestionLabel; got != "blocked" {
 		t.Fatalf("after the server's label changed: %q, want blocked", got)

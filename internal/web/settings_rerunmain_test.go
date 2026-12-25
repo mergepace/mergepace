@@ -83,6 +83,7 @@ func TestRulesRerunFailedOnMainNotAllowed(t *testing.T) {
 	if strings.Contains(page(), note) {
 		t.Fatal("the note shows with the setting off")
 	}
+	settleBackground(t, app)
 	app.Router.Config.CI.RerunFailedOnMain = true
 	app.Settings.Base.CI.RerunFailedOnMain = true
 	body := page()

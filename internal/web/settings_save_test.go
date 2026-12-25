@@ -128,6 +128,7 @@ func TestSettingsNoFocus(t *testing.T) {
 	if strings.Contains(body, noFocusText) {
 		t.Fatalf("no focus on the server, so no choice to turn it off expected:\n%s", body)
 	}
+	settleBackground(t, app)
 	app.Settings.Base.Tasks.Focus = []string{"security"}
 	_, body = get(t, c, site.URL+"/r/acme/app/rules?open=more")
 	if !strings.Contains(body, `<option value="security" selected>`) || !strings.Contains(body, `<option value="`+template.HTMLEscapeString(noFocusChoice)+`">`+noFocusText) {
