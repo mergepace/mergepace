@@ -60,13 +60,32 @@ makes a workspace on **New workspace** with an account's code, invites by link
 link the email carries), as the workspace design asks. It needs a database too:
 set `MERGEPACE_TEST_DATABASE_URL`, or it skips.
 
+`journey.mjs` (`TestJourneyBrowser`, `internal/web/journey_browser_test.go`)
+follows a person through a whole journey on the test site with the fake code
+host, as a new team does it: the first run (install, connect an agent, pick how
+careful, first task taken) to done; then Add a task, an agent takes it, its pull
+request opens, its tests pass and it merges, with Today and Work showing each
+step. A second pass signs in as someone who may only read and checks that no
+button or form that changes anything is on Today or Work. The agent's and the
+code host's parts are steps the script asks the Go test for by name (the merge
+arrives as a signed webhook, as GitHub's does). A failure names the step and
+keeps its screenshot in `E2E_SHOTS` (default: `mergepace-journey` in the
+temporary folder). It takes about 25 seconds; run it with
+`MERGEPACE_E2E=1 go test -count=1 -run TestJourneyBrowser ./internal/web`.
+
+Add a journey when a person has to do several things in a row for the product
+to work for them (a new kind of first run, a new way a task reaches an agent):
+the other scripts check one page or one press, this one checks that the steps
+connect. Each step is a `step("name", …)` in the script, so a failure says where
+the journey broke.
+
 ## In CI
 
 The job `test (browser)` (`.github/workflows/ci.yml`) runs `phone.mjs`,
 `refresh.mjs` and `answers.mjs`. Four are left out: `press.mjs`, which takes
 minutes for each world, `workspace.mjs`, which needs a database, and
-`staysput.mjs` and `slowanswers.mjs`, which haven't had the repeated runs a test
-needs before it joins. It runs on pull requests that change `internal/web`, `e2e` or the workflow, and on merge trains. A failed run
+`staysput.mjs`, `slowanswers.mjs` and `journey.mjs`, which haven't had the repeated runs a test
+needs before it joins (adding `journey.mjs` to that job is a line in `.github/workflows/ci.yml` for a person). It runs on pull requests that change `internal/web`, `e2e` or the workflow, and on merge trains. A failed run
 keeps its screenshots for 7 days, under the run's artifacts. A new test joins by
 its name in that job's `-run`, once repeated runs pass.
 
