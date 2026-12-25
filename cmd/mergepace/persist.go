@@ -1993,16 +1993,23 @@ func (p *persister) cleanRaw(ctx context.Context) {
 // never their text; a failure is logged, returned (so the due-work job
 // backs off) and tried again at the next run.
 func (p *persister) cleanDecisions(ctx context.Context) error {
+	return p.cleanDaily(ctx, "old decisions", (*store.DB).CleanDecisions)
+}
+
+// cleanDaily runs one daily delete for the due-work jobs: it logs how many
+// rows went (what names them, never their text), logs a failure, and returns
+// it so the job backs off.
+func (p *persister) cleanDaily(ctx context.Context, what string, del func(*store.DB, context.Context, time.Time) (int64, error)) error {
 	db := p.conn.Load()
 	if db == nil {
 		return nil
 	}
-	n, err := db.CleanDecisions(ctx, p.now())
+	n, err := del(db, ctx, p.now())
 	if n > 0 {
-		p.log.Info("database: deleted old decisions", "rows", n)
+		p.log.Info("database: deleted "+what, "rows", n)
 	}
 	if err != nil && ctx.Err() == nil {
-		p.log.Warn("database: couldn't delete old decisions; will try again", "err", err)
+		p.log.Warn("database: couldn't delete "+what+"; will try again", "err", err)
 	}
 	return err
 }
@@ -2014,18 +2021,7 @@ func (p *persister) cleanDecisions(ctx context.Context) error {
 // is logged, returned (so the due-work job backs off) and tried again at
 // the next run.
 func (p *persister) cleanOperatorCases(ctx context.Context) error {
-	db := p.conn.Load()
-	if db == nil {
-		return nil
-	}
-	n, err := db.CleanOperatorCases(ctx, p.now())
-	if n > 0 {
-		p.log.Info("database: deleted old operator cases and log lines", "rows", n)
-	}
-	if err != nil && ctx.Err() == nil {
-		p.log.Warn("database: couldn't delete old operator cases; will try again", "err", err)
-	}
-	return err
+	return p.cleanDaily(ctx, "old operator cases and log lines", (*store.DB).CleanOperatorCases)
 }
 
 // pruneDue runs deletes in order, once pruneEvery has passed since *last
