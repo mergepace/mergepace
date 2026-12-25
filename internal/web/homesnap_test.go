@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -192,5 +193,40 @@ func TestHomeEventRefreshesSavedRowWithoutVisit(t *testing.T) {
 	}
 	if burst > one {
 		t.Errorf("a burst of 3 events read the git host %d times, one event %d", burst, one)
+	}
+}
+
+// One visit builds a repository's row once, for the pill and for the list;
+// the next visit builds it again.
+func TestHomeBuildsEachRowOncePerVisit(t *testing.T) {
+	t.Parallel()
+	a, _ := orgSite(t)
+	a.KeepPageSnaps(&MemoryPageSnaps{})
+	if _, err := a.Router.Status(context.Background(), "acme/app"); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	var looks atomic.Int64
+	a.Now = func() time.Time { return start.Add(time.Duration(looks.Add(1)) * time.Microsecond) } // every look is later
+	built := func(r *http.Request) time.Time {
+		_, _, at := a.homeRowsFor(r).build(r.Context(), "acme/app")
+		a.WaitHomeReads()
+		return at
+	}
+	plain := httptest.NewRequest("GET", "/", nil)
+	built(plain) // saves the row, so no read behind the visits below builds one
+	visit := oneVisit(plain, a.Now())
+	first := built(visit)
+	if first.IsZero() {
+		t.Fatal("no row")
+	}
+	if again := built(visit); !again.Equal(first) {
+		t.Errorf("the same visit built the row again (%v, then %v)", first, again)
+	}
+	if next := built(oneVisit(plain, a.Now())); !next.After(first) {
+		t.Errorf("the next visit shows the row of the one before")
+	}
+	if last := built(plain); !last.After(first) {
+		t.Errorf("without a visit the row isn't built")
 	}
 }

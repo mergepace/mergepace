@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -146,8 +147,8 @@ func (x orgRepoStats) cell() string {
 
 // orgStatsFor reads and builds the stats sections for repos, which the
 // person can see, and each repository's numbers (keyed lower case).
-func (s *Server) orgStatsFor(ctx context.Context, repos []string) (orgStats, map[string]orgRepoStats) {
-	answers, err := s.readSeeableStatsEach(ctx, repos, orgStatsDays, s.Now())
+func (s *Server) orgStatsFor(ctx context.Context, r *http.Request, repos []string) (orgStats, map[string]orgRepoStats) {
+	answers, err := s.readSeeableStatsEach(ctx, r, repos, orgStatsDays, s.Now())
 	if err != nil && len(answers) > 0 && answers[0].State != statsNoDatabase {
 		s.Log.Warn("org stats", "err", err)
 	}
