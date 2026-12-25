@@ -41,7 +41,7 @@ func lineCards() liveData {
 	d.Stuck = []stuckLine{{Item: stuck.Item{Kind: stuck.ChangesNotFixed, Ref: "PR #103"}}}
 	d.Waits = route.WaitCounts{AfterTask: 2, Folder: 1}
 	d.Folders = []route.FolderLoad{{Folder: "web", Waiting: 1}, {Folder: "docs"}}
-	d.Merges = []mergeSeen{{172, lineNow.Add(-time.Minute)}, {171, lineNow.Add(-13 * time.Hour)}}
+	d.Merges = []mergeSeen{{PR: 172, At: lineNow.Add(-time.Minute)}, {PR: 171, At: lineNow.Add(-13 * time.Hour)}}
 	return d
 }
 
@@ -142,7 +142,7 @@ func TestLineMergedTodayIsTheViewersDay(t *testing.T) {
 	if n := d.line(lineNow, time.FixedZone("ahead", 9*3600)).Main.Merged; n != 2 { // the day began at 15:00 UTC the day before
 		t.Errorf("at UTC+9: %d, want 2", n)
 	}
-	d.Merges = append(d.Merges, mergeSeen{170, lineNow.Add(-8 * time.Hour)}) // 04:00 UTC
+	d.Merges = append(d.Merges, mergeSeen{PR: 170, At: lineNow.Add(-8 * time.Hour)}) // 04:00 UTC
 	if n := d.line(lineNow, time.FixedZone("behind", -5*3600)).Main.Merged; n != 1 {
 		t.Errorf("at UTC-5: %d, want 1", n)
 	}
