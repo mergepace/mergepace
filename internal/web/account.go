@@ -1275,14 +1275,14 @@ func operatorDeleteAccount(ctx context.Context, s *Server, p store.OperatorPerso
 	if s.Auth != nil {
 		defer s.Auth.Recheck(p.ID)
 	}
-	if len(p.GitHub) == 0 {
+	if len(p.CodeHost) == 0 {
 		return operatorDeleteCompany(ctx, s, p.ID)
 	}
 	db := s.accountStore()
 	if db == nil {
 		return "Deleting an account needs Mergepace's database, and this server has none."
 	}
-	for _, g := range p.GitHub {
+	for _, g := range p.CodeHost {
 		if _, failed := deleteAccountData(ctx, s, db, store.Account{ID: g.UserID, Login: g.Login}); failed != nil {
 			return failed.theirs + msgOperatorDeleteAgain
 		}
@@ -1329,11 +1329,11 @@ func operatorSignOut(ctx context.Context, s *Server, p store.OperatorPersonDetai
 			break
 		}
 	}
-	if db == nil || len(p.GitHub) == 0 || s.Auth == nil || !s.Auth.CanSignOutEverywhere() {
+	if db == nil || len(p.CodeHost) == 0 || s.Auth == nil || !s.Auth.CanSignOutEverywhere() {
 		return operator.ErrNoSignOut
 	}
 	defer s.Auth.Recheck(p.ID)
-	for _, g := range p.GitHub {
+	for _, g := range p.CodeHost {
 		if _, err := db.EndAccountSignIns(ctx, p.ID, g.UserID, s.Now()); err != nil {
 			return err
 		}

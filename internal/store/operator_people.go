@@ -88,9 +88,9 @@ type OperatorPersonDetail struct {
 	// LastSeen is their latest saved sign-in; zero when none is kept.
 	LastSeen   time.Time
 	Workspaces []OperatorPersonWorkspace
-	// GitHub are their GitHub sign-ins, oldest first; none for an
-	// account that signs in only through a company.
-	GitHub []OperatorIdentity
+	// CodeHost are their sign-ins with the code host (GitHub), oldest
+	// first; none for an account that signs in only through a company.
+	CodeHost []OperatorIdentity
 }
 
 // OperatorPersonOf reads one account by ID; found is false for an ID no
@@ -122,7 +122,7 @@ func (db *DB) OperatorPersonOf(ctx context.Context, id int64) (d OperatorPersonD
 			way = "Code host"
 			logins = append(logins, strings.ToLower(login))
 			if user, err := strconv.ParseInt(subject, 10, 64); err == nil && user > 0 {
-				d.GitHub = append(d.GitHub, OperatorIdentity{UserID: user, Login: login})
+				d.CodeHost = append(d.CodeHost, OperatorIdentity{UserID: user, Login: login})
 			}
 		}
 		if !seen[way] {

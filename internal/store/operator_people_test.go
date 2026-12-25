@@ -139,8 +139,8 @@ func TestOperatorPersonKnowsSignInsAndOnlyOwners(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("person: %v %v", found, err)
 	}
-	if len(d.GitHub) != 1 || d.GitHub[0] != (OperatorIdentity{UserID: 7, Login: "Octo"}) {
-		t.Errorf("sign-ins: %+v", d.GitHub)
+	if len(d.CodeHost) != 1 || d.CodeHost[0] != (OperatorIdentity{UserID: 7, Login: "Octo"}) {
+		t.Errorf("sign-ins: %+v", d.CodeHost)
 	}
 	only := map[string]bool{}
 	for _, w := range d.Workspaces {

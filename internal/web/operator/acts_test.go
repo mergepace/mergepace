@@ -30,11 +30,11 @@ type actsRig struct {
 func newActsRig(t *testing.T) *actsRig {
 	t.Helper()
 	g := &actsRig{signedIn: t0.Add(-time.Minute), login: "me", f: &peopleFake{fake: twoCases(), detail: map[int64]store.OperatorPersonDetail{
-		5: {OperatorPerson: store.OperatorPerson{ID: 5, Name: "Mona Lisa", Created: t0}, GitHub: []store.OperatorIdentity{{UserID: 50, Login: "mona"}},
+		5: {OperatorPerson: store.OperatorPerson{ID: 5, Name: "Mona Lisa", Created: t0}, CodeHost: []store.OperatorIdentity{{UserID: 50, Login: "mona"}},
 			Workspaces: []store.OperatorPersonWorkspace{{Owner: "acme", Role: "owner", OnlyOwner: true}, {Owner: "other", Role: "owner"}}},
 		6: {OperatorPerson: store.OperatorPerson{ID: 6, Name: "Company person", Created: t0}},
-		// The operator's own account: me is their GitHub user ID.
-		9: {OperatorPerson: store.OperatorPerson{ID: 9, Name: "Me", Created: t0}, GitHub: []store.OperatorIdentity{{UserID: me, Login: "me"}}},
+		// The operator's own account: me is their code host user ID.
+		9: {OperatorPerson: store.OperatorPerson{ID: 9, Name: "Me", Created: t0}, CodeHost: []store.OperatorIdentity{{UserID: me, Login: "me"}}},
 	}}}
 	s := siteWith(t, g.f.fake, true, "", func(d *Deps) {
 		d.Store = func() Store { return g.f }

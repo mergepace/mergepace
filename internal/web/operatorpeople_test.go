@@ -80,18 +80,23 @@ func (f *actsPeopleDB) OperatorPersonOf(_ context.Context, id int64) (store.Oper
 	switch id {
 	case 2:
 		return store.OperatorPersonDetail{OperatorPerson: store.OperatorPerson{ID: 2, Name: "Mona", Created: time.Now()}, SignIns: []string{"Code host"},
-			GitHub: []store.OperatorIdentity{{UserID: 50, Login: "mona"}}, Workspaces: []store.OperatorPersonWorkspace{{Owner: "acme", Role: "owner", OnlyOwner: true}}}, true, nil
+			CodeHost: []store.OperatorIdentity{{UserID: 50, Login: "mona"}}, Workspaces: []store.OperatorPersonWorkspace{{Owner: "acme", Role: "owner", OnlyOwner: true}}}, true, nil
 	case 3:
-		return store.OperatorPersonDetail{OperatorPerson: store.OperatorPerson{ID: 3, Name: "Octo", Created: time.Now()}, GitHub: []store.OperatorIdentity{{UserID: 1, Login: "octo"}}}, true, nil
+		return store.OperatorPersonDetail{OperatorPerson: store.OperatorPerson{ID: 3, Name: "Octo", Created: time.Now()}, CodeHost: []store.OperatorIdentity{{UserID: 1, Login: "octo"}}}, true, nil
 	}
 	return store.OperatorPersonDetail{}, false, nil
 }
 
-func (f *actsPeopleDB) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
+// keep runs change under the lock.
+func (f *actsPeopleDB) keep(change func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.logged = append(f.logged, a)
-	return int64(len(f.logged)), nil
+	change()
+}
+
+func (f *actsPeopleDB) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, error) {
+	f.keep(func() { f.logged = append(f.logged, a) })
+	return 1, nil
 }
 
 func (f *actsPeopleDB) OldAccountLaunchers(context.Context, store.Account) ([]launcher.Launcher, int, error) {
@@ -107,9 +112,7 @@ func (f *actsPeopleDB) DeleteAccountLaunchers(context.Context, store.Account, bo
 }
 
 func (f *actsPeopleDB) DeleteAccount(_ context.Context, a store.Account) (store.AccountDeleted, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.deleted = append(f.deleted, a)
+	f.keep(func() { f.deleted = append(f.deleted, a) })
 	return store.AccountDeleted{}, nil
 }
 
@@ -199,7 +202,7 @@ func TestOperatorActionsOnTheDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, found, err := db.OperatorPersonOf(ctx, id)
-	if err != nil || !found || len(p.GitHub) != 1 {
+	if err != nil || !found || len(p.CodeHost) != 1 {
 		t.Fatalf("person: %+v %v %v", p, found, err)
 	}
 	if list, err := db.AccountSignIns(ctx, id, 50, now); err != nil || len(list) != 1 {

@@ -36,7 +36,7 @@ type PersonActs struct {
 	SignedOut bool
 	// Self: it is the account the operator is signed in with here.
 	Self bool
-	// SignOut: Sign out everywhere is offered (a GitHub sign-in to end).
+	// SignOut: Sign out everywhere is offered (a code host sign-in to end).
 	SignOut bool
 	// Delete: Delete account is offered.
 	Delete bool
@@ -64,7 +64,7 @@ const (
 // self says p is the account the operator behind r is signed in with.
 func (h *handler) self(r *http.Request, p store.OperatorPersonDetail) bool {
 	me := h.Person(r)
-	for _, g := range p.GitHub {
+	for _, g := range p.CodeHost {
 		if me > 0 && g.UserID == me {
 			return true
 		}
@@ -83,7 +83,7 @@ func (h *handler) personActs(r *http.Request, p store.OperatorPersonDetail) *Per
 		a.Self = true
 		return a
 	}
-	a.SignOut = h.SignOut != nil && len(p.GitHub) > 0
+	a.SignOut = h.SignOut != nil && len(p.CodeHost) > 0
 	a.Delete = h.DeleteAccount != nil
 	a.Fresh = h.SignedInAt != nil && admin.Fresh(h.SignedInAt(r), h.Now())
 	for _, w := range p.Workspaces {
@@ -188,7 +188,7 @@ func (h *handler) signOut(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if h.SignOut == nil || len(p.GitHub) == 0 {
+	if h.SignOut == nil || len(p.CodeHost) == 0 {
 		h.actFail(w, r, &p, p.ID, http.StatusConflict, msgNoSignOut)
 		return
 	}
