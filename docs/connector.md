@@ -395,6 +395,12 @@ the team", part 3):
   hold began (new pushes and other activity don't restart it); then new
   work goes on, no hold starts again, and the Set up page lists CI as a
   problem until CI moves or someone presses "CI is fixed".
+- **`ci_blocked`.** One item for each kind of runner (the job's labels) that
+  nothing serves: 3 or more jobs of that kind have waited 30 minutes or
+  more, none of that kind started in that time, and jobs of other kinds did.
+  It comes from the last read of the saved job times (the one the runner
+  wait uses), reads nothing itself, only reports, and holds nothing. Jobs
+  with no labels never count.
 - **The runner wait.** Mergepace reads how long CI jobs waited for a runner
   over the last 30 minutes (from each job's queued and started times; a job
   still queued counts at its age so far, for up to 2 hours) and takes the
