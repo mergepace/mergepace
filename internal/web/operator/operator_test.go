@@ -90,6 +90,13 @@ func (f *fake) LogOperatorAct(_ context.Context, a store.OperatorAct) (int64, er
 	return int64(len(f.acts)), nil
 }
 
+// logged is the log's lines so far.
+func (f *fake) logged() []store.OperatorAct {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]store.OperatorAct(nil), f.acts...)
+}
+
 func (f *fake) OperatorLog(_ context.Context, _ int64, _ int) ([]store.OperatorAct, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

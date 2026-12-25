@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/orglimits"
@@ -71,10 +72,34 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 		},
 		Host:        func() string { return adminHost(s) },
 		KickDeletes: s.kickOrgDeletes,
-		IsHX:        isHX,
-		Render:      s.renderAdmin,
-		Wrap:        s.ui,
+		SignedInAt:  func(r *http.Request) time.Time { return operatorSignedIn(s, r) },
+		SignInAgain: operatorSignInAgain,
+		Acts: func() admin.ActLog {
+			if o := operatorStoreOf(s.Launch.Store); o != nil {
+				return o
+			}
+			return nil
+		},
+		IsHX:   isHX,
+		Render: s.renderAdmin,
+		Wrap:   s.ui,
 	})
+}
+
+// operatorSignedIn is when the session on r signed in, zero without
+// sign-in or a session.
+func operatorSignedIn(s *Server, r *http.Request) time.Time {
+	if s.Auth == nil {
+		return time.Time{}
+	}
+	at, _, _ := s.Auth.SignedIn(r)
+	return at
+}
+
+// operatorSignInAgain is a new sign-in with GitHub, the one a server's
+// operators are listed by, coming back to back.
+func operatorSignInAgain(back string) string {
+	return "/login/github?next=" + url.QueryEscape(back)
 }
 
 // adminUse, adminDeletes and adminHost give the admin and operator pages
@@ -180,10 +205,18 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 		Mode: func(ctx context.Context, repo string, fresh bool) (recovery.Mode, error) {
 			return operatorMode(ctx, s, repo, fresh)
 		},
-		Wake:   func(ctx context.Context, repo string) { s.kickAfter(ctx, repo, 0) },
-		IsHX:   isHX,
-		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:   s.ui,
+		Wake: func(ctx context.Context, repo string) { s.kickAfter(ctx, repo, 0) },
+		SignOut: func(ctx context.Context, p store.OperatorPersonDetail) error {
+			return operatorSignOut(ctx, s, p)
+		},
+		DeleteAccount: func(ctx context.Context, p store.OperatorPersonDetail) string {
+			return operatorDeleteAccount(ctx, s, p)
+		},
+		SignedInAt:  func(r *http.Request) time.Time { return operatorSignedIn(s, r) },
+		SignInAgain: operatorSignInAgain,
+		IsHX:        isHX,
+		Render:      func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
+		Wrap:        s.ui,
 	})
 }
 

@@ -56,6 +56,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/operator"
 )
 
 // AccountStore deletes what Mergepace keeps about one person; store.DB is
@@ -509,106 +510,26 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	// The page shown again on a failure lists the launchers deleting
-	// leaves, as it did before the press, from what step 1 read (read
-	// says it did): the code host isn't asked twice. Not when it couldn't
-	// be read just now.
-	var old []launcher.Launcher
-	oldTotal, theirs, read := 0, false, false
-	fail := func(msg string) {
-		if read {
-			s.nameUnsure(r, old, oldTotal, theirs, v)
-			v.Looser = s.deleteLooser(ctx, db, a, theirs)
+	d, failed := deleteAccountData(ctx, s, db, a)
+	if failed != nil {
+		// The page shown again lists the launchers deleting leaves, as it
+		// did before the press, from what step 1 read: the code host isn't
+		// asked twice. Read again as GET /account reads it when step 1
+		// couldn't read them.
+		switch {
+		case d.read:
+			s.nameUnsure(r, d.old, d.oldTotal, d.theirs, v)
+			v.Looser = s.deleteLooser(ctx, db, a, d.theirs)
+		case d.oldUnread:
+			s.unsureLaunchers(r, db, a, v)
 		}
-		s.answerAccount(w, r, http.StatusServiceUnavailable, v, msg+msgDeleteAgain)
-	}
-
-	// 1. Launchers and their sealed secrets, first: by account ID, and
-	// those saved by login only while the login is still theirs.
-	// The code host is asked only when there are such launchers.
-	old, oldTotal, err := db.OldAccountLaunchers(ctx, a)
-	if err != nil {
-		s.Log.Warn("delete account: reading launchers saved by login", "err", err)
-		// Nothing was read: the page is read again as GET /account reads
-		// it, so it lists what it listed before the press.
-		s.unsureLaunchers(r, db, a, v)
-		fail("Mergepace couldn't remove your connections just now.")
-		return
-	}
-	if len(old) > 0 {
-		theirs, err = s.loginIsTheirs(ctx, a)
-	}
-	if err != nil {
-		s.Log.Warn("delete account: reading the login's account", "err", err)
-		fail("Mergepace couldn't check your " + hostName + " account just now.")
-		return
-	}
-	read = true
-	// What deleting them makes looser is read first, so each removal's
-	// event can say it (removalsCounting); deleting doesn't wait on it.
-	before, cut, berr := db.AccountRepoLaunchers(ctx, a, theirs)
-	if berr != nil {
-		s.Log.Warn("delete account: reading the launchers of the person's repositories; each builder removed counts as making approvals count", "err", berr)
-	}
-	gone, err := db.DeleteAccountLaunchers(ctx, a, theirs)
-	if err != nil {
-		s.Log.Warn("delete account: removing launchers", "err", err)
-		fail("Mergepace couldn't remove your connections just now.")
-		return
-	}
-	_, counts := removalsCounting(before, gone, berr == nil && !cut)
-	for _, l := range gone {
-		if s.Issued != nil {
-			if _, err := s.Issued.CancelCIStarts(l.ID, "launcher "+l.ID+" removed", s.Now()); err != nil {
-				s.Log.Warn("delete account: its CI start keys are cancelled at the next read of the keys", "launcher", l.ID, "err", err)
-			}
-		}
-		// A removal that makes reviewer approvals count says so, so Today ›
-		// Needs you shows it (#4944).
-		s.Events.Add(events.Event{Repo: l.Repo, Kind: events.LauncherRemoved, Agent: store.DeletedAccount, Launcher: l.ID, Detail: removedDetail(l, counts[l.ID])})
-		s.forgetSameAccount(l.Repo) // a removed launcher holds nothing
-	}
-
-	// 2. Their keys, refused everywhere from now on.
-	n, err := s.cancelAccountKeys(ctx, a)
-	if err != nil {
-		s.Log.Warn("delete account: cancelling keys", "cancelled", n, "err", err)
-		fail("Mergepace couldn't cancel all your access keys just now, so some may still work.")
-		return
-	}
-
-	// 3. Sign-ins, connections, notifications; history renamed. Events
-	// by their login this copy hasn't written yet may be written after
-	// the database's rename: renameInMemory runs it again once they are.
-	got, err := db.DeleteAccount(ctx, a)
-	if err != nil {
-		s.Log.Warn("delete account: deleting sign-ins and history names", "err", err)
-		fail("Mergepace couldn't delete your sign-ins just now.")
-		return
-	}
-	s.renameInMemory(ctx, db, a)
-	// A key made in the meantime (another browser or a connector still
-	// signed in until its next check) is cancelled too.
-	more, err := s.cancelAccountKeys(ctx, a)
-	n += more
-	if err != nil {
-		s.Log.Warn("delete account: cancelling keys made meanwhile", "cancelled", more, "err", err)
-		fail("Mergepace couldn't cancel all your access keys just now, so some may still work.")
-		return
-	}
-	// Claims on files held by the account's keys and connector sessions are
-	// given back at once, not left until they run out (#3065).
-	released, err := s.releaseCancelledClaims("", a.ID)
-	if err != nil {
-		s.Log.Warn("delete account: giving back claims", "given_back", released, "err", err)
-		fail("Mergepace couldn't give back the tasks you hold just now.")
+		s.answerAccount(w, r, http.StatusServiceUnavailable, v, failed.yours+msgDeleteAgain)
 		return
 	}
 	s.takeKeyNotices(r) // notes kept for the person's next page go too
-	s.Log.Info("account deleted", "launchers", len(gone), "keys", n, "claims", released, "sign_ins", got.SignIns, "connections", got.Connections, "renamed", got.Renamed)
 
 	// 4. Signed out, then the page that says it's done.
-	s.Auth.Logout(redirectTo{ResponseWriter: w, path: accountDeletedPath + claimsQuery(released), hx: isHX(r)}, r)
+	s.Auth.Logout(redirectTo{ResponseWriter: w, path: accountDeletedPath + claimsQuery(d.released), hx: isHX(r)}, r)
 }
 
 // deleteCompanyAccount is Delete my account for a session signed in only
@@ -1209,4 +1130,213 @@ func (p pageData) MessageRows() []uiRow {
 		{Title: "Notifications", Line: line, Action: &uiAction{Label: "Open", Href: "/notifications"}},
 		{Title: "Your digest", Line: "What happened in your repositories since the last daily digest", Action: &uiAction{Label: "Open", Href: "/account/digest"}},
 	}
+}
+
+// Deleting one account's data, steps 1 to 3 of "Delete my account"
+// (above): the person's own press and an operator's Delete account
+// on a person's page (internal/web/operator) run the same steps, so both
+// delete the same things.
+
+// accountDeletion is what deleteAccountData read and did, so a press that
+// stopped partway can show the page again without asking twice.
+type accountDeletion struct {
+	// old are the launchers saved by login (oldTotal of them), and theirs
+	// whether the login is still the account's; read: they were read.
+	// oldUnread: they couldn't be read at all.
+	old       []launcher.Launcher
+	oldTotal  int
+	theirs    bool
+	read      bool
+	oldUnread bool
+	// released is how many claims on files were given back.
+	released int
+}
+
+// deleteStep is the step that failed, said to the person deleting their
+// own account (yours) and to an operator deleting someone's (theirs).
+// Each step is safe to run again.
+type deleteStep struct{ yours, theirs string }
+
+var (
+	stepConnections = &deleteStep{"Mergepace couldn't remove your connections just now.", "Mergepace couldn't remove their connections just now."}
+	stepLogin       = &deleteStep{"Mergepace couldn't check your " + hostName + " account just now.", "Mergepace couldn't check their " + hostName + " account just now."}
+	stepKeys        = &deleteStep{"Mergepace couldn't cancel all your access keys just now, so some may still work.", "Mergepace couldn't cancel all their access keys just now, so some may still work."}
+	stepSignIns     = &deleteStep{"Mergepace couldn't delete your sign-ins just now.", "Mergepace couldn't delete their sign-ins just now."}
+	stepClaims      = &deleteStep{"Mergepace couldn't give back the tasks you hold just now.", "Mergepace couldn't give back the tasks they hold just now."}
+)
+
+// deleteAccountData runs steps 1 to 3 of deleting a's account: launchers
+// and their sealed secrets first, then keys, then sign-ins, connections
+// and notifications, with their login in history renamed, and their
+// claims given back. failed is the step that stopped it (nil when all
+// ran); pressing again finishes it.
+func deleteAccountData(ctx context.Context, s *Server, db AccountStore, a store.Account) (d accountDeletion, failed *deleteStep) {
+	// 1. Launchers and their sealed secrets, first: by account ID, and
+	// those saved by login only while the login is still theirs.
+	// The code host is asked only when there are such launchers.
+	old, oldTotal, err := db.OldAccountLaunchers(ctx, a)
+	if err != nil {
+		s.Log.Warn("delete account: reading launchers saved by login", "err", err)
+		d.oldUnread = true
+		return d, stepConnections
+	}
+	d.old, d.oldTotal = old, oldTotal
+	if len(old) > 0 {
+		d.theirs, err = s.loginIsTheirs(ctx, a)
+	}
+	if err != nil {
+		s.Log.Warn("delete account: reading the login's account", "err", err)
+		d.theirs = false
+		return d, stepLogin
+	}
+	d.read = true
+	gone, failed := deleteAccountLaunchers(ctx, s, db, a, d.theirs)
+	if failed != nil {
+		return d, failed
+	}
+
+	// 2. Their keys, refused everywhere from now on.
+	n, err := s.cancelAccountKeys(ctx, a)
+	if err != nil {
+		s.Log.Warn("delete account: cancelling keys", "cancelled", n, "err", err)
+		return d, stepKeys
+	}
+
+	// 3. Sign-ins, connections, notifications; history renamed. Events
+	// by their login this copy hasn't written yet may be written after
+	// the database's rename: renameInMemory runs it again once they are.
+	got, err := db.DeleteAccount(ctx, a)
+	if err != nil {
+		s.Log.Warn("delete account: deleting sign-ins and history names", "err", err)
+		return d, stepSignIns
+	}
+	s.renameInMemory(ctx, db, a)
+	// A key made in the meantime (another browser or a connector still
+	// signed in until its next check) is cancelled too.
+	more, err := s.cancelAccountKeys(ctx, a)
+	n += more
+	if err != nil {
+		s.Log.Warn("delete account: cancelling keys made meanwhile", "cancelled", more, "err", err)
+		return d, stepKeys
+	}
+	// Claims on files held by the account's keys and connector sessions are
+	// given back at once, not left until they run out (#3065).
+	d.released, err = s.releaseCancelledClaims("", a.ID)
+	if err != nil {
+		s.Log.Warn("delete account: giving back claims", "given_back", d.released, "err", err)
+		return d, stepClaims
+	}
+	s.Log.Info("account deleted", "launchers", len(gone), "keys", n, "claims", d.released, "sign_ins", got.SignIns, "connections", got.Connections, "renamed", got.Renamed)
+	return d, nil
+}
+
+// deleteAccountLaunchers is step 1's removal: a's launchers go, each
+// launcher's CI start keys cancelled with it, and a removal that makes
+// reviewer approvals count says so (#4944).
+func deleteAccountLaunchers(ctx context.Context, s *Server, db AccountStore, a store.Account, theirs bool) ([]launcher.Launcher, *deleteStep) {
+	// What deleting them makes looser is read first, so each removal's
+	// event can say it (removalsCounting); deleting doesn't wait on it.
+	before, cut, berr := db.AccountRepoLaunchers(ctx, a, theirs)
+	if berr != nil {
+		s.Log.Warn("delete account: reading the launchers of the person's repositories; each builder removed counts as making approvals count", "err", berr)
+	}
+	gone, err := db.DeleteAccountLaunchers(ctx, a, theirs)
+	if err != nil {
+		s.Log.Warn("delete account: removing launchers", "err", err)
+		return nil, stepConnections
+	}
+	_, counts := removalsCounting(before, gone, berr == nil && !cut)
+	for _, l := range gone {
+		if s.Issued != nil {
+			if _, err := s.Issued.CancelCIStarts(l.ID, "launcher "+l.ID+" removed", s.Now()); err != nil {
+				s.Log.Warn("delete account: its CI start keys are cancelled at the next read of the keys", "launcher", l.ID, "err", err)
+			}
+		}
+		// A removal that makes reviewer approvals count says so, so Today ›
+		// Needs you shows it (#4944).
+		s.Events.Add(events.Event{Repo: l.Repo, Kind: events.LauncherRemoved, Agent: store.DeletedAccount, Launcher: l.ID, Detail: removedDetail(l, counts[l.ID])})
+		s.forgetSameAccount(l.Repo) // a removed launcher holds nothing
+	}
+	return gone, nil
+}
+
+// msgOperatorDeleteAgain ends every message of an operator's Delete
+// account that stopped partway.
+const msgOperatorDeleteAgain = " Nothing is lost: press Delete account again in a minute to finish."
+
+// operatorDeleteAccount is an operator's Delete account on p's page: the
+// same steps as the person's own Delete my account, for each of p's
+// GitHub sign-ins, or, for an account that signs in only through a
+// company, the same as theirs (store.DeleteCompanyAccount, which refuses
+// one tied to keys, approvals or connections). This copy's sessions of p
+// are read again at once; other copies refuse them at their next check.
+// It answers "" when done, else what stopped it and what to do.
+func operatorDeleteAccount(ctx context.Context, s *Server, p store.OperatorPersonDetail) string {
+	if s.Auth != nil {
+		defer s.Auth.Recheck(p.ID)
+	}
+	if len(p.GitHub) == 0 {
+		return operatorDeleteCompany(ctx, s, p.ID)
+	}
+	db := s.accountStore()
+	if db == nil {
+		return "Deleting an account needs Mergepace's database, and this server has none."
+	}
+	for _, g := range p.GitHub {
+		if _, failed := deleteAccountData(ctx, s, db, store.Account{ID: g.UserID, Login: g.Login}); failed != nil {
+			return failed.theirs + msgOperatorDeleteAgain
+		}
+	}
+	return ""
+}
+
+func operatorDeleteCompany(ctx context.Context, s *Server, account int64) string {
+	db := s.linkStore()
+	if db == nil {
+		return "Deleting an account needs Mergepace's database, and this server has none."
+	}
+	err := db.DeleteCompanyAccount(ctx, account, s.now())
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, store.ErrNotCompanyOnly):
+		return "This account has a " + hostName + " sign-in now. Reload the page, then press Delete account again."
+	case errors.Is(err, store.ErrCompanyAccountMade):
+		return "This account was used with a " + hostName + " sign-in that made agent keys, approvals or connections, so it can't be deleted from here. Once they sign in with that " + hostName + " account, delete it again."
+	}
+	s.Log.Warn("operator: deleting a company-only account", "err", err)
+	return "Mergepace couldn't delete the account just now." + msgOperatorDeleteAgain
+}
+
+// signInEnder ends every sign-in of an account (store.DB, as auth's
+// Backend has it).
+type signInEnder interface {
+	EndAccountSignIns(ctx context.Context, accountID, userID int64, now time.Time) (auth.EndedSignIns, error)
+}
+
+// operatorSignOut is an operator's Sign out everywhere on p's page: the
+// same store function the person's own Sign out everywhere ends their
+// sign-ins with (every browser and agent app, by account and by each
+// GitHub sign-in). This copy reads p's sessions again at once; other
+// copies refuse them at their next check. Without sign-ins kept in a
+// database, or for an account with no GitHub sign-in, there is nothing it
+// can end (as for the person's own): operator.ErrNoSignOut.
+func operatorSignOut(ctx context.Context, s *Server, p store.OperatorPersonDetail) error {
+	var db signInEnder
+	for _, c := range []any{s.signIns(), s.Launch.Store} {
+		if e, ok := c.(signInEnder); ok {
+			db = e
+			break
+		}
+	}
+	if db == nil || len(p.GitHub) == 0 || s.Auth == nil || !s.Auth.CanSignOutEverywhere() {
+		return operator.ErrNoSignOut
+	}
+	defer s.Auth.Recheck(p.ID)
+	for _, g := range p.GitHub {
+		if _, err := db.EndAccountSignIns(ctx, p.ID, g.UserID, s.Now()); err != nil {
+			return err
+		}
+	}
+	return nil
 }

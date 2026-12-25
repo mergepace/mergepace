@@ -102,3 +102,51 @@ func TestOperatorPersonShowsRolesKeysAgentsAndHowFarTheyGot(t *testing.T) {
 		t.Fatalf("other: %+v %v", none, err)
 	}
 }
+
+// A person's page knows their GitHub sign-ins, which deleting the account
+// goes by, and the workspaces where nobody else was given Owner (#832).
+func TestOperatorPersonKnowsSignInsAndOnlyOwners(t *testing.T) {
+	t.Parallel()
+	db, ctx := testDB(t), context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id, err := db.SaveSignIn(ctx, session("s1", 7, "Octo", now.Add(-time.Hour)), 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.SaveSignIn(ctx, session("s2", 8, "mona", now.Add(-time.Hour)), 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(levelID string, account int64, role string) {
+		exec(`INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, role, by, at)
+			VALUES ('org', $1, 'account', $2::text, 'github.com', '1', $3, 'x', $4)`, levelID, fmt.Sprint(account), role, now)
+	}
+	for i, o := range []string{"alone", "shared", "admin"} {
+		exec(`INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', $1, $2)`, fmt.Sprint(100+i), o)
+	}
+	grant("github.com:100", id, "owner")
+	grant("github.com:101", id, "owner")
+	grant("github.com:101", other, "owner")
+	grant("github.com:102", id, "admin")
+
+	d, found, err := db.OperatorPersonOf(ctx, id)
+	if err != nil || !found {
+		t.Fatalf("person: %v %v", found, err)
+	}
+	if len(d.GitHub) != 1 || d.GitHub[0] != (OperatorIdentity{UserID: 7, Login: "Octo"}) {
+		t.Errorf("sign-ins: %+v", d.GitHub)
+	}
+	only := map[string]bool{}
+	for _, w := range d.Workspaces {
+		only[w.Owner] = w.OnlyOwner
+	}
+	if want := map[string]bool{"alone": true, "shared": false, "admin": false}; fmt.Sprint(only) != fmt.Sprint(want) {
+		t.Errorf("only owner: %v, want %v", only, want)
+	}
+}
