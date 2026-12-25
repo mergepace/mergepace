@@ -226,29 +226,33 @@ jobs:
               # times slower, so its parts get 180s. Every other part keeps 60s.
               limit=60s
               case "$SHARD" in sim) limit=120s ;; web-*) limit=180s ;; esac
-              go test $RACE -json -timeout 20m -run "$run" $pkgs | go run ./internal/testbudget -limit "$limit" \
-                -allow sim.TestNoisyShort=180s
-              # Then -race on what this pull request changes (#3758), so a race
+              # What this pull request changes runs with -race (#3758), so a race
               # fails the pull request that adds it instead of turning main red
               # for everyone. Main still runs everything with -race.
-              # - internal/web: all of it ran with -race just above;
-              # - internal/sim: all of it, only when it changed;
-              # - every other changed package: all of it.
+              # - internal/web: all of it runs with -race just below;
+              # - every other changed package: all of it, with -race only (#293:
+              #   it ran twice, without and with, and the first told nothing the
+              #   second doesn't). First, as it is the likeliest to fail, with
+              #   the budget internal/web has under -race;
+              # - internal/sim: when it changed, all of it again with -race, last.
               changed=$(git diff --name-only --no-renames HEAD^1 HEAD -- '*.go')
-              race_pkgs= race_run=.
-              case "$SHARD" in
-                web-*) ;; # it ran with -race above
-                sim)
-                  if echo "$changed" | grep -q '^internal/sim/'; then race_pkgs=./internal/sim; fi ;;
-                *)
-                  dirs=$(echo "$changed" | xargs -r -n1 dirname | sort -u | grep -v -x -e internal/web -e internal/sim || true)
-                  for d in $dirs; do if go list "./$d" >/dev/null 2>&1; then race_pkgs="$race_pkgs ./$d"; fi; done ;;
-              esac
-              if [ -n "$race_pkgs" ]; then
-                echo "-race on what this pull request changes: $race_pkgs ${race_run#.}"
-                go test -race -timeout 10m -run "$race_run" $race_pkgs
-              else
-                echo "-race: nothing this shard runs was changed."
+              if [ "$SHARD" = rest ]; then
+                race_pkgs=
+                dirs=$(echo "$changed" | xargs -r -n1 dirname | sort -u | grep -v -x -e internal/web -e internal/sim || true)
+                for d in $dirs; do if p=$(go list "./$d" 2>/dev/null); then race_pkgs="$race_pkgs $p"; fi; done
+                if [ -n "$race_pkgs" ]; then
+                  echo "-race on what this pull request changes:$race_pkgs"
+                  go test -race -json -timeout 10m $race_pkgs | go run ./internal/testbudget -limit 180s
+                  pkgs=$(grep -v -x -F -f <(printf '%s\n' $race_pkgs) <<< "$pkgs")
+                else
+                  echo "-race: no package here was changed."
+                fi
+              fi
+              go test $RACE -json -timeout 20m -run "$run" $pkgs | go run ./internal/testbudget -limit "$limit" \
+                -allow sim.TestNoisyShort=180s
+              if [ "$SHARD" = sim ] && grep -q '^internal/sim/' <<< "$changed"; then
+                echo "-race on internal/sim, which this pull request changes."
+                go test -race -timeout 10m ./internal/sim
               fi
             fi
           }
@@ -271,3 +275,80 @@ jobs:
       - name: Build
         if: matrix.shard == (github.ref == 'refs/heads/main' && 'rest' || 'checks') && steps.changes.outputs.docs_only != 'true'
         run: go build ./cmd/mergepace
+
+  # The app's pages in a real browser (#43, e2e/README.md): layout on a phone
+  # and a desktop, light and dark, accessibility, and what a press
+  # or a refresh does. Pull requests that change the app, and merge trains. Not on main:
+  # each change ran here before it landed. Left out: TestPressEverythingBrowser
+  # (one of its 16 setups takes minutes), TestWorkspaceInviteJoinBrowser (needs a
+  # database), and TestPagesStayPutBrowser and TestSlowAnswersStayPutBrowser,
+  # until repeated runs show they are steady.
+  browser:
+    name: test (browser)
+    if: github.ref != 'refs/heads/main'
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # a pull request's merge commit and its base, to list changed files
+      # A merge train has no one base to compare with, so it always runs. A
+      # list that can't be read runs too.
+      - id: changes
+        env:
+          PULL: ${{ github.event_name == 'pull_request' }}
+        run: |
+          run=true
+          if [ "$PULL" = true ] && files=$(git diff --name-only --no-renames HEAD^1 HEAD); then
+            grep -qE '^(internal/web/|e2e/|\.github/workflows/ci\.yml$)' <<< "$files" || run=false
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "Nothing the app's pages are made of changed: skipping."
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+      # What main saved today for `rest` (built without -race, as here). Never
+      # saved from here.
+      - id: gocache
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          path: |
+            ${{ steps.gocache.outputs.mod }}
+            ${{ steps.gocache.outputs.build }}
+          key: results-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ steps.gocache.outputs.day }}
+          restore-keys: |
+            results-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-
+      # The browser version package-lock.json pins, not the runner's own Chrome,
+      # which changes under us.
+      - name: Install the browser
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          npm ci --prefix e2e
+          cd e2e && npx playwright install --with-deps --only-shell chromium
+      - name: Test in the browser
+        if: steps.changes.outputs.run == 'true'
+        env:
+          MERGEPACE_E2E: '1'
+          E2E_SHOTS: ${{ runner.temp }}/shots
+        run: |
+          mkdir -p "$E2E_SHOTS"
+          go test -count=1 -timeout 10m -run '^Test(PhonePass|FilledPages|SignedInPages|AnswersOnScreen|RefreshKeepsState)Browser$' ./internal/web
+      - name: Keep the screenshots of a failed run
+        if: failure() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-screenshots
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
+          retention-days: 7

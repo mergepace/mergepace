@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/readfail"
 	"github.com/mergepace/mergepace/internal/replay"
 )
 
@@ -313,9 +315,9 @@ func TestReportStates(t *testing.T) {
 	})
 	t.Run("failed", func(t *testing.T) {
 		t.Parallel()
-		base, _ := reportSite(t, &job{Started: time.Now(), Done: true, Err: "GitHub said no."})
+		base, _ := reportSite(t, &job{Started: time.Now(), Done: true, Err: readfail.Text(context.Background(), errors.New("x"), "GitHub")})
 		_, body := get(t, c, base+"/r/acme/app/report")
-		for _, want := range []string{`role="alert"`, "GitHub stopped answering partway through.", "Try again", "report/part?days=7&amp;full=1&amp;retry=1"} {
+		for _, want := range []string{`role="alert"`, "The read stopped, and Mergepace", "Try again", "report/part?days=7&amp;full=1&amp;retry=1"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
 			}
@@ -582,7 +584,7 @@ func TestReportShowOlder(t *testing.T) {
 func TestReportTryAgain(t *testing.T) {
 	t.Parallel()
 
-	base, app := reportSite(t, &job{Started: time.Now(), Done: true, Err: "GitHub said no."})
+	base, app := reportSite(t, &job{Started: time.Now(), Done: true, Err: readfail.Text(context.Background(), errors.New("x"), "GitHub")})
 	app.runReport = func(j *job) { // reads nothing
 		app.mu.Lock()
 		j.Progress = "Reading CI runs"

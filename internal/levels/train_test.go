@@ -116,13 +116,16 @@ func TestTrainOverlayAndKeepHeld(t *testing.T) {
 // Turning the train on is listed as looser; turning it off isn't.
 func TestMovePreviewTrain(t *testing.T) {
 	t.Parallel()
+	// The repository sets nothing itself: it moves to an organization whose
+	// own value is looser.
+	other := Ref{Kind: Org, ID: "github.com:200", Name: "contoso"}
 	before := Chain{Org: level(orgRef, one(Train, set(config.TrainOff))), Repo: level(repoRef, nil)}
-	after := Chain{Org: before.Org, Repo: level(repoRef, one(Train, set(config.TrainAuto)))}
+	after := Chain{Org: level(other, one(Train, set(config.TrainAuto))), Repo: level(repoRef, nil)}
 	p, err := MovePreview(Move{Repo: "fabrikam/app", Before: before, After: after}, server())
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `Looser: merge train was "off" (from organization fabrikam), now "auto" (from this repository).`
+	want := `Looser: merge train was "off" (from organization fabrikam), now "auto" (from organization contoso).`
 	if !slices.Contains(p.Lines, want) {
 		t.Errorf("lines %q, want %q", p.Lines, want)
 	}
