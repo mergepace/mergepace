@@ -187,7 +187,8 @@ signed-in page):
 
 **A workspace's connections** (#1015). Some integrations are connected
 once for a whole workspace instead: the doc sources that read only through
-a connection (`sources.Through`, Confluence today). The same calls, answers
+a connection (`sources.Through`: Confluence and Jira today, `confluence`
+and `jira-docs`). The same calls, answers
 and checks are under `/api/v1/workspaces/{slug}/integrations`, and list
 only those integrations. They are made by someone who may change the
 workspace's settings (asked fresh from the code host, as for a change of
@@ -401,7 +402,12 @@ SharePoint (one page each under `docs/doc-sources/`). The interface and the limi
   the address is inside the connection's scope. `internal/docconnect` finds
   the connection, reads with it and checks every serve against it (see "A
   workspace's connections" above), so a new one (Google Docs, Notion,
-  SharePoint) needs nothing more.
+  SharePoint) needs nothing more. To be connected it also has `Test`
+  (`integration.Connectable`); then `cmd/mergepace/kinds.go` offers it
+  with no line of its own, once its package is imported there. Its name
+  differs from any task source's for the same service (`jira-docs`, not
+  `jira`), so a workspace's connection for documents and a repository's for
+  tasks are never taken for each other.
 - Its test runs the suite: `sourcetest.Run(t, sourcetest.Fixture{...})`, in
   `internal/agentrules/sources/sourcetest`. It checks that bad addresses are
   refused, the size limit, that the version changes with the text and not

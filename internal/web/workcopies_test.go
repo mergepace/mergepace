@@ -144,11 +144,11 @@ func (f *fakeCopies) DropCopyWaits(_ context.Context, copy string) error {
 	return nil
 }
 
-func (f *fakeCopies) WaitsFor(_ context.Context, copy, repo, role, tier string, now time.Time) (bool, error) {
+func (f *fakeCopies) WaitsFor(_ context.Context, copy, repo, role, tier string, paused []string, now time.Time) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, r := range f.rows {
-		if r.repo == strings.ToLower(repo) && r.Copy != copy && r.Role == role && r.Ready && r.Slots > 0 && r.Until.After(now) && f.alive(r.Copy, now) {
+		if r.repo == strings.ToLower(repo) && r.Copy != copy && r.Role == role && r.Ready && r.Slots > 0 && r.Until.After(now) && !slices.Contains(paused, r.Nonce) && f.alive(r.Copy, now) {
 			for _, t := range r.Tiers {
 				if t == tier {
 					return true, nil

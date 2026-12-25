@@ -54,7 +54,7 @@ type CopyWaits interface {
 	JoinWait(ctx context.Context, w store.Wait, perRepo int, now time.Time) (elsewhere bool, full store.Full, err error)
 	EndWait(ctx context.Context, copy, nonce string, joined, until time.Time, slots int) error
 	DropCopyWaits(ctx context.Context, copy string) error
-	WaitsFor(ctx context.Context, copy, repo, role, tier string, now time.Time) (bool, error)
+	WaitsFor(ctx context.Context, copy, repo, role, tier string, paused []string, now time.Time) (bool, error)
 	ExpireWaits(ctx context.Context, before time.Time) (int64, error)
 	NotifyOffer(ctx context.Context, repo, launcherID string) error
 }
@@ -354,9 +354,9 @@ func (s *Server) scanOffered(ctx context.Context, repos []string) {
 // waitsElsewhere reports whether a worker serving repo, role and tier
 // waits on another copy (what the database said at most remoteFor ago).
 // false with one copy, or when the database can't say.
-func (s *Server) waitsElsewhere(ctx context.Context, repo, role, tier string) bool {
+func (s *Server) waitsElsewhere(ctx context.Context, repo, role, tier string, paused []string) bool {
 	h := &s.hub
-	key := strings.ToLower(repo) + "|" + role + "|" + tier
+	key := strings.ToLower(repo) + "|" + role + "|" + tier + "|" + strings.Join(paused, ",")
 	now := s.Now()
 	h.mu.Lock()
 	sh := h.share
@@ -371,7 +371,7 @@ func (s *Server) waitsElsewhere(ctx context.Context, repo, role, tier string) bo
 	h.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, copyCallWithin)
 	defer cancel()
-	ok, err := sh.db.WaitsFor(ctx, sh.id, repo, role, tier, now)
+	ok, err := sh.db.WaitsFor(ctx, sh.id, repo, role, tier, paused, now)
 	if err != nil {
 		if !errors.Is(err, ErrNoDatabase) {
 			s.warnOften("reading the workers waiting on other server copies", err)
