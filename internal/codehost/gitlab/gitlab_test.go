@@ -141,6 +141,12 @@ func fakeGitLabWith(t *testing.T, extra func(w http.ResponseWriter, r *http.Requ
 			write(w, []any{map[string]any{"id": u.id, "username": name, "state": u.state}})
 			return
 		}
+		for name, u := range fakeUsers {
+			if p == "/users/"+itoa(u.id) {
+				write(w, map[string]any{"id": u.id, "username": name, "state": u.state})
+				return
+			}
+		}
 		for _, scope := range []struct {
 			prefix string
 			level  func(fakeUser) int
@@ -217,6 +223,22 @@ func TestRoleLevelByLevel(t *testing.T) {
 		if err != nil || got != want {
 			t.Errorf("Role(%q) = %q, %v; want %q", login, got, err, want)
 		}
+		u, ok := fakeUsers[login]
+		if !ok {
+			continue
+		}
+		// The same by the account's ID.
+		if got, err := a.AccountRole(ctx, "101", itoa(u.id)); err != nil || got != want {
+			t.Errorf("AccountRole(%s) = %q, %v; want %q", login, got, err, want)
+		}
+	}
+	for _, id := range []string{"", "0", "-1", "01", "99999", "2/../3", "developer"} {
+		if got, err := a.AccountRole(ctx, "101", id); err != nil || got != codehost.RoleNone {
+			t.Errorf("AccountRole(%q) = %q, %v; want none", id, got, err)
+		}
+	}
+	if got, err := a.AccountRole(ctx, "500", "2"); err == nil || got != codehost.RoleNone {
+		t.Errorf("AccountRole on a server error = %q, %v; want none and an error", got, err)
 	}
 }
 

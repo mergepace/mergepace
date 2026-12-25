@@ -111,3 +111,54 @@ func TestCanSeeIsKept(t *testing.T) {
 	at = at.Add(keptFor)
 	see("disconnected", "dee", false)
 }
+
+// roleForge is forge where each account ID has a role.
+type roleForge struct {
+	*forge
+	roles map[string]codehost.Role
+}
+
+func (f roleForge) AccountRole(ctx context.Context, repo, account string) (codehost.Role, error) {
+	if account == "broken" {
+		return codehost.RoleNone, errors.New("no answer")
+	}
+	if tok, err := f.token(ctx); err != nil || repo != "r-1" || tok != "token of 5 on forge.example" {
+		return codehost.RoleNone, errors.New("asked with another group's connection")
+	}
+	return f.roles[account], nil
+}
+
+// What a person may do is the role of the sign-in there that they linked, never
+// of the account there that has their number on the main host.
+func TestRole(t *testing.T) {
+	t.Parallel()
+	const web = "forge.example:acme/apps:web"
+	for name, c := range map[string]struct {
+		repo  string
+		user  int64
+		want  codehost.Role
+		setup func(*Sources, *kept)
+		fails bool
+	}{
+		"writes there":                  {repo: web, user: 1, want: codehost.RoleMember},
+		"the higher of two":             {repo: web, user: 2, want: codehost.RoleAdmin},
+		"linked, and no role":           {repo: web, user: 3, want: codehost.RoleNone},
+		"linked nothing":                {repo: web, user: 77, want: codehost.RoleNone},
+		"nobody":                        {repo: web, user: 0, want: codehost.RoleNone},
+		"a repository nobody connected": {repo: "forge.example:acme/other", user: 1, want: codehost.RoleNone},
+		"a host that isn't listed":      {repo: "gone.example:acme/web", user: 1, want: codehost.RoleNone},
+		"no answer about one":           {repo: web, user: 4, want: codehost.RoleNone, fails: true},
+		"the links can't be read":       {repo: web, user: 1, want: codehost.RoleNone, fails: true, setup: func(_ *Sources, k *kept) { k.away = true }},
+		"the connection is lost":        {repo: web, user: 1, want: codehost.RoleNone, fails: true, setup: func(_ *Sources, k *kept) { k.lost = true }},
+	} {
+		s, f, k := newForge(t)
+		k.linked = map[string][]string{"1 on forge.example": {"500"}, "2 on forge.example": {"500", "501"}, "3 on forge.example": {"502"}, "4 on forge.example": {"501", "broken"}}
+		s.Hosts["forge.example"] = roleForge{f, map[string]codehost.Role{"500": codehost.RoleMember, "501": codehost.RoleAdmin, "77": codehost.RoleOwner, "1": codehost.RoleOwner}}
+		if c.setup != nil {
+			c.setup(s, k)
+		}
+		if got, err := s.Of(c.repo).Role(context.Background(), c.user); (err != nil) != c.fails || rank(got) != rank(c.want) {
+			t.Errorf("%s: %q, %v; want %q", name, got, err, c.want)
+		}
+	}
+}

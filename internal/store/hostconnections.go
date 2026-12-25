@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsource"
@@ -131,6 +132,18 @@ func (db *DB) ConnectedRepo(ctx context.Context, host, path string) (hostsource.
 		return hostsource.Found{}, false, err
 	}
 	return list[0], true, nil
+}
+
+// LinkedAccounts is hostsource.Store's. The main host's sign-in is known by its
+// user ID; one that is on two accounts (the server moved to another main host)
+// is refused, as whose it is can't be told.
+func (db *DB) LinkedAccounts(ctx context.Context, user int64, host string) ([]string, error) {
+	rows, err := db.pool.Query(ctx, `SELECT subject FROM identities WHERE provider_config = $3 AND account_id =
+		(SELECT account_id FROM identities WHERE provider_config = $1 AND subject = $2::bigint::text) ORDER BY id`, auth.ProviderGitHub, user, host)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (db *DB) hostConnections(ctx context.Context, where string, args ...any) ([]hostconnect.Connection, error) {

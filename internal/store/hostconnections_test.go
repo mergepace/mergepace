@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
 	"github.com/mergepace/mergepace/internal/hostsource"
@@ -603,5 +606,47 @@ func TestAdminWorkspaces(t *testing.T) {
 	}
 	if got, err := s.AdminWorkspaces(ctx, s.by, s.account); err != nil || len(got) != 2 {
 		t.Fatalf("three made: %d, %v", len(got), err)
+	}
+}
+
+// A person's sign-ins on another host are found from their user ID on the main
+// one, through the account both are on.
+func TestLinkedAccounts(t *testing.T) {
+	t.Parallel()
+	db, ctx := testDB(t), context.Background()
+	now := time.Now().UTC()
+	github := func(user, issuer string) int64 {
+		t.Helper()
+		id, _ := strconv.ParseInt(user, 10, 64)
+		account, err := db.SaveSignIn(ctx, auth.SavedSession{ID: issuer + user, User: auth.User{ID: id, Login: "u" + user}, Token: hostTokenSealer(t).Seal("t", "token"), Created: now,
+			Expires: now.Add(time.Hour), Identity: auth.Identity{Provider: auth.ProviderGitHub, Issuer: issuer, Subject: user, Display: "u" + user}}, 20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account
+	}
+	link := func(account int64, host, subject string) {
+		t.Helper()
+		if _, err := db.LinkIdentity(ctx, LinkRequest{Account: account, Now: now, Identity: auth.Identity{Provider: host, Issuer: "https://" + host, Subject: subject, Display: "x"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	one, two := github("1", "https://github.com"), github("77", "https://github.com")
+	link(one, "forge.example", "77")
+	link(one, "forge.example", "78")
+	link(one, "other.example", "9")
+	link(two, "forge.example", "1")
+	for _, c := range []struct {
+		user int64
+		host string
+		want []string
+	}{{1, "forge.example", []string{"77", "78"}}, {1, "other.example", []string{"9"}}, {77, "forge.example", []string{"1"}}, {77, "other.example", nil}, {5, "forge.example", nil}} {
+		if got, err := db.LinkedAccounts(ctx, c.user, c.host); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%d on %s: %q, %v; want %q", c.user, c.host, got, err, c.want)
+		}
+	}
+	github("1", "https://github.moved.example")
+	if got, err := db.LinkedAccounts(ctx, 1, "forge.example"); err == nil {
+		t.Errorf("a user on two accounts: %q", got)
 	}
 }

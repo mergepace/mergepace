@@ -3,6 +3,7 @@ package hostsource
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -61,15 +62,24 @@ func (f *forge) ReadFile(_ context.Context, owner, name, ref, path string) ([]by
 
 // kept is connections in memory, by path, and their groups' tokens.
 type kept struct {
-	repos map[string]Found
-	lost  bool
-	reads int
+	repos  map[string]Found
+	lost   bool
+	reads  int
+	linked map[string][]string // "1 on forge.example": accounts there
+	away   bool                // linked can\'t be read
 }
 
 func (k *kept) ConnectedRepo(_ context.Context, host, path string) (Found, bool, error) {
 	k.reads++
 	f, ok := k.repos[host+":"+path]
 	return f, ok, nil
+}
+
+func (k *kept) LinkedAccounts(_ context.Context, user int64, host string) ([]string, error) {
+	if k.away {
+		return nil, errors.New("away")
+	}
+	return k.linked[fmt.Sprintf("%d on %s", user, host)], nil
 }
 
 func (k *kept) Token(_ context.Context, group, host string) (string, error) {
