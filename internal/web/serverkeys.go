@@ -534,6 +534,8 @@ type agentRow struct {
 	// Slot is "builder · standard", the role and task size (what is known).
 	Slot   string
 	Paused bool
+	// Now is agentStatus's: what it works on, for its card.
+	Now string
 	// Runs is agentStatus's: how many runs it is working on (0 when none).
 	Runs int
 	// Also and StillRuns are agentStatus's: each its own line under

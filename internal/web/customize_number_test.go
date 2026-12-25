@@ -100,7 +100,7 @@ func TestCustomizeSteppers(t *testing.T) {
 			`aria-label="One less: ` + n.label + `">−</button>`,
 			`<input type="number" name="` + n.name + `" value="` + n.value + `" aria-label="` + n.label + `" min="` + n.min + `" max="` + n.max + `" step="1" inputmode="numeric"`,
 			`aria-label="One more: ` + n.label + `">+</button>`,
-			`<span class="hint" id="` + n.name + `-range">` + n.min + ` to ` + n.max + `</span>`,
+			`<span class="hint" id="` + n.name + `-range">` + n.min + ` to ` + groupedText(n.max) + `</span>`,
 		} {
 			if !strings.Contains(st, want) {
 				t.Errorf("%s: missing %q in\n%s", n.name, want, st)

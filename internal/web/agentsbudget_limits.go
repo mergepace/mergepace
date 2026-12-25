@@ -199,7 +199,9 @@ type limitsView struct {
 	Version string
 	CanEdit bool
 	Open    bool
-	Res     *limitsResult
+	// Named is the row the address asks for (?limit=<key>).
+	Named string
+	Res   *limitsResult
 	// Hours is the row of Quiet hours, shown under their picture and not in
 	// the fold; HoursOpen shows their form open. Clock is the clock of the
 	// person who looks, which every hour here is on.
@@ -396,6 +398,7 @@ func (s *Server) limitsViewFor(r *http.Request, repo string, res *limitsResult) 
 	}
 	v.Version = limitsVersion(f.vals)
 	named := r.URL.Query().Get("limit")
+	v.Named = named
 	res = v.Res
 	refused := res.Problem != "" || res.Stale
 	v.Open = !res.Hours && (res.Saved || res.Ask != nil || refused)
