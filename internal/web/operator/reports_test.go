@@ -203,8 +203,8 @@ func TestSendAnswer(t *testing.T) {
 		t.Errorf("told %v, want the sender once", told)
 	}
 	acts := f.logged()
-	if len(acts) != 1 || acts[0].What != "Answered a report" || acts[0].Why != "" || acts[0].Case != 3 || acts[0].By != "me" || acts[0].Owner != "acme" {
-		t.Errorf("log %+v", acts)
+	if want := (store.OperatorAct{At: t0, By: "me", Owner: "acme", What: "Answered a report", Case: 3}); len(acts) != 1 || acts[0] != want {
+		t.Errorf("log %+v, want %+v", acts, want)
 	}
 	for _, a := range acts {
 		if strings.Contains(fmt.Sprintf("%+v", a), "Retry") {
