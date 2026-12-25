@@ -65,6 +65,9 @@ type WorkspaceView struct {
 	// Log is what operators did here (LogUnread: couldn't be read).
 	Log       ui.Timeline
 	LogUnread bool
+	// People are the roles given in Mergepace; nil when this server's
+	// store can't list them.
+	People *WorkspacePeople
 	// Remove is the data it can delete; nil without a database for it.
 	Remove *RemoveView
 }
@@ -161,6 +164,7 @@ func (h *handler) workspaceView(ctx context.Context, db Store, ws WorkspaceStore
 		wv.LogUnread = true
 	}
 	wv.Log = ui.Timeline{Events: logEvents(acts)}
+	wv.People = h.workspacePeople(ctx, db, row.Org)
 	wv.Remove = h.removeView(ctx, row.Org, now)
 	return v
 }
