@@ -17,9 +17,10 @@ undone still asks first there.
 - **Workspace**: each of your workspaces, the one of the page you were on
   first, with **Open**: its settings page has its **Name and address**
   (owners change them), the accounts **Connected** to it (**Disconnect**
-  says what gets looser first), **Connect another account**, its plan, and
-  **Delete this workspace** at the bottom (owners only). **New workspace**
-  ends the list. See
+  says what gets looser first), **Connect another account**, **Documents**
+  (the sources of pages for Rules, such as Confluence, connected once for
+  the whole workspace: see below), its plan, and **Delete this workspace**
+  at the bottom (owners only). **New workspace** ends the list. See
   [Workspaces and projects](../organizations-and-projects.md#settings--workspace).
 - **Plan**: only on a server with plans. Each of your organizations, with
   its plan and its merged agent pull requests this month. Only an
@@ -36,3 +37,24 @@ undone still asks first there.
 Settings opened from a repository's page shows that repository's rows.
 Opened anywhere else, the Repository section says to open it from a
 repository's page.
+
+## Connect Confluence for the whole workspace
+
+An admin of the workspace connects Confluence once, and picks which
+repositories may use it:
+
+1. Open **Settings**, then **Open** on the workspace.
+2. Under **Documents**, press **Connect** on Confluence.
+3. Fill in what it asks (the address, the account email, the spaces and the
+   token), tick the repositories that may use it (or **Select all**), and
+   press **Save**.
+
+The row then shows the spaces, how many repositories may use it, when it
+was last used, and that the token is **Saved**, with who saved it and when:
+the token is never shown again. **Change** opens the form again; leave the
+token empty to keep it. **Disconnect**, inside the form, says first how
+many documents on Rules stop being read.
+
+A public repository is listed as "Public, so it never gets private pages"
+and can't be ticked. Someone who isn't an admin of the workspace sees the
+state and no button. See [Confluence](../../doc-sources/confluence.md).

@@ -199,6 +199,7 @@ func (s *Server) levelReferences(ctx context.Context, r *http.Request, a *agentR
 		a.RefsLocked = "🔒 " + lockedBy + " locked references: no new documents can be added here, and those added before the lock can only be removed."
 	}
 	a.RoomRef = a.CanEdit && a.RefsLocked == "" && len(own) < agentrules.MaxReferences
+	a.NotConnected = levelNotConnected(ctx, s, c, refSources(a.Refs), a.CanEdit)
 }
 
 // levelRefsSeen is which references a viewer who isn't the level's admin
@@ -479,11 +480,34 @@ func (s *Server) levelAcceptReference(ctx context.Context, r *http.Request, c *l
 // (docconnect.OfferedForWorkspace), and nowhere else, as only pages listed
 // there or on a repository's are read through it.
 func levelSourceChoices(ctx context.Context, s *Server, c *levelCall) []sourceChoice {
+	return sourceChoices(levelOffered(ctx, s, c))
+}
+
+// levelOffered says whether a source counts as connected on c's Rules
+// (docconnect.OfferedForWorkspace), read from the database only.
+func levelOffered(ctx context.Context, s *Server, c *levelCall) func(sources.DocSource) bool {
 	var st docconnect.Store
 	if c.ref.Kind == levels.Org {
 		if cs := s.connectionStore(); cs != nil {
 			st = cs
 		}
 	}
-	return sourceChoices(func(src sources.DocSource) bool { return docconnect.OfferedForWorkspace(ctx, st, src, c.ref.ID) })
+	return func(src sources.DocSource) bool { return docconnect.OfferedForWorkspace(ctx, st, src, c.ref.ID) }
+}
+
+// levelNotConnected are the workspace's Rules lines for the sources that
+// read through its connection, have none and have a document listed that
+// the viewer sees (listed, as refSources) (#1141): with a link to its
+// Documents for whoever may change its rules (an admin of the workspace),
+// "Ask an admin of the workspace." for anyone else. Only a workspace's
+// own Rules list pages read through it, so a project's has none.
+func levelNotConnected(ctx context.Context, s *Server, c *levelCall, listed []string, canEdit bool) []docconnect.NotConnected {
+	if c.ref.Kind != levels.Org {
+		return nil
+	}
+	href := ""
+	if canEdit {
+		href = docsSettingsLink(orgPageOf("", c.target.Owner))
+	}
+	return docconnect.NotConnectedLines(sources.Default.All(), levelOffered(ctx, s, c), "workspace", listed, href)
 }
