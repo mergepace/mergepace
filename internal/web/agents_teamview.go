@@ -34,9 +34,15 @@ type agentSlot struct {
 // agentSlotData is the Agents tab's rows as read now, with the row that
 // match picks as an agentSlot; ok is false when no row matches.
 func (s *Server) agentSlotData(r *http.Request, repo string, match func(agentRow) bool) (agentSlot, bool) {
-	d := s.connectPage(r, pageData{Repo: repo, Tab: tabAgents})
+	// Only the rows and who may press: not the whole Team page (the
+	// stats, budgets, add-an-agent and the menu), which took seconds (#844).
+	d := pageData{Repo: repo, Tab: tabAgents}
+	s.agentsListData(r, &d, false)
 	for _, a := range d.AgentRows {
 		if match(a) {
+			if a.IsLauncher {
+				d.RepoPage.Budget = s.agentsBudget(r, repo, d.CanWrite)
+			}
 			return agentSlot{Row: agentRowOf(d, a), Poll: a.Status == statusTesting}, true
 		}
 	}

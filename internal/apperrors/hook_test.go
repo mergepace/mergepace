@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/sign"
 )
 
@@ -62,7 +63,7 @@ var errCantOpen = errors.New("can't open")
 func hookTest(st *fakeStore, connErr error) (http.Handler, time.Time) {
 	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
 	return Hook(Deps{
-		Tools: Tools(),
+		Tools: testTools(),
 		Connection: func(_ context.Context, repo, _ string) (Connected, bool, error) {
 			if connErr != nil {
 				return Connected{}, false, connErr
@@ -135,4 +136,12 @@ func TestHookStoreFailures(t *testing.T) {
 	if w := post(h, body, now); w.Code != http.StatusServiceUnavailable || !strings.Contains(w.Body.String(), "database") {
 		t.Fatalf("connection unread: %d %s", w.Code, w.Body)
 	}
+}
+
+// testTools is the error tools of this package's tests: the signed webhook.
+// The list of every tool Mergepace knows is tools.Tools.
+func testTools() *integration.Registry[Tool] {
+	var r integration.Registry[Tool]
+	r.Register(Webhook{})
+	return &r
 }

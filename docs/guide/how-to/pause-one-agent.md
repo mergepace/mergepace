@@ -28,6 +28,10 @@ this run** on its row on the **Team** tab (see
 The row then shows **Paused · gets no new tasks**, and the button becomes
 **Resume**.
 
+The row answers at once and stays where it is, with **Resume**, so the
+row below doesn't move under your pointer. It moves under **Advanced** the
+next time you open the page.
+
 Pausing is by name: pausing `builder-a` also pauses every run of it, such
 as `builder-a-s-7f3c`. A run started later under the same name is paused
 too.
