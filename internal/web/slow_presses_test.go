@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"html"
+	"io"
+	"regexp"
 	"sync/atomic"
 
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -111,6 +114,45 @@ func TestRulesSwitchWithNothingKeptSaysItIsReading(t *testing.T) {
 	code, _, body := postHX(t, c, srv.URL, "/r/acme/app/settings", v)
 	if code != http.StatusOK || !strings.Contains(body, "Reading your open pull requests") {
 		t.Fatalf("the switch with a git host that never lists pull requests: %d\n%s", code, body)
+	}
+}
+
+// What a save says, with its Undo, stays when the page's own refresh lands
+// (#1132): the refresh asks for the page that says it too.
+func TestRulesSavedLineStaysAfterTheRefresh(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c := signedInMergeSite(t)
+	app.KeepPageSnaps(&MemoryPageSnaps{})
+	ask := func(method, path string, v url.Values) string {
+		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(v.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", srv.URL)
+		req.Header.Set("HX-Request", "true")
+		req.Header.Set("HX-Target", rulesBodyID)
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b)
+	}
+	version := rulesVersion(app.Settings.For("acme/app").Apply(app.Settings.Base).Merge, false)
+	body := ask(http.MethodPost, "/r/acme/app/settings/merge", url.Values{"action": {"answer:tests_pass"}, "v": {version}, "confirm": {"1"}})
+	if !strings.Contains(body, `id="saved-line"`) {
+		t.Fatalf("the save doesn't say what was saved:\n%s", body)
+	}
+	m := regexp.MustCompile(`id="rules-body"[^>]* hx-get="([^"]+)"`).FindStringSubmatch(body)
+	if m == nil {
+		t.Fatalf("the answer asks for no refresh: the test proves nothing\n%s", body)
+	}
+	app.WaitRulesReads()
+	b := ask(http.MethodGet, html.UnescapeString(m[1]), nil)
+	if !strings.Contains(b, `id="saved-line"`) || !strings.Contains(b, "Undo") {
+		t.Errorf("the refresh %s lost what was saved:\n%s", m[1], b)
+	}
+	if strings.Contains(b, `hx-get="/r/acme/app/rules?`) {
+		t.Error("the refreshed page asks again: it would refresh forever")
 	}
 }
 
