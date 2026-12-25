@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/mcp"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/route"
@@ -310,5 +311,22 @@ func TestAgentPauseUnreadableHoldsEveryone(t *testing.T) {
 			!strings.HasSuffix(res.Reason, "ask again in a few minutes.") {
 			t.Fatalf("%s while the ID can't be checked: %+v", a, res)
 		}
+	}
+}
+
+// A removed connection is named by every role it starts, not its first.
+func TestConnRolesAnd(t *testing.T) {
+	t.Parallel()
+	for want, l := range map[string]launcher.Launcher{
+		"builder":                       {Role: launcher.RoleBuilder},
+		"builder and reviewer":          {Role: launcher.RoleBuilder, Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer}},
+		"builder, reviewer and planner": {Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer, launcher.RolePlanner}},
+	} {
+		if got := connRolesAnd(l); got != want {
+			t.Errorf("connRolesAnd = %q, want %q", got, want)
+		}
+	}
+	if got := launcherRemovedNotice("builder and reviewer"); !strings.Contains(got, "builder and reviewer agents") {
+		t.Errorf("notice = %q", got)
 	}
 }

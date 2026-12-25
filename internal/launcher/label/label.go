@@ -102,7 +102,7 @@ func (k *Kind) Spec() integration.Spec {
 	return integration.Spec{
 		Name: Name, Title: "Start by a label (Jules)", Area: integration.AreaLauncher, Docs: Docs,
 		Options: []integration.Option{{
-			Key: "label", Label: "Label", Kind: integration.OptionText,
+			Key: "label", Label: "Label", Kind: integration.OptionText, Default: JulesLabel,
 			Help:     "The label that starts the agent, e.g. jules. Mergepace adds it to a free task.",
 			Validate: k.CheckLabel,
 		}},
