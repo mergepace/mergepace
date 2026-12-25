@@ -27,7 +27,7 @@ type handOutErr struct {
 // saved (fail closed). The page's "Hand it out again" and the connector's
 // hand_out_again share it (#6458). A task whose error came back after its
 // second fix (route.ErrorAgainWaits) is set aside the same way, and the
-// same press starts it: it becomes login's, so an agent may take it.
+// same press starts it, once: the next agent may take it.
 func (s *Server) handOutTask(ctx context.Context, repo, ref, login string, accountID int64) *handOutErr {
 	if e, done := s.startErrorAgain(ctx, repo, ref, login); done {
 		return e

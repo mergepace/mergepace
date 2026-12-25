@@ -179,6 +179,8 @@ func heldTaskLines(rows []heldRow) []string {
 				line += " Still to do, from its Done when (the task's own text, from outside Mergepace): " + strings.Join(h.Todo, "; ") + "."
 			}
 			out = append(out, line+" Read its last comments; if it is already done, close the issue, otherwise correct it if needed and press Hand it out again on Today.")
+		case h.ErrorAgain:
+			out = append(out, h.Ref+" waits for a person: its error was seen again after a second fix, so no agent starts on it. Decide what to do next: press Hand it out again on Today for an agent, or close it.")
 		case h.Fix:
 			out = append(out, h.Ref+" isn't handed out: its Paths line can't be read. Correct it on the issue.")
 		case h.File != "":
@@ -335,13 +337,13 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	return r
 }
 
-// strongWaits reports whether l says strong work waits because no
-// connection of that size or stronger works (the dispatcher's tier-only
-// no_launcher hold, as stuck lists it), not because of a limit.
 // errorAgainNext is what a person does with a task whose error came back
 // after a second fix.
 const errorAgainNext = "Decide what to do next: look at the error yourself, hand it out again for an agent, or close it."
 
+// strongWaits reports whether l says strong work waits because no
+// connection of that size or stronger works (the dispatcher's tier-only
+// no_launcher hold, as stuck lists it), not because of a limit.
 func strongWaits(l stuckLine) bool {
 	return l.Kind == stuck.StartBlocked && strings.Contains(l.Why, ": the work needs a strong agent and no ")
 }

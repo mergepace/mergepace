@@ -148,3 +148,18 @@ func TestErrorAgainWithoutWriteAccess(t *testing.T) {
 		t.Fatalf("a refused press changed it: by %q", by)
 	}
 }
+
+// repo_status's held line for such a task says what waits and what to do,
+// and it is never one to allow.
+func TestHeldTaskLinesErrorAgain(t *testing.T) {
+	t.Parallel()
+	rows := heldRowsWith("https://github.com", "acme/app", []route.Queued{{Task: route.Task{Ref: "err-abc"}, WaitsFor: route.ErrorAgainWaits}}, nil)
+	got := heldTaskLines(rows)
+	if len(got) != 1 || !strings.Contains(got[0], "err-abc waits for a person: its error was seen again after a second fix") ||
+		strings.Contains(got[0], "allow") || !strings.Contains(got[0], "Hand it out again") {
+		t.Fatalf("held lines: %q", got)
+	}
+	if len(heldAllowable(rows)) != 0 || len(heldForAllow(rows)) != 0 || rows[0].Link != "/r/acme/app/task/err-abc" {
+		t.Fatalf("rows: %+v", rows)
+	}
+}
