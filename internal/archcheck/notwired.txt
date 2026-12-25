@@ -10,6 +10,7 @@ agentrules/sources.Confluence.Connection: #951, a rules page there says to conne
 cmd/mergepace.labelHost.gh: #951, the issue label launcher can't be added yet
 codehost/azuredevops.SignInConfig.ClientSecret: #951, nobody signs in through it yet
 codehost/bitbucket.SignInApp.ClientSecret: #951, nobody signs in through it yet
+hostsource.Files.Main: #531, no repository on another host can be opened yet
 launcher.Stopper: #951, no launcher ends a run on its platform; "Stop this run" refuses its calls
 launcher/label.Kind.Host: #951, the issue label launcher
 route.Router.LauncherLabels: #951, the issue label launcher
