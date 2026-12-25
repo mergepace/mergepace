@@ -45,3 +45,26 @@ func TestRunEnvWithoutEnver(t *testing.T) {
 		t.Errorf("nil adapter env %v", env)
 	}
 }
+
+// A connection's size is read from the model its runs used (#21): Claude
+// Code's model names map to the tiers its presets use, by the same
+// aliases; any other name isn't known, so it counts as standard.
+func TestClaudeModelTier(t *testing.T) {
+	t.Parallel()
+	for model, want := range map[string]string{
+		"claude-3-5-haiku-20241022":  "light",
+		"claude-haiku-4-5":           "light",
+		"claude-sonnet-4-5-20250929": "standard",
+		"Claude-Opus-4-1":            "strong",
+		"opus":                       "strong",
+		"claude-fable-5-2":           "",
+		"gpt-5":                      "",
+		"sonnetish-opus":             "strong", // "sonnetish" is no alias
+		"opus-sonnet-mix":            "",       // two tiers: not known
+		"":                           "",
+	} {
+		if got := agent.TierOfModel(model); got != want {
+			t.Errorf("TierOfModel(%q) = %q, want %q", model, got, want)
+		}
+	}
+}

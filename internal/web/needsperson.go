@@ -280,6 +280,20 @@ func needSince(t time.Time) template.HTML {
 func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	r := d.stuckRowBase(i, l)
 	repo := d.Repo
+	if strongWaits(l) {
+		// A strong task no connection of its size can take (#21): it
+		// never runs lighter, so the one fix is a strong connection.
+		n := 0
+		for _, o := range d.Stuck {
+			if strongWaits(o) {
+				n++
+			}
+		}
+		r.Title = plural(n, "strong task waits", "strong tasks wait")
+		r.Details = []string{l.Why, "Strong tasks never run on a lighter model. Add a connection that runs a strong model: Mergepace reads its size from its first run."}
+		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?add&role=builder&tier=strong#add")
+		r.Also = nil
+	}
 	switch ref := strings.TrimSpace(l.Ref); {
 	case l.SetAside != "":
 		r.Also = append(r.Also, needWhy(whyTaskPath(repo, l.SetAside)))
@@ -318,6 +332,13 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		r.Also = append(r.Also, needLink("See all decisions", decisionsPath(repo)))
 	}
 	return r
+}
+
+// strongWaits reports whether l says strong work waits because no
+// connection of that size or stronger works (the dispatcher's tier-only
+// no_launcher hold, as stuck lists it), not because of a limit.
+func strongWaits(l stuckLine) bool {
+	return l.Kind == stuck.StartBlocked && strings.Contains(l.Why, ": the work needs a strong agent and no ")
 }
 
 func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
@@ -532,7 +553,14 @@ func (d liveData) NeedRows() []uiRow {
 			add(r)
 		}
 	}
+	strongRow := false // one row stands for every strong task that waits
 	for i, l := range d.Stuck {
+		if strongWaits(l) {
+			if strongRow {
+				continue
+			}
+			strongRow = true
+		}
 		r := onItRow(d.stuckRow(i, l), l.OnIt)
 		if l.OnIt && l.Kind == stuck.Held && !strings.Contains(l.Ref, "#") {
 			r.Title = "New work waits" // for something, not for a person
