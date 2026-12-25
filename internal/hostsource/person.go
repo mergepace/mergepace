@@ -3,6 +3,7 @@ package hostsource
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -96,21 +97,26 @@ func (r *Repo) Linked(ctx context.Context, user int64) (bool, error) {
 }
 
 // readsCode reports whether ctx's person can read the code of the repository
-// with ID id, which must still be the one at r's path.
+// with ID id, which must still be the one at r's path. One with no commit yet
+// has no code to read: there, it is whether they are a member who could.
 func (r *Repo) readsCode(ctx context.Context, h Reader, id string) (bool, error) {
 	got, err := h.Repo(ctx, r.path)
 	if errors.Is(err, codehost.ErrNotFound) {
 		return false, nil
 	}
-	if err != nil || got.ID != id || got.DefaultBranch == "" {
+	if err != nil || got.ID != id {
 		return false, err
 	}
-	owner, name := r.split()
-	head, err := h.BranchHead(ctx, owner, name, got.DefaultBranch)
-	if errors.Is(err, codehost.ErrNotFound) {
-		return false, nil
+	if got.DefaultBranch != "" {
+		owner, name := r.split()
+		head, err := h.BranchHead(ctx, owner, name, got.DefaultBranch)
+		if !errors.Is(err, codehost.ErrNotFound) {
+			return err == nil && head != "", err
+		}
 	}
-	return err == nil && head != "", err
+	// No commit, or not for them to see: a host can answer both the same.
+	ids, err := h.MemberRepos(ctx)
+	return err == nil && slices.Contains(ids, id), err
 }
 
 // Role is what the person who is user on the main host may do in the

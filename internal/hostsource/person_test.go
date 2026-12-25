@@ -45,6 +45,62 @@ func (f codeForge) BranchHead(ctx context.Context, owner, name, branch string) (
 	return f.forge.BranchHead(ctx, owner, name, branch)
 }
 
+func (f codeForge) MemberRepos(ctx context.Context) ([]string, error) {
+	if tok, err := f.token(ctx); err != nil || tok != "reads" {
+		return nil, err
+	}
+	return []string{"r-1"}, nil
+}
+
+// emptyForge is codeForge where no repository has a commit yet; with named, it
+// still says what the default branch will be, as some hosts do.
+type emptyForge struct {
+	codeForge
+	named, down bool
+}
+
+func (f emptyForge) Repo(ctx context.Context, path string) (codehost.Repo, error) {
+	r, err := f.codeForge.Repo(ctx, path)
+	if !f.named {
+		r.DefaultBranch = ""
+	}
+	return r, err
+}
+
+func (f emptyForge) BranchHead(context.Context, string, string, string) (string, error) {
+	return "", codehost.ErrNotFound
+}
+
+func (f emptyForge) MemberRepos(ctx context.Context) ([]string, error) {
+	if f.down {
+		return nil, errors.New("no answer")
+	}
+	return f.codeForge.MemberRepos(ctx)
+}
+
+// A repository with no commit yet opens for a member who could read its code,
+// and for nobody else.
+func TestCanSeeAnEmptyRepository(t *testing.T) {
+	t.Parallel()
+	for _, named := range []bool{false, true} {
+		s, f, _ := newForge(t)
+		f.AddRepo("r-1", "acme/apps/web")
+		s.People = &people{in: map[string]string{"ana": "reads", "guest": "guest", "stranger": "x"}}
+		s.Hosts["forge.example"] = emptyForge{codeForge: codeForge{f}, named: named}
+		r := s.Of("forge.example:acme/apps:web")
+		for session, want := range map[string]bool{"ana": true, "guest": false, "stranger": false, "nobody": false} {
+			if ok, err := r.CanSee(context.Background(), session); ok != want || err != nil {
+				t.Errorf("branch named %v: %s opens it: %v, %v; want %v", named, session, ok, err, want)
+			}
+		}
+		s.Hosts["forge.example"] = emptyForge{codeForge: codeForge{f}, named: named, down: true}
+		s.People = &people{in: map[string]string{"new": "reads"}}
+		if ok, err := r.CanSee(context.Background(), "new"); ok || err == nil {
+			t.Errorf("no answer about members: %v, %v", ok, err)
+		}
+	}
+}
+
 func TestCanSee(t *testing.T) {
 	t.Parallel()
 	const web = "forge.example:acme/apps:web"

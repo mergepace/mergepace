@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/hostsignin"
+	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -117,8 +118,16 @@ func (s *Server) pathRepoSaved(w http.ResponseWriter, r *http.Request) (repo str
 		}
 		msg := "You can't open " + repo + " on GitHub, or the Mergepace app isn't installed on it."
 		var signIn hostsignin.Button
-		if sourceElsewhere(s.Router, repo) != nil {
-			msg, signIn = refusedElsewhere(s, r, repo)
+		if src := sourceElsewhere(s.Router, repo); src != nil && s.Auth != nil {
+			back := repoPath(repo)
+			if _, page := firstPaint(r); page {
+				back = r.URL.Path // the page they wanted
+			}
+			var err error
+			_, user := s.userID(r)
+			if msg, signIn, err = hostsource.Refusal(r.Context(), src, s.MoreSignIns.Hosts, repo, s.Auth.SessionHash(r), user, back); err != nil {
+				s.Log.Warn("a repository on another code host: reading the sign-in", "err", err)
+			}
 		}
 		switch {
 		case isJSONRoute(r):

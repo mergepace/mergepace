@@ -52,7 +52,10 @@ func (h otherHost) MemberRepos(ctx context.Context) ([]string, error) {
 
 func (h otherHost) DefaultBranch(context.Context, string, string) (string, error) { return "main", nil }
 
-func (h otherHost) BranchHead(ctx context.Context, _, _, _ string) (string, error) {
+func (h otherHost) BranchHead(ctx context.Context, _, name, _ string) (string, error) {
+	if name == "new" { // no commit yet
+		return "", codehost.ErrNotFound
+	}
 	return strings.Repeat("a", 40), h.reads(ctx)
 }
 
@@ -106,6 +109,7 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 	}
 	fake := codehosttest.NewFake("77", "79")
 	fake.AddRepo("70", "acme/web")
+	fake.AddRepo("71", "acme/new")
 	fake.AddChange("70", 5, strings.Repeat("b", 40), codehost.Files{Paths: []string{"main.go"}})
 	repos.Hosts["gitlab.com"] = otherHost{fake, repos.Token("gitlab.com")}
 	key := connectAcme(t, p)
@@ -152,6 +156,11 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 			return code == http.StatusNotFound
 		})
 	}
+	eventually(t, "the page of one with no commit yet", func() bool {
+		code, body := get("/r/gitlab.com:acme/new/today", ana)
+		return code == http.StatusOK && !strings.Contains(body, "checking") && strings.Contains(body, "gitlab.com:acme/new")
+	})
+	refused("someone who isn't a member of the empty one", "/r/gitlab.com:acme/new/today", ben)
 	const other = "/r/gitlab.com:acme/other/today" // nobody connected it
 	refused("someone who isn't a member there", page, ben)
 	refused("someone not signed in there", page, cleo)
