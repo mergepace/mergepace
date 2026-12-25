@@ -71,13 +71,13 @@ func TestDeleteOrgBatch(t *testing.T) {
 	exec(`INSERT INTO projects (id, host, owner_id, name) VALUES ('0190b2a0-0000-7000-8000-000000000001', 'github.com', '7', 'P')`)
 	exec(`INSERT INTO projects (id, host, owner_id, name) VALUES ('0190b2a0-0000-7000-8000-000000000002', 'github.com', '8', 'P')`)
 	// Usage budget buckets: the organization's own (by login and by level
-	// key), its project's and a repository's (by name, and by level key
-	// whatever its case, #2958) go; another organization's, another
-	// project's and another organization's repository's stay.
+	// key) and a repository's (by name, and by level key whatever its
+	// case, #2958) go; another organization's and another organization's
+	// repository's stay. A project holds no budget (#327).
 	for _, b := range [][2]string{
-		{"organization", "ACME"}, {"org", "github.com:7"}, {"project", "0190b2a0-0000-7000-8000-000000000001"}, {"repository", "Acme/app"},
+		{"organization", "ACME"}, {"org", "github.com:7"}, {"repository", "Acme/app"},
 		{"repo", "GitHub.com:id-Acme/app"}, {"repo", "github.com:id-solo"},
-		{"organization", "zeta"}, {"org", "github.com:8"}, {"project", "0190b2a0-0000-7000-8000-000000000002"}, {"repository", "acme-two/app"},
+		{"organization", "zeta"}, {"org", "github.com:8"}, {"repository", "acme-two/app"},
 		{"repo", "github.com:id-acme-two/app"},
 	} {
 		exec(`INSERT INTO usage_buckets (level_kind, level_key, bucket, reported) VALUES ($1, $2, now(), 1)`, b[0], b[1])
@@ -137,9 +137,9 @@ func TestDeleteOrgBatch(t *testing.T) {
 		t.Errorf("counted: %d repository levels left, want 2 (nothing but secrets yet)", n)
 	}
 	// 3 launchers, 2 new keys, 2 keys, 2 repo settings, 1 project, 3 repo
-	// levels, 6 usage buckets, 14 events, 2 places.
-	if d.Total != 35 {
-		t.Errorf("total = %d, want 35", d.Total)
+	// levels, 5 usage buckets, 14 events, 2 places.
+	if d.Total != 34 {
+		t.Errorf("total = %d, want 34", d.Total)
 	}
 	// A launcher saved after its stage passed goes in the last pass.
 	late := false
@@ -159,7 +159,7 @@ func TestDeleteOrgBatch(t *testing.T) {
 			t.Fatalf("done %d of %d", d.Done, d.Total)
 		}
 	}
-	if d.Finished.IsZero() || d.Done != 36 || !late {
+	if d.Finished.IsZero() || d.Done != 35 || !late {
 		t.Fatalf("not finished: %+v (late launcher saved: %v)", d, late)
 	}
 	// Every server copy reads settings again.
@@ -188,8 +188,8 @@ func TestDeleteOrgBatch(t *testing.T) {
 		`SELECT count(*) FROM projects WHERE owner_id = '7'`:                         0,
 		`SELECT count(*) FROM launchers WHERE repo = 'acme-two/app'`:                 1,
 		`SELECT count(*) FROM repo_settings WHERE repo = 'other/acme'`:               1,
-		`SELECT count(*) FROM usage_buckets`:                                         5,
-		`SELECT count(*) FROM usage_buckets WHERE level_key IN ('zeta', 'github.com:8', '0190b2a0-0000-7000-8000-000000000002', 'acme-two/app', 'github.com:id-acme-two/app')`: 5,
+		`SELECT count(*) FROM usage_buckets`:                                         4,
+		`SELECT count(*) FROM usage_buckets WHERE level_key IN ('zeta', 'github.com:8', 'acme-two/app', 'github.com:id-acme-two/app')`: 4,
 	} {
 		if n := count(q); n != want {
 			t.Errorf("%s = %d, want %d", q, n, want)
@@ -418,9 +418,7 @@ func TestDeleteOrgDeletedProjectHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
+	historyBeforeTheMove(t, db, p.Ref(), levels.Label, "Task label.")
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}
@@ -944,7 +942,8 @@ func TestOrgUninstalled(t *testing.T) {
 }
 
 // "Delete this organization's data" removes the roles given at the
-// organization and leaves another organization's alone (#4372).
+// organization, and the stops of group roles there (#1017), and leaves
+// another organization's alone (#4372).
 func TestDeleteOrgGrants(t *testing.T) {
 	t.Parallel()
 	db := testDB(t)
@@ -958,6 +957,12 @@ func TestDeleteOrgGrants(t *testing.T) {
 	}
 	for _, g := range []Grant{at(levels.Org, acme), at(levels.Org, other)} {
 		if _, err := db.AddGrant(ctx, g, GrantOwner); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// And the stops of people's group roles there (#1017).
+	for _, org := range []string{acme, other} {
+		if err := db.StopGrants(ctx, GrantStop{Level: levels.Org, LevelID: org, Account: 501, By: Who{ID: "1", Login: "owner"}, At: now}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -987,5 +992,15 @@ func TestDeleteOrgGrants(t *testing.T) {
 	}
 	if want := []string{"org " + other}; !slices.Equal(left, want) {
 		t.Errorf("grants left: %v, want %v", left, want)
+	}
+	rows, err = db.pool.Query(ctx, `SELECT level || ' ' || level_id FROM grant_stops ORDER BY 1`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"org " + other}; !slices.Equal(left, want) {
+		t.Errorf("grant stops left: %v, want %v", left, want)
 	}
 }

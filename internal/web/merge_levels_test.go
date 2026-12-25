@@ -24,11 +24,13 @@ import (
 )
 
 // fakeLevels is settings at levels as the database keeps them
-// (LevelsStore), for one repository: its organization, project and itself.
+// (LevelsStore), for one repository: its organization and itself, and the
+// project it is in (a group: it holds no settings, #327).
 type fakeLevels struct {
 	mu                       sync.Mutex
 	version                  int64
-	org, project, repo       *store.StoredLevel
+	org, repo                *store.StoredLevel
+	project                  *store.Project
 	fail                     bool // reads fail, as when the database can't be reached
 	chainReads, versionReads int
 	// saves are the saves made (Save), in order; saveFail makes Save fail
@@ -78,7 +80,7 @@ func (f *fakeLevels) Save(_ context.Context, level levels.Ref, who store.Who, ch
 		case store.UseParent:
 			e.Value = nil
 		}
-		if e.IsSet() {
+		if e.IsSet() || e.Workspace != nil {
 			n.Level.Settings[c.Setting] = e
 		} else {
 			delete(n.Level.Settings, c.Setting)
@@ -104,7 +106,7 @@ func (f *fakeLevels) savesMade() []fakeSave {
 
 var (
 	levelsOrg     = levels.Ref{Kind: levels.Org, ID: "github.com:5", Name: "acme"}
-	levelsProject = levels.Ref{Kind: levels.Project, ID: "p1", Name: "Mobile app"}
+	levelsProject = levels.Ref{Kind: levels.Group, ID: "p1", Name: "Mobile app"}
 	levelsRepo    = levels.Ref{Kind: levels.Repo, ID: "github.com:9", Name: "acme/app"}
 )
 
@@ -143,9 +145,58 @@ func (f *fakeLevels) set(l **store.StoredLevel, ref levels.Ref, s levels.Setting
 		maps.Copy(n.Level.Settings, old.Level.Settings)
 		maps.Copy(n.Versions, old.Versions)
 	}
+	if e.Workspace == nil {
+		// The value the workspace set on the repository stays (setWorkspace).
+		e.Workspace = n.Level.Settings[s].Workspace
+	}
 	n.Level.Settings[s] = e
 	n.Versions[s] = f.version
 	*l = n
+}
+
+// setWorkspace saves e's value and lock for s as the value the workspace
+// set on the repository (Entry.Workspace), copied from project Mobile app
+// as migration 0216 did: where a project's values were before projects
+// became groups (#327). The repository's own value is kept.
+func (f *fakeLevels) setWorkspace(s levels.Setting, e levels.Entry) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.version++
+	if f.org == nil {
+		// Only a repository in a workspace has values the workspace set:
+		// its chain has the organization's level, as the store reads it.
+		f.org = &store.StoredLevel{Level: levels.Level{Ref: levelsOrg}}
+	}
+	n := &store.StoredLevel{Level: levels.Level{Ref: levelsRepo, Settings: map[levels.Setting]levels.Entry{}}, Versions: map[levels.Setting]int64{}}
+	if old := f.repo; old != nil {
+		n.Level.Ref = old.Level.Ref
+		maps.Copy(n.Level.Settings, old.Level.Settings)
+		maps.Copy(n.Versions, old.Versions)
+	}
+	from := levelsProject
+	own := n.Level.Settings[s]
+	own.Workspace = &levels.FromWorkspace{SetBy: levels.SetByWorkspace, Value: e.Value, Lock: e.Lock, CopiedFrom: &from}
+	n.Level.Settings[s] = own
+	n.Versions[s] = f.version
+	f.repo = n
+}
+
+// workspaceOn is the repository level ref carrying set as the values the
+// workspace set on it (Entry.Workspace), with nothing of its own: where a
+// project's values are since projects became groups (#327).
+func workspaceOn(ref levels.Ref, set map[levels.Setting]levels.Entry) *levels.Level {
+	l := &levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{}}
+	for k, e := range set {
+		l.Settings[k] = levels.Entry{Workspace: &levels.FromWorkspace{SetBy: levels.SetByWorkspace, Value: e.Value, Lock: e.Lock}}
+	}
+	return l
+}
+
+// inProject puts the repository in project Mobile app.
+func (f *fakeLevels) inProject() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.project = &store.Project{ID: levelsProject.ID, Host: "github.com", OwnerID: "5", Name: levelsProject.Name}
 }
 
 // bump moves the counter only, as a change at another repository's level.
@@ -202,7 +253,7 @@ func TestLevelsMergeRulesFromEachLevel(t *testing.T) {
 	if out := ask(); out["allowed"] != true {
 		t.Fatalf("the organization's rules: %v, want allowed", out)
 	}
-	fl.set(&fl.project, levelsProject, levels.Merge, levels.Entry{Value: levelsNever})
+	fl.setWorkspace(levels.Merge, levels.Entry{Value: levelsNever})
 	if out := ask(); out["allowed"] != false || outcomeKind(out) != mergerule.Never {
 		t.Fatalf("the project's rules: %v, want never", out)
 	}
@@ -384,8 +435,8 @@ func TestLevelsRoutingDetectionInstructions(t *testing.T) {
 	fl.set(&fl.org, levelsOrg, levels.Label, levels.Entry{Value: "org-task"})
 	fl.set(&fl.org, levelsOrg, levels.AgentDetection, levels.Entry{Value: levels.Detection{BranchPrefixes: []string{"bot-"}}, Lock: levels.Stricter})
 	fl.set(&fl.repo, levelsRepo, levels.AgentDetection, levels.Entry{Value: levels.Detection{Authors: []string{"helper"}}})
-	fl.set(&fl.project, levelsProject, levels.Instructions, levels.Entry{Value: "Build {task} the project's way."})
-	fl.set(&fl.project, levelsProject, levels.ClaimMinutes, levels.Entry{Value: 45})
+	fl.setWorkspace(levels.Instructions, levels.Entry{Value: "Build {task} the project's way."})
+	fl.setWorkspace(levels.ClaimMinutes, levels.Entry{Value: 45})
 	app.LevelsChanged()
 
 	cfg, err := app.Router.ConfigOf("acme/app")
@@ -456,20 +507,22 @@ func TestLevelsCanMergeSaysWhichLevelDecided(t *testing.T) {
 	if strings.Contains(str(out["why"]), ", from ") {
 		t.Fatalf("repository: why %q, want no level named", out["why"])
 	}
-	// The project's rules, with the named line the words quote.
+	// The rules the workspace set on the repository (a project's before
+	// #327), with the named line the words quote: the workspace's, named
+	// after its organization.
 	risky := mergerule.Policy{
 		Rules:   []mergerule.Rule{{Name: "Risky files", When: mergerule.Cond{Touches: []string{"web/*"}}, Then: mergerule.Outcome{Kind: mergerule.Never}}},
 		Default: mergerule.Outcome{Kind: mergerule.AgentMerges},
 	}
-	fl.set(&fl.project, levelsProject, levels.Merge, levels.Entry{Value: risky})
 	fl.set(&fl.repo, levelsRepo, levels.Merge, levels.Entry{})
 	fl.repo.Level.Settings = nil
+	fl.setWorkspace(levels.Merge, levels.Entry{Value: risky})
 	out = ask()
-	if got := levelWord(out["rules_from"]); got != "project|p1|Mobile app" {
-		t.Fatalf("project: rules_from %q (%v)", got, out)
+	if got := levelWord(out["rules_from"]); got != "org|github.com:5|acme" {
+		t.Fatalf("workspace: rules_from %q (%v)", got, out)
 	}
-	if !strings.Contains(str(out["why"]), "Line 1 (Risky files), from project Mobile app") {
-		t.Fatalf("project: why %q, want the line and the project", out["why"])
+	if !strings.Contains(str(out["why"]), "Line 1 (Risky files), from organization acme") {
+		t.Fatalf("workspace: why %q, want the line and the workspace", out["why"])
 	}
 	if m, _ := out["rules_from"].(map[string]any); m["locked"] != nil {
 		t.Fatalf("project: %v, want not locked", m)
@@ -480,14 +533,14 @@ func TestLevelsCanMergeSaysWhichLevelDecided(t *testing.T) {
 	if m, _ := out["rules_from"].(map[string]any); levelWord(m) != "org|github.com:5|acme" || m["locked"] != true {
 		t.Fatalf("organization: rules_from %v, want acme, locked", out["rules_from"])
 	}
-	// An organization's floor above the project's rules decides.
+	// An organization's floor above the workspace's rules decides.
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: levelsNever, Lock: levels.Stricter})
 	out = ask()
 	if got := levelWord(out["decided_by_floor"]); got != "org|github.com:5|acme" {
 		t.Fatalf("floor: decided_by_floor %q (%v)", got, out)
 	}
-	if got := levelWord(out["rules_from"]); got != "project|p1|Mobile app" {
-		t.Fatalf("floor: rules_from %q, want the project's still", got)
+	if m, _ := out["rules_from"].(map[string]any); levelWord(m) != "org|github.com:5|acme" || m["locked"] != nil {
+		t.Fatalf("floor: rules_from %v, want the workspace's still, not locked", out["rules_from"])
 	}
 	if !strings.Contains(str(out["why"]), "from organization acme, which every repository's own rules") {
 		t.Fatalf("floor: why %q", out["why"])
@@ -534,9 +587,11 @@ func TestLevelsSettingsFromAndVersion(t *testing.T) {
 	if got := from(); got != "org|github.com:5|acme" {
 		t.Fatalf("organization: %q", got)
 	}
-	fl.set(&fl.project, levelsProject, levels.Instructions, levels.Entry{Value: "project way"})
-	if got := from(); got != "project|p1|Mobile app" {
-		t.Fatalf("project: %q", got)
+	// The value the workspace set on the repository is the workspace's:
+	// named after its organization (#327).
+	fl.setWorkspace(levels.Instructions, levels.Entry{Value: "project way"})
+	if got := from(); got != "org|github.com:5|acme" {
+		t.Fatalf("set by the workspace: %q", got)
 	}
 	fl.set(&fl.repo, levelsRepo, levels.Instructions, levels.Entry{Value: "repo way"})
 	if got := from(); got != "repo|github.com:9|acme/app" {
@@ -557,11 +612,11 @@ func TestLevelsSettingsFromAndVersion(t *testing.T) {
 		t.Fatalf("repo_status instructions: %+v, want the organization's, locked", got)
 	}
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: levelsNever, Lock: levels.Stricter})
-	fl.set(&fl.project, levelsProject, levels.Merge, levels.Entry{Value: levelsMerges})
+	fl.setWorkspace(levels.Merge, levels.Entry{Value: levelsMerges})
 	app.LevelsChanged()
 	m := app.settingsFrom(context.Background(), "acme/app")[string(levels.Merge)]
-	if m.From.Level != "project" || len(m.Floors) != 1 || m.Floors[0].Level != "org" {
-		t.Fatalf("repo_status merge: %+v, want the project's with the organization's floor", m)
+	if m.From.Level != "org" || len(m.Floors) != 1 || m.Floors[0].Level != "org" {
+		t.Fatalf("repo_status merge: %+v, want the workspace's (named after its organization) with the organization's floor", m)
 	}
 
 	ans, err := app.decideMerge(context.Background(), "acme/app", 42)

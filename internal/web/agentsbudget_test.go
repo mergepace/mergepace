@@ -407,14 +407,12 @@ func TestAgentsBudgetUnread(t *testing.T) {
 	}
 }
 
-// "Change budgets" for an organization's or a project's budget opens the
-// usage budget on that level's How much tab; the server's points to the
-// settings API.
+// "Change budgets" for an organization's budget opens the usage budget on
+// its How much tab; the server's points to the settings API.
 func TestAgentsBudgetChangeLinks(t *testing.T) {
 	t.Parallel()
 	env := budgetEnvOf(t, "admin", &budgetDB{})
 	env.fl.set(&env.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
-	env.fl.set(&env.fl.project, levelsProject, levels.UsageBudgets, levels.Entry{Value: weekly(4_000_000)})
 	yes := func(levels.Ref) bool { return true }
 	b := env.app.budgetBlockFor(context.Background(), "acme/app", budgetViewer{usage: true, sees: yes, may: yes})
 	got := map[string]string{}
@@ -423,9 +421,6 @@ func TestAgentsBudgetChangeLinks(t *testing.T) {
 	}
 	if h := got[budgetPlace(levelsOrg)]; h != "/w/acme/team#row-usage_budgets" {
 		t.Errorf("organization's Change budgets: %q (all: %v)", h, got)
-	}
-	if h := got[budgetPlace(levelsProject)]; h != "/w/acme/p/"+levelsProject.ID+"/team#row-usage_budgets" {
-		t.Errorf("project's Change budgets: %q (all: %v)", h, got)
 	}
 	if h := budgetChangeHref("acme/app", levels.Ref{Kind: levels.Server}); h != budgetsHelp {
 		t.Errorf("server's Change budgets: %q", h)
@@ -436,35 +431,6 @@ func TestAgentsBudgetChangeLinks(t *testing.T) {
 type budgetRoundTrip func(*http.Request) (*http.Response, error)
 
 func (f budgetRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-// budgetProjectLevels is fakeLevels with project p1's repositories (the
-// rest of projectsStore isn't used by the Budget block); fail makes the
-// read fail.
-type budgetProjectLevels struct {
-	*fakeLevels
-	projectsStore
-	repos []string
-	fail  bool
-}
-
-// Projects is the header's switcher list: none here.
-func (p *budgetProjectLevels) Projects(context.Context, string, string) ([]store.Project, error) {
-	return nil, nil
-}
-
-func (p *budgetProjectLevels) ProjectRepos(_ context.Context, id string) ([]store.Repository, error) {
-	if p.fail {
-		return nil, errors.New("database down")
-	}
-	if id != levelsProject.ID {
-		return nil, store.ErrProjectNotFound
-	}
-	var out []store.Repository
-	for _, n := range p.repos {
-		out = append(out, store.Repository{Name: n})
-	}
-	return out, nil
-}
 
 // sharedBudgetEnv is a site where octo (write access, not an admin of
 // acme) has every repository of mine in its list (nil: the list can't be
@@ -545,31 +511,6 @@ func TestAgentsBudgetOrgAmountsForWhoSeesEveryRepo(t *testing.T) {
 	}
 }
 
-// The same for a project's budget: its repositories are the project's.
-func TestAgentsBudgetProjectAmountsForWhoSeesEveryRepo(t *testing.T) {
-	t.Parallel()
-	const hidden = "Project Mobile app has a weekly budget (amounts shown to its admins)."
-	for _, c := range []struct {
-		name          string
-		mine, project []string
-		fail, shown   bool
-	}{
-		{"sees every repository", []string{"acme/app", "acme/web"}, []string{"acme/app", "acme/web"}, false, true},
-		{"misses one", []string{"acme/app"}, []string{"acme/app", "acme/web"}, false, false},
-		{"own list unread", nil, []string{"acme/app"}, false, false},
-		{"project's list unread", []string{"acme/app"}, []string{"acme/app"}, true, false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			env := sharedBudgetEnv(t, &budgetDB{used: map[string]int64{store.BudgetProject: 4_900_000}}, c.mine, nil)
-			pl := &budgetProjectLevels{fakeLevels: env.fl, repos: c.project, fail: c.fail}
-			env.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return pl })
-			env.fl.set(&env.fl.project, levelsProject, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
-			wantAmounts(t, c.name, env.page(), c.shown, hidden)
-		})
-	}
-}
-
 // The organization's admins see the amounts without any list being read,
 // as before; without sign-in everyone past the web password does.
 func TestAgentsBudgetSharedAmountsAdminsAndNoSignIn(t *testing.T) {
@@ -582,7 +523,7 @@ func TestAgentsBudgetSharedAmountsAdminsAndNoSignIn(t *testing.T) {
 	wantAmounts(t, "admin", env.page(), true, "")
 
 	off := (&Server{}).budgetViewerFor(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil), "acme/app")
-	for _, ref := range []levels.Ref{levelsOrg, levelsProject} {
+	for _, ref := range []levels.Ref{levelsOrg} {
 		if !off.sees(ref) {
 			t.Errorf("without sign-in, %v's amounts are hidden", ref.Kind)
 		}

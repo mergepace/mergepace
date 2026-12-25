@@ -265,7 +265,7 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 func sourceChoices() []sourceChoice {
 	var out []sourceChoice
 	for _, n := range sources.Default.Names() {
-		if src, ok := sources.Default.Lookup(n); ok {
+		if src, ok := sources.Default.Lookup(n); ok && sources.Readable(src) {
 			out = append(out, sourceChoice{Name: n, Title: src.Spec().Title})
 		}
 	}
@@ -1205,6 +1205,10 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	}
 	s.Log.Info("settings saved", "repo", repo, "by", by, "setting", "agent rules")
 	s.askSkillReviews(r.Context(), store.RefLevelRepository, repo, s.heldByOf(r).who().Login, skillChanges(wasRefs, savedRefs))
+	closeRemovedSkillReviews(r.Context(), s.skillReviewStore(), s.Log, s.Now(), store.RefLevelRepository, strings.ToLower(repo), s.heldByOf(r).who(), func() (levels.Ref, error) {
+		sr, err := s.levelsRepo(r.Context(), repo, s.readRepoID(r.Context(), repo))
+		return levels.Ref{Kind: levels.Repo, ID: store.RepoKey(sr.Host, sr.RepoID), Name: sr.Name}, err
+	}, wasRefs, savedRefs)
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
 		v.Saved = "Saved. Agents get the new rules from their next request."

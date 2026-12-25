@@ -294,8 +294,10 @@ func decodeTaskBody(body io.Reader, req *taskWriteBody) *taskRefusal {
 	return &taskRefusal{http.StatusBadRequest, `The request body must be one JSON object, for example {"repo":"acme/app","title":"Fix the login page"}.`}
 }
 
-// msgTaskTooBig refuses a task write larger than taskBodyMax.
-const msgTaskTooBig = "The request body is larger than 16 KB, the most for one task. Shorten the done-when or list fewer paths."
+// msgTaskTooBig refuses a task write larger than taskBodyMax. It names
+// every long field: each may be within its own limit while together they
+// pass taskBodyMax (#890).
+const msgTaskTooBig = "The request body is larger than 16 KB, the most for one task. Shorten its long fields (done_when, what, how_to_check, not_in_task, design) or list fewer paths, then send it again."
 
 // plainField is an unknown field's name for a message: at most 40
 // characters, without control or invisible characters.

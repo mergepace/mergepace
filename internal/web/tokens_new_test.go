@@ -261,6 +261,16 @@ func TestNewKeyWaitsForAPageThatLoads(t *testing.T) {
 	id := plantKey(t, app, "octo")
 	page := site.URL + "/r/acme/app/team"
 
+	// Sign-in starts checks behind it that may keep a yes for the page. Let
+	// them end, then forget any yes, so the failed read below is the one the
+	// page waits for.
+	settleBackground(t, app)
+	app.accessSeen.mu.Lock()
+	for _, el := range app.accessSeen.by {
+		el.Value.(*accessEntry).yes = time.Time{}
+	}
+	app.accessSeen.mu.Unlock()
+
 	fail.Store(true)
 	if code, body := keyPage(t, c, http.MethodGet, page, id); code == http.StatusOK || strings.Contains(body, agenttoken.Prefix) {
 		t.Fatalf("failed read: %d, key shown %v", code, strings.Contains(body, agenttoken.Prefix))

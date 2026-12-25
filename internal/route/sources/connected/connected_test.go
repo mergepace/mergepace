@@ -235,3 +235,29 @@ func TestRefStateAsksTheRepositorysConnection(t *testing.T) {
 		t.Errorf("another project's ref: %v, want ErrRefNotHere", err)
 	}
 }
+
+// #963: asking whether a repository is connected opens no secret; reading
+// its tasks opens them, for that call only.
+func TestConnectedOpensNoSecret(t *testing.T) {
+	t.Parallel()
+	var unsealed atomic.Int32
+	c := connected.Opened{Version: "1", Guard: &integration.Guard{Name: "1"},
+		Unseal: func(context.Context) (map[string]string, error) {
+			unsealed.Add(1)
+			return map[string]string{"key": "k-secret"}, nil
+		}}
+	_, src, _ := site(t, &tracker{tasks: some("T-1")}, map[string]connected.Opened{"acme/app": c})
+	cs := src.(route.ConnectedSource)
+	ctx := context.Background()
+	for _, repo := range []string{"acme/app", "acme/other"} {
+		if _, err := cs.Connected(ctx, repo); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, _ := cs.Connected(ctx, "acme/app"); !ok || unsealed.Load() != 0 {
+		t.Fatalf("connected %v, secrets opened %d times", ok, unsealed.Load())
+	}
+	if tasks, err := src.Tasks(ctx, "acme/app"); err != nil || len(tasks) != 1 || unsealed.Load() != 1 {
+		t.Fatalf("tasks %v %v, secrets opened %d times", tasks, err, unsealed.Load())
+	}
+}

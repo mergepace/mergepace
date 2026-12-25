@@ -29,7 +29,7 @@ const (
 // AppErrorsHelperSees is registered together with the check that only an
 // organization admin sets it to text (#568's review, #577): once a
 // setting is in defs, every level save path (the settings API, the
-// Settings pages, an organization's and a project's) takes it, so each of
+// Settings pages, an organization's) takes it, so each of
 // them asks AppErrorsChangeError before it saves (the web package's
 // saveAt, which every save goes through).
 var appErrorsDefs = []Def{

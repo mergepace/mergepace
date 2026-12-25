@@ -128,7 +128,7 @@ func repoMarkerAt(slug, repo, tab string, from levels.Ref, lock *levels.Ref) lev
 	switch from.Kind {
 	case levels.Repo:
 		return levelMarker{From: levelSetHere}
-	case levels.Project, levels.Org:
+	case levels.Group, levels.Org:
 		return levelMarker{From: "From " + markerPlace(from), Link: markerLinkAt(slug, repo, from, tab)}
 	}
 	return levelMarker{From: "From server"}
@@ -140,7 +140,7 @@ func markerPlace(l levels.Ref) string {
 	switch l.Kind {
 	case levels.Org:
 		return "organization " + l.Name
-	case levels.Project:
+	case levels.Group:
 		return "project " + l.Name
 	}
 	return "server"
@@ -160,7 +160,7 @@ func markerLinkAt(slug, repo string, l levels.Ref, tab string) string {
 	case owner == "":
 	case l.Kind == levels.Org:
 		return orgPageOf(slug, owner) + "/" + workspaceTabPath(tab)
-	case l.Kind == levels.Project && projectIDShape(l.ID):
+	case l.Kind == levels.Group && projectIDShape(l.ID):
 		return orgPageOf(slug, owner) + "/p/" + l.ID + "/" + workspaceTabPath(tab)
 	}
 	return ""

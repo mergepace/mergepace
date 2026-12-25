@@ -16,11 +16,49 @@ import (
 var (
 	serverRef  = Ref{Kind: Server, Name: "this server"}
 	orgRef     = Ref{Kind: Org, ID: "host:100", Name: "fabrikam"}
-	projectRef = Ref{Kind: Project, ID: "0192f0a0-0000-7000-8000-000000000001", Name: "Mobile app"}
+	projectRef = Ref{Kind: Group, ID: "0192f0a0-0000-7000-8000-000000000001", Name: "Mobile app"}
 	repoRef    = Ref{Kind: Repo, ID: "host:200", Name: "fabrikam/app"}
 )
 
 func level(ref Ref, es map[Setting]Entry) *Level { return &Level{Ref: ref, Settings: es} }
+
+// wsRef names the values the workspace set on a repository in a chain
+// without an organization (workspaceRef).
+var wsRef = Ref{Kind: Org, Name: "workspace"}
+
+// onRepo is the repository's level with the values the workspace set on it
+// (ws, each a value and a lock: the place a project's level sat before
+// projects held no settings) next to its own (own).
+func onRepo(ws, own map[Setting]Entry) *Level {
+	return withWS(Chain{Repo: level(repoRef, own)}, Ref{}, ws).Repo
+}
+
+// withWS is c with a new repository level: c's repository's own values
+// (repoRef when c has none) and ws as the values the workspace set on it
+// (nil: none), copied from project from when it has an ID. c itself is left
+// as it is, so a test can change one side of a move.
+func withWS(c Chain, from Ref, ws map[Setting]Entry) Chain {
+	repo := level(repoRef, map[Setting]Entry{})
+	if c.Repo != nil {
+		repo.Ref = c.Repo.Ref
+		for s, e := range c.Repo.Settings {
+			if e.Value == nil && e.Lock == "" {
+				continue
+			}
+			repo.Settings[s] = Entry{Value: e.Value, Lock: e.Lock}
+		}
+	}
+	for s, e := range ws {
+		x := repo.Settings[s]
+		x.Workspace = &FromWorkspace{SetBy: SetByWorkspace, Value: e.Value, Lock: e.Lock}
+		if from.ID != "" {
+			x.Workspace.CopiedFrom = &from
+		}
+		repo.Settings[s] = x
+	}
+	c.Repo = repo
+	return c
+}
 
 func set(v any) Entry                          { return Entry{Value: v} }
 func setLock(v any, lock Lock) Entry           { return Entry{Value: v, Lock: lock} }
@@ -103,9 +141,8 @@ func resolveOK(t *testing.T, c Chain, srv Level) Effective {
 
 func TestNearestWinsRemovedFromTheBottom(t *testing.T) {
 	c := Chain{
-		Org:     level(orgRef, one(Label, set("org-label"))),
-		Project: level(projectRef, one(Label, set("project-label"))),
-		Repo:    level(repoRef, one(Label, set("repo-label"))),
+		Org:  level(orgRef, one(Label, set("org-label"))),
+		Repo: onRepo(one(Label, set("workspace-label")), one(Label, set("repo-label"))),
 	}
 	steps := []struct {
 		remove func()
@@ -113,8 +150,8 @@ func TestNearestWinsRemovedFromTheBottom(t *testing.T) {
 		from   Ref
 	}{
 		{func() {}, "repo-label", repoRef},
-		{func() { delete(c.Repo.Settings, Label) }, "project-label", projectRef},
-		{func() { delete(c.Project.Settings, Label) }, "org-label", orgRef},
+		{func() { c.Repo.Settings[Label] = Entry{Workspace: c.Repo.Settings[Label].Workspace} }, "workspace-label", orgRef},
+		{func() { delete(c.Repo.Settings, Label) }, "org-label", orgRef},
 		{func() { delete(c.Org.Settings, Label) }, "agent-ready", serverRef},
 	}
 	for _, s := range steps {
@@ -129,11 +166,11 @@ func TestNearestWinsRemovedFromTheBottom(t *testing.T) {
 func TestMissingLevelsSetNothing(t *testing.T) {
 	srv := server()
 	for name, c := range map[string]Chain{
-		"no levels":          {},
-		"no project":         {Org: level(orgRef, nil), Repo: level(repoRef, nil)},
-		"deleted org":        {Project: level(projectRef, nil), Repo: level(repoRef, map[Setting]Entry{})},
-		"repository only":    {Repo: level(repoRef, nil)},
-		"empty settings map": {Org: &Level{Ref: orgRef}},
+		"no levels":           {},
+		"no workspace values": {Org: level(orgRef, nil), Repo: level(repoRef, nil)},
+		"deleted org":         {Repo: level(repoRef, map[Setting]Entry{})},
+		"repository only":     {Repo: level(repoRef, nil)},
+		"empty settings map":  {Org: &Level{Ref: orgRef}},
 	} {
 		eff := resolveOK(t, c, srv)
 		for _, d := range Defs() {
@@ -157,10 +194,10 @@ func TestMissingLevelsSetNothing(t *testing.T) {
 			}
 		}
 	}
-	// A project's value applies with no organization above it.
-	c := Chain{Project: level(projectRef, one(ClaimMinutes, set(30))), Repo: level(repoRef, nil)}
-	if got := resolveOK(t, c, server()).Get(ClaimMinutes); got.Value != 30 || got.From != projectRef {
-		t.Errorf("project with no organization: %+v", got)
+	// A value the workspace set applies with no organization above it.
+	c := Chain{Repo: onRepo(one(ClaimMinutes, set(30)), nil)}
+	if got := resolveOK(t, c, server()).Get(ClaimMinutes); got.Value != 30 || got.From != wsRef {
+		t.Errorf("workspace value with no organization: %+v", got)
 	}
 }
 
@@ -171,30 +208,28 @@ func TestSetNowhere(t *testing.T) {
 	}
 }
 
-func TestLockAtOrgHoldsForProjectAndRepo(t *testing.T) {
+func TestLockAtOrgHoldsForWorkspaceValueAndRepo(t *testing.T) {
 	c := Chain{
-		Org:     level(orgRef, one(Instructions, setLock("org text", Locked))),
-		Project: level(projectRef, one(Instructions, set("project text"))),
-		Repo:    level(repoRef, one(Instructions, set("repo text"))),
+		Org:  level(orgRef, one(Instructions, setLock("org text", Locked))),
+		Repo: onRepo(one(Instructions, set("workspace text")), one(Instructions, set("repo text"))),
 	}
 	got := resolveOK(t, c, server()).Get(Instructions)
 	want := Resolved{Setting: Instructions, Set: true, Value: "org text", From: orgRef, LockedBy: refPtr(orgRef),
-		Kept: []Held{{Level: projectRef, Value: "project text"}, {Level: repoRef, Value: "repo text"}}}
+		Kept: []Held{{Level: orgRef, Value: "workspace text"}, {Level: repoRef, Value: "repo text"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
 	}
 }
 
-func TestProjectCantUnlockTheHighestLockWins(t *testing.T) {
+func TestWorkspaceValueCantUnlockTheHighestLockWins(t *testing.T) {
 	for _, lock := range []Lock{Open, "", Locked} {
 		c := Chain{
-			Org:     level(orgRef, one(ClaimMinutes, setLock(60, Locked))),
-			Project: level(projectRef, one(ClaimMinutes, setLock(30, lock))),
-			Repo:    level(repoRef, one(ClaimMinutes, set(15))),
+			Org:  level(orgRef, one(ClaimMinutes, setLock(60, Locked))),
+			Repo: onRepo(one(ClaimMinutes, setLock(30, lock)), one(ClaimMinutes, set(15))),
 		}
 		got := resolveOK(t, c, server()).Get(ClaimMinutes)
 		if got.Value != 60 || got.From != orgRef || got.LockedBy == nil || *got.LockedBy != orgRef || len(got.Kept) != 2 {
-			t.Errorf("project lock %q: got %+v, want 60 locked by the organization", lock, got)
+			t.Errorf("workspace lock %q: got %+v, want 60 locked by the organization", lock, got)
 		}
 	}
 	// A lock at the server wins over one at the organization.
@@ -229,12 +264,11 @@ func TestKeptValueAppliesAgainAfterUnlock(t *testing.T) {
 
 func TestLockWithoutItsOwnValueLocksTheValueFromAbove(t *testing.T) {
 	c := Chain{
-		Org:     level(orgRef, one(Label, set("org"))),
-		Project: level(projectRef, one(Label, Entry{Lock: Locked})),
-		Repo:    level(repoRef, one(Label, set("repo"))),
+		Org:  level(orgRef, one(Label, set("org"))),
+		Repo: onRepo(one(Label, Entry{Lock: Locked}), one(Label, set("repo"))),
 	}
 	got := resolveOK(t, c, server()).Get(Label)
-	if got.Value != "org" || got.From != orgRef || *got.LockedBy != projectRef || !reflect.DeepEqual(got.Kept, []Held{{Level: repoRef, Value: "repo"}}) {
+	if got.Value != "org" || got.From != orgRef || *got.LockedBy != orgRef || !reflect.DeepEqual(got.Kept, []Held{{Level: repoRef, Value: "repo"}}) {
 		t.Errorf("got %+v", got)
 	}
 	// Locked with nothing set at or above: not set, and lower values still don't apply.
@@ -317,13 +351,12 @@ func TestFloorChangesTheValueOfALockWithoutItsOwnValue(t *testing.T) {
 	srv := server()
 	srv.Settings[Agents] = setLock(AgentRange{1, 4}, Stricter)
 	c := Chain{
-		Org:     level(orgRef, one(Agents, setLock(AgentRange{2, 6}, Stricter))),
-		Project: level(projectRef, one(Agents, Entry{Lock: Locked})),
-		Repo:    level(repoRef, one(Agents, set(AgentRange{1, 1}))),
+		Org:  level(orgRef, one(Agents, setLock(AgentRange{2, 6}, Stricter))),
+		Repo: onRepo(one(Agents, Entry{Lock: Locked}), one(Agents, set(AgentRange{1, 1}))),
 	}
 	got := resolveOK(t, c, srv).Get(Agents)
 	// The organization is From, so its own "stricter" lock isn't a floor.
-	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 4}, From: orgRef, FromLock: Stricter, LockedBy: refPtr(projectRef),
+	want := Resolved{Setting: Agents, Set: true, Value: AgentRange{2, 4}, From: orgRef, FromLock: Stricter, LockedBy: refPtr(orgRef),
 		Floors: []Held{{Level: serverRef, Value: AgentRange{1, 4}}},
 		Kept:   []Held{{Level: repoRef, Value: AgentRange{1, 1}}}}
 	if !reflect.DeepEqual(got, want) {
@@ -365,16 +398,15 @@ func TestLockWithoutValueOverUnusableValueRefuses(t *testing.T) {
 	}
 	for _, tc := range cases {
 		c := Chain{
-			Org:     level(orgRef, one(tc.s, set(tc.bad))),
-			Project: level(projectRef, one(tc.s, Entry{Lock: tc.lock})),
-			Repo:    level(repoRef, nil),
+			Org:  level(orgRef, one(tc.s, set(tc.bad))),
+			Repo: onRepo(one(tc.s, Entry{Lock: tc.lock}), nil),
 		}
 		eff, err := Resolve(c, server())
 		words := "locked"
 		if tc.lock == Stricter {
 			words = "set to only stricter"
 		}
-		if err == nil || !strings.Contains(err.Error(), string(tc.s)+" at project Mobile app is "+words+" without a value of its own") ||
+		if err == nil || !strings.Contains(err.Error(), string(tc.s)+" at org fabrikam is "+words+" without a value of its own") ||
 			!strings.Contains(err.Error(), "Set it again at org fabrikam.") {
 			t.Errorf("%s: err %v", tc.name, err)
 		}
@@ -387,8 +419,8 @@ func TestLockWithoutValueOverUnusableValueRefuses(t *testing.T) {
 	srv := server()
 	delete(srv.Settings, Agents)
 	c := Chain{
-		Org:     level(orgRef, one(Agents, set(map[string]any{"most": 2.0}))),
-		Project: level(projectRef, one(Agents, Entry{Lock: Locked})),
+		Org:  level(orgRef, one(Agents, set(map[string]any{"most": 2.0}))),
+		Repo: onRepo(one(Agents, Entry{Lock: Locked}), nil),
 	}
 	if _, err := Resolve(c, srv); err == nil || !strings.Contains(err.Error(), "Set it again at org fabrikam.") {
 		t.Errorf("empty server: err %v", err)
@@ -397,14 +429,13 @@ func TestLockWithoutValueOverUnusableValueRefuses(t *testing.T) {
 	// A usable value between the dropped one and the lock is what the lock
 	// gets: no error.
 	c = Chain{
-		Org:     level(orgRef, one(Agents, set(map[string]any{"most": 2.0}))),
-		Project: level(projectRef, one(Agents, set(AgentRange{1, 3}))),
+		Org:  level(orgRef, one(Agents, set(map[string]any{"most": 2.0}))),
+		Repo: onRepo(one(Agents, set(AgentRange{1, 3})), one(Agents, set(AgentRange{1, 6}))),
 	}
-	c.Repo = level(repoRef, one(Agents, set(AgentRange{1, 6})))
 	if got := resolveOK(t, c, server()).Get(Agents); got.Value != (AgentRange{1, 6}) || got.From != repoRef {
 		t.Errorf("usable value in between: got %+v", got)
 	}
-	c.Project.Settings[Agents] = setLock(AgentRange{1, 3}, Stricter)
+	c.Repo.Settings[Agents].Workspace.Lock = Stricter
 	if got := resolveOK(t, c, server()).Get(Agents); got.Value != (AgentRange{1, 3}) {
 		t.Errorf("stricter with its own value: got %+v", got)
 	}
@@ -422,20 +453,19 @@ func TestUnusableValueBelowAHigherLockIsOnlyKept(t *testing.T) {
 	srv := server()
 	srv.Settings[Agents] = setLock(AgentRange{1, 4}, Locked)
 	c := Chain{
-		Org:     level(orgRef, one(Agents, set(map[string]any{"most": 9.0}))),
-		Project: level(projectRef, one(Agents, Entry{Lock: Stricter})),
-		Repo:    level(repoRef, one(Agents, set(AgentRange{1, 6}))),
+		Org:  level(orgRef, one(Agents, set(map[string]any{"most": 9.0}))),
+		Repo: onRepo(one(Agents, Entry{Lock: Stricter}), one(Agents, set(AgentRange{1, 6}))),
 	}
 	got := resolveOK(t, c, srv).Get(Agents)
 	if got.Value != (AgentRange{1, 4}) || got.From != serverRef || got.LockedBy == nil || *got.LockedBy != serverRef {
 		t.Errorf("lock without value below: got %+v", got)
 	}
-	c.Project.Settings[Agents] = setLock(map[string]any{"most": 9.0}, Locked)
+	*c.Repo.Settings[Agents].Workspace = FromWorkspace{SetBy: SetByWorkspace, Value: map[string]any{"most": 9.0}, Lock: Locked}
 	got = resolveOK(t, c, srv).Get(Agents)
 	if got.Value != (AgentRange{1, 4}) || got.LockedBy == nil || *got.LockedBy != serverRef ||
 		!reflect.DeepEqual(got.Kept, []Held{
 			{Level: orgRef, Value: map[string]any{"most": 9.0}, Unusable: true},
-			{Level: projectRef, Value: map[string]any{"most": 9.0}, Unusable: true},
+			{Level: orgRef, Value: map[string]any{"most": 9.0}, Unusable: true},
 			{Level: repoRef, Value: AgentRange{1, 6}}}) {
 		t.Errorf("unusable lock below: got %+v", got)
 	}
@@ -456,11 +486,10 @@ func TestDroppedValueAndValuelessStricterLockRefuses(t *testing.T) {
 	srv := server() // open, with a value that can't be used
 	srv.Settings[Agents] = set(map[string]any{"most": 2.0})
 	c := Chain{
-		Org:     level(orgRef, nil), // present but unset
-		Project: level(projectRef, one(Agents, Entry{Lock: Stricter})),
-		Repo:    level(repoRef, nil),
+		Org:  level(orgRef, nil), // present but unset
+		Repo: onRepo(one(Agents, Entry{Lock: Stricter}), nil),
 	}
-	if _, err := Resolve(c, srv); err == nil || !strings.Contains(err.Error(), "agents at project Mobile app is set to only stricter without a value of its own") {
+	if _, err := Resolve(c, srv); err == nil || !strings.Contains(err.Error(), "agents at org fabrikam is set to only stricter without a value of its own") {
 		t.Errorf("err %v", err)
 	}
 }
@@ -469,8 +498,8 @@ func TestStricterFloorAboveALockWithABadValueBelow(t *testing.T) {
 	srv := server()
 	srv.Settings[Agents] = setLock(AgentRange{1, 4}, Stricter)
 	c := Chain{
-		Org:     level(orgRef, one(Agents, setLock(AgentRange{1, 9}, Locked))),
-		Project: level(projectRef, one(Agents, set(map[string]any{"most": 2.0}))),
+		Org:  level(orgRef, one(Agents, setLock(AgentRange{1, 9}, Locked))),
+		Repo: onRepo(one(Agents, set(map[string]any{"most": 2.0})), nil),
 	}
 	got := resolveOK(t, c, srv).Get(Agents)
 	if got.Value != (AgentRange{1, 4}) || got.LockedBy == nil || *got.LockedBy != orgRef {

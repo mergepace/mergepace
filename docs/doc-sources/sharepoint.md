@@ -1,5 +1,7 @@
 # SharePoint and OneDrive doc source
 
+> **Can't be connected yet.** This server has no way to connect SharePoint, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
+
 The `sharepoint` source reads Word files, pages and text files in Microsoft 365
 as text, so an agent can be given them as a reference. The address is the one
 in your browser for a document, a page or a folder, like

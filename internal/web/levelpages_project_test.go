@@ -96,7 +96,7 @@ func TestProjectPageIsHome(t *testing.T) {
 			o.role(acmeMember, http.StatusOK)
 		}
 		o.fl.put(apiOrg, levels.Mode, levels.Entry{Value: settings.ModeHandOut, Lock: levels.Locked})
-		o.fl.put(apiProject, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
+		o.fl.putWorkspace(levels.StopAfterBreak, "until_person", "")
 		code, page := o.get(projectPage)
 		if code != http.StatusOK {
 			t.Fatalf("readOnly %v: GET: %d\n%s", ro, code, page)

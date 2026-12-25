@@ -159,24 +159,24 @@ func TestProjectTakesNoRole(t *testing.T) {
 	t0 := time.Date(2026, 11, 25, 9, 0, 0, 0, time.UTC)
 	const proj = "0190a1b2-0000-7000-8000-000000000001"
 	g := testGrant(OrgKey("github.com", "100"), 7, "4242", GrantViewer, t0)
-	g.Level, g.LevelID = levels.Project, proj
+	g.Level, g.LevelID = levels.Group, proj
 	by := Who{ID: "1", Login: "owner"}
 	for what, err := range map[string]error{
 		"add": func() error { _, err := db.AddGrant(ctx, g, GrantOwner); return err }(),
 		"remove": func() error {
-			_, _, err := db.RemoveGrant(ctx, levels.Project, proj, GranteeAccount, "7", by, t0, GrantOwner)
+			_, _, err := db.RemoveGrant(ctx, levels.Group, proj, GranteeAccount, "7", by, t0, GrantOwner)
 			return err
 		}(),
-		"list": func() error { _, err := db.LevelGrants(ctx, levels.Project, proj); return err }(),
+		"list": func() error { _, err := db.LevelGrants(ctx, levels.Group, proj); return err }(),
 		"account": func() error {
-			_, err := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Project, ID: proj}})
+			_, err := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Group, ID: proj}})
 			return err
 		}(),
-		"invite":       func() error { _, _, err := db.MakeInvite(ctx, levels.Project, proj, GrantViewer, by, t0); return err }(),
-		"open invites": func() error { _, err := db.OpenInvites(ctx, levels.Project, proj, t0); return err }(),
-		"withdraw":     func() error { _, _, err := db.WithdrawInvite(ctx, levels.Project, proj, 1, by, t0); return err }(),
+		"invite":       func() error { _, _, err := db.MakeInvite(ctx, levels.Group, proj, GrantViewer, by, t0); return err }(),
+		"open invites": func() error { _, err := db.OpenInvites(ctx, levels.Group, proj, t0); return err }(),
+		"withdraw":     func() error { _, _, err := db.WithdrawInvite(ctx, levels.Group, proj, 1, by, t0); return err }(),
 		"email invites": func() error {
-			_, err := db.MakeEmailInvites(ctx, levels.Project, proj, GrantViewer, "w", [][]byte{{1}}, by, t0, nil)
+			_, err := db.MakeEmailInvites(ctx, levels.Group, proj, GrantViewer, "w", [][]byte{{1}}, by, t0, nil)
 			return err
 		}(),
 	} {

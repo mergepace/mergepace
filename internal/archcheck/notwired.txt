@@ -4,16 +4,9 @@
 # The list only gets shorter: a feature isn't done while it needs a line here.
 
 # Features nobody can use yet.
-access.Checker.Stops: #1017, with access.Stops
-access.Stops: #1017, nobody can be stopped on a level yet
 agentrules/sources.Confluence.Connection: #1015, a rules page there says to connect it first
-cmd/mergepace.labelHost.gh: #1014, the issue label launcher can't be added yet
 codehost/azuredevops.SignInConfig.ClientSecret: #531, nobody signs in through it yet
 codehost/bitbucket.SignInApp.ClientSecret: #531, nobody signs in through it yet
-launcher.Stopper: #1016, no launcher ends a run on its platform; "Stop this run" refuses its calls
-launcher/label.Kind.Host: #1014, the issue label launcher
-route.Router.LauncherLabels: #1014, the issue label launcher
-web.teamCheckReader: #915, the answers to a task's Check lines
 
 # Filled outside this repository, or left to a default that is right.
 dispatch.RepoFacts.PlannerChangesUnread: events are read from memory, which can't fail

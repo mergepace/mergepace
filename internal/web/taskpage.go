@@ -109,6 +109,9 @@ type taskPlace struct {
 	// Ask is the task's question waiting for an answer; SetAside its
 	// "too many review rounds" or "given back twice" line.
 	Ask, SetAside *stuckLine
+	// HeldWhy is why a task held for an allow whose pull request is open
+	// already waits (heldRow.Why, #1084); "" otherwise.
+	HeldWhy string
 }
 
 // placeTask finds task (its ref, may be "") and pull request pr (may be 0)
@@ -158,6 +161,15 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 			p.Title, p.Link = cmpOr(o.Title, p.Title), cmpOr(o.Link, p.Link)
 			p.Since = time.Time{}
 			break
+		}
+	}
+	// Held for an allow while its pull request is open already, whoever
+	// opened it (#1084): the same Allow as Today's Needs you.
+	if h, ok := heldInWorkFor(d.Held, task, pr); ok && p.Queued == nil {
+		p.Queued = &route.Queued{Task: route.Task{Ref: h.Ref, Title: h.Title, URL: h.Link}, WaitsFor: route.NeedsPersonWaits, PR: h.PR}
+		p.HeldWhy = h.Why
+		if !p.Found {
+			p.Found, p.Step, p.Title, p.Link = true, colUpNext, h.Title, h.Link
 		}
 	}
 	for i := range d.Stuck {
@@ -717,8 +729,11 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		return a
 	case p.Queued != nil && p.Queued.WaitsFor == route.NeedsPersonWaits:
 		a := &taskAction{Ask: true, Title: "Waits for you to allow it", Line: "Mergepace holds it for a person before an agent gets it."}
+		if p.Queued.PR > 0 {
+			a.Line = heldInWorkLine(p.HeldWhy, p.Queued.PR)
+		}
 		if d.CanAllow {
-			b := taskPost(v.Self, "Allow", repo, "/tasks/allow", "task", v.Task)
+			b := taskPost(v.Self, "Allow", repo, "/tasks/allow", "task", p.Queued.Ref)
 			b.Primary = true
 			a.Buttons = []*ui.Action{b}
 		} else if d.AllowNote != "" {

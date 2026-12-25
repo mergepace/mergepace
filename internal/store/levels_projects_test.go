@@ -58,7 +58,7 @@ func TestRepoInOneProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := db.ReadChain(ctx, appRepo)
-	if c.Project == nil || c.Project.Level.Ref.ID != b.ID {
+	if c.Project == nil || c.Project.ID != b.ID {
 		t.Fatalf("project = %+v, want Client X", c.Project)
 	}
 	if repos, _ := db.ProjectRepos(ctx, b.ID); len(repos) != 1 || repos[0].Name != "fabrikam/app" {
@@ -114,8 +114,9 @@ func TestProjectNames(t *testing.T) {
 	}
 }
 
-// Deleting a project: its repositories are in no project, its settings
-// stop applying and are kept in history; saving at it is then refused.
+// Deleting a project: its repositories are in no project, the history it
+// has from before projects held no settings (#327) stays readable; saving
+// at it is refused.
 func TestDeleteProject(t *testing.T) {
 	t.Parallel()
 
@@ -124,9 +125,7 @@ func TestDeleteProject(t *testing.T) {
 	p, _ := db.MakeProject(ctx, "github.com", "100", "fabrikam", "Mobile app", alice)
 	db.AddRepo(ctx, p.ID, appRepo, alice)
 	db.AddRepo(ctx, p.ID, webRepo, alice)
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
+	historyBeforeTheMove(t, db, p.Ref(), levels.Label, "Task label.")
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +134,7 @@ func TestDeleteProject(t *testing.T) {
 		t.Fatalf("project = %+v after delete", c.Project)
 	}
 	h, _ := db.History(ctx, p.Ref(), levels.Label)
-	if len(h) != 2 || h[0].ValueBefore != "mobile" || h[0].By != bob || !strings.Contains(h[0].Summary, "2 repositories") {
+	if len(h) != 1 || h[0].By != alice || h[0].Summary != "Task label." {
 		t.Fatalf("history = %+v", h)
 	}
 	if _, err := db.SetSetting(ctx, p.Ref(), alice, levels.Label, "x", 0, ""); !errors.Is(err, ErrProjectNoSettings) {
@@ -151,7 +150,7 @@ func TestDeleteProject(t *testing.T) {
 }
 
 // A deleted project is kept 30 days: its name, who made it, its
-// organization, its repositories and its settings and locks read back; then
+// organization and its repositories read back; then
 // DeleteOldProjects removes it with its history, with an audit entry.
 func TestDeletedProjectKept30Days(t *testing.T) {
 	t.Parallel()
@@ -168,19 +167,7 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 	if err := db.AddRepo(ctx, p.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile-ready", 1, "Task label."); err != nil {
-		t.Fatal(err)
-	}
-	stricterAgentsBeforeTheMove(t, db, p.Ref())
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Instructions, "Be brief.", 0, "Instructions."); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := usedParentBeforeTheMove(ctx, db, p.Ref(), alice, levels.Instructions, 1, "Instructions: use the organization's."); err != nil {
-		t.Fatal(err)
-	}
+	historyBeforeTheMove(t, db, p.Ref(), levels.Label, "Task label.")
 	beforeDelete := time.Now()
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
@@ -195,15 +182,8 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 	if len(d.Repos) != 2 || d.Repos[0] != (Repository{Host: "github.com", OwnerID: "100", RepoID: "200", Name: "fabrikam/app"}) || d.Repos[1].Name != "fabrikam/web" {
 		t.Fatalf("repositories = %+v", d.Repos)
 	}
-	st := d.Level.Level.Settings
-	if len(st) != 2 || st[levels.Label].Value != "mobile-ready" || st[levels.Agents].Lock != levels.Stricter || !st[levels.Agents].IsSet() {
-		t.Fatalf("settings = %+v", st)
-	}
-	if v := d.Level.Versions; v[levels.Label] != 3 || v[levels.Agents] != 2 || v[levels.Instructions] != 3 {
-		t.Fatalf("versions = %+v, want the delete's history versions", v)
-	}
-	if d.Level.Level.Ref != p.Ref() {
-		t.Fatalf("level = %+v", d.Level.Level.Ref)
+	if d.Ref() != p.Ref() {
+		t.Fatalf("level = %+v", d.Ref())
 	}
 	// The organization's audit entry names it.
 	a, _ := db.AuditFor(ctx, orgRef(appRepo), 0)
@@ -222,9 +202,7 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 		t.Fatalf("removed %d (failed %v), %v; want 0", n, failed, err)
 	}
 	// Another deleted project, recent, is kept when the first one goes.
-	if _, err := savedBeforeTheMove(ctx, db, live.Ref(), alice, levels.Label, "x", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
+	historyBeforeTheMove(t, db, live.Ref(), levels.Label, "Task label.")
 	if err := db.DeleteProject(ctx, live.ID, alice); err != nil {
 		t.Fatal(err)
 	}
@@ -253,8 +231,8 @@ func TestDeletedProjectKept30Days(t *testing.T) {
 	if left != 0 {
 		t.Fatalf("%d rows of Mobile app left", left)
 	}
-	if h, _ := db.History(ctx, live.Ref(), levels.Label); len(h) != 2 {
-		t.Fatalf("Client X history = %d rows, want 2 (kept)", len(h))
+	if h, _ := db.History(ctx, live.Ref(), levels.Label); len(h) != 1 {
+		t.Fatalf("Client X history = %d rows, want 1 (kept)", len(h))
 	}
 	if _, err := db.DeletedProject(ctx, live.ID); err != nil {
 		t.Fatalf("Client X: %v", err)
@@ -288,9 +266,7 @@ func TestDeleteOldProjectsKeepsRestored(t *testing.T) {
 	if err := db.AddRepo(ctx, p.ID, appRepo, alice); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
+	historyBeforeTheMove(t, db, p.Ref(), levels.Label, "Task label.")
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}
@@ -336,9 +312,7 @@ func oldDeletedProject(t *testing.T, db *DB, name string) Project {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := savedBeforeTheMove(ctx, db, p.Ref(), alice, levels.Label, "mobile", 0, "Task label."); err != nil {
-		t.Fatal(err)
-	}
+	historyBeforeTheMove(t, db, p.Ref(), levels.Label, "Task label.")
 	if err := db.DeleteProject(ctx, p.ID, bob); err != nil {
 		t.Fatal(err)
 	}

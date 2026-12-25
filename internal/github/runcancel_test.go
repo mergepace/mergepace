@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/launcher/startevent"
 )
 
 const (
@@ -146,5 +147,123 @@ func TestCancelBranchRunsRefusesBadInput(t *testing.T) {
 	}
 	if got := calls(); len(got) != 0 {
 		t.Errorf("bad input reached GitHub: %q", got)
+	}
+}
+
+// stopFake answers GET .../actions/runs/{id} with runs[id] (404 when it
+// has none) and every cancel with cancel; it records every request.
+func stopFake(t *testing.T, getStatus, cancel int, runs map[string]stopRun) (*Dispatcher, func() []string) {
+	t.Helper()
+	var mu sync.Mutex
+	var calls []string
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		mu.Unlock()
+		if r.Method == http.MethodGet {
+			run, ok := runs[strings.TrimPrefix(r.URL.Path, "/repos/acme/app/actions/runs/")]
+			switch {
+			case getStatus != http.StatusOK:
+				http.Error(w, `{"message":"SECRET-BODY"}`, getStatus)
+			case !ok:
+				http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
+			default:
+				_ = json.NewEncoder(w).Encode(run)
+			}
+			return
+		}
+		if cancel >= 400 {
+			http.Error(w, `{"message":"SECRET-BODY"}`, cancel)
+			return
+		}
+		w.WriteHeader(cancel)
+	}))
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv), RepoToken: func(context.Context, string, string) (string, error) { return "ghs_installation", nil }}
+	return &Dispatcher{Client: c}, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(calls)
+	}
+}
+
+var _ startevent.RunStopper = (*Dispatcher)(nil)
+
+// #1016: StopRun stops only the run it is named, and only when GitHub
+// shows it was started from the launcher's own file with workflow_dispatch
+// and still runs; another run of the same workflow goes on.
+func TestStopRunStopsOnlyThatRun(t *testing.T) {
+	t.Parallel()
+	runs := map[string]stopRun{
+		"11": {ID: 11, Status: "in_progress", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml"},
+		"12": {ID: 12, Status: "queued", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml"},
+		"13": {ID: 13, Status: "completed", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml"},
+		"14": {ID: 14, Status: "in_progress", Event: "push", Path: ".github/workflows/mergepace.yml"},
+		"15": {ID: 15, Status: "in_progress", Event: "workflow_dispatch", Path: ".github/workflows/deploy.yml"},
+		"16": {ID: 99, Status: "in_progress", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml"},
+		"17": {ID: 17, Status: "in_progress", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml@refs/heads/main"},
+		"18": {ID: 18, Status: "in_progress", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml.bak"},
+	}
+	for _, c := range []struct {
+		run  string
+		want bool
+	}{
+		{"11", true}, {"13", false}, {"14", false}, {"15", false}, {"16", false}, {"17", true}, {"18", false},
+	} {
+		d, calls := stopFake(t, http.StatusOK, http.StatusAccepted, runs)
+		stopped, err := d.StopRun(context.Background(), "acme/app", "mergepace.yml", c.run)
+		if err != nil || stopped != c.want {
+			t.Errorf("run %s: StopRun = %v, %v; want %v", c.run, stopped, err, c.want)
+		}
+		want := []string{"GET /repos/acme/app/actions/runs/" + c.run}
+		if c.want {
+			want = append(want, "POST /repos/acme/app/actions/runs/"+c.run+"/cancel")
+		}
+		if got := calls(); !slices.Equal(got, want) {
+			t.Errorf("run %s: calls %v, want %v (run 12 must never be stopped)", c.run, got, want)
+		}
+	}
+}
+
+// Refusals and failures say what happened in plain words, never with
+// GitHub's answer; a run that finished meanwhile is no error; a run ID or
+// file that isn't exact asks GitHub nothing.
+func TestStopRunAnswers(t *testing.T) {
+	t.Parallel()
+	runs := map[string]stopRun{"11": {ID: 11, Status: "in_progress", Event: "workflow_dispatch", Path: ".github/workflows/mergepace.yml"}}
+	for _, c := range []struct {
+		name           string
+		get, cancel    int
+		repo, file, id string
+		notAllowed     bool
+		wantErr        bool
+		calls          int
+	}{
+		{name: "finished meanwhile", get: 200, cancel: http.StatusConflict, repo: "acme/app", file: "mergepace.yml", id: "11", calls: 2},
+		{name: "cancel refused", get: 200, cancel: http.StatusForbidden, repo: "acme/app", file: "mergepace.yml", id: "11", notAllowed: true, wantErr: true, calls: 2},
+		{name: "read refused", get: http.StatusForbidden, cancel: 202, repo: "acme/app", file: "mergepace.yml", id: "11", notAllowed: true, wantErr: true, calls: 1},
+		{name: "read failed", get: http.StatusBadGateway, cancel: 202, repo: "acme/app", file: "mergepace.yml", id: "11", wantErr: true},
+		{name: "no run ID", get: 200, cancel: 202, repo: "acme/app", file: "mergepace.yml", id: "", wantErr: true},
+		{name: "run ID not a number", get: 200, cancel: 202, repo: "acme/app", file: "mergepace.yml", id: "11/../12", wantErr: true},
+		{name: "run ID with zeros", get: 200, cancel: 202, repo: "acme/app", file: "mergepace.yml", id: "011", wantErr: true},
+		{name: "bad file", get: 200, cancel: 202, repo: "acme/app", file: "../x.yml", id: "11", wantErr: true},
+		{name: "bad repo", get: 200, cancel: 202, repo: "acme", file: "mergepace.yml", id: "11", wantErr: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d, calls := stopFake(t, c.get, c.cancel, runs)
+			stopped, err := d.StopRun(context.Background(), c.repo, c.file, c.id)
+			if stopped || (err != nil) != c.wantErr || errors.Is(err, ErrCancelNotAllowed) != c.notAllowed {
+				t.Fatalf("StopRun = %v, %v", stopped, err)
+			}
+			if err != nil && (strings.Contains(err.Error(), "SECRET-BODY") || strings.Contains(err.Error(), "ghs_")) {
+				t.Fatalf("error shows GitHub's answer or a token: %v", err)
+			}
+			if c.calls > 0 {
+				if got := calls(); len(got) != c.calls {
+					t.Fatalf("calls %v, want %d", got, c.calls)
+				}
+			} else if c.name != "read failed" && len(calls()) != 0 {
+				t.Fatalf("asked GitHub: %v", calls())
+			}
+		})
 	}
 }

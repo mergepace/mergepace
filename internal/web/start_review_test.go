@@ -124,6 +124,22 @@ func TestFixStartFindingsFailClosed(t *testing.T) {
 	}
 }
 
+// #206: a builder a rule sent back (a send-back round's ID) gets no
+// review_findings: a writer's review on the head isn't what it must fix,
+// and nothing is read from the git host for it.
+func TestSendBackStartGetsNoReview(t *testing.T) {
+	t.Parallel()
+	app, calls := reviewFake(t, writerAndOutsider)
+	st := launcher.Start{Repo: "acme/app", ID: "s-1", Role: launcher.RoleBuilder, Rule: string(dispatch.RuleChanges), PR: 4, Head: "abc123",
+		ReviewID: dispatch.SendBackID("abc123", []dispatch.FailedPrinciple{{ID: "repo:p3"}})}
+	if got := app.startFixFindings(context.Background(), st); got != nil {
+		t.Fatalf("review_findings %+v, want none", got)
+	}
+	if n := len(calls()); n != 0 {
+		t.Fatalf("%d git host reads for a send-back start", n)
+	}
+}
+
 // #81: a long review is cut, and its comments are capped.
 func TestFixFindingsAreBounded(t *testing.T) {
 	t.Parallel()

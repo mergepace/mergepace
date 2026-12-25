@@ -38,27 +38,26 @@ func previewLines(m map[string]any) []string {
 
 // A lock at the organization: its confirmation lists the lower levels that
 // set their own value; a lock sent with versions that moved is refused
-// with the new preview; the lock holds for the project and its repository,
-// which can't unlock it; values below are kept, and one can be forgotten
-// at its level; unlocking lists them again, looser ones first, and they
-// apply again.
+// with the new preview; the lock holds for the repository, which can't
+// unlock it, and a project takes none (it holds no settings, #327); values
+// below are kept, and one can be forgotten at its level; unlocking lists
+// them again, looser ones first, and they apply again.
 func TestLevelsAPILockAndUnlock(t *testing.T) {
 	t.Parallel()
 	h, fl, answer, signedIn := ownerLevelsSite(t)
 	answer("octo", acmeAdmin, http.StatusOK)
 	fl.put(apiOrg, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 2}})
-	fl.put(apiProject, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 3}})
 	fl.put(apiRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 2, Most: 4}})
 	const lockURL = "/api/v1/levels/settings/agents/lock?org=acme"
 	const previewURL = "/api/v1/levels/settings/agents/lock/preview?org=acme"
 
 	code, preview, _ := levelsCall(t, h, http.MethodPost, previewURL, lockBody(t, "locked", nil), signedIn)
-	want := "Locking stops 2 lower levels from using their own value: project Mobile app (1 to 3), repository acme/app (2 to 4)."
+	want := "Locking stops 1 lower level from using its own value: repository acme/app (2 to 4)."
 	if code != http.StatusOK || strings.Join(previewLines(preview), "\n") != want || preview["lock"] != "open" || preview["to"] != "locked" {
 		t.Fatalf("preview: %d %v", code, preview)
 	}
-	if v, _ := preview["versions"].([]any); len(v) != 3 {
-		t.Fatalf("preview versions: %v, want this level's and the 2 below", preview["versions"])
+	if v, _ := preview["versions"].([]any); len(v) != 2 {
+		t.Fatalf("preview versions: %v, want this level's and the 1 below", preview["versions"])
 	}
 	if n := len(fl.savesMade()); n != 0 {
 		t.Fatalf("the preview saved %d changes", n)
@@ -84,11 +83,11 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	}
 	saves := fl.savesMade()
 	if len(saves) != 1 || saves[0].changes[0].Op != store.SetLock || saves[0].changes[0].Value != nil ||
-		!strings.HasPrefix(saves[0].changes[0].Summary, "Agents at the same time: locked by organization acme. Locking stops 2 lower levels") {
+		!strings.HasPrefix(saves[0].changes[0].Summary, "Agents at the same time: locked by organization acme. Locking stops 1 lower level") {
 		t.Fatalf("lock saved %+v", saves)
 	}
 
-	// The lock holds for the project and the repository.
+	// The lock holds for the repository.
 	code, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/settings?repo=acme%2Fapp", "", signedIn)
 	if m := inForce(t, out, levels.Agents); code != http.StatusOK || fromOf(m) != "org github.com:50 acme" || m["locked_by"] == nil {
 		t.Fatalf("in force after the lock: %d %v", code, m)
@@ -105,11 +104,13 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 		t.Fatalf("forget mine: %d %v", code, out)
 	}
 
-	// Unlocking: the project's 1 to 3 is looser than the locked 1 to 2.
+	// Unlocking: the repository's 1 to 3, saved again under the lock, is
+	// looser than the locked 1 to 2.
+	fl.put(apiRepo, levels.Agents, levels.Entry{Value: levels.AgentRange{Fewest: 1, Most: 3}})
 	code, preview, _ = levelsCall(t, h, http.MethodPost, previewURL, lockBody(t, "open", nil), signedIn)
 	wantLines := []string{
-		"Looser: project Mobile app's own value of agents at the same time applies again (1 to 3); it is looser than the locked value (1 to 2).",
-		"Unlocking lets 1 lower level use its own value again: project Mobile app (1 to 3).",
+		"Looser: repository acme/app's own value of agents at the same time applies again (1 to 3); it is looser than the locked value (1 to 2).",
+		"Unlocking lets 1 lower level use its own value again: repository acme/app (1 to 3).",
 	}
 	if code != http.StatusOK || strings.Join(previewLines(preview), "\n") != strings.Join(wantLines, "\n") || preview["looser"] != true {
 		t.Fatalf("unlock preview: %d %v", code, preview)
@@ -118,11 +119,11 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	if code != http.StatusOK || out["lock"] != "open" {
 		t.Fatalf("unlock: %d %v", code, out)
 	}
-	if s := fl.savesMade(); !strings.Contains(s[len(s)-1].changes[0].Summary, "Looser: project Mobile app") {
+	if s := fl.savesMade(); !strings.Contains(s[len(s)-1].changes[0].Summary, "Looser: repository acme/app") {
 		t.Errorf("the unlock's one line has no Looser: line: %q", s[len(s)-1].changes[0].Summary)
 	}
 	_, out, _ = levelsCall(t, h, http.MethodGet, "/api/v1/settings?repo=acme%2Fapp", "", signedIn)
-	if m := inForce(t, out, levels.Agents); fromOf(m) != "project "+apiProjectID+" Mobile app" || m["locked_by"] != nil {
+	if m := inForce(t, out, levels.Agents); fromOf(m) != "repo github.com:9 acme/app" || m["locked_by"] != nil {
 		t.Fatalf("in force after the unlock: %v", m)
 	}
 }

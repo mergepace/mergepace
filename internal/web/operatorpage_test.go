@@ -3,10 +3,15 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -16,6 +21,52 @@ import (
 type fakeOperatorDB struct {
 	adminDB
 	cases []store.OperatorCase
+	// reports are the reports on cases, nil for none.
+	reports *fakeReports
+}
+
+// fakeReports is the reports in memory, by case ID.
+type fakeReports struct {
+	mu   sync.Mutex
+	byID map[int64]*store.SavedReport
+	next int64
+}
+
+func (f *fakeOperatorDB) ReportOfCase(_ context.Context, id int64) (store.SavedReport, bool, error) {
+	if f.reports == nil {
+		return store.SavedReport{}, false, nil
+	}
+	f.reports.mu.Lock()
+	defer f.reports.mu.Unlock()
+	r, ok := f.reports.byID[id]
+	if !ok {
+		return store.SavedReport{}, false, nil
+	}
+	out := *r
+	out.Messages = slices.Clone(r.Messages)
+	return out, true, nil
+}
+
+func (f *fakeOperatorDB) ReportTurns(context.Context, []int64) (map[int64]operator.Turn, error) {
+	return nil, nil
+}
+
+func (f *fakeOperatorDB) AddReportMessage(_ context.Context, m store.NewReportMessage) (int64, error) {
+	if f.reports == nil {
+		return 0, store.ErrNoReport
+	}
+	f.reports.mu.Lock()
+	defer f.reports.mu.Unlock()
+	r, ok := f.reports.byID[m.Case]
+	if !ok {
+		return 0, store.ErrNoReport
+	}
+	if n := len(r.Messages); m.FromTeam && ((n == 0 && m.After != 0) || (n > 0 && r.Messages[n-1].ID != m.After)) {
+		return 0, store.ErrReportMoved
+	}
+	f.reports.next++
+	r.Messages = append(r.Messages, store.ReportMessage{ID: f.reports.next, FromTeam: m.FromTeam, By: m.By, Text: m.Text, At: m.At})
+	return f.reports.next, nil
 }
 
 func (f *fakeOperatorDB) OperatorCases(context.Context, bool, int64, int) ([]store.OperatorCase, error) {
@@ -45,6 +96,15 @@ func (f *fakeOperatorDB) OperatorOpenCount(context.Context, int64) (int, error) 
 	return len(f.cases), nil
 }
 func (f *fakeOperatorDB) OperatorRuns(context.Context, int64) ([]string, error) { return nil, nil }
+
+// No report is a task here (operatortask_test.go keeps them).
+func (f *fakeOperatorDB) OperatorCaseAct(context.Context, int64, string) (store.OperatorAct, bool, error) {
+	return store.OperatorAct{}, false, nil
+}
+func (f *fakeOperatorDB) ClaimEventOnce(context.Context, string, string, time.Time) (bool, error) {
+	return true, nil
+}
+func (f *fakeOperatorDB) ForgetEventOnce(context.Context, string, string) error { return nil }
 
 // #737: the bar's link reads "Operator" with the number of open cases, the
 // cases are at /admin, the old list is at /admin/workspaces, and nobody who
@@ -77,5 +137,69 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 	}
 	if _, body := get(t, noFollow(), site.URL+"/"); strings.Contains(body, "Operator (") {
 		t.Errorf("the case count shows to someone who doesn't run the server:\n%s", body)
+	}
+}
+
+// operatorReportSite is the server with the operator signed in, and db its
+// database with one report, mona's, sent from route with happened: case 9,
+// in acme. Set app.Launch.Store to db (or a database on top of it).
+func operatorReportSite(t *testing.T, route, happened string) (app *Server, site *httptest.Server, c *http.Client, db *fakeOperatorDB) {
+	t.Helper()
+	app, site, c = removeSite(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
+	reports := &fakeReports{byID: map[int64]*store.SavedReport{9: {
+		ReportFacts: operator.ReportFacts{PersonID: 77, Login: "mona", Owner: "acme", Route: route},
+		Case:        9, Happened: happened, Expected: "A list", Sent: time.Now(),
+	}}}
+	db = &fakeOperatorDB{adminDB: app.Launch.Store.(adminDB), reports: reports,
+		cases: []store.OperatorCase{{ID: 9, Owner: "acme", Source: operator.Report, Cause: "report:9", Opened: time.Now()}}}
+	return app, site, c, db
+}
+
+// A report's case in the real server (#862): its words are text only, an
+// answer goes only from a person signed in on the page (never a key with
+// no sign-in), and the person is told once, as from Mergepace's team.
+func TestOperatorAnswersAReportInTheServer(t *testing.T) {
+	t.Parallel()
+	app, site, c, db := operatorReportSite(t, "/r/{owner}/{name}", `See <a href="https://evil.example">here</a> <img src=x onerror=alert(1)> **bold**`)
+	notes := notify.NewMemory()
+	app.Notify = notes
+	app.Launch.Store = db
+
+	_, page := get(t, c, site.URL+"/admin/case/9")
+	inOrder(t, page, "What they sent", "See &lt;a href=", "&lt;img src=x onerror=alert(1)&gt; **bold**", "Messages", `action="/admin/case/9/answer"`, `name="after" value="0"`, "Send answer")
+	if strings.Contains(page, `href="https://evil.example"`) || strings.Contains(page, "<img src=x") || strings.Contains(page, "<strong>bold") {
+		t.Errorf("a report's words became markup:\n%s", page)
+	}
+
+	// A key is no sign-in: nothing goes.
+	req, _ := http.NewRequest(http.MethodPost, site.URL+"/admin/case/9/answer", strings.NewReader("text=hi&after=0"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Bearer mpk_agentkey")
+	req.Header.Set("Origin", site.URL)
+	resp, err := noFollow().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode < 400 {
+		t.Errorf("a key without a sign-in: %d, want refused", resp.StatusCode)
+	}
+	if r, _, _ := app.Launch.Store.(*fakeOperatorDB).ReportOfCase(context.Background(), 9); len(r.Messages) != 0 {
+		t.Fatalf("a key sent an answer: %+v", r.Messages)
+	}
+
+	resp, body := hxPost(t, c, site.URL, "/admin/case/9/answer", url.Values{"text": {"Open Work, then press Retry."}, "after": {"0"}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Answer sent.") {
+		t.Fatalf("send: %d\n%s", resp.StatusCode, body)
+	}
+	if resp, body := hxPost(t, c, site.URL, "/admin/case/9/answer", url.Values{"text": {"Open Work, then press Retry."}, "after": {"0"}}); !strings.Contains(body, "Your answer was sent already.") {
+		t.Errorf("second press: %d\n%s", resp.StatusCode, body)
+	}
+	items, err := notes.Items(context.Background(), 77, time.Time{}, 10)
+	if err != nil || len(items) != 1 || items[0].Kind != notify.KindReportAnswer || items[0].Text != "Mergepace's team answered your report." || !strings.HasSuffix(items[0].Link, "/support/9") {
+		t.Errorf("their notifications: %+v %v", items, err)
+	}
+	if strings.Contains(strings.ToLower(items[0].Text+items[0].Link), "octo") {
+		t.Errorf("the notification names the operator: %+v", items[0])
 	}
 }

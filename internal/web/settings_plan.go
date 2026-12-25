@@ -10,7 +10,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/orglimits"
-	"github.com/mergepace/mergepace/internal/plaintext"
+	"github.com/mergepace/mergepace/internal/planpick"
 )
 
 // Settings › Plan (docs/design/app/README.md, "Settings"; mockup
@@ -53,11 +53,8 @@ func payingTwice(org, name string, st plans.Standing) *uiNotice {
 	return nil
 }
 
-// planLabelMax caps a plan's button words from the provider.
-const planLabelMax = 60
-
-// planChoiceView is one plan's button in a row.
-type planChoiceView struct{ Label, Link string }
+// planChoiceView is one plan's button in a row (Key: the provider's own).
+type planChoiceView struct{ Key, Label, Link string }
 
 // planUnreadRow is a row's text when the plan or count can't be read: no
 // button, since it might be a paying organization.
@@ -133,15 +130,10 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 	}
 	// An organization that doesn't pay yet picks its plan here, every
 	// plan and billing period the provider sells.
-	if ch, ok := s.Plans.Provider.(plans.Chooser); ok && row.Link != "" {
-		for _, c := range ch.Choices() {
-			// A label from the provider is button text: one short plain
-			// line, or it isn't offered.
-			if c.Key == "" || c.Label == "" || len(c.Label) > planLabelMax || !plaintext.Label(c.Label) {
-				continue
-			}
+	if row.Link != "" {
+		for _, c := range planpick.Offered(s.Plans.Provider) {
 			q := url.Values{"plan": {c.Key}, "repo": {repo}}
-			row.Choices = append(row.Choices, planChoiceView{Label: c.Label, Link: "/plans/upgrade?" + q.Encode()})
+			row.Choices = append(row.Choices, planChoiceView{Key: c.Key, Label: c.Label, Link: "/plans/upgrade?" + q.Encode()})
 		}
 		if len(row.Choices) > 0 {
 			row.Link, row.Button = "", ""
@@ -186,4 +178,18 @@ func planUIRows(rows []planRowView) []uiRow {
 		out = append(out, u)
 	}
 	return out
+}
+
+// pickedPlanFirst puts the plan picked on the website first in each row
+// that offers it, so it is the row's button, with a note saying who
+// confirms it (internal/planpick). It says whether any row offered it.
+func pickedPlanFirst(rows []planRowView, picked plans.Choice) bool {
+	used := false
+	for i := range rows {
+		if planpick.First(rows[i].Choices, func(c planChoiceView) string { return c.Key }, picked.Key) {
+			rows[i].Note = &uiNotice{Text: planpick.RowNote(picked.Label, rows[i].Org)}
+			used = true
+		}
+	}
+	return used
 }

@@ -664,7 +664,7 @@ func setFileProjectTx(ctx context.Context, tx pgx.Tx, p Project, want []Reposito
 			if err := tx.QueryRow(ctx, `SELECT name FROM projects WHERE id = $1`, from).Scan(&fromName); err != nil {
 				return false, err
 			}
-			if err := addAudit(ctx, tx, fileWho, levels.Ref{Kind: levels.Project, ID: from, Name: fromName}, "repository moved",
+			if err := addAudit(ctx, tx, fileWho, levels.Ref{Kind: levels.Group, ID: from, Name: fromName}, "repository moved",
 				fmt.Sprintf("Moved %s to project %s, as the server file says.", r.Name, p.Name)); err != nil {
 				return false, err
 			}

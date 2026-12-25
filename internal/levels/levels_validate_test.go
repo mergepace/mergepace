@@ -150,13 +150,13 @@ func TestValidateLimitsOfTodaysSettings(t *testing.T) {
 	}
 }
 
-// Organization and project labels and instructions refuse new text with an
+// Organization labels and instructions refuse new text with an
 // invisible filler or a line separator, as a repository's do; accents,
 // emoji and the instructions' line breaks pass, and a value saved before
 // the stricter check still resolves (#1992).
 func TestValidateRefusesHiddenText(t *testing.T) {
 	t.Parallel()
-	for _, ref := range []Ref{orgRef, projectRef} {
+	for _, ref := range []Ref{orgRef} {
 		for name, h := range map[string]string{"hangul filler": "\u3164", "braille blank": "\u2800", "line separator": "\u2028", "zero width space": "\u200b"} {
 			for _, tc := range []struct {
 				s Setting

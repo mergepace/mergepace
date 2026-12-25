@@ -1643,8 +1643,16 @@ func (s *Server) undoRules(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, ask+"#saved-line", http.StatusSeeOther)
 		return
 	}
+	// Undo after "Try changes" takes back the ranges saved with it (#960).
+	extra := undoCompanion(ctx, s, c, setting, version)
 	var retry bool
-	if p, retry = s.saveLevelChange(ctx, r, c, d, ck); p != nil && retry {
+	if extra != nil {
+		d := d
+		p, retry = commitLevelChanges(ctx, s, r, c, d, ck, extra)
+	} else {
+		p, retry = s.saveLevelChange(ctx, r, c, d, ck)
+	}
+	if p != nil && retry {
 		http.Redirect(w, r, ask+"&problem=save#saved-line", http.StatusSeeOther)
 		return
 	}

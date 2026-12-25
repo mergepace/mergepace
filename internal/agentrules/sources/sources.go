@@ -67,6 +67,18 @@ type DocSource interface {
 // Default holds the registered doc sources.
 var Default integration.Registry[DocSource]
 
+// Connectable is implemented by a source that reads only through a
+// connection. Connected says whether it has one now.
+type Connectable interface{ Connected() bool }
+
+// Readable is true when src can read a document now: it needs no connection,
+// or it has one. A source that can only answer "isn't connected" is not
+// readable, so no list offers it; it comes back once it has a connection.
+func Readable(src DocSource) bool {
+	c, ok := src.(Connectable)
+	return !ok || c.Connected()
+}
+
 // Fetch reads the document at address from src: it checks the address, reads
 // it, and applies the shared limits (the text is cut at MaxDocBytes, on a
 // character boundary, with a plain note).

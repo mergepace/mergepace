@@ -282,7 +282,7 @@ func (s *Server) levelRepeatedOf(ctx context.Context, r *http.Request, v *levelP
 // repeatedPlace is the level's name and what the sentence calls it
 // ("project", "organization").
 func repeatedPlace(c *levelCall) (name, where string) {
-	if c.ref.Kind == levels.Project {
+	if c.ref.Kind == levels.Group {
 		return c.project.Name, "project"
 	}
 	return c.target.Owner, "organization"

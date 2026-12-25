@@ -14,14 +14,17 @@
     <p class="lede"><a href="/w/{{.SignedInCompany}}">Open your organization's page</a></p>{{end}}
     {{if .SignedInHost}}{{template "notice" (.Notice (printf "You're signed in with %s. Mergepace can't open repositories there yet. Sign in with GitHub to see yours on GitHub." .SignedInHost))}}
     {{with .ConnectGroup}}<p class="lede"><a href="{{.}}">Connect a {{$.SignedInHost}} group</a></p>{{end}}{{end}}
+    <div class="signin-cols">
+    <div class="signin-main">
     <h1>Sign in or sign up</h1>
-    {{if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
+    {{if .Plan}}{{template "notice" (.Notice .PlanLine)}}{{else if .Next}}<p class="lede">Sign in to open the page you asked for.</p>{{end}}
     {{if .GitHub}}
     <p class="lede">Uses your GitHub account. Reads which repositories you can see; changes nothing.</p>
     <a class="button primary github" href="{{.GitHubURL}}">Sign in with GitHub</a>
     {{end}}
     {{if .HostProblem}}{{template "notice" (.Bad .HostProblem)}}{{end}}
     {{range .Hosts}}<a class="button host" href="{{.Href}}">Sign in with {{.Title}}</a>
+    {{if .NoRepos}}<p class="hint host-note">Mergepace can't open repositories on {{.Title}} yet.</p>{{end}}
     {{end}}
     {{if and .CompanyProblem (not .Company)}}{{template "notice" (.Bad .CompanyProblem)}}{{end}}
     {{if .Company}}
@@ -47,6 +50,18 @@
       <button type="submit" class="primary">Sign in</button>
     </form>
     {{end}}
+    </div>
+    <aside class="next-steps" aria-labelledby="next-h">
+      <h2 id="next-h">What happens next</h2>
+      <ol class="steps">
+        <li><strong>Pick a repository.</strong> Mergepace reads which ones you can see, and changes nothing.</li>
+        <li><strong>Connect an agent.</strong> One line to paste in your coding agent.</li>
+        <li><strong>Choose how careful it is.</strong> It starts on Careful: a reviewer reads every change but docs.</li>
+        <li><strong>Write a first task.</strong> Then watch it go to main.</li>
+      </ol>
+      <p class="hint">About 30 minutes in all, most of it waiting for your tests.</p>
+    </aside>
+    </div>
     {{if or .SignedInCompany .SignedInHost}}<form method="post" action="/logout" hx-boost="true"><button type="submit">Sign out</button></form>{{end}}
     {{if or (legalOn "privacy") (legalOn "terms")}}<p class="hint" hx-boost="true">{{if legalOn "privacy"}}<a href="/privacy">Privacy</a>{{end}}{{if and (legalOn "privacy") (legalOn "terms")}} · {{end}}{{if legalOn "terms"}}<a href="/terms">Terms</a>{{end}}</p>{{end}}
 </main>

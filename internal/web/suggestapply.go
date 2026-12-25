@@ -160,13 +160,20 @@ func triedAt(s *Server, repo, apply string) bool {
 	return config.CleanSuggestions(apply) == config.SuggestionsTry && s.Config.TryOffered(ownerOf(repo))
 }
 
-// lockedAbove reports whether a level above the call's repository (its
-// project, its organization or the server) locks setting, locked or "only
-// stricter": Mergepace never applies a suggestion over a lock.
+// lockedAbove reports whether a level above the call's repository (the
+// workspace's value set on it, its organization or the server) locks
+// setting, locked or "only stricter": Mergepace never applies a suggestion
+// over a lock. A value the workspace set by a setter Mergepace doesn't know
+// counts as locked.
 func (s *Server) lockedAbove(c *levelCall, setting levels.Setting) bool {
 	server, _ := s.serverLevel()
 	ch := c.chain.Chain()
-	for _, l := range []*levels.Level{&server, ch.Org, ch.Project} {
+	if ch.Repo != nil {
+		if w := ch.Repo.Settings[setting].Workspace; w != nil && (w.SetBy != levels.SetByWorkspace || (w.Lock != "" && w.Lock != levels.Open)) {
+			return true
+		}
+	}
+	for _, l := range []*levels.Level{&server, ch.Org} {
 		if l == nil {
 			continue
 		}
@@ -817,12 +824,26 @@ func (s *Server) shownAt(ctx context.Context, repo string, a *statsAnswer, now t
 				a.Suggestions[i].Sentence = "Mergepace does this: " + d
 			}
 		default:
-			if _, why := stats.Decide(sg, nil, ap.Facts(ctx, repo, sg, t, now), now); why != stats.WhyNotHeldTwice && why != stats.WhyTried {
+			_, why := stats.Decide(sg, nil, ap.Facts(ctx, repo, sg, t, now), now)
+			if why != stats.WhyNotHeldTwice && why != stats.WhyTried {
 				a.Suggestions[i].Kind = string(stats.KindAsk)
+			}
+			if why == stats.WhyTried {
+				a.Suggestions[i].Sentence = triedSentence(a.Suggestions[i].Sentence)
 			}
 		}
 	}
 	return out
+}
+
+// turnsBackOn ends the sentence of a suggestion Mergepace would make at once.
+const turnsBackOn = " Mergepace turns that back on."
+
+// triedSentence is sentence for a suggestion that a trial tries first
+// (stats.WhyTried): it says so, instead of that Mergepace makes the change
+// itself (#960).
+func triedSentence(sentence string) string {
+	return strings.TrimSuffix(sentence, turnsBackOn) + " " + stats.WhyTried
 }
 
 // suggestDoes is what t's change does once made, in plain words.

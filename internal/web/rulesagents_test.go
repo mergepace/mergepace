@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -801,7 +802,7 @@ func TestAgentRulesRepoShowsLevelsAbove(t *testing.T) {
 	t.Parallel()
 	app, fl, _ := rulesLevelsApp(t, "read")
 	setRules(app, fl, &fl.org, levelsOrg, "Org rule", levels.Locked)
-	setRules(app, fl, &fl.project, levelsProject, "Project rule", "")
+	setWorkspaceRules(app, fl, "Project rule", "")
 	view := func(canEdit bool) *agentRulesView {
 		t.Helper()
 		var st settings.Settings
@@ -891,5 +892,17 @@ func TestAgentRulesReferenceRemovalSaysLooser(t *testing.T) {
 	}
 	if got := agentSaved(t, app); len(got.AgentReferences) != 0 {
 		t.Fatalf("not saved: %+v", got.AgentReferences)
+	}
+}
+
+// The picker offers only sources that can be read now: a source with no
+// connection can only answer "isn't connected".
+func TestSourceChoicesOfferOnlyReadableSources(t *testing.T) {
+	t.Parallel()
+	for _, c := range sourceChoices() {
+		src, ok := sources.Default.Lookup(c.Name)
+		if !ok || !sources.Readable(src) {
+			t.Errorf("the picker offers %s, which can't be read", c.Name)
+		}
 	}
 }

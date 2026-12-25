@@ -906,8 +906,8 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case len(d.Repos) > 0:
 		// The first run shows above the list until its four steps are
-		// done for the person's repository (firstrun.go).
-		if s.firstRunOn() {
+		// done for one of the person's repositories (firstrun.go).
+		if s.firstRunOn() && !firstRunDoneInAny(s, d.Repos) {
 			d.First = s.firstRunOpen(ctx, r, s.firstRunRepo(r, d.Repos))
 		}
 		// Set up opens first while it isn't done (#5091).

@@ -38,6 +38,16 @@ type fake struct {
 	wsDown map[string]bool
 	// workspaces are the owners the workspace page finds.
 	workspaces map[string]store.OrgRow
+	// reports are the reports by case ID (reports_test.go); reportsDown
+	// fails their reads, turnsDown the Cases list's read of whose turn.
+	reports     map[int64]*store.SavedReport
+	reportsDown bool
+	turnsDown   bool
+	lastMessage int64
+	// once are the keys claimed (tasks_test.go); actsDown fails the read
+	// of a case's log line.
+	once     map[string]bool
+	actsDown bool
 }
 
 var errDown = errors.New("down")
@@ -192,6 +202,9 @@ func text(v *View) string {
 	}
 	for _, r := range v.Rows {
 		fmt.Fprintf(&b, "%s | %s | %s", r.Title, r.Line, r.Action.Label)
+		if r.Pill != nil {
+			b.WriteString(" (" + r.Pill.Text + ")")
+		}
 		if r.Action.Primary {
 			b.WriteString(" [filled]")
 		}
@@ -208,6 +221,12 @@ func text(v *View) string {
 			}
 		}
 		b.WriteString(c.EndedLine + "\n")
+	}
+	if rv := v.Report; rv != nil {
+		b.WriteString(reportText(rv))
+	}
+	if tv := v.Task; tv != nil {
+		b.WriteString(taskText(tv))
 	}
 	for _, e := range v.Timeline.Events {
 		fmt.Fprintf(&b, "%s | %s\n", e.What, e.Why)
@@ -440,5 +459,26 @@ func TestListDrawsTheLast24HoursBySource(t *testing.T) {
 	code, _, body := do(t, "GET", s.URL+"/admin", nil)
 	if code != 200 || !strings.Contains(body, "Reports: 1. Stuck work: 1. Server errors: 1. Plan: 0.") {
 		t.Fatalf("%d %s", code, body)
+	}
+}
+
+// A report whose answer's email didn't go says so on its case, in its
+// place among the messages (#864); a log that can't be read leaves the
+// page as it is.
+func TestCaseSaysTheAnswersEmailDidntGo(t *testing.T) {
+	t.Parallel()
+	f := withReports()
+	f.acts = append(f.acts, store.OperatorAct{At: t0.Add(-8 * time.Hour).Add(time.Minute), What: AnswerEmailAct, Why: AnswerEmailWhy, Case: 4})
+	_, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/4", nil)
+	want := "me answered, for Mergepace's team | \nThe answer's email didn't go | They still see the answer in Mergepace.\n"
+	if !strings.Contains(body, want) {
+		t.Errorf("no %q:\n%s", want, body)
+	}
+	if _, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/3", nil); strings.Contains(body, AnswerEmailAct) {
+		t.Errorf("another case says it:\n%s", body)
+	}
+	f.actsDown = true
+	if code, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/4", nil); code != http.StatusOK || strings.Contains(body, AnswerEmailAct) || !strings.Contains(body, "me answered, for Mergepace's team |") {
+		t.Errorf("log unread: %d\n%s", code, body)
 	}
 }

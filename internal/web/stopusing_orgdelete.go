@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"github.com/mergepace/mergepace/internal/safe"
 	"net/http"
 	"strconv"
 	"strings"
@@ -299,19 +300,19 @@ func (s *Server) kickOrgDeletes() {
 	if !ok {
 		return
 	}
-	go func() {
+	safe.Go("org delete run", func() {
 		defer s.orgDeleter().done()
 		ctx, cancel := context.WithTimeout(context.Background(), orgDeleteRun)
 		defer cancel()
-		go func() {
+		safe.Go("org delete stop", func() {
 			select {
 			case <-stop:
 				cancel()
 			case <-ctx.Done():
 			}
-		}()
+		})
 		s.runOrgDeletes(ctx, db)
-	}()
+	})
 }
 
 // DeleteOrgsDue runs the batches that are due now, for at most

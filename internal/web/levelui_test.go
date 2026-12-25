@@ -104,7 +104,7 @@ func TestBudgetChoicesFollowTheBudget(t *testing.T) {
 func TestRepoMarker(t *testing.T) {
 	t.Parallel()
 	org := levels.Ref{Kind: levels.Org, ID: "github.com:5", Name: "acme"}
-	proj := levels.Ref{Kind: levels.Project, ID: "p1", Name: "Mobile app"}
+	proj := levels.Ref{Kind: levels.Group, ID: "p1", Name: "Mobile app"}
 	server := levels.Ref{Kind: levels.Server}
 	for _, c := range []struct {
 		name      string

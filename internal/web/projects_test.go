@@ -75,7 +75,7 @@ func (f *fakeProjects) ReadChain(_ context.Context, r store.Repository) (store.S
 	defer f.mu.Unlock()
 	c := store.StoredChain{Org: f.level(apiOrg), Repo: f.level(repo), SettingsVersion: f.counter}
 	if in != "" {
-		c.Project = f.level(p.Ref())
+		c.Project = &p
 	}
 	return c, nil
 }
@@ -89,7 +89,7 @@ func (f *fakeProjects) ReadProjectChain(_ context.Context, id string) (store.Sto
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return store.StoredChain{Org: f.level(apiOrg), Project: f.level(p.Ref()), SettingsVersion: f.counter}, p, nil
+	return store.StoredChain{Org: f.level(apiOrg), Project: &p, SettingsVersion: f.counter}, p, nil
 }
 
 func (f *fakeProjects) MakeProject(_ context.Context, host, ownerID, _, name string, _ store.Who) (store.Project, error) {
@@ -204,9 +204,6 @@ func (f *fakeProjects) DeleteProjectChecked(_ context.Context, id string, _ stor
 	}
 	p := f.projects[strings.ToLower(id)]
 	d := store.DeletedProject{Project: p, DeletedAt: fakeDeletedAt}
-	f.mu.Lock()
-	d.Level = *f.level(p.Ref())
-	f.mu.Unlock()
 	delete(f.projects, strings.ToLower(id))
 	if strings.EqualFold(f.in, id) {
 		f.in = ""

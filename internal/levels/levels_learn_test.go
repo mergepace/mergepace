@@ -122,10 +122,10 @@ func TestTryLooserLines(t *testing.T) {
 		t.Errorf("narrower: %q, want nothing looser", got)
 	}
 
-	// A move into a project that sets try lists the ranges too.
+	// A move that makes the workspace set try lists the ranges too.
 	p, err := MovePreview(Move{Repo: "fabrikam/app",
 		Before: Chain{Org: level(orgRef, one(SuggestionsRanges, set(ranges))), Repo: level(repoRef, nil)},
-		After:  Chain{Org: level(orgRef, one(SuggestionsRanges, set(ranges))), Project: level(projectRef, one(SuggestionsApply, set(try))), Repo: level(repoRef, nil)},
+		After:  Chain{Org: level(orgRef, one(SuggestionsRanges, set(ranges))), Repo: onRepo(one(SuggestionsApply, set(try)), nil)},
 	}, server())
 	if err != nil {
 		t.Fatal(err)

@@ -300,6 +300,7 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 	lines := looserOnce(preview, s.howMuchLooser(c, d, change))
 	var extra *checkedChange
 	var boxes []stepper
+	var lockedText []string
 	keyLines := lines
 	if d.Setting == levels.SuggestionsApply && change.Op == store.SetValue && change.Value == config.SuggestionsTry {
 		// Trying changes also saves how far each number may move, as the
@@ -312,6 +313,7 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 			return
 		}
 		boxes = learnRangeSteppers(want, locked)
+		lockedText = learnLockedRanges(locked)
 		if l, ok := learnTryLines(s, c, change, extra); ok && len(l) > 0 {
 			lines = l
 		}
@@ -330,7 +332,7 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 	if key := undoKey(keyLines); len(lines) > 0 && r.PostFormValue("confirm") != key {
 		ask := &levelAsk{Lines: lines, Looser: true, Fields: append(fields, levelField{"confirm", key}), Button: "Use it",
 			Keep: "Keep " + levelChoiceText(d.Setting, s.orgInForce(c, d)), Moved: r.PostFormValue("confirm") != ""}
-		back(http.StatusOK, levelResult{Ask: ask, Ranges: boxes}, string(d.Setting))
+		back(http.StatusOK, levelResult{Ask: ask, Ranges: boxes, RangesText: lockedText}, string(d.Setting))
 		return
 	}
 	before := levelChoiceText(d.Setting, s.orgInForce(c, d))
@@ -530,8 +532,6 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 	switch c.ref.Kind {
 	case levels.Org:
 		in = rc.chain.Org != nil && strings.EqualFold(rc.chain.Org.Level.Ref.ID, c.ref.ID)
-	case levels.Project:
-		in = rc.chain.Project != nil && strings.EqualFold(rc.chain.Project.Level.Ref.ID, c.ref.ID)
 	}
 	if !in {
 		place := heldPlace(c.ref)
@@ -578,7 +578,7 @@ func tryFrom(res levels.Resolved, orgPlace string) string {
 		return levelFromServer
 	}
 	switch res.From.Kind {
-	case levels.Org, levels.Project:
+	case levels.Org, levels.Group:
 		return "From " + place(res.From)
 	case levels.Repo:
 		return "Set by the repository itself"

@@ -736,7 +736,10 @@ write issues, issues turned off, the 5 used), the planner gets the reason and
 nothing goes to another place. A task Mergepace wrote this way is handed out
 without a person adding the label while its text is unchanged; one without
 Paths, or whose Paths could reach the agent rules, `.mergepace.yml` or CI,
-waits for a person. With **The planner** picked, `add_task` with a start ID
+waits for a person, whatever the Improvement ideas setting says. So does an
+agent's pull request for such a task that changes any of those files, at
+merge, until a person presses **Allow** on it under **Needs you**; when
+Mergepace can't read your tasks to tell, it needs a person too. With **The planner** picked, `add_task` with a start ID
 writes nothing and says so, and the planner opens its own tasks.
 
 One more sits under the choices whatever you pick:
@@ -803,7 +806,8 @@ One more sits under the choices whatever you pick:
   `Paths:` line (the task is then held) and press **Allow** on Today. The
   agent is told which file was refused and why. Allows
   are kept in the database, so they last through restarts; without a database nothing can be allowed and such tasks
-  stay held. With Ask a person nothing is held this way. At merge, an agent's
+  stay held. With Ask a person nothing is held this way, but for tasks
+  Mergepace wrote for the planner (above). At merge, an agent's
   pull request for a task nobody allowed that changes any of these files
   needs a person too, with **Allow** under **Needs you**. So does an agent's
   pull request that changes any of them and names no task Mergepace can find:

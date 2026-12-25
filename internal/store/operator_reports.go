@@ -36,6 +36,10 @@ var (
 	// ErrReportWho: a report or a message with nobody named, a call
 	// Mergepace's own code got wrong.
 	ErrReportWho = errors.New("say who sends it: a person's code host user ID and login, or the team member's login")
+	// ErrReportMoved: a team message written after the report's newest
+	// message was another one (NewReportMessage.After): a second press of
+	// the same answer, or someone else wrote in between. Nothing was added.
+	ErrReportMoved = errors.New("the report has a newer message: read it again, then answer")
 )
 
 // SavedReport is a saved report, with its messages when read one at a time
@@ -168,12 +172,47 @@ func (db *DB) ReportsOf(ctx context.Context, person int64, before int64, limit i
 }
 
 // ReportFor is person's report on case caseID, with its messages. found is
-// false when there is none, and when it is someone else's.
+// false when there is none, and when it is someone else's. A message from
+// the team has no By here: the person sees it as from Mergepace's team,
+// never with who in the team wrote it.
 func (db *DB) ReportFor(ctx context.Context, person, caseID int64) (r SavedReport, found bool, err error) {
 	if person <= 0 {
 		return r, false, nil
 	}
-	return db.reportWhere(ctx, `r.case_id = $1 AND r.person = $2`, caseID, person)
+	r, found, err = db.reportWhere(ctx, `r.case_id = $1 AND r.person = $2`, caseID, person)
+	for i := range r.Messages {
+		if r.Messages[i].FromTeam {
+			r.Messages[i].By = ""
+		}
+	}
+	return r, found, err
+}
+
+// ReportTurns is whose turn it is on each report among cases, by case ID;
+// a case that is no report isn't in it. At most operatorListMax cases are
+// read, the first ones given.
+func (db *DB) ReportTurns(ctx context.Context, cases []int64) (map[int64]operator.Turn, error) {
+	cases = cases[:min(len(cases), operatorListMax)]
+	out := make(map[int64]operator.Turn, len(cases))
+	if len(cases) == 0 {
+		return out, nil
+	}
+	rows, err := db.pool.Query(ctx, `SELECT r.case_id,
+		(SELECT m.from_team FROM operator_report_messages m WHERE m.case_id = r.case_id ORDER BY m.id DESC LIMIT 1)
+		FROM operator_reports r WHERE r.case_id = ANY($1)`, cases)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var lastFromTeam *bool
+		if err := rows.Scan(&id, &lastFromTeam); err != nil {
+			return nil, err
+		}
+		out[id] = operator.TurnAfter(lastFromTeam != nil && *lastFromTeam)
+	}
+	return out, rows.Err()
 }
 
 // ReportOfCase is the report on case caseID, with its messages, for the
@@ -214,6 +253,12 @@ type NewReportMessage struct {
 	By       string
 	Text     string
 	At       time.Time
+	// After, for a team message only, is the ID of the report's newest
+	// message the writer read (0: none yet). Once another message came
+	// after it, nothing is added and AddReportMessage answers
+	// ErrReportMoved: so pressing Send twice, from any server copy, sends
+	// once.
+	After int64
 }
 
 // AddReportMessage adds m to its report, checked as operator.CheckMessage
@@ -221,7 +266,8 @@ type NewReportMessage struct {
 // message's ID. A message from the sender on a report that isn't theirs is
 // ErrNoReport, as for one that doesn't exist; past operator.MessagesADay
 // of theirs on the report in the last day, it refuses with
-// *operator.TooMany, also through several server copies.
+// *operator.TooMany, also through several server copies. A team message
+// whose After is no longer the newest message is ErrReportMoved.
 func (db *DB) AddReportMessage(ctx context.Context, m NewReportMessage) (int64, error) {
 	if (m.FromTeam && strings.TrimSpace(m.By) == "") || (!m.FromTeam && m.Person <= 0) {
 		return 0, ErrReportWho
@@ -240,13 +286,22 @@ func (db *DB) AddReportMessage(ctx context.Context, m NewReportMessage) (int64, 
 		if err != nil {
 			return err
 		}
+		// One writer at a time on the sender's reports, so the day's limit
+		// and After hold across server copies.
+		if _, err := tx.Exec(ctx, reportsLock, person); err != nil {
+			return err
+		}
 		by := login
 		if m.FromTeam {
 			by = strings.TrimSpace(m.By)
-		} else {
-			if _, err := tx.Exec(ctx, reportsLock, person); err != nil {
+			var newest int64
+			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(id), 0) FROM operator_report_messages WHERE case_id = $1`, m.Case).Scan(&newest); err != nil {
 				return err
 			}
+			if newest != m.After {
+				return ErrReportMoved
+			}
+		} else {
 			if err := underDayLimit(ctx, tx, `SELECT at FROM operator_report_messages WHERE case_id = $1 AND NOT from_team AND at > $2`,
 				m.Case, operator.MessagesADay, true, m.At); err != nil {
 				return err

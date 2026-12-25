@@ -1,8 +1,9 @@
 // Package levels works out which settings are in force for a repository when
-// they can be set at four levels: the server, an organization (the code
-// host's owner), a project (a group of repositories in one organization) and
-// the repository itself (docs/design/projects/README.md, "Levels", "Locks"
-// and "Resolving").
+// they can be set at three levels: the server, the workspace (an
+// organization in the code) and the repository itself, with the values the
+// workspace set on a repository between those two
+// (docs/design/workspace/README.md, "In the code"; docs/design/projects/
+// README.md, "Locks" and "Resolving").
 //
 // For each setting the nearest level that sets it wins, starting at the
 // repository and going up. A level can lock a setting for every level below
@@ -34,11 +35,19 @@ type Kind string
 
 // The level kinds, from top to bottom.
 const (
-	Server  Kind = "server"
-	Org     Kind = "org"
-	Project Kind = "project"
-	Repo    Kind = "repo"
+	Server Kind = "server"
+	Org    Kind = "org"
+	Repo   Kind = "repo"
 )
+
+// Group is the kind of a project: a named group of repositories in one
+// workspace (docs/design/workspace/README.md, "The model"). It is no level
+// of a chain: projects hold no settings (#327). Its refs only name a
+// project, in its history and as the project a workspace value was copied
+// from when projects became groups (FromWorkspace.CopiedFrom; migration
+// 0216), so rules for agents and references keep their principle ids
+// (project:pN), labels and saved references.
+const Group Kind = "project"
 
 // Shared is the kind of a workspace's shared budget (#805). It is no level
 // of a chain: it shows only where usage budgets are listed, in the budgets
@@ -49,8 +58,9 @@ const Shared Kind = "shared"
 // Ref names a level: its kind, its key and the name people see.
 //
 // The key is built from the code host's stable IDs, never from names, which
-// can change: for an organization its host and owner ID, for a project its
-// own ID, for a repository its host and repository ID. The server's key is
+// can change: for an organization its host and owner ID (or its workspace
+// ID), for a repository its host and repository ID, for the project a value
+// (Group) its own ID. The server's key is
 // empty. Name is for display only ("fabrikam", "Mobile app", "fabrikam/app").
 type Ref struct {
 	Kind Kind   `json:"kind"`
@@ -763,14 +773,13 @@ type Level struct {
 }
 
 // Chain is a repository's levels below the server. A nil level is missing
-// (no project, or a project or organization that was deleted) and resolves
-// as if it set nothing. The values the workspace set on the repository are
-// in Repo's entries (Entry.Workspace); Resolve walks them in the project's
-// place (workspace.go).
+// (an organization that was deleted) and resolves as if it set nothing.
+// The values the workspace set on the repository are in Repo's entries
+// (Entry.Workspace); Resolve walks them between the organization and the
+// repository (workspace.go).
 type Chain struct {
-	Org     *Level
-	Project *Level
-	Repo    *Level
+	Org  *Level
+	Repo *Level
 }
 
 // Validate says what is wrong with a level: an unknown setting, an unknown
@@ -837,12 +846,12 @@ func (c Chain) Validate(server Level) error {
 	for _, x := range []struct {
 		l    *Level
 		kind Kind
-	}{{&server, Server}, {c.Org, Org}, {c.Project, Project}, {c.Repo, Repo}} {
+	}{{&server, Server}, {c.Org, Org}, {c.Repo, Repo}} {
 		if x.l == nil {
 			continue
 		}
 		if x.l.Ref.Kind != x.kind {
-			return fmt.Errorf("A %s level is in the %s place. Build the chain from the server down: organization, project, repository.", x.l.Ref.Kind, x.kind)
+			return fmt.Errorf("A %s level is in the %s place. Build the chain from the server down: organization, repository.", x.l.Ref.Kind, x.kind)
 		}
 		if err := x.l.Validate(); err != nil {
 			return err
@@ -925,7 +934,7 @@ func (e Effective) Get(s Setting) Resolved { return e.Settings[s] }
 // and the server:
 //  1. the highest locked level wins (LockedBy);
 //  2. otherwise the nearest set value: repository, the values the
-//     workspace set on it (Entry.Workspace), project, organization, server;
+//     workspace set on it (Entry.Workspace), organization, server;
 //  3. every "stricter" level above From (the level whose value is in force)
 //     is recorded in Floors and combined: the lowest most agents, risky
 //     files and agent detection added, trusted reviewers intersected; the
@@ -952,10 +961,10 @@ func (e Effective) Get(s Setting) Resolved { return e.Settings[s] }
 //     up). The error names the level whose value can't be used.
 //
 // A value the workspace set on the repository is walked as a level of its
-// own between the project and the repository (walk), named after the
+// own between the organization and the repository (walk), named after the
 // organization: a setter Mergepace doesn't know counts as locked there.
 //
-// The levels' places come from the chain's fields (Org, Project, Repo), not
+// The levels' places come from the chain's fields (Org, Repo), not
 // from Ref.Kind; Chain.Validate checks that they agree.
 //
 // Run Chain.Validate to report such input when it is saved. Effective shares
@@ -988,7 +997,7 @@ func Resolve(chain Chain, server Level) (Effective, error) {
 }
 
 // place says where a resolved setting's rules come from, as indexes in the
-// levels Resolve walks (server 0, organization 1, project 2, then the values
+// levels Resolve walks (server 0, organization 1, then the values
 // the workspace set on the repository when it has any, then the repository).
 type place struct {
 	// inForce is the level whose rules decide (LockedBy, else From); -1 when

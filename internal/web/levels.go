@@ -135,7 +135,7 @@ func (s *Server) levelsRoutes(mux *http.ServeMux) {
 // (docs/design/workspace/README.md, "API and MCP").
 func projectSettingsGone(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, there := r.URL.Query()[string(levels.Project)]; there {
+		if _, there := r.URL.Query()[string(levels.Group)]; there {
 			writeProblem(w, http.StatusGone, store.ErrProjectNoSettings.Error(), nil)
 			return
 		}
@@ -214,7 +214,7 @@ func (s *Server) levelsGate(write bool, inner http.HandlerFunc) http.Handler {
 // given. ok is false unless exactly one of org, project and repo is given,
 // once and not empty.
 func levelQuery(q url.Values) (kind levels.Kind, value string, ok bool) {
-	for _, k := range []levels.Kind{levels.Org, levels.Project, levels.Repo} {
+	for _, k := range []levels.Kind{levels.Org, levels.Group, levels.Repo} {
 		vs, there := q[string(k)]
 		if !there {
 			continue
@@ -255,7 +255,7 @@ func (s *Server) readLevelCall(w http.ResponseWriter, r *http.Request) (*levelCa
 		err = s.readRepoLevel(ctx, r, c, value)
 	case levels.Org:
 		err = s.readOrgLevel(ctx, r, c, value)
-	case levels.Project:
+	case levels.Group:
 		err = s.readProjectLevel(ctx, r, c, value)
 	}
 	if err != nil {
@@ -493,6 +493,12 @@ func (s *Server) readCompanyOrgLevel(ctx context.Context, r *http.Request, c *le
 	return nil
 }
 
+// projectOwnLevel is a project's own level on its pages: it holds no
+// settings (#327), so it is always empty.
+func projectOwnLevel(p store.Project) *store.StoredLevel {
+	return &store.StoredLevel{Level: levels.Level{Ref: p.Ref()}}
+}
+
 // readCompanyProjectLevel is readCompanyOrgLevel for a project (?project=).
 func (s *Server) readCompanyProjectLevel(ctx context.Context, r *http.Request, c *levelCall, u *auth.User, chain store.StoredChain, p store.Project) error {
 	missing := notFoundProblem(store.ErrProjectNotFound.Error())
@@ -503,9 +509,9 @@ func (s *Server) readCompanyProjectLevel(ctx context.Context, r *http.Request, c
 	if chain.Org.Level.Ref.Name == "" {
 		chain.Org.Level.Ref.Name = a.Login
 	}
-	c.chain, c.own, c.ref = chain, chain.Project, chain.Project.Level.Ref
+	c.chain, c.own, c.ref = chain, projectOwnLevel(p), p.Ref()
 	c.orgHost, c.orgOwnerID, c.project = p.Host, p.OwnerID, p
-	c.target = companyTarget(levels.Project, a, p.ID)
+	c.target = companyTarget(levels.Group, a, p.ID)
 	if !s.seenByGrant(ctx, r, c) {
 		return missing
 	}
@@ -550,9 +556,9 @@ func (s *Server) readProjectLevel(ctx context.Context, r *http.Request, c *level
 	if chain.Org.Level.Ref.Name == "" {
 		chain.Org.Level.Ref.Name = sr.OwnerLogin
 	}
-	c.chain, c.own, c.ref = chain, chain.Project, chain.Project.Level.Ref
+	c.chain, c.own, c.ref = chain, projectOwnLevel(p), p.Ref()
 	c.orgHost, c.orgOwnerID, c.project = p.Host, p.OwnerID, p
-	c.target = levelTarget{Kind: levels.Project, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: p.Host, OwnerKey: p.OwnerID, ProjectID: p.ID}
+	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: p.Host, OwnerKey: p.OwnerID, ProjectID: p.ID}
 	if byGrant && !s.seenByGrant(ctx, r, c) {
 		return missing
 	}
@@ -615,7 +621,7 @@ func canUnlock(k levels.Kind) string {
 	switch k {
 	case levels.Server:
 		return "whoever runs the server"
-	case levels.Org, levels.Project:
+	case levels.Org, levels.Group:
 		return "organization admins"
 	}
 	return "repository admins"

@@ -15,6 +15,10 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/mergepace/mergepace/internal/integration/plans"
+	"github.com/mergepace/mergepace/internal/planpick"
+
+	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -64,7 +68,18 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	add("account", "Account", accountLine, settingsAccount(who, d.Head.SettingsURL))
 	if s.Plans.Provider != nil {
-		add("plan", "Plan", "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", s.settingsPlan(r))
+		// A plan picked on the website (internal/planpick) comes first,
+		// and is forgotten once shown.
+		var picked plans.Choice
+		secure := s.pwSecure(r)
+		if ck, err := r.Cookie(planpick.CookieName(secure)); err == nil {
+			picked, _ = planpick.Read(s.Plans.Provider, ck.Value, s.Now())
+		}
+		rows, pickedShown := s.settingsPlan(r, picked)
+		if pickedShown {
+			setPickedPlan(w, secure, "", -1)
+		}
+		add("plan", "Plan", "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", rows)
 	}
 	repoLine := "Open Settings from a repository's page to download its data or stop using Mergepace there."
 	if repo != "" {
@@ -139,12 +154,18 @@ func settingsAccount(who, hostSettings string) []uiRow {
 }
 
 // settingsPlan is the Plan rows: each organization of the person's
-// repositories, as the account page lists them (settings_plan.go).
-func (s *Server) settingsPlan(r *http.Request) []uiRow {
-	if rows := planUIRows(s.planRowsFor(r.Context(), s.repoListOf(r, true).repos)); len(rows) > 0 {
-		return rows
+// repositories, as the account page lists them (settings_plan.go), with
+// the plan picked on the website first where a row offers it
+// (picked; none when its Key is ""); shown says it did.
+func (s *Server) settingsPlan(r *http.Request, picked plans.Choice) (rows []uiRow, shown bool) {
+	views := s.planRowsFor(r.Context(), s.repoListOf(r, true).repos)
+	if picked.Key != "" {
+		shown = pickedPlanFirst(views, picked)
 	}
-	return []uiRow{{Title: "Your workspaces' plans", Line: "They show here once Mergepace can read them. Reload this page in a minute."}}
+	if rows := planUIRows(views); len(rows) > 0 {
+		return rows, shown
+	}
+	return []uiRow{{Title: "Your workspaces' plans", Line: "They show here once Mergepace can read them. Reload this page in a minute."}}, false
 }
 
 func settingsRepository(repo string, admin bool) []uiRow {
@@ -168,8 +189,14 @@ func (s *Server) settingsHelp(r *http.Request) []uiRow {
 		{Title: "Read the docs", Line: "Guides for every page of the app.", Action: &uiAction{Label: "Open docs", Href: "/docs"}},
 		{Title: "What's new", Line: "What changed in Mergepace, week by week.", Action: &uiAction{Label: "Open", Href: "/docs/whats-new"}},
 	}
-	if l := s.reportURL(r.URL.Path); l != "" {
+	if l := s.reportURL(r); l != "" {
 		rows = append(rows, uiRow{Title: "Report a problem", Line: "Tell whoever runs Mergepace what went wrong, with the page you were on.", Action: &uiAction{Label: "Report", Href: l}})
+	}
+	if _, id := s.userID(r); s.Auth != nil && id > 0 {
+		// Every signed-in person gets the row: the page shows only the
+		// workspaces they're an admin of.
+		rows = append(rows, uiRow{Title: "Help from Mergepace", Line: "What whoever runs Mergepace did in the workspaces you're an admin of, and why.",
+			Action: &uiAction{Label: "Open", Href: help.FromPath}})
 	}
 	return rows
 }

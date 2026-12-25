@@ -24,7 +24,7 @@ func TestPlannerAndImprover(t *testing.T) {
 	}{
 		{"server's planner", Planner, Chain{}, config.PlannerOff},
 		{"repository's own planner", Planner, Chain{Repo: level(repoRef, one(Planner, set(config.PlannerAll)))}, config.PlannerAll},
-		{"project's planner inherited", Planner, Chain{Project: level(projectRef, one(Planner, set(config.PlannerQuestions))), Repo: level(repoRef, nil)}, config.PlannerQuestions},
+		{"workspace's planner inherited", Planner, Chain{Repo: onRepo(one(Planner, set(config.PlannerQuestions)), nil)}, config.PlannerQuestions},
 		{"locked planner", Planner, Chain{Org: level(orgRef, one(Planner, setLock(config.PlannerQuestions, Locked))),
 			Repo: level(repoRef, one(Planner, set(config.PlannerOff)))}, config.PlannerQuestions},
 		{"stricter floor holds a looser planner", Planner, Chain{Org: level(orgRef, one(Planner, setLock(config.PlannerQuestions, Stricter))),
@@ -74,12 +74,12 @@ func TestPlannerAndImprover(t *testing.T) {
 		}
 	}
 	for _, v := range config.PlannerLevels {
-		if err := (Level{Ref: projectRef, Settings: one(Planner, setLock(v, Stricter))}).Validate(); err != nil {
+		if err := (Level{Ref: orgRef, Settings: one(Planner, setLock(v, Stricter))}).Validate(); err != nil {
 			t.Errorf("planner %s: %v", v, err)
 		}
 	}
 	for _, v := range config.ImproverLevels {
-		if err := (Level{Ref: projectRef, Settings: one(Improver, setLock(v, Locked))}).Validate(); err != nil {
+		if err := (Level{Ref: orgRef, Settings: one(Improver, setLock(v, Locked))}).Validate(); err != nil {
 			t.Errorf("improver %s: %v", v, err)
 		}
 	}
@@ -99,14 +99,13 @@ func TestIdeas(t *testing.T) {
 		{"server's", Chain{}, config.IdeasAsk},
 		{"repository's own", Chain{Repo: level(repoRef, one(Ideas, set(config.IdeasDecide)))}, config.IdeasDecide},
 		{"organization's inherited", Chain{Org: level(orgRef, one(Ideas, set(config.IdeasDecide))), Repo: level(repoRef, nil)}, config.IdeasDecide},
-		{"project's over the organization's", Chain{Org: level(orgRef, one(Ideas, set(config.IdeasDecide))),
-			Project: level(projectRef, one(Ideas, set(config.IdeasAsk))), Repo: level(repoRef, nil)}, config.IdeasAsk},
+		{"workspace's over the organization's", Chain{Org: level(orgRef, one(Ideas, set(config.IdeasDecide))),
+			Repo: onRepo(one(Ideas, set(config.IdeasAsk)), nil)}, config.IdeasAsk},
 		{"locked ask", Chain{Org: level(orgRef, one(Ideas, setLock(config.IdeasAsk, Locked))),
 			Repo: level(repoRef, one(Ideas, set(config.IdeasDecide)))}, config.IdeasAsk},
 		{"locked decide", Chain{Org: level(orgRef, one(Ideas, setLock(config.IdeasDecide, Locked))),
 			Repo: level(repoRef, one(Ideas, set(config.IdeasAsk)))}, config.IdeasDecide},
-		{"stricter floor of ask holds decide", Chain{Project: level(projectRef, one(Ideas, setLock(config.IdeasAsk, Stricter))),
-			Repo: level(repoRef, one(Ideas, set(config.IdeasDecide)))}, config.IdeasAsk},
+		{"stricter floor of ask holds decide", Chain{Repo: onRepo(one(Ideas, setLock(config.IdeasAsk, Stricter)), one(Ideas, set(config.IdeasDecide)))}, config.IdeasAsk},
 		{"stricter floor of decide lets ask be", Chain{Org: level(orgRef, one(Ideas, setLock(config.IdeasDecide, Stricter))),
 			Repo: level(repoRef, one(Ideas, set(config.IdeasAsk)))}, config.IdeasAsk},
 		{"unreadable is ask", Chain{Org: level(orgRef, one(Ideas, set(config.IdeasDecide))),
@@ -142,7 +141,7 @@ func TestIdeas(t *testing.T) {
 	}
 	for _, v := range config.IdeasLevels {
 		for _, k := range []Lock{Locked, Stricter} {
-			if err := (Level{Ref: projectRef, Settings: one(Ideas, setLock(v, k))}).Validate(); err != nil {
+			if err := (Level{Ref: orgRef, Settings: one(Ideas, setLock(v, k))}).Validate(); err != nil {
 				t.Errorf("ideas %s %s: %v", v, k, err)
 			}
 		}
@@ -215,7 +214,7 @@ func TestSuggestionsApply(t *testing.T) {
 		from Ref
 	}{
 		{"org", Chain{Org: level(orgRef, one(SuggestionsApply, set(ask))), Repo: level(repoRef, nil)}, ask, orgRef},
-		{"project", Chain{Org: level(orgRef, one(SuggestionsApply, set(ask))), Project: level(projectRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, nil)}, auto, projectRef},
+		{"workspace", Chain{Org: level(orgRef, one(SuggestionsApply, set(ask))), Repo: onRepo(one(SuggestionsApply, set(auto)), nil)}, auto, orgRef},
 		{"repo", Chain{Org: level(orgRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, one(SuggestionsApply, set(ask)))}, ask, repoRef},
 		{"repo try", Chain{Org: level(orgRef, one(SuggestionsApply, set(auto))), Repo: level(repoRef, one(SuggestionsApply, set(try)))}, try, repoRef},
 	} {
@@ -279,7 +278,7 @@ func TestQAAndSecurity(t *testing.T) {
 	}{
 		{"server's qa", QA, Chain{}, config.QAOff},
 		{"repository's own qa", QA, Chain{Repo: level(repoRef, one(QA, set(config.QADaily)))}, config.QADaily},
-		{"project's qa inherited", QA, Chain{Project: level(projectRef, one(QA, set(config.QAAfterDeploy))), Repo: level(repoRef, nil)}, config.QAAfterDeploy},
+		{"workspace's qa inherited", QA, Chain{Repo: onRepo(one(QA, set(config.QAAfterDeploy)), nil)}, config.QAAfterDeploy},
 		{"locked qa", QA, Chain{Org: level(orgRef, one(QA, setLock(config.QAOff, Locked))),
 			Repo: level(repoRef, one(QA, set(config.QADaily)))}, config.QAOff},
 		{"stricter floor holds a looser qa", QA, Chain{Org: level(orgRef, one(QA, setLock(config.QAAfterDeploy, Stricter))),
@@ -299,7 +298,7 @@ func TestQAAndSecurity(t *testing.T) {
 		{"unreadable stricter security floors with off", Security, Chain{Org: level(orgRef, one(Security, setLock("always", Stricter))),
 			Repo: level(repoRef, one(Security, set(config.SecurityRiskyMerges)))}, config.SecurityOff},
 		{"server's qa_url", QAURL, Chain{}, ""},
-		{"project's qa_url inherited", QAURL, Chain{Project: level(projectRef, one(QAURL, set("https://staging.example.com/"))), Repo: level(repoRef, nil)}, "https://staging.example.com/"},
+		{"workspace's qa_url inherited", QAURL, Chain{Repo: onRepo(one(QAURL, set("https://staging.example.com/")), nil)}, "https://staging.example.com/"},
 		{"locked qa_url", QAURL, Chain{Org: level(orgRef, one(QAURL, setLock("https://org.example.com/", Locked))),
 			Repo: level(repoRef, one(QAURL, set("https://repo.example.com/")))}, "https://org.example.com/"},
 		{"unusable qa_url follows the level above", QAURL, Chain{Org: level(orgRef, one(QAURL, set("https://org.example.com/"))),
@@ -317,7 +316,7 @@ func TestQAAndSecurity(t *testing.T) {
 		{Level{Ref: orgRef, Settings: one(Security, set("always"))}, "must be off, weekly or risky_merges"},
 		{Level{Ref: repoRef, Settings: one(QAURL, set("http://staging.example.com/"))}, "must be a full https:// address. Give the app's https:// address"},
 		{Level{Ref: repoRef, Settings: one(QAURL, set("https://user:pw@staging.example.com/"))}, "can't hold a user name or password"},
-		{Level{Ref: projectRef, Settings: one(QAURL, setLock("https://staging.example.com/", Stricter))}, "can be open or locked"},
+		{Level{Ref: orgRef, Settings: one(QAURL, setLock("https://staging.example.com/", Stricter))}, "can be open or locked"},
 	} {
 		if err := tc.l.Validate(); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: %v, want %q", tc.l.Settings, err, tc.want)
@@ -327,8 +326,8 @@ func TestQAAndSecurity(t *testing.T) {
 		{Ref: repoRef, Settings: one(QAURL, set("https://staging.example.com/app"))},
 		{Ref: repoRef, Settings: one(QAURL, set("https://10.0.0.5/"))}, // Mergepace never opens it
 		{Ref: repoRef, Settings: one(QAURL, set(""))},
-		{Ref: projectRef, Settings: one(QA, setLock(config.QADaily, Stricter))},
-		{Ref: projectRef, Settings: one(Security, setLock(config.SecurityRiskyMerges, Stricter))},
+		{Ref: orgRef, Settings: one(QA, setLock(config.QADaily, Stricter))},
+		{Ref: orgRef, Settings: one(Security, setLock(config.SecurityRiskyMerges, Stricter))},
 	} {
 		if err := l.Validate(); err != nil {
 			t.Errorf("%+v: %v", l.Settings, err)
@@ -353,7 +352,7 @@ func TestTriage(t *testing.T) {
 	}{
 		{"server's", Chain{}, config.TriageOff},
 		{"repository's own", Chain{Repo: level(repoRef, one(Triage, set(config.TriageOn)))}, config.TriageOn},
-		{"project's inherited", Chain{Project: level(projectRef, one(Triage, set(config.TriageOn))), Repo: level(repoRef, nil)}, config.TriageOn},
+		{"workspace's inherited", Chain{Repo: onRepo(one(Triage, set(config.TriageOn)), nil)}, config.TriageOn},
 		{"locked", Chain{Org: level(orgRef, one(Triage, setLock(config.TriageOff, Locked))),
 			Repo: level(repoRef, one(Triage, set(config.TriageOn)))}, config.TriageOff},
 		{"stricter off holds on", Chain{Org: level(orgRef, one(Triage, setLock(config.TriageOff, Stricter))),
@@ -372,7 +371,7 @@ func TestTriage(t *testing.T) {
 	if err := (Level{Ref: orgRef, Settings: one(Triage, set("yes"))}).Validate(); err == nil || !strings.Contains(err.Error(), "must be off or on") {
 		t.Errorf("unreadable: %v, want refused", err)
 	}
-	if err := (Level{Ref: projectRef, Settings: one(Triage, setLock(config.TriageOn, Stricter))}).Validate(); err != nil {
+	if err := (Level{Ref: orgRef, Settings: one(Triage, setLock(config.TriageOn, Stricter))}).Validate(); err != nil {
 		t.Errorf("stricter lock: %v", err)
 	}
 }

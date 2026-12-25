@@ -297,9 +297,11 @@ func TestNeedsPersonQueue(t *testing.T) {
 	}
 }
 
-// A held task an agent's open pull request already does is listed apart
-// (#978), never as next work or in the counts: claim_task still asks for its
-// allow. A fork's or a person's pull request lists nothing.
+// A held task an open pull request of the repository's own already does is
+// listed apart (#978), with that pull request, whoever opened it, drafts
+// included (#1084), never as next work or in the counts: claim_task still
+// asks for its allow, and claims it once allowed. A fork's pull request
+// lists nothing.
 func TestHeldInWork(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -312,7 +314,8 @@ func TestHeldInWork(t *testing.T) {
 		{"an agent's", func(*github.PullRequest) {}, false, 1},
 		{"allowed", func(*github.PullRequest) {}, true, 0},
 		{"a fork's", func(p *github.PullRequest) { p.Head.Repo = &github.Repo{FullName: "eve/app"} }, false, 0},
-		{"a person's", func(p *github.PullRequest) { p.Head.Ref, p.User.Login = "tidy", "ann" }, false, 0},
+		{"a person's", func(p *github.PullRequest) { p.Head.Ref, p.User.Login = "tidy", "ann" }, false, 1},
+		{"a person's draft", func(p *github.PullRequest) { p.Head.Ref, p.User.Login, p.Draft = "tidy", "ann", true }, false, 1},
 	} {
 		f := ideasFake()
 		pr := github.PullRequest{Number: 7, Closes: []int{40}}
@@ -331,8 +334,43 @@ func TestHeldInWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(q.HeldInWork) != c.want || (c.want == 1 && (q.HeldInWork[0].Ref != "#40" || q.HeldInWork[0].WaitsFor != NeedsPersonWaits)) {
+		if len(q.HeldInWork) != c.want || (c.want == 1 && (q.HeldInWork[0].Ref != "#40" || q.HeldInWork[0].WaitsFor != NeedsPersonWaits || q.HeldInWork[0].PR != 7)) {
 			t.Errorf("%s: held in work %+v, want %d", c.name, q.HeldInWork, c.want)
+		}
+		if c.want == 1 && slices.ContainsFunc(q.Tasks, func(x Queued) bool { return x.Ref == "#40" }) {
+			t.Errorf("%s: #40 listed as next work: %+v", c.name, q.Tasks)
+		}
+	}
+}
+
+// A person's own chat that opened the pull request before claiming its
+// held task claims it as "person" once a person allows it (#1084), and not
+// before: nothing gets looser.
+func TestHeldInWorkClaimAfterAllow(t *testing.T) {
+	t.Parallel()
+	ctx := WithOwner(context.Background(), "ann")
+	for _, allow := range []bool{false, true} {
+		f := ideasFake()
+		pr := github.PullRequest{Number: 7, Closes: []int{40}}
+		pr.Head.Ref, pr.User.Login = "tidy", "ann"
+		pr.Head.Repo, pr.Base.Repo = &github.Repo{FullName: "acme/app"}, &github.Repo{FullName: "acme/app"}
+		f.open = []github.PullRequest{pr}
+		r := ideasRouter(t, f, config.IdeasDecide)
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			if !allow {
+				return nil, nil
+			}
+			return map[string]string{"#40": PathsKey([]string{".github/**"})}, nil
+		}
+		c, err := r.Claim(ctx, "acme/app", "person", "#40", []string{".github/**"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Status == Assigned; got != allow {
+			t.Fatalf("allowed %v: claim %+v", allow, c)
+		}
+		if !allow && !strings.Contains(c.Reason, "Today") {
+			t.Fatalf("not allowed: reason %q doesn't send to Today", c.Reason)
 		}
 	}
 }
@@ -1048,5 +1086,107 @@ func TestInsidePaths(t *testing.T) {
 		if got := insidePaths(c.c, c.paths); got != c.want {
 			t.Errorf("insidePaths(%q, %v) = %v, want %v", c.c, c.paths, got, c.want)
 		}
+	}
+}
+
+// plannerRouter is a router whose one task, #70, counts only as one
+// Mergepace wrote for a planner start, with Paths internal/x/x.go and
+// ideas at ideas.
+func plannerRouter(t *testing.T, ideas string) (*Router, *appLabelFake) {
+	t.Helper()
+	const body = "Paths: internal/x/x.go"
+	src := newAppLabelFake(selfBot)
+	src.issues[0].User.Login = selfBot
+	src.issues[0].Body = body
+	r := newRouter(t, src.fake)
+	r.Src = src
+	r.Config.Ideas = ideas
+	r.TaskTexts = &textsFake{rows: map[string]TaskText{}}
+	r.PlannerTasks = written("#70", body)
+	r.SelfLogin = func(context.Context) string { return selfBot }
+	r.Log = slog.New(slog.DiscardHandler)
+	return r, src
+}
+
+// The merge side holds an agent's pull request where handing its task out
+// holds it (#964): a pull request of a task Mergepace wrote for a planner
+// that changes agent rules or CI (or whose list of changed files was cut)
+// needs a person whatever the ideas setting says, until a person allows
+// the task for its Paths line; when the tasks can't be read it needs a
+// person too. A person's task with ideas at ask is left to the rules.
+func TestPullNeedsPersonPlannerTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rules := []string{"internal/x/x.go", ".github/workflows/ci.yml"}
+	for _, ideas := range []string{config.IdeasAsk, "", config.IdeasDecide} {
+		r, _ := plannerRouter(t, ideas)
+		cfg, err := r.cfg("acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false)
+		if !h.Needs || h.NoTask || !slices.Equal(h.Files, []string{".github/workflows/ci.yml"}) {
+			t.Errorf("ideas %q, CI changed: %+v, want a person for the CI file", ideas, h)
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", []string{"internal/x/x.go"}, true); !h.Needs {
+			t.Errorf("ideas %q, a cut list: %+v, want a person", ideas, h)
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", []string{"internal/x/x.go"}, false); h.Needs {
+			t.Errorf("ideas %q, plain code: %+v, want none", ideas, h)
+		}
+		// Allowed for its Paths line as read now: the rules decide.
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			return map[string]string{"#70": PathsKey([]string{"internal/x/x.go"})}, nil
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); h.Needs {
+			t.Errorf("ideas %q, allowed: %+v, want none", ideas, h)
+		}
+		// An allow that can't be read counts as none.
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			return nil, errors.New("database down")
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); !h.Needs {
+			t.Errorf("ideas %q, allows unread: %+v, want a person", ideas, h)
+		}
+		// The tasks can't be read: a person.
+		down, src := plannerRouter(t, ideas)
+		src.issuesErr = errors.New("git host down")
+		if h := down.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); !h.Needs || h.NoTask {
+			t.Errorf("ideas %q, tasks unread: %+v, want a person", ideas, h)
+		}
+	}
+	// A person's task reaching CI with ideas at ask, and a pull request of
+	// no task: the rules decide, as before.
+	r := ideasRouter(t, ideasFake(), config.IdeasAsk)
+	r.PlannerTasks = &plannerFake{}
+	r.SelfLogin = func(context.Context) string { return selfBot }
+	cfg, _ := r.cfg("acme/app")
+	for _, task := range []string{"#40", "#99", ""} {
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, task, []string{"AGENTS.md"}, false); h.Needs {
+			t.Errorf("ideas ask, task %q: %+v, want none", task, h)
+		}
+	}
+	// With no planner tasks kept, nothing can count as a planner's.
+	r.PlannerTasks = nil
+	if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#40", []string{"AGENTS.md"}, true); h.Needs {
+		t.Errorf("no planner store: %+v, want none", h)
+	}
+}
+
+// With ideas at decide, a pull request of no task, or of one Mergepace
+// can't find, needs a person with no allow to count (#4823).
+func TestPullNeedsPersonDecideNoTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	r := ideasRouter(t, ideasFake(), config.IdeasDecide)
+	r.Log = slog.New(slog.DiscardHandler)
+	cfg, _ := r.cfg("acme/app")
+	for _, task := range []string{"", "#99"} {
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, task, []string{".mergepace.yml"}, false); !h.Needs || !h.NoTask {
+			t.Errorf("task %q: %+v, want a person, no task", task, h)
+		}
+	}
+	if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#42", []string{"AGENTS.md"}, false); !h.Needs || h.NoTask {
+		t.Errorf("#42 not allowed: %+v, want a person", h)
 	}
 }

@@ -119,7 +119,7 @@ func ValidGrantRole(role string) bool {
 // a workspace only (ErrProjectNoRoles at a project).
 func checkGrantLevel(level levels.Kind, levelID string) error {
 	switch {
-	case level == levels.Project:
+	case level == levels.Group:
 		return ErrProjectNoRoles
 	case level != levels.Org:
 		return fmt.Errorf("Roles are given on the workspace, not at %q.", string(level))
@@ -487,13 +487,7 @@ func (db *DB) AccountGrants(ctx context.Context, account int64, refs []levels.Re
 		}
 		kinds[i], ids[i] = string(r.Kind), r.ID
 	}
-	rows, err := db.pool.Query(ctx, `WITH asked AS (SELECT * FROM unnest($2::text[], $3::text[]) AS a(kind, id)),
-		org_of AS (SELECT a.id AS asked, coalesce((SELECT l.org_id::text FROM workspace_sources l WHERE l.host || ':' || l.owner_id = a.id),
-				(SELECT o.id::text FROM workspaces o WHERE o.id::text = lower(a.id))) AS org
-			FROM asked a WHERE a.kind = 'org'),
-		keys AS (SELECT kind, id AS asked, id AS key FROM asked
-			UNION SELECT 'org', o.asked, l.host || ':' || l.owner_id FROM org_of o JOIN workspace_sources l ON l.org_id::text = o.org
-			UNION SELECT 'org', o.asked, o.org FROM org_of o WHERE o.org IS NOT NULL)
+	rows, err := db.pool.Query(ctx, `WITH `+grantLevelKeys+`
 		SELECT `+prefixed("g", grantCols)+`, k.asked FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key
 		WHERE g.grantee_kind = 'account' AND g.grantee = $1
 		ORDER BY g.level, k.asked, g.level_id`, strconv.FormatInt(account, 10), kinds, ids)
@@ -523,6 +517,21 @@ func (db *DB) AccountGrants(ctx context.Context, account int64, refs []levels.Re
 	}
 	return out, rows.Err()
 }
+
+// grantLevelKeys is the part of a query, after WITH, that names each level
+// asked ($2 its kinds and $3 its keys, as text arrays) by every key its
+// rows may be kept under: keys (kind, asked, key). An organization asked
+// by one code account's key (OrgKey) or by its ID is also every other:
+// its ID and the key of every code account linked to it. Grants and
+// grant stops are found through it, so neither is missed for being kept
+// under another of an organization's keys.
+const grantLevelKeys = `asked AS (SELECT * FROM unnest($2::text[], $3::text[]) AS a(kind, id)),
+		org_of AS (SELECT a.id AS asked, coalesce((SELECT l.org_id::text FROM workspace_sources l WHERE l.host || ':' || l.owner_id = a.id),
+				(SELECT o.id::text FROM workspaces o WHERE o.id::text = lower(a.id))) AS org
+			FROM asked a WHERE a.kind = 'org'),
+		keys AS (SELECT kind, id AS asked, id AS key FROM asked
+			UNION SELECT 'org', o.asked, l.host || ':' || l.owner_id FROM org_of o JOIN workspace_sources l ON l.org_id::text = o.org
+			UNION SELECT 'org', o.asked, o.org FROM org_of o WHERE o.org IS NOT NULL)`
 
 // knownRank is grantRank for a role Mergepace knows, 0 for any other
 // (it gives nothing, so a known role at the same level is kept over it).

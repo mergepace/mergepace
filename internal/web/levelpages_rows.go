@@ -92,7 +92,7 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 			row.Hint += " " + levelMergeSoloHint
 		}
 	}
-	project := c.ref.Kind == levels.Project
+	project := c.ref.Kind == levels.Group
 	orgLink := orgPageOf(c.chain.Slug, c.target.Owner) + "/rules#" + row.ID
 	// A lock from a level above this one: the value is text, never a
 	// control. A kind the page doesn't know ranks highest (levelRank), so

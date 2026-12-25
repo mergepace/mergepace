@@ -1,0 +1,39 @@
+{{/* The live page (docs/design/visitors, "The live page"): what anyone sees without signing in. Data: livepublic.Screen, which holds only the fields the design allows. The part #live asks for itself again, so an open page stays current. */}}
+{{define "livepublic"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{if .Found}}{{.Repo}}, live{{else}}Not found{{end}} · Mergepace</title>
+{{template "headcommon"}}
+</head>
+<body class="live-page">
+<header class="live-top"><a class="brand" href="/"><img src="{{static "favicon.svg"}}" alt="" width="28" height="28"> Mergepace</a>{{if .Found}}<a class="button" href="/login">Run this on your repository</a>{{end}}</header>
+<main>
+{{if not .Found}}<h1>There's nothing at this address</h1>
+<p>Check the address, or <a href="/">open Mergepace</a>.</p>
+{{else}}<div class="live-head"><h1>Agents are building {{.Repo}}</h1>
+<p>This is the repository as it is now. Nothing here is staged: when it's quiet or main is broken, you see that too.</p></div>
+<div id="live" hx-get="/live/{{.Repo}}" hx-select="#live" hx-trigger="every 30s, mp:visible" hx-swap="outerHTML">
+{{if .Behind}}<p class="live-behind" role="status"><strong>{{.Behind}}.</strong> It was last updated {{when .Updated}}.</p>{{end}}
+<section class="mp-line live-line" aria-labelledby="live-line-title"><div class="mp-line-way">
+<div class="mp-line-head"><div><h2 id="live-line-title">{{.Title}}</h2><p>Updated {{.Ago}}</p></div></div>
+{{if .Rows}}<div class="mp-line-places" aria-hidden="true"><span></span><span>Building</span><span>Tests</span><span>Review</span><span>Merging</span></div>
+<ul class="mp-line-rows">{{range $r := .Rows}}<li class="mp-line-row {{.State}}"><div class="mp-line-who"><strong>{{.Title}}</strong></div><div class="mp-line-track" role="img" aria-label="{{.Label}}">{{range .Track}}<span class="{{.}}">{{if eq . "at"}}<span class="mp-line-pill"><i></i>{{$r.Words}}</span>{{end}}</span>{{end}}</div></li>{{end}}</ul>
+{{else}}{{with .Merges}}<p class="mp-line-more">The last change merged {{when (index . 0).At}}.</p>{{end}}{{end}}
+{{if .MoreChanges}}<p class="mp-line-more">{{plural .MoreChanges "more change" "more changes"}}</p>{{end}}
+{{if .Waiting}}<div class="mp-waits"><p><strong>Tasks that haven't started</strong></p><ul>{{range .Waiting}}<li>{{.Count}} {{.For}}</li>{{end}}</ul></div>{{end}}
+</div><div class="mp-main{{if not .Main.Passing}} red{{end}}"><h2>Main</h2><p>{{.Main.Words}}{{if not .Main.Passing}}{{if not .Main.FailingSince.IsZero}} since {{when .Main.FailingSince}}{{end}}{{end}}</p>
+{{if .Main.Merges7Days}}<p class="mp-main-n"><strong>{{.Main.Merges7Days}}</strong> merged in the last 7 days</p>{{end}}
+{{with .Merges}}<ul aria-label="Newest merges">{{range .}}<li><a href="{{.URL}}">{{.Title}}</a></li>{{end}}</ul>{{end}}</div></section>
+{{if .Followed.Steps}}<section class="live-follow" aria-labelledby="live-follow-title"><div><h2 id="live-follow-title">Follow one change</h2>
+<p>The last one to merge: {{with .Merges}}<a href="{{(index . 0).URL}}">{{$.Followed.Title}}</a>{{else}}{{.Followed.Title}}{{end}}</p></div>
+<ol>{{range .Followed.Steps}}<li><strong>{{.Words}}</strong> <span>{{when .At}}</span></li>{{end}}</ol></section>{{end}}
+</div>
+<section class="live-end"><p>This page shows only what is already public on the code host, plus where each change is. It never shows account names, settings or costs.</p><a class="button primary" href="/login">Run this on your repository</a></section>
+{{end}}</main>
+<script>{{timeScript}}</script>
+</body>
+</html>
+{{end}}

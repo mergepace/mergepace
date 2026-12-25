@@ -441,10 +441,8 @@ func (s *Server) mergeHoldOf(ctx context.Context, repo string) mergeHold {
 		lock := *l
 		h.lock = &lock
 	}
-	for _, l := range []*store.StoredLevel{c.chain.Org, c.chain.Project} {
-		if l != nil && l.Level.Settings[levels.Merge].Lock == levels.Stricter {
-			h.stricter = true
-		}
+	if l := c.chain.Org; l != nil && l.Level.Settings[levels.Merge].Lock == levels.Stricter {
+		h.stricter = true
 	}
 	h.safety = map[levels.Setting]levels.Resolved{}
 	for _, k := range mergeSafetySettings {

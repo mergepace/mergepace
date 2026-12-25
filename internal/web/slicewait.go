@@ -1,6 +1,9 @@
 package web
 
-import "context"
+import (
+	"context"
+	"github.com/mergepace/mergepace/internal/safe"
+)
 
 // WaitBackground waits until every background job a page started, the due
 // work a tick or a request ran, every launcher kick and the check queue's
@@ -9,7 +12,7 @@ import "context"
 // settleBackground); it adds no wait to a normal request (#6138).
 func (s *Server) WaitBackground(ctx context.Context) error {
 	done := make(chan struct{})
-	go func() {
+	safe.Go("wait background", func() {
 		// The jobs that start others wait first: a saved-page read starts
 		// background jobs (task files, access checks), and a WaitGroup
 		// whose count is zero must not get its first Add while another
@@ -24,7 +27,7 @@ func (s *Server) WaitBackground(ctx context.Context) error {
 			s.Launch.kicks.Wait()
 		}
 		close(done)
-	}()
+	})
 	select {
 	case <-done:
 	case <-ctx.Done():

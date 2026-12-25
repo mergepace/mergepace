@@ -154,7 +154,7 @@ func TestBudgetSnapshotsThenFinal(t *testing.T) {
 	if !b.Equal(time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)) {
 		t.Errorf("first bucket starts %v", b)
 	}
-	if got, _ := bucketSum(t, db, BudgetProject, "p-1"); got != 0 {
+	if got, _ := bucketSum(t, db, BudgetOrg, "github.com:2"); got != 0 {
 		t.Errorf("a level without a budget got buckets: %v", got)
 	}
 }

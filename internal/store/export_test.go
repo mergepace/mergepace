@@ -50,6 +50,9 @@ func TestExportEventsInPages(t *testing.T) {
 		// Many rows share a time, so paging must go on by ID too.
 		list = append(list, events.Event{At: from.Add(time.Duration(i/7) * time.Second), Repo: "Acme/App", Kind: "claim_granted", Task: fmt.Sprint("#", i)})
 	}
+	// A merged pull request's title is the last column; other events have none.
+	list = append(list, events.Event{At: from.Add(time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 9, Title: "Add the thing"})
+	n++
 	list = append(list,
 		events.Event{At: from.Add(-time.Second), Repo: "acme/app", Kind: "before"},
 		events.Event{At: now, Repo: "acme/app", Kind: "at the end"}, // to is excluded
@@ -75,7 +78,19 @@ func TestExportEventsInPages(t *testing.T) {
 		t.Fatalf("%d pages, %d rows; want 3, %d", pages, len(got), n)
 	}
 	seen := map[string]bool{}
+	titled := 0
+	for _, r := range got {
+		if r[len(r)-1] == "Add the thing" {
+			titled++
+		}
+	}
+	if titled != 1 {
+		t.Fatalf("%d rows carry the merged pull request's title, want 1", titled)
+	}
 	for i, r := range got {
+		if r[3] == events.PRMerged {
+			continue
+		}
 		if r[3] != "claim_granted" || r[2] != "Acme/App" {
 			t.Fatalf("row %d: %v", i, r)
 		}

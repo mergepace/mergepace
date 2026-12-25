@@ -518,9 +518,9 @@ type snapshot struct {
 	// run, on a newer commit or as a re-run on its own commit, started less
 	// than two hours ago (mainstate.go, ciRunning).
 	mainFixRunning bool
-	// deployOnly: every failing run on main is a deploy workflow (deployOnly
-	// in fixmain.go), so no fixer is started; merges still wait. False when
-	// in doubt.
+	// deployOnly: every failing run on main is a deploy workflow (onlyDeploys
+	// in fixmain.go) that failed once (failedAgain), so no fixer is started
+	// yet; merges still wait. False when in doubt.
 	deployOnly bool
 	// mainKnown: the default branch's runs could be read, so signals.MainRed
 	// says whether its tests fail (false: it can't be told; MainState).

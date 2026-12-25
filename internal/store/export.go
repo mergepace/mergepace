@@ -59,7 +59,7 @@ func col(name string, typ byte) exportCol {
 // both give them.
 var eventCols = []exportCol{
 	col("id", 'i'), col("at", 't'), col("repo", 's'), col("kind", 's'), col("agent", 's'), col("task", 's'),
-	col("pr", 'i'), col("detail", 's'), col("maker_id", 'i'), col("maker", 's'),
+	col("pr", 'i'), col("detail", 's'), col("maker_id", 'i'), col("maker", 's'), col("title", 's'),
 }
 
 var exportTables = map[string]exportTable{

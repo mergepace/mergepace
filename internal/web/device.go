@@ -61,6 +61,12 @@ const (
 	// msgDeviceBusy: the server counts as many addresses, or keeps as many
 	// codes, as it may at once; not this address's fault.
 	msgDeviceBusy = "The server is busy. Try again in a few minutes."
+	// msgDeviceTooMany: too many codes asked for from one address; the
+	// wait is deviceFor, as tooManyDeviceAsks's Retry-After.
+	msgDeviceTooMany = "Too many sign-in codes were asked for from here. Try again in 10 minutes."
+	// msgFormUnread: a form's body couldn't be read (the messages design's
+	// words for "Couldn't read the form").
+	msgFormUnread = "Something was missing in what you sent. Reload the page and fill it in again."
 )
 
 // With SignIns (#918), the codes, the per-address counts and the notes
@@ -175,6 +181,14 @@ func count(m map[string][]time.Time, addr string, limit int, now time.Time) bool
 	return true
 }
 
+// tooManyDeviceAsks refuses a code to an address that asked for
+// deviceAsksPerAddr in the last deviceFor. Each ask counts for deviceFor,
+// so that is the longest wait: Retry-After and the words both say it.
+func tooManyDeviceAsks(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", strconv.Itoa(int(deviceFor.Seconds())))
+	writeErr(w, http.StatusTooManyRequests, msgDeviceTooMany)
+}
+
 // apiDeviceStart answers the CLI's request for a code:
 // {"machine": "<host name>", "role": "builder|reviewer|both", "both": true}.
 // role (optional) is preselected on the page; both says the CLI keeps one
@@ -231,8 +245,7 @@ func (s *Server) apiDeviceStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !count(d.asks, addr, deviceAsksPerAddr, now) {
-		w.Header().Set("Retry-After", "60")
-		writeErr(w, http.StatusTooManyRequests, "Too many sign-in codes were asked for from here. Try again in 5 minutes.")
+		tooManyDeviceAsks(w)
 		return
 	}
 	b := make([]byte, 32)
@@ -311,8 +324,7 @@ func (s *Server) deviceStartSaved(w http.ResponseWriter, r *http.Request, db Sig
 			busy()
 			return
 		}
-		w.Header().Set("Retry-After", "60")
-		writeErr(w, http.StatusTooManyRequests, "Too many sign-in codes were asked for from here. Try again in 5 minutes.")
+		tooManyDeviceAsks(w)
 		return
 	}
 	// The ask counts only once a code is made: on any other answer below,
@@ -552,7 +564,7 @@ func (s *Server) cliDevice(w http.ResponseWriter, r *http.Request) {
 func (s *Server) cliDevicePost(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := r.ParseForm(); err != nil {
-		http.Error(w, "Something was missing in what you sent. Reload the page and fill it in again.", http.StatusBadRequest)
+		http.Error(w, msgFormUnread, http.StatusBadRequest)
 		return
 	}
 	now, addr := s.Now(), s.clientAddr(r)

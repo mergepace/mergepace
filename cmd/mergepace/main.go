@@ -382,6 +382,9 @@ func runServe(args []string) error {
 		return err
 	}
 	connectStartEvent(&github.Dispatcher{Client: gh}, app.StartEventOn)
+	// The issue label launcher (Jules) claims through this server's router
+	// and adds its label through the same client (#1014).
+	connectLabelKind(parts.Router, parts.Leases, gh, ghApp)
 	registerMergeQueues(gh)
 	parts.Start()
 	// After an update, read again the pages opened lately whose saved data
