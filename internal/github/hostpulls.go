@@ -273,24 +273,24 @@ func (h *HostPulls) OpenSecurityAlerts(context.Context, string, string) (int, er
 	return 0, ErrNoAccess
 }
 
-// noNumbers empties each one's account ID (id).
-func noNumbers[T any](list []T, id func(*T) *string) []T {
-	for i := range list {
-		*id(&list[i]) = ""
+// noNumbers takes a read's answer and empties each one's account ID (id).
+func noNumbers[T any](id func(*T) *string) func([]T, error) ([]T, error) {
+	return func(list []T, err error) ([]T, error) {
+		for i := range list {
+			*id(&list[i]) = ""
+		}
+		return list, hostErr(err)
 	}
-	return list
 }
 
 // ChangeReviews is the reviews there, without account numbers.
 func (h *HostPulls) ChangeReviews(ctx context.Context, _, _ string, number int) ([]codehost.Review, error) {
-	list, err := h.Repo.Reviews(ctx, number)
-	return noNumbers(list, func(r *codehost.Review) *string { return &r.AccountID }), hostErr(err)
+	return noNumbers(func(r *codehost.Review) *string { return &r.AccountID })(h.Repo.Reviews(ctx, number))
 }
 
 // ChangeNotes is the comments there, without account numbers.
 func (h *HostPulls) ChangeNotes(ctx context.Context, _, _ string, number int) ([]codehost.Note, error) {
-	list, err := h.Repo.Notes(ctx, number)
-	return noNumbers(list, func(r *codehost.Note) *string { return &r.AccountID }), hostErr(err)
+	return noNumbers(func(r *codehost.Note) *string { return &r.AccountID })(h.Repo.Notes(ctx, number))
 }
 
 // CompareCommits is what head has that base hasn't, without the patches.
