@@ -410,6 +410,9 @@ var soonPages = map[string]bool{
 	"GET /w/{owner}/settings":               true,
 	"GET /w/{owner}/model-key":              true,
 	"GET /w/{owner}/p/{project}":            true,
+	"GET /w/{owner}/p/{project}/rules":      true,
+	"GET /w/{owner}/p/{project}/team":       true,
+	"GET /w/{owner}/p/{project}/people":     true,
 }
 
 // soonBuild is one page being built for one person.
