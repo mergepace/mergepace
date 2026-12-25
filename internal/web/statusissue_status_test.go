@@ -548,7 +548,9 @@ func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
 		t.Errorf("Setup doesn't say app_errors.orgs is refused:\n%s", body)
 	}
 
-	// Without orgs, nothing is said.
+	// Without orgs, nothing is said. The page's background work may still
+	// read the server's fields, so it finishes before they change.
+	settleBackground(t, app)
 	app.RepoFiles = fakeRepoFiles{file: "app_errors:\n  act: ask\n", found: true}
 	app.statusIssue.forgetAlerts("acme/app")
 	if a := app.repoAlertsFor(context.Background(), "acme/app", 0); a.AppErrorsRefused != "" {
