@@ -866,8 +866,8 @@ const newRepoBy = "Mergepace (new repository)"
 // startWatching saves Watch only for repo, a repository the first run's
 // step 1 just saw installed, when it is new to Mergepace: no saved
 // settings and no events at all (trust design, section 1; #1016).
-// Existing repositories keep Full. A mode set above the repository
-// (ModeAbove) wins, and while anything it needs can't be read (saved
+// Existing repositories keep Full. A mode set on its project or its
+// organization (modeSetAbove) wins, and while anything it needs can't be read (saved
 // settings, the repository's ID, the events, the mode above, whether the
 // code host requires Mergepace's check) it changes nothing, as before this
 // default. It only ever makes things stricter. It reports whether it saved
@@ -888,13 +888,8 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 	if !s.noEvents(ctx, repo) {
 		return false
 	}
-	if s.ModeAbove != nil {
-		actx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		above, err := s.ModeAbove(actx, repo)
-		cancel()
-		if err != nil || strings.TrimSpace(above) != "" {
-			return false
-		}
+	if lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo)); err != nil || lv != nil && modeSetAbove(lv.eff) {
+		return false
 	}
 	// As when a person picks it: never while the code host requires
 	// Mergepace's check, which a neutral check would no longer hold.
@@ -926,6 +921,14 @@ func (s *Server) startWatching(ctx context.Context, repo string) bool {
 		s.modeSaved(repo, newRepoBy, before, after)
 	}
 	return true
+}
+
+// modeSetAbove says whether the mode in force was picked on the repository's
+// project or organization. The server's own is a default: a new repository
+// under it still starts in Watch only.
+func modeSetAbove(eff levels.Effective) bool {
+	from := eff.Get(levels.Mode).From.Kind
+	return from == levels.Org || from == levels.Project
 }
 
 // heldToLevel brings names, just saved stricter in repo's saved row by

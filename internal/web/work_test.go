@@ -484,18 +484,19 @@ func TestWorkWorkingTitleFromTheList(t *testing.T) {
 }
 
 // Merged today is the viewer's own day (#850), and counts the same merges
-// as main on Today: a merge with no event left in memory has its number.
+// as main on Today: a merge with no event left in memory has its saved title,
+// or its number.
 func TestWorkMergedTodayIsTheViewersDay(t *testing.T) {
 	t.Parallel()
-	d := liveData{Repo: "acme/app", Merges: []mergeSeen{{15, lineNow.Add(-time.Hour)}, {9, lineNow.Add(-8 * time.Hour)}, {8, lineNow.Add(-14 * time.Hour)}}} // 11:00, 04:00 and 22:00 UTC
+	d := liveData{Repo: "acme/app", Merges: []mergeSeen{{PR: 15, At: lineNow.Add(-time.Hour)}, {PR: 9, At: lineNow.Add(-8 * time.Hour), Title: "Roles"}, {PR: 8, At: lineNow.Add(-14 * time.Hour)}}} // 11:00, 04:00 and 22:00 UTC
 	merged := []events.Event{{Kind: events.PRMerged, PR: 15, At: lineNow.Add(-time.Hour), Title: "Add dark mode"}}
 	for name, c := range map[string]struct {
 		zone *time.Location
 		want []string
 	}{
-		"none":       {nil, []string{"Add dark mode", "Pull request #9"}},
+		"none":       {nil, []string{"Add dark mode", "Roles"}},
 		"behind UTC": {time.FixedZone("", -5*3600), []string{"Add dark mode"}},
-		"ahead":      {time.FixedZone("", 9*3600), []string{"Add dark mode", "Pull request #9", "Pull request #8"}},
+		"ahead":      {time.FixedZone("", 9*3600), []string{"Add dark mode", "Roles", "Pull request #8"}},
 	} {
 		var got []string
 		for _, card := range buildWorkBoard(workIn{d: d, merged: merged, now: lineNow, zone: c.zone}).Columns[colMerged].Cards {

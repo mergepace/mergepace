@@ -64,6 +64,31 @@ func (a *Adapter) Role(ctx context.Context, repoID, login string) (codehost.Role
 	return repoRole(level), nil
 }
 
+// AccountRole is Role for the active account with this stable ID.
+func (a *Adapter) AccountRole(ctx context.Context, repoID, accountID string) (codehost.Role, error) {
+	if !numeric(repoID) || !numeric(accountID) {
+		return codehost.RoleNone, nil
+	}
+	uid, _ := strconv.ParseInt(accountID, 10, 64)
+	var u user
+	if err := a.get(ctx, "/users/"+accountID, &u); err != nil {
+		if err = fail(err); errors.Is(err, codehost.ErrNotFound) {
+			return codehost.RoleNone, nil
+		}
+		return codehost.RoleNone, err
+	}
+	if u.ID != uid || u.State != "active" {
+		return codehost.RoleNone, nil
+	}
+	level, err := a.memberLevel(ctx, "/projects/"+repoID, uid)
+	if err != nil {
+		return codehost.RoleNone, err
+	}
+	return repoRole(level), nil
+}
+
+var _ codehost.AccountRoles = (*Adapter)(nil)
+
 // OwnerRole is login's role in the owner with stable ID ownerID: in a
 // top-level group, owner for its Owners; in a person's own namespace,
 // owner for that namespace's user (personalOwner); no access for everyone
@@ -138,6 +163,11 @@ func (a *Adapter) level(ctx context.Context, base, login string) (int, error) {
 	if err != nil || uid == 0 {
 		return levelNoAccess, err
 	}
+	return a.memberLevel(ctx, base, uid)
+}
+
+// memberLevel is level for the account with this ID.
+func (a *Adapter) memberLevel(ctx context.Context, base string, uid int64) (int, error) {
 	var m member
 	if err := a.get(ctx, base+"/members/all/"+strconv.FormatInt(uid, 10), &m); err != nil {
 		if err = fail(err); errors.Is(err, codehost.ErrNotFound) {

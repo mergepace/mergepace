@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/clienterr"
 	"github.com/mergepace/mergepace/internal/faults"
 )
 
@@ -57,6 +58,11 @@ type Filer struct {
 	Issues Issues
 	Keys   Keys
 	Cases  Cases
+	// Approve keeps body, the exact text of the new issue n, as one agents
+	// may take (#675; owner, 2026-12-24): any edit of it waits for a person.
+	// It is asked only where ownWords says so. nil, or an error: the issue
+	// waits for a person to add the task label.
+	Approve func(ctx context.Context, repo string, n int, body string) error
 	// Log must not be a logger the Collector watches: a write that fails
 	// never becomes a problem of its own.
 	Log     *slog.Logger
@@ -137,7 +143,7 @@ func (f *Filer) fileIssues(ctx context.Context, ps []Problem, again []bool) {
 		return
 	}
 	if faults.OneForAll(len(ps)) {
-		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "") }); err != nil {
+		if err := f.once(ctx, togetherTitle, func() error { return f.write(ctx, togetherTitle, togetherBody(ps, f.Version), "", false) }); err != nil {
 			f.failed(err)
 			for i := range ps {
 				again[i] = true
@@ -147,12 +153,18 @@ func (f *Filer) fileIssues(ctx context.Context, ps []Problem, again []bool) {
 	}
 	for i, p := range ps {
 		title := p.Title()
-		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version)) }); err != nil {
+		if err := f.once(ctx, title, func() error { return f.write(ctx, title, p.Body(f.Version), p.AgainComment(f.Version), p.ownWords()) }); err != nil {
 			f.failed(err)
 			again[i] = true
 		}
 	}
 }
+
+// ownWords says whether p's issue holds only Mergepace's own words, about
+// something only the server's code can report. Not when a piece that looked
+// like outside text was cut from its line, nor for a report from a browser,
+// which anyone signed in can send.
+func (p Problem) ownWords() bool { return !p.Cut && p.Text != clienterr.Message }
 
 func (f *Filer) failed(err error) {
 	f.Log.Warn("server problems: couldn't write the issue; trying again in 10 minutes. Check that the code host connection may write issues to the repository in MERGEPACE_PROBLEMS_REPO", "err", err)
@@ -187,8 +199,8 @@ func (f *Filer) day() string { return f.Now().UTC().Format("2006-01-02") }
 // write opens the issue with title, or opens a closed one again when this
 // server started at least settle after it was closed, through the issue
 // writer every error source shares (apperrors.FileIssue). An open one says
-// it all already.
-func (f *Filer) write(ctx context.Context, title, body, again string) error {
+// it all already. own says agents may take a new one (Approve).
+func (f *Filer) write(ctx context.Context, title, body, again string, own bool) error {
 	iss := apperrors.Issue{Title: title, Body: body, Labels: f.Labels, Again: again,
 		MayReopen: func(closed time.Time) bool { return !f.Started.Before(closed.Add(settle)) }}
 	n, did, err := apperrors.FileIssue(ctx, f.Issues, f.Repo, iss, f.room)
@@ -203,6 +215,12 @@ func (f *Filer) write(ctx context.Context, title, body, again string) error {
 		f.Log.Info("server problems: opened the issue again", "issue", n)
 	case did == apperrors.IssueOpened:
 		f.Log.Info("server problems: opened an issue", "issue", n)
+		if !own || f.Approve == nil {
+			return nil
+		}
+		if err := f.Approve(ctx, f.Repo, n, body); err != nil {
+			f.Log.Warn("server problems: couldn't save the new issue's text, so it waits for a person to add the task label", "issue", n, "err", err)
+		}
 	case did == apperrors.IssueNoRoom:
 		f.Log.Warn("server problems: today's issues are used up; this one waits until it happens again tomorrow", "title", title)
 	}

@@ -134,21 +134,50 @@ var _ runner.Source = learnSource{}
 // errLearnLoading: the saved settings are still loading.
 var errLearnLoading = errors.New("saved settings are still loading")
 
+// saved is repo's level with the settings in force there and its saved
+// settings, for a ctx of keptIDsOnly. While they can't be told from what is
+// kept (the repository's ID or owner isn't in memory, or its saved settings
+// don't record the ID yet) it is runner.ErrNotKnown: nothing is broken, and
+// a quiet repository can stay that way for days (#1012).
+func (l learnSource) saved(ctx context.Context, repo string) (*levelCall, levels.Effective, settings.Settings, error) {
+	s := l.s
+	fail := func(err error) (*levelCall, levels.Effective, settings.Settings, error) {
+		if settingsUnknown(err) {
+			err = runner.ErrNotKnown
+		}
+		return nil, levels.Effective{}, settings.Settings{}, err
+	}
+	if s.Settings == nil || !s.settingsReady() {
+		return fail(errLearnLoading)
+	}
+	rid := s.readRepoID(ctx, repo)
+	if rid.byID && rid.id == "" {
+		// Asked before levelsRepo, which would read the owner from the
+		// code host in the background: without the ID that can't match.
+		return fail(runner.ErrNotKnown)
+	}
+	if _, err := s.levelsRepo(ctx, repo, rid); settingsUnknown(err) {
+		return fail(err)
+	}
+	c, eff, note, ok := s.repoLevelRead(ctx, repo)
+	if !ok {
+		return fail(errors.New(note))
+	}
+	st, _, err := s.settingsChecked(ctx, repo)
+	if settingsStop(err) {
+		return fail(err)
+	}
+	return c, eff, st, nil
+}
+
 func (l learnSource) Facts(ctx context.Context, repo string, tg runner.Target, now time.Time) (runner.Facts, error) {
 	s := l.s
 	ctx = keptIDsOnly(ctx)
-	if s.Settings == nil || !s.settingsReady() {
-		return runner.Facts{}, errLearnLoading
-	}
 	setting, ok := trialSetting(tg.Setting)
 	if !ok {
 		return runner.Facts{}, errors.New("no trial changes " + tg.Setting)
 	}
-	c, eff, note, ok := s.repoLevelRead(ctx, repo)
-	if !ok {
-		return runner.Facts{}, errors.New(note)
-	}
-	st, _, err := s.settingsChecked(ctx, repo)
+	c, eff, st, err := l.saved(ctx, repo)
 	if err != nil {
 		return runner.Facts{}, err
 	}
@@ -459,14 +488,7 @@ func trialStartsOf(db LevelsStore) (trialStarts, bool) {
 func (l learnSource) TextFacts(ctx context.Context, repo, role string, now time.Time) (runner.TextFacts, error) {
 	s := l.s
 	ctx = keptIDsOnly(ctx)
-	if s.Settings == nil || !s.settingsReady() {
-		return runner.TextFacts{}, errLearnLoading
-	}
-	c, eff, note, ok := s.repoLevelRead(ctx, repo)
-	if !ok {
-		return runner.TextFacts{}, errors.New(note)
-	}
-	st, _, err := s.settingsChecked(ctx, repo)
+	c, eff, st, err := l.saved(ctx, repo)
 	if err != nil {
 		return runner.TextFacts{}, err
 	}
