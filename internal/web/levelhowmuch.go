@@ -788,3 +788,21 @@ func sharedBudgetHint(b store.WorkspaceBudget) string {
 	}
 	return t
 }
+
+// limitKeyOf is set's row in Team's More limits, "" when it has none.
+func limitKeyOf(set levels.Setting) string {
+	switch set {
+	case levels.MaxPerHour:
+		return limitMerges
+	case levels.ClaimMinutes:
+		return limitClaim
+	case levels.RunMinutes:
+		return limitRun
+	case levels.ReviewRounds:
+		return limitRounds
+	}
+	if d, ok := limitFormDefByLevel(set); ok {
+		return d.Key
+	}
+	return ""
+}

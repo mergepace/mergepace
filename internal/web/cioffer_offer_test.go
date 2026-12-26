@@ -69,8 +69,8 @@ func TestCIStepByHandWithoutOffers(t *testing.T) {
 			}
 			app.Launch.Store, app.Launch.Sealer = db, sealer
 
-			_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
-			if strings.Contains(b, "Mergepace adds the launcher for you") {
+			_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
+			if strings.Contains(b, "Mergepace adds the connection for you") {
 				t.Error("says Mergepace adds the launcher, but it can't here")
 			}
 			if !strings.Contains(b, "add the launcher with the file&#39;s name") && !strings.Contains(b, "add the launcher with the file's name") {

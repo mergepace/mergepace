@@ -3,9 +3,11 @@ package web
 import (
 	"context"
 	"html/template"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -247,9 +249,14 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	return out
 }
 
-// controlLink is the address of setting's control on repo's Rules or Team.
+// controlLink is the address of setting's control on repo's Rules or Agents.
 func controlLink(repo string, set levels.Setting) string {
-	rules, team := repoPath(repo)+"/rules", repoPath(repo)+"/team"
+	rules := repoPath(repo) + "/rules"
+	for _, f := range featurelist.All() {
+		if f.Page == featurelist.Agents && slices.Contains(f.Settings, set) {
+			return agentsAt(repo, f.ID)
+		}
+	}
 	switch set {
 	case levels.Merge:
 		return rules + "?open=answers#answers"
@@ -267,35 +274,10 @@ func controlLink(repo string, set levels.Setting) string {
 		return rules + "?open=" + moreJump + "#more-train"
 	case levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
 		return rules + "#stuck-work"
-	case levels.Agents:
-		return team + "#how-many"
-	case levels.StartBudget, levels.ReviewParallel:
-		return team + "?usage=custom#usage-more"
-	case levels.QuietHours:
-		return team + "#work-hours"
-	}
-	if key := limitKeyOf(set); key != "" {
-		return team + "?limit=" + key + "#more-limits"
+	case levels.MaxPerHour:
+		return rules + "?open=speed"
 	}
 	return rules
-}
-
-// limitKeyOf is set's row in Team's More limits, "" when it has none.
-func limitKeyOf(set levels.Setting) string {
-	switch set {
-	case levels.MaxPerHour:
-		return limitMerges
-	case levels.ClaimMinutes:
-		return limitClaim
-	case levels.RunMinutes:
-		return limitRun
-	case levels.ReviewRounds:
-		return limitRounds
-	}
-	if d, ok := limitFormDefByLevel(set); ok {
-		return d.Key
-	}
-	return ""
 }
 
 // repoDiffers is the one line at the top of a repository's Rules or Team:

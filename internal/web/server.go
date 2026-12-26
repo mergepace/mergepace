@@ -1010,9 +1010,8 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"uiBad":    func(text string) *uiNotice { return uiMsg{}.Bad(text) },
 		"duo":      duo,
 		// budgetEach and budgetReached are a usage budget form's two choices.
-		"plannerDailyHint": plannerDailyHint,
-		"budgetEach":       func(week, notify bool) *uiChoices { e, _ := budgetChoices(week, notify); return e },
-		"budgetReached":    func(week, notify bool) *uiChoices { _, r := budgetChoices(week, notify); return r },
+		"budgetEach":    func(week, notify bool) *uiChoices { e, _ := budgetChoices(week, notify); return e },
+		"budgetReached": func(week, notify bool) *uiChoices { _, r := budgetChoices(week, notify); return r },
 		"plural": func(n int, one, many string) string {
 			if n == 1 {
 				return "1 " + one
@@ -1293,9 +1292,9 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
 	// The Team page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
-	mux.Handle("GET /r/{owner}/{name}/team", s.ui(s.agentsPage))
-	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // teamparts.go
-	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.teamMoved))
+	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.agentsPage))
+	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // agentspage.go
+	mux.Handle("GET /r/{owner}/{name}/team", s.ui(s.teamMoved))
 	// Add agents › CI's "Open the file on GitHub": saves the launcher to
 	// add once the file lands (cioffer.go).
 	mux.Handle("POST /r/{owner}/{name}/agents/ci-file", s.ui(s.ciFileOpen))
@@ -1947,9 +1946,8 @@ type pageData struct {
 	// TeamUpdated says how old the Team page's "Needs you" is, when it is
 	// drawn from saved facts (teamsnap.go).
 	TeamUpdated string
-	// FoldOpen is the closed fold the address names (?open=, teamparts.go):
-	// its body is in the page.
-	FoldOpen string
+	// AgentsPage is the Agents page's, and its panels' (agentspage.go).
+	AgentsPage *agentsPageView
 	// How is the "How it works" strip on All repositories (howitworks.go);
 	// nil once an agent pull request has merged.
 	How *howData
@@ -2335,7 +2333,7 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 			// A key an htmx press made was shown in its answer already.
 			if once != "" && a.once == once && a.wait != "" && a.wait != keyShownHX {
 				s.setNewKeyCookie(w, r, repo, a.wait)
-				http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+				http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 				return
 			}
 			d.Error = keyAgainMsg
@@ -2377,14 +2375,14 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		wait = s.keepNewKey(w, r, newKey{Token: tok, Expires: time.Unix(c.Expires, 0), Repo: repo, User: login, UserID: id})
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 		return
 	}
 	if s.keysHX(w, r, d) {
 		return
 	}
 	w.WriteHeader(status)
-	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+	s.drawKeys(w, r, d)
 }
 
 // appErrorsDeps is what the error tools' webhook needs from s: the

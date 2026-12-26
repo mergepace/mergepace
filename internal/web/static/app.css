@@ -123,17 +123,6 @@ details.ask-first[open] > summary.button.danger { color: var(--accent); border-c
 /* The admin bypass's "Looser:" line hides only while its box is unticked:
    a browser without :has() keeps showing it, as confirm is always sent. */
 .admin-bypass:has(input[name=admin_bypass]:not(:checked)) .looser { display: none; }
-/* Rules › "How work is handed out" (#2407): the planner's and the
-   improver's own fields show live for the choice picked, so turning on
-   "Everything" with follow-ups takes one save. The page draws them for
-   the choice saved, which a browser without :has() keeps; .keep is a
-   field the last save was refused over, never hidden. */
-#planner:has(input[name=planner][value=questions_and_plans]:checked, input[name=planner][value=all]:checked) .planner-plans,
-#planner:has(input[name=planner][value=all]:checked) .planner-all,
-#improver:has(input[name=improver][value=daily]:checked, input[name=improver][value=every_6h]:checked) .improver-more { display: block; }
-#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked) .planner-plans:not(.keep),
-#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked, input[name=planner][value=questions_and_plans]:checked) .planner-all,
-#improver:has(input[name=improver][value=off]:checked) .improver-more { display: none; }
 /* Settings › Workspace › Documents (#1254): with "Use the same account as
    …" picked, the account's own fields (every option and secret: a source
    is offered it only when the other gives them all) hide, and "Can reach"
@@ -496,8 +485,6 @@ progress { accent-color: var(--accent); }
 .status.bad { background: var(--bad-bg); color: var(--bad); }
 .status.warn { background: var(--warn-bg); color: var(--warn); }
 .status.ok { background: var(--ok-bg); color: var(--ok); }
-.keys-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between; }
-.keys-head h2 { margin: 0; }
 .just-made { padding: .9rem; border: 2px solid var(--highlight); border-radius: 10px; margin: .75rem 0; }
 .note { padding: .75rem .9rem; border-radius: 10px; background: var(--neutral-bg); }
 
@@ -1075,15 +1062,12 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .team-howmany { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; margin: var(--sp-3) 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .usage-more > .ui-rows { font-size: var(--fs-md); color: var(--fg); }
-.team-advanced { margin-top: var(--sp-5); }
 /* A section that is one fold (Add an agent), and folds that say their values
    while closed (More limits): the arrow, the name, then what is in it. */
-.section-fold > summary, .limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
-.section-fold > summary { min-height: 0; padding: 0; }
-.section-fold > summary h2 { margin: 0; }
-.section-fold > summary::-webkit-details-marker, .limit-group > summary::-webkit-details-marker { display: none; }
-.section-fold > summary::before, .limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
-.section-fold[open] > summary::before, .limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
+.limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
+.limit-group > summary::-webkit-details-marker { display: none; }
+.limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
+.limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
 .limit-group { border-top: 1px solid var(--line); padding: var(--sp-1) 0; }
 .limit-group > summary > .hint { flex: 1 1 20rem; }
 .limit-group[open] > summary > .hint { display: none; }

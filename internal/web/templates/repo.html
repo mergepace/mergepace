@@ -17,7 +17,7 @@
 {{with .RepoPage}}
 {{with .Replaced}}<p class="card warn" role="status">{{.Text}} <a href="/r/{{$.Repo}}/{{.Link}}">{{.LinkText}}</a></p>{{end}}
 {{range .Limits}}
-<p class="card warn" role="status">{{localTimes .Text}}{{if .Change}} <a class="button" href="/r/{{$.Repo}}/team#how-much">Change on Team</a>{{end}}{{with .Detail}}<details><summary>For engineers</summary>{{localTimes .}}</details>{{end}}</p>
+<p class="card warn" role="status">{{localTimes .Text}}{{if .Change}} <a class="button" href="/r/{{$.Repo}}/agents?open=atonce">Change it</a>{{end}}{{with .Detail}}<details><summary>For engineers</summary>{{localTimes .}}</details>{{end}}</p>
 {{end}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{if .Live}}
@@ -87,7 +87,7 @@
 {{template "statuscard" .}}
 {{template "hostlimit" .Limit}}
 {{if not (and .Top .Top.Facts .TopShown)}}{{/* The answer card says it when it says what runs; any other answer (a problem, no tasks yet) keeps the facts line. */}}
-{{with .Status}}<p class="facts" id="status-facts">Tests on main: <strong>{{if .MainRed}}failing{{else}}passing{{end}}</strong>{{if .MainRed}}. Merges wait for the fix{{else if $.MainAgo}} (checked {{localTimes $.MainAgo}}){{end}} · {{localTimes $.AgentsLine}} <a href="/r/{{$.Repo}}/team#how-much">Change</a></p>{{end}}
+{{with .Status}}<p class="facts" id="status-facts">Tests on main: <strong>{{if .MainRed}}failing{{else}}passing{{end}}</strong>{{if .MainRed}}. Merges wait for the fix{{else if $.MainAgo}} (checked {{localTimes $.MainAgo}}){{end}} · {{localTimes $.AgentsLine}} <a href="/r/{{$.Repo}}/agents#how-much">Change</a></p>{{end}}
 {{end}}
 {{end}}
 {{end}}

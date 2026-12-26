@@ -17,7 +17,7 @@ type a11yPage struct{ name, path string }
 var a11yPages = []a11yPage{
 	{"All repositories", "/"},
 	{"Today", "/r/acme/app/today"},
-	{"Team", "/r/acme/app/team"},
+	{"Agents", "/r/acme/app/agents"},
 	{"Rules", "/r/acme/app/rules"},
 	{"Change who may merge", "/r/acme/app/rules/merge"},
 	{"Set up", "/r/acme/app/setup"},

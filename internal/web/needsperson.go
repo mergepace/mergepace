@@ -97,7 +97,7 @@ func (d liveData) FirstNeed() *needLine {
 	repo := repoPath(d.Repo)
 	switch {
 	case len(d.Seen.Waiting) > 0:
-		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
+		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/agents"}
 	case d.Recovery != nil && d.Recovery.NoCheck && len(d.Recovery.Apart) > 0:
 		// Its buttons post, so the banner goes to the item; the
 		// operator's reason stays in the item.
@@ -467,7 +467,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.URL != "":
 		r.Action = needLink("Open it", l.URL)
 	default:
-		r.Action = needLink("Open Team", repo+"/team")
+		r.Action = needLink("Open Team", repo+"/agents")
 	}
 	d.startBuilderRow(&r, l)
 	d.runAgainRow(&r, l)
@@ -588,7 +588,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, a := range d.Seen.Waiting {
 		r := uiRow{Title: "Agent not accepted yet", LineHTML: "It gets no work until an admin accepts it", Pill: &uiPill{Text: "New agent", Tone: toneWarn},
-			Details: []string{a.Line}, Action: needLink("Open Team", repo+"/team")}
+			Details: []string{a.Line}, Action: needLink("Open Team", repo+"/agents")}
 		if d.Seen.Admin {
 			r.Action = d.needPost("Accept", "/agents/accept", "agent", a.Name)
 		}

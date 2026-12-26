@@ -26,7 +26,7 @@ type usageSite struct {
 
 func (u usageSite) page() string {
 	u.t.Helper()
-	_, b := get(u.t, u.c, u.srv.URL+"/r/acme/app/team")
+	_, b := getForms(u.t, u.c, u.srv.URL+"/r/acme/app/agents")
 	return b
 }
 
@@ -216,7 +216,7 @@ func TestUsageSavedLineNeedsARealSave(t *testing.T) {
 		"?usage=saved&c=most:10:8#how-much",
 		"?usage=saved&c=most:10:8&u=1#how-much",
 	} {
-		_, page := get(t, u.c, u.srv.URL+"/r/acme/app/team"+fake)
+		_, page := getForms(t, u.c, u.srv.URL+"/r/acme/app/agents"+fake)
 		if strings.Contains(page, "Saved:") || strings.Contains(page, ">Undo</button>") {
 			t.Fatalf("%s shows a Saved line:\n%s", fake, page)
 		}
@@ -245,7 +245,7 @@ func TestUsageSavedLineWithoutSignIn(t *testing.T) {
 	t.Parallel()
 	srv, app := settingsSite(t)
 	u := usageSite{t: t, srv: srv, app: app, c: &http.Client{}}
-	if _, page := get(t, u.c, srv.URL+"/r/acme/app/team?usage=saved&c=most:10:8&u=1#how-much"); strings.Contains(page, "Saved:") {
+	if _, page := getForms(t, u.c, srv.URL+"/r/acme/app/agents?usage=saved&c=most:10:8&u=1#how-much"); strings.Contains(page, "Saved:") {
 		t.Fatalf("a made-up address shows a Saved line:\n%s", page)
 	}
 	code, loc, body := u.post(url.Values{"most": {"5"}, "v": {u.version()}, "back": {"agents"}})

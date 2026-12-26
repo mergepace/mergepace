@@ -17,7 +17,7 @@
   <h2 id="org-limits-title">Workspaces near this server's limits</h2>
   {{template "rows" .OrgLimitRows}}
 </section>{{end}}
-{{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/team#how-much">Team</a>.</p>{{end}}
+{{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/agents">Agents</a>.</p>{{end}}
 {{if .NoApp}}
 {{template "statuscard" .NoAppCard}}
 {{else if not .Ready}}

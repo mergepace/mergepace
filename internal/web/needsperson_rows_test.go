@@ -107,7 +107,7 @@ func needRowsFixture() map[string]liveData {
 		d.Proposals = &proposalsNeed{Rows: []proposalRow{{ID: 3, Title: "Tighter prompt", What: "Changes it."}}}
 	})
 	with("reached", func(d *liveData) {
-		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/team"}}
+		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/agents"}}
 	})
 	with("repo ask", func(d *liveData) {
 		d.RepoAsk = &repoAskNeed{Rows: []reachedRow{{Text: "Which license?", Link: "/r/acme/app/setup"}}, Action: "/r/acme/app/setup/files", Form: `<form id="repo-ask" method="post" action="/r/acme/app/setup/files"></form>`}

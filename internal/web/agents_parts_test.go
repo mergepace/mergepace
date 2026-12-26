@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
-	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // #3173: with no plan kept yet (as after a restart) and the router's read
@@ -22,7 +21,7 @@ func TestAgentsPageFirstPlanWhileReadsStall(t *testing.T) {
 	sh := stallRouter(t, app)
 	// Read once, so the page's check that GitHub answers (hostNotice) is
 	// answered by that read; then forget the plan and stall the next read.
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := getTeam(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("first load: %d", code)
 	}
 	app.WaitTeamReads() // the background read the visit started ends before the plan is forgotten
@@ -30,7 +29,7 @@ func TestAgentsPageFirstPlanWhileReadsStall(t *testing.T) {
 	forgetTeamFacts(app) // the Team's saved facts too: none kept, as after a restart
 	sh.on()
 	app.Router.Invalidate("acme/app")
-	code, page := get(t, c, srv.URL+"/r/acme/app/team")
+	code, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	card := needsCard(t, page)
 	if code != http.StatusOK || !strings.Contains(card, `hx-get="/r/acme/app/agents/needs" hx-trigger="load"`) || !strings.Contains(card, `class="skeleton"`) ||
 		strings.Contains(card, "can't work this out") || !strings.Contains(page, "Agents by role") {
@@ -93,12 +92,12 @@ func TestAgentsListPart(t *testing.T) {
 	db.saved["l-1"] = sealedLauncher(t, app, "l-1", "acme/app")
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
 	c := http.DefaultClient
-	const poll = `hx-get="/r/acme/app/agents/list" hx-trigger="every 8s"`
+	const poll = `hx-get="/r/acme/app/agents/list?of=connections" hx-trigger="every 8s"`
 
 	if code, _, row := postHX(t, c, site, "/r/acme/app/agents/test", url.Values{"launcher": {"l-1"}}); code != http.StatusOK || !strings.Contains(row, `hx-get="/r/acme/app/agents/list"`) || strings.Contains(row, `hx-get="/r/acme/app/agents"`) {
 		t.Fatalf("Test's row: %d\n%s", code, row)
 	}
-	_, page := get(t, c, site+"/r/acme/app/team")
+	_, page := getTeam(t, c, site+"/r/acme/app/agents")
 	if !strings.Contains(page, `id="yours-card" `+poll) || strings.Contains(page, `hx-select="#yours-card"`) {
 		t.Fatalf("the page doesn't poll the list part:\n%s", page)
 	}
@@ -119,7 +118,7 @@ func TestAgentsListPart(t *testing.T) {
 	// Without script the part's address is the page.
 	nc := *c
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if resp, err := nc.Get(site + "/r/acme/app/agents/list"); err != nil || resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/team" {
+	if resp, err := nc.Get(site + "/r/acme/app/agents/list"); err != nil || resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents" {
 		t.Fatalf("list part without script: %v %v", resp, err)
 	} else {
 		resp.Body.Close()
@@ -156,7 +155,7 @@ func TestAgentsRowGoneHX(t *testing.T) {
 
 	// A refusal: the launcher isn't there any more.
 	code, hd, body := postHX(t, browser, site.URL, pause, gone)
-	if code != http.StatusOK || hd.Get("HX-Redirect") != "/r/acme/app/team?rowfail=gone" {
+	if code != http.StatusOK || hd.Get("HX-Redirect") != "/r/acme/app/agents?rowfail=gone" {
 		t.Fatalf("gone launcher: %d, HX-Redirect %q\n%s", code, hd.Get("HX-Redirect"), body)
 	}
 	_, page := get(t, browser, site.URL+hd.Get("HX-Redirect"))
@@ -167,11 +166,11 @@ func TestAgentsRowGoneHX(t *testing.T) {
 	// (An agent nobody has seen has no row to answer with.)
 	set("write")
 	code, hd, body = postHX(t, browser, site.URL, "/r/acme/app/agents/pause", url.Values{"agent": {"octo/nobody"}})
-	if code != http.StatusOK || hd.Get("HX-Redirect") != "/r/acme/app/team" {
+	if code != http.StatusOK || hd.Get("HX-Redirect") != "/r/acme/app/agents" {
 		t.Fatalf("pause with no row: %d, HX-Redirect %q\n%s", code, hd.Get("HX-Redirect"), body)
 	}
 	// Text in the address is never shown.
-	_, page = get(t, browser, site.URL+"/r/acme/app/team?rowfail=<b>x</b>")
+	_, page = getTeam(t, browser, site.URL+"/r/acme/app/agents?rowfail=<b>x</b>")
 	if strings.Contains(page, "<b>x</b>") {
 		t.Error("the page showed text from the address")
 	}
@@ -194,36 +193,13 @@ func TestRowFailKey(t *testing.T) {
 	}
 }
 
-// #2931: "Other ways" is one section on the page; the worker and CI steps
-// inside Add an agent have a plain title of their own.
+// #2931: "Other ways" is one part of Add an agent.
 func TestAgentsPageOtherWaysOnce(t *testing.T) {
 	t.Parallel()
 
 	_, u, _ := launcherServer(t)
-	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	body := getPanel(t, http.DefaultClient, strings.TrimSuffix(u, "/api/v1/launchers"), "addagent")
 	if n := strings.Count(body, "Other ways"); n != 1 {
 		t.Errorf("\"Other ways\" appears %d times, want once ", n)
-	}
-}
-
-// #2997, App 9 (#194): "Add an agent" is a section of its own, right under
-// your agents right now (mockup Team.dc.html), before the keys; the page has
-// no "Show all (N)": only Older folds.
-func TestAgentsPageAddAnAgentButtonIsFirst(t *testing.T) {
-	t.Parallel()
-
-	app, u, db := launcherServer(t)
-	db.saved["l-a"] = launcher.Launcher{ID: "l-a", Repo: "acme/app", Kind: "made", Role: launcher.RoleBuilder, Tier: "light"}
-	app.Launch.Store = &agentLaunchersDB{fakeLaunchers: db, byAgt: map[string]string{}}
-	site := strings.TrimSuffix(u, "/api/v1/launchers")
-
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
-	if strings.Count(body, `<h2 id="add">Add an agent</h2>`) != 1 {
-		t.Fatalf("no Add an agent section:\n%s", body)
-	}
-	inOrder(t, body, `id="agents-now"`, `<h2 id="add">Add an agent</h2>`, `id="keys-card"`)
-	if strings.Contains(body, "Show all (") {
-		t.Errorf("the page offers Show all (N); only Older folds")
 	}
 }

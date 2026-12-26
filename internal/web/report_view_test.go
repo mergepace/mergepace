@@ -109,7 +109,7 @@ func TestReportWhatToChangeShowsEachOnce(t *testing.T) {
 	inBodyOrder(t, body, "What to change</span> <span class=\"hint\">5 suggestions</span>",
 		"Do one.", "Do two.", "Do three.", "<summary>More suggestions (2)</summary>", "Do four.", "Open #44 ↗", "Do five.",
 		"<summary>Suggestions not available here (1)</summary>", "Do unavail.", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing")
-	for _, href := range []string{`href="/r/acme/app/rules#instructions">Open the setting<`, `href="/r/acme/app/rules#handout">Open the setting<`, `href="/r/acme/app/team#yours">Open the setting<`} {
+	for _, href := range []string{`href="/r/acme/app/rules#instructions">Open the setting<`, `href="/r/acme/app/rules#handout">Open the setting<`, `href="/r/acme/app/agents?open=builders">Open the setting<`} {
 		if !strings.Contains(body, href) {
 			t.Errorf("no %s in:\n%s", href, body)
 		}

@@ -21,7 +21,7 @@ func TestKeysOverHTMX(t *testing.T) {
 	app, srv := tokenServer(t)
 	now := time.Now()
 	app.Now = func() time.Time { return now }
-	resp, err := http.Get(srv.URL + "/r/acme/app/team")
+	resp, err := http.Get(srv.URL + "/r/acme/app/agents")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestKeysOverHTMX(t *testing.T) {
 		t.Fatalf("%d keys after pressing twice, want 1", n)
 	}
 	// No later page shows it.
-	resp, err = http.Get(srv.URL + "/r/acme/app/team")
+	resp, err = http.Get(srv.URL + "/r/acme/app/agents")
 	if err != nil {
 		t.Fatal(err)
 	}

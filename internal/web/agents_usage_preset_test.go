@@ -72,7 +72,7 @@ func TestUsagePresets(t *testing.T) {
 		t.Fatalf("agents page:\n%s", b)
 	}
 	// Setup only links to it: the choice lives on Team.
-	if b := current("setup"); strings.Contains(b, "How much agents may do") || !strings.Contains(b, `href="/r/acme/app/team#how-much"`) {
+	if b := current("setup"); strings.Contains(b, "How much agents may do") || !strings.Contains(b, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("setup page:\n%s", b)
 	}
 
@@ -157,7 +157,7 @@ func TestUsagePresetSavesTheLevel(t *testing.T) {
 	h.mu.Unlock()
 	fl := heldLevels(app)
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
-	_, page := get(t, c, srv.URL+"/r/acme/app/team")
+	_, page := getForms(t, c, srv.URL+"/r/acme/app/agents")
 	m := regexp.MustCompile(`name="v" value="([0-9a-f]+)"`).FindStringSubmatch(page)
 	if m == nil {
 		t.Fatalf("no version on the page:\n%s", page)
@@ -184,7 +184,7 @@ func TestUsagePresetSavesTheLevel(t *testing.T) {
 	if st := app.Settings.For("acme/app"); st.MaxAgents == want.MaxAgents {
 		t.Errorf("the saved row's agents changed to %d: it keeps its copy as it was", st.MaxAgents)
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(b, `value="small" checked`) {
+	if _, b := getForms(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, `value="small" checked`) {
 		t.Errorf("the page doesn't show Low from the level")
 	}
 }
@@ -213,7 +213,7 @@ func TestUsageNowReadsTheLevelsAbove(t *testing.T) {
 	if !ok || cfg.Pace.MaxAgents != 2 || cfg.Pace.MinAgents != 1 {
 		t.Fatalf("a project sets 2: %d agents (known %v)", cfg.Pace.MaxAgents, ok)
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(b, "2 at once") {
+	if _, b := getForms(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, "2 at once") {
 		t.Errorf("the Agents page doesn't show the project's 2 agents at once:\n%s", b)
 	}
 	fl.setFail(true)
@@ -221,7 +221,7 @@ func TestUsageNowReadsTheLevelsAbove(t *testing.T) {
 	if _, _, ok := app.usageNow(ctx, "acme/app"); ok {
 		t.Error("levels unreadable: the settings in force are known")
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/team"); strings.Contains(b, "How much agents may do") {
+	if _, b := getForms(t, c, srv.URL+"/r/acme/app/agents"); strings.Contains(b, "How much agents may do") {
 		t.Errorf("levels unreadable: the Agents page still offers the choice")
 	}
 }
@@ -250,7 +250,7 @@ func TestUsagePresetKeepsWhatIsInherited(t *testing.T) {
 	if err := app.Settings.Set(st); err != nil {
 		t.Fatal(err)
 	}
-	_, page := get(t, c, srv.URL+"/r/acme/app/team")
+	_, page := getForms(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(page, `value="small" checked`) {
 		t.Fatalf("the matching preset isn't marked:\n%s", page)
 	}

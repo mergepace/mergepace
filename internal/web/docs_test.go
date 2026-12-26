@@ -948,13 +948,12 @@ var (
 // Every tab a guide page names is one a page draws. The repository's tabs
 // come from the header the server renders; the organization's and the
 // project's come from the tab list in the code that builds them. A page
-// that names a tab that's gone (Setup is in the account menu, Agents is
-// Team) fails here.
+// that names a tab that's gone (Setup is in the account menu) fails here.
 func TestDocsNameOnlyTabsThatExist(t *testing.T) {
 	t.Parallel()
 
 	site, _, _ := teamSite(t)
-	_, body := get(t, noFollow(), site.URL+"/r/acme/app/team")
+	_, body := get(t, noFollow(), site.URL+"/r/acme/app/agents")
 	nav := repoNav.FindStringSubmatch(body)
 	if nav == nil {
 		t.Fatalf("the repository page draws no Repository tabs:\n%s", body)

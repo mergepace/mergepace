@@ -668,7 +668,7 @@ func (s *Server) reviewersFact(ctx context.Context, repo string) setupcheck.Revi
 // Rules › What's on now's "Fix it" and Customize's hint all lead there:
 // Agents › Add an agent, where Pick an account sets the second reviewer
 // account (#3091).
-func reviewersFixHref(repo string) string { return "/r/" + repo + "/team?add#add" }
+func reviewersFixHref(repo string) string { return "/r/" + repo + "/agents?open=addagent" }
 
 // repoKeys are repo's working access keys (not its worker keys, which
 // list repositories), newest first.

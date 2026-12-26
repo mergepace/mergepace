@@ -26,7 +26,7 @@ func TestAgentsLauncherRowNoApprovalKey(t *testing.T) {
 	t.Parallel()
 	site, _, _, browser, _ := runsAsSite(t)
 	const action = `action="/r/acme/app/setup/reviewers-run-as-me"`
-	_, body := get(t, browser, site.URL+"/r/acme/app/team")
+	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	page := html.UnescapeString(body)
 	if n := strings.Count(page, noKeyRunsAsText); n != 1 {
 		t.Fatalf("the no-key line shows %d times, want once (l-1's row)\n%s", n, body)
@@ -47,7 +47,7 @@ func TestAgentsLauncherRowNoApprovalKey(t *testing.T) {
 	if code, _ := postPage(t, browser, site.URL, "/r/acme/app/setup/reviewers-run-as-me", nil); code != http.StatusOK {
 		t.Fatalf("the press: %d", code)
 	}
-	_, body = get(t, browser, site.URL+"/r/acme/app/team")
+	_, body = getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	if strings.Contains(html.UnescapeString(body), noKeyRunsAsText) || strings.Contains(body, action) {
 		t.Error("the line stays once the launcher runs as the admin")
 	}
@@ -87,7 +87,7 @@ func TestAgentsLauncherPauseResume(t *testing.T) {
 	}) {
 		t.Error("the pause isn't recorded with who pressed")
 	}
-	_, body := get(t, browser, site.URL+"/r/acme/app/team?launcher=paused")
+	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents?launcher=paused")
 	page := html.UnescapeString(body)
 	for _, w := range []string{launcherPausedNotice, launcherPausedText, `aria-label="Resume l-3"`, `action="/r/acme/app/agents/launcher-resume"`} {
 		if !strings.Contains(page, w) {
@@ -189,33 +189,12 @@ func TestQuietClaimReadsTheSameEverywhere(t *testing.T) {
 	}
 }
 
-// #4311: with launchers but no agent that has called in, "Agents by role"
-// still shows the empty hint and the missing role's Add (launchers aren't
-// agents), and the "Start it on GitHub events" steps say what the
-// same-account reviewer loses.
-func TestAgentsByRoleEmptyWithOnlyLaunchers(t *testing.T) {
+// A connection isn't an agent: with only connections, a job's panel says that
+// none has asked for work yet.
+func TestJobPanelWithOnlyConnections(t *testing.T) {
 	t.Parallel()
-	app, _, _ := launcherServer(t)
-	var out strings.Builder
-	d := pageData{Repo: "acme/app", Tab: tabAgents, APIOn: true, CanWrite: true,
-		AgentRows: []agentRow{{Name: "l-1", Status: statusQuiet, IsLauncher: true}}}
-	d.Add.Roles = []roleNeed{{Role: "builder", Need: 2, Short: 2}}
-	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "yours", d); err != nil {
-		t.Fatal(err)
-	}
-	body := html.UnescapeString(out.String())
-	for _, want := range []string{"No agent has asked for work yet.", "none working; 2 more would help · 2 missing", "Add a builder"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("only launchers: Agents by role lacks %q\n%s", want, body)
-		}
-	}
-	if d.HasAgents() {
-		t.Error("a launcher counts as an agent")
-	}
-	d.AgentRows = append(d.AgentRows, agentRow{Name: "octo/b", Status: statusQuiet})
-	if !d.HasAgents() {
-		t.Error("a real agent doesn't count")
-	}
+	j := newJobSite(t, builderAgent("l-1"))
+	has(t, j.open("builders"), "None has asked for work yet.", "How they start", `id="launcher-l-1"`, "Add an agent")
 }
 
 // #4311: the steps for starting from GitHub events warn that a builder and
@@ -223,7 +202,7 @@ func TestAgentsByRoleEmptyWithOnlyLaunchers(t *testing.T) {
 func TestGitHubEventsStepsWarnSameAccountReviewer(t *testing.T) {
 	t.Parallel()
 	site, _, _, browser, _ := runsAsSite(t)
-	_, body := get(t, browser, site.URL+"/r/acme/app/team")
+	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	if !strings.Contains(html.UnescapeString(body), "the reviewer's approvals stop counting once the builder claims a task. Give the reviewer its own access key") {
 		t.Error("the GitHub events steps lack the same-account reviewer hint")
 	}

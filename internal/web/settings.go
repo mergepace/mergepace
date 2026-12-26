@@ -339,9 +339,9 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	}
 	if sf != nil {
 		sf.Default, sf.Limits = settings.DefaultInstructions, limits
-		sf.Base, sf.BaseImproverDaily = settings.From(repo, s.Config), s.Config.ImproverDailyStarts()
+		sf.Base = settings.From(repo, s.Config)
 		s.loadFocus(r.Context(), repo, sf)
-		s.fillTeam(r.Context(), repo, sf)
+		s.fillTeam(sf)
 		if sf.CanEdit {
 			sf.APIUse = s.apiUseLine(repo)
 		}

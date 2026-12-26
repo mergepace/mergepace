@@ -42,11 +42,11 @@ import (
 type panelSpot struct{ repo, owner, base string }
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Knowledge, Merging, Agents and Defaults aren't built yet: their
+// workspace. Knowledge, Merging and Defaults aren't built yet: their
 // panels open over the page that holds the feature today. Each entry changes
 // with the task that builds its page.
 var todaysPages = map[featurelist.Page]string{
-	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/rules", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/rules", featurelist.Merging: "/rules", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
@@ -54,43 +54,38 @@ var todaysPages = map[featurelist.Page]string{
 // is: a link after the repository's or the workspace's address (or a whole
 // address), and its label. The task that builds a panel takes its line out.
 var todaysPlaces = map[string]struct{ at, label string }{
-	"away":        {"/today?" + awayOpenQuery, "Go away"},
-	"report":      {"/report", "See the Report"},
-	"task":        {"/tasks", "Open the task list"},
-	"trackers":    {"/rules?open=tasks", "Connect one"},
-	"webhook":     {"/rules?open=tasks", "Set it up"},
-	"z_first":     {"/tasks", "Open the task list"},
-	"builders":    {"/team", "See each agent"},
-	"z_known":     {"/team", "See who waits"},
-	"connections": {"/team#how-agents-start", "See the connections"},
-	"z_team":      {"/team", "Pick a team"},
-	"keys":        {"/team#keys", "See the keys"},
-	"addrule":     {"/rules?open=agent-rules", "Write a rule"},
-	"r1":          {"/rules?open=principles", "See the rules"},
-	"docs2":       {"/rules?open=agent-rules", "Add one"},
-	"dec":         {"/decisions", "See the decisions"},
-	"folders":     {"/rules/customize", "Change the folders"},
-	"notests":     {"/rules?open=no-tests", "Change the folders"},
-	"enforce":     {"/setup", "See if it is on"},
-	"eng":         {"/rules/loaded", "Open the settings file"},
-	"changes":     {"/rules?open=recent", "See the changes"},
-	"setup":       {"/setup", "Open Setup"},
-	"data":        {"/report.json", "Download"},
-	"leave":       {"/stop", "See what stops"},
-	"group":       {"/projects", "Group them"},
-	"people":      {"/people", "Invite someone"},
-	"sso":         {"/people", "Set it up"},
-	"ws1":         {"/settings", "Change them"},
-	"ws2":         {"/settings", "See the accounts"},
-	"ws4":         {"/settings", "Download"},
-	"ws5":         {"/settings", "See what goes"},
-	"d6":          {"/settings", "Connect one"},
-	"newws":       {newOrgPath, "New workspace"},
-	"plan":        {"/plans/upgrade", "See plans"},
-	"told":        {"/notifications", "Change it"},
-	"delme":       {"/account?open=delete", "See what goes"},
-	"down":        {"/docs", "Open the guides"},
-	"help":        {"/support", "Report a problem"},
+	"away":     {"/today?" + awayOpenQuery, "Go away"},
+	"report":   {"/report", "See the Report"},
+	"task":     {"/tasks", "Open the task list"},
+	"trackers": {"/rules?open=tasks", "Connect one"},
+	"webhook":  {"/rules?open=tasks", "Set it up"},
+	"z_first":  {"/tasks", "Open the task list"},
+	"addrule":  {"/rules?open=agent-rules", "Write a rule"},
+	"r1":       {"/rules?open=principles", "See the rules"},
+	"docs2":    {"/rules?open=agent-rules", "Add one"},
+	"dec":      {"/decisions", "See the decisions"},
+	"folders":  {"/rules/customize", "Change the folders"},
+	"notests":  {"/rules?open=no-tests", "Change the folders"},
+	"enforce":  {"/setup", "See if it is on"},
+	"eng":      {"/rules/loaded", "Open the settings file"},
+	"changes":  {"/rules?open=recent", "See the changes"},
+	"setup":    {"/setup", "Open Setup"},
+	"data":     {"/report.json", "Download"},
+	"leave":    {"/stop", "See what stops"},
+	"group":    {"/projects", "Group them"},
+	"people":   {"/people", "Invite someone"},
+	"sso":      {"/people", "Set it up"},
+	"ws1":      {"/settings", "Change them"},
+	"ws2":      {"/settings", "See the accounts"},
+	"ws4":      {"/settings", "Download"},
+	"ws5":      {"/settings", "See what goes"},
+	"d6":       {"/settings", "Connect one"},
+	"newws":    {newOrgPath, "New workspace"},
+	"plan":     {"/plans/upgrade", "See plans"},
+	"told":     {"/notifications", "Change it"},
+	"delme":    {"/account?open=delete", "See what goes"},
+	"down":     {"/docs", "Open the guides"},
+	"help":     {"/support", "Report a problem"},
 }
 
 // panelNames are the names the feature list leaves to the adapters.
@@ -313,6 +308,11 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		}
 	}
 	switch {
+	case f.Page == featurelist.Agents && sp.repo != "":
+		agentsPanel(ctx, s, r, sp, f, res, p)
+	case sp.repo != "" && f.ID == "errors":
+		// The tool that sends them, read behind the panel (errorToolPart).
+		p.Body, _ = s.partial("agents", "error-tool-loading", errorToolCard{Repo: sp.repo})
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
 	case f.ID == "signin":
@@ -478,7 +478,7 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 // says: the action, after the repository's or the workspace's address, and
 // where its handler sends the browser then, after the same address. Any other
 // redirect (a new sign-in first, a page with a question) is followed.
-var panelDoneAt = map[string]string{"/pause": "", "/resume": ""}
+var panelDoneAt = map[string]string{"/pause": "", "/resume": "", "/agents/accept": "", "/agents/only-known": "?" + seenOpenQuery + "#agents-seen"}
 
 func panelDone(base, action, to string) bool {
 	done, ok := panelDoneAt[action]
@@ -701,6 +701,12 @@ func (v *panelValues) Value(key string) panels.Value {
 				out.Locked = budgetOwnText
 			}
 		}
+		if out.Changed {
+			out.Above = "this server's value"
+			if v.c.ref.Kind == levels.Repo && v.c.chain.Org != nil && v.c.chain.Org.Level.Settings[set].IsSet() {
+				out.Above = "the workspace's value"
+			}
+		}
 		out.Version = strconv.FormatInt(v.c.own.Version(set), 10)
 		if l := res.LockedBy; l != nil && l.Kind != v.c.ref.Kind {
 			out.Locked = heldLockedText(d, *l)
@@ -746,6 +752,7 @@ func (v *panelValues) kept(key string) panels.Value {
 		return out
 	}
 	const inFile = "Only the settings file changes this now."
+	const byServer = "Whoever runs this server sets this, in its settings file."
 	a, known := v.s.statusIssue.getAlerts(v.sp.repo)
 	cfg := v.st.Apply(v.base)
 	onOff := func(b bool) panels.Value { return panels.Value{Text: onOffValue(b), Locked: inFile} }
@@ -770,7 +777,7 @@ func (v *panelValues) kept(key string) panels.Value {
 		return panels.Value{Text: strconv.Itoa(n), Locked: inFile}
 	}
 	if use, ok := strings.CutPrefix(key, "helper_uses."); ok {
-		return onOff(v.s.asking().Default(cfg).HelperUse(helperuse.Use(use)))
+		return panels.Value{Text: onOffValue(v.s.asking().Default(cfg).HelperUse(helperuse.Use(use))), Locked: byServer}
 	}
 	return panels.Value{Locked: inFile}
 }

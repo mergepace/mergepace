@@ -312,7 +312,7 @@ func TestAgentsLineNamesTheLimit(t *testing.T) {
 	app, _ := boardServer(t)
 	rec := httptest.NewRecorder()
 	app.render(rec, "repo", "live", liveData{Repo: "acme/app", Status: route.Status{Agents: 2, Target: 3}})
-	if !strings.Contains(rec.Body.String(), `up to 3 at once on new tasks. <a href="/r/acme/app/team#how-much">Change</a>`) {
+	if !strings.Contains(rec.Body.String(), `up to 3 at once on new tasks. <a href="/r/acme/app/agents?open=atonce">Change</a>`) {
 		t.Errorf("no link to where the limit is set:\n%s", rec.Body.String())
 	}
 }
@@ -393,7 +393,7 @@ func TestAgentsPageShowsRemovedNotice(t *testing.T) {
 	t.Parallel()
 
 	_, srv := boardServer(t)
-	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/team?launcher=removed")
+	_, body := getTeam(t, noFollow(), srv.URL+"/r/acme/app/agents?launcher=removed")
 	if !strings.Contains(html.UnescapeString(body), launcherRemovedNotice("")) {
 		t.Errorf("the page lacks the removed notice:\n%s", body)
 	}
@@ -420,10 +420,10 @@ func TestTodayStates(t *testing.T) {
 			title: "No agent has connected yet", text: "Tasks wait for an agent. 1 task waits.", action: "Add an agent", href: "/r/acme/app/agents"},
 		{name: "budget reached", in: todayIn{Repo: "acme/app", Reached: true, Quiet: "07:00 UTC", Tasks: 3},
 			title: "New starts held: a usage budget is used", text: "Running agents finish; nothing new starts until the budget has room again. 3 tasks wait.",
-			action: "Change the budget", href: "/r/acme/app/team#how-much"},
+			action: "Change the budget", href: "/r/acme/app/agents?open=atonce"},
 		{name: "quiet hours", in: todayIn{Repo: "acme/app", Quiet: "07:00 UTC", Tasks: 2},
 			title: "Quiet hours until 07:00 UTC", text: "No new starts at night, as set on Team › How much. 2 tasks wait.",
-			action: "Change quiet hours", href: "/r/acme/app/team#how-much"},
+			action: "Change quiet hours", href: "/r/acme/app/agents?open=atonce"},
 		{name: "read-only", in: todayIn{Repo: "acme/app", ReadOnly: true, Waiting: 4}, instead: true,
 			title: "4 things need an admin", text: "You can see this repository but not change it. Ask an admin of this repository."},
 		{name: "read-only with nothing waiting", in: todayIn{Repo: "acme/app", ReadOnly: true}, none: true},
@@ -454,7 +454,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 		app.render(rec, "repo", "live", d)
 		return rec.Body.String()
 	}
-	clear := overviewStatus(overviewIn{Change: "/r/acme/app/team#how-much", Repo: "acme/app"})
+	clear := overviewStatus(overviewIn{Change: "/r/acme/app/agents?open=atonce", Repo: "acme/app"})
 	if clear.Title != "Nothing needs you" {
 		t.Fatalf("answer %q", clear.Title)
 	}

@@ -178,7 +178,7 @@ func TestAgentPausePages(t *testing.T) {
 		t.Fatalf("no agent: %d", code)
 	}
 	code, loc := post("pause", srv.URL, "", agent)
-	if p := paused(); code != http.StatusSeeOther || loc != "/r/acme/app/team" || len(p) != 1 || p[0].Name != "octo/builder-a" || p[0].By != "octo" {
+	if p := paused(); code != http.StatusSeeOther || loc != "/r/acme/app/agents" || len(p) != 1 || p[0].Name != "octo/builder-a" || p[0].By != "octo" {
 		t.Fatalf("write access pausing: %d %q %+v", code, loc, p)
 	}
 	if res, held := app.handoutHeldBy(context.Background(), "acme/app", "octo/builder-a-s-0000aaaa"); !held || res.Why != WhyAgentPaused {
@@ -189,7 +189,7 @@ func TestAgentPausePages(t *testing.T) {
 		t.Fatalf("read access resumed: %d", code)
 	}
 	set("write")
-	if code, loc := post("resume", srv.URL, "", url.Values{"agent": {"octo/builder-a"}}); code != http.StatusSeeOther || loc != "/r/acme/app/team" || len(paused()) != 0 {
+	if code, loc := post("resume", srv.URL, "", url.Values{"agent": {"octo/builder-a"}}); code != http.StatusSeeOther || loc != "/r/acme/app/agents" || len(paused()) != 0 {
 		t.Fatalf("write access resuming: %d %q %+v", code, loc, paused())
 	}
 	if evs := agentPauseEvents(app); len(evs) != 2 || evs[0].Agent != "octo" || evs[1].Kind != events.AgentResumed {

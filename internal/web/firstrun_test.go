@@ -438,7 +438,7 @@ func TestFirstRunEmptyStatesPointToTheNextStep(t *testing.T) {
 	site, s, h, _, setup := firstApp(t)
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/setup"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup"} {
 		body := pageOK(t, browser, site.URL+p)
 		if p == "/r/acme/app/setup" {
 			continue // the screen with its button: TestFirstRunSetupShowsTheScreen
@@ -449,7 +449,7 @@ func TestFirstRunEmptyStatesPointToTheNextStep(t *testing.T) {
 	}
 	setup.set(labelThereRow)
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/setup"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup"} {
 		if body := pageOK(t, browser, site.URL+p); strings.Contains(body, "Get started, step") {
 			t.Fatalf("%s once done\n%s", p, body)
 		}
@@ -593,7 +593,7 @@ func TestFirstRunOffWithoutTheApp(t *testing.T) {
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
 	s.App = nil
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/setup", "/"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup", "/"} {
 		if code, body := get(t, browser, site.URL+p); strings.Contains(body, "Get started") {
 			t.Fatalf("%s (%d) shows the first run\n%s", p, code, body)
 		}
@@ -612,7 +612,7 @@ func TestFirstRunWorkDoneOnceATaskWasTaken(t *testing.T) {
 	setup.set(setupcheck.Row{Key: setupcheck.KeyTaskLabel, State: setupcheck.Unknown})
 	browser, _ := signIn(t, site, "good")
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/setup"} {
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/setup"} {
 		if body := pageOK(t, browser, site.URL+p); strings.Contains(body, "Get started, step") {
 			t.Fatalf("%s: a task was taken, so the first run is done\n%s", p, body)
 		}

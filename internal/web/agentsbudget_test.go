@@ -124,7 +124,7 @@ type budgetEnv struct {
 func (e budgetEnv) page() string {
 	e.t.Helper()
 	e.app.LevelsChanged()
-	code, body := get(e.t, e.browser, e.site.URL+"/r/acme/app/team")
+	code, body := getForms(e.t, e.browser, e.site.URL+"/r/acme/app/agents")
 	if code != http.StatusOK {
 		e.t.Fatalf("Agents page: %d\n%s", code, body)
 	}
@@ -522,7 +522,7 @@ func TestAgentsBudgetSharedAmountsAdminsAndNoSignIn(t *testing.T) {
 	env.fl.set(&env.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	wantAmounts(t, "admin", env.page(), true, "")
 
-	off := (&Server{}).budgetViewerFor(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil), "acme/app")
+	off := (&Server{}).budgetViewerFor(httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil), "acme/app")
 	for _, ref := range []levels.Ref{levelsOrg} {
 		if !off.sees(ref) {
 			t.Errorf("without sign-in, %v's amounts are hidden", ref.Kind)

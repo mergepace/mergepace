@@ -147,14 +147,14 @@ func TestControlLink(t *testing.T) {
 		}
 	}
 	for _, set := range teamSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/team") || !strings.Contains(l, "#") {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents") || !strings.Contains(l, "#") {
 			t.Errorf("%s: %q", set, l)
 		}
 	}
 	if l := controlLink("acme/app", levels.Merge); l != "/r/acme/app/rules?open=answers#answers" {
 		t.Error(l)
 	}
-	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/team?limit=review_rounds#more-limits" {
+	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/agents?limit=review_rounds#more-limits" {
 		t.Error(l)
 	}
 }

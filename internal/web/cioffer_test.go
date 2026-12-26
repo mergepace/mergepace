@@ -151,9 +151,9 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	ctx := context.Background()
 
 	// The step says Mergepace adds the launcher, and the button posts.
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
 	for _, w := range []string{`action="/r/acme/app/agents/ci-file"`, `name="ci_role" value="builder"`, `name="ci_role" value="reviewer"`,
-		"Mergepace adds the launcher for you (builder and reviewer)", "Open the file on GitHub ↗"} {
+		"Mergepace adds the connection for you (builder and reviewer)", "Open the file on GitHub ↗"} {
 		if !strings.Contains(b, w) {
 			t.Errorf("agents page lacks %q", w)
 		}
@@ -197,7 +197,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		!slices.Equal(o.Roles, []string{"builder", "reviewer"}) || !slices.Equal(o.Tiers, []string{"strong"}) || o.Failed != "" {
 		t.Fatalf("offer %+v", o)
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci"); !strings.Contains(b, "Mergepace adds the launcher for you") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"); !strings.Contains(b, "Mergepace adds the connection for you") {
 		t.Error("waiting offer not shown")
 	}
 
@@ -262,7 +262,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 			t.Errorf("setup lacks %q", w)
 		}
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci"); !strings.Contains(b, "couldn't add the launcher by itself") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"); !strings.Contains(b, "couldn't add the connection by itself") {
 		t.Error("failed offer not shown on Agents")
 	}
 	// The admin checked it: Add the launcher adds it, by them.

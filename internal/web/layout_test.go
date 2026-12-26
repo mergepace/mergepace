@@ -605,11 +605,11 @@ func TestHeaderTabsInTopBar(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/r/acme/app/team")
+	_, body := get(t, c, site.URL+"/r/acme/app/agents")
 	top := body[:strings.Index(body, "</header>")]
 	has(t, top,
 		`<nav aria-label="Repository">`,
-		`<a href="/r/acme/app/team" aria-current="page">Team</a>`,
+		`<a href="/r/acme/app/agents" aria-current="page">Team</a>`,
 		`<a href="/r/acme/app/today" >Today</a>`,
 		`<a role="menuitem" href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`)
 	lacks(t, top, `class="help-link wide-only"`)

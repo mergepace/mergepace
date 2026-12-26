@@ -178,27 +178,6 @@ func TestSetupReadsAhead(t *testing.T) {
 	}
 }
 
-// Team's list of people needs the person's role at the organization and
-// their repositories: the role is read while the list still is.
-func TestOrganizationRoleIsReadWhileTheListIs(t *testing.T) {
-	t.Parallel()
-	l := newLevelPageSite(t)
-	h := &roleReads{next: l.app.GitHub.HTTP.Transport, asked: make(chan struct{}, 20), of: "/memberships/"}
-	l.app.GitHub.HTTP = &http.Client{Transport: h}
-	held := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}}
-	l.app.setListRepos(held.list)
-	l.app.frameAfterFn = func(time.Duration) <-chan time.Time { return nil }
-	r := l.signedIn(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil))
-	people := teamPeopleAhead(l.app, r, "acme/app")
-	starts(t, "the read of the role at the organization", h.asked)
-	close(held.release)
-	people()
-	settleBackground(t, l.app)
-	if n := len(h.asked); n != 0 {
-		t.Errorf("the role was read %d more times", n)
-	}
-}
-
 // The Needs you count in every page's bar reads nothing from the code host,
 // a file list that is due again included.
 func TestNeedsCountReadsNoFileList(t *testing.T) {

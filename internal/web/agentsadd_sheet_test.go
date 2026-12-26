@@ -82,7 +82,7 @@ func TestAgentsSheetPage(t *testing.T) {
 	t.Parallel()
 
 	srv, _, _, c, _, _ := routineSite(t)
-	_, page := get(t, c, srv.URL+"/r/acme/app/team")
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	order := []string{"Make one routine", "Paste its Fire URL and token", "Save and test", "After you save, this shows Testing… and then Connected, or what to fix."}
 	at := 0
 	for _, want := range order {
@@ -100,9 +100,6 @@ func TestAgentsSheetPage(t *testing.T) {
 	if !regexp.MustCompile(`value="routine" checked`).MatchString(page) {
 		t.Errorf("the routine's card isn't picked:\n%s", page)
 	}
-	// Add an agent comes right after your agents right now (mockup
-	// Team.dc.html), before How many at once.
-	inOrder(t, page, `id="agents-now"`, `id="add-agent-box"`, `id="how-many"`)
 }
 
 // The test shows one line at a time, and a long prompt's box is as tall as
@@ -168,7 +165,7 @@ func TestAddMethodsMarkedOnlyWithSteps(t *testing.T) {
 	app.SeenAgents = &agents.Book{Store: seen}
 	marked := regexp.MustCompile(`name="how" value="([^"]*)" checked`)
 	for query, want := range map[string]string{"": "", "?add=1": "routine", "?how=routine": "routine"} {
-		_, page := get(t, c, srv.URL+"/r/acme/app/team"+query)
+		_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents"+query)
 		if !strings.Contains(page, `name="how" value="routine"`) {
 			t.Fatalf("%q: no cards", query)
 		}

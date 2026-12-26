@@ -26,7 +26,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 	h.perm = "write"
 	h.mu.Unlock()
 	forgetPerms(app)
-	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team")
+	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if app.Router == nil {
 		if !strings.Contains(b, "can't work this out just now") {
 			t.Errorf("no router and no plain line:\n%s", b)
@@ -44,7 +44,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 	app.Tokens, _ = agenttoken.NewSigner(testKey)
 	app.Router = &route.Router{Src: gapSource{Source: app.Router.Src}, Leases: app.Router.Leases, Config: app.Router.Config, ConfigFor: app.Router.ConfigFor, Now: time.Now}
 	forgetTeamFacts(app)
-	_, b = getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team")
+	_, b = getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	m := regexp.MustCompile(`<a class="button ui-act" href="([^"]*)">Add</a>`).FindStringSubmatch(b)
 	if m == nil || strings.Contains(b, "Everything it needs is connected") {
 		t.Fatalf("no Add link for the gap:\n%s", b)
@@ -54,7 +54,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := u.Query()
-	if u.Path != "/r/acme/app/agents" || u.Fragment != "add" || q.Get("add") != "routine" || q.Has("role") || q.Has("tier") || q.Has("slots") {
+	if u.Path != "/r/acme/app/agents" || q.Get("open") != "addagent" || q.Has("role") || q.Has("tier") || q.Has("slots") {
 		t.Fatalf("Add link %s: want the routine, with no role, tier or slots", u)
 	}
 	if !strings.Contains(b, "No strong builder launcher</span>") {
@@ -64,7 +64,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 	if !strings.Contains(b, `<div id="add-steps">`) {
 		t.Errorf("the Add link doesn't open the box:\n%s", b)
 	}
-	_, b = get(t, c, srv.URL+"/r/acme/app/team")
+	_, b = getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, `name="tier" value="strong" checked`) || strings.Contains(b, `name="tier" value="standard" checked`) || !regexp.MustCompile(`name="slots"[^>]*value="1"`).MatchString(b) {
 		t.Errorf("Add agents isn't filled in from the link (strong only, 1 slot):\n%s", b)
 	}
@@ -89,7 +89,7 @@ func TestAgentsScreenSlotsCapped(t *testing.T) {
 	cfg := app.Router.Config
 	cfg.Pace.MinAgents, cfg.Pace.MaxAgents = want, want
 	app.Router = &route.Router{Src: gapSource{Source: app.Router.Src, tasks: want}, Leases: app.Router.Leases, Config: cfg, Now: time.Now}
-	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team")
+	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, "Builders: 0 working of "+strconv.Itoa(want)+" needed ("+strconv.Itoa(want)+" strong)") {
 		t.Fatalf("the plan doesn't miss %d strong builders:\n%s", want, b)
 	}
@@ -140,13 +140,13 @@ func TestAgentsScreenPlannerLine(t *testing.T) {
 	h.mu.Unlock()
 	forgetPerms(app)
 	line := `id="planner-agent"`
-	if _, b := get(t, c, srv.URL+"/r/acme/app/team"); strings.Contains(b, line) || strings.Contains(b, "build, review and plan") {
+	if _, b := getTeam(t, c, srv.URL+"/r/acme/app/agents"); strings.Contains(b, line) || strings.Contains(b, "build, review and plan") {
 		t.Fatalf("planner off, but the page names it:\n%s", b)
 	}
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Planner = config.PlannerQuestions }); err != nil {
 		t.Fatal(err)
 	}
-	_, b := get(t, c, srv.URL+"/r/acme/app/team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, line) || !strings.Contains(b, "serve every role: build, review and plan") {
 		t.Fatalf("planner on, but the page doesn't say new launchers plan:\n%s", b)
 	}
@@ -156,7 +156,7 @@ func TestAgentsScreenPlannerLine(t *testing.T) {
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Improver = config.ImproverOnceADay }); err != nil {
 		t.Fatal(err)
 	}
-	_, b = get(t, c, srv.URL+"/r/acme/app/team")
+	_, b = getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, "build, review, plan (answer builders' questions) and improve") {
 		t.Fatalf("planner and improver on, but the page doesn't name both:\n%s", b)
 	}
@@ -164,7 +164,7 @@ func TestAgentsScreenPlannerLine(t *testing.T) {
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Planner = "" }); err != nil {
 		t.Fatal(err)
 	}
-	_, b = get(t, c, srv.URL+"/r/acme/app/team")
+	_, b = getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, `id="planner-agent"`) || !strings.Contains(b, "serve every role: build, review and improve") {
 		t.Fatalf("improver alone on, but the page doesn't say so:\n%s", b)
 	}

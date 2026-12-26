@@ -1,5 +1,7 @@
 package ui
 
+import "html/template"
+
 // Panel is the side panel a row opens (docs/design/lean/README.md, "Rules for
 // every page"; template "mp-panel"): what it is, up to 4 choices a question
 // with one picked, one button, and the values few people change under it. It
@@ -8,6 +10,9 @@ type Panel struct {
 	ID, Title, About, Cost, Needs string
 	// Self is the address it is read again from.
 	Self string
+	// Body is what the page's own template drew for it: a task's steps and
+	// story, a form of a service.
+	Body template.HTML
 	// Now is the value in force in words, where nothing here changes it.
 	Now string
 	// Groups are its questions, Fields what is typed. Both go in the one form
@@ -25,8 +30,9 @@ type Panel struct {
 	Note string
 	// Save is the one button; Second a quieter one beside it (Turn off).
 	// Final draws Save red: it can't be undone.
-	Save, Second *Action
-	Final        bool
+	// Follow gives up the values set here, for the ones above them.
+	Save, Second, Follow *Action
+	Final                bool
 	// Rare are the rows under "Changed less often" (RareTitle, when set).
 	Rare      []Row
 	RareTitle string

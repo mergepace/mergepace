@@ -4,7 +4,7 @@
 {{define "repotabs"}}<nav aria-label="Repository">
   <a href="/r/{{.Repo}}/today" {{if eq .Tab "today"}}aria-current="page"{{end}}>Today</a>
   <a href="/r/{{.Repo}}/tasks" {{if eq .Tab "tasks"}}aria-current="page"{{end}}>Work</a>
-  <a href="/r/{{.Repo}}/team" {{if eq .Tab "agents"}}aria-current="page"{{end}}>Team</a>
+  <a href="/r/{{.Repo}}/agents" {{if eq .Tab "agents"}}aria-current="page"{{end}}>Agents</a>
   <a href="/r/{{.Repo}}/rules" {{if eq .Tab "rules"}}aria-current="page"{{end}}>Rules</a>
   {{if not .SetupInMenu}}<a href="/r/{{.Repo}}/setup" {{if eq .Tab "setup"}}aria-current="page"{{end}}>Setup{{if .SetupTodo}} ({{.SetupTodo}})<span class="sr-only"> waiting for you</span>{{else if .SetupPutOff}} <span class="pill">1 put off</span>{{end}}</a>{{end}}
 </nav>{{end}}

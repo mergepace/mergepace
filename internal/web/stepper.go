@@ -88,12 +88,8 @@ func (f settingsForm) Stepper(name string) (stepper, error) {
 			AtMin: h <= f.Limits.MinHours, AtMax: h >= f.Limits.MaxHours}
 	case "claim_minutes":
 		s = intStepper(name, "Take a task back after (minutes without news)", f.ClaimMinutes, f.Limits.MinClaim, f.Limits.MaxClaim)
-	case "planner_daily":
-		s = intStepper(name, "Most planner starts a day", f.PlannerDaily, config.MinPlannerDaily, config.MaxPlannerDaily)
 	case "train_size":
 		s = intStepper(name, "Most pull requests in a train", f.TrainSize, config.MinTrainSize, config.MaxTrainSize)
-	case "improver_daily":
-		s = intStepper(name, "Most improver starts a day", f.ImproverDaily, config.MinImproverDaily, config.MaxImproverDaily)
 	default:
 		return stepper{}, fmt.Errorf("no stepper named %q", name)
 	}

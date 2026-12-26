@@ -543,6 +543,10 @@ func (s *Server) onlyKnownPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ask := onlyKnownAsk(list, repo, postedConfirm(r)); ask != nil {
+			if r.PostForm.Has(panelField) { // its panel asked already, about other agents
+				http.Error(w, panelStale, http.StatusConflict)
+				return
+			}
 			s.repoPage(w, r.WithContext(context.WithValue(r.Context(), seenAskKey{}, ask)))
 			return
 		}

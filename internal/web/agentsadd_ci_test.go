@@ -26,7 +26,7 @@ func TestAgentsScreenCIFile(t *testing.T) {
 	app.RepoFiles = fakeRepoFiles{}
 	page := func(q string) string {
 		t.Helper()
-		code, b := get(t, c, srv.URL+"/r/acme/app/team"+q)
+		code, b := getTeam(t, c, srv.URL+"/r/acme/app/agents"+q)
 		if code != http.StatusOK {
 			t.Fatalf("agents page: %d", code)
 		}

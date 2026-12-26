@@ -473,7 +473,7 @@ func FromHeld(repo string, h Held, now time.Time, l Links) (Draft, bool) {
 	d := Draft{To: Admins, Item: Item{Repo: repo, Link: l.repo(repo)}}
 	// The limits have one home (#3135): these alerts open it.
 	if d.Link != "" {
-		d.Link += "/team#how-much"
+		d.Link += "/agents?open=atonce"
 	}
 	day := now.UTC().Format("2006-01-02")
 	switch h.Code {

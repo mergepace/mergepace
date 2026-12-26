@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // WhyAgentPaused is the Why code of next_task's and claim_task's answer to
@@ -184,12 +185,11 @@ func (s *Server) agentPauseRoutes(mux *http.ServeMux) {
 	// and "What this repository needs" once a slow read finishes.
 	mux.Handle("GET /r/{owner}/{name}/agents/list", s.ui(s.agentsListPart))
 	mux.Handle("GET /r/{owner}/{name}/agents/needs", s.ui(s.agentsNeedsPart))
-	mux.Handle("GET /r/{owner}/{name}/agents/people", s.ui(teamPeoplePartHandler(s))) // agents_teamview.go
 }
 
-// agentsListPart is GET /r/{owner}/{name}/agents/list: the Agents page's
-// "Your agents" card alone, which the card asks for every 8 s while a
-// launcher test runs, instead of the whole page. Whoever may open the page
+// agentsListPart is GET /r/{owner}/{name}/agents/list?of=<feature>: the
+// agents and connections a panel lists, which the list asks for every 8 s
+// while a connection is tested, instead of the whole panel. Whoever may open the page
 // may open it (pathRepo); without htmx it goes to the page.
 func (s *Server) agentsListPart(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
@@ -197,11 +197,18 @@ func (s *Server) agentsListPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 		return
 	}
-	d := pageData{Repo: repo, Tab: tabAgents}
-	s.agentsListData(r, &d, true)
+	of := r.URL.Query().Get("of")
+	if _, job := agentspage.Job(of); !job {
+		of = agentspage.Connections
+	}
+	d := agentsLook(s, r, repo, of)
+	d.RepoPage.Budget = s.agentsBudget(r, repo, d.CanWrite)
+	if of == agentspage.Connections && d.CanAdmin {
+		d.Workers = s.waitingWorkers(repo)
+	}
 	s.renderHX(w, r, "agents", "yours", d)
 }
 
@@ -217,11 +224,10 @@ func (s *Server) agentsNeedsPart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 		return
 	}
 	d := pageData{Repo: repo, Tab: tabAgents}
-	d.Usage = s.usageForm(r, repo, usageBackAgents, nil)
 	d.Add.planWait = agentsNeedsWait
 	s.agentsAdd(r, &d)
 	s.renderHX(w, r, "agents", "needs", d)
@@ -270,7 +276,7 @@ func (s *Server) agentPausePage(pause bool) http.HandlerFunc {
 		if s.rowDone(w, r, repo, match, "", "") {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 	}
 }
 
@@ -620,7 +626,7 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 		if s.rowDone(w, r, repo, match, note, "launcher="+done) {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"?launcher="+done, http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo)+"?launcher="+done, http.StatusSeeOther)
 	}
 }
 
@@ -712,7 +718,7 @@ func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 		s.renderHX(w, r, "agents", "agentgone", launcherRemovedNotice(connRolesAnd(l)))
 		return
 	}
-	http.Redirect(w, r, teamPath(repo)+"?launcher=removed", http.StatusSeeOther)
+	http.Redirect(w, r, agentsPath(repo)+"?launcher=removed", http.StatusSeeOther)
 }
 
 // agentPauseText is an agent_paused or agent_resumed event in words, for

@@ -144,7 +144,7 @@ func TestSetupTabOnlyWhenAStepIsKnownLeft(t *testing.T) {
 				}
 				return nil
 			}
-			get(t, browser, site+"/r/acme/app/team") // from here on their access is known
+			get(t, browser, site+"/r/acme/app/agents") // from here on their access is known
 			late.Store(true)
 			app.mu.Lock()
 			app.frameSetups = map[string]*frameSetup{"acme/app": &c.kept}

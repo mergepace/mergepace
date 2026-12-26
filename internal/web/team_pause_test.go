@@ -68,7 +68,7 @@ func TestTeamPauseHere(t *testing.T) {
 	const pauseHere, resumeHere = "/r/acme/app/agents/launcher-pause-here", "/r/acme/app/agents/launcher-resume-here"
 	page := func() string {
 		t.Helper()
-		_, body := get(t, browser, site.URL+"/r/acme/app/team")
+		_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 		return html.UnescapeString(body)
 	}
 
@@ -119,7 +119,7 @@ func TestTeamPauseHere(t *testing.T) {
 	site2, app2, db2, browser2, set2 := runsAsSite(t)
 	app2.Launch.Store = &levelsStore{startsDB: db2, levels: ls.levels}
 	set2("write")
-	_, body := get(t, browser2, site2.URL+"/r/acme/app/team")
+	_, body := getTeam(t, browser2, site2.URL+"/r/acme/app/agents")
 	if p := html.UnescapeString(body); !strings.Contains(p, "From the workspace") || strings.Contains(p, "Pause here") {
 		t.Errorf("a non-admin's Team page should show where it is from and no Pause here:\n%s", p)
 	}

@@ -171,7 +171,7 @@ func TestRecoveryNeedUndoPause(t *testing.T) {
 		t.Fatalf("undo %+v", a)
 	}
 	n.Admin = false
-	if a := (liveData{Repo: "acme/app"}).recoveryRow(*n).Action; a == nil || a.Post != "" || a.Href != "/r/acme/app/team" {
+	if a := (liveData{Repo: "acme/app"}).recoveryRow(*n).Action; a == nil || a.Post != "" || a.Href != "/r/acme/app/agents" {
 		t.Errorf("not an admin: %+v", a)
 	}
 }

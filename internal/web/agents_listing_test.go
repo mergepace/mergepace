@@ -63,7 +63,7 @@ func TestAgentsOtherWaysLabel(t *testing.T) {
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Planner = config.PlannerQuestions }); err != nil {
 		t.Fatal(err)
 	}
-	_, b := get(t, c, srv.URL+"/r/acme/app/team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	m := regexp.MustCompile(`<section aria-labelledby="([^"]+)">\s*<p id="planner-agent">`).FindStringSubmatch(b)
 	if m == nil || !strings.Contains(b, `id="`+m[1]+`"`) {
 		t.Fatalf("the section's label points at nothing (%v):\n%s", m, b)
@@ -114,9 +114,9 @@ func TestAgentsPageShowsRunsThatDidNothing(t *testing.T) {
 	f.days = append(f.days, store.StatsDay{Repo: "acme/app", Day: day(12), Agent: "builder-b", Runs: 4, RunsIdle: 1, RunsSilent: 2})
 	app := statsPage(t, f)
 	app.App = ghapp.New(1, testAppKey(t), "http://127.0.0.1:1")
-	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
 	d := pageData{Repo: "acme/app"}
-	app.agentsData(r, &d)
+	app.agentsListData(r, &d, true)
 	want, err := app.readStatsAt(r, []string{"acme/app"}, 7, statsNow)
 	if err != nil || want.State != statsReady {
 		t.Fatalf("the Report's stats are not ready: %q, %v", want.State, err)
@@ -128,7 +128,7 @@ func TestAgentsPageShowsRunsThatDidNothing(t *testing.T) {
 	// Without a database there is nothing to say.
 	app.Usage = nil
 	d = pageData{Repo: "acme/app"}
-	app.agentsData(r, &d)
+	app.agentsListData(r, &d, true)
 	if d.AgentsIdleShow {
 		t.Error("said how many runs did nothing without any stats")
 	}
@@ -147,11 +147,7 @@ func TestAgentsPageFoldsOlderAgents(t *testing.T) {
 	app.Launch.Store = &agentLaunchersDB{fakeLaunchers: db, byAgt: map[string]string{}}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
 
-	// Nobody has called in yet: "Add an agent" is open.
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
-	if !strings.Contains(body, `<div id="add-steps">`) {
-		t.Errorf("Add an agent is folded before any agent called in:\n%s", body)
-	}
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	if !strings.Contains(body, "Builder · light") || !strings.Contains(body, "ID l-a") {
 		t.Errorf("launcher not named by role and tier with its ID under details:\n%s", body)
 	}
@@ -166,10 +162,10 @@ func TestAgentsPageFoldsOlderAgents(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, body = get(t, http.DefaultClient, site+"/r/acme/app/team?open=older-agents") // the fold fills when opened (#6055)
-	before, after, ok := strings.Cut(body, `<details id="older-agents" open>`)
-	if !ok || !strings.Contains(after, "Older agents (15)") {
-		t.Fatalf("no Older agents (15):\n%s", body)
+	body = getPanel(t, http.DefaultClient, site, "builders")
+	before, after, ok := strings.Cut(body, `<h3 id="older">Not seen for a while</h3>`)
+	if !ok {
+		t.Fatalf("no older agents:\n%s", body)
 	}
 	for i := 0; i < 18; i++ {
 		name := fmt.Sprintf(`aria-label="Pause octo/agent-%02d"`, i)
@@ -179,9 +175,6 @@ func TestAgentsPageFoldsOlderAgents(t *testing.T) {
 		if got := strings.Contains(after, name); got != (i >= 3) {
 			t.Errorf("agent %d under Older: %v", i, got)
 		}
-	}
-	if strings.Contains(body, `id="add-steps"`) || !strings.Contains(body, `<h2 id="add">Add an agent</h2>`) {
-		t.Errorf("Add an agent's steps are open although agents have called in, or its section is missing")
 	}
 }
 

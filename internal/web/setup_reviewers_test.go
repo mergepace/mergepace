@@ -35,7 +35,7 @@ func TestSetupReviewersNoKey(t *testing.T) {
 	if !strings.Contains(body, `id="setup-`+keyReviewerNoKey+`"`) || !strings.Contains(body, "last two runs got no approval key") || strings.Contains(body, "Make a reviewer key") || !strings.Contains(body, "use a second reviewer account") {
 		t.Fatalf("want the no-key card only\n%s", body)
 	}
-	if strings.Count(body, `href="/r/acme/app/team#keys"`) != 1 || !strings.Contains(body, "Setup (1)") {
+	if strings.Count(body, `href="/r/acme/app/agents?open=keys"`) != 1 || !strings.Contains(body, "Setup (1)") {
 		t.Fatalf("want one link to Team and one problem counted\n%s", body)
 	}
 }
@@ -72,7 +72,7 @@ func TestSetupReviewersOnBuildersAccount(t *testing.T) {
 			}
 			continue
 		}
-		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?add#add"`) != 2 /* the card, and step 5 */ {
+		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?open=addagent"`) != 2 /* the card, and step 5 */ {
 			t.Fatalf("want the message and the note once with one link to Add an agent\n%s", body)
 		}
 		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer launchers", "Open Team"} {
@@ -152,7 +152,7 @@ func TestSetupReviewersStartsCountAsOne(t *testing.T) {
 			}
 		case "problem":
 			inOrder(t, body, `id="setup-`+setupcheck.KeyReviewers+`"`, title,
-				`href="/r/acme/app/team?add#add"`, `href="/r/acme/app/rules/merge#merge-choices"`)
+				`href="/r/acme/app/agents?open=addagent"`, `href="/r/acme/app/rules/merge#merge-choices"`)
 		case "done":
 			// The done row names what counted (#2122).
 			counted := "a second reviewer account"

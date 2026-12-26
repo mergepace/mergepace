@@ -69,7 +69,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 		}
 	}
 	// The address names a row: the fold opens.
-	_, b = get(t, u.c, u.srv.URL+"/r/acme/app/team?limit=claim_minutes")
+	_, b = getForms(t, u.c, u.srv.URL+"/r/acme/app/agents?limit=claim_minutes")
 	if !strings.Contains(b, `id="limits-time" open>`) || strings.Count(b, `<details class="limit-group" id=`) != 4 || strings.Contains(b, `id="limits-pace" open`) {
 		t.Errorf("a named row opens its group, and only that")
 	}

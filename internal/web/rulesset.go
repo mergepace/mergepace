@@ -172,7 +172,7 @@ func (s *Server) setForYou(ctx context.Context, repo string, policy mergerule.Po
 	// Rules shows what is in force in one line and links there.
 	if f != nil {
 		f.Set.Limits = &limitsCard{Text: limitsLine(cfg.Pace.MaxAgents, st.Reviewers(), cfg.Pace.DailyStarts),
-			Href: repoPath(repo) + "/team#how-much"}
+			Href: repoPath(repo) + "/agents?open=atonce"}
 	}
 
 	merges := setRow{Name: "Mergepace merges", Text: "On: Mergepace merges the agents' pull requests these rules allow, once tests pass.",

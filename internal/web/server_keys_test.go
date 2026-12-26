@@ -341,7 +341,7 @@ func TestMakeKeyButtonPostsOnce(t *testing.T) {
 	t.Parallel()
 
 	_, srv := tokenServer(t)
-	resp, err := http.Get(srv.URL + "/r/acme/app/team")
+	resp, err := http.Get(srv.URL + "/r/acme/app/agents")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestMakeKeyButtonPostsOnce(t *testing.T) {
 	if m == nil {
 		t.Fatal("the Make the key form isn't marked to post once, or has no form ID")
 	}
-	resp, err = http.Get(srv.URL + "/r/acme/app/team")
+	resp, err = http.Get(srv.URL + "/r/acme/app/agents")
 	if err != nil {
 		t.Fatal(err)
 	}
