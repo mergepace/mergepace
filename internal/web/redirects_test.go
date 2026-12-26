@@ -7,8 +7,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/store"
 )
+
+// signInAgainAt is where auth.SignInAgainPath leads: how you sign in, with
+// why nobody was signed out.
+const signInAgainAt = "/settings?again=1&open=signin"
 
 // oldAddress is a page's address before the lean pages (docs/design/lean), or
 // one it took in its query, and where it leads now, the rest of its query
@@ -109,6 +114,7 @@ func TestOldAddressesLead(t *testing.T) {
 			{from: "/account", to: "/settings?open=signin"},
 			{from: "/account?open=delete", to: "/settings?open=delme"},
 			{from: "/account?open=everywhere", to: "/settings?everywhere=1&open=signin"},
+			{from: auth.SignInAgainPath, to: signInAgainAt},
 			{from: "/account?changed=linked", to: "/settings?changed=linked&open=signin"},
 			{from: "/account?signed-out=1", to: "/settings?open=signin&signed-out=1"},
 			{from: "/account/digest", to: "/settings?digest=1&open=told"},

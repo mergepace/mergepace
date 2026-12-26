@@ -292,7 +292,7 @@ func TestSignOutEverywhereSaysWhatHappened(t *testing.T) {
 		t.Fatalf("too old: %d %s, want %s", resp.StatusCode, resp.Header.Get("Location"), auth.SignInAgainPath)
 	}
 	const why = "Nothing was signed out: GitHub didn&#39;t confirm a new sign-in."
-	if _, page := get(t, c, srv.URL+auth.SignInAgainPath); !strings.Contains(page, why) {
+	if _, page := get(t, c, srv.URL+signInAgainAt); !strings.Contains(page, why) {
 		t.Error("too old: the account page doesn't say why nothing happened")
 	}
 	if _, page := get(t, c, srv.URL+"/settings?open=delme"); strings.Contains(page, why) {

@@ -138,7 +138,7 @@ func TestDisconnectAgentApp(t *testing.T) {
 
 	// With htmx: the block only, saying the same.
 	resp, hb := hxPost(t, browser, site.URL, signOutBrowserPath, url.Values{"app": {ids[1][1]}})
-	if resp.StatusCode != http.StatusOK || strings.Contains(hb, "<html") || !strings.HasPrefix(hb, `<section class="card" id="signins"`) ||
+	if resp.StatusCode != http.StatusOK || strings.Contains(hb, "<html") || !strings.HasPrefix(hb, `<section id="signins"`) ||
 		!strings.Contains(hb, html.EscapeString(disconnectedLine("Claude"))) || strings.Contains(hb, `name="app"`) {
 		t.Fatalf("htmx: %d\n%s", resp.StatusCode, hb)
 	}
