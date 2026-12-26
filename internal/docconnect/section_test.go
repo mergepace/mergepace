@@ -1,6 +1,7 @@
 package docconnect_test
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -116,5 +117,66 @@ func TestFormValues(t *testing.T) {
 	}
 	if got := docconnect.FormValues(func(k string) string { return form[k] }, "scope", []integration.Option{{Key: "spaces"}}); got["spaces"] != "ENG\nOPS" {
 		t.Errorf("scope: %v", got)
+	}
+}
+
+// notesSpec is a source that shares Confluence's account on its site,
+// with an email it checks.
+func notesSpec() integration.Spec {
+	return integration.Spec{Name: "notes", Title: "Notes", Area: integration.AreaDocSource, Docs: "docs/notes.md",
+		Options: []integration.Option{{Key: "url", Label: "Site", Kind: integration.OptionURL},
+			{Key: "email", Label: "Email", Kind: integration.OptionText, Validate: func(v string) error {
+				if !strings.Contains(v, "@") {
+					return errors.New("not an email")
+				}
+				return nil
+			}}},
+		Secrets: []integration.SecretSpec{{Key: "token", Label: "Token"}},
+		Account: &integration.Account{Group: sources.AtlassianAccount, Options: []string{"email"}, Secrets: []string{"token"},
+			Site:        func(o map[string]string) string { return o["url"] },
+			SiteOptions: func(site string) map[string]string { return map[string]string{"url": site} }}}
+}
+
+// A new connection of a source that shares Confluence's account is offered
+// it only while Confluence is connected on a cloud site with its token
+// saved and not revoked, and Confluence itself is never offered its own.
+// Nothing of the account is in an offer.
+func TestAccountOffers(t *testing.T) {
+	t.Parallel()
+	j, c := notesSpec(), (&sources.Confluence{}).Spec()
+	if err := j.Check(); err != nil {
+		t.Fatal(err)
+	}
+	specs := []integration.Spec{c, j}
+	at := time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC)
+	conn := func(url string) *store.Connection {
+		return &store.Connection{Options: map[string]string{"url": url, "email": "bot@example.com"},
+			SealedSecret: []byte("sealed"), SecretsSet: map[string]store.SecretSet{"token": {At: at, By: "octo"}}}
+	}
+	saved := map[string]*store.Connection{c.Name: conn("https://acme.atlassian.net/wiki")}
+	if got := docconnect.AccountOffers(j, specs, saved); !reflect.DeepEqual(got, []docconnect.AccountOffer{{Name: c.Name, Title: "Confluence"}}) {
+		t.Fatalf("offers: %+v", got)
+	}
+	if got := docconnect.AccountOffers(c, specs, saved); len(got) != 0 {
+		t.Errorf("Confluence offered its own account: %+v", got)
+	}
+	for name, change := range map[string]func(*store.Connection){
+		"no token":     func(x *store.Connection) { x.SealedSecret = nil },
+		"token unset":  func(x *store.Connection) { x.SecretsSet = nil },
+		"revoked":      func(x *store.Connection) { x.RevokedAt = &at },
+		"own server":   func(x *store.Connection) { x.Options["url"] = "https://wiki.example.com" },
+		"no email":     func(x *store.Connection) { delete(x.Options, "email") },
+		"a bad email":  func(x *store.Connection) { x.Options["email"] = "not an email" },
+		"not saved at": nil,
+	} {
+		got := map[string]*store.Connection{}
+		if change != nil {
+			x := conn("https://acme.atlassian.net/wiki")
+			change(x)
+			got[c.Name] = x
+		}
+		if offers := docconnect.AccountOffers(j, specs, got); len(offers) != 0 {
+			t.Errorf("%s: offered %+v", name, offers)
+		}
 	}
 }

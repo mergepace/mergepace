@@ -51,6 +51,9 @@ func (u Uses) Log(conn store.Connection, org, repo, by string, inUse bool) func(
 		row := store.ConnectionUse{Org: org, ConnectionID: conn.ID, Repo: repo, Integration: conn.Integration, At: use.At.UTC(),
 			Caller: use.Caller, By: by, Method: use.Method, Write: use.Write, Target: use.Target, ReachKey: use.Reach.Key,
 			ReachEntry: use.Reach.Entry, For: use.For, Outcome: use.Outcome, Status: use.Status}
+		if row.For == "" && use.Level != "" {
+			row.For = use.Level // read for the level's own Rules: the log says so
+		}
 		if err := u.Store.AddConnectionUse(ctx, row); err != nil && u.Warn != nil {
 			u.Warn("integrations: read and write log", err)
 		}

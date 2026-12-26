@@ -432,6 +432,22 @@ page: these routes need a signed-in session, not a key.
 
 The options are in [integrations](../../integrations.md).
 
+A workspace connects the document sources that read only through a
+connection (Confluence, for one) once for all its repositories. These
+routes work like the repository's above, need a signed-in admin of the
+workspace (never a key), and offer only those sources. Connecting one of them
+for a single repository is refused, and the answer says to do it for the
+workspace.
+
+| Method and path | Used for |
+|---|---|
+| `GET /api/v1/workspaces/{slug}/integrations` | Every integration the workspace can connect, and its state. |
+| `PUT /api/v1/workspaces/{slug}/integrations/{integration}` | Connects it, or changes its options, scope and the repositories it may serve. |
+| `DELETE /api/v1/workspaces/{slug}/integrations/{integration}` | Disconnects it. |
+| `PUT /api/v1/workspaces/{slug}/integrations/{integration}/secret` | Saves its secret, sealed. Nothing ever shows it again. |
+| `DELETE /api/v1/workspaces/{slug}/integrations/{integration}/secret` | Revokes its secret. |
+| `POST /api/v1/workspaces/{slug}/integrations/{integration}/test` | Checks the connection. |
+
 ### CI sign-in
 
 | Method and path | Used for |
