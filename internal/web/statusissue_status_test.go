@@ -524,9 +524,9 @@ func TestStatusIssueRefusalSharedAcrossCopies(t *testing.T) {
 }
 
 // #963: app_errors.orgs in a repository's own file is refused: the read
-// says why, the Repository files row on Setup shows it in plain words, and
+// says why, the files' panel on Knowledge shows it in plain words, and
 // it never offers the organization the choice.
-func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
+func TestRepoFileAppErrorsOrgsRefusedOnKnowledge(t *testing.T) {
 	t.Parallel()
 	body0 := "app_errors:\n  act: ask\n  orgs: [acme]\n"
 	site, app := connectorApp(t, "admin")
@@ -540,12 +540,12 @@ func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
 		t.Fatal("a repository's file offered its organization the choice")
 	}
 	browser, _ := signIn(t, site, "good")
-	code, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	code, body := get(t, browser, site.URL+"/r/acme/app/knowledge?open=files")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, body)
 	}
 	if want := template.HTMLEscapeString(config.RepoAppErrorsOrgsRefused); !strings.Contains(body, want) {
-		t.Errorf("Setup doesn't say app_errors.orgs is refused:\n%s", body)
+		t.Errorf("The files' panel doesn't say app_errors.orgs is refused:\n%s", body)
 	}
 
 	// Without orgs, nothing is said. The page's background work may still
@@ -556,7 +556,7 @@ func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
 	if a := app.repoAlertsFor(context.Background(), "acme/app", 0); a.AppErrorsRefused != "" {
 		t.Fatalf("refused without orgs: %+v", a)
 	}
-	if _, body = get(t, browser, site.URL+"/r/acme/app/setup"); strings.Contains(body, "app_errors.orgs") {
-		t.Error("Setup names app_errors.orgs when the file doesn't")
+	if _, body = get(t, browser, site.URL+"/r/acme/app/knowledge?open=files"); strings.Contains(body, "app_errors.orgs") {
+		t.Error("It names app_errors.orgs when the file doesn't")
 	}
 }

@@ -315,7 +315,7 @@ func TestSetupFlowNoTestsIsAStep(t *testing.T) {
 	}
 	d := mk(tests(setupcheck.Problem, "no_tests"), files(setupcheck.FileMissing))
 	st := d.Flow[3]
-	if len(d.Flow) != 11 || st.N != 4 || st.Title != "Run your tests on pull requests" || st.Done || st.Optional || st.Row == nil || st.Row.Title != "" {
+	if len(d.Flow) != 10 || st.N != 4 || st.Title != "Run your tests on pull requests" || st.Done || st.Optional || st.Row == nil || st.Row.Title != "" {
 		t.Fatalf("%d steps, the 4th is %+v; want the tests, to do", len(d.Flow), st)
 	}
 	if len(st.Row.Links) == 0 || st.Row.Links[0].Text != starterButton || primaries(st) != 1 {

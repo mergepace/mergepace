@@ -171,12 +171,12 @@ func (f *decisionsFake) count() int {
 func TestDecisionsPageRecordAndStrike(t *testing.T) {
 	t.Parallel()
 	srv, app, c, fake := decisionsSite(t, "write")
-	_, body := get(t, c, srv.URL+"/r/acme/app/decisions")
-	if !strings.Contains(body, "Record a decision") || !strings.Contains(body, "No decisions recorded yet") {
+	_, body := get(t, c, srv.URL+"/r/acme/app/knowledge?open=dec")
+	if !strings.Contains(body, "What was decided?") || !strings.Contains(body, "None recorded yet.") {
 		t.Fatalf("empty page for a writer:\n%s", body)
 	}
 	code, loc, msg := postDecisions(t, c, srv, "", srv.URL, url.Values{"text": {"  Use Postgres  "}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/decisions?done=recorded" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/knowledge?open=dec&done=recorded" {
 		t.Fatalf("record: %d %q %q", code, loc, msg)
 	}
 	if fake.count() != 1 || fake.rows[0].Text != "Use Postgres" || fake.rows[0].Who != "octo" {
@@ -190,10 +190,10 @@ func TestDecisionsPageRecordAndStrike(t *testing.T) {
 		t.Errorf("audit events: %+v", got)
 	}
 	code, loc, msg = postDecisions(t, c, srv, "/strike", srv.URL, url.Values{"id": {"1"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/decisions?done=struck" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/knowledge?open=dec&done=struck" {
 		t.Fatalf("strike: %d %q %q", code, loc, msg)
 	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/decisions")
+	_, body = get(t, c, srv.URL+"/r/acme/app/knowledge?open=dec")
 	if !strings.Contains(body, "replaced on 2026-") && !strings.Contains(body, "replaced on ") || strings.Contains(body, ">Strike<") {
 		t.Fatalf("struck decision should be marked replaced, with no Strike:\n%s", body)
 	}
@@ -218,7 +218,7 @@ func TestDecisionsPageRefusals(t *testing.T) {
 	}{
 		{"cross-site record", "", "https://evil.example", url.Values{"text": {"x"}}, http.StatusForbidden, ""},
 		{"cross-site strike", "/strike", "https://evil.example", url.Values{"id": {"1"}}, http.StatusForbidden, ""},
-		{"empty text", "", srv.URL, url.Values{"text": {"  "}}, http.StatusUnprocessableEntity, "write what was decided"},
+		{"empty text", "", srv.URL, url.Values{"text": {"  "}}, http.StatusUnprocessableEntity, "rite what was decided"},
 		{"too long", "", srv.URL, url.Values{"text": {strings.Repeat("a", decisions.MaxText+1)}}, http.StatusUnprocessableEntity, "at most 1000 characters"},
 		{"issue not waiting", "", srv.URL, url.Values{"text": {"x"}, "issue": {"77"}}, http.StatusUnprocessableEntity, "isn't waiting for an answer"},
 		{"no decision to strike", "/strike", srv.URL, url.Values{"id": {"abc"}}, http.StatusBadRequest, "didn't know which"},
@@ -263,13 +263,13 @@ func TestDecisionsPageReadOnly(t *testing.T) {
 		{ID: 1, Repo: "acme/app", Text: "Keep it", Who: "alex", When: time.Now()},
 		{ID: 2, Repo: "acme/app", Text: "Old way", Who: "alex", When: time.Now().Add(-time.Hour), Struck: &decisions.Strike{Who: "alex", When: time.Now()}},
 	}
-	_, body := get(t, c, srv.URL+"/r/acme/app/decisions")
+	_, body := get(t, c, srv.URL+"/r/acme/app/knowledge?open=dec")
 	for _, want := range []string{"Keep it", "Old way", "replaced on ", "Only people with write access to acme/app"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q:\n%s", want, body)
 		}
 	}
-	for _, not := range []string{"Record a decision", ">Strike<", "<textarea", "disabled"} {
+	for _, not := range []string{"What was decided?", ">Strike<", "<textarea", "disabled"} {
 		if strings.Contains(body, not) {
 			t.Errorf("a reader sees %q", not)
 		}
@@ -282,15 +282,6 @@ func TestDecisionsPageReadOnly(t *testing.T) {
 	}
 	if fake.count() != 2 || fake.rows[0].Struck != nil {
 		t.Errorf("a reader changed the list: %+v", fake.rows)
-	}
-}
-
-func TestRulesLinksToDecisions(t *testing.T) {
-	t.Parallel()
-	srv, _, c, _ := decisionsSite(t, "write")
-	_, body := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	if !strings.Contains(body, `href="/r/acme/app/decisions"`) {
-		t.Errorf("Rules › More doesn't link to Decisions")
 	}
 }
 

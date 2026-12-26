@@ -714,6 +714,15 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
   });
 })();
 
+// A whole page came instead (a question of its own): it is shown whatever
+// its code. Here, before the listener that copies the body's class.
+document.addEventListener("htmx:beforeSwap", function (e) {
+  var d = e.detail, x = d && d.xhr;
+  if (!x || d.boosted || x.status < 400 || x.getResponseHeader("HX-Retarget") !== "body") return;
+  d.shouldSwap = true;
+  d.isError = false;
+});
+
 // A page swapped in whole (boosted) brings its own look: the Sign in and
 // CLI pages are plain pages (<body class="plain">), the others aren't.
 // htmx swaps only what is inside <body>, so its class is copied over.
@@ -1343,14 +1352,7 @@ document.addEventListener("change", function (e) {
     else if (asked && t && t.id === "panel") window.location.assign(asked.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
-  // A whole page came instead (a question of its own): it is shown whatever
-  // its code, and nothing is behind a panel any more.
-  document.addEventListener("htmx:beforeSwap", function (e) {
-    var d = e.detail, x = d && d.xhr;
-    if (!x || d.boosted || x.status < 400 || x.getResponseHeader("HX-Retarget") !== "body") return;
-    d.shouldSwap = true;
-    d.isError = false;
-  });
+  // Nothing is behind a panel any more once a whole page came instead.
   document.addEventListener("htmx:afterSwap", function (e) {
     if (!e.detail || e.detail.target !== document.body) return;
     steps = 0; at = {}; opener = null;

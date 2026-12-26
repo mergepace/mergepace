@@ -42,11 +42,11 @@ import (
 type panelSpot struct{ repo, owner, base string }
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Knowledge, Merging, Agents and Defaults aren't built yet: their
+// workspace. Merging, Agents and Defaults aren't built yet: their
 // panels open over the page that holds the feature today. Each entry changes
 // with the task that builds its page.
 var todaysPages = map[featurelist.Page]string{
-	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/rules", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/rules", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
@@ -62,10 +62,6 @@ var todaysPlaces = map[string]struct{ at, label string }{
 	"connections": {"/team#how-agents-start", "See the connections"},
 	"z_team":      {"/team", "Pick a team"},
 	"keys":        {"/team#keys", "See the keys"},
-	"addrule":     {"/rules?open=agent-rules", "Write a rule"},
-	"r1":          {"/rules?open=principles", "See the rules"},
-	"docs2":       {"/rules?open=agent-rules", "Add one"},
-	"dec":         {"/decisions", "See the decisions"},
 	"folders":     {"/rules/customize", "Change the folders"},
 	"notests":     {"/rules?open=no-tests", "Change the folders"},
 	"enforce":     {"/setup", "See if it is on"},
@@ -148,7 +144,7 @@ func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
 // panels are its own pages' and, as its defaults, every feature that saves a
 // setting.
 func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
-	f, ok := featurelist.ByID(id)
+	f, ok := featureAt(id)
 	if !ok || !panelOffered(s, sp, f) {
 		return featurelist.Feature{}, false
 	}
@@ -230,7 +226,7 @@ func panelShow(s *Server) http.HandlerFunc {
 
 func renderPanel(s *Server, w http.ResponseWriter, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result) {
 	p := buildPanel(s, r, sp, f, res)
-	if res.Saved != "" {
+	if res.Saved != "" && p.Row != nil {
 		row := p.Row
 		row.Swap = true
 	} else {
@@ -252,7 +248,7 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 	if p := addressedTask(s, r, d, id); p != nil {
 		return p
 	}
-	f, ok := featurelist.ByID(id)
+	f, ok := featureAt(id)
 	if !ok || r.Method != http.MethodGet || d.Error != "" || d.Checking != "" {
 		return nil
 	}
@@ -318,6 +314,8 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		}
 	}
 	switch {
+	case f.Page == featurelist.Knowledge && sp.repo != "":
+		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
 	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):

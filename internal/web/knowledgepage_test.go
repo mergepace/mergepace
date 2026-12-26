@@ -1,0 +1,543 @@
+package web
+
+import (
+	"context"
+	"html"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/decisions"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/principles"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/store"
+)
+
+// Knowledge (knowledgepage.go): what agents read before every task, as one
+// page of rows that open side panels.
+
+var (
+	knowledgeRowRe  = regexp.MustCompile(`(?s)<a class="mp-feature" id="feature-([^"]+)".*?</a>`)
+	knowledgeSectRe = regexp.MustCompile(`<h2 id="section-[a-z-]+-title">([^<]+)</h2>`)
+)
+
+func knowledgeOf(t *testing.T, c *http.Client, site string) string {
+	t.Helper()
+	code, page := get(t, c, site+"/r/acme/app/knowledge")
+	if code != http.StatusOK || !strings.Contains(page, "<h1>Knowledge</h1>") {
+		t.Fatalf("Knowledge: %d\n%s", code, page)
+	}
+	return html.UnescapeString(page)
+}
+
+// knowledgeRow is a row of the page, as text, by its panel's ID; "" when
+// there is none.
+func knowledgeRow(page, id string) string {
+	for _, m := range knowledgeRowRe.FindAllStringSubmatch(page, -1) {
+		if m[1] == id {
+			return panelText(m[0])
+		}
+	}
+	return ""
+}
+
+// ownRulesOf saves blocks as acme/app's own rules for agents.
+func (p *panelSite) rules(blocks ...agentrules.Block) {
+	p.t.Helper()
+	if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentRules = blocks }); err != nil {
+		p.t.Fatal(err)
+	}
+}
+
+// raw is an htmx request's answer as sent, for values with quotes in them:
+// rawForm reads a form out of it.
+func (p *panelSite) raw(method, path string, form url.Values) string {
+	p.t.Helper()
+	req, _ := http.NewRequest(method, p.srv.URL+"/r/acme/app"+path, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", p.srv.URL)
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "panel")
+	resp, err := p.c.Do(req)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), "data-panel=") {
+		p.t.Fatalf("%s %s: %d\n%s", method, path, resp.StatusCode, b)
+	}
+	return string(b)
+}
+
+// form is what panel id's form sends as it stands.
+func (p *panelSite) form(id string) url.Values {
+	p.t.Helper()
+	return rawForm(panelForm(p.raw(http.MethodGet, "/panel/"+id, nil)))
+}
+
+func rawForm(form url.Values) url.Values {
+	for _, vals := range form {
+		for i := range vals {
+			vals[i] = html.UnescapeString(vals[i])
+		}
+	}
+	return form
+}
+
+// press posts a form of a panel at its own address, saying yes to "Looser:".
+func (p *panelSite) press(path string, form url.Values) string {
+	p.t.Helper()
+	body := p.raw(http.MethodPost, path, form)
+	if strings.Contains(body, `class="ui-looser"`) {
+		body = p.raw(http.MethodPost, path, rawForm(panelUseIt(body)))
+	}
+	return html.UnescapeString(body)
+}
+
+// panelForms are the forms of a panel beside its main one, by their button.
+func panelButton(t *testing.T, panel, button string) (path string, form url.Values) {
+	t.Helper()
+	for _, m := range regexp.MustCompile(`(?s)<form method="post" action="/r/acme/app([^"]+)".*?</form>`).FindAllStringSubmatch(panel, -1) {
+		if !strings.Contains(m[0], ">"+button+"</button>") {
+			continue
+		}
+		form = url.Values{}
+		for _, f := range regexp.MustCompile(`(?s)<input type="hidden" name="([^"]*)" value="([^"]*)">`).FindAllStringSubmatch(m[0], -1) {
+			form.Add(f[1], f[2])
+		}
+		return m[1], form
+	}
+	t.Fatalf("no %q button:\n%s", button, panel)
+	return "", nil
+}
+
+// The page has its four sections in order, under its question, with the tab
+// marked; the workspace's and the code host's pages aren't read for it.
+func TestKnowledgeSections(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	var got []string
+	for _, m := range knowledgeSectRe.FindAllStringSubmatch(page, -1) {
+		got = append(got, m[1])
+	}
+	if want := []string{"House rules", "Documents and skills", "Decisions", "Your code"}; !slices.Equal(got, want) {
+		t.Fatalf("sections %v, want %v", got, want)
+	}
+	wantIn(t, "page", page, "What do agents read before every task?", `<a href="/r/acme/app/knowledge" aria-current="page">Knowledge</a>`)
+	for id, want := range map[string]string{"r3": "5 basics", "addrule": "Add a house rule", "docs2": "None", "code": "What Mergepace worked out", "files": "Not checked yet"} {
+		if row := knowledgeRow(page, id); !strings.Contains(row, want) {
+			t.Errorf("row %s says %q, want %q", id, row, want)
+		}
+	}
+}
+
+// Rules, checked rules and the checklist's lines are one list; saving one
+// writes its own saved form and leaves the others as they are.
+func TestHouseRulesAreOneList(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	told := agentrules.Block{Title: "Small steps", Text: "One change at a time.", Roles: []string{"builder"}}
+	checked := agentrules.Block{Title: "Few lines", Text: "Keep it small.", Principle: agentrules.Principle{ID: "p1", CheckedBy: agentrules.ByRule,
+		Check: &principles.Check{Kind: principles.MaxLines, Max: 400}, WhenFails: agentrules.BlockMerge, AppliesTo: []string{"cmd/**"}}}
+	p.rules(told, checked)
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	rows := knowledgeRowRe.FindAllStringSubmatch(page, -1)
+	toldID := rows[0][1]
+	if !strings.HasPrefix(toldID, "rule.") || rows[1][1] != "r1.p1" || rows[2][1] != "r2-0" {
+		t.Fatalf("the list isn't one: %v %v %v", rows[0][1], rows[1][1], rows[2][1])
+	}
+	for id, want := range map[string]string{toldID: "Told", "r1.p1": "Stop the merge", "r2-0": "Only reports"} {
+		if row := knowledgeRow(page, id); !strings.Contains(row, want) {
+			t.Errorf("%s: %q, want %q", id, row, want)
+		}
+	}
+	// The checked one: only its words change; how it is checked stays.
+	form := p.form("r1.p1")
+	form.Set("text", "Keep each change small.")
+	body := p.press("/rules/principles", form)
+	wantIn(t, "saved", body, `data-panel="r1.p1"`, "Saved: “Few lines”", ">Undo</button>", `id="section-house-rules" hx-swap-oob="true"`)
+	st := agentSaved(t, p.app)
+	want := checked
+	want.Text = "Keep each change small."
+	if !sameJSON(st.AgentRules, []agentrules.Block{told, want}) || st.PRChecklist != nil {
+		t.Fatalf("saved %+v %+v", st.AgentRules, st.PRChecklist)
+	}
+	// The told one.
+	form = p.form(toldID)
+	form.Set("rule_text.0", "One step.")
+	p.press("/rules/agent-rules", form)
+	told.Text = "One step."
+	if st = agentSaved(t, p.app); !sameJSON(st.AgentRules, []agentrules.Block{told, want}) || st.PRChecklist != nil {
+		t.Fatalf("saved %+v %+v", st.AgentRules, st.PRChecklist)
+	}
+	// The checklist: its own setting, and nothing of the rules.
+	form = p.form("r2")
+	form.Set("docs", "0")
+	wantIn(t, "checklist", p.press("/settings/merge", form), "Saved: what comes with a change", ">Undo</button>", `data-panel="r2"`)
+	if st = settingsNow(context.Background(), p.app, "acme/app"); !sameJSON(st.AgentRules, []agentrules.Block{told, want}) || st.PRChecklist == nil || *st.PRChecklist.Docs || !*st.PRChecklist.Tests || st.PRChecklist.CodeFiles != nil {
+		t.Fatalf("saved %+v %+v", st.AgentRules, st.PRChecklist)
+	}
+}
+
+// Add: the words alone make a told rule; asking for a check offers the one
+// that fits first, and saves nothing until the person picks what it does.
+func TestAddAHouseRule(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	form := p.form("addrule")
+	if form.Get("check") != "yes" || form.Get("role") != "" {
+		t.Fatalf("the form starts at %v", form)
+	}
+	form.Set("words", "Be kind in reviews. It costs nothing.")
+	form.Set("check", "no")
+	form.Set("role", "reviewer")
+	body := p.press("/rules/agent-rules", form)
+	wantIn(t, "told", body, "Saved: “Be kind in reviews” → added", ">Undo</button>", `data-panel="addrule"`)
+	st := agentSaved(t, p.app)
+	if len(st.AgentRules) != 1 || st.AgentRules[0].IsPrinciple() || st.AgentRules[0].Text != "Be kind in reviews. It costs nothing." || !slices.Equal(st.AgentRules[0].Roles, []string{"reviewer"}) {
+		t.Fatalf("told rule: %+v", st.AgentRules)
+	}
+	form = p.form("addrule")
+	form.Set("words", "Never put a password in the code.")
+	form.Set("role", "builder")
+	body = p.press("/rules/agent-rules", form)
+	wantIn(t, "offer", body, "Mergepace can check this by itself", "When the check fails")
+	if text := panelText(body); strings.Contains(text, "PRIVATE KEY") {
+		t.Errorf("the pattern is on screen: %s", text)
+	}
+	if st = agentSaved(t, p.app); len(st.AgentRules) != 1 {
+		t.Fatalf("saved before the second step: %+v", st.AgentRules)
+	}
+	next := rawForm(panelForm(p.raw(http.MethodPost, "/rules/agent-rules", form)))
+	next.Set("when_fails", "send_back")
+	p.press("/rules/principles", next)
+	st = agentSaved(t, p.app)
+	b := st.AgentRules[1]
+	if len(st.AgentRules) != 2 || !b.IsPrinciple() || b.Check.Kind != principles.AddsPattern || !b.Check.Regexp || b.Fails() != agentrules.SendBack || !slices.Equal(b.Roles, []string{"builder"}) {
+		t.Fatalf("checked rule: %+v", st.AgentRules)
+	}
+	// Its pattern is under For engineers.
+	if body := p.open("r1." + b.ID); strings.Contains(panelText(body), "PRIVATE KEY") || !strings.Contains(body, "For engineers") {
+		t.Errorf("the rule's own panel shows its pattern")
+	}
+	wantIn(t, "engineers", p.open("check."+b.ID), "PRIVATE KEY", "Text to look for")
+	// Undo asks, as removing one always does, then takes it out again.
+	path, undo := panelButton(t, p.press("/rules/principles", url.Values{"action": {"save"}, "v": {principlesVersion(st)}, "title": {"T"}, "text": {"T."}, "checked_by": {"reviewer"}}), "Undo")
+	p.press(path, undo)
+	if st = agentSaved(t, p.app); len(st.AgentRules) != 2 {
+		t.Fatalf("Undo left %+v", st.AgentRules)
+	}
+}
+
+// The text agents get about the code is in its panel, and turning it off
+// takes it away there and from the row.
+func TestAgentsTextIsShown(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	keepTree(t, p.app)
+	if row := knowledgeRow(knowledgeOf(t, p.c, p.srv.URL), "code"); !strings.Contains(row, "Mostly Go.") || !strings.Contains(row, "Sent") {
+		t.Fatalf("row: %q", row)
+	}
+	_, text, _ := aboutCodeNow(context.Background(), p.app, "acme/app")
+	if body := p.open("code"); text == "" || !strings.Contains(body, text) {
+		t.Fatalf("the panel lacks the agents' text %q:\n%s", text, body)
+	}
+	body := p.save("code", url.Values{"prompts.about_code": {"off"}})
+	wantIn(t, "off", body, "Saved: ", aboutCodeOffText)
+	wantNotIn(t, "off", body, "Mostly Go.")
+	if row := knowledgeRow(knowledgeOf(t, p.c, p.srv.URL), "code"); !strings.Contains(row, "Not sent") {
+		t.Errorf("row after off: %q", row)
+	}
+}
+
+// Must agents read it: off unless somebody says so, a field of its own, and
+// taking it off asks "Looser:" first.
+func TestDocumentMustBeRead(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	form := p.form("docs2")
+	if form.Get("must") != "off" {
+		t.Fatalf("the default is %q", form.Get("must"))
+	}
+	form.Set("where", "web")
+	form.Set("address", "https://docs.example.com/handbook")
+	body := p.press("/rules/agent-rules", form)
+	wantIn(t, "added", body, "Saved: “handbook” → added")
+	st := agentSaved(t, p.app)
+	if len(st.AgentReferences) != 1 || st.AgentReferences[0].MustRead || st.AgentReferences[0].Title != "handbook" {
+		t.Fatalf("saved %+v", st.AgentReferences)
+	}
+	id := regexp.MustCompile(`/panel/(doc\.[0-9a-f]+)`).FindStringSubmatch(p.open("docs2"))[1]
+	form = p.form(id)
+	form.Set("ref_must.0", "on")
+	code, _, body := p.hx(http.MethodPost, "/r/acme/app/rules/agent-rules", form)
+	if code != http.StatusOK || strings.Contains(body, "ui-looser") || !agentSaved(t, p.app).AgentReferences[0].MustRead {
+		t.Fatalf("turning it on is never looser: %d\n%s", code, body)
+	}
+	form = p.form(id)
+	form.Set("ref_must.0", "off")
+	body = p.raw(http.MethodPost, "/rules/agent-rules", form)
+	if !strings.Contains(body, "Looser: agents no longer must read") || !agentSaved(t, p.app).AgentReferences[0].MustRead {
+		t.Fatalf("turning it off didn't ask:\n%s", body)
+	}
+	if body = p.raw(http.MethodPost, "/rules/agent-rules", rawForm(panelUseIt(body))); agentSaved(t, p.app).AgentReferences[0].MustRead {
+		t.Fatalf("Use it saved nothing:\n%s", body)
+	}
+	// Removed, Undo puts it back as it was.
+	path, remove := panelButton(t, p.open(id), "Remove it")
+	was := agentSaved(t, p.app).AgentReferences
+	path, undo := panelButton(t, p.press(path, remove), "Undo")
+	if left := agentSaved(t, p.app).AgentReferences; len(left) != 0 {
+		t.Fatalf("not removed: %+v", left)
+	}
+	p.press(path, undo)
+	if now := agentSaved(t, p.app).AgentReferences; !sameJSON(now, was) {
+		t.Fatalf("put back %+v, want %+v", now, was)
+	}
+}
+
+// One the workspace says must be read shows by whom, with no control.
+func TestMustReadFromAboveHasNoControl(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	ref := agentrules.Reference{Source: "web", Address: "https://docs.example.com/a", Title: "Guide", AddedBy: "1"}
+	above := ref
+	above.MustRead = true
+	p.hl.set(&p.hl.org, levelsOrg, levels.References, levels.Entry{Value: []agentrules.Reference{above}})
+	p.app.LevelsChanged()
+	p.app.keepRepoFacts("acme/app", false, 5)
+	if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{ref} }); err != nil {
+		t.Fatal(err)
+	}
+	list := p.open("docs2")
+	wantIn(t, "list", list, "From the workspace.", "Always read")
+	body := p.open(regexp.MustCompile(`/panel/(doc\.[0-9a-f]+)`).FindStringSubmatch(list)[1])
+	wantIn(t, "document", body, "Agents must always read it. Set by the workspace.")
+	wantNotIn(t, "document", body, "ref_must.")
+}
+
+// Old addresses lead to the page, the query kept.
+func TestKnowledgeOldAddresses(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	for from, want := range map[string]string{
+		"/decisions":                           "/knowledge?open=dec",
+		"/decisions?done=recorded":             "/knowledge?done=recorded&open=dec",
+		"/rules?open=agent-rules":              "/knowledge?open=addrule",
+		"/rules?open=agent-rules&changes=7":    "/knowledge?changes=7&open=docs2",
+		"/rules?open=principles":               "/knowledge",
+		"/rules?open=principles&edit=p3":       "/knowledge?open=r1.p3",
+		"/rules?open=checklist":                "/knowledge?open=r2",
+		"/rules?open=checklist&from=email&x=1": "/knowledge?from=email&open=r2&x=1",
+	} {
+		c := *p.c
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := c.Get(p.srv.URL + "/r/acme/app" + from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if got := resp.Header.Get("Location"); resp.StatusCode != http.StatusSeeOther || got != "/r/acme/app"+want {
+			t.Errorf("%s: %d %q, want %q", from, resp.StatusCode, got, want)
+		}
+	}
+	// A panel named in the page's address is open in it, without script too.
+	if page := knowledgeOf(t, p.c, p.srv.URL); strings.Contains(page, "data-panel=") {
+		t.Error("a panel is open unasked")
+	}
+	_, page := get(t, p.c, p.srv.URL+"/r/acme/app/knowledge?open=addrule")
+	wantIn(t, "open", page, `data-panel="addrule"`, "Say it in your own words")
+}
+
+// What moved is gone from Rules, and Setup has no step for the files.
+func TestKnowledgeLeftTheOldPages(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	_, page := get(t, p.c, p.srv.URL+"/r/acme/app/rules?open=more")
+	wantNotIn(t, "Rules", page, `id="principles"`, `id="more-agent-rules"`, `id="more-checklist"`, `id="agents-know"`, "about-code", `/decisions"`)
+	d := setupRows("https://github.com", "acme/app", "", append(requiredDone(), setupcheck.Row{Key: setupcheck.KeyRepoFiles, State: setupcheck.Optional, Title: "Repository files",
+		Files: &setupcheck.RepoFilesFound{Kinds: []setupcheck.RepoFile{{Kind: "agents", Status: setupcheck.FileMissing}}}}), setupCan{Edit: true}, nil)
+	d.Repo = "acme/app"
+	d.setFlow(nil, true)
+	for _, st := range d.Flow {
+		if st.Title == "Repository files" {
+			t.Error("Setup still has the files' step")
+		}
+	}
+	for _, r := range slices.Concat(d.Todo, d.Done, d.Optional) {
+		if r.Key == setupcheck.KeyRepoFiles {
+			t.Error("Setup still lists the files")
+		}
+	}
+}
+
+// A member sees every value and why they can't change it; each post is refused.
+func TestKnowledgeMember(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.rules(agentrules.Block{Title: "Small steps", Text: "One change at a time."}, reviewerPrinciple("p1", "Clean code", agentrules.Warn))
+	p.setPerm("write")
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "page", page, "Small steps", "Clean code")
+	told := knowledgeRowRe.FindStringSubmatch(page)[1]
+	for _, id := range []string{"addrule", told, "r1.p1", "check.p1", "r2", "z_listfiles", "z_packs", "docs2", "code", "files"} {
+		body := p.open(id)
+		wantIn(t, id, body, "admins")
+		if regexp.MustCompile(`<button type="submit"`).MatchString(body) {
+			t.Errorf("%s has a button for a member:\n%s", id, body)
+		}
+	}
+	before := agentSaved(t, p.app)
+	for path, form := range map[string]url.Values{
+		"/rules/agent-rules": {"action": {"add"}, "words": {"x"}, "check": {"no"}},
+		"/rules/principles":  {"action": {"remove"}, "id": {"p1"}},
+		"/settings/merge":    {"action": {"checklist_save"}, "tests": {"0"}},
+	} {
+		_, _, body := p.hx(http.MethodPost, "/r/acme/app"+path, form)
+		wantIn(t, path, body, `role="alert"`, "only the repository's admins", "data-panel=")
+	}
+	if after := agentSaved(t, p.app); !sameJSON(after.AgentRules, before.AgentRules) || after.PRChecklist != nil {
+		t.Errorf("a member changed something: %+v", after)
+	}
+}
+
+// Two people: the later save gets the message in the panel, with the newer
+// value, and changes nothing.
+func TestKnowledgeStale(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.rules(reviewerPrinciple("p1", "Clean code", agentrules.Warn))
+	form := p.form("r1.p1")
+	p.rules(reviewerPrinciple("p1", "Cleaner code", agentrules.Warn))
+	form.Set("text", "Mine.")
+	_, _, body := p.hx(http.MethodPost, "/r/acme/app/rules/principles", form)
+	wantIn(t, "stale", body, panelStale, "Cleaner code", `data-panel="r1.p1"`)
+	if b := agentSaved(t, p.app).AgentRules[0]; b.Title != "Cleaner code" || b.Text == "Mine." {
+		t.Errorf("saved over it: %+v", b)
+	}
+	// One that is gone says so.
+	p.rules()
+	wantIn(t, "gone", p.open("r1.p1"), "This rule isn't here any more.")
+}
+
+// Without script a panel's form posts, and the page comes back with the panel
+// and what happened in it.
+func TestKnowledgeWithoutScript(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	form := p.form("addrule")
+	form.Set("words", "")
+	code, body := agentRulesSend(t, p.c, p.srv.URL, form, false)
+	if code != http.StatusUnprocessableEntity {
+		t.Fatalf("no words: %d", code)
+	}
+	wantIn(t, "no words", body, "<h1>Knowledge</h1>", `data-panel="addrule"`, "Write the rule first.")
+	form.Set("words", "Be kind.")
+	form.Set("check", "no")
+	if code, body = agentRulesSend(t, p.c, p.srv.URL, form, false); code != http.StatusOK || !strings.Contains(body, "Be kind") {
+		t.Fatalf("add: %d\n%s", code, body)
+	}
+}
+
+// The page comes from what is saved: with a code host that never answers it
+// still shows the rules, the decisions and the code.
+func TestKnowledgeAsksTheHostForNothing(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	keepTree(t, p.app)
+	p.rules(agentrules.Block{Title: "Small steps", Text: "One change at a time."})
+	knowledgeOf(t, p.c, p.srv.URL) // the person's access is known now
+	var asked []string
+	next := p.app.GitHub.HTTP.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	host := &hostFor{next: next, prefix: "/", answer: func(r *http.Request) (int, string) {
+		asked = append(asked, r.URL.Path)
+		return http.StatusBadGateway, `{}`
+	}}
+	gh := *p.app.GitHub.HTTP
+	gh.Transport = host
+	p.app.GitHub.HTTP = &gh
+	page := knowledgeOf(t, p.c, p.srv.URL)
+	wantIn(t, "page", page, "Small steps", "Mostly Go.")
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.asked > 0 {
+		t.Errorf("the page asked the code host %d times: %q", host.asked, asked)
+	}
+}
+
+// Without a database or settings the page still says what it can, and why.
+func TestKnowledgeWithoutSettings(t *testing.T) {
+	t.Parallel()
+	srv := appServer(t, "mergepace-x")
+	page := knowledgeOf(t, srv.Client(), srv.URL)
+	for _, id := range []string{"addrule", "docs2", "dec", "code", "files"} {
+		if knowledgeRow(page, id) == "" {
+			t.Errorf("no row %s", id)
+		}
+	}
+}
+
+// The files' panel lists what was found, and the one under it makes the task.
+func TestKnowledgeFiles(t *testing.T) {
+	t.Parallel()
+	site, _, c, list := filesSite(t)
+	page := knowledgeOf(t, c, site)
+	if row := knowledgeRow(page, "files"); !strings.Contains(row, "missing") {
+		t.Fatalf("row %q", row)
+	}
+	_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/files", nil)
+	wantIn(t, "files", body, "Missing", "How much do they matter?", "Have an agent add them")
+	_, _, body = panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/z_addfiles", nil)
+	form := panelForm(body)
+	form.Set("license", "WTFPL")
+	_, _, body = panelHX(t, c, site, http.MethodPost, "/r/acme/app/setup/repo-files", form)
+	wantIn(t, "a bad answer", body, "Pick a license from the list", `data-panel="z_addfiles"`)
+	form.Set("license", "MIT")
+	_, _, body = panelHX(t, c, site, http.MethodPost, "/r/acme/app/setup/repo-files", form)
+	wantIn(t, "made", body, "Saved: a task for the files.", "See the task", `data-panel="z_addfiles"`)
+	if got := openFilesTasks(t, list); len(got) != 1 {
+		t.Fatalf("%d tasks", len(got))
+	}
+}
+
+// Decisions: the panel records one, strikes one, and confirms a comment, and
+// a refusal is said in the panel.
+func TestKnowledgeDecisions(t *testing.T) {
+	t.Parallel()
+	srv, app, c, _ := decisionsSite(t, "write")
+	fake := newSuggestFake()
+	app.Launch.Store = fake
+	if err := fake.SaveDecisionSuggestion(context.Background(), store.DecisionSuggestion{Repo: "acme/app", CommentID: 7, Issue: 88, Text: "Old links expire.", Author: "lead", Created: time.Now(), Updated: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	if row := knowledgeRow(knowledgeOf(t, c, srv.URL), "dec"); !strings.Contains(row, "1 to confirm") {
+		t.Fatalf("row %q", row)
+	}
+	press := func(path string, form url.Values) string {
+		t.Helper()
+		code, _, body := panelHX(t, c, srv.URL, http.MethodPost, "/r/acme/app/decisions"+path, form)
+		if code != http.StatusOK || !strings.Contains(body, `data-panel="dec"`) {
+			t.Fatalf("%s: %d\n%s", path, code, body)
+		}
+		return body
+	}
+	wantIn(t, "confirm", press("/confirm", url.Values{"comment": {"7"}}), "Saved: the decision.", "Old links expire.")
+	wantIn(t, "record", press("", url.Values{"text": {"Use Postgres"}}), "Saved: the decision.", "Use Postgres", `id="section-decisions" hx-swap-oob="true"`)
+	wantIn(t, "too long", press("", url.Values{"text": {strings.Repeat("a", decisions.MaxText+1)}}), `role="alert"`, "at most 1000 characters")
+	wantIn(t, "strike", press("/strike", url.Values{"id": {"1"}}), "marked as replaced", "replaced on ")
+	app.Launch.Store = &fakeLaunchers{}
+	wantIn(t, "no database", press("", url.Values{"text": {"x"}}), "DATABASE_URL")
+}

@@ -57,7 +57,7 @@ func TestRulesColdLoadIsFullFromSaved(t *testing.T) {
 
 	url, app, c := rulesSavedSite(t)
 	app.dropRules("acme/app") // as a deploy: nothing kept
-	code, b := get(t, c, url+"/r/acme/app/rules?open=agent-rules")
+	code, b := get(t, c, url+"/r/acme/app/rules?open=no-tests")
 	if code != http.StatusOK {
 		t.Fatalf("cold load: %d", code)
 	}
@@ -171,7 +171,7 @@ func savedRulesPage(t *testing.T, srv string, app *Server, c *http.Client, addre
 func TestRulesFromSavedIsFullAndAsksNothing(t *testing.T) {
 	t.Parallel()
 
-	for _, link := range []string{"/r/acme/app/rules", "/r/acme/app/rules?open=agent-rules", "/r/acme/app/rules?open=principles", "/r/acme/app/rules?open=planner&nt_open=docs"} {
+	for _, link := range []string{"/r/acme/app/rules", "/r/acme/app/rules?open=no-tests", "/r/acme/app/rules?open=planner&nt_open=docs"} {
 		t.Run(link, func(t *testing.T) {
 			t.Parallel()
 			url, app, c := rulesSavedSite(t)
@@ -190,7 +190,7 @@ func TestRulesFromSavedIsFullAndAsksNothing(t *testing.T) {
 			if len(calls) != 0 {
 				t.Errorf("%d code host calls: %v", len(calls), calls)
 			}
-			if strings.Contains(link, "open=agent-rules") && !strings.Contains(b, `id="more-agent-rules"`) {
+			if strings.Contains(link, "open=no-tests") && !strings.Contains(b, `id="more-no-tests"`) {
 				t.Error("the agent rules section isn't there")
 			}
 		})

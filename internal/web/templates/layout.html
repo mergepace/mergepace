@@ -134,7 +134,7 @@
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{/* answer is what a press left (Answer): saved, refused, or asked first. */}}
 {{define "answer"}}{{with .}}{{template "saved" .Saved}}{{template "notice" .Notice}}{{template "looser" .Looser}}{{end}}{{end}}
-{{/* decisions-link leads to a Decisions page (its address) from Rules: the repository's (rules.html) and the organization's (levels.html). */}}
+{{/* decisions-link leads to a Decisions page (its address) from an organization's Rules (levels.html). */}}
 {{define "decisions-link"}}<p id="decisions-link" class="customize-link"><a href="{{.}}">Decisions</a> <span class="hint">What people decided, for agents to read.</span></p>{{end}}
 {{define "empty"}}{{with .}}<div class="ui-empty"><p>{{.Text}}</p>{{with .Action}}<p>{{template "ui-action" .}}</p>{{end}}</div>{{end}}{{end}}
 {{define "skeleton"}}<ul class="ui-skeleton" aria-busy="true" aria-label="Loading">{{range list 1 2 3}}<li><span class="skel skel-line"></span><span class="skel skel-line short"></span></li>{{end}}</ul>{{end}}

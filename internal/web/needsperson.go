@@ -349,7 +349,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		case d.CanAnswer && len(l.Options) > 0:
 			r.Also = append(r.Also, d.answerButtons(l)...)
 		}
-		r.Also = append(r.Also, needLink("See all decisions", decisionsPath(repo)))
+		r.Also = append(r.Also, needLink("See all decisions", decisionsAt(repo)))
 	}
 	return r
 }

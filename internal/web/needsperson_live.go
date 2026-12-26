@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // liveAnswer is what an Overview action answers an htmx post with
@@ -210,6 +211,10 @@ func (s *Server) liveRefreshed(ctx context.Context, r *http.Request, repo string
 // liveFail refuses an Overview action: as text with its status without
 // script, and above the live cards for an htmx post (liveHX).
 func (s *Server) liveFail(w http.ResponseWriter, r *http.Request, repo, msg string, code int) {
+	if id := knowledgePress(r); id != "" { // pressed in a panel: it says so there
+		answerKnowledge(s, w, r, repo, id, code, panels.Result{Problem: msg, Posted: r.PostForm})
+		return
+	}
 	if s.liveHX(w, r, repo, msg, false) {
 		return
 	}

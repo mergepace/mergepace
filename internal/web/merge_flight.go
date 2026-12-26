@@ -239,6 +239,10 @@ func (s *Server) rulesPageQuick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if to := knowledgeMoved(r, repo); to != "" { // house rules, documents, the checklist
+		http.Redirect(w, r, to, http.StatusSeeOther)
+		return
+	}
 	n, _ := strconv.Atoi(r.URL.Query().Get("refreshed"))
 	if n == 0 && plainRulesLoad(r) {
 		// The last saved list answers at once, however old (rulessnap.go);

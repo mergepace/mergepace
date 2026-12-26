@@ -1057,7 +1057,7 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"removed":         nil,
 	"stopusing":       nil,
 	"team_modelkey":   nil,
-	"decisions":       nil,
+	"knowledge":       nil,
 	"security":        nil,
 	"undomerge":       nil,
 	"report_maketask": nil,
@@ -1287,8 +1287,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/rules/principles", s.settingsUI(s.savePrinciples))
 	// Rules › Rules for agents and references (rulesagents.go).
 	mux.Handle("POST /r/{owner}/{name}/rules/agent-rules", s.settingsUI(s.saveAgentRules))
-	mux.Handle("POST /r/{owner}/{name}/rules/about-code", s.settingsUI(saveAboutCode(s))) // aboutcode.go
-	s.agentCheckNotRunRoutes(mux)                                                         // "Mark as not run here" on an agent check (agentcheck_notrun.go)
+	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
 	// The Team page (was the Agents tab): old /agents links land on the same
@@ -1369,7 +1368,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/settings/merge/require", s.settingsUI(s.requireCheck))
 	mux.Handle("POST /r/{owner}/{name}/mode", s.settingsUI(s.modePage))
 	// Stop using Mergepace (stopusing.go): admins, from the Rules tab.
-	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(s.decisionsPage))
+	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(decisionsMoved(s)))
+	mux.Handle("GET /r/{owner}/{name}/knowledge", s.ui(knowledgePage(s)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", s.ui(s.recordDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))
@@ -2045,8 +2045,8 @@ type pageData struct {
 	Notice  string
 	// Leave is the Stop using Mergepace page (stopusing.go).
 	Leave *leaveView
-	// Decisions is the Decisions page (decisions.go).
-	Decisions *decisionsView
+	// Knowledge is the Knowledge page (knowledgepage.go).
+	Knowledge *knowledgeView
 	// Security is the Security page (securitypage.go).
 	Security *securityView
 	// Undo is the Undo this merge page (undomerge.go).

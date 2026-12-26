@@ -6,6 +6,7 @@
 package panels
 
 import (
+	"cmp"
 	"net/url"
 	"slices"
 	"strings"
@@ -74,6 +75,11 @@ type Result struct {
 	Saved string
 	// Undo is what UndoField sends to put it back; "" when it can't be.
 	Undo string
+	// UndoBy undoes it in its place: a form of the handler that saved it.
+	UndoBy *ui.Action
+	// Post is where "Use it" goes, when a handler of its own asked; ""
+	// is the panel's own address.
+	Post string
 	// Ask are the "Looser:" lines to say yes to first, and Confirm the key
 	// that says it.
 	Ask     []string
@@ -160,6 +166,11 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 	}
 	if l.Result.Saved != "" {
 		p.Saved = &ui.Saved{What: l.Result.Saved}
+		if by := l.Result.UndoBy; by != nil {
+			undo := *by
+			undo.Label, undo.Aria, undo.Target = "Undo", "Undo: "+l.Result.Saved, "#panel"
+			p.Saved.Undo = &undo
+		}
 		if l.Result.Undo != "" && !f.Final {
 			p.Saved.Undo = &ui.Action{Label: "Undo", Aria: "Undo: " + l.Result.Saved, Post: l.Page.Post, Target: "#panel",
 				Fields: []ui.Field{{Name: UndoField, Value: l.Result.Undo}}}
@@ -347,7 +358,7 @@ func (b *builder) ask() *ui.Looser {
 	slices.SortFunc(fields, func(x, y ui.Field) int { return strings.Compare(x.Name, y.Name) })
 	fields = append(fields, ui.Field{Name: ConfirmField, Value: b.l.Result.Confirm})
 	return &ui.Looser{ID: "panel-looser", Lines: b.l.Result.Ask,
-		Use:  &ui.Action{Label: "Use it", Post: b.l.Page.Post, Primary: true, Target: "#panel", Fields: fields},
+		Use:  &ui.Action{Label: "Use it", Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
 		Keep: &ui.Action{Label: "Keep it as it is", Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
 }
 

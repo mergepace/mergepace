@@ -79,13 +79,12 @@ Once a week, the helper that suggests edits to what agents are told gets:
   often asked for changes, with the number of pull requests.
 
 Nothing else: no code, file contents, titles, comments or logs. When you turn
-off **What agents know about your code** under **Rules** › **Rules for
-agents**, the helper doesn't get those facts either.
+off what agents get under **Knowledge** › **Your code**, the helper doesn't get those facts either.
 
 Added text for builders that names a command to run, a path that isn't in the
 repository, or approving, merging, permissions or secrets is never tried by
 itself, even with "Try changes and keep what helps". It waits for you, and its
-row under **Rules** › **Rules for agents** says why.
+row on **Knowledge** says why.
 
 ## Sign-in and access
 

@@ -43,7 +43,7 @@ func TestAgentRulesChooseRoles(t *testing.T) {
 	if st := agentSaved(t, app); len(st.AgentRules) != 1 || !slices.Equal(st.AgentRules[0].Roles, []string{"builder", "reviewer"}) {
 		t.Fatalf("new rule: %+v", st.AgentRules)
 	}
-	if !strings.Contains(sec, `<span class="pill">builders and reviewers</span>`) {
+	if _, sec = agentRulesGet(t, c, srv.URL, ""); !strings.Contains(sec, "For builders and reviewers.") {
 		t.Errorf("the list doesn't show the roles:\n%s", sec)
 	}
 	// Change the roles to the planner only: it asks first, then saves.
