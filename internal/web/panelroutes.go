@@ -135,6 +135,9 @@ func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
 	if !ok || !panelOffered(s, sp, f) || sp.empty && !slices.Contains(noCodePanels, id) {
 		return featurelist.Feature{}, false
 	}
+	if f.ID == "errors" && !errorsOffered(s, sp) { // the tool alone: nothing to choose
+		f.Asks, f.Switch, f.Line = nil, "", "This server doesn't make tasks from errors. A tool is still connected."
+	}
 	switch f.Page {
 	case featurelist.Home, featurelist.Defaults, featurelist.People, featurelist.Workspace:
 		return f, sp.owner != ""
@@ -158,18 +161,24 @@ func savesSetting(f featurelist.Feature) bool {
 	return len(f.Settings) > 0 || slices.ContainsFunc(f.Asks, func(a featurelist.Ask) bool { _, ok := panels.SettingOf(a.Key); return ok })
 }
 
+// errorsOffered reports whether this server offers errors from an app at sp
+// (config.AppErrorsOffered).
+func errorsOffered(s *Server, sp panelSpot) bool {
+	owner := sp.owner
+	if sp.repo != "" {
+		owner, _, _ = strings.Cut(sp.repo, "/")
+	}
+	return s.Config.AppErrorsOffered(owner)
+}
+
 // panelOffered leaves out what this server doesn't offer here: errors from an
-// app (config.AppErrorsOffered).
+// app, but for a tool that is connected already, to be seen and removed.
 func panelOffered(s *Server, sp panelSpot, f featurelist.Feature) bool {
 	if f.ID == "notests" {
 		return noTestsOffered(s, sp)
 	}
 	if f.ID == "errors" || f.Of == "errors" {
-		owner := sp.owner
-		if sp.repo != "" {
-			owner, _, _ = strings.Cut(sp.repo, "/")
-		}
-		return s.Config.AppErrorsOffered(owner)
+		return errorsOffered(s, sp) || f.ID == "errors" && errorToolConnected(s, sp.repo)
 	}
 	return true
 }

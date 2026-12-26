@@ -1578,6 +1578,9 @@ type errorToolCard struct {
 	Repo      string
 	Connected bool
 	CanEdit   bool
+	// Closed: this server doesn't offer errors here, so a tool can only be
+	// removed.
+	Closed bool
 	// Off says why nothing can be changed here, when it can't.
 	Off string
 	// Address is where the tool posts, Counted what has arrived.
@@ -1601,6 +1604,18 @@ func errorToolConnection(s *Server, ctx context.Context, repo string) (*store.Co
 	return repoConnection(s, ctx, repo, apperrors.WebhookName)
 }
 
+// errorToolConnected reports whether repo has an error tool, from saved data;
+// false when that can't be read.
+func errorToolConnected(s *Server, repo string) bool {
+	if repo == "" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), pageWait(taskSourcesReadWait))
+	defer cancel()
+	conn, err := errorToolConnection(s, ctx, repo)
+	return err == nil && conn != nil
+}
+
 // repoConnection is repo's saved connection to the integration named
 // name, nil when it has none; err when it can't be read.
 func repoConnection(s *Server, ctx context.Context, repo, name string) (*store.Connection, error) {
@@ -1622,7 +1637,7 @@ func repoConnection(s *Server, ctx context.Context, repo, name string) (*store.C
 // errorToolView builds the card; n is what a press just left (nil when
 // the card is only shown).
 func errorToolView(s *Server, r *http.Request, repo string, n *errorToolCard) *errorToolCard {
-	v := &errorToolCard{Repo: repo}
+	v := &errorToolCard{Repo: repo, Closed: !errorsOffered(s, panelSpot{repo: repo})}
 	if n != nil {
 		v.Made, v.Notice, v.Problem = n.Made, n.Notice, n.Problem
 	}
@@ -1697,6 +1712,10 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 		method, h, adds = http.MethodDelete, s.deleteIntegration, false
 	default:
 		http.Error(w, "Press Connect, Test or Remove on Work › Errors from your app.", http.StatusBadRequest)
+		return
+	}
+	if adds && !errorsOffered(s, panelSpot{repo: repo}) {
+		s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, &errorToolCard{Problem: "Nothing was changed: this server doesn't take errors from your app. You can only remove a tool that is connected."}))
 		return
 	}
 	ans := callIntegration(s, r, repo, apperrors.WebhookName, method+" "+suffix, body, adds, action, h)

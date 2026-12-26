@@ -392,6 +392,10 @@ func workRow(v *panelValues, f featurelist.Feature, row *ui.Row) {
 		return
 	}
 	switch f.ID {
+	case "errors":
+		if len(f.Asks) == 0 {
+			row.Value = "Connected"
+		}
 	case "issues":
 		row.Value = "Off"
 		if text := v.Value("sources." + config.SourceGitHub).Text; text == "on" && sourceElsewhere(v.s.Router, v.sp.repo) == nil {
@@ -419,7 +423,7 @@ func workSources(ctx context.Context, s *Server, r *http.Request, repo string) *
 		}
 		out := &ui.Features{Title: "Tasks come from"}
 		for _, f := range sec.Features {
-			if panelOffered(s, sp, f) {
+			if f, ok := sp.feature(s, f.ID); ok {
 				row := panels.Row(f, v, sp.at(f))
 				workRow(v, f, &row)
 				out.Rows = append(out.Rows, row)

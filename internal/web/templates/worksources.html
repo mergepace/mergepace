@@ -72,7 +72,7 @@
 {{/* The card itself. Connect makes the address and the signing secret; the secret is shown this once, in an answer that is never compressed or kept. */}}
 {{define "error-tool-card"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title">
   <h2 id="error-tool-title">Error tool</h2>
-  <p class="hint">Send the errors your app hits in production here. Mergepace counts them, and what you picked for Errors from your app says what happens next.</p>
+  {{if .Closed}}<p class="hint">This server doesn't take errors from your app.{{if .Connected}} This tool was connected before. Remove it to delete its signing secret.{{end}}</p>{{else}}<p class="hint">Send the errors your app hits in production here. Mergepace counts them, and what you picked for Errors from your app says what happens next.</p>{{end}}
   {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
   {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
   {{if .Connected}}
@@ -81,10 +81,10 @@
   {{with .Made}}{{template "copyline" (dict "ID" "error-tool-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{else}}<p class="hint">The signing secret was shown once, when you connected. If you lost it, remove the connection and connect again.</p>{{end}}
   <p class="hint">{{.Counted}}</p>
   {{end}}
-  {{if .CanEdit}}
+  {{if and .Closed (not .Connected)}}{{else if .CanEdit}}
   <form method="post" action="/r/{{.Repo}}/error-tool" hx-post="/r/{{.Repo}}/error-tool" hx-target="#error-tool" hx-swap="outerHTML" hx-sync="this:drop">
-    <p class="actions">{{if .Connected}}<button type="submit" name="action" value="test" class="secondary">Test</button>
-    <button type="submit" name="action" value="remove" class="secondary">Remove</button>{{else}}<button type="submit" name="action" value="connect" class="primary">Connect</button>{{end}}</p>
+    <p class="actions">{{if .Connected}}{{if not .Closed}}<button type="submit" name="action" value="test" class="secondary">Test</button>
+    {{end}}<button type="submit" name="action" value="remove" class="secondary">Remove</button>{{else}}<button type="submit" name="action" value="connect" class="primary">Connect</button>{{end}}</p>
   </form>
   {{else if .Off}}<p class="hint">{{.Off}}</p>
   {{else}}<p class="hint">{{if .Connected}}It is connected.{{else}}It isn't connected.{{end}} Only the repository's admins can change it.</p>{{end}}
