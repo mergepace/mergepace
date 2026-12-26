@@ -73,7 +73,7 @@ func TestHouseRulesAreOneList(t *testing.T) {
 		principle("p3", "Outside calls", agentrules.ByRule, agentrules.Advise, &principles.Check{Kind: principles.AddsPattern, Pattern: "y"}),
 		principle("p4", "Unreadable", agentrules.ByRule, "sometimes", &principles.Check{Kind: principles.MaxLines, Max: 3}),
 	}
-	f := Facts{Rules: Own(blocks, ""), Basics: agentrules.Starter(), Starter: true, Lines: Lines(true, false, true)}
+	f := Facts{Rules: Own(blocks, ""), Basics: agentrules.Starter(), Starter: true, Lines: Lines(true, false, true, true)}
 	var got []string
 	for _, r := range rows(f, HouseRules) {
 		got = append(got, r.Title+" = "+r.Value)
@@ -89,8 +89,9 @@ func TestHouseRulesAreOneList(t *testing.T) {
 	if r := rowOf(f, "r1.p2"); !strings.HasPrefix(r.Line, "Checked by a reviewer.") {
 		t.Errorf("a reviewer's rule: %q", r.Line)
 	}
-	// With every line off, one row still leads to them.
-	f.Lines = Lines(false, false, false)
+	// With every line off (a change note says nothing until its files are
+	// named), one row still leads to them.
+	f.Lines = Lines(false, false, true, false)
 	if r := rowOf(f, "r2"); r.Value != "Off" {
 		t.Errorf("the checklist can't be turned on again: %+v", r)
 	}

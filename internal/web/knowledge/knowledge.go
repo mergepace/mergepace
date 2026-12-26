@@ -49,11 +49,12 @@ type Line struct {
 	On          bool
 }
 
-// Lines are the checklist's three lines with which are on.
-func Lines(tests, docs, note bool) []Line {
+// Lines are the checklist's three lines with which are on. Without
+// noteFiles no file counts as a change note, so that line says nothing yet.
+func Lines(tests, docs, note, noteFiles bool) []Line {
 	return []Line{{"Tests with a change", "Says so when code changes and no test does.", tests},
 		{"Docs with a change", "Says so when code changes and no document does.", docs},
-		{"A change note", "Says so when code changes and there is no note for people.", note}}
+		{"A change note", "Says so when code changes and there is no note for people.", note && noteFiles}}
 }
 
 // DocFacts are the documents and skills. Hidden: some are there that the

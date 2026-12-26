@@ -354,6 +354,9 @@ func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string
 	if err != nil {
 		p.Cost = ""
 	}
+	if errors.Is(err, ErrDecisionsNeedDatabase) { // nothing can be recorded here
+		p.Fields, p.Save = nil, nil
+	}
 }
 
 // shownDecision is a decision's text as pages show it: rows are plain text,

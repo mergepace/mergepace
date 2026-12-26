@@ -440,6 +440,9 @@ func oneZero(b bool) string {
 // Lines asks which lines of the checklist are on.
 func (d Desk) Lines(p *ui.Panel, c Checklist) {
 	p.Groups, p.Fields, p.Save, p.Second = nil, nil, nil, nil
+	if c.NoteFiles == "" && p.Cost == "" {
+		p.Cost = "Change notes: nothing is said until you name their files, under Which files count as what."
+	}
 	for _, l := range []struct {
 		name, ask string
 		on        bool

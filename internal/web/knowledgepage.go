@@ -266,7 +266,7 @@ func (k *knowledgeRead) facts(ctx context.Context) knowledge.Facts {
 	f := knowledge.Facts{Rules: k.rules(), Note: k.note}
 	f.Basics, f.Starter = k.basics()
 	if c, _, ok := k.checklist(ctx); ok {
-		f.Lines = knowledge.Lines(c.Tests, c.Docs, c.Note)
+		f.Lines = knowledge.Lines(c.Tests, c.Docs, c.Note, c.NoteFiles != "")
 	}
 	if v := k.view; v != nil {
 		f.Suggested = len(v.Suggested)
