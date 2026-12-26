@@ -74,6 +74,7 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		QA, QAURL                              string
 		Train                                  bool
 		TrainSize                              int
+		TrainsAtOnce                           int
 		FoldersFirst                           bool
 		RerunFailedOnMain, SkillsOnly          bool
 	}{c.Tasks.Label, c.Tasks.UrgentLabel, c.Tasks.StrongLabel, c.Tasks.LightLabel, c.Tasks.QuestionLabel,
@@ -81,7 +82,7 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		strings.ToLower(strings.TrimSpace(c.DocsTasks)), c.ConflictsOn(), c.BranchUpdatesOn(), list(c.Docs.Paths), list(c.Docs.Watch),
 		strings.ToLower(strings.TrimSpace(c.ReleaseNotes)), strings.TrimSpace(c.ReleaseNotesPath), st.Instructions,
 		c.PlannerLevel(), c.PlannerDailyStarts(), c.Tasks.PlanLabel, c.PlannerFollowUpTasks,
-		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain, c.SkillsOnly})
+		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.TrainsAtOnce(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain, c.SkillsOnly})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
 }
@@ -134,6 +135,9 @@ type plannerChoice struct {
 	train             string
 	trainSize         int
 	hasTrain, hasSize bool
+	// trainsAtOnce is merge.trains_at_once as the page sent it (#1170).
+	trainsAtOnce    string
+	hasTrainsAtOnce bool
 	// foldersFirst is routing.folders_first: the page sends a hidden "no"
 	// before the box's "yes", so a box left empty still says no (#6680).
 	foldersFirst    bool
@@ -200,6 +204,14 @@ func plannerFromForm(r *http.Request) (p plannerChoice, problem string) {
 			problem = fmt.Sprintf("The most pull requests in a train must be a whole number from %d to %d.", config.MinTrainSize, config.MaxTrainSize)
 		} else {
 			p.trainSize, p.hasSize = n, true
+		}
+	}
+	if r.PostForm.Has("trains_at_once") {
+		v := strings.ToLower(strings.TrimSpace(r.PostFormValue("trains_at_once")))
+		if v == "" || config.TrainsAtOnceError(v) != nil {
+			problem = fmt.Sprintf("Pick Automatic or 1 to %d for the trains at once.", config.MaxTrainsAtOnce)
+		} else {
+			p.trainsAtOnce, p.hasTrainsAtOnce = v, true
 		}
 	}
 	if r.PostForm.Has("improver_daily") {
@@ -323,6 +335,9 @@ func (p plannerChoice) apply(st *settings.Settings, base config.Config) {
 	}
 	if p.hasSize && p.trainSize != size {
 		st.TrainSize = p.trainSize
+	}
+	if p.hasTrainsAtOnce && p.trainsAtOnce != levels.TrainsAtOnceInForce(c) {
+		st.TrainsAtOnce = p.trainsAtOnce
 	}
 	// Likewise: a box equal to what is in force keeps what is saved.
 	if p.hasFoldersFirst && p.foldersFirst != c.FoldersFirstOn() {
@@ -485,6 +500,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 			looser = append(looser, settings.QALooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.IdeasLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.TrainLooser(cur.Apply(base), withHandout.Apply(base))...)
+			looser = append(looser, settings.TrainsAtOnceLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.FoldersFirstLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.SkillsOnlyLooser(cur.Apply(base), withHandout.Apply(base))...)
 			looser = append(looser, settings.RerunFailedOnMainLooser(cur.Apply(base), withHandout.Apply(base))...)

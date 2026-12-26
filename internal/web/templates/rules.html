@@ -142,6 +142,13 @@
       <label for="train_size">Most pull requests in a train</label>
       {{template "stepper" (.Stepper "train_size")}}
       <p class="hint">A bigger train saves more CI runs, and a red one takes longer to sort out.</p>
+      <p><strong>Trains at once</strong></p>
+      <label class="inline"><input type="radio" name="trains_at_once" value="auto"{{if or (eq .TrainsAtOnce "auto") (eq .TrainsAtOnce "")}} checked{{end}} form="rules-form"> Automatic: while a train is tested, a second one is tested on top of it when test machines are free.</label>
+      <label class="inline"><input type="radio" name="trains_at_once" value="1"{{if eq .TrainsAtOnce "1"}} checked{{end}} form="rules-form"> 1: one train at a time.</label>
+      <label class="inline"><input type="radio" name="trains_at_once" value="2"{{if eq .TrainsAtOnce "2"}} checked{{end}} form="rules-form"> 2</label>
+      <label class="inline"><input type="radio" name="trains_at_once" value="3"{{if eq .TrainsAtOnce "3"}} checked{{end}} form="rules-form"> 3</label>
+      <label class="inline"><input type="radio" name="trains_at_once" value="4"{{if eq .TrainsAtOnce "4"}} checked{{end}} form="rules-form"> 4</label>
+      <p class="hint">More trains use more test machines. What may merge stays the same.</p>
     </details>
   </fieldset>
   {{end}}

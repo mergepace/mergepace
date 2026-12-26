@@ -58,7 +58,7 @@ func (f settingsForm) MoreValue(item string) string {
 		if f.Train != config.TrainAuto {
 			return "Off"
 		}
-		return "Automatic, up to " + plural(f.TrainSize, "pull request", "pull requests")
+		return "Automatic, up to " + plural(f.TrainSize, "pull request", "pull requests") + trainsAtOnceFold(f.TrainsAtOnce)
 	case "more-planner":
 		switch f.Planner {
 		case config.PlannerQuestions:
@@ -505,4 +505,13 @@ func noTestsTitles(list []string) string {
 		titles = append(titles, patternTitle(g))
 	}
 	return noTestsWords(titles)
+}
+
+// trainsAtOnceFold is merge.trains_at_once for the train fold's summary:
+// nothing for the default (auto), else how many trains test at once.
+func trainsAtOnceFold(v string) string {
+	if v == "" || v == config.TrainsAtOnceAuto {
+		return ""
+	}
+	return " · " + plural(config.TrainsAtOnceOf(v), "train", "trains") + " at once"
 }
