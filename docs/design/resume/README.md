@@ -23,7 +23,7 @@ Owner request (owner, 2026-12-26): when agents run out of credits, or stop for a
 ## 1. Save as it goes
 
 - A run's edits are saved every 5 minutes when something changed, and when the run is stopped. It costs no tokens: a script does it, not the agent.
-- The script belongs to the agent's adapter (a hook, where the tool has them). `mergepace work` does it for tools that have none.
+- The script belongs to the agent's adapter (a hook, where the tool has them), and runs as a process of its own, so it finishes when the tool has ended. `mergepace work` does it for tools that have none.
 - It makes its commit from an index of its own, so the agent's staging, branch and history are never touched. It pushes to one **saved branch** per claim, which Mergepace names.
 - **What is saved:** only files the claim covers. Never an ignored file, and never one that looks like it holds a secret (the check behind the "no secrets" rule). Files left out are named in the note, so nothing is dropped in silence.
 - Public repositories too (owner, 2026-12-26): the saved branch is then public, like any branch.
@@ -76,8 +76,21 @@ Owner request (owner, 2026-12-26): when agents run out of credits, or stop for a
 3. The takeover (5), and the same session on a worker's machine (4).
 4. Sections 6 and 7. The simulator test starts with step 1 and grows with each.
 
-## To try before building
+## Tried (2026-12-26)
 
-- What a launcher's platform answers to a start when the account is out of credits. Today such starts are sometimes accepted and never call in.
-- Whether a stopped cloud run still has time to push, and whether it may push the saved branch's name.
-- Whether a platform continues a stopped cloud run by itself.
+One agent tool, run in a cloud session, against a stand-in for its AI service that refused the second request as out of credits. A file was half-written and nothing was committed.
+
+| Question | Result |
+|---|---|
+| Is a stopped run told? | Yes. Its "turn failed" hook ran, with the reason `rate_limit` and no reset time |
+| Can the hook save the work? | Only from a process of its own. Without a person at the terminal the tool exits without waiting for the hook, and the save was cut off (2 of 2). Started as a separate process, it arrived (2 of 2), about 2 seconds later |
+| May a cloud run push the saved branch? | Yes, under a name like `mergepace/saved/…` |
+| Is the agent's own work untouched? | Yes: its branch and staging were as before |
+
+So the save every 5 minutes is what the promise rests on, and the save at the stop is a bonus: a machine that is gone within 2 seconds sends nothing.
+
+## Still to try
+
+- What a launcher's platform answers to a start when the account is out of credits. It can only be seen when that happens: save the answer's status and reason with each such start.
+- Whether a cloud run started by a launcher keeps its machine for those 2 seconds, and whether the platform continues it by itself later.
+- Whether a cloud run may delete the saved branch. If not, Mergepace deletes it as its App.
