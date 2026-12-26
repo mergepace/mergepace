@@ -111,7 +111,7 @@ func (s *Store) Get(repo string) (Settings, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, ok := s.byRepo[key(repo)]
-	return st, ok
+	return st.FollowBase(s.Base), ok
 }
 
 // For returns the settings in force for repo: saved ones, or the defaults.
@@ -139,6 +139,11 @@ func (s *Store) Config(repo string) config.Config {
 // (FewerTrustedStatuses), and a list it can't read trusts none.
 func (s *Store) Set(st Settings) error {
 	st = st.Clean()
+	if st.FollowsMerge() {
+		if old, had := s.Get(st.Repo); !had || !old.FollowsMerge() || mergeChanged(old.Merge, st.Merge) {
+			st.MergeFollows = boolPtr(false) // someone changed the merge rules: they are the repository's own now
+		}
+	}
 	if st.TrustedStatuses != nil && config.TrustedStatusesError(*st.TrustedStatuses) != nil {
 		st.TrustedStatuses = &[]config.TrustedStatus{}
 	}
@@ -259,6 +264,7 @@ func (s *Store) update(repo string, edit func(*Settings), which int) (before, af
 	if known {
 		before, saved = s.ownLocked(repo, host, id)
 	}
+	before = before.FollowBase(s.Base)
 	if saved && which == onlyNew {
 		s.mu.Unlock()
 		return before, before, true, nil
@@ -273,6 +279,7 @@ func (s *Store) update(repo string, edit func(*Settings), which int) (before, af
 	after = before
 	after.Repo = repo
 	edit(&after)
+	keepFollowing(before, &after)
 	if known {
 		after.Host, after.RepoID = host, id
 	}
@@ -474,6 +481,19 @@ func idAs(st, other Settings) Settings {
 
 // same reports whether a and b are the same settings, whoever saved them
 // when.
+// keepFollowing ends after's following of the server's merge rules
+// (MergeFollows) once an edit changes them, the approval carrying over
+// aside: they are the repository's own from then on. An edit that turns it
+// on (WithCarryOver, for a new repository) keeps it.
+func keepFollowing(before Settings, after *Settings) {
+	switch {
+	case after.Merge == nil:
+		after.MergeFollows = nil
+	case before.FollowsMerge() && after.FollowsMerge() && mergeChanged(before.Merge, after.Merge):
+		after.MergeFollows = boolPtr(false)
+	}
+}
+
 func same(a, b Settings) bool {
 	a.UpdatedBy, a.UpdatedAt, b.UpdatedBy, b.UpdatedAt = "", time.Time{}, "", time.Time{}
 	return reflect.DeepEqual(a, b)
@@ -575,7 +595,7 @@ func (s *Store) CheckedSaved(repo, host, id string) (Settings, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if k, ok := s.byID[idKey(host, id)]; ok {
-		st := s.byRepo[k]
+		st := s.byRepo[k].FollowBase(s.Base)
 		st.Repo = repo // renamed: name it as it is now
 		return st, true, nil
 	}
@@ -871,7 +891,7 @@ func (s *Store) All() []Settings {
 	s.mu.Lock()
 	out := make([]Settings, 0, len(s.byRepo))
 	for _, st := range s.byRepo {
-		out = append(out, st)
+		out = append(out, st.FollowBase(s.Base))
 	}
 	s.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return key(out[i].Repo) < key(out[j].Repo) })

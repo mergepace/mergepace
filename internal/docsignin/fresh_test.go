@@ -3,6 +3,7 @@ package docsignin_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/store"
@@ -171,3 +173,16 @@ func TestFreshLeavesOthersAlone(t *testing.T) {
 // kitNow is the shared fake's clock (integrationtest), which stamps the
 // renewed token's end: the keeper's clock is the same one.
 var kitNow = time.Date(2026, 11, 1, 12, 0, 0, 0, time.UTC)
+
+// A renewal that failed for a reason other than a refusal is told apart
+// (ErrTryLater): the same fixed error, whatever the service answered.
+func TestFreshFailureIsTryLater(t *testing.T) {
+	t.Parallel()
+	x := newFixture(t)
+	k, m, _ := keeper(t, x, kitNow, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "fakerefresh", http.StatusBadGateway) })
+	opened, _ := k.Open(context.Background(), m.c)
+	_, err := k.Fresh(context.Background(), m.c, opened)
+	if !errors.Is(err, docconnect.ErrTryLater) || strings.Contains(err.Error(), "fakerefresh") || strings.Contains(err.Error(), "OLDACCESS") {
+		t.Errorf("down: %v", err)
+	}
+}
