@@ -79,7 +79,7 @@
   <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" id="company-form" aria-label="Company sign-in">
     {{template "integration-fields" .Fields}}
     {{if .SecretAgain}}<p class="hint" id="company-secret-again">Paste the client secret again: Mergepace keeps it only once it is saved.</p>{{end}}
-    {{with .More}}<details class="more"><summary>More settings</summary>{{range .}}{{template "integration-field" .}}{{end}}</details>{{end}}
+    {{with .More}}<details class="more"><summary>Groups and other rare settings</summary>{{range .}}{{template "integration-field" .}}{{end}}</details>{{end}}
     <p><label for="company-return">Return address: give it to the app you made for Mergepace</label><br>
     <span class="inline"><input id="company-return" value="{{.Return}}" readonly size="48"> <button type="button" class="secondary" data-copy="company-return">Copy</button></span></p>
     <label class="choice"><input type="checkbox" name="required"{{if .Required}} checked{{end}}><span class="choice-title">Require this sign-in</span><span class="choice-line">{{.Require}}</span></label>

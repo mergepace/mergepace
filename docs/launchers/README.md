@@ -221,7 +221,7 @@ role" has a small form with the two values the routine's API trigger shows
 (for a Claude Code scheduled task, the **Fire URL** and the **Token**). The
 roles come from **A ready-made team**, and the launcher runs as the admin's own
 GitHub login (`runs_as`), so nothing else is typed. The task size it takes
-is under **More choices**: standard, or the strongest size the repository
+is one choice: standard, or the strongest size the repository
 misses an agent for. **Save** runs the same
 checks as [Add a launcher](#add-a-launcher) (the address pattern, sealing
 the token, the audit entry, with the admin's login as who added it), then
@@ -231,7 +231,7 @@ then **Connected** or what to fix. A refused Save says what to fix and keeps
 the address, never the token: paste it again.
 
 A webhook launcher is added the same way, under **Webhook** in **Add an
-agent**: only its address (and the task size under **More choices**). The
+agent**: only its address (and the task size). The
 signing secret Mergepace makes is shown once, on the page that answers
 **Save**, and never again; the same address twice is refused. People with write or
 read-only access see the line and "Ask an admin of this repository to

@@ -1,4 +1,4 @@
-:root { font-family: var(--text); }
+:root { font-family: var(--text); color-scheme: light dark; } /* the browser's own parts (a radio, a list) follow the theme too */
 @media (prefers-color-scheme: dark) {
   body.plain .github { border: 1px solid var(--ctl); } /* the dark button keeps an edge on a dark page */
 }
@@ -765,6 +765,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
   label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) { min-width: 0; max-width: 100%; min-height: 44px; overflow-wrap: anywhere; }
   label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding: var(--sp-2) 0; } /* a choice card keeps its own */
   label > input[type="checkbox"], label > input[type="radio"] { flex: none; width: 24px; height: 24px; margin: 0; }
+  .choice > input[type="radio"], .choice > input[type="checkbox"] { margin: 0; } /* level with its title, which is as tall */
   .brake-control, .brake-control label { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
 
@@ -871,7 +872,8 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-strip rect.broken { fill: var(--state-stop); }
 .mp-section { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin-bottom: var(--sp-4); }
 @media (max-width: 599px) { .card, .mp-section { padding: var(--sp-4); } }
-.mp-section h2 { margin: 0 0 var(--sp-2); }
+.mp-section h2 { margin: 0 0 var(--sp-2); font-size: 22px; font-weight: 700; line-height: 1.2; }
+.mp-section.mp-features { padding-bottom: var(--sp-3); }
 /* A heading inside a card is smaller than the card's own. */
 .card h3, .mp-section h3 { font-size: var(--fs-md); font-weight: 600; margin: var(--sp-5) 0 var(--sp-2); }
 .mp-section h2 + .hint { margin-top: 0; }
@@ -966,6 +968,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .today-head p { overflow-wrap: anywhere; }
 .today-head h2 { font-size: var(--fs-lg); margin: var(--sp-3) 0 var(--sp-1); }
 .today-head [id="status-live"] > p.card, .today-head [id="status-live"] > form { margin: 0 0 var(--sp-4); }
+.today-head .sc-actions, .today-head .status .ui-act { margin-top: var(--sp-3); }
 .today-head .facts { margin: var(--sp-3) 0 0; }
 .today-head [id="pause-block"] .card { margin: var(--sp-3) 0 0; }
 /* Someone who may do neither sees no empty row under the answer. */
@@ -1155,6 +1158,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .needs-item-text p { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
 .needs-item-side { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .needs-item-side :is(button, .button) { min-height: 44px; }
+@media (max-width: 599px) { .needs-item-side, .needs-item-side > form { flex: 1 1 100%; } .needs-item-side > form { flex-basis: 30%; } .needs-item-side :is(button, .button) { flex: 1 1 30%; width: 100%; justify-content: center; text-align: center; } }
 .needs-told > details { padding: var(--sp-2) 0; }
 .needs-told > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
 /* The "Going away?" link, and the form inside its dialog. */
@@ -1295,18 +1299,23 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 /* Rows that open a side panel, and the panel (parts.html, "mp-feature" and "mp-panel"). */
 .mp-features ul, .mp-panel-rare ul { list-style: none; margin: 0; padding: 0; }
 .mp-features li + li, .mp-panel-rare li + li { border-top: 1px solid var(--line); }
-.mp-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-4); min-height: 56px; padding: var(--sp-3) var(--sp-2); border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
-.mp-feature:hover { background: var(--panel); }
+.mp-feature { display: flex; align-items: center; gap: var(--sp-3); min-height: 56px; padding: var(--sp-3) 0; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
+.mp-feature:hover strong { color: var(--ok); }
+.mp-feature::after { content: ""; flex: none; box-sizing: border-box; width: 9px; height: 9px; margin: 0 var(--sp-1) 0 0; border: solid var(--muted); border-width: 2px 2px 0 0; transform: rotate(45deg); } /* the row opens a panel */
 .mp-feature:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+.card + .mp-chips { margin-top: var(--sp-4); }
 .mp-chips-title { color: var(--muted); }
 .mp-chips .mp-feature { min-height: 44px; padding: 0 var(--sp-4); gap: 0; justify-content: flex-start; border: 1px solid var(--ctl); font-weight: 600; }
+.mp-chips .mp-feature::after { content: none; }
 .mp-chips .mp-feature-text { display: inline; flex: 0 1 auto; }
 .mp-chips .mp-feature-text > span { display: none; } /* its line is in the panel */
+.mp-chips .mp-feature-value { max-width: none; text-align: left; }
 .mp-chips .mp-feature-value::before { content: ":\00a0"; }
-.mp-feature-text { display: grid; gap: var(--sp-1); flex: 1 1 220px; min-width: 0; }
+.mp-feature-text { display: grid; flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .mp-feature-text > span { color: var(--muted); font-size: var(--fs-sm); }
-.mp-feature-value { font-weight: 600; overflow-wrap: anywhere; }
+.mp-feature-value { max-width: 240px; font-weight: 500; text-align: right; overflow-wrap: break-word; }
+@media (max-width: 599px) { .mp-feature-value { max-width: 45%; } }
 .mp-feature-value.ok { color: var(--ok); }
 .mp-feature-value.warn { color: var(--warn); }
 .mp-features h2 a { color: inherit; }

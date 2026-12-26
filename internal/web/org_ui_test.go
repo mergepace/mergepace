@@ -165,7 +165,7 @@ func TestOrgMoreFoldAtTheBottom(t *testing.T) {
 		t.Fatalf("no closed More fold:\n%s", body)
 	}
 	inBodyOrder(t, body, `id="answer"`, `aria-label="Repositories"`, `<details id="more"`,
-		`<summary><h2>More: this week across all repositories</h2> <span class="hint">What to change (`+strconv.Itoa(st.Count)+`) · Where the time went · Wasted work · How usage is counted</span></summary>`,
+		`<summary><h2>This week across all repositories</h2> <span class="hint">What to change (`+strconv.Itoa(st.Count)+`) · Where the time went · Wasted work · How usage is counted</span></summary>`,
 		`id="todo">What to change`, `id="time">Where the time went`, "<h4>Wasted work</h4>", "Usage is counted in tokens", "</details>\n</div>")
 	inBodyOrder(t, body, `<details id="more"`, `aria-label="Totals"`, `id="needs-you"`)
 	for _, w := range []string{"What to change", "Where the time went", "Wasted work", "Usage is counted"} {

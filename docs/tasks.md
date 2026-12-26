@@ -75,7 +75,7 @@ folder means everything in it, and none ticked means any file; other files,
 such as `api/users.go`, are typed under **Type them instead**, one per line,
 and are all there is when Mergepace can't read the folders just now), what done
 means and a priority (0 to 3, 0 unless you pick another). Your own ID and a
-link are under **More**. A new task shows in Up next at once.
+link are under **Your own ID and a link**. A new task shows in Up next at once.
 
 Each card's **⋯** menu has what you may do to it, with the same checks as
 everywhere else:

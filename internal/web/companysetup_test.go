@@ -103,7 +103,7 @@ func TestCompanySignInSetUpOnPeopleTab(t *testing.T) {
 		t.Fatalf("tab: %d %s", code, body)
 	}
 	mustHave(t, "owner's tab", body, "Sign in with your company", "Members of FABRIKAM sign in with GitHub.", "Sign-in address", "Client ID",
-		"Allowed tenants", "Client secret", "More settings", "Group claim", `value="groups"`, "/auth/company/callback", "Require this sign-in")
+		"Allowed tenants", "Client secret", "Groups and other rare settings", "Group claim", `value="groups"`, "/auth/company/callback", "Require this sign-in")
 	mustNot(t, "owner's tab", body, `name="required" checked`, "Remove the company sign-in", "OIDC")
 
 	// Test with an address that can't be read: the adapter's words.

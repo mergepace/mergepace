@@ -266,7 +266,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{with .TooFew}}<p>{{.}}</p>{{end}}
   {{with .Suggestions}}<ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>{{end}}
   {{with .More}}<details class="more-suggestions">
-    <summary>More suggestions ({{len .}})</summary>
+    <summary>{{len .}} other suggestion{{if ne (len .) 1}}s{{end}}</summary>
     <ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>
   </details>{{end}}
   {{with .NotHere}}<details class="more-suggestions" id="not-here">

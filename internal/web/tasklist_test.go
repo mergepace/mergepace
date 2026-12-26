@@ -284,7 +284,7 @@ func TestTaskListPageErrors(t *testing.T) {
 			t.Errorf("%s: the field isn't marked", name)
 		}
 		if c.field == "ref" || c.field == "url" {
-			if !strings.Contains(body, "<details open>\n    <summary>More</summary>") {
+			if !strings.Contains(body, "<details open>\n    <summary>Your own ID and a link</summary>") {
 				t.Errorf("%s: More isn't open", name)
 			}
 		}

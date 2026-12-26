@@ -60,7 +60,7 @@
     {{with $f.ErrFor "priority"}}<span class="error" id="{{$id}}-priority-err" role="alert">{{.}}</span>{{end}}</p>
   {{if eq .Kind "add"}}
   <details{{if $f.MoreOpen}} open{{end}}>
-    <summary>More</summary>
+    <summary>Your own ID and a link</summary>
     <p><label for="{{$id}}-ref">Your own ID <span class="muted">(optional, such as LIN-482; empty and Mergepace makes one)</span></label>
       <input id="{{$id}}-ref" name="ref" value="{{$f.Ref}}"{{if .Starts "ref"}} autofocus data-focus{{end}}{{with $f.ErrFor "ref"}} aria-invalid="true" aria-describedby="{{$id}}-ref-err"{{end}}>
       {{with $f.ErrFor "ref"}}<span class="error" id="{{$id}}-ref-err" role="alert">{{.}}</span>{{end}}</p>

@@ -137,10 +137,10 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 		v := l.Values.Value(a.Key)
 		now := b.text(a.Key, v)
 		shown := now
-		if l.Result.Posted != nil {
+		closed := l.Locked != "" || v.Locked != ""
+		if l.Result.Posted != nil && !closed { // what can't be changed shows what is in force
 			shown = postedText(l.Result.Posted, a.Key, now)
 		}
-		closed := l.Locked != "" || v.Locked != ""
 		may = may || !closed
 		if v.Locked != "" && !slices.Contains(notes, v.Locked) {
 			notes = append(notes, v.Locked)

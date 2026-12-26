@@ -275,7 +275,7 @@ func (v *reportStatsView) suggestions(s *Server, repo string, a statsAnswer) {
 func (r reportSuggestion) Anchor() string { return "suggestion-" + r.id }
 
 // reportTopOpen is how many suggestions What to change shows open; the
-// rest fold under "More suggestions (N)".
+// rest fold under "N other suggestions".
 const reportTopOpen = 3
 
 // reportOpenSetting is the link of a suggestion that opens one of

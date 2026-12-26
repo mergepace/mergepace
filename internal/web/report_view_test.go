@@ -77,7 +77,7 @@ func TestReportNoFlakyTests(t *testing.T) {
 }
 
 // What to change shows each suggestion once (#2929): the first 3 open, the
-// rest folded under "More suggestions (N)", and the ones this server can't
+// rest folded under "N other suggestions", and the ones this server can't
 // open a page for folded apart, without a dead-end line. A link to one of
 // Mergepace's own pages reads "Open the setting".
 func TestReportWhatToChangeShowsEachOnce(t *testing.T) {
@@ -107,7 +107,7 @@ func TestReportWhatToChangeShowsEachOnce(t *testing.T) {
 		}
 	}
 	inBodyOrder(t, body, "What to change</span> <span class=\"hint\">5 suggestions</span>",
-		"Do one.", "Do two.", "Do three.", "<summary>More suggestions (2)</summary>", "Do four.", "Open #44 ↗", "Do five.",
+		"Do one.", "Do two.", "Do three.", "<summary>2 other suggestions</summary>", "Do four.", "Open #44 ↗", "Do five.",
 		"<summary>Suggestions not available here (1)</summary>", "Do unavail.", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing")
 	for _, href := range []string{`href="/r/acme/app/agents?open=z_prompt">Open the setting<`, `href="/r/acme/app/agents?open=atonce">Open the setting<`, `href="/r/acme/app/agents?open=builders">Open the setting<`} {
 		if !strings.Contains(body, href) {

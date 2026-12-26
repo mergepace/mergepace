@@ -44,7 +44,7 @@
 {{with .Since}}{{template "sincelast" .}}{{end}}
 {{with .Week}}{{template "thisweek" .}}{{end}}
 <details class="card" id="more"{{if .MoreOpen}} open{{end}}>
-  <summary>More: what happened{{if .Seen}}, agents seen here{{end}}</summary>
+  <summary>What happened{{if .Seen}}, agents seen here{{end}}</summary>
   {{with .Happened}}{{template "happened" .}}{{end}}
   {{with .Seen}}{{template "agentsseen" .}}{{end}}
 </details>

@@ -45,7 +45,7 @@ var placeFeatures = []Feature{
 
 	{ID: "p2", Name: "What a person may do", Line: "Their role, where it comes from, and Remove.", Page: People, Section: "People", Each: true,
 		Words: w("change role remove person member owner who permission permissions rights access allowed promote"), Cost: "Taking work, merging and loosening a rule always need access on {host}."},
-	{ID: "people", Name: "Invite someone", Line: "By email, or with a link that works once.", Page: People, Section: "People",
+	{ID: "people", Name: "Invite someone", Line: "By email, or with a link that works once.", Page: People, Section: "Invite",
 		Words:  w("people invite role member admin viewer team person add give someone leaves remove coworker colleague teammate access user users employee share join joined onboard hire freelancer"),
 		Routes: ws("people"), Cost: "Taking work, merging and loosening a rule always need access on {host}."},
 	{ID: "sso", Name: "Sign in with your company", Line: "Everyone signs in with your own system.", Page: People, Section: "Company",

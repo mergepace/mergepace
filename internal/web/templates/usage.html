@@ -83,7 +83,7 @@
   {{with .State}}<p role="status"><strong>{{localTimes .}}</strong></p>{{end}}
   {{with .RunLimits}}<p class="hint">{{.}}</p>{{end}}
   {{$more := false}}{{range .Lines}}{{if not .Mine}}{{$more = true}}{{end}}{{end}}
-  {{if or $more .Change}}<details><summary>More budgets</summary>
+  {{if or $more .Change}}<details><summary>Budgets from elsewhere</summary>
     <ul>{{range .Lines}}{{if not .Mine}}
       <li>{{if .Shown}}<svg class="bar" aria-hidden="true"><rect width="{{.Bar}}" height="100%" rx="5"></rect></svg>{{end}}<span>{{.Text}}</span></li>
     {{end}}{{end}}</ul>

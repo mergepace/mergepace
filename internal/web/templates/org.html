@@ -176,7 +176,7 @@
 </div>
 </section>
 <details id="more" class="org-group card">
-  <summary><h2>More: this week across all repositories</h2> <span class="hint">{{.MoreSummary}}</span></summary>
+  <summary><h2>This week across all repositories</h2> <span class="hint">{{.MoreSummary}}</span></summary>
 <section class="tiles" aria-label="Totals">
   <div class="tile"><span class="lbl">Agents working</span><span class="num">{{if not .Loading}}{{.Agents}}{{else if .Agents}}at least {{.Agents}}{{else}}—{{end}}</span></div>
   <div class="tile"><span class="lbl">Merged this week</span><span class="num">{{if not .MergedLoading}}{{.Merged}}{{else if .Merged}}at least {{.Merged}}{{else}}—{{end}}</span></div>

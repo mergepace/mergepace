@@ -6,8 +6,8 @@ an agent, it sends a small signed message to an HTTPS address you give. Your
 side checks the signature and starts the agent.
 
 A repository admin adds it on the repository's **Agents** page: under **Add
-an agent**, **Webhook** asks only for the address (the task size is under
-**More choices**; the roles come from **A ready-made team** and it runs as the
+an agent**, **Webhook** asks only for the address (and which task size it
+takes; the roles come from **A ready-made team** and it runs as the
 admin). **Save** runs the same checks as the launcher API
 ([README.md](README.md#on-the-team-page)). Mergepace makes its signing
 secret and shows it once, on the page that answers **Save**. Keep it where
