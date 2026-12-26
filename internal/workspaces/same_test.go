@@ -38,10 +38,10 @@ func TestSameWorkspace(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	st := sameStore{accounts: []workspaces.Account{
-		{Host: "github.com", OwnerID: "1", Login: "acme"},
-		{Host: "gitlab.example", OwnerID: "7", Login: "acme-lab"},
+		{Host: "main.example", OwnerID: "1", Login: "acme"},
+		{Host: "forge.example", OwnerID: "7", Login: "acme-lab"},
 	}}
-	in, err := workspaces.Service{Store: st}.SameWorkspace(ctx, "github.com", "1")
+	in, err := workspaces.Service{Store: st}.SameWorkspace(ctx, "main.example", "1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,25 +49,25 @@ func TestSameWorkspace(t *testing.T) {
 		host, owner string
 		want        bool
 	}{
-		{"github.com", "1", true},
-		{"gitlab.example", "7", true},
-		{"github.com", "7", false},
-		{"github.com", "2", false},
+		{"main.example", "1", true},
+		{"forge.example", "7", true},
+		{"main.example", "7", false},
+		{"main.example", "2", false},
 	} {
 		if got := in(c.host, c.owner); got != c.want {
 			t.Errorf("in(%q, %q) = %v, want %v", c.host, c.owner, got, c.want)
 		}
 	}
 
-	alone, err := workspaces.Service{Store: st}.SameWorkspace(ctx, "github.com", "9")
+	alone, err := workspaces.Service{Store: st}.SameWorkspace(ctx, "main.example", "9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !alone("github.com", "9") || alone("github.com", "1") {
+	if !alone("main.example", "9") || alone("main.example", "1") {
 		t.Error("an account in no workspace should hold only itself")
 	}
 
-	if _, err := (workspaces.Service{Store: sameStore{err: errors.New("down")}}).SameWorkspace(ctx, "github.com", "1"); err == nil {
+	if _, err := (workspaces.Service{Store: sameStore{err: errors.New("down")}}).SameWorkspace(ctx, "main.example", "1"); err == nil {
 		t.Error("a store that fails should fail SameWorkspace")
 	}
 	if _, err := (workspaces.Service{Store: st}).SameWorkspace(ctx, "", ""); err == nil {
