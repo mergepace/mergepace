@@ -749,6 +749,9 @@ type Task struct {
 	Tier string `json:"tier,omitempty"`
 	// after is the tasks this one waits for ("#31"), from its text.
 	after []string
+	// blocked is the part of after that came from the platform's "blocked
+	// by" links (SetBlockedBy), not from an After: line.
+	blocked []string
 	// afterWait is why the task waits for a ref outside the GitHub issue
 	// numbers (markAfterRefs), "" when it doesn't; afterBlockers are the
 	// refs in it.
