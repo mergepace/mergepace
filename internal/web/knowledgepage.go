@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -283,7 +284,8 @@ func (k *knowledgeRead) facts(ctx context.Context) knowledge.Facts {
 		if !v.RefsShown {
 			f.Docs.Hidden = 1
 		}
-		for _, d := range k.docs(ctx) {
+		docs, _ := k.docs(ctx)
+		for _, d := range docs {
 			f.Docs.Total++
 			if d.Waiting {
 				f.Docs.Waiting++
@@ -311,25 +313,41 @@ func (k *knowledgeRead) facts(ctx context.Context) knowledge.Facts {
 }
 
 // docs are the documents and skills the person may see: the levels' above,
-// then the repository's own.
-func (k *knowledgeRead) docs(ctx context.Context) []knowledge.Doc {
+// then the repository's own. unused counts those from above that agents don't
+// get here, as servedAt leaves them out: a skill whose name a higher level has,
+// a private one on a repository that isn't, and a page whose connection doesn't
+// serve this repository.
+func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused int) {
 	v := k.view
 	if v == nil || !v.RefsShown {
-		return nil
+		return nil, 0
 	}
 	must := map[string]string{} // who above says a document must be read
-	var out []knowledge.Doc
+	owner := k.s.repoOwnerOnce(ctx, k.repo)
+	server := refLevel{level: store.RefLevelServer, from: agentrules.Server(nil).From, listed: v.ServerRefs}
+	above := append([]refLevel{server}, k.s.aboveReferences(ctx, k.repo, owner)...)
+	notSent, through := skillsNotSent(above), newThroughServes(k.s, k.repo, owner)
 	private, known := false, false
-	for i, l := range k.aboveDocs(ctx) {
+	used := func(i int, l refLevel, ref agentrules.Reference) bool {
+		if ref.IsSkill() && notSent[skillSpot{i, ref.Key()}] {
+			return false
+		}
+		if l.level != store.RefLevelServer && !referencePublic(ref) { // the server's are checked already (serverRefsShown)
+			if !known {
+				private, known = k.s.repoPrivate(ctx, k.repo)
+			}
+			if !private {
+				return false
+			}
+		}
+		return through.serves(ctx, l, ref)
+	}
+	for i, l := range above {
 		from := ruleLevelWords(l.from)
 		for _, ref := range agentrules.CleanReferences(l.listed) {
-			if i > 0 && !referencePublic(ref) {
-				if !known {
-					private, known = k.s.repoPrivate(ctx, k.repo)
-				}
-				if !private {
-					continue // agents don't get it here either (servedAt)
-				}
+			if !used(i, l, ref) {
+				unused++
+				continue
 			}
 			if ref.MustRead && must[ref.Key()] == "" {
 				must[ref.Key()] = from
@@ -346,14 +364,7 @@ func (k *knowledgeRead) docs(ctx context.Context) []knowledge.Doc {
 		}
 		out = append(out, d)
 	}
-	return out
-}
-
-// aboveDocs are the references of the levels above, the server's first, as
-// the person may see them.
-func (k *knowledgeRead) aboveDocs(ctx context.Context) []refLevel {
-	server := refLevel{from: agentrules.Server(nil).From, listed: k.view.ServerRefs}
-	return append([]refLevel{server}, k.s.aboveReferences(ctx, k.repo, k.s.repoOwnerOnce(ctx, k.repo))...)
+	return out, unused
 }
 
 func docPlace(ref agentrules.Reference) string {
@@ -456,16 +467,13 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 	if len(f.Asks) == 0 && base != "dec" && base != "r3" && p.Locked == "" {
 		p.Locked = v.locked(ctx, r)
 	}
-	d := knowledge.Desk{At: at, Base: sp.base, Posted: res.Posted, May: p.Locked == "" && k.view != nil && k.view.CanEdit}
+	d := knowledge.Desk{At: at, Base: sp.base, Posted: res.Posted, May: p.Locked == "" && k.view != nil && k.view.CanEdit,
+		Told: agentRulesVersion(k.st), Checked: principlesVersion(k.st)}
 	if p.Locked == "" && k.view != nil {
 		p.Locked = k.view.Note
 	}
 	switch base {
 	case "addrule":
-		d.Version = agentRulesVersion(k.st)
-		if posted := res.Posted; posted.Get(knowledge.CheckField) == "yes" {
-			d.Version = principlesVersion(k.st)
-		}
 		if k.view != nil && k.view.LockNote != "" {
 			d.May, p.Locked = false, k.view.LockNote
 		} else if d.May && !k.view.RoomRule {
@@ -482,9 +490,6 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 			p.Locked, p.About, p.Note = "", "", "This rule isn't here any more. Close this to see the list as it is now."
 			break
 		}
-		if d.Version = principlesVersion(k.st); base == knowledge.ToldID {
-			d.Version = agentRulesVersion(k.st)
-		}
 		if base == knowledge.CheckID {
 			var folders []knowledge.Folder
 			for _, x := range keptFolders(s, sp.repo) {
@@ -498,7 +503,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 		blocks, starter := k.basics()
 		knowledge.Basics(p, blocks, starter)
 	case knowledge.PacksID:
-		d.Version = principlesVersion(k.st)
+		if k.view != nil && k.view.LockNote != "" {
+			d.May, p.Locked = false, k.view.LockNote
+		}
 		d.Packs(p, k.st.AgentRules)
 	case knowledge.SuggestedID:
 		if k.view != nil {
@@ -520,11 +527,9 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 			d.Files(p, c)
 		}
 	case "docs2":
-		d.Version = agentRulesVersion(k.st)
 		docsPanel(ctx, k, d, p)
 	case knowledge.DocID:
-		d.Version = agentRulesVersion(k.st)
-		docs := k.docs(ctx)
+		docs, _ := k.docs(ctx)
 		i := slices.IndexFunc(docs, func(x knowledge.Doc) bool { return x.ID == f.ID })
 		if i < 0 {
 			p.Locked, p.About, p.Note = "", "", "This document isn't here any more, or you can't see it. Close this to see the page as it is now."
@@ -566,7 +571,8 @@ func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, p *ui.Pa
 	for _, c := range v.Sources {
 		from = append(from, knowledge.Source{Name: c.Name, Title: c.Title})
 	}
-	d.Docs(p, k.docs(ctx), from, v.RoomRef)
+	docs, unused := k.docs(ctx)
+	d.Docs(p, docs, unused, from, v.RoomRef)
 	for _, n := range v.NotConnected {
 		row := ui.Row{Title: n.Text}
 		if n.Href != "" {
@@ -584,6 +590,10 @@ func filesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, a
 	f := filesNow(ctx, s, sp.repo)
 	if f.row == nil {
 		p.Cost = "Mergepace hasn't checked the files yet. It does so by itself within a few minutes."
+		return
+	}
+	if f.view.Unread != "" {
+		p.Note = "Mergepace can't say what is missing: " + f.view.Unread + "."
 		return
 	}
 	if list {
@@ -756,7 +766,6 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 		answer(http.StatusServiceUnavailable, panels.Result{Problem: "Nothing was saved: saved settings are still loading. Try again in a minute."})
 		return
 	}
-	base := s.Settings.Base
 	version, confirm, by, at := r.PostFormValue("v"), postedConfirm(r), s.user(r), s.Now().UTC()
 	var (
 		stale, unchanged bool
@@ -764,13 +773,22 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 		problem          error
 		undo             []uiField
 	)
+	inForce, err := checklistWith(r.Context(), s, repo)
+	if err != nil {
+		answer(http.StatusServiceUnavailable, panels.Result{Problem: "Nothing was saved: " + err.Error(), Posted: r.PostForm})
+		return
+	}
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
 		stale, unchanged, looser, problem = false, false, nil, nil
 		if version != checklistVersion(st.PRChecklist) {
 			stale = true
 			return
 		}
-		was := st.Apply(base).PRChecklistInForce()
+		was, err := inForce(st.PRChecklist)
+		if err != nil {
+			problem = err
+			return
+		}
 		next := ownChecklist(st.PRChecklist)
 		if reset {
 			if st.PRChecklist == nil {
@@ -786,9 +804,11 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 				}
 			}
 		}
-		trial := *st
-		trial.PRChecklist = next
-		now := trial.Apply(base).PRChecklistInForce()
+		now, err := inForce(next)
+		if err != nil {
+			problem = err
+			return
+		}
 		if checklistVersion(next) == checklistVersion(st.PRChecklist) {
 			unchanged = true
 			return
@@ -830,6 +850,35 @@ func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, acti
 		undo = append(undo, uiField{Name: checklistFiles, Value: "1"})
 	}
 	answer(http.StatusOK, panels.Result{Saved: "what comes with a change", UndoBy: &uiAction{Post: post, Fields: undo}})
+}
+
+// checklistWith reads the levels above repo and returns what the checklist
+// would be in force when the repository's own settings are own (nil: it sets
+// none), so a reset is compared with what the workspace gives, not the server.
+func checklistWith(ctx context.Context, s *Server, repo string) (func(own *prchecks.Settings) (prchecks.Options, error), error) {
+	if !s.levelsOn(ctx) {
+		return func(own *prchecks.Settings) (prchecks.Options, error) {
+			st := settings.Settings{PRChecklist: own}
+			return st.Apply(s.Settings.Base).PRChecklistInForce(), nil
+		}, nil
+	}
+	chain, err := formChain(ctx, s, repo)
+	if err != nil {
+		return nil, err
+	}
+	c := &levelCall{ref: levels.Ref{Kind: levels.Repo, Name: repo}, chain: chain}
+	return func(own *prchecks.Settings) (prchecks.Options, error) {
+		var value any
+		if own != nil && !own.IsZero() {
+			value = own.Clean()
+		}
+		v, err := s.valueWith(c, mustSetting(levels.PRChecklist), value)
+		if err != nil {
+			return prchecks.Options{}, err
+		}
+		given, _ := v.(prchecks.Settings)
+		return given.InForce(), nil
+	}, nil
 }
 
 // checklistUndo is the form that puts the checklist back: what the levels

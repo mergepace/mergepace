@@ -14,7 +14,7 @@ Mergepace's own list takes tasks too: add one with `mergepace task add` or the A
 
 ### Focus order
 
-To change what agents take next without editing a list by hand, pick up to 10 of the repository's labels on the Rules tab, under Customize › More › "How work is handed out" (admins only). Agents then get tasks in this order:
+To change what agents take next without editing a list by hand, pick up to 10 of the repository's labels in **Work › Order** (admins only). Agents then get tasks in this order:
 
 1. The fix for a red main, and other tasks Mergepace made itself.
 2. Urgent tasks.
@@ -22,7 +22,7 @@ To change what agents take next without editing a list by hand, pick up to 10 of
 4. Tasks you chose to hand out first, in the order you listed them ([tasks](../../tasks.md#tasks-handed-out-first)).
 5. Everything else, by priority and then oldest first.
 
-In `.mergepace.yml` it is `tasks.focus`, a list of labels. Leave it empty for no focus. A repository's own choice on the Rules page replaces the server's list. To turn off a focus the server sets, pick "No focus, not even the server's" in the first picker and save. The page reads the repository's labels at most once a minute, so a label you just made may take a minute to show.
+In `.mergepace.yml` it is `tasks.focus`, a list of labels. Leave it empty for no focus. A repository's own choice in **Work › Order** replaces the server's list. To turn off a focus the server sets, pick "No focus, not even the server's" in the first picker and save. The page reads the repository's labels at most once a minute, so a label you just made may take a minute to show.
 
 ## Claims and files
 
@@ -32,8 +32,7 @@ edit the same file. A claim lasts a while and renews as the agent works.
 If an agent goes quiet, its claim ends and the task is free again.
 **What happened** on Today then says so, for example "#15 was
 given back at 17:10 (no news from laptop-1)". An agent is quiet when it
-hasn't called Mergepace for 2 hours (change it with **Take a task back
-after** under **Rules › Customize › More**).
+hasn't called Mergepace for 2 hours (change it with **Taken back after no news for** in **Agents › Limits for one task**).
 
 An open pull request holds its files too. When tasks wait only for those
 files, its card on Today says so ("Blocks 5 tasks"): merging it frees them.
@@ -52,8 +51,7 @@ Every saved change to the rules and limits adds a line to **What
 happened** too, naming who changed what and the value before and after:
 "octo-owner changed Agent starts a day: 200 → 1,000", "octo-owner changed
 who may merge: Careful → Balanced". One save is
-one line, whether it was made on Rules, Customize, Team › How much may agents use? or
-through the settings API. A save that changes nothing adds no line, and
+one line, whether it was made on **Merging**, on **Agents** or through the settings API. A save that changes nothing adds no line, and
 a change of what Mergepace does keeps its own line. A change Mergepace
 makes on its own reads "Mergepace changed …", and one made with the
 server's own access key reads "Someone using the server's own access key
@@ -89,7 +87,7 @@ fixer for a broken main, the planner and the improver don't.
 
 ### How many agents at once
 
-The **Team** tab's **How many agents at once?** card starts with the sizes, then
+The **Agents** page's **How many agents at once?** card starts with the sizes, then
 shows Most agents at once as one number with − and + (it saves at once; lowering it lowers Fewest with
 it), a picture of the lanes in use, and a line on what to expect: past three
 at once, more agents start waiting on each other's folders. **When do they
@@ -171,8 +169,8 @@ access to the repository; others see the numbers.
 
 A **project** groups some of a workspace's repositories, so you see them
 together and their numbers add up. It holds no settings. A repository is in one project at most.
-Open the workspace's page (`/w/<workspace>`) and its **Projects** tab:
-each project is listed with its repositories, and the repositories that are in
+Open the workspace's page (`/w/<workspace>`) and, on its **Home**, **Group
+repositories**: each project is listed with its repositories, and the repositories that are in
 no project are under **Other repositories**. Everyone who can see a repository
 sees it in the list; the workspace's Members, Admins and Owners get the buttons.
 
@@ -202,7 +200,7 @@ changed since this preview. Here is the new one." and shows the new preview.
 
 ### Who works here
 
-One question under **Team › Advanced › Who works here** sets which agents work in a
+One question under **Agents › Connections › A ready-made team** sets which agents work in a
 repository. It lists four choices, marks the one that fits what is connected
 "recommended", and shows "Now: …" on the one in force:
 
@@ -215,9 +213,8 @@ repository. It lists four choices, marks the one that fits what is connected
 
 A choice sets roles only: it changes the planner, the improver and the roles
 a routine that serves several roles starts. Who may merge, and who approves
-agents' pull requests, stays on **Rules**: agents open pull requests under
-your account, so GitHub doesn't let you approve them yourself, and Rules
-says who does instead.
+agents' pull requests, stays on **Merging**: agents open pull requests under your account, so GitHub
+doesn't let you approve them yourself, and **Merging** says who does instead.
 
 **Who works here** is also a row of cards. Picking a choice that removes work
 saves at once and says "Saved: X → Y", with **Undo**. Picking one that adds work (more roles, a planner that writes
@@ -237,15 +234,14 @@ agent takes it.
 
 ## Merge rules and reviewer agents
 
-Merge rules decide, for each pull request, who may merge it. On the **Rules**
-tab you pick **Careful**, **Balanced** or **Fast** at the top; a looser pick
-lists every **Looser:** line under the choice before anything is saved.
-Under **Customize**, each part is a fold that says what it is set to while it
-is closed. **When agents' pull requests can merge** lists the rules in force and
-has **Change who may merge**, with all four answers and what a pick means for
-each open pull request, **What Mergepace does** says whether agents take tasks and merge,
-take tasks while people merge, or only watch, and **Merge safety** holds the
-checks around merging. The answers are:
+Merge rules decide, for each pull request, who may merge it. On the **Merging**
+page, **How careful** picks **Only people approve**, **Careful**, **Balanced**
+or **Fast**; a looser pick lists every **Looser:** line before anything is
+saved.
+The other rows on **Merging** say what is in force: **Who merges** says whether
+agents take tasks and Mergepace merges, takes tasks while people merge, or only
+watches, and the rows under **When something goes wrong** hold the checks around
+merging. The answers in **How careful** are:
 
 - **Only people approve:** people with write access approve on the code host;
 - **Careful:** a reviewer agent approves; docs changes merge on their own (the
@@ -273,8 +269,8 @@ An agent is started by a **launcher**: the thing that runs it when there
 is work. A launcher can be a scheduled task you made on a platform, a
 command-line agent on a machine you run, or a webhook. Mergepace starts
 a launcher only when its agents are needed. You can pause one agent from
-the Team tab (see [How to pause one agent](../how-to/pause-one-agent.md)).
-Under **How agents start**, each launcher is a row named by what it
+the Agents page (see [How to pause one agent](../how-to/pause-one-agent.md)).
+Under **Agents › Connections**, each launcher is a row named by what it
 starts, with its status and a **Test** button; **Pause** and **Change**
 are under **More** on the row.
 
@@ -324,7 +320,7 @@ on shows one line for the agents it accepted, "octo accepted 2 agents".
 
 ## Agent statuses
 
-The **Team** page gives each agent seen one status, most urgent first,
+The **Agents** page gives each agent seen one status, most urgent first,
 and a line saying how it runs and what it did last:
 
 - **Paused**: paused on this page, by its name or with another agent on
@@ -342,7 +338,7 @@ and a line saying how it runs and what it did last:
   it only starts reviewers (or, when Mergepace doesn't know its launcher,
   when it took no task lately).
 
-On the **Team** tab, **Your agents right now** shows a card for each
+On the **Agents** page, **Your agents right now** shows a card for each
 agent, and **Each agent: pause, test, change or stop a run** under it lists
 them by role (**Builders**, **Reviewers**, **Planner**, **Other**), with the
 ways agents start under **How agents start**. Each row says where the agent
@@ -376,7 +372,7 @@ Where each row appears:
   connector without a launcher. They're never listed under a launcher.
 - Agents with an access key of their own and no machine stand on their
   own.
-- **Older agents (N)**, under **Team › Advanced**: any agent with no activity for over a day, whatever its
+- **Not seen for a while**, under each role on **Agents**: any agent with no activity for over a day, whatever its
   status, unless it's working now. A paused one keeps its **Resume**
   there. Launchers always stay in view.
 

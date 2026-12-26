@@ -29,7 +29,7 @@ Mergepace then:
 
 - records your pick as a decision, so agents read it the next time they
   start and don't ask again (see **See all decisions** on the item, or
-  **Rules › What agents should know**);
+  **Knowledge › Decisions**);
 - posts `Answer (owner, <date>): <your option>` on the issue as you (without your name), and removes the
   question label, so the task is handed out again.
 

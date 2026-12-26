@@ -370,7 +370,7 @@ func TestRecoveryAgentOnlyTheOrganizationsOwnConnection(t *testing.T) {
 			l.RepoID = "5" // organization 77's acme/app, since replaced
 			ls.saved["l-1"] = l
 		}},
-		"saved before IDs were kept": {conn: "l-1", why: "set it up again on the Team page", change: func(s *Server, ls *fakeLaunchers, host string) {
+		"saved before IDs were kept": {conn: "l-1", why: "set it up again on the Agents page", change: func(s *Server, ls *fakeLaunchers, host string) {
 			l := ls.saved["l-1"]
 			l.Host, l.RepoID = "", ""
 			ls.saved["l-1"] = l

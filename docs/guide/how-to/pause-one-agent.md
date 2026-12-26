@@ -16,21 +16,20 @@ on other launchers and handing out work to the other agents carry on. To
 stop all of them, see [How to pause everything](pause-everything.md).
 
 Pause stops new runs; to stop the run that is working now, press **Stop
-this run** on its row on the **Team** tab (see
+this run** on its row on the **Agents** page (see
 [Stopping one run](../../launchers/README.md#stopping-one-run)).
 
 ## Pause
 
-1. On the repository, open **Team**.
-2. Under **Your agents right now**, open **Each agent: pause, test, change
-   or stop a run**, find the agent and press **Pause** on its row.
+1. On the repository, open **Agents**.
+2. Open **Builders** (or **Reviewers**), find the agent and press **Pause** on
+   its row.
 
 The row then shows **Paused · gets no new tasks**, and the button becomes
 **Resume**.
 
 The row answers at once and stays where it is, with **Resume**, so the
-row below doesn't move under your pointer. It moves under **Advanced** the
-next time you open the page.
+row below doesn't move under your pointer.
 
 Pausing is by name: pausing `builder-a` also pauses every run of it, such
 as `builder-a-s-7f3c`. A run started later under the same name is paused
@@ -81,29 +80,27 @@ Without write access the buttons are greyed out.
 ## Stop an agent for good
 
 Pause only holds an agent back. To stop it for good, delete its
-scheduled task or close it where it runs. The **Team** tab says the
+scheduled task or close it where it runs. The **Agents** page says the
 same under its list. To stop Mergepace starting agents a way you added
-under **Add an agent**, open **More** on its row under **How agents start**
+under **Add an agent**, open **Agents › Connections**, open **More** on its row
 and press **Remove**.
 
 ## Where the agents are listed
 
-On the **Team** tab, **Your agents right now** shows a card for each
-agent. Under it, **Each agent: pause, test, change or stop a run** groups
-them by what they do: **Builders**, **Reviewers**, **Planner** and
-**Other**. Each row says where the agent
+On the **Agents** page, each role under **Who does what** opens its own
+agents: **Builders**, **Reviewers** and **Planner** among them. **Connections**,
+under **Set up**, lists them all. Each row says where the agent
 runs ("Launcher: …", "Machine: …" or "Scheduled task or session"). An
 agent whose access key was cancelled, or that has been quiet for more than
-7 days, sits under **Team › Advanced › Older agents**, where **Pause** and
-**Resume** still work. Paused agents are under **Team › Advanced › Paused
-agents**.
+7 days, sits under **Not seen for a while**, where **Pause** and
+**Resume** still work.
 
 ## Forget an old agent
 
-Under **Older agents**, an admin can press **Forget** on an agent's row and
+Under **Not seen for a while**, an admin can press **Forget** on an agent's row and
 confirm. Its name leaves the list; its access keys, claims and history stay
-as they were. If the agent calls in again, it shows up as new. With "Only
-known agents" on, a forgotten agent has to be accepted again before it
+as they were. If the agent calls in again, it shows up as new. With **Only agents you know** on (**Agents › Builders**, under **Changed less
+often**), a forgotten agent has to be accepted again before it
 gets work. Without admin access the button isn't shown.
 
 Next: [How to pause everything](pause-everything.md), or

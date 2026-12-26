@@ -408,7 +408,7 @@ func (s *Server) accessChecking(r *http.Request, repo string) bool {
 var firstPaintTabs = map[string]string{
 	"GET /r/{owner}/{name}/today":     tabToday,
 	"GET /r/{owner}/{name}/tasks":     "tasks",
-	"GET /r/{owner}/{name}/team":      tabAgents,
+	"GET /r/{owner}/{name}/agents":    tabAgents,
 	"GET /r/{owner}/{name}/merging":   tabRules,
 	"GET /r/{owner}/{name}/knowledge": tabKnowledge,
 	"GET /r/{owner}/{name}/report":    tabReport,
@@ -435,7 +435,6 @@ func (s *Server) renderChecking(w http.ResponseWriter, r *http.Request, repo, ta
 	d := s.page(r, pageData{Title: repo, Repos: s.repoListOf(r, true).repos, Error: "checking"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	d.Repo, d.Tab, d.Checking = repo, tab, checkingPath(repo)
-	d.SetupInMenu = d.Head.Who != ""
 	s.render(w, "checking", "layout.html", d)
 }
 

@@ -32,7 +32,7 @@ func reportWithFlaky(t *testing.T, evs ...events.Event) string {
 		e.Repo = "acme/app"
 		app.Events.Add(e)
 	}
-	_, body := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=7", base))
+	_, body := getReport(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=7", base))
 	return html.UnescapeString(body)
 }
 
@@ -54,7 +54,7 @@ func TestReportShowsFlakyTests(t *testing.T) {
 		flakyEvent(10*h, 5, "cccccccccccc", "test", "TestSlow"),
 		flakyEvent(2*h, 6, "dddddddddddd", "lint"),
 	)
-	inBodyOrder(t, body, `<span id="waste">Wasted work`, `<span id="flaky">Flaky tests`, `<span id="agents-title">Agents`)
+	inBodyOrder(t, body, `id="chart-main"`, `<span id="flaky">Flaky tests`, `<span id="agents-title">Agents`, `<span id="waste">Wasted work`)
 	for _, want := range []string{
 		"2 tests failed and then passed on the same commit in the last 7 days: 1 run on main and 3 runs on pull requests broke, and agents' new work was held for 2 h.",
 		"TestSlow", "lint", "CI job (matched by job only)",
@@ -109,7 +109,7 @@ func TestReportWhatToChangeShowsEachOnce(t *testing.T) {
 	inBodyOrder(t, body, "What to change</span> <span class=\"hint\">5 suggestions</span>",
 		"Do one.", "Do two.", "Do three.", "<summary>More suggestions (2)</summary>", "Do four.", "Open #44 ↗", "Do five.",
 		"<summary>Suggestions not available here (1)</summary>", "Do unavail.", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing")
-	for _, href := range []string{`href="/r/acme/app/team?open=z_prompt">Open the setting<`, `href="/r/acme/app/team?open=atonce">Open the setting<`, `href="/r/acme/app/team#yours">Open the setting<`} {
+	for _, href := range []string{`href="/r/acme/app/agents?open=z_prompt">Open the setting<`, `href="/r/acme/app/agents?open=atonce">Open the setting<`, `href="/r/acme/app/agents?open=builders">Open the setting<`} {
 		if !strings.Contains(body, href) {
 			t.Errorf("no %s in:\n%s", href, body)
 		}
@@ -206,7 +206,7 @@ func preventedReport(t *testing.T, f *fakePrevented) string {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	return html.UnescapeString(body)
 }
 
@@ -228,7 +228,7 @@ func TestReportShowsWhatMergepacePrevented(t *testing.T) {
 	}})
 	inBodyOrder(t, body, `<span id="usage-title">Usage`, "What Mergepace prevented", "2 agent starts held back because the day's starts were used up",
 		"1 agent start held back while paused", "1 time an agent was sent to other work because another agent was changing the same files",
-		"1 run stopped at the run limit", "1 task set aside after too many rounds of review", `id="agents-title"`)
+		"1 run stopped at the run limit", "1 task set aside after too many rounds of review")
 	if strings.Contains(body, "Nothing prevented") {
 		t.Errorf("says nothing prevented:\n%s", body)
 	}
@@ -342,7 +342,7 @@ func TestReportShowsGitHubCalls(t *testing.T) {
 			base, app := reportSite(t, c.j)
 			app.DocsBase = "https://docs.example"
 			app.Router.Src = pastSource{Source: app.Router.Src, use: use, known: true, past: c.past, err: c.err}
-			_, body := get(t, noFollow(), base+"/r/acme/app/report")
+			_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 			for _, w := range c.want {
 				if !strings.Contains(body, w) {
 					t.Errorf("no %q in:\n%s", w, body)

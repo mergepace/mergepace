@@ -27,6 +27,8 @@ type Panel struct {
 	// Body is what the page's own template drew for it: a task's steps and
 	// story, a form of a service.
 	Body template.HTML
+	// BodyFirst puts Body before the form: what a delete takes, read first.
+	BodyFirst bool
 	// Saved, Looser and Problem are what the last press did, asks first, or
 	// why it did nothing. Locked says why nothing here can be changed.
 	Saved           *Saved
@@ -36,8 +38,9 @@ type Panel struct {
 	Note string
 	// Save is the one button; Second a quieter one beside it (Turn off).
 	// Final draws Save red: it can't be undone.
-	Save, Second *Action
-	Final        bool
+	// Follow gives up the values set here, for the ones above them.
+	Save, Second, Follow *Action
+	Final                bool
 	// Rare are the rows under "Changed less often" (RareTitle, when set).
 	Rare      []Row
 	RareTitle string

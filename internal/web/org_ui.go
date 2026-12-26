@@ -9,36 +9,55 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // menuLabel is a repository's status label in the repository menu.
 type menuLabel struct{ Text, Tone string }
 
 // menuStatus is the label on the right of repo in the repository menu: "Tests
-// failing", "N need you" or "All good", from the row All repositories kept
-// for it. A menu never reads the code host, so a repository without a kept
-// row, or one built without numbers, has no label (the zero menuLabel).
-// looser is the person's unconfirmed "Looser:" changes there; with r, the
-// rest is Today's list (needLines).
-func (s *Server) menuStatus(r *http.Request, repo string, looser int) menuLabel {
+// failing", "N need you" or "All good". The number is needs', the one list of
+// what needs the person, less what is about the server and no repository, so
+// it is the number the repository's row on Home has. A menu never reads the
+// code host, so there is no label (the zero menuLabel) for a repository All
+// repositories kept no numbers for, nor while needs isn't known (nil).
+func (s *Server) menuStatus(repo string, needs *needslist.List) menuLabel {
 	k, ok := s.orgLast.get(repo, s.Now())
 	if !ok || !k.row.hasData {
 		return menuLabel{}
 	}
-	k.row.looserN += looser
-	if r != nil {
-		k.row = s.withNeedLines(r.Context(), r, repo, orgBuilt{row: k.row}).row
-	}
 	if k.row.red {
 		return menuLabel{"Tests failing", toneRed}
 	}
-	// The same count home shows as "needs you": looser changes, conflicts
-	// and alerts count too, so no repository is "All good" while home says
-	// it needs something.
-	if n := orgNeedsOf(k.row); n > 0 {
-		return menuLabel{strconv.Itoa(n) + " need you", toneAmber}
+	if needs == nil {
+		return menuLabel{}
 	}
-	return menuLabel{"All good", toneGreen}
+	n := 0
+	for _, it := range needs.In(repo) {
+		if !it.Server() {
+			n++
+		}
+	}
+	switch n {
+	case 0:
+		return menuLabel{"All good", toneGreen}
+	case 1:
+		return menuLabel{"1 needs you", toneAmber}
+	}
+	return menuLabel{strconv.Itoa(n) + " need you", toneAmber}
+}
+
+// menuNeeds is the list the menu's numbers come from: the one the app bar's
+// pill counts, or, where nobody signs in and there is no pill, one made here.
+func menuNeeds(s *Server, r *http.Request, d pageData) *needslist.List {
+	if d.Head.Bell != nil || s.Auth != nil {
+		if d.Head.Bell == nil {
+			return nil
+		}
+		return d.Head.Bell.list
+	}
+	needs := needsList(r.Context(), s, r, d.Repos, nil)
+	return &needs
 }
 
 // The Organization page's pieces for the shared components (#4148).
@@ -207,7 +226,7 @@ func (s *Server) withRulesGaps(ctx context.Context, r *http.Request, d *orgData)
 	for i := range d.Groups {
 		g := &d.Groups[i]
 		if mayInviteTo(ctx, s, r, g.owner, g.Plain) {
-			g.Invite = g.Link + "/people#invite"
+			g.Invite = g.Link + "/people?open=people"
 		}
 		if !s.orgGroupWritable(ctx, g.all, login, id) {
 			continue
@@ -314,7 +333,7 @@ func (s *Server) orgGroupGaps(ctx context.Context, repos []string) *orgGaps {
 			continue
 		}
 		if files, ok := s.requiredMissing(ctx, repo, saved); ok && len(files) > 0 {
-			rows = append(rows, uiRow{Title: repo, Href: repoPath(repo) + "/setup", Line: "Missing: " + strings.Join(files, ", ")})
+			rows = append(rows, uiRow{Title: repo, Href: setupAt(repo), Line: "Missing: " + strings.Join(files, ", ")})
 		}
 	}
 	if len(rows) == 0 {

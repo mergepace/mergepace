@@ -284,7 +284,7 @@ func TestMoreLimitsKeptBelowLockAndForget(t *testing.T) {
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60, Lock: levels.Locked})
 	fl.put(apiRepo, levels.RunMinutes, levels.Entry{Value: 30})
 	b := u.page()
-	for _, want := range []string{`href="/w/acme/team"`, "Set by the workspace", "Only workspace admins can change this.",
+	for _, want := range []string{`href="/w/acme/defaults"`, "Set by the workspace", "Only workspace admins can change this.",
 		"This repository&#39;s own value (30 minutes) is kept but doesn&#39;t apply while the workspace locks this. It applies again if they unlock.",
 		"Use the locked value and forget mine"} {
 		if !strings.Contains(b, want) {

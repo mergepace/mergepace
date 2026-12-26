@@ -341,9 +341,9 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 	case setupcheck.KeyReferences:
 		add(referencesLinks(r, can.Edit)...)
 	case setupcheck.KeyAgent:
-		add(link("Add an agent", "/r/"+repo+"/agents?add#add"))
+		add(link("Add an agent", "/r/"+repo+"/agents?open=addagent"))
 	case keyAgentPlan:
-		add(link("Add agents", "/r/"+repo+"/agents?add#add"))
+		add(link("Add agents", "/r/"+repo+"/agents?open=addagent"))
 	case keyReviewerAccount:
 		add(setupLink{Text: "Pick an account", Href: setupPickAccountHref(repo), Primary: true})
 	case keyReviewerNoKey:
@@ -351,14 +351,14 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 			// Its handler answers the whole page, so it reloads as before.
 			add(setupLink{Text: "Use my account for the reviewer launchers", Action: "/r/" + repo + "/setup/" + setupRunsAsMe, Reload: true})
 		}
-		add(link("Open Team", "/r/"+repo+"/team#keys"))
+		add(link("Open Agents", "/r/"+repo+"/agents?open=keys"))
 	case keyPlannerAgent:
-		add(link("Add a routine or webhook", "/r/"+repo+"/agents#planner-agent"))
+		add(link("Add a routine or webhook", "/r/"+repo+"/agents?open=addagent#planner-agent"))
 	case keyPlannerSuggest:
-		add(link("Open the planner setting", "/r/"+repo+"/team?open=planner"))
+		add(link("Open the planner setting", "/r/"+repo+"/agents?open=planner"))
 	case setupcheck.KeyReviewers:
-		add(link("Open Team", reviewersFixHref(repo)))
-		add(link("Open the reviewer count on Merging", "/r/"+repo+"/merging?open=level"))
+		add(link("Open Agents", reviewersFixHref(repo)))
+		add(link("Open the reviewer count on Merging", mergingAt(repo, "level")))
 	case keyCILauncher:
 		if r.Problem == ciProblemExpired {
 			add(link("Open the file again", "/r/"+repo+"/agents?where="+whereCI+"#ci-steps"))

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -38,33 +39,33 @@ func settingsPageSite(t *testing.T, perm string, change func(*Server)) (site str
 	return srv.URL, app, c
 }
 
+// tabAt is the address of a part of acme/app: a page under it, or Setup, a
+// panel of Settings.
+func tabAt(tab string) string {
+	if tab == "/setup" {
+		return setupAt("acme/app")
+	}
+	return "/r/acme/app" + tab
+}
+
 var hrefRe = regexp.MustCompile(`href="([^"]*)"`)
 
-// settingsLinks is the addresses the Settings page's sections lead to.
-func settingsLinks(t *testing.T, body string) []string {
+// linksIn is the addresses body leads to, from the page's own part on.
+func linksIn(t *testing.T, body string) []string {
 	t.Helper()
-	i := strings.Index(body, `class="settings-page"`)
-	if i < 0 {
-		t.Fatalf("no settings page:\n%s", body)
+	_, page, ok := strings.Cut(body, `<main id="main"`)
+	if !ok {
+		t.Fatalf("no page:\n%s", body)
 	}
 	var out []string
-	for _, m := range hrefRe.FindAllStringSubmatch(body[i:], -1) {
+	for _, m := range hrefRe.FindAllStringSubmatch(page, -1) {
 		out = append(out, html.UnescapeString(m[1]))
 	}
 	return out
 }
 
-func hasLink(links []string, want string) bool {
-	for _, l := range links {
-		if l == want {
-			return true
-		}
-	}
-	return false
-}
-
-// Settings is one page with its sections in the design's order, each a
-// section card whose rows lead to what today's pages do; no filled button.
+// Settings is one page of rows, each the whole way to its panel: You, the
+// repository it was opened from, Help. No filled button.
 func TestSettingsPageSections(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "admin", nil)
@@ -72,23 +73,19 @@ func TestSettingsPageSections(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET /settings: %d", code)
 	}
-	if n := strings.Count(b, "<h1"); n != 1 || !strings.Contains(b, ">Settings</h1>") {
-		t.Fatalf("want one h1, Settings:\n%s", b)
+	if n := strings.Count(b, "<h1"); n != 1 {
+		t.Fatalf("%d h1, want one, Settings:\n%s", n, b)
 	}
-	inOrder(t, b, `id="notifications-title">Notifications<`, `id="account-title">Account<`, `id="repository-title">Repository<`, `id="help-title">Help<`)
-	for _, nav := range []string{`href="#notifications"`, `href="#account"`, `href="#repository"`, `href="#help"`} {
-		if !strings.Contains(b, nav) {
-			t.Errorf("the section list lacks %s", nav)
-		}
-	}
-	for _, off := range []string{`id="plan-title"`, `id="server-title"`} {
+	inOrder(t, b, ">Settings</h1>", ">You</h2>", `id="feature-told"`, `id="feature-signin"`, `id="feature-delme"`, ">acme/app</h2>",
+		`id="feature-changes"`, `id="feature-setup"`, `id="feature-data"`, `id="feature-leave"`, ">Help</h2>", `id="feature-down"`, `id="feature-help"`)
+	for _, off := range []string{`id="plan-title"`, "Workspaces on this server"} {
 		if strings.Contains(b, off) {
 			t.Errorf("shows %s: no plan provider, not a server admin", off)
 		}
 	}
-	page := b[strings.Index(b, `class="settings-page"`):]
+	_, page, _ := strings.Cut(b, `<main id="main"`)
 	if filledButton.MatchString(page) {
-		t.Error("Settings has a filled button; its rows' actions are outlined")
+		t.Error("Settings has a filled button")
 	}
 	// The app bar leads here, naming the repository the person is on.
 	_, today := get(t, c, site+"/r/acme/app/today")
@@ -97,92 +94,76 @@ func TestSettingsPageSections(t *testing.T) {
 	}
 }
 
-// Every action of today's account, digest, notifications, stop-using and
-// server admin pages is reachable from Settings: each row leads to the
-// page that does it, and that page still offers it.
+// Everything the account, digest, setup and stop pages did is in a panel of
+// Settings, and what stays elsewhere is one link away.
 func TestSettingsEveryActionReachable(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "admin", func(s *Server) {
 		s.ServerAdmins = []string{"octo"}
-		// The daily digest, so its card is on Rules.
 		s.Connectables = &integration.Registry[integration.Connectable]{}
 		integration.RegisterConnectableIn(s.Connectables, &digest.Webhook{})
 	})
-	_, b := get(t, c, site+"/settings?repo=acme/app")
-	links := settingsLinks(t, b)
-	for _, tc := range []struct {
-		href string
-		want []string
-	}{
-		{"/notifications", []string{`id="notes"`}},
-		{"/account/digest", []string{"Your digest"}},
-		{"/r/acme/app/digest#digest", []string{`id="digest"`, `id="digest-title">Daily digest<`}},
-		{"/r/acme/app/today?away=1#away-block", []string{`action="/r/acme/app/away"`, `name="date"`, "Start away mode"}},
-		{"/account", []string{"Sign out of this browser", `id="signins"`}},
-		{"/account?open=everywhere#everywhere", []string{`id="everywhere"`, "Sign out everywhere"}},
-		{"/account?open=delete#delete-account", []string{`id="delete-account"`, "Delete my account"}},
-		{"/r/acme/app/report#download", []string{`id="download"`}},
-		{"/r/acme/app/stop", []string{`action="/r/acme/app/stop"`}},
-		{"/admin/workspaces", []string{"Workspaces on this server"}},
-		{"/docs", nil},
-		{"/docs/whats-new", nil},
+	for id, want := range map[string][]string{
+		"told":   {`id="email-me"`, `id="digest-title"`, `href="/r/acme/app/today?away=1#away-block"`, `hx-get="/account/digest/part"`},
+		"signin": {"Sign out of this browser", `id="signins"`, `id="everywhere"`}, // the rest: TestSignInPanelOrder
+		"setup":  {`id="setup-part"`},
+		"data":   {`href="/r/acme/app/report.json"`, `href="/r/acme/app/report"`},
+		"leave":  {`action="/r/acme/app/stop"`, `class="danger"`, `href="/docs/how-to/uninstall"`},
+		"down":   {`href="/docs/how-to/when-mergepace-is-down"`},
+		"help":   {`href="/docs"`, `href="/docs/whats-new"`, `href="/admin/workspaces"`},
 	} {
-		if !hasLink(links, tc.href) {
-			t.Errorf("Settings doesn't lead to %s; links: %q", tc.href, links)
+		code, page := get(t, c, site+"/settings?repo=acme/app&open="+id)
+		p := panelOf(page)
+		if code != http.StatusOK || !strings.Contains(p, `data-panel="`+id+`"`) {
+			t.Errorf("%s: %d, no panel", id, code)
 			continue
 		}
-		code, page := get(t, c, site+tc.href)
-		if code != http.StatusOK {
-			t.Errorf("%s: %d", tc.href, code)
-			continue
+		for _, w := range want {
+			if !strings.Contains(p, w) {
+				t.Errorf("%s lacks %q:\n%s", id, w, p)
+			}
 		}
-		for _, w := range tc.want {
-			if !strings.Contains(page, w) {
-				t.Errorf("%s lacks %q", tc.href, w)
+		for _, l := range hrefRe.FindAllStringSubmatch(p, -1) {
+			if to := html.UnescapeString(l[1]); strings.HasPrefix(to, "/") {
+				if code, _ := get(t, c, site+to); code != http.StatusOK && !strings.HasSuffix(to, ".json") {
+					t.Errorf("%s leads to %s: %d", id, to, code)
+				}
 			}
 		}
 	}
-	// The two account folds open when Settings names them.
-	_, acct := get(t, c, site+"/account?open=delete")
-	if !regexp.MustCompile(`id="delete-account"[^>]* open`).MatchString(acct) {
-		t.Error("/account?open=delete doesn't open Delete my account")
-	}
-	_, acct = get(t, c, site+"/account?open=everywhere")
-	if !regexp.MustCompile(`id="everywhere"[^>]* open`).MatchString(acct) {
-		t.Error("/account?open=everywhere doesn't open Sign out everywhere")
+	// Closing a panel about the person keeps the repository's rows.
+	_, page := get(t, c, site+"/settings?repo=acme/app&open=told")
+	if !strings.Contains(panelOf(page), `href="/settings?repo=acme/app" data-panel-close`) {
+		t.Error("Close loses the repository")
 	}
 }
 
-// The repository's admin-only rows (stop using, the digest's time, going
-// away) are offered only to its admins; a repository the person can't open
-// gets no Repository rows at all.
+// What only the repository's admins may do is offered only to them, with why;
+// a repository the person can't open is neither named nor led to.
 func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "write", nil)
-	_, b := get(t, c, site+"/settings?repo=acme/app")
-	links := settingsLinks(t, b)
-	for _, admin := range []string{"/r/acme/app/stop", "/r/acme/app/digest#digest", "/r/acme/app/today?away=1#away-block"} {
-		if hasLink(links, admin) {
-			t.Errorf("write access is offered %s", admin)
+	for id, admin := range map[string]string{"leave": `action="/r/acme/app/stop"`, "told": "/r/acme/app/today?away=1", "changes": ">Undo<"} {
+		_, b := get(t, c, site+"/settings?repo=acme/app&open="+id)
+		if p := panelOf(b); p == "" || strings.Contains(p, admin) {
+			t.Errorf("%s: write access is offered %s, or sees no panel:\n%s", id, admin, p)
 		}
 	}
-	if !strings.Contains(b, "Only the repository&#39;s admins") {
+	_, b := get(t, c, site+"/settings?repo=acme/app&open=leave")
+	if !strings.Contains(html.UnescapeString(b), "Only the repository's admins") {
 		t.Error("write access isn't told who can")
 	}
-	if !hasLink(links, "/account/digest") || !hasLink(links, "/r/acme/app/report#download") {
-		t.Error("write access loses what everyone may do")
-	}
-	_, b = get(t, c, site+"/settings?repo=other/secret")
-	if strings.Contains(b, "other/secret") {
-		t.Error("Settings names a repository the person can't open")
-	}
-	if strings.Contains(b, `href="/r/other/secret`) {
-		t.Error("Settings leads into a repository the person can't open")
+	for _, at := range []string{"/settings?repo=other/secret", "/settings?repo=other/secret&open=setup", "/settings?repo=other/secret&open=told"} {
+		_, b = get(t, c, site+at)
+		if strings.Contains(b, "other/secret") || strings.Contains(b, `id="feature-setup"`) {
+			t.Errorf("%s names a repository the person can't open", at)
+		}
 	}
 }
 
 // Plan shows only where a plan provider is set, and its button goes to the
-// existing plan page; Server only for a server admin of a self-hosted server.
+// existing plan page; the server's workspaces only for whoever runs a
+// self-hosted server.
 func TestSettingsPlanAndServerOnlyWhereTheyApply(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "admin", func(s *Server) {
@@ -191,23 +172,19 @@ func TestSettingsPlanAndServerOnlyWhereTheyApply(t *testing.T) {
 		s.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app"}, nil }
 		s.ServerAdmins, s.Hosted = []string{"octo"}, true
 	})
-	_, b := get(t, c, site+"/settings?repo=acme/app")
-	if !strings.Contains(b, `id="plan-title">Plan<`) || !strings.Contains(b, "41 of 50") || !hasLink(settingsLinks(t, b), "/plans/upgrade?repo=acme%2Fapp") {
+	_, b := get(t, c, site+"/settings?repo=acme/app&open=help")
+	if !strings.Contains(b, `id="plan-title">Plan<`) || !strings.Contains(b, "41 of 50") || !slices.Contains(linksIn(t, b), "/plans/upgrade?repo=acme%2Fapp") {
 		t.Errorf("with a plan provider, want Plan with Change plan:\n%s", b)
 	}
-	if strings.Contains(b, `id="server-title"`) {
-		t.Error("the hosted server shows Server")
+	if strings.Contains(b, "/admin/workspaces") {
+		t.Error("the hosted server shows its workspaces here")
 	}
-	inOrder(t, b, `id="account-title"`, `id="plan-title"`, `id="repository-title"`)
-
-	site, _, c = settingsPageSite(t, "admin", func(s *Server) { s.ServerAdmins = []string{"octo"} })
-	_, b = get(t, c, site+"/settings")
-	if !strings.Contains(b, `id="server-title">Server<`) || !hasLink(settingsLinks(t, b), "/admin/workspaces") {
-		t.Error("a self-hosted server's admin lacks Server")
-	}
-	site, _, c = settingsPageSite(t, "admin", func(s *Server) { s.ServerAdmins = []string{"someone"} })
-	if _, b = get(t, c, site+"/settings"); strings.Contains(b, `id="server-title"`) {
-		t.Error("someone who isn't a server admin sees Server")
+	inOrder(t, b, `id="feature-delme"`, `id="plan-title"`, `id="feature-changes"`)
+	for who, want := range map[string]bool{"octo": true, "someone": false} {
+		site, _, c = settingsPageSite(t, "admin", func(s *Server) { s.ServerAdmins = []string{who} })
+		if _, b = get(t, c, site+"/settings?open=help"); slices.Contains(linksIn(t, b), "/admin/workspaces") != want {
+			t.Errorf("run by %s: its workspaces shown %v, want %v", who, !want, want)
+		}
 	}
 }
 
@@ -302,14 +279,14 @@ func workspaceDocsSite(t *testing.T) (*levelPageSite, *fakeConnections, *refsDB)
 func TestWorkspaceDocumentsConnect(t *testing.T) {
 	t.Parallel()
 	o, db, refs := workspaceDocsSite(t)
-	code, page := o.get("/w/fabrikam/settings")
+	code, page := o.get("/w/fabrikam/defaults?open=d6")
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, page)
 	}
 	wantIn(t, "the section", page, `id="documents"`, "Documents", "Confluence", "Not connected.", `aria-label="Connect Confluence"`)
 	wantNotIn(t, "closed", page, `id="documents-form"`)
 
-	_, page = o.get("/w/fabrikam/settings?connect=confluence")
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=confluence")
 	wantIn(t, "the form", page, `id="documents-form"`, `name="option:url"`, `name="option:email"`, `name="scope:spaces"`, `name="secret:token"`,
 		"Which repositories may use it", "Select all", `value="acme/app">`, `value="acme/api" disabled> acme/api <span class="hint">Public, so it never gets private pages`,
 		`value="acme/site" disabled>`)
@@ -366,7 +343,7 @@ func TestWorkspaceDocumentsNotAdmin(t *testing.T) {
 	o, db, _ := workspaceDocsSite(t)
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
-	_, page := o.get("/w/fabrikam/settings?connect=confluence")
+	_, page := o.get("/w/fabrikam/defaults?open=d6&connect=confluence")
 	wantIn(t, "state", page, `id="documents"`, "Confluence", "Not connected.", docsOnlyAdmin)
 	wantNotIn(t, "no button", page, `aria-label="Connect Confluence"`, `id="documents-form"`)
 	add := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://acme.atlassian.net/wiki"}, "scope:spaces": {"ENG"}}
@@ -387,7 +364,7 @@ func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	t.Parallel()
 	o, db, _ := workspaceDocsSite(t)
 	integration.RegisterConnectableIn(o.app.Connectables, &jira.Jira{})
-	_, page := o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	_, page := o.get("/w/fabrikam/defaults?open=d6&connect=" + jira.Name)
 	wantNotIn(t, "nothing to share yet", page, "Use the same account")
 
 	fake := "atlassian-fake-value-1357"
@@ -396,7 +373,7 @@ func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	if code, page := o.post("/w/fabrikam/settings", add); code != http.StatusOK {
 		t.Fatalf("Confluence: %d %s", code, page)
 	}
-	_, page = o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=" + jira.Name)
 	wantIn(t, "the offer", page, `name="same_account_as" value="confluence" checked`, "Use the same account as Confluence", "Nothing to type.",
 		`name="same_account_as" value=""`, "Use another account", `name="scope:projects"`, "Which repositories may use it")
 	form := page[strings.Index(page, `id="documents-form"`):]
@@ -415,6 +392,6 @@ func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	if got, err := docconnect.OpenSecrets(t.Context(), o.app.Launch.Sealer, j); err != nil || got["token"] != fake {
 		t.Fatalf("Jira's token isn't Confluence's: %v", err)
 	}
-	_, page = o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=" + jira.Name)
 	wantNotIn(t, "connected", page, "Use the same account")
 }

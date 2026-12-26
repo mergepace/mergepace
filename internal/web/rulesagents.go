@@ -165,7 +165,9 @@ type agentRulesView struct {
 	Open bool
 	// Lock is the lock question below the rules, on an organization's or
 	// project's page for its admins (levelpages.go).
-	Lock *levelRow
+	Lock *levelLock
+	// In is the workspace's panel the section is in, sent back with a save.
+	In string
 	// Post is where the form posts and Page the page the section is on
 	// (Discard, Show changes). Target is the part of the page an htmx
 	// answer replaces and Select the part of the answer it takes (""
@@ -325,7 +327,7 @@ func refSources(rows []refRow) []string {
 
 // docsSettingsLink is the address of Settings › Workspace › Documents of
 // the workspace whose page is page (/w/{slug}).
-func docsSettingsLink(page string) string { return page + "/settings#documents" }
+func docsSettingsLink(page string) string { return page + "/defaults?open=d6" }
 
 // repoNotConnected are the Rules lines of repo for the sources that read
 // through its workspace's connection, have none serving it and have a
@@ -679,7 +681,7 @@ func (v *agentRulesView) askLooser(lines []string, page string) {
 	v.Looser, v.Confirm = lines, looserKey(lines)
 	v.LooserUI = &uiLooser{ID: "agent-rules-looser", Title: "Nothing is saved yet. This change is looser:", Lines: lines,
 		Use:  &uiAction{Label: "Use it", Form: "agent-rules-form", Name: "action", Value: agentRulesSave, Primary: true},
-		Keep: &uiAction{Label: "Cancel", Href: page + "?open=" + agentRulesJump + "#agent-rules"}}
+		Keep: &uiAction{Label: "Cancel", Href: page + "?open=addrule"}}
 }
 
 // stackLockName is the name of the highest level of stack, above its last

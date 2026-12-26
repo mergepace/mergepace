@@ -398,7 +398,7 @@ func TestReviewersRow(t *testing.T) {
 	r, ok := ReviewersRow(Reviewers{Read: true, Most: 3})
 	if !ok || r.State != Problem || r.Problem != "reviewers_starts_one" ||
 		r.Title != "A merge rule needs 3 reviewer agents, but Mergepace's own starts count as one" ||
-		!strings.Contains(r.Detail, "Pick another account for a reviewer on the Team tab") || strings.Contains(r.Detail, "yourself") ||
+		!strings.Contains(r.Detail, "Pick another account for a reviewer on the Agents tab") || strings.Contains(r.Detail, "yourself") ||
 		!strings.Contains(r.Detail, "lower the rule to 1 reviewer agent on the Merging page") {
 		t.Errorf("3, no other reviewer: %+v %v", r, ok)
 	}

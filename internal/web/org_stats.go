@@ -113,10 +113,10 @@ var orgWaitParts = map[string]string{
 // server: the path under the repository and the link's words. Any other
 // anchor's suggestion says stats.NotAvailable until its page lands.
 var orgAnchors = map[string][2]string{
-	stats.AnchorInstructions: {"/team?open=z_prompt", "Open Team: what builders are told"},
-	stats.AnchorPace:         {"/team?open=atonce", "Open Team: how work is handed out"},
+	stats.AnchorInstructions: {"/agents?open=z_prompt", "Open Agents: what builders are told"},
+	stats.AnchorPace:         {"/agents?open=atonce", "Open Agents: agents at once"},
+	stats.AnchorYours:        {"/agents?open=builders", "Open Agents: each agent"},
 	stats.AnchorWho:          {"/merging?open=level", "Open Merging: how careful"},
-	stats.AnchorYours:        {"/team#yours", "Open Team: your agents"},
 }
 
 // orgRepoStats is one repository's stored numbers for "By project": its

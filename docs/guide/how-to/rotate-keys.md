@@ -5,7 +5,7 @@ you do depends on which key.
 
 ## Access keys (one repository)
 
-1. On the repository's **Team** tab, open **Advanced**, then **Access
+1. On the repository's **Agents** page, open **Advanced**, then **Access
    keys**. Press **Cancel this key** on its row, then **Cancel the key** to
    confirm. (**A key leaked?** cancels every key here at once.)
 2. Make a new one: type what it is for under **What is it for?**, press
@@ -31,8 +31,7 @@ in again with `mergepace login`.
   it yet: each connected account's secrets are sealed with a key of its
   own, sealed in turn with `MERGEPACE_TOKEN_KEY`, so after a change no
   account can add launchers or connections and their saved ones stop
-  working. Cancel leaked access keys on the repository's **Team ›
-  Advanced › Access keys** instead; if you changed the key already, put the previous
+  working. Cancel leaked access keys on the repository's **Agents › Access keys** instead; if you changed the key already, put the previous
   one back.
 - **`MERGEPACE_API_TOKEN`** (the server-wide access key): set the new value on the
   server. Every script or agent that uses the old value stops; give them

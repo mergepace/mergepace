@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // Where the usage choice goes back to after it is posted.
@@ -122,12 +123,6 @@ type usageView struct {
 	// Team is "Your team" (team.go), on the Agents screen only; nil
 	// elsewhere or while the launchers can't be read.
 	Team *teamView
-	// People is the People section (its text is in this file): who
-	// has which role here and why, read-only; nil when it can't be read.
-	People *teamPeopleView
-	// PeopleLater: a visit draws a "Reading…" frame for People, and the
-	// section loads behind it (teamPeoplePartHandler).
-	PeopleLater bool
 	// BudgetForm is the Usage budget part of the card (agentsbudget.go),
 	// on the Agents screen only.
 	BudgetForm *usageBudgetView
@@ -410,10 +405,6 @@ func usageValues(cfg config.Config, rev int) map[string]int {
 // usageForm is the choice for repo, or nil when this server keeps no
 // settings or they can't be read just now.
 func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState) *usageView {
-	people := func() *teamPeopleView { return s.teamPeople(r, repo) }
-	// A visit to Team draws People behind the page (team_peoplepart.go): who
-	// has a role asks the code host, and nothing on screen waits for it.
-	laterPeople := back == usageBackAgents && state == nil && r.Method == http.MethodGet && s.levelsOn(r.Context())
 	cfg, rev, lv, ok := s.usageNowFrom(r.Context(), repo)
 	if !ok {
 		return nil
@@ -471,11 +462,6 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 	if back == usageBackAgents {
 		v.Differs = s.repoDiffersOf(r.Context(), repo, teamSettings())
 		v.Team = s.teamForm(r, repo, cfg, team)
-		if laterPeople {
-			v.PeopleLater = true
-		} else {
-			v.People = people()
-		}
 		var res *budgetResult
 		if state != nil {
 			res = state.Budget
@@ -487,7 +473,7 @@ func (s *Server) usageForm(r *http.Request, repo, back string, state *usageState
 		}
 		v.LimitsForm = s.limitsViewFor(r, repo, lres)
 	}
-	narrowRanges(v, s.serverAdmin(r)) // the normal view's ranges (teamparts.go)
+	narrowRanges(v, s.serverAdmin(r)) // the normal view's ranges (agentspage.go)
 	return v
 }
 
@@ -537,7 +523,7 @@ func (s *Server) usageHX(w http.ResponseWriter, r *http.Request, repo, back stri
 // saveUsage is POST /r/{owner}/{name}/agents/usage.
 func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Choose how much agents can use on Team.", http.StatusForbidden)
+		http.Error(w, "Choose how much agents can use on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -1190,6 +1176,118 @@ func (u usageView) NoticeUI() *uiNotice {
 		return &uiNotice{Tone: toneWarn, Text: "Nothing was saved: this changed while you were looking. The page now shows what is in force; choose again."}
 	case u.Problem != "":
 		return &uiNotice{Tone: toneBad, Text: u.Problem}
+	}
+	return nil
+}
+
+// teamCalmLanes is how many agents at once the lane picture draws as calm.
+const teamCalmLanes = 3
+
+// mostRow is the usage card's Most agents at once row, false when it has
+// none.
+func (u usageView) mostRow() (usageRow, bool) {
+	for _, r := range u.Rows {
+		if r.Key == settings.UsageMost {
+			return r, true
+		}
+	}
+	return usageRow{}, false
+}
+
+// Most is the most agents at once in force.
+func (u usageView) Most() int {
+	r, _ := u.mostRow()
+	return r.Value
+}
+
+// MostRowUI is How many agents at once's control: the Most row, with its
+// stepper (it saves at once, and lowering it lowers Fewest with it), where
+// its value comes from and its own buttons; its value as text when the
+// person can't change it (not an admin, or locked from above).
+func (u usageView) MostRowUI() []uiRow {
+	return slices.DeleteFunc(u.RowsUI(), func(r uiRow) bool { return r.ID != "usage-row-"+settings.UsageMost })
+}
+
+// Lanes is the lane picture beside the number.
+func (u usageView) Lanes() ui.Lanes { return ui.Lanes{N: u.Most(), Calm: teamCalmLanes} }
+
+// LanesHint is the plain line beside the lane picture.
+func (u usageView) LanesHint() string {
+	switch n := u.Most(); {
+	case n <= 1:
+		return "One at a time: slow, but never in each other's way."
+	case n <= teamCalmLanes:
+		return "Good for a small repository."
+	case n <= 5:
+		return "Some may wait on shared folders."
+	default:
+		return "Many will wait on each other's folders. Work split into separate folders gains the most."
+	}
+}
+
+// OtherRowsUI are the usage rows but Most (which How many shows above
+// them): fewest agents, reviewers and starts a day.
+func (u usageView) OtherRowsUI() []uiRow {
+	return slices.DeleteFunc(u.RowsUI(), func(r uiRow) bool { return r.ID == "usage-row-"+settings.UsageMost })
+}
+
+// teamRanges are the normal view's ranges (#23): most agents 1–50,
+// reviewers 1–5, agent starts a day 1–1,000, and fewest never past most.
+// A value already set above a range keeps it in reach. Server admins (wide)
+// keep the full ranges. Only the controls change: what a save accepts is as
+// before.
+var teamRanges = map[string]int{settings.UsageMost: 50, settings.UsageFewest: 50, settings.UsageReviewers: 5, settings.UsageStarts: 1000}
+
+// narrowRanges applies teamRanges to v's rows, unless wide.
+func narrowRanges(v *usageView, wide bool) {
+	most, _ := v.mostRow()
+	for i := range v.Rows {
+		r := &v.Rows[i]
+		if top, ok := teamRanges[r.Key]; ok && !wide && r.Max > top {
+			r.Max = max(top, r.Value)
+		}
+		if r.Key == settings.UsageFewest && most.Value > 0 {
+			r.Max = min(r.Max, max(most.Value, r.Value))
+		}
+	}
+}
+
+// WorkHours is "When do they work?" as hours bars on the clock of the person
+// who looks: green where agents may start new tasks (outside the quiet
+// hours). nil while the hours can't be read or aren't kept on this server.
+func (u usageView) WorkHours() []ui.RangeBar {
+	l := u.LimitsForm
+	if l == nil || l.Hours == nil || l.Hours.Note != "" {
+		return nil
+	}
+	var bars []ui.RangeBar
+	for _, b := range l.Clock.Work(l.Hours.Hours) {
+		bars = append(bars, ui.RangeBar{Label: b.Label, From: b.From, To: b.To, Max: 24, Text: b.Text})
+	}
+	return bars
+}
+
+// WorkHoursNote says why there are no hours bars: the quiet hours' own
+// note (not kept on this server, or can't be read just now).
+func (u usageView) WorkHoursNote() string {
+	if u.LimitsForm == nil || u.LimitsForm.Hours == nil {
+		return ""
+	}
+	return u.LimitsForm.Hours.Note
+}
+
+// TeamBudgetBar is "How much may agents use?" as a budget bar: this
+// repository's budget, how much of it is used. nil when there is none or
+// the person may not see its amounts.
+func (d pageData) TeamBudgetBar() *ui.RangeBar {
+	b := d.Budget()
+	if b == nil || b.Hidden || b.Err != "" || b.None {
+		return nil
+	}
+	for _, l := range b.Lines {
+		if l.Mine && l.Shown && l.Amount > 0 {
+			return &ui.RangeBar{Label: "Used", To: float64(max(l.Used, 0)), Max: float64(l.Amount), Text: l.Text}
+		}
 	}
 	return nil
 }

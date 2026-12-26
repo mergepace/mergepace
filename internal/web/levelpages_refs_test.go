@@ -40,7 +40,7 @@ func levelRefsSite(t *testing.T) (*levelPageSite, *refsDB) {
 func TestLevelReferencesShownPerViewer(t *testing.T) {
 	t.Parallel()
 	o, _ := levelRefsSite(t)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(agentRulesPanel)
 	fold := agentRulesFold(t, page)
 	wantIn(t, "admin", fold, `name="ref_title.0" value="Org handbook"`, `name="ref_title.1" value="Design notes"`, `id="new_ref_address"`, "must be in workspace acme")
 	wantNotIn(t, "admin", fold, "not shown")
@@ -53,7 +53,7 @@ func TestLevelReferencesShownPerViewer(t *testing.T) {
 		o.role(acmeMember, http.StatusOK)
 		o.perm(perm)
 		o.app.keepRepoFacts("acme/app", private, 50)
-		_, page := o.get("/w/acme/rules")
+		_, page := o.get(agentRulesPanel)
 		return agentRulesFold(t, page)
 	}
 	all := []string{"Org handbook", "Design notes", "docs.example.com/org", "acme/handbook", "pin2", "<form"}
@@ -155,7 +155,7 @@ func TestLevelReferencesAccept(t *testing.T) {
 	orgAt := store.RefLevelOrganization + " " + store.RefAt("acme", apiOrg.ID)
 	db.at[orgAt][0].HeldPin, db.at[orgAt][0].HeldText, db.at[orgAt][0].State = "new1", "newer", agentrules.StateHeld
 	db.accept = true
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(agentRulesPanel)
 	wantIn(t, "held", agentRulesFold(t, page), "New version of Org handbook waiting", `name="accept" value="20:new1"`)
 	code, page := o.post("/w/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "20:new1"))
 	if code != http.StatusOK || len(db.accepted) != 1 || db.accepted[0] != apiOrg {

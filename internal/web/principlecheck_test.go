@@ -244,7 +244,7 @@ func TestPrinciplesKeepTheLinksLast(t *testing.T) {
 	withPublicURL(t, app)
 	run42(t, app)
 	sum := lastOf(t, sums())
-	why := " · [See the rules](https://merge.example/r/acme/app/rules?pr=42)"
+	why := " · [See the rules](https://merge.example/r/acme/app/merging)"
 	if !strings.HasSuffix(sum, why) || !strings.Contains(sum, "](https://merge.example/r/acme/app/pr/42)") {
 		t.Fatalf("summary doesn't end with the links:\n%s", sum)
 	}

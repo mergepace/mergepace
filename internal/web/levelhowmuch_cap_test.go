@@ -104,16 +104,16 @@ func TestOrgHowMuchCapOnPage(t *testing.T) {
 	o.app.Now = func() time.Time { return capLineNow }
 	o.app.OrgCapState = func(context.Context, string, time.Time) orglimits.CapState { return c }
 	o.app.Plans = Plans{Provider: askedProvider{Provider: planstest.NewFake("whsec"), asked: &asked}, Store: noPlans{}}
-	_, page := o.get("/w/acme/team")
+	_, page := o.get("/w/acme/settings?open=plan")
 	wantIn(t, "admin", page, "Merged this month", "240 of 300 merged agent pull requests used this month on Free", `href="/plans/upgrade?`, "Upgrade")
 	m := newLevelPageSite(t)
 	m.app.Now, m.app.OrgCapState, m.app.Plans = o.app.Now, o.app.OrgCapState, o.app.Plans
 	m.role(acmeMember, http.StatusOK)
-	_, page = m.get("/w/acme/team")
+	_, page = m.get("/w/acme/settings?open=plan")
 	wantIn(t, "member", page, "Merged this month", "240 of 300")
 	wantNotIn(t, "member", page, "/plans/upgrade", "Upgrade")
 	c = orglimits.CapState{}
-	_, page = o.get("/w/acme/team")
+	_, page = o.get("/w/acme/settings?open=plan")
 	wantNotIn(t, "no cap", page, "Merged this month", "merged agent pull requests")
 	if n := asked.Load(); n != 0 {
 		t.Fatalf("the page asked the provider %d times", n)

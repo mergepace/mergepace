@@ -17,7 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// connSite is a Team page signed in as octo (an admin), with two
+// connSite is a Agents page signed in as octo (an admin), with two
 // connections of a kind that takes a pasted token: a builder (l-b) and a
 // reviewer (l-r), both running as mallory.
 func connSite(t *testing.T) (site string, app *Server, db *startsDB, browser *http.Client, set func(string)) {
@@ -81,7 +81,7 @@ func TestConnectionChangeForm(t *testing.T) {
 	t.Parallel()
 	site, _, _, browser, set := connSite(t)
 
-	_, page := get(t, browser, site+"/r/acme/app/team")
+	_, page := getTeam(t, browser, site+"/r/acme/app/agents")
 	for _, w := range []string{`hx-get="/r/acme/app/agents/launcher-change?launcher=l-r"`, `aria-label="Test Reviewer · standard"`, `aria-label="Pause l-r"`, `>Change<span class="sr-only"> Reviewer · standard</span>`} {
 		if !strings.Contains(html.UnescapeString(page), w) {
 			t.Errorf("the row lacks %q", w)
@@ -108,7 +108,7 @@ func TestConnectionChangeForm(t *testing.T) {
 		t.Error("the form names the connection by its ID")
 	}
 
-	// Without script: the Team page.
+	// Without script: the Agents page.
 	if code, _ := postPage(t, browser, site, "/r/acme/app/agents/launcher-change", nil); code == http.StatusOK {
 		t.Error("an empty post was taken")
 	}
@@ -120,7 +120,7 @@ func TestConnectionChangeForm(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/team#how-agents-start" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents?open=connections" {
 		t.Errorf("a page load: %d %q", resp.StatusCode, resp.Header.Get("Location"))
 	}
 
@@ -130,7 +130,7 @@ func TestConnectionChangeForm(t *testing.T) {
 	if form := changeForm(t, browser, site, "l-r"); strings.Contains(form, `name="tier"`) || !strings.Contains(form, "Only the admins") {
 		t.Errorf("a person without admin access gets the form:\n%s", form)
 	}
-	_, page = get(t, browser, site+"/r/acme/app/team")
+	_, page = getTeam(t, browser, site+"/r/acme/app/agents")
 	if strings.Contains(page, "/agents/launcher-change") {
 		t.Error("a person without admin access sees Change")
 	}
@@ -426,7 +426,7 @@ func TestConnectionRowPaused(t *testing.T) {
 		t.Errorf("paused after a failed test: %q %q %q", r.Status, r.Detail, r.Also)
 	}
 
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	if !strings.Contains(body, "Paused with builder-a · Resume the agent") || strings.Contains(body, `aria-label="Resume l-1"`) {
 		t.Error("the held row offers Resume or doesn't say why it's paused")
 	}

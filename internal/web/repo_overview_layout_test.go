@@ -74,7 +74,7 @@ func TestAgentsWorkingSameEverywhere(t *testing.T) {
 }
 
 // #1465: "Most agents at once" holding a free task for 30 minutes is a
-// banner with "Change on Team" for admins (#3136), linking to Agents ›
+// banner with "Change on Agents" for admins (#3136), linking to Agents ›
 // How much agents may do, with no select and nothing posted from the
 // Overview. Held for less, or by pacing below it (no code), there is no
 // banner.
@@ -90,7 +90,7 @@ func TestOverviewMostAgentsBanner(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Work in acme/app has waited 45 min: acme/app has as many agents working or starting as “Most agents at once” allows (3)",
-		`<a class="button" href="/r/acme/app/team#how-much">Change on Team</a>`,
+		`<a class="button" href="/r/acme/app/agents?open=atonce">Change it</a>`,
 	} {
 		if !strings.Contains(body, html.EscapeString(want)) && !strings.Contains(body, want) {
 			t.Errorf("page doesn't show %q", want)
@@ -106,7 +106,7 @@ func TestOverviewMostAgentsBanner(t *testing.T) {
 
 	// Not an admin: the banner says who raises it, and where.
 	got := app.limitBanners(context.Background(), "acme/app", false)
-	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Most agents at once” on Team › How much agents may do.") {
+	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Most agents at once” on Agents › How much.") {
 		t.Fatalf("banners for someone who isn't an admin: %+v", got)
 	}
 
@@ -235,7 +235,7 @@ func TestOverviewStatus(t *testing.T) {
 			in:    overviewIn{Over: overview{ForYou: []overviewPull{teamPR, stuckPR}}, Waiting: 2},
 			title: "2 things need you", tone: "warn", facts: factsNeeds},
 		"one thing needs you": {
-			in:    overviewIn{Over: overview{ForYou: []overviewPull{teamPR}}, Waiting: 1, Change: "/r/acme/app/team#how-much"},
+			in:    overviewIn{Over: overview{ForYou: []overviewPull{teamPR}}, Waiting: 1, Change: "/r/acme/app/agents?open=atonce"},
 			title: "1 thing needs you", tone: "warn", facts: factsNeeds},
 		"two things need you": {
 			in:    overviewIn{Over: overview{ForYou: []overviewPull{teamPR}}, Waiting: 2},
@@ -284,7 +284,7 @@ func TestOverviewLayout(t *testing.T) {
 			last = i
 		}
 	}
-	top := overviewStatus(overviewIn{Change: "/r/acme/app/team#how-much"})
+	top := overviewStatus(overviewIn{Change: "/r/acme/app/agents?open=atonce"})
 	// The router's last-day median is known, but the live part shows no
 	// time to merge: the Overview has one, in "Last N days" (#3223).
 	d := liveData{Repo: "acme/app", Label: "agent-ready", Top: &top, Status: route.Status{Target: 2, MergeHours: 2.8}, MainAgo: "3 min ago", Connect: true,

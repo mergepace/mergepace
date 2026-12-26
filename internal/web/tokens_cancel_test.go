@@ -64,7 +64,7 @@ func TestCancelOneToken(t *testing.T) {
 	keep, _ := made("keep")
 	gone, gc := made("gone")
 
-	resp, err := http.Get(srv.URL + "/r/acme/app/team")
+	resp, err := http.Get(srv.URL + "/r/acme/app/agents?open=keys")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestCancelOneToken(t *testing.T) {
 	check := func(srvURL string) {
 		t.Helper()
 		if code, body := call(t, "POST", srvURL+"/api/v1/next", gone, `{"repo":"acme/app","agent":"a1"}`); code != http.StatusUnauthorized ||
-			!strings.Contains(body, "This access key was cancelled. Make a new one on the repository's Team tab.") {
+			!strings.Contains(body, "This access key was cancelled. Make a new one on the repository's Agents tab.") {
 			t.Fatalf("cancelled token: %d %s", code, body)
 		}
 		if code, _ := call(t, "POST", srvURL+"/api/v1/next", keep, `{"repo":"acme/app","agent":"a1"}`); code != http.StatusOK {
@@ -146,7 +146,7 @@ func TestCancelTokenSignedIn(t *testing.T) {
 	}
 	mine, _ := app.Tokens.Check(body[i:i+strings.IndexAny(body[i:], "<\n ")], now)
 
-	resp, err := c.Get(site.URL + "/r/acme/app/team")
+	resp, err := c.Get(site.URL + "/r/acme/app/agents?open=keys")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,22 +1,37 @@
+{{/* The Agents page (agentspage.go; docs/design/lean, "Pages"): a row for each job, limit and way to start; each opens its side panel. While no agent is connected there is one thing to do. Without a repository it says how to connect an agent. */}}
 {{define "content"}}
-{{if .Tab}}{{template "mp-head" .TeamHead}}{{template "headfolds" .}}{{template "headnotices" .}}{{else}}<h1>Agents</h1>{{end}}
+{{if .Tab}}{{template "mp-head" .AgentsPage.Head}}{{template "headfolds" .}}{{template "headnotices" .}}{{else}}<h1>Agents</h1>{{end}}
 {{if .Error}}<p class="error" role="alert">{{template "error" .}}</p>{{end}}
 {{if .Notice}}<p class="card" role="status"><strong>Done.</strong> {{localTimes .Notice}}</p>{{end}}
-{{/* The Team page in the app design's order (docs/design/app, "Screens › Team"; mockup Team.dc.html): your agents right now → Needs you → Add an agent → How many at once, When do they work, How much may agents use → People → Advanced. */}}
-{{template "firstnext" .}}
-{{if .Tab}}{{template "teamnow" .}}{{end}}
-{{if .Tab}}{{template "needs" .}}{{end}}
-{{/* Add an agent: folded once a repository has agents, as most visits aren't for this; open while it has none, and when its steps are asked for (a choice, a plan's Add, a link to #add). The picked choice's steps show under the pictured choices. */}}
-<section class="mp-section" id="add-agent-box" aria-labelledby="add">
-  <details class="section-fold" id="add-agent"{{if or .Add.Open (not .Tab) (not .AgentCards)}} open{{end}}><summary><h2 id="add">Add an agent</h2> <span class="hint">A chat app, a routine, a computer, your CI or a webhook</span></summary>
-  <p class="hint">Pick where it runs. Each choice shows one line to copy and a check that it connected.</p>
-  {{if and .APIOn .Repo .Tab}}{{with .Add.Methods}}<form method="get" action="{{$.Add.Back}}#add" id="add-how" data-autosubmit>
-    <input type="hidden" name="add" value="1">
+{{if not .Tab}}{{template "add-steps" .}}{{template "keys" .}}{{else}}
+{{with .Add.Made}}
+<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus data-replace-url="/r/{{$.Repo}}/agents">
+  {{template "madecopy" (dict "Lead" "Saved. " "ID" "made-secret-value" "Label" .Label "Secret" .Secret "Help" .Help)}}
+  <p class="hint">{{if .Tested}}Mergepace sent it a test run: Connections shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test under Connections.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test under Connections.{{end}}</p>
+</div>
+{{end}}
+{{with .AgentsPage}}<div id="agents">
+{{with .First}}<section class="mp-section agents-first" aria-labelledby="agents-first-title">
+  <h2 id="agents-first-title">No agent is connected yet</h2>
+  <p>An agent takes a task, writes the code and opens a pull request. Mergepace starts it when there is work.</p>
+  <p class="actions">{{template "ui-action" .}}</p>
+</section>{{end}}
+{{with .Differs}}<p id="team-differs">{{.Line}}</p>{{end}}
+{{range .Sections}}{{template "mp-features" .}}
+{{end}}{{if .Posted}}{{template "usage" $}}{{end}}</div>{{end}}
+{{end}}
+{{end}}
+
+{{/* add-steps is Add an agent, in its panel: where it runs, then what to do there. A pick asks for the panel again with that way open. */}}
+{{define "add-steps"}}<div id="add-steps">
+  {{with .Usage}}{{with .Team}}{{if .Saved}}{{template "saved" .SavedUI}}{{end}}{{end}}{{end}}
+  {{if and .Repo .Tab}}{{with .Add.Methods}}<form method="get" action="/r/{{$.Repo}}/agents" id="add-how" data-autosubmit hx-get="/r/{{$.Repo}}/panel/addagent" hx-trigger="change" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:replace">
+    <input type="hidden" name="open" value="addagent">{{with $.Add.For}}<input type="hidden" name="role" value="{{.}}">{{end}}
     {{template "choices" .}}
     <noscript><button type="submit">Show its steps</button></noscript>
   </form>{{end}}{{end}}
-  {{if .Add.Open}}<div id="add-steps">
   {{if and .APIOn (not .TokensOn)}}<p role="note" class="note">This server has GitHub sign-in for agents turned off, so only agents that run commands can connect, using the server's shared key. {{if .Admin}}Turn sign-in on with the <code>MERGEPACE_TOKEN_KEY</code> setting.{{else}}If you need more, ask whoever runs this server to turn on access keys for each repository and sign-in with GitHub.{{end}}</p>{{end}}
+  {{if .Add.Alone}}<p>It reads text from strangers, so it gets this one job. Give it a sign-in that can only read your code: it never writes on {{hostName}}.</p>{{end}}
   <p class="hint">Agents ask Mergepace for their next task and get one whose files no one else is touching.</p>
   {{if and .ConnectorURL (or (not .Add.Methods) (eq .Add.How "connector"))}}
   <h3 id="connector">Chat app: Claude and other MCP apps</h3>
@@ -34,7 +49,7 @@
   {{if not .Add.Routine}}
   <h3>One routine for every role</h3>
   <p>Make one scheduled task in Claude Code on claude.ai and paste this line as its prompt. It serves {{.Add.RoutineServes}}. Mergepace starts it when there is work and tells each run what to do.</p>
-  {{template "copyline" (dict "Rows" 3 "ID" "routine-line" "Label" "The line for the routine" "Text" .Add.RoutineLine)}}
+  {{template "copyline" (dict "ID" "routine-line" "Label" "The line for the routine" "Text" .Add.RoutineLine)}}
   {{end}}
   {{with .Add.Routine}}{{if eq $.Add.How .ID}}<h3 id="{{.ID}}">{{.Tile}}</h3>
   <p>Mergepace starts it when there is work, one routine for every role, and tells each run what to do.</p>
@@ -49,8 +64,8 @@
   <details id="other-ways"{{if or .Add.OtherOpen (not .APIOn)}} open{{end}}><summary>A worker on a computer, or your CI</summary>
   <h3>Where will they run?</h3>
   <p class="where" role="group" aria-label="Where will they run?">
-    <a class="button" href="?where=computer#add" aria-current="{{eq .Add.Where "computer"}}">On a computer or server</a>
-    <a class="button" href="?where=ci#add" aria-current="{{eq .Add.Where "ci"}}">In my CI</a>
+    <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=computer" hx-get="/r/{{.Repo}}/panel/addagent?where=computer" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "computer"}}">On a computer or server</a>
+    <a class="button" href="/r/{{.Repo}}/agents?open=addagent&amp;where=ci" hx-get="/r/{{.Repo}}/panel/addagent?where=ci" hx-target="#panel" hx-swap="outerHTML" aria-current="{{eq .Add.Where "ci"}}">In my CI</a>
   </p>
   {{if eq .Add.Where "ci"}}
   <p>Your CI starts the agents: Mergepace sends it an event, and a workflow file in the repository runs the agent{{if .Add.CIRoles}} ({{.Add.CIRoles}}){{end}}. The only secret left is the agent's own sign-in, which its page names.</p>
@@ -90,15 +105,10 @@
   {{end}}
   </details>
   {{end}}
-  {{if .APIOn}}
-  <details>
-    <summary>Claude Code, in the cloud</summary>
-    <p>Prefer to start it from GitHub? See <a href="#other">Start it on GitHub events</a>, further down.</p>
-  </details>
-  {{else}}
+  {{if not .APIOn}}
   <p><strong>Task routing is off on this server.</strong> {{if .Admin}}Start it with <code>MERGEPACE_TOKEN_KEY</code> set (and GitHub sign-in for the connector).{{else}}Ask whoever runs this server to turn on handing out tasks.{{end}}</p>
   {{end}}
-  {{if and .Tab (or .Add.Other .Add.Events .Add.Planner .Add.Improver)}}
+  {{if and .Tab (not .Add.Alone) (or .Add.Other .Add.Events .Add.Planner .Add.Improver)}}
 <section aria-labelledby="{{if or .Add.Other .Add.Events}}other{{else}}planner-agent{{end}}">
   {{if or .Add.Planner .Add.Improver}}<p id="planner-agent">{{if .Add.Planner}}The planner is on{{if .Add.Improver}} and so is the improver{{end}}{{else}}The improver is on{{end}}, so routines and webhooks you add from now on serve every role: build, review{{if and .Add.Planner .Add.Improver}}, plan (answer builders' questions) and improve{{else if .Add.Planner}} and plan (answer builders' questions){{else}} and improve{{end}}. One added before keeps the roles it has.</p>{{end}}
   {{if or .Add.Other .Add.Events}}<details{{if or .Add.Planner .Add.Improver}} open{{end}}>
@@ -106,7 +116,7 @@
     <ul>{{range .Add.Other}}<li>{{if .Docs}}<a href="{{.Docs}}" rel="noopener noreferrer">{{.Title}}</a>{{else}}{{.Title}}{{end}}</li>{{end}}</ul>
     {{with .Add.Events}}
     <details id="github-events">
-      <summary>Start it on GitHub events</summary>
+      <summary>For engineers: start it on GitHub events</summary>
       <p>Instead of Mergepace starting your Claude Code tasks, GitHub can. Make two tasks on claude.ai, a builder and a reviewer. Each gets its own text below, not the one-line prompt: runs from GitHub events have no start ID, so that line would stop them at once. Each run still asks Mergepace what to do first, so a run with nothing to do stops at once.</p>
       <ol class="steps">
         <li>Install the <a href="https://github.com/apps/claude">Claude GitHub App</a> on {{if $.Repo}}{{$.Repo}}{{else}}your repository{{end}}.</li>
@@ -119,61 +129,19 @@
         <li>Keep a <strong>Schedule</strong> trigger on each too (every hour for the builder, every 2 hours for the reviewer): GitHub events past the hourly limits are dropped. Press <strong>Save changes</strong>.</li>
       </ol>
       <p class="hint">These runs aren't started by Mergepace, so they show as visits and don't use the daily start budget.</p>
-      <p class="hint">The builder and the reviewer here call in as the same account, so the reviewer's approvals stop counting once the builder claims a task. Give the reviewer its own access key (More › Access keys) and use it in the reviewer's task.</p>
+      <p class="hint">The builder and the reviewer here call in as the same account, so the reviewer's approvals stop counting once the builder claims a task. Give the reviewer its own access key (Agents › Access keys) and use it in the reviewer's task.</p>
     </details>
     {{end}}
   </details>{{end}}
 </section>
 {{end}}
-  </div>{{end}}
-  </details>
-</section>
-{{if .Tab}}{{with .Add.Made}}
-<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus{{if $.Repo}} data-replace-url="/r/{{$.Repo}}/team"{{end}}>
-  {{template "madecopy" (dict "Lead" "Saved. " "ID" "made-secret-value" "Label" .Label "Secret" .Secret "Help" .Help)}}
-  <p class="hint">{{if .Tested}}Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test on the row.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test on its row under Your agents.{{end}}</p>
-</div>
-{{end}}{{with .Add.Saved}}<p class="card ok" role="status" id="saved">{{.}}</p>{{end}}{{end}}
-{{if .Tab}}{{template "usage" .}}{{end}}
-{{if .Tab}}{{with .Usage}}{{if .PeopleLater}}{{template "teampeople-loading" $}}{{else}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}{{end}}
-
-{{if .Tab}}{{template "teamadvanced" .}}{{end}}
-{{end}}
-
-{{/* "Your agents right now" (mockup Team.dc.html): a card per agent and waiting worker, its state on the card's edge; each agent's buttons (Pause, Test, Change, Stop this run) are in the fold under them. */}}
-{{define "teamnow"}}<section class="mp-section" id="agents-now" aria-labelledby="agents-now-title">
-  <h2 id="agents-now-title">Your agents right now</h2>
-  {{with .Lighter}}<ul class="ui-rows" aria-label="Suggestion">{{template "row" .}}</ul>{{end}}
-  {{with .AgentCards}}<div class="mp-cards">{{range .}}{{template "mp-card" .}}{{end}}</div>
-  {{else}}{{if not $.AgentsStarting}}<p class="hint">No agent has asked for work yet. Add one below; it shows up here after its first request.</p>{{end}}{{end}}
-  {{if .Workers}}<details class="ui-fold" id="workers-waiting"><summary>Workers waiting for {{.Repo}}</summary>
-  <ul>{{range .Workers}}<li>{{.By}}'s {{.Role}} worker.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{end}}</li>{{end}}</ul>
-  </details>{{end}}
-  <details class="ui-fold" id="each-agent"{{if or .AgentsTesting .AgentsErr}} open{{end}}><summary>Each agent: pause, test, change or stop a run</summary>
-  {{template "yours" .}}
-  </details>
-</section>{{end}}
-
-{{/* Advanced (mockup Team.dc.html): what most teams never change. Who works here, only known agents, access keys and cancel all, and the paused and older agents. */}}
-{{define "teamadvanced"}}<details class="ui-fold team-advanced" id="team-advanced"{{if .TeamAdvancedOpen}} open{{end}}><summary>Advanced: access keys, known agents only, who works here, paused and older agents</summary>
-<p class="hint">Most teams never change these.</p>
-{{with .Usage}}{{with .Team}}{{template "team" .}}{{end}}{{end}}
-<section class="card" id="only-known" aria-labelledby="only-known-title">
-  <h2 id="only-known-title">Only known agents</h2>
-  <p>{{if .Add.OnlyKnown}}On: only agents someone accepted may take work.{{else}}Off: any agent with access may take work.{{end}} <a href="/r/{{.Repo}}?agents=open#agents-seen">{{if .CanAdmin}}Change it, or accept agents{{else}}See the agents seen here{{end}}</a></p>
-</section>
-{{template "more" .}}
-</details>{{end}}
+</div>{{end}}
 
 {{/* "Access keys" on the Agents tab, and what its Make the key, Cancel this key and Cancel every key here answer with over htmx (server.go): the block, with what happened at its top. */}}
-{{define "keys"}}<section class="card" id="keys-card" aria-labelledby="keys">
-  <div class="keys-head">
-    <h2 id="keys">Access keys</h2>
-  </div>
+{{define "keys"}}<section id="keys-card" aria-label="Access keys">
   {{with .HXProblem}}<p class="error" role="alert">{{.}}</p>{{end}}
   {{with .HXNotice}}<p class="ok" role="status">{{.}}</p>{{end}}
   {{if not .Tab}}{{else if .TokensOn}}
-  <details class="keys-fold"{{if or .NewToken .KeyGone .HXProblem .HXNotice .TokenList}} open{{end}}><summary>{{if .TokenList}}{{len .TokenList}} {{if eq (len .TokenList) 1}}key{{else}}keys{{end}}{{else}}No keys yet{{end}}</summary>
   <p class="hint">For agents that run commands instead of signing in. A key works on this repository only, lasts 90 days, and is shown once.</p>
   {{if .NewToken}}
   <div class="just-made" role="status">
@@ -190,10 +158,9 @@
     <input type="hidden" name="once" value="{{.KeyOnce}}">
     <label for="key-name">What is it for?</label>
     <input id="key-name" name="name" value="{{.KeyDefault}}" maxlength="60" autocomplete="off">
-    {{if .CanAdmin}}<details><summary>Advanced</summary>
+    {{if .CanAdmin}}
       <label class="inline"><input type="checkbox" name="owned" value="1"> Owned by the repository, not by me</label>
-      <p class="hint">A key you own stops when you lose write access. A repository-owned key keeps working for 7 days after its maker loses admin access, so another admin can replace it; its approvals stop at once.</p>
-    </details>{{end}}
+      <p class="hint">A key you own stops when you lose write access. A repository-owned key keeps working for 7 days after its maker loses admin access, so another admin can replace it; its approvals stop at once.</p>{{end}}
     <button type="submit" class="primary">Make the key</button>
   </form>
   {{end}}
@@ -225,7 +192,6 @@
     </form>
   </details>
   {{end}}
-  </details>
   {{else if .APIOn}}
   <p>This server uses one shared key for every repository, set by whoever runs it. Ask them for it.{{if .Admin}} Keys per repository need the server's <code>MERGEPACE_TOKEN_KEY</code> setting.{{end}}</p>
   <pre class="code">export MERGEPACE_URL=https://this-server  MERGEPACE_TOKEN=&lt;the shared key&gt;
@@ -241,7 +207,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if .NoServer}}
   <p>CI agents sign in with this server's https address, and it has none yet. Ask whoever runs Mergepace to set MERGEPACE_PUBLIC_URL.{{with $.Add.CIDocs}} <a href="{{.}}" rel="noopener noreferrer">GitHub Actions</a>{{end}}</p>
   {{else}}
-  {{if .CanPR}}<p>Both changes are pull requests Mergepace opens for you to merge.</p>{{else}}<p>The settings line is a pull request Mergepace opens for you to merge. The launcher file opens on GitHub already filled in, and you merge it through a pull request.</p>{{end}}
+  {{if .CanPR}}<p>Both changes are pull requests Mergepace opens for you to merge.</p>{{else}}<p>The settings line is a pull request Mergepace opens for you to merge. The workflow file opens on GitHub already filled in, and you merge it through a pull request.</p>{{end}}
   <ol class="steps" id="ci-steps">
     {{if .AllowNote}}<li>{{.AllowNote}}{{if .Allow.Href}} <a class="button{{if eq .Next "allow"}} primary{{end}}" href="{{.Allow.Href}}" rel="noopener noreferrer">{{.Allow.Text}}</a>{{end}}</li>{{end}}
     <li>{{if .LineOn}}The start event is on in .mergepace.yml.{{else}}Turn on the start event in .mergepace.yml{{if .LineCopy}}: add these lines, then commit{{end}}.
@@ -277,10 +243,10 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       </details>
       {{end}}</li>
     <li>Add two secrets{{if .Secrets.Href}} on <a href="{{.Secrets.Href}}" rel="noopener noreferrer">{{.Secrets.Text}}</a>{{end}}: {{if .KeySecret}}{{.KeySecret}}{{else}}the agent's own API key{{end}}, and {{.GitHubTokenSecret}}, a GitHub token that can push branches and open pull requests. Mergepace never sees them.</li>
-    {{if eq .Offer "failed"}}<li>Mergepace couldn't add the launcher by itself: <a href="{{.SetupLink}}">see Setup</a>.</li>
-    {{else if eq .Offer "waiting"}}<li>When both changes are merged, Mergepace adds the launcher for you{{if .OfferRoles}} ({{join .OfferRoles " and "}}){{end}}.</li>
-    {{else if and .CanOffer .Roles}}<li>When both changes are merged, Mergepace adds the launcher for you ({{join .Roles " and "}}).</li>
-    {{else}}<li>When both changes are merged, add the launcher with the file's name, {{.FileName}}. Only this server's own access key can add it, so ask whoever runs Mergepace{{with $.Add.CIStartDocs}} (<a href="{{.}}" rel="noopener noreferrer">how</a>){{else}} to send <code>POST /api/v1/launchers</code> with repo <code>{{$.Repo}}</code>, kind <code>code_host_event</code> and workflow <code>{{.FileName}}</code>, one launcher per role{{with .Roles}} ({{join . " and "}}){{end}}{{end}}.</li>{{end}}
+    {{if eq .Offer "failed"}}<li>Mergepace couldn't add the connection by itself: <a href="{{.SetupLink}}">see Setup</a>.</li>
+    {{else if eq .Offer "waiting"}}<li>When both changes are merged, Mergepace adds the connection for you{{if .OfferRoles}} ({{join .OfferRoles " and "}}){{end}}.</li>
+    {{else if and .CanOffer .Roles}}<li>When both changes are merged, Mergepace adds the connection for you ({{join .Roles " and "}}).</li>
+    {{else}}<li>When both changes are merged, add the connection with the file's name, {{.FileName}}. Only this server's own access key can add it, so ask whoever runs Mergepace{{with $.Add.CIStartDocs}} (<a href="{{.}}" rel="noopener noreferrer">how</a>){{else}} to send <code>POST /api/v1/launchers</code> with repo <code>{{$.Repo}}</code>, kind <code>code_host_event</code> and workflow <code>{{.FileName}}</code>, one for each role{{with .Roles}} ({{join . " and "}}){{end}}{{end}}.</li>{{end}}
   </ol>
   {{end}}
   {{else}}
@@ -288,7 +254,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     <li>Pick the CI and copy its workflow file{{with .Add.CIDocs}}: <a href="{{.}}" rel="noopener noreferrer">GitHub Actions</a>{{end}}.</li>
     <li>Turn on the start event for this repository{{with .Add.CIStartDocs}}: <a href="{{.}}" rel="noopener noreferrer">how it works</a>{{end}}.</li>
   </ol>
-  {{if .Repo}}<p class="hint">Adding a CI launcher needs admin access to {{.Repo}}.</p>{{end}}
+  {{if .Repo}}<p class="hint">Adding your CI needs admin access to {{.Repo}}.</p>{{end}}
   {{end}}
 </div>{{end}}
 
@@ -296,7 +262,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{define "launcherform"}}{{$f := .Form}}
   {{if $f.Err}}<p class="error" role="alert" id="{{$f.ID}}-error" tabindex="-1" data-focus>{{$f.Err}}</p>{{end}}
   {{if $f.CanAdd}}<form method="post" action="{{$f.Action}}" id="{{$f.ID}}-form" autocomplete="off">
-    {{if ne $f.ID "routine"}}<input type="hidden" name="kind" value="{{$f.Kind}}">{{end}}
+    {{if ne $f.ID "routine"}}<input type="hidden" name="kind" value="{{$f.Kind}}">{{end}}{{with $f.For}}<input type="hidden" name="role" value="{{.}}">{{end}}
     {{with $f.Replaces}}<input type="hidden" name="replaces" value="{{.}}">
     <p class="hint" role="status" id="{{$f.ID}}-again">Setting up the stopped connection again, filled in with everything it had but its secret: give your own. Once you save, Mergepace removes the old one and its secret.</p>{{end}}{{end}}
   <ol class="steps">
@@ -312,7 +278,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <p class="hint" id="{{$f.ID}}-{{.Name}}-hint">{{.Help}}{{if .Secret}} Mergepace keeps it encrypted and never shows it again.{{end}}</p>
       {{end}}{{end}}
       {{with .RunsAs}}<p class="hint">Runs as {{.}}.</p>{{end}}
-      {{with .Serves}}<p class="hint">Starts: {{.}} (from <a href="#team">Your team</a>).</p>{{end}}
+      {{with .Serves}}<p class="hint">Starts: {{.}}.</p>{{end}}
       {{if and .Tier $f.CanAdd}}
       <p class="field"><label for="{{$f.ID}}-tier">Task size it takes</label><br>
       <select id="{{$f.ID}}-tier" name="tier" aria-describedby="{{$f.ID}}-tier-hint">
@@ -343,7 +309,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{with .Preview}}
   <h3>Set up your team as {{.Name}}?</h3>
   {{if .Same}}<p role="status">{{.Name}} is already your team. Nothing changes.</p>
-  <p class="actions"><a class="button" href="/r/{{$.Repo}}/team#team">Change</a></p>{{else}}
+  <p class="actions"><a class="button" href="/r/{{$.Repo}}/agents?open=z_team">Change</a></p>{{else}}
   {{with .Looser}}<ul role="alert">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   <p>What turns on:</p>
   <ul>{{range .TurnsOn}}<li>{{.}}</li>{{end}}</ul>
@@ -357,14 +323,14 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     <input type="hidden" name="confirm" value="{{.Confirm}}">
     {{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
     <button type="submit" class="primary">Save</button>
-    <a class="button" href="/r/{{$.Repo}}/team#team">Change</a>
+    <a class="button" href="/r/{{$.Repo}}/agents?open=z_team">Change</a>
   </form>{{end}}
   {{else}}
   <p class="hint">Who works on this repository. This sets which agents work; who may merge stays on Merging.</p>
-  <form class="choices" role="radiogroup" aria-label="Who works here" method="get" action="/r/{{$.Repo}}/team">
+  <form class="choices" role="radiogroup" aria-label="Who works here" method="get" action="/r/{{$.Repo}}/agents">
   {{range .Choices}}
   {{if .Direct}}<label class="choice"><input type="radio" name="answer" value="{{.Key}}" hx-post="/r/{{$.Repo}}/agents/team" hx-trigger="change" hx-vals="{{.Vals}}" hx-target="#team" hx-swap="outerHTML" hx-sync="#team:drop"><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}{{if .Recommended}} Recommended.{{end}}</span></label>
-  {{else if and $.CanEdit .Href (not .On)}}<label class="choice"><input type="radio" name="answer" value="{{.Key}}" hx-get="/r/{{$.Repo}}/team" hx-trigger="change" hx-target="#team" hx-swap="outerHTML"><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}{{if .Recommended}} Recommended.{{end}}</span></label>
+  {{else if and $.CanEdit .Href (not .On)}}<label class="choice"><input type="radio" name="answer" value="{{.Key}}" hx-get="/r/{{$.Repo}}/agents" hx-trigger="change" hx-target="#team" hx-swap="outerHTML"><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}{{if .Recommended}} Recommended.{{end}}</span></label>
   {{else}}<label class="choice"><input type="radio" name="answer" value="{{.Key}}"{{if .On}} checked{{end}} disabled><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}{{if .Recommended}} Recommended.{{end}}</span></label>{{end}}
   {{end}}
   {{if .CanEdit}}<noscript><button type="submit">Continue</button></noscript>{{end}}
@@ -388,55 +354,53 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 </section>{{end}}{{end}}
 
 {{/* "What this repository needs" on the Agents tab, and the needs part (agents.go) that refreshes it once a slow read finishes (#3173). */}}
-{{define "needs"}}<section class="card" id="needs-card" aria-labelledby="needs"{{if .Add.PlanLoading}} hx-get="/r/{{.Repo}}/agents/needs" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
-  <h2 id="needs">Needs you</h2>
+{{define "needs"}}<section id="needs-card" aria-labelledby="needs"{{if .Add.PlanLoading}} hx-get="/r/{{.Repo}}/agents/needs" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
+  <h3 id="needs">Are there enough?</h3>
   {{if .TeamUpdated}}<p class="hint" role="status">{{.TeamUpdated}}</p>{{end}}
   {{if and (not .Add.PlanOK) .Add.PlanLoading}}<span class="sr-only" role="status">Loading</span><div class="skeleton" aria-hidden="true">{{range list 1 2}}<span class="skel skel-row"></span>{{end}}</div>
   {{else if not .Add.PlanOK}}<p class="hint">Couldn't work out what this repository needs. Reload the page in 1 minute.</p>
-  {{else}}{{$missing := false}}{{with .Usage}}{{with .Team}}{{if .Missing}}{{$missing = true}}{{end}}{{end}}{{end}}
-  {{if and .Add.Everything (not $missing) (not .Add.SetupReq)}}<p class="ok needs-none" role="status">Everything it needs is connected.{{with .Add.SetupOptional}} <span class="hint">Optional: <a href="/r/{{$.Repo}}/setup">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</span>{{end}}</p>
-  {{else if and .Add.Everything (not $missing)}}<p class="needs-none" role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
+  {{else}}{{if and .Add.Everything (not .Add.SetupReq)}}<p class="ok needs-none" role="status">Everything it needs is connected.{{with .Add.SetupOptional}} <span class="hint">Optional: <a href="{{setupAt $.Repo}}">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</span>{{end}}</p>
+  {{else if .Add.Everything}}<p class="needs-none" role="status">The agents it needs are connected. <a href="{{setupAt .Repo}}">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
   {{else}}{{template "rows" .NeedsRows}}{{end}}{{end}}
 </section>
 {{end}}
 
-{{/* "Your agents" on the Agents tab, and the list part (agents.go) it asks for every 8 s while a launcher test runs. */}}
-{{define "yours"}}<div id="yours-card"{{if .AgentsTesting}} hx-get="/r/{{.Repo}}/agents/list" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
-<section class="card" id="agents-by-role" aria-labelledby="yours">
-  <h2 id="yours">Agents by role</h2>
-  {{if not .CanWrite}}<p role="note" class="note">You can see agents and keys here. Pausing agents and making keys needs write access to the repository.</p>{{end}}
+{{/* yours is what a panel of the Agents page lists (agentspage.go): the agents that do its job, each with Pause and Stop this run, and the connections that start it, each with Test. While one is tested it asks for itself again. */}}
+{{define "yours"}}{{$of := .AgentsPage.Of}}{{$agents := .ListAgents}}{{$older := .ListOlder}}{{$conns := .ListConnections}}<div id="yours-card"{{if .AgentsTesting}} hx-get="/r/{{.Repo}}/agents/list?of={{$of}}" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
+  <input type="hidden" id="yours-of" name="of" value="{{$of}}">
+  {{with .Add.Saved}}<p class="ok" role="status" id="saved">{{.}}</p>{{end}}
   {{if .AgentsErr}}<p class="error" role="alert">{{.AgentsErr}}</p>{{end}}
-  {{with .AgentsStarting}}<p class="hint">{{.}} starting: {{if eq . 1}}it shows{{else}}they show{{end}} up here after {{if eq . 1}}its{{else}}their{{end}} first request.</p>{{end}}
+  {{if and (or $agents $conns) (not .CanWrite)}}<p role="note" class="note">Pausing agents needs write access to the repository.</p>{{end}}
+  {{if eq $of "builders"}}{{with .AgentsStarting}}<p class="hint">{{.}} starting: {{if eq . 1}}it shows{{else}}they show{{end}} up here after {{if eq . 1}}its{{else}}their{{end}} first request.</p>{{end}}
   {{if .AgentsIdleShow}}<p class="hint">Runs that did nothing: {{.AgentsIdle}} in the last {{.AgentsIdleDays}} days. {{if .AgentsIdleLink}}<a href="{{.AgentsIdleLink}}">What to change</a> · {{end}}<a href="/r/{{.Repo}}/report?days={{.AgentsIdleDays}}">See the Report</a></p>{{end}}
-  {{if and (not .HasAgents) (not .AgentsErr) (not .AgentsStarting)}}<p class="hint">No agent has asked for work yet. Add one below; it shows up here after its first request.</p>{{with howStrip .Repo}}{{template "howitworks" .}}{{end}}{{end}}
-  {{range .RoleSections}}<h3>{{.Title}}{{with .Line}} <span class="hint">· {{.}}</span>{{end}}</h3>
-  {{range .Rows}}{{template "agentslot" agentRowOf $ .}}{{end}}
-  {{if .Add}}<p><a class="button" href="{{.Add}}">{{.AddLabel}}</a></p>{{end}}{{end}}
-  <p class="hint">Pause stops new tasks: the agent finishes or gives back the one it has, and its access key and scheduled task pause too. Paused agents are under Advanced.</p>
-</section>
-{{with .StartRows}}<section class="card" id="how-agents-start" aria-labelledby="starts">
-  <h2 id="starts">How agents start</h2>
-  <p class="hint">Mergepace starts these when there is work. Test checks that one connects. More has Pause and Change.</p>
+  {{with .Lighter}}<ul class="ui-rows" aria-label="Suggestion">{{template "row" .}}</ul>{{end}}
+  {{template "needs" .}}{{end}}
+  {{with $agents}}<section aria-labelledby="yours"><h3 id="yours">Agents</h3>
   {{range .}}{{template "agentslot" agentRowOf $ .}}{{end}}
-</section>{{end}}
-</div>
-{{end}}
+  <p class="hint">A paused agent finishes or gives back the task it has. Its access key and its connection pause too.</p></section>
+  {{else}}{{if and (ne $of "connections") $conns}}<p class="hint">None has asked for work yet. It shows up here after its first request.</p>{{end}}{{end}}
+  {{with .Workers}}<section aria-labelledby="workers-waiting-title"><h3 id="workers-waiting-title">Computers waiting for work</h3>
+  <ul>{{range .}}<li>{{.By}}'s {{.Role}} worker.{{if .Update}} <strong>Update this worker</strong>: it is too old for this server and gets no work.{{if .UpdateLine}} On its machine, run <code>{{.UpdateLine}}</code>, then start it again.{{else}} Install the newest mergepace on its machine, then start it again.{{end}}{{end}}{{if .Users}} {{.Users}}{{end}}{{if .Agent}} {{.Agent}}{{if .Run}} On its machine, run <code>{{.Run}}</code> (in the container: <code>{{.InContainer}}</code>); it checks again every minute.{{end}}{{end}}</li>{{end}}</ul></section>{{end}}
+  {{if $conns}}<section aria-labelledby="starts"><h3 id="starts">{{if eq $of "connections"}}Connected{{else}}How they start{{end}}</h3>
+  {{range $conns}}{{template "agentslot" agentRowOf $ .}}{{end}}</section>
+  {{else if eq $of "connections"}}<p class="hint">Nothing is connected yet.</p>{{end}}
+  {{with $older}}<section aria-labelledby="older"><h3 id="older">Not seen for a while</h3>
+  {{range .}}{{template "agentslot" agentRowOf $ .}}{{end}}</section>{{end}}
+</div>{{end}}
 
-{{/* The answer card, first on the Team page: who is working, the one thing to fix first, and the page's main action, Add an agent (jumps to the Add an agent fold below and opens it, #2997). */}}
-{{define "teamanswer"}}{{template "statuscard" .TeamStatus}}{{end}}
-
-{{/* More: the planner and improver note, access keys and older agents. */}}
-{{define "more"}}<section id="more" aria-labelledby="more-title">
-  <h2 id="more-title">More</h2>
-  {{template "keys" .}}
-  {{if .Repo}}{{template "error-tool-loading" .}}{{end}}
-  {{with .PausedRows}}{{$open := eq $.FoldOpen "paused-agents"}}<section class="card" id="paused-agents-card">{{template "lazyfold" (dict "ID" "paused-agents" "Summary" (printf "Paused agents (%d)" (len .)) "Repo" $.Repo "Open" $open "Body" (lazyBody "agents" $open "pausedbody" $))}}</section>{{end}}
-  {{with .OlderRows}}{{$open := eq $.FoldOpen "older-agents"}}<section class="card" id="older-agents-card">{{template "lazyfold" (dict "ID" "older-agents" "Summary" (printf "Older agents (%d)" (len .)) "Repo" $.Repo "Open" $open "Body" (lazyBody "agents" $open "olderbody" $))}}</section>{{end}}
-</section>{{end}}
-
-{{/* What the Paused agents and Older agents folds hold: loaded when opened (teamparts.go). */}}
-{{define "pausedbody"}}{{range .PausedRows}}{{template "agentslot" agentRowOf $ .}}{{end}}{{end}}
-{{define "olderbody"}}{{range .OlderRows}}{{template "agentslot" agentRowOf $ .}}{{end}}{{end}}
+{{/* known-agents is Only agents you know: the switch, which accepts those seen so far, and the agents seen here. */}}
+{{define "known-agents"}}{{with .Err}}<p class="error" role="alert">{{.}}</p>{{end}}
+  {{if and .Admin .Switchable (not .Ask)}}{{if .OnlyKnown}}<p>A new agent gets no work until an admin accepts it.</p>
+    <p class="actions"><a class="button" href="/r/{{.Repo}}/agents?open=z_known&amp;off=1" hx-get="/r/{{.Repo}}/panel/z_known?off=1" hx-target="#panel" hx-swap="outerHTML">Turn off</a></p>
+  {{else}}<form method="post" action="/r/{{.Repo}}/agents/only-known" hx-post="/r/{{.Repo}}/agents/only-known" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
+    <input type="hidden" name="panel" value="/r/{{.Repo}}/panel/z_known">
+    <p>Turning it on accepts the agents listed here, so nothing working now stops.</p>
+    <p class="actions"><button type="submit" name="on" value="1" class="primary">Turn on</button></p>
+  </form>{{end}}{{else if not .Admin}}<p class="hint">Only the repository's admins can change this.</p>{{end}}
+  <h3>Agents seen here</h3>
+  {{if .List}}<ul class="rows">{{range .List}}<li><span class="who">{{.Name}}</span><span class="what">{{.ViaText}}{{with .Login}}, login {{.}}{{end}}{{if .Waiting}} <span class="tag">not accepted yet</span>{{end}}{{if .Paused}} <span class="tag">Paused</span>{{end}}</span><span class="muted when">last seen {{when .LastSeen}}</span>
+    {{if and .Waiting $.Admin}}<form method="post" action="/r/{{$.Repo}}/agents/accept" hx-post="/r/{{$.Repo}}/agents/accept" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="panel" value="/r/{{$.Repo}}/panel/z_known"><input type="hidden" name="agent" value="{{.Name}}"><button type="submit">Accept<span class="sr-only"> {{.Name}}</span></button></form>{{end}}</li>{{end}}</ul>
+  {{else if not .Err}}<p class="hint">No agent has asked for work here yet.</p>{{end}}{{end}}
 
 {{/* A connection's Change form (launchers.go connChange, #3310): loaded into its row's Change fold over htmx. One Save; a change that lets more through shows its "Looser:" lines in the form first (connask). Remove asks first and lists what stops, then what it lets through ("Looser:", #4924). */}}
 {{define "connchange"}}<form method="post" action="/r/{{.Repo}}/agents/launcher-change" hx-post="/r/{{.Repo}}/agents/launcher-change" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop" class="conn-form">
@@ -444,7 +408,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <fieldset class="presets"><legend>It starts</legend>
     {{range .Roles}}<label class="choice"><input type="{{if $.OneRole}}radio{{else}}checkbox{{end}}" name="role" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Word}}</label>{{end}}
   </fieldset>
-  <fieldset class="presets"><legend>Tier</legend>
+  <fieldset class="presets"><legend>Task size</legend>
     {{range .Tiers}}<label class="choice"><input type="radio" name="tier" value="{{.Value}}"{{if .Checked}} checked{{end}}> {{.Word}} <span class="hint">{{.Hint}}</span></label>{{end}}
   </fieldset>
   {{if .Accounts}}<p><label for="runs-as-{{.ID}}">Runs as</label> <select id="runs-as-{{.ID}}" name="runs_as" aria-describedby="runs-as-hint-{{.ID}}">{{range .Accounts}}<option value="{{.Value}}"{{if .Checked}} selected{{end}}>{{.Word}}</option>{{end}}</select></p>
@@ -502,7 +466,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{define "agentgone"}}<div class="agent-slot"><p class="ok" role="status">{{.}}</p></div>{{end}}
 
 {{/* What a row's button answers with over htmx (agents.go): the row, with what happened above it; while a test runs it asks again until the run calls in. */}}
-{{define "agentslothx"}}<div class="agent-slot"{{if .Poll}} hx-get="/r/{{.Row.Repo}}/agents/list" hx-trigger="every 8s" hx-target="#yours-card" hx-swap="outerHTML"{{end}}>
+{{define "agentslothx"}}<div class="agent-slot"{{if .Poll}} hx-get="/r/{{.Row.Repo}}/agents/list" hx-include="#yours-of" hx-trigger="every 8s" hx-target="#yours-card" hx-swap="outerHTML"{{end}}>
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{if .Notice}}<p class="ok" role="status">{{.Notice}}</p>{{end}}
   {{template "agentrow" .Row}}
@@ -527,9 +491,9 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <button type="submit" aria-label="Test {{.ConnName}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can test a connection"{{else if .Testing}} disabled title="A test is running: its row updates when the test run calls back"{{end}}>{{if .Testing}}Testing…{{else}}Test{{end}}</button>
     </form>{{end}}
     {{if .RunsAsFix}}<form method="post" action="/r/{{.Repo}}/setup/reviewers-run-as-me">
-      <button type="submit" class="primary"{{if not .CanAdmin}} disabled title="Only the repository's admins can change a launcher"{{end}}>Use my account for the reviewer launchers</button>
+      <button type="submit" class="primary"{{if not .CanAdmin}} disabled title="Only the repository's admins can change a connection"{{end}}>Use my account for the reviewer launchers</button>
     </form>{{end}}
-    {{if not .Inherited}}<details class="conn-more"><summary class="button">More<span class="sr-only"> for {{.ConnName}}</span></summary>
+    {{if not .Inherited}}<details class="conn-more"><summary class="button">Pause, change or remove<span class="sr-only"> {{.ConnName}}</span></summary>
       <div class="conn-more-body">
       {{if not .HeldByAgent}}<form method="post" action="/r/{{.Repo}}/agents/launcher-{{if .Paused}}resume{{else}}pause{{end}}" hx-post="/r/{{.Repo}}/agents/launcher-{{if .Paused}}resume{{else}}pause{{end}}" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
         <input type="hidden" name="launcher" value="{{.Name}}">
@@ -545,14 +509,14 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   </div>
 {{end}}
 
-{{/* A connection's Remove, loaded when its More fold opens (launchers_more.go, #61): not in the Team page's first load. */}}
+{{/* A connection's Remove, loaded when its More fold opens (launchers_more.go, #61): not in the Agents page's first load. */}}
 {{define "launcherremove"}}{{if .CanAdmin}}<details class="ask-first" id="remove-{{.Name}}"><summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.ConnName}}</span></span><span class="ask-back">Keep it</span></summary><form method="post" action="/r/{{.Repo}}/agents/launcher-remove" hx-boost="true" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop"><button name="launcher" value="{{.Name}}" class="danger">Remove</button></form></details>{{end}}{{end}}
 
 {{define "agentrow"}}{{if .IsLauncher}}{{template "launcherrow" .}}{{else}}
   <div class="agent-row"{{if .IsLauncher}} id="launcher-{{.Name}}"{{end}}>
     <span class="status {{.StatusClass}}">{{.Status}}</span>
     <div class="agent-main"><div class="agent-name">{{if .Label}}{{.Label}}{{else}}{{.Name}}{{end}}{{if and .Slot (not .Label)}} <span class="hint">· {{.Slot}}</span>{{end}}</div>{{with .Where}}<div class="hint">{{.}}</div>{{end}}<div class="hint">{{localTimes .Detail}}</div>{{if .Label}}<details><summary class="hint">Details</summary><div class="hint">ID {{.Name}}</div>{{if not .LastSeen.IsZero}}<div class="hint">Last start {{when .LastSeen}}</div>{{end}}</details>{{end}}{{with .RanAsText}}<div class="hint">{{.}}</div>{{end}}{{if .StillRuns}}<div class="hint">{{.StillRuns}}</div>{{end}}{{range .Also}}<div class="hint">{{.}}</div>{{end}}{{with .Usage}}<div class="hint">{{if .Known}}{{.Text}}{{else}}<a href="{{.Href}}">{{.Text}}</a>{{end}}</div>{{with .Note}}<div class="hint">{{.}}</div>{{end}}{{end}}</div>
-    {{if .KeyGone}}<a class="button" href="#keys">Make a new key</a>{{else if not .IsLauncher}}<form method="post" action="/r/{{.Repo}}/agents/{{if .Paused}}resume{{else}}pause{{end}}" hx-post="/r/{{.Repo}}/agents/{{if .Paused}}resume{{else}}pause{{end}}" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
+    {{if .KeyGone}}<a class="button" href="/r/{{.Repo}}/agents?open=keys" hx-get="/r/{{.Repo}}/panel/keys" hx-target="#panel" hx-swap="outerHTML">Make a new key</a>{{else if not .IsLauncher}}<form method="post" action="/r/{{.Repo}}/agents/{{if .Paused}}resume{{else}}pause{{end}}" hx-post="/r/{{.Repo}}/agents/{{if .Paused}}resume{{else}}pause{{end}}" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
       <input type="hidden" name="agent" value="{{.Name}}">
       <button type="submit" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}} {{.Name}}"{{if not .CanWrite}} disabled{{end}}>{{if .Paused}}Resume{{else}}Pause{{end}}</button>
     </form>{{else if .IsLauncher}}{{if not .HeldByAgent}}<form method="post" action="/r/{{.Repo}}/agents/launcher-{{if .Paused}}resume{{else}}pause{{end}}" hx-post="/r/{{.Repo}}/agents/launcher-{{if .Paused}}resume{{else}}pause{{end}}" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
@@ -562,7 +526,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     {{if and .Older .CanAdmin (not .IsLauncher)}}<details class="ask-first">
       <summary class="button danger"><span class="ask-go">Forget<span class="sr-only"> {{.Name}}</span></span><span class="ask-back">Keep it<span class="sr-only">: {{.Name}}</span></span></summary>
       <form method="post" action="/r/{{.Repo}}/agents/forget" hx-post="/r/{{.Repo}}/agents/forget" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
-        <p>Forget {{.Name}}? It leaves this list. Its keys, claims and history stay. If it calls in again, it shows up as new.</p>
+        <p>Forget {{.Name}}? It leaves this list. Its keys, tasks and history stay. If it calls in again, it shows up as new.</p>
         <input type="hidden" name="agent" value="{{.Name}}">
         <button type="submit" class="danger">Forget<span class="sr-only"> {{.Name}}</span></button>
       </form>
@@ -582,23 +546,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{define "team-usage"}}<div class="agent-row" id="team-usage">
     <div class="agent-main"><div class="agent-name">Usage reports</div><div class="hint">{{.Add.Line}}</div>
     {{with .Add.Opened}}{{if .Same}}<p role="status">The usage hook is already on the default branch.</p>{{else}}<p role="status">{{if .Updated}}Updated{{else}}Opened{{end}} <a href="{{.URL}}" rel="noopener noreferrer">pull request #{{.Number}} ↗</a>. Merge it on GitHub.</p>{{end}}{{end}}
-    {{with .Problem}}<p role="alert" class="problem">{{.}} <a href="/r/{{$.Repo}}/setup#setup-usage_report">Open Setup</a></p>{{end}}</div>
+    {{with .Problem}}<p role="alert" class="problem">{{.}} <a href="{{setupAt $.Repo}}#setup-usage_report">Open Setup</a></p>{{end}}</div>
     {{if not .Add.Opened}}{{if .Edit}}<form method="post" action="{{.Add.Action}}" hx-post="{{.Add.Action}}" hx-vals='{"from":"team"}' hx-target="#team-usage" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Add the usage report</button></form>{{else}}<span><button type="button" disabled>Add the usage report</button> <span class="hint">Ask a repository admin.</span></span>{{end}}{{end}}
   </div>{{end}}
-
-{{/* The People section of the Team page (agents.go, teamPeople): who has which role on this repository and where it comes from, read-only, on the shared rows and pills. Roles are changed on the People tab of the level they come from. */}}
-{{define "peoplepart"}}{{with .Usage}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}
-
-{{define "teampeople-loading"}}<section class="card" id="people" aria-labelledby="people-title" hx-get="/r/{{.Repo}}/agents/people" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
-  <h2 id="people-title">People</h2>
-  <p class="hint" role="status">Reading…</p>
-</section>{{end}}
-
-{{define "teampeople"}}<section class="card" id="people" aria-labelledby="people-title">
-  <h2 id="people-title">People</h2>
-  <p class="hint">Who gets alerts and can answer agents' questions. Everyone with write access on {{hostName}} can already sign in.</p>
-  {{if .Rows}}<ul class="ui-rows" aria-labelledby="people-title">{{range .Rows}}{{template "row" .}}{{end}}</ul>{{end}}
-  {{if not .Given}}<p class="hint">Nobody has been given a role in Mergepace here yet. People with write access on {{hostName}} can already use this repository.</p>{{end}}
-  <p class="actions">{{range .Links}}{{template "ui-action" .}} {{end}}</p>
-</section>{{end}}
 

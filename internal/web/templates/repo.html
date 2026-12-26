@@ -17,7 +17,7 @@
 {{with .RepoPage}}
 {{with .Replaced}}<p class="card warn" role="status">{{.Text}} <a href="/r/{{$.Repo}}/{{.Link}}">{{.LinkText}}</a></p>{{end}}
 {{range .Limits}}
-<p class="card warn" role="status">{{localTimes .Text}}{{if .Change}} <a class="button" href="/r/{{$.Repo}}/team#how-much">Change on Team</a>{{end}}{{with .Detail}}<details><summary>For engineers</summary>{{localTimes .}}</details>{{end}}</p>
+<p class="card warn" role="status">{{localTimes .Text}}{{if .Change}} <a class="button" href="/r/{{$.Repo}}/agents?open=atonce">Change it</a>{{end}}{{with .Detail}}<details><summary>For engineers</summary>{{localTimes .}}</details>{{end}}</p>
 {{end}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{if .Live}}
@@ -57,7 +57,8 @@
 {{end}}
 
 {{/* liveanswer is an Overview action's answer to an htmx post (needsperson.go liveHX): what the press did or why it didn't, out of band in the layout's #said, so it is on screen and no refresh takes it away; the live cards, which replace the live part's content; the agents-seen card is swapped out of band, as it sits outside the live part. */}}
-{{define "liveanswer"}}<div id="said" hx-swap-oob="innerHTML">{{with .Problem}}<p class="error card error-card" role="alert">{{.}} {{template "said-close"}}</p>{{end}}{{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}</div>{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
+{{define "livesaid"}}<div id="said" hx-swap-oob="innerHTML">{{with .Problem}}<p class="error card error-card" role="alert">{{.}} {{template "said-close"}}</p>{{end}}{{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}</div>{{end}}
+{{define "liveanswer"}}{{template "livesaid" .}}{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
 
 {{/* statuscard is Today's answer card: the one sentence as the page's h1 (Answer: its count is Needs you's), what follows it, and a state card that stands in for it (TopShown), or under it with an h2. */}}
 {{define "statuscard"}}{{if .TopShown}}{{with $.Answer}}
@@ -87,7 +88,7 @@
 {{template "statuscard" .}}
 {{template "hostlimit" .Limit}}
 {{if not (and .Top .Top.Facts .TopShown)}}{{/* The answer card says it when it says what runs; any other answer (a problem, no tasks yet) keeps the facts line. */}}
-{{with .Status}}<p class="facts" id="status-facts">Tests on main: <strong>{{if .MainRed}}failing{{else}}passing{{end}}</strong>{{if .MainRed}}. Merges wait for the fix{{else if $.MainAgo}} (checked {{localTimes $.MainAgo}}){{end}} · {{localTimes $.AgentsLine}} <a href="/r/{{$.Repo}}/team#how-much">Change</a></p>{{end}}
+{{with .Status}}<p class="facts" id="status-facts">Tests on main: <strong>{{if .MainRed}}failing{{else}}passing{{end}}</strong>{{if .MainRed}}. Merges wait for the fix{{else if $.MainAgo}} (checked {{localTimes $.MainAgo}}){{end}} · {{localTimes $.AgentsLine}} <a href="/r/{{$.Repo}}/agents?open=atonce">Change</a></p>{{end}}
 {{end}}
 {{end}}
 {{end}}
@@ -108,7 +109,7 @@
   {{with $n.OnIt}}<details class="ui-fold" id="needs-on-it"><summary>Mergepace is on it: {{plural (len .) "thing" "things"}}</summary>{{template "rows" .}}</details>{{end}}
   {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
-  {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{$.Repo}}/setup">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
+  {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="{{setupAt $.Repo}}">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
   </details>{{end}}
 </section>
 {{end}}
@@ -136,7 +137,7 @@
   <div class="empty">
     <p><strong>No agent is working here.</strong> Connect one and it asks Mergepace for its next task, so no two agents touch the same files.</p>
     {{with howStrip .Repo}}{{template "howitworks" .}}{{end}}
-    <a class="button{{if not (or .Needs.All (and .State .State.Action (not .TopShown)))}} primary{{end}}" href="/r/{{.Repo}}/agents">Add an agent</a>
+    <a class="button{{if not (or .Needs.All (and .State .State.Action (not .TopShown)))}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent">Add an agent</a>
   </div>
   {{end}}
   {{with .Next}}<p id="next-line" role="status"><strong>{{.Lead}}</strong> {{localTimes .Text}}{{with .Link}} <a href="{{.}}">{{$.Next.LinkText}}</a>{{end}}{{.After}}</p>{{end}}

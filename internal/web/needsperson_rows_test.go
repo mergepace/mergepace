@@ -90,7 +90,7 @@ func needRowsFixture() map[string]liveData {
 		d.RunsAs = &runsAsNeed{Text: "reviewer now runs as octo-login.", Action: "/r/acme/app/today/runs-as-seen"}
 	})
 	with("api limit", func(d *liveData) {
-		d.APILimit = &apiLimitNeed{Text: "GitHub calls: 4,000 of 5,000 used.", Href: "/r/acme/app/report#github-calls"}
+		d.APILimit = &apiLimitNeed{Text: "GitHub calls: 4,000 of 5,000 used.", Href: "/r/acme/app/report?open=rp5#github-calls"}
 	})
 	with("test files", func(d *liveData) { d.TestFiles = &testFilesNeed{Patterns: []string{"**/*.spec.js"}, Admin: true} })
 	with("test files reader", func(d *liveData) { d.TestFiles = &testFilesNeed{Patterns: []string{"**/*.spec.js"}} })
@@ -107,13 +107,13 @@ func needRowsFixture() map[string]liveData {
 		d.Proposals = &proposalsNeed{Rows: []proposalRow{{ID: 3, Title: "Tighter prompt", What: "Changes it."}}}
 	})
 	with("reached", func(d *liveData) {
-		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/team"}}
+		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/agents"}}
 	})
 	with("repo ask", func(d *liveData) {
-		d.RepoAsk = &repoAskNeed{Rows: []reachedRow{{Text: "Which license?", Link: "/r/acme/app/setup"}}, Action: "/r/acme/app/setup/files", Form: `<form id="repo-ask" method="post" action="/r/acme/app/setup/files"></form>`}
+		d.RepoAsk = &repoAskNeed{Rows: []reachedRow{{Text: "Which license?", Link: "/settings?repo=acme/app&open=setup"}}, Action: "/r/acme/app/setup/files", Form: `<form id="repo-ask" method="post" action="/r/acme/app/setup/files"></form>`}
 	})
 	with("setup need", func(d *liveData) {
-		d.Over.SetupNeed = &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup#setup-tests"}
+		d.Over.SetupNeed = &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}
 	})
 	with("setup", func(d *liveData) { d.SetupTodo = 2 })
 	triage := func(can bool) *triageNeed {
@@ -141,7 +141,8 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 				if r.Title == "" || r.Pill == nil || r.Action == nil {
 					t.Errorf("row %q has no title, pill or button: %+v", r.Title, r)
 				}
-				if line := string(r.LineHTML); wordCount(r.Line)+wordCount(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(line, "")) > 12 {
+				// The number a line starts with is no word of its sentence.
+				if line := string(r.LineHTML); wordCount(regexp.MustCompile(`^#\d+ · `).ReplaceAllString(r.Line, ""))+wordCount(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(line, "")) > 12 {
 					t.Errorf("row %q: line %q%q is over 12 words", r.Title, r.Line, line)
 				}
 			}
@@ -166,17 +167,17 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 func TestNeedRowNoReviewer(t *testing.T) {
 	t.Parallel()
 	rows := needRowsFixture()["stuck no reviewer"].NeedRows()
-	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?add#add" ||
+	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?open=addagent" ||
 		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open Merging" || rows[0].Also[0].Href != "/r/acme/app/merging" {
 		t.Fatalf("rows %+v", rows)
 	}
 	if f := rows[0].Fold; f == nil || f.Summary != "2 pull requests waiting" || !strings.Contains(string(f.Extra), "PR #13") || !strings.Contains(string(f.Extra), "PR #12") {
 		t.Errorf("the pull requests aren't listed: %+v", f)
 	}
-	// One held back by a launcher that is broken or paused is fixed on Team.
+	// One held back by a launcher that is broken or paused is fixed on Agents.
 	d := needRowsFixture()["stuck no reviewer"]
-	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Team page."
-	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Team" {
+	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Agents page."
+	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Agents" {
 		t.Fatalf("a broken connection: %+v", r)
 	}
 }
@@ -188,7 +189,7 @@ func TestNeedRowsTurnOn(t *testing.T) {
 	inOrder(t, renderPart(t, "rows", admin), "Watching only", "Agents get no tasks until you turn it on.",
 		`hx-post="/r/acme/app/mode" hx-target="#live" hx-swap="innerHTML"`, `<input type="hidden" name="mode" value="full">`, ">Turn on</button>")
 	writer := renderPart(t, "rows", needRowsFixture()["turn on writer"].NeedRows())
-	inOrder(t, writer, "Agents get no tasks until an admin turns it on.", `href="/r/acme/app/rules#mode">Open Merging</a>`)
+	inOrder(t, writer, "Agents get no tasks until an admin turns it on.", `href="/r/acme/app/merging?open=who">Open Merging</a>`)
 	if strings.Contains(writer, "<form") {
 		t.Errorf("a button for someone who may not press it:\n%s", writer)
 	}

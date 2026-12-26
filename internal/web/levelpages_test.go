@@ -190,6 +190,16 @@ func (o *levelPageSite) get(target string) (int, string) {
 	return w.Code, html.UnescapeString(w.Body.String())
 }
 
+// getHX is get as htmx asks for a part.
+func (o *levelPageSite) getHX(target string) (int, string) {
+	o.t.Helper()
+	r := asHX(o.signedIn(httptest.NewRequest(http.MethodGet, target, nil)))
+	r.Host = "localhost"
+	w := httptest.NewRecorder()
+	o.h.ServeHTTP(w, r)
+	return w.Code, html.UnescapeString(w.Body.String())
+}
+
 // post sends a form of the page as octo.
 func (o *levelPageSite) post(target string, form url.Values, prep ...func(*http.Request) *http.Request) (int, string) {
 	o.t.Helper()
@@ -262,7 +272,7 @@ func TestOrgSlugCaseRedirectAndLinks(t *testing.T) {
 	o, f := newOrgPageSite(t, "", nil, nil)
 	for _, tc := range []struct{ from, to string }{
 		{"/w/FABRIKAM", "/w/fabrikam"},
-		{"/w/Fabrikam/rules?change=mode", "/w/fabrikam/rules?change=mode"},
+		{"/w/Fabrikam/defaults?open=who", "/w/fabrikam/defaults?open=who"},
 	} {
 		r := o.signedIn(httptest.NewRequest(http.MethodGet, tc.from, nil))
 		w := httptest.NewRecorder()
@@ -285,10 +295,10 @@ func TestOrgSlugCaseRedirectAndLinks(t *testing.T) {
 	if got := o.app.orgPageKept(ctx, "acme/app"); got != "/w/fabrikam-inc" {
 		t.Errorf("the organization's page from its chain: %q, want /w/fabrikam-inc", got)
 	}
-	if got := o.app.refLevelPage(ctx, "acme/app", refLevel{level: store.RefLevelOrganization}); got != "/w/fabrikam-inc/rules" {
-		t.Errorf("a reference's Rules page: %q, want /w/fabrikam-inc/rules", got)
+	if got := o.app.refLevelPage(ctx, "acme/app", refLevel{level: store.RefLevelOrganization}); got != "/w/fabrikam-inc/defaults?open=docs2" {
+		t.Errorf("a reference's Rules page: %q, want its documents", got)
 	}
-	if got := budgetChangeHref("/w/fabrikam-inc", levels.Ref{Kind: levels.Org}); got != "/w/fabrikam-inc/team#row-usage_budgets" {
+	if got := budgetChangeHref("/w/fabrikam-inc", levels.Ref{Kind: levels.Org}); got != "/w/fabrikam-inc/defaults?open=budget" {
 		t.Errorf("a budget's change link: %q", got)
 	}
 }

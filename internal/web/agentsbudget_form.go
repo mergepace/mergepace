@@ -374,7 +374,7 @@ func (s *Server) budgetBack(w http.ResponseWriter, r *http.Request, repo string,
 // The admin check is made again here, whatever the page showed.
 func (s *Server) saveBudget(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Set the usage budget on Team.", http.StatusForbidden)
+		http.Error(w, "Set the usage budget on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

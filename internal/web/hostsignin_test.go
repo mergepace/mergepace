@@ -320,7 +320,7 @@ func TestLinkAnotherHost(t *testing.T) {
 		}
 		c, _ := signIn(t, site, "good")
 		account := sessionOf(t, site, db, c).User.AccountID
-		if _, page := get(t, c, site.URL+"/account"); !strings.Contains(page, `action="/account/link/host/forge.example"`) || !strings.Contains(page, "Link a Forge account") {
+		if _, page := get(t, c, site.URL+"/settings?open=signin"); !strings.Contains(page, `action="/account/link/host/forge.example"`) || !strings.Contains(page, "Link a Forge account") {
 			t.Fatalf("the account page doesn't offer it:\n%s", page)
 		}
 		const link, callback = "/account/link/host/forge.example", "/auth/host/forge.example/callback"
@@ -349,7 +349,7 @@ func TestLinkAnotherHost(t *testing.T) {
 			form, changed = url.Values{"move": {"1"}}, "moved"
 		}
 		code, to, _ := linkPost(t, c, site.URL, auth.LinkPath, form, site.URL)
-		if want := "/login/host/forge.example?next=" + url.QueryEscape("/account?changed="+changed); code != http.StatusSeeOther || to != want {
+		if want := "/login/host/forge.example?next=" + url.QueryEscape("/settings?open=signin&changed="+changed); code != http.StatusSeeOther || to != want {
 			t.Fatalf("confirmed: %d %s, want %s", code, to, want)
 		}
 		// Which signs in with the host too, keeping this session.

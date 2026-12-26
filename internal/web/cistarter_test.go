@@ -69,7 +69,7 @@ func TestStarterTestsOpensOnePullRequest(t *testing.T) {
 	site, app, browser := starterApp(t, "admin")
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, `action="/r/acme/app/setup/starter-tests"`) || !strings.Contains(body, starterButton) || strings.Contains(body, "Show me how") {
 		t.Fatalf("the row's action:\n%s", body)
 	}
@@ -123,7 +123,7 @@ func TestStarterTestsAccessAndRefusal(t *testing.T) {
 	site, app, browser := starterApp(t, "write")
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `action="/r/acme/app/setup/starter-tests"`) {
 		t.Fatalf("a writer is offered the button:\n%s", body)
 	}
@@ -150,7 +150,7 @@ func TestStarterTestsWithoutWorkflowsPermission(t *testing.T) {
 	site, app, browser := starterAppNoWorkflows(t, "admin")
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `action="/r/acme/app/setup/starter-tests"`) || strings.Contains(body, "Show me how") {
 		t.Fatalf("a button or the guide without the permission:\n%s", body)
 	}
@@ -192,7 +192,7 @@ func TestStarterOfferReadsNothingWhenTestsPass(t *testing.T) {
 	}}
 	f := &headCounter{fakeChanges: newFakeChanges(map[string]string{})}
 	app.ChangeHost = f
-	get(t, browser, site.URL+"/r/acme/app/setup")
+	get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if f.heads.Load() != 0 {
 		t.Errorf("%d default-branch reads", f.heads.Load())
 	}

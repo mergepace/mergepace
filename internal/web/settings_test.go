@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/oauth"
+	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -113,7 +114,7 @@ func TestSettingsChangeWhatAgentsGet(t *testing.T) {
 	if resp, _ := sendSet(t, c, site.URL, app, setBudget, "daily_starts", "70", true); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=set#set-for-you" {
 		t.Fatalf("budget, Use it: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, "70 agent starts a day") || !strings.Contains(body, `href="/r/acme/app/team#how-much"`) {
+	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, "70 agent starts a day") || !strings.Contains(body, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("starts a day not shown as saved:\n%s", body)
 	}
 	if got := routerCfg(t, app.Router, "acme/app").Pace.DailyStarts; got != 70 {
@@ -952,6 +953,34 @@ func TestEffectiveConfigAutoRevert(t *testing.T) {
 		}
 		if got := out.Merge.AutoRevertOn(); got != c.want {
 			t.Errorf("%s: auto-revert %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The checklist in force is the levels' over the server's: an old saved row
+// never brings a line back that a level no longer sets.
+func TestEffectiveConfigChecklist(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+	server := config.Default()
+	server.PRChecklist.Docs = &off
+	row := server
+	row.PRChecklist = prchecks.Settings{Tests: &off, Docs: &on}
+	for name, c := range map[string]struct {
+		repo        *levels.Level
+		tests, docs bool
+	}{
+		"no level sets it": {nil, true, false},
+		"the repository does": {&levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: "r"}, Settings: map[levels.Setting]levels.Entry{
+			levels.PRChecklist: {Value: prchecks.Settings{Tests: &off}}}}, false, false},
+	} {
+		eff, err := levels.Resolve(levels.Chain{Repo: c.repo}, serverLevelOf(server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := effectiveConfig(row, eff)
+		if got := out.PRChecklistInForce(); err != nil || got.Tests != c.tests || got.Docs != c.docs {
+			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
 }

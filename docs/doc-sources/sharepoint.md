@@ -11,8 +11,10 @@ address from your browser.
 
 ## Connect it
 
-A workspace admin connects Microsoft 365 once for the workspace, and then
-adds a document by pasting its address on Rules. You need a Microsoft Entra
+A workspace admin connects Microsoft 365 once for the workspace, on its
+**Defaults** page under **Documents**, and then
+adds a document by pasting its address under **Knowledge › Documents and
+skills**. You need a Microsoft Entra
 app that can read only what you choose:
 
 1. In Microsoft Entra, register an app and make a client secret for it.

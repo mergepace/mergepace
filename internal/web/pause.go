@@ -729,7 +729,7 @@ func (s *Server) resumeStartsPage(w http.ResponseWriter, r *http.Request) {
 		writePagePauseErr(w, s.pauseSaveErr(repo, "Starts weren't resumed: ", err))
 		return
 	}
-	http.Redirect(w, r, repoPath(repo)+"/team?open=z_nostart", http.StatusSeeOther)
+	http.Redirect(w, r, repoPath(repo)+"/agents?open=z_nostart", http.StatusSeeOther)
 }
 
 // pauseHX answers an htmx post of the pause or resume forms with the

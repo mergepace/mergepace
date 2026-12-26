@@ -177,7 +177,7 @@ func TestAgentPlanSaysHostHeld(t *testing.T) {
 		t.Fatalf("no gap: %+v", p)
 	}
 	sayHostHeld(&p, map[string]hostHeldRole{agentplan.RoleBuilder: {n: 2, until: now.Add(26 * time.Hour)}}, now)
-	want := "Builders: 0 working of 1 needed · 2 held for GitHub's limits: gets work again at 8 Nov 14:00 UTC. No builder launcher: add one on the Team tab."
+	want := "Builders: 0 working of 1 needed · 2 held for GitHub's limits: gets work again at 8 Nov 14:00 UTC. No builder launcher: add one on the Agents tab."
 	if p.Text != want {
 		t.Errorf("text %q, want %q", p.Text, want)
 	}
@@ -233,7 +233,7 @@ func TestAgentPlanWaiting(t *testing.T) {
 	}
 	p = app.planFor(context.Background(), "acme/app", route.Status{}, nil, neutral(open))
 	// PR #2 has no decision for its head here (#3611): the plan says so.
-	want := "Reviewers: PR #1 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent · not known yet whether #2 wait for a review: Mergepace is still checking them"
+	want := "Reviewers: PR #1 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent · not known yet whether #2 wait for a review: Mergepace is still checking them"
 	if p.Reviewers.Need != 0 || p.Reviewers.Missing != 1 || !p.Gap || p.Reviewers.Text != want || p.Text != want+"." {
 		t.Fatalf("plan with a second reviewer missing: %+v", p)
 	}
@@ -303,14 +303,14 @@ func TestAgentPlanSetupRow(t *testing.T) {
 	now = now.Add(time.Minute)
 	r, ok := app.agentPlanRow("acme/app")
 	if !ok || r.State != setupcheck.Problem || r.Title != "Agents: the repository needs a strong reviewer and none is connected" ||
-		!strings.Contains(r.Detail, "Reviewers: 0 working of 1 needed (1 strong). No strong reviewer launcher: add one on the Team tab.") || !strings.Contains(r.Detail, "keeps handing out the work it can start") {
+		!strings.Contains(r.Detail, "Reviewers: 0 working of 1 needed (1 strong). No strong reviewer launcher: add one on the Agents tab.") || !strings.Contains(r.Detail, "keeps handing out the work it can start") {
 		t.Fatalf("row: %+v %v", r, ok)
 	}
 	if n := app.setupProblems("acme/app"); n != 1 {
 		t.Fatalf("tab count %d, want 1", n)
 	}
 	links := cardLinks("https://github.com", "acme/app", "", r)
-	if len(links) != 1 || links[0].Href != "/r/acme/app/agents?add#add" {
+	if len(links) != 1 || links[0].Href != "/r/acme/app/agents?open=addagent" {
 		t.Fatalf("links: %+v", links)
 	}
 	// Closed: gone at once.
@@ -409,7 +409,7 @@ func TestHeldWhySecondReviewer(t *testing.T) {
 
 	plan := agentplan.Make(agentplan.Facts{RulesAskReviewer: true, SecondReviewer: []int{12}})
 	hold := dispatch.HeldReason{Why: dispatch.StartApprovedWhy(12, false), Code: dispatch.HeldStartApproved, PR: 12}
-	if got, want := heldWhy(hold, plan), "PR #12 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent."; got != want {
+	if got, want := heldWhy(hold, plan), "PR #12 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent."; got != want {
 		t.Errorf("held %q, want %q", got, want)
 	}
 	other := dispatch.HeldReason{Why: dispatch.StartApprovedWhy(13, false), Code: dispatch.HeldStartApproved, PR: 13}
@@ -560,7 +560,7 @@ func TestAgentPlanRunningCoversOnlyWhileItsLauncherStarts(t *testing.T) {
 			if p.Gap != tc.wantGap || (b.Missing > 0) != tc.wantGap {
 				t.Errorf("gap %v missing %d, want gap %v: %q", p.Gap, b.Missing, tc.wantGap, b.Text)
 			}
-			if tc.wantGap && !strings.Contains(b.Text, "No strong builder launcher: add one on the Team tab") {
+			if tc.wantGap && !strings.Contains(b.Text, "No strong builder launcher: add one on the Agents tab") {
 				t.Errorf("text %q doesn't say what to add", b.Text)
 			}
 		})

@@ -4,13 +4,26 @@ Every detail. For the short version, read [How to read the Report](../how-to/rea
 
 Open **Full report** from **Today › This week**, or go to
 `/r/<owner>/<name>/report`. **Back to Today** is at the top. The page
-answers one question first, then shows four charts, with everything else
-folded away. It shows, in this order:
+answers one question in a sentence, then shows seven rows. Each row says its
+number and opens its chart and details in a side panel with an address of its
+own:
 
-- **Your week**: the page head, with the days it covers and the repository
-  ("7 to 13 November · acme / app"). **Week / Month** beside it picks 7 or
-  30 days; everything on the page covers that period. Links to 3 or 14 days
-  (`?days=3`, `?days=14`) still open, headed "Last 3 days" and so on.
+| Row | In its panel |
+|---|---|
+| **Changes merged** | The bars, **Numbers**, what Mergepace would have done, **Everything that happened**, **Download** |
+| **Where time goes** | The parts of a change's time, **Flow**, **Where the time went**, runs saved by trains, **Files changed by several pull requests** |
+| **Was main working?** | The hours, **Tests on main**, **Main red time**, **Flaky tests**, **Quarantined tests**, **Errors from your app** |
+| **What each agent did** | The bars, **Agents**, **New tasks** |
+| **Tokens** | Ways to use fewer tokens, **Usage**, **Wasted work**, **GitHub calls** |
+| **What Mergepace learned** | The trials, the changes Mergepace made with **Undo**, **Mergepace fixed by itself** |
+| **Suggestions** | The first suggestion, **What to change** |
+
+An old link to one part (`/report#github-calls`) opens the panel it is in.
+What each part says:
+
+- **Week / Month** picks 7 or 30 days; the page and its panels cover that
+  period, and the days are named under the answer. Links to 3 or 14 days
+  (`?days=3`, `?days=14`) still open.
 - **The answer**: "Agents merged 164 changes, up 22% on last week." A
   change under 20% reads "about the same as last week", as on Today, and
   three times as many or more reads "up from 14 last week". For a
@@ -34,22 +47,21 @@ folded away. It shows, in this order:
   shows beside it when the suggestion has one. **Skip** shows the next
   suggestion (nothing is saved; reload the Report without `skip` to start
   again); after the last one the card says "No more suggestions for now".
-- **The charts**, two by two. Each is drawn from the numbers the Report
+- **The charts**, one in each of the first four panels. Each is drawn from the numbers the Report
   already saved, so it shows at once, and each says its numbers to screen
   readers:
-  - **Changes merged per day**: a bar a day of pull requests from agents
+  - **Changes merged**: a bar a day of pull requests from agents
     merged (the same count as **Numbers › Merged**), with a dashed line at
     last week's daily average.
-  - **Where a change spends its time**: the whole time of the pull requests
+  - **Where time goes**: the whole time of the pull requests
     from agents that ended in the period (merged or closed), divided by how
     many they are. A pull request still open, however long it has waited,
     counts for nothing here until it ends, so a week and a month over the
     same changes give the same average. (**Where the time went**, below,
-    does count open ones.) The parts are **Writing**, **Tests**,
-    **Review** and **Waiting in line** (waiting for an agent and waiting to
-    merge), in minutes, or hours for long changes. The line above says the
+    does count open ones.) The parts are **Waiting for an agent**,
+    **Writing**, **Tests**, **Review** and **Waiting to merge**, in minutes, or hours for long changes. The line above says the
     average change from start to main. It needs 5 pull requests from agents.
-  - **Was main green?**: a row a day, a cell an hour (UTC). Red means main's
+  - **Was main working?**: a row a day, a cell an hour (UTC). Red means main's
     tests were failing at any time in that hour; today's row stops at the
     current hour. It uses the times Mergepace saved; without them, the
     failing runs read from GitHub. The line under it links to **Make one
@@ -59,8 +71,6 @@ folded away. It shows, in this order:
     that merged nothing share one line. The rows add up to the number at
     the top: **Agent not known** is the pull requests no agent took a task
     for.
-- **For engineers**: one fold with the detail below: the flow, **Numbers**
-  and every part listed under "The parts under **More**".
 - **Flow**: the steps a pull request from an agent goes through, in order
   (Ready → Agent, Working, Tests, Review, Approved, Merged), each with its
   usual time for the period (the time per time it started, so a step that
@@ -73,8 +83,7 @@ folded away. It shows, in this order:
   than 5 pull requests from agents it isn't shown and "Not enough yet"
   stands. Deploys, CI runs per merged pull request and the time spent
   waiting for a test machine join the strip when Mergepace has recorded
-  them. It is the first thing in **For engineers**; the project and
-  organization pages will show the same strip.
+  them.
 - **Flow suggestions from saved numbers**: two suggestions read the daily
   flow numbers Mergepace saves for the repository (no new call to GitHub):
   waits behind another pull request in the same folder, and test runs that
@@ -84,7 +93,7 @@ folded away. It shows, in this order:
   main, the merge train that never forms, a test run on main per merge, a
   full open pull request limit) need numbers Mergepace doesn't save yet and
   don't show.
-- **What Mergepace learned**: a fold at the top of the Report, drawn from
+- **What Mergepace learned**: drawn from
   saved trials only (it never waits on GitHub). Where **Apply suggestions**
   is set to *Try changes and keep what helps*, each trial is one sentence,
   newest first, 10 at first and **Show more** for the rest:
@@ -95,17 +104,15 @@ folded away. It shows, in this order:
     pull requests per folder), Undo puts the old value back. For text added
     to what builders are told, it takes out only that text and leaves
     everything an admin wrote. Undo works only if nobody changed the
-    setting or the text since; if someone did, it changes nothing and says
-    so, and you change it on Rules.
+    setting or the text since; if someone did, it changes nothing and says so, and you change it on **Merging** or **Agents**.
   - *Dropped* and *Stopped*: why, and "Not tried again before [date]". A
     trial with too little work says how many more days or tasks it needed.
-  - *Undone*: the old value or text is back and isn't tried again for 90 days. Rules shows the undo in its history.
+  - *Undone*: the old value or text is back and isn't tried again for 90 days. **Settings › What changed here** shows the undo.
 
   **Stop** and **Undo** are for the people who may change the repository's
   settings; others see who can. With nothing learned yet, or *Try changes*
-  not picked, the fold says in one sentence what to do next.
-- **What to change**: a fold after the charts, open by itself while a
-  change Mergepace made can still be undone. Suggestions for the
+  not picked, the panel says in one sentence what to do next.
+- **What to change**: suggestions for the
   repository's settings, problems first, each shown once. The first 3 are open; the rest are under **More
   suggestions**. Each says what it was made from and has a short reason
   under **Why this?** and one link: **Open the setting** for a page of
@@ -213,7 +220,7 @@ folded away. It shows, in this order:
   repository, but only if someone opened them in the last 7 days. A Report
   nobody has opened for 7 days isn't read until someone does. CI results and
   reviews don't read it.
-- **More**: inside **For engineers**, each part is a closed fold. The line next to its name carries
+- **Parts**: each is a closed fold in its row's panel. The line next to its name carries
   its one number; open it to see the rest. The **Agents** table, **Usage**
   and **Flaky tests** are here too. **Usage** shows its total beside the
   name ("not known" when no agent reports usage), and **Flaky tests** shows
@@ -247,7 +254,7 @@ folded away. It shows, in this order:
   `Retry-After` header (in seconds), and starts the read if none runs: ask
   again after that many seconds to get the file.
 
-The parts under **More** (in **For engineers**):
+The parts, one by one:
 
 - **Where the time went**: how long pull requests waited, split into
   parts (the part that took longest is in bold), with the slowest pull
@@ -328,7 +335,7 @@ The parts under **More** (in **For engineers**):
   every merge and revert, setting and rule change, mode change, pause,
   access key made or cancelled, and launcher change. If you may change the
   repository's rules, each setting change ends with **Change back**, which
-  opens Rules › Recent changes, where **Restore** shows what gets looser
+  opens Settings › What changed here, where **Restore** shows what gets looser
   before it puts the old value back. Press **Show older** for earlier
   entries; they keep the filter. **Changes and actions** ignores the
   period: it goes back 400 days, 50 entries at a time, so a change from

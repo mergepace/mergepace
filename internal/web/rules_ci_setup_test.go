@@ -29,7 +29,7 @@ func (e ciEnv) setup() string {
 	e.t.Helper()
 	e.app.Setup = &fakeSetup{rows: []setupcheck.Row{row("installed", setupcheck.Done, "Installed")}, checked: setupChecked, ok: true}
 	e.app.LevelsChanged()
-	code, body := get(e.t, e.browser, e.site+"/r/acme/app/setup")
+	code, body := get(e.t, e.browser, e.site+"/settings?repo=acme/app&open=setup")
 	if code != http.StatusOK {
 		e.t.Fatalf("Setup page: %d\n%s", code, body)
 	}

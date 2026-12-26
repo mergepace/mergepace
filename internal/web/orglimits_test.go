@@ -39,7 +39,7 @@ func TestLauncherAddOrgCap(t *testing.T) {
 	app.Launch.Store = orgFullLaunchers{db}
 	add := `{"repo":"acme/app","kind":"pasted","role":"builder","url":"` + fakeURL + `","secret":"t"}`
 	code, body := call(t, "POST", u, sharedToken, add)
-	want := "acme already has 50 launchers, the most this server allows. Remove launchers you no longer use on Team › launchers, then try again."
+	want := "acme already has 50 launchers, the most this server allows. Remove launchers you no longer use on Agents › Connections, then try again."
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, want) {
 		t.Fatalf("at the cap: %d %s", code, body)
 	}
@@ -59,7 +59,7 @@ func TestAccessKeyOrgCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, body := tokenForm(t, http.DefaultClient, site+"/connect/tokens", "", url.Values{"repo": {"acme/app"}})
-	want := "acme already has 300 agent keys, the most this server allows. Cancel keys you no longer use on Team, then try again."
+	want := "acme already has 300 agent keys, the most this server allows. Cancel keys you no longer use on Agents, then try again."
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, want) {
 		t.Fatalf("at the cap: %d %s", code, body)
 	}

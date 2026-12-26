@@ -8,19 +8,18 @@ and what to do. The wording matches what Mergepace and the agents show.
 <a id="no-labelled-tasks"></a>
 **"No open issues are labelled "agent-ready"."**
 There's no task yet. Write one with the label, or check the label name in
-**Rules › Customize › More › Where tasks come from** (the GitHub issues row).
+**Work › Where tasks come from** (the GitHub issues row).
 
 <a id="no-task-sources"></a>
 **"No task sources are on for this repository; turn one on in Rules"**
-Every place tasks come from is turned off. An admin opens **Rules › Customize › More ›
-Where tasks come from** and turns one on: GitHub issues with the task label,
-Mergepace's list, or the webhook.
+Every place tasks come from is turned off. An admin opens **Work › Where tasks come from** and turns one on: GitHub issues with the task label, **Mergepace's own list**, or **Your own tool**
+(the webhook). The last two are under **Changed less often** in the panel of the
+task tools.
 
 <a id="webhook-tasks-wait"></a>
 **Tasks sent to the webhook aren't handed out.**
-The webhook puts its tasks on Mergepace's list. In **Rules › Customize › More › Where tasks
-come from**, turn on **Mergepace's list** too. To check that requests arrive,
-press **Test** on the Webhook row: it shows when the last one arrived and what
+The webhook puts its tasks on Mergepace's list. In **Work › Where tasks come from**, turn on **Mergepace's own list** too. To check that requests arrive,
+press **Test** on the Webhook row, in **Your own tool**: it shows when the last one arrived and what
 it did, or "No request has arrived yet."
 
 <a id="all-taken"></a>
@@ -65,7 +64,7 @@ for each:
   short wait.
 - **their issue to be closed (done by a merged pull request)**: close the
   issue.
-- **a stronger agent**: add a standard or strong agent under **Team**.
+- **a stronger agent**: add a standard or strong agent under **Agents**.
 - **an After: issue that doesn't exist**: fix the task's `After:` line, see
   [a missing After: issue](#after-missing).
 - **files of PR #N** or **the tasks they come after (After:)**: nothing to
@@ -76,8 +75,7 @@ for each:
 
 <a id="needs-stronger-agent"></a>
 **"Every free task needs a stronger agent than this light one; leave them to it and stop here."**
-Only a stronger agent can take what's left. Add a standard or strong
-agent under **Team**.
+Only a stronger agent can take what's left. Add a standard or strong agent under **Agents**.
 
 <a id="label-gone"></a>
 **"No free task still carries the "agent-ready" label."**
@@ -167,13 +165,13 @@ model helper isn't answering, see
 ## A limit holds work back
 
 Mergepace tells the repository's admins (the **need you** button at the
-top of every page, and **Notifications** in the account menu) when one of
+top of every page, and **Needs you** in the account menu) when one of
 these limits holds work back, and shows the same message at the top of the
 repository's **Today**. It never raises a limit by itself.
 
 Where the limit is a number (**Agent starts a day**, **Reviewers at once**,
 **Most agents at once**), admins see **Change on Team** next to the message.
-It opens **How many agents at once?** on the **Team** tab: pick a higher
+It opens the **Agents** page, where the same numbers are under **Agents at once** (**Reviewers at once** is under **Reviewers**): pick a higher
 value from the list (the current one is picked already; the higher ones are
 under **Looser:**) and press **Use it**. Mergepace shows what gets looser
 before it saves.
@@ -190,7 +188,7 @@ Without a limit set, it reads "The agent starts a day in acme/app are used
 up, …". The day is the last 24 hours, so a start is allowed again once the oldest
 one is a day old. Agents already working finish their task. To allow more,
 press **Change on Team** next to the message on **Today**, or raise
-**Agent starts a day** under **Team › How many agents at once?**. You get this
+**Agent starts a day**: **Agents › Agents at once**, under **Changed less often**. You get this
 once a day at most.
 
 <a id="limit-holds-work"></a>
@@ -207,7 +205,7 @@ rest of the message says which one:
   agent to finish, or press **Change on Team** next to the message on
   **Today** for more agents at once.
 - **"… near their hourly limit"**: starts go on as the hour passes. To
-  start more at once, add another launcher on the **Team** tab.
+  start more at once, add another launcher on the **Agents** page.
 - **"… the code host's API limit"** or **"… API budget is low"**: the
   message says when the limit resets ("Wait for the reset at 15:04 UTC").
   Nothing to do: agents start again by themselves then.
@@ -237,7 +235,7 @@ under **Needs you** on **Today** (after 10 minutes) and in `repo_status`'s
 
 <a id="watchdog-idle"></a>
 **"1 task ready and no agent working: Mergepace started a builder at 14:05 UTC and none is working. Check How agents start."**
-The builder Mergepace started didn't get to work. Open **Team › Your agents right now › Each agent** and check the launcher: is it paused, broken, or out of runs? Press
+The builder Mergepace started didn't get to work. Open **Agents › Builders** (or **Reviewers**) and check the launcher: is it paused, broken, or out of runs? Press
 **Test** on it.
 
 <a id="watchdog-merge"></a>
@@ -290,7 +288,7 @@ next task again. If this keeps happening, check the agent is running and
 renewing its claim.
 
 <a id="claim-quiet"></a>
-**"#40 is held by …, which is quiet for 1 h."** (under **Needs you** on Today, and "○ quiet for 1 h" in **Working now** and on **Team**)
+**"#40 is held by …, which is quiet for 1 h."** (under **Needs you** on Today, and "○ quiet for 1 h" in **Working now** and on **Agents**)
 The agent holding the task hasn't been heard from for 30 minutes or more.
 All three places show the same time. Check the agent is still running: if it
 isn't, the task frees itself when its claim runs out, and another agent can
@@ -303,7 +301,7 @@ An account that also claims tasks here can't approve, so Mergepace gives its
 reviewer runs nothing to review, or refuses their approval. Starting them
 again gets the same answer. Approve the pull request
 yourself on the code host (if a person opened it, ask someone else), or fix
-the reviewer setup on the **Team** tab.
+the reviewer setup on the **Agents** page.
 
 <a id="reviewer-no-key"></a>
 **"Your reviewer launcher's last two runs got no approval key, so their approvals don't count here."** (on **Setup**; on the board: "Reviewer is getting no approval key for its runs …")
@@ -312,7 +310,7 @@ approval key to approve with: `start_info` gave it none, or the run asked
 `start_info` a second time after its key was given and got none that time.
 One such run alone doesn't stop reviewers. Check that the launcher's task is
 still the one setup line and that its `runs_as` is the account its runs sign
-in as, then pause and resume the launcher on its row on the **Team** tab.
+in as, then pause and resume the launcher on its row on the **Agents** page.
 
 <a id="reviewer-held"></a>
 **"Reviewer is signing in as the same account as your builders …"** or **"Reviewer is getting no approval key for its runs …"** (on the board, as why no reviewer starts)
@@ -345,9 +343,15 @@ from the branch the line names; the item goes away once it is open. The
 builder's own one-line reason is shown in quotes, as plain text. A saved
 branch nobody finishes ends by itself after a week.
 
+**"The agent on #40 stopped before it finished. The work it pushed is saved on …."**
+The agent ended partway (it ran out of credits, crashed or reached a time
+limit) after pushing some of its work. The next builder continues from that
+branch, so there is nothing to do. Mergepace never opens a pull request from
+such a branch itself, because the work may be half-done.
+
 With `handoff.open_pull_request: true` in the settings file
-([reference](reference/settings-file.md#handoff)), Mergepace opens that pull
-request itself, at once, and tries again after the repository's next events
+([reference](reference/settings-file.md#handoff)), Mergepace opens a finished
+branch's pull request itself, at once, and tries again after the repository's next events
 or every 10 minutes, 5 times in all. If the line stays after that, GitHub kept
 refusing it: check that the GitHub App may write pull requests, and that the
 branch has commits the default branch doesn't, then open the pull request
@@ -383,13 +387,13 @@ pushes to the merge train's branches (Setup shows the line to add), or press
 <a id="waiting-for-you"></a>
 **"Waiting for people"** on Today, next to the pull request.
 Someone has to approve it. Approve it on the code host, or change the
-rule under **Rules** if no one else can.
+rule under **Merging** if no one else can.
 
 <a id="only-you-approve"></a>
 **"Only you can approve pull requests here, and agents open theirs under your account, so you can't approve those."**
 Your rules ask for a person, but only you can approve, and you opened
 the agent's pull request. Choose **A reviewer agent**, or add a reviewer
-account under **Team**.
+account under **Agents**.
 
 <a id="too-few-approvers"></a>
 **"Only 1 person can approve pull requests here besides whoever opened them, so 2 people can never approve."**
@@ -397,7 +401,7 @@ The rule asks for more approvers than exist. Choose a smaller number, or
 choose **A reviewer agent**.
 
 <a id="tests-not-passing"></a>
-**"Tests not passing"** (on the rule's line under **Rules**).
+**"Tests not passing"** (on the rule's line under **Merging › Folders with their own rule**).
 Tests are failing, still running, or none have run. Fix the failing test,
 wait for the run, or add CI under **Setup**.
 While they are still running, `can_merge` says "Waiting for tests to
@@ -442,15 +446,14 @@ builder is started as usual.
 <a id="risky-files"></a>
 **"Risky files"** or **"Security alert open"**.
 The pull request changes a risky file, or the repository has an open
-security alert. The rule asks for an approval, as set under **Rules**.
+security alert. The rule asks for an approval, as set under **Merging › Risky files**.
 The default risky files include files that steer agents, CI, dependencies
 and where packages come from, submodules (`.gitmodules`), and files that run
 code (such as a `Makefile`, Git hooks or a dev container); see the
 [merge rules](../merge-rules.md#the-easy-way-one-answer) for the whole list.
 A file can be risky because of a line Mergepace found in the repository's own
 files, not one you typed: dependency files, database migrations, and paths
-with an owner in `CODEOWNERS`. The **Set for you** part of **Rules** counts
-the risky files in the repository and lists what else it found, with where
+with an owner in `CODEOWNERS`. **Merging › Risky files** counts the risky files Mergepace found in the repository and lists what else it found, with where
 each came from. To stop a found entry counting, a repository admin presses
 **Don't treat as risky** next to it there (it asks first, because it is
 looser), or you can change or remove the file the entry came from.
@@ -475,7 +478,7 @@ counted as risky for that answer. Ask again shortly, and it clears.
 
 <a id="merging-off"></a>
 **Merging is off.**
-With **Mergepace merges** switched off (**Rules › Customize › Set for you**), Mergepace won't
+With **Mergepace merges** switched off (**Merging › Who merges**, under **Changed less often**, **Mergepace presses the button**), Mergepace won't
 merge agents' pull requests. Merge it yourself, or switch it back on.
 
 <a id="waits-for-question"></a>
@@ -536,7 +539,8 @@ everything is paused."), and the agents tile says starting agents is
 paused. The same goes for a merge conflict or failing tests nobody is
 fixing: while starts are paused, Needs you points to Resume, not to a
 builder that won't start. When only starting agents is paused, merges go
-on; an admin presses **Resume starts** on the repository's Rules page. Scripts
+on; an admin sets **Pause new starts only** to **No** (**Agents › Agents at once**,
+under **Changed less often**). Scripts
 can call `POST /api/v1/launchers/resume-all` instead.
 
 <a id="missed-update"></a>
@@ -558,7 +562,7 @@ ask whoever runs Mergepace to look at its load.
 
 <a id="tests-running-or-failing"></a>
 **"Tests running", "Tests failing", "Conflicts with main" or "Waits for: …"** (on Today, and under
-**What this means for your open pull requests** on Rules).
+**What this means for your open pull requests** on the rule lines page, under **Merging › Folders with their own rule**).
 Both pages word a pull request the same way. "Tests running" means wait;
 "Tests failing" means the agent fixes them on its next run, unless Mergepace
 starts no builder for that pull request (a question waits for an answer, review
@@ -590,7 +594,7 @@ not counted as fine until it can check.
 ## GitHub refuses Mergepace's check
 
 <a id="checks-refused"></a>
-**"GitHub refuses Mergepace's check"** (on Setup; under **Rules** it reads
+**"GitHub refuses Mergepace's check"** (on Setup; under **Merging** it reads
 "Off: GitHub refused Mergepace's check here.").
 Mergepace isn't allowed to post its check on the repository's pull requests
 yet, so a merge rule that needs it can't be met. Fix it in two steps:
@@ -607,7 +611,7 @@ request.
 <a id="key-stopped"></a>
 **An access key stops working.**
 A key works until it is cancelled or ends (keys show "Key ends in N days"
-from 14 days before). Make a new one under **Team**, then cancel the old
+from 14 days before). Make a new one under **Agents › Access keys**, then cancel the old
 one: "Cancel this key" asks first, and the agent stops getting tasks at
 once. It also gives back the key's claims on files, so other agents can take
 them, and the page says how many.
@@ -616,15 +620,14 @@ them, and the page says how many.
 **"Mergepace has no record of this access key."**
 The key was made on a server that has since lost its list of keys (one
 running without a database restarted), or its record is gone. Mergepace
-can't tell it from a cancelled key, so it refuses it. Make a new one on the
-repository's **Team** tab and give it to the agent.
+can't tell it from a cancelled key, so it refuses it. Make a new one on the repository's **Agents** page and give it to the agent.
 
 <a id="key-before-sign-in"></a>
 **"This access key was made before sign-in was turned on."**
 The key was made while the server ran without GitHub sign-in, so it names
 nobody whose access could stand behind it. Now that sign-in is on, it no
-longer works (the **Team** tab shows it as "Made before sign-in: make a
-new one"). Make a new one on the repository's **Team** tab, give it to the
+longer works (the **Agents** page shows it as "Made before sign-in: make a
+new one"). Make a new one on the repository's **Agents** page, give it to the
 agent, then cancel the old one.
 
 <a id="key-maker-unchecked"></a>
@@ -652,7 +655,7 @@ time, with `?repo={owner}/{name}`.
 <a id="org-limits"></a>
 **"acme already has 300 agent keys, the most this server allows."**
 The server caps how many agent access keys one workspace can have (it
-counts worker and agent keys not cancelled). Cancel keys you no longer use under **Team**, then make the
+counts worker and agent keys not cancelled). Cancel keys you no longer use under **Agents › Access keys**, then make the
 new one. If you need more, ask whoever runs the server: they can raise it
 for your workspace ([`org_limits:`](../hosting.md)).
 
@@ -660,7 +663,7 @@ for your workspace ([`org_limits:`](../hosting.md)).
 The server caps how many repositories one workspace can use Mergepace
 on. A repository counts from the first time Mergepace serves it.
 To make room, open a repository you no longer use with Mergepace and
-press **Stop** under **Settings › Repository › Stop using Mergepace here**, or remove the Mergepace
+open **Settings › Stop using Mergepace here** and press **Stop**, or remove the Mergepace
 app from it on GitHub; then try again. If you need more, ask whoever runs
 the server ([`org_limits:`](../hosting.md)).
 
@@ -672,7 +675,7 @@ happening, tell whoever runs the server.
 
 **"acme already has 50 launchers, the most this server allows."**
 The same for launchers, across all of the workspace's repositories.
-Remove launchers you no longer use under **Team › Your agents right now › Each agent** (a row's **More**, then **Remove**), then add
+Remove launchers you no longer use under **Agents › Connections** (a row's **More**, then **Remove**), then add
 the new one, or ask whoever runs the server for more.
 
 **"acme's agents already have 1,000 worker slots waiting, the most at once."**
@@ -720,7 +723,7 @@ it; the rest of the message says why (one of the three below). Run
 
 <a id="cli-keys-cancelled"></a>
 **"This sign-in's keys were cancelled after it was approved."** from `mergepace login`.
-Someone cancelled the new keys on the repository's Team tab between your
+Someone cancelled the new keys on the repository's Agents page between your
 approval and the command collecting them. Run `mergepace login` (or
 `mergepace login --code`) again and approve once more; if they keep being
 cancelled, ask your repository's admins why.

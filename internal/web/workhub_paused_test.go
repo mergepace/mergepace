@@ -47,7 +47,7 @@ func TestPausedWorkerGetsNoStart(t *testing.T) {
 	}
 	req := record(t, db, "s-00004101", "builder", time.Now())
 	out, _ := kind.Start(context.Background(), launcher.Launcher{ID: "w-1", Tier: "standard"}, "", req)
-	if out.Result != launcher.ResultFailed || !strings.Contains(out.Detail, "paused on Team") {
+	if out.Result != launcher.ResultFailed || !strings.Contains(out.Detail, "paused on Agents") {
 		t.Fatalf("start for a paused worker: %+v, want failed naming the pause", out)
 	}
 

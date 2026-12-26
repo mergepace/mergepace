@@ -25,7 +25,7 @@ func TestDeleteOrgDataHiddenForOrganizations(t *testing.T) {
 	srv, app, _, c, _, fl, _ := stopSite(t)
 	od := &fakeOrgDeletes{rows: map[string]store.OrgDelete{}, batches: 1}
 	app.Launch.Store = orgDeleteLaunchers{fl, od}
-	_, page := get(t, c, srv+"/r/acme/app/stop")
+	_, page := get(t, c, srv+"/settings?repo=acme/app&open=leave")
 	if !strings.Contains(page, "Stop using Mergepace") || strings.Contains(page, "Delete this organization") {
 		t.Fatalf("an admin of a repository sees the button for its organization:\n%s", page)
 	}

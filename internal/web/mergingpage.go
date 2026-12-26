@@ -72,8 +72,11 @@ func rulesMoved(r *http.Request, repo string) string {
 		return to
 	}
 	q := r.URL.Query()
-	if q.Get("open") == "recent" {
+	switch q.Get("open") {
+	case "recent":
 		return changesAt(repo)
+	case "digest":
+		return settingsAt(repo, "told")
 	}
 	to := merging.Moved(q, func(id string) bool {
 		f, ok := featurelist.ByID(id)
@@ -84,9 +87,6 @@ func rulesMoved(r *http.Request, repo string) string {
 	}
 	return repoPath(repo) + to.Path + "?" + to.Query.Encode()
 }
-
-// changesAt is What changed here, with its panel open.
-func changesAt(repo string) string { return "/settings?repo=" + repo + "&open=changes" }
 
 // rulesPartMoved leads the old address of a page under Rules to where it is.
 func rulesPartMoved(s *Server, old string) http.HandlerFunc {
@@ -421,28 +421,6 @@ func noTestsRefused(ctx context.Context, s *Server, repo string, was, next merge
 		}
 	}
 	return ""
-}
-
-// changesPanel lists the last changes of repo's settings, each with its way
-// back. The question a way back may ask, and Saved, are on Merging.
-func changesPanel(ctx context.Context, s *Server, repo, locked string, p *ui.Panel) {
-	c := s.recentChangesFor(ctx, repo)
-	if c == nil {
-		p.Cost = "This server keeps no history of settings."
-		return
-	}
-	if p.Cost = c.Problem; p.Cost == "" && len(c.List) == 0 {
-		p.Cost = c.None
-	}
-	p.Rows = c.Rows(repoPath(repo) + "/rules/undo")
-	for i := range p.Rows {
-		if a := p.Rows[i].Action; a != nil {
-			a.Fields = slices.DeleteFunc(a.Fields, func(f uiField) bool { return f.Name == "act" })
-		}
-		if locked != "" {
-			p.Rows[i].Action = nil
-		}
-	}
 }
 
 // SettingsFile says which settings file the server read at start (panel For

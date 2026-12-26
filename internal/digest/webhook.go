@@ -110,11 +110,11 @@ func (w *Webhook) Test(ctx context.Context, c integration.Connection) (string, e
 func (w *Webhook) post(ctx context.Context, c integration.Connection, m message) (int, error) {
 	addr := c.Options[OptionURL]
 	if err := CheckURL(addr); err != nil {
-		return 0, errors.New("The digest's address can't be used: " + err.Error() + ". Change it on the digest's page.")
+		return 0, errors.New("The digest's address can't be used: " + err.Error() + ". Change it under What reaches you in Settings.")
 	}
 	secret := c.Secrets[SecretKey]
 	if secret == "" {
-		return 0, errors.New("The digest has no signing secret. Save it again on the digest's page, and Mergepace makes one.")
+		return 0, errors.New("The digest has no signing secret. Save it again under What reaches you in Settings, and Mergepace makes one.")
 	}
 	now := time.Now
 	if w.Now != nil {

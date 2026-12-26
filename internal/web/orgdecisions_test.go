@@ -73,13 +73,8 @@ func TestOrgDecisionsPage(t *testing.T) {
 	if len(fake.asked) != 1 || strings.Join(fake.asked[0], ",") != "acme/app" {
 		t.Errorf("asked for %v, want acme/app only", fake.asked)
 	}
-	// Rules is the tab it is under, and Rules leads to it.
-	wantIn(t, "tab", page, `href="/w/acme/rules" aria-current="page"`)
-	rules := mustGet(t, o, "/w/acme/rules")
-	wantIn(t, "rules", rules, `<a href="/w/acme/decisions">Decisions</a>`)
-	if how := mustGet(t, o, "/w/acme/team"); strings.Contains(how, `href="/w/acme/decisions"`) {
-		t.Errorf("How much links to Decisions; only Rules does")
-	}
+	// House rules for everyone, on Defaults, leads to it.
+	wantIn(t, "rules", mustGet(t, o, "/w/acme/defaults?open=d5"), `aria-label="Open Decisions"`, `href="/w/acme/decisions"`)
 }
 
 // Nothing to list, no database, a store that can't be reached and one

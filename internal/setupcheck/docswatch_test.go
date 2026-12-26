@@ -46,7 +46,7 @@ func TestDocsWatchRow(t *testing.T) {
 	rows := Rows(Facts{DocsSuggest: []string{"cmd", "internal"}})
 	last := rows[len(rows)-1]
 	if len(rows) != 11 || last.Key != KeyDocsWatch || last.State != Optional || !strings.Contains(last.Detail, "cmd, internal") ||
-		!strings.Contains(last.Detail, "More roles") {
+		!strings.Contains(last.Detail, "Docs writer") {
 		t.Errorf("row %+v of %d", last, len(rows))
 	}
 	if n := len(Rows(Facts{})); n != 10 {

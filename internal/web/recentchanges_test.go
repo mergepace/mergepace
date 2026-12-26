@@ -63,7 +63,7 @@ func TestRulesRecentChanges(t *testing.T) {
 		"alice · Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 ·",
 		"Mergepace · Task label: not set → &#34;ready&#34; ·",
 		"bob · What agents are told with each task: changed ·",
-		"Limits changed on Team show here too.", `id="customize"`)
+		"Limits changed on Agents show here too.", `id="customize"`)
 	if rl.got.Kind != levels.Repo || rl.got.ID != "github.com:9" || rl.max != 5 {
 		t.Errorf("read %+v, most %d: the repository's level, the last 5", rl.got, rl.max)
 	}

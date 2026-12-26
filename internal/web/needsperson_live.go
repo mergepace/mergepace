@@ -68,6 +68,9 @@ func (s *Server) liveHXWith(w http.ResponseWriter, r *http.Request, repo, proble
 	// The card stays as it was on the page (templates/repo.html sends seen_open
 	// while it is unfolded).
 	a.SeenCard.Open = r.PostFormValue("seen_open") == "1"
+	if onNeedsPage(r) {
+		return needsAnswer(s, w, r, a)
+	}
 	return s.renderHX(w, r, "repo", "liveanswer", a)
 }
 
@@ -227,7 +230,7 @@ func (s *Server) liveFail(w http.ResponseWriter, r *http.Request, repo, msg stri
 // there once for the window and is gone when the window resets or someone
 // raises the budget; it never repeats inside it.
 const (
-	reachedOwn    = "The %s usage budget is reached. Work goes on, because the budget only tells you. To hold new starts when it is reached, change it on Team › How much agents may do."
+	reachedOwn    = "The %s usage budget is reached. Work goes on, because the budget only tells you. To hold new starts when it is reached, change it on Agents › How much."
 	reachedShared = "A shared usage budget (set above this repository) is reached. Work goes on, because it only tells you. Ask whoever sets it to change it if you want new starts held."
 )
 
@@ -248,8 +251,8 @@ func (s *Server) budgetReachedRows(ctx context.Context, repo string) []reachedRo
 	var out []reachedRow
 	if used, limit, ok := s.startsUsedUp(ctx, repo); ok {
 		// No agent starts until the oldest start is a day old: the one
-		// fix is on Team › How much agents may do (#3700, #4045).
-		out = append(out, reachedRow{Text: startsUsedUpText(used, limit), Link: repoPath(repo) + "/team#how-much"})
+		// fix is on Agents › How much (#3700, #4045).
+		out = append(out, reachedRow{Text: startsUsedUpText(used, limit), Link: repoPath(repo) + "/agents?open=atonce"})
 	}
 	rd, ok := s.Usage.(budgetReader)
 	if !ok {
@@ -272,7 +275,7 @@ func (s *Server) budgetReachedRows(ctx context.Context, repo string) []reachedRo
 		if st.Visible { // the repository's own budget, as the store sets it
 			text = fmt.Sprintf(reachedOwn, st.Name)
 		}
-		out = append(out, reachedRow{Text: text, Link: repoPath(repo) + "/team"})
+		out = append(out, reachedRow{Text: text, Link: repoPath(repo) + "/agents"})
 	}
 	return out
 }

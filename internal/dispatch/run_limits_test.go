@@ -70,7 +70,7 @@ func TestRunLimitedLauncherWaitsAndAnotherIsUsed(t *testing.T) {
 
 // A 429's Retry-After is saved with its start (#5014): a new Runner on the
 // same database (a restart, another server copy) waits only that long,
-// and the Team page's hold (BackoffOf) says the same time.
+// and the Agents page's hold (BackoffOf) says the same time.
 func TestRunLimitedRetryAfterSurvivesRestart(t *testing.T) {
 	t.Parallel()
 	db := testStore(t)

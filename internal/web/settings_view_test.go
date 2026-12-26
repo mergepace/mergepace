@@ -21,7 +21,7 @@ func TestRulesShowDefaultsNotYAML(t *testing.T) {
 			t.Errorf("the page shows %q", key)
 		}
 	}
-	for _, want := range []string{"Server default: <code>agent-ready</code>", "Server default: 120 minutes.", "(server default 4)"} {
+	for _, want := range []string{"Server default: <code>agent-ready</code>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page doesn't say %q", want)
 		}

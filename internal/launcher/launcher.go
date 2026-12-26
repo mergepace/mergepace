@@ -304,7 +304,7 @@ var (
 	// host can't be reached), so no launcher of it is used (fail closed).
 	ErrRepoIDUnknown = errors.New("Couldn't read this repository's ID from its host, so its connections aren't used. Mergepace tries again on its next start.")
 	// ErrOtherRepo: the launcher belongs to another repository.
-	ErrOtherRepo = errors.New("This connection belongs to another repository. Add a connection for this repository on Team instead.")
+	ErrOtherRepo = errors.New("This connection belongs to another repository. Add a connection for this repository on Agents instead.")
 )
 
 // UsableFor reports whether l may start agents for repository repo, whose
@@ -487,6 +487,12 @@ type Start struct {
 	// A refused start still never counts as called in: Broken only names
 	// the refusal in its reason.
 	Refused Refusal
+	// Kind is the kind of reviewer a reviewer start was made for
+	// (docs/design/kinds/README.md, "Data"; the dispatcher's
+	// RuleReviewKind), saved with the start itself so it is never sent
+	// without it; "" for the general reviewer and every other start.
+	// At most MaxKindChars characters.
+	Kind string
 	// RetryAt is when the launcher that answered 429 to this start said it
 	// may start again (its Retry-After, #5014), saved so a restart waits
 	// only that long; zero when it didn't say. The dispatcher counts a
@@ -512,6 +518,10 @@ const (
 func (r Refusal) Known() bool {
 	return r == RefusedTaken || r == RefusedClosed || r == RefusedNoAccess
 }
+
+// MaxKindChars is the most characters of a start's Kind
+// (reviewkinds.MaxNameLen).
+const MaxKindChars = 60
 
 // MaxLastWords is how many characters of an agent's final message
 // LastWords keeps (#6617): its end, where it says why it stopped.
@@ -596,6 +606,9 @@ func (s Start) Validate() error {
 	}
 	if s.At.IsZero() {
 		problems = append(problems, "the start has no time; set At to when it is made")
+	}
+	if s.Kind != "" && (s.Role != RoleReviewer || strings.TrimSpace(s.Kind) != s.Kind || utf8.RuneCountInString(s.Kind) > MaxKindChars) {
+		problems = append(problems, fmt.Sprintf("a kind is for reviewer starts only, trimmed and at most %d characters", MaxKindChars))
 	}
 	if len(problems) > 0 {
 		return errors.New("this start can't be recorded: " + strings.Join(problems, "; ") + ".")

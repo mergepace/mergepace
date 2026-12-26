@@ -10,7 +10,7 @@ Mergepace with its own identity token, so it needs no Mergepace key.
 
 ## The quick way: the Team page
 
-On the repository's **Team** tab, under **Add agents**, pick **In my
+On the repository's **Agents** page, under **Add agents**, pick **In my
 CI** (you need admin access to the repository). The screen walks you
 through every step below, one at a time:
 
@@ -43,11 +43,11 @@ one it made. If the repository already had a different
 `mergepace-launcher.yml`, Mergepace waits until your new file replaces it.
 If the file was changed before it was merged, the person is no longer an
 admin, or the changes haven't both landed within 30 days, nothing is added
-and the **Setup** tab shows **Add the connection** with the reason (it also
-counts in the Setup tab's number and the status issue): an admin checks
+and **Setup** in Settings shows **Add the connection** with the reason (it also
+counts in the number on Setup in Settings and the status issue): an admin checks
 the file, then presses **Add the connection** (or **Don't add it**). After
 30 days, the row's one button is **Open the file again**, which goes back
-to **Team › In my CI** (or **Don't add it**). If Mergepace only couldn't
+to **Agents › Add an agent › In my CI** (or **Don't add it**). If Mergepace only couldn't
 read or save something just then, it tries again by itself once the
 default branch changes, with every check made again: nobody needs to
 press anything. Pressing **Open the file on GitHub**
@@ -86,7 +86,7 @@ pull request" on GitHub). Change three things in it: your Mergepace
 address (`MERGEPACE_URL`), your agent (`MERGEPACE_AGENT`: an agent's name
 such as `claude`, `codex` or `opencode`, or your own command, with its install line in
 `MERGEPACE_AGENT_INSTALL`), and the name of its key secret (the example's
-`ANTHROPIC_API_KEY`, everywhere it appears). The Team page fills these in
+`ANTHROPIC_API_KEY`, everywhere it appears). The Agents page fills these in
 for you (the key secret too, for a named agent) and opens GitHub with the file ready (see "The quick way" above).
 
 ```yaml
@@ -177,8 +177,7 @@ As for every start event launcher ([start-event.md](start-event.md), "Turn
 it on"):
 
 1. In `.mergepace.yml`, set `launch.start_event: true`.
-2. Give the GitHub App the **Actions: read and write** permission (the
-   Team page asks for it in the same step).
+2. Give the GitHub App the **Actions: read and write** permission (the Agents page asks for it in the same step).
 3. Add the launcher with the file's name, `mergepace-launcher.yml`.
 
 ## What each trigger does
@@ -191,7 +190,7 @@ no key and stops at once. That is also why the file has no schedule and no
 is missed, Mergepace starts again by itself (the 10-minute call-in rule,
 [README.md](README.md)).
 
-**Stop this run** on the Team page cancels that run on GitHub too, and no
+**Stop this run** on the Agents page cancels that run on GitHub too, and no
 other run of the file ([start-event.md](start-event.md#stop-this-run)).
 
 ## If it doesn't work

@@ -137,11 +137,11 @@ func TestRulesReadingAsksAtOnce(t *testing.T) {
 		rec := httptest.NewRecorder()
 		app.rulesReading(rec, httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil), "acme/app", n)
 		b := rec.Body.String()
-		if strings.Contains(b, "delay:") {
+		if strings.Contains(mainOf(b), "delay:") {
 			t.Fatalf("refresh %d waits a fixed delay:\n%s", n, b)
 		}
 		if n == rulesRefreshMax {
-			if strings.Contains(b, "hx-trigger") || !strings.Contains(b, "Reload this page") {
+			if strings.Contains(mainOf(b), "hx-trigger") || !strings.Contains(b, "Reload this page") {
 				t.Fatalf("last refresh:\n%s", b)
 			}
 			break

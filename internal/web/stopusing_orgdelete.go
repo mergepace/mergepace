@@ -132,7 +132,7 @@ func (s *Server) deleteOrgData(w http.ResponseWriter, r *http.Request, repo stri
 		s.renderStop(w, r, repo, &leaveView{CanEdit: v.CanEdit, Left: v.Left, Org: s.orgDeleteFor(r.Context(), r, repo)}, "")
 		return
 	}
-	http.Redirect(w, r, repoPath(repo)+"/stop#org-delete-title", http.StatusSeeOther)
+	http.Redirect(w, r, settingsAt(repo, "leave")+"#org-delete-title", http.StatusSeeOther)
 }
 
 // showOrgDelete brings the "Delete this organization's data" card into

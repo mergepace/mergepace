@@ -1,102 +1,475 @@
 package web
 
-// The Settings page (docs/design/app, "Screens › Settings"; mockup
-// Settings.dc.html; #198): one page from the app bar, in sections:
-// Notifications, Account, Workspace (each of the person's workspaces,
-// leading to its Settings › Workspace page, #235), Plan (only where a plan
-// provider is set), Repository (export, stop using), Server (admins of a
-// self-hosted server) and Help. Each row leads to the page or dialog that already does it
-// (the account page, Needs you, the digest, Going away, Stop using, the
-// server admin page), so every confirmation stays where it is and nothing
-// new is decided here. It reads what is kept (kept access, saved settings
-// and counts) and asks only what every repository page asks (canSee,
-// canEdit).
+// The Settings page (docs/design/lean, "Pages"): what reaches a person and
+// how they sign in, then the repository they came from, then help. Every row
+// opens its side panel (panelroutes.go), and settingsPanel below fills the
+// ones that hold more than a setting: the account, the emails and digests,
+// recent changes, setup, the data and Stop using. Account, Setup, Stop using
+// and the digest's page lead here from their old addresses. The plan, which
+// the website and the cap's notices link to (#plan), is a section of its own
+// on a server that sells plans.
 
 import (
+	"context"
+	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
+	"strconv"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/integration/plans"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/planpick"
+	"github.com/mergepace/mergepace/internal/setupcheck"
 
 	"github.com/mergepace/mergepace/internal/web/help"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/yoursettings"
 )
 
-// settingsView is the Settings page.
+// settingsView is the Settings page: sections of rows, and the plan's.
 type settingsView struct {
 	Head     ui.PageHead
-	Sections []settingsSection
+	Notice   *uiNotice
+	You      *ui.Features
+	Plan     *ui.Section
+	Here     *ui.Features
+	HereHint string
+	Help     *ui.Features
 }
 
-// settingsSection is one section: its link in the list and its card.
-type settingsSection struct {
-	ID, Name string
-	Section  ui.Section
+// settingsAt is the address of Settings with panel open: repo's, or the
+// person's with "".
+func settingsAt(repo, panel string) string {
+	if !validRepo(repo) {
+		return "/settings?open=" + panel
+	}
+	return "/settings?repo=" + repo + "&open=" + panel
+}
+
+// setupAt is repo's setup, where every "finish setup" leads.
+func setupAt(repo string) string { return settingsAt(repo, "setup") }
+
+// changesAt is what changed in repo, each change with its Undo.
+func changesAt(repo string) string { return settingsAt(repo, "changes") }
+
+// settingsMovedTo leads an old address to to (settingsAt), with the rest of
+// its query.
+func settingsMovedTo(w http.ResponseWriter, r *http.Request, to string) {
+	q := r.URL.Query()
+	q.Del("open")
+	q.Del("repo")
+	if rest := q.Encode(); rest != "" {
+		to += "&" + rest
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // settingsRepo is the repository the page names (?repo=, from the app bar
 // on its pages), when the person may open it, asked as every repository
 // page asks (canSee); "" otherwise, so the page names nothing they can't.
+// The request for a panel about the person says it in the address of the
+// page it is on.
 func (s *Server) settingsRepo(r *http.Request) string {
-	repo := s.cleanRepo(r.URL.Query().Get("repo"))
-	if !validRepo(repo) || !s.canSee(r, repo) {
+	q := r.URL.Query()
+	if r.URL.Path != "/settings" {
+		if at, err := url.Parse(hxBackTo(r)); err == nil && at.Path == "/settings" {
+			q = at.Query()
+		}
+	}
+	repo := s.cleanRepo(q.Get("repo"))
+	if !validRepo(repo) || s.companyOnly(r) || !s.canSee(r, repo) {
 		return ""
 	}
 	return repo
+}
+
+// companyOnly says the session on r signed in only through a company: it has
+// no repositories, and Settings holds its account alone.
+func (s *Server) companyOnly(r *http.Request) bool {
+	who, ok := s.accountWho(r)
+	return ok && who.companyOnly()
 }
 
 // settingsPage is GET /settings.
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	repo := s.settingsRepo(r)
-	d := s.page(r, pageData{Title: "Settings", Repo: repo, Help: "/docs/how-to/settings"})
-	v := &settingsView{Head: ui.PageHead{Title: "Settings"}}
-	add := func(id, name, line string, rows []uiRow) {
-		body, err := s.partial("settingspage", "rows", rows)
-		if err != nil {
-			s.Log.Error("settings page", "section", id, "err", err)
-		}
-		v.Sections = append(v.Sections, settingsSection{ID: id, Name: name,
-			Section: ui.Section{ID: id, Title: name, Line: line, Body: body}})
-	}
-	admin := repo != "" && s.canEdit(r.Context(), r, repo)
-	add("notifications", "Notifications", "What reaches you, and how.", s.settingsNotifications(r, repo, admin))
-	who := s.user(r)
-	accountLine := "This server has no sign-in, so there is no account to change."
-	if who != "" {
-		accountLine = "Signed in as " + who + "."
-	}
-	add("account", "Account", accountLine, settingsAccount(who, d.Head.SettingsURL))
-	add("workspace", "Workspace", "Each workspace's name and address, connected accounts and plan, and deleting it.", s.settingsWorkspaces(r, d))
-	if s.Plans.Provider != nil {
-		// A plan picked on the website (internal/planpick) comes first,
-		// and is forgotten once shown.
-		var picked plans.Choice
-		secure := s.pwSecure(r)
-		if ck, err := r.Cookie(planpick.CookieName(secure)); err == nil {
-			picked, _ = planpick.Read(s.Plans.Provider, ck.Value, s.Now())
-		}
-		rows, pickedShown := s.settingsPlan(r, picked)
-		if pickedShown {
-			setPickedPlan(w, secure, "", -1)
-		}
-		add("plan", "Plan", "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", rows)
-	}
-	repoLine := "Open Settings from a repository's page to download its data or stop using Mergepace there."
 	if repo != "" {
-		repoLine = repo
+		s.rememberRepo(w, r, repo)
 	}
-	add("repository", "Repository", repoLine, settingsRepository(repo, admin))
-	if !s.Hosted && s.serverAdmin(r) {
-		add("server", "Server", "Only whoever runs this server sees this.", []uiRow{
-			{Title: "Workspaces on this server", Line: "Who uses it and how close each is to its limits.", Action: &uiAction{Label: "Open", Href: "/admin/workspaces"}}})
+	v := &settingsView{Head: ui.PageHead{Title: "Settings", Line: "What reaches you, and how do you sign in?"}}
+	if repo == "" && r.URL.Query().Get("repo") != "" {
+		v.Notice = uiMsg{}.Warn("You can't open that repository, or Mergepace can't check it just now. Below is what is yours.")
 	}
-	add("help", "Help", "Guides and support.", s.settingsHelp(r))
-	d.SettingsView = v
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	for _, sec := range featurelist.Sections(featurelist.Settings) {
+		sp := panelSpot{from: repo}
+		if sec.Name == featurelist.ThisRepository {
+			if repo == "" {
+				continue
+			}
+			sp = panelSpot{repo: repo, base: repoPath(repo)}
+		}
+		pv := &panelValues{s: s, r: r, ctx: ctx, sp: sp, base: s.Config} // no row here says a setting
+		out := panels.Rows(sec, pv, sp.at(sec.Features[0]))
+		rows := out.Rows[:0]
+		for i, f := range sec.Features {
+			if _, ok := sp.feature(s, f.ID); ok && settingsHas(s, r, f.ID) {
+				settingsRow(ctx, s, r, sp, f, &out.Rows[i])
+				rows = append(rows, out.Rows[i])
+			}
+		}
+		out.Rows = rows
+		switch sec.Name {
+		case featurelist.ThisRepository:
+			out.Title, v.Here = repo, &out
+		case "You":
+			v.You = &out
+		default:
+			v.Help = &out
+		}
+	}
+	if s.Plans.Provider != nil && !s.companyOnly(r) {
+		v.Plan = s.settingsPlanSection(w, r)
+	}
+	if repo == "" && !s.companyOnly(r) {
+		v.HereHint = "Open Settings from a repository to see what changed there, its setup and its data, or to stop using Mergepace there."
+	}
+	d := s.page(r, pageData{Title: "Settings", Repo: repo, Help: settingsGuides[r.URL.Query().Get("open")], SettingsView: v})
+	if d.Help == "" {
+		d.Help = "/docs/how-to/settings"
+	}
+	if repo != "" { // paused and away show here too
+		d.Pause, d.Away = s.pauseBannerFor(r, repo, false), s.awayBlockFor(r, repo)
+		if d.Away != nil {
+			d.Away.NoLink = true
+		}
+	}
 	s.render(w, "settingspage", "layout.html", d)
+}
+
+// settingsGuides are the guides of the panels that have one of their own, for
+// the Help link while they are open.
+var settingsGuides = map[string]string{
+	"told": "/docs/how-to/get-told-on-github", "signin": "/docs/what-mergepace-keeps", "delme": "/docs/what-mergepace-keeps",
+	"setup": "/docs/reference/setup-in-detail", "leave": "/docs/how-to/stop-using", "changes": "/docs/how-to/see-and-undo-a-change",
+}
+
+// settingsHas leaves out what there is nothing of here: an account, on a
+// server without sign-in.
+func settingsHas(s *Server, r *http.Request, id string) bool {
+	if id != "signin" && id != "delme" {
+		return true
+	}
+	_, ok := s.accountWho(r)
+	return ok
+}
+
+// settingsRow says in f's row what is in force, from what is kept.
+func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, row *ui.Row) {
+	word := func(value string) { row.Value = value }
+	switch f.ID {
+	case "told":
+		_, person := s.notifyPerson(r)
+		if card := newEmailCard(ctx, s, person, nil); card != nil {
+			yoursettings.Email(card.Saved, card.Off || person == 0).Put(row)
+		}
+	case "signin":
+		places := -1
+		if s.Auth != nil && s.Auth.CanSignOutEverywhere() {
+			if list, err := s.Auth.SignIns(ctx, r); err == nil {
+				places = len(list)
+			}
+		}
+		yoursettings.SignedIn(s.user(r), places).Put(row)
+	case "delme":
+		word("Delete")
+	case "changes":
+		if rc := s.recentChangesFor(ctx, sp.repo); rc != nil && rc.Problem == "" {
+			var at []time.Time
+			for _, c := range rc.List {
+				at = append(at, c.At)
+			}
+			yoursettings.Changed(at, s.Now(), len(at) < recentChangesShown).Put(row)
+		}
+	case "setup":
+		if s.Setup != nil {
+			st, known := s.frameSetupState(ctx, sp.repo)
+			yoursettings.Setup(known, st.Done, st.Todo, st.Req, st.PutOff).Put(row)
+		}
+	case "data":
+		word("Download")
+	case "leave":
+		word("Stop")
+	case "down":
+		word("Read")
+	case "help":
+		word("Open")
+	}
+}
+
+// panelBodyKey holds what a handler drew for the panel of the page it answers
+// with (settingsAgain).
+type panelBodyKey struct{}
+
+// settingsAgain answers a form posted without script with Settings, panel id
+// open: res is what the press did, and body the panel's own content where the
+// handler drew it with more to say than the panel by itself ("" otherwise).
+func settingsAgain(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, res panels.Result, body template.HTML) {
+	ctx := context.WithValue(r.Context(), panelResultKey{}, res)
+	if body != "" {
+		ctx = context.WithValue(ctx, panelBodyKey{}, body)
+	}
+	page := r.Clone(ctx)
+	page.Method, page.Body, page.ContentLength = http.MethodGet, http.NoBody, 0
+	page.Form, page.PostForm = nil, nil
+	page.URL, _ = url.Parse(settingsAt(repo, id))
+	page.RequestURI = page.URL.RequestURI()
+	s.settingsPage(w, page)
+}
+
+// drawn is a part of page's templates as a panel's body; a template that
+// fails is logged and says so in the panel.
+func drawn(s *Server, p *ui.Panel, page, name string, data any) template.HTML {
+	body, err := s.partial(page, name, data)
+	if err != nil {
+		s.Log.Error("drawing a panel of Settings", "panel", p.ID, "part", name, "err", err)
+		p.Problem = "Mergepace can't show this just now. Try again in a minute."
+	}
+	return body
+}
+
+// panelPage is r as a page of repo's of its own ("/setup"), without the
+// panel's own words in the query, for what the panel's body is drawn from.
+func panelPage(r *http.Request, path string) *http.Request {
+	at := r.Clone(r.Context())
+	q := r.URL.Query()
+	q.Del("open")
+	q.Del("repo")
+	at.URL = &url.URL{Path: path, RawQuery: q.Encode()}
+	return at
+}
+
+// settingsPanel fills f's panel, one of Settings.
+func settingsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, at panels.Page, p *ui.Panel) {
+	settingsRow(ctx, s, r, sp, f, p.Row)
+	body, given := r.Context().Value(panelBodyKey{}).(template.HTML)
+	switch f.ID {
+	case "told":
+		toldPanel(ctx, s, r, sp, p)
+	case "signin":
+		if who, ok := s.accountWho(r); ok && !given {
+			body = signInBody(s, r, p, who)
+		}
+		p.Body, p.Final = body, false
+		if l := s.appSettingsURL(); l != "" && !s.companyOnly(r) {
+			p.Rows = []ui.Row{{Title: "Your " + hostName + " account", Line: "Mergepace sees only the repositories you allow.", Action: &ui.Action{Label: "Manage on " + hostName, Href: l}}}
+			p.RowsLast = true
+		}
+	case "delme":
+		deletePanel(s, r, at, p, body)
+	case "changes":
+		changesPanel(ctx, s, r, sp, at, p)
+	case "setup":
+		p.About = "Is Mergepace set up?"
+		if !given {
+			body = drawn(s, p, "setup", "setuppart", s.setupView(panelPage(r, repoPath(sp.repo)+"/setup"), sp.repo, setupProblem{}))
+		}
+		p.Body = body
+	case "data":
+		p.About = "Its numbers and its pull requests, as one file."
+		p.Save = &ui.Action{Label: "Download (JSON)", Href: repoPath(sp.repo) + "/report.json"}
+		p.Second = &ui.Action{Label: "Open the Report", Href: repoPath(sp.repo) + "/report"}
+	case "leave":
+		if !given {
+			body = drawn(s, p, "stopusing", "stopblock", leavePage(ctx, s, r, sp.repo))
+		}
+		p.Body, p.Final = body, false
+	case "down":
+		p.Save = &ui.Action{Label: "Open the guide", Href: "/docs/how-to/when-mergepace-is-down"}
+	case "help":
+		p.Rows = s.settingsHelp(r)
+		if l := s.reportURL(r); l != "" {
+			p.Save = &ui.Action{Label: "Report a problem", Href: l}
+		}
+	}
+}
+
+// deletePanel lists what goes with the account (goes, when the handler that
+// refused drew it) and asks for its name. The handler checks the name and
+// asks for a new sign-in again.
+func deletePanel(s *Server, r *http.Request, at panels.Page, p *ui.Panel, goes template.HTML) {
+	who, ok := s.accountWho(r)
+	if !ok {
+		p.Locked = "This server has no sign-in, so there is no account to delete."
+		return
+	}
+	v := s.newAccountView(r, who)
+	s.methodsOn(r, who, v, false)
+	if !v.CanDelete || v.Login == "" {
+		p.Locked = "Deleting your account needs Mergepace's database, and this server has none, or it can't be read just now. Ask whoever runs it."
+		return
+	}
+	if goes == "" {
+		goes = drawn(s, p, "account", "deletegoes", v)
+	}
+	p.Body, p.BodyFirst = goes, true
+	p.Fields = []ui.PanelField{{Name: confirmFields["account"].field, Label: "Type " + v.Login + " to delete it", Wrong: p.Problem != ""}}
+	p.Save = &ui.Action{Label: "Delete my account", Post: confirmFields["account"].post, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
+}
+
+// signInBody is who is signed in and how: the sign-ins, where they are signed
+// in, and Sign out everywhere, each answering in its own place (account.go).
+func signInBody(s *Server, r *http.Request, p *ui.Panel, who accountWho) template.HTML {
+	v := s.newAccountView(r, who)
+	q := r.URL.Query()
+	if n, ok := signedOutNotes[q.Get("signed-out")]; ok {
+		v.SignedOut, v.SignOutFailed = n.line, n.failed
+	}
+	v.EverywhereOpen = q.Get("everywhere") == "1"
+	s.methodsOn(r, who, v, true)
+	return drawn(s, p, "account", "signinpanel", v)
+}
+
+// toldPanel is what reaches the person: their emails, the digest of their
+// repositories, and, from a repository, going away, its status issue and
+// where its digest is sent.
+func toldPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p *ui.Panel) {
+	p.About, p.Locked = "", ""
+	_, person := s.notifyPerson(r)
+	card := newEmailCard(ctx, s, person, nil)
+	if card != nil && person == 0 {
+		card.Off = true
+	}
+	if card != nil && p.Problem != "" {
+		card.Problem, p.Problem = p.Problem, ""
+	}
+	p.Body = drawn(s, p, "needs", "emailme", pageData{Notes: &notesPage{Email: card}})
+	if _, on := s.connectables().Lookup(digest.Name); on {
+		fold := map[string]any{"ID": "your-digest", "Title": "Your digest", "Hint": "What happened since the last daily digest, in numbers", "Class": "ui-fold",
+			"Href": "/account/digest/part", "Show": "/account/digest/part"}
+		if r.URL.Query().Get("digest") == "1" {
+			fold["Open"] = true
+			fold["Body"] = drawn(s, p, "digest", "digest-part", s.keptView("", s.myReposNow(r), "/account/digest/part"))
+		}
+		p.Body += drawn(s, p, "needs", "lazyfold", fold)
+	}
+	if sp.from == "" {
+		return
+	}
+	admin := s.canEdit(ctx, r, sp.from)
+	p.RowsLast = true
+	p.Rows = append(p.Rows, awayRow(s, r, sp.from, admin))
+	if row, ok := statusIssueRow(s, sp.from, admin); ok {
+		p.Rows = append(p.Rows, row)
+	}
+	if card := s.digestCard(r, sp.from, admin); card != nil {
+		p.Body += drawn(s, p, "rules", "digest-card", card)
+	}
+}
+
+// awayRow is going away from repo, which has its own dialog on Today.
+func awayRow(s *Server, r *http.Request, repo string, admin bool) ui.Row {
+	away := ui.Row{Title: "Going away", Line: "Only urgent alerts until the day you pick. Nothing gets looser: rules and budgets stay as they are."}
+	switch b := s.awayBlockFor(r, repo); {
+	case b != nil && b.On:
+		away.Line = "Away until " + b.Day + ". Only urgent alerts are sent."
+		away.Action = &ui.Action{Label: "Open", Href: repoPath(repo) + "/today", Aria: "Open going away"}
+	case admin && b != nil && b.Form:
+		away.Action = &ui.Action{Label: "Set dates", Href: awayOpenHref(repo)}
+	default:
+		away.Line += " " + onlyAdmins
+	}
+	return away
+}
+
+// statusIssueRow is whether Mergepace keeps an issue in repo with what is
+// stuck. The repository's settings file says so: an admin's press opens a
+// pull request that turns it on.
+func statusIssueRow(s *Server, repo string, admin bool) (ui.Row, bool) {
+	if !s.statusIssuesOn() {
+		return ui.Row{}, false
+	}
+	a, known := s.statusIssue.getAlerts(repo)
+	row := ui.Row{Title: "An issue on " + hostName, Line: "One issue in " + repo + " that says what is stuck, kept up to date.", Value: "Off"}
+	switch {
+	case !known || a.On == setupcheck.NotRead:
+		row.Value = ""
+		row.Line += " Mergepace hasn't read yet whether it is on."
+	case a.On == setupcheck.Yes:
+		row.Value = "On"
+		row.Line += " " + config.FileName + " turns it on."
+	case admin:
+		row.Action = &ui.Action{Label: "Turn it on", Href: setupAt(repo) + "#setup-" + setupcheck.KeyStatusIssue, Aria: "Turn on the issue on " + hostName}
+	default:
+		row.Line += " " + onlyAdmins
+	}
+	return row, true
+}
+
+// changesPanel is the last changes in the repository, the newest of each
+// setting with Undo: the panel's own save path puts it back (panelSave.undo),
+// with every check and the "Looser:" question.
+func changesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, at panels.Page, p *ui.Panel) {
+	rc := s.recentChangesFor(ctx, sp.repo)
+	switch {
+	case rc == nil:
+		p.Locked = "This server keeps no history of settings: it has no database."
+		return
+	case rc.Problem != "":
+		p.Problem = rc.Problem
+		return
+	case len(rc.List) == 0:
+		p.Now = rc.None
+		return
+	}
+	may := s.canEdit(ctx, r, sp.repo)
+	for _, c := range rc.List {
+		row := ui.Row{Title: c.What + ": " + c.Change, LineHTML: cells(cellText(c.Who+" · "), when(c.At))}
+		if c.Restore != "" && may {
+			row.Action = &ui.Action{Label: "Undo", Aria: "Undo: " + c.What, Post: at.Post, Target: "#panel",
+				Fields: []ui.Field{{Name: panels.UndoField, Value: url.Values{"s." + c.Setting: {strconv.FormatInt(c.Version, 10)}}.Encode()}}}
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	if !may {
+		p.Locked = onlyAdmins
+	}
+}
+
+// changesUndo is the feature whose panel puts back any setting: What changed
+// here lists them all.
+func changesUndo(f featurelist.Feature) featurelist.Feature {
+	for _, d := range levels.Defs() {
+		f.Asks = append(slices.Clip(f.Asks), featurelist.Ask{Key: string(d.Setting)})
+	}
+	return f
+}
+
+// settingsPlanSection is each workspace's plan. A plan picked on the website
+// (internal/planpick) comes first, and is forgotten once shown.
+func (s *Server) settingsPlanSection(w http.ResponseWriter, r *http.Request) *ui.Section {
+	var picked plans.Choice
+	secure := s.pwSecure(r)
+	if ck, err := r.Cookie(planpick.CookieName(secure)); err == nil {
+		picked, _ = planpick.Read(s.Plans.Provider, ck.Value, s.Now())
+	}
+	rows, pickedShown := s.settingsPlan(r, picked)
+	if pickedShown {
+		setPickedPlan(w, secure, "", -1)
+	}
+	body, err := s.partial("settingspage", "rows", rows)
+	if err != nil {
+		s.Log.Error("settings page", "section", "plan", "err", err)
+	}
+	return &ui.Section{ID: "plan", Title: "Plan", Line: "Each workspace's plan and its merged agent pull requests this month. Only a workspace's admins can change its plan.", Body: body}
 }
 
 // settingsHref is the app bar's Settings link: naming the repository the
@@ -108,111 +481,8 @@ func settingsHref(repo string) string {
 	return "/settings?repo=" + url.QueryEscape(repo)
 }
 
-// settingsWorkspacesMax is the most workspaces Settings › Workspace lists.
-const settingsWorkspacesMax = 20
-
-// settingsWorkspaces is the Workspace rows (#235; docs/design/workspace,
-// "Screens"): each of the person's workspaces as the switcher lists them
-// (d.Head.Owners, from what is kept: the page never waits on the code
-// host), the one of the page they came from first, each leading to its
-// Settings › Workspace page; then New workspace, for someone signed in.
-// A code account in no workspace has no such page: its row says so.
-func (s *Server) settingsWorkspaces(r *http.Request, d pageData) []uiRow {
-	none, seen := map[string]bool{}, map[string]bool{}
-	for _, repo := range d.Repos {
-		o, _, _ := strings.Cut(repo, "/")
-		if k := strings.ToLower(o); !seen[k] && len(seen) < headerOrgsMax {
-			seen[k] = true
-			if c, in := workspaceKeptIn(r.Context(), s, repo); !in {
-				none[c.Link] = true
-			}
-		}
-	}
-	list := slices.Clone(d.Head.Owners)
-	if len(d.Head.Path) > 0 {
-		here := d.Head.Path[0].Link
-		if i := slices.IndexFunc(list, func(c crumb) bool { return c.Link == here }); i > 0 {
-			first := list[i]
-			list = slices.Insert(slices.Delete(list, i, i+1), 0, first)
-		}
-	}
-	var rows []uiRow
-	for _, w := range list {
-		if !strings.HasPrefix(w.Link, "/w/") {
-			continue
-		}
-		if len(rows) == settingsWorkspacesMax {
-			rows = append(rows, uiRow{Title: "More workspaces", Line: "Open the others from the switcher at the top."})
-			break
-		}
-		if none[w.Link] {
-			loose := uiRow{Title: w.Text, Line: "Not in a workspace yet. An owner of it can connect it from a workspace's settings, or start a new workspace with it."}
-			if d.Head.NewOrg != "" {
-				loose.Action = &uiAction{Label: "New workspace", Href: d.Head.NewOrg, Aria: "Make a new workspace for " + w.Text}
-			}
-			rows = append(rows, loose)
-			continue
-		}
-		rows = append(rows, uiRow{Title: w.Text, Line: "Name and address, connected accounts, plan, and deleting it.",
-			Action: &uiAction{Label: "Open", Href: w.Link + "/settings", Aria: "Open the settings of workspace " + w.Text}})
-	}
-	if len(rows) == 0 {
-		rows = append(rows, uiRow{Title: "No workspace yet", Line: "A workspace holds your team's repositories, people and rules."})
-	}
-	if d.Head.NewOrg != "" {
-		rows = append(rows, uiRow{Title: "New workspace", Line: "Its name, then where its code is.", Action: &uiAction{Label: "New workspace", Href: d.Head.NewOrg}})
-	}
-	return rows
-}
-
 // onlyAdmins is said where a row's change is for the repository's admins.
 const onlyAdmins = "Only the repository's admins can change this. Ask one of them."
-
-func (s *Server) settingsNotifications(r *http.Request, repo string, admin bool) []uiRow {
-	rows := []uiRow{{Title: "Needs you", Line: "What needs you across your repositories, and the pull requests you follow. The pill in the bar counts them.",
-		Action: &uiAction{Label: "Open", Href: "/notifications"}}}
-	digest := uiRow{Title: "Daily digest", Line: "What happened since the last digest time, in numbers.",
-		Action: &uiAction{Label: "See it", Href: "/account/digest"}}
-	if admin {
-		digest.Line += " Its admins choose when it is sent."
-		digest.Also = []*uiAction{{Label: "See it", Href: "/account/digest"}}
-		digest.Action = &uiAction{Label: "Change", Href: repoPath(repo) + "/digest#digest"}
-	}
-	rows = append(rows, digest)
-	away := uiRow{Title: "Going away", Line: "Only urgent alerts until the day you pick. Nothing gets looser: rules and budgets stay as they are."}
-	switch b := s.awayBlockFor(r, repo); {
-	case repo == "":
-		away.Line += " Open Settings from a repository's page to set it there."
-	case b != nil && b.On:
-		away.Line = "Away until " + b.Day + ". Only urgent alerts are sent."
-		away.Action = &uiAction{Label: "Open", Href: repoPath(repo) + "/today"}
-	case admin && b != nil && b.Form:
-		away.Action = &uiAction{Label: "Set dates", Href: awayOpenHref(repo)}
-	default:
-		away.Line += " " + onlyAdmins
-	}
-	return append(rows, away)
-}
-
-// settingsAccount is the Account rows; hostSettings is where the person
-// manages what Mergepace may see on the code host ("" hides the row).
-func settingsAccount(who, hostSettings string) []uiRow {
-	if who == "" {
-		return nil
-	}
-	rows := []uiRow{
-		{Title: "Your account", Line: "How you sign in and where you're signed in.", Action: &uiAction{Label: "Open", Href: "/account"}},
-	}
-	if hostSettings != "" {
-		rows = append(rows, uiRow{Title: "Your " + hostName + " account", Line: "Mergepace sees only the repositories you allow.",
-			Action: &uiAction{Label: "Manage on " + hostName, Href: hostSettings}})
-	}
-	return append(rows,
-		uiRow{Title: "Sign out everywhere", Line: "Every browser, this one too, and the agent apps you connected. Asks first.",
-			Action: &uiAction{Label: "Sign out everywhere", Href: "/account?open=everywhere#everywhere", Danger: true}},
-		uiRow{Title: "Delete your account", Line: "Removes your sign-ins, keys and connections. Asks first and lists what goes.",
-			Action: &uiAction{Label: "Delete", Href: "/account?open=delete#delete-account", Danger: true}})
-}
 
 // settingsPlan is the Plan rows: each organization of the person's
 // repositories, as the account page lists them (settings_plan.go), with
@@ -229,35 +499,21 @@ func (s *Server) settingsPlan(r *http.Request, picked plans.Choice) (rows []uiRo
 	return []uiRow{{Title: "Your workspaces' plans", Line: "They show here once Mergepace can read them. Reload this page in a minute."}}, false
 }
 
-func settingsRepository(repo string, admin bool) []uiRow {
-	if repo == "" {
-		return nil
-	}
-	stop := uiRow{Title: "Stop using Mergepace here", Line: "Agents stop taking work. You choose what to delete. Asks first."}
-	if admin {
-		stop.Action = &uiAction{Label: "Stop", Href: repoPath(repo) + "/stop", Danger: true}
-	} else {
-		stop.Line += " " + onlyAdmins
-	}
-	return []uiRow{
-		{Title: "Download its data", Line: "Its numbers and pull requests, as one file, from the Report.", Action: &uiAction{Label: "Open", Href: repoPath(repo) + "/report#download"}},
-		stop,
-	}
-}
-
+// settingsHelp is what the help panel lists.
 func (s *Server) settingsHelp(r *http.Request) []uiRow {
 	rows := []uiRow{
 		{Title: "Read the docs", Line: "Guides for every page of the app.", Action: &uiAction{Label: "Open docs", Href: "/docs"}},
 		{Title: "What's new", Line: "What changed in Mergepace, week by week.", Action: &uiAction{Label: "Open", Href: "/docs/whats-new"}},
-	}
-	if l := s.reportURL(r); l != "" {
-		rows = append(rows, uiRow{Title: "Report a problem", Line: "Tell whoever runs Mergepace what went wrong, with the page you were on.", Action: &uiAction{Label: "Report", Href: l}})
 	}
 	if _, id := s.userID(r); s.Auth != nil && id > 0 {
 		// Every signed-in person gets the row: the page shows only the
 		// workspaces they're an admin of.
 		rows = append(rows, uiRow{Title: "Help from Mergepace", Line: "What whoever runs Mergepace did in the workspaces you're an admin of, and why.",
 			Action: &uiAction{Label: "Open", Href: help.FromPath}})
+	}
+	if !s.Hosted && s.serverAdmin(r) {
+		rows = append(rows, uiRow{Title: "Workspaces on this server", Line: "Who uses it and how close each is to its limits. Only whoever runs this server sees this.",
+			Action: &uiAction{Label: "Open", Href: "/admin/workspaces", Aria: "Open the workspaces on this server"}})
 	}
 	return rows
 }

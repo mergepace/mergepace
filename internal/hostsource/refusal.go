@@ -44,7 +44,7 @@ func Refusal(ctx context.Context, src any, signIns *hostsignin.Handler, repo, se
 	linked, err := who.Linked(ctx, user)
 	if !linked {
 		// Signing in with it would open another Mergepace account.
-		return "To open repositories on " + title + ", link your " + title + " account first.", hostsignin.Button{Title: "Open your account", Href: "/account"}, err
+		return "To open repositories on " + title + ", link your " + title + " account first.", hostsignin.Button{Title: "Open your account", Href: "/settings?open=signin"}, err
 	}
 	return "You aren't signed in with " + title + " in this browser.", hostsignin.Button{Title: "Sign in with " + title, Href: signIns.Page(id, back)}, nil
 }

@@ -64,7 +64,7 @@ func (db *DB) TiersRead(ctx context.Context, ids []string) (map[string]string, e
 	return out, rows.Err()
 }
 
-// TierState is what Team › Change needs to know of a launcher's size
+// TierState is what Agents › Change needs to know of a launcher's size
 // besides its tier (#1362): whether a person picked it, and the size read
 // from its newest usage report, which is kept even while a size is picked.
 type TierState struct {

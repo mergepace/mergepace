@@ -41,8 +41,9 @@ type settingMove struct {
 const adminBypassName = "Admins can merge without Mergepace's check"
 
 // unsavedMoves are the changes a save records that aren't saved settings,
-// so Rules › Recent changes can't undo them: each leads to the page where
-// a person does (#4708). Path is under the repository.
+// so Settings › What changed here can't undo them: each leads to the page where
+// a person does (#4708). Path is under the repository; "/setup" is its panel
+// in Settings (setupAt).
 var unsavedMoves = map[string]string{
 	adminBypassName:      "/setup#setup-" + setupcheck.KeyAdminBypass,
 	testFilesName:        "/merging?open=notests",
@@ -87,6 +88,9 @@ func (s *Server) undoHrefOf(repo, text string) string {
 		if l := s.hostUndoLink(repo, adminBypassName); l != "" {
 			return l
 		}
+	}
+	if row, ok := strings.CutPrefix(p, "/setup"); ok {
+		return setupAt(repo) + row
 	}
 	return repoPath(repo) + p
 }

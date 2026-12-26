@@ -84,7 +84,7 @@ func launchersInForceTx(ctx context.Context, tx pgx.Tx, r LauncherRepo) ([]launc
 	return pausedHereTx(ctx, tx, RepoKey(r.Host, r.RepoID), in)
 }
 
-// LauncherLevelsHere is what a repository's Team page shows of its
+// LauncherLevelsHere is what a repository's Agents page shows of its
 // launchers in force: them as their own levels have them (Launchers:
 // Paused is the level's own, not "paused here") and the IDs of those the
 // repository paused for itself (PausedHere).

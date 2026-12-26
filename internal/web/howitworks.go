@@ -76,7 +76,7 @@ func (s *Server) howStrip(repo string, repos ...string) *howData {
 	label := s.howLabel(repo)
 	base := "/r/" + repo
 	return &howData{Label: label, Steps: []howStep{
-		{N: 1, Text: "Label an issue " + label + ".", Link: "Task label", Href: base + "/setup#setup-" + setupcheck.KeyTaskLabel},
+		{N: 1, Text: "Label an issue " + label + ".", Link: "Task label", Href: setupAt(repo) + "#setup-" + setupcheck.KeyTaskLabel},
 		{N: 2, Text: "A builder agent takes it and opens a pull request. No two agents touch the same files.", Link: "Add agents", Href: base + "/agents"},
 		{N: 3, Text: "A reviewer agent, or you, checks it.", Link: "Who reviews", Href: base + "/agents"},
 		{N: 4, Text: "Mergepace merges it once tests pass and your rules allow it.", Link: "Merging", Href: base + "/merging"},

@@ -33,7 +33,7 @@ func TestConnectCloudSectionNeedsAPI(t *testing.T) {
 			app.APIToken = "shared"
 		}
 		srv := serveApp(t, app)
-		code, body := get(t, srv.Client(), srv.URL+"/r/acme/app/team")
+		code, body := getTeam(t, srv.Client(), srv.URL+"/r/acme/app/agents")
 		srv.Close()
 		if code != 200 {
 			t.Fatalf("api on=%v: status %d", on, code)

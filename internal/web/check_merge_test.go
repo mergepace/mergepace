@@ -107,7 +107,7 @@ func TestMergeCheckDetailsURL(t *testing.T) {
 	app.Auth = a
 	run := app.checkRun(mergeAnswer{Repo: "acme/app", PR: 42, Head: "abc123"})
 	want := "https://merge.example/r/acme/app/pr/42"
-	rules := "https://merge.example/r/acme/app/rules?pr=42"
+	rules := "https://merge.example/r/acme/app/merging"
 	if run.DetailsURL != want || !strings.Contains(run.Output.Summary, want) || !strings.Contains(run.Output.Summary, rules) {
 		t.Fatalf("details %q, summary %q; want %q and %q", run.DetailsURL, run.Output.Summary, want, rules)
 	}

@@ -30,7 +30,7 @@ import (
 )
 
 // sinceShown is the most changes the section lists; the rest are "and N
-// more", linking to Rules › Recent changes.
+// more", linking to Settings › What changed here.
 const sinceShown = 10
 
 // sinceGap is how long after a person's latest page load a load still
@@ -218,9 +218,9 @@ func (v *sinceLastView) Rows() []uiRow {
 		out = append(out, row)
 	}
 	if v.More > 0 {
-		more := "And " + strconv.Itoa(v.More) + " more in Settings › What changed here"
+		more := "And " + strconv.Itoa(v.More) + " more under What changed here"
 		if v.AtLeast {
-			more = "And at least " + strconv.Itoa(v.More) + " more in Settings › What changed here"
+			more = "And at least " + strconv.Itoa(v.More) + " more under What changed here"
 		}
 		out = append(out, uiRow{Title: more, Href: changesAt(v.Repo)})
 	}

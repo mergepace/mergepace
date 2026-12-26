@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -265,7 +266,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = soloRiskyNext
 		}
 		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
-			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, repoPath(repo)+"/agents", "Add an agent"
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, agentsAt(repo, agentspage.Add), "Add an agent"
 		}
 		if modeKnown {
 			item.mergedIn(mode, held)
@@ -634,7 +635,7 @@ type overviewCard struct {
 	// agents working now (liveData.AnswerText): factsNeeds after "N things
 	// need you", factsYes after "Nothing needs you".
 	Facts string
-	// Change is where the agents' limits are set ("Change on Team"),
+	// Change is where the agents' limits are set ("Change on Agents"),
 	// shown after the answer; empty when there is nothing to change.
 	Change string
 	// Brake: the card is about merging waiting, and shows the brake line

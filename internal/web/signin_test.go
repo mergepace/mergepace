@@ -252,7 +252,7 @@ func TestPagesShowOnlyYourRepositories(t *testing.T) {
 	app.Router.Leases.Grant("other/secret", "theirs", "#2", nil, time.Hour, now)
 	app.touch("other/secret")
 	c, _ := signIn(t, site, "good")
-	for _, page := range []string{"/", "/r/acme/app/team", "/r/acme/app/today", "/r/acme/app/live", "/r/acme/app/rules", "/r/acme/app/report"} {
+	for _, page := range []string{"/", "/r/acme/app/agents", "/r/acme/app/today", "/r/acme/app/live", "/r/acme/app/rules", "/r/acme/app/report"} {
 		code, body := get(t, c, site.URL+page)
 		want := http.StatusOK
 		if page == "/" {
@@ -298,7 +298,7 @@ func TestYourRepositoriesNeedNoTyping(t *testing.T) {
 	c, _ := signIn(t, site, "good")
 	// With only one repository the home page opens it (Set up while that
 	// isn't done), so nothing is typed or picked.
-	if code, body := get(t, c, site.URL+"/"); code != http.StatusFound || !strings.Contains(body, `<a href="/r/acme/app/setup">Found</a>`) {
+	if code, body := get(t, c, site.URL+"/"); code != http.StatusFound || !strings.Contains(body, `<a href="/settings?repo=acme/app&amp;open=setup">Found</a>`) {
 		t.Fatalf("home: %d\n%s", code, body)
 	}
 	code, body := get(t, c, site.URL+"/r/acme/app/today")
@@ -306,7 +306,7 @@ func TestYourRepositoriesNeedNoTyping(t *testing.T) {
 		t.Fatalf("switcher: %d\n%s", code, body)
 	}
 	// The key form knows the repository (see TestAgentsPageStates): the page never asks to type one.
-	if _, body := get(t, c, site.URL+"/r/acme/app/team"); strings.Contains(body, `placeholder="owner/name"`) {
+	if _, body := getTeam(t, c, site.URL+"/r/acme/app/agents"); strings.Contains(body, `placeholder="owner/name"`) {
 		t.Fatalf("the Agents page asks for the repository:\n%s", body)
 	}
 }

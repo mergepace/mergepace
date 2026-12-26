@@ -37,7 +37,10 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	}
 	post := func(form url.Values) string {
 		t.Helper()
-		code, body := ps.page("cat", http.MethodPost, "/w/acme/rules", form)
+		code, body := ps.page("cat", http.MethodPost, "/w/acme/panel/atonce", form)
+		if code == http.StatusSeeOther { // saved: the page with the panel open says so
+			code, body = ps.page("cat", http.MethodGet, "/w/acme/defaults?open=atonce", nil)
+		}
 		if code != http.StatusOK && code != http.StatusForbidden {
 			t.Fatalf("cat posts %v: %d\n%s", form, code, body)
 		}
@@ -50,7 +53,7 @@ func TestLevelGrantsOnPages(t *testing.T) {
 			t.Errorf("cat, no role, reads %s: %d %v", q, code, out)
 		}
 	}
-	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/rules", nil); code != http.StatusNotFound {
+	if code, _ := ps.page("cat", http.MethodGet, "/w/acme/defaults", nil); code != http.StatusNotFound {
 		t.Errorf("cat, no role, opens acme's page: %d", code)
 	}
 
@@ -61,12 +64,12 @@ func TestLevelGrantsOnPages(t *testing.T) {
 			t.Errorf("cat, Viewer, reads %s: %d %v", q, code, out)
 		}
 	}
-	for _, path := range []string{"/w/acme/rules", "/w/acme/team", "/w/acme/people", projectPage} {
+	for _, path := range []string{"/w/acme/defaults", "/w/acme/defaults?open=atonce", "/w/acme/people", projectPage} {
 		code, body := ps.page("cat", http.MethodGet, path, nil)
 		if code != http.StatusOK {
 			t.Fatalf("cat, Viewer, opens %s: %d\n%s", path, code, body)
 		}
-		mustNot(t, "Viewer at "+path, body, "?change=")
+		mustNot(t, "Viewer at "+path, body, `name="lock"`, `class="primary">Save</button>`)
 	}
 	if code, out := grantPut(t, ps, "cat", org, levels.Agents, levels.AgentRange{Fewest: 1, Most: 2}); code != http.StatusForbidden {
 		t.Errorf("cat, Viewer, changes agents: %d %v", code, out)
@@ -78,25 +81,24 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	if code, out := grantPut(t, ps, "owner", org, levels.Agents, levels.AgentRange{Fewest: 1, Most: 6}); code != http.StatusOK {
 		t.Fatalf("owner sets agents: %d %v", code, out)
 	}
-	_, body := ps.page("cat", http.MethodGet, "/w/acme/team", nil)
-	mustHave(t, "Admin's How much", body, "You can make these rules stricter. Making them looser needs an owner of acme on GitHub.", "?change=agents")
-	_, body = ps.page("cat", http.MethodGet, "/w/acme/rules", nil)
-	mustHave(t, "Admin's Rules", body, "?change=merge")
-	mustNot(t, "Admin's Rules", body, "?change=reviewers")
+	_, body := ps.page("cat", http.MethodGet, "/w/acme/defaults?open=atonce", nil)
+	mustHave(t, "Admin's panel", body, "You can make these rules stricter. Making them looser needs an owner of acme on GitHub.", `name="lock"`, `class="primary">Save</button>`)
+	_, body = ps.page("cat", http.MethodGet, "/w/acme/defaults?open=z_trusted", nil)
+	mustNot(t, "Admin's trusted reviewers", body, `name="lock"`)
 
 	// Stricter is saved, with no Undo (undoing it would be looser).
-	body = post(url.Values{"setting": {"agents"}, "act": {"set"}, "value": {"1-4"}, "v": {version(org, levels.Agents)}})
+	body = post(url.Values{"agents": {"4"}, "v.agents": {version(org, levels.Agents)}})
 	mustHave(t, "stricter", body, "Saved: ")
 	mustNot(t, "stricter", body, ">Undo<")
 	if got, _ := grantValue(t, ps, org, levels.Agents).(map[string]any); got["most"] != float64(4) {
 		t.Errorf("agents after the stricter save: %v", got)
 	}
 	// Looser is refused with who can, never asked as "Looser:" to confirm.
-	body = post(url.Values{"setting": {"agents"}, "act": {"set"}, "value": {"1-8"}, "v": {version(org, levels.Agents)}})
+	body = post(url.Values{"agents": {"8"}, "v.agents": {version(org, levels.Agents)}})
 	mustHave(t, "looser", body, "Nothing was saved: This change makes the repositories in this workspace looser, so only an owner of acme on GitHub can make it.")
 	mustNot(t, "looser", body, ">Use it<")
 	// More agents kept working is looser too.
-	body = post(url.Values{"setting": {"agents"}, "act": {"set"}, "value": {"3-4"}, "v": {version(org, levels.Agents)}})
+	_, body = ps.page("cat", http.MethodPost, "/w/acme/panel/z_fewest", url.Values{"agents.fewest": {"3"}, "v.agents.fewest": {version(org, levels.Agents)}})
 	mustHave(t, "more kept working", body, "Nothing was saved: This change makes the repositories in this workspace looser")
 	if got, _ := grantValue(t, ps, org, levels.Agents).(map[string]any); got["most"] != float64(4) || got["fewest"] != float64(1) {
 		t.Errorf("agents after the refused saves: %v", got)
@@ -105,19 +107,19 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	// Locks: "only stricter" is saved; then the lock question offers no
 	// way back, and unlocking is refused.
 	lock := func(to string) string {
-		return post(url.Values{"setting": {"agents"}, "act": {"lock"}, "lock": {to}, "v": {version(org, levels.Agents)}})
+		return post(url.Values{"lock_of": {"agents"}, "lock": {to}, "v": {version(org, levels.Agents)}})
 	}
 	body = lock("stricter")
 	if !strings.Contains(body, "Saved") && strings.Contains(body, `name="confirm"`) {
 		// The confirmation first: send it back.
 		_, key, _ := strings.Cut(body, `name="confirm" value="`)
 		key, _, _ = strings.Cut(key, `"`)
-		body = post(url.Values{"setting": {"agents"}, "act": {"lock"}, "lock": {"stricter"}, "v": {version(org, levels.Agents)}, "confirm": {key}})
+		body = post(url.Values{"lock_of": {"agents"}, "lock": {"stricter"}, "v": {version(org, levels.Agents)}, "confirm": {key}})
 	}
 	if code, out := ps.call("owner", http.MethodGet, "/api/v1/levels/settings/agents?"+org, ""); code != http.StatusOK || out["lock"] != "stricter" {
 		t.Fatalf("lock after cat's only stricter: %d %v\n%s", code, out, body)
 	}
-	_, body = ps.page("cat", http.MethodGet, "/w/acme/team?change=agents", nil)
+	_, body = ps.page("cat", http.MethodGet, "/w/acme/defaults?open=atonce", nil)
 	mustHave(t, "lock question", body, `value="locked"`)
 	mustNot(t, "lock question", body, `value="open"`)
 	mustHave(t, "unlock", lock("open"), "Nothing was changed: Only an owner of acme on GitHub can make this change.")

@@ -145,7 +145,7 @@ func TestRemovedPage(t *testing.T) {
 		"Someone uninstalled it on GitHub, or took this repository out of its list. Agents can't get tasks here until it's added back. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless it's added back.",
 		`href="https://github.com/apps/mergepace-x/installations/new"`, "Add it back on GitHub ↗",
 		`<h1>Today</h1>`, `href="/r/acme/app/today" aria-current="page"`)
-	lacks(t, body, "Pause everything", "hx-get=", "kept for 30 days") // #2182: nothing is deleted when only this repository went
+	lacks(t, mainOf(body), "Pause everything", "hx-get=", "kept for 30 days") // #2182: nothing is deleted when only this repository went
 
 	code, body = get(t, c, site.URL+"/r/acme/app/rules")
 	if code != http.StatusOK {
@@ -266,16 +266,16 @@ func TestRemovedPageWithoutSignIn(t *testing.T) {
 	app.App = removedAppHost(t, &installed)
 	srv := serveApp(t, app)
 
-	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/team")
+	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/agents")
 	lacks(t, body, removedCard) // not known as removed: nothing changes
 
 	app.markRemoved("acme/app")
-	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/team")
-	has(t, body, removedCard, `href="/r/acme/app/team"`)
+	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/agents")
+	has(t, body, removedCard, `href="/r/acme/app/agents"`)
 
 	installed.Store(true)
 	app.App.ForgetRepo("acme", "app")
-	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/team")
+	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/agents")
 	lacks(t, body, removedCard)
 	if _, ok := app.removedAt("acme/app"); ok {
 		t.Fatal("still remembered after the app answered for it")

@@ -310,3 +310,50 @@ func TestStackResolvedLevels(t *testing.T) {
 		t.Errorf("the resolved rules given were changed: %+v", whole[len(Starter())])
 	}
 }
+
+// A reviewer of one kind is named reviewer/<kind> (docs/design/kinds,
+// "Data"): blocks and references may name it, reviewer still means every
+// reviewer, kinds included, and a plain reviewer never reads what names
+// only one kind.
+func TestKindRoles(t *testing.T) {
+	t.Parallel()
+	if got := KindRole("  API   Compatibility "); got != "reviewer/api compatibility" {
+		t.Fatalf("KindRole: %q", got)
+	}
+	if KindRole("  ") != "" {
+		t.Fatal("an empty kind has a role")
+	}
+	got := Clean([]Block{{Title: "T", Text: "t", Roles: []string{" Reviewer/Database ", "reviewer/database"}}})
+	if !slices.Equal(got[0].Roles, []string{"reviewer/database"}) {
+		t.Fatalf("clean: %+v", got[0].Roles)
+	}
+	if err := Check("x", got); err != nil {
+		t.Fatalf("reviewer/database refused: %v", err)
+	}
+	for _, bad := range []string{"reviewer/", "builder/database", "planner/x", "reviewer/" + strings.Repeat("a", 61)} {
+		if err := Check("x", []Block{{Title: "T", Text: "t", Roles: []string{bad}}}); err == nil || !strings.Contains(err.Error(), "reviewer/<kind>") {
+			t.Errorf("role %q: %v", bad, err)
+		}
+	}
+	rules := Stack(Repository("o/r", []Block{{Title: "a", Text: "a"}, {Title: "r", Text: "r", Roles: []string{"reviewer"}},
+		{Title: "d", Text: "d", Roles: []string{"reviewer/database"}}, {Title: "b", Text: "b", Roles: []string{"builder"}}}))
+	titles := func(rs []Rule) string {
+		s := ""
+		for _, r := range rs {
+			s += r.Title
+		}
+		return s
+	}
+	for role, want := range map[string]string{"reviewer": "ar", "reviewer/database": "ard", "reviewer/security": "ar", "builder": "ab", "builder/database": "a"} {
+		if got := titles(ForRole(rules, role)); got != want {
+			t.Errorf("%s: %q, want %q", role, got, want)
+		}
+	}
+	skill := Reference{Kind: KindSkill, Name: "db", Roles: []string{"reviewer/database"}}
+	if !skill.ForRole("reviewer/database") || skill.ForRole("reviewer") || skill.ForRole("reviewer/security") {
+		t.Fatal("a skill for one kind went to another reviewer")
+	}
+	if all := (Reference{Kind: KindSkill, Name: "r", Roles: []string{"reviewer"}}); !all.ForRole("reviewer/database") || !all.ForRole("reviewer") {
+		t.Fatal("a skill for reviewer must reach every reviewer, each kind included")
+	}
+}

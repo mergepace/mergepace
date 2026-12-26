@@ -40,7 +40,7 @@ func fixedRepoID(id string) *github.RepoIDs {
 }
 
 // #56: a launcher saved for an earlier repository of the same name shows
-// "From the replaced repository" on the Team page, with one fix for
+// "From the replaced repository" on the Agents page, with one fix for
 // admins: "Use for this repository", which opens a confirm step (with a
 // new token's field) and only then moves it, recorded in What happened
 // without the token. A person without admin access, a Save without the
@@ -71,11 +71,11 @@ func TestLauncherRebind(t *testing.T) {
 		}
 	}
 
-	_, body := get(t, browser, site+"/r/acme/app/team")
+	_, body := getTeam(t, browser, site+"/r/acme/app/agents")
 	body = html.UnescapeString(body)
 	if strings.Count(body, statusReplaced) != 1 || !strings.Contains(body, replacedDetail) ||
 		!strings.Contains(body, `hx-get="`+path+`?launcher=l-b"`) || strings.Contains(body, `hx-get="`+path+`?launcher=l-r"`) {
-		t.Fatalf("the Team page doesn't mark the replaced repository's launcher alone, with its fix:\n%s", body)
+		t.Fatalf("the Agents page doesn't mark the replaced repository's launcher alone, with its fix:\n%s", body)
 	}
 
 	// The confirm step: what it does, a token field, the button.
@@ -104,7 +104,7 @@ func TestLauncherRebind(t *testing.T) {
 		t.Fatalf("write access: %d", code)
 	}
 	unmoved("write access")
-	_, body = get(t, browser, site+"/r/acme/app/team")
+	_, body = getTeam(t, browser, site+"/r/acme/app/agents")
 	if strings.Contains(body, path) || !strings.Contains(html.UnescapeString(body), "Ask an admin of acme/app to press Use for this repository.") {
 		t.Error("a person without admin access sees Use for this repository, or no one to ask")
 	}

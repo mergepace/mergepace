@@ -96,7 +96,7 @@ func TestAwayNoticeAndImBack(t *testing.T) {
 		t.Fatalf("away events: %+v", got)
 	}
 	want := "Away until " + day.Format("Mon Jan 2") + ". Only urgent alerts are sent."
-	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/team"} {
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/agents"} {
 		if _, b := get(t, c, site+path); !strings.Contains(b, want) || !strings.Contains(b, "I'm back") || strings.Contains(b, "Going away?") {
 			t.Fatalf("%s while away: want the notice with I'm back and no sheet", path)
 		}

@@ -107,24 +107,24 @@ func usageReport(t *testing.T, f *fakeReportUsage) string {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	return html.UnescapeString(body)
 }
 
-// The Usage section comes after Wasted work, with the explanation line, the
+// The Usage section comes before Wasted work, with the explanation line, the
 // four numbers each with what it covers, and the tier comparison; the
 // Agents table gains Usage.
 func TestReportUsageSection(t *testing.T) {
 	t.Parallel()
 
 	body := usageReport(t, usageRows())
-	inBodyOrder(t, body, `<span id="waste">Wasted work`, `<span id="usage-title">Usage`, "about 1M tokens",
+	inBodyOrder(t, body, `<span id="agents-title">Agents`, `<span id="usage-title">Usage`, "about 1M tokens",
 		"Usage is counted in tokens, the units AI agents are measured in",
 		"Usage in all", "from 10 of 12 runs; 2 not known (7–13 Nov)",
 		"On work thrown away", "25% of usage",
 		"Runs not known", "2 of 12", "These agents don't report usage",
 		"Light, standard and strong agents compared", `Usage per merged</th><th scope="col">Usual time to merge`,
-		`<span id="agents-title">Agents`)
+		`<span id="waste">Wasted work`)
 	// The six headline numbers have no tokens: they stay in Usage.
 	if strings.Contains(body, `data-number="tokens"`) {
 		t.Errorf("Numbers still has the tokens per merged pull request:\n%s", body)
@@ -162,7 +162,7 @@ func TestReportUsageNoReports(t *testing.T) {
 	body := usageReport(t, f)
 	for _, want := range []string{
 		"No agent reports its usage here yet.",
-		`<a class="button ui-act" href="/r/acme/app/setup#setup-usage_report">Set up usage reports</a>`,
+		`<a class="button ui-act" href="/settings?repo=acme/app&amp;open=setup#setup-usage_report">Set up usage reports</a>`,
 		"<td>not known</td>",
 	} {
 		if !strings.Contains(body, want) {
@@ -256,7 +256,7 @@ func TestReportUsageOnlyForWriters(t *testing.T) {
 		app.jobs[j.ID] = j
 		app.mu.Unlock()
 		browser, _ := signIn(t, site, "good")
-		code, page := get(t, browser, site.URL+"/r/acme/app/report?days=7")
+		code, page := getReport(t, browser, site.URL+"/r/acme/app/report?days=7")
 		page = html.UnescapeString(page)
 		if code != http.StatusOK || !strings.Contains(page, `<span id="usage-title">Usage`) {
 			t.Fatalf("%s: %d, no Usage section:\n%s", c.perm, code, page)

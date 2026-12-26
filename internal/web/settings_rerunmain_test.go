@@ -87,7 +87,7 @@ func TestRulesRerunFailedOnMainNotAllowed(t *testing.T) {
 	app.Router.Config.CI.RerunFailedOnMain = true
 	app.Settings.Base.CI.RerunFailedOnMain = true
 	body := page()
-	if !strings.Contains(body, note) || !strings.Contains(body, `href="/r/acme/app/setup"`) {
+	if !strings.Contains(body, note) || !strings.Contains(body, `href="/settings?repo=acme/app&amp;open=setup"`) {
 		t.Fatalf("no note and link after a refusal:\n%s", body)
 	}
 	app.RerunRefused(context.Background(), "acme/app", false, app.Now().Add(time.Minute))

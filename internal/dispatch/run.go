@@ -926,6 +926,7 @@ func decideStarts(starts []launcher.Start, lastSeen func(startID string) (time.T
 			Tier:         StartTier(s.WorkTier),
 			SilentEnd:    s.SilentEnd,
 			LastWords:    s.LastWords,
+			Kind:         s.Kind,
 		})
 	}
 	return out

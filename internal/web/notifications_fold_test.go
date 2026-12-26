@@ -24,19 +24,19 @@ func TestNotificationsFoldFixedUnderMore(t *testing.T) {
 	app.orgLast.put("acme/app", orgBlankRow("acme/app"), []orgNeed{
 		{Text: "acme/app: tests are failing on main", Link: "/r/acme/app", red: true},
 	}, now)
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 
-	need := strings.Index(page, `id="notes-need"`)
+	need := strings.Index(page, `class="needs-item"`)
 	more := strings.Index(page, `id="notes-more"`)
 	fixed := strings.Index(page, `id="notes-fixed"`)
 	follows := strings.Index(page, `id="notes-follows"`)
 	if need < 0 || !(need < more && more < fixed && fixed < follows) {
-		t.Fatalf("order is not needs-you, More, fixed, follows (%d %d %d %d):\n%s", need, more, fixed, follows, page)
+		t.Fatalf("order is not needs-you, told, fixed, follows (%d %d %d %d):\n%s", need, more, fixed, follows, page)
 	}
 	// The open row is before the fold, the resolved one inside it.
 	open := strings.Index(page, `data-kind="`+notify.KindBudgetUsedUp+`" data-open="true"`)
 	done := strings.Index(page, `data-kind="`+notify.KindMerged+`" data-open="false"`)
-	if open < 0 || open > more || done < fixed || done > follows {
+	if open < more || open > fixed || done < fixed || done > follows {
 		t.Errorf("rows are in the wrong place (open %d, fixed %d):\n%s", open, done, page)
 	}
 	// Closed by default, with its count.
@@ -53,7 +53,7 @@ func TestNotificationsFoldEmpty(t *testing.T) {
 
 	srv, app, c, _ := notifySite(t)
 	withMyRepos(t, app)
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	for _, want := range []string{`id="notes-title">Nothing needs you<`, `data-count="0"`, `id="notes-follows">`, `/docs/how-to/get-told-on-github`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q:\n%s", want, page)

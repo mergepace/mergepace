@@ -77,7 +77,7 @@ func TestRulesTryAppliesTheHolds(t *testing.T) {
 }
 
 // Most agents at once below the fewest is refused naming the fewest's
-// control, which is on Team with the most (#1270, #3135).
+// control, which is on Agents with the most (#1270, #3135).
 func TestSetForYouNamesTheAdvancedSection(t *testing.T) {
 	t.Parallel()
 
@@ -86,10 +86,10 @@ func TestSetForYouNamesTheAdvancedSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body := sendSet(t, noFollow(), site.URL, app, setAgents, "max_agents", "1", false)
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Lower “Fewest agents at once” on Team › How much agents may do first.") {
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Lower “Fewest agents at once” on Agents › How much first.") {
 		t.Fatalf("below the fewest: %d\n%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, "on Team › How much agents may do") {
+	if !strings.Contains(body, "on Agents › How much") {
 		t.Fatalf("the message doesn't say where the fewest is changed:\n%s", body)
 	}
 }
@@ -390,7 +390,7 @@ func TestSetForYouShowsReviewersAtOnce(t *testing.T) {
 	c := noFollow()
 	code, body := get(t, c, site.URL+"/r/acme/app/rules")
 	if code != http.StatusOK || !strings.Contains(body, " · 2 reviewers · ") ||
-		!strings.Contains(body, `href="/r/acme/app/team#how-much"`) {
+		!strings.Contains(body, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("rules page (%d) doesn't show the default reviewers at once:\n%s", code, body)
 	}
 	cfg, rev, ok := app.usageNow(context.Background(), "acme/app")
@@ -523,20 +523,20 @@ func TestRulesPageOpensMoreSettingsOnNews(t *testing.T) {
 	}
 }
 
-// Today's "And N more in Settings › What changed here" opens that panel, with
-// the changes in it (#3783).
-func TestRulesRecentLinkFromToday(t *testing.T) {
+// Today's "And N more under What changed here" lands on that panel (#3783),
+// which lists them.
+func TestChangesLinkFromToday(t *testing.T) {
 	t.Parallel()
 	v := &sinceLastView{Repo: "acme/app", More: 2}
 	rows := v.Rows()
-	if len(rows) != 1 || rows[0].Href != changesAt("acme/app") {
-		t.Fatalf("Today's \"more\" row: %+v", rows)
+	if at := rows[len(rows)-1].Href; at != changesAt("acme/app") {
+		t.Errorf("more leads to %q", at)
 	}
 	rl := &recentLevels{list: []store.RecentChange{{Setting: levels.Label, By: store.ServerWho, At: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), After: "ready"}}}
 	url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
-	_, page := get(t, noFollow(), url+rows[0].Href)
-	if !strings.Contains(page, `data-panel="changes"`) || !strings.Contains(page, "ready") {
-		t.Errorf("What changed here doesn't list the change:\n%s", page)
+	_, page := get(t, noFollow(), url+changesAt("acme/app"))
+	if !strings.Contains(panelOf(page), "Task label: not set") {
+		t.Errorf("the panel doesn't list the change:\n%s", panelOf(page))
 	}
 }
 

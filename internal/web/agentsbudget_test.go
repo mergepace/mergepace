@@ -12,7 +12,6 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
 	"html"
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -124,11 +123,11 @@ type budgetEnv struct {
 func (e budgetEnv) page() string {
 	e.t.Helper()
 	e.app.LevelsChanged()
-	code, body := get(e.t, e.browser, e.site.URL+"/r/acme/app/team")
+	code, body := getForms(e.t, e.browser, e.site.URL+"/r/acme/app/agents")
 	if code != http.StatusOK {
 		e.t.Fatalf("Agents page: %d\n%s", code, body)
 	}
-	return body
+	return body + getPanel(e.t, e.browser, e.site.URL, "connections") + getPanel(e.t, e.browser, e.site.URL, "budget")
 }
 
 // postHX posts the budget form as htmx does: the card comes back.
@@ -184,7 +183,8 @@ func budgetEnvOn(t *testing.T, site *httptest.Server, app *Server, db *budgetDB,
 	return budgetEnv{t: t, site: site, browser: browser, fl: fl, app: app}
 }
 
-// budgetSection is the Budget block of an Agents page.
+// budgetSection is the Budget block of an Agents page: the form it held, and
+// what its panel says is used.
 func budgetSection(t *testing.T, body string) string {
 	t.Helper()
 	_, after, ok := strings.Cut(body, `id="budget"`)
@@ -192,7 +192,14 @@ func budgetSection(t *testing.T, body string) string {
 		t.Fatalf("no Budget block:\n%s", body)
 	}
 	section, _, _ := strings.Cut(after, "</section>")
-	return section
+	_, panel, ok := strings.Cut(body, `data-panel="budget"`)
+	if !ok {
+		t.Fatalf("no Budget panel:\n%s", body)
+	}
+	if _, below, ok := strings.Cut(panel, "</form>"); ok {
+		panel = below // what is used, under the questions
+	}
+	return section + panel
 }
 
 func weekly(n int64) settings.Budgets {
@@ -214,7 +221,7 @@ func TestAgentsBudgetNone(t *testing.T) {
 			t.Errorf("no budget, but the block says %q", not)
 		}
 	}
-	if !strings.Contains(body, `<a href="/r/acme/app/setup#setup-usage_report">Not known: set up the usage report</a>`) {
+	if !strings.Contains(body, `<a href="/settings?repo=acme/app&amp;open=setup#setup-usage_report">Not known: set up the usage report</a>`) {
 		t.Error("the launcher row doesn't say its usage isn't known")
 	}
 	// One home: the budget is inside the How much card, not a card of its
@@ -249,7 +256,7 @@ func TestAgentsBudgetNormal(t *testing.T) {
 	if !strings.Contains(body, "Reports usage: yes, last report 10 minutes ago") {
 		t.Error("the launcher row doesn't say when its runs last reported")
 	}
-	if strings.Contains(body, template.HTMLEscapeString(notSnapshotText)) {
+	if strings.Contains(html.UnescapeString(body), notSnapshotText) {
 		t.Error("a launcher that sends snapshots is said not to")
 	}
 
@@ -277,7 +284,7 @@ func TestAgentsBudgetHolding(t *testing.T) {
 	if !strings.Contains(b, "about 5M of 5M used (100%)") || !strings.Contains(b, "Holding: the weekly budget is used up. Starts again about") {
 		t.Errorf("Budget block %q", b)
 	}
-	if !strings.Contains(body, template.HTMLEscapeString(notSnapshotText)) {
+	if !strings.Contains(html.UnescapeString(body), notSnapshotText) {
 		t.Error("a launcher that sends no snapshots under a budget isn't flagged")
 	}
 }
@@ -348,7 +355,7 @@ func teamReaderEnv(t *testing.T, perms string, private bool, db *budgetDB) budge
 	return budgetEnvOn(t, site, app, db, budgetNow)
 }
 
-// #4493, "Who sees usage" on the Team tab, as on the Report: a private
+// #4493, "Who sees usage" on the Agents tab, as on the Report: a private
 // repository's usage and budget amounts show to anyone who can see it,
 // read access only included; a public one's only with write access, and
 // others get the sentence, as does anyone whose access can't be read. The
@@ -402,7 +409,7 @@ func TestAgentsBudgetUnread(t *testing.T) {
 	page, fl, _ := budgetSite(t, "write", db)
 	fl.set(&fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	b := budgetSection(t, page())
-	if !strings.Contains(b, template.HTMLEscapeString(budgetUnreadText)) || strings.Contains(b, "Starting normally") || strings.Contains(b, "No usage budget") {
+	if !strings.Contains(html.UnescapeString(b), budgetUnreadText) || strings.Contains(b, "Starting normally") || strings.Contains(b, "No usage budget") {
 		t.Errorf("Budget block %q", b)
 	}
 }
@@ -419,7 +426,7 @@ func TestAgentsBudgetChangeLinks(t *testing.T) {
 	for _, c := range b.Change {
 		got[c.From] = c.Href
 	}
-	if h := got[budgetPlace(levelsOrg)]; h != "/w/acme/team#row-usage_budgets" {
+	if h := got[budgetPlace(levelsOrg)]; h != "/w/acme/defaults?open=budget" {
 		t.Errorf("organization's Change budgets: %q (all: %v)", h, got)
 	}
 	if h := budgetChangeHref("acme/app", levels.Ref{Kind: levels.Server}); h != budgetsHelp {
@@ -522,7 +529,7 @@ func TestAgentsBudgetSharedAmountsAdminsAndNoSignIn(t *testing.T) {
 	env.fl.set(&env.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	wantAmounts(t, "admin", env.page(), true, "")
 
-	off := (&Server{}).budgetViewerFor(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil), "acme/app")
+	off := (&Server{}).budgetViewerFor(httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil), "acme/app")
 	for _, ref := range []levels.Ref{levelsOrg} {
 		if !off.sees(ref) {
 			t.Errorf("without sign-in, %v's amounts are hidden", ref.Kind)

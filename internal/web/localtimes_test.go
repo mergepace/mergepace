@@ -253,7 +253,7 @@ func TestLocalTimesOnAccessKeys(t *testing.T) {
 	page := pageData{Repo: "acme/app", Tab: tabAgents, TokensOn: true, TokenList: []tokenRow{{Nonce: "n1", Repo: "acme/app", By: "rev", Owned: true, Made: time.Now(), Expires: time.Now().Add(time.Hour),
 		Stopped: "Made by rev, who no longer has admin access: replace it before " + time.Now().Add(6*24*time.Hour).UTC().Format("2 Jan 15:04 UTC") + "."}}}
 	var out strings.Builder
-	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "content", page); err != nil {
+	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "keys", page); err != nil {
 		t.Fatal(err)
 	}
 	timeTagIn(t, out.String(), "replace it before ")
@@ -321,7 +321,7 @@ func TestPagesNameNoUTC(t *testing.T) {
 	h.octo = "admin"
 	h.mu.Unlock()
 	timeTag := regexp.MustCompile(`(?s)<time[ >].*?</time>`)
-	for _, path := range []string{"/", "/notifications", "/account", "/r/acme/app"} {
+	for _, path := range []string{"/", "/needs", "/settings?open=signin", "/r/acme/app"} {
 		_, page := get(t, c, srv.URL+path)
 		if text := timeTag.ReplaceAllString(page, ""); strings.Contains(text, "UTC") {
 			i := strings.Index(text, "UTC")

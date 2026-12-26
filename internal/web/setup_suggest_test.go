@@ -61,16 +61,16 @@ func TestSetupSuggestButtonShows(t *testing.T) {
 	t.Parallel()
 	s := newSetupSuggestSite(t, launcher.RoleBuilder, launcher.RoleImprover)
 	s.set("admin")
-	if _, body := get(t, s.c, s.url+"/r/acme/app/setup"); !strings.Contains(body, suggestLabel) || !strings.Contains(body, suggestButtonPath) {
+	if _, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, suggestLabel) || !strings.Contains(body, suggestButtonPath) {
 		t.Fatalf("no button:\n%s", body)
 	}
 	s.set("read")
-	if _, body := get(t, s.c, s.url+"/r/acme/app/setup"); strings.Contains(body, suggestLabel) {
+	if _, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup"); strings.Contains(body, suggestLabel) {
 		t.Fatal("a person who can't change settings sees the button")
 	}
 	s.set("admin")
 	s.app.StartSetup = nil
-	if _, body := get(t, s.c, s.url+"/r/acme/app/setup"); strings.Contains(body, suggestLabel) {
+	if _, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup"); strings.Contains(body, suggestLabel) {
 		t.Fatal("button without a dispatcher")
 	}
 }
@@ -79,14 +79,14 @@ func TestSetupSuggestNoButtonWithoutImproverConnection(t *testing.T) {
 	t.Parallel()
 	s := newSetupSuggestSite(t, launcher.RoleBuilder)
 	s.set("admin")
-	if _, body := get(t, s.c, s.url+"/r/acme/app/setup"); strings.Contains(body, suggestLabel) || strings.Contains(body, suggestWorking) {
+	if _, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup"); strings.Contains(body, suggestLabel) || strings.Contains(body, suggestWorking) {
 		t.Fatalf("button without an improver connection:\n%s", body)
 	}
 	l := s.db.saved["l-1"]
 	l.Roles = []launcher.Role{launcher.RoleImprover}
 	l.Broken = "stopped"
 	s.db.saved["l-1"] = l
-	if _, body := get(t, s.c, s.url+"/r/acme/app/setup"); strings.Contains(body, suggestLabel) {
+	if _, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup"); strings.Contains(body, suggestLabel) {
 		t.Fatal("button with a broken connection")
 	}
 }
@@ -99,12 +99,12 @@ func TestSetupSuggestWhileRunning(t *testing.T) {
 	s.set("admin")
 	st := launcher.Start{ID: "s-00000000c1", Repo: "acme/app", LauncherID: "l-1", Role: launcher.RoleImprover, Rule: "setup", At: s.app.Now().Add(-time.Minute), Result: launcher.ResultSent}
 	s.db.starts = append(s.db.starts, st)
-	_, body := get(t, s.c, s.url+"/r/acme/app/setup")
+	_, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, suggestWorking) || strings.Contains(body, suggestButtonPath) {
 		t.Fatalf("while running:\n%s", body)
 	}
 	s.db.starts[0].Ended = s.app.Now()
-	if _, body := get(t, s.c, s.url+"/r/acme/app/setup"); !strings.Contains(body, suggestLabel) {
+	if _, body := get(t, s.c, s.url+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, suggestLabel) {
 		t.Fatal("no button after the run ended")
 	}
 }
@@ -125,7 +125,7 @@ func TestSetupSuggestPress(t *testing.T) {
 	}
 
 	s.set("admin")
-	if code, hd, body := s.post(t); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/r/acme/app/setup") || len(*s.calls) != 1 || *s.calls == nil {
+	if code, hd, body := s.post(t); code != http.StatusSeeOther || !strings.HasPrefix(hd.Get("Location"), "/settings?repo=acme/app&open=setup") || len(*s.calls) != 1 || *s.calls == nil {
 		t.Fatalf("admin press: %d %q %q, calls %v", code, hd.Get("Location"), body, *s.calls)
 	}
 

@@ -118,9 +118,9 @@ func TestProjectPageIsHome(t *testing.T) {
 			wantNotIn(t, "admin", page, `name="repo" value="acme/app"`)
 		}
 	}
-	// The workspace's Projects tab opens it.
+	// The groups of the workspace's Home open it.
 	o, _ := newProjectPageSite(t)
-	_, page := o.get("/w/acme/projects")
+	_, page := o.get("/w/acme?open=group")
 	wantIn(t, "projects tab", page, `<a href="`+projectPage+`">Open<span class="sr-only"> project Mobile app</span></a>`)
 }
 

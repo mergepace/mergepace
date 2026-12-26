@@ -24,7 +24,7 @@ func TestAPILimitNeed(t *testing.T) {
 	s := &Server{Router: &route.Router{Src: useSource{use: use(1480)}}, Now: func() time.Time { return now }}
 	n := s.apiLimitNeedFor(context.Background(), "acme/app")
 	want := "GitHub calls: 3,520 of 5,000 used this hour, mostly merge checks. Resets at 17:00 UTC."
-	if n == nil || n.Text != want || n.Href != "/r/acme/app/report#github-calls" {
+	if n == nil || n.Text != want || n.Href != "/r/acme/app/report?open=rp5#github-calls" {
 		t.Fatalf("at 70.4%%: %+v", n)
 	}
 	// Exactly 70% shows; one call less doesn't.
@@ -67,7 +67,7 @@ func TestAPILimitNeedOnToday(t *testing.T) {
 	app.Router.Src = useSource{Source: app.Router.Src, use: use}
 	_, body := get(t, noFollow(), url+"/r/acme/app/live")
 	if !strings.Contains(body, "GitHub calls: 4,000 of 5,000 used this hour, mostly merge checks. Resets at") ||
-		!strings.Contains(body, `href="/r/acme/app/report#github-calls"`) || !strings.Contains(body, "See GitHub calls") {
+		!strings.Contains(body, `href="/r/acme/app/report?open=rp5#github-calls"`) || !strings.Contains(body, "See GitHub calls") {
 		t.Fatalf("no item in Needs you:\n%s", body)
 	}
 	use.Remaining = 2000

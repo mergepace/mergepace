@@ -98,7 +98,7 @@ type budgetLine struct {
 	Shown bool
 	Bar   string
 	// Used and Amount are the tokens used and the budget, when Shown (the
-	// Team page's budget bar).
+	// Agents page's budget bar).
 	Used, Amount int64
 }
 
@@ -156,7 +156,7 @@ func (s *Server) agentsBudget(r *http.Request, repo string, canWrite bool) *budg
 }
 
 // teamUsageShown reports whether the person on r may see repo's usage on
-// the Team tab: canWrite (the page's own write access check), or
+// the Agents tab: canWrite (the page's own write access check), or
 // usageShown (a private repository sign-in's list says they can see, or
 // write access that list says). The list is the one the page's menu reads
 // anyway (myRepos, reused): read here first so the first page after
@@ -427,9 +427,9 @@ func (s *Server) budgetBlockFor(ctx context.Context, repo string, v budgetViewer
 func budgetChangeHref(org string, l levels.Ref) string {
 	switch {
 	case l.Kind == levels.Org:
-		return org + "/" + workspaceTabPath(orgTabHowMuch) + "#row-usage_budgets"
+		return org + "/defaults?open=budget"
 	case l.Kind == store.SharedKind:
-		return org + "/" + workspaceTabPath(orgTabHowMuch) + "#" + sharedBudgetRowID(l.ID)
+		return org + "/defaults?open=d4#" + sharedBudgetRowID(l.ID)
 	}
 	return budgetsHelp
 }

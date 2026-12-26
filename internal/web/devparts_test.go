@@ -53,7 +53,7 @@ func TestDevPartsHiddenFromOthers(t *testing.T) {
 	checkDevHiddenFromOthers(t, "/dev/parts")
 }
 
-// The Team page's parts (App 9): pictured choice cards, the lane picture
+// The Agents page's parts (App 9): pictured choice cards, the lane picture
 // beside the stepper, and a card with no link (an agent's card), each in
 // the gallery.
 func TestDevPartsShowsTeamParts(t *testing.T) {

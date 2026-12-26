@@ -22,7 +22,7 @@ func setupRulesPage(t *testing.T, c *http.Client, srv *httptest.Server, app *Ser
 	t.Helper()
 	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
 		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
-	code, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	code, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	if code != http.StatusOK {
 		t.Fatalf("setup: %d\n%s", code, body)
 	}
@@ -99,7 +99,7 @@ func TestSetupRulesRowOffersTheOrganizationToItsAdmins(t *testing.T) {
 	t.Cleanup(gh.Close)
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	body := setupRulesPage(t, c, srv, app)
-	for _, want := range []string{"Set rules for the workspace", `href="/w/acme/rules"`, "Add rules here"} {
+	for _, want := range []string{"Set rules for the workspace", `href="/w/acme/defaults?open=addrule"`, "Add rules here"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup lacks %q\n%s", want, body)
 		}

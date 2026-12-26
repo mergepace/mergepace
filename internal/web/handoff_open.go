@@ -15,7 +15,8 @@ import (
 
 // Opening a pending hand-off's pull request (#6283, part 4 of #6213). A
 // builder pushed its work but couldn't open the pull request, and gave its
-// claim back with the branch (handoff_pending.go). With
+// claim back with the branch (handoff_pending.go). The branch of a run that
+// stopped without handing it over isn't one (route.Handoff.Unfinished). With
 // handoff.open_pull_request on for the repository (off by default: it
 // writes to the git host), Mergepace opens that pull request itself, from
 // the branch it saved for the task to the default branch, through the
@@ -140,6 +141,9 @@ func (s *Server) handoffsWaiting(repo string, waiting []route.Handoff, event tim
 	}
 	looks, now := s.handoffLooks(), s.Now()
 	for _, h := range waiting {
+		if h.Unfinished() {
+			continue // the next builder finishes it first
+		}
 		k := handoffLook{strings.ToLower(repo), strings.ToLower(h.Task)}
 		if at, ok := looks.Get(k); ok && now.Sub(at) < handoffOpenBurst && !now.Before(at) {
 			continue

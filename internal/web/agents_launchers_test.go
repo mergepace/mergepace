@@ -21,11 +21,11 @@ func TestAgentsLauncherRowsTitleAndDuplicate(t *testing.T) {
 	site, _, db, browser, _ := runsAsSite(t)
 	db.saved["l-4"] = launcher.Launcher{ID: "l-4", Repo: "acme/app", Host: "github.com", RepoID: "4242", Kind: "claude_code_task",
 		Role: launcher.RoleReviewer, Tier: "standard"}
-	_, body := get(t, browser, site.URL+"/r/acme/app/team")
+	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	page := html.UnescapeString(body)
-	_, rows, ok := strings.Cut(page, `id="how-agents-start"`)
+	_, rows, ok := strings.Cut(page, `data-panel="connections"`)
 	if !ok {
-		t.Fatalf("no How agents start card\n%s", body)
+		t.Fatalf("no Connections\n%s", body)
 	}
 	const same = "Same as "
 	if n := strings.Count(rows, same); n != 1 {

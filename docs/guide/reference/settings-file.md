@@ -1,7 +1,7 @@
 # Settings file (.mergepace.yml)
 
-**Most people never need this file**: the **Rules** and **Team** pages set
-the same things. If you do, start from
+**Most people never need this file**: the **Work**, **Agents**, **Knowledge** and **Merging** pages set
+most of the same things. If you do, start from
 [the small-team example](#example-a-small-team) and change only what you
 need. The rest of this page is for looking things up.
 
@@ -102,7 +102,7 @@ prompts:
 | `routing.one_at_a_time` | list | none | Up to 50 files or patterns that only one open agent pull request at a time changes. While one changes a file listed here, Mergepace doesn't hand out tasks whose `Paths:` line names it. A pattern counts as one file. Tasks without a `Paths:` line aren't held. In the server's file, this is the list every repository starts from; a repository changes its own on its Rules page, and a workspace with the settings API ([how tasks wait](../../tasks.md#files-only-one-pull-request-at-a-time-changes)). |
 | `routing.folders_first` | on or off | `true` | Hand out tasks in folders with no open agent pull request first, so work goes where nothing queues for merging. Off keeps tasks in their plain order. Turning it off is looser, so Mergepace lists a "Looser:" line first. In the server's file, this is what every repository starts from; a repository changes its own on its Rules page, and a workspace with the settings API ([how tasks wait](../../tasks.md#folders-with-nothing-open-first)). |
 
-Tasks handed out first aren't a file setting: up to 10 tasks go out before the rest, each for 7 days or until it is done, set on the repository's Rules page only, by admins ([tasks handed out first](../../tasks.md#tasks-handed-out-first)).
+Tasks handed out first aren't a file setting: up to 10 tasks go out before the rest, each for 7 days or until it is done, set in **Work › Order** (**Tasks moved to the top**) only, by admins ([tasks handed out first](../../tasks.md#tasks-handed-out-first)).
 
 ```yaml
 routing:
@@ -141,6 +141,23 @@ live_page:
   repositories: [acme/app]
 ```
 
+### weak_spots
+
+Only in the server's file: whether this server looks for its own weak spots, places where Mergepace itself gets in the way. With all three at their default, nothing is counted. See [weak spots](../../server-problems.md#weak-spots).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `weak_spots.own` | list | empty | Your own workspaces, by name or address, or your accounts on the code host. Their work is counted, and a problem seen there 3 times in a week is enough for a task. Up to 100. |
+| `weak_spots.everyone` | true or false | `false` | Count every workspace that didn't turn it off on its **Workspace** page. Say so on your privacy page first: see [counting every workspace](../../hosting.md#counting-every-workspaces-weak-spots). |
+| `weak_spots.tasks` | true or false | `false` | Open a task for each problem in `MERGEPACE_PROBLEMS_REPO`. Off, Operator › Weak spots only lists them. |
+
+```yaml
+weak_spots:
+  own: [acme]
+  everyone: false
+  tasks: false
+```
+
 ### generated
 
 | Key | Type | Default | What it does |
@@ -166,7 +183,8 @@ pace:
   daily_starts: 50
 ```
 
-The Team and Setup tabs have one choice, the size (on Team, under "How many agents at once?"), that
+**Agents**, and Setup in Settings, have one choice, the size (on **Agents**, in
+**Agents at once**), that
 sets `pace.max_agents`, `pace.daily_starts` and `review.parallel` together:
 Low is 2, 10 and 1; Normal is 8, 24 and 2; High is 20, 200 and 3. A new
 repository starts on Low, and with `merge.approval_carries_over` on (unless a
@@ -177,7 +195,8 @@ off.
 
 ### Limits per repository
 
-Two limits are not keys in `.mergepace.yml`: they are settings saved on the server, a workspace or repository, like "Reviewers at once". A level below can only lower them, never raise them above the level above. Leave them alone unless one repository is sending far more than the rest. Change them on the repository's Team › How much › More limits (**Most open tasks**, **Most waiting workers**); raising one asks **Looser:** first.
+Two limits are not keys in `.mergepace.yml`: they are settings saved on the server, a workspace or repository, like "Reviewers at once". A level below can only lower them, never raise them above the level above. Leave them alone unless one repository is sending far more than the rest. Change them in **Agents › Agents at once**, under **Changed less often**
+(**Most open tasks**, **Most agents waiting**); raising one asks **Looser:** first.
 
 | Setting | Type | Default | What it does |
 |---|---|---|---|
@@ -193,10 +212,10 @@ A number outside the limits, or one Mergepace can't read, is refused when you sa
 | `ci.settle_seconds` | whole number | `120` | Seconds the CI step waits before it checks whether a newer push has replaced this one. Zero or more. |
 | `ci.batch_main` | yes or no | `true` | Not used yet: Mergepace reads it, but nothing acts on it yet. |
 | `ci.runners` | whole number | `0` | How many CI runners take jobs at once. `0` means unknown: the CI queue is then left out of the agent count. Zero or more. |
-| `ci.rerun_failed_on_main` | yes or no | `false` | When a run on your default branch's newest commit fails, Mergepace runs its failed jobs once more before it calls main broken. If they pass, main stays green and no fixer starts. If they fail again, GitHub refuses, or they haven't finished after 30 minutes, main is broken as usual and a fixer starts. While they run, main counts as broken: merges wait, and agents keep working without the number of agents growing. Each run is re-run at most once. It writes to the repository's CI, so it is off by default and needs the GitHub App's **Actions: read and write**. Set it on a repository's **Rules** page, or for every repository in a workspace (their **Rules** tab, under **CI**), in the repository's own file on its default branch, or in the server's file for every repository. The repository's own file turns it on whatever a repository's own Rules say, and the Rules page then shows it on and names the file. Otherwise the nearest level that sets it counts: repository, workspace, then the server's file. A workspace can lock it off (or allow only turning it off) for the repositories below: the lock holds against the repository's own file too, and the Rules page then says so. Turning it on lists a "Looser:" line first. If GitHub refuses the re-run, the Rules page says the setting waits for the permission and points to Setup, which has the link to grant it; nothing is run again until then. Any value but `true` counts as `false`. See [Flaky tests on main](../../ci.md#flaky-tests-on-main). |
-| `ci.rerun_stopped_on_pulls` | yes or no | `false` | When the newest commit of an open pull request has a CI run that was cancelled or never started, that lost its runner, or whose jobs all failed before any test ran (for example a service container that wouldn't start), Mergepace runs it again once. A run where a test failed is never run again. A run that is already on its second attempt is never run again. If it stops again, or GitHub refuses, Stuck now says so and **Run again** stays a button. It writes to the repository's CI, so it is off by default and needs the GitHub App's **Actions: read and write**. Set it in the repository's own file on its default branch, or in the server's file for every repository. Any value but `true` counts as `false`. See [Stopped runs on pull requests](../../ci.md#stopped-runs-on-pull-requests). |
+| `ci.rerun_failed_on_main` | yes or no | `false` | When a run on your default branch's newest commit fails, Mergepace runs its failed jobs once more before it calls main broken. If they pass, main stays green and no fixer starts. If they fail again, GitHub refuses, or they haven't finished after 30 minutes, main is broken as usual and a fixer starts. While they run, main counts as broken: merges wait, and agents keep working without the number of agents growing. Each run is re-run at most once. It writes to the repository's CI, so it is off by default and needs the GitHub App's **Actions: read and write**. Set it in **Merging › Tests fail at random** (**Run them again on main?**), or for every repository in a workspace (its **Defaults** page, **When something goes wrong**), in the repository's own file on its default branch, or in the server's file for every repository. The repository's own file turns it on whatever the repository's own page says, and the **Merging** page then shows it on and names the file. Otherwise the nearest level that sets it counts: repository, workspace, then the server's file. A workspace can lock it off (or allow only turning it off) for the repositories below: the lock holds against the repository's own file too, and the **Merging** page then says so. Turning it on lists a "Looser:" line first. If GitHub refuses the re-run, the **Merging** page says the setting waits for the permission and points to Setup, which has the link to grant it; nothing is run again until then. Any value but `true` counts as `false`. See [Flaky tests on main](../../ci.md#flaky-tests-on-main). |
+| `ci.rerun_stopped_on_pulls` | yes or no | `false` | When the newest commit of an open pull request has a CI run that was cancelled or never started, that lost its runner, or whose jobs all failed before any test ran (for example a service container that wouldn't start), Mergepace runs it again once. A run where a test failed is never run again. A run that is already on its second attempt is never run again. If it stops again, or GitHub refuses, Stuck now says so and **Run again** stays a button. It writes to the repository's CI, so it is off by default and needs the GitHub App's **Actions: read and write**. Set it in **Merging › Tests fail at random** (**On pull requests, when they stopped by themselves?**), in the repository's own file on its default branch, or in the server's file for every repository; a file that turns it on wins, and the panel says so. Any value but `true` counts as `false`. See [Stopped runs on pull requests](../../ci.md#stopped-runs-on-pull-requests). |
 | `ci.setup_steps` | list of step names | none | Steps of your own that only set up a job before any test runs, such as a composite action that checks the runner's free disk (`Run ./.github/actions/check-disk`). Write each name exactly as the job's log shows it. When a job fails in one of these steps, or in GitHub's own **Set up job** or **Initialize containers**, and no later step ran, the tests never ran: Mergepace starts no agent to fix it and says so on Stuck now, and with `ci.rerun_stopped_on_pulls` on it runs it again once. A summary job that fails only because those jobs did counts the same. A job that failed beside them on its own, or a step that ran after them, still counts as failing tests. Only plain text names count, at most 20, each at most 200 characters. Set it in the repository's own file on its default branch, or in the server's file for every repository: both lists count. See [Stopped runs on pull requests](../../ci.md#stopped-runs-on-pull-requests). |
-| `ci.rerun_reported_flaky_on_pulls` | yes or no | `false` | When a builder reports that the only failure on its pull request is a flaky test outside its change, Mergepace runs the failed jobs of the pull request's newest commit once more, and starts no other builder for that commit until they finish. If they pass, the test is noted as flaky. If they fail again, or no result comes within an hour, a builder starts as usual and is told the jobs already ran again. Each commit is run again at most once. It writes to the repository's CI, so it is off by default and needs the GitHub App's **Actions: read and write**. Set it in the repository's own file on its default branch, or in the server's file for every repository. Any value but `true` counts as `false`. See [Flaky tests a builder reports](../../ci.md#flaky-tests-a-builder-reports). |
+| `ci.rerun_reported_flaky_on_pulls` | yes or no | `false` | When a builder reports that the only failure on its pull request is a flaky test outside its change, Mergepace runs the failed jobs of the pull request's newest commit once more, and starts no other builder for that commit until they finish. If they pass, the test is noted as flaky. If they fail again, or no result comes within an hour, a builder starts as usual and is told the jobs already ran again. Each commit is run again at most once. It writes to the repository's CI, so it is off by default and needs the GitHub App's **Actions: read and write**. Set it in **Merging › Tests fail at random** (**On pull requests, when an agent says they fail at random?**), in the repository's own file on its default branch, or in the server's file for every repository; a file that turns it on wins, and the panel says so. Any value but `true` counts as `false`. See [Flaky tests a builder reports](../../ci.md#flaky-tests-a-builder-reports). |
 | `ci.not_mine_other_prs` | whole number | `3` | How many other open pull requests must fail the same tests (in the last 24 hours) before a pull request's failure counts as shared: Mergepace then waits for the shared fix and starts no agent to fix that pull request. A lower number blames the shared cause on less evidence. From 2 to 20; any other value, or one Mergepace can't read, counts as `3`. Set it in the repository's own file on its default branch, or in the server's file for every repository; the repository's value wins. See [A failure shared with other pull requests](../../ci.md#a-failure-shared-with-other-pull-requests). |
 | `ci.trusted_statuses` | list of `name` and `by` pairs | none | Commit statuses that count as passed even when the account that posts them also made commits in the pull request. Normally Mergepace ignores a green status from anyone who wrote or committed in the pull request, the agents' accounts too, so an agent can't mark its own work as passed. If your CI posts its status with the same account your agents use (for example a self-hosted CI that posts with your token), list that status here. `ci.trusted_statuses.name` is the status name your CI posts, such as `ci`, exactly as written. `ci.trusted_statuses.by` is the account that posts it. `ci.trusted_statuses.by_id` is optional: that account's numeric ID, so a renamed account's login taken by someone else doesn't count. Only the listed name and account count: every other status from a commit author is still ignored, and a failing or pending status still counts as usual. This loosens a rule, since an agent using that account could post the status itself, so it is off unless set. At most 20 pairs. A list Mergepace can't read trusts no status. In the server's file, this is what every repository starts from; admins of a workspace can set their own list with the settings API, and a level below can only keep fewer of its pairs when it is set to only stricter. `lock:` can keep repositories to the server's pairs. |
 
@@ -261,7 +280,8 @@ design:
   paths: [specs/**]
 ```
 
-On the Rules page (under **More**, in the **Planner agent** fold), only admins change them. Raising `planner`, turning on
+In **Agents › Planner** (a rare one is under **Changed less often**), only
+admins change them. Raising `planner`, turning on
 `planner_follow_up_tasks`, setting `ideas` to `decide` ("Looser: agents decide
 which improvements get built"), or renaming the plan label while the planner
 makes plans lists what agents may then do ("Looser:") before anything is
@@ -287,7 +307,8 @@ improver: daily
 improver_daily: 2
 ```
 
-On the Rules page (under **More**, in the **More roles** fold), only admins change them. Turning `improver` on shows
+In **Agents › Improver** (**Improver runs a day** under **Changed less often**),
+only admins change them. Turning `improver` on shows
 "Looser: An agent may open bug and idea issues about how the team works"
 before anything is saved; changing how often, or turning it off, doesn't ask.
 
@@ -303,7 +324,8 @@ Two more agents Mergepace can start. Both are off by default.
   finds to Mergepace only, never to GitHub, so a finding is never public.
   See [Security findings](../../security-reviewer.md).
 
-You can also turn the QA tester on and give its address on Rules › Customize › More, without editing this file. Settings saved there are the repository's own and win over this file.
+You can also turn the QA tester on and give its address in **Agents › QA
+tester**, without editing this file. Settings saved there are the repository's own and win over this file.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
@@ -336,7 +358,7 @@ tells you, or does one safe action and then tells you.
 |---|---|---|---|
 | `recovery.mode` | text | `tell` | `off` (rules only), `tell` (a Needs-you item and a message with the cause and one button; nothing is done for you) or `fix` (one safe action, then a message). Choosing `fix` asks "Looser:" first. Any value Mergepace can't read counts as `tell`, never `fix`. |
 | `recovery.helper` | text | `hosted` on a server with the hosted model, `rules` on any other | Who works out the cause: `rules` (the rules' own words), `hosted` (the hosted service's model, where it offers one), `model` (your own model key) or `agent` (your own agent: one of your agent connections). Any value Mergepace can't read counts as `rules`. With `hosted` and no hosted checks left this month, your workspace's own model key is used, then rules. |
-| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `model`, a model key the repository's own workspace added; for `agent`, the ID of an agent connection on the Team page). Without one, or with a model key or agent connection of another workspace or one that was removed, `rules` is used. An agent connection saved before Mergepace kept repository IDs isn't used either: set it up again on the Team page. |
+| `recovery.connection` | text | empty | For `model` and `agent`: the ID of the connection to use (for `model`, a model key the repository's own workspace added; for `agent`, the ID of an agent connection on the Agents page). Without one, or with a model key or agent connection of another workspace or one that was removed, `rules` is used. An agent connection saved before Mergepace kept repository IDs isn't used either: set it up again on the Agents page. |
 | `recovery.after_minutes` | whole number | `30` | How long work is stuck before recovery looks at it: from 10 to 1440. |
 | `recovery.actions_a_day` | whole number | `10` | The most actions recovery takes a day in one repository: from 1 to 50. |
 | `recovery.checks_a_month` | whole number | `300` | The most times a month recovery asks one model or agent connection: from 1 to 100000. Past it, the rules' own words are used. |
@@ -475,7 +497,7 @@ next.
 Files agents and people rely on (an `AGENTS.md`, `CONTRIBUTING.md`, a pull
 request template, `SECURITY.md` and so on). `repo_files` says, for each kind,
 how much Mergepace cares that a repository has it. Nothing reads it yet except
-the previews that list what a change makes looser; the Setup page will show
+the previews that list what a change makes looser; Setup will show
 it.
 
 | Key | Type | Default | What it does |
@@ -514,7 +536,7 @@ A claim is an agent's hold on the files for its task.
 
 `mode:` is read only from the server's own `.mergepace.yml`, never from a
 repository's file. It is the [mode](../../modes.md) of every repository that
-hasn't picked its own on its Rules page. Leave it out and repositories are in
+hasn't picked its own in **Merging › Who merges**. Leave it out and repositories are in
 Full, as before.
 
 | Key | Type | Default | What it does |
@@ -674,7 +696,7 @@ it does know.
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `handoff.open_pull_request` | yes or no | `false` | When a builder pushed its work but couldn't open the pull request, Mergepace opens it itself: from the branch it saved for the task to the default branch, titled with the task and closing it. It tries at once, then again after the repository's next events (at most once a minute), or at most every 10 minutes with no event, 5 times in all. It writes to the repository, so it's off unless you turn it on; the GitHub App needs pull requests set to read and write. A file Mergepace can't read counts as off. When off, the next builder opens it ([A pushed branch with no pull request](../troubleshooting.md#handoff-pending)). |
+| `handoff.open_pull_request` | yes or no | `false` | When a builder pushed its work but couldn't open the pull request, Mergepace opens it itself: from the branch it saved for the task to the default branch, titled with the task and closing it. It tries at once, then again after the repository's next events (at most once a minute), or at most every 10 minutes with no event, 5 times in all. It writes to the repository, so it's off unless you turn it on; the GitHub App needs pull requests set to read and write. A file Mergepace can't read counts as off. When off, the next builder opens it ([A pushed branch with no pull request](../troubleshooting.md#handoff-pending)). It can also be turned on in **Merging › An agent can't open its pull request** (**Open it for the agent?**); a settings file that turns it on wins. |
 
 ## Branch updates
 
@@ -1013,7 +1035,7 @@ alerts:
 
 | Key | Type | Default | What it does |
 |---|---|---|---|
-| `flaky.issues` | yes or no | `false` | Opens one task issue, "Flaky test: [name]", for each test that fails and then passes on the same commit. Later times add at most one comment a day. Mergepace closes the issue of a quarantined test once it is fixed, and opens the same issue again if the test is flaky again (see [Quarantined tests](../../ci.md#quarantined-tests)). It writes to the repository, so it is off by default and needs the GitHub App's **Issues: read and write**. Only the repository's own file on its default branch turns it on. |
+| `flaky.issues` | yes or no | `false` | Opens one task issue, "Flaky test: [name]", for each test that fails and then passes on the same commit. Later times add at most one comment a day. Mergepace closes the issue of a quarantined test once it is fixed, and opens the same issue again if the test is flaky again (see [Quarantined tests](../../ci.md#quarantined-tests)). It writes to the repository, so it is off by default and needs the GitHub App's **Issues: read and write**. Turn it on in the repository's own file on its default branch, or in **Merging › Tests fail at random** (**Make a task for each one?**), which needs GitHub issues as a place tasks come from. A file that turns it on wins. |
 
 ```yaml
 flaky:

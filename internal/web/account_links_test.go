@@ -83,7 +83,7 @@ func TestDisconnectAgentApp(t *testing.T) {
 	theirs := sha256.Sum256([]byte("grant-theirs"))
 
 	browser, _ := signIn(t, site, "good")
-	_, page := get(t, browser, site.URL+"/account")
+	_, page := get(t, browser, site.URL+"/settings?open=signin")
 	ids := regexp.MustCompile(`name="app" value="([0-9a-f]{64})"><button type="submit" aria-label="Disconnect Claude">Disconnect</button>`).FindAllStringSubmatch(page, -1)
 	if len(ids) != 2 {
 		t.Fatalf("want 2 agent app rows with Disconnect:\n%s", page)
@@ -101,8 +101,8 @@ func TestDisconnectAgentApp(t *testing.T) {
 		// Without script: a redirect to the page, followed here.
 		if resp.StatusCode == http.StatusSeeOther {
 			loc := resp.Header.Get("Location")
-			if !strings.HasPrefix(loc, "/account?signed-out=") {
-				t.Fatalf("redirected to %q, want /account?signed-out=…", loc)
+			if !strings.HasPrefix(loc, "/settings?open=signin&signed-out=") {
+				t.Fatalf("redirected to %q, want its panel with signed-out=…", loc)
 			}
 			_, page := get(t, c, site.URL+loc)
 			return resp.StatusCode, page
@@ -148,7 +148,7 @@ func TestDisconnectAgentApp(t *testing.T) {
 	if code, out := rpc(t, site.URL, gone, "initialize", init); code != http.StatusUnauthorized || !strings.Contains(fmt.Sprint(out["www"]), `error="invalid_token"`) {
 		t.Fatalf("the app's next call: %d %v, want 401 invalid_token", code, out)
 	}
-	if st, _ := get(t, browser, site.URL+"/account"); st != http.StatusOK {
+	if st, _ := get(t, browser, site.URL+"/settings?open=signin"); st != http.StatusOK {
 		t.Fatal("disconnecting an app signed the browser out")
 	}
 	if code, _ := press(browser, url.Values{"app": {ids[0][1]}}); code != http.StatusSeeOther {

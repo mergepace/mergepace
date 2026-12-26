@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/message"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot/presses"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -136,6 +137,9 @@ var ErrNoDatabase = errors.New("the database can't be reached")
 // launchDeps is what the launcher API needs (Server.Launch). Later launch
 // steps add their fields here, not to Server.
 type launchDeps struct {
+	// Presses counts the forms that were refused and the pages that were
+	// slow, for weak spots; nil where nothing is counted.
+	Presses *presses.Counter
 	// Store keeps the launchers; nil (no DATABASE_URL) turns the routes off.
 	Store LauncherStore
 	// Sealer seals the secrets; nil (no MERGEPACE_TOKEN_KEY) turns the
@@ -277,7 +281,7 @@ const (
 	launchersNoKey      = "Launcher secrets are sealed with MERGEPACE_TOKEN_KEY. Set it and restart Mergepace."
 	launchersDeleting   = "This account's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 	launchersOtherKey   = "Launchers can't be added for this workspace now: this server's MERGEPACE_TOKEN_KEY isn't the one its secrets' key was made with. Whoever runs the server: put the previous MERGEPACE_TOKEN_KEY back until the organization keys are re-wrapped with the new one."
-	launchersAdminOnly  = "The launcher API takes only the server-wide access key. Repository admins add, test, pause and resume connections on Team."
+	launchersAdminOnly  = "The launcher API takes only the server-wide access key. Repository admins add, test, pause and resume connections on Agents."
 	launchersBadRepo    = `Send "repo" as owner/name, for example acme/app.`
 	launcherBodyLimit   = 16 << 10
 	launcherSecretBytes = 32

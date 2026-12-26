@@ -14,7 +14,7 @@ func TestHowItWorksShowsForNewAccountAndHidesAfterAgentMerge(t *testing.T) {
 	h.installed.Store(true)
 	setup.set(labelThereRow)
 	browser, _ := signIn(t, site, "good")
-	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/team"} {
+	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/agents"} {
 		if body := pageOK(t, browser, site.URL+path); !strings.Contains(body, "How it works") {
 			t.Fatalf("%s: no strip for a new account\n%s", path, body)
 		}
@@ -25,7 +25,7 @@ func TestHowItWorksShowsForNewAccountAndHidesAfterAgentMerge(t *testing.T) {
 		t.Fatal("strip hidden by a person's merge")
 	}
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 2, Detail: "agent fix-2"})
-	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/team"} {
+	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/agents"} {
 		if body := pageOK(t, browser, site.URL+path); strings.Contains(body, "How it works") {
 			t.Fatalf("%s: strip still shown after an agent pull request merged", path)
 		}
@@ -45,7 +45,7 @@ func TestHowItWorksUsesTheRepositorysTaskLabel(t *testing.T) {
 	if got == nil || got.Label != "ready-for-bot" || !strings.Contains(got.Steps[0].Text, "ready-for-bot") {
 		t.Fatalf("changed label: %+v", got)
 	}
-	if got.Steps[0].Href != "/r/acme/app/setup#setup-task_label" {
+	if got.Steps[0].Href != "/settings?repo=acme/app&open=setup#setup-task_label" {
 		t.Fatalf("step 1 link %q", got.Steps[0].Href)
 	}
 }
@@ -64,7 +64,7 @@ func TestSignInIsShortAndSetupSaysHowItWorks(t *testing.T) {
 	h.installed.Store(true)
 	setup.set(labelThereRow)
 	browser, _ := signIn(t, site, "good")
-	if body := pageOK(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "How it works") || !strings.Contains(body, "agent-ready") {
+	if body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "How it works") || !strings.Contains(body, "agent-ready") {
 		t.Fatalf("Setup lacks How it works\n%s", body)
 	}
 }

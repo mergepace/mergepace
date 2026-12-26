@@ -29,7 +29,9 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/repoprompt"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/taskbrief"
 )
@@ -599,6 +601,15 @@ type startInfoAnswer struct {
 	// comments, from an account with write access only (start_review.go,
 	// #81), marked as outside text. Left out for every other start.
 	ReviewFindings *fixFindings `json:"review_findings,omitempty"`
+	// Kind is the kind of reviewer the start was made for
+	// (docs/design/kinds/README.md, "Who reviews what"): its run reviews
+	// for that kind only, and RoleText is that kind's. Left out for the
+	// general reviewer and every other start.
+	Kind string `json:"kind,omitempty"`
+	// KindsAlsoLook, for the general reviewer, are the kinds of reviewers
+	// started for the same commit, also named in RoleText, so it doesn't
+	// go deep where they look. Left out when there are none.
+	KindsAlsoLook []string `json:"kinds_also_look,omitempty"`
 	// TakeNewWork is a builder start's answer to "then take new work": false
 	// when no free task fits its tier or the open pull request limit is
 	// reached (#6453), with NoNewWorkWhy saying which. Left out for the
@@ -715,6 +726,13 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		text = s.builderText(ctx, st.Repo)
 	case launcher.RoleReviewer:
 		text = s.reviewerText(ctx, st.Repo)
+		if st.Kind != "" {
+			t, err := kindText(st, kindReadsOf(ctx, s, st.Repo), s.Log)
+			if err != nil {
+				return startInfoAnswer{}, err
+			}
+			text = t
+		}
 	case launcher.RolePlanner:
 		text = s.plannerText(ctx, st.Repo)
 	case launcher.RoleImprover:
@@ -732,7 +750,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		return startInfoAnswer{}, &startInfoErr{http.StatusConflict, "This start's role has no instructions on this server. Stop."}
 	}
 	if holder == "" {
-		return startInfoAnswer{}, &startInfoErr{http.StatusForbidden, "This key can't be told apart from another, so it can't take a start. Use a key made on the repository's Team tab, or the connector."}
+		return startInfoAnswer{}, &startInfoErr{http.StatusForbidden, "This key can't be told apart from another, so it can't take a start. Use a key made on the repository's Agents tab, or the connector."}
 	}
 	// st.Holder is the worker key st was read as answered to: the bind
 	// fails if the start went to another worker since (#2203).
@@ -797,7 +815,13 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		read := func() (*levelsRead, error) { return s.readLevels(ctx, st.Repo, s.readRepoID(ctx, st.Repo)) }
 		return aboutCodeOn(s.Router, st.Repo, s.Settings != nil, read)
 	})
-	blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role)))
+	// A reviewer of one kind reads as reviewer/<kind>: what names it, and
+	// what names reviewer (agentrules.RoleMatches).
+	role := string(st.Role)
+	if st.Kind != "" {
+		role = agentrules.KindRole(st.Kind)
+	}
+	blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, role))
 	// Then, on a trial's new side, the block it adds after the admins'
 	// text (builders only, #557); its trial and side are saved with the
 	// start.
@@ -805,14 +829,16 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	// Then the skills for its role, as references are listed: only to a
 	// caller with live write on the repository, each fetched with
 	// get_reference (docs/design/projects, "Who gets them").
-	_, skills := s.answerReferences(ctx, st.Repo, string(st.Role))
-	text = joinStartText(text, about, blocks, added, prompts.SkillsText(promptSkills(skills)))
+	_, skills := s.answerReferences(ctx, st.Repo, role)
+	also := kindsAlsoLook(ctx, s.Launch.Store, s.Log, st)
+	text = joinStartText(text, prompts.KindsAlsoLook(st.PR, also), about, blocks, added, prompts.SkillsText(promptSkills(skills)))
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo),
-		mustReadPart: mustReaderOf(s).start(ctx, st, why)}
+		mustReadPart: mustReaderOf(s).startAs(ctx, st, role, why), Kind: st.Kind, KindsAlsoLook: also}
 	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
-	if login != "" && st.Role == launcher.RoleReviewer {
+	// A reviewer of one kind can't approve yet, so it gets no key.
+	if login != "" && st.Role == launcher.RoleReviewer && st.Kind == "" {
 		// Through the connector only: a run through the API already
 		// approves with its own start key.
 		key, why, err := s.reviewerApprovalKey(ctx, st)
@@ -918,7 +944,7 @@ const (
 	keyMissingNoRunsAs        = "its launcher has no runs_as account"
 	keyMissingNoRepoID        = "its launcher doesn't know its repository on the code host"
 	keyMissingNoReviewer      = "its launcher doesn't start reviewers"
-	keyMissingReplaced        = "its launcher is from the replaced repository: an admin presses Use for this repository on its row on the Team page"
+	keyMissingReplaced        = "its launcher is from the replaced repository: an admin presses Use for this repository on its row on the Agents page"
 	keyMissingGitHubLimit     = "GitHub's API limit"
 	keyMissingAccountUnread   = "its launcher's runs_as account couldn't be read"
 	keyMissingAccountDisputed = "its launcher's runs_as login belongs to another account now"
@@ -1229,7 +1255,7 @@ var errNotRunsStart = &startInfoErr{http.StatusForbidden, "Only the run Mergepac
 
 // mayTakeStart says whether an API caller may take start st, or ask for it
 // again (#1664): only the start's own key, or the worker key it was
-// answered to (st.Holder). A plain access key from the Team tab, the
+// answered to (st.Holder). A plain access key from the Agents tab, the
 // server-wide key and other workers' keys can't: they could take another
 // run's start, whose ID readers can see, before the run asks. The
 // connector (mcp.go) is not this path: an account with write access stays
@@ -1363,7 +1389,7 @@ func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.sharedOnApp(r) {
-		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't report checks on this server, since it works on every installed repository. Report them with an access key made on the Team tab of "+req.Repo+".")
+		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't report checks on this server, since it works on every installed repository. Report them with an access key made on the Agents tab of "+req.Repo+".")
 		return
 	}
 	startID := ""
@@ -1484,4 +1510,92 @@ func aboutCodeOn(router *route.Router, repo string, leveled bool, read func() (*
 		return cfg.AboutCodeIn()
 	}
 	return levels.AboutCodeOn(lv.eff, cfg)
+}
+
+// KindsOnHeadReader is a LauncherStore that knows the kinds of reviewers
+// started for a pull request's commit (store.DB.KindsOnHead). Without one,
+// the general reviewer isn't told which kinds also look.
+type KindsOnHeadReader interface {
+	KindsOnHead(ctx context.Context, repo string, pr int, head string) ([]string, error)
+}
+
+// kindsAlsoLook are the kinds of reviewers started for the commit st, a
+// general reviewer's start for a pull request, was made for, read from db
+// when it is a KindsOnHeadReader: saved starts, no call to the git host.
+// None for every other start, and when they can't be read (then the
+// general reviewer reviews as it always did).
+func kindsAlsoLook(ctx context.Context, db LauncherStore, log *slog.Logger, st launcher.Start) []string {
+	r, ok := db.(KindsOnHeadReader)
+	if !ok || st.Role != launcher.RoleReviewer || st.Kind != "" || st.Rule != string(dispatch.RuleReview) || st.PR <= 0 || !validHead(st.Head) {
+		return nil
+	}
+	kinds, err := r.KindsOnHead(ctx, st.Repo, st.PR, st.Head)
+	if err != nil {
+		log.Warn("start_info: couldn't read which kinds of reviewers also look", "repo", st.Repo, "start", st.ID, "err", err)
+		return nil
+	}
+	return kinds
+}
+
+// kindText is the text of st, a reviewer start made for one kind
+// (prompts.ReviewKind), with the kind as it is in force now (read with
+// reads): its name, what it looks for and its files. A kind no longer
+// in force, or kinds that can't be read, refuse the start: its run stops,
+// and reviews nothing with a text Mergepace can't check.
+func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (string, error) {
+	kinds, err := reads.kinds(st.Repo)
+	if err != nil {
+		log.Warn("start_info: couldn't read the kinds of reviewers", "repo", st.Repo, "start", st.ID, "err", err)
+		return "", &startInfoErr{http.StatusServiceUnavailable, "Mergepace can't read this repository's kinds of reviewers just now, so it can't say what this run looks for. Stop: Mergepace starts it again later."}
+	}
+	for _, k := range kinds {
+		if strings.EqualFold(strings.TrimSpace(k.Name), st.Kind) && !k.NoReview {
+			return prompts.ReviewKind(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Files: k.Files}), nil
+		}
+	}
+	return "", &startInfoErr{http.StatusConflict, fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s. Stop: there is nothing to review.", st.Kind, st.Repo)}
+}
+
+// kindReadsOf reads repo's kinds in force through s's saved settings.
+func kindReadsOf(ctx context.Context, s *Server, repo string) kindReads {
+	return kindReads{
+		levels: func() (*levelsRead, error) { return s.readLevels(ctx, repo, s.readRepoID(ctx, repo)) },
+		router: s.Router, settings: s.Settings != nil,
+		own: func() (settings.Settings, error) { own, _, err := s.settingsChecked(ctx, repo); return own, err },
+	}
+}
+
+// kindReads reads the kinds of reviewers in force for a repository from
+// saved settings only (kindsInForce): the settings at levels, else the
+// server's (router) and the repository's own (own, when settings is true).
+type kindReads struct {
+	levels   func() (*levelsRead, error)
+	router   *route.Router
+	settings bool
+	own      func() (settings.Settings, error)
+}
+
+// kinds are repo's kinds in force, and an error when they can't be read.
+func (k kindReads) kinds(repo string) ([]reviewkinds.Kind, error) {
+	lv, err := k.levels()
+	if err != nil || lv != nil {
+		return kindsInForce(lv, err, nil, nil), err
+	}
+	var server []reviewkinds.Kind
+	if k.router != nil {
+		cfg, err := k.router.ConfigOf(repo)
+		if err != nil {
+			return nil, err
+		}
+		server = cfg.Kinds
+	}
+	var own settings.Settings
+	if k.settings {
+		st, err := k.own()
+		if settingsStop(err) {
+			return nil, err
+		}
+		own = st
+	}
+	return kindsInForce(nil, nil, server, own.Kinds), nil
 }

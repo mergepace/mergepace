@@ -1,7 +1,7 @@
 {{define "content"}}
 {{template "repohead" .}}
 {{with .Security}}
-<p><a href="/r/{{.Repo}}/team">‹ Back to Team</a></p>
+<p><a href="/r/{{.Repo}}/agents">‹ Back to Agents</a></p>
 <p class="lede">What security reviewers found in {{.Repo}}, newest first. Only admins see this page. Nothing here is posted on your code host: to report a finding there, open it, press Copy and paste it into a private security report.</p>
 {{template "notice" .Notice}}
 <section class="card" aria-labelledby="findings-title">

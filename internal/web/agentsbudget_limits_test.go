@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -69,7 +68,7 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 		}
 	}
 	// The address names a row: the fold opens.
-	_, b = get(t, u.c, u.srv.URL+"/r/acme/app/team?limit=claim_minutes")
+	_, b = getForms(t, u.c, u.srv.URL+"/r/acme/app/agents?limit=claim_minutes")
 	if !strings.Contains(b, `id="limits-time" open>`) || strings.Count(b, `<details class="limit-group" id=`) != 4 || strings.Contains(b, `id="limits-pace" open`) {
 		t.Errorf("a named row opens its group, and only that")
 	}
@@ -86,11 +85,6 @@ func TestMoreLimitsSaveLowerAndRaise(t *testing.T) {
 	}
 	if got := u.app.Settings.For("acme/app").PlannerDaily; got != 3 {
 		t.Fatalf("stored planner_daily %d, want 3", got)
-	}
-	// Rules shows the same number.
-	_, rules := get(t, u.c, u.srv.URL+"/r/acme/app/rules?open=more")
-	if !regexp.MustCompile(`name="planner_daily" value="3"`).MatchString(rules) {
-		t.Errorf("Rules doesn't show the saved planner starts")
 	}
 	// A save on Rules' setting shows in the fold.
 	st := u.app.Settings.For("acme/app")

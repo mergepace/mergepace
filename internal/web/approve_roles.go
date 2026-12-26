@@ -96,6 +96,7 @@ type startRole struct {
 	made     time.Time       // launcher.Start.At
 	pr       int             // launcher.Start.PR: the pull request it was started for, 0 when none
 	result   launcher.Result // launcher.Start.Result
+	kind     string          // launcher.Start.Kind: the kind of reviewer it was made for, "" for the general one
 	at       time.Time       // when it was read
 }
 
@@ -238,7 +239,7 @@ func (s *Server) startOf(ctx context.Context, repo, id string) (startRole, error
 	if err != nil {
 		return startRole{}, err
 	}
-	got = startRole{found: found, role: st.Role, launcher: st.LauncherID, made: st.At, pr: st.PR, result: st.Result, at: now}
+	got = startRole{found: found, role: st.Role, launcher: st.LauncherID, made: st.At, pr: st.PR, result: st.Result, kind: st.Kind, at: now}
 	cache.Put(k, got)
 	return got, nil
 }
@@ -384,6 +385,10 @@ func (s *Server) roleRefusal(ctx context.Context, repo, agent, startID, login st
 				return fmt.Sprintf("This run was started as %s (start %s), so it can't take tasks: only builder runs do. Do the work its start asked for, or stop.", aRole(st.role), id), nil
 			case use == useApprove && st.role != launcher.RoleReviewer:
 				return fmt.Sprintf("This run was started as %s (start %s), so it can't approve pull requests: only reviewer runs do. Stop; Mergepace starts a reviewer.", aRole(st.role), id), nil
+			case use == useApprove && st.kind != "":
+				// One kind of reviewer (#1233): until approvals carry the
+				// kind, its review is advice and nothing waits for it.
+				return KindCantApprove(st.kind, id), nil
 			}
 			return s.multiRoleStartRefusal(ctx, repo, id, login, accountID, st, use)
 		}
@@ -514,12 +519,12 @@ func startNotOwnText(id string, own []string, login string) string {
 	if len(own) == 0 {
 		return fmt.Sprintf("Start %s wasn't made by a launcher that Mergepace can tie to %s's account now, so this run can't use it. "+
 			"Mergepace can't read the account that launcher runs as from GitHub right now, or the login belonged to another account before: "+
-			"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher on Team › How agents start.",
+			"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher on Agents › Connections.",
 			id, login)
 	}
 	return fmt.Sprintf("Start %s wasn't made by %s, which %s's connector runs, so this run can't use it. "+
 		"Your agent name must end with the start ID from the message that started this run; with none, stop. "+
-		"If it already does, the launcher that started this run doesn't run as %s now (it was removed or changed on Team › How agents start): "+
+		"If it already does, the launcher that started this run doesn't run as %s now (it was removed or changed on Agents › Connections): "+
 		"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher.",
 		id, multiRoleNames(own), login, login)
 }
@@ -595,4 +600,10 @@ func (s *Server) mcpRoleCheck(ctx context.Context, repo, agent string, use roleU
 		return &mcp.UserError{Msg: msg}
 	}
 	return nil
+}
+
+// KindCantApprove is approve_pr's refusal to a reviewer started for one
+// kind (docs/design/kinds/README.md): its answer is a comment.
+func KindCantApprove(kind, startID string) string {
+	return fmt.Sprintf("This run reviews for %s only (start %s), and that review is advice for now: it can't approve. Post your findings as one comment on the pull request, then stop; the general reviewer approves.", kind, startID)
 }

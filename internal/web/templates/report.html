@@ -76,7 +76,7 @@
 {{end}}
 {{end}}
 
-{{/* content is the repository's Report page (report.go; docs/design/app, "Screens › Report", mockups/Report.dc.html): Back to Today, the page head with Week / Month, the answer, then the body (the suggestion card, the charts, What to change and the For engineers fold) and Download. Pages that have a content of their own replace it. */}}
+{{/* content is the repository's Report page (report.go; docs/design/lean): its question, Week / Month, the answer in one sentence, then seven rows. Each opens its chart and its parts in a side panel (report-panel). Pages that have a content of their own replace it. */}}
 {{define "content"}}
 {{if .Unreadable}}{{template "repohead" .}}{{else}}
 {{with .ReportPage}}
@@ -89,13 +89,7 @@
 </div>
 {{template "headnotices" $}}
 {{template "report-line" .Body}}
-{{with .WouldHave}}{{template "wouldhave" .}}{{end}}
-{{with .Body.TokenReport}}{{template "usage-suggest" .}}{{end}}
 {{template "reportbody" .Body}}
-<section class="card" id="download" aria-labelledby="download-title">
-  <h2 id="download-title">Download</h2>
-  <p id="report-download" class="report-download">{{template "report-download" .Body}}</p>
-</section>
 {{end}}
 {{end}}
 {{end}}
@@ -104,7 +98,7 @@
 {{define "report-line"}}
 <div class="report-answer" id="report-line"{{if .Part}} hx-swap-oob="true"{{end}}>
   {{with .Answer}}{{template "statuscard" .}}{{else}}<p class="hint" data-line="waiting">The summary shows when the report is read.</p>{{end}}
-  {{with .FirstMerge}}<p class="hint" data-line="first-merge">{{.}}</p>{{end}}
+  <p class="hint" data-line="period">{{.Period}}{{with .FirstMerge}} · <span data-line="first-merge">{{.}}</span>{{end}}</p>
 </div>
 {{end}}
 
@@ -116,29 +110,16 @@
   {{with .MakeTask}}<a class="button" href="{{.}}">Make one task</a>{{end}}
   {{template "ui-action" ($.SkipAction .Skip)}}
 </section>
-{{else}}{{if $.Skip}}<p class="hint" id="suggestion-card">No more suggestions for now. <a href="#change-fold">See them all under What to change</a></p>{{end}}{{end}}{{end}}{{end}}
+{{else}}{{if $.Skip}}<p class="hint" id="suggestion-card">No more suggestions for now. <a href="#change-fold">See them all below</a></p>{{end}}{{end}}{{end}}{{end}}
 
-{{/* report-charts are the four charts, two by two (reportcharts.go): each a section card with its chart part and the line under it. */}}
-{{define "report-charts"}}<div class="report-charts">
-{{template "mp-section-open" .MergedSection}}
-  {{with .MergedLine}}<p class="hint">{{.}}</p>{{end}}
-  {{if .MergedNone}}<p class="hint">{{.MergedNone}}</p>{{else}}{{template "mp-bars" .Merged}}{{end}}
-{{template "mp-section-close"}}
-{{template "mp-section-open" .TimeSection}}
-  {{with .Time}}<p class="hint">{{$.TimeLine}}</p>{{template "mp-stack" .}}{{else}}<p class="hint">{{.TimeNone}}</p>{{end}}
-{{template "mp-section-close"}}
-{{template "mp-section-open" .MainSection}}
-  {{template "mp-strip" .Main}}
-  <p class="hint">{{.MainLine}}{{with .MainAction}} <a href="{{.Href}}">{{.Label}}</a>{{end}}</p>
-{{template "mp-section-close"}}
-{{template "mp-section-open" .AgentsSection}}
-  {{with .Agents}}{{template "table" .}}{{else}}<p class="hint">{{$.AgentsNone}}</p>{{end}}
-{{template "mp-section-close"}}
-</div>{{end}}
+{{/* The four charts (reportcharts.go), one in each of the first four panels, with the line under it. */}}
+{{define "report-chart-merged"}}{{with .MergedLine}}<p class="hint">{{.}}</p>{{end}}<div id="chart-merged">{{if .MergedNone}}<p class="hint">{{.MergedNone}}</p>{{else}}{{template "mp-bars" .Merged}}{{end}}</div>{{end}}
+{{define "report-chart-time"}}<div id="chart-time">{{with .Time}}<p class="hint">{{$.TimeLine}}</p>{{template "mp-stack" .}}<p class="hint">Waiting for an agent is before the work starts. Waiting to merge is after the review.</p>{{else}}<p class="hint">{{.TimeNone}}</p>{{end}}</div>{{end}}
+{{define "report-chart-main"}}<div id="chart-main">{{template "mp-strip" .Main}}<p class="hint">{{.MainLine}}{{with .MainAction}} <a href="{{.Href}}">{{.Label}}</a>{{end}}</p></div>{{end}}
+{{define "report-chart-agents"}}<div id="chart-agents">{{with .Agents}}{{template "table" .}}{{else}}<p class="hint">{{$.AgentsNone}}</p>{{end}}</div>{{end}}
 
 {{/* report-learned is "What Mergepace learned" (#555): the saved trials, newest first, each one sentence with its button (report.go, learn.Words). */}}
-{{define "report-learned"}}<details class="card fold" id="learned" data-fold="what-mergepace-learned"{{if .Rows}} open{{end}}>
-  <summary><span>What Mergepace learned</span></summary>
+{{define "report-learned"}}<section id="learned">
   {{with .Note}}<p>{{.}}</p>{{end}}
   {{with .Rows}}<ol class="rows">{{range .}}<li>
     <p>{{template "pill" .Pill}}</p>
@@ -148,64 +129,87 @@
     {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
   </li>{{end}}</ol>{{end}}
   {{with .More}}<p>{{template "ui-action" .}}</p>{{end}}
-</details>{{end}}
+</section>{{end}}
 
-{{/* reportbody is everything under the Period: What to change, Numbers and More. While a read runs, or its changed files load, it fetches itself again (report/part). */}}
+{{/* reportbody is the page's rows, with why a number is missing over them. While a read runs, or its changed files load, it fetches itself again (report/part). */}}
 {{define "reportbody"}}
-<div id="report-body"{{if or .Poll .Again}} hx-get="/r/{{.Repo}}/report/part?days={{.Days}}&amp;full=1{{if .Skip}}&amp;skip={{.Skip}}{{end}}{{if .Show}}&amp;show={{.Show}}{{end}}{{if gt .Limit 50}}&amp;limit={{.Limit}}{{end}}{{with .Before}}&amp;before={{.}}{{end}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else if .Poll}}every 2s{{else}}{{.Again}}{{end}}" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}>
-{{with .Learned}}{{template "report-learned" .}}{{end}}
-{{if or (eq .State "start") (eq .State "reading")}}
-  {{template "notice" .ReadingNotice}}
-  {{if .Busy}}<p class="hint">Other repositories are being read; this starts in a moment.</p>{{end}}
-  {{template "skeleton-report"}}
-{{else if eq .State "failed"}}
-  {{template "notice" .FailedNotice}}
-{{else}}
-{{with .Rep}}
-  {{with $.Stats}}{{template "report-notes" .}}{{end}}
-  {{template "report-card" $}}
-  {{with $.Charts}}{{template "report-charts" .}}{{end}}
-  {{with $.Stats}}{{template "report-change" .}}{{end}}
-  <details class="card fold" id="more" data-fold="for-engineers">
-  <summary>For engineers: <span class="hint">every number, the flow, where the time went, tests, agents, usage and what happened</span></summary>
-  {{with $.Stats}}{{template "flow-strip" .Flow}}{{end}}
-  {{template "report-numbers" $}}
-  {{with $.Stats}}{{template "report-time" .}}{{template "report-waste" .}}{{template "report-firstcheck" .}}{{template "report-healed" .}}{{template "report-trains" .}}{{template "report-usage" .}}{{template "report-flaky" .}}{{template "report-mainred" .}}{{template "report-apperrors" .}}{{template "report-quarantine" .}}{{template "report-agents" .}}{{end}}
-  <details class="card fold" id="red-main" data-fold="tests-on-main">
-    <summary><span id="red-title">Tests on {{.DefaultBranch}}</span> <span class="hint">{{if and $.Stats $.Stats.MainRed}}{{$.Stats.MainRed}}{{else if .RedMain}}{{hours .RedMainHours}} failing{{else}}none failing{{end}}</span></summary>
-    <div class="daystrip" aria-hidden="true">{{range $.Cells}}<span class="{{if .Red}}red{{else}}ok{{end}}"></span>{{end}}</div>
-    <div class="timeline-axis" aria-hidden="true"><span>{{when .From}}</span><span>{{when .To}}</span></div>
-    <div class="legend" aria-hidden="true"><span><i class="ok"></i> Passing</span><span><i class="red"></i> Failing</span></div>
-    {{if .RedMain}}<p>Failing: {{range $i, $w := .RedMain}}{{if $i}} and {{end}}{{$w.Workflow}}, {{when $w.From}} to {{when $w.To}}{{if $w.Ongoing}} (still failing){{end}}{{end}}.</p>
-    {{else}}<p>No failing runs on {{.DefaultBranch}} in this period.</p>{{end}}
-  </details>
-  <details class="card fold" id="hot" data-fold="files-changed-together">
-    <summary><span id="hot-title">Files changed by several pull requests</span> <span class="hint">{{if or .FilesPending .FilesFailed}}not read yet{{else}}{{.SameFileTimes}}{{end}}</span></summary>
-    {{if .FilesPending}}{{template "notice" ($.Notice "Reading the changed files of each pull request…")}}
-    {{else if .FilesFailed}}{{template "empty" ($.Empty "Couldn't read the changed files this time. The next update tries again.")}}
-    {{else if $.Hot}}<ul class="rows">{{range $.Hot}}<li><span class="what path">{{.Path}}</span><span class="when">{{.AtOnce}} at once</span></li>{{end}}</ul>
-    {{else if .SameFileTimes}}{{template "empty" ($.Empty "No single file stood out: the times were spread over different files.")}}
-    {{else}}{{template "empty" ($.Empty "No file was changed by several pull requests at the same time.")}}{{end}}
-  </details>
-  <details class="card fold" id="all" data-fold="everything-that-happened">
-    <summary><span id="all-title">Everything that happened</span> <span class="hint">Filter by agent, pull request, setting change</span></summary>
-    {{template "activity" $.Activity}}
-  </details>
-{{end}}
-{{with .Calls}}{{template "report-calls" .}}{{end}}
-  </details>
-{{end}}
-{{if ne .State "ready"}}{{with .Calls}}{{template "report-calls" .}}{{end}}{{end}}
+<div id="report-body"{{template "report-again" .}}>
+{{template "report-state" .}}
+{{if and (eq .State "ready") .Rep}}{{with .Stats}}{{template "report-notes" .}}{{end}}{{end}}
+{{range .Sections}}{{template "mp-features" .}}{{end}}
 </div>
-{{if .Part}}{{template "report-line" .}}<p id="report-download" class="report-download" hx-swap-oob="true">{{template "report-download" .}}</p>{{end}}
+{{if .Part}}{{template "report-line" .}}{{end}}
 {{end}}
+
+{{define "report-again"}}{{if or .Poll .Again}} hx-get="{{.PartHref}}" hx-trigger="{{if eq .State "start"}}load, every 5s{{else if .Poll}}every 2s{{else}}{{.Again}}{{end}}" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}{{end}}
+
+{{define "report-state"}}{{if or (eq .State "start") (eq .State "reading")}}{{template "notice" .ReadingNotice}}{{if .Busy}}<p class="hint">Other repositories are being read; this starts in a moment.</p>{{end}}{{else if eq .State "failed"}}{{template "notice" .FailedNotice}}{{end}}{{end}}
+
+{{/* report-panel is the inside of one row's panel (.Panel): its chart, then its parts, each folded under its name. Like the page's rows it fetches itself again while a read runs. What needs no read of the code host shows in every state. */}}
+{{define "report-panel"}}
+<div id="report-panel" class="report-panel"{{template "report-again" .}}>
+{{template "report-state" .}}
+{{if and (eq .State "ready") .Rep}}{{with .Stats}}{{with .Undone}}<p role="status">{{.}}</p>{{end}}{{end}}{{end}}
+{{if eq .Panel "rp1"}}{{template "report-merged" .}}
+{{else if eq .Panel "rp5"}}{{template "report-tokens" .}}
+{{else if eq .Panel "rp6"}}{{with .Learned}}{{template "report-learned" .}}{{end}}{{if .Rep}}{{with .Stats}}{{template "report-applied" .}}{{template "report-healed" .}}{{end}}{{end}}{{if not (or .Learned (and .Rep .Stats))}}<p>Nothing to show yet: this needs Mergepace's database, or a week of work.</p>{{end}}
+{{else if and (eq .State "ready") .Rep}}
+{{if eq .Panel "rp2"}}{{with .Charts}}{{template "report-chart-time" .}}{{end}}{{with .Stats}}{{template "flow-strip" .Flow}}{{template "report-time" .}}{{template "report-trains" .}}{{end}}{{template "report-hot" .}}
+{{else if eq .Panel "rp3"}}{{with .Charts}}{{template "report-chart-main" .}}{{end}}{{template "report-redmain" .}}{{with .Stats}}{{template "report-mainred" .}}{{template "report-flaky" .}}{{template "report-quarantine" .}}{{template "report-apperrors" .}}{{end}}
+{{else if eq .Panel "rp4"}}{{with .Charts}}{{template "report-chart-agents" .}}{{end}}{{with .Stats}}{{template "report-agents" .}}{{template "report-firstcheck" .}}{{end}}
+{{else if eq .Panel "rp7"}}{{template "report-card" .}}{{with .Stats}}{{template "report-change" .}}{{end}}{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "report-merged"}}
+{{if and (eq .State "ready") .Rep}}{{with .Charts}}{{template "report-chart-merged" .}}{{end}}{{template "report-numbers" .}}{{end}}
+{{with .WouldHave}}{{template "wouldhave" .}}{{end}}
+<details class="card fold" id="all" data-fold="everything-that-happened"{{if or .Show .Before (gt .Limit 50)}} open{{end}}>
+  <summary><span id="all-title">Everything that happened</span> <span class="hint">Filter by agent, pull request, setting change</span></summary>
+  {{template "activity" .Activity}}
+</details>
+<section class="card" id="download" aria-labelledby="download-title">
+  <h3 id="download-title">Download</h3>
+  <p id="report-download" class="report-download">{{template "report-download" .}}</p>
+</section>
+{{end}}
+
+{{define "report-tokens"}}
+{{with .TokenReport}}{{template "usage-suggest" .}}{{end}}
+{{if and (eq .State "ready") .Rep}}{{with .Stats}}{{template "report-usage" .}}{{template "report-waste" .}}{{end}}{{end}}
+{{with .Calls}}{{template "report-calls" .}}{{end}}
+{{end}}
+
+{{/* report-redmain is "Tests on main", day by day. */}}
+{{define "report-redmain"}}{{with .Rep}}
+<details class="card fold" id="red-main" data-fold="tests-on-main">
+  <summary><span id="red-title">Tests on {{.DefaultBranch}}</span> <span class="hint">{{if and $.Stats $.Stats.MainRed}}{{$.Stats.MainRed}}{{else if .RedMain}}{{hours .RedMainHours}} failing{{else}}none failing{{end}}</span></summary>
+  <div class="daystrip" aria-hidden="true">{{range $.Cells}}<span class="{{if .Red}}red{{else}}ok{{end}}"></span>{{end}}</div>
+  <div class="timeline-axis" aria-hidden="true"><span>{{when .From}}</span><span>{{when .To}}</span></div>
+  <div class="legend" aria-hidden="true"><span><i class="ok"></i> Passing</span><span><i class="red"></i> Failing</span></div>
+  {{if .RedMain}}<p>Failing: {{range $i, $w := .RedMain}}{{if $i}} and {{end}}{{$w.Workflow}}, {{when $w.From}} to {{when $w.To}}{{if $w.Ongoing}} (still failing){{end}}{{end}}.</p>
+  {{else}}<p>No failing runs on {{.DefaultBranch}} in this period.</p>{{end}}
+</details>
+{{end}}{{end}}
+
+{{define "report-hot"}}{{with .Rep}}
+<details class="card fold" id="hot" data-fold="files-changed-together">
+  <summary><span id="hot-title">Files changed by several pull requests</span> <span class="hint">{{if or .FilesPending .FilesFailed}}not read yet{{else}}{{.SameFileTimes}}{{end}}</span></summary>
+  {{if .FilesPending}}{{template "notice" ($.Notice "Reading the changed files of each pull request…")}}
+  {{else if .FilesFailed}}{{template "empty" ($.Empty "Couldn't read the changed files this time. The next update tries again.")}}
+  {{else if $.Hot}}<ul class="rows">{{range $.Hot}}<li><span class="what path">{{.Path}}</span><span class="when">{{.AtOnce}} at once</span></li>{{end}}</ul>
+  {{else if .SameFileTimes}}{{template "empty" ($.Empty "No single file stood out: the times were spread over different files.")}}
+  {{else}}{{template "empty" ($.Empty "No file was changed by several pull requests at the same time.")}}{{end}}
+</details>
+{{end}}{{end}}
 
 {{/* report-numbers is "Numbers": each number once, from one function, named with its window (#3266, #3221). */}}
 {{define "report-numbers"}}
 <section class="card" id="numbers" aria-labelledby="numbers-title">
   <h3 id="numbers-title">Numbers</h3>
   {{with $.Stats}}{{if .Headline}}<section class="tiles" aria-label="Numbers">
-  {{range .Headline}}<div class="tile{{if .Bad}} bad{{end}}" data-number="{{.Key}}"><span class="lbl">{{.Label}}</span><span class="num">{{.Num}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}{{if .Href}}<span class="sub"><a href="{{.Href}}" aria-label="Open the part about {{.Label}}">See the part</a></span>{{end}}</div>{{end}}
+  {{range .Headline}}<div class="tile{{if .Bad}} bad{{end}}" data-number="{{.Key}}"><span class="lbl">{{.Label}}</span><span class="num">{{.Num}}</span>{{with .Hint}}<span class="sub">{{.}}</span>{{end}}{{if .Href}}<span class="sub"><a href="{{.Href}}">See the part<span class="sr-only"> about {{.Label}}</span></a></span>{{end}}</div>{{end}}
   </section>{{else}}<p class="hint">The numbers show once Mergepace has saved some days of work.</p>{{end}}
   {{if .MoreLines}}<ul class="more" aria-label="More numbers">
   {{range .MoreLines}}<li data-more="{{.Key}}"><strong>{{.Label}}:</strong> {{.Value}}{{with .Of}} <span class="hint">{{.}}</span>{{end}}{{if .SetupButton}}{{if $.Stats.MoreSetupAt}} <a class="btn" href="{{$.Stats.MoreSetupAt}}">Set up usage reports</a>{{end}}{{end}}<details><summary class="hint">Why</summary><p class="hint">{{.Why}}</p></details></li>{{end}}
@@ -214,7 +218,7 @@
 </section>
 {{end}}
 
-{{/* report-calls is "GitHub calls": this hour's calls against GitHub's limit, the main callers, the answers from the cache, when the limit resets and the busiest hour of the last 24, from the counts Mergepace keeps (#3312). It shows in every state of the body, a read that failed on the limit included. */}}
+{{/* report-calls is "GitHub calls": this hour's calls against GitHub's limit, the main callers, the answers from the cache, when the limit resets and the busiest hour of the last 24, from the counts Mergepace keeps (#3312). It shows in every state, a read that failed on the limit included. */}}
 {{define "report-calls"}}
 <details class="card fold" id="github-calls" data-fold="github-calls">
   <summary><span id="calls-title">GitHub calls</span> <span class="hint">This hour against GitHub's limit</span></summary>
@@ -238,19 +242,22 @@
 {{end}}
 {{end}}
 
-{{/* report-change is "What to change": the changes Mergepace made, with Undo for 7 days (#applied, #4935), then each suggestion once, problems first.
-The first 3 are open, the rest fold under "More suggestions (N)", and the
-ones this server can't open a page for fold apart (#2929). */}}
-{{define "report-change"}}{{if not (or .NoDatabase .Failed)}}
-<details class="card fold" id="change-fold" data-fold="what-to-change"{{if or .Applied .Made .Undone}} open{{end}}>
-  <summary><span id="change">What to change</span>{{with .Count}} <span class="hint">{{.}}</span>{{end}}</summary>
-  {{with .Undone}}<p role="status">{{.}}</p>{{end}}
+{{/* report-applied is the changes Mergepace made, with Undo for 7 days (#4935). */}}
+{{define "report-applied"}}{{if not (or .NoDatabase .Failed)}}
   {{with .Applied}}<ol class="rows" id="applied">{{range .}}<li>
     <p>{{template "pill" .Pill}}</p>
     <p><strong>{{.Text}}</strong></p>
     {{with .Numbers}}<p class="hint">{{.}}</p>{{end}}
     {{if .CanUndo}}<p>{{template "ui-action" .UndoAction}}</p>{{else}}<p class="hint">Only the repository's admins can undo this.</p>{{end}}
   </li>{{end}}</ol>{{end}}
+{{end}}{{end}}
+
+{{/* report-change is "What to change": the tasks made with "Make one task", with Undo, then each suggestion once, problems first.
+The first 3 are open, the rest fold under "More suggestions (N)", and the
+ones this server can't open a page for fold apart (#2929). */}}
+{{define "report-change"}}{{if not (or .NoDatabase .Failed)}}
+<details class="card fold" id="change-fold" data-fold="what-to-change" open>
+  <summary><span id="change">What to change</span>{{with .Count}} <span class="hint">{{.}}</span>{{end}}</summary>
   {{with .Made}}<ol class="rows" id="made">{{range .}}<li>
     <p><strong><a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{.Text}}</a></strong></p>
     {{if .CanUndo}}<p>{{template "ui-action" .UndoAction}}</p>{{else}}<p class="hint">Only people with write access can undo this.</p>{{end}}
@@ -267,7 +274,7 @@ ones this server can't open a page for fold apart (#2929). */}}
     <p class="hint">This server has no page to make these changes yet.</p>
     <ol class="rows">{{range .}}{{template "report-suggestion" .}}{{end}}</ol>
   </details>{{end}}
-  <p class="hint">{{template "suggest-auto" "here"}} Any other link only opens the page where you can make the change.</p>
+  <p class="hint">{{template "suggest-auto" "under What Mergepace learned"}} Any other link only opens the page where you can make the change.</p>
 </details>
 {{end}}{{end}}
 

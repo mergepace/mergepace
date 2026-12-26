@@ -17,20 +17,20 @@ func TestFindHeldFixes(t *testing.T) {
 		code dispatch.HoldCode
 		fix  string
 	}{
-		{dispatch.HoldBudget, "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old."},
-		{dispatch.HoldHourlyLimit, "Fix or resume the connection on the Team page."},
+		{dispatch.HoldBudget, "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old."},
+		{dispatch.HoldHourlyLimit, "Fix or resume the connection on the Agents page."},
 		{dispatch.HeldFixMainStalled, "Fix that pull request yourself, or close it: while it is open Mergepace starts no other fixer for main. Once it is closed, a new fixer is started."},
 		{dispatch.HeldFixMainRefused, "Close that pull request, or move its change to the branch the fix-main task names: while main is broken, only that task's pull request may merge. Mergepace starts a fixer for main meanwhile."},
 		{dispatch.HeldOpenQuestion, "Answer the question on that task and remove the label: a builder is started at the next run."},
-		{dispatch.HeldSilentFixer, "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Team page, then fix the pull request yourself, or ask for changes again."},
+		{dispatch.HeldSilentFixer, "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Agents page, then fix the pull request yourself, or ask for changes again."},
 		{dispatch.HeldChangesNotFixed, "Read the review and the builders' comments on the pull request. Then fix it yourself, or ask for changes again."},
 		{dispatch.HeldChangesAnswered, "It waits for a second review of the same commit: review the pull request yourself, or wait for a reviewer."},
 		{dispatch.HeldApprovedNoLine, "If the pull request can merge, post that line on it yourself; if not, ask for changes again."},
 		{dispatch.HeldReviewStands, "Ask whoever asked for changes on the pull request to review it again; if it still needs changes, fix it yourself."},
 		{dispatch.HoldWatchOnly, "An admin turns Mergepace on on the repository's Merging page."},
 		{dispatch.HoldCodeHostLimit, "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."},
-		{dispatch.HoldReviewParallel, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Team page for more reviewers at once."},
-		{dispatch.HeldMostAgents, "To allow more, an admin raises “Most agents at once” on Team › How much agents may do."},
+		{dispatch.HoldReviewParallel, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once."},
+		{dispatch.HeldMostAgents, "To allow more, an admin raises “Most agents at once” on Agents › How much."},
 		{dispatch.HoldPaused, "Wait a few minutes: agents start again once Mergepace can read the repository's settings."},
 		{dispatch.HoldMainBroken, MainBrokenFix},
 		{"", "See the dispatcher's log."},
@@ -52,7 +52,7 @@ func TestFindHeldFixSaysTheReset(t *testing.T) {
 	now := time.Date(2026, 11, 6, 12, 0, 0, 0, time.FixedZone("EST", -5*3600))
 	for code, f := range map[dispatch.HoldCode]struct{ at, unknown string }{
 		dispatch.HoldCodeHostLimit: {"Wait for the reset at %s: Mergepace starts agents again by itself then.", "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."},
-		dispatch.HoldBudget:        {"Raise “Agent starts a day” on Team › How much agents may do, or wait until %s.", "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old."},
+		dispatch.HoldBudget:        {"Raise “Agent starts a day” on Agents › How much, or wait until %s.", "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old."},
 	} {
 		checkHeldFixByUntil(t, now, map[time.Time]string{
 			now.Add(25 * time.Minute): fmt.Sprintf(f.at, "17:25 UTC"),
@@ -74,12 +74,12 @@ func TestFindHeldFixesNameThePR(t *testing.T) {
 		{dispatch.HeldFixMainStalled, "Fix #9 yourself, or close it: while it is open Mergepace starts no other fixer for main. Once it is closed, a new fixer is started."},
 		{dispatch.HeldFixMainRefused, "Close #9, or move its change to the branch the fix-main task names: while main is broken, only that task's pull request may merge. Mergepace starts a fixer for main meanwhile."},
 		{dispatch.HeldOpenQuestion, "Answer the question on #12 and remove the label: a builder is started at the next run."},
-		{dispatch.HeldSilentFixer, "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Team page, then fix #9 yourself, or ask for changes again."},
+		{dispatch.HeldSilentFixer, "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Agents page, then fix #9 yourself, or ask for changes again."},
 		{dispatch.HeldChangesNotFixed, "Read the review and the builders' comments on #9. Then fix it yourself, or ask for changes again."},
 		{dispatch.HeldChangesAnswered, "It waits for a second review of the same commit: review #9 yourself, or wait for a reviewer."},
 		{dispatch.HeldApprovedNoLine, "If #9 can merge, post that line on it yourself; if not, ask for changes again."},
 		{dispatch.HeldReviewStands, "Ask whoever asked for changes on #9 to review it again; if it still needs changes, fix it yourself."},
-		{dispatch.HoldBudget, "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old."},
+		{dispatch.HoldBudget, "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old."},
 	} {
 		got := Find(Facts{Now: now, Repo: "acme/app", Held: []HeldReason{{Why: "held", Since: now.Add(-time.Hour), Code: string(c.code), PR: "#9", Task: "#12"}}})
 		if len(got) != 1 || got[0].Fix != c.fix {
@@ -123,14 +123,14 @@ func TestFindMergeConflictWords(t *testing.T) {
 		}
 		want := "Mergepace starts a builder to merge main into its branch and fix the conflicts"
 		if !starting {
-			want = "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Team page"
+			want = "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page"
 		}
 		if !strings.HasPrefix(it.Fix, want) {
 			t.Errorf("starting %v: fix = %q, want it to start %q", starting, it.Fix, want)
 		}
 		// The budget is named as the page names it (#1270).
-		if starting && !strings.Contains(it.Fix, "“Agent starts a day” on Team › How much agents may do") {
-			t.Errorf("fix = %q: want “Agent starts a day” on Team › How much agents may do", it.Fix)
+		if starting && !strings.Contains(it.Fix, "“Agent starts a day” on Agents › How much") {
+			t.Errorf("fix = %q: want “Agent starts a day” on Agents › How much", it.Fix)
 		}
 	}
 }
@@ -267,7 +267,7 @@ func TestFailingNotFixedText(t *testing.T) {
 			fix: "Read the builder's comment on the pull request, then push a fix or close the pull request."},
 		"not starting": {
 			why: "A CI check has been failing on PR #913 for 2 h 40 min, and no agent is fixing it.",
-			fix: "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Team page, or fix it yourself."},
+			fix: "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or fix it yourself."},
 	} {
 		got := Find(Facts{Now: now, Events: recent, LastAsked: at(tick), MainTests: TestsPassing, Starting: c.starting,
 			PRs: []PR{{Number: 913, TestsSince: at(2*time.Hour + 40*time.Minute), Tests: TestsFailing, FixerTried: c.tried, FailedJob: c.job, FailedURL: c.url}}})
@@ -303,12 +303,12 @@ func TestPausedConflictAndFailingFixes(t *testing.T) {
 	}
 }
 
-// #1537: the starts-only pause's fix names the Resume starts button on
-// Rules, not an API call.
+// #1537: the starts-only pause's fix names the choice on
+// Agents, not an API call.
 func TestResumeStartsFixNamesTheButton(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Rules") || strings.Contains(ResumeStartsFix, "/api/") {
-		t.Fatalf("ResumeStartsFix %q: want the Resume starts button on Rules, no API call", ResumeStartsFix)
+	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Agents page") || strings.Contains(ResumeStartsFix, "/api/") {
+		t.Fatalf("ResumeStartsFix %q: want the choice on Agents, no API call", ResumeStartsFix)
 	}
 }
 

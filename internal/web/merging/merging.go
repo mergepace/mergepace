@@ -216,7 +216,7 @@ const (
 	Page   = "/merging"
 	Editor = "/merging/rules"
 	work   = "/tasks"
-	team   = "/team"
+	team   = "/agents"
 )
 
 // parts are the parts of Rules a link names (?open=, or #part, which only
@@ -229,7 +229,7 @@ var parts = map[string]struct{ page, panel string }{
 	"train": {Page, "speed"}, "more-train": {Page, "speed"}, "conflicts": {Page, "conflict"}, "more-conflicts": {Page, "conflict"}, "customize": {Page, "folders"}, "more": {Page, "eng"},
 	"loaded": {Page, "eng"}, "tasks": {work, ""}, "more-tasks": {work, ""}, "planner-tasks": {team, "z_ptasks"}, "errors-question": {work, "errors"}, "more-one-at-a-time": {work, "z_one"},
 	"focus": {work, "order"}, "pace": {team, "atonce"}, "handout": {team, "atonce"}, "limits": {team, "limits"}, "planner": {team, "planner"}, "more-planner": {team, "planner"},
-	"instructions": {team, "z_prompt"}, "digest": {"/digest", ""}, "open-prs": {work, ""},
+	"instructions": {team, "z_prompt"}, "open-prs": {work, ""},
 }
 
 // Part is where part of Rules is now: the page after the repository's

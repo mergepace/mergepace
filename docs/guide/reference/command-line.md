@@ -57,7 +57,7 @@ mergepace setup --server https://mergepace.example.com --code BCDF-GHJK
 | Flag | What it does |
 |---|---|
 | `--server` | The Mergepace server's address. The line from Mergepace's screen gives it. Default: `MERGEPACE_URL`. |
-| `--code` | The setup code from the Team tab. The line to copy there gives it. |
+| `--code` | The setup code from the Agents page. The line to copy there gives it. |
 | `--service` | Install the worker as a service that starts with this computer: a systemd user unit on Linux, a launchd agent on macOS. |
 | `--agent-user` | Run the agents as separate users: `<user>-builder`, `<user>-reviewer` and `<user>-planner`. Run once as root, with `sudo`, from the worker's account. |
 | `--worker` | With `--agent-user`: the account that runs the worker, when it isn't the one that ran `sudo` (for example when building an image as root). |
@@ -136,7 +136,7 @@ goes back without counting as a try.
 `next`, `claim`, `approve`, `can-merge`, `task`, `usage`, `status` and `leases`
 take the repository from `--repo`, else `MERGEPACE_REPO`. With an
 access key for one repository in `MERGEPACE_TOKEN` (made on the repository's
-Team tab, or the start key a run gets), you can leave both out: the
+Agents page, or the start key a run gets), you can leave both out: the
 repository is read from the key. If `--repo` or `MERGEPACE_REPO` names
 another repository than the key, the command sends it as given and Mergepace
 decides: a key made before the repository was renamed still works for its new

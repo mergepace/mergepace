@@ -164,7 +164,7 @@ func TestTokenMakerNeedsWriteToApprove(t *testing.T) {
 		return post(t, srv.URL+"/api/v1/approve", tok, `{"repo":"acme/app","pr":42,"agent":"reviewer","head":"abc123"}`)
 	}
 	old, _, _ := listed(t, app)(app.Tokens.Make("acme/app", "rev", now))
-	if code, out := approve(old); code != http.StatusForbidden || !strings.Contains(out["error"].(string), "Make a new access key on the repository's Team tab to approve through it.") {
+	if code, out := approve(old); code != http.StatusForbidden || !strings.Contains(out["error"].(string), "Make a new access key on the repository's Agents tab to approve through it.") {
 		t.Fatalf("token without an account ID: %d %v", code, out)
 	}
 	// The login now belongs to another account (renamed and taken).

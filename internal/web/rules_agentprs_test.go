@@ -10,13 +10,11 @@ import (
 	"os"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -480,55 +478,13 @@ func TestChangedQueryOnlyWritten(t *testing.T) {
 	}
 }
 
-// Every number in Rules › Advanced is the one stepper, with the value saved
-// shown in the box, its range from the server's limits in the hint, and
-// − / + around it (none disabled: the form around them isn't; at an end,
-// marked aria-disabled). Saving doesn't change: the form's Save sends them.
-func TestRulesAdvancedSteppers(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
-		st.MinAgents, st.TargetMergeHours, st.ClaimMinutes, st.PlannerDaily, st.ImproverDaily = 1, 3.5, 90, 7, 8
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_, b := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
-	for _, n := range []struct{ name, value, min, max, step, label string }{
-		{"target_merge_hours", "3.5", strconv.FormatFloat(settings.MinMergeHours, 'f', -1, 64), strconv.FormatFloat(settings.MaxMergeHours, 'f', -1, 64), "0.25", "Aim to merge within (hours)"},
-		{"claim_minutes", "90", strconv.Itoa(settings.MinClaimMinutes), strconv.Itoa(settings.MaxClaimMinutes), "1", "Take a task back after (minutes without news)"},
-		{"planner_daily", "7", "1", "50", "1", "Most planner starts a day"},
-		{"improver_daily", "8", "1", "50", "1", "Most improver starts a day"},
-	} {
-		st := stepperOf(b, n.name)
-		box := `<input type="number" name="` + n.name + `" value="` + n.value + `" id="` + n.name + `" min="` + n.min + `" max="`
-		for _, want := range []string{`aria-label="One less: ` + n.label + `">−</button>`, box, `step="` + n.step + `"`, `form="rules-form"`,
-			`aria-label="One more: ` + n.label + `">+</button>`, `<span class="hint" id="` + n.name + `-range">` + n.min + ` to `} {
-			if !strings.Contains(st, want) {
-				t.Errorf("%s: missing %q in\n%s", n.name, want, st)
-			}
-		}
-		if n.max != "" && !strings.Contains(st, `max="`+n.max+`"`) {
-			t.Errorf("%s: range isn't up to %s:\n%s", n.name, n.max, st)
-		}
-		if formDisabled(st) {
-			t.Errorf("%s: a button is disabled:\n%s", n.name, st)
-		}
-	}
-	// A name with no stepper fails to draw, rather than a box that saves
-	// nothing.
-	if _, err := (settingsForm{}).Stepper("max_agnets"); err == nil {
-		t.Error("an unknown stepper was drawn")
-	}
-}
-
 // One stepper markup: Agents › How much, Customize and Rules › Advanced draw
 // their numbers with the "stepper" block, and none of them types a number
 // box of its own.
 func TestOneStepperMarkup(t *testing.T) {
 	t.Parallel()
 
-	for _, f := range []string{"customize.html", "settings.html", "rules.html"} {
+	for _, f := range []string{"customize.html", "rules.html"} {
 		b, err := os.ReadFile("templates/" + f)
 		if err != nil {
 			t.Fatal(err)
@@ -557,9 +513,9 @@ func TestRulesPolishWording(t *testing.T) {
 	if strings.Contains(b, "<h3>Require Mergepace's check</h3>") {
 		t.Error("Require Mergepace's check is shown as a second heading")
 	}
-	stop := `<a href="/r/acme/app/stop">Stop using Mergepace</a>`
+	stop := `<a href="/settings?repo=acme/app&amp;open=leave">Stop using Mergepace</a>`
 	i, j := strings.Index(b, `id="save-bar"`), strings.Index(b, stop)
-	if j < 0 || i < 0 || j < i || strings.Contains(b, `class="button danger" href="/r/acme/app/stop"`) {
+	if j < 0 || i < 0 || j < i || strings.Contains(b, `class="button danger" href="/settings`) {
 		t.Errorf("Stop using Mergepace isn't a link after the Save bar (%d, %d)", i, j)
 	}
 }
@@ -743,5 +699,14 @@ func TestBranchNamesStale(t *testing.T) {
 	code, _, body := branchPost(t, c, srv.URL, url.Values{"action": {"branch_save"}, "branch_name": {"{task}"}, "v": {v}})
 	if name, _ := ownBranch(hl); code != http.StatusConflict || name != "{issue}" || !strings.Contains(branchSection(t, body), "these changed since you opened the page") {
 		t.Fatalf("stale: %d %q", code, name)
+	}
+}
+
+// A name with no stepper fails to draw, rather than a value that saves
+// nothing.
+func TestUnknownStepperFails(t *testing.T) {
+	t.Parallel()
+	if _, err := (settingsForm{}).Stepper("max_agnets"); err == nil {
+		t.Error("an unknown stepper was drawn")
 	}
 }

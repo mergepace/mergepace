@@ -86,7 +86,7 @@ func TestMoved(t *testing.T) {
 		"":                               "/merging",
 		"open=no-tests&nt_open=a":        "/merging?nt_open=a&open=notests",
 		"open=tasks":                     "/tasks",
-		"open=pace":                      "/team?open=atonce",
+		"open=pace":                      "/agents?open=atonce",
 		"open=stuck":                     "/merging?open=stuck",
 		"open=nothing":                   "/merging",
 		"pr=7":                           "/pr/7",

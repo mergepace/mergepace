@@ -503,11 +503,11 @@ func TestStuckHeldReason(t *testing.T) {
 	items := app.stuckNow(context.Background(), "acme/app", route.Status{}, nil)
 	if len(items) != 1 || items[0].Kind != stuck.Held || items[0].Ref != "acme/app" ||
 		items[0].Why != "Today's 24 starts are used up." ||
-		items[0].Fix != "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old." {
+		items[0].Fix != "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old." {
 		t.Fatalf("stuck: %+v", items)
 	}
 	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/live")
-	for _, w := range []string{"Today's 24 starts are used up.", "Raise “Agent starts a day” on Team › How much agents may do"} {
+	for _, w := range []string{"Today's 24 starts are used up.", "Raise “Agent starts a day” on Agents › How much"} {
 		if !strings.Contains(body, html.EscapeString(w)) {
 			t.Errorf("page doesn't say %q", w)
 		}

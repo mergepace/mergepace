@@ -38,6 +38,16 @@ func TestSelectOrderRoleFiles(t *testing.T) {
 	if ids(got.List) != "rev,web,all" {
 		t.Fatalf("got %q", ids(got.List))
 	}
+	// One kind of reviewer (docs/design/kinds, "Data"): reviewer/database
+	// reads its own and reviewer's; a plain reviewer never its.
+	kind := ref("kind", 0, 10)
+	kind.Roles = []string{"reviewer/database"}
+	if got := Select([]Ref{all, rev, kind}, "reviewer/database", nil); ids(got.List) != "kind,rev,all" {
+		t.Fatalf("kind: got %q", ids(got.List))
+	}
+	if got := Select([]Ref{all, rev, kind}, "reviewer", nil); ids(got.List) != "rev,all" {
+		t.Fatalf("reviewer: got %q", ids(got.List))
+	}
 }
 
 func TestSelectLimits(t *testing.T) {

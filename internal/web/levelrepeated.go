@@ -310,7 +310,7 @@ func (s *Server) levelRepeatedPost(ctx context.Context, w http.ResponseWriter, r
 		if isHX(r) {
 			code = http.StatusOK
 		}
-		s.renderLevel(w, r, sp, orgTabRules, code, &levelResult{repeated: edit}, "", nil)
+		s.renderLevel(w, r, sp, orgTabDefaults, code, &levelResult{repeated: edit}, "d5")
 	}
 	problem := func(code int, msg string) { show(code, func(v *levelRepeated) { v.Problem = msg }) }
 	grant, ed := s.settingsAccess(ctx, r, c)

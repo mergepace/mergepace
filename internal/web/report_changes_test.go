@@ -61,7 +61,7 @@ func TestChangesFilterPage(t *testing.T) {
 		addEvents(app, events.Event{At: at.Add(time.Duration(i) * time.Second), Kind: events.PRMerged, PR: i})
 	}
 	for _, u := range []string{"/r/acme/app/report?days=7&show=changes", "/r/acme/app/report/activity?days=7&show=changes"} {
-		_, body := get(t, noFollow(), base+u)
+		_, body := getReport(t, noFollow(), base+u)
 		if strings.Contains(body, "took #18") || !strings.Contains(body, "Pull request #60 merged") {
 			t.Errorf("%s: wrong list", u)
 		}

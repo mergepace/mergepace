@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -985,6 +986,9 @@ func serverLevelOf(c config.Config) levels.Level {
 	if len(c.Routing.OneAtATime) > 0 {
 		v[levels.OneAtATime] = slices.Clone(c.Routing.OneAtATime)
 	}
+	if x := c.PRChecklist.Clean(); !x.IsZero() {
+		v[levels.PRChecklist] = x
+	}
 	if len(c.Kinds) > 0 {
 		// kinds: none unless the file lists some; they add up below.
 		v[levels.Kinds] = slices.Clone(c.Kinds)
@@ -1047,6 +1051,10 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 	if n, ok := eff.Get(levels.MaxOpenPerFolder).Value.(int); ok && eff.Get(levels.MaxOpenPerFolder).Set {
 		cfg.Pace.MaxOpenPerFolder = n
 	}
+	// The server's is the first level of eff: never the saved row's, whose
+	// copy isn't kept up to date once levels hold it.
+	checklist, _ := eff.Get(levels.PRChecklist).Value.(prchecks.Settings)
+	cfg.PRChecklist = checklist.Clean()
 	det, _ := eff.Get(levels.AgentDetection).Value.(levels.Detection)
 	cfg.Agents.BranchPrefixes, cfg.Agents.Authors = slices.Clone(det.BranchPrefixes), slices.Clone(det.Authors)
 	if v, ok := str(levels.BranchName); ok && v != "" {

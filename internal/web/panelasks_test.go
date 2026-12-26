@@ -26,6 +26,7 @@ var panelAsks = []struct {
 	id, key, value string
 	from           url.Values
 	asks, undo     bool
+	own            string // the address the panel saves at, when not its own: the key's last part is the field
 }{
 	{id: "issues", key: "label", value: "todo"},
 	{id: "issues", key: "sources.github", value: "off"},
@@ -105,13 +106,13 @@ var panelAsks = []struct {
 	{id: "z_truns", key: "run_tasks", value: "1", undo: true},
 	{id: "z_big", key: "biggest_task", value: "5M", undo: true},
 	{id: "z_big", key: "biggest_task.hold", value: "on", from: url.Values{"biggest_task": {"5M"}}, undo: true},
-	{id: "r2", key: "pr_checklist.tests", value: "off", asks: true, undo: true},
-	{id: "r2", key: "pr_checklist.docs", value: "off", asks: true, undo: true},
-	{id: "r2", key: "pr_checklist.change_note", value: "off", asks: true, undo: true},
-	{id: "z_listfiles", key: "pr_checklist.code_files", value: "**/*.go", undo: true},
-	{id: "z_listfiles", key: "pr_checklist.test_files", value: "**/*_test.go", undo: true},
-	{id: "z_listfiles", key: "pr_checklist.docs_files", value: "docs/**", undo: true},
-	{id: "z_listfiles", key: "pr_checklist.change_note_files", value: "changes/**", undo: true},
+	{id: "r2", key: "pr_checklist.tests", value: "0", own: "/settings/merge", asks: true},
+	{id: "r2", key: "pr_checklist.docs", value: "0", own: "/settings/merge", asks: true},
+	{id: "r2", key: "pr_checklist.change_note", value: "0", own: "/settings/merge", asks: true},
+	{id: "z_listfiles", key: "pr_checklist.code_files", value: "**/*.go", own: "/settings/merge"},
+	{id: "z_listfiles", key: "pr_checklist.test_files", value: "**/*_test.go", own: "/settings/merge"},
+	{id: "z_listfiles", key: "pr_checklist.docs_files", value: "docs/**", own: "/settings/merge"},
+	{id: "z_listfiles", key: "pr_checklist.change_note_files", value: "changes/**", own: "/settings/merge"},
 	{id: "z_must", key: "must_read.not_received", value: "warn", asks: true},
 	{id: "z_must", key: "must_read.not_received", value: "block_merge", undo: true},
 	{id: "z_skills", key: "skills_only", value: "on", undo: true},
@@ -176,6 +177,10 @@ func TestPanelAsksWhatTodayAsks(t *testing.T) {
 			if c.from != nil {
 				p.save(c.id, c.from)
 			}
+			if c.own != "" {
+				ownFormAsks(t, p, c.id, c.own, c.key[strings.LastIndex(c.key, ".")+1:], c.value, c.asks, c.undo)
+				return
+			}
 			at := "/r/acme/app/panel/" + c.id
 			form := panelForm(p.open(c.id))
 			form.Set(c.key, c.value)
@@ -211,6 +216,42 @@ func TestPanelAsksWhatTodayAsks(t *testing.T) {
 			}
 			t.Errorf("%s asks about %s, which this table doesn't try", f.ID, a.Key)
 		}
+	}
+}
+
+// ownFormAsks is one line of panelAsks for a panel whose form has an address
+// of its own: it asks, saves, and its Undo puts the setting back.
+func ownFormAsks(t *testing.T, p *panelSite, id, at, field, value string, asks, undo bool) {
+	t.Helper()
+	form := p.form(id)
+	if _, ok := form[field]; !ok {
+		t.Fatalf("%s has no field %s: %v", id, field, form)
+	}
+	was := form.Get(field)
+	form.Set(field, value)
+	body := p.raw(http.MethodPost, at, form)
+	if got := strings.Contains(body, `class="ui-looser"`); got != asks {
+		t.Fatalf("asks: %v, want %v\n%s", got, asks, panelText(body))
+	}
+	if asks {
+		if now := p.form(id).Get(field); now != was {
+			t.Fatalf("saved %q before the yes", now)
+		}
+		body = p.raw(http.MethodPost, at, rawForm(panelUseIt(body)))
+	}
+	if now := p.form(id).Get(field); now != value {
+		t.Fatalf("saved %q, want %q\n%s", now, value, panelText(body))
+	}
+	at, back := panelButton(t, body, "Undo")
+	body = p.raw(http.MethodPost, at, rawForm(back))
+	if got := strings.Contains(body, `class="ui-looser"`); got != undo {
+		t.Fatalf("Undo asks: %v, want %v\n%s", got, undo, panelText(body))
+	}
+	if undo {
+		p.raw(http.MethodPost, at, rawForm(panelUseIt(body)))
+	}
+	if now := p.form(id).Get(field); now != was {
+		t.Errorf("Undo left %q, want %q", now, was)
 	}
 }
 
@@ -471,7 +512,7 @@ func TestPanelLinksOpenAndKeysStayUnnamed(t *testing.T) {
 		if len(f.Settings) == 0 && f.Page != featurelist.Defaults {
 			continue
 		}
-		_, page := o.get("/w/fabrikam/rules?open=" + f.ID)
+		_, page := o.get("/w/fabrikam/defaults?open=" + f.ID)
 		for _, part := range strings.Split(page, `hx-get="/w/fabrikam/panel/`)[1:] {
 			id, _, _ := strings.Cut(part, `"`)
 			n++

@@ -87,29 +87,57 @@ document.addEventListener("click", function (e) {
       if (b.getAttribute("aria-expanded") === "true") { set(b, false); b.focus(); }
     });
   });
-  // "Find a repository" filters the list as you type. Listened for on the
-  // document: a page swapped in without a reload brings a new header.
+  // Find (findbox.go): the menu's own list filters as you type, and /find
+  // adds the features, tasks, pull requests and people under it. Listened for
+  // on the document: a page swapped in without a reload brings a new header.
+  function typed(find) { return find.value.trim().replace(/\s+/g, " "); }
+  function results() { return document.getElementById("find-results"); }
+  // answered says the results shown are for the text in the box now.
+  function answered(find) { var got = results() && results().firstElementChild; return !!got && got.getAttribute("data-q") === typed(find); }
+  // sum shows "nothing fits" only when neither list has anything, and tells a
+  // screen reader how many there are.
+  function sum(find) {
+    var n = matches().length, none = results().querySelector("[data-find-none]"), said = document.getElementById("find-said");
+    if (none) none.hidden = n > 0;
+    if (said) said.textContent = !typed(find) ? "" : n ? n + (n === 1 ? " result" : " results") : none ? none.textContent : "";
+  }
   document.addEventListener("input", function (e) {
     var find = e.target;
     if (!find || find.id !== "repo-find") return;
-    var q = find.value.trim().toLowerCase(), shown = 0;
+    var q = typed(find).toLowerCase();
     var ws = null; // the workspace the rows after it are in
-    document.querySelectorAll("#repo-menu li").forEach(function (li) {
+    document.querySelectorAll("#repo-menu li:not(#find-results li)").forEach(function (li) {
       var a = li.querySelector("a"), hit = !q || (a.getAttribute("data-name") || "").toLowerCase().indexOf(q) >= 0;
       if (li.classList.contains("menu-ws")) ws = li;
       li.hidden = !hit;
       // A match keeps its workspace above it, shown but not a match itself.
       li.toggleAttribute("data-kept", false);
       if (hit && ws && ws.hidden) { ws.hidden = false; ws.toggleAttribute("data-kept", true); }
-      if (hit) shown++;
     });
-    var none = document.getElementById("repo-none");
-    if (none) none.hidden = shown > 0;
+    document.querySelectorAll("#repo-menu [data-find-rest]").forEach(function (el) { el.hidden = !!q; });
+    document.getElementById("find-failed").hidden = true;
+    if (!q) { results().replaceChildren(); sum(find); }
     mark(null);
   });
-  // Down and Up move through the matches, Enter opens the highlighted one
-  // (or the only one). The input keeps focus; aria-activedescendant tells
-  // screen readers which match is highlighted.
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var find = document.getElementById("repo-find");
+    if (!find || !e.detail || e.detail.target !== results()) return;
+    if (!typed(find)) results().replaceChildren(); // emptied while it was on its way
+    mark(null);
+    sum(find);
+  });
+  ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      if (!e.detail || !e.detail.elt || e.detail.elt.id !== "repo-find") return;
+      results().replaceChildren();
+      document.getElementById("find-failed").hidden = false;
+      document.getElementById("find-said").textContent = document.getElementById("find-failed").textContent;
+    });
+  });
+  // Down and Up move through the matches, Enter opens the highlighted one, or
+  // the first; before the answer is in, it opens the page of results. The
+  // input keeps focus; aria-activedescendant tells screen readers which match
+  // is highlighted.
   function matches() {
     return Array.prototype.filter.call(document.querySelectorAll("#repo-menu li a"), function (a) { var li = a.closest("li"); return !li.hidden && !li.hasAttribute("data-kept"); });
   }
@@ -120,16 +148,18 @@ document.addEventListener("click", function (e) {
     if (find) find.setAttribute("aria-activedescendant", a ? a.id : "");
   }
   document.addEventListener("keydown", function (e) {
-    if (!e.target || e.target.id !== "repo-find") return;
+    if (!e.target || e.target.id !== "repo-find" || e.isComposing) return;
     var list = matches(), cur = list.indexOf(document.querySelector("#repo-menu a.active"));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!list.length) return;
       e.preventDefault();
-      var n = e.key === "ArrowDown" ? cur + 1 : cur - 1;
+      var n = e.key === "ArrowDown" ? cur + 1 : cur < 0 ? list.length - 1 : cur - 1;
       mark(list[(n + list.length) % list.length]);
     } else if (e.key === "Enter") {
-      var pick = cur >= 0 ? list[cur] : (list.length === 1 ? list[0] : null);
-      if (pick) { e.preventDefault(); pick.click(); }
+      var first = typed(e.target) ? answered(e.target) : list.length === 1;
+      var pick = cur >= 0 ? list[cur] : first ? list[0] : null;
+      if (pick || !typed(e.target)) e.preventDefault();
+      if (pick) pick.click();
     }
   });
 })();
@@ -1008,7 +1038,7 @@ document.addEventListener("htmx:afterSettle", function (e) {
 // the #part of the address changes.
 // Each address is opened once: a part of the page that refreshes later
 // leaves the folds and the scroll position as the person has them.
-var mpHashOpened = null;
+var mpHashOpened = null, mpRowOpened = null;
 function mpOpenHash() {
   var id = location.hash.slice(1);
   if (!id || mpHashOpened === location.href) return;
@@ -1022,6 +1052,10 @@ function mpOpenHash() {
     // (lazyfold). Opening those asks for their bodies, and htmx:load
     // comes back here once they are in.
     document.querySelectorAll("details[hx-trigger~='toggle']:not([open])").forEach(function (f) { f.open = true; });
+    // Or it is in the panel of a row that says so (an old link to a part of
+    // the Report): that opens it, once.
+    var row = document.querySelector('a.mp-feature[data-parts~="' + CSS.escape(id) + '"]');
+    if (row && window.htmx && mpRowOpened !== location.hash) { mpRowOpened = location.hash; window.htmx.process(row); row.click(); }
     return;
   }
   for (var d = el; d; d = d.parentElement) {
@@ -1362,8 +1396,15 @@ document.addEventListener("change", function (e) {
     if (openID()) enter(); else behind(false);
   });
   // A page that opened with a panel in it.
-  // Its address is the panel's own name for it, as when a link opened it.
+  // Its address is the panel's own name for it, as when a link opened it, on
+  // the page Close goes to: a panel's own address can draw that page too.
   function drawn() {
+    var shutTo = panel().querySelector("[data-panel-close]");
+    if (shutTo && shutTo.origin === window.location.origin && shutTo.pathname !== window.location.pathname) {
+      var u = new URL(shutTo.href);
+      u.searchParams.set("open", openID());
+      history.replaceState(history.state, "", u.pathname + u.search + window.location.hash);
+    }
     if (new URL(window.location.href).searchParams.get("open") !== openID()) history.replaceState(history.state, "", address(openID()));
     enter();
   }

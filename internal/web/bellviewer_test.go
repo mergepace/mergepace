@@ -84,7 +84,7 @@ func TestLimitItemOutlivesTheFreshAnswer(t *testing.T) {
 	if n := calls.Load(); n != 0 || strings.Contains(log.String(), "access check") {
 		t.Errorf("counting made %d calls to the code host and logged %q", n, log.String())
 	}
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	_, today = get(t, c, srv.URL+"/r/acme/app/today")
 	for where, body := range map[string]string{"the page": between(page, `id="notes-title"`, `id="email-me"`), "Today": today} {
 		if !strings.Contains(body, "GitHub calls are running low") {

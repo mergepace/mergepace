@@ -4,201 +4,14 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/recovery/askwho"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 )
-
-// fillLevelRules fills the Rules tab: its groups, the Always line and
-// Recent changes here. orgPlace names the organization ("organization
-// acme", "your account octo") on a project's page.
-func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPage, c *levelCall, repos []string, open, orgPlace string) {
-	server, _ := s.serverLevel()
-	eff, err := levels.Resolve(chainTo(c), server)
-	if err != nil {
-		v.State = &levelState{Text: "The settings above " + levelThis(c.ref.Kind) + " can't be read, so they aren't shown. Reload the page in 1 minute."}
-		return
-	}
-	always := &levelRow{ID: "row-always", Title: "Nothing merges while tests fail"}
-	if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && testsGuard(floor) {
-		always.Value = "Always"
-		always.Marker = levelMarker{From: levelLockedServer, Note: levelServerNote, Locked: true, Below: belowLocked}
-	} else {
-		always.Value = "Off on this server"
-		always.Marker = levelMarker{Below: belowAnything}
-	}
-	v.Always = always
-	// The sections of a repository's Merging page, in its order and words
-	// (merge.html, rules.html; docs/design/workspace, "Screens").
-	groups := []levelGroup{
-		{ID: "mode", Title: "What Mergepace does"},
-		{ID: "tests-pass", Title: "When agents' pull requests can merge"},
-		{ID: "safety", Title: "Merge safety"},
-		{ID: "train", Title: "Merge train", Hint: "Where the code host has no merge queue, Mergepace tests ready pull requests together and merges them one run later."},
-		{ID: "stuck", Title: "When work gets stuck", Hint: "What Mergepace does when work stops moving and the rules alone didn't help."},
-		{ID: "learn", Title: "Suggestions"},
-	}
-	changed := s.changedIn(ctx, c, repos)
-	for _, x := range orgRuleSettings {
-		d, _ := levels.Lookup(x.setting)
-		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
-		row.Changed = changed[d.Setting]
-		if d.Setting == levels.RecoveryHelper && row.Open {
-			cur, _ := eff.Get(d.Setting).Value.(string)
-			if cur == "" {
-				cur = string(recovery.HelperRules)
-			}
-			row.Choices = s.recoveryHelperChoices(ctx, c, cur)
-			row.ActionLink, row.ActionText = modelKeyPage(c.target.Owner), "Add a model key"
-		}
-		if d.Setting == levels.RecoveryHelper {
-			// Who a check would ask, not only the value set: a plan with
-			// no hosted checks uses the own key, or rules only.
-			row.Value = s.recoveryHelperInUse(ctx, c, eff.Get(d.Setting).Value)
-		}
-		for i := range groups {
-			if groups[i].ID == x.group {
-				groups[i].Rows = append(groups[i].Rows, row)
-			}
-		}
-	}
-	for i := range groups {
-		for j := range groups[i].Rows {
-			groups[i].Rows[j].Post, groups[i].Rows[j].Page, groups[i].Rows[j].Card = v.Post, v.Page, levelCardID(v.Tab)
-		}
-	}
-	v.Groups = groups
-	v.Recent = s.orgRecentChanges(ctx, r, c, repos, v.CanEdit)
-}
-
-// levelRow is setting d at the call's level (an organization or a
-// project), with its marker and, for an admin with open, its Change.
-// orgPlace names the organization on a project's page.
-func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canEdit, open bool, orgPlace string) levelRow {
-	res := eff.Get(d.Setting)
-	own := c.own.Level.Settings[d.Setting]
-	row := levelRow{Setting: string(d.Setting), ID: "row-" + strings.ReplaceAll(string(d.Setting), ".", "-"), Version: c.own.Version(d.Setting)}
-	row.Title, row.Hint = orgRowTitle(d.Setting)
-	row.Value, row.Lines = levelValueText(d.Setting, res.Value)
-	if d.Setting == levels.Mode {
-		row.Hint = modeHint(res.Value)
-	}
-	if p, ok := res.Value.(mergerule.Policy); ok && d.Setting == levels.Merge && s.builtInMerge(res) {
-		if _, solo := riskyByReviewerAgent(p); solo {
-			row.Hint += " " + levelMergeSoloHint
-		}
-	}
-	project := c.ref.Kind == levels.Group
-	orgLink := orgPageOf(c.chain.Slug, c.target.Owner) + "/rules#" + row.ID
-	// A lock from a level above this one: the value is text, never a
-	// control. A kind the page doesn't know ranks highest (levelRank), so
-	// it reads as the server's.
-	above := res.LockedBy != nil && levelRank(res.LockedBy.Kind) < levelRank(c.ref.Kind)
-	byServer := above && levelRank(res.LockedBy.Kind) < levelRank(levels.Org)
-	byOrg := above && !byServer
-	switch {
-	case byServer:
-		row.Marker = levelMarker{From: levelLockedServer, Note: levelServerNote, Locked: true}
-	case byOrg:
-		row.Marker = levelMarker{From: levelSetByWorkspace, Note: levelWorkspaceNote, Link: orgLink, Locked: true}
-	}
-	switch lock := ownLock(c, d.Setting); {
-	case above, lock == levels.Locked:
-		row.Marker.Below = belowLocked
-	case lock == levels.Stricter:
-		row.Marker.Below = belowStricter
-	default:
-		row.Marker.Below = belowAnything
-	}
-	if !above {
-		for _, f := range res.Floors {
-			switch {
-			case f.Level.Kind == levels.Server:
-				row.Marker.Note = "This server lets repositories only make it stricter."
-			case project && f.Level.Kind == levels.Org:
-				row.Marker.Note = "The workspace lets repositories only make it stricter."
-			}
-		}
-	}
-	// An Admin by grant changes only the settings a grant may make
-	// stricter, and is never offered a looser lock.
-	byGrant := !canEdit && c.grant && grantSetting(d)
-	if !(canEdit || byGrant) || above {
-		return row
-	}
-	row.Change = "?change=" + string(d.Setting) + "#" + row.ID
-	if !open {
-		return row
-	}
-	row.Open = true
-	row.UseParent = own.IsSet() && ownLock(c, d.Setting) == levels.Open
-	row.UseParentText = "Use Mergepace's own value"
-	if project {
-		row.UseParentText = useWorkspaceValue
-	}
-	row.LockQ = "Can repositories change this?"
-	switch d.Setting {
-	case levels.Merge:
-		on := ""
-		if p, ok := res.Value.(mergerule.Policy); ok {
-			on, _ = answerOf(p)
-		}
-		for _, n := range answerNames {
-			row.Choices = append(row.Choices, levelChoice{Value: n, Title: answerTitles[n], Text: answerText(n, true, false, false), On: n == on})
-		}
-	case levels.Mode:
-		cur, _ := res.Value.(string)
-		for _, ch := range modeChoices {
-			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
-		}
-	case levels.StopAfterBreak:
-		cur, _ := res.Value.(string)
-		for _, ch := range stopChoices {
-			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
-		}
-	case levels.FreshBase, levels.ApprovalCarriesOver, levels.AutoRevert, levels.RerunFailedOnMain:
-		cur, ok := res.Value.(bool)
-		if d.Setting == levels.FreshBase {
-			cur = cur || !ok // not set is on (mergerule.Policy.FreshBaseOn)
-		} // not set, or unreadable, carry-over and auto-revert are off (mergerule.Policy.CarryOn, AutoRevertOn)
-		for _, ch := range freshBaseChoices {
-			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: (ch.Value == freshBaseOn) == cur})
-		}
-	case levels.Reviewers, levels.RiskyFiles:
-		row.List = true
-		list, _ := res.Value.([]string)
-		row.Text = strings.Join(list, "\n")
-	case levels.Train:
-		cur, _ := res.Value.(string)
-		for _, ch := range trainChoices {
-			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
-		}
-	case levels.TrainsAtOnce:
-		cur, _ := res.Value.(string)
-		for _, ch := range trainsAtOnceChoices {
-			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
-		}
-	case levels.SuggestionsApply:
-		learnRowFill(&row, res.Value, s.Config.TryOffered(c.target.Owner))
-	case levels.RecoveryMode:
-		recoveryRowChoices(&row, d, res.Value)
-	case levels.RecoveryHelper:
-		// Its choices need the saved model keys: fillLevelRules fills them.
-		row.Choices = []levelChoice{{Value: string(recovery.HelperRules), Title: "Rules only"}}
-	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks, levels.TrainSize:
-		howMuchNumberRow(&row, res, d, func(more ...stepperField) []stepperField {
-			return append([]stepperField{{"setting", row.Setting}, {"act", orgActSet}, {"v", strconv.FormatInt(row.Version, 10)}}, more...)
-		})
-	}
-	row.Locks = lockChoices(d, ownLock(c, d.Setting), byGrant)
-	return row
-}
 
 // The merge rules row's hint (#5635): the rules this level shows aren't
 // always the ones a repository below uses, and the page says so, in the
@@ -276,17 +89,6 @@ func orgRowTitle(s levels.Setting) (title, hint string) {
 	}
 	d, _ := levels.Lookup(s)
 	return d.Name, ""
-}
-
-// modeHint is the sentence under "Agents take tasks".
-func modeHint(v any) string {
-	switch m, _ := v.(string); m {
-	case settings.ModeFull:
-		return "Agents take tasks and merge what the merge rules allow."
-	case settings.ModeHandOut:
-		return "Agents take tasks; people merge."
-	}
-	return "Mergepace only watches: it hands out no tasks and starts no agents."
 }
 
 // levelValueText is a value of setting s in words, and its lines when it

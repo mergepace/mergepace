@@ -163,14 +163,14 @@ func TestScreensLinkTheirHelp(t *testing.T) {
 
 	srv := appServer(t, "")
 	for path, want := range map[string]string{
-		"/":                    "/docs/getting-started",
-		"/r/acme/app":          "/docs/concepts#tasks",
-		"/r/acme/app/merging":  "/docs/how-to/set-merge-rules-solo",
-		"/r/acme/app/agents":   "/docs/how-to/add-a-second-agent",
-		"/r/acme/app/setup":    "/docs/reference/setup-in-detail",
-		"/notifications":       "/docs/how-to/get-told-on-github",
-		"/r/acme/app/report":   "/docs/how-to/read-the-report",
-		"/somewhere/not/there": "/docs/getting-started",
+		"/":                                  "/docs/getting-started",
+		"/r/acme/app":                        "/docs/concepts#tasks",
+		"/r/acme/app/merging":                "/docs/how-to/set-merge-rules-solo",
+		"/r/acme/app/agents":                 "/docs/how-to/add-a-second-agent",
+		"/settings?repo=acme/app&open=setup": "/docs/reference/setup-in-detail",
+		"/needs":                             "/docs/how-to/get-told-on-github",
+		"/r/acme/app/report":                 "/docs/how-to/read-the-report",
+		"/somewhere/not/there":               "/docs/getting-started",
 	} {
 		_, body := get(t, srv.Client(), srv.URL+path)
 		has(t, body, `class="help-link" href="`+want+`"`)
@@ -780,7 +780,7 @@ func TestWhatsNewBuild(t *testing.T) {
 // a database, nobody else.
 func TestDocsHeaderOrganizationsLink(t *testing.T) {
 	t.Parallel()
-	const link = `<a class="help-link org-link" href="/admin">Operator</a>`
+	const link = `<a class="help-link org-link" href="/admin">Cases</a>`
 	_, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	for _, path := range []string{"/docs", "/docs/getting-started"} {
 		if code, body := get(t, noFollow(), site.URL+path); code != http.StatusOK || !strings.Contains(body, link) {
@@ -803,7 +803,7 @@ func TestDocsHeaderOrganizationsLink(t *testing.T) {
 // usual header once they have.
 func TestDocsHeaderBehindPassword(t *testing.T) {
 	t.Parallel()
-	const link = `<a class="help-link org-link" href="/admin">Operator</a>`
+	const link = `<a class="help-link org-link" href="/admin">Cases</a>`
 	app, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	app.UIToken = "pw"
 	cfg := config.Default()
@@ -948,13 +948,12 @@ var (
 // Every tab a guide page names is one a page draws. The repository's tabs
 // come from the header the server renders; the organization's and the
 // project's come from the tab list in the code that builds them. A page
-// that names a tab that's gone (Setup is in the account menu, Agents is
-// Team) fails here.
+// that names a tab that's gone (Setup is in the account menu) fails here.
 func TestDocsNameOnlyTabsThatExist(t *testing.T) {
 	t.Parallel()
 
 	site, _, _ := teamSite(t)
-	_, body := get(t, noFollow(), site.URL+"/r/acme/app/team")
+	_, body := get(t, noFollow(), site.URL+"/r/acme/app/agents")
 	nav := repoNav.FindStringSubmatch(body)
 	if nav == nil {
 		t.Fatalf("the repository page draws no Repository tabs:\n%s", body)

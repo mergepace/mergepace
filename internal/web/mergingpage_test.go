@@ -339,17 +339,13 @@ func TestRuleEditorOpensFromFolders(t *testing.T) {
 	}
 }
 
-// What changed here lists the last changes, each with its way back, which is
-// said (or asked) on Merging.
-func TestChangesPanelRestores(t *testing.T) {
+// A way back pressed outside a panel (Today, or a page still open) is said, or
+// asked first, on Merging.
+func TestUndoIsAskedOnMerging(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
 	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return recentHist{p.hl} })
 	p.save("speed", url.Values{"merge.max_per_hour": {"10"}})
-	code, _, body := p.hx(http.MethodGet, "/r/acme/app/panel/changes", nil)
-	if code != http.StatusOK || !strings.Contains(body, `action="/r/acme/app/rules/undo"`) {
-		t.Fatalf("What changed here: %d\n%s", code, body)
-	}
 	form := url.Values{"setting": {string(levels.MaxPerHour)}, "v": {fmt.Sprint(p.hl.repo.Version(levels.MaxPerHour))}}
 	back := func() string {
 		t.Helper()

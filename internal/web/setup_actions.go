@@ -255,7 +255,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 			refuse(status, problem)
 			return
 		}
-		done(repoPath(repo) + "/setup?saved=mode#" + agentsTakeTasksAnchor)
+		done(setupAt(repo) + "&saved=mode#" + agentsTakeTasksAnchor)
 		return
 	}
 	if action == setupLabel || action == setupCheck || action == setupCheckPost {
@@ -317,10 +317,10 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	if action == setupLabel {
 		// Say what happened where the step was, as the other saves do.
 		p.Text, p.Done = s.labelCreatedText(r.Context(), repo), true
-		done(repoPath(repo) + "/setup?saved=" + savedLabel)
+		done(setupAt(repo) + "&saved=" + savedLabel)
 		return
 	}
-	done(repoPath(repo) + "/setup")
+	done(setupAt(repo))
 }
 
 // savedLabel is ?saved= on Setup after "Create the label".

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/notify"
 	opcase "github.com/mergepace/mergepace/internal/operator"
@@ -17,8 +18,11 @@ import (
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot"
+	"github.com/mergepace/mergepace/internal/weakspot/keep"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/operator"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // The server admin page, /admin/workspaces, lives in internal/web/admin (#6369): it
@@ -55,7 +59,7 @@ func (s *Server) orgListStore() OrgListStore {
 // registerAdmin adds /admin/workspaces and /admin/remove, and the
 // operator's routes (operatorpage.go).
 func (s *Server) registerAdmin(mux *http.ServeMux) {
-	registerOperator(s, mux)
+	deps := registerOperator(s, mux)
 	admin.Register(mux, admin.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
@@ -89,7 +93,7 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 			return nil
 		},
 		IsHX:   isHX,
-		Render: s.renderAdmin,
+		Render: func(w http.ResponseWriter, r *http.Request, v *admin.View) { renderAdmin(s, deps, w, r, v) },
 		Wrap:   s.ui,
 	})
 }
@@ -133,13 +137,12 @@ func adminHost(s *Server) string {
 	return s.GitHub.Host()
 }
 
-func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, v *admin.View) {
-	w.Header().Set("Cache-Control", "no-store")
-	d := s.page(r, pageData{Title: "Workspaces on this server", AdminPage: v})
-	if s.renderHX(w, r, "admin", "adminblock", d) {
-		return
-	}
-	s.render(w, "admin", "layout.html", d)
+// renderAdmin answers with the list of workspaces: a panel over Cases
+// (deps' own page).
+func renderAdmin(s *Server, deps operator.Deps, w http.ResponseWriter, r *http.Request, v *admin.View) {
+	p := operator.NewPanel(admin.ListLink(v), "Workspaces", "What each one uses, what is stuck, and its plan.")
+	p.Problem = v.Problem
+	renderOperatorPanel(s, deps, w, r, p, "admin", "adminblock", pageData{AdminPage: v})
 }
 
 // The operator's pages on the server admin area (/admin, /admin/case/{id},
@@ -169,6 +172,9 @@ type OperatorStore interface {
 	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
 	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
 	ForgetEventOnce(ctx context.Context, repo, key string) error
+	WeakDays(ctx context.Context, who store.WeakWho, from, to, now time.Time) ([]weakspot.Day, error)
+	WeakSpots(ctx context.Context, since time.Time) ([]weakspot.Watch, error)
+	OpenWeakSpot(ctx context.Context, w weakspot.Watch) (bool, error)
 }
 
 var _ operator.Store = OperatorStore(nil)
@@ -200,10 +206,10 @@ func operatorOpen(ctx context.Context, db any, admin bool, person int64) int {
 	return n
 }
 
-// registerOperator adds the operator's routes.
-func registerOperator(s *Server, mux *http.ServeMux) {
+// registerOperator adds the operator's routes, and gives back what they take.
+func registerOperator(s *Server, mux *http.ServeMux) operator.Deps {
 	tasks := operatorTasks(s, os.Getenv)
-	operator.Register(mux, operator.Deps{
+	deps := operator.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
 		Person:  func(r *http.Request) int64 { _, id := s.userID(r); return id },
@@ -240,10 +246,16 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 			}
 			return tasks
 		},
-		IsHX:   isHX,
-		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:   s.ui,
-	})
+		Weak: func() operator.Weak {
+			return operator.Weak{Who: keep.Who(s.Config), Tasks: s.Config.WeakSpots.Tasks, To: WeakTasks(s, os.Getenv)}
+		},
+		IsHX: isHX,
+		Wrap: s.ui,
+	}
+	over := deps // draws Cases behind a panel, and never renders itself
+	deps.Render = func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, over, w, r, v) }
+	operator.Register(mux, deps)
+	return over
 }
 
 // operatorIssues opens an issue: the status issue writer does, once the
@@ -303,6 +315,47 @@ func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
 	}
 }
 
+// WeakTasks is where the tasks of weak spots go: the repository of
+// operator.ProblemsRepoEnv, through the issue writer of the server's own
+// errors; nil when it isn't set or no GitHub App can write there.
+func WeakTasks(s *Server, getenv func(string) string) *keep.Tasks {
+	repo, _ := ProblemsRepo(getenv)
+	host, ok := s.StatusIssues.(apperrors.IssueHost)
+	if repo == "" || !ok || s.GitHub == nil {
+		return nil
+	}
+	return &keep.Tasks{Repo: repo, Host: host, Labels: s.GitHub, Label: s.Config.Tasks.Label,
+		Approve: func(ctx context.Context, repo string, n int, body string) error {
+			if s.Router == nil || s.Router.TaskTexts == nil {
+				return errors.New("weak spots: there is nowhere to keep the issue's text")
+			}
+			return s.Router.TaskTexts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), route.OwnTaskText, s.Now(), time.Time{})
+		}}
+}
+
+// WeakLook gives keep what this server keeps about repo: nothing more is
+// read from the code host.
+func WeakLook(ctx context.Context, s *Server, repo string) (keep.Settings, error) {
+	k := keep.Kept{Base: s.Config, Host: hostName}
+	var err error
+	if k.Cfg, err = s.savedInForce(ctx, repo); err != nil {
+		return keep.Settings{}, err
+	}
+	if t, ok := s.trees().Cached(repo); ok && t != nil {
+		k.Files = t.Files
+	}
+	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if lv != nil {
+		k.Eff = &lv.eff
+	}
+	return k.Look(), err
+}
+
+// WeakDaysStore is where the counts of weak spots are read (store.DB).
+type WeakDaysStore interface {
+	WeakDays(ctx context.Context, who store.WeakWho, from, to, now time.Time) ([]weakspot.Day, error)
+}
+
 // reportAnswered tells the sender of the report on case caseID, in the
 // app, that Mergepace's team answered it (message msg): once per message,
 // however many server copies tell it. Nothing without notifications. The
@@ -336,11 +389,35 @@ func operatorMode(ctx context.Context, s *Server, repo string, fresh bool) (reco
 	return recovery.ParseMode(cfg.RecoveryMode()), nil
 }
 
-func renderOperator(s *Server, w http.ResponseWriter, r *http.Request, v *operator.View) {
-	w.Header().Set("Cache-Control", "no-store")
-	d := s.page(r, pageData{Title: "Operator", OperatorPage: v})
-	if s.renderHX(w, r, "operator", "operatorblock", d) {
+// renderOperator draws Cases, or one of its panels.
+func renderOperator(s *Server, deps operator.Deps, w http.ResponseWriter, r *http.Request, v *operator.View) {
+	if p := v.Panel(); p != nil {
+		renderOperatorPanel(s, deps, w, r, p, "operator", "operatorpanel", v)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	if isHX(r) { // the last press closed the case its panel was about
+		admin.GoTo(w, r, true, operator.CasesPath)
+		return
+	}
+	s.render(w, "operator", "layout.html", s.page(r, pageData{Title: "Cases", OperatorPage: v}))
+}
+
+// renderOperatorPanel answers with p, its body drawn by block of page: alone
+// with script, else over Cases.
+func renderOperatorPanel(s *Server, deps operator.Deps, w http.ResponseWriter, r *http.Request, p *ui.Panel, page, block string, data any) {
+	w.Header().Set("Cache-Control", "no-store")
+	body, err := s.partial(page, block, data)
+	if err != nil {
+		s.Log.Error("render", "page", page, "block", block, "err", err)
+		http.Error(w, "Something went wrong on this page. Reload it.", http.StatusInternalServerError)
+		return
+	}
+	p.Body = body
+	if s.renderHX(w, r, "operator", "mp-panel", p) {
+		return
+	}
+	d := s.page(r, pageData{Title: p.Title, OperatorPage: operator.Cases(deps, r)})
+	d.Head.Panel = p
 	s.render(w, "operator", "layout.html", d)
 }
