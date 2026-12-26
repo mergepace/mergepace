@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1527,36 +1526,27 @@ func hostPeopleOf(ctx context.Context, s *Server, db PeopleStore, lv *peopleLeve
 	return l.People, out
 }
 
-// hostRole is the role p's access shows as.
-func hostRole(p hostpeople.Person) string {
-	if len(p.Owns) > 0 {
-		return store.GrantOwner
-	}
-	return store.GrantMember
-}
-
 // joinHostPeople adds from, the people with access from a code host, to out;
 // one who has a role given here too stays one row of people, with the higher
-// role and both reasons.
+// role and both reasons (hostpeople.Join). grants are people's, in order.
 func joinHostPeople(s *Server, people []personOut, grants []store.Grant, from []hostpeople.Person, out *hostPeopleOut) {
-	same := func(g store.Grant, p hostpeople.Person) bool {
-		return g.GranteeKind == store.GranteeAccount && g.CodeHostUserID == p.ID &&
-			(g.CodeHost == p.Host || onMainHost(s, g.CodeHost) && onMainHost(s, p.Host))
+	given := make([]hostpeople.Given, len(grants))
+	for i, g := range grants {
+		given[i] = hostpeople.Given{Host: g.CodeHost, ID: g.CodeHostUserID, Group: g.GranteeKind != store.GranteeAccount}
 	}
-	for _, p := range from {
-		why, role := p.Line(hostTitle(s, p.Host)), hostRole(p)
-		left := onMainHost(s, p.Host) && out.left[p.ID]
-		if left {
-			why = "left the company, still " + why
-		}
-		if i := slices.IndexFunc(grants, func(g store.Grant) bool { return same(g, p) }); i >= 0 {
-			people[i].Why += "; " + why
+	sameHost := func(a, b string) bool { return a == b || onMainHost(s, a) && onMainHost(s, b) }
+	title := func(host string) string { return hostTitle(s, host) }
+	left := func(p hostpeople.Person) bool { return onMainHost(s, p.Host) && out.left[p.ID] }
+	for _, row := range hostpeople.Join(from, given, sameHost, title, left) {
+		role := row.Role()
+		if i := row.Given; i >= 0 {
+			people[i].Why += "; " + row.Why
 			if roleOfGrant(role) > roleOfGrant(people[i].Role) {
 				people[i].HostRole = role
 			}
 			continue
 		}
-		out.People = append(out.People, hostPersonOut{Name: p.Login, Host: p.Host, Role: role, Why: why, Left: left})
+		out.People = append(out.People, hostPersonOut{Name: row.Login, Host: row.Host, Role: role, Why: row.Why, Left: row.Left})
 	}
 }
 

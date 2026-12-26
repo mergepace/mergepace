@@ -184,28 +184,14 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	return plan, nil
 }
 
-// workspaceHolds says which code accounts are in the same workspace as the
-// account (host, ownerID), by host and owner ID: itself, and every other one
-// connected to it.
+// workspaceHolds is workspaces.Service.SameWorkspace on db's workspaces;
+// with no workspaces kept, an account holds only itself.
 func workspaceHolds(ctx context.Context, db LevelsStore, host, ownerID string) (func(host, ownerID string) bool, error) {
-	in := map[workspaces.Account]bool{{Host: host, OwnerID: ownerID}: true}
-	if ostore, ok := workspacesStoreOf(db); ok {
-		svc := workspaces.Service{Store: ostore}
-		o, linked, err := svc.ForRepo(ctx, host, ownerID)
-		if err != nil {
-			return nil, err
-		}
-		if linked {
-			accounts, err := svc.Accounts(ctx, o.ID)
-			if err != nil {
-				return nil, err
-			}
-			for _, a := range accounts {
-				in[accountKey(a)] = true
-			}
-		}
+	ostore, ok := workspacesStoreOf(db)
+	if !ok {
+		return func(h, o string) bool { return h == host && o == ownerID }, nil
 	}
-	return func(host, ownerID string) bool { return in[workspaces.Account{Host: host, OwnerID: ownerID}] }, nil
+	return workspaces.Service{Store: ostore}.SameWorkspace(ctx, host, ownerID)
 }
 
 // groupNeedsMemberText refuses grouping repositories to someone who isn't a
@@ -234,31 +220,21 @@ func groupEdit(ctx context.Context, s *Server, r *http.Request, c *levelCall, ed
 	if u == nil {
 		return ed
 	}
-	failed := ed.Failed
-	given := func() bool {
+	given := func() (bool, error) {
 		level, known := grantLevel(c)
 		if !known {
-			return false
+			return false, nil
 		}
-		yes, err := s.grantCan(ctx, r, level, access.GroupRepos, c.target.Repo)
-		failed = failed || err != nil
-		return yes
+		return s.grantCan(ctx, r, level, access.GroupRepos, c.target.Repo)
 	}
-	writes := func() bool {
-		yes, err := writesOne(ctx, s, u, fresh, append([]string{c.target.Repo}, repos...))
-		failed = failed || err != nil
-		return yes
+	writes := func() (bool, error) {
+		return writesOne(ctx, s, u, fresh, append([]string{c.target.Repo}, repos...))
 	}
-	ways := []func() bool{writes, given}
-	if fresh {
-		ways = []func() bool{given, writes}
+	ok, failed := access.MayGroup(fresh, given, writes)
+	if ok {
+		return levelEdit{OK: true}
 	}
-	for _, may := range ways {
-		if may() {
-			return levelEdit{OK: true}
-		}
-	}
-	if failed {
+	if failed || ed.Failed {
 		return levelEdit{Why: accessCheckFailed, Failed: true}
 	}
 	return levelEdit{Why: groupNeedsMemberText}

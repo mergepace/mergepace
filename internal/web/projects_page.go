@@ -220,20 +220,7 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 	})
 	// "Move to" lists the projects by name; the groups go problems first.
 	byName := slices.Clone(projects)
-	// The repositories the person can see here, by lower-case name.
-	visible := map[string]string{}
-	var names []string
-	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
-		if o, _, _ := strings.Cut(repo, "/"); logins[strings.ToLower(o)] {
-			visible[strings.ToLower(repo)] = repo
-			names = append(names, repo)
-		}
-	}
-	for _, repo := range reposByRole(ctx, s, r, c, names) {
-		visible[strings.ToLower(repo)] = repo
-		names = append(names, repo)
-	}
-	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	visible, names := projectsVisible(ctx, s, r, c, logins)
 	options := func(current string) []projOption {
 		out := []projOption{{ID: "", Text: projectsBack, On: current == ""}}
 		for _, p := range byName {
@@ -307,24 +294,54 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 	}
 	v.None = len(projects) == 0
 	if canEdit {
-		seenDeleted := map[string]bool{}
-		for _, a := range accounts {
-			deleted, err := pdb.DeletedProjects(ctx, a.Host, a.OwnerID)
-			if err != nil {
-				return fail(err)
-			}
-			for _, d := range deleted {
-				if !seenDeleted[strings.ToLower(d.ID)] {
-					seenDeleted[strings.ToLower(d.ID)] = true
-					v.Deleted = append(v.Deleted, projDeleted{ID: d.ID, Name: d.Name})
-				}
-			}
+		if v.Deleted, err = projectsDeleted(ctx, pdb, accounts); err != nil {
+			return fail(err)
 		}
-		slices.SortStableFunc(v.Deleted, func(a, b projDeleted) int {
-			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		})
 	}
 	return v
+}
+
+// projectsVisible is the repositories the person on r can see on the
+// projects page of c, whose code accounts' logins (lower case) are logins:
+// by lower-case name, and their names in order.
+func projectsVisible(ctx context.Context, s *Server, r *http.Request, c *levelCall, logins map[string]bool) (map[string]string, []string) {
+	visible := map[string]string{}
+	var names []string
+	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
+		if o, _, _ := strings.Cut(repo, "/"); logins[strings.ToLower(o)] {
+			visible[strings.ToLower(repo)] = repo
+			names = append(names, repo)
+		}
+	}
+	for _, repo := range reposByRole(ctx, s, r, c, names) {
+		visible[strings.ToLower(repo)] = repo
+		names = append(names, repo)
+	}
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return visible, names
+}
+
+// projectsDeleted is the projects deleted from accounts that can still be
+// brought back, by name, each once.
+func projectsDeleted(ctx context.Context, pdb projectsStore, accounts []workspaces.Account) ([]projDeleted, error) {
+	var out []projDeleted
+	seen := map[string]bool{}
+	for _, a := range accounts {
+		deleted, err := pdb.DeletedProjects(ctx, a.Host, a.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range deleted {
+			if !seen[strings.ToLower(d.ID)] {
+				seen[strings.ToLower(d.ID)] = true
+				out = append(out, projDeleted{ID: d.ID, Name: d.Name})
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b projDeleted) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out, nil
 }
 
 // projectsProblemsFirst orders projects (sorted by name) problems first,

@@ -980,128 +980,160 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	case "move":
 		moveSourcePost(ctx, s, w, r, c, mo, a, show)
 	case "link":
-		// Only a code account of the person's own repositories, as Link
-		// code listed it: its login and a repository to ask its owners
-		// through come from there, never from the form.
-		var lc *linkCandidate
-		linked := map[workspaces.Account]bool{}
-		for _, l := range mo.accounts {
-			linked[accountKey(l)] = true
-		}
-		for _, x := range s.linkCandidatesOf(ctx, r, linked) {
-			if accountKey(x.a) == accountKey(a) {
-				lc = &x
-				break
-			}
-		}
-		if lc == nil {
-			show(http.StatusBadRequest, orgResult{failed: orgAccountGoneText})
-			return
-		}
-		name := accountWords(lc.a, orgServed(c, lc.a.Host), uid)
-		role := s.orgPageRole(ctx, r, c, mo, true)
-		var may error
-		switch {
-		case noSignIn && role < access.Admin:
-			may = workspaces.ErrLinkNeedsAdmin
-		case noSignIn:
-			// Nobody to ask the code host about: whoever may edit
-			// repository settings links any code account listed.
-		default:
-			h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
-			may = workspaces.MayLink(ctx, lc.a, name, role, who, h)
-		}
-		if may != nil {
-			show(http.StatusForbidden, orgResult{failed: may.Error()})
-			return
-		}
-		other, elsewhere, err := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
-		if err == nil && elsewhere && other.ID != mo.org.ID {
-			show(http.StatusConflict, orgResult{failed: workspaces.LinkedElsewhereText(other.Name, true)})
-			return
-		}
-		// Asked first, with what it changes and who will see it.
-		pv, err := linkPreviewOf(ctx, s, r, c, mo, *lc, name)
-		if err != nil {
-			s.Log.Warn("workspace settings: couldn't preview connecting an account", "org", mo.org.ID, "err", err)
-			show(http.StatusServiceUnavailable, orgResult{failed: linkUnknownText})
-			return
-		}
-		if r.PostFormValue("confirm") != "yes" || r.PostFormValue("seen") != joinMark(pv) {
-			show(http.StatusOK, orgResult{link: linkAsk(sp, mo, lc.a, name, pv)})
-			return
-		}
-		err = mo.svc.Link(ctx, mo.org.ID, lc.a, who)
-		switch {
-		case errors.Is(err, workspaces.ErrLinkedElsewhere):
-			other, _, _ := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
-			show(http.StatusConflict, orgResult{failed: workspaces.LinkedElsewhereText(other.Name, true)})
-			return
-		case errors.Is(err, workspaces.ErrTooManyAccounts):
-			show(http.StatusConflict, orgResult{failed: err.Error()})
-			return
-		case err != nil:
-			s.Log.Warn("organization page: couldn't link a code account", "err", err)
-			show(http.StatusServiceUnavailable, orgResult{failed: orgChangeFailedText})
-			return
-		}
-		s.Log.Info("organization: code account linked", "org", mo.org.ID, "host", lc.a.Host, "owner_id", lc.a.OwnerID, "by", who.Login)
-		if c == nil {
-			// Its first code account: its page reads through it now, so
-			// it opens again at the same address (Post/Redirect/Get).
-			http.Redirect(w, r, sp.base()+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
-			return
-		}
-		show(http.StatusOK, orgResult{done: "Connected " + name + " to " + mo.org.Name + ". Its repositories take " + mo.org.Name + "'s rules now."})
+		linkSourcePost(ctx, s, w, r, c, mo, sp, linkAsker{a: a, u: u, who: who, uid: uid, noSignIn: noSignIn}, show)
 	case "unlink":
-		var held *workspaces.Account
-		for _, l := range mo.accounts {
-			if accountKey(l) == accountKey(a) {
-				held = &l
-				break
-			}
-		}
-		if held == nil {
-			show(http.StatusConflict, orgResult{failed: workspaces.ErrNotLinked.Error()})
-			return
-		}
-		name := accountWords(*held, orgServed(c, held.Host), uid)
-		h := s.orgHostRoles(ctx, r, u, c, mo)
-		if err := workspaces.MayUnlink(ctx, *held, ungivenRole(ctx, s, r, c, mo, true), who, h); err != nil {
-			show(http.StatusForbidden, orgResult{failed: err.Error()})
-			return
-		}
-		if r.PostFormValue("confirm") != "yes" {
-			// Asked first: its repositories stop taking the
-			// organization's rules, which may make them looser.
-			show(http.StatusOK, orgResult{unlink: &orgUnlinkAsk{Account: *held, Title: "Disconnect " + name + " from " + mo.org.Name + "?",
-				Lines: []string{
-					"Looser: its repositories stop taking the rules and limits of " + mo.org.Name + " and its projects; each keeps only its own and this server's.",
-					"An owner of it and an admin of " + mo.org.Name + " can connect it again later.",
-				}}})
-			return
-		}
-		err := mo.svc.Unlink(ctx, mo.org.ID, *held, who)
-		switch {
-		case errors.Is(err, workspaces.ErrNotLinked):
-			show(http.StatusConflict, orgResult{failed: err.Error()})
-			return
-		case err != nil:
-			s.Log.Warn("organization page: couldn't unlink a code account", "err", err)
-			show(http.StatusServiceUnavailable, orgResult{failed: orgChangeFailedText})
-			return
-		}
-		s.Log.Info("organization: code account unlinked", "org", mo.org.ID, "host", held.Host, "owner_id", held.OwnerID, "by", who.Login)
-		if len(mo.accounts) == 1 {
-			// Its last code account: the page was read through it, so
-			// nothing of the organization shows here any more.
-			http.Redirect(w, r, "/", http.StatusSeeOther)
-			return
-		}
-		show(http.StatusOK, orgResult{done: "Disconnected " + name + " from " + mo.org.Name + "."})
+		unlinkSourcePost(ctx, s, w, r, c, mo, linkAsker{a: a, u: u, who: who, uid: uid}, show)
 	default:
 		show(http.StatusBadRequest, orgResult{failed: "Nothing was changed: press a button on one of the rows."})
 	}
+}
+
+// linkAsker is who asks to connect or disconnect the code account a on
+// Settings › Workspace: u signed in (who, uid), or nobody with noSignIn.
+type linkAsker struct {
+	a        workspaces.Account
+	u        *auth.User
+	who      workspaces.Person
+	uid      int64
+	noSignIn bool
+}
+
+// linkSourcePost is act=link on Settings › Workspace (workspaceSettingsPost).
+func linkSourcePost(ctx context.Context, s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, k linkAsker, show func(int, orgResult)) {
+	a, u, who, uid, noSignIn := k.a, k.u, k.who, k.uid, k.noSignIn
+	// Only a code account of the person's own repositories, as Link
+	// code listed it: its login and a repository to ask its owners
+	// through come from there, never from the form.
+	var lc *linkCandidate
+	linked := map[workspaces.Account]bool{}
+	for _, l := range mo.accounts {
+		linked[accountKey(l)] = true
+	}
+	for _, x := range s.linkCandidatesOf(ctx, r, linked) {
+		if accountKey(x.a) == accountKey(a) {
+			lc = &x
+			break
+		}
+	}
+	if lc == nil {
+		show(http.StatusBadRequest, orgResult{failed: orgAccountGoneText})
+		return
+	}
+	name := accountWords(lc.a, orgServed(c, lc.a.Host), uid)
+	role := s.orgPageRole(ctx, r, c, mo, true)
+	var may error
+	switch {
+	case noSignIn && role < access.Admin:
+		may = workspaces.ErrLinkNeedsAdmin
+	case noSignIn:
+		// Nobody to ask the code host about: whoever may edit
+		// repository settings links any code account listed.
+	default:
+		h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+		may = workspaces.MayLink(ctx, lc.a, name, role, who, h)
+	}
+	if may != nil {
+		show(http.StatusForbidden, orgResult{failed: may.Error()})
+		return
+	}
+	// Asked first, with what it changes and who will see it.
+	if !linkAsked(ctx, s, r, c, mo, sp, *lc, name, show) {
+		return
+	}
+	err := mo.svc.Link(ctx, mo.org.ID, lc.a, who)
+	switch {
+	case errors.Is(err, workspaces.ErrLinkedElsewhere):
+		other, _, _ := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
+		show(http.StatusConflict, orgResult{failed: workspaces.LinkedElsewhereText(other.Name, true)})
+		return
+	case errors.Is(err, workspaces.ErrTooManyAccounts):
+		show(http.StatusConflict, orgResult{failed: err.Error()})
+		return
+	case err != nil:
+		s.Log.Warn("organization page: couldn't link a code account", "err", err)
+		show(http.StatusServiceUnavailable, orgResult{failed: orgChangeFailedText})
+		return
+	}
+	s.Log.Info("organization: code account linked", "org", mo.org.ID, "host", lc.a.Host, "owner_id", lc.a.OwnerID, "by", who.Login)
+	if c == nil {
+		// Its first code account: its page reads through it now, so
+		// it opens again at the same address (Post/Redirect/Get).
+		http.Redirect(w, r, sp.base()+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
+		return
+	}
+	show(http.StatusOK, orgResult{done: "Connected " + name + " to " + mo.org.Name + ". Its repositories take " + mo.org.Name + "'s rules now."})
+}
+
+// linkAsked is the connect preview's step of linkSourcePost: it reads what
+// connecting lc changes and who will see it, and asks first. true: the
+// person said yes to exactly that preview, so the account may be connected.
+func linkAsked(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, lc linkCandidate, name string, show func(int, orgResult)) bool {
+	other, elsewhere, err := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
+	if err == nil && elsewhere && other.ID != mo.org.ID {
+		show(http.StatusConflict, orgResult{failed: workspaces.LinkedElsewhereText(other.Name, true)})
+		return false
+	}
+	pv, err := linkPreviewOf(ctx, s, r, c, mo, lc, name)
+	if err != nil {
+		s.Log.Warn("workspace settings: couldn't preview connecting an account", "org", mo.org.ID, "err", err)
+		show(http.StatusServiceUnavailable, orgResult{failed: linkUnknownText})
+		return false
+	}
+	if r.PostFormValue("confirm") != "yes" || r.PostFormValue("seen") != joinMark(pv) {
+		show(http.StatusOK, orgResult{link: linkAsk(sp, mo, lc.a, name, pv)})
+		return false
+	}
+	return true
+}
+
+// unlinkSourcePost is act=unlink on Settings › Workspace (workspaceSettingsPost).
+func unlinkSourcePost(ctx context.Context, s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, k linkAsker, show func(int, orgResult)) {
+	a, u, who, uid := k.a, k.u, k.who, k.uid
+	var held *workspaces.Account
+	for _, l := range mo.accounts {
+		if accountKey(l) == accountKey(a) {
+			held = &l
+			break
+		}
+	}
+	if held == nil {
+		show(http.StatusConflict, orgResult{failed: workspaces.ErrNotLinked.Error()})
+		return
+	}
+	name := accountWords(*held, orgServed(c, held.Host), uid)
+	h := s.orgHostRoles(ctx, r, u, c, mo)
+	if err := workspaces.MayUnlink(ctx, *held, ungivenRole(ctx, s, r, c, mo, true), who, h); err != nil {
+		show(http.StatusForbidden, orgResult{failed: err.Error()})
+		return
+	}
+	if r.PostFormValue("confirm") != "yes" {
+		// Asked first: its repositories stop taking the
+		// organization's rules, which may make them looser.
+		show(http.StatusOK, orgResult{unlink: &orgUnlinkAsk{Account: *held, Title: "Disconnect " + name + " from " + mo.org.Name + "?",
+			Lines: []string{
+				"Looser: its repositories stop taking the rules and limits of " + mo.org.Name + " and its projects; each keeps only its own and this server's.",
+				"An owner of it and an admin of " + mo.org.Name + " can connect it again later.",
+			}}})
+		return
+	}
+	err := mo.svc.Unlink(ctx, mo.org.ID, *held, who)
+	switch {
+	case errors.Is(err, workspaces.ErrNotLinked):
+		show(http.StatusConflict, orgResult{failed: err.Error()})
+		return
+	case err != nil:
+		s.Log.Warn("organization page: couldn't unlink a code account", "err", err)
+		show(http.StatusServiceUnavailable, orgResult{failed: orgChangeFailedText})
+		return
+	}
+	s.Log.Info("organization: code account unlinked", "org", mo.org.ID, "host", held.Host, "owner_id", held.OwnerID, "by", who.Login)
+	if len(mo.accounts) == 1 {
+		// Its last code account: the page was read through it, so
+		// nothing of the organization shows here any more.
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return
+	}
+	show(http.StatusOK, orgResult{done: "Disconnected " + name + " from " + mo.org.Name + "."})
 }
 
 // linkUnknownText refuses connecting an account whose changes can't be told.
@@ -1907,7 +1939,6 @@ const (
 	moveNoneText    = "Nothing was moved: you're an admin of no other workspace. Make one, or ask an admin of the one you want for the Admin role there."
 	moveUnknownText = "Mergepace can't tell what moving it changes just now, so nothing was moved. Try again in 1 minute."
 	moveGoneText    = "Nothing was moved: it isn't in this workspace any more. Reload the page."
-	movePeopleShown = 5
 )
 
 // moveStore is what the move needs of the store (store.DB).
@@ -1982,52 +2013,25 @@ func movePreviewOf(ctx context.Context, s *Server, r *http.Request, db moveStore
 	return pv, nil
 }
 
-// whoSees says, after lead, who sees an account's repositories once it is in
-// t: the people with a role given there by name, at most movePeopleShown,
-// the company groups with one, and the owners of its accounts.
+// whoSees is levels.WhoSees for t, from the roles given in its workspace.
 func whoSees(ctx context.Context, people PeopleStore, t joinTarget, lead string) (string, error) {
-	name := t.mo.org.Name
-	alone := lead + "you, and anyone you invite to " + name + "."
-	switch {
-	case people == nil && t.c == nil:
-		return alone, nil
-	case people == nil:
-		return lead + "everyone with a role in " + name + ".", nil
+	name, connected := t.mo.org.Name, t.c != nil
+	if people == nil {
+		return levels.WhoSees(ctx, nil, name, levels.Seers{}, connected, lead)
 	}
 	grants, err := people.LevelGrants(ctx, levels.Org, t.mo.org.ID)
 	if err != nil {
 		return "", err
 	}
-	var ids []int64
-	groups := 0
+	var seers levels.Seers
 	for _, g := range grants {
 		if g.GranteeKind == store.GranteeGroup {
-			groups++
+			seers.Groups++
 		} else if id, err := strconv.ParseInt(g.Grantee, 10, 64); err == nil {
-			ids = append(ids, id)
+			seers.Accounts = append(seers.Accounts, id)
 		}
 	}
-	known, err := people.AccountNames(ctx, ids[:min(len(ids), movePeopleShown)])
-	if err != nil {
-		return "", err
-	}
-	var names []string
-	for _, id := range ids {
-		if n := known[id]; n != "" {
-			names = append(names, n)
-		}
-	}
-	slices.Sort(names)
-	if more := len(ids) - len(names); more > 0 {
-		names = append(names, wording.Count(more, "more person with a role in ", "more people with a role in ")+name)
-	}
-	if groups > 0 {
-		names = append(names, "everyone in "+wording.Count(groups, "company group", "company groups")+" with a role there")
-	}
-	if t.c == nil && len(names) == 0 {
-		return alone, nil
-	}
-	return lead + strings.Join(append(names, "the owners of the accounts in "+name), ", ") + ".", nil
+	return levels.WhoSees(ctx, people, name, seers, connected, lead)
 }
 
 // moveSourcePost is act=move on Settings › Workspace, for mo's connected
