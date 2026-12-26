@@ -84,7 +84,7 @@ func TestMustReadCheckReadingIsEnough(t *testing.T) {
 		t.Fatalf("check text:\n%s", text)
 	}
 	d := checkDraft{}
-	allowed := mergeAnswer{Allowed: true}
+	var allowed mergeAnswer
 	allowed.Allowed = true
 	applyPrinciples(&d, &allowed, rep)
 	if allowed.Allowed || d.Check.Conclusion != "failure" || !strings.Contains(d.Check.Message.Next, "No new commit is needed") {
