@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/codehost"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -728,8 +729,15 @@ type Task struct {
 	// "(new)" marks, the Done when list and the length from it
 	// (Queued.Check). Every task source sets it. Never in JSON. Outside
 	// text: only those fields count, and they change no rule.
-	CheckText string   `json:"-"`
-	Paths     []string `json:"paths"`
+	CheckText string `json:"-"`
+	// Attached are the files its text links to at its platform's own file
+	// addresses (attachments design, step 1), names cleaned, and
+	// AttachedBy whether who wrote that text can write to the repository.
+	// Only the GitHub source sets them yet. Never in JSON: agents are told
+	// the names among the task's text, as outside text.
+	Attached   []attachments.File `json:"-"`
+	AttachedBy attachments.Author `json:"-"`
+	Paths      []string           `json:"paths"`
 	// Order is when the task was written; older tasks go first.
 	Order time.Time `json:"order,omitzero"`
 	// Priority is 0 to 3; higher goes first. UrgentPriority is urgent.
