@@ -195,11 +195,16 @@ func (l Linked) Widen(files, dirs []string, all bool) ([]string, bool) {
 // removed is looser, one added stricter.
 func LinkedChanges(saved, now []string) []Change {
 	var out []Change
-	if removed := slices.DeleteFunc(slices.Clone(saved), func(l string) bool { return slices.Contains(now, l) }); len(removed) > 0 {
+	if removed := linesNotIn(saved, now); len(removed) > 0 {
 		out = append(out, Change{ChangeLooser, "Looser: the folders in " + firstFew(removed) + " no longer count as one, so a pull request in one of them can merge on tests that never saw a change merged in another."})
 	}
-	if added := slices.DeleteFunc(slices.Clone(now), func(l string) bool { return slices.Contains(saved, l) }); len(added) > 0 {
+	if added := linesNotIn(now, saved); len(added) > 0 {
 		out = append(out, Change{ChangeStricter, "Stricter: the folders in " + firstFew(added) + " count as one: a pull request in one of them waits for fresh tests after a merge in another."})
 	}
 	return out
+}
+
+// linesNotIn is the lines of from that in hasn't.
+func linesNotIn(from, in []string) []string {
+	return slices.DeleteFunc(slices.Clone(from), func(l string) bool { return slices.Contains(in, l) })
 }
