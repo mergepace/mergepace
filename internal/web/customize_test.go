@@ -133,7 +133,7 @@ func TestCustomizeSaved(t *testing.T) {
 	}
 	b := customizePage(t, c, srv.URL)
 	for _, want := range []string{
-		`<h1>Customize your rules</h1>`, "‹ Back to Rules", "Your rules, in order", "The first rule that fits a pull request decides.",
+		`<h1>Folders with their own rule</h1>`, "‹ Back to Merging", "Your rules, in order", "The first rule that fits a pull request decides.",
 		`<span class="hint">Always first</span> <span>When <strong>tests fail or haven't run</strong></span> <span>→</span> <span><strong>nothing merges</strong></span>`,
 		"risky files (", "patterns) ▾",
 		`<option value="some" selected>a security alert is open</option>`,

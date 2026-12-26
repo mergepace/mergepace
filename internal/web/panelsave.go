@@ -470,6 +470,8 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 		if next, ok := change.Value.(mergerule.Policy); ok {
 			if own := p.leavingOwn(cur, next); len(own) > 0 { // all of it, as Rules asked
 				lines = own
+			} else if said := p.answerAsks(cur, next); len(said) > 0 {
+				lines = said
 			}
 		}
 	case levels.Agents, levels.ClaimMinutes:
@@ -495,6 +497,21 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 		}
 	case levels.PRChecklist:
 		lines = addLines(lines, p.checklistLooser(change))
+	}
+	return lines
+}
+
+// answerAsks are the lines of picking another answer of How careful, in the
+// answers' own sentences, as a pick on Rules asks (answerLines); none when
+// either set isn't ready-made, or for another panel.
+func (p *panelSave) answerAsks(cur, next mergerule.Policy) []string {
+	a, _, ok := mergerule.ReadBack(next)
+	if p.f.ID != "level" || p.sp.repo == "" || !ok {
+		return nil
+	}
+	lines, _, err := answerLines(cur, next, mergerule.Changes(cur, a), false)
+	if err != nil {
+		return nil
 	}
 	return lines
 }

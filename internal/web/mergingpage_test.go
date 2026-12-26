@@ -357,8 +357,11 @@ func TestChangesPanelRestores(t *testing.T) {
 		if code != http.StatusSeeOther {
 			t.Fatalf("Restore: %d", code)
 		}
-		_, page := get(t, followRules(p.c), p.srv.URL+to)
-		return html.UnescapeString(page)
+		resp, err := followRules(p.c).Get(p.srv.URL + to) // as a visit, so it is led to Merging
+		if err != nil {
+			t.Fatal(err)
+		}
+		return html.UnescapeString(readAll(t, resp))
 	}
 	page := back()
 	has(t, page, "<h1>Merging</h1>", `id="saved-line"`, "Looser:")
