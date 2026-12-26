@@ -940,6 +940,8 @@ const (
 // words, outside text shown as theirs.
 type doneCloseItem struct {
 	Task, Why, Verdict string
+	// BackAt is when the task goes back to the queue if nobody closes it.
+	BackAt time.Time
 }
 
 // doneCloseNeedFor is repo's items for a viewer who may press Close it; nil
@@ -959,7 +961,7 @@ func doneCloseNeedFor(ctx context.Context, s *Server, r *http.Request, repo stri
 	}
 	out := make([]doneCloseItem, 0, len(claims))
 	for _, cl := range claims {
-		out = append(out, doneCloseItem{Task: cl.Task, Why: cl.Why, Verdict: cl.Verdict})
+		out = append(out, doneCloseItem{Task: cl.Task, Why: cl.Why, Verdict: cl.Verdict, BackAt: cl.GoesBackAt()})
 	}
 	return out
 }
@@ -971,7 +973,8 @@ func (d liveData) doneCloseRow(it doneCloseItem) uiRow {
 		Line:  "A reviewer agent agreed. Close it?",
 		Pill:  &uiPill{Text: "Needs you", Tone: toneWarn},
 		Details: []string{"The builder's words: “" + it.Why + "”", "The reviewer's words: “" + it.Verdict + "”",
-			"Closing ends the task where it lives; for an issue it writes a comment saying why."},
+			"Closing ends the task where it lives; for an issue it writes a comment saying why.",
+			"If nobody closes it, it goes back to the queue on " + it.BackAt.UTC().Format("2 January 2006") + "."},
 		Action: d.needPost("Close it", doneClosePath, "task", it.Task),
 	}
 }
