@@ -121,7 +121,7 @@ func TestTaskListPageAddEditRemove(t *testing.T) {
 	tp := newTaskPageTest(t, "write")
 
 	b := tp.page()
-	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1">Add a task</a>`, `<h2 id="col-up-next">Up next`, `aria-label="Repository"`} {
+	for _, want := range []string{`<a class="button primary ui-act" href="/r/acme/app/tasks?add=1">Add a task</a>`, "Nothing is on the way. Add a task", `aria-label="Repository"`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("empty page lacks %q:\n%s", want, b)
 		}
@@ -333,8 +333,7 @@ func TestTaskListPageListOff(t *testing.T) {
 	tp := newTaskPageTest(t, "admin")
 	tp.listOn(false)
 	b := tp.page()
-	// It doesn't say where tasks come from: issues are one of several places.
-	if strings.Contains(b, "Tasks come from") || !strings.Contains(b, "To add tasks on this page too, turn on Mergepace's own list in <a href=\"/r/acme/app/rules?open=tasks#more-tasks\">Rules › Where tasks come from</a>.") {
+	if !strings.Contains(b, "To add tasks on this page too, turn on <a href=\"/r/acme/app/tasks?open=mylist\">Mergepace's own list</a>.") {
 		t.Fatalf("no list-off message:\n%s", b)
 	}
 	if strings.Contains(b, "tasks/add") || strings.Contains(b, "add=1") {

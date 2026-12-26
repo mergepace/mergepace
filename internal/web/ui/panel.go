@@ -1,13 +1,16 @@
 package ui
 
+import "html/template"
+
 // Panel is the side panel a row opens (docs/design/lean/README.md, "Rules for
 // every page"; template "mp-panel"): what it is, up to 4 choices a question
 // with one picked, one button, and the values few people change under it. It
 // has its own address and takes the place of the page's empty panel.
 type Panel struct {
 	ID, Title, About, Cost, Needs string
-	// Self is the address it is read again from.
-	Self string
+	// Self is the address it is read again from, and At its name in the
+	// page's address (?open=): ID when empty.
+	Self, At string
 	// Now is the value in force in words, where nothing here changes it.
 	Now string
 	// Groups are its questions, Fields what is typed. Both go in the one form
@@ -16,6 +19,9 @@ type Panel struct {
 	Fields []PanelField
 	// Rows are things it lists (agents, repositories, other panels).
 	Rows []Row
+	// Body is what the page's own template drew for it: a task's steps and
+	// story, a form of a service.
+	Body template.HTML
 	// Saved, Looser and Problem are what the last press did, asks first, or
 	// why it did nothing. Locked says why nothing here can be changed.
 	Saved           *Saved

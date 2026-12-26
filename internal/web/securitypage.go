@@ -163,6 +163,24 @@ func (s *Server) securityStore() SecurityFindingPage {
 	return st
 }
 
+// securityWaits is how many findings of repo wait, for Needs you: 0 for
+// anyone but the admins who may open the page (limitShown: as the code host
+// last said, and the page asks it again), and when they can't be read.
+func securityWaits(ctx context.Context, s *Server, r *http.Request, repo string) int {
+	st := s.securityStore()
+	if st == nil || !limitShown(ctx, s, r, repo) {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(runsAsReadWait))
+	defer cancel()
+	list, err := st.SecurityFindings(ctx, repo)
+	if err != nil {
+		s.Log.Warn("needs you: reading security findings", "repo", repo, "err", err)
+		return 0
+	}
+	return len(list)
+}
+
 func (s *Server) renderSecurity(w http.ResponseWriter, r *http.Request, v *securityView, code int) {
 	ctx, cancel := context.WithTimeout(r.Context(), securityWait)
 	defer cancel()

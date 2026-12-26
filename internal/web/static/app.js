@@ -1212,6 +1212,7 @@ document.addEventListener("change", function (e) {
   var steps = 0;     // panel addresses this page added to the history
   var left = false;  // close went back over them itself
   var at = {};       // where each panel seen on this page is read from
+  var asked = null;  // the link whose task's panel is on its way
   function panel() { return document.getElementById("panel"); }
   function openID() { var p = panel(); return p && !p.hidden ? p.getAttribute("data-panel") : ""; }
   function address(id) {
@@ -1239,6 +1240,14 @@ document.addEventListener("change", function (e) {
     var h = p.querySelector("h2");
     if (h) h.focus({ preventScroll: true });
   }
+  // back is where the keyboard goes when it closes: what opened it, or the
+  // link to the same task when a refresh drew it again meanwhile.
+  function back() {
+    if (!opener) return null;
+    if (opener.isConnected) return opener;
+    var again = opener.id && document.getElementById(opener.id);
+    return again || document.querySelector('#main a[href="' + CSS.escape(opener.getAttribute("href") || "") + '"]');
+  }
   // shut takes the panel away and gives the keyboard back to its row.
   function shut() {
     var p = panel();
@@ -1249,7 +1258,7 @@ document.addEventListener("change", function (e) {
     empty.hidden = true;
     behind(false);
     p.replaceWith(empty);
-    var row = (opener && opener.id && document.getElementById(opener.id)) || (opener && opener.isConnected && opener);
+    var row = back();
     if (!row) { var main = document.getElementById("main"); if (main && !main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1"); row = main; }
     if (row) row.focus({ preventScroll: true });
     if (row && row !== document.getElementById("main")) mpShow(row);
@@ -1262,6 +1271,21 @@ document.addEventListener("change", function (e) {
     history.replaceState(history.state, "", address(""));
     shut();
   }
+  // A link to a task or a pull request opens its panel, on the pages that say
+  // so (tasksOpenOn): its own address answers htmx with the panel. A click
+  // that asks for a new tab, and a browser without script, get the page.
+  var task = /^\/r\/[^/]+\/[^/]+\/(pr\/\d+|task\/[^/]+)$/;
+  document.addEventListener("click", function (e) {
+    if (!window.htmx || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("hx-get") || a.origin !== window.location.origin || a.search || !task.test(a.pathname)) return;
+    if (!document.querySelector("main[data-task-panels]") || !a.closest("main, #panel")) return;
+    e.preventDefault();
+    e.stopPropagation(); // not htmx's boosted visit too
+    if (!openID()) opener = a;
+    asked = a;
+    window.htmx.ajax("GET", a.pathname, { target: "#panel", swap: "outerHTML" }).catch(function () {}); // failed says it
+  }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
     if (el && el.matches && el.matches(".mp-feature") && !openID()) opener = el;
@@ -1269,6 +1293,7 @@ document.addEventListener("change", function (e) {
   document.addEventListener("htmx:afterSwap", function (e) {
     var t = e.detail && e.detail.target;
     if (!t || t.id !== "panel") return;
+    asked = null;
     var id = openID();
     if (!id) return;
     if (new URL(window.location.href).searchParams.get("open") !== id) {
@@ -1313,8 +1338,9 @@ document.addEventListener("change", function (e) {
   // The request for a panel failed: the page with the panel in it says what is
   // wrong, or works.
   function failed(e) {
-    var el = e.detail && e.detail.elt;
+    var el = e.detail && e.detail.elt, t = e.detail && e.detail.target;
     if (el && el.matches && el.matches("a.mp-feature, #panel a[hx-get]")) window.location.assign(el.href);
+    else if (asked && t && t.id === "panel") window.location.assign(asked.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
   // A whole page came instead (a question of its own): it is shown whatever
@@ -1331,8 +1357,13 @@ document.addEventListener("change", function (e) {
     if (openID()) enter(); else behind(false);
   });
   // A page that opened with a panel in it.
-  if (openID()) enter();
+  // Its address is the panel's own name for it, as when a link opened it.
+  function drawn() {
+    if (new URL(window.location.href).searchParams.get("open") !== openID()) history.replaceState(history.state, "", address(openID()));
+    enter();
+  }
+  if (openID()) drawn();
   document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = null; if (openID()) enter(); else behind(false); }
+    if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = asked = null; if (openID()) drawn(); else behind(false); }
   });
 })();

@@ -1,8 +1,8 @@
-{{/* The Work page (work.go; docs/design/app, "Screens" › Work, mockup Work.dc.html): the page head, the filters, the board of columns and task cards, and, from the address, the add or edit form and the ask before Remove. Built only from the shared parts. */}}
+{{/* The Work page (work.go; docs/design/lean): the page head with Add a task, where tasks come from on one line, the filters, the board of columns and task cards, and, from the address, the add or edit form and the ask before Remove. Built only from the shared parts. */}}
 {{define "content"}}{{with .TaskList}}
 {{template "mp-head" (.Head $.Repo)}}
 {{if .NoDB}}<p class="error card error-card" role="alert">Mergepace's list is kept in the database, and this server has none, so tasks can't be added here. Whoever runs it sets DATABASE_URL and restarts Mergepace.</p>
-{{else if .Off}}<p class="hint" role="status">To add tasks on this page too, turn on Mergepace's own list in <a href="/r/{{$.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
+{{else if .Off}}<p class="hint" role="status">To add tasks on this page too, turn on <a href="/r/{{$.Repo}}/tasks?open=mylist">Mergepace's own list</a>.</p>
 {{else if and .Why (not .CanWrite)}}<p class="hint">{{.Why}}</p>{{end}}
 {{with .Notice}}<p class="card" role="status">{{.}}</p>{{end}}
 {{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}
@@ -10,8 +10,8 @@
 {{if and .CanWrite .Adding}}<section class="mp-section" id="add-task" aria-labelledby="add-task-title"><h2 id="add-task-title">Add a task</h2>{{template "taskfields" (.FormFor $.Repo "add" "" .Add)}}</section>{{end}}
 {{if .CanWrite}}{{with .EditTask $.Repo}}<section class="mp-section" id="edit-task" aria-labelledby="edit-task-title"><h2 id="edit-task-title">Edit “{{.Form.Title}}”</h2>{{template "taskfields" .}}</section>{{end}}
 {{with .RemoveAsk $.Repo}}{{template "mp-dialog" .}}{{end}}{{end}}
+{{template "mp-chips" .Sources}}
 {{with .Board}}{{template "workboard" .}}{{end}}
-<p class="hint">{{.Legend}}</p>
 {{end}}{{end}}
 
 {{/* workboard is the filters and the board; it asks again on the repository's events (data-changes), and every 60 seconds as a backstop. With no cards yet it says "Reading…" and asks again in a few seconds. */}}
@@ -20,8 +20,8 @@
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{with .Err}}<p class="card warn" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>
-{{else if .Empty}}{{template "empty" .Empty}}
-{{else}}{{with .MergeLine}}<section class="mp-section work-mergeline" aria-labelledby="work-mergeline-title"><h2 id="work-mergeline-title">Who merges next</h2>{{template "rows" .}}</section>{{end}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}
+{{else}}{{with .MergeLine}}<section class="mp-section work-mergeline" aria-labelledby="work-mergeline-title"><h2 id="work-mergeline-title">Who merges next</h2>{{template "rows" .}}</section>{{end}}
+{{if .Empty}}{{template "empty" .Empty}}{{else}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}{{end}}
 </div>{{end}}
 
 {{/* taskfields is the add or edit form of a task (tasklist.go FormFor): each refusal sits next to its field, and the cursor starts in the refused one, else in the title. */}}

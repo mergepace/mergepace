@@ -577,8 +577,8 @@ func TestNextForIdle(t *testing.T) {
 		"ready, launcher":           {ready: 2, dispatcher: true, launcher: true, want: "Mergepace starts an agent on a ready task at its next run, in a few minutes."},
 		"ready, no launcher":        {ready: 2, dispatcher: true, want: "the next agent that asks for work gets a ready task."},
 		"main red":                  {ready: 2, mainRed: true, want: "the next agent fixes main first; new tasks wait until main's tests pass."},
-		"tests running, reviewer":   {ready: 2, dispatcher: true, pending: true, want: "a reviewer starts when tests pass on", link: "https://github.com/acme/app/pull/2"},
-		"tests running, no starter": {ready: 2, pending: true, want: "Mergepace checks the merge rules again when tests finish on", link: "https://github.com/acme/app/pull/2"},
+		"tests running, reviewer":   {ready: 2, dispatcher: true, pending: true, want: "a reviewer starts when tests pass on", link: "/r/acme/app/pr/2"},
+		"tests running, no starter": {ready: 2, pending: true, want: "Mergepace checks the merge rules again when tests finish on", link: "/r/acme/app/pr/2"},
 		"builder missing":           {ready: 2, gap: true, want: "nothing starts until you add an agent: the repository needs a builder and none is connected.", link: "/r/acme/app/agents"},
 		"builder missing, connect":  {ready: 2, gap: true, connect: true, want: "nothing starts until you add an agent: the repository needs a builder and none is connected."},
 	} {
@@ -647,9 +647,9 @@ func TestStartedRows(t *testing.T) {
 	}
 	got := startedRows(changeLinks{Web: "https://github.com"}, "acme/app", running, now)
 	want := []startedRow{
-		{Who: "Reviewer", What: "Reviewing #12", URL: "https://github.com/acme/app/pull/12", When: "started " + agoMark(now.Add(-5*time.Minute), now), StartID: "s-bbbbbbbbbb", Since: now.Add(-5 * time.Minute)},
-		{Who: "Fixer", What: "Fixing #13", URL: "https://github.com/acme/app/pull/13", When: "starting", StartID: "s-cccccccccc", Since: now, Starting: true},
-		{Who: "Builder", What: "Building #7", URL: "https://github.com/acme/app/issues/7", When: "started " + agoMark(now.Add(-2*time.Minute), now), StartID: "s-dddddddddd", Since: now.Add(-2 * time.Minute)},
+		{Who: "Reviewer", What: "Reviewing #12", URL: "/r/acme/app/pr/12", When: "started " + agoMark(now.Add(-5*time.Minute), now), StartID: "s-bbbbbbbbbb", Since: now.Add(-5 * time.Minute)},
+		{Who: "Fixer", What: "Fixing #13", URL: "/r/acme/app/pr/13", When: "starting", StartID: "s-cccccccccc", Since: now, Starting: true},
+		{Who: "Builder", What: "Building #7", URL: "/r/acme/app/task/%237", When: "started " + agoMark(now.Add(-2*time.Minute), now), StartID: "s-dddddddddd", Since: now.Add(-2 * time.Minute)},
 		{Who: "Builder", What: "Building", When: "starting", StartID: "s-eeeeeeeeee", Since: now, Starting: true},
 	}
 	if !reflect.DeepEqual(got, want) {
