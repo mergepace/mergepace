@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -278,6 +279,7 @@ func (s *Store) update(repo string, edit func(*Settings), which int) (before, af
 	}
 	after = before
 	after.Repo = repo
+	after.Merge = copyPolicy(before.Merge) // an edit in place must not change before's too
 	edit(&after)
 	keepFollowing(before, &after)
 	if known {
@@ -330,6 +332,30 @@ func (s *Store) update(repo string, edit func(*Settings), which int) (before, af
 	}
 	s.saved()
 	return before, after, saved, nil
+}
+
+// copyPolicy returns a copy of p that shares no slice or pointer with it, so
+// an edit that changes the merge rules in place leaves p as it was.
+func copyPolicy(p *mergerule.Policy) *mergerule.Policy {
+	if p == nil {
+		return nil
+	}
+	c := *p
+	c.Rules = slices.Clone(p.Rules)
+	for i := range c.Rules {
+		w := &c.Rules[i].When
+		w.Touches, w.OnlyIn, w.Labels = slices.Clone(w.Touches), slices.Clone(w.OnlyIn), slices.Clone(w.Labels)
+	}
+	c.Reviewers = slices.Clone(p.Reviewers)
+	c.NeedsNoTests = slices.Clone(p.NeedsNoTests)
+	c.Found = slices.Clone(p.Found)
+	for _, b := range []**bool{&c.FreshBase, &c.ApprovalCarriesOver, &c.AutoRevert} {
+		if *b != nil {
+			v := **b
+			*b = &v
+		}
+	}
+	return &c
 }
 
 // idTimeout bounds one read of a repository's current ID.
