@@ -3,10 +3,15 @@ package web
 import (
 	"context"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/mergeline"
 )
 
 // trainLine is repo_status's train line (#6452): the merge train running
@@ -84,4 +89,77 @@ func (s *Server) trainOffWhy(ctx context.Context, repo string) string {
 		return fmt.Sprintf("Mergepace hasn't read yet whether CI runs on pushes to %s branches; Setup reads it.", mergequeue.TrainPrefix)
 	}
 	return "Mergepace can't run a train here now."
+}
+
+// mergeLineSince is how far back the trains that landed count for the
+// minutes a train takes.
+const mergeLineSince = 14 * 24 * time.Hour
+
+// mergeLineFor is the merge line on Work (#1171): d's running trains, with
+// the minutes left, then the ready pull requests that wait outside a train,
+// each with its reason (mergeline.Line). It reads only what is saved: the
+// page's snapshot d, the saved ready marks, the saved trains and the
+// router's queue, never the code host. Nothing ready and no train: the
+// empty view, and the block isn't drawn.
+func mergeLineFor(ctx context.Context, s *Server, d liveData, now time.Time) mergeline.View {
+	repo := d.Repo
+	var typical time.Duration
+	if ended, ok, err := s.trainHistoryFor(ctx, repo, now.Add(-mergeLineSince)); ok && err == nil {
+		var landed []time.Duration
+		for _, t := range ended {
+			if t.Why == store.MergeTrainLanded {
+				landed = append(landed, t.Ended.Sub(t.Started))
+			}
+		}
+		typical = mergeline.Median(landed)
+	}
+	trains := make([]mergeline.Train, 0, len(d.Trains))
+	for _, t := range d.Trains {
+		trains = append(trains, mergeline.Train{Number: t.Number, Refs: trainRefs(t.PRs), State: t.State, Started: t.Started, Typical: typical})
+	}
+	return mergeline.Line(trains, mergeLineNext(ctx, s, d, now), now, s.mergeWait(repo))
+}
+
+// mergeLineNext is the places of the ready pull requests of d that no
+// train holds and whose waiting time is saved (readyMarks); none when the
+// marks can't be read.
+func mergeLineNext(ctx context.Context, s *Server, d liveData, now time.Time) []mergequeue.Place {
+	var open []int
+	for _, p := range d.Over.Pulls {
+		inTrain := slices.ContainsFunc(d.Trains, func(t trainView) bool { return slices.Contains(t.PRs, p.Number) })
+		if p.Phase == stats.PhaseReady && !p.YouMerge && !inTrain {
+			open = append(open, p.Number)
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	ready, err := s.readyMarks(ctx, d.Repo, now)
+	if err != nil {
+		return nil
+	}
+	l := lineFactsOf(ctx, s, d.Repo)
+	var out []mergequeue.Place
+	for _, r := range ready {
+		if slices.Contains(open, r.Number) {
+			out = append(out, l.place(r.Number, false, r.Since))
+		}
+	}
+	return out
+}
+
+// mergeLineRows is v as shared rows: a row for each train and each waiting
+// pull request (linked to its page in repo), and "and 7 more" as the last.
+func mergeLineRows(repo string, v mergeline.View) []uiRow {
+	var out []uiRow
+	for _, t := range v.Trains {
+		out = append(out, uiRow{Title: t.Title, Line: t.Line})
+	}
+	for _, n := range v.Next {
+		out = append(out, uiRow{Title: n.Title, Line: n.Line, Href: whyPRPath(repo, n.Number)})
+	}
+	if v.More != "" {
+		out = append(out, uiRow{Title: v.More})
+	}
+	return out
 }
