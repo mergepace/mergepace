@@ -71,3 +71,19 @@ func TestDecideReviewersFixMainFirstAndUnhanded(t *testing.T) {
 		t.Fatalf("starts = %+v, held = %+v; want the reviewers-at-work hold", d.Starts, d.Held)
 	}
 }
+
+// Reviewers are started in the merge line's order (#1166): two heads alike
+// in every fact go lowest number first, whatever order they came in.
+func TestDecideReviewersLineOrder(t *testing.T) {
+	t.Parallel()
+	since := ago(time.Hour)
+	f := base()
+	f.WaitingReview = []PRHead{{PR: 9, Head: "h9", WaitingSince: since}, {PR: 4, Head: "h4", WaitingSince: since}}
+	got := Decide(f)
+	if len(got.Starts) == 0 || got.Starts[0].Rule != RuleReview || got.Starts[0].PR != 4 {
+		t.Fatalf("starts = %+v, want #4's review first", got.Starts)
+	}
+	if p := (PRHead{PR: 4, Blocks: 3, SharesFiles: true, FixMain: true, WaitingSince: since}).place(); p.Waiting != 0 || !p.FixMain || p.Number != 4 || !p.Since.Equal(since) {
+		t.Fatalf("place %+v: what it unblocks counts only as rank says", p)
+	}
+}

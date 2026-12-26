@@ -265,6 +265,13 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 	if len(pulls) == 0 {
 		return nil
 	}
+	// Chains and security fixes from the router's queue (kept reads, no
+	// call to the code host), so this slot goes in the merge line's order
+	// (#1166); the direct counts when it can't be read.
+	line := lineFactsOf(ctx, s, repo)
+	if line.waiting == nil {
+		line.waiting = blocks
+	}
 	wants := make([]catchUpPull, 0, len(pulls))
 	// Only those that may be brought up to date: a pull request catchUpOf
 	// refused for any other reason (its review isn't in, #5480) is neither
@@ -272,7 +279,7 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 	eligible := make([]movedPull, 0, len(pulls))
 	for _, m := range pulls {
 		r, held := s.freshHeldOf(repo, m.p.Number, m.p.HeadSHA)
-		w, ok := catchUpOf(m.ans, r, held, blocks[m.p.Number])
+		w, ok := catchUpOf(m.ans, r, held, line.waiting[m.p.Number])
 		if !ok {
 			// Mergepace's update was refused (every try failed: only a
 			// builder can do it) on a head whose review is in: still waits
@@ -281,8 +288,10 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 			if !gaveUp || m.ans.Draft || m.ans.conflict || !reviewIsIn(m.ans) {
 				continue
 			}
-			w = catchUpPull{pr: m.p.Number, head: m.p.HeadSHA, blocks: blocks[m.p.Number]}
+			w = catchUpPull{pr: m.p.Number, head: m.p.HeadSHA, blocks: line.waiting[m.p.Number], fixMain: m.ans.fixMain}
 		}
+		w.security = line.security[m.p.Number]
+		w.since = lineSinceOf(ctx, s, repo, m.p.Number, w.since)
 		wants = append(wants, w)
 		eligible = append(eligible, m)
 	}

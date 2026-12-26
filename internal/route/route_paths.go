@@ -205,6 +205,15 @@ type Queue struct {
 	// pull request with the most first, at most MaxPullBlocks (#2480). It
 	// comes from the same read as FileWaits: no extra calls.
 	PullBlocks []PullBlock
+	// PullChains is, per open pull request, how many tasks it unblocks
+	// (#1166): the ones that wait only for it (PullBlocks, uncapped), and
+	// every task whose After: line waits for one of those, whole chains
+	// counted, each task once. From the same read: no extra calls.
+	PullChains map[int]int
+	// Security marks the open pull requests of the repository's own whose
+	// task carries the security label (SecurityLabel), from the task list
+	// already read: they go first in the merge line, never past a check.
+	Security map[int]bool
 	// SetAside lists the open pull requests whose task is set aside after
 	// too many review rounds (SetAsideNote): they hold no files, so tasks
 	// sharing their files aren't counted in FileWaits or PullBlocks.
@@ -425,6 +434,8 @@ func (r *Router) Queue(ctx context.Context, repo string) (Queue, error) {
 	q.FileWaits = sortFileWaits(fileWaits)
 	q.Folders = hc.folders().busyFolders(cfg.OpenPerFolder(), folderWaits)
 	q.PullBlocks = sortPullBlocks(pullBlocks, snap.inFlight)
+	q.PullChains = pullChains(pullBlocks, tasks, snap.inFlight)
+	q.Security = securityPulls(tasks, snap.inFlight)
 	if q.Ready == 0 {
 		q.NothingStartable = nothingStartable(heldBy)
 	} else {
@@ -498,6 +509,75 @@ func (r *Router) PathsUnread(ctx context.Context, repo string) []UnreadPaths {
 		if t.PathsUnread != "" && !t.PathsUnread.Dropped() {
 			out = append(out, UnreadPaths{Ref: t.Ref, Entry: t.PathsUnread.Entry(), Fix: t.PathsUnread.Fix(), Since: t.Order})
 		}
+	}
+	return out
+}
+
+// SecurityLabel is the label that makes a task a security fix: its pull
+// request goes first in the merge line.
+const SecurityLabel = "security"
+
+// pullChains counts, per pull request of blocks (the tasks that wait only
+// for it), those tasks and every task whose After: line waits for one of
+// them, on and on, each task once: a task met twice, or tasks that wait for
+// each other, end the walk. The pull request's own tasks never count.
+func pullChains(blocks map[int][]string, tasks []Task, open []InFlight) map[int]int {
+	if len(blocks) == 0 {
+		return nil
+	}
+	waitsFor := map[string][]string{} // task -> the tasks whose After: names it
+	for _, t := range tasks {
+		for _, ref := range t.after {
+			k := strings.ToLower(strings.TrimSpace(ref))
+			waitsFor[k] = append(waitsFor[k], strings.ToLower(t.Ref))
+		}
+	}
+	out := make(map[int]int, len(blocks))
+	for pr, direct := range blocks {
+		seen := map[string]bool{}
+		for _, f := range open {
+			if f.PR == pr {
+				for _, n := range f.closes {
+					seen["#"+strconv.Itoa(n)] = true
+				}
+			}
+		}
+		next := lowerRefs(direct)
+		count := 0
+		for len(next) > 0 {
+			ref := next[len(next)-1]
+			next = next[:len(next)-1]
+			if seen[ref] {
+				continue
+			}
+			seen[ref] = true
+			count++
+			next = append(next, waitsFor[ref]...)
+		}
+		out[pr] = count
+	}
+	return out
+}
+
+// securityPulls marks the open pull requests, not a fork's, that say they
+// close a task carrying SecurityLabel. A fork's names nothing: anyone can
+// open one. nil when none.
+func securityPulls(tasks []Task, open []InFlight) map[int]bool {
+	sec := map[int]bool{}
+	for _, t := range tasks {
+		if t.Number > 0 && slices.ContainsFunc(t.labels, func(l string) bool { return strings.EqualFold(strings.TrimSpace(l), SecurityLabel) }) {
+			sec[t.Number] = true
+		}
+	}
+	var out map[int]bool
+	for _, f := range open {
+		if f.PR <= 0 || f.fork || !slices.ContainsFunc(f.closes, func(n int) bool { return sec[n] }) {
+			continue
+		}
+		if out == nil {
+			out = map[int]bool{}
+		}
+		out[f.PR] = true
 	}
 	return out
 }

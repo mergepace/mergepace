@@ -48,22 +48,28 @@ type Ready struct {
 	// Head is the exact commit the decision is about (a full SHA): the
 	// train merges that commit, never the branch as it is later.
 	Head string
-	// Since is when it became ready.
+	// Since is when it was first ready (the saved waiting time: a train
+	// that ends, a new push or a restart keeps it); zero is unknown, which
+	// counts as waiting longest.
 	Since time.Time
 	// Files are the paths it changes, as saved; they only name which pull
 	// request in the train a conflicting one clashes with.
 	Files []string
 	// Waiting is how many other open pull requests or tasks wait for files
-	// this one holds. The caller fills it; 0 when unknown.
+	// this one holds, whole After: chains counted. The caller fills it; 0
+	// when unknown.
 	Waiting int
+	// Security: its claimed task carries the security label. The caller
+	// fills it.
+	Security bool
 }
 
 // Order ranks ready pull requests for a train, first first. It returns a
 // new slice and leaves its argument as it was.
 type Order func([]Ready) []Ready
 
-// OldestReady is the train's order until pull requests are ranked (#4632):
-// the one ready longest first, then the lower number.
+// OldestReady is the order with nothing else known: the one ready longest
+// first, then the lower number. Mergepace's own trains rank with LineOrder.
 func OldestReady(rs []Ready) []Ready {
 	out := slices.Clone(rs)
 	slices.SortStableFunc(out, func(a, b Ready) int {

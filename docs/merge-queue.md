@@ -131,7 +131,7 @@ train batches them instead:
   exact commits, their own CI passed, and they are approved as the rules ask.
 - Mergepace makes a branch `mergepace/train/<n>` from the default branch's
   latest commit and merges into it up to `merge.train_size` ready pull
-  requests, the one ready longest first. It merges the exact commit each
+  requests, in the merge line's order (see "Who goes first"). It merges the exact commit each
   decision is about, never a newer one.
 - A pull request that conflicts with the train is left out. Its line says
   "Left out of the merge train: it conflicts with #12 in the train." No agent
@@ -189,10 +189,32 @@ date: the train's CI tests it on the default branch's latest commit.
 
 ### Who goes first
 
-Pull requests join a train oldest ready first. A pull request that holds
-files other open pull requests or tasks are waiting for can go first: the one
-that unblocks the most goes ahead of older ones that unblock nothing. Pull
-requests that unblock the same number keep the oldest-first order.
+Mergepace puts pull requests in one order, the merge line, wherever it picks
+one: trains, bringing branches up to date one at a time, the checks after
+merging stops and starts again, and starting reviewers. First to last:
+
+1. the fix for a failing main branch;
+2. security fixes: the pull request's task has the `security` label;
+3. pull requests that waited longer than the merge wait (`target_merge_hours`,
+   60 minutes when unset), the longest first;
+4. the one that unblocks the most tasks: tasks waiting for its files or for
+   its task, and every task that waits for those through `After:` lines,
+   each task counted once;
+5. the one that has waited longest;
+6. the lowest number.
+
+The waiting time counts from when the pull request was first ready, and is
+saved. A train that ends, a restart, an update with main or a new push
+doesn't reset it, so a pull request never loses its place in line, and newer
+ones that unblock more tasks can't keep it waiting past the merge wait.
+Changes asked on it, or its own tests failing, start it again.
+
+The place in line never skips a check: a security fix still needs every
+approval and test the merge rules ask for. The train's line says who goes
+first and why, for example "#12 goes first: security fix." or "#12 goes
+first: 3 tasks wait for it.". Reviewers keep one rule of their own: pull
+requests that share files, or have changes asked, are reviewed oldest first,
+whatever they unblock.
 
 ### When the train's CI finishes
 
