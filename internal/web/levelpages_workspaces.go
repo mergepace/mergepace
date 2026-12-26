@@ -2098,6 +2098,15 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 	if r.Method == http.MethodGet {
 		open = r.URL.Query().Get("connect")
 	}
+	if text, done, source := docsSignInSaid(s, r); text != "" {
+		// Back from a sign-in: what it came to, and the form open to pick
+		// the repositories once it worked.
+		if done {
+			v.Done, open = text, source
+		} else {
+			v.Fails = text
+		}
+	}
 	var posted *docsPosted
 	if res != nil {
 		posted, v.Ask = res.docs, res.docsAsk
@@ -2112,10 +2121,13 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 		conn := byName[spec.Name]
 		line := docconnect.State(spec, conn, whenText)
 		if conn != nil {
-			line += " " + strings.Join(docconnect.Secrets(spec, conn, whenText), " ")
+			line += " " + strings.Join(docconnect.Secrets(typedSecrets(spec), conn, whenText), " ")
 		}
 		row := uiRow{ID: "doc-" + spec.Name, Title: spec.Title, Line: line}
-		if admin {
+		if app, ok := s.DocSignIns.App(spec.Name); ok {
+			// Connect with Google and its like: a button, no key.
+			docsSignInRow(&row, app, conn, post, admin)
+		} else if admin {
 			label := "Connect"
 			if conn != nil {
 				label = "Change"
@@ -2152,6 +2164,9 @@ func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec,
 		shown = &typed
 	}
 	f.Fields = s.integrationFields(spec, shown)
+	if _, ok := s.DocSignIns.App(spec.Name); ok {
+		f.Fields.Secrets = nil // signed in with the button: no key to paste
+	}
 	f.Repos = docsRepoChoices(s, r, c.target.Owner, saved)
 	if posted != nil && posted.name == spec.Name {
 		for i := range f.Repos {
@@ -2203,6 +2218,12 @@ func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *lev
 	spec := docsSources(s)[i]
 	conn, found := docsSaved(r.Context(), s, c, name)
 	switch act {
+	case docsSignInAct:
+		if _, ok := s.DocSignIns.App(name); !ok {
+			show(http.StatusBadRequest, orgResult{failed: docsGone})
+			return
+		}
+		docsSignInStart(s, w, r, c, mo.org.Slug, spec, show)
 	case "docs-save":
 		p := &docsPosted{name: name, options: docconnect.FormValues(r.PostFormValue, "option", spec.Options),
 			scop: docconnect.FormValues(r.PostFormValue, "scope", spec.Scope)}
@@ -2257,7 +2278,7 @@ func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *lev
 func secretOptions(spec integration.Spec) []integration.Option {
 	var out []integration.Option
 	for _, sec := range spec.Secrets {
-		if !sec.Made {
+		if !sec.Made && !sec.SignedIn {
 			out = append(out, integration.Option{Key: sec.Key})
 		}
 	}

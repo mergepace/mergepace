@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/clienterr"
+	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
@@ -212,6 +213,10 @@ type Server struct {
 	CompanySignIns CompanySignInStore
 	// MoreSignIns are the ways to sign in besides GitHub's.
 	MoreSignIns MoreSignIns
+	// DocSignIns connects doc sources by signing in with them ("Connect
+	// with Google", internal/docsignin); nil: none is set up, and no
+	// button is shown.
+	DocSignIns *docsignin.Handler
 	// CompanySetup keeps them for their organization's People tab, where
 	// its code host owners set them up (companysetup.go); nil: they can't
 	// be set up here.
@@ -1208,6 +1213,8 @@ func (s *Server) Routes() (http.Handler, error) {
 			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
 			mux.HandleFunc("GET "+hostsignin.FinishPath, finishHostSignIn(s, h))
 		}
+		// Connect a doc source by signing in with it (internal/docsignin).
+		docsSignInRoutes(s, mux)
 		// Connect a group of one (internal/groupconnect).
 		if h := s.MoreSignIns.Groups; h != nil {
 			h.Wait = pageWait(connectGroupWait)

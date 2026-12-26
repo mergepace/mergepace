@@ -1076,6 +1076,9 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 		case sec.Made:
 			writeErr(w, http.StatusUnprocessableEntity, "Mergepace makes "+sec.Label+" itself: send \"make\": [\""+k+"\"] for a new one.")
 			return
+		case sec.SignedIn:
+			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on Settings › Workspace › Documents.")
+			return
 		}
 		v := strings.TrimSpace(body.Secrets[k])
 		if msg := checkSecretValue(v); msg != "" {
@@ -1286,8 +1289,11 @@ func (s *Server) testIntegration(w http.ResponseWriter, r *http.Request, c integ
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "The saved secrets can't be opened: MERGEPACE_TOKEN_KEY changed since they were saved, or they are damaged. Set them again, then test."})
 		return
 	}
+	signedIn := c.spec.SignIn != nil && secrets[c.spec.SignIn.Secret] != ""
 	for _, sec := range c.spec.Secrets {
-		if _, set := secrets[sec.Key]; !set {
+		// A connection made by signing in needs no typed secret, and
+		// one made with them no sign-in.
+		if _, set := secrets[sec.Key]; !set && !signedIn && !sec.SignedIn {
 			msg := "Set " + sec.Label + " first, then test."
 			if sec.Made {
 				msg = "Mergepace hasn't made " + sec.Label + " yet: save " + c.spec.Title + " so it makes one, then test."
@@ -1507,7 +1513,8 @@ type fieldView struct {
 // saved values (or the defaults when c is nil). Secrets show only when
 // and by whom they were set.
 func (s *Server) integrationFields(spec integration.Spec, c *store.Connection) integrationFieldsView {
-	v := integrationFieldsView{ID: "integration-" + spec.Name, Title: spec.Title, Secrets: secretViews(spec, c)}
+	// A sign-in's tokens are never typed: no field for them.
+	v := integrationFieldsView{ID: "integration-" + spec.Name, Title: spec.Title, Secrets: secretViews(typedSecrets(spec), c)}
 	if base := s.docsOutside(); base != "" {
 		v.DocsURL = base + "/" + strings.TrimPrefix(spec.Docs, "docs/")
 	}

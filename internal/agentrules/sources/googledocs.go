@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,9 @@ const (
 	GoogleDocsScope = "documents"
 	// GoogleDocsKey is the service account's key (the JSON file Google gives).
 	GoogleDocsKey = "service_account"
+	// GoogleDocsSignIn keeps the tokens of "Connect with Google"
+	// (integration.SignedInTokens), never typed.
+	GoogleDocsSignIn = "google_sign_in"
 )
 
 // The addresses of Google's services. A key's own token address is never
@@ -40,6 +44,16 @@ const (
 	googleDocsAPI   = "https://docs.googleapis.com"
 	googleTokenURL  = "https://oauth2.googleapis.com/token"
 	googleReadScope = "https://www.googleapis.com/auth/documents.readonly"
+	// googleAuthURL is Google's sign-in page, which shows its own file
+	// chooser with trigger_onepick (docs/design/docsources, "Google Docs: a
+	// button first"), and googleDriveAPI where Who reads the account.
+	googleAuthURL  = "https://accounts.google.com/o/oauth2/v2/auth"
+	googleDriveAPI = "https://www.googleapis.com"
+	// googlePickedScope is Google's narrowest permission: only the files the
+	// person picks in its chooser.
+	googlePickedScope = "https://www.googleapis.com/auth/drive.file"
+	// googleDocType is a Google Doc's type, the only one the chooser offers.
+	googleDocType = "application/vnd.google-apps.document"
 )
 
 // docIDRe is a Google document's ID: the long part of its address.
@@ -48,24 +62,32 @@ var docIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{20,100}$`)
 // docURLRe finds the ID in the address of a document.
 var docURLRe = regexp.MustCompile(`^https://docs\.google\.com/document/(?:u/\d+/)?d/([A-Za-z0-9_-]{20,100})(?:[/?#].*)?$`)
 
-// GoogleDocs reads a Google Doc as Markdown, with a Google service account
+// GoogleDocs reads a Google Doc as Markdown, through a workspace's
+// connection: a sign-in with Google ("Connect with Google", with the
+// documents picked in Google's own chooser), or a Google service account
 // that the owner shared the documents with (read-only). It reads only the
 // documents a connection's scope names, one call each, and never searches
 // the account. Its version is the document's own revision ID, and it is
 // read once a day to find changes.
 //
-// The registered one has no key: build one per connection with
-// NewGoogleDocs.
+// The registered one has no connection: internal/docconnect reads with a
+// copy (Through). NewGoogleDocs builds one for a key alone.
 type GoogleDocs struct {
 	// Client makes the calls; a shared default client when nil.
 	Client *integration.Client
-	// APIURL and TokenURL are Google's addresses; tests point them at a
-	// fake.
-	APIURL, TokenURL string
+	// APIURL, TokenURL and DriveURL (where the sign-in's account is read)
+	// are Google's addresses; tests point them at a fake.
+	APIURL, TokenURL, DriveURL string
+
+	// Connection opens the connection one read goes through (Through).
+	Connection Opener
 
 	email string
 	keyID string
 	key   *rsa.PrivateKey
+	// bearer is the sign-in's access token, for a read through a
+	// connection made with "Connect with Google".
+	bearer string
 
 	mu     sync.Mutex
 	token  string
@@ -90,8 +112,39 @@ func (g *GoogleDocs) client() *integration.Client {
 
 func init() { Default.Register(&GoogleDocs{}) }
 
-// Connected is true once a service account key is set.
-func (g *GoogleDocs) Connected() bool { return g != nil && g.key != nil }
+// Connected is true once it has a connection or a service account key.
+func (g *GoogleDocs) Connected() bool { return g != nil && (g.key != nil || g.Connection != nil) }
+
+// Through is a copy of g that reads through open's connection, with client
+// (nil keeps g's).
+func (g *GoogleDocs) Through(client *integration.Client, open Opener) DocSource {
+	out := &GoogleDocs{Client: client, APIURL: g.APIURL, TokenURL: g.TokenURL, Connection: open, now: g.now}
+	if client == nil {
+		out.Client = g.Client
+	}
+	return out
+}
+
+// Within says, with no call, whether the document at address is one of
+// conn's documents.
+func (g *GoogleDocs) Within(conn integration.Connection, address string) error {
+	id, ok := g.docID(address)
+	if !ok {
+		return g.Check(address)
+	}
+	return googlePlace(conn, id)
+}
+
+// googlePlace refuses a document conn doesn't list (one listed in no
+// readable form counts as not listed: fail closed).
+func googlePlace(conn integration.Connection, id string) error {
+	for _, line := range strings.Split(conn.Scope[GoogleDocsScope], "\n") {
+		if strings.TrimSpace(line) == id {
+			return nil
+		}
+	}
+	return errors.New("That document isn't one this connection may read. An admin can choose it in Google on Settings › Workspace › Documents.")
+}
 
 // Name is "googledocs".
 func (*GoogleDocs) Name() string { return googleDocsName }
@@ -100,11 +153,16 @@ func (*GoogleDocs) Name() string { return googleDocsName }
 // notifications may replace that later).
 func (*GoogleDocs) Changes() Changes { return ChangesDaily }
 
-// Spec describes the source: the documents a connection may read, and the
-// service account's key.
-func (*GoogleDocs) Spec() integration.Spec {
+// Spec describes the source: the documents a connection may read, the
+// sign-in with Google that picks them, and a service account's key for a
+// server with no sign-in with Google.
+func (g *GoogleDocs) Spec() integration.Spec {
+	drive := googleDriveAPI
+	if g != nil && g.DriveURL != "" {
+		drive = g.DriveURL
+	}
 	return integration.Spec{
-		Name: googleDocsName, Title: "Google Docs", Tagline: "Documents shared with a Google service account",
+		Name: googleDocsName, Title: "Google Docs", Tagline: "Documents you pick in Google",
 		Area: integration.AreaDocSource, Docs: "docs/doc-sources/googledocs.md",
 		Scope: []integration.Option{{
 			Key: GoogleDocsScope, Label: "Documents", Kind: integration.OptionList,
@@ -120,8 +178,81 @@ func (*GoogleDocs) Spec() integration.Spec {
 		Secrets: []integration.SecretSpec{{
 			Key: GoogleDocsKey, Label: "Service account key",
 			Help: "The JSON key of a Google service account. Share each document with the account's email as a viewer; it needs no other access.",
+		}, {
+			Key: GoogleDocsSignIn, Label: "Sign-in with Google", SignedIn: true,
+			Help: "Kept from Connect with Google: never typed.",
 		}},
+		SignIn: &integration.SignIn{
+			Label: "Connect with Google", More: "Choose documents in Google",
+			AuthorizeURL: googleAuthURL, TokenURL: googleTokenURL,
+			Scopes: []string{googlePickedScope},
+			// Google's chooser, as part of its sign-in: documents only,
+			// several at once; offline and consent so a refresh token
+			// comes back.
+			Params: map[string]string{"trigger_onepick": "true", "allow_multiple": "true", "mimetypes": googleDocType,
+				"access_type": "offline", "prompt": "consent"},
+			Secret: GoogleDocsSignIn, ScopeKey: GoogleDocsScope,
+			Picked: googlePicked,
+			Who: func(ctx context.Context, client *integration.Client, token string) (string, error) {
+				return (&GoogleDocs{Client: client}).who(ctx, drive, token)
+			},
+		},
 	}
+}
+
+// googlePicked are the documents picked in Google's chooser: the IDs its
+// way back lists (picked_file_ids, separated by commas), each a document ID,
+// at most maxPicked; anything else is dropped.
+func googlePicked(q url.Values) []string {
+	var out []string
+	for _, v := range q["picked_file_ids"] {
+		for _, id := range strings.Split(v, ",") {
+			id = strings.TrimSpace(id)
+			if docIDRe.MatchString(id) && !slices.Contains(out, id) && len(out) < maxPicked {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// maxPicked is the most documents one pick adds.
+const maxPicked = 100
+
+// who is the email address of the Google account token reads with, from
+// Drive's own "about" at api (a read the picked-files permission allows).
+func (g *GoogleDocs) who(ctx context.Context, api, token string) (string, error) {
+	resp, err := g.get(ctx, strings.TrimRight(api, "/")+"/drive/v3/about?fields=user(emailAddress)", token)
+	if err != nil {
+		return "", err
+	}
+	var about struct {
+		User struct {
+			Email string `json:"emailAddress"`
+		} `json:"user"`
+	}
+	if resp.Status != http.StatusOK || json.Unmarshal(resp.Body, &about) != nil || strings.TrimSpace(about.User.Email) == "" {
+		return "", errors.New("Google didn't say which account signed in. Try Connect with Google again.")
+	}
+	return strings.TrimSpace(about.User.Email), nil
+}
+
+// errNotRead: a call that isn't a read, refused before it is sent.
+var errNotRead = errors.New("Mergepace only reads from Google Docs, so it sent nothing.")
+
+// get makes one read with the access token: GET only, so a call that would
+// change a document is refused before it is sent, whatever the permission
+// allows.
+func (g *GoogleDocs) get(ctx context.Context, address, token string) (*integration.Response, error) {
+	return g.send(ctx, integration.Request{URL: address, Header: http.Header{"Authorization": {"Bearer " + token}}})
+}
+
+// send makes req when it is a read (GET); anything else is refused unsent.
+func (g *GoogleDocs) send(ctx context.Context, req integration.Request) (*integration.Response, error) {
+	if req.Method != "" && req.Method != http.MethodGet {
+		return nil, errNotRead
+	}
+	return g.client().Do(ctx, req)
 }
 
 // googleReaches places each call: a document read reaches that document;
@@ -261,33 +392,56 @@ func (g *GoogleDocs) accessToken(ctx context.Context, doc string) (string, error
 	return g.token, nil
 }
 
+// Test reads each of the connection's documents (at most 10) and says how
+// many it could read, for the connection's own test.
+func (g *GoogleDocs) Test(ctx context.Context, conn integration.Connection) (string, error) {
+	var docs []string
+	for _, line := range strings.Split(conn.Scope[GoogleDocsScope], "\n") {
+		if id := strings.TrimSpace(line); docIDRe.MatchString(id) && len(docs) < 10 {
+			docs = append(docs, id)
+		}
+	}
+	if len(docs) == 0 {
+		return "", errors.New("The connection lists no documents. Choose them in Google, or list them, then test.")
+	}
+	rd := g.Through(nil, func(context.Context) (integration.Connection, error) { return conn, nil })
+	for _, id := range docs {
+		if _, err := rd.Read(ctx, id); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("Read %d of the connection's documents.", len(docs)), nil
+}
+
 // Read reads one document as Markdown. Its title is the document's.
 func (g *GoogleDocs) Read(ctx context.Context, address string) (Doc, error) {
 	id, ok := g.docID(address)
 	if !ok {
 		return Doc{}, g.Check(address)
 	}
-	if g.key == nil {
-		return Doc{}, errors.New("Google Docs isn't connected here yet: connect a Google service account first.")
-	}
-	token, err := g.accessToken(ctx, id)
+	rd, err := g.begin(ctx, id)
 	if err != nil {
 		return Doc{}, err
+	}
+	token := rd.bearer
+	if token == "" {
+		if token, err = rd.accessToken(ctx, id); err != nil {
+			return Doc{}, err
+		}
 	}
 	api := g.APIURL
 	if api == "" {
 		api = googleDocsAPI
 	}
-	resp, err := g.client().Do(ctx, integration.Request{
-		URL:    strings.TrimRight(api, "/") + "/v1/documents/" + id,
-		Header: http.Header{"Authorization": {"Bearer " + token}},
-	})
+	resp, err := rd.get(ctx, strings.TrimRight(api, "/")+"/v1/documents/"+id, token)
 	if err != nil {
 		return Doc{}, err
 	}
 	switch {
+	case (resp.Status == http.StatusNotFound || resp.Status == http.StatusForbidden) && rd.bearer != "":
+		return Doc{}, errors.New("Google says the account Mergepace reads with can't open the document. Choose it in Google again, and check the address.")
 	case resp.Status == http.StatusNotFound || resp.Status == http.StatusForbidden:
-		return Doc{}, fmt.Errorf("Google says this account can't open the document. Share it with %s as a viewer, and check the address.", g.email)
+		return Doc{}, fmt.Errorf("Google says this account can't open the document. Share it with %s as a viewer, and check the address.", rd.email)
 	case resp.Status < 200 || resp.Status > 299:
 		return Doc{}, fmt.Errorf("Google answered with status %d. Try again later.", resp.Status)
 	}
@@ -301,6 +455,38 @@ func (g *GoogleDocs) Read(ctx context.Context, address string) (Doc, error) {
 		version = VersionOf(text)
 	}
 	return Doc{Title: strings.TrimSpace(d.Title), Text: text, Version: version}, nil
+}
+
+// begin is what one read of the document id reads with: g itself with its
+// key, or, through a connection, a copy with the connection's sign-in or
+// key, once the connection lists id (no call, so a document taken off the
+// list is refused before anything is sent).
+func (g *GoogleDocs) begin(ctx context.Context, id string) (*GoogleDocs, error) {
+	if g.Connection == nil {
+		if g.key == nil {
+			return nil, errors.New("Google Docs isn't connected here yet. A workspace admin can connect it on Settings › Workspace › Documents.")
+		}
+		return g, nil
+	}
+	conn, err := g.Connection(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := googlePlace(conn, id); err != nil {
+		return nil, err
+	}
+	if t, ok := integration.DecodeSignedIn(conn.Secrets[GoogleDocsSignIn]); ok {
+		return &GoogleDocs{Client: g.Client, APIURL: g.APIURL, bearer: t.Access, now: g.now}, nil
+	}
+	if strings.TrimSpace(conn.Secrets[GoogleDocsKey]) == "" {
+		return nil, errors.New("The Google Docs connection has no sign-in. A workspace admin can press Connect with Google on Settings › Workspace › Documents.")
+	}
+	rd, err := NewGoogleDocs(map[string]string{GoogleDocsKey: conn.Secrets[GoogleDocsKey]}, g.Client)
+	if err != nil {
+		return nil, err
+	}
+	rd.APIURL, rd.TokenURL, rd.now = g.APIURL, g.TokenURL, g.now
+	return rd, nil
 }
 
 // The parts of Google's document that are read; the rest (images, comments,

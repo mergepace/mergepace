@@ -425,6 +425,11 @@ type Config struct {
 	// HostList is the server file's hosts: (Hosts reads it): the code
 	// hosts Mergepace may use. Not set, github.com only.
 	HostList []HostEntry `yaml:"hosts"`
+	// DocSignIns is the server file's doc_sign_in: the apps workspace
+	// admins connect a doc source with by signing in ("Connect with
+	// Google"; docs/design/docsources, "Google Docs: a button first").
+	// Not set, none: that source isn't offered with a button.
+	DocSignIns []DocSignIn `yaml:"doc_sign_in"`
 	// Orgs is the server file's orgs: (ServerOrgs reads it): organizations
 	// with their linked code accounts and projects, which win over the
 	// screens for what they list. Only the server's own file counts.
@@ -520,6 +525,40 @@ const (
 // refuses a file whose outbound can't be read.
 func (c Config) OutboundRules() (safehttp.Outbound, error) {
 	return safehttp.ParseOutbound(c.Outbound.Allow, c.Outbound.Proxy)
+}
+
+// DocSignIn is one doc source's sign-in app in the server file's
+// doc_sign_in: list.
+type DocSignIn struct {
+	// Source is the doc source's name (googledocs).
+	Source string `yaml:"source"`
+	// AppID is the OAuth app's client ID. It isn't a secret.
+	AppID string `yaml:"app_id"`
+	// SecretEnv is the name of the environment variable that holds the
+	// app's secret, never the secret itself.
+	SecretEnv string `yaml:"secret_env"`
+}
+
+// validateDocSignIns refuses an entry with no source, app_id or secret_env
+// name, or a source listed twice.
+func (c Config) validateDocSignIns() error {
+	seen := map[string]bool{}
+	for i, e := range c.DocSignIns {
+		where := fmt.Sprintf("doc_sign_in entry %d", i+1)
+		src := strings.TrimSpace(e.Source)
+		switch {
+		case src == "":
+			return fmt.Errorf("%s needs source: the doc source it signs in to, such as googledocs", where)
+		case seen[src]:
+			return fmt.Errorf("%s: %s is listed twice. Keep one", where, src)
+		case strings.TrimSpace(e.AppID) == "":
+			return fmt.Errorf("%s (%s) needs app_id, the client ID of its OAuth app", where, src)
+		case !secretEnvName(e.SecretEnv):
+			return fmt.Errorf("%s (%s) needs secret_env: the name of the environment variable that holds the app's secret", where, src)
+		}
+		seen[src] = true
+	}
+	return nil
 }
 
 // Default returns the settings used when a repository has no file.
@@ -684,6 +723,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := c.validateHosts(); err != nil {
+		return err
+	}
+	if err := c.validateDocSignIns(); err != nil {
 		return err
 	}
 	if err := c.validateOrgs(); err != nil {
