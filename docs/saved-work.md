@@ -1,0 +1,68 @@
+# Saved work: nothing lost when a run stops
+
+When an agent stops before it is done (its credits ran out, it reached a time limit, it crashed), its edits so far are kept: a small script saves them to a branch of their own as the run goes, so at most about 5 minutes of work is lost. It costs no tokens: the script does it, not the agent. Design: [docs/design/resume](design/resume/README.md), sections 1 and 2.
+
+Saving writes to your repository, so it is off until an admin turns it on (the setting and its Setup step are still to come). With it off, Mergepace names no saved branch and the script saves nothing.
+
+## What it does
+
+- **Every 5 minutes while the run works, when something changed, and once more when the run stops**, it commits the run's edits and pushes them to the claim's **saved branch**, named by Mergepace under `mergepace/saved/`. It never pushes anywhere else, and a saved branch never gets a pull request.
+- **The agent's own work is never touched.** The script commits from an index of its own: the agent's branch, staging, files and history stay as they were. The saved commit's parents are the agent's last commit and the last save, so the saved branch only moves forward.
+- **Only the claim's files are saved.** Never an ignored file, and never a file that looks like it holds a secret (the same check as the "No secrets in the code" rule, and files such as `.env`, `*.pem` or `id_rsa`), nor a file over 5 MB. The commit message names each file it left out, and why, so nothing is dropped in silence.
+- **The last save says why the run stopped**, in fixed lines Mergepace reads:
+
+  ```
+  Mergepace-Start: s-7f3c01a9b2
+  Mergepace-Stopped: credits
+  Mergepace-Resets-At: 2026-12-27T15:45:00Z
+  Mergepace-Left-Out: .env (may hold a secret)
+  ```
+
+  `Mergepace-Stopped` is `credits`, `time_limit` or `error`; it is left out when the run ended by itself. `Mergepace-Resets-At` is there only when the reset time is known.
+- **It never stops the agent.** Any failure (no saved branch, a push refused, git missing) ends quietly. The last save's lines are in `.git/mergepace-save.log`.
+- On a public repository the saved branch is public, like any branch.
+
+## With Claude Code
+
+Copy [`mergepace-save.sh`](agents/claude-code/mergepace-save.sh) to `.claude/hooks/mergepace-save.sh` and add its hooks to `.claude/settings.json`:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"", "timeout": 10 } ] }
+    ],
+    "Stop": [
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"", "timeout": 10 } ] }
+    ],
+    "StopFailure": [
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"", "timeout": 10 } ] }
+    ],
+    "SessionEnd": [
+      { "hooks": [ { "type": "command", "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/mergepace-save.sh\"", "timeout": 10 } ] }
+    ]
+  }
+}
+```
+
+The hook returns at once: the save runs as a process of its own, in a session of its own, so it isn't cut off when Claude Code exits. A turn that failed because the account is out of credits (`rate_limit`, `billing`) is saved as `credits`. Needs `sh` and `git`, and `jq` to read the hook's input and the claim from the run's transcript.
+
+## With mergepace work
+
+[`mergepace work`](worker.md) runs the same script for agents that have no hooks: every 5 minutes while the agent works and once more when it stops, with `time_limit` when the run reached its time limit and `error` when the agent ended with an error. It writes the claim where the script reads it (`.git/mergepace-save` in the start's folder, never committed). Runs a worker starts as a separate agent user aren't saved yet.
+
+## Where the script finds the claim
+
+The script saves only when Mergepace named a saved branch for the run's claim. It reads, in order:
+
+1. `.git/mergepace-save`: lines `branch=mergepace/saved/…`, `path=<a file or glob of the claim>` (one per path) and `start_id=s-…`; `mergepace work` writes it.
+2. The run's transcript (Claude Code): the last `next_task` or `claim_task` answer's `saved_branch` and `save_paths`. Only those two fields are read, and each is checked: a branch outside `mergepace/saved/` or a path with `..` counts for nothing.
+
+The start ID comes from there, from `.git/mergepace-agent`, or from `MERGEPACE_START_ID`. In the claim's paths `*` stays within one folder and `**` goes through folders, as Mergepace matches them.
+
+## By hand
+
+```sh
+sh .claude/hooks/mergepace-save.sh save                                   # save now, if 5 minutes passed and something changed
+sh .claude/hooks/mergepace-save.sh stop credits 2026-12-27T15:45:00Z      # the last save, with why and the reset time
+```
