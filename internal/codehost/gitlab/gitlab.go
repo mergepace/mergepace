@@ -111,7 +111,7 @@ func (*Adapter) Spec() integration.Spec { return Spec() }
 func (a *Adapter) Info() codehost.Info {
 	return codehost.Info{
 		ID: a.id, Kind: Name, BaseURL: a.base, Title: "GitLab",
-		Nouns: codehost.Nouns{Change: "merge request", ChangeShort: "MR", ChangePrefix: "!", Organization: "group", CI: "pipelines"},
+		Nouns: codehost.Nouns{Change: "merge request", ChangeShort: "MR", ChangePrefix: "!", Organization: "group", CI: "pipelines", UpdateBranch: "Rebase source branch"},
 	}
 }
 
