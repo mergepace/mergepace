@@ -41,19 +41,26 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
 // trainRed acts on repo's red train run (trainCIDone), once: only the copy
 // that moves the saved train from testing to landing. Nothing merges from
-// it. Two or more pull requests split in halves; a single one is tested
-// once more, or, red on that retry too, is blamed; then the next half is
-// built (trainNext).
+// it. A failure that is only known flaky tests or lost machines runs the
+// train's failed jobs again once, on the same commit (trainRunAgain).
+// Otherwise two or more pull requests split: the likely culprit alone after
+// the others when there is one (mergequeue.Suspect), else in halves; a
+// single one is tested once more, or, red on that retry too, is blamed;
+// then the next half is built (trainNext).
 func (s *Server) trainRed(ctx context.Context, repo string, run mergequeue.Running, check string) {
 	ts := s.trainStore()
 	if ts == nil {
@@ -63,7 +70,21 @@ func (s *Server) trainRed(ctx context.Context, repo string, run mergequeue.Runni
 	if err != nil || !ok {
 		return // another copy acts on it
 	}
-	next := run.Red(check)
+	ro, _ := s.train().opsFor(s).(trainRedOps)
+	var fs []mergequeue.Failure
+	if ro != nil {
+		fs = ro.failures(ctx, repo, run.Head)
+	}
+	if ro != nil && !run.RanAgain && mergequeue.RunAgain(fs) {
+		// Saved as read, not as trainCIDone changed it (a stopped run's mark).
+		if saved, ok := s.trainReread(ctx, repo, run.Number); ok && saved.Head == run.Head &&
+			trainRunAgain(ctx, ro, ts, s.Now(), s.Log, repo, saved) {
+			s.forgetTrainKnown(repo)
+			return
+		}
+	}
+	suspect := trainSuspect(ctx, s.train(), s.trainHost(), repo, run.Pulls, fs)
+	next := run.Red(check, suspect)
 	why := "split"
 	if next.Blamed != nil {
 		// Ended "red" with only the blamed pull request in it: it never
@@ -71,8 +92,63 @@ func (s *Server) trainRed(ctx context.Context, repo string, run mergequeue.Runni
 		why = "red"
 		s.trainBlame(ctx, repo, run, *next.Blamed)
 	}
-	s.Log.Info("merge train: its tests failed, so nothing merges from it; its pull requests are tested in halves", "repo", repo, "train", run.Number, "prs", run.Numbers(), "check", check, "halves", len(next.Halves))
-	s.trainNext(ctx, repo, run, why, func(r mergequeue.Running) mergequeue.Next { return r.Red(check) })
+	s.Log.Info("merge train: its tests failed, so nothing merges from it; its pull requests are tested apart", "repo", repo, "train", run.Number, "prs", run.Numbers(), "check", check, "suspect", suspect, "halves", len(next.Halves))
+	s.trainNext(ctx, repo, run, why, func(r mergequeue.Running) mergequeue.Next { return r.Red(check, suspect) })
+}
+
+// trainRedOps is the optional part of trainOps a red train reads and
+// re-runs with (serverTrainOps has it; without it a red train splits as
+// before).
+type trainRedOps interface {
+	// failures are what failed on commit sha of repo, one for each failed
+	// test (or job that named none); nil when not known.
+	failures(ctx context.Context, repo, sha string) []mergequeue.Failure
+	// rerun asks the code host to run sha's failed jobs again; it says
+	// whether the host started them.
+	rerun(ctx context.Context, repo, sha string) bool
+}
+
+// trainRunAgain runs red train saved's failed jobs again once, on the
+// same commit (ro.rerun), and says whether it did: the caller found every
+// failure a known flaky test or a lost machine (mergequeue.RunAgain) and
+// moved the train to landing. It goes back to testing with RanAgain saved
+// in ts, so a second failure, here or after a restart, splits it. A code
+// host that doesn't run the jobs again or a save that fails says no: the
+// split goes on at once. A pass after it is a flaky event, recorded as for
+// any re-run that passes on the same commit (noteFlaky).
+func trainRunAgain(ctx context.Context, ro trainRedOps, ts MergeTrainStore, now time.Time, log *slog.Logger, repo string, saved mergequeue.Running) bool {
+	if !ro.rerun(ctx, repo, saved.Head) {
+		log.Info("merge train: its failures look flaky, but the code host didn't run them again, so the train is tested apart", "repo", repo, "train", saved.Number)
+		return false
+	}
+	saved.RanAgain = true
+	t := savedOf(saved, store.MergeTrainTesting)
+	t.If = &store.MergeTrainIf{State: store.MergeTrainLanding, Halves: savedHalves(saved.Halves)}
+	if err := ts.SaveMergeTrain(ctx, repo, t, now); err != nil {
+		log.Warn("merge train: couldn't save that its failed jobs run again, so the train is tested apart", "repo", repo, "train", saved.Number, "err", err)
+		return false
+	}
+	log.Info("merge train: only known flaky tests or lost machines failed, so its failed jobs run again once", "repo", repo, "train", saved.Number, "prs", saved.Numbers())
+	return true
+}
+
+// trainSuspect is the likely culprit among a red train's pulls
+// (mergequeue.Suspect), with each one's changed files read from h as for a
+// build (trainPullFiles); 0 for none, and when no failure names a file
+// nothing is read.
+func trainSuspect(ctx context.Context, st *trainState, h codehost.Host, repo string, pulls []mergequeue.TrainPull, fs []mergequeue.Failure) int {
+	if h == nil || len(pulls) < 2 || !slices.ContainsFunc(fs, func(f mergequeue.Failure) bool { return f.File != "" }) {
+		return 0
+	}
+	info, err := h.Repo(ctx, repo)
+	if err != nil || info.ID == "" {
+		return 0
+	}
+	withFiles := slices.Clone(pulls)
+	for i := range withFiles {
+		withFiles[i].Files = trainPullFiles(ctx, st, h, repo, info.ID, withFiles[i].Number, withFiles[i].Head)
+	}
+	return mergequeue.Suspect(withFiles, fs)
 }
 
 // trainBlame takes pull request b out of the split: it failed alone, on
@@ -390,4 +466,25 @@ func mapPulls[P, Q any](ps []P, f func(P) Q) []Q {
 // The words for a pull request waiting in a half still to test.
 func halfWaitsWhy(r mergequeue.Running) string {
 	return fmt.Sprintf("In a red merge train's split: Mergepace tests it in a later half, after merge train #%d (%s).", r.Number, trainRefs(r.Numbers()))
+}
+
+// failures reads what failed on train commit sha (route.TrainFailures),
+// with the jobs and tests flaky on main lately as the known flaky ones.
+func (o serverTrainOps) failures(ctx context.Context, repo, sha string) []mergequeue.Failure {
+	if o.s.Router == nil {
+		return nil
+	}
+	var known []dispatch.FlakyKnown
+	if o.s.Events != nil {
+		known = flakyKnown(o.s.Events.Recent(repo, events.KeepPerRepo), o.s.Now())
+	}
+	return o.s.Router.TrainFailures(integration.WithCaller(ctx, "merge train"), repo, sha, known)
+}
+
+// rerun runs sha's failed jobs again (route.RerunTrainFailed).
+func (o serverTrainOps) rerun(ctx context.Context, repo, sha string) bool {
+	if o.s.Router == nil {
+		return false
+	}
+	return o.s.Router.RerunTrainFailed(integration.WithCaller(ctx, "merge train"), repo, sha)
 }

@@ -27,6 +27,9 @@ type TrainPull struct {
 	Number int
 	Head   string
 	After  string
+	// Files are the paths it changes, filled when a red train looks for
+	// its likely culprit (Suspect); never saved, nil when not known.
+	Files []string
 }
 
 // Running is a train as saved while its CI runs: enough for a restart or
@@ -62,6 +65,11 @@ type Running struct {
 	// SplitStarted is when train SplitOf was built, as read with a half;
 	// zero when this isn't one, or that train isn't kept any more.
 	SplitStarted time.Time
+	// RanAgain says this train's failed jobs were run again once, on the
+	// same commit, after a failure that was only known flaky tests or lost
+	// machines (RunAgain): a second failure goes on to the split. Saved;
+	// each half starts with it false.
+	RanAgain bool
 }
 
 // SoloWait is the longest a running train keeps a pull request that could

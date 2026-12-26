@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -105,28 +106,10 @@ func (r *Router) NoteFlaky(ctx context.Context, repo string, run codehost.Run, p
 				break
 			}
 			reads++
-			var found []events.FailedTest
-			var err error
-			var runner, fromLog bool
-			if f, ok := r.SrcOf(repo).(JobAttemptRunner); ok {
-				found, runner, err = f.FailedAttempt(ctx, owner, name, id)
-				if err == nil && !runner && r.setupFailedAttempt(ctx, owner, name, id) {
-					found, runner = nil, true // no test ran (#969)
-				}
-				if err == nil && !runner {
-					runnerOnly = false
-				}
-			} else if f, ok := r.SrcOf(repo).(JobAttemptFiles); ok {
+			found, runner, err := r.readAttempt(ctx, repo, owner, name, id, true)
+			fromLog := false
+			if err != nil || !runner {
 				runnerOnly = false
-				found, err = f.FailedTestFiles(ctx, owner, name, id)
-			} else {
-				runnerOnly = false
-				var names []string
-				if names, err = src.FailedTests(ctx, owner, name, id); err == nil {
-					for _, n := range names {
-						found = append(found, events.FailedTest{Name: n})
-					}
-				}
 			}
 			if err != nil {
 				runnerOnly = false // not read: counts as it did
@@ -623,28 +606,35 @@ func (r *Router) onlyQuarantined(ctx context.Context, repo, sha string, list []Q
 	return tests, true
 }
 
+// newestAttempts is each job's newest attempt in attempts (one commit's),
+// in the order the jobs first appear; Mergepace's own check is left out.
+func newestAttempts(attempts []codehost.JobAttempt) []codehost.JobAttempt {
+	newest := map[string]int{}
+	var out []codehost.JobAttempt
+	for _, a := range attempts {
+		if a.Job == "" || a.Job == ownCheck {
+			continue
+		}
+		i, seen := newest[a.Job]
+		if !seen {
+			newest[a.Job] = len(out)
+			out = append(out, a)
+			continue
+		}
+		if n := out[i]; a.Started.After(n.Started) || (a.Started.Equal(n.Started) && a.ID > n.ID) {
+			out[i] = a
+		}
+	}
+	return out
+}
+
 // newestFailed is the IDs of the jobs in attempts (one commit's) whose
 // newest attempt failed (failure or timed out). ok is false when a job's
 // newest attempt hasn't finished or ended in a way that says nothing
 // about tests (cancelled, startup failure …). Mergepace's own check is
 // left out.
 func newestFailed(attempts []codehost.JobAttempt) (ids []int64, ok bool) {
-	newest := map[string]codehost.JobAttempt{}
-	var order []string
-	for _, a := range attempts {
-		if a.Job == "" || a.Job == ownCheck {
-			continue
-		}
-		n, seen := newest[a.Job]
-		if !seen {
-			order = append(order, a.Job)
-		}
-		if !seen || a.Started.After(n.Started) || (a.Started.Equal(n.Started) && a.ID > n.ID) {
-			newest[a.Job] = a
-		}
-	}
-	for _, job := range order {
-		a := newest[job]
+	for _, a := range newestAttempts(attempts) {
 		if a.Status != codehost.RunFinished {
 			return nil, false
 		}
@@ -664,44 +654,43 @@ func newestFailed(attempts []codehost.JobAttempt) (ids []int64, ok bool) {
 // saved. named is false when it named none, a name can't be told, the
 // runner failed, or the read failed.
 func (r *Router) failedTests(ctx context.Context, repo, owner, name string, id int64) ([]string, bool) {
-	if r.Quarantine != nil {
-		c, cancel := context.WithTimeout(ctx, quarantineWait)
-		tests, named, found, err := r.Quarantine.FailedTests(c, repo, id)
-		cancel()
-		if err == nil && found {
-			return tests, named && len(tests) > 0
-		}
+	if tests, named, found := r.savedFailedTests(ctx, repo, id); found {
+		return tests, named && len(tests) > 0
 	}
-	var err error
-	var raw []string
-	runner := false
-	if f, ok := r.SrcOf(repo).(JobAttemptRunner); ok {
-		var got []events.FailedTest
-		if got, runner, err = f.FailedAttempt(ctx, owner, name, id); err == nil {
-			for _, t := range got {
-				raw = append(raw, t.Name)
-			}
-		}
-	} else if f, ok := r.SrcOf(repo).(JobAttemptFiles); ok {
-		var got []events.FailedTest
-		if got, err = f.FailedTestFiles(ctx, owner, name, id); err == nil {
-			for _, t := range got {
-				raw = append(raw, t.Name)
-			}
-		}
-	} else {
-		raw, err = r.SrcOf(repo).(JobAttempts).FailedTests(ctx, owner, name, id)
-	}
+	got, runner, err := r.readAttempt(ctx, repo, owner, name, id, false)
 	if err != nil {
 		return nil, false // not saved: read again next time
 	}
-	var tests []string
+	return r.keepFailedTests(ctx, repo, id, got, runner)
+}
+
+// savedFailedTests is what keepFailedTests saved for failed job attempt
+// id of repo; found is false when nothing was saved or it can't be read.
+func (r *Router) savedFailedTests(ctx context.Context, repo string, id int64) (tests []string, named, found bool) {
+	if r.Quarantine == nil {
+		return nil, false, false
+	}
+	c, cancel := context.WithTimeout(ctx, quarantineWait)
+	defer cancel()
+	tests, named, found, err := r.Quarantine.FailedTests(c, repo, id)
+	if err != nil {
+		return nil, false, false
+	}
+	return tests, named, found
+}
+
+// keepFailedTests forms the names of the tests failed job attempt id
+// named (got, as readAttempt read them; runner as it said), as their flaky
+// issues name them (flakyUnitName), and saves them so the attempt is never
+// read again. named is false when it named none, a name can't be told, the
+// host cut the list or the runner failed.
+func (r *Router) keepFailedTests(ctx context.Context, repo string, id int64, got []events.FailedTest, runner bool) (tests []string, named bool) {
 	// A list the host cut (dispatch.FailedTestsCut names) may have more
 	// failures behind it, and its names can collapse to fewer once formed
 	// and deduplicated below: it is never fully named, saved or not.
-	named := !runner && len(raw) > 0 && len(raw) < dispatch.FailedTestsCut
-	for _, n := range raw {
-		u := flakyUnitName(n)
+	named = !runner && len(got) > 0 && len(got) < dispatch.FailedTestsCut
+	for _, t := range got {
+		u := flakyUnitName(t.Name)
 		if u == "" {
 			named = false
 			continue
@@ -716,6 +705,36 @@ func (r *Router) failedTests(ctx context.Context, repo, owner, name string, id i
 		cancel()
 	}
 	return tests, named
+}
+
+// readAttempt reads the tests failed job attempt id of repo named from its
+// code host, through the most telling part it has: JobAttemptRunner (also
+// whether the runner was lost or the run cancelled), then JobAttemptFiles
+// (also each test's file), then JobAttempts. With setup, an attempt the
+// runner didn't fail is also checked for a setup-only failure
+// (setupFailedAttempt, #969), which then counts as the runner's: no test
+// ran. The one place that reads an attempt's failed tests (NoteFlaky,
+// failedTests, TrainFailures).
+func (r *Router) readAttempt(ctx context.Context, repo, owner, name string, id int64, setup bool) (tests []events.FailedTest, runner bool, err error) {
+	switch f := r.SrcOf(repo).(type) {
+	case JobAttemptRunner:
+		tests, runner, err = f.FailedAttempt(ctx, owner, name, id)
+		if setup && err == nil && !runner && r.setupFailedAttempt(ctx, owner, name, id) {
+			return nil, true, nil // no test ran (#969)
+		}
+		return tests, runner, err
+	case JobAttemptFiles:
+		tests, err = f.FailedTestFiles(ctx, owner, name, id)
+		return tests, false, err
+	case JobAttempts:
+		var names []string
+		names, err = f.FailedTests(ctx, owner, name, id)
+		for _, n := range names {
+			tests = append(tests, events.FailedTest{Name: n})
+		}
+		return tests, false, err
+	}
+	return nil, false, errors.New("the code host can't read a job's failed tests")
 }
 
 // FailedTestNames is the tests failed job attempt id of owner/name named,
