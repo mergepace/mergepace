@@ -12,6 +12,7 @@ package featurelist
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/levels"
 )
@@ -51,7 +52,8 @@ type Feature struct {
 	// Keys are what it shows or saves beside Settings: a part of one (Ask), a
 	// choice kept with the repository, or a key of the settings file.
 	Keys []string
-	// Routes are the page actions it answers for ("POST /r/{owner}/…").
+	// Routes are the page actions it answers for ("POST /r/{owner}/…"); a
+	// {provider} stands for the code host's own name in an address.
 	Routes []string
 	// About is the panel's first sentence; empty, it is Line. Cost is what
 	// using it costs, Needs what it needs first.
@@ -102,6 +104,36 @@ const (
 	Address = "address"
 	Tokens  = "tokens" // an amount such as 500M
 )
+
+// Names are what the list leaves open, as only an adapter names a code host
+// or a task tool: a text says {host} (its name), {hostkey} (its name in
+// settings) and {trackers} ("A, B or C").
+type Names struct{ Host, HostKey, Trackers string }
+
+// For is f with n's names in every text, value and key.
+func (f Feature) For(n Names) Feature {
+	put := strings.NewReplacer("{host}", n.Host, "{hostkey}", n.HostKey, "{trackers}", n.Trackers).Replace
+	each := func(list []string) []string {
+		out := make([]string, len(list))
+		for i, s := range list {
+			out[i] = put(s)
+		}
+		return out
+	}
+	f.Name, f.Line, f.About, f.Cost, f.Needs = put(f.Name), put(f.Line), put(f.About), put(f.Cost), put(f.Needs)
+	f.Keys = each(f.Keys)
+	f.Words = strings.Fields(strings.ToLower(strings.ReplaceAll(strings.Join(each(f.Words), " "), ",", "")))
+	asks := slices.Clone(f.Asks)
+	for i, a := range asks {
+		a.Key, a.Text, a.Choices = put(a.Key), put(a.Text), slices.Clone(a.Choices)
+		for j, c := range a.Choices {
+			a.Choices[j] = Choice{Value: put(c.Value), Name: put(c.Name), Line: put(c.Line)}
+		}
+		asks[i] = a
+	}
+	f.Asks = asks
+	return f
+}
 
 // Section is one section of a page and its rows, in order.
 type Section struct {

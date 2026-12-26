@@ -54,6 +54,11 @@ func TestEveryPageActionHasAPlace(t *testing.T) {
 		t.Fatalf("found only %d page actions in internal/web: the test reads them wrongly", len(routes))
 	}
 	for _, route := range routes {
+		if _, ok := have[route]; !ok { // a code host's own address
+			if named := route[:strings.LastIndex(route, "/")+1] + "{provider}"; have[named] != nil {
+				route = named
+			}
+		}
 		if p := have[route]; len(p) != 1 {
 			t.Errorf("%s is answered for by %d features %v, want 1: give it a place in internal/featurelist", route, len(p), p)
 		}
@@ -319,4 +324,37 @@ func pages(t *testing.T) []featurelist.Page {
 		}
 	}
 	return out
+}
+
+// The list names no code host or task tool: the page puts the names in, and
+// no gap stays open.
+func TestNamesArePutIn(t *testing.T) {
+	t.Parallel()
+	open := regexp.MustCompile(`\{(host|hostkey|trackers)\}`)
+	n := featurelist.Names{Host: "Codehost", HostKey: "codehost", Trackers: "One, Two or Three"}
+	for _, f := range featurelist.All() {
+		f = f.For(n)
+		text := []string{f.Name, f.Line, f.About, f.Cost, f.Needs, strings.Join(f.Keys, " "), strings.Join(f.Words, " ")}
+		for _, a := range f.Asks {
+			text = append(text, a.Key, a.Text)
+			for _, c := range a.Choices {
+				text = append(text, c.Value, c.Name, c.Line)
+			}
+		}
+		for _, s := range text {
+			if open.MatchString(s) {
+				t.Errorf("%s still says %q", f.ID, s)
+			}
+		}
+		if utf8.RuneCountInString(f.Line) > 80 {
+			t.Errorf("%s: its line is over 80 characters with the names in: %q", f.ID, f.Line)
+		}
+	}
+	f, _ := featurelist.ByID("enforce")
+	if got := f.For(n).Name; got != "Enforced on Codehost" {
+		t.Errorf("enforce is %q", got)
+	}
+	if f, _ := featurelist.ByID("enforce"); f.Name != "Enforced on {host}" {
+		t.Errorf("For changed the list: %q", f.Name)
+	}
 }

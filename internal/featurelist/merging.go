@@ -56,8 +56,8 @@ var mergingFeatures = []Feature{
 		Words: w("standalone folders changelog"), Keys: []string{"merging.standalone_folders"},
 		Asks: []Ask{typed("merging.standalone_folders", List, "Folders, one a line", "docs/changes")}},
 	{ID: "z_queue", Of: "speed", Name: "Your code host's own queue", Line: "Which queue changes go through, if you use one.",
-		Words: w("merge queue github"), Keys: []string{"merge.queue"}},
-	{ID: "enforce", Name: "Enforced on GitHub", Line: "GitHub refuses a merge these rules don't allow.", Page: Merging, Section: "Your choices",
+		Words: w("merge queue {host}"), Keys: []string{"merge.queue"}},
+	{ID: "enforce", Name: "Enforced on {host}", Line: "{host} refuses a merge these rules don't allow.", Page: Merging, Section: "Your choices",
 		Words: w("required check ruleset branch protection require"), Routes: r("settings/merge/require")},
 
 	{ID: "broken", Name: "A merge breaks main", Line: "Whether merging stops, and who undoes the merge.", Page: Merging, Section: "When something goes wrong",
