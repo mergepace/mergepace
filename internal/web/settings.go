@@ -343,7 +343,7 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	if rulesPartBlock(r) == "" && !isRulesMorePart(r) {
 		mf.Top = s.rulesTopFor(r.Context(), repo, mf)
 	}
-	d := s.page(r, pageData{Title: "Rules for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
+	d := s.page(r, pageData{Title: "Merging for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
 		Merge: mf, Form: sf})
 	if block := rulesPartBlock(r); block != "" && s.renderHX(w, r, "rules", block, d) {
 		return // a closed fold's body, asked for when it was opened (rulesparts.go)

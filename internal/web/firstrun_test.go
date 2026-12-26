@@ -1256,7 +1256,7 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 	// there, with no first-run links.
 	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {changeMergePage}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) || strings.Contains(body, ">Keep Careful<") ||
-		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/rules">‹ Back to Merging</a>`) {
+		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/merging?open=level">‹ Back to Merging</a>`) {
 		t.Fatalf("Change who may merge: %d\n%s", resp.StatusCode, body)
 	}
 }
