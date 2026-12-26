@@ -368,14 +368,7 @@ func TestInstalledShowsOnlyWhatThePersonSees(t *testing.T) {
 	}
 	// #2768: /start sends people to the Setup tab.
 	for _, tc := range []struct{ path, to string }{{"/start?repo=acme/app", "/settings?repo=acme/app&open=setup"}, {"/start", "/settings?repo=acme/app&open=setup"}} {
-		resp, err := a.Get(site.URL + tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != tc.to {
-			t.Fatalf("%s: %d to %q, want 303 to %q", tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.to)
-		}
+		leadsTo(t, a, site.URL, tc.path, tc.to)
 	}
 	// A repository the person can't see is never shown.
 	if code, _ := get(t, a, site.URL+"/start?repo=other/secret"); code != http.StatusSeeOther {
@@ -396,14 +389,7 @@ func TestStartWithManyRepositoriesOpensHome(t *testing.T) {
 	h.second.Store(true)
 	c, _ := signIn(t, site, "good")
 	for _, tc := range []struct{ path, to string }{{"/start", "/"}, {"/start?repo=acme/two", "/settings?repo=acme/two&open=setup"}} {
-		resp, err := c.Get(site.URL + tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != tc.to {
-			t.Fatalf("%s: %d to %q, want 303 to %q", tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.to)
-		}
+		leadsTo(t, c, site.URL, tc.path, tc.to)
 	}
 }
 

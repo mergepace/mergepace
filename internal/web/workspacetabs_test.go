@@ -173,12 +173,7 @@ func asPanel(r *http.Request) *http.Request {
 // featureRow is the row of feature id on page.
 func featureRow(t *testing.T, page, id string) string {
 	t.Helper()
-	_, row, ok := strings.Cut(page, `id="feature-`+id+`"`)
-	if !ok {
-		t.Fatalf("no row %s on the page:\n%s", id, page)
-	}
-	row, _, _ = strings.Cut(row, "</a>")
-	return row
+	return textAfter(t, page, `id="feature-`+id+`"`, "</a>")
 }
 
 // Everything the old Rules and Team of a workspace saved has a panel reached

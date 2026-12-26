@@ -424,35 +424,29 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 }
 
 // A looser change that isn't a saved setting leads to where it is undone,
-// not to Recent changes, which can't undo it (#4708).
-func TestSettingsLooserAtLeadsToWhereItIsUndone(t *testing.T) {
+// not to Recent changes, which can't undo it (#4708). An address of ours is
+// only a path, one of the code host only a whole https address.
+func TestSettingsLooserLeadsToWhereItIsUndone(t *testing.T) {
 	t.Parallel()
+	const changes = "/settings?repo=acme/app&open=changes"
 	l := Links{Repo: func(r string) string { return "/r/" + r }}
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct{ undoAt, want string }{
-		{"", "/settings?repo=acme/app&open=changes"},
-		{"/setup#setup-admin_bypass", "/settings?repo=acme/app&open=setup#setup-admin_bypass"},
-		{"https://evil.example/", "/settings?repo=acme/app&open=changes"}, // only a path on this page
+	for _, c := range []struct {
+		name string
+		make func(repo, who, setting, change, link string, at time.Time, l Links) (Draft, bool)
+		link string
+		want string
+	}{
+		{"at", SettingsLooserAt, "", changes},
+		{"at", SettingsLooserAt, "/setup#setup-admin_bypass", "/settings?repo=acme/app&open=setup#setup-admin_bypass"},
+		{"at", SettingsLooserAt, "https://evil.example/", changes},
+		{"to", SettingsLooserTo, "https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
+		{"to", SettingsLooserTo, "javascript:alert(1)", changes},
+		{"to", SettingsLooserTo, "/setup", changes},
 	} {
-		d, ok := SettingsLooserAt("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.undoAt, at, l)
+		d, ok := c.make("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.link, at, l)
 		if !ok || d.Item.Link != c.want {
-			t.Errorf("undoAt %q: link %q (%v), want %q", c.undoAt, d.Item.Link, ok, c.want)
-		}
-	}
-}
-
-func TestSettingsLooserToTakesOnlyAbsoluteLinks(t *testing.T) {
-	t.Parallel()
-	l := Links{Repo: func(r string) string { return "/r/" + r }}
-	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
-	for _, c := range []struct{ link, want string }{
-		{"https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
-		{"javascript:alert(1)", "/settings?repo=acme/app&open=changes"},
-		{"/setup", "/settings?repo=acme/app&open=changes"},
-	} {
-		d, ok := SettingsLooserTo("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.link, at, l)
-		if !ok || d.Item.Link != c.want {
-			t.Errorf("link %q: got %q (%v), want %q", c.link, d.Item.Link, ok, c.want)
+			t.Errorf("%s %q: link %q (%v), want %q", c.name, c.link, d.Item.Link, ok, c.want)
 		}
 	}
 }

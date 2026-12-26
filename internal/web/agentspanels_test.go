@@ -238,9 +238,7 @@ func TestAgentsPassBrowser(t *testing.T) {
 	}
 	t.Parallel()
 	j := newJobSite(t, builderAgent("l-a"), builderAgent("l-b"))
-	if _, err := j.app.SeenAgents.Store.NoteAgent(t.Context(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	agentSeen(t, j.app, "octo/builder")
 	const at = "/r/acme/app/agents"
 	browserPass(t, j.srv.URL, []phonePage{{"Agents", at, true}, {"Agents builders", at + "?open=builders", true}, {"Agents qa", at + "?open=qa", true},
 		{"Agents connections", at + "?open=connections", true}, {"Agents team", at + "?open=z_team", true}, {"Agents limits", at + "?open=limits", true}},

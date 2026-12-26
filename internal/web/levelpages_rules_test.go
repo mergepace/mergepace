@@ -20,12 +20,7 @@ const agentRulesPanel = "/w/acme/defaults?open=addrule"
 // agentRulesFold is the Rules for agents of a workspace's page.
 func agentRulesFold(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `<div id="more-agent-rules">`)
-	if i < 0 {
-		t.Fatalf("no Rules for agents on the page:\n%s", page)
-	}
-	j := strings.Index(page[i:], "</section></div>")
-	return page[i : i+j]
+	return sectionWithID(t, page, "more-agent-rules")
 }
 
 // rulesConfirm is the key the section's "Use it" sends back, from the
