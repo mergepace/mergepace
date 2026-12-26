@@ -151,6 +151,12 @@ type Row struct {
 	// and scripts that find a row.
 	ID   string
 	Data []Field
+	// Panel is the address of the row's side panel, for a row that is one
+	// button (template "mp-feature"); Href is the page with that panel open,
+	// for a browser without script. Swap marks it as the page's row as it is
+	// now, sent beside a panel's answer (htmx puts it in place by its ID).
+	Panel string
+	Swap  bool
 }
 
 // Fold is a row's folded block: Summary is what shows while it is
@@ -178,6 +184,9 @@ type Choice struct {
 type Choices struct {
 	Name, Label string
 	Items       []Choice
+	// Other is a value to type instead of the ones offered (another number),
+	// drawn under the cards by a panel.
+	Other *PanelField
 }
 
 // Status is the card that opens a tab: Title ("5 things need you"),

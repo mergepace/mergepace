@@ -1,0 +1,458 @@
+// Package panels builds a feature's side panel from the list of features and
+// the values in force, and reads back what a person picked. It holds no
+// HTML and no server: whoever serves the page gives it the values (Values),
+// says whether the person may change them, and saves the changes it finds
+// (internal/web, panelroutes.go).
+package panels
+
+import (
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
+)
+
+// Value is one value in force.
+type Value struct {
+	// V is a setting's value (nil: nobody set it, so its default counts);
+	// Text the text of a choice that is no setting's.
+	V    any
+	Text string
+	// Changed: this repository or workspace set it itself.
+	Changed bool
+	// Version is what a save sends back, so it never overwrites a value
+	// somebody changed meanwhile.
+	Version string
+	// Locked says why nobody can change this one here, "" when somebody can.
+	Locked string
+}
+
+// Values is what a panel reads, from saved facts only.
+type Values interface {
+	// Value is the value of a question's key: a setting's (levels.Setting) or
+	// another key of the feature list.
+	Value(key string) Value
+	// Choices are a question's choices where they depend on the server
+	// (ok true), and a line saying why one is missing.
+	Choices(key string) (list []featurelist.Choice, note string, ok bool)
+	Codec() Codec
+	Names() featurelist.Names
+}
+
+// The form's own fields beside the questions'.
+const (
+	// WasField and VersionField go before a question's key: the text it was
+	// shown with, and its value's version.
+	WasField     = "was."
+	VersionField = "v."
+	otherField   = ".other"
+	// TurnField is sent by the Turn off button.
+	TurnField = "turn"
+	// UndoField holds what a saved panel's Undo puts back.
+	UndoField = "undo"
+	// ConfirmField confirms the "Looser:" lines that were shown.
+	ConfirmField = "confirm"
+)
+
+// Page is where a panel is: the addresses it links to.
+type Page struct {
+	// Post is where it saves, Self where it is read again.
+	Post, Self string
+	// Close is the page without it. Panel is another feature's panel and Open
+	// the page with that panel open (for a browser without script).
+	Close string
+	Panel func(id string) string
+	Open  func(id string) string
+}
+
+// Result is what a press on a panel left.
+type Result struct {
+	Saved string
+	// Undo is what UndoField sends to put it back; "" when it can't be.
+	Undo string
+	// Ask are the "Looser:" lines to say yes to first, and Confirm the key
+	// that says it.
+	Ask     []string
+	Confirm string
+	Problem string
+	// Note is said when the press changed nothing.
+	Note string
+	// Wrong is the question Problem is about.
+	Wrong string
+	// Posted is the form that asked or was refused, shown as it was filled
+	// in; nil shows the values in force.
+	Posted url.Values
+}
+
+// Look is one look at a panel.
+type Look struct {
+	Values Values
+	Page   Page
+	// Locked says why the person can't change anything in it.
+	Locked string
+	Result Result
+}
+
+// Build is feature f's panel. What isn't a question (a list of agents, a
+// button of its own) its caller adds.
+func Build(f featurelist.Feature, l Look) *ui.Panel {
+	names := l.Values.Names()
+	f = f.For(names)
+	p := &ui.Panel{ID: f.ID, Self: l.Page.Self, Title: f.Name, About: f.About, Cost: f.Cost, Needs: f.Needs, Final: f.Final, Locked: l.Locked, Problem: l.Result.Problem, Note: l.Result.Note,
+		Close: &ui.Action{Label: "Close", Href: l.Page.Close}}
+	if p.About == "" {
+		p.About = f.Line
+	}
+	if f.Of != "" {
+		p.Back = &ui.Action{Label: "Back", Href: l.Page.Open(f.Of), Get: l.Page.Panel(f.Of)}
+	}
+	var hidden []ui.Field
+	b := builder{f: f, l: l, codec: l.Values.Codec()}
+	isOff := b.isOff()
+	may, notes := false, []string{}
+	for i, a := range f.Asks {
+		v := l.Values.Value(a.Key)
+		now := b.text(a.Key, v)
+		shown := now
+		if l.Result.Posted != nil {
+			shown = postedText(l.Result.Posted, a.Key, now)
+		}
+		closed := l.Locked != "" || v.Locked != ""
+		may = may || !closed
+		if v.Locked != "" && !slices.Contains(notes, v.Locked) {
+			notes = append(notes, v.Locked)
+		}
+		if !closed {
+			hidden = append(hidden, ui.Field{Name: WasField + a.Key, Value: now}, ui.Field{Name: VersionField + a.Key, Value: v.Version})
+		}
+		choices, note, replaced := l.Values.Choices(a.Key)
+		if replaced {
+			a.Choices = choices
+			if note != "" {
+				notes = append(notes, note)
+			}
+		}
+		if len(a.Choices) == 0 {
+			p.Fields = append(p.Fields, b.field(a, shown, closed, i == 0))
+			continue
+		}
+		p.Groups = append(p.Groups, b.group(a, shown, v, closed, isOff))
+	}
+	if p.Locked == "" {
+		p.Locked = strings.Join(notes, " ")
+	}
+	if len(f.Asks) > 0 && may {
+		label := "Save"
+		if isOff {
+			label = "Turn on"
+		}
+		p.Save = &ui.Action{Label: label, Post: l.Page.Post, Fields: hidden}
+		if f.Switch != "" && !isOff {
+			p.Second = b.turnOff()
+		}
+	}
+	if len(l.Result.Ask) > 0 {
+		p.Looser = b.ask()
+	}
+	if l.Result.Saved != "" {
+		p.Saved = &ui.Saved{What: l.Result.Saved}
+		if l.Result.Undo != "" && !f.Final {
+			p.Saved.Undo = &ui.Action{Label: "Undo", Aria: "Undo: " + l.Result.Saved, Post: l.Page.Post, Target: "#panel",
+				Fields: []ui.Field{{Name: UndoField, Value: l.Result.Undo}}}
+		}
+	}
+	for _, r := range featurelist.Rare(f.ID) {
+		p.Rare = append(p.Rare, Row(r, l.Values, l.Page))
+	}
+	return p
+}
+
+// Row is feature f's row: its name, its line and the value in force. The
+// whole row opens its panel.
+func Row(f featurelist.Feature, v Values, at Page) ui.Row {
+	f = f.For(v.Names())
+	return ui.Row{ID: "feature-" + f.ID, Title: f.Name, Line: f.Line, Value: Now(f, v), Href: at.Open(f.ID), Panel: at.Panel(f.ID)}
+}
+
+// Rows are the features of a page's section as one card of rows.
+func Rows(s featurelist.Section, v Values, at Page) ui.Features {
+	out := ui.Features{ID: "section-" + strings.ReplaceAll(strings.ToLower(s.Name), " ", "-"), Title: s.Name}
+	for _, f := range s.Features {
+		out.Rows = append(out.Rows, Row(f, v, at))
+	}
+	return out
+}
+
+// Now is feature f's value in force in a few words, as its row says it: off,
+// its first question's answer, or how many of several were changed here. ""
+// for a feature with nothing to say.
+func Now(f featurelist.Feature, v Values) string {
+	b := builder{f: f.For(v.Names()), l: Look{Values: v}, codec: v.Codec()}
+	f = b.f
+	switch {
+	case b.isOff():
+		return "Off"
+	case len(f.Asks) == 0:
+		return ""
+	}
+	typed, changed := 0, 0
+	for _, a := range f.Asks {
+		if x := v.Value(a.Key); x.Changed {
+			changed++
+		}
+		if a.Field != nil {
+			typed++
+		}
+	}
+	if len(f.Asks) >= 3 && typed == len(f.Asks) {
+		if changed == 0 {
+			return "Default"
+		}
+		return wording.Count(changed, "changed", "changed")
+	}
+	a := f.Asks[0]
+	text := b.text(a.Key, v.Value(a.Key))
+	if offers(a, text) || len(a.Choices) == 0 {
+		return Say(a, text)
+	}
+	if list, _, ok := v.Choices(a.Key); ok {
+		a.Choices = list
+	}
+	return Say(a, text)
+}
+
+// offers reports whether text is one of a's choices.
+func offers(a featurelist.Ask, text string) bool {
+	return slices.ContainsFunc(a.Choices, func(c featurelist.Choice) bool { return c.Value == text })
+}
+
+// Say is a value's text in words: its choice's name, a number with its unit,
+// how many entries a list has.
+func Say(a featurelist.Ask, text string) string {
+	if i := slices.IndexFunc(a.Choices, func(c featurelist.Choice) bool { return c.Value == text }); i >= 0 {
+		return a.Choices[i].Name
+	}
+	switch {
+	case text == own:
+		return "Your own"
+	case text == "":
+		return "None"
+	case text == off:
+		return "Off"
+	case text == on:
+		return "On"
+	case strings.HasPrefix(text, "people:"):
+		return strings.TrimPrefix(text, "people:") + " people"
+	case strings.HasPrefix(text, "reviewer:"):
+		return strings.TrimPrefix(text, "reviewer:") + " reviewer agents"
+	case a.Field == nil:
+		return "Another one" // a value this server doesn't offer any more
+	}
+	switch a.Field.Kind {
+	case featurelist.Number:
+		if a.Field.Unit != "" {
+			return text + " " + a.Field.Unit
+		}
+	case featurelist.List:
+		n := len(entries(text))
+		if n == 1 {
+			return entries(text)[0]
+		}
+		return wording.Count(n, "entry", "entries")
+	case featurelist.Long:
+		return "Your own"
+	}
+	return text
+}
+
+type builder struct {
+	f     featurelist.Feature
+	l     Look
+	codec Codec
+}
+
+// text is a key's value in force as the form holds it.
+func (b *builder) text(key string, v Value) string {
+	if _, ok := SettingOf(key); ok {
+		return b.codec.Text(key, v.V)
+	}
+	return v.Text
+}
+
+func (b *builder) isOff() bool {
+	return b.f.Switch != "" && b.text(b.f.Switch, b.l.Values.Value(b.f.Switch)) == off
+}
+
+// group is a question's cards with the value in force picked. One that is
+// none of the choices is a card of its own, so it is seen and stays as it is
+// while something else is saved. Turning a feature on starts at its first,
+// strictest choice.
+func (b *builder) group(a featurelist.Ask, text string, v Value, closed, isOff bool) ui.Choices {
+	g := ui.Choices{Name: a.Key, Label: a.Text}
+	if isOff && a.Key == b.f.Switch && text == off && len(a.Choices) > 0 {
+		text = a.Choices[0].Value
+	}
+	found := false
+	for _, c := range a.Choices {
+		on := c.Value == text
+		found = found || on
+		g.Items = append(g.Items, ui.Choice{Value: c.Value, Title: c.Name, Line: c.Line, On: on, Disabled: closed})
+	}
+	if !found {
+		line := "What is in force now."
+		if !v.Changed {
+			line = "The default."
+		}
+		g.Items = append(g.Items, ui.Choice{Value: text, Title: Say(a, text), Line: line, On: true, Disabled: closed})
+	}
+	if a.Field != nil && !closed {
+		g.Other = &ui.PanelField{Name: a.Key + otherField, Label: a.Field.Label, Unit: a.Field.Unit, Placeholder: a.Field.Hint, Number: a.Field.Kind == featurelist.Number,
+			Wrong: b.l.Result.Wrong == a.Key}
+	}
+	return g
+}
+
+func (b *builder) field(a featurelist.Ask, text string, closed, first bool) ui.PanelField {
+	k := a.Field.Kind
+	return ui.PanelField{Name: a.Key, Label: a.Field.Label, Placeholder: a.Field.Hint, Unit: a.Field.Unit, Value: text, Disabled: closed, First: first,
+		Area: k == featurelist.List || k == featurelist.Long, Number: k == featurelist.Number, Wrong: b.l.Result.Wrong == a.Key}
+}
+
+// turnOff is the button beside Save that turns the feature off.
+func (b *builder) turnOff() *ui.Action {
+	v := b.l.Values.Value(b.f.Switch)
+	if v.Locked != "" || b.l.Locked != "" {
+		return nil
+	}
+	return &ui.Action{Label: "Turn off", Post: b.l.Page.Post, Target: "#panel", Fields: []ui.Field{{Name: TurnField, Value: off},
+		{Name: WasField + b.f.Switch, Value: b.text(b.f.Switch, v)}, {Name: VersionField + b.f.Switch, Value: v.Version}}}
+}
+
+// ask is the "Looser:" question: Use it sends the same form again with the
+// key of the lines shown, so lines that changed meanwhile are asked again.
+func (b *builder) ask() *ui.Looser {
+	var fields []ui.Field
+	for name, list := range b.l.Result.Posted {
+		if name == ConfirmField {
+			continue
+		}
+		for _, v := range list {
+			fields = append(fields, ui.Field{Name: name, Value: v})
+		}
+	}
+	slices.SortFunc(fields, func(x, y ui.Field) int { return strings.Compare(x.Name, y.Name) })
+	fields = append(fields, ui.Field{Name: ConfirmField, Value: b.l.Result.Confirm})
+	return &ui.Looser{ID: "panel-looser", Lines: b.l.Result.Ask,
+		Use:  &ui.Action{Label: "Use it", Post: b.l.Page.Post, Primary: true, Target: "#panel", Fields: fields},
+		Keep: &ui.Action{Label: "Keep it as it is", Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
+}
+
+// postedText is what a form says for a question; now when it says nothing.
+func postedText(form url.Values, key, now string) string {
+	if form.Get(TurnField) == off {
+		return now
+	}
+	if t := strings.TrimSpace(form.Get(key + otherField)); t != "" {
+		return t
+	}
+	if form.Has(key) {
+		return strings.ReplaceAll(form.Get(key), "\r\n", "\n")
+	}
+	return now
+}
+
+// Change is one value a form changes: a setting with its new value (Unset{}
+// to follow what is above), or another key with its new text.
+type Change struct {
+	Key     string
+	Setting levels.Setting
+	Value   any
+	Text    string
+	// Said is the change in words: "How often? Once a day → Off".
+	Said string
+	// Stale: somebody else changed it since the form was shown.
+	Stale bool
+}
+
+// Changes are the values form changes in feature f's panel, over the values
+// in force. A question the form doesn't answer, or answers as it was shown,
+// changes nothing; so does one that is locked. problem says what is wrong
+// with an answer, and wrong which question it is.
+func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, problem, wrong string) {
+	f = f.For(v.Names())
+	b := builder{f: f, l: Look{Values: v}, codec: v.Codec()}
+	hours := false
+	for _, a := range f.Asks {
+		cur := v.Value(a.Key)
+		now := b.text(a.Key, cur)
+		text, sent := "", form.Has(a.Key) || strings.TrimSpace(form.Get(a.Key+otherField)) != ""
+		if form.Get(TurnField) == off {
+			text, sent = off, a.Key == f.Switch
+		} else if sent {
+			text = strings.TrimSpace(postedText(form, a.Key, now))
+		}
+		if !sent || text == strings.TrimSpace(now) || form.Has(WasField+a.Key) && sameText(text, form.Get(WasField+a.Key)) {
+			continue
+		}
+		if cur.Locked != "" {
+			return nil, cur.Locked, a.Key
+		}
+		if list, _, ok := v.Choices(a.Key); ok {
+			a.Choices = list
+		}
+		if a.Field == nil && !offers(a, text) && (text != off || a.Key != f.Switch) {
+			return nil, pickOne, a.Key
+		}
+		ch := Change{Key: a.Key, Text: text, Stale: form.Get(VersionField+a.Key) != cur.Version,
+			Said: strings.TrimSuffix(a.Text, "?") + ": " + Say(a, now) + " → " + Say(a, text)}
+		set, isSetting := SettingOf(a.Key)
+		if !isSetting {
+			list = append(list, ch)
+			continue
+		}
+		ch.Setting = set
+		if set == levels.QuietHours {
+			// One value, said by several answers together.
+			if hours {
+				continue
+			}
+			hours = true
+			ch.Value, problem = b.codec.putHours(func(key string) string {
+				return postedText(form, key, b.text(key, v.Value(key)))
+			})
+			ch.Said = f.Name
+		} else {
+			i := slices.IndexFunc(list, func(c Change) bool { return c.Setting == set })
+			base := cur.V
+			if i >= 0 {
+				if _, gone := list[i].Value.(Unset); !gone {
+					base = list[i].Value
+				} else {
+					base = nil
+				}
+			}
+			ch.Value, problem = b.codec.Put(a.Key, text, base)
+			if problem == "" && i >= 0 { // another part of the same setting
+				list[i].Value, list[i].Said = ch.Value, list[i].Said+", "+ch.Said
+				list[i].Stale = list[i].Stale || ch.Stale
+				continue
+			}
+		}
+		if problem != "" {
+			return nil, problem, a.Key
+		}
+		if _, gone := ch.Value.(Unset); !gone && cur.V != nil && same(ch.Value, cur.V) {
+			continue
+		}
+		list = append(list, ch)
+	}
+	return list, "", ""
+}
+
+func sameText(a, b string) bool {
+	return strings.TrimSpace(strings.ReplaceAll(a, "\r\n", "\n")) == strings.TrimSpace(strings.ReplaceAll(b, "\r\n", "\n"))
+}

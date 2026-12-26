@@ -43,7 +43,9 @@ isn't cut off; and that Customize's Save stays above a phone's tabs.
 saves values far down Team, at 390 and 1280 px, and checks that the page stays
 where the person is and that what was saved, or is asked, is on screen; and that
 Rules keeps its contents when a small part of it answers before the page's own
-refresh.
+refresh. It opens a side panel too: the keyboard goes in, stays in and comes
+back to the row; Escape, Back and a press beside it close it; its address, its
+size on a phone and 44 px targets; and a save, its question and its Undo.
 
 `press.mjs` (`TestPressEverythingBrowser`, `internal/web/pressall_browser_test.go`)
 presses every button, fold and choice on every page, at phone width, in each

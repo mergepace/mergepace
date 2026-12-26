@@ -3,7 +3,8 @@
 //
 // Input (environment): E2E_BASE and E2E_COOKIE, a site with Team's limits and
 // the signed-in person's cookies; E2E_RULES_BASE and E2E_RULES_COOKIE, the same
-// for one whose Rules page asks for its rest; E2E_CHANNEL and E2E_SHOTS as in
+// for one whose Rules page asks for its rest; E2E_PANEL_BASE and
+// E2E_PANEL_COOKIE, one whose settings have a history, for the side panel; E2E_CHANNEL and E2E_SHOTS as in
 // phone.mjs.
 import * as playwright from "playwright";
 
@@ -115,6 +116,98 @@ for (const width of [390, 1280]) {
   letRest();
   await rules.waitForTimeout(1000);
   check(await rules.locator("#rules-level").count() === 1, "Rules: the page is empty after its refresh");
+  // The side panel (docs/design/lean): it opens from its row over the page,
+  // keeps the keyboard, has an address of its own, and gives everything back.
+  // No page has rows yet, so one is put on Team as a page will draw it.
+  const site = await signedIn(process.env.E2E_PANEL_BASE, process.env.E2E_PANEL_COOKIE);
+  const press = async (act) => {
+    const done = site.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/panel/"));
+    await act();
+    await done;
+    await site.waitForTimeout(400);
+  };
+  await site.goto(process.env.E2E_PANEL_BASE + "/r/acme/app/team");
+  await site.waitForLoadState("networkidle");
+  await site.evaluate(() => {
+    const main = document.getElementById("main");
+    main.insertAdjacentHTML("beforeend", '<a class="mp-feature" id="feature-limits" href="/r/acme/app/team?open=limits" hx-get="/r/acme/app/panel/limits" hx-target="#panel" hx-swap="outerHTML"><strong>Limits for one task</strong><span class="mp-feature-value">Default</span></a>');
+    htmx.process(main);
+  });
+  const row = site.locator("#feature-limits");
+  await row.scrollIntoViewIfNeeded();
+  const where = () => site.evaluate(() => location.pathname + location.search);
+  const opened = () => site.locator("#panel:not([hidden])").count();
+  const inPanel = () => site.evaluate(() => document.getElementById("panel").contains(document.activeElement));
+  const onRow = () => site.evaluate(() => document.activeElement && document.activeElement.id === "feature-limits");
+  const openRow = async () => { await row.focus(); await site.keyboard.press("Enter"); await site.waitForSelector("#panel:not([hidden])"); await site.waitForTimeout(100); };
+  const plain = await where(), scrolled = await site.evaluate(() => scrollY);
+  await openRow();
+  if (process.env.E2E_SHOTS) await site.screenshot({ path: `${process.env.E2E_SHOTS}/panel-${width}.png` });
+  check(await where() === plain + "?open=limits", `Panel: its address is ${await where()}`);
+  check(await inPanel(), "Panel: the keyboard didn't go in");
+  check(await site.evaluate(() => document.getElementById("main").inert && document.querySelector("header").inert), "Panel: the page behind can still be used");
+  for (const key of ["Tab", "Shift+Tab"]) {
+    let left = 0;
+    for (let i = 0; i < 40; i++) { await site.keyboard.press(key); if (!await inPanel()) left++; }
+    check(left === 0, `Panel: ${key} left it ${left} times`);
+  }
+  const box2 = await site.locator(".mp-panel-box").boundingBox();
+  check(width === 390 ? box2.x === 0 && box2.width === 390 && box2.height === 700 : box2.x + box2.width === width && box2.width < 600, `Panel: it is ${JSON.stringify(box2)}`);
+  const small44 = await site.evaluate(() => [...document.querySelectorAll("#panel :is(a, button, .choice, input:not([type=radio]):not([type=hidden]), textarea)")].filter((el) => {
+    const r = el.getBoundingClientRect(); return r.width && (r.height < 44 || r.width < 44);
+  }).map((el) => el.outerHTML.slice(0, 80)));
+  check(small44.length === 0, `Panel: smaller than 44 px: ${small44.join(" | ")}`);
+  await site.keyboard.press("Escape");
+  check(await opened() === 0 && await onRow() && await where() === plain, `Panel: after Escape it is ${await opened()}, the row has the focus: ${await onRow()}, at ${await where()}`);
+  check(await site.evaluate(() => !document.getElementById("main").inert), "Panel: the page stays out of use after Escape");
+  check(await site.evaluate(() => scrollY) === scrolled, "Panel: the page moved while it was open");
+  // Back closes it without loading the page again; Forward opens it again.
+  await site.evaluate(() => { window.mpStillHere = true; });
+  await openRow();
+  await site.goBack();
+  await site.waitForTimeout(300);
+  check(await opened() === 0 && await onRow() && await where() === plain, "Panel: Back doesn't close it onto its row");
+  check(await site.evaluate(() => window.mpStillHere === true), "Panel: Back loaded the page again");
+  await site.goForward();
+  await site.waitForTimeout(600);
+  check(await opened() === 1 && await where() === plain + "?open=limits", "Panel: Forward doesn't open it again");
+  await site.keyboard.press("Escape");
+  await site.waitForTimeout(200);
+  if (width > 390) {
+    await openRow();
+    await site.mouse.click(40, 400);
+    check(await opened() === 0 && await onRow(), "Panel: a press beside it doesn't close it");
+  }
+  // A rare value and its way back, by keyboard alone; then a looser choice is
+  // asked with the focus, saved, said on the row behind, and undone.
+  await openRow();
+  await site.locator("#panel .mp-panel-rare .mp-feature").first().focus();
+  await site.keyboard.press("Enter");
+  await site.waitForSelector('#panel[data-panel="z_usage"]');
+  check(await inPanel(), "Panel: the keyboard left it for a rare value");
+  await site.locator("#panel .mp-panel-head a", { hasText: "Back" }).click();
+  await site.waitForSelector('#panel[data-panel="limits"]');
+  await press(async () => { await site.locator('#panel input[name=review_rounds][value="5"]').check(); await site.locator("#panel .mp-panel-actions button", { hasText: "Save" }).click(); });
+  check(await site.evaluate(() => document.querySelector("#panel .ui-looser")?.contains(document.activeElement)), "Panel: the question isn't read out (no focus)");
+  await press(() => site.locator("#panel .ui-looser button", { hasText: "Use it" }).click());
+  check(await site.locator('#panel input[name=review_rounds][value="5"]').isChecked(), "Panel: the choice saved isn't picked");
+  check(await row.locator(".mp-feature-value").textContent() === "1 changed", `Panel: the row behind says ${await row.locator(".mp-feature-value").textContent()}`);
+  check(await inPanel(), "Panel: the keyboard left it after a save");
+  await press(() => site.locator("#panel .ui-saved button", { hasText: "Undo" }).click());
+  check(await row.locator(".mp-feature-value").textContent() === "Default", "Panel: Undo isn't on the row behind");
+  await site.keyboard.press("Escape");
+  await site.waitForTimeout(200);
+  check(await opened() === 0 && await onRow() && await where() === plain, `Panel: Escape after going into a rare value leaves ${await where()}`);
+  // A panel that can't be loaded opens its page instead, and a page that opens
+  // with one in it closes it in place.
+  await site.route("**/panel/limits", (route) => route.abort());
+  await row.click();
+  await site.waitForURL("**/team?open=limits");
+  await site.waitForSelector("#panel:not([hidden])");
+  check(await inPanel(), "Panel: a page that opens with it leaves the keyboard behind");
+  await site.locator("#panel [data-panel-close]").click();
+  check(await opened() === 0 && await where() === plain, "Panel: Close on a page that opened with it");
+  await site.context().close();
   await team.context().close();
   await rules.context().close();
 }

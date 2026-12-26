@@ -97,3 +97,21 @@ func TestDevPartsShowsTheLine(t *testing.T) {
 		t.Errorf("%d squares and dots, want one for each of the 30 waiting tasks", n)
 	}
 }
+
+// A feature's row is one button that says its value, and the side panel is in
+// the gallery in each of its states: a value none of the choices offers is
+// picked, a looser choice is asked first, a locked one has no button, and one
+// that can't be undone has a red button and a name to type.
+func TestDevPartsShowsThePanel(t *testing.T) {
+	t.Parallel()
+	w := newWebTest(t)
+	_, body := get(t, w.Srv.Client(), w.Srv.URL+"/dev/parts")
+	has(t, body, `<a class="mp-feature" id="feature-atonce"`, `<span class="mp-feature-value">6</span>`, `class="mp-panel in-page" data-panel="atonce"`,
+		`name="example-busy" value="6" checked`, `Another number <span class="hint">(agents)</span>`, `Saved: Agents at once 8 → 6`, `Changed less often`,
+		`id="example-looser-title">Looser:`, `name="example-locked" value="2" disabled`, `Only the repository&#39;s admins can change this.`,
+		`<button type="submit" class="danger">Delete it</button>`, `Type acme to go on.`, `<div id="panel" hidden></div>`)
+	locked := body[strings.Index(body, `data-panel="atonce-locked"`):strings.Index(body, `data-panel="ws5"`)]
+	if strings.Contains(locked, "<button") {
+		t.Error("a panel nobody here can change has a button")
+	}
+}

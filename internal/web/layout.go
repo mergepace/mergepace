@@ -11,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // header is what the shared header and its two menus show (#32).
@@ -65,6 +66,9 @@ type header struct {
 	// Groups are the switcher's workspaces with their repositories under
 	// each (menuGroups), the one you are in first.
 	Groups []menuGroup
+	// Panel is the side panel the address names (?open=), nil for none
+	// (panelroutes.go).
+	Panel *ui.Panel
 }
 
 // menuGroup is one workspace in the switcher: its page, its projects (of

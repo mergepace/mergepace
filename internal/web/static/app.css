@@ -1286,3 +1286,36 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .live-end .button { width: 100%; text-align: center; }
 }
 @media (max-width: 479px) { .live-top .button { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); } }
+
+/* Rows that open a side panel, and the panel (parts.html, "mp-feature" and "mp-panel"). */
+.mp-features ul, .mp-panel-rare ul { list-style: none; margin: 0; padding: 0; }
+.mp-features li + li, .mp-panel-rare li + li { border-top: 1px solid var(--line); }
+.mp-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-4); min-height: 56px; padding: var(--sp-3) var(--sp-2); border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
+.mp-feature:hover { background: var(--panel); }
+.mp-feature:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mp-feature-text { display: grid; gap: var(--sp-1); flex: 1 1 220px; min-width: 0; }
+.mp-feature-text > span { color: var(--muted); font-size: var(--fs-sm); }
+.mp-feature-value { font-weight: 600; overflow-wrap: anywhere; }
+.mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--fg) 25%, transparent); }
+.mp-panel[hidden] { display: none; }
+.mp-panel-box { width: min(480px, 100%); height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--card); border-left: 1px solid var(--line); padding: var(--sp-5); }
+.mp-panel-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.mp-panel-head h2 { flex: 1; margin: 0; font-size: var(--fs-lg); min-width: 0; overflow-wrap: anywhere; }
+.mp-panel-head h2:focus { outline: none; }
+.mp-panel-head .button, .mp-panel-actions :is(button, .button) { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.mp-panel .choices { grid-template-columns: 1fr; gap: var(--sp-2); }
+.mp-panel .choice { min-height: 44px; align-content: center; }
+.mp-panel-ask { margin: 0 0 var(--sp-4); }
+.mp-panel-q { margin: 0; font-weight: 600; }
+.mp-panel-now { margin: 0 0 var(--sp-3); }
+.mp-panel-field { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-4); }
+.mp-panel-field :is(input, textarea) { width: 100%; min-height: 44px; font-size: var(--fs-md); }
+.mp-panel-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0; }
+.mp-panel-rare { margin-top: var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4); }
+.mp-panel-rare h3 { margin: 0 0 var(--sp-2); }
+.mp-panel .ui-notice, .mp-panel .ui-saved, .mp-panel .ui-looser { margin: 0 0 var(--sp-4); }
+.mp-panel-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-4); }
+.mp-panel.in-page { position: static; z-index: auto; background: none; }
+.in-page > .mp-panel-box { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+@media (max-width: 599px) { .mp-panel-box { width: 100%; border-left: 0; padding: var(--sp-4); } }
+.mp-panel-open { overflow: hidden; } /* the page behind stays where it is */
