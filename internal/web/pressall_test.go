@@ -47,12 +47,12 @@ type pressWorld struct {
 
 // pressPages are the pages whose forms are pressed.
 var pressPages = []string{
-	"/", "/r/acme/app/today", "/r/acme/app/today?away=1", "/r/acme/app/live", "/r/acme/app/tasks", "/r/acme/app/tasks?add=1", "/r/acme/app/tasks?open=acme/app/task/%2350", "/r/acme/app/tasks?open=webhook", "/r/acme/app/tasks?open=z_first",
+	"/", "/r/acme/app/today", "/r/acme/app/today?away=1", "/r/acme/app/live", "/r/acme/app/tasks", "/r/acme/app/tasks?add=1", "/r/acme/app/tasks?open=acme/app/task/%2350", "/r/acme/app/tasks?open=webhook", "/r/acme/app/tasks?open=z_first", "/r/acme/app/tasks?open=trackers",
 	"/r/acme/app/task/%2341", "/r/acme/app/task/%2350", "/r/acme/app/pr/42",
 	"/r/acme/app/agents", "/r/acme/app/agents?open=builders", "/r/acme/app/agents?open=reviewers", "/r/acme/app/agents?open=qa", "/r/acme/app/agents?open=security", "/r/acme/app/agents?open=sorter",
 	"/r/acme/app/agents?open=connections", "/r/acme/app/agents?open=addagent", "/r/acme/app/agents?open=addagent&where=ci", "/r/acme/app/agents?open=addagent&where=computer", "/r/acme/app/agents?open=keys",
 	"/r/acme/app/agents?open=z_known", "/r/acme/app/agents?open=z_team", "/r/acme/app/agents?open=budget", "/r/acme/app/agents?open=helper",
-	"/r/acme/app/merging", "/r/acme/app/merging?open=level", "/r/acme/app/merging?open=folders", "/r/acme/app/merging?open=flaky", "/r/acme/app/merging?open=enforce", "/r/acme/app/merging?open=eng", "/r/acme/app/merging?open=notests", "/r/acme/app/merging/rules",
+	"/r/acme/app/merging", "/r/acme/app/merging?open=level", "/r/acme/app/merging?open=folders", "/r/acme/app/merging?open=flaky", "/r/acme/app/merging?open=broken", "/r/acme/app/merging?open=approval", "/r/acme/app/merging?open=enforce", "/r/acme/app/merging?open=eng", "/r/acme/app/merging?open=notests", "/r/acme/app/merging/rules",
 	"/r/acme/app/knowledge", "/r/acme/app/knowledge?open=addrule", "/r/acme/app/knowledge?open=docs2", "/r/acme/app/knowledge?open=dec", "/r/acme/app/knowledge?open=r2",
 	"/r/acme/app/knowledge?open=z_packs", "/r/acme/app/knowledge?open=code", "/r/acme/app/knowledge?open=files", "/r/acme/app/report", "/r/acme/app/report?open=rp1", "/r/acme/app/report?open=rp2", "/r/acme/app/report?open=rp3", "/r/acme/app/report?open=rp4", "/r/acme/app/report?open=rp5", "/r/acme/app/report?open=rp6", "/r/acme/app/report?open=rp7", "/r/acme/app/report/activity", "/r/acme/app/security", "/r/acme/app/digest",
 	"/settings", "/settings?repo=acme/app", "/settings?repo=acme/app&open=told", "/settings?repo=acme/app&open=changes", "/settings?repo=acme/app&open=setup", "/settings?repo=acme/app&open=leave", "/settings?open=signin", "/settings?open=delme", "/needs", "/connect", "/start",
@@ -180,6 +180,9 @@ func pressWorlds() []pressWorld {
 			on := []string{config.SourceBuiltin, "github"}
 			app.Settings.Base.Tasks.Sources, app.Router.Config.Tasks.Sources = on, on
 		}),
+		signedInWorld("everything paused", "admin", pausedWorld),
+		signedInWorld("away", "admin", awayWorld),
+		signedInWorld("locked by the workspace", "admin", lockedWorld),
 		workspaceWorld("workspace admin", nil),
 		workspaceWorld("workspace member", func(o *levelPageSite) { o.role(acmeMember, http.StatusOK) }),
 		{name: "signed out", make: func(t *testing.T) (*httptest.Server, *http.Client) {
