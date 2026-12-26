@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
 )
@@ -139,6 +140,8 @@ func (w *workCmd) putSkills(ctx context.Context, dir, repo, token string, skills
 	root := filepath.Join(dir, filepath.FromSlash(folder))
 	var written []string
 	ew, _ := ctx.Value(endWordsKey{}).(*endWords)
+	put := &endWords{} // this put's skills, reported now
+	defer func() { w.reportSkillsInPlace(ctx, token, put.inPlace) }()
 	for _, sk := range skills {
 		if !skillNameRE.MatchString(sk.Name) || len(sk.Name) > 64 || sk.ID <= 0 {
 			continue
@@ -149,6 +152,7 @@ func (w *workCmd) putSkills(ctx context.Context, dir, repo, token string, skills
 			if same {
 				fmt.Fprintf(out, "Skill %s: using the repository's copy (its text is the same)\n", sk.Name)
 				ew.addInPlace(sk.ID, pin)
+				put.addInPlace(sk.ID, pin)
 			} else {
 				fmt.Fprintf(out, "Skill %s: using the repository's copy; its text differs, so it isn't counted as received\n", sk.Name)
 			}
@@ -161,12 +165,31 @@ func (w *workCmd) putSkills(ctx context.Context, dir, repo, token string, skills
 			continue
 		}
 		ew.addInPlace(sk.ID, pin)
+		put.addInPlace(sk.ID, pin)
 		written = append(written, sk.Name)
 	}
 	if len(written) > 0 {
 		keepOutOfGit(dir, folder, written)
 	}
 	return remove
+}
+
+// reportSkillsTimeout is the longest the start of a run waits for its
+// report of the skills put in place.
+const reportSkillsTimeout = 15 * time.Second
+
+// reportSkillsInPlace tells Mergepace, with start key token, which skills
+// were put in place, before the agent starts (#1365), so can_merge sees
+// them while it works. A report that fails (a server older than the route
+// answers 404 or 403) is left: the run goes on, and the end reports them
+// again (endWords.body), which counts the same.
+func (w *workCmd) reportSkillsInPlace(ctx context.Context, token string, skills []inPlaceSkill) {
+	if len(skills) == 0 || token == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reportSkillsTimeout)
+	defer cancel()
+	_, _ = w.call(ctx, "/api/v1/work/skills", token, map[string]any{"skills_in_place": skills}, nil)
 }
 
 // writeSkill reads a skill's SKILL.md and its other files and writes them
