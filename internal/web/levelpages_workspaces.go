@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/improve"
 	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -593,6 +594,9 @@ type linkedView struct {
 	// Plan is the workspace's plan row, leading to Settings › Plan, on a
 	// server that sells plans (nil otherwise).
 	Plan []uiRow
+	// Improve is the "Help improve Mergepace" row, on a server that counts
+	// every workspace's weak spots (nil otherwise).
+	Improve []uiRow
 	// Docs is Documents: the sources of pages for Rules the workspace
 	// connects once (#1141); nil for a workspace with no connected account.
 	Docs *docsView
@@ -750,11 +754,25 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 		lv.Docs = workspaceDocs(ctx, s, r, c, mo, role, lv.Post, res)
 	}
 	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
+	lv.Improve = improveSwitch(s, mo).Row(ctx, role >= access.Admin, lv.Post)
 	if s.Plans.Provider != nil {
 		// One plan per workspace, with its count, on Settings › Plan.
 		lv.Plan = []uiRow{{Title: "Plan", Line: "This workspace's plan and its merged agent pull requests this month.", Action: &uiAction{Label: "Open", Href: "/settings#plan"}}}
 	}
 	return lv
+}
+
+// WeakOffStore keeps which workspaces turned "Help improve Mergepace" off
+// (store.DB).
+type WeakOffStore interface {
+	WeakOff(ctx context.Context, id string) (bool, error)
+	SetWeakOff(ctx context.Context, id string, off bool, now time.Time) error
+}
+
+// improveSwitch is mo's "Help improve Mergepace" (internal/web/improve).
+func improveSwitch(s *Server, mo *levelWorkspace) improve.Switch {
+	db, _ := s.Launch.Store.(WeakOffStore)
+	return improve.Switch{Store: db, Everyone: s.Config.WeakSpots.Everyone, ID: mo.org.ID, Name: mo.org.Name, Log: s.Log}
 }
 
 // sourceRepoCounts is how each connected account's row counts its
@@ -976,7 +994,10 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	who := orgPerson(u)
 	a := workspaces.Account{Host: r.PostFormValue("host"), OwnerID: r.PostFormValue("owner_id")}
 	_, uid := s.userID(r)
-	switch r.PostFormValue("act") {
+	switch act := r.PostFormValue("act"); act {
+	case improve.Off, improve.On:
+		code, done, failed := improveSwitch(s, mo).Press(ctx, s.orgPageRole(ctx, r, c, mo, true) >= access.Admin, act == improve.Off, who.Login, s.Now())
+		show(code, orgResult{done: done, failed: failed})
 	case "move":
 		moveSourcePost(ctx, s, w, r, c, mo, a, show)
 	case "link":

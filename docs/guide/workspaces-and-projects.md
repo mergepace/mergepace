@@ -74,6 +74,8 @@ the one you came from first. Press **Open** next to one
 - **Plan**, on a server that sells plans: it leads to **Settings › Plan**.
 - **Delete this workspace**, for its owners, at the bottom.
 
+On a server that counts where Mergepace gets in the way of every workspace, there is also **Help improve Mergepace**. It lists what is counted (numbers for each repository and day) and what never is (who did it, code, titles, what anyone typed). An admin of the workspace can turn it off, which deletes what was counted at once. Your server doesn't show it? Then it doesn't count your workspace, unless whoever runs it listed that workspace as their own.
+
 ## Connect code and work
 
 Under **Connect another account**, press **Connect to** next to a code

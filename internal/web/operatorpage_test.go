@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot"
 )
 
 // fakeOperatorDB is the operator's cases in memory, on top of the admin
@@ -23,6 +24,7 @@ type fakeOperatorDB struct {
 	cases []store.OperatorCase
 	// reports are the reports on cases, nil for none.
 	reports *fakeReports
+	weak    []weakspot.Day
 }
 
 // fakeReports is the reports in memory, by case ID.
@@ -110,6 +112,16 @@ func (f *fakeOperatorDB) ClaimEventOnce(context.Context, string, string, time.Ti
 }
 func (f *fakeOperatorDB) ForgetEventOnce(context.Context, string, string) error { return nil }
 
+func (f *fakeOperatorDB) WeakDays(context.Context, store.WeakWho, time.Time, time.Time, time.Time) ([]weakspot.Day, error) {
+	return f.weak, nil
+}
+func (f *fakeOperatorDB) WeakSpots(context.Context, time.Time) ([]weakspot.Watch, error) {
+	return nil, nil
+}
+func (f *fakeOperatorDB) OpenWeakSpot(context.Context, weakspot.Watch) (bool, error) {
+	return false, nil
+}
+
 // #737: the bar's link reads "Operator" with the number of open cases, the
 // cases are at /admin, the old list is at /admin/workspaces, and nobody who
 // doesn't run the server finds any of it.
@@ -133,8 +145,17 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 		}
 	}
 
+	app.Config.WeakSpots.Own = []string{"acme"}
+	db.weak = []weakspot.Day{{Workspace: "acme", Repo: "acme/app", Date: weakspot.Today(time.Now()).AddDate(0, 0, -1), Own: true,
+		Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Count: 3, Chances: 40}}
+	_, body = get(t, noFollow(), site.URL+"/admin/weak-spots")
+	inOrder(t, body, `aria-current="page">Weak spots</a>`, "Needs you", "Being fixed", "Fixed", "Would have opened a task", "Ready tasks wait while no agent starts", "3 times in 1 workspace")
+	if strings.Contains(body, "acme") {
+		t.Errorf("the page names whose work it was:\n%s", body)
+	}
+
 	app.Hosted = true // nobody signed in runs the hosted server
-	for _, path := range []string{"/admin", "/admin/case/6", "/admin/log", "/admin/workspaces"} {
+	for _, path := range []string{"/admin", "/admin/case/6", "/admin/log", "/admin/workspaces", "/admin/weak-spots"} {
 		if code, _ := get(t, noFollow(), site.URL+path); code != http.StatusNotFound {
 			t.Errorf("%s for someone who doesn't run the server: %d, want 404", path, code)
 		}
