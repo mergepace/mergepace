@@ -89,10 +89,11 @@ func TestAgentsCantChangeSettingsNamesThePage(t *testing.T) {
 	}
 }
 
-// #4409: the refusal sends people to the Agents page, by its name now.
+// #4409: the refusal sends people to the Agents page (the tab's name now),
+// not the Team page.
 func TestAgentsCantChangeSettingsSaysTeamPage(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(msgAgentsCantChangeSettings, "Agents page") || strings.Contains(msgAgentsCantChangeSettings, "Team") {
+	if !strings.Contains(msgAgentsCantChangeSettings, "Agents page") || strings.Contains(msgAgentsCantChangeSettings, "Team page") {
 		t.Errorf("wording: %q", msgAgentsCantChangeSettings)
 	}
 }

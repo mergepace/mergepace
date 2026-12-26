@@ -222,7 +222,7 @@ func withRules(fix, repo string) string {
 	if repo == "" {
 		return fix
 	}
-	return fix + rulesLink + "/r/" + repo + "/rules"
+	return fix + rulesLink + "/r/" + repo + "/merging"
 }
 
 // teamLink comes before the Agents page's address at the end of a fix
@@ -658,8 +658,12 @@ func (i Item) splitLinks() (fix, agents, rules string) {
 		return i.Fix, "", ""
 	}
 	fix = i.Fix
-	if f, page, ok := cutLink(fix, rulesLink, "/rules"); ok {
-		fix, rules = f, page
+	// "/rules" is where items saved before the Merging page lead.
+	for _, suffix := range []string{"/merging", "/rules"} {
+		if f, page, ok := cutLink(fix, rulesLink, suffix); ok {
+			fix, rules = f, page
+			break
+		}
 	}
 	for _, m := range [...][2]string{{teamLink, teamSuffix}, {teamLink, "/team#how-agents-start"}, {oldAgentsLink, "/agents"}} {
 		if f, page, ok := cutLink(fix, m[0], m[1]); ok {

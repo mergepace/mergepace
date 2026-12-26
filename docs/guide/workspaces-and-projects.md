@@ -41,8 +41,8 @@ repository. You see only the repositories you can open on their code host.
 **Invite people** is at the top, and **Group repositories** (with **Make a
 project**) below the repositories, for those who may.
 
-Its tabs are **Home**, **Defaults** (what every repository starts with),
-**People** and **Workspace**. A workspace with fewer than two repositories
+At its top are these tabs: **Home**, **Defaults** (what every repository
+starts with), **People** and **Workspace**. A workspace with fewer than two repositories
 shows no **Defaults** tab.
 
 The **Switch** menu in the header lists the same workspaces and repositories
