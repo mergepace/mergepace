@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -406,5 +407,127 @@ func TestMergeTrainRanAgainSaved(t *testing.T) {
 	}
 	if half, _, _ := db.MergeTrainRunning(ctx, "acme/app"); half.Number != m || half.RanAgain {
 		t.Fatalf("the next half starts run again: %+v", half)
+	}
+}
+
+// stackOf is repo's running trains: the one on the base branch, then the
+// ones on top of it, as "#n on m".
+func stackOf(t *testing.T, db *DB, repo string) []string {
+	t.Helper()
+	ctx := context.Background()
+	first, ok, err := db.MergeTrainRunning(ctx, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return nil
+	}
+	out := []string{"#" + strconv.Itoa(first.Number) + " on " + strconv.Itoa(first.On)}
+	on, err := db.MergeTrainsOn(ctx, repo, first.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range on {
+		out = append(out, "#"+strconv.Itoa(m.Number)+" on "+strconv.Itoa(m.On))
+	}
+	return out
+}
+
+// A train on top of another (#1170): one at most on each, only on a train
+// that runs; a full landing hands the first's place to the one on it, and
+// any other end ends the ones on top, which then read back as ended with it.
+func TestMergeTrainsOnTop(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	stale := t0.Add(-6 * time.Hour)
+	if _, ok, err := db.StartMergeTrainOn(ctx, "acme/app", 1, t0); ok || err != nil {
+		t.Fatalf("a train on one that doesn't run: %v %v", ok, err)
+	}
+	if n, ok, err := db.StartMergeTrain(ctx, "acme/app", t0, stale); n != 1 || !ok || err != nil {
+		t.Fatalf("first: %d %v %v", n, ok, err)
+	}
+	if n, ok, err := db.StartMergeTrainOn(ctx, "acme/app", 1, t0); n != 2 || !ok || err != nil {
+		t.Fatalf("on #1: %d %v %v", n, ok, err)
+	}
+	if _, ok, err := db.StartMergeTrainOn(ctx, "acme/app", 1, t0); ok || err != nil {
+		t.Fatalf("a second train on #1: %v %v", ok, err)
+	}
+	if n, ok, err := db.StartMergeTrainOn(ctx, "acme/app", 2, t0); n != 3 || !ok || err != nil {
+		t.Fatalf("on #2: %d %v %v", n, ok, err)
+	}
+	if _, ok, err := db.StartMergeTrain(ctx, "acme/app", t0, stale); ok || err != nil {
+		t.Fatalf("another train on the base branch: %v %v", ok, err)
+	}
+	if got := stackOf(t, db, "acme/app"); !slices.Equal(got, []string{"#1 on 0", "#2 on 1", "#3 on 2"}) {
+		t.Fatalf("stack %v", got)
+	}
+	// A save keeps where a train is built.
+	if err := db.SaveMergeTrain(ctx, "acme/app", MergeTrain{Number: 2, State: MergeTrainTesting, Head: "h2"}, t0); err != nil {
+		t.Fatal(err)
+	}
+	// #1 lands in full: #2 takes its place, #3 stays on #2.
+	if err := db.EndMergeTrain(ctx, "acme/app", 1, MergeTrainLanded, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := stackOf(t, db, "acme/app"); !slices.Equal(got, []string{"#2 on 0", "#3 on 2"}) {
+		t.Fatalf("after #1 landed: %v", got)
+	}
+	// #2 ends red: #3 ends with it.
+	if err := db.EndMergeTrain(ctx, "acme/app", 2, "red", t0.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if got := stackOf(t, db, "acme/app"); got != nil {
+		t.Fatalf("after #2 ended: %v", got)
+	}
+	ended, err := db.MergeTrainsEndedOn(ctx, "acme/app", 2)
+	if err != nil || len(ended) != 1 || ended[0].Number != 3 {
+		t.Fatalf("ended on #2: %+v %v", ended, err)
+	}
+	if e, _ := db.MergeTrainsEndedOn(ctx, "acme/app", 1); len(e) != 0 {
+		t.Errorf("ended on #1, which landed: %+v", e)
+	}
+}
+
+// A train on top ends with the one under it, however that one ends: a
+// split (NextMergeTrain), a missing check, or gone stale; and a pause
+// still names the train whose check never ran.
+func TestMergeTrainsOnTopEndWithTheFirst(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 26, 10, 0, 0, 0, time.UTC)
+	stale := t0.Add(-6 * time.Hour)
+	for _, how := range []string{"split", "missing", "stale"} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			db := testDB(t)
+			db.StartMergeTrain(ctx, "acme/app", t0, stale)
+			db.SaveMergeTrain(ctx, "acme/app", MergeTrain{Number: 1, State: MergeTrainTesting, BaseBranch: "main", Base: "b", Head: "h1"}, t0)
+			if _, ok, err := db.StartMergeTrainOn(ctx, "acme/app", 1, t0.Add(time.Minute)); !ok || err != nil {
+				t.Fatalf("on #1: %v %v", ok, err)
+			}
+			switch how {
+			case "split":
+				if _, err := db.NextMergeTrain(ctx, "acme/app", 1, "split", MergeTrain{BaseBranch: "main", Halves: [][]MergeTrainPull{{{PR: 1, Head: "x"}}}}, t0.Add(time.Minute)); err != nil {
+					t.Fatal(err)
+				}
+			case "missing":
+				if ok, err := db.EndMergeTrainMissing(ctx, "acme/app", 1, []string{"test"}, t0.Add(time.Minute)); !ok || err != nil {
+					t.Fatalf("missing: %v %v", ok, err)
+				}
+				if p, ok, err := db.MergeTrainPaused(ctx, "acme/app"); !ok || err != nil || p.Number != 1 {
+					t.Errorf("paused %+v %v %v, want by #1", p, ok, err)
+				}
+			case "stale":
+				if _, _, err := db.StartMergeTrain(ctx, "acme/app", t0.Add(7*time.Hour), t0.Add(30*time.Second)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ended, err := db.MergeTrainsEndedOn(ctx, "acme/app", 1)
+			if err != nil || len(ended) != 1 || ended[0].Number != 2 {
+				t.Fatalf("ended on #1: %+v %v", ended, err)
+			}
+		})
 	}
 }
