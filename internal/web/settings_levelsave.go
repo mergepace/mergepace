@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -227,6 +228,27 @@ func (s *Server) updateHeld(ctx context.Context, by heldBy, repo string, edit fu
 	return before, after, err
 }
 
+// readHeldChain reads the levels for a save. Where a given-up row can't be
+// used it reads them without it and returns why (kept): the settings levels
+// hold are then read-only, the others are saved as usual. An error is already
+// logged.
+func readHeldChain(ctx context.Context, log *slog.Logger, db LevelsStore, repo string, r store.Repository) (store.StoredChain, *keptError, error) {
+	chain, err := db.ReadChain(ctx, r)
+	var kept *keptError
+	if errors.As(err, &kept) {
+		if k, ok := db.(keptChains); ok {
+			chain, err = k.LevelsStore.ReadChain(ctx, r)
+			if err == nil && chain.Kept == nil {
+				err = kept // copied meanwhile: read again
+			}
+		}
+	}
+	if err != nil {
+		log.Warn("levels: couldn't read the repository's settings, so a save waits", "repo", repo, "err", err)
+	}
+	return chain, kept, err
+}
+
 // saveHeld is updateHeld's save, adding no event.
 func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func(*settings.Settings)) (before, after settings.Settings, err error) {
 	if by.agent {
@@ -252,21 +274,8 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		s.Log.Warn("levels: couldn't read the repository from the code host, so a save waits", "repo", repo, "err", err)
 		return none, none, heldUnreadable
 	}
-	chain, err := db.ReadChain(ctx, r)
-	var kept *keptError
-	if errors.As(err, &kept) {
-		// A given-up row that can't be used: the settings levels hold are
-		// read-only (below) as for any given-up repository; the others
-		// are saved as usual, from the levels without it.
-		if k, ok := db.(keptChains); ok {
-			chain, err = k.LevelsStore.ReadChain(ctx, r)
-			if err == nil && chain.Kept == nil {
-				err = kept // copied meanwhile: read again
-			}
-		}
-	}
+	chain, kept, err := readHeldChain(ctx, s.Log, db, repo, r)
 	if err != nil {
-		s.Log.Warn("levels: couldn't read the repository's settings, so a save waits", "repo", repo, "err", err)
 		return none, none, heldUnreadable
 	}
 	ensureRepoLevel(&chain.Repo, r)
@@ -303,24 +312,7 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		return none, none, err
 	}
 	if on {
-		if by.reset {
-			changes = resetChanges(changes, lvl)
-		} else {
-			keepPicked(changes, planned, base, followed)
-		}
-		changes = slices.DeleteFunc(changes, func(c store.Change) bool {
-			_, ok := followed[c.Setting]
-			return ok && c.Op == store.UseParent && !lvl.Settings[c.Setting].IsSet() // it follows already
-		})
-		// Put back after a refusal: the level's own values, never the
-		// workspace's as its own.
-		for x := range followed {
-			if e := lvl.Settings[x]; e.IsSet() {
-				was.Settings[x] = e
-			} else {
-				delete(was.Settings, x)
-			}
-		}
+		changes = onlyOwnChanges(changes, was, planned, lvl, followed, base, by.reset)
 	}
 	if len(changes) > 0 {
 		moving, err := s.levelsMoving(ctx, repo)
@@ -398,6 +390,29 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		before, after = levels.KeepHeld(before, cur), levels.KeepHeld(after, planned)
 	}
 	return before, after, err
+}
+
+// onlyOwnChanges is changes with a reset's taken away or the picked values
+// kept, the ones that follow already dropped, and was (what a refused save
+// puts back) given the level's own values, never the workspace's as its own.
+func onlyOwnChanges(changes []store.Change, was levels.Level, planned settings.Settings, lvl levels.Level, followed map[levels.Setting]any, base config.Config, reset bool) []store.Change {
+	if reset {
+		changes = resetChanges(changes, lvl)
+	} else {
+		keepPicked(changes, planned, base, followed)
+	}
+	changes = slices.DeleteFunc(changes, func(c store.Change) bool {
+		_, ok := followed[c.Setting]
+		return ok && c.Op == store.UseParent && !lvl.Settings[c.Setting].IsSet() // it follows already
+	})
+	for x := range followed {
+		if e := lvl.Settings[x]; e.IsSet() {
+			was.Settings[x] = e
+		} else {
+			delete(was.Settings, x)
+		}
+	}
+	return changes
 }
 
 // resetSettings are the followed settings resetHeld clears.
