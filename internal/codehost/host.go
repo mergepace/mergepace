@@ -44,6 +44,10 @@ type Nouns struct {
 	ChangePrefix string // "#" in "#12"
 	Organization string // "organization"
 	CI           string // "tests"
+	// UpdateBranch is the host's own way to bring a change's branch up to
+	// date with its base, as a step to take ("Update branch on GitHub").
+	// Empty: the core says "update the branch" and names no button.
+	UpdateBranch string
 }
 
 // ChangeRef writes a change's number the host's way, e.g. "#12".

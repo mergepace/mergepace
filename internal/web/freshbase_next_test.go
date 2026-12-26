@@ -245,7 +245,7 @@ func TestNextToMergeSharedAcrossCopies(t *testing.T) {
 	}
 	// Stuck says it, from #43's saved hold because main moved.
 	held := &mergeAnswer{Repo: "acme/app", PR: 43, Head: "h43", base: "main"}
-	title, why, needs := freshWords(freshVerdict{wait: true, commits: []string{"c1"}, ahead: 1, dirs: []string{"internal/web"}}, "main")
+	title, why, needs := freshWords(freshVerdict{wait: true, commits: []string{"c1"}, ahead: 1, dirs: []string{"internal/web"}}, "main", nil)
 	b.noteFreshHeld(held, title, why, needs, true)
 	r, ok := copyOn().freshHeldSeen("acme/app", 43, "h43")
 	if !ok || !strings.HasPrefix(r.why, "Next to merge after #41. The base branch moved under it, and Mergepace brings approved pull requests up to date one at a time") ||
@@ -599,7 +599,7 @@ func TestFreshHeldSeenHolderTesting(t *testing.T) {
 	if ok, _ := app.mayCatchUp("acme/app", 41, wants); !ok {
 		t.Fatal("#41 may not take the slot")
 	}
-	title, why, needs := freshWords(freshVerdict{wait: true, commits: []string{"c1"}, ahead: 1, dirs: []string{"internal/web"}}, "main")
+	title, why, needs := freshWords(freshVerdict{wait: true, commits: []string{"c1"}, ahead: 1, dirs: []string{"internal/web"}}, "main", nil)
 	app.noteFreshHeld(&mergeAnswer{Repo: "acme/app", PR: 43, Head: "h43", base: "main"}, title, why, needs, true)
 	cases := []struct {
 		name string
