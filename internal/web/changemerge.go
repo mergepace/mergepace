@@ -281,7 +281,7 @@ func (v *changeMergeView) WarnUI() *uiNotice {
 }
 
 // noApproversSentence is the shared sentence of every "only you can approve
-// here" text: noApproversText and the Team page's recommendation lines.
+// here" text: noApproversText and the Agents page's recommendation lines.
 const noApproversSentence = "Only you can approve pull requests here, and agents open theirs under your account, so you can't approve those."
 
 // noApproversText is the one notice for "only you can approve here" (#5765),

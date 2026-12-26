@@ -628,7 +628,7 @@ func TestSetupHeadingWhenDone(t *testing.T) {
 
 // With every needed step done, Setup, Team and Today answer "am I done?"
 // the same way: optional steps are optional on all three, and what needs a
-// person is one number on Team and Today.
+// person is one number on Agents and Today.
 func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 	t.Parallel()
 	usage := row(setupcheck.KeyUsageReport, setupcheck.Problem, "Set up the usage report")

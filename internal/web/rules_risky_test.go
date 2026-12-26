@@ -77,7 +77,7 @@ func TestRulesTryAppliesTheHolds(t *testing.T) {
 }
 
 // Most agents at once below the fewest is refused naming the fewest's
-// control, which is on Team with the most (#1270, #3135).
+// control, which is on Agents with the most (#1270, #3135).
 func TestSetForYouNamesTheAdvancedSection(t *testing.T) {
 	t.Parallel()
 
@@ -86,10 +86,10 @@ func TestSetForYouNamesTheAdvancedSection(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body := sendSet(t, noFollow(), site.URL, app, setAgents, "max_agents", "1", false)
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Lower “Fewest agents at once” on Team › How much agents may do first.") {
+	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "Lower “Fewest agents at once” on Agents › How much first.") {
 		t.Fatalf("below the fewest: %d\n%s", resp.StatusCode, body)
 	}
-	if !strings.Contains(body, "on Team › How much agents may do") {
+	if !strings.Contains(body, "on Agents › How much") {
 		t.Fatalf("the message doesn't say where the fewest is changed:\n%s", body)
 	}
 }

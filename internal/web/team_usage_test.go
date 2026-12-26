@@ -54,7 +54,7 @@ func TestTeamNoUsageReportWhenHookInstalled(t *testing.T) {
 			get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 			_, b := getTeam(t, browser, site.URL+"/r/acme/app/agents?team=small_team")
 			if got := strings.Contains(b, ">Add the usage report</button>"); got != c.want {
-				t.Errorf("Add the usage report on Team: %v, want %v\n%s", got, c.want, b)
+				t.Errorf("Add the usage report on Agents: %v, want %v\n%s", got, c.want, b)
 			}
 			if n := files.n.Load(); n != 1 {
 				t.Errorf("usage hook read %d times for Setup and Team, want 1", n)

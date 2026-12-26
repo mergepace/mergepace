@@ -44,7 +44,7 @@ type handoverEnv struct {
 	fake *launcher.Fake
 }
 
-// launcherRowOf is launcher id's row on a Team page.
+// launcherRowOf is launcher id's row on a Agents page.
 func launcherRowOf(t *testing.T, page, id string) string {
 	t.Helper()
 	i := strings.Index(page, `<div class="agent-row" id="launcher-`+id+`">`)

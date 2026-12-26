@@ -635,7 +635,7 @@ type overviewCard struct {
 	// agents working now (liveData.AnswerText): factsNeeds after "N things
 	// need you", factsYes after "Nothing needs you".
 	Facts string
-	// Change is where the agents' limits are set ("Change on Team"),
+	// Change is where the agents' limits are set ("Change on Agents"),
 	// shown after the answer; empty when there is nothing to change.
 	Change string
 	// Brake: the card is about merging waiting, and shows the brake line

@@ -100,7 +100,7 @@ func fileSHA(b []byte) string {
 // which says what to change.
 func (s *Server) ciFileOpen(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Open In my CI on Team.", http.StatusForbidden)
+		http.Error(w, "Open In my CI on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -477,7 +477,7 @@ const (
 	ciWhyNoFile    = "The workflow file isn't on the default branch."
 	ciWhyUnchecked = "Mergepace couldn't check the workflow file on the default branch."
 	ciWhyCantRead  = "Mergepace couldn't read the repository's connections."
-	ciWhyFull      = "The repository already has the most connections it can have: remove one you no longer use on Team."
+	ciWhyFull      = "The repository already has the most connections it can have: remove one you no longer use on Agents."
 	ciWhyCantSave  = "Mergepace couldn't save the connection."
 	ciWhyDeleting  = "This account's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 )
@@ -840,7 +840,7 @@ func (s *Server) setupCILauncher(ctx context.Context, repo, who string, whoID in
 	case !ok:
 		return 0, "" // already added or dropped: the page shows what is
 	case action == setupAddLauncher && o.Failed == ciWhyExpired:
-		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again in In my CI on Team."
+		return http.StatusUnprocessableEntity, "Asked more than 30 days ago, so Mergepace can't add it: open the file again in In my CI on Agents."
 	}
 	taken, err := offers.TakeCIOffer(ctx, repo, o.Created)
 	switch {

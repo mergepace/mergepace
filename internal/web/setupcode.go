@@ -832,7 +832,7 @@ func setupBackOr(back string) string {
 }
 
 // setupBadCode is how the API says a code can't be used.
-const setupBadCode = "This setup code is wrong, used or older than 10 minutes. Make a new one on Team in Mergepace and copy the whole line again."
+const setupBadCode = "This setup code is wrong, used or older than 10 minutes. Make a new one on Agents in Mergepace and copy the whole line again."
 
 // apiSetupStart is POST /api/v1/cli/setup, from `mergepace setup --code`:
 // {"code": "BCDF-GHJK", "machine": "<host name>"}. It turns the code into
@@ -948,7 +948,7 @@ func writeSetupStart(w http.ResponseWriter, status int, request, machine string,
 		writeJSON(w, http.StatusOK, map[string]any{"request": request, "interval": int(setupInterval.Seconds()),
 			"expires_in": int(left.Seconds()), "machine": machine})
 	case http.StatusConflict:
-		writeErr(w, http.StatusConflict, "This code was used twice, so nothing was approved. Make a new one on Team in Mergepace.")
+		writeErr(w, http.StatusConflict, "This code was used twice, so nothing was approved. Make a new one on Agents in Mergepace.")
 	default:
 		writeErr(w, http.StatusBadRequest, setupBadCode)
 	}
@@ -1085,12 +1085,12 @@ func (s *Server) writeSetupPoll(w http.ResponseWriter, state string, toks []stri
 		return
 	case setupTwice:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "used_twice",
-			"error_description": "This code was used twice, so nothing was approved. Make a new one on Team in Mergepace."})
+			"error_description": "This code was used twice, so nothing was approved. Make a new one on Agents in Mergepace."})
 		return
 	case setupApproved:
 	default:
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expired_token",
-			"error_description": "This setup ended. Make a new code on Team in Mergepace."})
+			"error_description": "This setup ended. Make a new code on Agents in Mergepace."})
 		return
 	}
 	keys := make([]setupKey, 0, len(toks))
@@ -1098,7 +1098,7 @@ func (s *Server) writeSetupPoll(w http.ResponseWriter, state string, toks []stri
 		cl, err := s.Tokens.Check(tok, now)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "expired_token",
-				"error_description": "The keys ended before they were taken. Make a new code on Team in Mergepace."})
+				"error_description": "The keys ended before they were taken. Make a new code on Agents in Mergepace."})
 			return
 		}
 		keys = append(keys, setupKey{Token: tok, Role: cl.Role, Repos: cl.Repos, Login: cl.By, Expires: time.Unix(cl.Expires, 0).UTC()})

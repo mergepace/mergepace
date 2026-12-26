@@ -14,7 +14,7 @@
 //     stay plain whatever the method (plainPrefixes: the API, MCP, OAuth,
 //     the CLI's sign-in, accounts, invites, …);
 //   - an answer marked Cache-Control: no-store stays plain: every answer
-//     that shows a secret (the Team page with a key just made among them)
+//     that shows a secret (the Agents page with a key just made among them)
 //     is marked so, as it must never be kept;
 //   - a handler can turn it off for one answer with Off.
 package compress

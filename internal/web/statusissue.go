@@ -483,7 +483,7 @@ func stallLines(items []stuck.Item, now time.Time, page string) []waitingLine {
 		case stuck.CINotStarted:
 			out = append(out, waitingLine{Text: "Tests aren't starting on pull requests.", Link: page, Action: "See why"})
 		case stuck.StartBlocked:
-			out = append(out, waitingLine{Text: "No agent can start: no connection fits the waiting work.", Link: page, Action: "Fix it on Team"})
+			out = append(out, waitingLine{Text: "No agent can start: no connection fits the waiting work.", Link: page, Action: "Fix it on Agents"})
 		case stuck.MergeFailed:
 			ref := strings.TrimPrefix(it.Ref, "PR ")
 			if !strings.HasPrefix(ref, "#") {

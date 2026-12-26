@@ -370,7 +370,7 @@ func (s *Server) recoveryAgentConnWhy(ctx context.Context, repo, conn string, id
 	case errors.Is(err, errAgentOrgUnknown), errors.Is(err, launcher.ErrRepoIDUnknown):
 		return recoveryOrgUnknown, "", true
 	case errors.Is(err, launcher.ErrNoRepoID):
-		return "its connection was saved before Mergepace kept repository IDs: set it up again on the Team page", "", false
+		return "its connection was saved before Mergepace kept repository IDs: set it up again on the Agents page", "", false
 	case err != nil:
 		return "its connection is gone, or isn't this workspace's", "", false
 	case l.Paused:

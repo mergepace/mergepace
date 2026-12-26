@@ -188,11 +188,11 @@ func TestYourTeamScreen(t *testing.T) {
 	delete(db.saved, r.ID)
 	forgetTeamFacts(app)
 	if _, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, "Planner agent: your team needs one, and no agent starts it") ||
-		!strings.Contains(b, `<a class="button ui-act" href="/r/acme/app/agents?open=addagent">Add</a>`) {
+		!strings.Contains(b, `<a class="button ui-act" href="/r/acme/app/agents?open=addagent&amp;role=planner">Add</a>`) {
 		t.Fatalf("no Add for the planner:\n%s", b)
 	}
 	b = page("?team=small_team")
-	if code, loc, body := post(form(b, "small_team")); code != http.StatusSeeOther || loc != "/r/acme/app/agents?team=saved&was=full_team#add" {
+	if code, loc, body := post(form(b, "small_team")); code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=addagent&role=planner&team=saved&was=full_team" {
 		t.Fatalf("small team: %d %q\n%s", code, loc, body)
 	}
 	if inForce() != team.SmallTeam {

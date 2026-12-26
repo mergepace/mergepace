@@ -54,7 +54,7 @@ func TestPlanLineText(t *testing.T) {
 		PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"strong", "standard", "standard"},
 		Agents: []agentplan.Agent{{Role: "builder", Tiers: []string{"light"}}},
 	})
-	if l := p.Builders; l.Missing != 3 || !strings.HasSuffix(l.Text, "No strong builder launcher: add one on the Team tab") {
+	if l := p.Builders; l.Missing != 3 || !strings.HasSuffix(l.Text, "No strong builder launcher: add one on the Agents tab") {
 		t.Errorf("light launcher only: missing %d, text %q", l.Missing, l.Text)
 	}
 }

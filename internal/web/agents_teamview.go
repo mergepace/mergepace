@@ -31,7 +31,7 @@ type agentSlot struct {
 // agentSlotData is the Agents tab's rows as read now, with the row that
 // match picks as an agentSlot; ok is false when no row matches.
 func (s *Server) agentSlotData(r *http.Request, repo string, match func(agentRow) bool) (agentSlot, bool) {
-	// Only the rows and who may press: not the whole Team page (the
+	// Only the rows and who may press: not the whole Agents page (the
 	// stats, budgets, add-an-agent and the menu), which took seconds (#844).
 	d := pageData{Repo: repo, Tab: tabAgents}
 	s.agentsListData(r, &d, false)
@@ -161,7 +161,7 @@ func (d pageData) NeedsRows() []uiRow {
 		row := uiRow{Title: l.Text, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}}
 		if l.Add != "" {
 			// The button beside it adds one, on this very tab.
-			row.Title = strings.TrimSuffix(l.Text, ": add one on the Team tab")
+			row.Title = strings.TrimSuffix(l.Text, ": add one on the Agents tab")
 			row.Action = &uiAction{Label: "Add", Href: l.Add}
 		}
 		out = append(out, row)
@@ -207,7 +207,7 @@ func (s *Server) waitsForWork(l launcher.Launcher) bool {
 	return ok && dispatch.WaitsForWork(k)
 }
 
-// tryAgainText is a press on Team that didn't work and can be pressed
+// tryAgainText is a press on Agents that didn't work and can be pressed
 // again: what didn't work ("Couldn't read this connection"), the state
 // things are in ("Nothing changed", or a "Nothing was paused: " prefix),
 // then "Try again in 1 minute."

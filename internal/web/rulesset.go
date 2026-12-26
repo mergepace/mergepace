@@ -168,7 +168,7 @@ func (s *Server) setForYou(ctx context.Context, repo string, policy mergerule.Po
 
 	rows = append(rows, s.labelsRow(ctx, repo, cfg.Tasks.Label, cfg.Tasks.QuestionLabel, f != nil && f.CanEdit && !f.Moving))
 
-	// The limits have one home, Team › How much agents may do (#3135):
+	// The limits have one home, Agents › How much (#3135):
 	// Rules shows what is in force in one line and links there.
 	if f != nil {
 		f.Set.Limits = &limitsCard{Text: limitsLine(cfg.Pace.MaxAgents, st.Reviewers(), cfg.Pace.DailyStarts),
@@ -566,7 +566,7 @@ func (s *Server) saveSetting(w http.ResponseWriter, r *http.Request, repo, actio
 			out = stale
 			return
 		case action == setAgents && n < was.Pace.MinAgents:
-			out, problem = refused, fmt.Sprintf("Nothing was saved: Most agents at once can't be below the fewest (%d). Lower “Fewest agents at once” on Team › How much agents may do first.", was.Pace.MinAgents)
+			out, problem = refused, fmt.Sprintf("Nothing was saved: Most agents at once can't be below the fewest (%d). Lower “Fewest agents at once” on Agents › How much first.", was.Pace.MinAgents)
 			return
 		case action == setFewest && n > was.Pace.MaxAgents:
 			out, problem = refused, fmt.Sprintf("Nothing was saved: Fewest agents at once can't be above the most (%d). Pick %d or less, or raise “Most agents at once” first.", was.Pace.MaxAgents, was.Pace.MaxAgents)

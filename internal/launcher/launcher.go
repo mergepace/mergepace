@@ -304,7 +304,7 @@ var (
 	// host can't be reached), so no launcher of it is used (fail closed).
 	ErrRepoIDUnknown = errors.New("Couldn't read this repository's ID from its host, so its connections aren't used. Mergepace tries again on its next start.")
 	// ErrOtherRepo: the launcher belongs to another repository.
-	ErrOtherRepo = errors.New("This connection belongs to another repository. Add a connection for this repository on Team instead.")
+	ErrOtherRepo = errors.New("This connection belongs to another repository. Add a connection for this repository on Agents instead.")
 )
 
 // UsableFor reports whether l may start agents for repository repo, whose

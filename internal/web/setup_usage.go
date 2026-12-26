@@ -634,7 +634,7 @@ func usageTabs(server, repo, docs string) []usageTab {
 	return []usageTab{
 		{Title: "Claude Code, option A: send directly", Steps: []template.HTML{
 			usageStep("Set the environment's network access to Custom and add " + host + " to its allowed domains."),
-			usageStep("Make an access key for this repository (Team › Advanced › Access keys) and add it as a network secret for " + host + ". The session never sees it."),
+			usageStep("Make an access key for this repository (Agents › Access keys) and add it as a network secret for " + host + ". The session never sees it."),
 			usageStep("Copy the hook into .claude/hooks/mergepace-usage.sh in your repository."),
 			usageStep("Merge the settings snippet into .claude/settings.json, then commit both files. The snippet already holds this server's address."),
 		}, Snippets: []usageSnippet{

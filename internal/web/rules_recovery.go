@@ -340,7 +340,7 @@ func errorsEstimate(s *Server, ctx context.Context, repo string) string {
 		AppErrorsSeen(ctx context.Context, repo string, since time.Time) ([]apperrors.Seen, error)
 	})
 	if !ok {
-		return "Errors your tool sends are counted here once it is connected on Team."
+		return "Errors your tool sends are counted here once it is connected on Agents."
 	}
 	now := s.now()
 	seen, err := rd.AppErrorsSeen(ctx, repo, now.UTC().AddDate(0, 0, -(apperrors.WouldMakeDays-1)))

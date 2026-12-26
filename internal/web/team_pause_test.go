@@ -54,7 +54,7 @@ func (f *levelsStore) isPausedHere(id string) bool {
 	return f.pausedHere[id]
 }
 
-// #4423: an inherited launcher on Team says where it comes from and offers
+// #4423: an inherited launcher on Agents says where it comes from and offers
 // Pause here, then Resume here; one paused at its own level says so and has
 // no button; a non-admin sees no button and a POST is refused.
 func TestTeamPauseHere(t *testing.T) {
@@ -120,6 +120,6 @@ func TestTeamPauseHere(t *testing.T) {
 	set2("write")
 	_, body := getTeam(t, browser2, site2.URL+"/r/acme/app/agents")
 	if p := html.UnescapeString(body); !strings.Contains(p, "From the workspace") || strings.Contains(p, "Pause here") {
-		t.Errorf("a non-admin's Team page should show where it is from and no Pause here:\n%s", p)
+		t.Errorf("a non-admin's Agents page should show where it is from and no Pause here:\n%s", p)
 	}
 }

@@ -59,7 +59,7 @@ func TestFindStartApproved(t *testing.T) {
 			h = it
 		}
 	}
-	want := "Pick another account for a reviewer on the Team page, or lower the rule to 1 reviewer agent."
+	want := "Pick another account for a reviewer on the Agents page, or lower the rule to 1 reviewer agent."
 	if h.Fix != want+" Team: /r/acme/app/agents?open=connections Rules: /r/acme/app/rules" || h.PageFix() != want || h.RulesPage() != "/r/acme/app/rules" {
 		t.Errorf("hold, rule needs 2: %+v (page fix %q, rules %q)", h, h.PageFix(), h.RulesPage())
 	}
@@ -103,7 +103,7 @@ func TestStartsCountAsOneWords(t *testing.T) {
 	hold := HeldReason{Code: string(dispatch.HeldStartApproved), PR: "#12"}
 	why, fix, ok := startsCountAsOne(hold, 2, "acme/app", false)
 	if !ok || why != "#12 needs 2 reviewer agents, but Mergepace's own starts count as one." ||
-		fix != "Pick another account for a reviewer on the Team page, or lower the rule to 1 reviewer agent. Team: /r/acme/app/agents?open=connections Rules: /r/acme/app/rules" {
+		fix != "Pick another account for a reviewer on the Agents page, or lower the rule to 1 reviewer agent. Team: /r/acme/app/agents?open=connections Rules: /r/acme/app/rules" {
 		t.Errorf("needs 2: %q %q %v", why, fix, ok)
 	}
 	if _, _, ok := startsCountAsOne(hold, 1, "acme/app", false); ok {
@@ -194,7 +194,7 @@ func TestFindChangesWaitingForOthers(t *testing.T) {
 		{"review stands", dispatch.HeldReviewStands, dispatch.ReviewStandsWhy(2730), 1, dispatch.ReviewStandsWhy(2730),
 			"Ask whoever asked for changes on #2730 to review it again; if it still needs changes, fix it yourself."},
 		{"start approved, 2 reviewer agents", dispatch.HeldStartApproved, dispatch.StartApprovedWhy(2730, false), 2, "#2730 needs 2 reviewer agents, but Mergepace's own starts count as one.",
-			"Pick another account for a reviewer on the Team page, or lower the rule to 1 reviewer agent. Team: /r/acme/app/agents?open=connections Rules: /r/acme/app/rules"},
+			"Pick another account for a reviewer on the Agents page, or lower the rule to 1 reviewer agent. Team: /r/acme/app/agents?open=connections Rules: /r/acme/app/rules"},
 	} {
 		needs := NeedsNothing
 		if c.needed >= 2 {
@@ -248,7 +248,7 @@ func TestFindStartApprovedWithoutHold(t *testing.T) {
 
 // #2904: for a pull request a person's account opened, the code host won't
 // let that person approve it, so the fix never says "approve it yourself":
-// it leads with a reviewer key on the Team page (linked). A bot's or an
+// it leads with a reviewer key on the Agents page (linked). A bot's or an
 // unknown author keeps today's words.
 func TestFindStartApprovedPersonAuthor(t *testing.T) {
 	t.Parallel()
@@ -285,10 +285,10 @@ func TestFindStartApprovedPersonAuthor(t *testing.T) {
 			t.Errorf("person %v, needs 1: %+v", person, got)
 		}
 	}
-	if got := StartApprovedFixPerson; strings.Contains(got, "yourself") || !strings.HasPrefix(got, "Pick another account for a reviewer on the Team page") {
+	if got := StartApprovedFixPerson; strings.Contains(got, "yourself") || !strings.HasPrefix(got, "Pick another account for a reviewer on the Agents page") {
 		t.Errorf("person fix %q", got)
 	}
-	if got := StartsCountAsOneFixPerson; !strings.HasPrefix(got, "Pick another account for a reviewer on the Team page") || !strings.HasSuffix(got, "or lower the rule to 1 reviewer agent.") {
+	if got := StartsCountAsOneFixPerson; !strings.HasPrefix(got, "Pick another account for a reviewer on the Agents page") || !strings.HasSuffix(got, "or lower the rule to 1 reviewer agent.") {
 		t.Errorf("person fix %q", got)
 	}
 	// A held pull request with no known author gets the same words (#3536).
@@ -354,14 +354,14 @@ func TestFindApprovalRefused(t *testing.T) {
 		got := Find(Facts{Now: now, Repo: "acme/app", Events: recent, LastAsked: now, Starting: true, PRs: []PR{p}})
 		if len(got) != 1 || got[0].Kind != ReviewWaiting ||
 			got[0].Why != "Reviewer runs can't approve PR #12 here: they sign in as the builders' account." ||
-			!strings.HasPrefix(got[0].Fix, "Approve it yourself on the code host, or fix the reviewer setup on the Team page.") {
+			!strings.HasPrefix(got[0].Fix, "Approve it yourself on the code host, or fix the reviewer setup on the Agents page.") {
 			t.Fatalf("reviewer on %v, not reviewed: %+v", reviewerOn, got)
 		}
 		p.ApprovalReviewed = true
 		got = Find(Facts{Now: now, Repo: "acme/app", Events: recent, LastAsked: now, Starting: true, PRs: []PR{p}})
 		if len(got) != 1 || got[0].Kind != ReviewWaiting ||
 			got[0].Why != "Reviewer runs found nothing blocking on PR #12, but their approvals can't count here: they sign in as the builders' account." ||
-			!strings.HasPrefix(got[0].Fix, "Approve it yourself on the code host, or fix the reviewer setup on the Team page.") {
+			!strings.HasPrefix(got[0].Fix, "Approve it yourself on the code host, or fix the reviewer setup on the Agents page.") {
 			t.Fatalf("reviewer on %v: %+v", reviewerOn, got)
 		}
 		p.AuthorPerson = true

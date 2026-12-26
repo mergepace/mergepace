@@ -201,12 +201,12 @@ func repoName(flagVal string) (string, error) {
 
 // serverErrorFor is serverError for a call about repo. When the server
 // refuses (401 or 403) and repo isn't the one named in the access key, it adds
-// the next step: leave out --repo, or make a new key on the Team tab.
+// the next step: leave out --repo, or make a new key on the Agents tab.
 func serverErrorFor(repo string, b []byte, code int) error {
 	err := serverError(b, code)
 	keyRepo, hasKey := agenttoken.RepoOf(os.Getenv("MERGEPACE_TOKEN"))
 	if (code == http.StatusUnauthorized || code == http.StatusForbidden) && hasKey && !strings.EqualFold(repo, keyRepo) {
-		return fmt.Errorf("%s This access key was made for %s: leave out --repo to use that, or make a new key for %s on the repository's Team tab.", err, plain(keyRepo), plain(repo))
+		return fmt.Errorf("%s This access key was made for %s: leave out --repo to use that, or make a new key for %s on the repository's Agents tab.", err, plain(keyRepo), plain(repo))
 	}
 	return err
 }

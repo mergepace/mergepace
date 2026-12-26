@@ -696,7 +696,7 @@ type Server struct {
 	live liveCache
 	// reportFacts is the Report's saved git-host facts per repository (reportsnap.go).
 	reportFacts snapCache[reportFacts]
-	// teamFacts is the Team page's saved git-host facts per repository (teamsnap.go).
+	// teamFacts is the Agents page's saved git-host facts per repository (teamsnap.go).
 	teamFacts snapCache[teamPageFacts]
 	// rulesFacts is the Rules page's saved git-host facts per repository (rulessnap.go).
 	rulesSnapFacts snapCache[rulesPageFacts]
@@ -1294,7 +1294,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
-	// The Team page (was the Agents tab): old /agents links land on the same
+	// The Agents page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
 	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.agentsPage))
 	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // agentspage.go
@@ -1950,7 +1950,7 @@ type pageData struct {
 	Checking string
 	// ModelKey is the Add a model key page's (team_modelkey.go).
 	ModelKey *modelKeyView
-	// TeamUpdated says how old the Team page's "Needs you" is, when it is
+	// TeamUpdated says how old the Agents page's "Needs you" is, when it is
 	// drawn from saved facts (teamsnap.go).
 	TeamUpdated string
 	// AgentsPage is the Agents page's, and its panels' (agentspage.go).
@@ -2083,7 +2083,7 @@ type pageData struct {
 	FirstNext *firstNext
 	// Usage is "How much can agents use?" on the Agents and Setup tabs.
 	Usage *usageView
-	// Lighter is Team › Your agents' "Small tasks could run on a lighter
+	// Lighter is Agents › Builders' "Small tasks could run on a lighter
 	// model" (agentspage.go, #21); nil when there is none.
 	Lighter *uiRow
 	// ReportPage is the repository's Report page.

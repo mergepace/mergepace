@@ -50,7 +50,7 @@ func PausedText(repo string, n int) string {
 	if n != 1 {
 		what, them = fmt.Sprintf("its %d launchers were", n), "them"
 	}
-	return fmt.Sprintf("Paused: %s set up for the old owner. Someone with write access to %s resumes %s on its Team tab.", what, repo, them)
+	return fmt.Sprintf("Paused: %s set up for the old owner. Someone with write access to %s resumes %s on its Agents tab.", what, repo, them)
 }
 
 // LeftProjectText is the audit entry, at a project, of a repository that

@@ -113,7 +113,7 @@ const taskBodyMax = 16 << 10
 const msgTasksNoDB = "Mergepace's list is kept in the database. Set DATABASE_URL and restart Mergepace."
 
 // msgTasksSharedToken refuses the server-wide access key on a task write.
-const msgTasksSharedToken = "The server-wide access key (MERGEPACE_API_TOKEN) can't add, change or remove tasks: it works on every repository at once. Use an access key made for the repository, from its Team tab."
+const msgTasksSharedToken = "The server-wide access key (MERGEPACE_API_TOKEN) can't add, change or remove tasks: it works on every repository at once. Use an access key made for the repository, from its Agents tab."
 
 // msgTasksReviewer refuses a reviewer's start key on a task write.
 const msgTasksReviewer = "This is a reviewer's start key: it reviews and merges, it can't add, change or remove tasks."

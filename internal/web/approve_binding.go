@@ -293,7 +293,7 @@ func (s *Server) approvalKeys(ctx context.Context, list []approvals.Approval) (m
 // access asked fresh (makerWrites). Refusals are written to w.
 func (s *Server) tokenBinding(w http.ResponseWriter, r *http.Request, repo string) (binding, bool) {
 	if s.sharedOnApp(r) {
-		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't approve pull requests on this server, since it works on every installed repository. Approve with an access key made on the Team tab of "+repo+".")
+		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't approve pull requests on this server, since it works on every installed repository. Approve with an access key made on the Agents tab of "+repo+".")
 		return binding{}, false
 	}
 	if scope(r) == "" {
@@ -308,7 +308,7 @@ func (s *Server) tokenBinding(w http.ResponseWriter, r *http.Request, repo strin
 }
 
 // msgKeyInvalid refuses an approval sent with a key that isn't valid.
-const msgKeyInvalid = "This access key isn't valid. Make a new one on the repository's Team tab."
+const msgKeyInvalid = "This access key isn't valid. Make a new one on the repository's Agents tab."
 
 // keyBinding is the binding of an approval sent with the checked access
 // key c. An access key binds to its nonce and its maker's account ID, and
@@ -326,7 +326,7 @@ func (s *Server) keyBinding(w http.ResponseWriter, r *http.Request, repo string,
 		// launcher would vouch for them; until that is checked, they don't
 		// count (fail closed).
 		if s.Auth != nil {
-			writeErr(w, http.StatusForbidden, "Approvals through a CI start key don't count yet with sign-in on: nobody's write access stands behind them. The CI job can still review and comment; a person, or a reviewer agent with an access key made on the repository's Team tab, approves.")
+			writeErr(w, http.StatusForbidden, "Approvals through a CI start key don't count yet with sign-in on: nobody's write access stands behind them. The CI job can still review and comment; a person, or a reviewer agent with an access key made on the repository's Agents tab, approves.")
 			return binding{}, false
 		}
 		// No sign-in: whoever runs the server added the launcher.
@@ -341,14 +341,14 @@ func (s *Server) keyBinding(w http.ResponseWriter, r *http.Request, repo string,
 	}
 	if c.By == "" {
 		if s.Auth != nil {
-			writeErr(w, http.StatusForbidden, "This access key was made without sign-in, so nobody vouches for its approvals. Make a new access key on the repository's Team tab to approve through it.")
+			writeErr(w, http.StatusForbidden, "This access key was made without sign-in, so nobody vouches for its approvals. Make a new access key on the repository's Agents tab to approve through it.")
 			return binding{}, false
 		}
 		// No sign-in: whoever runs the server made it.
 		return binding{nonce: c.Nonce, group: c.SelfKey(), grouped: c.Group != "", start: keyStart(c), worker: c.Kind == agenttoken.KindWorker}, true
 	}
 	if c.ID == 0 {
-		writeErr(w, http.StatusForbidden, "This access key was made before approvals were tied to whoever made it. Make a new access key on the repository's Team tab to approve through it.")
+		writeErr(w, http.StatusForbidden, "This access key was made before approvals were tied to whoever made it. Make a new access key on the repository's Agents tab to approve through it.")
 		return binding{}, false
 	}
 	if !writes(w, r, repo, c) {

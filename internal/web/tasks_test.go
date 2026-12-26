@@ -458,7 +458,7 @@ func TestAPITaskWritesNeedTheRepositorysKey(t *testing.T) {
 			body = `{"repo":"acme/app","ref":"ENG-3"}`
 		}
 		code, got := call(t, m, u, sharedToken, body)
-		if code != http.StatusForbidden || !strings.Contains(got, "MERGEPACE_API_TOKEN") || !strings.Contains(got, "Team tab") {
+		if code != http.StatusForbidden || !strings.Contains(got, "MERGEPACE_API_TOKEN") || !strings.Contains(got, "Agents tab") {
 			t.Errorf("%s with the server-wide key: %d %s", m, code, got)
 		}
 		if code, got := call(t, m, u, other, body); code != http.StatusForbidden || !strings.Contains(got, "works only on acme/web") {

@@ -63,7 +63,7 @@
 {{if not .CanEdit}}<p class="hint">{{or .EditNote "Only the repository's admins can change where tasks come from."}}</p>{{end}}{{end}}
 </div>{{end}}
 
-{{/* "Error tool", in the panel of Errors from your app on Work and on Team (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
+{{/* "Error tool", in the panel of Errors from your app on Work and on Agents (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
 {{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <h2 id="error-tool-title">Error tool</h2>
   <p class="hint">Reading…</p>

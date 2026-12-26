@@ -21,7 +21,7 @@ import (
 )
 
 // Change a connection (#3310; ui design, "Layout (amendment, 2026-11-20)"
-// › "After launch" › Team › How agents start, and "Saving (one model)";
+// › "After launch" › Agents › Connections, and "Saving (one model)";
 // mockup after-launch/ChangeStarter.dc.html): one small form per
 // connection, opened from its row, with what it starts, its tier, the
 // account it runs as, its address (#843) and a new token, and one Save. A
@@ -152,7 +152,7 @@ func (a connAddr) Hint(tokenLabel string) string {
 const (
 	connNoAccountNote    = "Sign in with GitHub to change the account it runs as."
 	connChangedMeanwhile = "This connection changed since you opened the form. Here it is as it is now: make your change again."
-	connGone             = "This connection isn't here any more. Reload the Team page."
+	connGone             = "This connection isn't here any more. Reload the Agents page."
 	connNothing          = "Nothing changed: it was already set like this."
 )
 
@@ -316,7 +316,7 @@ func connName(l launcher.Launcher) string {
 }
 
 // connRoles is every role l starts, in the words of its name ("builder,
-// reviewer"): its row on Team is named from it too (#843).
+// reviewer"): its row on Agents is named from it too (#843).
 func connRoles(l launcher.Launcher) string {
 	return strings.Join(roleNames(l), ", ")
 }
@@ -631,7 +631,7 @@ func connAccounts(l launcher.Launcher, all []launcher.Launcher, login string) []
 // launcherChangeForm is GET /r/{owner}/{name}/agents/launcher-change with
 // ?launcher=<id>: the Change form of one connection, which its row's
 // Change fold asks for over htmx. Only a repository admin (asked fresh)
-// gets it; a page load (no htmx) goes to the Team page.
+// gets it; a page load (no htmx) goes to the Agents page.
 func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
@@ -646,7 +646,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 		s.renderHX(w, r, "agents", "connask", connAsk{Repo: repo, ID: id, Problem: problem})
 	}
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		ask("Pick the connection to change from the list on the Team page.")
+		ask("Pick the connection to change from the list on the Agents page.")
 		return
 	}
 	ctx := r.Context()
@@ -693,7 +693,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 // page form.
 func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Change a connection on Team.", http.StatusForbidden)
+		http.Error(w, "Change a connection on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -707,7 +707,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("launcher"))
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		http.Error(w, "Pick the connection to change from the list on the Team page, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the connection to change from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	token := strings.TrimSpace(r.PostFormValue("token"))
@@ -834,7 +834,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	case sec.made != "":
 		// Shown once (#843), never in an address, a cookie or a log, on a
 		// page no cache keeps: over htmx in the Change form's place,
-		// otherwise on Team as a new connection's made secret is.
+		// otherwise on Agents as a new connection's made secret is.
 		w.Header().Set("Cache-Control", "no-store")
 		if isHX(r) {
 			w.Header().Set("HX-Retarget", "#change-body-"+id)
@@ -937,7 +937,7 @@ func connSave(ctx context.Context, changer LauncherChanger, runsAsID func(ctx co
 	case err != nil:
 		return 0, "", err
 	case !saved:
-		return http.StatusConflict, connChangedMeanwhile + " Reload the Team page.", nil
+		return http.StatusConflict, connChangedMeanwhile + " Reload the Agents page.", nil
 	}
 	return 0, "", nil
 }
@@ -951,7 +951,7 @@ type connMade struct {
 	Secret         string
 }
 
-// launcherRow picks launcher id's row on the Team page.
+// launcherRow picks launcher id's row on the Agents page.
 func launcherRow(id string) func(agentRow) bool {
 	return func(a agentRow) bool { return a.Name == id && a.IsLauncher }
 }
@@ -1056,7 +1056,7 @@ func (s *Server) recordConnChange(was, now launcher.Launcher, all []launcher.Lau
 	if token {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherSecretReplaced, Agent: who, Launcher: now.ID, Detail: describe(now)})
 	}
-	s.Log.Info("launchers: a connection changed on the Team page", "repo", repo, "launcher", now.ID, "by", who,
+	s.Log.Info("launchers: a connection changed on the Agents page", "repo", repo, "launcher", now.ID, "by", who,
 		"from", describe(was), "to", describe(now), "tier", launcher.TierOf(now), "runs_as", now.RunsAs, "new_token", token)
 }
 
@@ -1101,7 +1101,7 @@ type launcherLevelsReader interface {
 	SetPausedHere(ctx context.Context, r store.LauncherRepo, launcherID, by string, paused bool) (bool, error)
 }
 
-// inheritedLauncher says where a launcher on the Team page comes from, and
+// inheritedLauncher says where a launcher on the Agents page comes from, and
 // whether it is paused there or here.
 type inheritedLauncher struct {
 	// From is "organization <login>" (levelFrom).
@@ -1130,7 +1130,7 @@ type inheritedRow struct {
 // inheritedLaunchers are repo's launchers in force that are set at its
 // organization or project, with Paused true when it is paused here too.
 // None when the store can't tell or the levels can't be read now: the
-// Team page then shows only the repository's own.
+// Agents page then shows only the repository's own.
 func (s *Server) inheritedLaunchers(ctx context.Context, repo string) []inheritedRow {
 	rd, ok := s.Launch.Store.(launcherLevelsReader)
 	if !ok {
@@ -1169,7 +1169,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
-			http.Error(w, "Pause or resume a connection on Team.", http.StatusForbidden)
+			http.Error(w, "Pause or resume a connection on Agents.", http.StatusForbidden)
 			return
 		}
 		repo, ok := s.pathRepo(w, r)
@@ -1183,7 +1183,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 		}
 		id := strings.TrimSpace(r.PostFormValue("launcher"))
 		if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-			http.Error(w, "Pick the connection to "+verb+" from the list on Team, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the connection to "+verb+" from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		ctx := r.Context()
@@ -1226,9 +1226,9 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 
 // launcherMorePart is GET /r/{owner}/{name}/agents/launcher-more with
 // ?launcher=<id>: the Remove of one connection, which its row's More fold
-// asks for when it is opened (#61), so the Team page's first load doesn't
+// asks for when it is opened (#61), so the Agents page's first load doesn't
 // carry one per row. Only a repository admin gets it; anyone else, or a
-// row that is gone, gets nothing. Without htmx it goes to the Team page.
+// row that is gone, gets nothing. Without htmx it goes to the Agents page.
 func (s *Server) launcherMorePart(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {

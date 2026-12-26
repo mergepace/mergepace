@@ -1568,7 +1568,7 @@ func (s *Server) integrationFields(spec integration.Spec, c *store.Connection) i
 	return v
 }
 
-// errorToolCard is Team › Connections, "Error tool" (docs/design/errors,
+// errorToolCard is Agents › Connections, "Error tool" (docs/design/errors,
 // "What a person sees"): Connect, Test and Remove for the repository's
 // error tool, and its address and signing secret, the secret shown once.
 // Every press goes through the integrations API's own handler, so the
@@ -1655,7 +1655,7 @@ func errorToolView(s *Server, r *http.Request, repo string, n *errorToolCard) *e
 }
 
 // errorToolPart is GET /r/{owner}/{name}/error-tool: the card, loaded
-// behind the Team page's frame.
+// behind the Agents page's frame.
 func errorToolPart(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
@@ -1696,7 +1696,7 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		method, h, adds = http.MethodDelete, s.deleteIntegration, false
 	default:
-		http.Error(w, "Press Connect, Test or Remove on Team.", http.StatusBadRequest)
+		http.Error(w, "Press Connect, Test or Remove on Agents.", http.StatusBadRequest)
 		return
 	}
 	ans := callIntegration(s, r, repo, apperrors.WebhookName, method+" "+suffix, body, adds, action, h)
