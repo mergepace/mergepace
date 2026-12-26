@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -236,6 +237,97 @@ func TestAddAHouseRule(t *testing.T) {
 	p.press(path, undo)
 	if st = agentSaved(t, p.app); len(st.AgentRules) != 2 {
 		t.Fatalf("Undo left %+v", st.AgentRules)
+	}
+}
+
+// "Only tell agents" in the second step of Add saves, and so does the form
+// that came back because it had no words.
+func TestOnlyTellAgentsSaves(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.rules(agentrules.Block{Title: "First", Text: "First."})
+	form := p.form("addrule")
+	form.Set("words", "Never put a password in the code.")
+	path, only := panelButton(t, html.UnescapeString(p.raw(http.MethodPost, "/rules/agent-rules", form)), "Only tell agents")
+	wantIn(t, "only tell", p.press(path, only), "Saved: ", "added")
+	form = p.form("addrule")
+	form.Set("words", "")
+	again := p.raw(http.MethodPost, "/rules/agent-rules", form)
+	wantIn(t, "no words", again, "Write the rule first")
+	form = rawForm(panelForm(again))
+	form.Set("words", "Be kind.")
+	form.Set("check", "no")
+	wantIn(t, "told", p.press("/rules/agent-rules", form), "Saved: ", "added")
+	if st := agentSaved(t, p.app); len(st.AgentRules) != 3 || st.AgentRules[1].IsPrinciple() || st.AgentRules[2].IsPrinciple() {
+		t.Fatalf("saved %+v", st.AgentRules)
+	}
+}
+
+// "Use what is set above" asks when the workspace has a line off that the
+// repository keeps on, whatever the server says, and Undo puts it back.
+func TestChecklistResetAsks(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	on, off := true, false
+	p.app.Config.PRChecklist = prchecks.Settings{Tests: &on}
+	p.app.Settings.Base.PRChecklist = prchecks.Settings{Tests: &on}
+	p.hl.set(&p.hl.org, levelsOrg, levels.PRChecklist, levels.Entry{Value: prchecks.Settings{Tests: &off}})
+	p.hl.set(&p.hl.repo, levelsRepo, levels.PRChecklist, levels.Entry{Value: prchecks.Settings{Tests: &on}})
+	p.app.LevelsChanged()
+	path, reset := panelButton(t, p.open("r2"), "Use what is set above")
+	body := p.raw(http.MethodPost, path, reset)
+	if !strings.Contains(body, `class="ui-looser"`) || p.form("r2").Get("tests") != "1" {
+		t.Fatalf("it didn't ask:\n%s", panelText(body))
+	}
+	body = p.raw(http.MethodPost, path, rawForm(panelUseIt(body)))
+	if got := p.form("r2").Get("tests"); got != "0" {
+		t.Fatalf("tests %q after the reset:\n%s", got, panelText(body))
+	}
+	path, undo := panelButton(t, body, "Undo")
+	body = p.press(path, rawForm(undo))
+	if got := p.form("r2").Get("tests"); got != "1" {
+		t.Fatalf("tests %q after Undo:\n%s", got, panelText(body))
+	}
+}
+
+// A page the workspace lists shows only while its connection serves this
+// repository, as agents get it; else it is counted, not named.
+func TestDocumentsNotServedAreOnlyCounted(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	page := agentrules.Reference{Source: "confluence", Address: "ENG:7", Title: "Runbook", AddedBy: "1", MustRead: true}
+	p.hl.set(&p.hl.org, levelsOrg, levels.References, levels.Entry{Value: []agentrules.Reference{page}})
+	conns := &fakeConnections{}
+	p.app.Connections = conns
+	p.app.Launch.Store = &fakeRefs{}
+	p.app.LevelsChanged()
+	p.app.keepRepoFacts("acme/app", true, 5)
+	serve := func(repo string) {
+		conns.mu.Lock()
+		conns.rows = map[string]store.Connection{"c-1": {ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "confluence",
+			Options: map[string]string{"url": "https://acme.atlassian.net/wiki"}, Scope: map[string]string{"spaces": "ENG"}, Audience: store.ConnectionAudienceAdmins, MayServe: []string{repo}, SealedSecret: []byte("sealed")}}
+		conns.mu.Unlock()
+	}
+	serve("acme/other")
+	body := p.open("docs2")
+	wantIn(t, "not served", body, "1 document from above isn't for this repository")
+	wantNotIn(t, "not served", body, "Runbook")
+	serve("acme/app")
+	body = p.open("docs2")
+	wantIn(t, "served", body, "Runbook", "Always read")
+	wantNotIn(t, "served", body, "from above isn't")
+}
+
+// While the setting can't be read, the files' panel says so and calls
+// nothing missing.
+func TestFilesPanelWithoutTheSetting(t *testing.T) {
+	t.Parallel()
+	site, app, c, _ := filesSite(t)
+	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return nil })
+	_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/files", nil)
+	wantIn(t, "files", body, "can't say what is missing")
+	if strings.Contains(body, ">Missing<") {
+		t.Errorf("a file is called missing:\n%s", panelText(body))
 	}
 }
 

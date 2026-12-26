@@ -106,7 +106,7 @@ func TestRulesFromAbove(t *testing.T) {
 	if v, _ := rules[1].Value(); v != "Stop the merge" || rules[1].Above != agentrules.Warn {
 		t.Fatalf("a stricter answer here: %q %q", v, rules[1].Above)
 	}
-	d := Desk{At: at, Base: "/r/a/b", May: true, Version: "v1"}
+	d := Desk{At: at, Base: "/r/a/b", May: true, Told: "v1", Checked: "v2"}
 	p := &ui.Panel{}
 	d.Show(p, rules[1])
 	if len(p.Groups) != 1 || p.Second != nil || len(p.Fields) != 0 {
@@ -154,7 +154,7 @@ func field(p *ui.Panel, name string) string {
 // that fits, in words, and never shows its pattern.
 func TestAddOffersTheCheckThatFits(t *testing.T) {
 	t.Parallel()
-	d := Desk{At: at, Base: "/r/a/b", May: true, Version: "v1"}
+	d := Desk{At: at, Base: "/r/a/b", May: true, Told: "v1", Checked: "v2"}
 	p := &ui.Panel{}
 	if d.Add(p); p.Save.Post != "/r/a/b/rules/agent-rules" || field(p, "action") != "add" || len(p.Groups) != 2 {
 		t.Fatalf("first step: %+v", p)
@@ -230,7 +230,7 @@ func TestTitles(t *testing.T) {
 // useful), and one set above has no control and says by whom.
 func TestDocumentMustRead(t *testing.T) {
 	t.Parallel()
-	d := Desk{At: at, Base: "/r/a/b", May: true, Version: "v1"}
+	d := Desk{At: at, Base: "/r/a/b", May: true, Told: "v1", Checked: "v2"}
 	group := func(p *ui.Panel, name string) *ui.Choices {
 		for i := range p.Groups {
 			if p.Groups[i].Name == name {
@@ -240,7 +240,7 @@ func TestDocumentMustRead(t *testing.T) {
 		return nil
 	}
 	p := &ui.Panel{}
-	d.Docs(p, nil, []Source{{"git", "Repository file"}, {"web", "Web page"}, {"a", "App A"}, {"b", "App B"}}, true)
+	d.Docs(p, nil, 0, []Source{{"git", "Repository file"}, {"web", "Web page"}, {"a", "App A"}, {"b", "App B"}}, true)
 	if g := group(p, MustField); g == nil || !g.Items[0].On || g.Items[0].Value != "off" {
 		t.Fatalf("add: %+v", p.Groups)
 	}
@@ -287,6 +287,42 @@ func TestValuesOfTheOtherRows(t *testing.T) {
 	}
 	if got := rowOf(Facts{Code: CodeFacts{On: true, Text: "About:\n- Mostly Go.\n- Tests sit beside the code they test (`a_test.go`)."}}, "code").Line; got != "Mostly Go. Tests sit beside the code they test (a_test.go)." {
 		t.Errorf("code line %q", got)
+	}
+}
+
+// Each form sends the version its own address compares with.
+func TestEachFormHasItsOwnVersion(t *testing.T) {
+	t.Parallel()
+	d := Desk{At: at, Base: "/r/a/b", May: true, Told: "v1", Checked: "v2", Posted: url.Values{WordsField: {"Tests come with code."}, CheckField: {"yes"}}}
+	p := &ui.Panel{}
+	d.Add(p)
+	version := func(a *ui.Action) string {
+		for _, f := range a.Fields {
+			if f.Name == "v" {
+				return f.Value
+			}
+		}
+		return ""
+	}
+	if version(p.Save) != "v2" || version(p.Second) != "v1" {
+		t.Errorf("save %q, only tell %q", version(p.Save), version(p.Second))
+	}
+}
+
+// A rule added before the workspace locked them can only be removed, a
+// checked one too.
+func TestCheckedRuleBeforeALock(t *testing.T) {
+	t.Parallel()
+	rule := Own([]agentrules.Block{principle("p1", "Few lines", agentrules.ByRule, agentrules.Warn, &principles.Check{Kind: principles.MaxLines, Max: 3})}, "Added before acme locked rules")[0]
+	d := Desk{At: at, Base: "/r/a/b", May: true}
+	p, check := &ui.Panel{}, &ui.Panel{}
+	d.Show(p, rule)
+	d.Check(check, rule, nil)
+	if p.Save != nil || len(p.Fields) != 0 || p.Second == nil || p.Second.Label != "Remove it" || !strings.Contains(p.Locked, "you can remove it") {
+		t.Errorf("its panel: %+v", p)
+	}
+	if check.Save != nil || check.Locked == "" {
+		t.Errorf("the engineers' panel: %+v", check)
 	}
 }
 

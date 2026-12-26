@@ -60,7 +60,7 @@ func Lines(tests, docs, note, noteFiles bool) []Line {
 // DocFacts are the documents and skills. Hidden: some are there that the
 // person may not see.
 type DocFacts struct {
-	Total, MustRead, Waiting, Hidden int
+	Total, Waiting, Hidden int
 }
 
 // DecisionFacts are the decisions. Problem: they can't be read.
@@ -80,10 +80,8 @@ type CodeFacts struct {
 // FileFacts are the files a repository should have. Known is false until
 // they were checked.
 type FileFacts struct {
-	Known            bool
-	Missing, Looked  int
-	RequiredMissing  int
-	TaskOpen, Unread bool
+	Known, Unread   bool
+	Missing, Looked int
 }
 
 // The values a row says.
