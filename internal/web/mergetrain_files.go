@@ -34,23 +34,28 @@ func trainFilesKey(repo string, pr int, head string) string {
 // can't be read, or that the host cut short (TooMany), stays empty and is
 // read again next build: the start text then names the whole train.
 func (s *Server) trainFillFiles(ctx context.Context, h codehost.Host, repo, repoID string, ready []mergequeue.Ready) {
-	st := s.train()
 	for i := range ready {
-		key := ""
-		if ready[i].Head != "" {
-			key = trainFilesKey(repo, ready[i].Number, ready[i].Head)
-			if paths, ok := st.files.Get(key); ok {
-				ready[i].Files = paths
-				continue
-			}
-		}
-		f, err := h.ChangeFiles(ctx, repoID, ready[i].Number)
-		if err != nil || f.TooMany {
-			continue
-		}
-		ready[i].Files = f.Paths
-		if key != "" && len(f.Paths) <= trainFilesKept {
-			st.files.Put(key, f.Paths)
+		ready[i].Files = trainPullFiles(ctx, s.train(), h, repo, repoID, ready[i].Number, ready[i].Head)
+	}
+}
+
+// trainPullFiles are the paths pull request pr changes at head, read from
+// h once per head and kept in st.files; nil when they can't be read or the
+// host cut the list short (TooMany).
+func trainPullFiles(ctx context.Context, st *trainState, h codehost.Host, repo, repoID string, pr int, head string) []string {
+	key := ""
+	if head != "" {
+		key = trainFilesKey(repo, pr, head)
+		if paths, ok := st.files.Get(key); ok {
+			return paths
 		}
 	}
+	f, err := h.ChangeFiles(ctx, repoID, pr)
+	if err != nil || f.TooMany {
+		return nil
+	}
+	if key != "" && len(f.Paths) <= trainFilesKept {
+		st.files.Put(key, f.Paths)
+	}
+	return f.Paths
 }

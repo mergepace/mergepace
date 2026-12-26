@@ -101,6 +101,10 @@ type MergeTrain struct {
 	// train and never saved; zero when SplitOf is 0 or that train isn't
 	// kept any more.
 	SplitStarted time.Time
+	// RanAgain: this train's failed jobs were run again once, on the same
+	// commit (#1169); a second failure goes on to the split. A train that
+	// NextMergeTrain starts never has it.
+	RanAgain bool
 
 	// If, when set, guards the save: it applies only while the saved
 	// train is still as If says (ErrMergeTrainMoved otherwise). Never
@@ -176,10 +180,11 @@ func (db *DB) SaveMergeTrain(ctx context.Context, repo string, t MergeTrain, at 
 	}
 	key := strings.ToLower(repo)
 	q, args, err := guardTrain(`UPDATE merge_trains SET state = $3, branch = $4, base_branch = $5, base = $6, head = $7, pulls = $8, updated_at = $9,
-		halves = $10, retry_check = $11, blamed = $12, split_of = $13, retry_base = $14, retry_head = $15
+		halves = $10, retry_check = $11, blamed = $12, split_of = $13, retry_base = $14, retry_head = $15,
+		ran_again = $16
 		WHERE repo = $1 AND number = $2 AND ended_at IS NULL`, t.If,
 		key, t.Number, t.State, t.Branch, t.BaseBranch, t.Base, t.Head, pulls, at.UTC(),
-		halves, t.RetryCheck, blamed, t.SplitOf, t.RetryBase, t.RetryHead)
+		halves, t.RetryCheck, blamed, t.SplitOf, t.RetryBase, t.RetryHead, t.RanAgain)
 	if err != nil {
 		return err
 	}
@@ -233,11 +238,11 @@ func (db *DB) MergeTrainRunning(ctx context.Context, repo string) (MergeTrain, b
 	var pulls, halves, blamed []byte
 	var splitStarted *time.Time
 	err := db.pool.QueryRow(ctx, `SELECT number, state, branch, base_branch, base, head, pulls, started_at, updated_at,
-		halves, retry_check, blamed, split_of, retry_base, retry_head,
+		halves, retry_check, blamed, split_of, retry_base, retry_head, ran_again,
 		(SELECT f.started_at FROM merge_trains f WHERE f.repo = t.repo AND f.number = t.split_of)
 		FROM merge_trains t WHERE repo = $1 AND ended_at IS NULL`, strings.ToLower(repo)).
 		Scan(&t.Number, &t.State, &t.Branch, &t.BaseBranch, &t.Base, &t.Head, &pulls, &t.Started, &t.Updated,
-			&halves, &t.RetryCheck, &blamed, &t.SplitOf, &t.RetryBase, &t.RetryHead, &splitStarted)
+			&halves, &t.RetryCheck, &blamed, &t.SplitOf, &t.RetryBase, &t.RetryHead, &t.RanAgain, &splitStarted)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MergeTrain{}, false, nil
 	}
