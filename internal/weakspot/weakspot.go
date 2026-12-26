@@ -14,20 +14,20 @@ type Kind string
 
 // Every kind in the design ("What it looks for").
 const (
-	SetupStopped  Kind = "setup_stopped"
-	PressFailed   Kind = "press_failed"
-	SlowPage      Kind = "slow_page"
-	PromiseBroken Kind = "promise_broken"
-	SteppedIn     Kind = "stepped_in"
-	NeverActs     Kind = "never_acts"
-	Disagree      Kind = "disagree"
-	WrongDefault  Kind = "wrong_default"
-	NeedlessHold  Kind = "needless_hold"
-	NoEffect      Kind = "no_effect"
-	WastedRun     Kind = "wasted_run"
-	DoneTwice     Kind = "done_twice"
-	BackAndForth  Kind = "back_and_forth"
-	WorseRelease  Kind = "worse_release"
+	SetupStopped  = Kind("setup_stopped")
+	PressFailed   = Kind("press_failed")
+	SlowPage      = Kind("slow_page")
+	PromiseBroken = Kind("promise_broken")
+	SteppedIn     = Kind("stepped_in")
+	NeverActs     = Kind("never_acts")
+	Disagree      = Kind("disagree")
+	WrongDefault  = Kind("wrong_default")
+	NeedlessHold  = Kind("needless_hold")
+	NoEffect      = Kind("no_effect")
+	WastedRun     = Kind("wasted_run")
+	DoneTwice     = Kind("done_twice")
+	BackAndForth  = Kind("back_and_forth")
+	WorseRelease  = Kind("worse_release")
 )
 
 // Thresholds from the design ("From a count to a fix").
