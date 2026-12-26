@@ -16,11 +16,12 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // Rules › More settings › Rules for agents (docs/design/projects, "Rules
@@ -28,7 +29,7 @@ import (
 // only, each with where it comes from, then this level's own rules (title
 // and text blocks), saved together with one Save and Discard. One section
 // (agentRulesView, the agent-rules-fold template) serves every level: the
-// repository's Rules page, where the repository's references (a document's
+// repository's Merging page, where the repository's references (a document's
 // place and address, with its pin) are set too and a reference's newer
 // version waits for an admin to read the changes and accept it, and the
 // organization's and project's Rules pages (levelAgentRules in
@@ -50,6 +51,11 @@ const agentRulesMaxForm = 128 << 10
 const (
 	agentRulesSave   = "save"   // Save: the rules and references as the form shows them
 	agentRulesAccept = "accept" // Accept the held version of one reference
+	agentRulesAdd    = "add"    // Add a house rule, in its own panel
+	// agentRulesAddDoc and agentRulesAgainDoc add a document or skill: from
+	// its panel, and one an Undo puts back as it was.
+	agentRulesAddDoc   = "add_doc"
+	agentRulesAgainDoc = "again_doc"
 	// agentRulesStarter is Use the starter rules (an organization with no
 	// rules of its own): the starter set saved as its own rules.
 	agentRulesStarter = "starter"
@@ -138,9 +144,17 @@ type sourceChoice struct{ Name, Title, Hint string }
 
 // agentRulesView is the section, at any level.
 type agentRulesView struct {
-	// About is the block "What agents know about your code" (aboutcode.go),
-	// on a repository's page only.
-	About *aboutCodeView
+	// AboveRules are the rules from the levels above that the viewer may
+	// see, principles left out, and HiddenAbove the levels whose rules they
+	// may not. RefsShown says they may see the references. For a repository's
+	// Knowledge page (knowledgepage.go).
+	// LockedBy names the level above that locks the rules, and ServerRefs are
+	// the server's references the viewer may see.
+	AboveRules  []agentrules.Rule
+	HiddenAbove []string
+	RefsShown   bool
+	LockedBy    string
+	ServerRefs  []agentrules.Reference
 
 	Repo    string
 	CanEdit bool
@@ -151,7 +165,9 @@ type agentRulesView struct {
 	Open bool
 	// Lock is the lock question below the rules, on an organization's or
 	// project's page for its admins (levelpages.go).
-	Lock *levelRow
+	Lock *levelLock
+	// In is the workspace's panel the section is in, sent back with a save.
+	In string
 	// Post is where the form posts and Page the page the section is on
 	// (Discard, Show changes). Target is the part of the page an htmx
 	// answer replaces and Select the part of the answer it takes (""
@@ -165,10 +181,8 @@ type agentRulesView struct {
 	Here, None, EditWho string
 	// Suggested are the helper's edits waiting for an admin, and SuggestedBy
 	// who made them (agentrules_suggest.go); on a repository's page only.
-	// SuggestedLooser is what applying one makes looser, asked first.
-	Suggested       []uiRow
-	SuggestedBy     string
-	SuggestedLooser *uiLooser
+	Suggested   []uiRow
+	SuggestedBy string
 	// StarterOffer shows Use the starter rules (#5347).
 	StarterOffer bool
 	// SkillReviews are the skills of this level waiting for its admins
@@ -223,6 +237,7 @@ type agentRulesView struct {
 	NewRefSource, NewRefAddress, NewRefTitle string
 	Problem                                  string
 	Saved                                    string
+	UndoFields                               []uiField // what puts the save back
 	Unchanged                                bool
 	Stale                                    bool
 	Looser                                   []string
@@ -312,7 +327,7 @@ func refSources(rows []refRow) []string {
 
 // docsSettingsLink is the address of Settings › Workspace › Documents of
 // the workspace whose page is page (/w/{slug}).
-func docsSettingsLink(page string) string { return page + "/settings#documents" }
+func docsSettingsLink(page string) string { return page + "/defaults?open=d6" }
 
 // repoNotConnected are the Rules lines of repo for the sources that read
 // through its workspace's connection, have none serving it and have a
@@ -514,7 +529,7 @@ const (
 // newAgentRulesView is the section's parts that are the same at every
 // level.
 func newAgentRulesView(r *http.Request) *agentRulesView {
-	return &agentRulesView{Open: rulesJump(r) == agentRulesJump, Warning: agentRulesWarning, Order: agentRulesOrder,
+	return &agentRulesView{Open: r.URL.Query().Get("open") == agentRulesJump, Warning: agentRulesWarning, Order: agentRulesOrder,
 		MaxRules: agentrules.MaxBlocks, MaxRefs: agentrules.MaxReferences,
 		MaxChars: agentrules.MaxLevelChars, MaxBlockChars: agentrules.MaxBlockChars, SkillRoles: skillRoleChoices(nil), NewRoles: skillRoleChoices(nil)}
 }
@@ -528,7 +543,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	v := newAgentRulesView(r)
 	v.Repo, v.CanEdit, v.Version, v.Sources, v.RefsHere = repo, sf.CanEdit && !sf.Loading && !sf.Moving, agentRulesVersion(st), repoSourceChoices(r.Context(), s, repo), true
 	v.RefsOrg, v.RefsHiddenWho = "this repository's workspace", "only people who can push to this repository see them"
-	v.Post, v.Page, v.Target = repoPath(repo)+"/rules/agent-rules", repoPath(repo)+"/rules", "#"+rulesBodyID
+	v.Post, v.Page, v.Target = repoPath(repo)+"/rules/agent-rules", knowledgePath(repo), "#panel"
 	v.Here, v.None, v.EditWho = "This repository's rules", agentRulesNoneRepo, "Only the repository's admins can change these."
 	switch {
 	case sf.CanEdit && sf.Loading:
@@ -565,6 +580,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 		seeAbove = known && private
 	}
 	v.fillAbove(agentrules.Stack(stack...), agentrules.LevelRepository, stackLockName(stack), seeAbove, true)
+	v.RefsShown = showRefs
 	v.RoomRef = showRefs && len(st.AgentReferences) < agentrules.MaxReferences
 	if showRefs {
 		var serverSaved, repoSaved []store.StoredReference
@@ -577,7 +593,8 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 				s.Log.Warn("rules for agents: couldn't read the repository's references", "repo", repo, "err", err)
 			}
 		}
-		for _, ref := range refRows(s.serverRefsShown(r.Context(), repo, base.AgentReferences, serverSaved), serverSaved, 0) {
+		v.ServerRefs = s.serverRefsShown(r.Context(), repo, base.AgentReferences, serverSaved)
+		for _, ref := range refRows(v.ServerRefs, serverSaved, 0) {
 			v.Above = append(v.Above, uiRow{Title: ref.Title, Line: ref.line(), Pill: &uiPill{Text: "from this server"}})
 		}
 		// Show changes only for someone who may accept it.
@@ -592,7 +609,6 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	}
 	v.fillReadOnly()
 	s.fillPromptSuggestions(r.Context(), v, st.AgentRules)
-	v.About = aboutCodeBlock(s, r.Context(), repo, v.CanEdit)
 	return v
 }
 
@@ -665,7 +681,7 @@ func (v *agentRulesView) askLooser(lines []string, page string) {
 	v.Looser, v.Confirm = lines, looserKey(lines)
 	v.LooserUI = &uiLooser{ID: "agent-rules-looser", Title: "Nothing is saved yet. This change is looser:", Lines: lines,
 		Use:  &uiAction{Label: "Use it", Form: "agent-rules-form", Name: "action", Value: agentRulesSave, Primary: true},
-		Keep: &uiAction{Label: "Cancel", Href: page + "?open=" + agentRulesJump + "#agent-rules"}}
+		Keep: &uiAction{Label: "Cancel", Href: page + "?open=addrule"}}
 }
 
 // stackLockName is the name of the highest level of stack, above its last
@@ -743,6 +759,7 @@ func (v *agentRulesView) fillAbove(rules []agentrules.Rule, own, lockedBy string
 		if fromAbove && !seeAbove {
 			if t := hiddenLevelText(r.From); !hidden[t] {
 				hidden[t] = true
+				v.HiddenAbove = append(v.HiddenAbove, ruleLevelWords(r.From))
 				v.Above = append(v.Above, uiRow{Title: t})
 			}
 			continue
@@ -751,7 +768,9 @@ func (v *agentRulesView) fillAbove(rules []agentrules.Rule, own, lockedBy string
 			continue
 		}
 		v.Above = append(v.Above, uiRow{Title: r.Title, Line: r.Text, Pill: &uiPill{Text: rulesFromText(r.From)}})
+		v.AboveRules = append(v.AboveRules, r)
 	}
+	v.LockedBy = lockedBy
 	if line, only := onlyServerRules(rules); only {
 		v.Starter = line
 	}
@@ -840,6 +859,14 @@ type agentRulesForm struct {
 	roles     map[int][]string
 	rolesSent map[int]bool
 	newRoles  []string
+
+	// refMust is "Must agents read it?" of a reference, and refRoles who must,
+	// both only for one whose panel asked (refRolesSent).
+	refMust      map[int]bool
+	refRoles     map[int][]string
+	refRolesSent map[int]bool
+	// newRef is a document or skill added in its panel, or put back by Undo.
+	newRef *agentrules.Reference
 }
 
 // readAgentRulesForm reads the posted form: rule fields are named by their
@@ -847,7 +874,8 @@ type agentRulesForm struct {
 // never mixes them up (the version catches a list that changed).
 func readAgentRulesForm(r *http.Request) agentRulesForm {
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
-		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: r.PostForm["new_role"],
+		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
+		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
 		refTitle: map[int]string{}, refRemove: map[int]bool{},
 		newTitle: r.PostFormValue("new_title"), newText: r.PostFormValue("new_text"),
 		newSource: r.PostFormValue("new_ref_source"), newAddress: strings.TrimSpace(r.PostFormValue("new_ref_address")),
@@ -881,14 +909,26 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 		case "rule_roles":
 			f.rolesSent[n] = true
 		case "rule_role":
-			f.roles[n] = vals
+			f.roles[n] = splitRoles(vals)
 		case "ref_title":
 			f.refTitle[n] = vals[0]
 		case "ref_remove":
 			f.refRemove[n] = true
+		case "ref_must":
+			f.refMust[n] = vals[0] == "on"
+		case "ref_roles":
+			f.refRolesSent[n] = true
+		case "ref_role":
+			f.refRoles[n] = splitRoles(vals)
 		}
 	}
 	return f
+}
+
+// splitRoles are the roles of a form's fields: a box for each, or one choice
+// that names several ("builder,planner").
+func splitRoles(vals []string) []string {
+	return strings.FieldsFunc(strings.Join(vals, ","), func(r rune) bool { return r == ',' })
 }
 
 // cleanLine is a one-line field as typed: its edges trimmed.
@@ -918,6 +958,20 @@ func formReferences(refs []agentrules.Reference, f agentRulesForm, owner, addedB
 		}
 		if t, ok := f.refTitle[i]; ok {
 			ref.Title = cleanLine(t)
+		}
+		if must, ok := f.refMust[i]; ok {
+			ref.MustRead = must
+		}
+		if f.refRolesSent[i] {
+			ref.Roles = postedRoles(f.refRoles[i])
+		}
+		out = append(out, ref)
+	}
+	if f.newRef != nil {
+		ref := *f.newRef
+		ref.AddedBy = addedBy
+		if why := newReferenceRefused(ref, owner, signedIn); why != "" {
+			return nil, why
 		}
 		out = append(out, ref)
 	}
@@ -1034,27 +1088,31 @@ func (v *agentRulesView) keepPosted(f agentRulesForm) {
 	v.NewRoles = skillRoleChoices(f.newRoles)
 }
 
-// agentRulesShow answers with the Rules page opened on this section, as
-// the other Rules sections do (savePrinciples): code is the status without
-// script; an htmx save that swaps the page's body gets 200 with the
-// problem inside it (hxRulesBody), since htmx drops other answers.
+// agentRulesShow answers a press about the rules agents are told, or their
+// documents, with its side panel on Knowledge: code is the status without
+// script; with htmx the answer is 200 with the problem in the panel, since
+// htmx drops other answers.
 func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo string, code int, edit func(v *agentRulesView)) {
-	sf := s.formFor(r, repo)
-	v := s.agentRulesViewFor(r, repo, sf)
-	if v != nil {
-		v.Open = true
-		if edit != nil {
-			edit(v)
-		}
+	v := &agentRulesView{}
+	if edit != nil {
+		edit(v)
 	}
-	sf.AgentRules = v
-	mf := s.newMergeForm(r, repo)
-	mf.Jump = agentRulesJump
-	if code == http.StatusServiceUnavailable {
-		w.Header().Set("Retry-After", "60")
+	post := repoPath(repo) + "/rules/agent-rules"
+	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, Post: post}
+	switch {
+	case v.Stale:
+		res.Problem = panelStale
+	case v.Unchanged:
+		res.Note = levelUnchanged
 	}
-	w.WriteHeader(code)
-	s.renderRules(w, r, repo, mf, sf)
+	if v.Problem != "" || len(v.Looser) > 0 {
+		res.Posted = r.PostForm
+	}
+	if len(v.UndoFields) > 0 {
+		res.UndoBy = &uiAction{Post: post, Fields: v.UndoFields}
+	}
+	st := settingsNow(r.Context(), s, repo)
+	answerKnowledge(s, w, r, repo, knowledge.PanelOf(r.PostForm, st.AgentRules, st.AgentReferences, v.Saved != ""), code, res)
 }
 
 // saveAgentRules is POST /r/<owner>/<name>/rules/agent-rules: Save (the
@@ -1067,7 +1125,6 @@ func (s *Server) agentRulesShow(w http.ResponseWriter, r *http.Request, repo str
 // reference past the organization's 10 MB is refused before anything is
 // saved.
 func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
-	w = s.hxRulesBody(w, r)
 	if s.Settings == nil {
 		http.NotFound(w, r)
 		return
@@ -1089,7 +1146,6 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 	problem := func(code int, msg string) {
 		s.agentRulesShow(w, r, repo, code, func(v *agentRulesView) {
 			v.Problem = msg
-			v.keepPosted(f)
 		})
 	}
 	if ok, p := s.mayEdit(r.Context(), r, repo); !ok {
@@ -1112,6 +1168,27 @@ func (s *Server) saveAgentRules(w http.ResponseWriter, r *http.Request) {
 	case agentRulesAccept:
 		s.acceptReference(w, r, repo, f)
 	case agentRulesSave:
+		s.saveAgentRulesForm(w, r, repo, f, problem)
+	case agentRulesAdd:
+		// The words of "Add a house rule": a told rule is saved now, a
+		// checked one is asked about first (knowledge.Desk.Add).
+		words := strings.TrimSpace(r.PostFormValue(knowledge.WordsField))
+		switch {
+		case words == "":
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. Write the rule first.")
+		case r.PostFormValue(knowledge.CheckField) == "yes":
+			answerKnowledge(s, w, r, repo, "addrule", http.StatusOK, panels.Result{Posted: r.PostForm})
+		default:
+			f.newTitle, f.newText, f.newRoles = knowledge.Title(words), words, splitRoles(r.PostForm[knowledge.RoleField])
+			s.saveAgentRulesForm(w, r, repo, f, problem)
+		}
+	case agentRulesAddDoc, agentRulesAgainDoc:
+		ref := knowledge.PostedDoc(r.PostForm, action == agentRulesAgainDoc)
+		if ref.Address == "" {
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. Give the address of the document first.")
+			return
+		}
+		f.newRef = &ref
 		s.saveAgentRulesForm(w, r, repo, f, problem)
 	case promptApply, promptSkip:
 		s.decidePrompt(w, r, repo, action == promptApply, problem)
@@ -1169,7 +1246,7 @@ func (s *Server) acceptReference(w http.ResponseWriter, r *http.Request, repo st
 		s.forgetMerge(repo)
 		s.afterSettings(repo)
 		s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
-			v.Saved = "Accepted: “" + was.Title + "” now uses the new version. Agents get it from their next request."
+			v.Saved = "“" + was.Title + "” now uses the new version"
 		})
 	}
 }
@@ -1183,7 +1260,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	}
 	signedIn := s.Auth != nil
 	// A new reference past the cap is refused before anything is saved.
-	if _, skill := f.newSkill(""); f.newAddress != "" || skill {
+	if _, skill := f.newSkill(""); f.newAddress != "" || skill || f.newRef != nil {
 		if db := s.referenceStore(); db != nil {
 			held, holder, err := db.ReferencesHeld(r.Context(), store.RefLevelRepository, repo)
 			if err == nil && held >= agentrules.MaxReferenceBytes {
@@ -1211,6 +1288,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		msg                string
 		lines              []string
 		wasRefs, savedRefs []agentrules.Reference // the references before and after a save
+		wasRules           []agentrules.Block
 	)
 	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
 		lines = nil
@@ -1233,7 +1311,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		out = saved
-		wasRefs, savedRefs = st.AgentReferences, next.AgentReferences
+		wasRefs, savedRefs, wasRules = st.AgentReferences, next.AgentReferences, st.AgentRules
 		st.AgentRules, st.AgentReferences = next.AgentRules, next.AgentReferences
 		st.UpdatedBy, st.UpdatedAt = by, at
 	})
@@ -1253,8 +1331,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		return
 	case out == ask:
 		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
-			v.askLooser(lines, v.Page)
-			v.keepPosted(f)
+			v.Looser, v.Confirm = lines, looserKey(lines)
 		})
 		return
 	case out == unchanged:
@@ -1272,8 +1349,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	}, wasRefs, savedRefs)
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
-		v.Saved = "Saved. Agents get the new rules from their next request."
-		v.Version = agentRulesVersion(after)
+		v.Saved, v.UndoFields = knowledge.Undo(wasRules, after.AgentRules, wasRefs, after.AgentReferences, agentRulesVersion(after))
 	})
 }
 
@@ -1308,6 +1384,9 @@ func (s *Server) mayReadReference(r *http.Request, repo string, f agentRulesForm
 		if why, code := s.mayReadNewReference(r, ownerOf(repo), agentrules.Reference{Source: f.newSource, Address: f.newAddress}); why != "" {
 			return why, code
 		}
+	}
+	if f.newRef != nil {
+		return s.mayReadNewReference(r, ownerOf(repo), *f.newRef)
 	}
 	if ref, ok := f.newSkill(""); ok {
 		return s.mayReadNewReference(r, ownerOf(repo), ref)
@@ -1436,39 +1515,23 @@ func skillFolderName(address string) string {
 	return strings.ToLower(path.Base(place))
 }
 
-// Rules › Rules for agents › "What agents know about your code"
-// (docs/design/prompts/README.md, "What a person sees"): part 2 as start_info
-// sends it, with one button, Turn off or Turn on. It reads only saved
-// data (the kept file list, saved findings and saved settings): no code host
-// call on the page's request path.
+// What agents get about the code (docs/design/prompts/README.md, "What a
+// person sees"): part 2 as start_info sends it, on Knowledge › Your code. It
+// reads only saved data (the kept file list, saved findings and saved
+// settings): no code host call on the page's request path.
 
 const (
-	aboutCodeID       = "about-code"
-	aboutCodeNoTree   = "Mergepace hasn't read this repository's file list yet. Agents work as usual until then."
-	aboutCodeNothing  = "Mergepace has nothing true to say about this repository's code yet. Agents work as usual until then."
-	aboutCodeOffText  = "Agents aren't told this."
-	aboutCodeUnread   = "This setting can't be read just now, so agents aren't told this. Try again in a minute."
-	aboutCodeValue    = "value"
-	aboutCodeLevelOff = "Saved settings are off on this server, so this can't be changed here."
+	aboutCodeNoTree  = "Mergepace hasn't read this repository's file list yet. Agents work as usual until then."
+	aboutCodeNothing = "Mergepace has nothing true to say about this repository's code yet. Agents work as usual until then."
+	aboutCodeOffText = "Agents aren't told this."
+	aboutCodeUnread  = "This setting can't be read just now, so agents aren't told this. Try again in a minute."
 )
 
-// aboutCodeView is the block: Text is what agents get (empty when they get
-// none), Words says why when it is empty, Action is the one button (nil
-// when the viewer can't press it or it is locked), Locked says who locked
-// it and Looser asks first when turning it on.
-type aboutCodeView struct {
-	ID, Post, Text, Words, Locked, Problem, Saved string
-	On                                            bool
-	Action                                        *uiAction
-	Looser                                        *uiLooser
-}
-
-// aboutCodeBlock reads the block for repo from what is saved. canEdit
-// says the viewer is an admin of repo.
-func aboutCodeBlock(s *Server, ctx context.Context, repo string, canEdit bool) *aboutCodeView {
-	v := &aboutCodeView{ID: aboutCodeID, Post: repoPath(repo) + "/rules/about-code"}
+// aboutCodeNow is the text agents get about repo's code, or why they get
+// none, and whether it is turned on.
+func aboutCodeNow(ctx context.Context, s *Server, repo string) (on bool, text, why string) {
 	if s.Router == nil {
-		return nil
+		return false, "", aboutCodeOffText
 	}
 	var lv *levelsRead
 	var readErr error
@@ -1478,141 +1541,19 @@ func aboutCodeBlock(s *Server, ctx context.Context, repo string, canEdit bool) *
 		}
 		return lv, readErr
 	}
-	v.On = aboutCodeOn(s.Router, repo, s.Settings != nil, read)
+	on = aboutCodeOn(s.Router, repo, s.Settings != nil, read)
 	if _, err := read(); err != nil {
-		v.Words = aboutCodeUnread
-		return v
+		return false, "", aboutCodeUnread
 	}
 	switch tree, ok := s.trees().Cached(repo); {
-	case !v.On:
-		v.Words = aboutCodeOffText
+	case !on:
+		return false, "", aboutCodeOffText
 	case !ok:
-		v.Words = aboutCodeNoTree
+		return true, "", aboutCodeNoTree
 	default:
-		v.Text = aboutCodeText(tree.Files, s.briefFindings(repo))
-		if v.Text == "" {
-			v.Words = aboutCodeNothing
+		if text = aboutCodeText(tree.Files, s.briefFindings(repo)); text == "" {
+			return true, "", aboutCodeNothing
 		}
 	}
-	if lv != nil {
-		if by := lv.eff.Get(levels.AboutCode).LockedBy; by != nil && by.Kind != levels.Repo {
-			v.Locked = "Set by " + heldPlace(*by) + ": " + heldUnlocker(*by)
-			return v
-		}
-	}
-	if canEdit && lv != nil {
-		v.Action = aboutCodeButton(v.Post, v.On, "")
-	}
-	return v
-}
-
-// aboutCodeButton is the one button: Turn off when it is on, else Turn on.
-// confirm carries the "Looser:" lines' key back.
-func aboutCodeButton(post string, on bool, confirm string) *uiAction {
-	to, label := config.AboutCodeOff, "Turn off"
-	if !on {
-		to, label = config.AboutCodeOn, "Turn on"
-	}
-	fields := []uiField{{Name: aboutCodeValue, Value: to}}
-	if confirm != "" {
-		fields = append(fields, uiField{Name: "confirm", Value: confirm})
-	}
-	return &uiAction{Label: label, Post: post, Fields: fields, Primary: !on, Target: "#" + aboutCodeID}
-}
-
-// saveAboutCode is POST /r/<owner>/<name>/rules/about-code: sets
-// prompts.about_code at the repository's level to value. Admin access is
-// checked here, whatever the page showed; a level above that locks it
-// refuses it. Turning it on lists the "Looser:" lines first and saves only
-// when "Use it" sends their key back.
-func saveAboutCode(s *Server) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) { saveAboutCodeTo(s, w, r) }
-}
-
-func saveAboutCodeTo(s *Server, w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.pathRepo(w, r)
-	if !ok {
-		return
-	}
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
-		return
-	}
-	ctx := r.Context()
-	if ok, p := s.mayEdit(ctx, r, repo); !ok {
-		if p == "" {
-			http.Error(w, "Nothing was saved: only the repository's admins can change this.", http.StatusForbidden)
-			return
-		}
-		aboutCodeAnswer(s, w, r, repo, http.StatusServiceUnavailable, func(v *aboutCodeView) { v.Problem = p })
-		return
-	}
-	to := r.PostFormValue(aboutCodeValue)
-	if to != config.AboutCodeOn && to != config.AboutCodeOff {
-		http.Error(w, "Nothing was saved. Reload the page and try again.", http.StatusUnprocessableEntity)
-		return
-	}
-	aboutCodeAnswer(s, w, r, repo, http.StatusOK, setAboutCode(s, ctx, r, repo, to))
-}
-
-// setAboutCode makes the save and returns what the block then shows.
-func setAboutCode(s *Server, ctx context.Context, r *http.Request, repo, to string) func(v *aboutCodeView) {
-	stop := func(msg string) func(*aboutCodeView) {
-		return func(v *aboutCodeView) { v.Problem = "Nothing was saved: " + msg }
-	}
-	db := s.levelsStore()
-	if db == nil || !s.levelsOn(ctx) {
-		return stop(aboutCodeLevelOff)
-	}
-	c := &levelCall{db: db}
-	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
-		return stop(levelReadFailedText)
-	}
-	d, _ := levels.Lookup(levels.AboutCode)
-	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: to, Version: c.own.Version(d.Setting)})
-	if p != nil {
-		return stop(p.detail)
-	}
-	if lines := ck.allLooser(); len(lines) > 0 && postedConfirm(r) != looserKey(lines) {
-		return func(v *aboutCodeView) {
-			v.Looser = &uiLooser{ID: "about-code-looser", Title: "Nothing is saved yet. This change is looser:", Lines: lines,
-				Use:  aboutCodeButton(v.Post, false, looserKey(lines)),
-				Keep: &uiAction{Label: "Cancel", Href: repoPath(repo) + "/rules?open=" + agentRulesJump + "#" + aboutCodeID}}
-			v.Looser.Use.Label, v.Looser.Use.Primary = "Use it", true
-		}
-	}
-	if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
-		return stop(p.detail)
-	}
-	return func(v *aboutCodeView) { v.Saved = "Saved." }
-}
-
-// aboutCodeAnswer answers with the block as saved, after edit: for htmx the
-// block alone, else a redirect back to the section.
-func aboutCodeAnswer(s *Server, w http.ResponseWriter, r *http.Request, repo string, code int, edit func(v *aboutCodeView)) {
-	v := aboutCodeBlock(s, r.Context(), repo, true)
-	if v == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if edit != nil {
-		edit(v)
-	}
-	if s.renderHX(w, r, "rules", "about-code", v) {
-		return
-	}
-	if v.Looser != nil || v.Problem != "" {
-		// Without script a redirect would lose the question or the problem:
-		// answer with the block alone, its buttons still posting here.
-		t := s.pageTemplates("rules")
-		if t == nil || t.Lookup("about-code") == nil {
-			http.Error(w, "Something went wrong on this page. Reload it.", http.StatusInternalServerError)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = t.ExecuteTemplate(w, "about-code", v)
-		return
-	}
-	http.Redirect(w, r, repoPath(repo)+"/rules?open="+agentRulesJump+"#"+aboutCodeID, http.StatusSeeOther)
+	return true, text, ""
 }

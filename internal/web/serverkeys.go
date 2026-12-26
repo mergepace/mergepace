@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // noWriteKeyMsg is what a person without write access to repo is told when
@@ -44,7 +45,28 @@ func (s *Server) keysHX(w http.ResponseWriter, r *http.Request, d pageData) bool
 	if d.Tab != tabAgents {
 		return s.renderHX(w, r, "agents", "keys", pageData{HXProblem: d.HXProblem, HXNotice: d.HXNotice})
 	}
-	return s.renderHX(w, r, "agents", "keys", s.withTokens(r, s.connectPage(r, d)))
+	return s.renderHX(w, r, "agents", "keys", s.keysData(r, d))
+}
+
+// keysData is d with the access keys of its repository.
+func (s *Server) keysData(r *http.Request, d pageData) pageData {
+	d.APIOn, d.TokensOn = s.apiOn(), s.Tokens != nil && s.Router != nil
+	d.CanWrite, _, _ = s.pageAccess(r.Context(), r, d.Repo, false)
+	d.CanAdmin = s.canEdit(r.Context(), r, d.Repo)
+	d.Admin = s.serverAdmin(r)
+	d.Repos = s.myRepos(r)
+	return s.withTokens(r, d)
+}
+
+// drawKeys answers a press on a key without script: the Agents page with the
+// keys open and d's notice or problem on it, or the page about connecting
+// for a repository the person can't see.
+func (s *Server) drawKeys(w http.ResponseWriter, r *http.Request, d pageData) {
+	if d.Tab == tabAgents && d.Repo != "" {
+		drawAgents(s, w, r, d, agentspage.Keys)
+		return
+	}
+	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
 }
 
 // keyAgainMsg is the error for a second key asked for right after one was
@@ -302,7 +324,7 @@ func (s *Server) keepNewKey(w http.ResponseWriter, r *http.Request, k newKey) st
 }
 
 func (s *Server) setNewKeyCookie(w http.ResponseWriter, r *http.Request, repo, id string) {
-	http.SetCookie(w, &http.Cookie{Name: newKeyCookie, Value: id, Path: teamPath(repo), MaxAge: int(newKeyWait / time.Second),
+	http.SetCookie(w, &http.Cookie{Name: newKeyCookie, Value: id, Path: agentsPath(repo), MaxAge: int(newKeyWait / time.Second),
 		HttpOnly: true, Secure: s.cookieSecure(r), SameSite: http.SameSiteStrictMode})
 }
 
@@ -397,7 +419,7 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, repo string)
 			return newKey{}, false, false, err
 		}
 		ok = taken && s.Now().Sub(k.Made) <= newKeyWait
-		http.SetCookie(w, &http.Cookie{Name: newKeyCookie, Value: "", Path: teamPath(repo), MaxAge: -1,
+		http.SetCookie(w, &http.Cookie{Name: newKeyCookie, Value: "", Path: agentsPath(repo), MaxAge: -1,
 			HttpOnly: true, Secure: s.cookieSecure(r), SameSite: http.SameSiteStrictMode})
 		if !ok {
 			return newKey{}, false, true, nil
@@ -422,7 +444,7 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, repo string)
 		}
 	}
 	s.newKeyMu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: newKeyCookie, Value: "", Path: teamPath(repo), MaxAge: -1,
+	http.SetCookie(w, &http.Cookie{Name: newKeyCookie, Value: "", Path: agentsPath(repo), MaxAge: -1,
 		HttpOnly: true, Secure: s.cookieSecure(r), SameSite: http.SameSiteStrictMode})
 	if !ok {
 		return newKey{}, false, gone, nil
@@ -654,9 +676,6 @@ type tokenRow struct {
 // the page doesn't check every repository that has a token.
 func (s *Server) withTokens(r *http.Request, d pageData) pageData {
 	d = s.withTokenList(r, d)
-	if d.Tab == tabAgents && d.Repo != "" {
-		d.Title = "Team for " + d.Repo
-	}
 	d.KeyDefault = nextKeyName(d.TokenList, d.Repo)
 	d.KeyOnce = newID() + newID()
 	return d
@@ -798,7 +817,7 @@ func (s *Server) cancelToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(code)
-	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+	s.drawKeys(w, r, d)
 }
 
 // recordKeyCancelled logs token_cancelled once for each repository the
@@ -830,7 +849,7 @@ func (s *Server) cancelAllTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Press Cancel every key here on Team.", http.StatusForbidden)
+		http.Error(w, "Press Cancel every key here on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -879,7 +898,7 @@ func (s *Server) cancelAllTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(code)
-	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+	s.drawKeys(w, r, d)
 }
 
 // keysText is "1 access key" or "N access keys".

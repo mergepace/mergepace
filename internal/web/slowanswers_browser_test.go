@@ -23,7 +23,7 @@ func TestSlowAnswersStayPutBrowser(t *testing.T) {
 
 	for _, width := range []string{"390", "1280"} {
 		t.Run("setup "+width, func(t *testing.T) { slowSetup(t, width) })
-		t.Run("rules "+width, func(t *testing.T) { slowRules(t, width) })
+		t.Run("merging "+width, func(t *testing.T) { slowMerging(t, width) })
 	}
 }
 
@@ -36,11 +36,11 @@ func slowSetup(t *testing.T, width string) {
 		site.hold()
 		site.later()
 		site.clock(waitedAlready)
-		runAnswers(t, site.srv, site.browser, "/r/acme/app/setup", width, site.release)
+		runAnswers(t, site.srv, site.browser, "/settings?repo=acme/app&open=setup", width, site.release)
 	}
 }
 
-func slowRules(t *testing.T, width string) {
+func slowMerging(t *testing.T, width string) {
 	t.Helper()
 	{
 		t.Parallel()
@@ -53,12 +53,12 @@ func slowRules(t *testing.T, width string) {
 		}
 		host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
 		app.GitHub.HTTP.Transport = host
-		get(t, c, srv.URL+"/r/acme/app/team")
+		get(t, c, srv.URL+"/r/acme/app/agents")
 		app.WaitTeamReads()
 		app.forgetRequire("acme/app")
 		forgetKeptAccess(app)
 		close(host.armed)
-		runAnswers(t, srv, c, "/r/acme/app/rules", width, func() { close(host.release) })
+		runAnswers(t, srv, c, "/r/acme/app/merging", width, func() { close(host.release) })
 	}
 }
 

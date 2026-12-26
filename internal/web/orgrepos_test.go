@@ -32,7 +32,7 @@ func TestStopUsingShowsAPlaceThatCouldNotBeFreed(t *testing.T) {
 	db := newOrgReposDB(2, "acme/one")
 	db.fakeLaunchers = fl
 	app.Launch.Store = db
-	if code, body := get(t, c, srv+"/r/acme/app/stop"); code != http.StatusOK {
+	if code, body := get(t, c, srv+"/r/acme/app/today"); code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	db.setErr(fmt.Errorf("database down"))

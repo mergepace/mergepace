@@ -157,7 +157,7 @@ func skillPost(t *testing.T, page, action string) url.Values {
 	return v
 }
 
-// An organization's admin adds a skill on its Rules page: name, when,
+// An organization's admin adds a skill on its Merging page: name, when,
 // roles and folder, saved as a skill reference. It becomes an item for the
 // level's admins, "Skill debugging added for builders by octo", with Keep
 // and Remove. Keep closes it, in the organization's audit; Remove asks
@@ -167,7 +167,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 	t.Parallel()
 	o, db := skillLevelSite(t)
 	o.gh("/repos/acme/skills/collaborators/octo/permission", `{"permission":"read","user":{"login":"octo","id":1}}`)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(agentRulesPanel)
 	wantIn(t, "the form", agentRulesFold(t, page), `id="new_skill_name"`, `id="new_skill_when"`, `name="new_skill_role" value="builder"`, `id="new_skill_address"`)
 
 	add := levelRulesForm("0", "rv", "0", "new_skill_name", "debugging", "new_skill_when", "Before fixing any bug",
@@ -203,7 +203,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 	if code, page := o.post("/w/acme/rules", add); code != http.StatusOK {
 		t.Fatalf("second add: %d\n%s", code, agentRulesFold(t, page))
 	}
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get(agentRulesPanel)
 	wantIn(t, "second", page, "Skill review added for every role by octo")
 	rm := skillPost(t, page, skillRemoveAction)
 	sent := rm.Get("confirm")
@@ -258,7 +258,7 @@ func TestLevelSkillChangedAccepted(t *testing.T) {
 		PinnedText: "## SKILL.md\n\nHow to debug.\n\n## scripts/check.sh\n\necho ok\n\n## notes.md\n\nMore.",
 		HeldPin:    "pin2", HeldText: "## SKILL.md\n\nHow.\n\n## tools/run.py\n\nprint()", State: agentrules.StateHeld}}}}
 	db.accept = true
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(agentRulesPanel)
 	wantIn(t, "scripts", page, "Has scripts:</strong> scripts/check.sh</p>", "Has scripts:</strong> tools/run.py</p>")
 	wantNotIn(t, "scripts", page, "notes.md</p>")
 	code, page := o.post("/w/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "40:pin2"))
@@ -292,7 +292,7 @@ func TestLevelSkillGrantAlone(t *testing.T) {
 }
 
 // On a repository the item shows in Today's Needs you for its admins:
-// adding a skill on the Rules page makes it, Keep closes it in the
+// adding a skill on the Merging page makes it, Keep closes it in the
 // repository's audit, and Remove, with its "Looser:" line confirmed, takes
 // the skill out of the repository's references. A writer who isn't an
 // admin doesn't see it, and their press is refused.
@@ -315,7 +315,7 @@ func TestTodaySkillReview(t *testing.T) {
 		st, _ := app.Settings.Get("acme/app")
 		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/rules/agent-rules", form("action", "save", "v", agentRulesVersion(st),
 			"new_skill_name", name, "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", address))
-		if code != http.StatusOK || !strings.Contains(body, "Saved.") {
+		if code != http.StatusOK || !strings.Contains(body, "Saved: ") {
 			t.Fatalf("add %s: %d\n%s", name, code, body)
 		}
 	}
@@ -441,7 +441,7 @@ func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
 		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/rules/agent-rules", form(append([]string{"action", "save", "v", agentRulesVersion(st)}, v...)...))
 		return code, body
 	}
-	if code, body := save("new_skill_name", "debugging", "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", "other/skills:debugging"); code != http.StatusOK || !strings.Contains(body, "Saved.") {
+	if code, body := save("new_skill_name", "debugging", "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", "other/skills:debugging"); code != http.StatusOK || !strings.Contains(body, "Saved: ") {
 		t.Fatalf("add: %d\n%s", code, body)
 	}
 	if got, err := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); err != nil || len(got) != 1 {
@@ -456,7 +456,7 @@ func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
 	}
 	rm.Set("confirm", html.UnescapeString(confirm[1]))
 	rm.Set("v", v[1])
-	if sec = agentRulesPost(t, c, srv.URL, rm); !strings.Contains(sec, "Saved.") {
+	if sec = agentRulesPost(t, c, srv.URL, rm); !strings.Contains(sec, "Saved: ") {
 		t.Fatalf("remove: %s", sec)
 	}
 	if got, _ := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); len(got) != 0 {

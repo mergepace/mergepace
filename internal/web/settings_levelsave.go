@@ -313,6 +313,7 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 	}
 	if on {
 		changes = onlyOwnChanges(changes, was, planned, lvl, followed, base, by.reset)
+		changes = checklistChange(changes, was, planned, lvl)
 	}
 	if len(changes) > 0 {
 		moving, err := s.levelsMoving(ctx, repo)
@@ -411,6 +412,31 @@ func onlyOwnChanges(changes []store.Change, was levels.Level, planned settings.S
 		} else {
 			delete(was.Settings, x)
 		}
+	}
+	return changes
+}
+
+// checklistChange is changes with the pull request checklist's worked out from
+// the level's own value. Comparing with the server's, as the others are, can't
+// tell a value equal to it from none: a repository couldn't keep a line on that
+// its workspace turns off, or stop doing so.
+func checklistChange(changes []store.Change, was levels.Level, planned settings.Settings, lvl levels.Level) []store.Change {
+	d, _ := levels.Lookup(levels.PRChecklist)
+	changes = slices.DeleteFunc(changes, func(c store.Change) bool { return c.Setting == d.Setting })
+	own := lvl.Settings[d.Setting]
+	if own.IsSet() {
+		was.Settings[d.Setting] = own
+	} else {
+		delete(was.Settings, d.Setting)
+	}
+	if planned.PRChecklist == nil || planned.PRChecklist.IsZero() {
+		if own.IsSet() {
+			changes = append(changes, followAgain(d))
+		}
+		return changes
+	}
+	if next := planned.PRChecklist.Clean(); !own.IsSet() || !sameJSON(own.Value, next) {
+		changes = append(changes, store.Change{Setting: d.Setting, Op: store.SetValue, Value: next, Summary: d.Name + ": changed for this repository."})
 	}
 	return changes
 }

@@ -92,7 +92,7 @@ func TestNewRepositoryStartsInWatchOnly(t *testing.T) {
 		t.Fatalf("%d mode changes, want 1", n)
 	}
 	body = page("/r/acme/app/today")
-	if !strings.Contains(body, "What Mergepace would have done") || !strings.Contains(body, `href="/r/acme/app/rules#mode">Turn on</a>`) {
+	if !strings.Contains(body, "What Mergepace would have done") || !strings.Contains(body, `href="/r/acme/app/merging?open=who">Turn on</a>`) {
 		t.Fatalf("the Overview should show the Report's Turn on in Watch only\n%s", body)
 	}
 }
@@ -132,7 +132,7 @@ func TestFirstRunEndsOnWouldHaveGiven(t *testing.T) {
 	if body := page("/start?repo=acme/app&step=tour"); !strings.Contains(body, "Would have given #12 to a builder. Mergepace is only watching") {
 		t.Fatalf("the tour in Watch only\n%s", body)
 	}
-	if body := page("/r/acme/app/setup"); firstRunOpen(body) {
+	if body := page("/settings?repo=acme/app&open=setup"); firstRunOpen(body) {
 		t.Fatalf("setup once done\n%s", body)
 	}
 }

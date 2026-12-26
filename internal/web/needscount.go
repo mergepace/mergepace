@@ -3,21 +3,22 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/listcache"
-	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
-// One Needs you count (docs/design/app, "Today": the one Needs-you set).
-// Today's list (liveData.Needs) is the set. The app bar's pill, All
-// repositories and the repository menu count that same list for every
-// repository whose cards are kept, so a repository never needs five things
-// on one page and one on the next. A repository with no cards kept counts
-// what its row on All repositories knows (orgSnapshotRow).
+// One Needs you count (docs/design/lean, rule 7: the one Needs-you number).
+// needslist.List is the list, and every number is its count: the app bar's
+// pill, Today, Home and the Notifications page. Each repository's part is
+// Today's own (liveData.Needs) wherever its cards are kept, so a repository
+// never needs five things on one page and one on the next. A repository with
+// no cards kept has what its row on All repositories knows (orgSnapshotRow).
 //
 // Counting never reads the git host or starts a read: the cards are the
 // ones kept or saved, and access comes from the answers already kept. Only
@@ -51,7 +52,7 @@ func (s *Server) needLinesKey(r *http.Request, repo string) string {
 // needLines is what Today lists under Needs you in repo for the person on
 // r; ok is false when no cards are kept for it. Without the person's
 // "Looser:" changes and the server's own item, which are read once for all
-// repositories (looserRows, viewerNeeds).
+// repositories (personNeeds).
 func (s *Server) needLines(ctx context.Context, r *http.Request, repo string) (lines []orgNeed, ok bool) {
 	key, now := s.needLinesKey(r, repo), s.Now()
 	var last needLinesKept
@@ -90,24 +91,69 @@ func needLinesOf(d liveData) []orgNeed {
 			red[d.stuckRow(i, l).Title] = true
 		}
 	}
-	limit := d.APILimit != nil
+	limit := d.APILimit
 	d.Looser, d.Rotation = nil, ""
 	d.APILimit = nil
 	var out []orgNeed
 	for _, row := range d.Needs().All {
-		link := row.Href
-		if link == "" && row.Action != nil && row.Action.Post == "" {
-			link = row.Action.Href
+		it := rowItem(d.Repo, row)
+		if it.Href == "" {
+			it.Href = repoPath(d.Repo) + "/today#waiting"
 		}
-		if link == "" {
-			link = repoPath(d.Repo) + "/today#waiting"
-		}
-		out = append(out, orgNeed{Text: d.Repo + ": " + row.Title, Link: link, red: red[row.Title]})
+		out = append(out, lineOf(it, red[row.Title]))
 	}
-	if limit {
-		out = append(out, orgNeed{Text: d.Repo + ": GitHub calls are running low", Link: repoPath(d.Repo) + "/report#github-calls", shared: true})
+	if limit != nil {
+		out = append(out, lineOf(limitItem(d.Repo, limit), false))
 	}
 	return out
+}
+
+// lineOf is it as a line of Home, named by its repository.
+func lineOf(it needslist.Item, red bool) orgNeed {
+	return orgNeed{Text: it.Repo + ": " + it.Title, Link: it.Href, red: red, item: it}
+}
+
+// withItems is b, repo's row, with every line as an item, and with the
+// conflicts and alerts the person on r may see (repoFindingsFor) where b's
+// lines aren't Today's, which has them. It is a copy: the kept row stays.
+func withItems(s *Server, r *http.Request, repo string, b orgBuilt) orgBuilt {
+	b.needs = slices.Clone(b.needs)
+	for i, n := range b.needs {
+		if n.item.ID != "" {
+			continue
+		}
+		title := n.Text
+		if rest, ok := strings.CutPrefix(title, repo+": "); ok {
+			title = rest
+		} else if rest, ok := strings.CutPrefix(title, repo+" "); ok {
+			title = rest
+		}
+		row := uiRow{Title: title, Href: n.Link}
+		if n.Link != "" {
+			row.Action = needLink("Open it", n.Link)
+		}
+		b.needs[i].item = rowItem(repo, row)
+	}
+	if !b.row.listed {
+		for _, row := range s.repoFindingsFor(r, repo).rows(nil) {
+			b.needs = append(b.needs, lineOf(rowItem(repo, row), false))
+		}
+	}
+	return b
+}
+
+// needsOf is the list from every repository's row (withItems) and what is
+// the person's (personNeeds, which has the Shared items for every row).
+func needsOf(rows []orgBuilt, person []needslist.Item) needslist.List {
+	var items []needslist.Item
+	for _, b := range rows {
+		for _, n := range b.needs {
+			if !n.item.Shared {
+				items = append(items, n.item)
+			}
+		}
+	}
+	return needslist.New(append(items, person...))
 }
 
 // keepNeedLines keeps lines for the person on r, as Today just showed them.
@@ -157,20 +203,29 @@ func (s *Server) withNeedLines(ctx context.Context, r *http.Request, repo string
 	return b
 }
 
-// needsOpen is how many things need the person on r in repos: the pill's
-// number, on Today and everywhere else. own is Today's data when the page
-// is Today's (its repository counts from it), else nil.
-func (s *Server) needsOpen(ctx context.Context, r *http.Request, repos []string, own *liveData) int {
+// needsList is what needs the person on r in repos: the one list, which the
+// pill and every page count. own is Today's data when the page is Today's
+// (its repository's part comes from it), else nil. Every page's app bar asks
+// for it: nothing here waits for the code host, the file lists that are due
+// again included (foundNow).
+func needsList(ctx context.Context, s *Server, r *http.Request, repos []string, own *liveData) needslist.List {
 	if own != nil {
 		s.keepNeedLines(r, own.Repo, needLinesOf(*own))
 	}
-	n, _ := s.needsNow(ctx, r, repos)
-	on := map[string]bool{}
-	for _, repo := range repos {
-		on[strings.ToLower(repo)] = true
+	person := personNeeds(ctx, s, r, repos)
+	if len(repos) > orgReposMax {
+		repos = repos[:orgReposMax]
 	}
-	n += len(s.looserRows(ctx, r, func(it notify.Item) bool { return on[strings.ToLower(it.Repo)] }))
-	return n + s.viewerNeeds(ctx, r, repos)
+	ctx = withKeptHost(keptIDsOnly(ctx))
+	h := s.homeRowsFor(r) // the rows saved for this copy too, as on All repositories
+	return needsOf(buildOrgRows(repos, func(repo string) orgBuilt {
+		b := orgBuilt{row: orgRow{listed: true}}
+		var ok bool
+		if b.needs, ok = s.needLines(ctx, r, repo); !ok {
+			b = s.orgRowSafe(ctx, repo, h.build)
+		}
+		return withItems(s, r.WithContext(ctx), repo, b)
+	}), person)
 }
 
 // needsReadAgain starts a read of the cards of the repositories the

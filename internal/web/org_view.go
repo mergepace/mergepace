@@ -9,8 +9,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
 // orgLink is a link at the bottom of All repositories.
@@ -361,10 +363,6 @@ func orgAnswerFor(d orgData, rows []orgRow) orgAnswer {
 // workspaceNeedsMax is how many "Needs you" lines show before "N more".
 const workspaceNeedsMax = 3
 
-// workspaceNudgeFrom is from how many repositories, with no project yet,
-// Home says projects exist.
-const workspaceNudgeFrom = 3
-
 // workspaceHome is a workspace's Home.
 type workspaceHome struct {
 	Answer string
@@ -375,16 +373,22 @@ type workspaceHome struct {
 	Part    string
 	// Limits are its lines at 80% or more of a cap this server sets.
 	Limits []string
-	// Needs are the first workspaceNeedsMax lines, More the others.
+	// Caps are its lines about the monthly cap.
+	Caps []*uiNotice
+	// Needs are the first workspaceNeedsMax lines, More the others; NeedsN
+	// counts them all.
 	Needs, More []uiRow
+	NeedsN      int
 	Groups      []workspaceGroup
 	// ByRole are the repositories the person sees only through their role
 	// here, ByRoleMore how many more there are and ByRoleWhat what that shows.
 	ByRole     []byRoleRepo
 	ByRoleMore int
 	ByRoleWhat string
-	// Nudge leads to Make a project while there is none.
-	Nudge string
+	// Projects is how many groups there are.
+	Projects int
+	// Swap puts Home in the place of the one on the page.
+	Swap bool
 	// Note is a project page's line under its answer.
 	Note string
 	// Week is "This week"; nil without stored numbers.
@@ -394,20 +398,12 @@ type workspaceHome struct {
 	Prev, Next *orgLink
 }
 
-// workspaceGroup is a project with its repositories, or those in none.
+// workspaceGroup is a project with its repositories, or those in none. The
+// last one also has the rows that make a group and a workspace.
 type workspaceGroup struct {
-	Name, Count string
-	Href        string // the project's page; "" for those in none
-	Cards       []workspaceCard
-}
-
-// workspaceCard is one repository.
-type workspaceCard struct {
-	Name, Href, Answer, State string
-	// Merged is "64 merged this week", with Spark the merges of each day;
-	// "" while nothing is counted.
-	Merged string
-	Spark  ui.Spark
+	Name, Href string // Href is the project's page; "" for those in none
+	Empty      string
+	Rows       []ui.Row
 }
 
 // byRoleRepo is a repository someone sees only through their role in the
@@ -490,8 +486,8 @@ func byRoleAt(ctx context.Context, s *Server, r *http.Request, c *levelCall, rep
 func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, repos []string, sp levelSpot) {
 	h := &workspaceHome{Part: sp.base()}
 	v.Home = h
-	if v.CanGroup && sp.project == "" {
-		v.MakeProject = sp.base() + "/projects#make"
+	if sp.project == "" {
+		defer func() { workspaceHomeRows(ctx, s, r, v) }()
 	}
 	byRole := byRoleAt(ctx, s, r, c, repos, sp)
 	fillByRole(ctx, s, h, byRole)
@@ -507,7 +503,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 	page := orgViewOf(url.Values{"page": r.URL.Query()["page"]})
 	rows := s.homeRowsFor(r)
 	o := orgViewData(ctx, s, r, repos, page, rows.build)
-	h.Limits = o.Limits
+	h.Limits, h.Caps = o.Limits, o.Caps
 	h.Answer = workspaceAnswer(o)
 	h.Loading, h.Refresh = o.LoadingText, o.Refresh
 	if rows.updating.Load() > 0 && h.Refresh == 0 {
@@ -518,7 +514,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 	}
 	needs := o.NeedsRows(append(slices.Clone(o.NeedsYou), o.NeedsMore...))
 	h.Needs = needs[:min(len(needs), workspaceNeedsMax)]
-	h.More = needs[len(h.Needs):]
+	h.More, h.NeedsN = needs[len(h.Needs):], len(needs)
 	h.Showing = o.Showing()
 	turn := func(l *orgLink) *orgLink {
 		if l == nil {
@@ -535,7 +531,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 
 	week := workspaceWeekOf(ctx, s, repos)
 	h.Week = week.tiles
-	cards := map[string]workspaceCard{}
+	cards := map[string]ui.Row{}
 	var order []string
 	for _, g := range o.Groups {
 		list := slices.Clone(g.Rows)
@@ -548,27 +544,26 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 		for _, row := range list {
 			k := strings.ToLower(row.Name)
 			order = append(order, k)
-			cards[k] = workspaceCardOf(row, week)
+			cards[k] = workspaceRepoRow(row, week)
 		}
 	}
 	add := func(g workspaceGroup, has func(string) bool) {
 		for _, k := range order {
 			if card, ok := cards[k]; ok && has(k) {
-				g.Cards = append(g.Cards, card)
+				g.Rows = append(g.Rows, card)
 				delete(cards, k)
 			}
 		}
-		if len(g.Cards) > 0 {
+		if len(g.Rows) > 0 {
 			h.Groups = append(h.Groups, g)
 		}
 	}
 	if sp.project != "" {
 		// A project's page: its own repositories, in one group.
-		add(workspaceGroup{Name: "Repositories", Count: plural(len(repos), "repository", "repositories")}, func(string) bool { return true })
+		add(workspaceGroup{Name: "Repositories"}, func(string) bool { return true })
 		return
 	}
 	projects := s.buildProjectsView(ctx, r, c, false, v.Owner, nil)
-	grouped := 0
 	for _, p := range projects.Groups {
 		if p.ID == "" {
 			continue // those in none come last, below
@@ -577,14 +572,33 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 		for _, repo := range p.Repos {
 			in[strings.ToLower(repo.Name)] = true
 		}
-		grouped += len(in)
-		add(workspaceGroup{Name: p.Name, Count: p.Count, Href: sp.base() + "/p/" + p.ID}, func(k string) bool { return in[k] })
+		add(workspaceGroup{Name: p.Name, Href: sp.base() + "/p/" + p.ID}, func(k string) bool { return in[k] })
 	}
-	rest := workspaceGroup{Name: otherRepos(grouped), Count: plural(len(repos)-grouped, "repository", "repositories")}
-	add(rest, func(string) bool { return true })
-	if projects.Problem == "" && projects.None && len(repos) >= workspaceNudgeFrom {
-		h.Nudge = v.MakeProject
+	h.Projects = len(h.Groups)
+	add(workspaceGroup{Name: otherRepos(h.Projects)}, func(string) bool { return true })
+}
+
+// workspaceHomeRows adds, after the repositories, the rows that group them and make a
+// workspace, for whoever may.
+func workspaceHomeRows(ctx context.Context, s *Server, r *http.Request, v *levelPage) {
+	h := v.Home
+	var rows []ui.Row
+	for _, sec := range workspaceRows(ctx, s, r, v, featurelist.Home) {
+		rows = append(rows, sec.Rows...)
 	}
+	rows = slices.DeleteFunc(rows, func(row ui.Row) bool {
+		return row.ID == "feature-group" && !v.CanGroup && h.Projects == 0 || row.ID == "feature-newws" && s.Auth != nil && s.user(r) == ""
+	})
+	last := len(h.Groups) - 1
+	if last < 0 || h.Groups[last].Href != "" {
+		g := workspaceGroup{Name: "Groups and workspaces"} // every repository is in a group
+		if len(h.Groups) == 0 {
+			g.Name = otherRepos(0)
+			g.Empty = "No repositories here yet. They come in by themselves once an account is connected."
+		}
+		h.Groups, last = append(h.Groups, g), last+1
+	}
+	h.Groups[last].Rows = append(h.Groups[last].Rows, rows...)
 }
 
 // projectNoSettingsText is what a project's page says about its rules.
@@ -633,49 +647,31 @@ func fillProjectHome(ctx context.Context, s *Server, r *http.Request, v *levelPa
 // need the person.
 func workspaceAnswer(o orgData) string {
 	all := plural(o.All, "repository", "repositories") + ". "
-	need := strconv.Itoa(o.Answer.Need) + " need you."
+	need := plural(o.Needs, "thing needs", "things need") + " you."
 	switch {
-	case o.Answer.Need == 0 && o.Loading > 0:
+	case o.Needs == 0 && o.Loading > 0:
 		return all + "Nothing needs you so far."
-	case o.Answer.Need == 0:
+	case o.Needs == 0:
 		return all + "Nothing needs you."
-	case o.All == 1:
-		need = "It needs you."
-	case o.Answer.Need == 1:
-		need = "1 needs you."
-	}
-	if o.Loading > 0 && o.All > 1 {
+	case o.Loading > 0:
 		need = "At least " + need
 	}
 	return all + need
 }
 
-// workspaceCardOf is row's card, with its merges from week.
-func workspaceCardOf(row orgRow, week workspaceWeek) workspaceCard {
-	c := workspaceCard{Name: row.Name, Href: row.Link, Answer: row.Going + ".", State: "done"}
-	n := orgNeedsOf(row)
+// workspaceRepoRow is a repository's row, with its merges from week.
+func workspaceRepoRow(row orgRow, week workspaceWeek) ui.Row {
+	x := wspages.Repo{Name: row.Name, Href: row.Link, Known: row.hasData, Red: row.red, Needs: orgNeedsOf(row), Agents: row.agents, Merged: -1}
 	switch {
-	case !row.hasData:
-		c.Answer, c.State = "No numbers yet.", ""
 	case row.red:
-		c.Answer, c.State = goingRed+".", "stop"
-	case n == 1:
-		c.Answer, c.State = "1 thing needs you.", "hold"
-	case n > 1:
-		c.Answer, c.State = strconv.Itoa(n)+" things need you.", "hold"
-	case row.Going == goingSetup:
-		c.State = "hold"
+		x.State = goingRed
 	case row.Going != goingOK:
-		c.State = ""
-	}
-	if row.agents > 0 {
-		c.Answer += " " + plural(row.agents, "agent", "agents") + " working."
+		x.State = row.Going
 	}
 	if m, ok := week.repos[strings.ToLower(row.Name)]; ok && row.stats.has {
-		c.Merged = strconv.Itoa(m.merged) + " merged this week"
-		c.Spark = ui.Spark{Label: "Merged each day, last 7 days", Values: m.days}
+		x.Merged = m.merged
 	}
-	return c
+	return x.Row()
 }
 
 // workspaceWeek is the last 7 days of a workspace's repositories, each

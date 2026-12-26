@@ -226,7 +226,7 @@ func (s Sender) needsMessage(items []notify.Item) notifier.Message {
 	var b strings.Builder
 	for i, it := range items {
 		if i == listed {
-			fmt.Fprintf(&b, "And %d more, on Notifications.\n\n", len(items)-listed)
+			fmt.Fprintf(&b, "And %d more, on Needs you.\n\n", len(items)-listed)
 			break
 		}
 		entry(&b, it.Repo, it.Text, it.Link)

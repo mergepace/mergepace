@@ -218,8 +218,8 @@ func TestRulesOffersOwnKeysOnlyWhenAsked(t *testing.T) {
 	if code, page := o.post(modelKeyForm, form("provider", fakeModelName, "model", "small-1", "key", "sk-secret-value-wxyz")); code != http.StatusOK {
 		t.Fatalf("add: %d\n%s", code, page)
 	}
-	_, page := o.get("/w/acme/rules?change=recovery.helper")
-	wantIn(t, "rules", page, "Rules only")
+	_, page := o.get("/w/acme/defaults?open=helper")
+	wantIn(t, "rules", page, "None, only the rules")
 	wantNotIn(t, "rules", page, "Your own model key: small-1")
 }
 

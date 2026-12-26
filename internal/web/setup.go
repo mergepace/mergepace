@@ -28,6 +28,8 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -354,9 +356,6 @@ type setupRow struct {
 	// Plan: the row is "Require Mergepace's check" blocked by the host's
 	// plan. It is a note, never a tick (#3747).
 	Plan bool
-	// Clean: the Repository files step has nothing missing and could
-	// check everything.
-	Clean bool
 }
 
 // setupLink is a link or, with Action, a button on a card. Primary is the
@@ -421,11 +420,6 @@ type setupCan struct {
 	// Starter is what the tests row offers when no tests run
 	// (starterOfferFor).
 	Starter starterOffer
-	// RepoFiles is the repo_files setting in force, for the Repository
-	// files step's words; nil: the row says only that it is looking.
-	RepoFiles *repoFilesView
-	// RepoTask is what the step offers for its task; nil: nothing.
-	RepoTask *repoFilesTaskView
 	// Rules is what the Rules for agents row offers; nil: nothing.
 	Rules *setupRulesView
 	// Install is where the install's permissions are accepted for this
@@ -511,7 +505,7 @@ const reviewerAccountNote = "Sign in there with the other GitHub account and sav
 
 // setupPickAccountHref is where "Pick an account" opens: Agents › Add an
 // agent.
-func setupPickAccountHref(repo string) string { return "/r/" + repo + "/agents?add#add" }
+func setupPickAccountHref(repo string) string { return "/r/" + repo + "/agents?open=addagent" }
 
 // keyReviewerNoKey is the Setup row shown while a launcher's reviewer runs
 // got no approval key twice in a row (#2429). Its card has one link, to the
@@ -556,7 +550,7 @@ var plannerAgentRow = setupcheck.Row{
 // "Answer questions" while it is off and a builder's question has waited
 // more than plannerSuggestAfter (launch design, part 4: "Setup suggests
 // questions when an issue has carried the question label for more than an
-// hour"; #2389). Its one link opens the setting on the Rules page, which
+// hour"; #2389). Its one link opens the setting on the Merging page, which
 // lists the "Looser:" line before it is saved.
 const keyPlannerSuggest = "planner_suggest"
 
@@ -668,7 +662,7 @@ func (s *Server) reviewersFact(ctx context.Context, repo string) setupcheck.Revi
 // Rules › What's on now's "Fix it" and Customize's hint all lead there:
 // Agents › Add an agent, where Pick an account sets the second reviewer
 // account (#3091).
-func reviewersFixHref(repo string) string { return "/r/" + repo + "/team?add#add" }
+func reviewersFixHref(repo string) string { return "/r/" + repo + "/agents?open=addagent" }
 
 // repoKeys are repo's working access keys (not its worker keys, which
 // list repositories), newest first.
@@ -719,7 +713,7 @@ type setupData struct {
 	// ConflictsLine says in one line that conflict fixes add builder
 	// starts, and where to turn them off; empty when they are off here.
 	ConflictsLine string
-	// ConflictsHref links the line to the checkbox on the Rules page.
+	// ConflictsHref links the line to the checkbox on the Merging page.
 	ConflictsHref string
 	// OrgLimits, for whoever runs the server only, are the organizations
 	// at 80% or more of a cap this server sets, worst first, at most
@@ -734,8 +728,11 @@ type setupData struct {
 	From                             time.Time
 	// Flow is the 9 steps (setupFlow), in order; empty until a check has
 	// finished. Other counts the checks that aren't one of them.
-	Flow  []setupStep
-	Other int
+	Flow []setupStep
+	// Behind is Setup's row on the page behind the panel, as it is now, for
+	// the answer to a press with script.
+	Behind *ui.Row
+	Other  int
 	// MergeSaved: the repository saved who may merge on Rules, so step 3 is
 	// done even when the host doesn't require Mergepace's check (#3660).
 	MergeSaved bool
@@ -968,7 +965,9 @@ func setupLeft(rows []setupcheck.Row, putOff []string) (n int) {
 	return n
 }
 
-// setupPage is the repository's Setup tab.
+// setupPage is GET /r/{owner}/{name}/setup. Setup is a panel of Settings
+// (settingsPanel), so a page's request goes there with its query; the panel
+// asks here for its part again while it is still reading (setup.html).
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	// Who may open the repository is always checked live here. The person's
 	// list and role are read beside it, as on the other pages
@@ -986,7 +985,11 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		s.goBackground("settings ahead of Setup", func() { _, _ = s.Router.ConfigOf(repo) })
 	}
 	s.rememberRepo(w, r, repo)
-	s.renderSetupPage(w, r, repo, setupProblem{})
+	if isHX(r) {
+		s.renderHX(w, r, "setup", "setuppart", s.setupView(r, repo, setupProblem{}))
+		return
+	}
+	settingsMovedTo(w, r, setupAt(repo))
 }
 
 // setupProblem is what went wrong when a Setup button was just pressed:
@@ -1004,13 +1007,12 @@ type setupProblem struct {
 	Opened *changeOpened
 }
 
-// renderSetupPage shows the Setup tab, with p when a button just failed.
-// A plain view answers at once from what Mergepace last knew (setupAtOnce)
-// and refreshes the part still reading by itself; a view right after a
-// button, a save or a usage test waits for its reads, as it always did.
+// renderSetupPage shows repo's setup in Settings, with p when a button just
+// failed. A plain view answers at once from what Mergepace last knew
+// (setupAtOnce) and refreshes the part still reading by itself; a view right
+// after a button, a save or a usage test waits for its reads, as it always did.
 func (s *Server) renderSetupPage(w http.ResponseWriter, r *http.Request, repo string, p setupProblem) {
-	d := s.setupView(r, repo, p)
-	s.render(w, "setup", "layout.html", d)
+	settingsAgain(s, w, r, repo, "setup", panels.Result{}, drawn(s, &ui.Panel{ID: "setup"}, "setup", "setuppart", s.setupView(r, repo, p)))
 }
 
 // setupView is the Setup tab's page data, with p when a button just failed.
@@ -1088,7 +1090,7 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 	// can't change this, and its check is a read of the code host.
 	if cfg, err := s.repoConfigSaved(r.Context(), repo); err == nil && s.Router != nil && cfg.ConflictsOn() && sd.Ready {
 		sd.ConflictsLine = "Mergepace starts a builder to fix an agent's pull request that conflicts with the default branch. That adds builder starts."
-		sd.ConflictsHref = "/r/" + repo + "/rules#conflicts"
+		sd.ConflictsHref = "/r/" + repo + "/merging?open=conflict"
 	}
 	if s.serverAdmin(r) {
 		sd.OrgLimits = s.orgsNearCaps(r.Context())
@@ -1103,6 +1105,15 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 		sd.MergeSaved = s.mergeSaved(r.Context(), repo)
 		sd.Worked, sd.Team = s.setupActivity(r.Context(), repo)
 		sd.setFlow(d.First, true) // the first run's screen here is outlined (Quiet)
+	}
+	if isHX(r) { // the row behind the panel says what is left now
+		if f, ok := featureAt("setup"); ok {
+			sp := panelSpot{repo: repo, base: repoPath(repo)}
+			pv := &panelValues{s: s, r: r, ctx: r.Context(), sp: sp, base: s.Config}
+			row := panels.Row(f, pv, sp.at(f))
+			settingsRow(r.Context(), s, r, sp, f, &row)
+			row.Swap, sd.Behind = true, &row
+		}
 	}
 	d.SetupPage = &sd
 	return d
@@ -1216,15 +1227,6 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 				Labels: s.labelAskFor(r.Context(), repo, rows, sd.CanEdit), Billing: s.billing(repo),
 				Alerts: s.alertsShown(r, repo), Starter: s.starterOfferFor(r.Context(), repo, rows, sd.CanEdit),
 				Install: s.installPage(r.Context(), repo)}
-			if repoFilesRowIn(rows) {
-				v := s.repoFilesInForce(r.Context(), repo)
-				can.RepoFiles = &v
-				for _, fr := range rows {
-					if fr.Key == setupcheck.KeyRepoFiles {
-						can.RepoTask = s.repoFilesTaskFor(r.Context(), repo, fr, &v)
-					}
-				}
-			}
 			if row, ok := s.ciOfferRow(r.Context(), repo); ok {
 				rows = append(slices.Clone(rows), row)
 				if row.Problem == ciProblemPasses {
@@ -1439,7 +1441,8 @@ type setupStep struct {
 }
 
 // setupStepKeys are the checks that are a step; every other check stays
-// under "Other checks".
+// under "Other checks". The repository's files are neither: they are on
+// Knowledge, and here they only say whether it runs tests (noTestRun).
 var setupStepKeys = map[string]bool{
 	setupcheck.KeyInstalled: true, setupcheck.KeyTaskLabel: true, setupcheck.KeyRequired: true,
 	setupcheck.KeyAgent: true, setupcheck.KeyUsageReport: true, setupcheck.KeyReviewers: true,
@@ -1476,20 +1479,20 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Done: done(setupcheck.KeyTaskLabel) || (fr != nil && fr.TasksOn),
 			Detail: "Pick the label that makes an issue a task for agents."},
 		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote,
-			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/rules#mode", "Change who may merge")},
+			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/merging?open=who", "Change who may merge")},
 		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked,
-			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents#team", "Pick who works here")},
+			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents?open=z_team", "Pick who works here")},
 		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent),
-			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?add#add", "Add an agent")},
+			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?open=addagent", "Add an agent")},
 		{Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked,
 			Detail: "Label an issue so an agent can take it.", Links: []setupLink{{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(repo)}}},
 		{Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true,
 			Detail: "See how much your agents use."},
 		{Title: "A second reviewer account", Row: byKey[setupcheck.KeyReviewers], Optional: true,
 			Done:   byKey[setupcheck.KeyReviewers] == nil || done(setupcheck.KeyReviewers),
-			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?add#add", "Pick another account")},
+			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?open=addagent", "Pick another account")},
 		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks),
-			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/rules#mode", "Change what Mergepace does")},
+			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/merging?open=who", "Change what Mergepace does")},
 	}
 	// Nothing merges in a repository that runs no tests, so running them is a
 	// step there, after who may merge, until they do (#609).
@@ -1498,16 +1501,6 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		title := card.Title
 		card.Title = "" // the step's title is the heading
 		steps = slices.Insert(steps, 3, setupStep{Title: title, Row: &card})
-	}
-	// An optional step that shows only once the checker has looked: before
-	// the last one, which stays last.
-	if r := byKey[setupcheck.KeyRepoFiles]; r != nil {
-		// The step's title is the heading: the card doesn't repeat it.
-		card := *r
-		card.Title = ""
-		files := setupStep{Title: "Repository files", Row: &card, Optional: true, Done: r.Clean,
-			Detail: "The files agents and people rely on, like AGENTS.md and a README."}
-		steps = slices.Insert(steps, len(steps)-1, files)
 	}
 	n := 0
 	for i := range steps {
@@ -1809,7 +1802,7 @@ func (d *setupData) NotReadyCard() *uiStatus {
 // action: Today.
 func (d *setupData) DoneCard() *uiStatus {
 	return &uiStatus{Tone: toneOK, Title: "✓ Setup is done",
-		Text:   "Every needed step is done (" + d.StepsLine() + "). Setup leaves the tabs; if something breaks later, it shows in Today › Needs you. You can open the checklist again from the account menu.",
+		Text:   "Every needed step is done (" + d.StepsLine() + "). If something breaks later, it shows on Needs you and here.",
 		Action: &uiAction{Label: "Open Today", Href: d.TodayHref(), Primary: true}}
 }
 
@@ -1827,7 +1820,46 @@ func (d *setupData) OrgLimitRows() []uiRow {
 func (r *setupRow) UIOne(list string) []uiRow { return []uiRow{r.UI(list)} }
 
 // DoneRows and OptionalRows are the two lists as shared rows.
-func (d *setupData) DoneRows() []uiRow { return setupUIRows(d.Done, "done") }
+func (d *setupData) DoneRows() []uiRow { return setupUIRows(d.doneList(), "done") }
+
+// doneList is every check that is done: a done step's leaves the steps for
+// this list.
+func (d *setupData) doneList() []setupRow {
+	var out []setupRow
+	for _, st := range d.Flow {
+		if st.Done && st.Row != nil && st.Row.State == setupcheck.Done {
+			out = append(out, *st.Row)
+		}
+	}
+	return append(out, d.Done...)
+}
+
+// DoneCount is how many they are, with the done steps that have no check.
+func (d *setupData) DoneCount() int {
+	n := len(d.doneList())
+	for _, st := range d.Flow {
+		if st.Done && !st.Optional && (st.Row == nil || st.Row.State != setupcheck.Done) {
+			n++
+		}
+	}
+	return n
+}
+
+// DoneTitles are the done steps that have no check of their own.
+func (d *setupData) DoneTitles() []uiRow {
+	var out []uiRow
+	for _, st := range d.Flow {
+		if st.Done && !st.Optional && (st.Row == nil || st.Row.State != setupcheck.Done) {
+			out = append(out, uiRow{Title: st.Title})
+		}
+	}
+	return out
+}
+
+// StepsToDo are the steps that aren't done.
+func (d *setupData) StepsToDo() []setupStep {
+	return slices.DeleteFunc(slices.Clone(d.Flow), func(st setupStep) bool { return st.Done })
+}
 
 // OptionalRows: see DoneRows.
 func (d *setupData) OptionalRows() []uiRow { return setupUIRows(d.Optional, "optional") }
@@ -1881,7 +1913,7 @@ func (st setupStep) Actions() []*uiAction {
 // ConflictsNotice is the line about conflict fixes, with where to turn
 // them off.
 func (d *setupData) ConflictsNotice() *uiNotice {
-	return &uiNotice{Text: d.ConflictsLine, Action: &uiAction{Label: "Turn it off on the Rules page", Href: d.ConflictsHref}}
+	return &uiNotice{Text: d.ConflictsLine, Action: &uiAction{Label: "Turn it off on the Merging page", Href: d.ConflictsHref}}
 }
 
 // bind gives every row its server, which draws the row's own content.

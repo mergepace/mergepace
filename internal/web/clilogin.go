@@ -332,7 +332,7 @@ func (s *Server) mintWorkerKeys(r *http.Request, repos, roles []string, group, h
 func (s *Server) plannerOff(repos []string) string {
 	for _, repo := range repos {
 		if !s.plannerOn(repo) {
-			return "The planner is off in " + repo + ". Turn it on in Rules, under \"How work is handed out\" (admins only), then try again."
+			return "The planner is off in " + repo + ". Turn it on in Agents › Planner (admins only), then try again."
 		}
 	}
 	return ""

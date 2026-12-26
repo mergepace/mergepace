@@ -21,10 +21,10 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
 3. Next to **Trigger**, press **+** and choose **API**.
 4. Press **Generate token**. Copy the **Fire URL** and the **token**. The
    token is shown only once.
-5. In Mergepace, open the repository's **Team** page, then **Add an
+5. In Mergepace, open the repository's **Agents** page, then **Add an
    agent**. Under "One routine for every role", paste the **Fire URL** and
    the **Token**, then press **Save**. You need to be an admin of the
-   repository, signed in with GitHub. The roles come from **Who works here**, and
+   repository, signed in with GitHub. The roles come from **A ready-made team**, and
    the task runs as you (your GitHub login is its `runs_as`), so there is
    nothing else to type ([README.md](README.md#on-the-team-page)).
    Mergepace keeps the token encrypted and never shows it again, in a page,
@@ -33,18 +33,18 @@ start is one run of that task, as if you had pressed "Run now". Its kind is
    Without sign-in on the server, whoever runs it adds the launcher through
    the API instead, with your GitHub login as `runs_as`
    ([README.md](README.md#add-a-launcher)). Without `runs_as`, its reviewer
-   runs get no approval key: the repository's Setup page then offers **Use
+   runs get no approval key: **Setup** then offers **Use
    my account for the reviewer launchers**, which sets it to your login in
    one press
    ([README.md](README.md#when-reviewers-sign-in-as-the-builders-account)).
 
 6. Mergepace starts the launcher once as a test right after you save it
-   (no task, no claim, and it doesn't use the day's starts). The Team page
+   (no task, no claim, and it doesn't use the day's starts). The Agents page
    shows **Testing…**, then **Connected** with the time the run called
    back, or why it failed with the one fix: **Test failed** (a wrong token
    or address: remove the launcher and add it again), or **No call-back**
    (the run never called `start_info`: check that the task's prompt is the
-   line from the Team page). Press **Test** on any launcher's row to run
+   line from the Agents page). Press **Test** on any launcher's row to run
    it again; only a repository's admins can.
 
 The Fire URL must be exactly
@@ -125,7 +125,7 @@ Mergepace never logs or shows the body of the answer.
 
 Claude Code's API documents no way to stop one run it started (source:
 [Trigger a routine through the API](https://platform.claude.com/docs/en/api/claude-code/routines-fire)),
-so **Stop this run** on the Team page ([README.md](README.md#stopping-one-run))
+so **Stop this run** on the Agents page ([README.md](README.md#stopping-one-run))
 leaves the run on claude.ai: Mergepace refuses its next call, and the run
 ends there. To end it sooner, open the run on claude.ai and stop it.
 
@@ -146,5 +146,5 @@ Claude usage and that task's 30-an-hour limit, and acts as your GitHub
 account, with whatever access the task has. If you think the token leaked,
 open the task on claude.ai, press **Edit**, and **Regenerate** the API
 trigger's token: the old one stops working at once. Then paste the new
-token into Mergepace: remove the launcher on the Team page and connect the
+token into Mergepace: remove the launcher on the Agents page and connect the
 routine again with the new token.

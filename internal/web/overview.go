@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -265,7 +266,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = soloRiskyNext
 		}
 		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
-			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, repoPath(repo)+"/agents", "Add an agent"
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, agentsAt(repo, agentspage.Add), "Add an agent"
 		}
 		if modeKnown {
 			item.mergedIn(mode, held)
@@ -634,7 +635,7 @@ type overviewCard struct {
 	// agents working now (liveData.AnswerText): factsNeeds after "N things
 	// need you", factsYes after "Nothing needs you".
 	Facts string
-	// Change is where the agents' limits are set ("Change on Team"),
+	// Change is where the agents' limits are set ("Change on Agents"),
 	// shown after the answer; empty when there is nothing to change.
 	Change string
 	// Brake: the card is about merging waiting, and shows the brake line
@@ -751,7 +752,7 @@ func noTasksElsewhere(in overviewIn) overviewCard {
 	}
 	return overviewCard{Tone: "ok", Title: "No tasks yet",
 		Text: "No task source is on for this repository. Turn one on, and its tasks show up here within a minute.",
-		Link: "/r/" + in.Repo + "/rules?open=tasks#more-tasks", LinkText: "Turn on a task source"}
+		Link: "/r/" + in.Repo + "/tasks", LinkText: "Turn on a task source"}
 }
 
 // needsYouCard is the answer card while n things wait for a person.
@@ -1039,9 +1040,9 @@ func noTestsCovered(p mergerule.Policy, f mergerule.Facts) bool {
 	return p.Decide(f).Why != without.Decide(f).Why
 }
 
-// noTestsRulesLink opens Rules › More on "Needs no tests" (rules.go).
+// noTestsRulesLink opens "Needs no tests" on Merging.
 func noTestsRulesLink(repo string) string {
-	return repoPath(repo) + "/rules?open=" + noTestsJump + "#more-no-tests"
+	return mergingAt(repo, "notests")
 }
 
 // noTestsNext is the sentence under a pull request no check ran on, with

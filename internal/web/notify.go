@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +16,6 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -24,6 +25,9 @@ import (
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // Notifications (#858; docs/design/launch, "A ready-made team", part 3,
@@ -182,6 +186,19 @@ func (s *Server) notifyLinks() notify.Links {
 type bell struct {
 	Open   int
 	Unread int
+	// list is what Open counts, for the repository menu's own numbers; nil
+	// while the person's repositories aren't known for sure.
+	list *needslist.List
+}
+
+// counting is b with l's count, for a page that made the list itself: its
+// pill and what it shows are then one list. Nil stays nil, and with no list
+// b keeps its own count.
+func (b *bell) counting(l *needslist.List) *bell {
+	if b == nil || l == nil {
+		return b
+	}
+	return &bell{Open: l.Count(), Unread: b.Unread, list: l}
 }
 
 // bellFor is the bell for r, or nil when notifications are off or nobody is
@@ -209,7 +226,8 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		return b
 	}
 	repos := l.repos
-	b.Open = s.needsOpen(ctx, r, repos, nil)
+	needs := needsList(ctx, s, r, repos, nil)
+	b.Open, b.list = needs.Count(), &needs
 	return b
 }
 
@@ -856,9 +874,9 @@ func (s *Server) followPage(w http.ResponseWriter, r *http.Request) {
 		s.renderNotes(w, r, "")
 		return
 	}
-	back := "/r/" + repo + "/rules#open-prs"
+	back := "/r/" + repo + "/tasks"
 	if r.PostFormValue("from") == "notifications" {
-		back = "/notifications"
+		back = needsPath
 	}
 	if p, ok := taskBackPath(r, repo); ok { // pressed on the task page (#192)
 		back = p
@@ -890,8 +908,11 @@ func (s *Server) followedIn(r *http.Request, repo string) map[int]bool {
 
 // ---- The page ----------------------------------------------------------
 
-// notesPage is the Notifications page.
+// notesPage is the Needs you page.
 type notesPage struct {
+	// Mine are the person's repositories as this page read them just now, never
+	// the last known list: a task's panel opens only in one of them.
+	Mine  []string
 	Items []notify.Item
 	Rows  []noteRow
 	// NeedRows are the rows that need the person, FixedRows the rest (news
@@ -901,10 +922,16 @@ type notesPage struct {
 	Fixed               int
 	FixedFirst          string
 	Answer              string
-	// Where is how many things need the person in each repository, most
-	// first, each opening its Today: the pill's number, added up.
-	Where   []uiRow
+	// Groups are the things that need the person, by repository (most
+	// first), then those that aren't one repository's: the pill's number,
+	// added up. First is the ID of the first, whose main button is the
+	// page's filled one.
+	Groups  []needslist.Group
+	First   string
 	Follows []notify.Follow
+	// Said is what a press on this page did, or why it didn't
+	// (needsAnswer), for the page's #said.
+	Said template.HTML
 	// NeedUI, FixedUI and FollowUI are the same lists as shared rows.
 	NeedUI, FixedUI, FollowUI []uiRow
 	Err                       string
@@ -913,10 +940,7 @@ type notesPage struct {
 	// Problem is what went wrong with the press that swapped the block
 	// (said inside it: htmx drops other answers).
 	Problem string
-	// Digest is true when this server has the daily digest: the page then
-	// links "See the daily digest" (/account/digest).
-	Digest bool
-	// Email is the card "Email me" (notify_email.go).
+	// Email is the card "Email me" (notify_email.go), drawn in Settings.
 	Email *emailCard
 	// Confirm is the page an emailed link opens: only that card.
 	Confirm *emailCard
@@ -937,9 +961,14 @@ type noteRow struct {
 	Why, Undo string
 }
 
-// MarkRead is the page's one filled button.
+// Head is the page's title and its question.
+func (*notesPage) Head() ui.PageHead {
+	return ui.PageHead{Title: "Needs you", Line: "What waits for you, everywhere?"}
+}
+
+// MarkRead clears what is new.
 func (*notesPage) MarkRead() *uiAction {
-	return &uiAction{Label: "Mark all read", Post: "/notifications/read", Target: "#notes", Primary: true}
+	return &uiAction{Label: "Mark all read", Post: "/notifications/read", Target: "#notes"}
 }
 
 // noteUIRows makes the shared rows of notification lines: the text with
@@ -973,12 +1002,12 @@ func noteUIRows(rows []noteRow) []uiRow {
 }
 
 // followUIRows makes the shared rows of the pull requests a person follows.
-func followUIRows(web changeLinks, fs []notify.Follow) []uiRow {
+func followUIRows(fs []notify.Follow) []uiRow {
 	out := make([]uiRow, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, uiRow{
-			Title: "#" + strconv.Itoa(f.PR), Href: pullURL(web, f.Repo, f.PR),
-			LineHTML: cells(cellText(f.Repo+" · until "), when(f.Ends), cellText(", or until it merges or closes")),
+			Title: "Pull request #" + strconv.Itoa(f.PR) + " in " + f.Repo, Href: whyPRPath(f.Repo, f.PR),
+			LineHTML: cells(cellText("Until "), when(f.Ends), cellText(", or until it merges or closes")),
 			Action: &uiAction{Label: "Unfollow", Post: "/r/" + f.Repo + "/unfollow", Target: "#notes",
 				Aria:   "Stop following #" + strconv.Itoa(f.PR) + " in " + f.Repo,
 				Fields: []uiField{{Name: "pr", Value: strconv.Itoa(f.PR)}, {Name: "from", Value: "notifications"}}},
@@ -1000,42 +1029,22 @@ var noteOpen = map[string]bool{
 	notify.KindSecurity: true,
 }
 
-// needsNow reads the Needs-you lines of repos for the person on r, the same
-// lines Today and All repositories show (needLines, homeRows), and returns how many there are in
-// all and in each repository (lower case) that has any.
-func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) (total int, by map[string]int) {
-	by = map[string]int{}
-	if len(repos) > orgReposMax {
-		repos = repos[:orgReposMax]
-	}
-	// Every page's app bar asks this: nothing here waits for the code host,
-	// the file lists that are due again included (foundNow).
-	ctx = withKeptHost(keptIDsOnly(ctx))
-	h := s.homeRowsFor(r) // the rows saved for this copy too, as on All repositories
-	rows := buildOrgRows(repos, func(repo string) orgBuilt {
-		if lines, ok := s.needLines(ctx, r, repo); ok {
-			return orgBuilt{needs: lines}
-		}
-		b := s.orgRowSafe(ctx, repo, h.build)
-		if n := s.repoFindingsFor(r, repo).count(); n > 0 {
-			// As its row on All repositories; a copy, so the kept row stays.
-			b.needs = append(slices.Clone(b.needs), make([]orgNeed, n)...)
-		}
-		return b
-	})
-	for i, b := range rows {
-		n := 0
-		for _, l := range b.needs {
-			if !l.shared {
-				n++
-			}
-		}
-		if n > 0 {
-			total += n
-			by[strings.ToLower(repos[i])] = n
+// needyRepos is how many things each repository (lower case) has that can
+// keep an alert about it open: its own, not the "Looser:" changes (of
+// alerts, the person's), which are alerts themselves, nor what is Shared.
+func needyRepos(l needslist.List, alerts []notify.Item) map[string]int {
+	by, looser := map[string]int{}, map[string]bool{}
+	for _, a := range alerts {
+		if a.Kind == notify.KindSettingsLooser {
+			looser[looserItemID(a)] = true
 		}
 	}
-	return total, by
+	for _, it := range l.Items {
+		if !it.Shared && !looser[it.ID] {
+			by[strings.ToLower(it.Repo)]++
+		}
+	}
+	return by
 }
 
 // noteRows adds the state and the one action to each notification.
@@ -1061,16 +1070,16 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			}
 		case notify.KindSettingsLooser:
 			// Needs every admin until they keep it or undo it, whatever
-			// Needs you says; Undo leads to Rules › Recent changes.
+			// Needs you says; Undo leads to Settings › What changed here.
 			r.Open, r.Keep = true, true
-			r.Home, r.Label = repo+"/rules#recent-changes", "Undo"
-			if it.Link != "" {
+			r.Home, r.Label = changesAt(it.Repo), "Undo"
+			if it.Link != "" && !strings.HasSuffix(it.Link, "/rules#recent-changes") { // where they were
 				r.Home = it.Link
 			}
 		case notify.KindSuggestionApplied:
 			// News, not a to-do: Undo leads to the Report's line for the
 			// change, where it is one press.
-			r.Home, r.Label = repo+"/report#applied", "Undo"
+			r.Home, r.Label = weekrows.At(repo, 0, "applied"), "Undo"
 			if it.Link != "" {
 				r.Home = it.Link
 			}
@@ -1082,15 +1091,14 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			// The button opens the "Looser:" question on the repository's
 			// page (away.go); nothing loosens until "Use it".
 			r.Home, r.Label = repo+"#away-back", "See what gets looser"
-		case notify.KindBudgetNear, notify.KindBudgetUsedUp, notify.KindLimitHeld:
-			r.Home, r.Label = repo+"/team#how-much", "Team › How much"
+		case notify.KindBudgetNear, notify.KindBudgetUsedUp: // the agent starts of a day
+			r.Home, r.Label = repo+"/agents?open=z_starts", "Agent starts a day"
+		case notify.KindLimitHeld:
+			r.Home, r.Label = repo+"/agents?open=atonce", "Agents at once"
 		case notify.KindModelChecksUsedUp:
-			r.Home, r.Label = repo+"/rules", "Rules"
+			r.Home, r.Label = repo+"/agents?open=helper", "AI helper"
 		case notify.KindLauncherBroken, notify.KindLauncherFixed:
-			r.Home, r.Label = repo+"/team#how-agents-start", "Team"
-			if _, row, ok := strings.Cut(it.Link, "#launcher-"); ok {
-				r.Home = repo + "/team#launcher-" + row // that launcher's row
-			}
+			r.Home, r.Label = repo+"/agents?open=connections", "Connections"
 		default:
 			if it.PR > 0 && it.Link != "" {
 				r.Home, r.Label = it.Link, "Pull request"
@@ -1104,15 +1112,15 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 }
 
 // closeOver closes the rows (noteRows' of items, in the same order) whose
-// problem ended, and login's own "Looser:" changes once they asked long
-// enough: they show under More, with "Undo" still on a looser change.
+// problem ended, and login's own "Looser:" changes: they show under More,
+// with "Undo" still on a looser change.
 func closeOver(rows []noteRow, items []notify.Item, login string, now time.Time, facts func(repo string) notify.Facts) {
 	over := notify.Over(items, now, facts)
 	for i := range rows {
 		if over[i] {
 			rows[i].Open = false
 		}
-		if notify.OwnLooserOver(items[i], login, now) {
+		if notify.OwnLooser(items[i], login) {
 			rows[i].Open, rows[i].Keep = false, false
 		}
 	}
@@ -1166,9 +1174,10 @@ func (s *Server) looserNeedRows(ctx context.Context, r *http.Request, repo strin
 	return s.looserRows(ctx, r, func(it notify.Item) bool { return strings.EqualFold(it.Repo, repo) })
 }
 
-// looserRows are the signed-in person's unconfirmed "Looser:" changes
-// that keep says to, as looserNeedRows makes them: one read for every
-// repository (All repositories counts them per row, withLooser).
+// looserRows are the "Looser:" changes that wait for the signed-in person
+// to confirm, of those keep says to, as looserNeedRows makes them: one read
+// for every repository. A change they made themselves isn't one: they saw
+// what gets looser when they saved it (notify.OwnLooser).
 func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(notify.Item) bool) []noteRow {
 	login, person := s.notifyPerson(r)
 	if person == 0 {
@@ -1181,34 +1190,63 @@ func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(noti
 	}
 	var mine []notify.Item
 	for _, it := range items {
-		if it.Kind == notify.KindSettingsLooser && keep(it) && !notify.OwnLooserOver(it, login, now) {
+		if it.Kind == notify.KindSettingsLooser && keep(it) && !notify.OwnLooser(it, login) {
 			mine = append(mine, it)
 		}
 	}
 	return noteRows(mine, nil, now)
 }
 
-// noteWhere is a row for each repository with something that needs the
-// person, the one with the most first (then as listed).
-func noteWhere(repos []string, needs map[string]int) []uiRow {
-	var out []uiRow
-	at := func(repo string) int { return needs[strings.ToLower(repo)] }
-	repos = slices.Clone(repos)
-	slices.SortStableFunc(repos, func(a, b string) int { return at(b) - at(a) })
-	for _, repo := range repos {
-		if n := at(repo); n > 0 {
-			out = append(out, uiRow{Title: repo, Line: plural(n, "thing needs you", "things need you"),
-				Action: &uiAction{Label: "Open Today", Href: repoPath(repo) + "/today", Aria: "Open Today for " + repo}})
+// needsGroups are the items of the page as it draws them. They are Today's,
+// with the same buttons; one that reads Today's cards again leads there.
+func needsGroups(repos []string, needs needslist.List) []needslist.Group {
+	groups := needs.Groups(repos)
+	for g := range groups {
+		for i := range groups[g].Items {
+			it := &groups[g].Items[i]
+			if it.Do != nil && it.Do.Get != "" {
+				link := *it.Do // the kept one is shared
+				link.Get, link.Target, link.Swap = "", "", ""
+				it.Do = &link
+			}
 		}
 	}
-	return out
+	return groups
 }
 
-// noteAnswer is the card's plain answer, from the open items.
+// primaryIf is a drawn as the page's filled button when on.
+func primaryIf(a *uiAction, on bool) *uiAction {
+	c := *a
+	c.Primary = on && !a.Danger
+	return &c
+}
+
+// onNeedsPage says a press was made on Needs you, whose items have Today's
+// own buttons: what answers it is this page's list.
+func onNeedsPage(r *http.Request) bool {
+	at, err := url.Parse(hxBackTo(r))
+	return err == nil && at.Path == needsPath
+}
+
+// needsAnswer answers a press of one of Today's buttons on Needs you: what a
+// says it did, and the list as it is now.
+func needsAnswer(s *Server, w http.ResponseWriter, r *http.Request, a liveAnswer) bool {
+	s.needLinesStale(a.Repo)
+	said, err := s.partial("repo", "livesaid", a)
+	if err != nil {
+		s.Log.Error("needs you: drawing an answer", "repo", a.Repo, "err", err)
+	}
+	s.renderNotesSaid(w, r, "", said)
+	return true
+}
+
+// noteAnswer is the card's plain answer, from the list's count.
 func noteAnswer(open int) string {
 	switch open {
 	case 0:
 		return "Nothing needs you"
+	case 1:
+		return "1 needs you"
 	}
 	return strconv.Itoa(open) + " need you"
 }
@@ -1255,48 +1293,76 @@ func foldNoteRows(rows []noteRow) (need, fixed []noteRow, first string) {
 	return need, fixed, strings.Join(names, ", ")
 }
 
-// notificationsPage is GET /notifications: the person's list, newest first,
-// and the pull requests they follow. Unread lines are bold; "Mark all read"
-// (markReadPage) clears them, so the bell and the page always count the same.
-func (s *Server) notificationsPage(w http.ResponseWriter, r *http.Request) {
+// needsPath is the address of Needs you. /notifications, its old one, leads
+// there with its query (notificationsMoved).
+const needsPath = "/needs"
+
+func notificationsMoved(w http.ResponseWriter, r *http.Request) {
+	to := url.URL{Path: needsPath, RawQuery: r.URL.RawQuery}
+	http.Redirect(w, r, to.String(), http.StatusSeeOther)
+}
+
+// needsPage is GET /needs: what needs the person, by repository, then what
+// they were told, newest first, and the pull requests they follow. Unread
+// lines are marked; "Mark all read" (markReadPage) clears them.
+func (s *Server) needsPage(w http.ResponseWriter, r *http.Request) {
 	s.renderNotes(w, r, "")
 }
 
 // renderNotes answers with the whole page, or, for an htmx press (Mark all
 // read, Unfollow), with the notes block only. problem is said at its top.
 func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem string) {
+	s.renderNotesSaid(w, r, problem, "")
+}
+
+// renderNotesSaid is renderNotes with what a press here did (needsAnswer).
+func (s *Server) renderNotesSaid(w http.ResponseWriter, r *http.Request, problem string, said template.HTML) {
 	login, person := s.notifyPerson(r)
-	d := pageData{Title: "Notifications", Notes: &notesPage{Most: notify.MaxFollows, Problem: problem}}
+	d := pageData{Title: "Needs you", Notes: &notesPage{Most: notify.MaxFollows, Problem: problem, Said: said}}
+	block := "notes"
+	if said != "" {
+		block = "needsanswer"
+	}
 	if person == 0 {
 		d.Notes.Err = "Notifications need sign-in with GitHub and Mergepace's database. Ask whoever runs this server to turn them on."
 		if s.serverAdmin(r) {
 			d.Notes.Err = "Notifications need sign-in with GitHub and Mergepace's database (DATABASE_URL). Set them up and restart the server."
 		}
-		if !s.renderHX(w, r, "notifications", "notes", s.page(r, d)) {
-			s.render(w, "notifications", "layout.html", s.page(r, d))
+		if !s.renderHX(w, r, "needs", block, s.page(r, d)) {
+			s.render(w, "needs", "layout.html", s.page(r, d))
 		}
 		return
 	}
 	now := s.Now()
+	var list *needslist.List
 	items, err := notify.List(r.Context(), s.Notify, person, notifyShown, now)
 	if err == nil {
 		d.Notes.Items = items
 		mine := s.myReposNow(r)
-		total, needy := s.needsNow(r.Context(), r, mine)
+		d.Notes.Mine = mine
+		needs := needsList(r.Context(), s, r, mine, nil)
+		list = &needs
+		needy := needyRepos(needs, items)
 		needsReadAgain(s, r, mine, needy)
 		d.Notes.Rows = noteRows(items, needy, now)
 		closeOver(d.Notes.Rows, items, login, now, func(repo string) notify.Facts { return noteFacts(r.Context(), s, repo) })
+		// A looser change of a repository not listed now isn't in the
+		// list, so it asks nothing here either; Keep it and Undo stay.
+		for i, row := range d.Notes.Rows {
+			if row.Kind == notify.KindSettingsLooser && !containsFold(mine, row.Repo) {
+				d.Notes.Rows[i].Open = false
+			}
+		}
 		s.noteWhyLinks(d.Notes.Rows)
 		d.Notes.NeedRows, d.Notes.FixedRows, d.Notes.FixedFirst = foldNoteRows(d.Notes.Rows)
-		// The heading is the pill's number, and the repositories listed
-		// under it add up to it. Alerts that ask with no such line (a
-		// looser change in a repository not listed now) still count.
-		d.Notes.Where = noteWhere(mine, needy)
-		if total == 0 {
-			total = len(d.Notes.NeedRows)
+		// An open looser change is an item above, with the same buttons.
+		d.Notes.NeedRows = slices.DeleteFunc(d.Notes.NeedRows, func(n noteRow) bool { return n.Kind == notify.KindSettingsLooser })
+		// The heading is the pill's number, and the rows under it add up
+		// to it: all three are this one list.
+		d.Notes.Groups, d.Notes.Answer = needsGroups(mine, needs), noteAnswer(needs.Count())
+		if len(d.Notes.Groups) > 0 {
+			d.Notes.First = d.Notes.Groups[0].Items[0].ID
 		}
-		d.Notes.Answer = noteAnswer(total)
-		_, d.Notes.Digest = s.connectables().Lookup(digest.Name)
 		d.Notes.Fixed = len(d.Notes.FixedRows)
 		for _, it := range items {
 			if it.New {
@@ -1305,8 +1371,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		}
 		d.Notes.Follows, err = s.Notify.Follows(r.Context(), person, now)
 		d.Notes.NeedUI, d.Notes.FixedUI = noteUIRows(d.Notes.NeedRows), noteUIRows(d.Notes.FixedRows)
-		d.Notes.FollowUI = followUIRows(linksOf(s), d.Notes.Follows)
-		d.Notes.Email = newEmailCard(r.Context(), s, person, nil)
+		d.Notes.FollowUI = followUIRows(d.Notes.Follows)
 	}
 	if err != nil {
 		if !errors.Is(err, ErrNoDatabase) {
@@ -1315,8 +1380,9 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		d.Notes.Err = "Mergepace can't read your notifications right now. Reload in a minute."
 	}
 	pd := s.page(r, d)
-	if !s.renderHX(w, r, "notifications", "notes", pd) {
-		s.render(w, "notifications", "layout.html", pd)
+	pd.Head.Bell = pd.Head.Bell.counting(list)
+	if !s.renderHX(w, r, "needs", block, pd) {
+		s.render(w, "needs", "layout.html", pd)
 	}
 }
 
@@ -1341,7 +1407,7 @@ func (s *Server) markReadPage(w http.ResponseWriter, r *http.Request) {
 		s.renderNotes(w, r, "")
 		return
 	}
-	http.Redirect(w, r, "/notifications", http.StatusSeeOther)
+	http.Redirect(w, r, needsPath, http.StatusSeeOther)
 }
 
 // keepLooserPage is POST /notifications/keep: "Keep it" on a looser change.
@@ -1372,7 +1438,7 @@ func (s *Server) keepLooserPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, back, http.StatusSeeOther)
 		return
 	}
-	http.Redirect(w, r, "/notifications", http.StatusSeeOther)
+	http.Redirect(w, r, needsPath, http.StatusSeeOther)
 }
 
 // ---- The API -----------------------------------------------------------

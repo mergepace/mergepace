@@ -91,7 +91,7 @@
   {{with $.Merge.PRsUpdated}}<p class="hint" role="status">{{.}}</p>{{end}}
   <p class="hint" role="status">{{if .Problem}}The rules above have a problem (see above): fix it to see what they mean.{{else if $.Merge.Dirty}}Under the rules above, not saved yet. Updates as you change them.{{else}}Under the rules above. Updates as you change them.{{end}}{{if .Unread}} Pull requests Mergepace can't check right now never count as fine.{{end}}{{if and .Resorted (not .Problem)}} Approvals count under the saved reviewer settings until you save: pull requests with approvals show once saved.{{end}}{{if .Reading}} Still reading some pull requests: reload in a few seconds.{{end}}</p>
   <ul class="rows">
-    {{range $row := .Rows}}<li><span class="who"><a href="{{.Link}}" rel="noopener noreferrer">#{{.Number}}</a></span><span class="what">{{.Title}}</span>{{if .Unknown}}<span class="warn">Can't check right now</span>{{else}}<span class="{{if .Waits}}warn{{else}}good{{end}}">{{.Text}}<br><span class="hint">{{.Decided}}</span>{{/* The agents' checks on the latest commit, each with "Mark as not run here" for someone who may change the setup (#6308). */}}{{range .Checks}}<br><span class="hint agent-check">Agent check <code>{{.Name}}</code>: {{if .Note}}{{.Note}}{{else}}{{.Result}}{{end}}</span>{{if and $.Merge.CanEdit .CanMark}}<details class="mark-not-run"><summary>Mark as not run here</summary><form method="post" action="/r/{{$.Merge.Repo}}/rules/agent-checks/not-run" hx-post="/r/{{$.Merge.Repo}}/rules/agent-checks/not-run" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="pr" value="{{$row.Number}}"><input type="hidden" name="head" value="{{$row.Head}}"><input type="hidden" name="check" value="{{.Name}}"><label>Why wasn't it run? <input name="reason" required maxlength="200" placeholder="No Docker in the agent's session"></label> <button type="submit" class="secondary">Mark as not run here</button><p class="hint">It then counts once CI passes on this commit, as a check the agent couldn't run. A new commit needs its checks again.</p></form></details>{{end}}{{end}}</span>{{end}}{{if $.Merge.PRs.CanFollow}}<form method="post" action="/r/{{$.Merge.Repo}}/{{if index $.Merge.PRs.Followed .Number}}unfollow{{else}}follow{{end}}"><input type="hidden" name="pr" value="{{.Number}}"><button type="submit" class="secondary" aria-label="{{if index $.Merge.PRs.Followed .Number}}Stop following #{{.Number}}{{else}}Follow #{{.Number}}: get a notification on each change{{end}}">{{if index $.Merge.PRs.Followed .Number}}Following ✓{{else}}Follow{{end}}</button></form>{{end}}</li>
+    {{range $row := .Rows}}<li><span class="who"><a href="{{.Link}}" rel="noopener noreferrer">#{{.Number}}</a></span><span class="what">{{.Title}}</span>{{if .Unknown}}<span class="warn">Can't check right now</span>{{else}}<span class="{{if .Waits}}warn{{else}}good{{end}}">{{.Text}}<br><span class="hint">{{.Decided}}</span>{{/* The agents' checks on the latest commit, each with "Mark as not run here" for someone who may change the setup (#6308). */}}{{range .Checks}}<br><span class="hint agent-check">Agent check <code>{{.Name}}</code>: {{if .Note}}{{.Note}}{{else}}{{.Result}}{{end}}</span>{{if and $.Merge.CanEdit .CanMark}}{{template "mark-not-run" (dict "Repo" $.Merge.Repo "PR" $row.Number "Head" $row.Head "Name" .Name)}}{{end}}{{end}}</span>{{end}}{{if $.Merge.PRs.CanFollow}}<form method="post" action="/r/{{$.Merge.Repo}}/{{if index $.Merge.PRs.Followed .Number}}unfollow{{else}}follow{{end}}"><input type="hidden" name="pr" value="{{.Number}}"><button type="submit" class="secondary" aria-label="{{if index $.Merge.PRs.Followed .Number}}Stop following #{{.Number}}{{else}}Follow #{{.Number}}: get a notification on each change{{end}}">{{if index $.Merge.PRs.Followed .Number}}Following ✓{{else}}Follow{{end}}</button></form>{{end}}</li>
     {{end}}
   </ul>
   {{if .More}}{{if .All}}<p class="hint">Showing the newest {{len .Rows}} of {{.Total}}.</p>{{else if and $.Merge.Dirty $.Merge.CanEdit (not $.Merge.Loading)}}<p><button type="submit" form="rules-form" name="all" value="1" class="link" formnovalidate>Show all {{.Total}}</button></p>{{else}}<p><a href="/r/{{$.Merge.Repo}}/rules?all=1#open-prs">Show all {{.Total}}</a></p>{{end}}{{end}}
@@ -317,7 +317,7 @@
 </div>
 {{end}}
 
-{{/* Rules › More › Where tasks come from (#255, tasksources.go): three rows, each saved at once. The answer to a press (a secret shown once above all) keeps the fold open. */}}
+{{/* Rules › More › Where tasks come from (#255, tasksources.go): each row saved at once; its parts are in worksources.html, which the panels of Work draw too. The answer to a press (a secret shown once above all) keeps the fold open. */}}
 {{define "where-tasks-body"}}{{$t := .}}
   <div id="where-tasks">
   {{with .Saved}}<p role="status">{{.}}</p>{{end}}
@@ -332,60 +332,11 @@
     <li id="source-builtin"><span><strong>Mergepace's list</strong>{{if not .ListReady}} <span class="hint">Needs the database: whoever runs Mergepace sets DATABASE_URL.</span>{{end}}</span>
       {{template "source-switch" ($t.Switch "builtin")}}
       {{if .AddHref}}<a href="{{.AddHref}}" rel="noopener noreferrer">Add a task</a>{{else}}<span class="hint">Add a task: ask your agent to "add a task to Mergepace's list", or use <code>mergepace task add</code>.</span>{{end}}</li>
-    <li id="source-hook"><span><strong>Webhook</strong>{{if not .HookReady}} <span class="hint">Needs MERGEPACE_TOKEN_KEY and the database: whoever runs Mergepace sets them.</span>{{end}}</span>
-      {{template "source-switch" ($t.Switch "hook")}}
-      {{if .Hook}}
-      {{template "copyline" (dict "ID" "task-hook-url" "Label" "Webhook address" "Text" .HookURL "Secret" true)}}
-      {{if .Secret}}
-      <div class="just-made" role="status" id="task-hook-secret-made">
-        <p><strong>Copy the secret now: it's shown once.</strong></p>
-        {{template "copyline" (dict "ID" "task-hook-secret" "Label" "Webhook secret" "Text" .Secret "Secret" true "ButtonLabel" "Copy the webhook secret")}}
-        <p class="hint">Sign each request with it{{if .HookDocs}} (<a href="{{.HookDocs}}" rel="noopener noreferrer">how</a>){{end}}.</p>
-      </div>
-      {{else if eq .Key "made"}}<p class="hint">{{if .KeptSecret}}The secret made before still works. {{end}}The secret was made {{if not .KeyAt.IsZero}}{{when .KeyAt}} {{end}}and is shown only then.{{if .CanEdit}} Lost it? Rotate makes a new one.{{end}}</p>
-      {{else if eq .Key "needs_new"}}<p class="hint">This repository was renamed or moved, so its secret stopped working. Make a new one.</p>
-      {{else if eq .Key "none"}}<p class="hint">No secret yet: requests are refused until there is one.</p>
-      {{else}}<p class="hint">Can't tell whether the secret was made just now.{{if .CanEdit}} Rotate makes a new one.{{end}}</p>{{end}}
-      {{if .HookWaits}}<p id="hook-waits">Tasks the webhook sends are kept, but not handed out until Mergepace's list is on.</p>{{end}}
-      {{if .AskRotate}}
-      <div class="error-card" role="alert" id="rotate-ask">
-        <p>The old secret stops working at once. Anything still signing with it gets refused until it has the new one.</p>
-        <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-          <input type="hidden" name="action" value="sources_key"><input type="hidden" name="confirm" value="yes">
-          <button type="submit" class="primary">Rotate</button> <a class="button secondary" href="/r/{{.Repo}}/rules#more-tasks">Cancel</a>
-        </form>
-      </div>
-      {{end}}
-      <form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-        {{if and .CanEdit (not .AskRotate) (not .Secret)}}<button type="submit" name="action" value="sources_key" class="secondary">{{if eq .Key "none"}}Make the secret{{else if eq .Key "needs_new"}}Make a new secret{{else}}Rotate{{end}}</button>{{end}}
-        <button type="submit" name="action" value="sources_test" class="secondary">Test</button>
-      </form>
-      {{if .Tested}}<p role="status" id="hook-test">{{localTimes .TestText}}</p>{{end}}
-      {{end}}</li>
-    {{range .Trackers}}
-    <li id="source-{{.Name}}"><span><strong>{{.Title}}</strong></span>
-      {{if .Notice}}<p{{if .NoticeBad}} class="error" role="alert"{{else}} role="status"{{end}}>{{.Notice}}</p>{{end}}
-      {{if .Connected}}<p class="{{if .Bad}}error{{else}}hint{{end}}">{{localTimes .Status}}</p>{{else if not $t.CanEdit}}<p class="hint">Not connected.</p>{{end}}
-      {{if $t.CanEdit}}
-      <details{{if .Open}} open{{end}}><summary aria-label="{{if .Connected}}{{.Title}} settings{{else}}Connect {{.Title}}{{end}}">{{if .Connected}}Settings{{else}}Connect{{end}}</summary>
-      <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-        <input type="hidden" name="source" value="{{.Name}}">
-        {{template "integration-fields" .Fields}}
-        <p class="actions"><button type="submit" name="action" value="sources_connect" class="primary">{{if .Connected}}Save{{else}}Connect{{end}}</button>
-        {{if .Connected}}<button type="submit" name="action" value="sources_disconnect" class="secondary" formnovalidate>Disconnect</button>{{end}}</p>
-      </form></details>
-      {{end}}</li>
-    {{end}}
+    {{template "source-hook" .}}
+    {{template "source-trackers" .}}
   </ul>
   {{with .TrackersNote}}<p class="hint">Task trackers can't be connected just now. {{.}}</p>{{end}}
   {{if not .CanEdit}}<p class="hint">{{if .EditNote}}{{.EditNote}}{{else}}Only the repository's admins can change where tasks come from.{{end}}</p>{{end}}
   {{end}}
   </div>
-{{end}}
-
-{{define "source-switch"}}{{if .Disabled}}<span class="source-state">{{if .On}}On{{else}}Off{{end}}</span>{{else}}
-<form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-  <input type="hidden" name="action" value="sources"><input type="hidden" name="source" value="{{.Name}}"><input type="hidden" name="v" value="{{.Version}}">
-  <button type="submit" name="to" value="{{if .On}}off{{else}}on{{end}}" role="switch" aria-checked="{{if .On}}true{{else}}false{{end}}" aria-label="{{.Title}}" class="chip{{if .On}} on{{end}}">{{if .On}}On{{else}}Off{{end}}</button>
-</form>{{end}}
 {{end}}

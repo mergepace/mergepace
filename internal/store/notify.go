@@ -32,7 +32,8 @@ const notifyRepoMost = 5000
 const notifyCleanMax = 5000
 
 // AddItems keeps items once per person, repository and key (a settings_looser
-// notice also replaces the person's older one for the same setting), then only each
+// notice also replaces the person's older one for the same setting by the
+// same maker), then only each
 // person's newest notify.MaxPerPerson. It says how many were new.
 func (db *DB) AddItems(ctx context.Context, items []notify.Item) (int, error) {
 	if len(items) == 0 {
@@ -47,7 +48,7 @@ func (db *DB) AddItems(ctx context.Context, items []notify.Item) (int, error) {
 			}
 			if fam, _, ok := notify.LooserFamily(it); ok {
 				// A new looser-change notice replaces the person's older
-				// one for the same setting (#3771).
+				// one for the same setting by the same maker (#3771).
 				if _, err := tx.Exec(ctx, `DELETE FROM notifications WHERE person = $1 AND lower(repo) = lower($2)
 					AND kind = $3 AND left(key, length($4)) = $4 AND key <> $5 AND at <= $6`,
 					it.Person, it.Repo, notify.KindSettingsLooser, fam, it.Key, it.At); err != nil {

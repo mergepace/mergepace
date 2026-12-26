@@ -56,14 +56,14 @@ var condAdd = map[string]string{
 	condBy:      "who opened it",
 	condAlerts:  "security alert",
 	condCI:      "tests",
-	condOutside: "files outside its task's Paths",
+	condOutside: "files its task doesn't name",
 }
 
 // newRuleKinds are the "Add a rule" buttons (the mockup's four, then the
 // rest), with their words.
 var newRuleKinds = []choice{
 	{condTouches, "+ by files or folders"}, {condLines, "+ by size"}, {condLabels, "+ by label"}, {condBy, "+ by who opened it"},
-	{condAlerts, "+ by security alert"}, {condCI, "+ by tests"}, {condOutside, "+ by its task's Paths"},
+	{condAlerts, "+ by security alert"}, {condCI, "+ by tests"}, {condOutside, "+ by files its task doesn't name"},
 }
 
 // The size pickers start at the current defaults (300 lines, 15 files).
@@ -421,7 +421,7 @@ func (s *Server) renderCustomize(w http.ResponseWriter, r *http.Request, repo st
 	if v != nil {
 		v.Held = s.heldShown(r.Context(), repo)
 	}
-	s.render(w, "customize", "layout.html", s.page(r, pageData{Title: "Customize your rules for " + repo, Repo: repo, Repos: s.myRepos(r),
+	s.render(w, "customize", "layout.html", s.page(r, pageData{Title: "Folders with their own rule in " + repo, Repo: repo, Repos: s.myRepos(r),
 		Tab: tabRules, Customize: v}))
 }
 
@@ -563,7 +563,7 @@ func (v *customizeView) TestsNote() string {
 // NoApproversUI says nobody else can approve here and how to fix it.
 func (v *customizeView) NoApproversUI() *uiNotice {
 	return &uiNotice{Tone: toneBad, Text: noApproversText(" A rule that needs a person can never be met."),
-		Action: &uiAction{Label: "Add a reviewer account", Href: "/r/" + v.Repo + "/agents"}}
+		Action: &uiAction{Label: "Add a reviewer account", Href: reviewersFixHref(v.Repo)}}
 }
 
 // LooserUI is what a Save that lets more through asks first: the "Looser:"
@@ -590,3 +590,6 @@ func (v *customizeView) ChangeNotes() []*uiNotice {
 	}
 	return out
 }
+
+// PlainName is the line's name as the page says it.
+func (l customLine) PlainName() string { return lineName(l.Name) }

@@ -13,10 +13,10 @@ func TestOldRoutesRedirect(t *testing.T) {
 	site, _ := settingsSite(t)
 	c := noFollow()
 	for from, to := range map[string]string{
-		"/r/acme/app":            "/r/acme/app/today",
-		"/r/acme/app?x=1":        "/r/acme/app/today?x=1",
-		"/r/acme/app/agents":     "/r/acme/app/team",
-		"/r/acme/app/agents?x=1": "/r/acme/app/team?x=1",
+		"/r/acme/app":          "/r/acme/app/today",
+		"/r/acme/app?x=1":      "/r/acme/app/today?x=1",
+		"/r/acme/app/team":     "/r/acme/app/agents",
+		"/r/acme/app/team?x=1": "/r/acme/app/agents?x=1",
 	} {
 		resp, err := c.Get(site.URL + from)
 		if err != nil {

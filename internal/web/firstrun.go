@@ -217,7 +217,7 @@ func (fr *firstRun) PartHref() string {
 // firstCarryLine is said on the Careful step while an approval counts after
 // main is merged in (a new repository starts so, #1319), with where to turn
 // it off.
-const firstCarryLine = "An approval counts after main is merged in. Turn it off in Rules › Customize › Merge safety."
+const firstCarryLine = "An approval counts after main is merged in. Turn it off in Merging › Whose approval counts."
 
 // firstCareful is step 3: the three cards, and what a pick posts with.
 type firstCareful struct {
@@ -241,8 +241,8 @@ type firstCareful struct {
 var firstTour = []struct{ tab, path, text string }{
 	{"Today", "/today", "One answer: is everything fine, or what needs you."},
 	{"Work", "/tasks", "Every task from idea to merged, as a board."},
-	{"Team", "/team", "How many agents run, and when."},
-	{"Rules", "/rules", "How careful to be before merging."},
+	{"Agents", "/agents", "Who works here, and how much they may do."},
+	{"Merging", "/merging", "How careful to be before merging."},
 }
 
 // firstFacts are the facts the steps are worked out from.
@@ -541,7 +541,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 		}
 	case stepCareful:
 		fr.Title = "How careful should it be?"
-		fr.Line = "You can change this any time in Rules."
+		fr.Line = "You can change this any time in Merging."
 		fr.Careful = s.firstCarefulFor(ctx, r, fr.Repo)
 	case stepTour:
 		fr.Title = "You're set. Here's your app in four cards"
@@ -555,7 +555,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 			fr.Line = "Your first task is already Up next."
 		case !f.labelOK:
 			fr.Line = "Agents take issues with the label " + f.label + ". Create the label on Setup, then label an issue."
-			fr.TourLink = &setupLink{Text: "Create the label", Href: repoPath(fr.Repo) + "/setup#setup-" + setupcheck.KeyTaskLabel}
+			fr.TourLink = &setupLink{Text: "Create the label", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTaskLabel}
 		default:
 			fr.Line = "Label an issue " + f.label + " and an agent takes it."
 			fr.TourLink = &setupLink{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(fr.Repo)}
@@ -582,11 +582,11 @@ func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo stri
 	case s.Settings == nil:
 		c.Note = "These rules come from the server's settings file, so they can't be changed here."
 	case !known:
-		c.Note = "Saved settings can't be read just now, so nothing can be picked. You can pick later in Rules."
+		c.Note = "Saved settings can't be read just now, so nothing can be picked. You can pick later in Merging."
 	case !s.settingsReady():
-		c.Note = "Saved settings are still loading. You can pick in a minute, or later in Rules."
+		c.Note = "Saved settings are still loading. You can pick in a minute, or later in Merging."
 	case !s.firstCanEdit(ctx, r, repo):
-		c.Note = "Only the repository's admins can change this. You can see it any time in Rules."
+		c.Note = "Only the repository's admins can change this. You can see it any time in Merging."
 	default:
 		if t := s.mergeHoldOf(ctx, repo).lockText(repo); t != "" {
 			c.Note = t
@@ -996,7 +996,7 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if step == "" {
-		http.Redirect(w, r, repoPath(repo)+"/setup", http.StatusSeeOther)
+		http.Redirect(w, r, setupAt(repo), http.StatusSeeOther)
 		return
 	}
 	renderStart(s, w, r, mine, repo, nil)

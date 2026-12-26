@@ -10,7 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
-// Run main's failed jobs again once on the Rules page (#29): off by
+// Run main's failed jobs again once on the Merging page (#29): off by
 // default, turning it on lists a "Looser:" line first, turning it off saves
 // at once, and a value that isn't yes or no saves nothing.
 func TestRulesRerunFailedOnMain(t *testing.T) {
@@ -87,7 +87,7 @@ func TestRulesRerunFailedOnMainNotAllowed(t *testing.T) {
 	app.Router.Config.CI.RerunFailedOnMain = true
 	app.Settings.Base.CI.RerunFailedOnMain = true
 	body := page()
-	if !strings.Contains(body, note) || !strings.Contains(body, `href="/r/acme/app/setup"`) {
+	if !strings.Contains(body, note) || !strings.Contains(body, `href="/settings?repo=acme/app&amp;open=setup"`) {
 		t.Fatalf("no note and link after a refusal:\n%s", body)
 	}
 	app.RerunRefused(context.Background(), "acme/app", false, app.Now().Add(time.Minute))

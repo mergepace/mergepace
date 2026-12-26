@@ -66,6 +66,39 @@ func (s *Server) rulesRowChecks(ctx context.Context, repo string, pr int, head s
 	return out
 }
 
+// agentChecksView are the checks an agent reported on Head, the version of a
+// pull request Mergepace last decided on. MayMark: the person may mark one as
+// not run here (asked again when they do).
+type agentChecksView struct {
+	Head    string
+	List    []rulesCheck
+	MayMark bool
+}
+
+// agentChecksOn are pull request pr's, for its page, from what is kept; nil
+// when there are none, or nothing decided it yet.
+func agentChecksOn(ctx context.Context, s *Server, r *http.Request, repo string, pr int) *agentChecksView {
+	s.mu.Lock()
+	m := s.merges[rulesFactsKey(repo, pr)]
+	s.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	select {
+	case <-m.done:
+	default:
+		return nil
+	}
+	if m.err != nil || m.ans.Head == "" {
+		return nil
+	}
+	v := &agentChecksView{Head: m.ans.Head, List: s.rulesRowChecks(ctx, repo, pr, m.ans.Head), MayMark: s.keptCanEdit(r, repo)}
+	if len(v.List) == 0 {
+		return nil
+	}
+	return v
+}
+
 // notRunNote is the audit line of a check a person marked "not run here":
 // "failed → not run here by octo: no Docker in the builder's session".
 // "" for a check nobody marked.
@@ -118,7 +151,7 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	head := strings.TrimSpace(r.PostFormValue("head"))
 	name := strings.TrimSpace(r.PostFormValue("check"))
 	if err != nil || pr <= 0 || !validHead(head) || name == "" || len(name) > maxCheckName || !checkNameOK.MatchString(name) {
-		http.Error(w, "Mark the check from its pull request's row on the Rules page: reload the page and try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Mark the check on its pull request's page: reload it and try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	reason := strings.TrimSpace(r.PostFormValue("reason"))
@@ -150,13 +183,13 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "That pull request is already merged or closed, so its checks aren't needed. Nothing was changed.", http.StatusConflict)
 		return
 	case !strings.EqualFold(head, p.Head.SHA):
-		http.Error(w, fmt.Sprintf("Pull request #%d has a newer commit, so these checks no longer count. Nothing was changed. Reload the Rules page to see its latest checks.", pr), http.StatusConflict)
+		http.Error(w, fmt.Sprintf("Pull request #%d has a newer commit, so these checks no longer count. Nothing was changed. Reload its page to see its latest checks.", pr), http.StatusConflict)
 		return
 	}
 	by := s.user(r)
 	switch err := m.MarkAgentCheckNotRun(ctx, repo, pr, p.Head.SHA, name, by, reason, s.Now()); {
 	case errors.Is(err, store.ErrNoAgentCheck):
-		http.Error(w, fmt.Sprintf("No agent reported a check named %q on pull request #%d's latest commit. Nothing was changed. Reload the Rules page.", name, pr), http.StatusConflict)
+		http.Error(w, fmt.Sprintf("No agent reported a check named %q on pull request #%d's latest commit. Nothing was changed. Reload its page.", name, pr), http.StatusConflict)
 		return
 	case errors.Is(err, store.ErrAgentCheckSkipped):
 		http.Error(w, fmt.Sprintf("The check %q is already not run here. Nothing was changed.", name), http.StatusConflict)
@@ -171,5 +204,5 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	s.dropRulesFacts(repo, pr)
 	rulesSnap.stale(s, repo)
 	s.queueCheck(repo, pr)
-	http.Redirect(w, r, repoPath(repo)+"/rules#open-prs", http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/pr/%d", repoPath(repo), pr), http.StatusSeeOther)
 }

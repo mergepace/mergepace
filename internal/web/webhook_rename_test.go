@@ -682,8 +682,8 @@ func TestRepoPageReplacedNotice(t *testing.T) {
 	const (
 		notice   = "This repository was replaced (different ID)"
 		defaults = "The default rules apply."
-		agents   = `href="/r/acme/app/agents">Add an agent`
-		rules    = `href="/r/acme/app/rules">Open Rules`
+		agents   = `href="/r/acme/app/agents?open=addagent">Add an agent`
+		rules    = `href="/r/acme/app/merging">Open Merging`
 	)
 	// want checks the notice: shown, saying the default rules apply or
 	// not, and linking to the one tab that fixes it.
@@ -741,7 +741,7 @@ func TestRepoPageReplacedNotice(t *testing.T) {
 	store.mu.Unlock()
 	want("own settings, old launcher", false, agents)
 	// Only the settings are the old repository's: the default rules apply,
-	// and the next step is on the Rules tab, not Agents.
+	// and the next step is on the Merging page, not Agents.
 	store.mu.Lock()
 	delete(store.saved, "l1")
 	store.mu.Unlock()

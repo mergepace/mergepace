@@ -45,8 +45,8 @@ func TestTaskPageShowsTaskAndPullRequest(t *testing.T) {
 			"Opened on GitHub, waiting for tests. Tests running.", `class="ui-pill ok">Moving`,
 			`<li class="mp-step done">`, "Up next", `<li class="mp-step done">`, "Working", `<time datetime="2026-11-26T10:00:00Z">`,
 			`<li class="mp-step now">`, "Pull request", "for ", `<li class="mp-step next">`, "Review", "Merged",
-			"What happened", "Started by octo/builder-a", "Pull request opened", `<li class="mp-event hold">`, "Tests failed",
-			"For engineers", "Pull request:</span> #7", "Checks:</span> Tests running", `href="https://github.com/acme/app/pull/7" rel="noopener noreferrer">Open on GitHub</a>`)
+			`href="https://github.com/acme/app/pull/7" rel="noopener noreferrer">Open on GitHub</a>`, "What happened", "Started by octo/builder-a", "Pull request opened", `<li class="mp-event hold">`, "Tests failed",
+			"For engineers", "Pull request:</span> #7", "Checks:</span> Tests running")
 		if !strings.Contains(body, `aria-label="Steps: Up next done, Working done, Pull request happening now, Review not started, Merging not started, Merged not started."`) {
 			t.Errorf("%s: the step track has no words for screen readers", path)
 		}
@@ -181,7 +181,7 @@ func TestTaskPageFollow(t *testing.T) {
 	if !strings.Contains(body, `action="/r/acme/app/follow"`) || !strings.Contains(body, `name="back" value="/r/acme/app/pr/42"`) || !strings.Contains(body, ">Follow</button>") {
 		t.Fatalf("no Follow:\n%s", body)
 	}
-	if !strings.Contains(body, "You are told on each change, in your Notifications.") {
+	if !strings.Contains(body, "You are told on each change, under Needs you.") {
 		t.Fatalf("Follow doesn't say what it does:\n%s", body)
 	}
 	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app/follow", url.Values{"pr": {"42"}, "back": {"/r/acme/app/pr/42"}})
@@ -205,7 +205,7 @@ func TestTaskPageFirstByteFromSavedData(t *testing.T) {
 	blockReads(t, app)
 	browser.Timeout = 30 * time.Second
 	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
-	if code != http.StatusOK || !strings.Contains(body, "<h1>Task #41</h1>") || !strings.Contains(body, "Reading…") ||
+	if code != http.StatusOK || !strings.Contains(body, "<h1>A task with no title yet, #41</h1>") || !strings.Contains(body, "Reading…") ||
 		!strings.Contains(body, `hx-get="/r/acme/app/task/%2341" hx-trigger="load delay:3s"`) {
 		t.Fatalf("no frame with Reading…: %d\n%s", code, body)
 	}

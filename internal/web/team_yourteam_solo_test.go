@@ -23,13 +23,13 @@ func TestYourTeamSolo(t *testing.T) {
 	h.octo = "admin"
 	h.mu.Unlock()
 	app.approversFn = func(context.Context, string, string) ([]string, error) { return []string{"octo"}, nil }
-	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team")
+	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if !regexp.MustCompile(`Small team</span><span class="choice-line">[^<]*Recommended\.`).MatchString(b) ||
 		regexp.MustCompile(`Just me</span><span class="choice-line">[^<]*Recommended\.`).MatchString(b) ||
 		!strings.Contains(b, html.EscapeString(teamWhySolo)) {
 		t.Fatalf("solo owner:\n%s", b)
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?team=set_up"); !strings.Contains(b, "Set up your team as Small team?") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?team=set_up"); !strings.Contains(b, "Set up your team as Small team?") {
 		t.Fatalf("Set up my team:\n%s", b)
 	}
 }
@@ -48,7 +48,7 @@ func TestYourTeamSoloRisky(t *testing.T) {
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Planner = config.PlannerQuestions }); err != nil {
 		t.Fatal(err)
 	}
-	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team")
+	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, `name="answer" value="small_team" checked disabled>`) || !strings.Contains(b, html.EscapeString(teamSoloRiskyText)) ||
 		!strings.Contains(b, `name="risky" value="reviewer"`) || !strings.Contains(b, `value="answer:only_docs" class="primary">Use a reviewer agent for risky files</button>`) {
 		t.Fatalf("solo owner on Small team:\n%s", b)
@@ -70,7 +70,7 @@ func TestYourTeamNoSoloRiskyNote(t *testing.T) {
 	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Planner = config.PlannerQuestions }); err != nil {
 		t.Fatal(err)
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(b, `name="answer" value="small_team" checked disabled>`) || strings.Contains(b, html.EscapeString(teamSoloRiskyText)) {
+	if _, b := getTeam(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, `name="answer" value="small_team" checked disabled>`) || strings.Contains(b, html.EscapeString(teamSoloRiskyText)) {
 		t.Fatalf("note with another approver:\n%s", b)
 	}
 }
@@ -85,7 +85,7 @@ func TestYourTeamApproversUnknown(t *testing.T) {
 	h.octo = "admin"
 	h.mu.Unlock()
 	app.approversFn = func(context.Context, string, string) ([]string, error) { return nil, errors.New("down") }
-	_, b := get(t, c, srv.URL+"/r/acme/app/team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !regexp.MustCompile(`Just me</span><span class="choice-line">[^<]*Recommended\.`).MatchString(b) ||
 		strings.Contains(b, html.EscapeString(teamWhySolo)) {
 		t.Fatalf("approvers unknown:\n%s", b)

@@ -114,7 +114,7 @@ func TestRepeatedFound(t *testing.T) {
 		},
 		"acme/d": func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{styleRef} },
 	})
-	code, page := o.get("/w/acme/rules")
+	code, page := o.get("/w/acme/defaults?open=d5")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, page)
 	}
@@ -126,7 +126,7 @@ func TestRepeatedFound(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get("/w/acme/defaults?open=d5")
 	wantIn(t, "reference", page, "The same reference is set in 3 repositories of acme. Move it to the organization?", "“Style”")
 }
 
@@ -164,7 +164,7 @@ func TestRepeatedMove(t *testing.T) {
 		"acme/b":   rules(smallRule),
 		"acme/c":   rules(smallRule),
 	})
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get("/w/acme/defaults?open=d5")
 	m := repeatedItem.FindStringSubmatch(page)
 	if m == nil {
 		t.Fatalf("no Move it:\n%s", page)
@@ -195,7 +195,7 @@ func TestRepeatedMove(t *testing.T) {
 	if st, _ := o.app.Settings.Get("acme/b"); len(st.AgentRules) != 0 {
 		t.Errorf("acme/b keeps: %+v", st.AgentRules)
 	}
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get("/w/acme/defaults?open=d5")
 	wantNotIn(t, "after", page, "The same rule is set")
 }
 
@@ -207,7 +207,7 @@ func TestRepeatedMoveRefusedWhenChanged(t *testing.T) {
 	o, ml := repeatedSite(t, map[string]func(*settings.Settings){
 		"acme/app": rules(smallRule), "acme/b": rules(smallRule), "acme/c": rules(smallRule),
 	})
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get("/w/acme/defaults?open=d5")
 	item := repeatedItem.FindStringSubmatch(page)[1]
 	preview := url.Values{"setting": {"agent_rules"}, "repeated": {"1"}, "act": {"preview"}, "item": {item}}
 	_, page = o.post("/w/acme/rules", preview)
@@ -264,10 +264,10 @@ func TestRepeatedOnlyAdminsMove(t *testing.T) {
 	}
 	// Write on acme/app only: the rule isn't repeated among those.
 	o, _ := site()
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get("/w/acme/defaults?open=d5")
 	wantNotIn(t, "one repository", page, "The same rule is set")
 	o, ml := site("b", "c")
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get("/w/acme/defaults?open=d5")
 	wantIn(t, "writer", page, "The same rule is set in 3 repositories of acme.", "Only an owner of acme on GitHub can move rules here.")
 	if sec := page[strings.Index(page, `id="repeated"`):]; strings.Contains(sec[:strings.Index(sec, "</section>")], "acme/d") {
 		t.Error("a repository the writer can't push to is listed")
@@ -327,7 +327,7 @@ func TestRepeatedPreviewPublicNote(t *testing.T) {
 			for repo, private := range tc.private {
 				o.app.keepVisibility(repo, private)
 			}
-			_, page := o.get("/w/acme/rules")
+			_, page := o.get("/w/acme/defaults?open=d5")
 			m := repeatedItem.FindStringSubmatch(page)
 			if m == nil {
 				t.Fatalf("no Move it:\n%s", page)

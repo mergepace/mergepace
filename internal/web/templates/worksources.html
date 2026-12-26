@@ -1,0 +1,92 @@
+{{/* Where tasks come from: the parts the panels of Work draw (tasksources.go, integrations.go), and Rules and Team until their pages are built. .Into is the part an answer takes the place of. */}}
+{{define "source-hook"}}<li id="source-hook"><span><strong>Webhook</strong>{{if not .HookReady}} <span class="hint">Needs MERGEPACE_TOKEN_KEY and the database: whoever runs Mergepace sets them.</span>{{end}}</span>
+  {{template "source-switch" (.Switch "hook")}}
+  {{if .Hook}}
+  {{template "copyline" (dict "ID" "task-hook-url" "Label" "Webhook address" "Text" .HookURL "Secret" true)}}
+  {{if .Secret}}
+  <div class="just-made" role="status" id="task-hook-secret-made">
+    <p><strong>Copy the secret now: it's shown once.</strong></p>
+    {{template "copyline" (dict "ID" "task-hook-secret" "Label" "Webhook secret" "Text" .Secret "Secret" true "ButtonLabel" "Copy the webhook secret")}}
+    <p class="hint">Sign each request with it{{if .HookDocs}} (<a href="{{.HookDocs}}" rel="noopener noreferrer">how</a>){{end}}.</p>
+  </div>
+  {{else if eq .Key "made"}}<p class="hint">{{if .KeptSecret}}The secret made before still works. {{end}}The secret was made {{if not .KeyAt.IsZero}}{{when .KeyAt}} {{end}}and is shown only then.{{if .CanEdit}} Lost it? Rotate makes a new one.{{end}}</p>
+  {{else if eq .Key "needs_new"}}<p class="hint">This repository was renamed or moved, so its secret stopped working. Make a new one.</p>
+  {{else if eq .Key "none"}}<p class="hint">No secret yet: requests are refused until there is one.</p>
+  {{else}}<p class="hint">Can't tell whether the secret was made just now.{{if .CanEdit}} Rotate makes a new one.{{end}}</p>{{end}}
+  {{if .HookWaits}}<p id="hook-waits">Tasks the webhook sends are kept, but not handed out until Mergepace's list is on.</p>{{end}}
+  {{if .AskRotate}}
+  <div class="error-card" role="alert" id="rotate-ask">
+    <p>The old secret stops working at once. Anything still signing with it gets refused until it has the new one.</p>
+    <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="{{.Into}}" hx-swap="outerHTML" hx-sync="this:drop">
+      <input type="hidden" name="action" value="sources_key"><input type="hidden" name="confirm" value="yes">
+      <button type="submit" class="primary">Rotate</button> {{template "ui-action" .KeepSecret}}
+    </form>
+  </div>
+  {{end}}
+  <form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="{{.Into}}" hx-swap="outerHTML" hx-sync="this:drop">
+    {{if and .CanEdit (not .AskRotate) (not .Secret)}}<button type="submit" name="action" value="sources_key" class="secondary">{{if eq .Key "none"}}Make the secret{{else if eq .Key "needs_new"}}Make a new secret{{else}}Rotate{{end}}</button>{{end}}
+    <button type="submit" name="action" value="sources_test" class="secondary">Test</button>
+  </form>
+  {{if .Tested}}<p role="status" id="hook-test">{{localTimes .TestText}}</p>{{end}}
+  {{end}}</li>{{end}}
+
+{{define "source-trackers"}}{{$t := .}}{{range .Trackers}}
+<li id="source-{{.Name}}"><span><strong>{{.Title}}</strong></span>
+  {{if .Notice}}<p{{if .NoticeBad}} class="error" role="alert"{{else}} role="status"{{end}}>{{.Notice}}</p>{{end}}
+  {{if .Connected}}<p class="{{if .Bad}}error{{else}}hint{{end}}">{{localTimes .Status}}</p>{{else if not $t.CanEdit}}<p class="hint">Not connected.</p>{{end}}
+  {{if $t.CanEdit}}
+  <details{{if .Open}} open{{end}}><summary aria-label="{{if .Connected}}{{.Title}} settings{{else}}Connect {{.Title}}{{end}}">{{if .Connected}}Settings{{else}}Connect{{end}}</summary>
+  <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="{{$t.Into}}" hx-swap="outerHTML" hx-sync="this:drop">
+    <input type="hidden" name="source" value="{{.Name}}">
+    {{template "integration-fields" .Fields}}
+    <p class="actions"><button type="submit" name="action" value="sources_connect" class="primary">{{if .Connected}}Save{{else}}Connect{{end}}</button>
+    {{if .Connected}}<button type="submit" name="action" value="sources_disconnect" class="secondary" formnovalidate>Disconnect</button>{{end}}</p>
+  </form></details>
+  {{end}}</li>
+{{end}}{{end}}
+
+{{define "source-switch"}}{{if .Disabled}}<span class="source-state">{{if .On}}On{{else}}Off{{end}}</span>{{else}}
+<form method="post" action="/r/{{.Repo}}/settings/merge" class="set-control" hx-post="/r/{{.Repo}}/settings/merge" hx-target="{{.Into}}" hx-swap="outerHTML" hx-sync="this:drop">
+  <input type="hidden" name="action" value="sources"><input type="hidden" name="source" value="{{.Name}}"><input type="hidden" name="v" value="{{.Version}}">
+  <button type="submit" name="to" value="{{if .On}}off{{else}}on{{end}}" role="switch" aria-checked="{{if .On}}true{{else}}false{{end}}" aria-label="{{.Title}}" class="chip{{if .On}} on{{end}}">{{if .On}}On{{else}}Off{{end}}</button>
+</form>{{end}}
+{{end}}
+
+{{/* sources-panel is the body of a panel: the trackers' rows, or with Only "webhook" your own tool's (sourcesPanel). */}}
+{{define "sources-panel"}}<div id="where-tasks">
+{{with .Saved}}<p role="status" tabindex="-1" data-focus>{{.}}</p>{{end}}
+{{if .Unchanged}}<p role="status" tabindex="-1" data-focus>Nothing changed.</p>{{end}}
+{{with .Problem}}<p class="error" role="alert" tabindex="-1" data-focus>{{.}}</p>{{end}}
+{{if .Unreadable}}<p class="hint" role="status">Mergepace can't read this repository's settings just now. Reload the page in a minute.</p>
+{{else}}<ul class="rows">{{if eq .Only "webhook"}}{{template "source-hook" .}}{{else}}{{template "source-trackers" .}}{{end}}</ul>
+{{if ne .Only "webhook"}}{{with .TrackersNote}}<p class="hint">They can't be connected just now. {{.}}</p>{{end}}{{end}}
+{{if not .CanEdit}}<p class="hint">{{or .EditNote "Only the repository's admins can change where tasks come from."}}</p>{{end}}{{end}}
+</div>{{end}}
+
+{{/* "Error tool", in the panel of Errors from your app on Work and on Agents (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
+{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
+  <h2 id="error-tool-title">Error tool</h2>
+  <p class="hint">Reading…</p>
+</section>{{end}}
+
+{{/* The card itself. Connect makes the address and the signing secret; the secret is shown this once, in an answer that is never compressed or kept. */}}
+{{define "error-tool-card"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title">
+  <h2 id="error-tool-title">Error tool</h2>
+  <p class="hint">Send the errors your app hits in production here. Mergepace counts them, and what you picked for Errors from your app says what happens next.</p>
+  {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
+  {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
+  {{if .Connected}}
+  <p>Your tool posts each error to this address, signed with the secret:</p>
+  {{template "copyline" (dict "ID" "error-tool-address" "Label" "Address" "Text" .Address)}}
+  {{with .Made}}{{template "copyline" (dict "ID" "error-tool-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{else}}<p class="hint">The signing secret was shown once, when you connected. If you lost it, remove the connection and connect again.</p>{{end}}
+  <p class="hint">{{.Counted}}</p>
+  {{end}}
+  {{if .CanEdit}}
+  <form method="post" action="/r/{{.Repo}}/error-tool" hx-post="/r/{{.Repo}}/error-tool" hx-target="#error-tool" hx-swap="outerHTML" hx-sync="this:drop">
+    <p class="actions">{{if .Connected}}<button type="submit" name="action" value="test" class="secondary">Test</button>
+    <button type="submit" name="action" value="remove" class="secondary">Remove</button>{{else}}<button type="submit" name="action" value="connect" class="primary">Connect</button>{{end}}</p>
+  </form>
+  {{else if .Off}}<p class="hint">{{.Off}}</p>
+  {{else}}<p class="hint">{{if .Connected}}It is connected.{{else}}It isn't connected.{{end}} Only the repository's admins can change it.</p>{{end}}
+  <p class="hint"><a href="/docs/errors">How to send errors</a></p>
+</section>{{end}}

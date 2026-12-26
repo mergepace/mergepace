@@ -247,7 +247,7 @@ func (s *Server) foundWaitFor() time.Duration {
 	return foundWait
 }
 
-// policyWithFound is p, rules as shown on the Rules page (saved or an
+// policyWithFound is p, rules as shown on the Merging page (saved or an
 // unsaved preview), with repo's found entries joined in, minus the
 // found entries turned off in force (foundOffInForce, withFound): what
 // those rules would decide in force.

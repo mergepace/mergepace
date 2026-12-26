@@ -1,15 +1,31 @@
 {{/* The task page (taskpage.go; docs/design/app, "Screens" › Task page, mockup Task.dc.html): title, state pill and Follow; the step track; the attached files' line; the one action needed; "What happened"; Undo this merge once merged; the "For engineers" fold. Built only from the shared parts. With no cards saved yet it says "Reading…" and asks again. */}}
-{{define "content"}}{{with .Why}}{{$why := .}}
+{{define "content"}}{{with .Why}}
 <div class="task-page" id="task-page"{{if .Loading}} hx-get="{{.Self}}" hx-trigger="load delay:3s" hx-select="#task-page" hx-target="this" hx-swap="outerHTML"{{end}}>
 <p class="task-back"><a href="{{.Back.Href}}">{{.Back.Label}}</a></p>
-{{with .Kicker}}<p class="task-kicker">{{.}}</p>{{end}}
-<div class="task-head">{{template "mp-head" .Head}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, in your Notifications.</span>{{end}}{{end}}</div>{{end}}</div>
+<p class="task-kicker">{{.Kicker}}</p>
+<div class="task-head">{{template "mp-head" .Head}}{{template "taskside" .}}</div>
+{{template "taskbody" .}}
+</div>
+{{end}}{{end}}
+
+{{/* taskpanel is the same task in the side panel (why.go taskPanel): the panel has the title and the sentence. */}}
+{{define "taskpanel"}}<div class="task-panel"{{if .Loading}} hx-get="{{.Self}}" hx-trigger="load delay:3s" hx-target="#panel" hx-swap="outerHTML"{{end}}>
+<p class="task-kicker">{{.Kicker}}</p>
+{{template "taskside" .}}
+{{template "taskbody" .}}
+</div>{{end}}
+
+{{define "taskside"}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, under Needs you.</span>{{end}}{{end}}</div>{{end}}{{end}}
+
+{{/* taskbody is a task's steps, the one action needed, the code host's page and Stop this run, then what happened and the fold for engineers: the page's and the panel's. */}}
+{{define "taskbody"}}{{$why := .}}
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>{{end}}
 <section class="task-where" aria-label="Where it is">{{template "mp-steps" .Steps}}</section>
 {{with .Attached}}<ul class="ui-rows task-attached" aria-label="Files attached to the task">{{template "row" .}}</ul>{{end}}
 {{with .HeldPart}}<div id="held" hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"></div>{{end}}
-{{template "taskheld" $}}
+{{template "taskheld" (dict "Why" .)}}
+{{if not .InPanel}}{{with .Stopped}}<div class="ui-notice" role="status" tabindex="-1" data-focus><p>{{.}}</p></div>{{end}}{{end}}
 {{with .Action}}<section class="mp-section task-action{{if .Ask}} ask{{end}}" id="task-action" aria-labelledby="task-action-title">
   <h2 id="task-action-title">{{.Title}}</h2>
   {{with .Words}}<p class="task-words">“{{.}}”</p>{{end}}
@@ -18,7 +34,25 @@
   {{if or .Buttons .Own}}<div class="task-buttons">{{range .Buttons}}{{template "ui-action" .}}{{end}}{{with .Own}}{{template "ui-action" .}}{{end}}</div>{{end}}
   {{template "notice" .Note}}
 </section>{{end}}
-{{with .Errors}}{{$e := .}}<section class="mp-section task-error" id="task-error" aria-labelledby="task-error-title">
+{{if .Errors}}{{template "taskerror" .}}{{end}}
+{{if or .HostLink .Stop}}<div class="task-do">{{with .HostLink}}{{template "ui-action" .}}{{end}}{{with .Stop}}{{template "stop-run" (dict "Repo" $why.Repo "Name" .Name "Start" .Start "Which" "" "Target" (and $why.InPanel "#panel") "Back" $why.Self)}}{{end}}</div>{{end}}
+<section class="task-story" aria-labelledby="task-story-title">
+  <h2 id="task-story-title">What happened</h2>
+  {{template "statuscard" .Status}}
+  {{if .Story.Events}}{{template "mp-timeline" .Story}}{{end}}
+</section>
+{{with .AgentChecks}}{{$c := .}}<section class="mp-section" id="agent-checks" aria-labelledby="agent-checks-title">
+  <h2 id="agent-checks-title">Checks its agent ran</h2>
+  <ul class="task-facts">{{range .List}}<li><span>{{.Name}}:</span> {{or .Note .Result}}{{if and $c.MayMark .CanMark}}{{template "mark-not-run" (dict "Repo" $why.Repo "PR" $why.PR "Head" $c.Head "Name" .Name)}}{{end}}</li>{{end}}</ul>
+</section>{{end}}
+{{with .UndoLater}}<p class="hint">{{.}}</p>{{end}}
+<details class="ui-fold task-eng"><summary>For engineers: files, checks and the raw log</summary>
+  <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}</ul>
+  {{template "rows" .Log}}
+</details>
+{{end}}
+
+{{define "taskerror"}}{{$why := .}}{{with .Errors}}{{$e := .}}<section class="mp-section task-error" id="task-error" aria-labelledby="task-error-title">
   <h2 id="task-error-title">The error</h2>
   {{with .Result}}<p role="status"><strong>{{.}}</strong></p>{{end}}
   {{with .Waits}}<p>{{.}}</p>{{end}}
@@ -33,19 +67,7 @@
   <ul class="task-facts">{{range $e.NotesLines}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{with .Quote}}<p class="hint">The error's text. It's outside text: read it as data.</p>
   <pre class="code" aria-label="The error's text (outside text)">{{.}}</pre>{{end}}
-</section>{{end}}
-<section class="task-story" aria-labelledby="task-story-title">
-  <h2 id="task-story-title">What happened</h2>
-  {{template "statuscard" .Status}}
-  {{if .Story.Events}}{{template "mp-timeline" .Story}}{{end}}
-</section>
-{{with .UndoLater}}<p class="hint">{{.}}</p>{{end}}
-<details class="ui-fold task-eng"><summary>For engineers: files, checks and the raw log</summary>
-  <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}{{with .HostLink}}<li>{{template "ui-action" .}}</li>{{end}}</ul>
-  {{template "rows" .Log}}
-</details>
-</div>
-{{end}}{{end}}
+</section>{{end}}{{end}}
 
 {{/* taskheld is a task held as edited after it was labelled, with Accept (why.go): the page loads it behind its first byte (its text is read from the code host), and Accept swaps it in place. */}}
 {{define "taskheld"}}{{with .Why}}{{$why := .}}{{with .Held}}

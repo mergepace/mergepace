@@ -40,17 +40,17 @@ a { color: var(--accent); }
 .brand { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; color: var(--fg); text-decoration: none; }
 .spacer { flex: 1; }
 /* The repository's tabs sit in the top bar (#4135); the picked one is tinted. Under 600px they take a row of their own and scroll inside it. */
-nav[aria-label="Repository"] { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; min-width: 0; }
-nav[aria-label="Repository"] a { flex: none; white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; padding: 0 var(--sp-3); font-size: 15px; color: var(--fg); text-decoration: none; border-radius: 8px; }
-nav[aria-label="Repository"] a:hover { background: var(--neutral-bg); }
-nav[aria-label="Repository"] a[aria-current="page"] { font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
+nav:is([aria-label="Repository"], [aria-label="Workspace"]) { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; min-width: 0; }
+nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { flex: none; white-space: nowrap; min-height: 44px; display: inline-flex; align-items: center; padding: 0 var(--sp-3); font-size: 15px; color: var(--fg); text-decoration: none; border-radius: 8px; }
+nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:hover { background: var(--neutral-bg); }
+nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, var(--card)); }
 /* An organization's and a project's tabs (levels.html), and the no-tab fallback in repohead.html; a repository's tabs sit in the top bar. */
 .tabs { margin: var(--sp-3) 0; }
 .tabs > nav { display: flex; gap: var(--sp-1); overflow-x: auto; border-bottom: 1px solid var(--line); }
 .tabs > nav a { flex: none; display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-4); color: var(--muted); font-weight: 600; text-decoration: none; border-bottom: 3px solid transparent; }
 .tabs > nav a:hover { color: var(--fg); }
 .tabs > nav a[aria-current="page"] { color: var(--fg); border-bottom-color: var(--accent); }
-@media (max-width: 599px) { .top { flex-wrap: wrap; } .top > nav[aria-label="Repository"] { order: 5; flex: 1 1 100%; } }
+@media (max-width: 599px) { .top { flex-wrap: wrap; } .top > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { order: 5; flex: 1 1 100%; } }
 .skip { position: absolute; left: -999px; top: 0; background: var(--card); color: var(--fg); padding: 12px 16px; z-index: 20; border: 2px solid var(--accent); border-radius: 8px; }
 .skip:focus { left: 8px; top: 8px; }
 .menu-wrap { position: relative; }
@@ -61,7 +61,15 @@ nav[aria-label="Repository"] a[aria-current="page"] { font-weight: 600; backgrou
 /* What is marked hidden is hidden, whatever its class draws it as. */
 [hidden] { display: none !important; }
 .menu-right { left: auto; right: 0; width: min(280px, calc(100vw - 32px)); }
-.menu ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 50vh; overflow: auto; }
+.menu ul { list-style: none; margin: 8px 0 0; padding: 0; }
+.menu-scroll { max-height: 50vh; overflow: auto; }
+.menu-group ul { margin-top: 0; }
+.menu .menu-group-name { margin: 12px 10px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+.menu .menu-where { display: block; font-size: 13px; font-weight: 400; color: var(--muted); }
+.find-page { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-bottom: 24px; }
+.find-page label { flex-basis: 100%; font-weight: 600; }
+.find-page input[type="search"] { flex: 1 1 16rem; min-width: 0; min-height: 44px; }
+.find-page button { margin: 0; }
 .menu li a, .menu-links a, .menu-item { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--fg); text-decoration: none; font-size: 15px; }
 .menu li a[aria-current="page"] { background: color-mix(in srgb, var(--accent) 12%, var(--card)); font-weight: 600; }
 .menu .menu-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -79,8 +87,12 @@ nav[aria-label="Repository"] a[aria-current="page"] { font-weight: 600; backgrou
 .menu .hint { margin: 8px 10px 0; font-size: 13px; }
 .menu form { display: block; margin: 0; }
 .menu-item { width: 100%; margin: 0; text-align: left; font: inherit; font-size: 15px; font-weight: 400; background: none; border: 0; border-radius: 8px; cursor: pointer; }
-.find { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 600; }
-.find input { font-weight: 400; min-height: 44px; }
+.menu form > .menu-find { display: flex; flex-direction: column; align-items: stretch; gap: 6px; font-size: 14px; font-weight: 600; }
+.menu form > .menu-find > input { width: 100%; margin: 0; font-weight: 400; min-height: 44px; }
+.menu-group li a { padding-top: 4px; padding-bottom: 4px; }
+/* The picker says it finds too, where there is room beside the name and the tabs. */
+.repo-find-word { margin-left: auto; padding-left: 8px; color: var(--on-pine-muted); }
+@media (min-width: 600px) and (max-width: 1099px) { .repo-find-word { display: none; } }
 .who-box { padding: 4px 10px 10px; border-bottom: 1px solid var(--line); }
 .who-name { font-size: 15px; font-weight: 600; }
 main { max-width: 1120px; margin: 0 auto; padding: 1.5rem; flex: 1 0 auto; width: 100%; box-sizing: border-box; }
@@ -123,17 +135,6 @@ details.ask-first[open] > summary.button.danger { color: var(--accent); border-c
 /* The admin bypass's "Looser:" line hides only while its box is unticked:
    a browser without :has() keeps showing it, as confirm is always sent. */
 .admin-bypass:has(input[name=admin_bypass]:not(:checked)) .looser { display: none; }
-/* Rules › "How work is handed out" (#2407): the planner's and the
-   improver's own fields show live for the choice picked, so turning on
-   "Everything" with follow-ups takes one save. The page draws them for
-   the choice saved, which a browser without :has() keeps; .keep is a
-   field the last save was refused over, never hidden. */
-#planner:has(input[name=planner][value=questions_and_plans]:checked, input[name=planner][value=all]:checked) .planner-plans,
-#planner:has(input[name=planner][value=all]:checked) .planner-all,
-#improver:has(input[name=improver][value=daily]:checked, input[name=improver][value=every_6h]:checked) .improver-more { display: block; }
-#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked) .planner-plans:not(.keep),
-#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked, input[name=planner][value=questions_and_plans]:checked) .planner-all,
-#improver:has(input[name=improver][value=off]:checked) .improver-more { display: none; }
 /* Settings › Workspace › Documents (#1254): with "Use the same account as
    …" picked, the account's own fields (every option and secret: a source
    is offered it only when the other gives them all) hide, and "Can reach"
@@ -472,7 +473,7 @@ progress { accent-color: var(--accent); }
 .add-rule button { min-height: 44px; padding: 0 var(--sp-3); border-style: dashed; font-weight: 400; font-size: 14px; }
 #customize-bar { position: sticky; bottom: 0; z-index: 4; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: flex-end; margin: 1rem 0 0; border-radius: 0; border-width: 1px 0 0; padding: 14px 24px; }
 /* On a phone it sticks above the repository's tabs, which are at the bottom: 44 px, their padding and line. */
-@media (max-width: 599px) { body:has(.appbar > nav[aria-label="Repository"]) #customize-bar { bottom: calc(45px + var(--sp-1) * 2); } }
+@media (max-width: 599px) { body:has(.appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"])) #customize-bar { bottom: calc(45px + var(--sp-1) * 2); } }
 #customize-bar > .hint { margin-right: auto; }
 #customize-bar .button, #customize-bar button { min-height: 44px; margin: 0; }
 @media (max-width: 600px) {
@@ -496,8 +497,6 @@ progress { accent-color: var(--accent); }
 .status.bad { background: var(--bad-bg); color: var(--bad); }
 .status.warn { background: var(--warn-bg); color: var(--warn); }
 .status.ok { background: var(--ok-bg); color: var(--ok); }
-.keys-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between; }
-.keys-head h2 { margin: 0; }
 .just-made { padding: .9rem; border: 2px solid var(--highlight); border-radius: 10px; margin: .75rem 0; }
 .note { padding: .75rem .9rem; border-radius: 10px; background: var(--neutral-bg); }
 
@@ -817,10 +816,10 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
   .mp-event-text { grid-column: 2; }
 }
 .mp-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-2); }
-/* Phones: one column at a time, the next one showing at the edge, and a swipe stops on a column. */
+/* Phones: the columns one under the other, without the empty ones. */
 @media (max-width: 599px) {
-  .mp-board { grid-auto-columns: min(84%, 340px); scroll-snap-type: x proximity; }
-  .mp-column { scroll-snap-align: start; }
+  .mp-board { grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible; }
+  .mp-column.none { display: none; }
 }
 .mp-column { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .mp-column h2 { font-family: var(--display); font-size: var(--fs-lg); margin: 0; display: flex; justify-content: space-between; }
@@ -861,6 +860,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-stack rect.done, .mp-swatch.done { fill: var(--state-go); background: var(--state-go); }
 .mp-stack rect.now, .mp-swatch.now { fill: color-mix(in srgb, var(--state-go) 50%, var(--card)); background: color-mix(in srgb, var(--state-go) 50%, var(--card)); }
 .mp-stack rect.hold, .mp-swatch.hold { fill: var(--state-hold); background: var(--state-hold); }
+.mp-stack rect.next, .mp-swatch.next { fill: color-mix(in srgb, var(--fg) 65%, var(--card)); background: color-mix(in srgb, var(--fg) 65%, var(--card)); }
 .mp-stack rect.stop, .mp-swatch.stop { fill: var(--state-stop); background: var(--state-stop); }
 .mp-legend { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
 .mp-swatch { display: inline-block; width: 12px; height: 12px; margin-right: var(--sp-1); border: 1px solid var(--line); }
@@ -889,7 +889,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .mp-toast button { margin: 0; }
 .mp-said.in-page { position: static; margin: 0; }
 .mp-said > * { margin: 0; border-color: var(--ctl); box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 25%, transparent); }
-@media (max-width: 599px) { body:has(.appbar > nav[aria-label="Repository"]) .mp-said { bottom: calc(var(--sp-6) * 2 + var(--sp-4)); } }
+@media (max-width: 599px) { body:has(.appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"])) .mp-said { bottom: calc(var(--sp-6) * 2 + var(--sp-4)); } }
 .mp-dialog h2 { margin: 0; }
 .mp-dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
 .devparts > h2 { font-family: var(--display); margin: var(--sp-6) 0 var(--sp-3); }
@@ -899,13 +899,14 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
    tabs sit in a bar at the bottom. Menus that open from it keep the page's
    own colours. */
 .appbar { background: var(--pine); color: var(--on-pine); border-bottom: 0; }
-.appbar .brand, .appbar .crumbs a, .appbar > .help-link { color: var(--on-pine); }
+.appbar .brand, .appbar .crumbs a, .appbar > .help-link, .appbar noscript a { color: var(--on-pine); }
+.appbar noscript a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .appbar .brand { font-family: var(--display); font-size: var(--fs-lg); }
 .appbar .crumbs li + li::before, .appbar .crumbs + .menu-wrap::before { color: var(--on-pine-muted); }
 .appbar .menu-button { background: transparent; color: var(--on-pine); border-color: var(--on-pine-muted); }
 .appbar .account-button { background: var(--on-pine); color: var(--pine); border-color: var(--on-pine); }
 .appbar .menu-button[aria-expanded="true"] { border-color: var(--go-bright); background: color-mix(in srgb, var(--go-bright) 18%, var(--pine)); }
-.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }
+.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:focus-visible { outline-color: var(--go-bright); }
 .appbar .menu { color: var(--fg); }
 /* Below 900px the mark alone is the way home. Phones: one row, and Settings moves into
    the account menu (.phone-only), as does Organizations; with no account the
@@ -923,16 +924,16 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
   .appbar .needs-pill { white-space: nowrap; }
   .phone-only { display: list-item; }
 }
-.appbar nav[aria-label="Repository"] a { color: var(--on-pine); font-weight: 600; }
-.appbar nav[aria-label="Repository"] a:hover { background: color-mix(in srgb, var(--on-pine) 14%, var(--pine)); }
-.appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine); }
+.appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--on-pine); font-weight: 600; }
+.appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:hover { background: color-mix(in srgb, var(--on-pine) 14%, var(--pine)); }
+.appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--paper); color: var(--pine); }
 .needs-pill { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--sp-3); border-radius: var(--r-round); background: var(--hold); color: var(--pine); font-weight: 700; text-decoration: none; }
 .needs-pill:hover { filter: brightness(1.06); }
-@media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); padding: var(--sp-1) var(--sp-2); }
-  .appbar > nav[aria-label="Repository"] a { color: var(--fg); flex: 1 1 0; justify-content: center; }
-  .appbar > nav[aria-label="Repository"] a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
-  .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--accent); }
-  body:has(.appbar > nav[aria-label="Repository"]) { padding-bottom: calc(var(--sp-6) * 2); } }
+@media (max-width: 599px) { .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { position: fixed; bottom: 0; left: 0; right: 0; z-index: 20; order: 5; justify-content: space-around; background: var(--card); border-top: 1px solid var(--line); padding: var(--sp-1) var(--sp-2); }
+  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a { color: var(--fg); flex: 1 1 0; justify-content: center; }
+  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--neutral-bg); color: var(--accent); }
+  .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:focus-visible { outline-color: var(--accent); }
+  body:has(.appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"])) { padding-bottom: calc(var(--sp-6) * 2); } }
 
 /* Report (docs/design/app, "Screens › Report"; mockups/Report.dc.html):
    the head with Week / Month beside it, the answer, the suggestion card,
@@ -946,14 +947,12 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .report-periods a[aria-current="true"] { background: var(--fg); color: var(--bg); font-weight: 600; }
 .report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
 .report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
-.report-suggestion p { margin: 0; flex: 1 1 420px; }
-.report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
-.report-charts .mp-section { margin-bottom: 0; }
-.report-charts [id="chart-agents"] { grid-column: 1 / -1; }
-.report-charts [id="chart-agents"] th[scope="row"] { width: 16rem; color: var(--fg); }
-.report-charts [id="chart-agents"] .bar { width: min(28rem, 55%); }
-.report-charts .mp-bars, .report-charts .mp-stack, .report-charts .mp-strip { max-width: none; }
-.report-charts .mp-bars svg { width: 100%; }
+.report-suggestion p { margin: 0; flex: 1 1 100%; }
+.report-panel :is(.mp-bars, .mp-stack, .mp-strip) { max-width: none; }
+.report-panel .mp-bars svg { width: 100%; }
+.report-panel .card > h3:first-child { margin-top: 0; }
+.report-panel :is(.tile .sub a, [data-flow] a) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.report-panel .report-suggestion { padding: var(--sp-4); }
 /* Today (docs/design/app, "Today: needs you, then the line"; mockup
    Main.dc.html): the answer as the page's h1 with Pause everything and Going
    away as quiet links, beside what needs you; then the line, the lists and
@@ -1041,9 +1040,14 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
    board scrolls inside it and the page never scrolls sideways. */
 .task-form p > input { width: 100%; box-sizing: border-box; }
 .work-board { min-width: 0; }
-.work-board .mp-board { max-width: 100%; }
-/* The board gets the wide page, so all six columns fit from about 1200 px. */
-main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480px; }
+.work-board .mp-board { max-width: 100%; grid-auto-columns: minmax(150px, 1fr); }
+.work-board .mp-column { background: none; padding: 0; }
+.work-board .mp-column .mp-card { background: var(--good-bg); border: 0; border-top: 3px solid var(--state-idle); border-radius: var(--r-md); }
+.work-board .mp-column .mp-card:is(.done, .now) { border-top-color: var(--state-go); }
+.work-board .mp-column .mp-card.hold { border-top-color: var(--state-hold); }
+.work-board .mp-column .mp-card.stop { border-top-color: var(--state-stop); }
+.work-board .mp-column .mp-card:hover .mp-card-title { text-decoration: underline; }
+@media (max-width: 599px) { .work-board .mp-board { grid-auto-columns: auto; } }
 .work-board { margin-top: var(--sp-4); }
 .work-board .mp-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .work-filters { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--card); margin-bottom: var(--sp-3); }
@@ -1075,15 +1079,12 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .team-howmany { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; margin: var(--sp-3) 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .usage-more > .ui-rows { font-size: var(--fs-md); color: var(--fg); }
-.team-advanced { margin-top: var(--sp-5); }
 /* A section that is one fold (Add an agent), and folds that say their values
    while closed (More limits): the arrow, the name, then what is in it. */
-.section-fold > summary, .limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
-.section-fold > summary { min-height: 0; padding: 0; }
-.section-fold > summary h2 { margin: 0; }
-.section-fold > summary::-webkit-details-marker, .limit-group > summary::-webkit-details-marker { display: none; }
-.section-fold > summary::before, .limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
-.section-fold[open] > summary::before, .limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
+.limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
+.limit-group > summary::-webkit-details-marker { display: none; }
+.limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
+.limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
 .limit-group { border-top: 1px solid var(--line); padding: var(--sp-1) 0; }
 .limit-group > summary > .hint { flex: 1 1 20rem; }
 .limit-group[open] > summary > .hint { display: none; }
@@ -1109,6 +1110,12 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .task-action.ask { background: var(--warn-bg); border-color: var(--state-hold); }
 .task-words { font-size: var(--fs-lg); margin: var(--sp-2) 0; }
 .task-buttons { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
+.task-do { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-4) 0; }
+.task-do .ui-act, .task-do > details, .task-do summary { margin: 0; }
+.task-panel .mp-step-label { font-size: var(--fs-xs); }
+.task-do > details[open] { flex: 1 1 100%; }
+.task-panel .task-head-side { margin: var(--sp-2) 0 var(--sp-3); }
+.task-panel .task-head-side form, .task-page .task-head-side form { margin: 0; }
 .task-story > h2 { margin: 0 0 var(--sp-3); }
 .task-eng { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
 .task-facts { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
@@ -1139,20 +1146,18 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-junction circle.now { fill: var(--go-bright); }
 .mp-junction circle.hold { fill: var(--hold); }
 .mp-junction path.main { stroke: var(--go-bright); stroke-width: 6; }
-/* Settings (docs/design/app, "Screens › Settings"; #198): the list of
-   sections beside their cards, stacked on phones; the "Going away?" link
-   and the form inside its dialog. */
-.settings-page { display: flex; gap: var(--sp-5); flex-wrap: wrap; align-items: flex-start; }
-.settings-nav { flex: 1 1 200px; position: sticky; top: var(--sp-4); }
-.settings-nav .mp-head { margin-bottom: var(--sp-3); }
-.settings-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
-.settings-nav a { display: block; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-weight: 600; color: var(--fg); text-decoration: none; }
-.settings-nav a:hover, .settings-nav a:focus-visible { background: var(--neutral-bg); }
-.settings-sections { flex: 999 1 520px; min-width: 0; }
-.settings-sections .mp-section { scroll-margin-top: var(--sp-4); }
-.settings-sections .ui-rows { border: 0; background: none; }
-.settings-sections .ui-rows > .ui-row { padding-inline: 0; }
-@media (max-width: 599px) { .settings-nav { position: static; } }
+/* Needs you (needs.html): one thing that waits a row, its answers beside it. */
+.needs-group ul { list-style: none; margin: 0; padding: 0; }
+.needs-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-5); padding: var(--sp-3) 0; }
+.needs-item + .needs-item { border-top: 1px solid var(--line); }
+.needs-item-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.needs-item-text h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.needs-item-text p { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.needs-item-side { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
+.needs-item-side :is(button, .button) { min-height: 44px; }
+#notes-more > details { padding: var(--sp-2) 0; }
+#notes-more > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+/* The "Going away?" link, and the form inside its dialog. */
 .away-open { margin: 0; }
 .away-open a { font-weight: 600; }
 .away-form { display: grid; gap: var(--sp-3); }
@@ -1286,3 +1291,51 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
   .live-end .button { width: 100%; text-align: center; }
 }
 @media (max-width: 479px) { .live-top .button { padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); } }
+
+/* Rows that open a side panel, and the panel (parts.html, "mp-feature" and "mp-panel"). */
+.mp-features ul, .mp-panel-rare ul { list-style: none; margin: 0; padding: 0; }
+.mp-features li + li, .mp-panel-rare li + li { border-top: 1px solid var(--line); }
+.mp-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-4); min-height: 56px; padding: var(--sp-3) var(--sp-2); border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
+.mp-feature:hover { background: var(--panel); }
+.mp-feature:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+.mp-chips-title { color: var(--muted); }
+.mp-chips .mp-feature { min-height: 44px; padding: 0 var(--sp-4); gap: 0; justify-content: flex-start; border: 1px solid var(--ctl); font-weight: 600; }
+.mp-chips .mp-feature-text { display: inline; flex: 0 1 auto; }
+.mp-chips .mp-feature-text > span { display: none; } /* its line is in the panel */
+.mp-chips .mp-feature-value::before { content: ":\00a0"; }
+.mp-feature-text { display: grid; gap: var(--sp-1); flex: 1 1 220px; min-width: 0; }
+.mp-feature-text > span { color: var(--muted); font-size: var(--fs-sm); }
+.mp-feature-value { font-weight: 600; overflow-wrap: anywhere; }
+.mp-feature-value.ok { color: var(--ok); }
+.mp-feature-value.warn { color: var(--warn); }
+.mp-features h2 a { color: inherit; }
+@media (max-width: 599px) { .mp-features h2 a { display: inline-flex; align-items: center; min-height: 44px; } }
+.mp-panel-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); background: var(--panel); border-radius: var(--r-sm); padding: var(--sp-3); margin: 0 0 var(--sp-4); }
+.mp-panel .ui-fold { margin: 0 0 var(--sp-4); }
+.mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--fg) 25%, transparent); }
+.mp-panel[hidden] { display: none; }
+.mp-panel-box { width: min(480px, 100%); height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--card); border-left: 1px solid var(--line); padding: var(--sp-5); }
+.mp-panel-head { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-4); }
+.mp-panel-head h2 { flex: 1; margin: 0; font-size: var(--fs-lg); min-width: 0; overflow-wrap: anywhere; }
+.mp-panel-head h2:focus { outline: none; }
+.mp-panel-head .button, .mp-panel-actions :is(button, .button) { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.mp-panel .choices { grid-template-columns: 1fr; gap: var(--sp-2); }
+.mp-panel .choice { min-height: 44px; align-content: center; }
+.mp-panel-ask { margin: 0 0 var(--sp-4); }
+.mp-panel-q { margin: 0; font-weight: 600; }
+.mp-panel-now { margin: 0 0 var(--sp-3); }
+.mp-panel-field { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-4); }
+.mp-panel-field :is(input:not([type="checkbox"]), textarea, select) { width: 100%; min-height: 44px; font-size: var(--fs-md); }
+fieldset.mp-panel-field { border: 0; padding: 0; min-width: 0; }
+.mp-panel-field legend { padding: 0; }
+.mp-panel-field label.inline { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; overflow-wrap: anywhere; }
+.mp-panel-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0; }
+.mp-panel-rare { margin-top: var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4); }
+.mp-panel-rare h3 { margin: 0 0 var(--sp-2); }
+.mp-panel .ui-notice, .mp-panel .ui-saved, .mp-panel .ui-looser { margin: 0 0 var(--sp-4); }
+.mp-panel-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--sp-4); }
+.mp-panel.in-page { position: static; z-index: auto; background: none; }
+.in-page > .mp-panel-box { width: 100%; height: auto; border: 1px solid var(--line); border-radius: var(--r-md); }
+@media (max-width: 599px) { .mp-panel-box { width: 100%; border-left: 0; padding: var(--sp-4); } }
+.mp-panel-open { overflow: hidden; } /* the page behind stays where it is */

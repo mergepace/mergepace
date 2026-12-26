@@ -89,9 +89,9 @@ func TestOldOrgRoutesRedirect(t *testing.T) {
 		t.Errorf("GET /o/: %d, want 404", w.Code)
 	}
 	// Where it leads: the workspace's page.
-	w := send(http.MethodGet, "/w/fabrikam/team")
+	w := send(http.MethodGet, "/w/fabrikam/defaults")
 	if page := w.Body.String(); w.Code != http.StatusOK || !strings.Contains(page, "Workspace: FABRIKAM") {
-		t.Fatalf("GET /w/fabrikam/team: %d\n%s", w.Code, page)
+		t.Fatalf("GET /w/fabrikam/defaults: %d\n%s", w.Code, page)
 	}
 }
 

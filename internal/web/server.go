@@ -67,6 +67,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
+	"github.com/mergepace/mergepace/internal/web/find"
 	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/livepublic"
 	"github.com/mergepace/mergepace/internal/web/offsite"
@@ -695,7 +696,7 @@ type Server struct {
 	live liveCache
 	// reportFacts is the Report's saved git-host facts per repository (reportsnap.go).
 	reportFacts snapCache[reportFacts]
-	// teamFacts is the Team page's saved git-host facts per repository (teamsnap.go).
+	// teamFacts is the Agents page's saved git-host facts per repository (teamsnap.go).
 	teamFacts snapCache[teamPageFacts]
 	// rulesFacts is the Rules page's saved git-host facts per repository (rulessnap.go).
 	rulesSnapFacts snapCache[rulesPageFacts]
@@ -977,6 +978,9 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"agentRowOf":     agentRowOf,
 		"launcherFormOf": launcherFormOf,
 		"hasPrefix":      strings.HasPrefix,
+		"primaryIf":      primaryIf,
+		"setupAt":        setupAt,
+		"settingsAt":     settingsAt,
 		"dict":           dict,
 		"unreadWords":    digest.UnreadWords,
 		// repoURL is the repository's page on the code host.
@@ -1010,9 +1014,8 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"uiBad":    func(text string) *uiNotice { return uiMsg{}.Bad(text) },
 		"duo":      duo,
 		// budgetEach and budgetReached are a usage budget form's two choices.
-		"plannerDailyHint": plannerDailyHint,
-		"budgetEach":       func(week, notify bool) *uiChoices { e, _ := budgetChoices(week, notify); return e },
-		"budgetReached":    func(week, notify bool) *uiChoices { _, r := budgetChoices(week, notify); return r },
+		"budgetEach":    func(week, notify bool) *uiChoices { e, _ := budgetChoices(week, notify); return e },
+		"budgetReached": func(week, notify bool) *uiChoices { _, r := budgetChoices(week, notify); return r },
 		"plural": func(n int, one, many string) string {
 			if n == 1 {
 				return "1 " + one
@@ -1051,26 +1054,27 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
-	"notifications":   nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html", "templates/worksources.html", "templates/integration_fields.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
+	"needs":           nil,
+	"find":            nil,
 	"account":         nil,
 	"removed":         nil,
 	"stopusing":       nil,
 	"team_modelkey":   nil,
-	"decisions":       nil,
+	"knowledge":       nil,
 	"security":        nil,
 	"undomerge":       nil,
 	"report_maketask": nil,
 	"task":            nil,
-	"work":            nil,
+	"work":            {"templates/worksources.html", "templates/integration_fields.html"},
 	"admin":           nil,
 	"operator":        nil,
 	"settingspage":    nil,
 	"devparts":        nil,
 	"devmessages":     nil,
-	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
+	"merging":         {"templates/mergingparts.html"},
+	"rules":           {"templates/mergingparts.html", "templates/digestcard.html", "templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
 	"digest":          nil,
-	"loaded":          nil,
 	"customize":       nil,
 	"changemerge":     nil,
 	"invite":          nil,
@@ -1269,17 +1273,13 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/report/make-task", s.settingsUI(s.reportMakeTaskPost))
 	mux.Handle("POST /r/{owner}/{name}/report/make-task/undo", s.settingsUI(s.reportMakeTaskUndo))
 	mux.Handle("GET /r/{owner}/{name}/report.json", s.ui(s.reportJSON))
-	s.levelPagesRoutes(mux) // the organization's page (levelpages.go)
-	mux.Handle("GET /r/{owner}/{name}/rules", s.ui(s.rulesPageQuick))
+	s.levelPagesRoutes(mux)                                               // the organization's page (levelpages.go)
+	mergingRoutes(s, mux)                                                 // mergingpage.go
 	mux.Handle("GET /r/{owner}/{name}/rules/fold", s.ui(s.rulesFoldPart)) // rulesparts.go
 	// The Rules pickers: folders and labels from the code host (pickers.go).
 	// Customize your rules (customize.go): the lines as sentences, picked.
 	mux.Handle("GET /r/{owner}/{name}/rules/more", s.ui(s.rulesMorePart))
-	mux.Handle("GET /r/{owner}/{name}/rules/customize", s.ui(s.customizePage))
 	mux.Handle("POST /r/{owner}/{name}/rules/customize", s.settingsUI(s.saveCustomize))
-	// Change who may merge (changemerge.go): picks post to …/settings/merge.
-	mux.Handle("GET /r/{owner}/{name}/rules/merge", s.ui(s.changeMergeShow))
-	mux.Handle("GET /r/{owner}/{name}/rules/loaded", s.ui(s.loadedPage))
 	mux.Handle("POST /r/{owner}/{name}/rules/undo", s.settingsUI(s.undoRules))
 	// "Which pull requests come from agents" (rules.go): saved at once.
 	mux.Handle("POST /r/{owner}/{name}/rules/agents", s.settingsUI(s.saveAgentPRs))
@@ -1287,15 +1287,14 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/rules/principles", s.settingsUI(s.savePrinciples))
 	// Rules › Rules for agents and references (rulesagents.go).
 	mux.Handle("POST /r/{owner}/{name}/rules/agent-rules", s.settingsUI(s.saveAgentRules))
-	mux.Handle("POST /r/{owner}/{name}/rules/about-code", s.settingsUI(saveAboutCode(s))) // aboutcode.go
-	s.agentCheckNotRunRoutes(mux)                                                         // "Mark as not run here" on an agent check (agentcheck_notrun.go)
+	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
-	// The Team page (was the Agents tab): old /agents links land on the same
+	// The Agents page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
-	mux.Handle("GET /r/{owner}/{name}/team", s.ui(s.agentsPage))
-	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // teamparts.go
-	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.teamMoved))
+	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.agentsPage))
+	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // agentspage.go
+	mux.Handle("GET /r/{owner}/{name}/team", s.ui(s.teamMoved))
 	// Add agents › CI's "Open the file on GitHub": saves the launcher to
 	// add once the file lands (cioffer.go).
 	mux.Handle("POST /r/{owner}/{name}/agents/ci-file", s.ui(s.ciFileOpen))
@@ -1338,7 +1337,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/setup-suggest", s.ui(s.setupSuggestPress))
 	mux.Handle("POST /r/{owner}/{name}/settings-change", s.ui(s.settingsChangePress))
 	// Notifications and following pull requests (notify.go).
-	mux.Handle("GET /notifications", s.ui(s.notificationsPage))
+	mux.Handle("GET "+needsPath, s.ui(s.needsPage))
+	mux.Handle("GET /notifications", s.ui(notificationsMoved))
 	mux.Handle("POST /notifications/read", s.ui(s.markReadPage))
 	mux.Handle("POST /notifications/keep", s.ui(s.keepLooserPage))
 	emailRoutes(mux, s) // "Email me" on Notifications (notify_email.go)
@@ -1369,7 +1369,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/settings/merge/require", s.settingsUI(s.requireCheck))
 	mux.Handle("POST /r/{owner}/{name}/mode", s.settingsUI(s.modePage))
 	// Stop using Mergepace (stopusing.go): admins, from the Rules tab.
-	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(s.decisionsPage))
+	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(decisionsMoved(s)))
+	mux.Handle("GET /r/{owner}/{name}/knowledge", s.ui(knowledgePage(s)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", s.ui(s.recordDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))
@@ -1408,7 +1409,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/settings/merge", s.ui(s.mergeMoved))
 	mux.Handle("GET /connect", s.ui(s.connectMoved))
 	mux.Handle("GET /board", s.ui(s.legacy))
-	mux.Handle("GET /settings", s.ui(s.settingsPage)) // settingspage.go
+	mux.Handle("GET /settings", s.accountUI(s.settingsPage)) // settingspage.go
 	mux.Handle("GET /agents", s.ui(s.connectMoved))
 	s.apiRoutes(mux)
 	// Errors from a team's app, signed by its error tool (#569).
@@ -1423,6 +1424,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.awayRoutes(mux) // "Going away?", "I'm back" and the way back (away.go)
 	s.undoRoutes(mux) // "Undo this merge" (undomerge.go)
 	s.whyRoutes(mux)  // the "why" pages of a pull request and a task (why.go)
+	panelRoutes(s, mux)
+	mux.Handle("GET /find", findRoute(s)) // the box in the app bar (findbox.go)
 	if err := s.mcpRoutes(mux); err != nil {
 		return nil, err
 	}
@@ -1460,7 +1463,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// out gzipped when the browser asks, answers that can show a secret
 	// never (internal/web/compress). A press that leads to another site
 	// opens it (internal/web/offsite).
-	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(s.Launch.Presses.Handler(mux), s.Now, s.Log))))))))), nil
+	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(s.Launch.Presses.Handler(panelAnswers(s, taskPanelAnswers(s, mux))), s.Now, s.Log))))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be
@@ -1943,19 +1946,16 @@ type pageData struct {
 	Checking string
 	// ModelKey is the Add a model key page's (team_modelkey.go).
 	ModelKey *modelKeyView
-	// TeamUpdated says how old the Team page's "Needs you" is, when it is
+	// TeamUpdated says how old the Agents page's "Needs you" is, when it is
 	// drawn from saved facts (teamsnap.go).
 	TeamUpdated string
-	// FoldOpen is the closed fold the address names (?open=, teamparts.go):
-	// its body is in the page.
-	FoldOpen string
+	// AgentsPage is the Agents page's, and its panels' (agentspage.go).
+	AgentsPage *agentsPageView
 	// How is the "How it works" strip on All repositories (howitworks.go);
 	// nil once an agent pull request has merged.
 	How *howData
 	// Digest is the daily digest page's (digest.go).
 	Digest *digestView
-	// Loaded is the Loaded rules page's (loaded.go).
-	Loaded *loadedView
 	// Tab is the repository tab shown as current under the repository
 	// header (overview, rules, agents; report has none). Empty: no header.
 	Tab string
@@ -2044,8 +2044,10 @@ type pageData struct {
 	Notice  string
 	// Leave is the Stop using Mergepace page (stopusing.go).
 	Leave *leaveView
-	// Decisions is the Decisions page (decisions.go).
-	Decisions *decisionsView
+	// Knowledge is the Knowledge page (knowledgepage.go).
+	Knowledge *knowledgeView
+	// Merging is the Merging page (mergingpage.go).
+	Merging *mergingView
 	// Security is the Security page (securitypage.go).
 	Security *securityView
 	// Undo is the Undo this merge page (undomerge.go).
@@ -2062,7 +2064,7 @@ type pageData struct {
 	// RepoPage is the repository page; ConnectorURL the MCP address.
 	RepoPage     *repoData
 	ConnectorURL string
-	// Merge is the merge rules form on the Rules page.
+	// Merge is the merge rules form on the Merging page.
 	Merge *mergeForm
 	// Customize is the Customize your rules page (customize.go).
 	Customize *customizeView
@@ -2077,24 +2079,16 @@ type pageData struct {
 	FirstNext *firstNext
 	// Usage is "How much can agents use?" on the Agents and Setup tabs.
 	Usage *usageView
-	// Lighter is Team › Your agents' "Small tasks could run on a lighter
-	// model" (teamparts.go, #21); nil when there is none.
+	// Lighter is Agents › Builders' "Small tasks could run on a lighter
+	// model" (agentspage.go, #21); nil when there is none.
 	Lighter *uiRow
 	// ReportPage is the repository's Report page.
 	ReportPage *reportData
-	// SetupPage is the repository's Setup page; SetupTodo the number on
-	// its tab, and SetupPutOff true when a step is put off: the badge
-	// reads "N to do", else "1 put off", else nothing.
+	// SetupPage is what the repository's Setup panel holds; SetupTodo how many
+	// steps are left, and SetupPutOff true when one is put off.
 	SetupPage   *setupData
 	SetupTodo   int
 	SetupPutOff bool
-	// SetupInMenu: every required Setup step is done (setupStepsDone), so
-	// the tabs leave Setup out and the account menu has "Set up" for the
-	// repository (#3357). A page that can't tell yet, and a frame drawn
-	// before the person's access is known, do the same, so the tab never
-	// comes and goes. Only where there is an account menu: without one the
-	// tab stays, so Setup is never out of reach.
-	SetupInMenu bool
 	// Pause is "Pause everything" on the repository's pages: the banner
 	// while paused (every tab), the form on the Overview (pause.go). nil:
 	// nothing to show.
@@ -2113,6 +2107,8 @@ type pageData struct {
 	Doc *docView
 	// HelpPage is a /support page's (helppage.go).
 	HelpPage *help.View
+	// Find is the answer to what was typed in the app bar's box.
+	Find *find.View
 	// Notes is the Notifications page.
 	Notes *notesPage
 	// Account is the person's own page (account.go).
@@ -2166,13 +2162,14 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 			d.Head.SettingsURL = l.URL
 		}
 	}
-	d.Head.Labels = s.menuLabels(r, d.Repos)
+	d.Head.Labels = s.menuLabels(d.Repos, menuNeeds(s, r, d))
 	d.Head.Report = s.reportURL(r)
+	d.Head.Panel = addressedPanel(s, r, d)
+	d.Head.TaskPanels = tasksOpenOn(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
-		st, known := s.frameSetupState(r.Context(), d.Repo)
+		st, _ := s.frameSetupState(r.Context(), d.Repo)
 		d.SetupTodo, d.SetupPutOff = st.Todo, st.PutOff
-		d.SetupInMenu = (st.Done || !known) && d.Head.Who != ""
 		// The repository's read is made with the person's own token when
 		// they have one for it, so pages keep loading on their own limit.
 		d.Unreadable, d.HostSlow, d.HostLimit = s.hostNotice(s.asPerson(integration.WithCaller(r.Context(), "page"), r, d.Repo), d.Repo)
@@ -2333,7 +2330,7 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 			// A key an htmx press made was shown in its answer already.
 			if once != "" && a.once == once && a.wait != "" && a.wait != keyShownHX {
 				s.setNewKeyCookie(w, r, repo, a.wait)
-				http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+				http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 				return
 			}
 			d.Error = keyAgainMsg
@@ -2375,14 +2372,14 @@ func (s *Server) makeToken(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		wait = s.keepNewKey(w, r, newKey{Token: tok, Expires: time.Unix(c.Expires, 0), Repo: repo, User: login, UserID: id})
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 		return
 	}
 	if s.keysHX(w, r, d) {
 		return
 	}
 	w.WriteHeader(status)
-	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+	s.drawKeys(w, r, d)
 }
 
 // appErrorsDeps is what the error tools' webhook needs from s: the

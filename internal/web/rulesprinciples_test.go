@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -19,30 +20,38 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
+// principlesSection is the panel an answer comes with, and the page after it.
 func principlesSection(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `id="principles"`)
+	i := strings.Index(page, `data-panel="`)
 	if i < 0 {
-		t.Fatalf("no principles section:\n%s", page)
+		t.Fatalf("no panel:\n%s", page)
 	}
-	j := strings.Index(page[i:], "</section>")
-	return page[i : i+j]
+	return page[i:]
 }
 
 var principlesVersionField = regexp.MustCompile(`name="v" value="([^"]*)"`)
 
-// principlesPost sends form with the version the page shows now (unless it
-// sets one) and answers the status and the Principles section.
+// principlesPanel is a panel of Knowledge as htmx gets it.
+func principlesPanel(t *testing.T, c *http.Client, site, id string) string {
+	t.Helper()
+	code, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/"+id, nil)
+	if code != http.StatusOK {
+		t.Fatalf("panel %s: %d\n%s", id, code, body)
+	}
+	return body
+}
+
+// principlesPost sends form without script, with the version Knowledge shows
+// now (unless it sets one), and answers the status and the page.
 func principlesPost(t *testing.T, c *http.Client, site string, form url.Values) (int, string) {
 	t.Helper()
 	if !form.Has("v") {
-		// edit=new opens the form, which carries the version
-		_, page := get(t, c, site+"/r/acme/app/rules?edit=new")
-		m := principlesVersionField.FindStringSubmatch(principlesSection(t, page))
-		if m == nil {
-			// no form on the page yet: any version is stale
-			form.Set("v", "x")
-		} else {
+		// The ready-made sets' panel carries the version.
+		form.Set("v", "x")
+		if m := principlesVersionField.FindStringSubmatch(principlesPanel(t, c, site, "z_packs")); m != nil {
+			form.Set("v", m[1])
+		} else if m = principlesVersionField.FindStringSubmatch(principlesPanel(t, c, site, "r1.p1")); m != nil {
 			form.Set("v", m[1])
 		}
 	}
@@ -81,14 +90,10 @@ func newPrinciple(title string, extra url.Values) url.Values {
 func TestPrinciplesAddAndUndo(t *testing.T) {
 	t.Parallel()
 	srv, app, _, _, c := undoSite(t)
-	code, page := get(t, c, srv.URL+"/r/acme/app/rules?open=principles&edit=new")
-	if code != http.StatusOK || !strings.Contains(principlesSection(t, page), `id="principle-form"`) {
-		t.Fatalf("no form: %d", code)
-	}
 	code, body := principlesPost(t, c, srv.URL, newPrinciple("Tests with code", nil))
 	sec := principlesSection(t, body)
-	if code != http.StatusOK || !strings.Contains(sec, "Saved: “Tests with code” → added: checked by a rule: code changed without tests, Warn") ||
-		!strings.Contains(sec, ">Undo</button>") || !strings.Contains(sec, "fails: Warn · from this repository") {
+	if code != http.StatusOK || !strings.Contains(sec, "Saved: “Tests with code” → added: checked by mergepace, only warn") ||
+		!strings.Contains(sec, "Undo</button>") || !strings.Contains(sec, "Checked by Mergepace.") || !strings.Contains(sec, "Only warn") {
 		t.Fatalf("add: %d\n%s", code, sec)
 	}
 	if got := ownPrinciples(t, app); len(got) != 1 || got[0].ID != "p1" || got[0].CheckedBy != agentrules.ByRule || got[0].Check == nil || got[0].Fails() != agentrules.Warn {
@@ -122,7 +127,7 @@ func TestPrinciplesFieldProblems(t *testing.T) {
 		t.Fatalf("number: %d\n%s", code, sec)
 	}
 	code, body = principlesPost(t, c, srv.URL, url.Values{"action": {"save"}, "title": {"Clean code"}, "text": {"No dead code."}, "checked_by": {"reviewer"}})
-	if sec = principlesSection(t, body); code != http.StatusOK || !strings.Contains(sec, "added: checked by the reviewer, Warn") {
+	if sec = principlesSection(t, body); code != http.StatusOK || !strings.Contains(sec, "added: checked by a reviewer, only warn") {
 		t.Fatalf("reviewer: %d\n%s", code, sec)
 	}
 	if got := ownPrinciples(t, app); len(got) != 1 || got[0].Check != nil || got[0].Fails() != agentrules.Warn {
@@ -144,7 +149,7 @@ func TestPrinciplesEditLooserAsks(t *testing.T) {
 	loose := newPrinciple("Small PRs", url.Values{"id": {"p1"}, "kind": {"max_lines"}, "number": {"900"}, "when_fails": {"warn"}})
 	code, body := principlesPost(t, c, srv.URL, loose)
 	sec := principlesSection(t, body)
-	if code != http.StatusConflict || !strings.Contains(sec, "Nothing is saved yet. This change is looser:") || !strings.Contains(sec, "Looser: repo:p1") {
+	if code != http.StatusConflict || !strings.Contains(sec, "ui-looser") || !strings.Contains(sec, "Looser: repo:p1") {
 		t.Fatalf("ask: %d\n%s", code, sec)
 	}
 	if got := ownPrinciples(t, app); got[0].Fails() != agentrules.SendBack || got[0].Check.Max != 200 {
@@ -174,7 +179,7 @@ func TestPrinciplesRemoveAndStale(t *testing.T) {
 	srv, app, _, _, c := undoSite(t)
 	principlesPost(t, c, srv.URL, newPrinciple("Tests with code", nil))
 	code, body := principlesPost(t, c, srv.URL, url.Values{"action": {"remove"}, "id": {"p1"}, "v": {"old"}})
-	if sec := principlesSection(t, body); code != http.StatusConflict || !strings.Contains(sec, "changed since you opened the page") || len(ownPrinciples(t, app)) != 1 {
+	if sec := principlesSection(t, body); code != http.StatusConflict || !strings.Contains(sec, panelStale) || len(ownPrinciples(t, app)) != 1 {
 		t.Fatalf("stale: %d\n%s", code, sec)
 	}
 	code, body = principlesPost(t, c, srv.URL, url.Values{"action": {"remove"}, "id": {"p1"}})
@@ -202,10 +207,9 @@ func TestPrinciplesReadOnly(t *testing.T) {
 	h.mu.Lock()
 	h.octo = "write"
 	h.mu.Unlock()
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?edit=p1")
-	sec := principlesSection(t, page)
-	if !strings.Contains(sec, "Tests with code") || strings.Contains(sec, "Write one") || strings.Contains(sec, "Remove") || strings.Contains(sec, `id="principle-form"`) ||
-		!strings.Contains(sec, "Only the repository's admins can change principles.") {
+	sec := principlesPanel(t, c, srv.URL, "r1.p1")
+	if !strings.Contains(sec, "Tests with code") || !strings.Contains(sec, "Say what it means.") || strings.Contains(sec, "Remove") || strings.Contains(sec, "<form") ||
+		!strings.Contains(sec, "Only the repository's admins can change them.") {
 		t.Fatalf("not read only:\n%s", sec)
 	}
 	code, _ := principlesPost(t, c, srv.URL, url.Values{"action": {"remove"}, "id": {"p1"}, "v": {"x"}})
@@ -222,10 +226,9 @@ func TestPrinciplesInheritedOnlyStricter(t *testing.T) {
 	srv, app, _, _, c := undoSite(t)
 	app.Settings.Base.AgentRules = append(slices.Clone(app.Settings.Base.AgentRules), agentrules.Block{Title: "No secrets", Text: "Never.",
 		Principle: agentrules.Principle{ID: "p1", CheckedBy: agentrules.ByReviewer, WhenFails: agentrules.Warn}})
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	sec := principlesSection(t, page)
-	if !strings.Contains(sec, "No secrets") || !strings.Contains(sec, "from this server") || strings.Contains(sec, "edit=server") ||
-		!strings.Contains(sec, `<option value="send_back">Send back</option>`) || strings.Contains(sec, `<option value="advise"`) || strings.Contains(sec, `<option value="warn">`) {
+	sec := principlesPanel(t, c, srv.URL, "r1.server:p1")
+	if !strings.Contains(sec, "No secrets") || !strings.Contains(sec, "From this server.") || strings.Contains(sec, `name="title"`) || strings.Contains(sec, "Remove") ||
+		!strings.Contains(sec, `name="when_fails" value="send_back"`) || strings.Contains(sec, `value="advise"`) || strings.Contains(sec, `value="warn"`) {
 		t.Fatalf("inherited:\n%s", sec)
 	}
 	if code, _ := principlesPost(t, c, srv.URL, url.Values{"action": {"remove"}, "id": {"server:p1"}}); code != http.StatusConflict && code != http.StatusUnprocessableEntity {
@@ -233,7 +236,7 @@ func TestPrinciplesInheritedOnlyStricter(t *testing.T) {
 	}
 	code, body := principlesPost(t, c, srv.URL, url.Values{"action": {"stricter"}, "id": {"server:p1"}, "when_fails": {"block_merge"}})
 	sec = principlesSection(t, body)
-	if code != http.StatusOK || !strings.Contains(sec, "Saved: “No secrets” → Block merge") || !strings.Contains(sec, "(stricter than Warn)") {
+	if code != http.StatusOK || !strings.Contains(sec, "Saved: “No secrets” → stop the merge") || !strings.Contains(sec, `value="block_merge" checked`) || !strings.Contains(sec, "Only warn") {
 		t.Fatalf("stricter: %d\n%s", code, sec)
 	}
 	var overrides []agentrules.Override
@@ -256,10 +259,9 @@ func TestPrinciplesInheritedOnlyStricter(t *testing.T) {
 func TestPrinciplesPacks(t *testing.T) {
 	t.Parallel()
 	srv, app, _, c := signedInMergeSite(t)
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=principles")
-	sec := principlesSection(t, page)
-	for _, want := range []string{"Add from a pack", "Security basics", "Small pull requests", "Tests with code", "Docs in step", "Clean code",
-		"No secret-looking text added: checked by a rule. Block merge."} {
+	sec := principlesPanel(t, c, srv.URL, "z_packs")
+	for _, want := range []string{"Ready-made sets", "Security basics", "Small pull requests", "Tests with code", "Docs in step", "Clean code",
+		"No secrets in the code: stop the merge."} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the pack list lacks %q", want)
 		}
@@ -270,7 +272,7 @@ func TestPrinciplesPacks(t *testing.T) {
 		st.Merge = &m
 	})
 	code, body := principlesPost(t, c, srv.URL, url.Values{"action": {"pack"}, "pack": {"security"}})
-	if code != http.StatusOK || strings.Contains(body, "Looser:") || !strings.Contains(body, "Saved: added Security basics (3 principles).") {
+	if code != http.StatusOK || strings.Contains(body, "Looser:") || !strings.Contains(body, "Saved: added Security basics (3 rules).") {
 		t.Fatalf("add Security basics: %d\n%s", code, principlesSection(t, body))
 	}
 	var st settings.Settings
@@ -332,7 +334,7 @@ func TestPrinciplesPackWithLevels(t *testing.T) {
 	t.Parallel()
 	srv, _, _, hl, c := undoSite(t)
 	code, body := principlesPost(t, c, srv.URL, url.Values{"action": {"pack"}, "pack": {"tests"}})
-	if code != http.StatusOK || !strings.Contains(body, "Saved: added Tests with code (1 principle).") {
+	if code != http.StatusOK || !strings.Contains(body, "Saved: added Tests with code (1 rule).") {
 		t.Fatalf("add Tests with code: %d\n%s", code, principlesSection(t, body))
 	}
 	_ = hl
@@ -367,7 +369,7 @@ func TestPrinciplesPackUndo(t *testing.T) {
 	})
 	code, body := principlesPost(t, c, srv.URL, url.Values{"action": {"pack"}, "pack": {"security"}})
 	sec := principlesSection(t, body)
-	if code != http.StatusOK || !strings.Contains(sec, "Saved: added Security basics (3 principles).") {
+	if code != http.StatusOK || !strings.Contains(sec, "Saved: added Security basics (3 rules).") {
 		t.Fatalf("add: %d\n%s", code, sec)
 	}
 	undo := formFields(t, sec, "Undo")
@@ -384,13 +386,13 @@ func TestPrinciplesPackUndo(t *testing.T) {
 	})
 	code, body = principlesPost(t, c, srv.URL, undo)
 	sec = principlesSection(t, body)
-	if code != http.StatusConflict || !strings.Contains(sec, "This change is looser:") || len(ownPrinciples(t, app)) != 4 {
+	if code != http.StatusConflict || !strings.Contains(sec, "ui-looser") || len(ownPrinciples(t, app)) != 4 {
 		t.Fatalf("undo asks first (a Block merge principle goes): %d\n%s", code, sec)
 	}
 	use := formFields(t, sec, "Use it")
 	code, body = principlesPost(t, c, srv.URL, use)
 	sec = principlesSection(t, body)
-	if code != http.StatusOK || !strings.Contains(sec, "Saved: removed Security basics (2 principles). 1 principle was changed since, so it stays.") ||
+	if code != http.StatusOK || !strings.Contains(sec, "Saved: removed Security basics (2 rules). 1 rule was changed since, so it stays.") ||
 		!strings.Contains(sec, "Risky files still need a reviewer agent") {
 		t.Fatalf("undo: %d\n%s", code, sec)
 	}
@@ -407,7 +409,7 @@ func TestPrinciplesPackUndo(t *testing.T) {
 		t.Errorf("Undo turned the risky-files rule off: %+v", st.Merge)
 	}
 	// Nothing left to take out: nothing changes.
-	if code, body = principlesPost(t, c, srv.URL, use); code != http.StatusOK || !strings.Contains(principlesSection(t, body), "Nothing changed.") {
+	if code, body = principlesPost(t, c, srv.URL, use); code != http.StatusOK || !strings.Contains(principlesSection(t, body), levelUnchanged) {
 		t.Fatalf("again: %d\n%s", code, principlesSection(t, body))
 	}
 	// Undo's Undo adds the pack back.
@@ -458,13 +460,17 @@ func TestPrinciplesFolderChoices(t *testing.T) {
 	}
 	reset()
 	id := ownPrinciples(t, app)[0].ID
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=principles&edit="+id)
-	sec := principlesSection(t, page)
+	// Only the file list Mergepace keeps is used; a page never reads one.
+	if sec := principlesPanel(t, c, srv.URL, "check."+id); strings.Contains(sec, "_pick") {
+		t.Fatalf("folders without a kept list:\n%s", sec)
+	}
+	app.topFolders(context.Background(), "acme/app")
+	sec := principlesPanel(t, c, srv.URL, "check."+id)
 	for _, want := range []string{
 		`name="except_in_pick" value="internal/**" checked> internal/`,
 		`name="except_in_pick" value="cmd/**"> cmd/`,
 		`name="applies_to_pick" value="docs/**"> docs/`,
-		"<summary>Other folder</summary>",
+		"Another path, one a line",
 	} {
 		if !strings.Contains(sec, want) {
 			t.Errorf("the form lacks %q:\n%s", want, sec)
@@ -502,9 +508,9 @@ func TestPrinciplesFolderChoicesUnread(t *testing.T) {
 	t.Parallel()
 	srv, app, _, c := signedInMergeSite(t)
 	app.pickerHost = &pickerFake{head: "h1", fail: true}
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=principles&edit=new")
-	sec := principlesSection(t, page)
-	if strings.Contains(sec, "_pick") || strings.Contains(sec, "Other folder") || !strings.Contains(sec, "Applies to these paths, one per line") {
+	principlesPost(t, c, srv.URL, newPrinciple("Tests with code", nil))
+	sec := principlesPanel(t, c, srv.URL, "check.p1")
+	if strings.Contains(sec, "_pick") || !strings.Contains(sec, "Looks only in these folders, one a line") {
 		t.Fatalf("no folders, still choices:\n%s", sec)
 	}
 }
@@ -522,24 +528,24 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	app.LevelsChanged()
 	app.keepRepoFacts("acme/app", false, 5) // still acme's, as saved for the levels
 
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	sec := principlesSection(t, page)
-	for _, want := range []string{"Org principle", "from the workspace", "Project principle", "from project " + levelsProject.Name,
-		`id="stricter-org:p1"`, `id="stricter-project:p1"`, "As set by the workspace", "As set by project " + levelsProject.Name} {
-		if !strings.Contains(sec, want) {
-			t.Fatalf("missing %q:\n%s", want, sec)
+	page := knowledgeOf(t, c, srv.URL)
+	for _, want := range []string{"Org principle", "From the workspace.", "Project principle", "From project " + levelsProject.Name + "."} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("missing %q:\n%s", want, page)
 		}
 	}
+	if sec := principlesPanel(t, c, srv.URL, "r1.org:p1"); !strings.Contains(sec, "As set by the workspace.") {
+		t.Fatalf("the workspace's own answer isn't offered:\n%s", sec)
+	}
 	// Only stricter choices: the project's Block merge offers Send back alone.
-	i := strings.Index(sec, `id="stricter-project:p1"`)
-	sel := sec[i : i+strings.Index(sec[i:], "</select>")]
-	if !strings.Contains(sel, `value="send_back"`) || strings.Contains(sel, `value="block_merge"`) || strings.Contains(sel, `value="warn"`) || strings.Contains(sel, `value="advise"`) {
+	sel := principlesPanel(t, c, srv.URL, "r1.project:p1")
+	if !strings.Contains(sel, "As set by project "+levelsProject.Name) || !strings.Contains(sel, `value="send_back"`) || strings.Contains(sel, `value="block_merge"`) || strings.Contains(sel, `value="warn"`) || strings.Contains(sel, `value="advise"`) {
 		t.Fatalf("project choices:\n%s", sel)
 	}
 
 	code, body := principlesPost(t, c, srv.URL, url.Values{"action": {"stricter"}, "id": {"org:p1"}, "when_fails": {"block_merge"}})
-	sec = principlesSection(t, body)
-	if code != http.StatusOK || !strings.Contains(sec, "Saved: “Org principle” → Block merge") || !strings.Contains(sec, "(stricter than Warn)") {
+	sec := principlesSection(t, body)
+	if code != http.StatusOK || !strings.Contains(sec, "Saved: “Org principle” → stop the merge") || !strings.Contains(sec, `value="block_merge" checked`) {
 		t.Fatalf("org stricter: %d\n%s", code, sec)
 	}
 	// A project principle that is not stricter than it already is is refused.
@@ -551,7 +557,7 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	}
 	code, body = principlesPost(t, c, srv.URL, url.Values{"action": {"stricter"}, "id": {"project:p1"}, "when_fails": {"send_back"}})
 	sec = principlesSection(t, body)
-	if code != http.StatusOK || !strings.Contains(sec, "Saved: “Project principle” → Send back") {
+	if code != http.StatusOK || !strings.Contains(sec, "Saved: “Project principle” → send it back") {
 		t.Fatalf("project stricter: %d\n%s", code, sec)
 	}
 	// Undo of the project's override puts the previous value back (none: as
@@ -567,7 +573,7 @@ func TestPrinciplesStricterForOrganizationAndProject(t *testing.T) {
 	}
 	use := formFields(t, sec, "Use it")
 	use.Set("v", principlesVersionField.FindStringSubmatch(sec)[1])
-	if code, body = principlesPost(t, c, srv.URL, use); code != http.StatusOK || !strings.Contains(principlesSection(t, body), "Saved: “Project principle” → Block merge") {
+	if code, body = principlesPost(t, c, srv.URL, use); code != http.StatusOK || !strings.Contains(principlesSection(t, body), "Saved: “Project principle” → stop the merge") {
 		t.Fatalf("undo: %d\n%s", code, principlesSection(t, body))
 	}
 	var overrides []agentrules.Override
@@ -610,8 +616,8 @@ func TestPrinciplesFromAboveOnlyToWhoMaySeeThem(t *testing.T) {
 				app.queue().visible["acme/app"] = repoVisibility{private: true, ownerID: 5, at: time.Now()}
 				app.queue().mu.Unlock()
 			}
-			_, page := get(t, cl, srv.URL+"/r/acme/app/rules?open=more")
-			sec := principlesSection(t, page)
+			knowledgeOf(t, cl, srv.URL) // the person's access is known from here on
+			sec := knowledgeOf(t, cl, srv.URL)
 			if !strings.Contains(sec, "Server principle") {
 				t.Fatalf("the server's principle is missing:\n%s", sec)
 			}

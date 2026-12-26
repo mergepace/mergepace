@@ -79,6 +79,10 @@ func TestPauseEverythingPages(t *testing.T) {
 		if path == "" {
 			path = "/today"
 		}
+		if path == "/setup" {
+			_, b := get(t, c, srv.URL+setupAt("acme/app"))
+			return b
+		}
 		_, b := get(t, c, srv.URL+"/r/acme/app"+path)
 		return b
 	}
@@ -106,7 +110,7 @@ func TestPauseEverythingPages(t *testing.T) {
 	if p == nil || p.By != "octo" || p.Until.IsZero() {
 		t.Fatalf("saved pause %+v", p)
 	}
-	for _, tab := range []string{"", "/rules", "/team", "/setup"} {
+	for _, tab := range []string{"", "/rules", "/agents", "/setup"} {
 		b := page(tab)
 		if tab == "" {
 			// Today's paused card: who, until, what stops.

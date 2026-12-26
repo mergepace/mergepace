@@ -24,7 +24,7 @@ your code: see "GitHub's answers" below.
 | Which files each merged pull request changed (paths only) | Suggesting a task's files from changes that go together | The newest 200 merges per repository. Deleted with the account's data |
 | Documents the rules for agents point to (references): their address, title and text, and a newer version waiting for an admin | Giving agents the version an admin accepted | Until the reference is removed or the account's data is deleted |
 | Files attached to a task's text, found when the task is handed out: each file's name (cut to 100 characters) and type from its ending, when the task was last handed out, and whether who wrote the text can write to the repository. Never the file itself, its address or its contents | The line naming them on the task's page, and the count on Stats. The names are kept as text and never followed as instructions | 90 days after the task was last handed out, and at most 5,000 tasks per repository: the oldest go first. Deleted with the account's data |
-| On a server that counts its own weak spots (`weak_spots` in its settings file; off by default): for each repository and day, how often Mergepace got in the way (setup stopped, a form was refused, a page was slow, an agent started for nothing, a person had to step in, a setting moved up or down) out of how often it could have, and the repository's rough type (its size, main language, code host, and whether it has tests or a merge queue). Never who did it, code, titles, comments, a setting's value, a file or branch name, or what anyone typed | So whoever runs the server can fix Mergepace. A problem seen in 3 or more workspaces can become a task for Mergepace, which holds no name and nothing that leads to a workspace | 90 days. Deleted at once when an admin turns off **Help improve Mergepace** in Settings › Workspace, and with the account's data |
+| On a server that counts its own weak spots (`weak_spots` in its settings file; off by default): for each repository and day, how often Mergepace got in the way (setup stopped, a form was refused, a page was slow, an agent started for nothing, a person had to step in, a setting moved up or down) out of how often it could have, and the repository's rough type (its size, main language, code host, and whether it has tests or a merge queue). Never who did it, code, titles, comments, a setting's value, a file or branch name, or what anyone typed | So whoever runs the server can fix Mergepace. A problem seen in 3 or more workspaces can become a task for Mergepace, which holds no name and nothing that leads to a workspace | 90 days. Deleted at once when an admin turns off **Help improve Mergepace** on the workspace's **Workspace** page, and with the account's data |
 | Reviewer approvals Mergepace recorded | The merge rules that need a reviewer | 30 days |
 | Follow-ups: each item listed under "Follow-ups (not blocking)" in an agent's pull request description, or in a review verdict comment from someone who can write to the repository (its text as written, up to 300 characters, and the file and line it names) | So small follow-ups can be filed as issues without searching comments. The text is kept as data and never followed as instructions | Until it's filed or skipped, then 90 days. At most 1,000 waiting per repository: past that, the oldest are set aside and counted, and deleted 90 days later |
 | Green CI statuses a merge decision left out, only because the account that posted them made commits in the pull request (or is an agent's account), with the status name, that account, the pull request and since when (names and logins only) | The Setup row that offers `ci.trusted_statuses`, so a restart still knows what was seen | Until a later read trusts the status or no longer leaves it out. At most 50 per repository: the oldest go first. Deleted with the account's data |
@@ -33,7 +33,7 @@ your code: see "GitHub's answers" below.
 | Cases for whoever runs the server: stuck work still stuck 2 hours after recovery's turn (its kind, the repositories and the pull requests or tasks it is stuck on, and since when), and server errors (their kind, a line about them, and the version they were last seen on) | So whoever runs the server sees what needs a person once, even with more than one server copy | Open cases until they close. Closed cases: 180 days. Deleted with the account's data |
 | Reports you send with "Report a problem": what happened and what you expected, who sent it, the page's route (never its address) and the server's version, the names on that page only when you ticked the box to send them, and the messages on the report, from you and from whoever runs the server | So whoever runs the server can answer you, and you see the answers in the app. The text is kept as data, is never followed as instructions and never goes in the server's log | Open reports until you or whoever runs the server closes them. Closed reports and their messages: 180 days. Deleted with the account's data (a report about one of its pages) and when you delete your account |
 | Fixes whoever runs the server may press for stuck work: the safe action, what it acts on and the pull request or task it is for, since when it is offered, who asked for it or suggested it to your admins and why, and how it ended | So every server copy offers the same fixes, a press asks once, and one server copy does each | While the stuck work is there; one that was asked for or suggested until it ends. Ended fixes: 180 days, and at most the newest 500 per repository. Deleted with the account's data |
-| What whoever runs the server did: who, when, what, why, and the workspace or account it was about (an account by its number, never its name or login) | The operator's log, and Settings › Help from Mergepace, where a workspace's admins see what was done in it: when, what and why, never who did it, and for a report only that one was answered, never whose it is or what it says | 400 days. When the account's data is deleted, the action stays, without the account's name. When an account is deleted, the action stays, without the person's name or login |
+| What whoever runs the server did: who, when, what, why, and the workspace or account it was about (an account by its number, never its name or login) | The operator's log, and **Help from Mergepace** (in **Settings › Help and what is new**), where a workspace's admins see what was done in it: when, what and why, never who did it, and for a report only that one was answered, never whose it is or what it says | 400 days. When the account's data is deleted, the action stays, without the account's name. When an account is deleted, the action stays, without the person's name or login |
 
 ## Usage
 
@@ -80,13 +80,12 @@ Once a week, the helper that suggests edits to what agents are told gets:
   often asked for changes, with the number of pull requests.
 
 Nothing else: no code, file contents, titles, comments or logs. When you turn
-off **What agents know about your code** under **Rules** › **Rules for
-agents**, the helper doesn't get those facts either.
+off what agents get under **Knowledge** › **Your code**, the helper doesn't get those facts either.
 
 Added text for builders that names a command to run, a path that isn't in the
 repository, or approving, merging, permissions or secrets is never tried by
-itself, even with "Try changes and keep what helps". It waits for you, and its
-row under **Rules** › **Rules for agents** says why.
+itself, even where the AI helper is set to "Yes, and try others". It waits for you, and its
+row on **Knowledge** says why.
 
 ## Sign-in and access
 
@@ -99,8 +98,8 @@ row under **Rules** › **Rules for agents** says why.
 | The groups a company's sign-in told of: their ID and name, never who is in them | Picking a group to give a role to | The last 500 seen, until the company sign-in is changed or removed |
 | Where a company keeps its people in sync: each person's ID, user name and shown name, their groups, and whether they are on; and the key it calls with, as a hash | Roles that follow the company, and signing out who left | Until sync is turned off, or the company sign-in is changed or removed. Of someone the company removed, only the ID |
 | The connector's sign-in (refresh) and what you allowed | So an agent app stays connected | 30 days for a refresh, 30 days for what you allowed |
-| Your account: its ID, your GitHub user ID and login, where you're signed in (browser and system, agent app name) | The **Account** page: **Sign out** on another browser's row ends only that one, **Disconnect** on an agent app's row ends only that app's sign-in, and **Sign out everywhere** (under **More**) ends them all | Until you delete your account |
-| Your sign-in methods: for each, the sign-in it is (GitHub, or your workspace's own), the stable ID that sign-in gives you (never an email), the name it shows and when it was linked. At most 10 | Finding your account when you sign in, and **Sign-in methods** on the **Account** page | Until it's unlinked, or you delete your account |
+| Your account: its ID, your GitHub user ID and login, where you're signed in (browser and system, agent app name) | **Settings › How you sign in**: **Sign out** on another browser's row ends only that one, **Disconnect** on an agent app's row ends only that app's sign-in, and **Sign out everywhere** ends them all | Until you delete your account |
+| Your sign-in methods: for each, the sign-in it is (GitHub, or your workspace's own), the stable ID that sign-in gives you (never an email), the name it shows and when it was linked. At most 10 | Finding your account when you sign in, and **Sign-in methods** under **Settings › How you sign in** | Until it's unlinked, or you delete your account |
 | Each link, unlink and move of a sign-in method: what it was, the name it showed, when, and when its notice was shown | Telling you on your next sign-in, so a link you didn't make doesn't go unnoticed | 400 days, at most the newest 100 per account, or until you delete your account |
 | Invite links: the role and the workspace they're for, who made each one and when, and the account that accepted it (never the link itself, only a fingerprint of it). For one sent by email, also the address, encrypted, and for a day that you sent one | Giving the role to whoever opens the link | A link works for 7 days. The address is deleted as soon as the invite is used or withdrawn, and within about an hour once it expires. Once a link is used, withdrawn or expired, it's removed the next time a link is made there after 30 days, and when the workspace or its data is deleted |
 | Access keys for agents and workers | Letting a program call Mergepace | 90 days, or until cancelled |
@@ -109,9 +108,7 @@ row under **Rules** › **Rules for agents** says why.
 
 ### Delete your account
 
-Signed in with GitHub, open **Settings** in the app bar and press **Delete**
-under **Account › Delete your account** (or open **Account** from the account
-menu and **Delete my account** under **More**). Mergepace lists what goes
+Signed in with GitHub, open **Settings** in the app bar and press **Delete your account**. Mergepace lists what goes
 and asks you to type your GitHub login before the last button works. It needs
 a sign-in less than 10 minutes old in this browser: with an older one, the
 button takes you to sign in first. Then:
@@ -123,11 +120,11 @@ button takes you to sign in first. Then:
   are found by your login, only while GitHub says it's still yours. Any others
   under your login are named on the confirmation when they're in repositories
   you can open (the rest are only counted): if they're yours, remove them on
-  the repository's Team page first (the confirmation links to it). A repository in an organization that requires single sign-on
+  the repository's Agents page first (the confirmation links to it). A repository in an organization that requires single sign-on
   counts as one you can't open until you authorize your sign-in for that
   organization on GitHub; then reload the page to see its connections named. When Mergepace can't check which repositories you can open, it
   names none: reload the page to check again. Ones added under a login you had before can't be
-  found: remove them on each repository's Team page first too;
+  found: remove them on each repository's Agents page first too;
 - the integration connections you added go with their secrets (deleted, never
   handed over). They're found by the account that added them, so a changed
   login doesn't hide them;
@@ -208,8 +205,7 @@ the server can press **Remove** for the account at the bottom of the
 are in [How to uninstall the GitHub App](how-to/uninstall.md).
 
 To delete a workspace you made in Mergepace with everything in it, its
-owners open **Delete this workspace** at the bottom of its page in
-**Settings › Workspace**. It lists what goes and asks you to type the
+owners open **Delete this workspace** on its **Workspace** page. It lists what goes and asks you to type the
 workspace's name. You need to own every account connected to it on
 GitHub, since each one's data is deleted as described above; otherwise
 nothing is deleted, and the page says so. The workspace, its own

@@ -437,10 +437,10 @@ func (s *Server) handGuidedRefusal(ctx context.Context, repo, agent, login strin
 	ok, err := s.hasWrite(ctx, repo, login, accountID)
 	if err != nil {
 		s.Log.Warn("hand-guided session: access check", "repo", repo, "err", err)
-		return fmt.Sprintf("Mergepace couldn't check %s's access to %s with GitHub, so this chat can't work here as %s now. Try again in a minute, ask someone with write access, or start a run from Team.", login, repo, route.PersonAgent)
+		return fmt.Sprintf("Mergepace couldn't check %s's access to %s with GitHub, so this chat can't work here as %s now. Try again in a minute, ask someone with write access, or start a run from Agents.", login, repo, route.PersonAgent)
 	}
 	if !ok {
-		return fmt.Sprintf("%s has no write access to %s, so this chat can't work here as %s. Ask someone with write access, or start a run from Team.", login, repo, route.PersonAgent)
+		return fmt.Sprintf("%s has no write access to %s, so this chat can't work here as %s. Ask someone with write access, or start a run from Agents.", login, repo, route.PersonAgent)
 	}
 	return ""
 }
@@ -519,12 +519,12 @@ func startNotOwnText(id string, own []string, login string) string {
 	if len(own) == 0 {
 		return fmt.Sprintf("Start %s wasn't made by a launcher that Mergepace can tie to %s's account now, so this run can't use it. "+
 			"Mergepace can't read the account that launcher runs as from GitHub right now, or the login belonged to another account before: "+
-			"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher on Team › How agents start.",
+			"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher on Agents › Connections.",
 			id, login)
 	}
 	return fmt.Sprintf("Start %s wasn't made by %s, which %s's connector runs, so this run can't use it. "+
 		"Your agent name must end with the start ID from the message that started this run; with none, stop. "+
-		"If it already does, the launcher that started this run doesn't run as %s now (it was removed or changed on Team › How agents start): "+
+		"If it already does, the launcher that started this run doesn't run as %s now (it was removed or changed on Agents › Connections): "+
 		"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher.",
 		id, multiRoleNames(own), login, login)
 }

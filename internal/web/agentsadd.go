@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prompts"
 	"github.com/mergepace/mergepace/internal/team"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // agentAnyCommand is the "Which agent?" value for any command.
@@ -72,8 +73,6 @@ type addAgentsData struct {
 	// when the plan can't be made (no router).
 	Plan   []planLine
 	PlanOK bool
-	// Roles is each role's need and have, for "Agents by role".
-	Roles []roleNeed
 	// PlanLoading: a fresh read of the repository is still under way, so
 	// the card shows the last plan known (PlanOK) or a placeholder, and
 	// asks for itself again (the needs part, agentsNeedsPart), which waits
@@ -130,8 +129,10 @@ type addAgentsData struct {
 	// when there is no routine to lead with.
 	Methods *uiChoices
 	How     string
-	// OnlyKnown is "Only known agents", for the Team page's Advanced fold.
-	OnlyKnown bool
+	// For is the job the agent is added for (?role=), "" for none. Alone: it
+	// is one that may have no other (the issue sorter).
+	For   string
+	Alone bool
 	// CIDocs and CIStartDocs are the CI pages.
 	CIDocs, CIStartDocs string
 	CIRoles             string
@@ -170,6 +171,10 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	if q.Get("where") == whereCI || q.Get("how") == howCI {
 		a.Where = whereCI
 	}
+	a.For = q.Get("role")
+	if st, _ := r.Context().Value(routineStateKey{}).(*routineState); st != nil {
+		a.For = st.Values["role"]
+	}
 	a.MaxSlots = setupSlotsMax
 	a.Back = repoPath(d.Repo) + "/agents"
 	for _, ad := range agentpkg.All() {
@@ -195,7 +200,6 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		}
 		gap := l.Missing > 0
 		a.Plan = append(a.Plan, planLine{Text: l.Text, Gap: gap, Add: addLink(d.Repo, l)})
-		a.Roles = append(a.Roles, roleNeed{Role: l.Role, Need: l.Need, Have: l.Have, Short: l.Missing})
 		if !gap {
 			continue
 		}
@@ -264,25 +268,20 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 	a.Planner = d.Repo != "" && s.plannerOn(d.Repo)
 	a.Improver = d.Repo != "" && s.improverOn(d.Repo)
 	a.RoutineLine = prompts.SetupLine
-	a.RoutineRoles = s.routineRoles(d.Repo)
+	var known bool
+	if a.RoutineRoles, known = s.addRoles(d.Repo, a.For); !known {
+		a.For, a.RoutineRoles = "", s.routineRoles(d.Repo)
+	}
+	a.Alone = a.For == string(launcher.RoleTriage)
 	a.RoutineServes = servesText(a.RoutineRoles)
 	a.Routine = s.routineFormOf(r, d)
 	a.Forms = s.otherFormsOf(r, d)
-	a.Made, _ = r.Context().Value(madeSecretKey{}).(*madeSecret)
-	switch q.Get("saved") { // a form's Save (addKindPage)
-	case "tested":
-		a.Saved = savedTested
-	case "untested":
-		a.Saved = savedUntested
-	case "level":
-		a.Saved = savedAtLevel
-	}
 	for _, k := range []string{"where", "role", "slots", "tier", "ci_agent"} {
 		a.OtherOpen = a.OtherOpen || q.Has(k)
 	}
 	// The plan's Add link (?add=routine) opens the box at the routine, not
 	// at the other ways; a ?how= link opens it at the way it names.
-	a.Open = a.OtherOpen || q.Has("add") || q.Has("how") || !calledIn(d.AgentRows)
+	a.Open = d.AgentsPage != nil || a.OtherOpen || q.Has("add") || q.Has("how") || !calledIn(d.AgentRows)
 	if a.Routine != nil && a.Routine.Err != "" ||
 		slices.ContainsFunc(a.Forms, func(f *routineForm) bool { return f.Err != "" }) {
 		a.Open = true // a refused Save shows with its form
@@ -291,7 +290,6 @@ func (s *Server) agentsAdd(r *http.Request, d *pageData) {
 		slices.ContainsFunc(a.Forms, func(f *routineForm) bool { return f.Replaces != "" }) {
 		a.Open = true // Set up again shows its form filled in (handover.go)
 	}
-	a.OnlyKnown = s.onlyKnownOn(d.Repo)
 	a.Methods, a.How = addMethods(d, a, q)
 	if a.How == howComputer || a.How == howCI {
 		a.OtherOpen = true // the picked place's steps are in that fold
@@ -349,11 +347,11 @@ func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string
 	add := func(v, title, line, icon string) {
 		ms.Items = append(ms.Items, uiChoice{Value: v, Title: title, Line: line, Icon: icon})
 	}
-	if d.ConnectorURL != "" {
+	if d.ConnectorURL != "" && !a.Alone {
 		add(howConnector, "A chat app", "An app that takes connectors.", "chat")
 	}
 	add(a.Routine.ID, "A scheduled routine", a.Routine.Tile()+": started when there is work.", "clock")
-	if d.TokensOn {
+	if d.TokensOn && !a.Alone {
 		add(howComputer, "A computer or server", "A worker that keeps running and takes tasks.", "server")
 		add(howCI, "Your CI", "A workflow file starts the agent on each event.", "ci")
 	}
@@ -375,6 +373,19 @@ func addMethods(d *pageData, a *addAgentsData, q url.Values) (*uiChoices, string
 		ms.Items[i].On = a.Open && ms.Items[i].Value == pick
 	}
 	return ms, pick
+}
+
+// addSaved is what the page says after a form's Save (addKindPage).
+func addSaved(r *http.Request) string {
+	switch r.URL.Query().Get("saved") {
+	case "tested":
+		return savedTested
+	case "untested":
+		return savedUntested
+	case "level":
+		return savedAtLevel
+	}
+	return ""
 }
 
 // startRoles is what "What they do" starts with, from the plan's gaps (an
@@ -400,7 +411,7 @@ func addLink(repo string, l agentplan.Line) string {
 	if l.Missing <= 0 {
 		return ""
 	}
-	return repoPath(repo) + "/agents?add=routine#add"
+	return agentsAt(repo, agentspage.Add)
 }
 
 // routineRoles are the roles one routine serves for repo: the roles the
@@ -436,6 +447,24 @@ func (s *Server) routineRoles(repo string) []string {
 	return out
 }
 
+// addRoles are the roles an agent added for role gets: the issue sorter's
+// alone, as it reads text from strangers; another role's beside the ones every
+// new agent gets (routineRoles), which are all of them for "". ok is false for
+// a role nobody adds here.
+func (s *Server) addRoles(repo, role string) (roles []string, ok bool) {
+	roles = s.routineRoles(repo)
+	switch r := launcher.Role(role); {
+	case role == "":
+	case !r.Valid():
+		return nil, false
+	case r == launcher.RoleTriage:
+		return []string{role}, true
+	case !slices.Contains(roles, role):
+		roles = append(roles, role)
+	}
+	return roles, true
+}
+
 // needsReviewer reports whether merge rules p ask a reviewer agent to
 // approve something, or can't be read (counted as strictest).
 func needsReviewer(p mergerule.Policy) bool {
@@ -453,7 +482,7 @@ func servesText(roles []string) string {
 		case string(launcher.RoleBuilder), string(launcher.RoleReviewer):
 			words[i] = r + "s"
 		default:
-			words[i] = "the " + r
+			words[i] = connRoleGroup(launcher.Role(r))
 		}
 	}
 	if len(words) < 2 {
@@ -561,6 +590,8 @@ type routineForm struct {
 	Note string
 	// RunsAs is the signed-in login the launcher's runs will use.
 	RunsAs string
+	// For is the job it is added for (addAgentsData.For).
+	For string
 	// Err is why the last Save was refused, with what to fix.
 	Err string
 	// Steps are the Spec's setup steps, resolved for this page, in order
@@ -611,6 +642,9 @@ type sheetCopy struct{ ID, Label, Value string }
 // nothing is cut off (a long prompt shows whole, up to a screenful, and
 // then scrolls).
 func (c sheetCopy) Rows() int {
+	if len(c.Value) <= 240 && !strings.Contains(c.Value, "\n") {
+		return 0 // one short line, in a box of one line
+	}
 	n := 0
 	for _, l := range strings.Split(c.Value, "\n") {
 		n += max(1, (len(l)+59)/60)
@@ -769,8 +803,8 @@ type madeSecret struct {
 // Messages of the launcher forms.
 const (
 	routineNoStore = "This server can't keep launchers yet. Ask whoever runs Mergepace to set DATABASE_URL and MERGEPACE_TOKEN_KEY."
-	routineNoKind  = "This server has no routine to connect. Reload Team."
-	launcherNoKind = "This kind of agent can't be added on this page. Reload Team and pick one from Add an agent."
+	routineNoKind  = "This server has no routine to connect. Reload Agents."
+	launcherNoKind = "This kind of agent can't be added on this page. Reload Agents and pick one from Add an agent."
 	// savedTested and savedUntested are the "Saved." notices after a
 	// Save that added a launcher.
 	savedTested   = "Saved. Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix."
@@ -936,7 +970,8 @@ func (s *Server) formOf(r *http.Request, d *pageData, k formKind, action, tier s
 		}
 		f.Fields = append(f.Fields, fd)
 	}
-	f.Serves = servesText(s.routineRoles(d.Repo))
+	f.Serves = servesText(d.Add.RoutineRoles)
+	f.For = d.Add.For
 	if st != nil && st.Replaces != "" {
 		f.Replaces, f.Serves, f.NoTest = st.Replaces, servesText(st.Roles), st.AtLevel
 	}
@@ -1026,7 +1061,7 @@ func (s *Server) addLauncherPage(w http.ResponseWriter, r *http.Request) {
 // when it gives none.
 func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func(*http.Request) (formKind, bool), noKind string) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Add the agent on Team.", http.StatusForbidden)
+		http.Error(w, "Add the agent on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -1052,7 +1087,8 @@ func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func
 		s.renderAgents(w, r.WithContext(context.WithValue(r.Context(), routineStateKey{}, st)), repo, nil)
 	}
 	tier := strings.TrimSpace(r.PostFormValue("tier"))
-	st.Values["tier"] = tier
+	// Kept from here on, so a refusal opens the form for the same job.
+	st.Values["tier"], st.Values["role"] = tier, strings.TrimSpace(r.PostFormValue("role"))
 	if s.Auth == nil {
 		back(http.StatusForbidden, routineNoSignIn(n))
 		return
@@ -1076,7 +1112,13 @@ func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func
 		back(http.StatusServiceUnavailable, routineNoStore)
 		return
 	}
-	req := addLauncherRequest{Repo: repo, Kind: k.Name(), Roles: s.routineRoles(repo), RunsAs: login, Tier: tier}
+	roles, ok := s.addRoles(repo, st.Values["role"])
+	if !ok {
+		st.Values["role"] = ""
+		back(http.StatusUnprocessableEntity, "Pick what the new agent does again, from its row on Agents.")
+		return
+	}
+	req := addLauncherRequest{Repo: repo, Kind: k.Name(), Roles: roles, RunsAs: login, Tier: tier}
 	// Set up again (handover.go): only a launcher stopped for its adder's
 	// access, of this form's kind, and one set at the organization or
 	// project only by an admin of it, asked fresh (setUpAgainFor); the new
@@ -1217,11 +1259,11 @@ func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func
 	case l.Shared():
 		saved = "level"
 	}
-	to := repoPath(repo) + "/agents?saved=" + saved
+	to := agentsAt(repo, agentspage.Connections) + "&saved=" + saved
 	if keptOld {
 		to += "&" + keptOldQuery + "=1"
 	}
-	http.Redirect(w, r, to+"#yours", http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // launcherFormCtx is what the "launcherform" template takes: the form,

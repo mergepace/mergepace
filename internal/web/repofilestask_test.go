@@ -81,10 +81,10 @@ func openFilesTasks(t *testing.T, list filesTasks) []store.OwnTask {
 func TestAddThemMakesTheOneTask(t *testing.T) {
 	t.Parallel()
 	srv, _, c, list := filesSite(t)
-	_, body := get(t, c, srv+"/r/acme/app/setup")
-	inOrder(t, body, "Repository files", `action="/r/acme/app/setup/repo-files"`, "Which license?", `name="license"`,
+	_, body := get(t, c, srv+"/r/acme/app/knowledge?open=z_addfiles")
+	inOrder(t, body, "Have an agent add them", `action="/r/acme/app/setup/repo-files"`, "Which license?", `name="license"`,
 		"How should people report security problems?", `name="security"`, "Who should own the code?", `name="owners"`,
-		"This file will be public.", "Add them")
+		"This file will be public.", "Add them</button>")
 
 	code, out := pressFiles(t, c, srv, url.Values{"license": {"MIT"}, "security": {"security@example.com"}, "owners": {"@octo @acme/core"}})
 	if code != http.StatusSeeOther && code != http.StatusOK {
@@ -123,7 +123,7 @@ func TestAddThemMakesTheOneTask(t *testing.T) {
 	if open := openFilesTasks(t, list); len(open) != 1 || open[0].Title != task.Title || strings.Contains(open[0].DoneWhen, "Apache") {
 		t.Fatalf("a press made or changed a task: %+v", open)
 	}
-	_, body = get(t, c, srv+"/r/acme/app/setup")
+	_, body = get(t, c, srv+"/r/acme/app/knowledge?open=z_addfiles")
 	inOrder(t, body, "An agent is adding them.", "See the task")
 	if strings.Contains(body, "Add them</button>") {
 		t.Fatalf("Add them is still offered:\n%s", body)
@@ -180,7 +180,7 @@ func TestMakeAgainAfterClosedUnmerged(t *testing.T) {
 	if open := openFilesTasks(t, list); len(open) != 0 {
 		t.Fatalf("the task is still open: %+v", open)
 	}
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, body := get(t, c, srv+"/r/acme/app/knowledge?open=z_addfiles")
 	inOrder(t, body, "closed without merging", "Make again")
 	if strings.Contains(body, "Add them</button>") {
 		t.Fatalf("Add them beside Make again:\n%s", body)
@@ -207,8 +207,8 @@ func TestAddThemOnlyForAdmins(t *testing.T) {
 	h.prHost.mu.Lock()
 	h.octo = "write"
 	h.prHost.mu.Unlock()
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
-	if !strings.Contains(body, "1 recommended file missing: CONTRIBUTING.md.") || strings.Contains(body, "Add them") {
+	_, body := get(t, c, srv.URL+"/r/acme/app/knowledge?open=z_addfiles")
+	if !strings.Contains(body, "1 recommended file missing: CONTRIBUTING.md.") || strings.Contains(body, "Add them</button>") {
 		t.Fatalf("non-admin:\n%s", body)
 	}
 	if code, _ := pressFiles(t, c, srv.URL, url.Values{}); code != http.StatusForbidden {
@@ -225,7 +225,7 @@ func TestAddThemOwnersArePicked(t *testing.T) {
 	t.Parallel()
 	srv, app, c, list := filesSite(t)
 	app.approversFn = func(context.Context, string, string) ([]string, error) { return []string{"octo", "mona"}, nil }
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, _, body := panelHX(t, c, srv, http.MethodGet, "/r/acme/app/panel/z_addfiles", nil)
 	inOrder(t, body, "Who should own the code?", `type="checkbox" name="owners" value="@octo"`, `value="@mona"`)
 	if strings.Contains(body, `placeholder="@name @org/team"`) {
 		t.Fatalf("typed line beside the picks:\n%s", body)

@@ -7,7 +7,7 @@ searches your Google account or Drive.
 ## Connect with Google
 
 A workspace admin connects Google Docs once for the workspace, on
-**Settings › Workspace › Documents**:
+the workspace's **Defaults** page, under **Documents**:
 
 1. Press **Connect with Google**. Google asks you to sign in and shows its
    own file chooser: pick the documents Mergepace may read (documents only:
@@ -15,7 +15,8 @@ A workspace admin connects Google Docs once for the workspace, on
 2. Back on Settings, tick the private repositories that may use them, and
    press **Save**.
 
-Then add a document on Rules by its address. **Choose documents in Google**
+Then add a document by its address, under **Knowledge › Documents and skills**
+(or **Defaults › House rules for everyone**). **Choose documents in Google**
 picks more; coming back with none changes nothing. The row says whose Google
 account Mergepace reads with. If Google refuses that sign-in later (the
 account was removed, or its access to Mergepace taken away in Google), the

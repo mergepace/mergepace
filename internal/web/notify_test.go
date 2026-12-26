@@ -49,7 +49,7 @@ func pressFollowIn(t *testing.T, c *http.Client, site, repo, action string, pr s
 	return resp.StatusCode, string(b)
 }
 
-// #858: "Follow" on the Rules page's pull request rows follows it for the
+// #858: "Follow" on the Merging page's pull request rows follows it for the
 // signed-in person, once pressed it reads "Following ✓" and unfollows; a
 // pull request that isn't open is refused in plain words. Opening the
 // repository's pages records the person as a viewer, with their access, and
@@ -62,7 +62,7 @@ func TestFollowOnPullRequestRows(t *testing.T) {
 	if !strings.Contains(b, `action="/r/acme/app/follow"`) || !strings.Contains(b, ">Follow</button>") {
 		t.Fatalf("no Follow on the rows:\n%s", b)
 	}
-	if !strings.Contains(b, `href="/notifications"`) {
+	if !strings.Contains(b, `href="/needs"`) {
 		t.Fatal("no bell in the header")
 	}
 	if code, _ := pressFollow(t, c, srv.URL, "follow", "42"); code != http.StatusSeeOther {
@@ -209,19 +209,15 @@ func TestAPINotificationsWorkerKey(t *testing.T) {
 	}
 }
 
-func TestFollowedPullLinksToTheCodeHost(t *testing.T) {
+func TestFollowedPullLinksToItsPage(t *testing.T) {
 	t.Parallel()
 
-	srv, app, c, _ := notifySite(t)
+	srv, _, c, _ := notifySite(t)
 	if code, _ := pressFollow(t, c, srv.URL, "follow", "42"); code != http.StatusSeeOther {
 		t.Fatalf("follow: %d", code)
 	}
-	web := app.webBase()
-	if web == defaultWebBase {
-		t.Fatalf("the test host's web address is %q, want another than github.com", web)
-	}
-	_, b := get(t, c, srv.URL+"/notifications")
-	if !strings.Contains(b, `<a href="`+web+`/acme/app/pull/42" rel="noopener noreferrer">#42</a>`) || strings.Contains(b, "https://github.com/acme/app/pull/42") {
-		t.Fatalf("followed link not on the code host %s:\n%s", web, b)
+	_, b := get(t, c, srv.URL+"/needs")
+	if !strings.Contains(b, `<a href="/r/acme/app/pr/42">Pull request #42 in acme/app</a>`) {
+		t.Fatalf("no link to the followed pull request's page:\n%s", b)
 	}
 }

@@ -47,7 +47,7 @@ func TestCIFirstStepSuggestionAction(t *testing.T) {
 	if len(views) != 2 || views[0].Post != "/r/acme/app/setup/ci-first-step" || views[0].Label != ciFirstStepButton || views[0].Href != "" {
 		t.Fatalf("with the permission: %+v", views)
 	}
-	if views[1].Post != "" || views[1].Href != "/r/acme/app/rules#handout" {
+	if views[1].Post != "" || views[1].Href != "/r/acme/app/agents?open=atonce" {
 		t.Errorf("another suggestion's action changed: %+v", views[1])
 	}
 	// A reader who may not change the setup sees no button, only the guide

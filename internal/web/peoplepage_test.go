@@ -61,8 +61,8 @@ func mustNot(t *testing.T, name, body string, not ...string) {
 	}
 }
 
-// The People tab is on an organization's page; a project has none.
-// Owners and Admins get the forms; a Member sees the list and who to ask.
+// People is a workspace's page; a project has none. Owners and Admins get
+// the forms in the panel Invite someone; a Member sees who to ask.
 func TestPeopleTabShowsAndGives(t *testing.T) {
 	t.Parallel()
 	ps := newPeopleSite(t)
@@ -70,7 +70,9 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("tab: %d %s", code, body)
 	}
-	mustHave(t, "owner's tab", body, `href="/w/acme/people" aria-current="page"`, "Change on GitHub ↗", "Owner of acme, from GitHub", "Give the role", "Make an invite link", "Nobody has a role given here yet.")
+	mustHave(t, "owner's tab", body, `href="/w/acme/people" aria-current="page"`, "Change on GitHub ↗", "Owner of acme, from GitHub", "Invite someone")
+	_, body = ps.page("owner", "GET", "/w/acme/people?open=people", nil)
+	mustHave(t, "owner's panel", body, "Give the role", "Make an invite link")
 	// A project has no People tab: its old address leads to the project's
 	// page, and roles are given on the workspace only (#808, #656).
 	if code, moved := ps.page("owner", "GET", projectPage+"/people", nil); code != http.StatusMovedPermanently || !strings.Contains(moved, `href="`+projectPage+`"`) {
@@ -94,24 +96,22 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 
 	// An Admin sees the forms, but Member and Viewer only; a Member sees
 	// the list read-only and who to ask.
-	_, body = ps.page("ana", "GET", "/w/acme/people", nil)
+	_, body = ps.page("ana", "GET", "/w/acme/people?open=people", nil)
 	mustHave(t, "admin's tab", body, "Give the role", `value="viewer"`)
 	mustNot(t, "admin's tab", body, `name="role" value="owner"`, `name="role" value="admin"`)
-	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
+	_, body = ps.page("bob", "GET", "/w/acme/people?open=people", nil)
 	mustHave(t, "member's tab", body, "Only an Admin or Owner of workspace acme can give or remove roles.", "ana")
-	mustNot(t, "member's tab", body, "Give the role", "Remove", "Make an invite link")
+	mustNot(t, "member's tab", body, "Give the role", `value="remove"`, "Make an invite link")
 
-	// Every tab has Invite people for whoever may invite, leading to the
-	// form, and not for a Member (#654).
-	const invite = `<a class="button" href="/w/acme/people#invite">Invite people</a>`
+	// Home has Invite people for whoever may invite, leading to the form, and
+	// not for a Member (#654).
+	const invite = `href="/w/acme/people?open=people">Invite people</a>`
 	for _, login := range []string{"owner", "ana"} {
-		for _, tab := range []string{"rules", "projects", "people"} {
-			_, body = ps.page(login, "GET", "/w/acme/"+tab, nil)
-			mustHave(t, login+" on "+tab, body, invite)
-		}
+		_, body = ps.page(login, "GET", "/w/acme", nil)
+		mustHave(t, login+" on Home", body, invite)
 	}
-	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
-	mustNot(t, "member's Invite people", body, "Invite people")
+	_, body = ps.page("bob", "GET", "/w/acme", nil)
+	mustNot(t, "member's Home", body, "Invite people")
 
 	// A Member's post is refused with the API's words, nothing changes.
 	code, body = ps.page("bob", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"cat"}, "role": {"viewer"}})
@@ -146,7 +146,7 @@ func TestPeopleTabShowsAndGives(t *testing.T) {
 		}
 		raw, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		mustHave(t, "htmx", string(raw), `<section class="card" id="people"`, "cat now has the Viewer role here.")
+		mustHave(t, "htmx", string(raw), `<section class="mp-section" id="people" hx-swap-oob="true"`, "cat now has the Viewer role here.")
 		mustNot(t, "htmx", string(raw), "<html", `id="answer"`)
 	}
 
@@ -174,7 +174,7 @@ func TestPeopleTabInvites(t *testing.T) {
 	token = strings.TrimSpace(token)
 
 	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
-	mustHave(t, "listed", body, "Open invites", "Invite link for Viewer", "Withdraw")
+	mustHave(t, "listed", body, "Invite link for Viewer", "Withdraw")
 	mustNot(t, "listed", body, token)
 
 	// Withdraw it; then it can't be accepted.
@@ -251,7 +251,7 @@ func TestPeopleTabShowsWhatEachOwns(t *testing.T) {
 	})
 	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
 	mustHave(t, "owns", body, "Added 2 launchers, made 205 access keys, 1 connection",
-		`href="/r/acme/app/team#starts"`, `href="/w/acme/rules"`, `href="/r/acme/app/team#keys"`,
+		`href="/r/acme/app/agents?open=connections"`, `href="/w/acme/defaults"`, `href="/r/acme/app/agents?open=keys"`,
 		"webhook for builder in acme/app", "claudecode for reviewer in the workspace", "linear in the workspace", "and 202 more")
 	mustNot(t, "owns", body, "sealed-secret")
 	if n := strings.Count(body, `class="owns"`); n != 1 {
@@ -262,21 +262,18 @@ func TestPeopleTabShowsWhatEachOwns(t *testing.T) {
 	mustHave(t, "viewer's tab", body, "Added 2 launchers")
 }
 
-// The People tab has one form, "Invite someone": pick a role, then send
-// emails or make a link; a login and the company sign-in are folds. What
+// The panel Invite someone has one form: pick a role, then send emails or
+// make a link; a login is a fold. What
 // was typed stays when nothing was sent (#655).
 func TestPeopleTabInviteForm(t *testing.T) {
 	t.Parallel()
 	o := &inviteOutbox{sent: map[string]notifier.Message{}}
 	ps := newPeopleSite(t, withOutbox(o, io.Discard))
-	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	_, body := ps.page("owner", "GET", "/w/acme/people?open=people", nil)
 	mustHave(t, "tab", body, `id="invite"`, `name="emails"`, `value="invite-email">Send<`, `value="invite">Make an invite link<`,
 		`<details class="more" id="grant-fold"><summary>Or add them by login`, `value="member" checked`)
-	if form, list := strings.Index(body, `id="invite"`), strings.Index(body, `id="given-title"`); form > list {
-		t.Error("Invite someone is below the lists")
-	}
-	if n := strings.Count(body[strings.Index(body, `id="people"`):strings.Index(body, `id="given-title"`)], `class="primary"`); n != 1 {
-		t.Errorf("%d filled buttons, want 1", n)
+	if n := strings.Count(body[strings.Index(body, `data-panel="people"`):], `class="primary"`); n != 1 {
+		t.Errorf("%d filled buttons in the panel, want 1", n)
 	}
 
 	send := func(role, emails string) (int, string) {

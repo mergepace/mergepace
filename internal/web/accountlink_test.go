@@ -114,7 +114,7 @@ func TestLinkSecondGitHub(t *testing.T) {
 	before := sessionOf(t, site, db, c)
 	acc := before.User.AccountID
 
-	_, page := get(t, c, site.URL+"/account")
+	_, page := get(t, c, site.URL+"/settings?open=signin")
 	for _, want := range []string{"Sign-in methods", "octo (GitHub)", "You&#39;re signed in with it here", "Link a GitHub account", "Link your company's sign-in"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("account page: no %q", want)
@@ -163,7 +163,7 @@ func TestLinkSecondGitHub(t *testing.T) {
 	if code, _, _ := linkPost(t, c, site.URL, auth.LinkPath, nil, ""); code != http.StatusForbidden || len(identities(t, db, acc)) != 1 {
 		t.Fatalf("a confirmation without an origin: %d", code)
 	}
-	if code, to, body := linkPost(t, c, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusSeeOther || to != "/account?changed=linked" {
+	if code, to, body := linkPost(t, c, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusSeeOther || to != "/settings?open=signin&changed=linked" {
 		t.Fatalf("Link: %d %s %s", code, to, body)
 	}
 	list := identities(t, db, acc)
@@ -180,12 +180,12 @@ func TestLinkSecondGitHub(t *testing.T) {
 	if resp.Header.Get("Location") != "/account?next=%2Fconnect" {
 		t.Fatalf("next sign-in goes to %q", resp.Header.Get("Location"))
 	}
-	_, page = get(t, c2, site.URL+resp.Header.Get("Location"))
+	_, page = get(t, c2, site.URL+"/settings?next=%2Fconnect&open=signin") // where /account leads
 	if !strings.Contains(page, "GitHub octo-two was linked on") || !strings.Contains(page, "Not you? Unlink it and sign out everywhere.") ||
 		!strings.Contains(page, `href="/connect"`) {
 		t.Fatalf("no notice on the next sign-in:\n%s", page)
 	}
-	if _, page = get(t, c2, site.URL+"/account"); strings.Contains(page, "was linked on") {
+	if _, page = get(t, c2, site.URL+"/settings?open=signin"); strings.Contains(page, "was linked on") {
 		t.Fatal("the notice showed twice")
 	}
 
@@ -200,13 +200,13 @@ func TestLinkSecondGitHub(t *testing.T) {
 		!strings.Contains(body, "You&#39;re signed in with this method") {
 		t.Fatalf("unlinking the method in use: %d", code)
 	}
-	if code, to, _ := linkPost(t, c, site.URL, unlinkPath, url.Values{"id": {strconv.FormatInt(list[1].ID, 10)}}, site.URL); code != http.StatusSeeOther || to != "/account?changed=unlinked" {
+	if code, to, _ := linkPost(t, c, site.URL, unlinkPath, url.Values{"id": {strconv.FormatInt(list[1].ID, 10)}}, site.URL); code != http.StatusSeeOther || to != "/settings?open=signin&changed=unlinked" {
 		t.Fatalf("Unlink: %d %s", code, to)
 	}
 	if len(identities(t, db, acc)) != 1 {
 		t.Fatal("still linked")
 	}
-	if code, _ := get(t, c3, site.URL+"/account"); code == http.StatusOK {
+	if code, _ := get(t, c3, site.URL+"/settings?open=signin"); code == http.StatusOK {
 		t.Fatal("octo-two's session outlived the unlink")
 	}
 }
@@ -262,13 +262,13 @@ func TestLinkCompanyAndMove(t *testing.T) {
 	if code, _, body := linkPost(t, c, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusConflict || !strings.Contains(body, "Confirm moving it here") {
 		t.Fatalf("Link without the move: %d", code)
 	}
-	if code, to, _ := linkPost(t, c, site.URL, auth.LinkPath, url.Values{"move": {"1"}}, site.URL); code != http.StatusSeeOther || to != "/account?changed=moved" {
+	if code, to, _ := linkPost(t, c, site.URL, auth.LinkPath, url.Values{"move": {"1"}}, site.URL); code != http.StatusSeeOther || to != "/settings?open=signin&changed=moved" {
 		t.Fatalf("Move it here: %d %s", code, to)
 	}
 	if len(identities(t, db, anaAcc)) != 0 || len(identities(t, db, acc)) != 2 {
 		t.Fatal("not moved")
 	}
-	if code, _ := get(t, ana, site.URL+"/account"); code == http.StatusOK {
+	if code, _ := get(t, ana, site.URL+"/settings?open=signin"); code == http.StatusOK {
 		t.Fatal("the moved account's session outlived it")
 	}
 	again := noFollowT(t)
@@ -288,11 +288,11 @@ func TestAccountChangesNeedFreshSignIn(t *testing.T) {
 	acc := sessionOf(t, site, db, c).User.AccountID
 	ahead.Store(int64(auth.FreshSignIn + time.Minute))
 
-	_, page := get(t, c, site.URL+"/account")
+	_, page := get(t, c, site.URL+"/settings?open=signin")
 	if !strings.Contains(page, "Changing them asks you to sign in with GitHub first") {
 		t.Error("the account page doesn't say a new sign-in comes first")
 	}
-	again := "/login/github?next=%2Faccount"
+	again := "/login/github?next=%2Fsettings%3Fopen%3Dsignin"
 	for _, f := range []struct {
 		path string
 		v    url.Values
@@ -303,7 +303,11 @@ func TestAccountChangesNeedFreshSignIn(t *testing.T) {
 		{auth.LinkPath, nil},
 		{"/account/delete", url.Values{"confirm": {"octo"}}},
 	} {
-		if code, to, _ := linkPost(t, c, site.URL, f.path, f.v, site.URL); code != http.StatusSeeOther || to != again {
+		want := again
+		if f.path == "/account/delete" {
+			want = "/login/github?next=%2Fsettings%3Fopen%3Ddelme"
+		}
+		if code, to, _ := linkPost(t, c, site.URL, f.path, f.v, site.URL); code != http.StatusSeeOther || to != want {
 			t.Errorf("%s with an old sign-in: %d %s; want a new sign-in first", f.path, code, to)
 		}
 	}
@@ -327,7 +331,7 @@ func TestCompanyOnlyAccount(t *testing.T) {
 	companySignInFlow(t, site, ana, "fabrikam")
 	acc := sessionOf(t, site, db, ana).User.AccountID
 
-	code, page := get(t, ana, site.URL+"/account")
+	code, page := get(t, ana, site.URL+"/settings?open=signin")
 	if code != http.StatusOK {
 		t.Fatalf("company-only account page: %d\n%s", code, page)
 	}
@@ -339,7 +343,7 @@ func TestCompanyOnlyAccount(t *testing.T) {
 		t.Errorf("company-only account page: where it's signed in isn't listed")
 	}
 	// Nothing but GitHub through the company alone.
-	if code, to, _ := linkPost(t, ana, site.URL, linkCompanyPath, url.Values{"org": {"fabrikam"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Faccount" {
+	if code, to, _ := linkPost(t, ana, site.URL, linkCompanyPath, url.Values{"org": {"fabrikam"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Fsettings%3Fopen%3Dsignin" {
 		t.Fatalf("linking a company through the company: %d %s", code, to)
 	}
 	code, start, _ := linkPost(t, ana, site.URL, linkGitHubPath, nil, site.URL)
@@ -349,7 +353,7 @@ func TestCompanyOnlyAccount(t *testing.T) {
 	if resp := comeBack(t, ana, site.URL, start, "/auth/callback", "good"); resp.Header.Get("Location") != auth.LinkPath {
 		t.Fatalf("GitHub sign-in: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if code, to, _ := linkPost(t, ana, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusSeeOther || to != "/account?changed=linked" {
+	if code, to, _ := linkPost(t, ana, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusSeeOther || to != "/settings?open=signin&changed=linked" {
 		t.Fatalf("Link: %d %s", code, to)
 	}
 	if list := identities(t, db, acc); len(list) != 2 || list[1].Identity.Provider != auth.ProviderGitHub {
@@ -363,7 +367,7 @@ func TestCompanyOnlyAccount(t *testing.T) {
 		t.Fatalf("a second GitHub account through the company: %d", code)
 	}
 	// Unlinking is never through the company alone.
-	if code, to, _ := linkPost(t, ana, site.URL, unlinkPath, url.Values{"id": {"1"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Faccount" {
+	if code, to, _ := linkPost(t, ana, site.URL, unlinkPath, url.Values{"id": {"1"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Fsettings%3Fopen%3Dsignin" {
 		t.Fatalf("unlink through the company: %d %s", code, to)
 	}
 
@@ -393,7 +397,7 @@ func TestCompanyOnlyDelete(t *testing.T) {
 		t.Fatalf("wrong name: %d", code)
 	}
 	ahead.Store(int64(auth.FreshSignIn + time.Minute))
-	if code, to, _ := linkPost(t, ana, site.URL, "/account/delete", url.Values{"confirm": {"Ana Lima"}}, site.URL); code != http.StatusSeeOther || to != "/login?next=%2Faccount" {
+	if code, to, _ := linkPost(t, ana, site.URL, "/account/delete", url.Values{"confirm": {"Ana Lima"}}, site.URL); code != http.StatusSeeOther || to != "/login?next=%2Fsettings%3Fopen%3Ddelme" {
 		t.Fatalf("old sign-in: %d %s", code, to)
 	}
 	ahead.Store(0)

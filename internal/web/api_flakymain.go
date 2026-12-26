@@ -25,7 +25,7 @@ func (s *Server) apiFlakyMain(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.sharedOnApp(r) {
-		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't report a flaky main on this server, since it works on every installed repository. Report it with the run's own key, or an access key made on the repository's Team tab.")
+		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't report a flaky main on this server, since it works on every installed repository. Report it with the run's own key, or an access key made on the repository's Agents tab.")
 		return
 	}
 	f := &flakyReport{Test: req.Test}

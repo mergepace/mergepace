@@ -104,7 +104,7 @@ func postCustomizeRaw(t *testing.T, c *http.Client, site string, v url.Values, a
 // customizePage is GET /r/acme/app/rules/customize.
 func customizePage(t *testing.T, c *http.Client, site string) string {
 	t.Helper()
-	code, b := get(t, c, site+"/r/acme/app/rules/customize")
+	code, b := get(t, c, site+"/r/acme/app/merging/rules")
 	if code != http.StatusOK {
 		t.Fatalf("customize: %d\n%s", code, b)
 	}
@@ -133,7 +133,7 @@ func TestCustomizeSaved(t *testing.T) {
 	}
 	b := customizePage(t, c, srv.URL)
 	for _, want := range []string{
-		`<h1>Customize your rules</h1>`, "‹ Back to Rules", "Your rules, in order", "The first rule that fits a pull request decides.",
+		`<h1>Folders with their own rule</h1>`, "‹ Back to Merging", "Your rules, in order", "The first rule that fits a pull request decides.",
 		`<span class="hint">Always first</span> <span>When <strong>tests fail or haven't run</strong></span> <span>→</span> <span><strong>nothing merges</strong></span>`,
 		"risky files (", "patterns) ▾",
 		`<option value="some" selected>a security alert is open</option>`,
@@ -155,7 +155,7 @@ func TestCustomizeSaved(t *testing.T) {
 	}
 	// Saving the page as it is changes nothing.
 	resp, _ := postCustomize(t, c, srv.URL, customizeFields(t, b), "save")
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules/customize?saved=1&unchanged=1" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging/rules?saved=1&unchanged=1" {
 		t.Fatalf("save as is: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }
@@ -180,7 +180,7 @@ func TestCustomizeMovedTestsLine(t *testing.T) {
 		}
 	}
 	resp, _ := postCustomize(t, c, srv.URL, customizeFields(t, b), "save")
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules/customize?saved=1" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging/rules?saved=1" {
 		t.Fatalf("save: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if got := savedMerge(app); got == nil || !mergerule.TestsLineFirst(*got) || len(got.Rules) != len(p.Rules) {
@@ -345,7 +345,7 @@ func TestCustomizeReadOnly(t *testing.T) {
 
 	site, _ := connectorApp(t, "write")
 	browser, _ := signIn(t, site, "good")
-	_, b := get(t, browser, site.URL+"/r/acme/app/rules/customize")
+	_, b := get(t, browser, site.URL+"/r/acme/app/merging/rules")
 	if !strings.Contains(b, "Only the repository&#39;s admins can change these rules.") || strings.Contains(b, "Add a rule:") ||
 		strings.Contains(b, `value="save"`) || strings.Contains(b, "<select") || !strings.Contains(b, "<strong>nothing merges</strong>") {
 		t.Fatalf("read-only page:\n%s", b)
@@ -357,7 +357,7 @@ func TestCustomizeReadOnly(t *testing.T) {
 
 	srv, app, _ := mergeSite(t)
 	app.Settings = nil
-	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules/customize")
+	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/merging/rules")
 	if !strings.Contains(b, "These rules come from .mergepace.yml") || strings.Contains(b, `value="save"`) {
 		t.Fatalf("from .mergepace.yml:\n%s", b)
 	}
@@ -472,7 +472,7 @@ func TestCustomizeRiskyFilesBox(t *testing.T) {
 		t.Errorf("the saved line doesn't follow the list: %v", l.When.Touches)
 	}
 	// Saving the page again as it is changes nothing.
-	if resp, _ := postCustomize(t, c, srv.URL, customizeFields(t, customizePage(t, c, srv.URL)), "save"); resp.Header.Get("Location") != "/r/acme/app/rules/customize?saved=1&unchanged=1" {
+	if resp, _ := postCustomize(t, c, srv.URL, customizeFields(t, customizePage(t, c, srv.URL)), "save"); resp.Header.Get("Location") != "/r/acme/app/merging/rules?saved=1&unchanged=1" {
 		t.Errorf("saving the page as it is: %s", resp.Header.Get("Location"))
 	}
 	// Unticked, with docs/ typed: only docs/** is left.
@@ -710,7 +710,7 @@ func TestCustomizeOutsideLine(t *testing.T) {
 	srv, app, _ := mergeSite(t)
 	c := noFollow()
 	b := customizePage(t, c, srv.URL)
-	if !strings.Contains(b, "it changes files outside its task&#39;s Paths") {
+	if !strings.Contains(b, "it changes files its task doesn&#39;t name") {
 		t.Fatalf("no outside condition on the page:\n%s", b)
 	}
 	v := customizeFields(t, b)
@@ -848,19 +848,19 @@ func TestCustomizeColdLoadDoesNotWaitOnHost(t *testing.T) {
 	// patient one page tests get (pageWait), is what this test is about.
 	app.customizeWaitTest = customizeWait
 	saveLines(t, app, riskyRules([]string{"a/**"}))
-	code, b := get(t, noFollow(), site+"/r/acme/app/rules/customize")
+	code, b := get(t, noFollow(), site+"/r/acme/app/merging/rules")
 	if code != http.StatusOK {
 		t.Fatalf("customize: %d\n%s", code, b)
 	}
 	for _, want := range []string{"Your rules, in order", "Still reading your folders, labels and open pull requests.",
-		`hx-get="/r/acme/app/rules/customize?refreshed=1" hx-trigger="load delay:3s"`, `data-skip-if-editing="customize-form"`, `name="v"`} {
+		`hx-get="/r/acme/app/merging/rules?refreshed=1" hx-trigger="load delay:3s"`, `data-skip-if-editing="customize-form"`, `name="v"`} {
 		if !strings.Contains(b, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 
 	// The refresh asks once: its own answer, still waiting, has no hook.
-	code, b = get(t, noFollow(), site+"/r/acme/app/rules/customize?refreshed=1")
+	code, b = get(t, noFollow(), site+"/r/acme/app/merging/rules?refreshed=1")
 	if code != http.StatusOK {
 		t.Fatalf("refreshed customize: %d\n%s", code, b)
 	}
@@ -895,12 +895,12 @@ func TestCustomizeStaysStillWhileItReads(t *testing.T) {
 		"&saved=1":     "Saved.",
 		"&unchanged=1": "Nothing changed. These were already the rules.",
 	} {
-		_, b := get(t, noFollow(), site+"/r/acme/app/rules/customize?"+ask)
+		_, b := get(t, noFollow(), site+"/r/acme/app/merging/rules?"+ask)
 		lede := between(b, `<p class="lede"`, `</p>`)
 		if again := `?refreshed=1` + strings.Replace(ask, "&", "&amp;", 1) + `"`; !strings.Contains(lede, "Still reading your folders") || !strings.Contains(lede, again) || strings.Count(b, "Still reading your folders") != 1 {
 			t.Errorf("%q: the first line doesn't say it is reading, or doesn't ask for %s: %s", ask, again, lede)
 		}
-		if _, b = get(t, noFollow(), site+"/r/acme/app/rules/customize?refreshed=1"+ask); !strings.Contains(b, said) {
+		if _, b = get(t, noFollow(), site+"/r/acme/app/merging/rules?refreshed=1"+ask); !strings.Contains(b, said) {
 			t.Errorf("%q: the refreshed page lost %q", ask, said)
 		}
 	}
@@ -918,7 +918,7 @@ func TestCustomizeSaveShowsSavedRules(t *testing.T) {
 	v.Set("default_then", "people:1")
 	resp, _ := postCustomize(t, c, srv.URL, v, "save")
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode != http.StatusSeeOther || loc != "/r/acme/app/rules/customize?saved=1" {
+	if resp.StatusCode != http.StatusSeeOther || loc != "/r/acme/app/merging/rules?saved=1" {
 		t.Fatalf("save: %d %s", resp.StatusCode, loc)
 	}
 	if got := savedMerge(app); got == nil || got.Default.Kind != mergerule.People {
@@ -1087,7 +1087,7 @@ func TestCustomizeFixedTestsLineIgnoresPost(t *testing.T) {
 			t.Errorf("%s: line 1 is now %v", name, got)
 		}
 		resp, _ := postCustomize(t, c, srv.URL, w, "save")
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules/customize?saved=1&unchanged=1" {
+		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging/rules?saved=1&unchanged=1" {
 			t.Errorf("%s: save: %d %s", name, resp.StatusCode, resp.Header.Get("Location"))
 		}
 		if got := savedMerge(app); got == nil || len(got.Rules) != len(before.Rules) || !reflect.DeepEqual(got.Rules[0], before.Rules[0]) {
@@ -1114,7 +1114,7 @@ func TestCustomizeOldRiskyCopyFromAbove(t *testing.T) {
 			app.Settings.Base.Merge = riskyRules(old)
 			return srv.URL, app, func() *mergerule.Policy { return savedMerge(app) }
 		}},
-		{"organization", "the workspace", `href="/w/acme/rules"`, func(t *testing.T) (string, *Server, func() *mergerule.Policy) {
+		{"organization", "the workspace", `href="/w/acme/defaults"`, func(t *testing.T) (string, *Server, func() *mergerule.Policy) {
 			site, app, fl := foundLevelsSite(t)
 			fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: riskyRules(old)})
 			app.LevelsChanged()

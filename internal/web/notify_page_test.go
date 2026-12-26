@@ -23,10 +23,10 @@ func TestNotificationsOff(t *testing.T) {
 	if app.Notify != nil {
 		t.Fatal("notifications on without a store")
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); strings.Contains(b, `href="/notifications"`) || strings.Contains(b, ">Follow</button>") {
+	if _, b := get(t, c, srv.URL+"/r/acme/app/rules"); strings.Contains(b, `href="/needs"`) || strings.Contains(b, ">Follow</button>") {
 		t.Fatal("bell or Follow without notifications")
 	}
-	if _, b := get(t, c, srv.URL+"/notifications"); !strings.Contains(b, "Notifications need sign-in with GitHub and Mergepace&#39;s database") {
+	if _, b := get(t, c, srv.URL+"/needs"); !strings.Contains(b, "Notifications need sign-in with GitHub and Mergepace&#39;s database") {
 		t.Fatalf("off page:\n%s", b)
 	}
 }
@@ -56,7 +56,7 @@ func TestNotificationsPressesSwapOnlyTheBlock(t *testing.T) {
 	if code, _ := pressFollow(t, c, srv.URL, "follow", "42"); code != http.StatusSeeOther {
 		t.Fatalf("follow: %d", code)
 	}
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	for _, want := range []string{`method="post" action="/r/acme/app/unfollow"`, `hx-post="/r/acme/app/unfollow"`, `hx-target="#notes"`} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %q:\n%s", want, page)
@@ -107,7 +107,7 @@ func TestNotificationsNoToolName(t *testing.T) {
 	t.Parallel()
 
 	srv, _, c, _ := notifySite(t)
-	code, b := get(t, c, srv.URL+"/notifications")
+	code, b := get(t, c, srv.URL+"/needs")
 	if code != http.StatusOK || !strings.Contains(b, "or ask your agent to follow one") {
 		t.Fatalf("notifications page: %d, want the plain hint\n%s", code, b)
 	}
@@ -121,19 +121,19 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 
 	srv, app, c, st := notifySite(t)
 	withMyRepos(t, app)
-	_, empty := get(t, c, srv.URL+"/notifications")
+	_, empty := get(t, c, srv.URL+"/needs")
 	if !strings.Contains(empty, "Nothing needs you") || strings.Contains(empty, "Latest") {
 		t.Fatalf("empty page:\n%s", empty)
 	}
 	now := time.Now()
 	_, _ = st.AddItems(context.Background(), []notify.Item{
 		{Person: 1, Repo: "acme/app", Kind: notify.KindBudgetUsedUp, Text: "Today's starts were used up.", Key: "b", At: now.Add(-time.Minute)},
-		{Person: 1, Repo: "acme/app", Kind: notify.KindLauncherBroken, Link: "/r/acme/app/team#launcher-l1", Text: "A launcher stopped.", Key: "l", At: now.Add(-3 * time.Minute)},
+		{Person: 1, Repo: "acme/app", Kind: notify.KindLauncherBroken, Link: "/r/acme/app/agents?open=connections", Text: "A launcher stopped.", Key: "l", At: now.Add(-3 * time.Minute)},
 		{Person: 1, Repo: "acme/app", Kind: notify.KindMerged, PR: 7, Link: "https://github.com/acme/app/pull/7", Text: "Merged.", Key: "m", At: now.Add(-2 * time.Minute)},
 	})
 	// Nothing in Needs you: the same lines say Resolved and the answer is
 	// "Nothing needs you.", even for a kind that can need a person.
-	_, quiet := get(t, c, srv.URL+"/notifications")
+	_, quiet := get(t, c, srv.URL+"/needs")
 	if !strings.Contains(quiet, "Nothing needs you") || strings.Contains(quiet, ">Needs you</span>") {
 		t.Fatalf("no Needs-you item, but the page says one does:\n%s", quiet)
 	}
@@ -143,11 +143,11 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 		{Text: "acme/app: tests are failing on main", Link: "/r/acme/app", red: true},
 		{Text: "acme/app #4 Fix: waiting for you", Link: "/r/acme/app"},
 	}, now)
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	for _, want := range []string{
 		"2 need you", ">Needs you</span>", "✓ Resolved",
-		"The same items as Today › Needs you", "2 things need you", `href="/r/acme/app/today"`, "Alerts still open",
-		`href="/r/acme/app/team#how-much"`, ">Team › How much<", `href="/r/acme/app/team#launcher-l1"`,
+		`data-needs="2"`, "tests are failing on main", "#4 Fix: waiting for you", "Still open",
+		`href="/r/acme/app/agents?open=z_starts"`, ">Agent starts a day<", `href="/r/acme/app/agents?open=connections"`,
 		`href="https://github.com/acme/app/pull/7"`, `/docs/how-to/get-told-on-github`, "Mark all read",
 	} {
 		if !strings.Contains(page, want) {
@@ -182,7 +182,7 @@ func TestBellCountsOpenItemsLikeTheCard(t *testing.T) {
 	// Pages that read nothing from the code host: once a repository page has
 	// been opened the router holds its pull requests, and the rows are then
 	// built from them, not from the two lines kept here.
-	for _, path := range []string{"/notifications", "/account", "/docs/notifications"} {
+	for _, path := range []string{"/needs", "/settings?open=signin", "/docs/notifications"} {
 		keep()
 		_, page := get(t, c, srv.URL+path)
 		if !strings.Contains(page, `aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`) {
@@ -190,16 +190,12 @@ func TestBellCountsOpenItemsLikeTheCard(t *testing.T) {
 		}
 	}
 	keep()
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	if !strings.Contains(page, "2 need you") {
 		t.Errorf("the card disagrees with the bell:\n%s", page)
 	}
 	if !strings.Contains(page, `<div class="actions"><form method="post" action="/notifications/read"`) || strings.Contains(page, `<p class="actions">`) {
 		t.Errorf("Mark all read isn't in a div:\n%s", page)
-	}
-	_, acct := get(t, c, srv.URL+"/account")
-	if !strings.Contains(acct, "2 need you") {
-		t.Errorf("Account doesn't count what needs you, as the bell does:\n%s", acct)
 	}
 }
 
@@ -213,7 +209,7 @@ func TestNotificationsHeadingCountsWhatItLists(t *testing.T) {
 		{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser, Text: "Looser: one", Key: "l1", At: now.Add(-time.Minute)},
 		{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser, Text: "Looser: two", Key: "l2", At: now.Add(-2 * time.Minute)},
 	})
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	if !strings.Contains(page, "2 need you") || strings.Contains(page, "Nothing needs you") {
 		t.Errorf("heading doesn't count the 2 listed items:\n%s", page)
 	}
@@ -238,20 +234,18 @@ func TestTodayNeedsYouListsLooserChanges(t *testing.T) {
 	}
 }
 
-func TestNotificationsLinksDigestWhenOn(t *testing.T) {
+func TestToldShowsYourDigestWhenOn(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c, _ := notifySite(t)
 	withMyRepos(t, app)
 	app.Connectables = &integration.Registry[integration.Connectable]{}
-	_, page := get(t, c, srv.URL+"/notifications")
-	if strings.Contains(page, "See the daily digest") {
-		t.Errorf("the digest is off but the page links it:\n%s", page)
+	if _, page := get(t, c, srv.URL+"/settings?open=told"); strings.Contains(page, `id="your-digest"`) {
+		t.Errorf("the digest is off but the panel has it:\n%s", page)
 	}
 	integration.RegisterConnectableIn(app.Connectables, &digest.Webhook{})
-	_, page = get(t, c, srv.URL+"/notifications")
-	if !strings.Contains(page, `<a href="/account/digest">See the daily digest</a>`) {
-		t.Errorf("the digest is on but the page doesn't link it:\n%s", page)
+	if _, page := get(t, c, srv.URL+"/settings?open=told"); !strings.Contains(page, `id="your-digest"`) || !strings.Contains(page, `hx-get="/account/digest/part"`) {
+		t.Errorf("the digest is on but the panel hasn't got it:\n%s", page)
 	}
 }
 
@@ -279,7 +273,7 @@ func TestNotificationsEndedAlertsAreResolved(t *testing.T) {
 	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 7, At: now.Add(-time.Hour)})
 	app.orgLast.put("acme/app", orgBlankRow("acme/app"), []orgNeed{{Text: "acme/app #8 Fix: waiting for you", Link: "/r/acme/app"}}, now)
 
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	need, more, ok := strings.Cut(page, "Earlier, fixed")
 	if !ok {
 		t.Fatalf("nothing under Earlier, fixed:\n%s", page)

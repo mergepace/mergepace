@@ -61,7 +61,7 @@ func TestConnectorTaskTools(t *testing.T) {
 				t.Fatalf("add_task: %v %s", got, why)
 			}
 			// The list is off for the repository by default: the answer says so.
-			if note, _ := got["note"].(string); !strings.Contains(note, "Turn it on in Rules") {
+			if note, _ := got["note"].(string); !strings.Contains(note, "Turn it on on Work") {
 				t.Errorf("no note that the list is off: %v", got)
 			}
 			// No ref: Mergepace makes one; no agent: the login alone.

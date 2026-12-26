@@ -68,7 +68,7 @@ func TestNeedsYouElsewhere(t *testing.T) {
 				}
 			}
 		}
-		if row.Title != "!5 "+title || row.Href != page || strings.Contains(said, "GitHub") || strings.Contains(said, "pull request") || !strings.Contains(said, "Forge") {
+		if row.Title != title || !strings.HasPrefix(row.Line, "!5 · ") || row.Href != whyPRPath(awayRepo, 5) || strings.Contains(said, "GitHub") || strings.Contains(said, "pull request") || !strings.Contains(said, "Forge") {
 			t.Errorf("%s: %q (%s) says %q", name, row.Title, row.Href, said)
 		}
 	}

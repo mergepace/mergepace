@@ -17,13 +17,13 @@ func TestRepoHeadH1(t *testing.T) {
 		want string
 	}{
 		{"today", pageData{Tab: tabToday}, "Today"},
-		{"team", pageData{Tab: "agents"}, "Team"},
-		{"rules", pageData{Tab: tabRules}, "Rules"},
+		{"team", pageData{Tab: "agents"}, "Agents"},
+		{"rules", pageData{Tab: tabRules}, "Merging"},
 		{"setup", pageData{Tab: "setup"}, "Setup"},
 		{"report", pageData{Tab: "report"}, "Report"},
-		{"decisions", pageData{Tab: tabRules, Decisions: &decisionsView{}}, "Decisions"},
+		{"knowledge", pageData{Tab: tabKnowledge}, "Knowledge"},
 		{"security", pageData{Tab: tabRules, Security: &securityView{}}, "Security"},
-		{"customize", pageData{Tab: tabRules, Customize: &customizeView{}}, "Customize your rules"},
+		{"customize", pageData{Tab: tabRules, Customize: &customizeView{}}, "Folders with their own rule"},
 		{"stop", pageData{Tab: tabRules, Leave: &leaveView{}}, "Stop using Mergepace"},
 		{"change", pageData{Tab: tabRules, ChangeMerge: &changeMergeView{}}, "Change who may merge"},
 		{"why", pageData{Tab: tabToday, Why: &whyView{Title: "Why pull request #7"}}, "Why pull request #7"},

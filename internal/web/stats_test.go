@@ -773,8 +773,8 @@ func TestStatsPaceSuggestionLinksToHandout(t *testing.T) {
 	t.Parallel()
 
 	sg := advice(stats.Suggestion{ID: "x", Anchor: stats.AnchorPace, Sentence: "s"}, []string{"acme/app"})
-	if sg.Link != "/r/acme/app/rules#handout" {
-		t.Fatalf("link %q, want /r/acme/app/rules#handout", sg.Link)
+	if sg.Link != "/r/acme/app/agents?open=atonce" {
+		t.Fatalf("link %q, want /r/acme/app/agents?open=atonce", sg.Link)
 	}
 }
 
@@ -810,7 +810,7 @@ func TestStatsRepeatedFindings(t *testing.T) {
 	if sg == nil {
 		t.Fatalf("no repeated findings suggestion: %+v", a.Suggestions)
 	}
-	if sg.Sentence != "Reviewers asked for the same fix 4 times: add a line to AGENTS.md (or Rules for agents)." || sg.Link != repoPath("acme/app")+"/rules#instructions" || sg.Kind != string(stats.KindAsk) {
+	if sg.Sentence != "Reviewers asked for the same fix 4 times: add a line to AGENTS.md (or Rules for agents)." || sg.Link != repoPath("acme/app")+"/agents?open=z_prompt" || sg.Kind != string(stats.KindAsk) {
 		t.Errorf("suggestion %+v", sg)
 	}
 	if find(sumStats([]string{"acme/app"}, 7, statsNow, statsRows{pulls: twoReposTwoDays().pulls}, statsFacts{})) != nil {

@@ -89,33 +89,27 @@ func TestEndedPulls(t *testing.T) {
 	}
 }
 
-// Your own "Looser:" change stops asking you after 7 days; another
-// admin's keeps asking (owner, 2026-12-23).
-func TestOwnLooserOver(t *testing.T) {
+// Your own "Looser:" change never asks you; another admin's does.
+func TestOwnLooser(t *testing.T) {
 	t.Parallel()
-	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
-	d, ok := SettingsLooser("acme/app", "Octo", "Agent starts a day", "Agent starts a day: 24 → 1,000", at, Links{})
+	d, ok := SettingsLooser("acme/app", "Octo", "Agent starts a day", "Agent starts a day: 24 → 1,000", time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), Links{})
 	if !ok {
 		t.Fatal("no draft")
 	}
-	for _, tc := range []struct {
-		login string
-		after time.Duration
-		want  bool
-	}{
-		{"octo", 7 * 24 * time.Hour, true}, {"octo", 7*24*time.Hour - time.Minute, false},
-		{"oct", 30 * 24 * time.Hour, false}, {"dev", 30 * 24 * time.Hour, false}, {"", 30 * 24 * time.Hour, false},
-	} {
-		if got := OwnLooserOver(d.Item, tc.login, at.Add(tc.after)); got != tc.want {
-			t.Errorf("%q after %v: %v, want %v", tc.login, tc.after, got, tc.want)
+	for login, want := range map[string]bool{"octo": true, "Octo": true, "oct": false, "dev": false, "": false} {
+		if got := OwnLooser(d.Item, login); got != want {
+			t.Errorf("%q: %v, want %v", login, got, want)
 		}
+	}
+	if other := (Item{Kind: KindPaused, Text: d.Text}); OwnLooser(other, "octo") {
+		t.Error("another kind of alert counts as a looser change")
 	}
 }
 
 // Each wording of the notice counts, those saved before it changed
 // included. A login too long to be shown whole never matches: it could be
 // another admin's, whose notice must keep asking.
-func TestOwnLooserOverWordings(t *testing.T) {
+func TestOwnLooserWordings(t *testing.T) {
 	t.Parallel()
 	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 	const change = "Agent starts a day: 24 → 1,000"
@@ -135,8 +129,26 @@ func TestOwnLooserOverWordings(t *testing.T) {
 		{"login cut in the text", strings.Repeat("o", 30), cut.Item, false},
 		{"another login with the same start", strings.Repeat("o", 19), cut.Item, false},
 	} {
-		if got := OwnLooserOver(tc.it, tc.login, at.Add(OwnLooserFor)); got != tc.want {
+		if got := OwnLooser(tc.it, tc.login); got != tc.want {
 			t.Errorf("%s: %v, want %v (%q)", tc.name, got, tc.want, tc.it.Text)
 		}
+	}
+}
+
+// HideKept shows one notice for each setting and person who changed it: the
+// newest of each. One person's change never stands in for another's.
+func TestHideKeptByWhoChangedIt(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	var items []Item // newest first
+	for i, who := range []string{"bo", "Ann", "ann", "bo"} {
+		d, ok := SettingsLooser("acme/app", who, "Agent starts a day", "Agent starts a day: 1 → 2", at.Add(-time.Duration(i)*time.Minute), Links{})
+		if !ok {
+			t.Fatal("no draft")
+		}
+		items = append(items, d.Item)
+	}
+	if got := HideKept(items); len(got) != 2 || got[0].Key != items[0].Key || got[1].Key != items[1].Key {
+		t.Errorf("shown %+v, want the newest of each person", got)
 	}
 }

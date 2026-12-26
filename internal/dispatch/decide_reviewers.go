@@ -74,7 +74,7 @@ func ApprovedNoLineWhy(pr int, head string) string {
 // it never says to approve it yourself (#2904); nor does the other
 // wording, which a one-person repository can't follow either.
 func StartApprovedWhy(pr int, _ bool) string {
-	return fmt.Sprintf("#%d was approved by a reviewer Mergepace started; another start would count as the same reviewer: pick another account for a reviewer on the Team page.", pr)
+	return fmt.Sprintf("#%d was approved by a reviewer Mergepace started; another start would count as the same reviewer: pick another account for a reviewer on the Agents page.", pr)
 }
 
 // reviewer is rule 3: up to review.parallel reviewers at once, never two
@@ -402,7 +402,7 @@ const HostFileCap = 3000
 // KindNoStrongWhy is the hold's sentence for the kind's review of pull
 // request pr while no strong reviewer connection works.
 func KindNoStrongWhy(kind string, pr int) string {
-	return fmt.Sprintf("The %s review of #%d needs a strong agent, and no reviewer connection of that tier is working: it waits for one. Give a reviewer connection the strong tier on the Team page.", kind, pr)
+	return fmt.Sprintf("The %s review of #%d needs a strong agent, and no reviewer connection of that tier is working: it waits for one. Give a reviewer connection the strong tier on the Agents page.", kind, pr)
 }
 
 // strongReviewer reports whether a strong reviewer connection is usable now.

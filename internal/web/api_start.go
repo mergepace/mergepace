@@ -750,7 +750,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		return startInfoAnswer{}, &startInfoErr{http.StatusConflict, "This start's role has no instructions on this server. Stop."}
 	}
 	if holder == "" {
-		return startInfoAnswer{}, &startInfoErr{http.StatusForbidden, "This key can't be told apart from another, so it can't take a start. Use a key made on the repository's Team tab, or the connector."}
+		return startInfoAnswer{}, &startInfoErr{http.StatusForbidden, "This key can't be told apart from another, so it can't take a start. Use a key made on the repository's Agents tab, or the connector."}
 	}
 	// st.Holder is the worker key st was read as answered to: the bind
 	// fails if the start went to another worker since (#2203).
@@ -944,7 +944,7 @@ const (
 	keyMissingNoRunsAs        = "its launcher has no runs_as account"
 	keyMissingNoRepoID        = "its launcher doesn't know its repository on the code host"
 	keyMissingNoReviewer      = "its launcher doesn't start reviewers"
-	keyMissingReplaced        = "its launcher is from the replaced repository: an admin presses Use for this repository on its row on the Team page"
+	keyMissingReplaced        = "its launcher is from the replaced repository: an admin presses Use for this repository on its row on the Agents page"
 	keyMissingGitHubLimit     = "GitHub's API limit"
 	keyMissingAccountUnread   = "its launcher's runs_as account couldn't be read"
 	keyMissingAccountDisputed = "its launcher's runs_as login belongs to another account now"
@@ -1255,7 +1255,7 @@ var errNotRunsStart = &startInfoErr{http.StatusForbidden, "Only the run Mergepac
 
 // mayTakeStart says whether an API caller may take start st, or ask for it
 // again (#1664): only the start's own key, or the worker key it was
-// answered to (st.Holder). A plain access key from the Team tab, the
+// answered to (st.Holder). A plain access key from the Agents tab, the
 // server-wide key and other workers' keys can't: they could take another
 // run's start, whose ID readers can see, before the run asks. The
 // connector (mcp.go) is not this path: an account with write access stays
@@ -1389,7 +1389,7 @@ func (s *Server) apiChecks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.sharedOnApp(r) {
-		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't report checks on this server, since it works on every installed repository. Report them with an access key made on the Team tab of "+req.Repo+".")
+		writeErr(w, http.StatusForbidden, "The server-wide access key (MERGEPACE_API_TOKEN) can't report checks on this server, since it works on every installed repository. Report them with an access key made on the Agents tab of "+req.Repo+".")
 		return
 	}
 	startID := ""

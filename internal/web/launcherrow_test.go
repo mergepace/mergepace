@@ -24,7 +24,7 @@ func TestLauncherRowsFoldPauseAndChange(t *testing.T) {
 		db.saved[id] = launcher.Launcher{ID: id, Repo: repo, Kind: "made", Role: role}
 	}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	parts := strings.Split(body, `<div class="agent-row" id="launcher-`)
 	if len(parts) != 9 {
 		t.Fatalf("%d launcher rows, want 8", len(parts)-1)

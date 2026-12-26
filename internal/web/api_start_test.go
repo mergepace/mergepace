@@ -141,7 +141,7 @@ func TestUnlistedKeyIsNotCalledCancelled(t *testing.T) {
 	now := time.Now()
 	unlisted, _, _ := app.Tokens.Make("acme/app", "octo", now)
 	code, body := call(t, "POST", srv.URL+"/api/v1/next", unlisted, `{"repo":"acme/app","agent":"a1"}`)
-	if code != http.StatusUnauthorized || !strings.Contains(body, "Mergepace has no record of this access key. Make a new one on the repository's Team tab.") ||
+	if code != http.StatusUnauthorized || !strings.Contains(body, "Mergepace has no record of this access key. Make a new one on the repository's Agents tab.") ||
 		strings.Contains(body, "cancelled") {
 		t.Fatalf("unlisted key: %d %s", code, body)
 	}
@@ -161,7 +161,7 @@ func TestUnlistedKeyIsNotCalledCancelled(t *testing.T) {
 
 // Through the API only a start key, or the worker key a start was answered
 // to, may take a start: not the server-wide key, an access key from the
-// Team tab, another worker or a worker key without a nonce (#1664).
+// Agents tab, another worker or a worker key without a nonce (#1664).
 func TestMayTakeStart(t *testing.T) {
 	t.Parallel()
 

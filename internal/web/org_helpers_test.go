@@ -88,12 +88,7 @@ func renderOrg(t *testing.T, s *Server, o orgData) string {
 // orgTile is the number on the totals tile labelled label.
 func orgTile(t *testing.T, body, label string) string {
 	t.Helper()
-	_, rest, ok := strings.Cut(body, `<span class="lbl">`+label+`</span><span class="num">`)
-	if !ok {
-		t.Fatalf("no %q tile in:\n%s", label, body)
-	}
-	n, _, _ := strings.Cut(rest, "</span>")
-	return n
+	return textAfter(t, body, `<span class="lbl">`+label+`</span><span class="num">`, "</span>")
 }
 
 // countingSetup is a SetupSource and SetupPrefetcher that keeps its

@@ -16,11 +16,11 @@ import (
 func TestProjectsTabListsProjectsForAdmins(t *testing.T) {
 	t.Parallel()
 	o, _ := projectsPageSite(t)
-	code, page := o.get("/w/acme/projects")
+	code, page := o.get("/w/acme?open=group")
 	if code != http.StatusOK {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
-	wantIn(t, "projects", page, `<h2 id="projects-title">Projects</h2>`, "Mobile app", "Client X", "acme/app", "1 repository", "0 repositories",
+	wantIn(t, "projects", page, `id="projects"`, "Mobile app", "Client X", "acme/app", "1 repository", "0 repositories",
 		"Make a project", "Rename", "Delete", "Move to", `aria-label="Move acme/app"`, `aria-label="Move to, for acme/app"`,
 		"A repository is in one project at most.")
 	wantNotIn(t, "projects", page, "Coming soon", "No projects yet", "Move it", "Nothing changes until")
@@ -31,7 +31,7 @@ func TestProjectsTabWithNoProject(t *testing.T) {
 	o, fp := projectsPageSite(t)
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
-	_, page := o.get("/w/acme/projects")
+	_, page := o.get("/w/acme?open=group")
 	wantIn(t, "no_projects", page, "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.",
 		"Make a project", "Not in a project", "acme/app")
 }
@@ -41,7 +41,7 @@ func TestProjectsTabNonMembersSeeNoButtons(t *testing.T) {
 	o, fp := projectsPageSite(t)
 	o.role(acmeMember, http.StatusOK)
 	o.perm("read")
-	_, page := o.get("/w/acme/projects")
+	_, page := o.get("/w/acme?open=group")
 	wantIn(t, "member", page, "Mobile app", "acme/app", "Only members of this workspace")
 	wantNotIn(t, "member", page, "Make a project", "Rename", ">Delete<", ">Move<", "Move to", "Undo the delete")
 	for _, f := range []map[string]string{
@@ -244,7 +244,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	withWebRepo(o)
-	_, page := o.get("/w/acme/projects")
+	_, page := o.get("/w/acme?open=group")
 	wantIn(t, "checklist", page, `name="repo" value="acme/app"`, `name="repo" value="acme/web"`, "now in Mobile app", "not in a project", "Add repositories")
 	// "Add repositories" of Mobile app doesn't offer acme/app, already there.
 	i := strings.Index(page, `id="project-`+apiProjectID+`"`)
@@ -320,7 +320,7 @@ func TestProjectsTabListsEveryLinkedAccountsProjects(t *testing.T) {
 	fp.pmu.Lock()
 	fp.projects[apiProject2ID] = store.Project{ID: apiProject2ID, Host: "gitlab.example", OwnerID: "77", Name: "Client X"}
 	fp.pmu.Unlock()
-	code, page := o.get("/w/acme/projects")
+	code, page := o.get("/w/acme?open=group")
 	if code != http.StatusOK {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
@@ -331,7 +331,7 @@ func TestProjectsTabListsEveryLinkedAccountsProjects(t *testing.T) {
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
 	fp.pmu.Unlock()
-	_, page = o.get("/w/acme/projects")
+	_, page = o.get("/w/acme?open=group")
 	wantIn(t, "none", page, "No projects yet.")
 }
 
@@ -347,13 +347,13 @@ func TestProjectsTabDeletedAcrossAccountsDedupedAndSorted(t *testing.T) {
 	fp.deleted[idZ] = store.DeletedProject{Project: store.Project{ID: idZ, Host: "github.com", OwnerID: "50", Name: "Zebra site"}, DeletedAt: time.Now()}
 	fp.deleted[idA] = store.DeletedProject{Project: store.Project{ID: idA, Host: "github.com", OwnerID: "50", Name: "alpha site"}, DeletedAt: time.Now()}
 	fp.pmu.Unlock()
-	_, one := o.get("/w/acme/projects")
+	_, one := o.get("/w/acme?open=group")
 	want := strings.Count(one, "Zebra site")
 	if want == 0 {
 		t.Fatalf("with one account, Zebra site isn't listed:\n%s", one)
 	}
 	of.link(workspaces.Account{Host: "github.com", OwnerID: "51", Login: "acme"})
-	code, page := o.get("/w/acme/projects")
+	code, page := o.get("/w/acme?open=group")
 	if code != http.StatusOK {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
@@ -375,12 +375,12 @@ func TestProjectsTabListsProblemsFirst(t *testing.T) {
 	order := func(page string) (int, int) {
 		return strings.Index(page, "<h3>Client X "), strings.Index(page, "<h3>Mobile app ")
 	}
-	_, page := o.get("/w/acme/projects")
+	_, page := o.get("/w/acme?open=group")
 	if x, m := order(page); x < 0 || m < 0 || x > m {
 		t.Fatalf("with nothing known, want Client X then Mobile app (by name), got %d, %d:\n%s", x, m, page)
 	}
 	o.app.orgLast.put("acme/app", orgRow{hasData: true, red: true}, nil, o.app.Now())
-	_, page = o.get("/w/acme/projects")
+	_, page = o.get("/w/acme?open=group")
 	if x, m := order(page); x < 0 || m < 0 || m > x {
 		t.Fatalf("with acme/app's tests failing, want Mobile app first, got %d, %d:\n%s", x, m, page)
 	}

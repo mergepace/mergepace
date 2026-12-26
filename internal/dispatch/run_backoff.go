@@ -65,7 +65,7 @@ type Backoff struct {
 // WaitsForWork is true for a launcher kind that is a worker waiting for
 // work (launcher.Availability): a failed answer from it isn't held back,
 // because nobody confirmed, which frees the budget (#470). The run and the
-// Team page ask here, so they agree.
+// Agents page ask here, so they agree.
 func WaitsForWork(k launcher.Kind) bool {
 	_, ok := k.(launcher.Availability)
 	return ok
@@ -73,7 +73,7 @@ func WaitsForWork(k launcher.Kind) bool {
 
 // BackoffOf is the hold on launcher id at now, read from starts (its starts
 // of the last BudgetWindow) the same way a run reads it (newPool), for the
-// Team page: false when it isn't held back for a failed or limited answer.
+// Agents page: false when it isn't held back for a failed or limited answer.
 // A 429 holds until the time saved with its start (the launcher's own
 // Retry-After, limitEnd), as in a run.
 func BackoffOf(id string, waiting bool, starts []launcher.Start, now time.Time) (Backoff, bool) {

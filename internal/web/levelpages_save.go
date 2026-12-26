@@ -4,31 +4,25 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// The Rules tab's actions (field act).
+// What a post of a workspace's settings does (field act); a value is set in
+// its side panel (panelsave.go).
 const (
-	orgActSet       = "set"
-	orgActUseServer = "use_server"
-	orgActLock      = "lock"
-	orgActRestore   = "restore"
+	orgActLock    = "lock"
+	orgActRestore = "restore"
 )
 
-// levelRulesPost is POST /w/{owner}/rules, or with project POST
-// /w/{owner}/p/{project}/rules: a value picked or typed, "Use this
-// server's value" ("Use the organization value"), an answer to the lock
-// question, or Restore (and Undo, which is a restore). The admin check is
-// made again here, fresh, whatever the page showed; anything looser is
-// asked first.
+// levelRulesPost is POST /w/{owner}/rules: Restore (and its Undo) of a recent
+// change, the workspace's own rules for agents and who may add to them, and
+// Move it of repeated rules. For a project it refuses: a project holds no
+// settings. The admin check is made again here, fresh, whatever the page
+// showed; anything looser is asked first.
 func (s *Server) levelRulesPost(project bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
@@ -51,35 +45,22 @@ func (s *Server) levelRulesPost(project bool) http.HandlerFunc {
 	}
 }
 
-// levelRulesSave is levelRulesPost for sp. A setting of the How much tab
-// goes back to that tab, with its Change kept open so a stepper can be
-// pressed again; an htmx press of it gets 200 whatever happened (the
-// problem said inside the card it swaps).
+// levelRulesSave is levelRulesPost for sp. The answer is the page the press
+// was on, with its panel open.
 func (s *Server) levelRulesSave(w http.ResponseWriter, r *http.Request, sp levelSpot) {
 	setting := levels.Setting(r.PostFormValue("setting"))
-	tab := orgTabRules
-	if orgHowMuchSetting(setting) {
-		tab = orgTabHowMuch
-	}
-	back := func(code int, res levelResult, open string) {
-		if tab == orgTabHowMuch {
-			if open == "" && res.Problem == "" {
-				open = string(setting)
-			}
-			if isHX(r) {
-				code = http.StatusOK
-			}
-		}
-		if setting == levels.AgentRules && res.agentRules == nil {
-			// The lock is in the Rules for agents section: it opens.
-			res.agentRules = func(*agentRulesView) {}
-		}
-		s.renderLevel(w, r, sp, tab, code, &res, open, nil)
-	}
-	fail := func(code int, problem string) { back(code, levelResult{Problem: problem}, "") }
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
 	c, repos, state, missing := s.readLevelPageCall(ctx, r, sp)
+	tab, open := orgTabLinked, "ws4"
+	switch {
+	case sp.project != "":
+		tab, open = orgTabHome, ""
+	case setting == levels.AgentRules:
+		tab, open = orgTabDefaults, "addrule"
+	}
+	back := func(code int, res levelResult) { s.renderLevel(w, r, sp, tab, code, &res, open) }
+	fail := func(code int, problem string) { back(code, levelResult{Problem: problem}) }
 	switch {
 	case missing:
 		s.notFound(w, r)
@@ -113,19 +94,16 @@ func (s *Server) levelRulesSave(w http.ResponseWriter, r *http.Request, sp level
 		return
 	}
 	d, ok := levels.Lookup(setting)
-	if !ok || !(orgRuleSetting(setting) || orgHowMuchSetting(setting) || setting == levels.AgentRules) {
-		fail(http.StatusUnprocessableEntity, "Nothing was saved: that isn't one of the settings on this page.")
+	if !ok || setting == levels.References {
+		fail(http.StatusUnprocessableEntity, "Nothing was saved: that isn't one of the settings here.")
 		return
 	}
 	version, err := strconv.ParseInt(r.PostFormValue("v"), 10, 64)
 	if err != nil || version != c.own.Version(setting) {
-		back(http.StatusConflict, levelResult{Problem: s.levelConflictText(ctx, c, setting)}, string(setting))
+		fail(http.StatusConflict, s.levelConflictText(ctx, c, setting))
 		return
 	}
-	howMuchForm(r, setting)
-	switch act := r.PostFormValue("act"); act {
-	case orgActSet, orgActUseServer:
-		s.orgSetValue(ctx, w, r, c, d, act, back)
+	switch r.PostFormValue("act") {
 	case orgActRestore:
 		s.orgRestore(ctx, w, r, c, d, back)
 	case orgActLock:
@@ -172,189 +150,54 @@ func conflictText(e *store.ConflictError) string {
 	return e.Error()
 }
 
-// orgBack shows the page after a post: the code, what the post left and
-// the row whose Change stays open.
-type orgBack func(code int, res levelResult, open string)
-
-// orgValueFrom reads the value a post sets for d at the call's level, or
-// says what is wrong with it.
-func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, string) {
-	switch d.Setting {
-	case levels.Merge:
-		if !slices.Contains(answerNames, raw) {
-			return nil, "Nothing was saved: choose one of the four answers."
-		}
-		server, _ := s.serverLevel()
-		eff, err := levels.Resolve(chainTo(c), server)
-		if err != nil {
-			return nil, "Couldn't read the settings above " + levelThis(c.ref.Kind) + ". Nothing changed. Try again in 1 minute."
-		}
-		cur, _ := eff.Get(levels.Merge).Value.(mergerule.Policy)
-		p, _ := answerPolicy(raw, cur, nil, false)
-		// Merge rules at a level hold neither trusted reviewer accounts
-		// nor the brake: each is a setting of its own (mergeCarriesOwn).
-		p.Reviewers = nil
-		return p.WithBrake(nil), ""
-	case levels.Mode:
-		if !slices.ContainsFunc(modeChoices, func(ch choice) bool { return ch.Value == raw }) {
-			return nil, levelPickText
-		}
-		return raw, ""
-	case levels.StopAfterBreak:
-		if !slices.ContainsFunc(stopChoices, func(ch choice) bool { return ch.Value == raw }) {
-			return nil, levelPickText
-		}
-		return raw, ""
-	case levels.FreshBase, levels.ApprovalCarriesOver, levels.AutoRevert, levels.RerunFailedOnMain:
-		if !slices.ContainsFunc(freshBaseChoices, func(ch choice) bool { return ch.Value == raw }) {
-			return nil, levelPickText
-		}
-		return raw == freshBaseOn, ""
-	case levels.Train:
-		if !slices.ContainsFunc(trainChoices, func(ch choice) bool { return ch.Value == raw }) {
-			return nil, levelPickText
-		}
-		return raw, ""
-	case levels.TrainsAtOnce:
-		if !slices.ContainsFunc(trainsAtOnceChoices, func(ch choice) bool { return ch.Value == raw }) {
-			return nil, levelPickText
-		}
-		return raw, ""
-	case levels.SuggestionsApply:
-		return learnValueFrom(c.target.Owner, raw, s.Config.TryOffered(c.target.Owner))
-	case levels.RecoveryMode, levels.RecoveryHelper:
-		return s.recoveryValueFrom(context.Background(), c, d, raw)
-	case levels.Reviewers, levels.RiskyFiles:
-		list := words(raw, false)
-		if list == nil {
-			list = []string{}
-		}
-		return list, ""
-	}
-	if orgHowMuchSetting(d.Setting) || d.Setting == levels.TrainSize || recoveryNumberSetting(d.Setting) {
-		return s.howMuchValueFrom(c, d, raw)
-	}
-	return nil, levelPickText
-}
-
-// orgSetValue saves a value at the organization, or "Use this server's
-// value": "Looser:" first when anything gets looser.
-func (s *Server) orgSetValue(ctx context.Context, w http.ResponseWriter, r *http.Request, c *levelCall, d levels.Def, act string, back orgBack) {
-	version := c.own.Version(d.Setting)
-	change := store.Change{Setting: d.Setting, Op: store.UseParent, Version: version}
-	raw := r.PostFormValue("value")
-	if act == orgActSet {
-		value, problem := s.orgValueFrom(c, d, raw)
-		if problem != "" {
-			back(http.StatusUnprocessableEntity, levelResult{Problem: problem}, string(d.Setting))
-			return
-		}
-		if own := c.own.Level.Settings[d.Setting]; own.IsSet() && sameJSON(own.Value, value) {
-			back(http.StatusOK, levelResult{Saved: levelUnchanged}, "")
-			return
-		}
-		change = store.Change{Setting: d.Setting, Op: store.SetValue, Value: value, Version: version}
-	} else if !c.own.Level.Settings[d.Setting].IsSet() {
-		back(http.StatusOK, levelResult{Saved: levelUnchanged}, "")
-		return
-	}
-	fields := []levelField{{"setting", string(d.Setting)}, {"act", act}, {"value", raw}, {"v", strconv.FormatInt(version, 10)}}
-	s.orgCommit(ctx, w, r, c, d, change, fields, "Saved", back)
-}
+// orgBack shows the page after a post: the code and what the post left.
+type orgBack func(code int, res levelResult)
 
 // orgRestore puts back the value from before the change that made the
-// version sent (Restore in Recent changes here, and Undo).
+// version sent (Restore in Recent changes, and its Undo): "Looser:" first when
+// anything gets looser, then the save, saying what changed, with Undo.
 func (s *Server) orgRestore(ctx context.Context, w http.ResponseWriter, r *http.Request, c *levelCall, d levels.Def, back orgBack) {
 	version := c.own.Version(d.Setting)
-	change, p := s.planRestore(ctx, c, d, version)
-	if p != nil {
+	refuse := func(p *levelProblem) {
 		if p.code == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "60")
 		}
-		back(p.code, levelResult{Problem: "Nothing was restored: " + p.detail}, "")
+		switch {
+		case p.code == http.StatusConflict && strings.HasPrefix(p.detail, "Someone else changed this at "):
+			back(p.code, levelResult{Problem: p.detail}) // the design's sentence, as it is
+		case p.code == http.StatusConflict && p.detail == (&store.ConflictError{}).Error():
+			back(p.code, levelResult{Problem: levelStaleText})
+		default:
+			back(p.code, levelResult{Problem: "Nothing was restored: " + p.detail})
+		}
+	}
+	change, p := s.planRestore(ctx, c, d, version)
+	if p != nil {
+		refuse(p)
 		return
 	}
-	fields := []levelField{{"setting", string(d.Setting)}, {"act", orgActRestore}, {"v", strconv.FormatInt(version, 10)}}
-	s.orgCommit(ctx, w, r, c, d, change, fields, "Restored", back)
-}
-
-// orgCommit checks change, asks "Looser:" first when anything gets looser
-// (fields are what "Use it" sends back), then saves it and says what
-// changed, with Undo.
-func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.Request, c *levelCall, d levels.Def, change store.Change, fields []levelField, done string, back orgBack) {
-	ck, p := s.checkLevelChange(ctx, c, d, change)
+	ck, lines, p := s.undoLooser(ctx, c, d, change)
+	lines = looserOnce(lines, s.howMuchLooser(c, d, change))
 	if p == nil && c.grant {
 		// Only stricter, for an Admin by grant: never a "Looser:" question.
 		p = s.grantValueCheck(c, d, ck)
 	}
 	if p != nil {
-		if p.code == http.StatusServiceUnavailable {
-			w.Header().Set("Retry-After", "60")
-		}
-		back(p.code, levelResult{Problem: "Nothing was saved: " + p.detail}, string(d.Setting))
-		return
-	}
-	// "Use it" sends back a key of the lines it was shown, so a change made
-	// meanwhile that changes them asks again rather than saving what
-	// wasn't shown.
-	// How much's limits the preview doesn't order ask too (levelhowmuch.go).
-	preview := ck.allLooser()
-	if _, form := limitFormDefByLevel(d.Setting); form {
-		preview = nil // the preview counts a level that sets none as looser
-	}
-	lines := looserOnce(preview, s.howMuchLooser(c, d, change))
-	var extra *checkedChange
-	var boxes []stepper
-	var lockedText []string
-	keyLines := lines
-	if d.Setting == levels.SuggestionsApply && change.Op == store.SetValue && change.Value == config.SuggestionsTry {
-		// Trying changes also saves how far each number may move, as the
-		// question's boxes show it.
-		var want, locked config.TrialRanges
-		var rp *levelProblem
-		extra, want, locked, rp = learnRangesChange(ctx, s, r, c, true)
-		if rp != nil {
-			back(rp.code, levelResult{Problem: "Nothing was saved: " + rp.detail}, string(d.Setting))
-			return
-		}
-		boxes = learnRangeSteppers(want, locked)
-		lockedText = learnLockedRanges(locked)
-		if l, ok := learnTryLines(s, c, change, extra); ok && len(l) > 0 {
-			lines = l
-		}
-		// The key is of the question as first shown (the boxes' own
-		// edits left out), so an admin's edit never asks again.
-		keyExtra, _, _, _ := learnRangesChange(ctx, s, r, c, false)
-		if l, ok := learnTryLines(s, c, change, keyExtra); ok && len(l) > 0 {
-			keyLines = l
-		}
-	}
-	if d.Setting == levels.RecoveryMode && len(lines) > 0 && change.Value == string(recovery.ModeFix) {
-		// The design's question, word for word (rules_recovery.go).
-		lines = []string{recoveryLooserText}
-		keyLines = lines
-	}
-	if key := undoKey(keyLines); len(lines) > 0 && r.PostFormValue("confirm") != key {
-		ask := &levelAsk{Lines: lines, Looser: true, Fields: append(fields, levelField{"confirm", key}), Button: "Use it",
-			Keep: "Keep " + levelChoiceText(d.Setting, s.orgInForce(c, d)), Moved: r.PostFormValue("confirm") != ""}
-		back(http.StatusOK, levelResult{Ask: ask, Ranges: boxes, RangesText: lockedText}, string(d.Setting))
+		refuse(p)
 		return
 	}
 	before := levelChoiceText(d.Setting, s.orgInForce(c, d))
-	if p, retry := commitLevelChanges(ctx, s, r, c, d, ck, extra); p != nil {
-		if retry {
-			w.Header().Set("Retry-After", "60")
-		}
-		if p.code == http.StatusConflict && strings.HasPrefix(p.detail, "Someone else changed this at ") {
-			// The design's save_conflict sentence, as it is.
-			back(http.StatusConflict, levelResult{Problem: p.detail}, string(d.Setting))
-			return
-		}
-		if p.code == http.StatusConflict && p.detail == (&store.ConflictError{}).Error() {
-			back(http.StatusConflict, levelResult{Problem: levelStaleText}, string(d.Setting))
-			return
-		}
-		back(p.code, levelResult{Problem: "Nothing was saved: " + p.detail}, string(d.Setting))
+	fields := []levelField{{"setting", string(d.Setting)}, {"act", orgActRestore}, {"v", strconv.FormatInt(version, 10)}}
+	// "Use it" sends back a key of the lines it was shown, so a change made
+	// meanwhile that changes them asks again rather than saving what wasn't
+	// shown.
+	if key := undoKey(lines); len(lines) > 0 && r.PostFormValue("confirm") != key {
+		back(http.StatusOK, levelResult{Ask: &levelAsk{Lines: lines, Looser: true, Fields: append(fields, levelField{"confirm", key}), Button: "Use it",
+			Keep: "Keep " + before, Moved: r.PostFormValue("confirm") != ""}})
+		return
+	}
+	if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+		refuse(p)
 		return
 	}
 	by := s.user(r)
@@ -362,19 +205,16 @@ func (s *Server) orgCommit(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.Log.Info("settings change", "owner", c.target.Owner, "by", by, "change", l)
 	}
 	s.Log.Info("settings saved", "owner", c.target.Owner, "by", by, "setting", string(d.Setting))
-	res := levelResult{}
+	res := levelResult{Saved: "Restored."}
 	if again, ok := s.reread(ctx, r, c); ok {
-		after := levelChoiceText(d.Setting, s.orgInForce(again, d))
-		res.Saved = done + ": " + orgRowName(d.Setting) + ": " + before + " → " + after
+		res.Saved = "Restored: " + orgRowName(d.Setting) + ": " + before + " → " + levelChoiceText(d.Setting, s.orgInForce(again, d))
 		if !c.grant {
 			// Undoing a stricter change is looser: not offered to an
 			// Admin by grant, who couldn't save it.
 			res.Undo = []levelField{{"setting", string(d.Setting)}, {"act", orgActRestore}, {"v", strconv.FormatInt(again.own.Version(d.Setting), 10)}}
 		}
-	} else {
-		res.Saved = done + "."
 	}
-	back(http.StatusOK, res, "")
+	back(http.StatusOK, res)
 }
 
 // orgRowName is a setting's name in a "Saved:" line.
@@ -393,29 +233,42 @@ func (s *Server) orgInForce(c *levelCall, d levels.Def) any {
 	return eff.Get(d.Setting).Value
 }
 
-// orgLock answers the lock question: the confirmation first, with its
-// lines (#216's preview: the levels below that stop using their own value,
-// "Looser:" first on an unlock), then the change once it is confirmed
-// with the same lines and versions.
+// orgLock answers the lock question of the rules for agents, whose form isn't
+// a panel's own.
 func (s *Server) orgLock(ctx context.Context, w http.ResponseWriter, r *http.Request, c *levelCall, d levels.Def, back orgBack) {
-	to := r.PostFormValue("lock")
+	done, ask, p := lockLevel(ctx, s, r, c, d, r.PostFormValue("lock"), r.PostFormValue("confirm"))
+	switch {
+	case p != nil:
+		if p.code == http.StatusServiceUnavailable {
+			w.Header().Set("Retry-After", "60")
+		}
+		back(p.code, levelResult{Problem: p.detail})
+	case ask != nil:
+		back(http.StatusOK, levelResult{Ask: ask})
+	case done == "":
+		back(http.StatusOK, levelResult{Saved: levelUnchanged})
+	default:
+		back(http.StatusOK, levelResult{Saved: done})
+	}
+}
+
+// lockLevel sets what repositories below c's level may do with d to to: ask is
+// the confirmation first, with its lines (#216's preview: the levels below that
+// stop using their own value, "Looser:" first on an unlock), and done what was
+// changed, once confirm says yes to the same lines and versions. done is ""
+// when it was that already.
+func lockLevel(ctx context.Context, s *Server, r *http.Request, c *levelCall, d levels.Def, to, confirm string) (done string, ask *levelAsk, prob *levelProblem) {
 	if levels.Lock(to) == ownLock(c, d.Setting) {
-		back(http.StatusOK, levelResult{Saved: levelUnchanged}, "")
-		return
+		return "", nil, nil
 	}
 	plan, p := s.planLock(ctx, c, d, to)
 	if p == nil && c.grant {
 		p = s.grantLockCheck(c, d, plan)
 	}
 	if p != nil {
-		if p.code == http.StatusServiceUnavailable {
-			w.Header().Set("Retry-After", "60")
-		}
-		back(p.code, levelResult{Problem: "Nothing was changed: " + p.detail}, string(d.Setting))
-		return
+		return "", nil, &levelProblem{code: p.code, detail: "Nothing was changed: " + p.detail}
 	}
-	key := lockKey(plan.preview)
-	if sent := r.PostFormValue("confirm"); sent != key {
+	if key := lockKey(plan.preview); confirm != key {
 		button := "Lock it"
 		switch plan.to {
 		case levels.Open:
@@ -427,33 +280,27 @@ func (s *Server) orgLock(ctx context.Context, w http.ResponseWriter, r *http.Req
 		if len(lines) == 0 {
 			lines = []string{lockSummary(c.ref, d, plan.to)}
 		}
-		ask := &levelAsk{Lines: lines, Looser: plan.preview.Looser, Button: button, Keep: "Keep it as it is", Moved: sent != "",
+		return "", &levelAsk{Lines: lines, Looser: plan.preview.Looser, Button: button, Keep: "Keep it as it is", Moved: confirm != "",
 			Fields: []levelField{{"setting", string(d.Setting)}, {"act", orgActLock}, {"lock", to},
-				{"v", strconv.FormatInt(c.own.Version(d.Setting), 10)}, {"confirm", key}}}
-		back(http.StatusOK, levelResult{Ask: ask}, string(d.Setting))
-		return
+				{"v", strconv.FormatInt(c.own.Version(d.Setting), 10)}, {"confirm", key}}}, nil
 	}
 	change := store.Change{Setting: d.Setting, Op: store.SetLock, Lock: plan.to, Value: plan.copy, Version: c.own.Version(d.Setting),
 		Summary: strings.Join(append([]string{lockSummary(c.ref, d, plan.to)}, plan.preview.Lines...), " ")}
 	login, id := s.userID(r)
 	if _, err := s.saveAt(ctx, c, heldBy{login: login, id: id}.who(), []store.Change{change}); err != nil {
 		if p := appErrorsProblem(err); p != nil {
-			back(p.code, levelResult{Problem: "Nothing was saved: " + p.detail}, string(d.Setting))
-			return
+			return "", nil, &levelProblem{code: p.code, detail: "Nothing was saved: " + p.detail}
 		}
 		var conflict *store.ConflictError
 		if errors.As(err, &conflict) {
-			back(http.StatusConflict, levelResult{Problem: conflictText(conflict)}, string(d.Setting))
-			return
+			return "", nil, &levelProblem{code: http.StatusConflict, detail: conflictText(conflict)}
 		}
 		s.Log.Warn("level page: couldn't save the lock", "owner", c.target.Owner, "setting", d.Setting, "err", err)
-		w.Header().Set("Retry-After", "60")
-		back(http.StatusServiceUnavailable, levelResult{Problem: levelSaveFailedText}, string(d.Setting))
-		return
+		return "", nil, &levelProblem{code: http.StatusServiceUnavailable, detail: levelSaveFailedText}
 	}
 	s.LevelsChanged()
 	s.Log.Info("settings lock saved", "owner", c.target.Owner, "by", s.user(r), "setting", string(d.Setting), "lock", to)
-	back(http.StatusOK, levelResult{Saved: orgRowName(d.Setting) + ": " + lockDone(plan.to)}, "")
+	return orgRowName(d.Setting) + ": " + lockDone(plan.to), nil, nil
 }
 
 // lockKey is what a lock's confirmation sends back: its lines and the
@@ -469,7 +316,7 @@ func lockKey(p lockPreviewOut) string {
 // levelTryShown bounds the repositories "Try it" offers.
 const levelTryShown = 300
 
-// levelTry is the Rules tab's "Try it": which repository to try, then the
+// levelTry is "See the values for one repository" under How careful: which repository to try, then the
 // page's rules as they combine for it.
 type levelTry struct {
 	uiMsg
@@ -478,7 +325,7 @@ type levelTry struct {
 	Options []levelChoice
 	More    bool
 	// Repo is the repository tried; Lines its rules, each with where its
-	// value comes from; Rules its own Rules page, to check a pull request.
+	// value comes from; Rules its own Merging page, to check a pull request.
 	Repo    string
 	Lines   []levelTryLine
 	Rules   string
@@ -556,9 +403,9 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 		t.Lines = append(t.Lines, levelTryLine{Title: "Nothing merges while tests fail", Value: "Always", From: levelLockedServer})
 	}
 	for _, x := range orgRuleSettings {
-		res := eff.Get(x.setting)
-		line := levelTryLine{Title: orgRowName(x.setting), From: tryFrom(res)}
-		line.Value, line.Lines = levelValueText(x.setting, res.Value)
+		res := eff.Get(x)
+		line := levelTryLine{Title: orgRowName(x), From: tryFrom(res)}
+		line.Value, line.Lines = levelValueText(x, res.Value)
 		t.Lines = append(t.Lines, line)
 	}
 	return t

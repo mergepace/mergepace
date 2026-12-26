@@ -32,9 +32,10 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	top.Handle("POST "+joinPath, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { installedJoinPost(s, w, r) })) // after installing (#756)
 	mux.Handle("GET /w/{owner}", s.orgUI(s.ownerHome))
 	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
-	mux.Handle("GET /w/{owner}/rules", s.orgUI(s.ownerPage(orgTabRules)))
-	mux.Handle("GET /w/{owner}/projects", s.orgUI(s.ownerPage(orgTabProjects)))
-	mux.Handle("GET /w/{owner}/team", s.orgUI(s.ownerPage(orgTabHowMuch)))
+	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(s.ownerPage(orgTabDefaults)))
+	mux.Handle("GET /w/{owner}/rules", s.orgUI(oldSettingsPage(s)))
+	mux.Handle("GET /w/{owner}/team", s.orgUI(oldSettingsPage(s)))
+	mux.Handle("GET /w/{owner}/projects", s.orgUI(oldProjectsPage(s)))
 	mux.Handle("POST /w/{owner}/rules", s.settingsUI(s.levelRulesPost(false)))
 	mux.Handle("GET /w/{owner}/p/{project}", s.orgUI(s.projectPage(orgTabHome)))
 	// A project holds no settings (#326), so it has no Rules or How much
@@ -46,6 +47,7 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	s.orgDecisionsRoutes(mux)
 	s.peoplePageRoutes(mux)
 	s.projectsPageRoutes(mux)
+	workspacePanelRoutes(s, mux)
 }
 
 // orgUI protects a page of an organization or a project to read, as ui
@@ -194,11 +196,11 @@ func workspaceKeptIn(ctx context.Context, s *Server, repo string) (crumb, bool) 
 // ownerPage shows the organization's page on tab.
 func (s *Server) ownerPage(tab string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		s.renderOrg(w, r, r.PathValue("owner"), tab, http.StatusOK, nil, r.URL.Query().Get("change"))
+		s.renderOrgWith(w, r, r.PathValue("owner"), tab, http.StatusOK, "", nil)
 	}
 }
 
-// ownerHome is /w/{owner}: the workspace's Home (#233), or Linked for one
+// ownerHome is /w/{owner}: the workspace's Home (#233), or Workspace for one
 // with no code account linked yet (#5507), which has nothing to show there.
 func (s *Server) ownerHome(w http.ResponseWriter, r *http.Request) {
 	tab := orgTabHome
@@ -228,7 +230,7 @@ func (s *Server) projectPage(tab string) http.HandlerFunc {
 			http.Redirect(w, r, to, http.StatusMovedPermanently)
 			return
 		}
-		s.renderLevel(w, r, levelSpot{owner: seen, project: id}, tab, http.StatusOK, nil, r.URL.Query().Get("change"), nil)
+		s.renderLevel(w, r, levelSpot{owner: seen, project: id}, tab, http.StatusOK, nil, "")
 	}
 }
 
@@ -396,32 +398,27 @@ const (
 
 // soonPages are the pages that read the code host before they can answer.
 var soonPages = map[string]bool{
-	"GET /{$}":                              true,
-	"GET /r/{owner}/{name}/today":           true,
-	"GET /r/{owner}/{name}/tasks":           true,
-	"GET /r/{owner}/{name}/task/{id}":       true,
-	"GET /r/{owner}/{name}/pr/{n}":          true,
-	"GET /r/{owner}/{name}/team":            true,
-	"GET /r/{owner}/{name}/rules":           true,
-	"GET /r/{owner}/{name}/rules/customize": true,
-	"GET /r/{owner}/{name}/rules/merge":     true,
-	"GET /r/{owner}/{name}/rules/loaded":    true,
-	"GET /r/{owner}/{name}/decisions":       true,
-	"GET /r/{owner}/{name}/report":          true,
-	"GET /r/{owner}/{name}/security":        true,
-	"GET /r/{owner}/{name}/setup":           true,
-	"GET /r/{owner}/{name}/stop":            true,
-	"GET /w/{owner}":                        true,
-	"GET /w/{owner}/rules":                  true,
-	"GET /w/{owner}/projects":               true,
-	"GET /w/{owner}/people":                 true,
-	"GET /w/{owner}/team":                   true,
-	"GET /w/{owner}/settings":               true,
-	"GET /w/{owner}/model-key":              true,
-	"GET /w/{owner}/p/{project}":            true,
-	"GET /w/{owner}/p/{project}/rules":      true,
-	"GET /w/{owner}/p/{project}/team":       true,
-	"GET /w/{owner}/p/{project}/people":     true,
+	"GET /{$}":                            true,
+	"GET /r/{owner}/{name}/today":         true,
+	"GET /r/{owner}/{name}/tasks":         true,
+	"GET /r/{owner}/{name}/task/{id}":     true,
+	"GET /r/{owner}/{name}/pr/{n}":        true,
+	"GET /r/{owner}/{name}/agents":        true,
+	"GET /r/{owner}/{name}/merging":       true,
+	"GET /r/{owner}/{name}/merging/rules": true,
+	"GET /r/{owner}/{name}/knowledge":     true,
+	"GET /r/{owner}/{name}/report":        true,
+	"GET /r/{owner}/{name}/security":      true,
+	"GET /settings":                       true,
+	"GET /w/{owner}":                      true,
+	"GET /w/{owner}/defaults":             true,
+	"GET /w/{owner}/people":               true,
+	"GET /w/{owner}/settings":             true,
+	"GET /w/{owner}/model-key":            true,
+	"GET /w/{owner}/p/{project}":          true,
+	"GET /w/{owner}/p/{project}/rules":    true,
+	"GET /w/{owner}/p/{project}/team":     true,
+	"GET /w/{owner}/p/{project}/people":   true,
 }
 
 // soonBuild is one page being built for one person.
@@ -563,15 +560,21 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // renderSoon draws the frame: the app bar, the repository's tabs when the
-// address has one (its name is all it says), and "Reading…". It reads
+// address names one (its name is all it says), and "Reading…". It reads
 // nothing from the code host.
 func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	settings := r.URL.Path == "/settings"
+	if settings {
+		repo = s.cleanRepo(r.URL.Query().Get("repo"))
+	}
 	d := s.page(r, pageData{Title: "Reading…", Repos: s.repoListOf(r, true).repos, Error: "reading"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
-	if r.PathValue("name") != "" && validRepo(repo) {
+	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
-		d.SetupInMenu = d.Head.Who != ""
+	}
+	if settings { // the bar and the tabs as on Settings itself
+		d.SettingsView = &settingsView{}
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

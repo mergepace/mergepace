@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // Applying auto suggestions (docs/design/stats/README.md, "Suggestions
@@ -710,7 +711,7 @@ func (s *Server) appliedLines(ctx context.Context, repo string, since, until, no
 		}
 		l := digest.Line{Text: text}
 		if r.UndoUntil.After(now) {
-			l.Link = s.mergepaceLink(repoPath(repo) + "/report#applied")
+			l.Link = s.mergepaceLink(weekrows.At(repoPath(repo), 0, "applied"))
 		}
 		out = append(out, l)
 	}
@@ -727,7 +728,7 @@ func (s *Server) appliedWaiting(ctx context.Context, repo string, now time.Time)
 			continue
 		}
 		if text := appliedText(r); text != "" {
-			out = append(out, waitingLine{Text: text + " Undo it on the Report.", Link: s.mergepaceLink(repoPath(repo) + "/report#applied")})
+			out = append(out, waitingLine{Text: text + " Undo it on the Report.", Link: s.mergepaceLink(weekrows.At(repoPath(repo), 0, "applied"))})
 		}
 	}
 	return out
@@ -750,7 +751,7 @@ func (s *Server) appliedWaiting(ctx context.Context, repo string, now time.Time)
 // Words of Undo.
 const (
 	msgUndoOnlyAdmins = "Only the repository's admins can undo this change. Ask one of them to press Undo on this Report."
-	msgUndoGone       = "There is nothing to undo here any more: the change was undone already, or its 7 days are over. To change the setting now, open Rules."
+	msgUndoGone       = "There is nothing to undo here any more: the change was undone already, or its 7 days are over. To change the setting now, open Merging or Agents."
 	msgUndoNoStore    = "Nothing was undone: the database isn't connected just now. Try again in a minute."
 	msgUndoFailed     = "Nothing was undone: Mergepace couldn't save just now. Try again in a minute."
 	msgUndone         = "Undone: the setting is back as it was, and Mergepace won't make this change here again for 30 days."
@@ -929,7 +930,7 @@ func (s *Server) undoSuggestion(w http.ResponseWriter, r *http.Request) {
 	if d, ok := statsDays(r.PostFormValue("days")); ok && r.PostFormValue("days") != "" {
 		days = "days=" + strconv.Itoa(d) + "&"
 	}
-	http.Redirect(w, r, repoPath(repo)+"/report?"+days+"undone=1#change", http.StatusSeeOther)
+	http.Redirect(w, r, repoPath(repo)+"/report?"+days+"undone=1&open="+weekrows.Learned+"#learned", http.StatusSeeOther)
 }
 
 // undoOneAtATime takes row's file off routing.one_at_a_time at repo's

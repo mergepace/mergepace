@@ -14,32 +14,41 @@
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject .Head.Owners}}
   <div class="menu-wrap">
-    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}Change repository, now {{.Repo}}{{else}}Switch workspace, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
+    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Find, or change repository{{else}}Find, or switch workspace, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Find{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span> {{if .Repo}}<span class="repo-find-word">Find</span>{{end}}
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
     <div id="repo-menu" class="menu" hidden>
-      <label class="find">Find a workspace, project or repository
-        <input type="search" id="repo-find" role="combobox" aria-expanded="true" aria-controls="repo-menu" aria-autocomplete="list" aria-activedescendant="" placeholder="Type a name, or owner/name" autocomplete="off"></label>
+      <form action="/find" method="get" role="search" hx-boost="false">
+      <label class="menu-find">Find anything
+        <input type="search" id="repo-find" role="combobox" name="q" aria-expanded="true" aria-controls="repo-menu" aria-autocomplete="list" aria-activedescendant="" placeholder="Feature, task, person or repository" autocomplete="off" maxlength="100" hx-get="/find" hx-trigger="input changed delay:150ms" hx-include="closest form" hx-target="#find-results" hx-sync="this:replace"></label>{{with .Repo}}<input type="hidden" name="in" value="{{.}}">{{end}}</form>
+      <p id="find-said" class="sr-only" role="status"></p>
+      <div class="menu-scroll">
       <ul role="menu" aria-label="Workspaces and their repositories">
         {{range $i, $g := .Head.Groups}}<li role="none" class="menu-ws"><a role="menuitem" id="repo-opt-{{$i}}" href="{{.Link}}" data-name="{{.Name}}">{{.Name}}</a></li>
         {{range $j, $p := .Projects}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-p{{$j}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}} <span class="hint">project</span></a></li>{{end}}
-        {{range $j, $r := .Repos}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-{{$j}}" href="/r/{{.}}" data-name="{{.}}" title="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{$g.Short .}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>{{end}}
+        {{range $j, $r := .Repos}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-{{$j}}" href="/r/{{.}}" data-name="{{.}}" title="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{$g.Short .}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>
+        {{- if eq . $.Repo}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-report" href="/r/{{.}}/report" data-name="report">Report <span class="hint">how the week went</span></a></li>{{end}}{{end}}
         {{end}}
       </ul>
-      <p class="hint" id="repo-none" hidden>Nothing matches.</p>
-      <div class="menu-links">
+      <div id="find-results"></div>
+      <p class="hint" id="find-failed" hidden>Couldn't look further just now. Try again in a minute, or pick from the list.</p>
+      </div>
+      <div class="menu-links" data-find-rest>
         {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New workspace</a>{{end}}
         {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New project</a>{{end}}
         {{if gt (len .Head.Groups) 1}}<a href="/">All workspaces</a>{{else if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
         {{if .Head.InstallURL}}<a href="{{.Head.InstallURL}}">+ Add a repository on GitHub ↗</a>{{end}}
       </div>
-      <p class="hint">Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
+      <p class="hint" data-find-rest>Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
     </div>
   </div>
   {{end}}
-  {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
+  {{if and .Repo (or .Tab .SettingsView)}}{{template "repotabs" .}}{{else if .Level}}{{with .Level.Tabs}}<nav aria-label="Workspace">{{range .}}
+  <a href="{{.Link}}"{{if .On}} aria-current="page"{{end}}>{{.Text}}</a>{{end}}
+</nav>{{end}}{{end}}
+  {{/* The menu needs script; without it Find is a page. */}}<noscript><a class="help-link" href="/find{{with .Repo}}?in={{.}}{{end}}">Find</a></noscript>
   <div class="spacer"></div>
   {{template "bell" .}}
-  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
+  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
@@ -51,12 +60,10 @@
     <div id="account-menu" class="menu menu-right" hidden>
       <div class="who-box"><div class="who-name">{{.Head.Who}}</div><div class="hint">{{.Head.How}}</div></div>
       <ul role="menu" aria-label="Account">
-        {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
-        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
-        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
+        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/needs">Needs you{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
+        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
-        {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
         <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
         {{with .Head.Report}}<li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
@@ -67,29 +74,23 @@
   </div>
   {{end}}
 </header>
-<main id="main">
+<main id="main"{{if .Head.TaskPanels}} data-task-panels{{end}}>
 <div id="session-alert" class="error-card card" role="alert" hidden></div>
 {{range .KeyNotices}}<p role="alert" class="error">{{localTimes .}}</p>{{end}}
 {{template "content" .}}
 </main>
 {{/* said is what a press did, or why it didn't (the design's toast): fixed on screen, outside every part that refreshes (app.js). */}}
 <div id="said" class="mp-said" aria-live="polite"></div>
+{{/* The side panel's place: empty until a row opens it, or drawn here when the address names one (?open=). */}}
+{{template "mp-panel" .Head.Panel}}
 <footer class="hint running">Running {{if .Head.CommitURL}}<a href="{{.Head.CommitURL}}" rel="noopener noreferrer">{{.Head.CommitShort}}</a>{{else}}{{.Head.CommitShort}}{{end}}{{if legalOn "privacy"}} · <a href="/privacy">Privacy</a>{{end}}{{if legalOn "terms"}} · <a href="/terms">Terms</a>{{end}}</footer>
 <script>{{timeScript}}</script>
 </body>
 </html>
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
 {{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
-{{/* The tabs of the server admin area: Cases, Workspaces, People, Weak spots, Log. Current is "cases", "workspaces", "people", "weak" or "log". */}}
-{{define "operatortabs"}}<div class="tabs"><nav aria-label="Operator">
-  <a href="/admin"{{if eq .Current "cases"}} aria-current="page"{{end}}>Cases{{if .Open}} ({{.Open}}){{end}}</a>
-  <a href="/admin/workspaces"{{if eq .Current "workspaces"}} aria-current="page"{{end}}>Workspaces</a>
-  <a href="/admin/people"{{if eq .Current "people"}} aria-current="page"{{end}}>People</a>
-  <a href="/admin/weak-spots"{{if eq .Current "weak"}} aria-current="page"{{end}}>Weak spots</a>
-  <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
-</nav></div>{{end}}
-{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
-{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/needs"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, needs.html): htmx puts it in the bar in place of the old one (#3106). */}}
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
 {{/* error is a page's Error; a single sign-on refusal links to GitHub (#378). */}}
@@ -129,12 +130,10 @@
 {{/* Shared components, part 2 (#4146). */}}
 {{define "notice"}}{{with .}}<div class="ui-notice{{with .Tone}} {{.}}{{end}}" role="{{if eq .Tone "bad"}}alert{{else}}status{{end}}"><p>{{localTimes .Text}}</p>{{with .Action}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{define "said-close"}}<button type="button" class="secondary" data-said-close>Close</button>{{end}}
-{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
+{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{if or .Use .Keep}}<div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div>{{end}}</div>{{end}}{{end}}
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{/* answer is what a press left (Answer): saved, refused, or asked first. */}}
 {{define "answer"}}{{with .}}{{template "saved" .Saved}}{{template "notice" .Notice}}{{template "looser" .Looser}}{{end}}{{end}}
-{{/* decisions-link leads to a Decisions page (its address) from Rules: the repository's (rules.html) and the organization's (levels.html). */}}
-{{define "decisions-link"}}<p id="decisions-link" class="customize-link"><a href="{{.}}">Decisions</a> <span class="hint">What people decided, for agents to read.</span></p>{{end}}
 {{define "empty"}}{{with .}}<div class="ui-empty"><p>{{.Text}}</p>{{with .Action}}<p>{{template "ui-action" .}}</p>{{end}}</div>{{end}}{{end}}
 {{define "skeleton"}}<ul class="ui-skeleton" aria-busy="true" aria-label="Loading">{{range list 1 2 3}}<li><span class="skel skel-line"></span><span class="skel skel-line short"></span></li>{{end}}</ul>{{end}}
 {{define "table"}}{{with .}}<div class="ui-table-wrap"{{with .Label}} tabindex="0" role="region" aria-label="{{.}}"{{end}}><table class="ui-table{{if .Stack}} stack{{end}}">{{with .Caption}}<caption>{{.}}</caption>{{end}}<thead><tr>{{range $i, $h := .Head}}<th scope="col"{{if $.IsNum $i}} class="num"{{end}}>{{$h}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range $i, $c := .}}{{if and $.RowHead (eq $i 0)}}<th scope="row"{{if $.Stack}} data-label="{{$.Cell $i}}"{{end}}>{{$c}}</th>{{else}}<td{{if $.Stack}} data-label="{{$.Cell $i}}"{{end}}{{if $.IsNum $i}} class="num"{{end}}>{{$c}}</td>{{end}}{{end}}</tr>{{end}}</tbody></table></div>{{end}}{{end}}
@@ -148,5 +147,5 @@
 <script src="{{static "htmx.min.js"}}" defer></script>
 <script src="{{static "app.js"}}" defer></script>{{end}}
 
-{{/* A fold that starts closed and fills when it is opened (teamparts.go, rulesparts.go; #6055, #6056): "toggle once" asks for its body, so the page doesn't carry what nobody opened. Data: ID, Page ("team", the default, or "rules": whose /fold address fills it), Part (the fold's name in that address and in ?open=, default ID), Summary, or Title and Hint, Repo, Class (optional), Href and Show (optional: where it fills from, and the page that shows it open; the page's /fold address by default), Open (named by a save or the address: the body is in the page), Loaded (optional: the body is in the page, though the fold is closed), Body (lazyBody). Without script, the link shows it on a page load. */}}
+{{/* A fold that starts closed and fills when it is opened (agentspage.go, rulesparts.go; #6055, #6056): "toggle once" asks for its body, so the page doesn't carry what nobody opened. Data: ID, Page ("team", the default, or "rules": whose /fold address fills it), Part (the fold's name in that address and in ?open=, default ID), Summary, or Title and Hint, Repo, Class (optional), Href and Show (optional: where it fills from, and the page that shows it open; the page's /fold address by default), Open (named by a save or the address: the body is in the page), Loaded (optional: the body is in the page, though the fold is closed), Body (lazyBody). Without script, the link shows it on a page load. */}}
 {{define "lazyfold"}}{{$page := or .Page "team"}}{{$part := or .Part .ID}}<details{{with .Class}} class="{{.}}"{{end}} id="{{.ID}}"{{if .Open}} open{{else if not .Loaded}} hx-get="{{or .Href (printf "/r/%s/%s/fold?part=%s" .Repo $page $part)}}" hx-trigger="toggle once" hx-target="find .fold-body" hx-swap="innerHTML"{{end}}><summary>{{if .Title}}<strong>{{.Title}}</strong> <span class="hint">{{.Hint}}</span>{{else}}{{.Summary}}{{end}}</summary><div class="fold-body">{{if or .Open .Loaded}}{{.Body}}{{else}}<p class="hint" role="status">Loading…</p><noscript><p><a href="{{or .Show (printf "/r/%s/%s?open=%s#%s" .Repo $page $part .ID)}}">Show it</a></p></noscript>{{end}}</div></details>{{end}}

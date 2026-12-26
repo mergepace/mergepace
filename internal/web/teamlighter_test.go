@@ -45,7 +45,7 @@ func (d *lighterDB) DismissTierSuggestion(_ context.Context, _, by string, until
 	return nil
 }
 
-// Team › Your agents shows "Small tasks could run on a lighter model"
+// Agents › Builders shows "Small tasks could run on a lighter model"
 // after a week of reports when light tasks are at least a quarter of the
 // builder starts, and not while a builder connection is light, read or
 // picked. Dismiss hides it for 30 days, for someone who may change the
@@ -73,7 +73,7 @@ func TestTeamLighterSuggestion(t *testing.T) {
 		len(row.Also) != 1 || row.Also[0].Post != "/r/acme/app"+lighterDismissPath {
 		t.Fatalf("buttons %+v %+v", row.Action, row.Also)
 	}
-	page, err := app.partial("agents", "teamnow", pageData{Repo: repo, Lighter: row})
+	page, err := app.partial("agents", "yours", pageData{Repo: repo, Lighter: row, AgentsPage: &agentsPageView{Of: "builders"}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -86,7 +86,7 @@ const (
 
 // Messages and limits.
 const (
-	integrationsWebOnly   = "Integrations are changed by an admin of the repository, signed in on Mergepace's pages: access keys, the server-wide access key and the connector can't. Open the repository's Rules tab."
+	integrationsWebOnly   = "Integrations are changed by an admin of the repository, signed in on Mergepace's pages: access keys, the server-wide access key and the connector can't. Open its Work or Knowledge page."
 	integrationsNoDB      = "Integrations are kept in the database. Set DATABASE_URL and restart Mergepace."
 	integrationsNoDBNow   = "The database can't be reached right now, and integrations are kept there. Try again in a minute."
 	integrationsNoKey     = "Integration secrets are sealed with MERGEPACE_TOKEN_KEY. Set it and restart Mergepace."
@@ -144,7 +144,7 @@ func (s *Server) integrationRoutes(mux *http.ServeMux) {
 // workspaceIntegrationsWebOnly and workspaceIntegrationsNoSign refuse a
 // workspace's integrations call that no admin of it can be behind.
 const (
-	workspaceIntegrationsWebOnly = "A workspace's integrations are changed by its admins, signed in on Mergepace's pages: access keys, the server-wide access key and the connector can't. Open the workspace's Rules."
+	workspaceIntegrationsWebOnly = "A workspace's integrations are changed by its admins, signed in on Mergepace's pages: access keys, the server-wide access key and the connector can't. Open the workspace's Defaults."
 	workspaceIntegrationsNoSign  = "A workspace's integrations are changed by its admins, signed in with GitHub. Sign-in with GitHub is off on this server; whoever runs it can turn it on."
 )
 
@@ -365,7 +365,7 @@ func readyIntegrationCall(s *Server, w http.ResponseWriter, r *http.Request, c *
 		}
 		conn, ok := s.connectables().Lookup(name)
 		if ok && workspaceOnly(*c, conn) {
-			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under Settings › Workspace › Documents.")
+			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under Defaults › Documents.")
 			return false
 		}
 		if !ok || !c.offers(conn) {
@@ -1085,7 +1085,7 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 			writeErr(w, http.StatusUnprocessableEntity, "Mergepace makes "+sec.Label+" itself: send \"make\": [\""+k+"\"] for a new one.")
 			return
 		case sec.SignedIn:
-			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on Settings › Workspace › Documents.")
+			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on Defaults › Documents.")
 			return
 		}
 		v := strings.TrimSpace(body.Secrets[k])
@@ -1568,7 +1568,7 @@ func (s *Server) integrationFields(spec integration.Spec, c *store.Connection) i
 	return v
 }
 
-// errorToolCard is Team › Connections, "Error tool" (docs/design/errors,
+// errorToolCard is Agents › Connections, "Error tool" (docs/design/errors,
 // "What a person sees"): Connect, Test and Remove for the repository's
 // error tool, and its address and signing secret, the secret shown once.
 // Every press goes through the integrations API's own handler, so the
@@ -1655,14 +1655,14 @@ func errorToolView(s *Server, r *http.Request, repo string, n *errorToolCard) *e
 }
 
 // errorToolPart is GET /r/{owner}/{name}/error-tool: the card, loaded
-// behind the Team page's frame.
+// behind the Agents page's frame.
 func errorToolPart(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 		return
 	}
 	s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, nil))
@@ -1696,7 +1696,7 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		method, h, adds = http.MethodDelete, s.deleteIntegration, false
 	default:
-		http.Error(w, "Press Connect, Test or Remove on Team.", http.StatusBadRequest)
+		http.Error(w, "Press Connect, Test or Remove on Agents.", http.StatusBadRequest)
 		return
 	}
 	ans := callIntegration(s, r, repo, apperrors.WebhookName, method+" "+suffix, body, adds, action, h)
@@ -1711,10 +1711,10 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	case method == http.MethodDelete:
 		n.Notice = "The error tool is disconnected, and its signing secret is deleted. Errors it sends are refused."
 	default:
-		n.Notice = "Connected. Errors are counted and change nothing until you answer the question on Rules."
+		n.Notice = "Connected. Errors are counted and change nothing until you answer the question on Work."
 		if made := ans.Made[apperrors.SecretKey]; made != "" {
 			n.Made = made
-			n.Notice = "Connected. Copy the signing secret now: Mergepace shows it only this once. Errors are counted and change nothing until you answer the question on Rules."
+			n.Notice = "Connected. Copy the signing secret now: Mergepace shows it only this once. Errors are counted and change nothing until you answer the question on Work."
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store") // the secret, shown once; never compressed or kept

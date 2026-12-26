@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// An Add link opens the routine: no role, tier or slots that would open the
+// An Add link opens Add an agent at the routine: no role, tier or slots that would open the
 // computer worker's form.
 func TestAddLink(t *testing.T) {
 	t.Parallel()
@@ -21,12 +21,12 @@ func TestAddLink(t *testing.T) {
 	l := agentplan.Line{Role: "builder", Missing: 12, MissingTiers: map[string]int{"strong": 1, "light": 2}}
 	got := addLink("acme/app", l)
 	u, err := url.Parse(got)
-	if err != nil || u.Path != "/r/acme/app/agents" || u.Fragment != "add" {
+	if err != nil || u.Path != "/r/acme/app/agents" || u.Fragment != "" {
 		t.Fatalf("link %q", got)
 	}
 	q := u.Query()
-	if q.Get("add") != "routine" || q.Has("role") || q.Has("tier") || q.Has("slots") {
-		t.Errorf("query %v: want add=routine and no role, tier or slots", q)
+	if q.Get("open") != "addagent" || q.Has("role") || q.Has("tier") || q.Has("slots") {
+		t.Errorf("query %v: want open=addagent and no role, tier or slots", q)
 	}
 	if addLink("acme/app", agentplan.Line{Role: "reviewer"}) != "" {
 		t.Error("a line that misses nothing has an Add")
@@ -54,7 +54,7 @@ func TestPlanLineText(t *testing.T) {
 		PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"strong", "standard", "standard"},
 		Agents: []agentplan.Agent{{Role: "builder", Tiers: []string{"light"}}},
 	})
-	if l := p.Builders; l.Missing != 3 || !strings.HasSuffix(l.Text, "No strong builder launcher: add one on the Team tab") {
+	if l := p.Builders; l.Missing != 3 || !strings.HasSuffix(l.Text, "No strong builder launcher: add one on the Agents tab") {
 		t.Errorf("light launcher only: missing %d, text %q", l.Missing, l.Text)
 	}
 }
@@ -95,7 +95,7 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	page := func(q string) string {
 		t.Helper()
-		code, b := get(t, c, srv.URL+"/r/acme/app/team"+q)
+		code, b := getTeam(t, c, srv.URL+"/r/acme/app/agents"+q)
 		if code != http.StatusOK {
 			t.Fatalf("agents page: %d", code)
 		}
@@ -112,7 +112,7 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 
 	// The top, then the choices: computer first, every agent adapter and Any command.
 	b := page("")
-	has(b, "Needs you", "Where will they run?", "On a computer or server", "In my CI",
+	has(b, "Are there enough?", "Where will they run?", "On a computer or server", "In my CI",
 		`<option value="claude">`, `<option value="codex">`, `<option value="any">Any command</option>`,
 		"Whichever is installed on the machine", "Make the line to copy", "Other ways", "Webhook", `name="back" value="/r/acme/app/agents"`,
 		// Its page in the in-app Help, without MERGEPACE_DOCS_URL too (#2990).
@@ -141,7 +141,7 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 
 	// Make: it comes back to this screen, shows the line, then the steps one by one.
 	resp, _ := postSetupForm(t, c, srv.URL, srv.URL+"/cli/setup", url.Values{"repo": {"acme/app"}, "role": {"builder"}, "agent": {"any"}, "back": {"/r/acme/app/agents"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents#add" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents?open=addagent&where=computer" {
 		t.Fatalf("make: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	b = page("")
@@ -159,10 +159,10 @@ func TestAgentsScreenAddAgents(t *testing.T) {
 	b = page("")
 	has(b, "A machine named build-box-1", "Approve?", `name="back" value="/r/acme/app/agents"`)
 	resp, _ = postSetupForm(t, c, srv.URL, srv.URL+"/cli/setup/approve", url.Values{"code": {m[1]}, "do": {"approve"}, "back": {"/r/acme/app/agents"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents#add" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents?open=addagent&where=computer" {
 		t.Fatalf("approve: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(b, "gets its keys within a few seconds") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, "gets its keys within a few seconds") {
 		t.Errorf("no status after Approve:\n%s", b)
 	}
 
@@ -276,7 +276,7 @@ func TestMadeSecretPageReloadsToTeam(t *testing.T) {
 	t.Parallel()
 	srv, _, _, c, _, _ := webhookSite(t)
 	_, _, b := postAgentsForm(t, c, srv.URL, "/r/acme/app/agents/launcher-new", "", url.Values{"kind": {"hook"}, "url": {"https://agents.example.com/start"}})
-	has(t, b, `id="made-secret"`, `data-replace-url="/r/acme/app/team"`)
+	has(t, b, `id="made-secret"`, `data-replace-url="/r/acme/app/agents"`)
 }
 
 // A kind whose one option is text (a label) has a form too.

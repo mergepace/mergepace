@@ -68,7 +68,7 @@ func WouldMakeText(n, kinds int) string {
 }
 
 // CountedText says how many kinds of error are counted so far, for the
-// connection's card on Team.
+// connection's card on Agents.
 func CountedText(kinds int) string {
 	switch kinds {
 	case 0:

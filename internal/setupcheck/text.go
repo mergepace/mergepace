@@ -191,7 +191,7 @@ var text = map[string]string{
 
 	"docs_watch.title": "Keep the docs up to date",
 	"docs_watch.detail": "In the last 90 days, changes to {folders} most often came with docs changes. " +
-		"On the Rules page, under More roles, pick them and turn on docs tasks: after a merge that changes them and no docs, an agent gets a small task to update the docs.",
+		"Under Docs writer on Agents, pick them and turn on docs tasks: after a merge that changes them and no docs, an agent gets a small task to update the docs.",
 
 	"rules.detail":          "Agents get only the basic rules from this server until someone adds rules for the workspace or this repository. Nothing waits for this.",
 	"references.title.one":  "A reference can't be read",
@@ -205,7 +205,7 @@ var text = map[string]string{
 	"reviewers.detail.trusted":    "A merge rule needs {n} reviewer agents. Mergepace's own starts count as one, and a trusted reviewer account can approve here.",
 	"reviewers.detail.key":        "A merge rule needs {n} reviewer agents. Mergepace's own starts count as one, and a second reviewer account can approve here.",
 	"reviewers_starts_one.title":  "A merge rule needs {n} reviewer agents, but Mergepace's own starts count as one",
-	"reviewers_starts_one.detail": "Pull requests under that rule wait for a person. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent on the Rules page.",
+	"reviewers_starts_one.detail": "Pull requests under that rule wait for a person. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent on the Merging page.",
 
 	"issue_templates.title": "Issue templates don't add agent labels",
 	"issue_templates.hint":  "Mergepace checks again when you open this page in 15 minutes, and after a push that changes the templates.",
@@ -309,7 +309,7 @@ func say(key string, vars ...string) string {
 // check's held reason and the Setup tests row all use it, so the screen
 // and the check agree. It is words only: nothing gets looser.
 func NoTestsReason() string {
-	return "No tests ran on this change. If none should, add its folder to \"Needs no tests\" under Rules › More."
+	return "No tests ran on this change. If none should, add its folder to \"Folders that need no tests\" on Merging."
 }
 
 // NoTestsLinkText is the text of the link that goes with NoTestsReason.

@@ -8,7 +8,7 @@ package web
 // /account/digest, answered as JSON at GET /api/v1/digest, and sent once a
 // day (on Mondays with "This week", #2382) by the digest webhook (digest.Webhook, a notifier connected through
 // the integrations API) at the time and in the time zone the repository's
-// admin picks on the Rules tab. Nothing is sent on a day when nothing
+// admin picks on the Merging page. Nothing is sent on a day when nothing
 // happened and nothing is stuck.
 
 import (
@@ -32,6 +32,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 const (
@@ -319,7 +320,7 @@ func (s *Server) digestFacts(ctx context.Context, repo string, since, until time
 			}
 		}
 		if f.WaitingAgents > 0 {
-			f.AgentsLink = s.mergepaceLink(teamPath(repo))
+			f.AgentsLink = s.mergepaceLink(agentsPath(repo))
 		}
 	}
 	return f
@@ -417,12 +418,10 @@ func (s *Server) digestPart(w http.ResponseWriter, r *http.Request) {
 	s.digestPartShow(w, r, pageData{Title: "Digest for " + repo, Repo: repo, Digest: v})
 }
 
-// accountDigestPage is GET /account/digest: the last digest built of each
-// repository the person can see, up to digest.MaxAccountRepos, at once,
-// the newest loading after it (accountDigestPart).
-func (s *Server) accountDigestPage(w http.ResponseWriter, r *http.Request) {
-	repos := s.myReposNow(r)
-	s.render(w, "digest", "layout.html", s.page(r, pageData{Title: "Your digest", Repos: repos, Digest: s.keptView("", repos, "/account/digest/part")}))
+// accountDigestPage is GET /account/digest, the old address of the person's
+// own digest: it opens under What reaches you in Settings (toldPanel).
+func accountDigestPage(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/settings?digest=1&open=told", http.StatusSeeOther)
 }
 
 // accountDigestPart is GET /account/digest/part: the newest digest of each
@@ -518,7 +517,7 @@ func (s *Server) apiDigest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.accountDigest(r.Context(), nil, repos))
 }
 
-// digestSettings is the Rules tab's "Daily digest" card.
+// digestSettings is the "Daily digest" card, under What reaches you in Settings.
 type digestSettings struct {
 	Repo      string
 	Connected bool
@@ -540,10 +539,11 @@ type digestSettings struct {
 	Last string
 }
 
-// digestNoticeKey carries a press's outcome to the Rules page it renders.
+// digestNoticeKey carries a press's outcome to the page it renders.
 type digestNoticeKey struct{}
 
-// digestCard is the Rules tab's "Daily digest" card for repo.
+// digestCard is the "Daily digest" card for repo, under What reaches you in
+// Settings.
 func (s *Server) digestCard(r *http.Request, repo string, canEdit bool) *digestSettings {
 	if _, ok := s.connectables().Lookup(digest.Name); !ok {
 		return nil
@@ -583,7 +583,7 @@ func (s *Server) digestCard(r *http.Request, repo string, canEdit bool) *digestS
 }
 
 // digestPress is POST /r/{owner}/{name}/digest/settings: Save, Send a
-// test or Stop sending, from the Rules tab. Each goes through the
+// test or Stop sending, from What reaches you. Each goes through the
 // integrations API's own handler (integrations.go), so the checks are the
 // same: an admin signed in with GitHub, asked fresh, the options checked
 // against the Spec, the secret made, sealed and shown once.
@@ -617,7 +617,7 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		method, h, adds = http.MethodDelete, s.deleteIntegration, false
 	default:
-		http.Error(w, "Press Save, Send a test or Stop sending on the Rules tab.", http.StatusBadRequest)
+		http.Error(w, "Press Save, Send a test or Stop sending under What reaches you in Settings.", http.StatusBadRequest)
 		return
 	}
 	if refused != "" {
@@ -672,15 +672,15 @@ func (s *Server) digestShow(w http.ResponseWriter, r *http.Request, repo string,
 	if code != http.StatusOK {
 		w.WriteHeader(code)
 	}
-	s.renderRules(w, page, repo, nil, nil)
+	settingsAgain(s, w, page, repo, "told", panels.Result{}, "")
 }
 
-// digestRoutes registers the digest's pages, its API and the Rules tab's
-// card.
+// digestRoutes registers the digest's pages, its API and its
+// card in Settings.
 func (s *Server) digestRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/digest", s.ui(s.digestPage))
 	mux.Handle("GET /r/{owner}/{name}/digest/part", s.ui(s.digestPart))
-	mux.Handle("GET /account/digest", s.ui(s.accountDigestPage))
+	mux.Handle("GET /account/digest", s.ui(accountDigestPage))
 	mux.Handle("GET /account/digest/part", s.ui(s.accountDigestPart))
 	mux.Handle("POST /r/{owner}/{name}/digest/settings", s.ui(s.digestPress))
 	mux.Handle("GET /api/v1/digest", s.auth(apiCaller(s.apiDigest)))
@@ -858,7 +858,7 @@ func (s *Server) sendDigest(ctx context.Context, w *digest.Webhook, repo string)
 	}
 	secrets, err := openSecrets(ctx, s.Launch.Sealer, *conn)
 	if err != nil {
-		problem := "its signing secret can't be opened. Save the daily digest again on the Rules tab."
+		problem := "its signing secret can't be opened. Save the daily digest again under What reaches you in Settings."
 		if !errors.Is(err, secret.ErrCantOpen) {
 			problem = "Mergepace couldn't read its signing secret."
 		}
@@ -1104,7 +1104,7 @@ func (s *Server) digestLines(repo string, d liveData) (stuckNow, needs []digest.
 		needs = append(needs, digest.Line{Text: it.Why, Link: home})
 	}
 	if d.SetupReq() > 0 {
-		needs = append(needs, digest.Line{Text: "Setup isn't finished.", Link: s.mergepaceLink(repoPath(repo) + "/setup")})
+		needs = append(needs, digest.Line{Text: "Setup isn't finished.", Link: s.mergepaceLink(setupAt(repo))})
 	}
 	return stuckNow, needs
 }

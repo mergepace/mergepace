@@ -120,7 +120,7 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 		t.Errorf("Needs you has %d filled buttons, want the first item's only", n)
 	}
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
-	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`)
+	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/needs" aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`)
 }
 
 // Nothing waiting: the answer says so, the pill hides and Needs you says so
@@ -129,7 +129,7 @@ func TestTodayNothingNeedsYou(t *testing.T) {
 	t.Parallel()
 	srv, c := todayNeedsSite(t, 0)
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
-	if strings.Contains(page, "things need you</h1>") || strings.Contains(page, "1 thing needs you</h1>") || !strings.Contains(page, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`) {
+	if strings.Contains(page, "things need you</h1>") || strings.Contains(page, "1 thing needs you</h1>") || !strings.Contains(page, `<a id="bell" class="needs-pill" href="/needs" hidden></a>`) {
 		t.Errorf("nothing waits, yet the answer or the pill counts something:\n%s", page)
 	}
 	wantAll(t, page, "What needs you next shows up here.")

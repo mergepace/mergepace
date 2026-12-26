@@ -17,9 +17,8 @@ You need a GitHub repository you're an admin of, and one coding agent
 **Get started** walks you through it in four screens, with a bar that shows
 how far you are: the repository, your first agent, how careful Mergepace
 should be, and a tour of the app. Then you're on **Today**. The
-repository's **Setup** tab has the rest of the checks: each time, press the
-filled button. Once nothing waits there, Setup moves to the account menu
-(your picture, top right) as **Set up**. This guide has seven parts. Every detail is in
+repository's **Setup** in Settings has the rest of the checks: each time, press the
+filled button. Done steps leave the list. This guide has seven parts. Every detail is in
 [Setup in detail](reference/setup-in-detail.md).
 
 With several repositories, **All repositories** lists them 25 at a time,
@@ -57,7 +56,7 @@ Fabrikam, or make a new workspace?** Your workspace is picked; press
 its people see them. If that lets more through, Mergepace first lists what
 gets looser: press **Add it**, or **Make a new workspace instead**. Pick
 **Make a new workspace** to keep the new one, named after the account. You
-can rename it in **Settings › Workspace**.
+can rename it on its **Workspace** page, under **Name and address**.
 
 ## 2. Connect your first agent
 
@@ -65,8 +64,7 @@ Copy the one line, `mergepace next --repo owner/name`, and paste it where
 your agent starts (Claude Code, Codex or a script): it asks Mergepace for
 the next task each time. The screen says **Waiting for your agent to
 connect…** and moves on by itself once the agent asks Mergepace for
-anything, no reload needed. **Other ways to connect** opens **Team › Add
-an agent** (a chat app, a scheduled routine, a computer or server, your
+anything, no reload needed. **Other ways to connect** opens **Agents › Add an agent** (a chat app, a scheduled routine, a computer or server, your
 CI; [the steps for a routine](how-to/claude-code.md)).
 
 ## 3. How careful should it be?
@@ -74,7 +72,7 @@ CI; [the steps for a routine](how-to/claude-code.md)).
 Pick **Careful** (a reviewer reads every change, except docs; the default),
 **Balanced** (big or risky changes get a reviewer) or **Fast** (green tests
 are enough, except for risky files), then **Use this**. These are the same
-three choices as on **Rules**, where you can change it any time. **Use this** on
+three choices as on **Merging**, where you can change it any time. **Use this** on
 the choice already picked goes straight on to the tour. A choice that lets
 more through first lists what gets looser, right under it: press **Use it**
 to save it, or **Keep Careful** (or whichever choice is in force) to go on
@@ -88,8 +86,8 @@ person read them, press **Add a reviewer account**.
 ## 4. The tour
 
 Four cards, one per tab: **Today** (is everything fine, or what needs you),
-**Work** (every task from idea to merged), **Team** (how many agents run,
-and when) and **Rules** (how careful to be before merging). Press **Go to
+**Work** (every task from idea to merged), **Agents** (who works here, and how much they may do) and **Merging** (how
+careful to be before merging). Press **Go to
 Today**.
 
 ## 5. Check setup
@@ -111,11 +109,10 @@ Today**.
   people who can change settings.
 
 A new repository starts on **Low** (2 agents at once, 1 reviewer, 10 starts a
-day), so a small plan doesn't run out. Change it any time on **Team › How
-many agents at once?**. It also starts with **An approval counts after main
+day), so a small plan doesn't run out. Change it any time on **Agents › Agents at once**. It also starts with **An approval counts after main
 is merged in** on, so a reviewer agent doesn't read a pull request again when
-only main was merged into it; turn it off in **Rules › Customize › Merge
-safety**.
+only main was merged into it; turn it off in **Merging › Whose approval counts**, under **Changed less
+often** (**After main is merged in**).
 
 ## 6. Write a first task
 
@@ -143,7 +140,7 @@ More in [How to write a good task](how-to/write-a-good-task.md).
 The mode a new repository starts in is set by whoever runs Mergepace (the
 server's default): on some servers it is **Watch only** (no agent starts
 until you allow it on the last Setup step), on others **Agents take tasks
-and merge**. See which one under **Rules › Customize › What Mergepace does**.
+and merge**. See which one under **Merging › Who merges**.
 
 Then open **Today**. What needs you comes first. Under it, each change on its way to main has one row across four places (**Building**, **Tests**, **Review** and **Merging**), with a mark that says where it is and what it is doing. Open **Working now, up next and pull requests** under it for the lists, where your task is in one of three places:
 

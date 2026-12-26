@@ -60,7 +60,7 @@ func TestLauncherRemoveLooser(t *testing.T) {
 	if n == nil || !strings.Contains(n.Text, want) {
 		t.Fatalf("item %+v, want %q", n, want)
 	}
-	if code, loc := pressRunsAs(t, browser, http.MethodPost, site+n.Action, site); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+	if code, loc := pressRunsAs(t, browser, http.MethodPost, site+n.Action, site); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 		t.Fatalf("See the change: %d %q", code, loc)
 	}
 	if n := app.runsAsNeedFor("acme/app"); n != nil {

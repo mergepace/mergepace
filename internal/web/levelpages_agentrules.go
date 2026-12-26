@@ -61,8 +61,8 @@ func (s *Server) levelAgentRules(ctx context.Context, r *http.Request, v *levelP
 		// with the first rule. Who may add rules below: the same lock question as the other
 		// settings, saved through the same path (orgLock).
 		d, _ := levels.Lookup(levels.AgentRules)
-		a.Lock = &levelRow{Setting: string(d.Setting), ID: "agent-rules-lock", Version: c.own.Version(d.Setting), Post: v.Post, Page: v.Page,
-			LockQ: "Can repositories in " + cmpOr(c.project.Name, c.target.Owner) + " add their own rules for agents?",
+		a.Lock = &levelLock{Setting: string(d.Setting), Version: c.own.Version(d.Setting), Post: v.Post,
+			Q:     "Can repositories in " + cmpOr(c.project.Name, c.target.Owner) + " add their own rules for agents?",
 			Locks: lockChoices(d, ownLock(c, d.Setting), false)}
 	}
 	ownLevel := agentrules.LevelOrganization
@@ -242,7 +242,7 @@ func (s *Server) levelRefsSeen(ctx context.Context, r *http.Request, repos []str
 // "Rules text on public repositories"): the repository is private, or the
 // viewer has live code host write on it; a role given in Mergepace never
 // counts. Without sign-in everyone who reaches the page sees them, as on a
-// repository's Rules page. At most levelRulesAsked repositories are asked;
+// repository's Merging page. At most levelRulesAsked repositories are asked;
 // an answer that can't be read counts as no (fail closed).
 func (s *Server) levelRulesSeen(ctx context.Context, r *http.Request, repos []string) bool {
 	if s.Auth == nil {
@@ -273,6 +273,10 @@ func (s *Server) levelRulesSeen(ctx context.Context, r *http.Request, repos []st
 // answers.
 func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter, r *http.Request, sp levelSpot, c *levelCall) {
 	f := readAgentRulesForm(r)
+	open := "addrule" // or the panel of documents, which the same form is in
+	if r.PostFormValue("in") == "docs2" {
+		open = "docs2"
+	}
 	show := func(code int, edit func(a *agentRulesView)) {
 		if code == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "60")
@@ -280,7 +284,7 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		if isHX(r) {
 			code = http.StatusOK
 		}
-		s.renderLevel(w, r, sp, orgTabRules, code, &levelResult{agentRules: edit}, "", nil)
+		s.renderLevel(w, r, sp, orgTabDefaults, code, &levelResult{agentRules: edit}, open)
 	}
 	problem := func(code int, msg string) {
 		show(code, func(a *agentRulesView) {

@@ -43,23 +43,25 @@ const join = async (who, link, name) => {
 
 if (process.env.E2E_PHASE === "make") {
   const owner = await as(process.env.E2E_OWNER);
-  // New workspace: its name, then where its code is (acme, picked).
+  // New workspace: its name, then where its code is: nothing is picked in
+  // advance. acme is in a workspace nobody set up, which the new one takes.
   await owner.goto(base + "/organizations/new");
   await owner.getByRole("textbox", { name: "Name" }).fill("Fabrikam");
-  check(await owner.locator('input[name=code][value="github.com:50"]').isChecked(), "New workspace: acme isn't picked");
+  check(await owner.locator('input[name=code][value="skip"]').isChecked(), "New workspace: an account is picked in advance");
+  await owner.locator('input[name=code][value="github.com:50"]').check();
   await shot(owner, "new");
   await Promise.all([owner.waitForURL(base + "/w/fabrikam"), owner.getByRole("button", { name: "Make workspace" }).click()]);
   check((await owner.textContent("body")).includes("Fabrikam"), "the new workspace's Home doesn't name it");
 
   // People: Invite someone, by link.
-  await owner.goto(base + "/w/fabrikam/people");
+  await owner.goto(base + "/w/fabrikam/people?open=people");
   await Promise.all([owner.waitForLoadState("load"), owner.getByRole("button", { name: "Make an invite link" }).click()]);
   const link = await owner.locator("#invite-link").inputValue();
   check(link.startsWith(base + "/invite#mpi_"), `the invite link is ${link}`);
   await shot(owner, "link");
 
   // And by email.
-  await owner.goto(base + "/w/fabrikam/people");
+  await owner.goto(base + "/w/fabrikam/people?open=people");
   await owner.locator("textarea[name=emails]").fill("dan@example.com");
   await Promise.all([owner.waitForLoadState("load"), owner.getByRole("button", { name: "Send", exact: true }).click()]);
   await owner.getByText("Invited dan@example.com.").waitFor();

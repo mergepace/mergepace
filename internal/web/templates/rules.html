@@ -17,44 +17,10 @@
   <p class="hint" role="status">{{with .Merge.Limit}}{{.}} {{end}}Updating the rest from {{hostName}}. It shows here in a moment.{{with .Merge.RefreshHref}} <a href="{{.}}">Update now</a>{{else}} <a href="/r/{{$.Repo}}/rules">Reload this page</a> if it doesn't.{{end}}</p>
 </div>{{end}}
 
-{{define "merge-stop-card"}}{{with .Merge}}{{with .Stop}}{{if not .Hidden}}
-<section class="card {{if not .Resumed}}warn{{end}}" id="merge-stop" aria-labelledby="merge-stop-title">
-  {{if .Resumed}}
-  <p role="status" id="merge-stop-title">Merging resumed. Mergepace merges again when the merge rules allow it.</p>
-  {{else}}
-  <h2 id="merge-stop-title">Mergepace stopped merging here</h2>
-  <p>{{localTimes .Why}} {{localTimes .Ends}} People with write access can still merge the fix for main themselves.</p>
-  {{if .CanResume}}
-  <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>
-  {{else if .NoSettings}}
-  <p class="hint">This server keeps no repository settings, so merging can't be resumed from this page.</p>
-  {{else}}
-  <p class="hint">Only the repository's admins can resume merging.</p>
-  {{end}}
-  {{end}}
-</section>
-{{end}}{{end}}{{end}}
-{{end}}
-
 {{define "rules-full"}}<div id="rules-body"{{with .Merge.RefreshHref}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML" data-skip-if-editing="rules-form"{{end}}>
 {{template "merge-stop-card" .}}
 {{with .Form}}{{if and .GivenUp .CanEdit (not .Loading)}}<div id="settings-given-up">{{template "notice" (uiNotice "" .GivenUpNote nil)}}</div>{{end}}{{end}}
-{{with .Form}}{{with .Undo}}
-<section class="card" id="saved-line" role="status" aria-live="polite">
-  {{if .Ask}}
-  <p><strong>Nothing is restored yet.</strong> Going back to the earlier value is looser:{{range .Lines}}<br><strong>{{.}}</strong>{{end}}</p>
-  <form method="post" action="/r/{{.Repo}}/rules/undo" hx-post="/r/{{.Repo}}/rules/undo" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-    <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="v" value="{{.Version}}"><input type="hidden" name="confirm" value="{{.Confirm}}">
-    <button type="submit" class="primary">Use it</button> <a href="/r/{{.Repo}}/rules">Keep</a>
-  </form>
-  {{else if .Problem}}
-  <p>{{.Problem}}</p>
-  {{else}}
-  <p>{{.Text}}</p>{{if .Setting}}<form method="post" action="/r/{{.Repo}}/rules/undo" hx-post="/r/{{.Repo}}/rules/undo" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="v" value="{{.Version}}"><button type="submit" class="link">Undo</button></form>{{end}}
-  {{with .Why}}<p class="hint">{{.}}</p>{{end}}
-  {{end}}
-</section>
-{{end}}{{end}}
+{{with .Form}}{{template "saved-line" .Undo}}{{end}}
 {{template "rules-top" .}}
 <details class="ui-fold rules-customize" id="customize-fold"{{if .Merge.CustomizeOpen}} open{{end}}>
 <summary>Customize: per-folder rules, required checks, security, loaded rules</summary>
@@ -68,10 +34,7 @@
 {{template "rules-more" .}}{{end}}
 
 {{define "rules-more"}}
-{{with .Form}}{{with .Principles}}{{template "principles" .}}{{end}}{{end}}
-{{with .Form}}{{with .AgentRules}}{{$hint := "What every agent is told"}}{{if .RefsHere}}{{$hint = "What every agent is told, and the documents the rules point to"}}{{end}}{{template "lazyfold" (dict "ID" "more-agent-rules" "Part" "agent-rules" "Page" "rules" "Class" "card more-item" "Title" "Rules for agents" "Hint" $hint "Repo" $.Repo "Open" .Open "Body" (lazyBody "rules" .Open "rules-part-agent-rules" $))}}{{end}}{{end}}
 <p id="customize" class="customize-link"><a href="/r/{{.Repo}}/rules/customize">Customize your rules</a></p>
-{{template "decisions-link" (printf "/r/%s/decisions" .Repo)}}
 {{with .Form}}{{if .CanEdit}}<p id="security-link" class="customize-link"><a href="/r/{{$.Repo}}/security">Security</a> <span class="hint">What security reviewers found. Only admins see it.</span></p>{{end}}{{end}}
 {{if .Form}}
 <div class="card advanced" id="handout">
@@ -79,48 +42,6 @@
   <p class="hint">Each setting is a fold that shows its value. Most people never change these.</p>
   {{template "settings-form" .}}
   {{with .Form}}
-  <details class="more-item" id="more-planner"{{if or .MoreOpen (eq $.Merge.Jump "planner")}} open{{end}}>
-  <summary><strong>Planner agent</strong> <span class="hint">{{.MoreValue "more-planner"}}</span></summary>
-  {{if not .CanEdit}}
-  <section class="card settings" id="planner" aria-labelledby="planner-ro-title">
-    <h3 id="planner-ro-title">Planner agent</h3>
-    <p>{{if eq .Planner "off"}}Off: no planner agent. Builders' questions wait for a person.{{else if eq .Planner "questions"}}Answers questions: it answers builders' questions from your agent rules and designs, or says a person must decide.{{else if eq .Planner "questions_and_plans"}}Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.{{else}}Everything: it also files the follow-ups from reviews as issues after a merge.{{end}}</p>
-    {{if and (ne .Planner "off") (ne .Planner "questions")}}<p>Plan label: <strong>{{or .PlanLabel "the server's label"}}</strong></p>{{end}}
-    {{if eq .Planner "all"}}<p>Follow-ups as tasks: <strong>{{if .PlannerFollowUpTasks}}yes{{else}}no{{end}}</strong></p>{{end}}
-    <p>Improvement ideas: <strong>{{if eq .Ideas "decide"}}agents decide{{else}}a person accepts them{{end}}</strong></p>
-    <p>Most planner starts a day: <strong>{{.PlannerDaily}}</strong></p>
-    <p class="hint">Only the repository's admins can change these.</p>
-  </section>
-  {{else}}
-  <fieldset class="card settings" id="planner" {{if or .Loading .Moving}}disabled{{end}}>
-    <legend>Planner agent</legend>
-    <p class="hint">Mergepace can start a planner agent to help your builders. Pick what it may do.</p>
-    <label class="inline"><input type="radio" name="planner" value="off"{{if eq .Planner "off"}} checked{{end}} form="rules-form"> Off: no planner agent. Builders' questions wait for a person.</label>
-    <label class="inline"><input type="radio" name="planner" value="questions"{{if eq .Planner "questions"}} checked{{end}} form="rules-form"> Answer questions: it answers builders' questions from your agent rules and designs, or says a person must decide.</label>
-    <label class="inline"><input type="radio" name="planner" value="questions_and_plans"{{if eq .Planner "questions_and_plans"}} checked{{end}} form="rules-form"> Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.</label>
-    <label class="inline"><input type="radio" name="planner" value="all"{{if eq .Planner "all"}} checked{{end}} form="rules-form"> Everything: it also files the follow-ups from reviews as issues after a merge.</label>
-    <div class="planner-plans{{if .KeepPlanLabel}} keep{{end}}"{{if not .ShowPlanLabel}} hidden{{end}}>
-      {{template "label-field" (.LabelField "plan_label" "Issue label for plans" .PlanLabel false "Use the server's label")}}
-      <p class="hint">Add this label to an issue and the planner turns it into tasks for builders. Left empty, this server's plan label is used (plan, unless the server sets another).</p>
-    </div>
-    <div class="planner-all"{{if ne .Planner "all"}} hidden{{end}}>
-      <input type="hidden" name="planner_follow_up_tasks" value="no" form="rules-form">
-      <label class="inline"><input type="checkbox" name="planner_follow_up_tasks" value="yes"{{if .PlannerFollowUpTasks}} checked{{end}} form="rules-form"> File follow-ups as tasks: builders take the planner's follow-up issues without a person adding the task label.</label>
-    </div>
-    <fieldset id="ideas">
-      <legend>Improvement ideas</legend>
-      <label class="inline"><input type="radio" name="ideas" value="ask"{{if ne .Ideas "decide"}} checked{{end}} form="rules-form"> Ask a person: idea issues wait for a person to accept them.</label>
-      <label class="inline"><input type="radio" name="ideas" value="decide"{{if eq .Ideas "decide"}} checked{{end}} form="rules-form"> Agents decide: with Everything, the planner may accept ideas from your team that make it faster, cheaper or more reliable, and turn them into tasks.</label>
-    </fieldset>
-    <details id="planner-more">
-      <summary>Planner starts a day</summary>
-      <label for="planner_daily">Most planner starts a day</label>
-      {{template "stepper" (.Stepper "planner_daily")}}
-      <p class="hint">{{plannerDailyHint}}</p>
-    </details>
-  </fieldset>
-  {{end}}
-  </details>
   <details class="more-item" id="more-train"{{if or .MoreOpen (eq $.Merge.Jump "train")}} open{{end}}>
   <summary><strong>Merge train</strong> <span class="hint">{{if .TrainPause}}Paused{{else}}{{.MoreValue "more-train"}}{{end}}</span></summary>
   {{if not .CanEdit}}
@@ -177,12 +98,11 @@
 {{end}}{{end}}
 {{end}}
 {{with .Merge}}{{if .NoTests}}{{$v := .NoTests}}{{$open := false}}{{if or $v.Open $v.Problem $v.Looser}}{{$open = true}}{{end}}{{template "lazyfold" (dict "ID" "more-no-tests" "Part" "no-tests" "Page" "rules" "Class" "card more-item" "Title" "Needs no tests" "Hint" $v.Summary "Repo" $.Repo "Open" $open "Body" (lazyBody "rules" $open "rules-part-no-tests" $))}}{{end}}{{end}}
-{{with .Merge}}{{with .Checklist}}{{template "checklist-fold" .}}{{end}}{{end}}
 {{with .Merge}}{{with .Tasks}}{{$open := or .Open .Jumped}}{{template "lazyfold" (dict "ID" "more-tasks" "Part" "tasks" "Page" "rules" "Class" "card more-item" "Title" "Where tasks come from" "Hint" .Summary "Repo" $.Repo "Open" $open "Body" (lazyBody "rules" $open "rules-part-tasks" $))}}{{end}}{{end}}
 {{with .Form}}{{if .CanEdit}}
 <details class="card more-item" id="more-stop">
   <summary><strong>Stop using Mergepace here</strong> <span class="hint">{{.MoreValue "more-stop"}}</span></summary>
-  <p class="stop-link" id="stop-using"><a href="/r/{{$.Repo}}/stop">Stop using Mergepace</a> <span class="hint">Asks first and lists what stops, and what Mergepace can't remove on {{hostName}} for this repository.</span></p>
+  <p class="stop-link" id="stop-using"><a href="{{settingsAt $.Repo "leave"}}">Stop using Mergepace</a> <span class="hint">Asks first and lists what stops, and what Mergepace can't remove on {{hostName}} for this repository.</span></p>
 </details>
 {{end}}{{end}}
 {{end}}
@@ -270,122 +190,6 @@
 </section>
 {{end}}
 
-{{define "principle-hidden"}}<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="title" value="{{.Title}}"><input type="hidden" name="text" value="{{.Text}}"><input type="hidden" name="checked_by" value="{{.CheckedBy}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="number" value="{{.Number}}"><input type="hidden" name="paths" value="{{.Paths}}"><input type="hidden" name="pattern" value="{{.Pattern}}">{{if .Regexp}}<input type="hidden" name="regexp" value="yes">{{end}}<input type="hidden" name="when_fails" value="{{.WhenFails}}"><input type="hidden" name="applies_to" value="{{.AppliesTo}}"><input type="hidden" name="except_in" value="{{.Except}}">{{with .Pack}}<input type="hidden" name="pack" value="{{.}}">{{end}}{{with .Added}}<input type="hidden" name="added" value="{{.}}">{{end}}{{end}}
-
-{{define "principles"}}
-<section class="card" id="principles" aria-labelledby="principles-title">
-  <h3 id="principles-title">Principles</h3>
-  <p class="hint">Rules that are checked, not only told to agents. Each says how it's checked and what happens when it fails.</p>
-  {{if .Saved}}
-  <div role="status" aria-live="polite" id="principles-saved"><p>{{.Saved}}</p>
-  {{with .Undo}}{{if .Action}}<form method="post" action="/r/{{$.Repo}}/rules/principles" hx-post="/r/{{$.Repo}}/rules/principles" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="v" value="{{$.Version}}"><input type="hidden" name="action" value="{{.Action}}">{{template "principle-hidden" .Form}}<button type="submit" class="link">Undo</button></form>{{end}}{{end}}</div>
-  {{end}}
-  {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
-  {{if .Stale}}<p class="error" role="alert">Nothing was saved: the principles changed since you opened the page. They now show as they are; change them again if you still want to.</p>{{end}}
-  {{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
-  {{with .Note}}<p class="hint">{{.}}</p>{{end}}
-  {{if .Looser}}
-  <form class="error-card" role="alert" id="principles-looser" method="post" action="/r/{{.Repo}}/rules/principles" hx-post="/r/{{.Repo}}/rules/principles" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-    <p>Nothing is saved yet. This change is looser:{{range .Looser}}<br><strong>{{.}}</strong>{{end}}</p>
-    <input type="hidden" name="v" value="{{.Version}}"><input type="hidden" name="action" value="{{.AskAction}}"><input type="hidden" name="confirm" value="{{.Confirm}}">
-    {{with .Ask}}{{template "principle-hidden" .}}{{end}}
-    <button type="submit" class="primary">Use it</button> <a class="button secondary" href="/r/{{.Repo}}/rules?open=principles#principles">Cancel</a>
-  </form>
-  {{end}}
-  {{if .Lines}}
-  <ul class="principle-list">
-  {{range .Lines}}
-    <li>
-      <strong>{{.Title}}</strong> · {{.How}} · fails: {{.Fails}}{{if .Stricter}} (stricter than {{.Base}}){{end}} · from {{.From}}
-      <details><summary class="hint">Its text</summary><p>{{.Text}}</p></details>
-      {{if $.CanEdit}}
-        {{if .Own}}
-        <a href="/r/{{$.Repo}}/rules?open=principles&edit={{.ID}}#principles">Edit</a>
-        <form class="inline" method="post" action="/r/{{$.Repo}}/rules/principles" hx-post="/r/{{$.Repo}}/rules/principles" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="v" value="{{$.Version}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" name="action" value="remove" class="link">Remove</button></form>
-        {{else if .Choices}}
-        <form class="inline" method="post" action="/r/{{$.Repo}}/rules/principles" hx-post="/r/{{$.Repo}}/rules/principles" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="v" value="{{$.Version}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="stricter">
-          <label for="stricter-{{.ID}}">Make it stricter here</label>
-          <select id="stricter-{{.ID}}" name="when_fails"><option value="">As set by {{.From}}</option>{{$cur := .Current}}{{range .Choices}}<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Label}}</option>{{end}}</select>
-          <button type="submit" class="secondary">Save</button></form>
-        {{end}}
-      {{end}}
-    </li>
-  {{end}}
-  </ul>
-  {{else}}<p class="hint">No principles yet.{{if .CanEdit}} Write one below.{{end}}</p>{{end}}
-  {{if .CanEdit}}
-  {{with .Edit}}
-  <form method="post" action="/r/{{$.Repo}}/rules/principles" hx-post="/r/{{$.Repo}}/rules/principles" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop" id="principle-form">
-    <input type="hidden" name="v" value="{{$.Version}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="save">
-    <label for="principle-title">Title</label>
-    <input id="principle-title" name="title" maxlength="100" value="{{.Title}}"{{if .TitleError}} aria-invalid="true" aria-describedby="principle-title-error"{{end}}>
-    {{with .TitleError}}<p class="error" id="principle-title-error">{{.}}</p>{{end}}
-    <label for="principle-text">What it says</label>
-    <textarea id="principle-text" name="text" rows="3"{{if .TextError}} aria-invalid="true" aria-describedby="principle-text-error"{{end}}>{{.Text}}</textarea>
-    {{with .TextError}}<p class="error" id="principle-text-error">{{.}}</p>{{end}}
-    <fieldset><legend>Checked by</legend>
-      <label class="inline"><input type="radio" name="checked_by" value="reviewer"{{if eq .CheckedBy "reviewer"}} checked{{end}}> The reviewer</label>
-      <label class="inline"><input type="radio" name="checked_by" value="rule"{{if eq .CheckedBy "rule"}} checked{{end}}> A rule</label>
-      <label class="inline"><input type="radio" name="checked_by" value="both"{{if eq .CheckedBy "both"}} checked{{end}}> Both</label>
-    </fieldset>
-    <fieldset><legend>The rule (when it is checked by a rule)</legend>
-      {{range $.Kinds}}<label class="inline"><input type="radio" name="kind" value="{{.Value}}"{{if eq (print .Value) $.Edit.Kind}} checked{{end}}> {{.Label}}</label>
-      {{end}}
-      <label for="principle-number">Number (for the lines and files rules)</label>
-      <input id="principle-number" name="number" inputmode="numeric" value="{{.Number}}">
-      <label for="principle-paths">Paths, one per line (for the paths and docs rules)</label>
-      <textarea id="principle-paths" name="paths" rows="2" autocapitalize="off" spellcheck="false">{{.Paths}}</textarea>
-      <label for="principle-pattern">Text to look for (for the added-line rule)</label>
-      <input id="principle-pattern" name="pattern" autocapitalize="off" spellcheck="false" value="{{.Pattern}}">
-      <label class="inline"><input type="checkbox" name="regexp" value="yes"{{if .Regexp}} checked{{end}}> It is a regular expression</label>
-      {{with .RuleError}}<p class="error" role="alert">{{.}}</p>{{end}}
-    </fieldset>
-    <fieldset><legend>When it fails</legend>
-      {{range $.Fails}}<label class="inline"><input type="radio" name="when_fails" value="{{.Value}}"{{if eq .Value $.Edit.WhenFails}} checked{{end}}> {{.Label}}: {{.Hint}}</label>
-      {{end}}
-    </fieldset>
-    <details{{if or .AppliesTo .Except}} open{{end}}><summary>More</summary>
-      {{if .Folders}}
-      <fieldset><legend>Applies to these folders (none ticked: every file)</legend>
-        {{range .AppliesPicks}}<label class="inline"><input type="checkbox" name="applies_to_pick" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Name}}</label>
-        {{end}}
-        <details{{if .AppliesOther}} open{{end}}><summary>Other folder</summary>
-          <label for="principle-applies">Other paths, one per line</label>
-          <textarea id="principle-applies" name="applies_to" rows="2" autocapitalize="off" spellcheck="false">{{.AppliesOther}}</textarea>
-        </details>
-      </fieldset>
-      <fieldset><legend>Except in these folders</legend>
-        {{range .ExceptPicks}}<label class="inline"><input type="checkbox" name="except_in_pick" value="{{.Value}}"{{if .On}} checked{{end}}> {{.Name}}</label>
-        {{end}}
-        <details{{if .ExceptOther}} open{{end}}><summary>Other folder</summary>
-          <label for="principle-except">Other paths, one per line</label>
-          <textarea id="principle-except" name="except_in" rows="2" autocapitalize="off" spellcheck="false">{{.ExceptOther}}</textarea>
-        </details>
-      </fieldset>
-      {{else}}
-      <label for="principle-applies">Applies to these paths, one per line (empty: every file)</label>
-      <textarea id="principle-applies" name="applies_to" rows="2" autocapitalize="off" spellcheck="false">{{.AppliesTo}}</textarea>
-      <label for="principle-except">Except in these paths, one per line</label>
-      <textarea id="principle-except" name="except_in" rows="2" autocapitalize="off" spellcheck="false">{{.Except}}</textarea>
-      {{end}}
-    </details>
-    <p class="actions"><button type="submit" class="primary">Save</button> <a class="button secondary" href="/r/{{$.Repo}}/rules?open=principles#principles">Cancel</a></p>
-  </form>
-  {{else}}
-  <details class="packs" id="principle-packs"{{if not $.Lines}} open{{end}}>
-    <summary><strong>Add from a pack</strong></summary>
-    <p class="hint">One click adds a set of principles. You can change each one after.</p>
-    <ul class="rows">{{range .Packs}}
-      <li><span class="what"><strong>{{.Title}}</strong>{{range .Says}}<br><span class="hint">{{.}}</span>{{end}}</span>
-        {{if .Added}}<span class="hint">Added</span>{{else}}<form class="inline" method="post" action="/r/{{$.Repo}}/rules/principles" hx-post="/r/{{$.Repo}}/rules/principles" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="v" value="{{$.Version}}"><input type="hidden" name="action" value="pack"><input type="hidden" name="pack" value="{{.ID}}"><button type="submit" class="secondary">Add {{.Title}}</button></form>{{end}}</li>{{end}}
-    </ul>
-  </details>
-  <p><a class="button secondary" href="/r/{{.Repo}}/rules?open=principles&edit=new#principles">Write one</a></p>
-  {{end}}
-  {{else if not .Note}}<p class="hint">Only the repository's admins can change principles.</p>{{end}}
-</section>
-{{end}}
-
 {{/* Rules › More › Needs no tests (#3913, rules.go): folders picked from the tree; adding asks "Looser:" first, removing saves at once with Undo. */}}
 {{define "needs-no-tests-body"}}{{$v := .NoTests}}{{$held := .Held}}
   <p class="hint">Changes only in these folders may merge when no tests ran on them within 15 minutes of the last push. Every other rule still applies, and a change to a risky file always needs tests.</p>
@@ -433,47 +237,8 @@
   {{end}}
 {{end}}
 
-{{/* Rules › More › Pull request checklist (#6112, prchecklist_view.go): a reminder on the merge rules check; it never holds a merge. */}}
-{{define "checklist-fold"}}<details class="card more-item" id="more-checklist"{{if .Open}} open{{end}}>
-  <summary><h2>Pull request checklist</h2> <span class="hint">{{.Summary}}</span></summary>
-  <p class="hint">Mergepace reminds the agent when a pull request changes code but has no test, no docs change or no change note. It is a reminder only: it never stops a merge. A line such as “Tests: none, wording only” in the pull request clears its reminder.</p>
-  {{if .Saved}}<p role="status">Saved.</p>{{end}}
-  {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
-  {{with .Problem}}<p class="error" role="alert">{{.}}</p>{{end}}
-  {{if .Looser}}<div class="error-card" role="alert" id="checklist-looser"><p>Nothing is saved yet. This change is looser:{{range .Looser}}<br><strong>{{.}}</strong>{{end}}</p></div>{{end}}
-  {{if .CanEdit}}
-  <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">{{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
-    <input type="hidden" name="v" value="{{.Version}}">{{with .Confirm}}<input type="hidden" name="confirm" value="{{.}}">{{end}}
-    <fieldset><legend>Remind about</legend>
-      <label class="inline"><input type="checkbox" name="tests" value="1"{{if .Tests}} checked{{end}}> Tests: code changed, no test file</label>
-      <label class="inline"><input type="checkbox" name="docs" value="1"{{if .Docs}} checked{{end}}> Docs: code changed, no docs file</label>
-      <label class="inline"><input type="checkbox" name="change_note" value="1"{{if .ChangeNote}} checked{{end}}> Change note: code changed, no change note (needs change-note files below)</label>
-    </fieldset>
-    <details><summary>Which files count (one pattern per line)</summary>
-      <label for="checklist-code">Code files</label><textarea id="checklist-code" name="code_files" rows="4" autocapitalize="off" spellcheck="false">{{.Code}}</textarea>
-      <label for="checklist-tests">Test files</label><textarea id="checklist-tests" name="test_files" rows="4" autocapitalize="off" spellcheck="false">{{.TestFiles}}</textarea>
-      <label for="checklist-docs">Docs files</label><textarea id="checklist-docs" name="docs_files" rows="3" autocapitalize="off" spellcheck="false">{{.DocsFiles}}</textarea>
-      <label for="checklist-notes">Change-note files, such as CHANGELOG*</label><textarea id="checklist-notes" name="change_note_files" rows="3" autocapitalize="off" spellcheck="false">{{.Notes}}</textarea>
-    </details>
-    <p class="actions"><button type="submit" name="action" value="checklist_save" class="{{if .Looser}}primary{{else}}secondary{{end}}">{{if .Looser}}Use it{{else}}Save{{end}}</button>{{if .Own}} <button type="submit" name="action" value="checklist_reset" class="secondary" formnovalidate>Use the inherited values</button>{{end}}</p>
-  </form>
-  {{else if .Note}}<p class="hint">{{.Note}}</p>
-  {{else}}<p class="hint">Only the repository's admins can change this.</p>{{end}}
-</details>{{end}}
-
 {{/* The blocks the Rules page's lazy folds fill (rulesparts.go): the page and /rules/fold draw the same ones, from the same page data. */}}
 {{define "rules-part-no-tests"}}{{with .Merge}}{{template "needs-no-tests-body" .}}{{end}}{{end}}
-{{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{with .About}}{{template "about-code" .}}{{end}}{{end}}{{end}}{{end}}
-{{/* about-code is "What agents know about your code" (aboutcode.go): the text agents get, or why there is none, and one button. */}}
-{{define "about-code"}}<section id="{{.ID}}" class="about-code" aria-labelledby="about-code-title">
-<h3 id="about-code-title">What agents know about your code</h3>
-{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
-{{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
-{{if .Text}}<pre class="about-code-text">{{.Text}}</pre>{{else}}<p class="hint">{{.Words}}</p>{{end}}
-{{with .Locked}}<p class="hint" id="about-code-lock">🔒 {{.}}</p>{{end}}
-{{template "looser" .Looser}}
-{{if and .Action (not .Looser)}}{{template "ui-action" .Action}}{{end}}
-</section>{{end}}
 {{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{template "planner-tasks" .Planner}}{{end}}{{end}}{{end}}
 
 {{/* Who writes the planner's tasks (#626): under the sources, one row. */}}
@@ -500,166 +265,6 @@
   </div>
 {{end}}{{end}}
 {{define "rules-part-ci-statuses"}}{{with .Form}}{{with .CIStatuses}}{{template "ci-statuses-body" .}}{{end}}{{end}}{{end}}
-
-{{/* agent-rules-fold is Rules › More › Rules for agents, at every level: the repository's Rules page (in rules-more) and the organization's and project's Rules pages (levels.html, through partial). */}}
-{{define "agent-rules-fold"}}<details class="card more-item" id="more-agent-rules"{{if .Open}} open{{end}}>
-  <summary><strong>Rules for agents</strong> <span class="hint">{{if .RefsHere}}What every agent is told, and the documents the rules point to{{else}}What every agent is told{{end}}</span></summary>
-  {{template "agent-rules" .}}
-</details>{{end}}
-
-{{/* agent-rules is the section (rulesagents.go): the rules from the levels above read only, each with where it comes from, then this level's own (and on a repository's page its references), saved together. Saves swap the Rules body on a repository's page, and the fold itself on an organization's or project's. */}}
-{{define "role-choices"}}<fieldset><legend>For{{with .Text}} <span class="pill">{{.}}</span>{{end}}</legend>
-  {{range .Choices}}<label class="inline"><input type="checkbox" name="{{$.Name}}" value="{{.Role}}"{{if .On}} checked{{end}}> {{.Title}}</label>{{end}}
-  <span class="hint">Nothing ticked is every role.</span>
-</fieldset>{{end}}
-{{define "agent-rules"}}<section id="agent-rules" aria-labelledby="agent-rules-title">
-<h3 id="agent-rules-title" class="sr-only">Rules for agents</h3>
-{{if .Note}}<p class="hint" role="status">{{.Note}}</p>{{end}}
-{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
-{{if .Stale}}<p class="error" role="alert">These rules{{if .RefsHere}} or references{{end}} changed while you were looking. The current ones are below; make your change again.</p>{{end}}
-{{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
-{{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
-<p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the workspace's and the repository's. A rule can't change or hide one from above.</p>
-{{if .Starter}}<p id="rules-starter">{{.Starter}}{{if and .CanEdit .RoomRule (not .LockNote)}} <a href="#new_title">Add rules here</a>{{end}}</p>{{end}}
-{{if .Suggested}}
-<h4>Suggested edits</h4>
-<p class="hint">Suggested by {{.SuggestedBy}} from how this repository's runs went, once a week. Nothing changes until an admin applies it.</p>
-{{template "looser" .SuggestedLooser}}
-<div id="rules-suggested">{{template "rows" .Suggested}}</div>
-{{end}}
-{{if .Above}}
-<h4>From above</h4>
-<div id="rules-above">{{template "rows" .Above}}</div>
-{{end}}
-{{with .LockNote}}<p class="hint" id="rules-lock">{{.}}</p>{{end}}
-{{if .SkillReviews}}
-<h4>Skills waiting for you</h4>
-<p class="hint">Agents act on a skill's text, so each skill added, changed or updated here waits for an admin to keep it.</p>
-<div id="skill-reviews">{{template "rows" .SkillReviews}}</div>
-{{end}}
-{{range .NotConnected}}<p class="hint not-connected">{{.Text}} {{with .Href}}<a href="{{.}}">Connect it on Settings › Workspace</a>{{else}}{{.Ask}}{{end}}</p>{{end}}
-{{if .RefsHidden}}<p class="hint" id="refs-hidden">{{if eq .RefsHidden 1}}1 reference not shown{{else}}{{.RefsHidden}} references not shown{{end}}: {{.RefsHiddenWho}}.</p>{{end}}
-{{if .HiddenHere}}
-<h4>{{.Here}}</h4>
-<p class="hint" id="rules-hidden-here">{{.HiddenHere}}</p>
-<p class="hint">{{.EditWho}}</p>
-{{else if not .CanEdit}}
-<h4>{{.Here}}</h4>
-{{if .ReadOnly}}{{template "rows" .ReadOnly}}{{else}}<p class="hint">{{.None}}{{if .Above}} Agents get the rules from above.{{end}}</p>{{end}}
-<p class="hint">{{.EditWho}}</p>
-{{else}}
-{{if .StarterOffer}}<form id="agent-rules-starter" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
-  <input type="hidden" name="v" value="{{.Version}}">
-  {{with .Setting}}<input type="hidden" name="setting" value="{{.}}">{{end}}
-  <p><button type="submit" name="action" value="starter" class="secondary">Copy these rules here</button></p>
-  <p class="hint">Copies the basic rules from this server in as your own, so you can edit them. They stay in force from this server either way.</p>
-</form>{{end}}
-<form id="agent-rules-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
-<input type="hidden" name="v" value="{{.Version}}">
-{{with .RefsVersion}}<input type="hidden" name="rv" value="{{.}}">{{end}}
-{{with .Setting}}<input type="hidden" name="setting" value="{{.}}">{{end}}
-<button type="submit" name="action" value="save" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
-<fieldset>
-<legend>{{.Here}}</legend>
-{{if .Rules}}<ul class="ui-rows">
-{{range .Rules}}<li class="ui-row ui-row-wrap" id="rule-{{.At}}"><div class="ui-row-body">
-  {{if .BeforeLock}}
-  <p><span class="ui-row-title">{{.Title}}</span> <span class="pill">For {{.RolesText}}</span><br><span class="ui-row-line">{{.Text}}</span></p>
-  <p class="hint">{{.BeforeLock}}: you can remove it, not change it.</p>
-  {{else}}
-  <label for="rule_title_{{.At}}">Title</label>
-  <input type="text" id="rule_title_{{.At}}" name="rule_title.{{.At}}" value="{{.Title}}" maxlength="120">
-  <label for="rule_text_{{.At}}">Rule</label>
-  <textarea id="rule_text_{{.At}}" name="rule_text.{{.At}}" rows="3">{{.Text}}</textarea>
-  <input type="hidden" name="rule_roles.{{.At}}" value="1">
-  {{template "role-choices" (dict "Name" (printf "rule_role.%d" .At) "Choices" .Roles "Text" .RolesText)}}
-  {{end}}
-  <label class="inline"><input type="checkbox" name="rule_remove.{{.At}}" value="1"{{if .Removed}} checked{{end}}> Remove this rule</label>
-</div></li>{{end}}
-</ul>{{else}}<p class="hint">{{.None}}{{if .Above}} Agents get the rules from above.{{end}}</p>{{end}}
-{{if .LockNote}}
-{{else if .RoomRule}}
-<div id="rule-new">
-  <label for="new_title">Add a rule: title</label>
-  <input type="text" id="new_title" name="new_title" value="{{.NewTitle}}" maxlength="120" placeholder="No vendor names outside adapters">
-  <label for="new_text">Rule</label>
-  <textarea id="new_text" name="new_text" rows="3">{{.NewText}}</textarea>
-  {{template "role-choices" (dict "Name" "new_role" "Choices" .NewRoles)}}
-</div>
-{{else}}<p class="hint">{{.MaxRules}} rules is the most. Remove one to add another.</p>{{end}}
-<p class="hint">Each rule is at most {{.MaxBlockChars}} characters and the rules set here at most {{.MaxChars}} in all ({{.Chars}} so far).</p>
-</fieldset>
-{{if .RefsHere}}
-<fieldset id="agent-references">
-<legend>Documents the rules point to</legend>
-{{with .RefsLocked}}<p class="hint" id="refs-lock">{{.}}</p>{{end}}
-{{if .Refs}}<ul class="ui-rows">
-{{range .Refs}}<li class="ui-row ui-row-wrap" id="ref-{{.At}}"><div class="ui-row-body">
-  <p><span class="ui-row-title">{{.Title}}</span><br><span class="ui-row-line">{{if .Skill}}Skill {{.Name}} · for {{.RolesText}} · {{end}}{{.SourceTitle}}: {{.Address}}</span></p>
-  {{if .Skill}}<p class="hint">Use it: {{.When}}</p>{{end}}
-  <p class="hint">{{if .NotRead}}Not read yet. Mergepace reads it soon.{{else}}Pinned version {{.PinShown}}{{if not .LastRead.IsZero}}, last read {{when .LastRead}}{{end}}.{{end}}</p>
-  {{with .Scripts}}<p class="hint skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
-  {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
-  {{if .Held}}
-  <div class="status-card warn" role="status">
-    <p><strong>New version of {{.Title}} waiting</strong> (read {{when .HeldRead}}). Agents keep getting the pinned version until you accept it.</p>
-    {{with .HeldScripts}}<p class="skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
-    {{if .ShowChanges}}
-      <p class="hint">This is the document's own text, shown as it is. It never changes your rules.</p>
-      {{if .Changes}}<pre class="code">{{range .Changes}}{{.Mark}} {{.Text}}
-{{end}}</pre>{{else}}<p class="hint">{{or .ChangesNote "No lines changed."}}</p>{{end}}
-      {{if and .Changes .ChangesNote}}<p class="hint">{{.ChangesNote}}</p>{{end}}
-    {{else}}<p><a href="{{$.Page}}?open=agent-rules&amp;changes={{.ID}}#ref-{{.At}}">Show changes</a></p>{{end}}
-    <button type="submit" class="secondary" name="accept" value="{{.ID}}:{{.HeldPin}}" formnovalidate>Accept</button>
-    <p class="hint">Accept doesn't save other changes on this page.</p>
-  </div>
-  {{end}}
-  <label for="ref_title_{{.At}}">Title</label>
-  <input type="text" id="ref_title_{{.At}}" name="ref_title.{{.At}}" value="{{.Title}}" maxlength="120">
-  <label class="inline"><input type="checkbox" name="ref_remove.{{.At}}" value="1"{{if .Removed}} checked{{end}}> Remove this document</label>
-</div></li>{{end}}
-</ul>{{else}}<p class="hint">No documents listed. Rules stay short; list a handbook or architecture guide here and agents can read it.</p>{{end}}
-{{if .RoomRef}}{{if .NoSignIn}}<p class="hint">Adding a document needs people to sign in. Until then, list it in the server's file.</p>{{else}}
-<div id="ref-new">
-  <label for="new_ref_source">Add a document: where it is</label>
-  <select id="new_ref_source" name="new_ref_source">{{range .Sources}}<option value="{{.Name}}"{{if eq .Name $.NewRefSource}} selected{{end}}>{{.Title}}</option>{{end}}</select>
-  <label for="new_ref_address">Address</label>
-  <input type="text" id="new_ref_address" name="new_ref_address" value="{{.NewRefAddress}}" maxlength="1000" placeholder="https://docs.example.com/handbook">
-  <label for="new_ref_title">Title</label>
-  <input type="text" id="new_ref_title" name="new_ref_title" value="{{.NewRefTitle}}" maxlength="120" placeholder="Engineering handbook">
-  <p class="hint">A document in a repository must be in {{.RefsOrg}}, and one you can read yourself. Mergepace reads it soon and pins the version; newer versions wait for you to accept them.</p>
-</div>
-<div id="skill-new">
-  <label for="new_skill_name">Add a skill: name</label>
-  <input type="text" id="new_skill_name" name="new_skill_name" value="{{.NewSkillName}}" maxlength="64" placeholder="systematic-debugging">
-  <label for="new_skill_when">When agents use it</label>
-  <input type="text" id="new_skill_when" name="new_skill_when" value="{{.NewSkillWhen}}" maxlength="200" placeholder="Before fixing any bug or failing test">
-  {{template "role-choices" (dict "Name" "new_skill_role" "Choices" .SkillRoles)}}
-  <label for="new_skill_address">Folder</label>
-  <input type="text" id="new_skill_address" name="new_skill_address" value="{{.NewSkillAddress}}" maxlength="1000" placeholder="acme/skills:systematic-debugging">
-  <p class="hint">A skill is a folder with a SKILL.md at its top, in {{.RefsOrg}} or in any public repository. Leave the name empty to use the folder's, and every role unticked for all of them. Each skill added waits for an admin to keep it.</p>
-</div>{{end}}{{else if not (or .RefsHidden .RefsLocked)}}<p class="hint">{{.MaxRefs}} documents is the most. Remove one to add another.</p>{{end}}
-</fieldset>
-{{end}}
-{{if .LooserUI}}
-<input type="hidden" name="confirm" value="{{.Confirm}}">
-{{template "looser" .LooserUI}}
-{{else}}
-<div class="actions">
-  <button type="submit" name="action" value="save" class="secondary">Save</button>
-  <a class="button secondary" href="{{.Page}}?open=agent-rules#agent-rules">Discard</a>
-</div>
-{{end}}
-</form>
-{{end}}
-{{with .Lock}}<form id="agent-rules-lock" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{$.Target}}" hx-swap="outerHTML"{{with $.Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
-  <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="act" value="lock"><input type="hidden" name="v" value="{{.Version}}">
-  {{template "choices" .LockChoices}}
-  <p><button type="submit" class="secondary">Save the lock</button></p>
-  <p class="hint">A lock stops new rules below. Rules added before it stay, and can be removed.</p>
-</form>{{end}}
-<p class="hint">{{.Order}}</p>
-</section>{{end}}
 
 {{/* Trusted CI statuses (rules_ci.go, #5888): one fold under Merge safety, folded away; its summary shows the list. Adding a pair shows its "Looser:" lines first. */}}
 {{define "ci-statuses-body"}}
@@ -701,15 +306,6 @@
 <section class="mp-section" id="rules-gates" aria-labelledby="rules-gates-title">
 <h2 id="rules-gates-title">{{if .Chosen}}What happens to each change with “{{.Chosen}}”{{else}}What happens to each change{{end}}</h2>
 {{template "mp-gates" .Gates}}
-</section>
-<section class="mp-section" id="agents-know" aria-labelledby="agents-know-title">
-<h2 id="agents-know-title">What agents should know</h2>
-<p class="hint">Agents read these before every task, so they don't ask the same question twice.</p>
-{{with .KnowProblem}}{{template "notice" (uiNotice "" . nil)}}{{else}}
-{{if .Decisions}}{{template "rows" .Decisions}}{{else}}<p class="hint">No decisions recorded yet.</p>{{end}}
-{{with .Suggestions}}<h3>Confirm as a decision?</h3><p class="hint">These comments start with “Decision:”. Confirmed, agents read them too.</p>{{template "rows" .}}{{end}}
-{{end}}
-<p class="actions"><a class="button secondary" href="/r/{{.Repo}}/decisions">Record a decision</a> <a href="/r/{{.Repo}}/rules?open=agent-rules#more-agent-rules">Edit house rules for agents</a></p>
 </section>
 <section class="mp-section" id="stuck-work" aria-labelledby="stuck-work-title">
 <h2 id="stuck-work-title">When work gets stuck</h2>
@@ -756,7 +352,7 @@
     </div>{{end}}
   </details>
   {{end}}
-  <p class="hint"><a href="/r/{{.Repo}}/team#error-tool">Connect your error tool on Team</a>. <a href="/docs/errors">How it works</a></p>
+  <p class="hint"><a href="/r/{{.Repo}}/tasks?open=errors">Connect your error tool</a>. <a href="/docs/errors">How it works</a></p>
 </section>{{end}}
 
 {{/* rules-customize-links: the way into each part of Customize, and the pages Rules leads to. */}}
@@ -764,9 +360,8 @@
 <h3>On their own pages</h3>
 <ul class="ui-rows" id="customize-links">
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">For teams that want different rules for some folders, such as billing or legal. Each rule line, for the whole repository or some folders.</span></div></li>
-{{with $.Merge.Set.Limits}}<li class="ui-row" id="pace"><div class="ui-row-main"><span class="ui-row-title"><a href="{{.Href}}">How much agents may do</a></span><span class="ui-row-line">{{.Text}}. Set in one place, on Team.</span></div></li>{{end}}
+{{with $.Merge.Set.Limits}}<li class="ui-row" id="pace"><div class="ui-row-main"><span class="ui-row-title"><a href="{{.Href}}">How much agents may do</a></span><span class="ui-row-line">{{.Text}}. Set in one place, on Agents.</span></div></li>{{end}}
 {{if .CanSeeSecurity}}<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/security">Security findings</a></span><span class="ui-row-line">What security reviewers found. Only admins see it.</span></div></li>{{end}}
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/loaded">The rules file Mergepace loaded</a></span><span class="ui-row-line">Which settings file is in force, and what it says.</span></div></li>
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/decisions">All decisions</a></span><span class="ui-row-line">Every decision, and Strike for one that no longer holds.</span></div></li>
 </ul>
 {{end}}{{end}}{{end}}

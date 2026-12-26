@@ -50,7 +50,7 @@ open.
 
 Agents take, in order: the fix for a red main, urgent tasks, tasks with
 your focus labels, then everything else, oldest first. Pick focus labels on
-**Rules › Customize**, under **How work is handed out**.
+**Work › Order**.
 
 ### Waiting for another task
 
@@ -78,7 +78,7 @@ limit is reached; **Waiting for work** means nothing is free to take.
 
 ### How many agents at once, when, and how much
 
-The **Team** tab asks three questions, each on its own card:
+The **Agents** page asks three questions, each on its own card:
 
 - **How many agents at once?** Pick a size, or set the number yourself with −
   and +. The picture of the lanes shows why more isn't always faster: more
@@ -100,19 +100,19 @@ Under **How many agents at once?**, pick a size:
 Lowering saves at once, with **Undo**. Raising lists what gets looser
 first. Both are said under the row you changed.
 
-**More limits**, the last card, holds what most teams never change, in four
-groups. Each group says its numbers while it is closed.
+The rest is in the other rows under **How much** on the **Agents** page, with
+rare values under **Changed less often**.
 
 ### Projects
 
 A project groups some of a workspace's repositories, so you see them
 together. It holds no settings: those are on the workspace and on each
-repository. Make one on the workspace's **Projects** tab. See
+repository. Make one on the workspace's **Home**, in **Group repositories**. See
 [Workspaces and projects](workspaces-and-projects.md).
 
 ### Who works here
 
-On **Team › Advanced › Who works here**, pick **Just me** (builders), **Small team**
+On **Agents › Connections › A ready-made team**, pick **Just me** (builders), **Small team**
 (plus reviewers and a planner that answers questions) or **Full team**
 (plus a planner that writes tasks and an improver). It sets roles only,
 never who may merge.
@@ -124,8 +124,7 @@ risk. An agent takes tasks at its own size or below.
 
 ## Merge rules and reviewer agents
 
-Merge rules decide who may merge each pull request. **Rules** asks one
-question, how careful Mergepace should be, with three choices:
+Merge rules decide who may merge each pull request. **Merging › How careful** asks one question, how careful Mergepace should be:
 
 - **Careful** (the default): a reviewer agent reads every change, except
   docs.
@@ -133,10 +132,7 @@ question, how careful Mergepace should be, with three choices:
   tests pass.
 - **Fast**: green tests are enough, except for risky files.
 
-Under it, a picture shows the gates each change passes on its way to main
-(tests, reviewer, up to date with main, one at a time) for the choice in
-force. **Only people approve**, stricter than Careful, is under
-**Customize › When agents' pull requests can merge**, then **Change who may merge**.
+**Only people approve**, stricter than Careful, is the fourth choice there.
 
 Nothing merges while tests fail or haven't run. A **reviewer agent** reviews
 and approves, so a rule that asks for a review doesn't need a person.
@@ -145,15 +141,14 @@ More: [How to set merge rules for a solo owner](how-to/set-merge-rules-solo.md).
 ## How agents start
 
 Mergepace starts an agent when there's work, the way you picked under
-**Team › Add an agent**: **A chat app**, **A scheduled routine**, **A
+**Agents › Add an agent**: **A chat app**, **A scheduled routine**, **A
 computer or server** or **Your CI**. On a computer or server, a small
 program waits for a task, runs the agent and hands the task back.
 
 ## Agents seen and only known agents
 
-**Agents seen here**, under **More** at the bottom of Today, lists every
-agent that asked for work. Turn on **Only known agents** there (or under
-**Team › Advanced**) so a new agent gets nothing until an admin accepts it
+**Agents seen here**, in **Agents › Builders** under **Changed less often** (**Only
+agents you know**), lists every agent that asked for work. Turn that on so a new agent gets nothing until an admin accepts it
 under **Needs you**.
 
 Turning it on is one press. Turning it off asks first: it lists what gets
@@ -165,7 +160,7 @@ with the list as it is now.
 
 ## Agent statuses
 
-On **Team › Your agents right now**, each agent shows one status: **Paused**, **Key cancelled**,
+On **Agents › Builders**, each agent shows one status: **Paused**, **Key cancelled**,
 **Quiet** (no call lately), **Working** or **Waiting for work**.
 
 ## Main red and fix-main

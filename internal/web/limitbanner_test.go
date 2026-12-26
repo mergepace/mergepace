@@ -30,7 +30,7 @@ func heldLimits(app *Server, now time.Time) {
 
 // The Overview shows the limits holding work back as banners (#883), the
 // same as the admins' notifications: one line saying what holds, and for
-// admins "Change on Team" linking to the one home of limits (#2996, #3136);
+// admins "Change on Agents" linking to the one home of limits (#2996, #3136);
 // no select and no "Raise the limit"; nothing for a pause.
 func TestOverviewLimitBanners(t *testing.T) {
 	t.Parallel()
@@ -44,7 +44,7 @@ func TestOverviewLimitBanners(t *testing.T) {
 	for _, want := range []string{
 		"All 24 agent starts a day in acme/app are used up until ",
 		"Work in acme/app has waited 45 min: acme/app already has 2 reviewers at work",
-		"Every builder launcher is near its hourly limit. Fix or resume the connection on the Team page.",
+		"Every builder launcher is near its hourly limit. Fix or resume the connection on the Agents page.",
 	} {
 		if !strings.Contains(body, html.EscapeString(want)) && !strings.Contains(body, want) {
 			t.Errorf("page doesn't show %q", want)
@@ -58,12 +58,12 @@ func TestOverviewLimitBanners(t *testing.T) {
 	}
 	// The budget's and the reviewers' banners link to Agents; the launcher's
 	// has its own fix, not a number to change.
-	if n := strings.Count(body, `<a class="button" href="/r/acme/app/team#how-much">Change on Team</a>`); n != 2 {
-		t.Errorf("%d “Change on Team” links in the banners, want 2 (the budget and the reviewers)", n)
+	if n := strings.Count(body, `<a class="button" href="/r/acme/app/agents?open=atonce">Change it</a>`); n != 2 {
+		t.Errorf("%d “Change it” links in the banners, want 2 (the budget and the reviewers)", n)
 	}
 }
 
-// People who aren't admins see the banners without "Change on Team": the
+// People who aren't admins see the banners without "Change on Agents": the
 // budget's text says where an admin raises it, and the reviewers' its fix.
 func TestLimitBannersNotAdmin(t *testing.T) {
 	t.Parallel()
@@ -76,13 +76,13 @@ func TestLimitBannersNotAdmin(t *testing.T) {
 	}
 	for _, b := range got {
 		if b.Change {
-			t.Errorf("%q offers Change on Team to someone who isn't an admin", b.Text)
+			t.Errorf("%q offers Change it to someone who isn't an admin", b.Text)
 		}
 	}
-	if !strings.HasSuffix(got[0].Text, "To allow more, raise “Agent starts a day” on Team › How much agents may do.") {
+	if !strings.HasSuffix(got[0].Text, "To allow more, raise “Agent starts a day” on Agents › How much.") {
 		t.Errorf("budget text = %q", got[0].Text)
 	}
-	if !strings.HasSuffix(got[1].Detail, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Team page for more reviewers at once.") {
+	if !strings.HasSuffix(got[1].Detail, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once.") {
 		t.Errorf("reviewers text = %q", got[1].Text)
 	}
 }

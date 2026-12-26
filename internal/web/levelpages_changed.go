@@ -13,13 +13,13 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// ---- Rules › Everything changed here (#5086; trust design section 6,
+// ---- Everything changed here (#5086; trust design section 6,
 // docs/design/projects "History and audit") ----
 //
-// Under Recent changes here, a fold lists every audit entry of the level
+// Under Recent changes here, a section lists every audit entry of the level
 // kept (store.AuditKeep), 50 at a time with "Show older": who, when and
 // what. Restore stays on Recent changes. It shows to whoever may open the
-// Rules tab, filtered per viewer: an entry's free text (a move's preview
+// workspace's pages, filtered per viewer: an entry's free text (a move's preview
 // lines, "Looser:" lines, a deleted project's note) can name repositories,
 // rules for agents and budget amounts the viewer may not see, so it shows
 // in full to the level's admins only (the code host role, asked fresh,
@@ -67,8 +67,9 @@ type auditView struct {
 // levelAudit is the fold at c's level for this viewer, from the page the
 // address's audit names (the newest without one); nil when this server
 // keeps no audit (no database). admin is the fresh code host role check
-// (the Rules tab's Change); place names the level ("organization acme").
-func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, base string, admin bool, place string) *auditView {
+// (the page's CanEdit); place names the level ("workspace acme") and at is the
+// address of a page of it, up to its cursor (auditPageAt).
+func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, at string, admin bool, place string) *auditView {
 	db := c.db
 	if k, ok := db.(keptChains); ok {
 		db = k.LevelsStore
@@ -101,7 +102,7 @@ func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, 
 	}
 	if next != "" {
 		q := "audit=" + url.QueryEscape(string(next))
-		v.MoreHref, v.MorePart = base+"/rules?"+q+"#audit", base+"/rules?"+q
+		v.MoreHref, v.MorePart = at+q+"#audit", at+q
 	}
 	return v
 }

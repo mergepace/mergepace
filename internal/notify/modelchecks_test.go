@@ -12,7 +12,7 @@ func TestModelChecksUsedUp(t *testing.T) {
 	l := Links{Repo: func(repo string) string { return "/r/" + repo }}
 	dec := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
 	d, ok := ModelChecksUsedUp("acme/app", true, dec, l)
-	if !ok || d.To != Admins || d.Kind != KindModelChecksUsedUp || d.Link != "/r/acme/app/rules" ||
+	if !ok || d.To != Admins || d.Kind != KindModelChecksUsedUp || d.Link != "/r/acme/app/agents?open=helper" ||
 		d.Key != "model_checks_used_up:2026-12:hosted" ||
 		!strings.Contains(d.Text, "hosted model's checks") || !strings.Contains(d.Text, "Until 1 Jan 00:00 UTC") || !strings.Contains(d.Text, "add your own model key") {
 		t.Fatalf("hosted: %+v %v", d, ok)

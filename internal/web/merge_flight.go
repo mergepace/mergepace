@@ -239,6 +239,13 @@ func (s *Server) rulesPageQuick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !isHX(r) || r.Header.Get("HX-Boosted") != "" {
+		// Rules is Merging, Knowledge, Work and Agents now. A page of the
+		// old Rules that is still open asks for its body with script, and
+		// gets it below, until that page is deleted.
+		http.Redirect(w, r, rulesMoved(r, repo), http.StatusSeeOther)
+		return
+	}
 	n, _ := strconv.Atoi(r.URL.Query().Get("refreshed"))
 	if n == 0 && plainRulesLoad(r) {
 		// The last saved list answers at once, however old (rulessnap.go);
@@ -442,7 +449,7 @@ func (s *Server) rulesReading(w http.ResponseWriter, r *http.Request, repo strin
 	f := &mergeForm{Repo: repo, Reading: true, RefreshHref: href}
 	s.readingFromSaved(r, repo, f)
 	f.Top = s.rulesTopFor(r.Context(), repo, f)
-	d := s.page(r, pageData{Title: "Rules for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules, Merge: f})
+	d := s.page(r, pageData{Title: "Merging for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules, Merge: f})
 	s.rememberRepo(w, r, repo)
 	if r.Header.Get("HX-Target") == rulesBodyID && s.renderHX(w, r, "rules", "rules-body", d) {
 		return

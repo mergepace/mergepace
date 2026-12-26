@@ -333,7 +333,7 @@ func TestAPITaskAddUpdateRemove(t *testing.T) {
 		t.Fatalf("add answered %+v", got)
 	}
 	// The list is off for the repository by default: the answer says so.
-	if !strings.Contains(got.Note, "Turn it on in Rules") {
+	if !strings.Contains(got.Note, "Turn it on on Work") {
 		t.Errorf("no note that the list is off: %q", got.Note)
 	}
 	// The change is recorded with who made it: the key's maker in front.
@@ -458,7 +458,7 @@ func TestAPITaskWritesNeedTheRepositorysKey(t *testing.T) {
 			body = `{"repo":"acme/app","ref":"ENG-3"}`
 		}
 		code, got := call(t, m, u, sharedToken, body)
-		if code != http.StatusForbidden || !strings.Contains(got, "MERGEPACE_API_TOKEN") || !strings.Contains(got, "Team tab") {
+		if code != http.StatusForbidden || !strings.Contains(got, "MERGEPACE_API_TOKEN") || !strings.Contains(got, "Agents tab") {
 			t.Errorf("%s with the server-wide key: %d %s", m, code, got)
 		}
 		if code, got := call(t, m, u, other, body); code != http.StatusForbidden || !strings.Contains(got, "works only on acme/web") {

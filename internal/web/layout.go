@@ -10,7 +10,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
-	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // header is what the shared header and its two menus show (#32).
@@ -65,6 +66,12 @@ type header struct {
 	// Groups are the switcher's workspaces with their repositories under
 	// each (menuGroups), the one you are in first.
 	Groups []menuGroup
+	// Panel is the side panel the address names (?open=), nil for none
+	// (panelroutes.go).
+	Panel *ui.Panel
+	// TaskPanels: a link to a task or a pull request opens its panel here
+	// (tasksOpenOn; app.js).
+	TaskPanels bool
 }
 
 // menuGroup is one workspace in the switcher: its page, its projects (of
@@ -217,6 +224,9 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 			h.NewProject = ""
 		}
 		return
+	}
+	if d.Level != nil && d.Level.at.mo != nil {
+		place.Text = d.Level.at.mo.org.Name // as just read: the kept name may be from before a rename
 	}
 	h.Path = []crumb{place}
 	pdb, ok := projectsStoreOf(s.levelsStore())
@@ -382,15 +392,11 @@ func firstLetter(login string) string {
 const menuLimit = 200
 
 // menuLabels is the status label of each of the first menuLimit of repos, the
-// ones the repository menu lists.
-func (s *Server) menuLabels(r *http.Request, repos []string) map[string]menuLabel {
+// ones the repository menu lists, with needs' numbers (menuStatus).
+func (s *Server) menuLabels(repos []string, needs *needslist.List) map[string]menuLabel {
 	out := map[string]menuLabel{}
-	looser := map[string]int{} // the person's, read once for all
-	for _, it := range s.looserRows(r.Context(), r, func(notify.Item) bool { return true }) {
-		looser[strings.ToLower(it.Repo)]++
-	}
-	for _, repo := range repos[:min(menuLimit, len(repos))] {
-		if l := s.menuStatus(r, repo, looser[strings.ToLower(repo)]); l.Text != "" {
+	for _, repo := range repos[:min(menuLimit, orgReposMax, len(repos))] {
+		if l := s.menuStatus(repo, needs); l.Text != "" {
 			out[repo] = l
 		}
 	}

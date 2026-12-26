@@ -18,6 +18,10 @@ type Flaky struct {
 	// only a repository's own .mergepace.yml on its default branch turns
 	// it on there (RepoFlakyIssues).
 	Issues bool `yaml:"issues"`
+	// Saved is the repository's own saved choice of the same
+	// (settings.Settings.FlakyIssues). It is apart from Issues, which the
+	// server's file may hold without turning anything on.
+	Saved bool `yaml:"-"`
 }
 
 // FlakyIssuesLines are the lines that turn flaky.issues on.

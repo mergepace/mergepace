@@ -35,7 +35,7 @@ func TestStatusIssueLifecycle(t *testing.T) {
 		}
 	}
 	one := []waitingLine{{Text: "#4 needs 1 person."}}
-	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/r/acme/app/setup"})
+	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/settings?repo=acme/app&open=setup"})
 
 	step("nothing waits, no issue", nil)
 	step("something waits: opened", one, "POST 2")
@@ -326,17 +326,17 @@ func TestSetupStatusIssueRow(t *testing.T) {
 
 	t.Run("off: one button opens the pull request, no copy box", func(t *testing.T) {
 		body := statusIssueSetupBody(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil)
-		inOrder(t, body, "Tell me on GitHub when something needs me", `action="/r/acme/app/settings-change?change=status-issue&amp;back=%2Fr%2Facme%2Fapp%2Fsetup"`, "Open the pull request")
+		inOrder(t, body, "Tell me on GitHub when something needs me", `action="/r/acme/app/settings-change?change=status-issue&amp;back=%2Fsettings%3Frepo%3Dacme%2Fapp%26open%3Dsetup"`, "Open the pull request")
 		if strings.Contains(body, `data-copy="copy-status-issue"`) || strings.Contains(body, "Turn it on") {
 			t.Errorf("copy steps shown by default:\n%s", body)
 		}
 	})
 	t.Run("a press that opened nothing: why, then the copy steps", func(t *testing.T) {
-		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "?change=status-issue&why=set&now=false")
+		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "&change=status-issue&why=set&now=false")
 		inOrder(t, body, "Already set to false: alerts.issue in .mergepace.yml", "Add these lines to .mergepace.yml, then commit:", `data-copy="copy-status-issue"`)
 	})
 	t.Run("off, no file: pre-filled new file", func(t *testing.T) {
-		body := statusIssueSetupBodyAt(t, fakeRepoFiles{}, "admin", nil, "?change=status-issue&why=retry")
+		body := statusIssueSetupBodyAt(t, fakeRepoFiles{}, "admin", nil, "&change=status-issue&why=retry")
 		inOrder(t, body, "Optional", "Tell me on GitHub when something needs me", "It writes to the repository",
 			`href="https://github.com/acme/app/new/main?filename=.mergepace.yml&amp;value=alerts%3A%0A&#43;&#43;issue%3A&#43;true%0A"`, "Turn it on ↗")
 		if strings.Contains(body, `data-copy="copy-status-issue"`) {
@@ -344,7 +344,7 @@ func TestSetupStatusIssueRow(t *testing.T) {
 		}
 	})
 	t.Run("off, file exists: edit it with Copy", func(t *testing.T) {
-		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "?change=status-issue&why=retry")
+		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "&change=status-issue&why=retry")
 		inOrder(t, body, "Tell me on GitHub when something needs me", "Add these lines to .mergepace.yml, then commit:",
 			"alerts:\n  issue: true", `data-copy="copy-status-issue"`, `href="https://github.com/acme/app/edit/main/.mergepace.yml"`)
 	})
@@ -524,9 +524,9 @@ func TestStatusIssueRefusalSharedAcrossCopies(t *testing.T) {
 }
 
 // #963: app_errors.orgs in a repository's own file is refused: the read
-// says why, the Repository files row on Setup shows it in plain words, and
+// says why, the files' panel on Knowledge shows it in plain words, and
 // it never offers the organization the choice.
-func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
+func TestRepoFileAppErrorsOrgsRefusedOnKnowledge(t *testing.T) {
 	t.Parallel()
 	body0 := "app_errors:\n  act: ask\n  orgs: [acme]\n"
 	site, app := connectorApp(t, "admin")
@@ -540,12 +540,12 @@ func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
 		t.Fatal("a repository's file offered its organization the choice")
 	}
 	browser, _ := signIn(t, site, "good")
-	code, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	code, body := get(t, browser, site.URL+"/r/acme/app/knowledge?open=files")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, body)
 	}
 	if want := template.HTMLEscapeString(config.RepoAppErrorsOrgsRefused); !strings.Contains(body, want) {
-		t.Errorf("Setup doesn't say app_errors.orgs is refused:\n%s", body)
+		t.Errorf("The files' panel doesn't say app_errors.orgs is refused:\n%s", body)
 	}
 
 	// Without orgs, nothing is said. The page's background work may still
@@ -556,7 +556,7 @@ func TestRepoFileAppErrorsOrgsRefusedOnSetup(t *testing.T) {
 	if a := app.repoAlertsFor(context.Background(), "acme/app", 0); a.AppErrorsRefused != "" {
 		t.Fatalf("refused without orgs: %+v", a)
 	}
-	if _, body = get(t, browser, site.URL+"/r/acme/app/setup"); strings.Contains(body, "app_errors.orgs") {
-		t.Error("Setup names app_errors.orgs when the file doesn't")
+	if _, body = get(t, browser, site.URL+"/r/acme/app/knowledge?open=files"); strings.Contains(body, "app_errors.orgs") {
+		t.Error("It names app_errors.orgs when the file doesn't")
 	}
 }

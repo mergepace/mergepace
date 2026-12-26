@@ -433,7 +433,7 @@ func (s *Server) waitingLines(ctx context.Context, repo string) (lines []waiting
 		lines = append(lines, waitingLine{Text: name + " " + heldWaits(h) + ".", Link: page})
 	}
 	lines = append(lines, s.appliedWaiting(ctx, repo, s.Now())...)
-	setup := s.mergepaceLink(repoPath(repo) + "/setup")
+	setup := s.mergepaceLink(setupAt(repo))
 	idStop := s.setupIDStop(ctx, repo) != nil
 	off := s.putOff(ctx, repo)
 	for _, r := range rows {
@@ -483,7 +483,7 @@ func stallLines(items []stuck.Item, now time.Time, page string) []waitingLine {
 		case stuck.CINotStarted:
 			out = append(out, waitingLine{Text: "Tests aren't starting on pull requests.", Link: page, Action: "See why"})
 		case stuck.StartBlocked:
-			out = append(out, waitingLine{Text: "No agent can start: no connection fits the waiting work.", Link: page, Action: "Fix it on Team"})
+			out = append(out, waitingLine{Text: "No agent can start: no connection fits the waiting work.", Link: page, Action: "Fix it on Agents"})
 		case stuck.MergeFailed:
 			ref := strings.TrimPrefix(it.Ref, "PR ")
 			if !strings.HasPrefix(ref, "#") {
@@ -921,7 +921,7 @@ func (v *statusIssueView) links(r setupcheck.Row) (out []setupLink, copyText, no
 		allow()
 		// One button opens the pull request; the person merges it. The
 		// copy steps stay only for when it couldn't be opened.
-		out = append(out, setupLink{Text: "Open the pull request", Primary: true, Action: settingsChangeAction(v.Repo, "status-issue", repoPath(v.Repo)+"/setup"), Reload: true})
+		out = append(out, setupLink{Text: "Open the pull request", Primary: true, Action: settingsChangeAction(v.Repo, "status-issue", setupAt(v.Repo)), Reload: true})
 		if v.Why == "" {
 			break
 		}
@@ -1115,7 +1115,7 @@ func (s *Server) approveFlaky(ctx context.Context, repo string, n int, body stri
 }
 
 func (s *Server) flakyIssues(ctx context.Context, repo string, e events.Event, run string, own bool) {
-	if !s.flakyIssuesOn() || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
+	if !s.flakyIssuesOn() || !flakyTasksOn(ctx, s, repo, statusIssueFresh) {
 		return
 	}
 	// The issue is a task only when GitHub issues are one of the repository's
@@ -1225,7 +1225,7 @@ func (s *Server) quarantinedFailed(_ context.Context, repo string, f route.Quara
 // writeFlakyIssues (flaky.issues on, GitHub issues a task source). An
 // issue that is closed stays as it is.
 func (s *Server) writeQuarantinedFailure(ctx context.Context, repo string, f route.QuarantinedFailure) {
-	if !s.flakyIssuesOn() || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
+	if !s.flakyIssuesOn() || !flakyTasksOn(ctx, s, repo, statusIssueFresh) {
 		return
 	}
 	if cfg, err := s.repoConfigSaved(ctx, repo); err != nil || !cfg.SourceOn(config.SourceGitHub) {

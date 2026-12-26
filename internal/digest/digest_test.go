@@ -325,7 +325,7 @@ func TestSendRefused(t *testing.T) {
 	private := integration.Connection{Options: map[string]string{OptionURL: "https://127.0.0.1/digest"}, Secrets: c.Secrets}
 	if err := w.Send(context.Background(), private, Build(facts())); err == nil {
 		t.Error("sent to a local address")
-	} else if !strings.Contains(err.Error(), "to allow it. Change it on the Rules tab.") || strings.Contains(err.Error(), "..") {
+	} else if !strings.Contains(err.Error(), "to allow it. Change it under What reaches you in Settings.") || strings.Contains(err.Error(), "..") {
 		t.Errorf("local address: %q, want one full stop before \"Change it\"", err)
 	}
 	if _, _, n := got(); n != 1 {
@@ -593,9 +593,9 @@ func TestNewAgentsLine(t *testing.T) {
 	if strings.Contains(d.Text(), "a1") || !strings.Contains(d.Text(), "- New agents: 5\n") {
 		t.Errorf("text: %s", d.Text())
 	}
-	w := Build(Facts{Repo: "acme/app", WaitingAgents: 1, AgentsLink: "https://mp.example/r/acme/app/team"})
+	w := Build(Facts{Repo: "acme/app", WaitingAgents: 1, AgentsLink: "https://mp.example/r/acme/app/agents"})
 	if w.NewAgents == nil || w.NewAgents.Words() != "1 waits to be accepted" || w.Quiet() ||
-		!strings.Contains(w.Text(), "- New agents: 0, 1 waiting to be accepted (accept them: https://mp.example/r/acme/app/team)") {
+		!strings.Contains(w.Text(), "- New agents: 0, 1 waiting to be accepted (accept them: https://mp.example/r/acme/app/agents)") {
 		t.Errorf("waiting: %+v / %s", w.NewAgents, w.Text())
 	}
 }

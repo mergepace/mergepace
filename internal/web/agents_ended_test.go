@@ -65,9 +65,9 @@ func TestAgentsPageReadsStopWithTheRequest(t *testing.T) {
 	app.Launch.Store = ls
 
 	// A request that is still open reads everything.
-	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
 	d := pageData{Repo: repo}
-	app.agentsData(r, &d)
+	app.agentsListData(r, &d, true)
 	if d.AgentsErr != "" || len(d.AgentRows) != 2 {
 		t.Fatalf("open request: rows %+v, error %q", d.AgentRows, d.AgentsErr)
 	}
@@ -79,7 +79,7 @@ func TestAgentsPageReadsStopWithTheRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	d = pageData{Repo: repo}
-	app.agentsData(r.WithContext(ctx), &d)
+	app.agentsListData(r.WithContext(ctx), &d, true)
 	if d.AgentsErr == "" {
 		t.Error("a cancelled request read the agents seen anyway")
 	}

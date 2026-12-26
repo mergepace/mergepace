@@ -1,89 +1,79 @@
 # How to set rules for a workspace
 
-A workspace's page sets rules and limits for all its repositories at once.
-A repository that sets nothing itself follows them. Every detail is in
+A workspace's **Defaults** page sets rules and limits for all its repositories
+at once. A repository that sets nothing itself follows them. Every detail is in
 [Workspace rules in detail](../reference/workspace-rules-in-detail.md).
 
 ## Open the page
 
-Open `/w/<workspace>` on your Mergepace server, for example `/w/acme`. It
-has five tabs: **Home**, **Projects**, **People**, **Rules** and **Team**.
-Its name, connected accounts, plan and deleting it are in **Settings ›
-Workspace**: press **Open** next to it.
+Open `/w/<workspace>` on your Mergepace server, for example `/w/acme`. It has
+four tabs: **Home**, **Defaults**, **People** and **Workspace**. A workspace with
+fewer than two repositories shows no **Defaults** tab; its address is
+`/w/<workspace>/defaults`. Its name, connected accounts, plan and deleting it
+are on **Workspace**.
 
-**Rules** and **Team** have the same sections, in the same order, as a
-repository's own **Rules** and **Team**, so what you know from one works on
-the other.
+**Defaults** has three sections: **Agents** (**Who does what**, **How much**),
+**Knowledge** (**House rules for everyone**, **Documents**) and **Merging**
+(**How careful**, **When something goes wrong**, **For engineers**). Each is a
+row that opens a panel, with the same settings as a repository's own **Agents**,
+**Knowledge** and **Merging** pages.
 
 ## Before any code is connected
 
-A workspace made with **Skip for now** has no connected account yet. Its
-page opens on its settings, for you who made it and nobody else. Press
-**Connect to** next to a GitHub organization or account you own. Until then,
-the other tabs say **Connect an account first**.
+A workspace made with **Skip for now** has no connected account yet. Its page
+opens on its settings, for you who made it and nobody else. Press **Connect to**
+next to a GitHub organization or account you own.
 
-To rename a workspace, connect, move or disconnect an account, or delete
-the workspace, see
+To rename a workspace, connect, move or disconnect an account, or delete the
+workspace, see
 [Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
 
 ## Read the rules
 
-A value with no label comes from this server's defaults or from the
-workspace. A label shows only where it matters:
-
-- **Set by the workspace**: repositories can't change it.
-- **Only stricter in repositories**: a repository may make it stricter,
-  never looser.
-- **Fixed on this server**: whoever runs Mergepace can change it.
-- **Changed in 3 repositories**: how many of the repositories you can see
-  set their own value. Open it for the list; each one leads to that setting
-  on the repository.
+Each row says what repositories start with, and how many of those you can see
+have set their own value ("2 of 5 differ", or "Same everywhere"). Open the row:
+its panel lists them, and each one leads to that setting on the repository.
 
 Nothing merges while tests fail, whatever the rules.
 
 ## Change a value
 
-1. Press **Change** next to the value.
-2. Pick a choice.
+1. Open the row.
+2. Pick a choice and save.
 
-Stricter saves at once, with **Undo**. Looser lists the "Looser:" lines
-first and saves only on **Use it**.
+Stricter saves at once, with **Undo**. Looser lists the "Looser:" lines first and
+saves only on **Use it**.
 
 ## Choose what repositories may change
 
-Press **Change**, then open **Can repositories change this?** Pick one and
-press **Save**:
+In the panel, answer **Can repositories change it?**:
 
 - **Repositories may change this**: the workspace's value is a default.
 - **Only stricter in repositories**: they may make it stricter, never looser.
 - **Set by the workspace**: they can't change it.
 
-On the repository, a value the workspace holds shows as text with **Set by
-the workspace** and "Only workspace admins can change this."
+On the repository, a value the workspace holds shows as **Set by the workspace**,
+with who can change it.
 
 ## See what a repository changes
 
-At the top of a repository's **Rules**, and above the limits on its
-**Team**, one line lists what it changes: "This repository changes 2
-workspace defaults: How long a task is held · Review rounds". Each name leads
-to its control, marked **Changed here**. Press **Use the workspace value**
-there to go back to the workspace's. A repository that changes nothing shows
-no line.
+On a repository's pages, a value it changed is marked **Changed here**. Open it
+and press **Use the workspace value** to go back to the workspace's.
 
 ## Set rules for agents here
 
-Under **Rules for agents**, admins add rules every agent here is told.
+Under **House rules for everyone**, admins add rules every agent here is told.
 Never put secrets in them: every agent reads them.
 
-While the workspace has no rules of its own, admins can press **Copy these
-rules here** under the starter rules. It copies them into the workspace's
-own rules, where you can edit or remove each one. Nothing gets looser: the
-starter rules stay in force from the server either way.
+While the workspace has no rules of its own, admins can press **Copy these rules
+here** under the starter rules. It copies them into the workspace's own rules,
+where you can edit or remove each one. Nothing gets looser: the starter rules
+stay in force from the server either way.
 
 ## Move a rule set in many repositories
 
 When the same rule or reference is set in 3 or more repositories here
-(spaces and letter case don't matter), the page says so. Admins press
+(spaces and letter case don't matter), **House rules for everyone** says so. Admins press
 **Move it**, check what is added here and which repositories it leaves,
 then press **Move it** again. It is one change: if a repository's rules
 changed meanwhile, nothing moves and you get the new preview. Others see
@@ -96,31 +86,30 @@ public.
 
 ## Set limits for every repository
 
-**Team** starts with **Used, last 7 days**: what the repositories here
-used, "from 52 of 60 runs" (the runs that reported usage), and each usage
-budget that applies with how much of it is used. With no usage reported it
-says so and links to Setup, where usage reports are set up. People who may
-not see a repository's usage don't see this part.
+**Defaults › How much** starts with **Used, last 7 days**: what the repositories
+here used, "from 52 of 60 runs" (the runs that reported usage), and each usage
+budget that applies with how much of it is used. With no usage reported it says
+so and links to Setup, where usage reports are set up. People who may not see a
+repository's usage don't see this part.
 
-Below it, as on a repository's own **Team**: **How many agents at once?**,
-**When do they work?**, **How much may agents use?** and **More limits**,
-which are folded and say their numbers while closed. Lower saves at once;
-higher asks "Looser:" first.
+The same panel holds how many agents at once, when they work, how much they may
+use, and the limits for one task. Lower saves at once; higher asks "Looser:"
+first.
 
 ## Try the rules on one repository
 
-Under the rules, pick a repository and press **Try it** to see where each
-value comes from.
+In **Defaults › How careful**, pick a repository and press **Try it** to see
+where each value comes from.
 
 ## See and undo a change
 
-**Recent changes here** lists the latest changes, with **Restore**. See
-[How to see and undo a change](see-and-undo-a-change.md). **Everything
-changed here** lists every change of the last 400 days, with **Download
-(CSV)**.
+On the **Workspace** page, open **Download everything**. **Recent changes**
+lists the latest changes, with **Restore**. See
+[How to see and undo a change](see-and-undo-a-change.md). **Everything changed
+here** lists every change of the last 400 days, with **Download (CSV)**.
 
-If someone else changed a value first, nothing is saved: the page shows it as
-it is now, so you can choose again.
+If someone else changed a value first, nothing is saved: the page shows it as it
+is now, so you can choose again.
 
 ## With several connected accounts
 

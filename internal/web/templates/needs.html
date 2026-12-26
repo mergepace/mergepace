@@ -1,0 +1,70 @@
+{{/* Needs you (notify.go; docs/design/lean, "Pages"): what waits for the person, by repository, each answered where it shows. */}}
+{{define "content"}}
+{{with .Notes.Confirm}}
+<section class="card" aria-labelledby="confirm-title">
+  <h1 id="confirm-title">Confirm your email address</h1>
+  {{if .Problem}}{{template "notice" ($.Bad .Problem)}}
+  <p><a class="button" href="/settings?open=told#email-me">Open What reaches you</a></p>
+  {{else}}<p>Mergepace will send your emails to <strong>{{.Address}}</strong>.</p>
+  <form method="post" action="/notifications/email/confirm" hx-boost="true"><input type="hidden" name="link" value="{{.Link}}"><button type="submit" class="primary">Confirm</button></form>{{end}}
+</section>
+{{else}}
+{{template "mp-head" .Notes.Head}}
+<div id="live">{{template "notes" .}}</div>
+{{end}}
+{{end}}
+
+{{/* needsanswer is what a press here answers with (needsAnswer): what it did or why not, over the page as Today says it (#said), and the list as it is now. The items' buttons are Today's own, so the list stands in Today's place for answers, #live. */}}
+{{define "needsanswer"}}{{.Notes.Said}}{{template "notes" .}}{{end}}
+
+{{define "notes"}}<div id="notes">
+{{template "bellswap" .}}
+{{with .Notes}}
+{{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
+{{if .Err}}{{template "notice" ($.Bad .Err)}}{{else}}
+{{if .Groups}}<h2 class="sr-only" id="notes-title">{{.Answer}}</h2>
+{{$first := .First}}{{range $i, $g := .Groups}}<section class="mp-section needs-group" aria-labelledby="needs-{{$i}}" data-needs="{{len .Items}}"><h2 id="needs-{{$i}}"{{with .Repo}} title="{{.}}"{{end}}>{{.Name}}</h2>
+<ul>{{range .Items}}{{template "needs-item" (dict "Item" . "Primary" (eq .ID $first))}}{{end}}</ul></section>
+{{end}}{{else}}<section class="mp-section" aria-labelledby="notes-title"><h2 id="notes-title">{{.Answer}}</h2><p class="hint">Agents go on by themselves. When something waits for you, it shows here and in the bar.</p></section>
+{{end}}
+<section class="mp-section" aria-labelledby="more-title" id="notes-more">
+  <h2 id="more-title">What you were told</h2>
+  {{if .NeedUI}}<details id="notes-open">
+    <summary><strong>Still open {{len .NeedUI}}</strong></summary>
+    <div id="notes-need">{{template "rows" .NeedUI}}</div>
+  </details>{{end}}
+  <details id="notes-fixed" data-count="{{.Fixed}}">
+    <summary><strong>Earlier, fixed {{.Fixed}}</strong>{{if .FixedFirst}} <span class="muted">· {{.FixedFirst}}</span>{{end}}</summary>
+    {{if .FixedUI}}{{template "rows" .FixedUI}}{{else}}{{template "empty" ($.Empty "Nothing fixed yet.")}}{{end}}
+  </details>
+  <details id="notes-follows"{{if .Follows}} open{{end}}>
+    <summary><strong id="follows-title">Pull requests you follow</strong>{{if not .Follows}} <span class="muted">· None · press Follow on a pull request</span>{{end}}</summary>
+  {{if .Follows}}{{template "rows" .FollowUI}}
+  {{else}}{{template "empty" ($.Empty "Press Follow on a pull request, or ask your agent to follow one, to hear about each change until it merges or closes (up to 7 days).")}}
+  {{end}}
+  </details>
+  <div class="actions">{{if .Unread}}{{template "ui-action" .MarkRead}} {{end}}<a href="/settings?open=told">What reaches you</a> <a href="/docs/how-to/get-told-on-github">What you're told about</a></div>
+</section>
+{{end}}
+{{end}}
+</div>{{end}}
+
+{{/* needs-item is one thing that waits (needslist.Item): why, what gets looser before the answer that loosens, the rest folded, its kind and its buttons; the first item's main button is the page's filled one. */}}
+{{define "needs-item"}}{{$p := .Primary}}{{with .Item}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3>{{with .Why}}<p>{{localTimes .}}</p>{{end}}{{template "looser" .Loosens}}{{with .Details}}<details class="working-details"><summary>Details</summary>{{range .}}{{if .}}<span class="path">{{localTimes .}}</span>{{end}}{{end}}</details>{{end}}{{template "fold" .Fold}}</div>
+<div class="needs-item-side">{{template "pill" .Pill}}{{range .More}}{{template "ui-action" .}}{{end}}{{with .Else}}{{template "ui-action" .}}{{end}}{{with .Do}}{{template "ui-action" (primaryIf . $p)}}{{else}}{{if and .Href (not .Else)}}<a class="button ui-act" href="{{.Href}}" aria-label="Open: {{.Title}}">Open</a>{{end}}{{end}}</div></li>{{end}}{{end}}
+
+{{/* "Email me" (#45, notify_email.go), in the panel "What reaches you" of Settings: Save and Send again swap only this card. */}}
+{{define "emailme"}}{{with .Notes.Email}}<section id="email-me" aria-labelledby="email-title">
+  <h3 id="email-title">Email me</h3>
+  {{if .Off}}<p>Email isn't set up on this server.</p>{{else}}
+  {{if .Problem}}{{template "notice" ($.Bad .Problem)}}{{end}}
+  {{with .WaitRows}}{{template "rows" .}}{{end}}
+  <form method="post" action="/notifications/email" hx-post="/notifications/email" hx-target="#email-me" hx-swap="outerHTML" hx-sync="this:drop">
+    <input type="hidden" name="tz" value="" data-tz>
+    {{template "choices" .Picks}}
+    <label>Send them to
+      <input type="email" name="address" value="{{.Typed}}" maxlength="254" autocomplete="email" placeholder="name@example.com"></label>
+    <div class="actions"><button type="submit">Save</button>{{if .Done}} <span role="status">Saved ✓</span>{{end}}</div>
+  </form>
+  {{end}}
+</section>{{end}}{{end}}

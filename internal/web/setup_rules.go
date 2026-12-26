@@ -23,9 +23,9 @@ type setupRulesView struct {
 	Links []setupLink
 }
 
-// rulesPageHere is the repository's Rules page, open at Rules for agents.
+// rulesPageHere is where the repository's own rules for agents are added.
 func rulesPageHere(repo string) string {
-	return repoPath(repo) + "/rules?open=" + agentRulesJump + "#" + agentRulesJump
+	return knowledgeAt(repo, "addrule")
 }
 
 // setupRulesRows are the two rows for repo, and what the first offers the
@@ -48,12 +48,12 @@ func (s *Server) setupRulesRows(r *http.Request, repo string, canEdit bool) ([]s
 				// Not on a press's answer: the organization link asks the code
 				// host who the person is there, and the next load shows it (#846).
 				if r.Method != http.MethodPost && s.viewerOrgAdmin(ctx, r, repo) {
-					view.Links = append(view.Links, setupLink{Text: "Set rules for the workspace", Href: s.orgPageKept(ctx, repo) + "/rules"})
+					view.Links = append(view.Links, setupLink{Text: "Set rules for the workspace", Href: s.orgPageKept(ctx, repo) + "/defaults?open=addrule"})
 				}
 			}
 		}
 	}
-	// References show to people who may change them, as on the Rules page;
+	// References show to people who may change them, as on the Merging page;
 	// the check is the viewer's own edit right, already known (no read).
 	if canEdit {
 		if row, ok := setupcheck.ReferencesRow(s.unreadableRefs(ctx, repo)); ok {
@@ -116,11 +116,11 @@ func (s *Server) unreadableRefs(ctx context.Context, repo string) []setupcheck.U
 func (s *Server) refLevelPage(ctx context.Context, repo string, lv refLevel) string {
 	switch lv.level {
 	case store.RefLevelOrganization:
-		return s.orgPageKept(ctx, repo) + "/rules"
+		return s.orgPageKept(ctx, repo) + "/defaults?open=docs2"
 	case store.RefLevelProject:
-		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID) + "/rules"
+		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID)
 	}
-	return rulesPageHere(repo)
+	return knowledgeAt(repo, "docs2")
 }
 
 // refWhere says whose level lists a reference, in words.

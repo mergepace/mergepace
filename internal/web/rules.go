@@ -87,7 +87,7 @@ func (s *Server) stopViewFor(repo string, policy mergerule.Policy, canEdit bool)
 // rulesJumps are the parts of the Rules page a link can ask to see
 // (?open=<name>): the Overview's links name the part in the query too,
 // because the server never sees the #anchor and the part sits in a fold.
-var rulesJumps = map[string]bool{moreJump: true, "recent": true, "pace": true, "planner": true, "approvers": true, "answers": true, agentsJump: true, principlesJump: true, agentRulesJump: true, tasksJump: true, noTestsJump: true, checklistJump: true, ciStatusesJump: true}
+var rulesJumps = map[string]bool{moreJump: true, "recent": true, "pace": true, "planner": true, "approvers": true, "answers": true, agentsJump: true, tasksJump: true, noTestsJump: true, ciStatusesJump: true}
 
 // rulesJump is the part ?open= names, or "" (an unknown name opens nothing).
 func rulesJump(r *http.Request) string {
@@ -946,7 +946,7 @@ type undoLine struct {
 
 // undoStale is why an undo or a Restore saved nothing when the setting
 // changed after the page was shown: the page shows it as it is now.
-const undoStale = "Nothing was restored: this changed since the page was shown. Recent changes below shows it as it is now; Restore again if you still want to."
+const undoStale = "Nothing was restored: this changed since the page was shown. What changed here, in Settings, shows it as it is now; Restore again if you still want to."
 
 // undoWhyOwn is why an undo can't be offered when the rules carry the
 // repository's own file rules (mergeCarriesOwn, #3010).

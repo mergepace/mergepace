@@ -149,7 +149,7 @@ visitor's wrong tries count on their own.
 
 Without a database, a restart forgets agents' claims, approvals and past
 replays, and its access keys stop working at each restart: make new ones on
-the repository's Team page (a server with access keys and no database warns
+the repository's Agents page (a server with access keys and no database warns
 at startup). With one, Mergepace writes claims, access keys, approvals and
 settings as they change, and events within 2 seconds. Replays are saved
 every 10 minutes and when it stops. It reads them back when it starts.
@@ -310,7 +310,7 @@ you can tell whether a merged fix is live yet. With Docker directly, use
 
 The image also carries the worker for Linux and macOS, on Intel (`amd64`)
 and ARM (`arm64`), built from the same commit. That's what the one-line
-install on the **Team** page downloads, so the same line works on a Mac,
+install on the **Agents** page downloads, so the same line works on a Mac,
 a Linux server or a Raspberry Pi-class ARM machine; you add nothing.
 
 While two versions run side by side during a deploy, the older one saves
@@ -435,7 +435,7 @@ task. See [connector.md](connector.md).
 
 ## 8. Or point a command-line agent at it
 
-Open the repository's **Team** page on the site. Under **Command-line
+Open the repository's **Agents** page on the site. Under **Command-line
 agents and scripts**, click **Make an access key**. Copy it: it is
 shown once, and it works on that repository only, for 90 days.
 
@@ -540,7 +540,7 @@ reviewer. A CI start key has no maker (nobody made a key for it), so:
   access stands behind them yet. A reviewer run in CI can still review and
   comment on the pull request, but its approval doesn't count for a merge
   rule that needs a reviewer agent; have a reviewer agent with an access
-  key made on the repository's **Team** page approve, or a person;
+  key made on the repository's **Agents** page approve, or a person;
 - **without sign-in**, its approvals count, as whoever runs the server
   added the launcher.
 
@@ -611,7 +611,7 @@ With `weak_spots.everyone: true`, Mergepace counts where it gets in the way in e
 - what is counted: numbers for each repository and day, and the repository's rough type, never who did it, code, titles or what anyone typed;
 - that it belongs to a repository in your database, kept 90 days. Don't call it anonymous: it isn't, there;
 - that a problem seen in 3 or more workspaces can become a public task with no name in it;
-- how to turn it off: an admin of the workspace, in **Settings › Workspace › Help improve Mergepace**. That deletes what was counted at once.
+- how to turn it off: an admin of the workspace, on the workspace's **Workspace** page, under **Help improve Mergepace**. That deletes what was counted at once.
 
 ### Find errors in the log
 
@@ -862,7 +862,7 @@ below after you set this up, and again after a big change.
    `DATABASE_URL` at the restored one (see "Changing a setting" under
    [Good to know](#good-to-know)).
    Access keys made after the backup are refused after a restore: make new
-   ones on each repository's Team page (`mergepace login` again for a
+   ones on each repository's Agents page (`mergepace login` again for a
    worker).
 
 ### Self-hosted PostgreSQL
@@ -977,7 +977,8 @@ from whoever opened the merge request, pushed to it or made one of its commits,
 nor from a bot or a service account. When GitLab can't match a commit's email
 address to an account, nobody's approval there counts: commit with an address
 confirmed on the GitLab account. With **Only another person** on, people are
-matched by the GitLab account they linked on their Account page, never by name.
+matched by the GitLab account they linked under **Settings › How you sign in**,
+never by name.
 While someone who claimed the work has linked none, no approval given on GitLab
 counts.
 
@@ -1023,7 +1024,7 @@ organizations, and running it again changes nothing.
 ### Repository settings move to settings at levels
 
 With the database, the first start of this release moves each repository's
-saved settings (the Settings and Rules pages: labels, agents at the same
+saved settings (on the pages: labels, agents at the same
 time, claims, what agents are told, the mode, the merge rules and the rest)
 to settings at levels, the home organization and project settings will use
 too. Nothing changes in what is in force: the move copies only what a
@@ -1032,8 +1033,7 @@ anything.
 
 - **While it runs.** It runs on one server copy at a time, a few
   repositories a second, and the pages keep working. A repository it hasn't
-  moved yet keeps its settings but can't change them. Its Rules page says so
-  up front ("Your settings are being moved; you can change them again in a
+  moved yet keeps its settings but can't change them. Its settings pages say so up front ("Your settings are being moved; you can change them again in a
   minute.") and shows the settings read-only. If a save still gets through,
   it says "This repository's settings are still being moved. Try again in a
   few minutes."
@@ -1241,7 +1241,7 @@ never treats an unknown as "nothing waits" or "all clear".
      ```
 
      From then on, access keys made before the change stop working: make
-     new ones on the repository's **Team** page. People whose Claude
+     new ones on the repository's **Agents** page. People whose Claude
      connector wasn't used during the change sign in to it again.
 
   `MERGEPACE_TOKEN_KEY_OLD` must be the previous key and only works next to
@@ -1440,9 +1440,9 @@ never treats an unknown as "nothing waits" or "all clear".
   and `0` (or leaving it out) turn it off; any other value stops the
   server with a message saying what to set.
 - **Cases (`/admin`).** Whoever runs the server opens `/admin` from the
-  **Operator** link at the top of every page, which shows how many cases are
-  open. It lists the open cases, the oldest first, one sentence and one
-  button each; **Look at it** opens one case with what Mergepace knows, and
+  **Cases** link at the top of every page, which shows how many cases are
+  open. It lists the open cases, the oldest first, one sentence each; press
+  one to open it in a side panel with what Mergepace knows, and
   **Close the case** asks why (Fixed, Not a problem, They'll handle it) and
   writes a line in the log (`/admin/log`, newest first). A repository is
   never named there: it reads "Repository 2", numbered by when the
@@ -1475,8 +1475,8 @@ never treats an unknown as "nothing waits" or "all clear".
   title or report text is on it. A part that can't be read says so and the
   others still show. Anyone who doesn't run the server, and anyone asking
   for a workspace that doesn't exist, gets "not found".
-- **People (`/admin/people`, `/admin/person/{id}`).** The **People** tab
-  lists the accounts, newest first, 25 at a time (**Older accounts** goes
+- **People (`/admin/people`, `/admin/person/{id}`).** **People**, under
+  **Look up**, lists the accounts, newest first, 25 at a time (**Older accounts** goes
   to the next page), with a search by name or login. A person's page says
   how they sign in, when they joined and were last here (from the saved
   sign-ins), and where they stopped and for how long: someone who signed in
@@ -1502,7 +1502,8 @@ never treats an unknown as "nothing waits" or "all clear".
   login. Delete account needs a sign-in here from the last 15 minutes:
   otherwise the press signs you in again and comes back to the page, with
   nothing done. Neither is offered for the account you're signed in with:
-  change that one in **Settings › Account**. Only a person signed in on the
+  change that one in your own **Settings** (**How you sign in**, **Delete your
+account**). Only a person signed in on the
   page can press either: never an access key, the API or an agent.
 - **Safe fixes (Unstick and Suggest it).** Each stuck thing on a
   workspace's page, and on its case, shows its safe fix, or "None, a person
@@ -1518,7 +1519,7 @@ never treats an unknown as "nothing waits" or "all clear".
   without sign-in.
 - **Organizations on this server (`/admin/workspaces`).** Whoever runs the server (the
   same people who see server settings, above) can open `/admin/workspaces` (the
-  **Workspaces** tab of the Operator pages, the guide and the
+  **Workspaces** row of Cases; the link to Cases is on the guide and the
   privacy and terms pages included, when the server has a database): one list of
   the organizations using this server, 100 a page, with their repositories
   (0 when all of them stopped using Mergepace but their data is still
@@ -1738,13 +1739,12 @@ never treats an unknown as "nothing waits" or "all clear".
   the server at start with what to fix. Rebuild the image when you update
   the server.
 - **Who sees what:** see [github-app.md](github-app.md).
-- **An access key leaked, or someone who made access keys left?** On the
-  repository's **Team** page, under **Access keys**, press
+- **An access key leaked, or someone who made access keys left?** On the repository's **Agents** page, under **Access keys**, press
   **Cancel**, then **Cancel the key**; the other keys keep working. To stop
   every access key at once, change the token key ("Changing the token key"
   above) and remove `MERGEPACE_TOKEN_KEY_OLD` as soon as Mergepace says the
   rotation is finished: the old access keys work until then. Then make new
-  ones on the repository's **Team** page. Don't change `MERGEPACE_TOKEN_KEY`
+  ones on the repository's **Agents** page. Don't change `MERGEPACE_TOKEN_KEY`
   without keeping the old one as `MERGEPACE_TOKEN_KEY_OLD`: saved secrets
   (launchers, connections, sign-ins) can't be opened any more, and on a
   hosted server (`MERGEPACE_HOSTED=1`) no organization can add launchers or
@@ -1753,7 +1753,7 @@ never treats an unknown as "nothing waits" or "all clear".
   your own computer or for one repository only. It works on every
   repository the server reads, so with the GitHub App Mergepace won't start
   while it's set: unset it and give each agent its own access key (made on
-  the repository's **Team** page). If you run the server for yourself only
+  the repository's **Agents** page). If you run the server for yourself only
   and mean to share it, also set `MERGEPACE_ALLOW_SHARED_TOKEN=1`; even
   then it can't approve pull requests, and listing claims through it needs
   `?repo=owner/name`.

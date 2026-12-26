@@ -68,8 +68,8 @@ func TestFullErrorWording(t *testing.T) {
 	t.Parallel()
 	cases := map[Kind]string{
 		Repositories: "fabrikam already has 500 repositories on this server, the most it allows. Turn Mergepace off on one you no longer use, or ask whoever runs this server for more.",
-		Keys:         "fabrikam already has 300 agent keys, the most this server allows. Cancel keys you no longer use on Team, then try again.",
-		Launchers:    "fabrikam already has 1,000 launchers, the most this server allows. Remove launchers you no longer use on Team › launchers, then try again.",
+		Keys:         "fabrikam already has 300 agent keys, the most this server allows. Cancel keys you no longer use on Agents, then try again.",
+		Launchers:    "fabrikam already has 1,000 launchers, the most this server allows. Remove launchers you no longer use on Agents › Connections, then try again.",
 	}
 	caps := map[Kind]int{Repositories: 500, Keys: 300, Launchers: 1000}
 	for k, want := range cases {

@@ -73,7 +73,7 @@ func TestRulesPickAsksUnderTheChoice(t *testing.T) {
 	asked(t, resp, ask)
 	inOrder(t, ask, "Fast instead of Careful?", "Everything merges once tests pass. Risky files wait for a person. Nothing is saved yet.",
 		"Looser:", ">Use it</button>", ">Keep Careful</a>", "Your open pull requests: 1 could merge, 0 would wait.")
-	lacks(t, ask, "Only you can approve", "Agents merge when", "Back to Rules")
+	lacks(t, ask, "Only you can approve", "Agents merge when", "Back to Merging")
 	if savedMerge(app) != nil {
 		t.Fatal("saved before Use it")
 	}
@@ -87,7 +87,7 @@ func TestRulesPickAsksUnderTheChoice(t *testing.T) {
 	has(t, body, `<div id="rules-body"`, "Saved: Fast → Balanced", `value="answer:small_changes" checked>`)
 }
 
-// Without script the same question stands on the Rules page itself.
+// Without script the same question stands on the Merging page itself.
 func TestRulesPickWithoutScript(t *testing.T) {
 	t.Parallel()
 
@@ -132,7 +132,7 @@ func TestRulesPickAlone(t *testing.T) {
 	resp, ask := pickLevel(t, srv.URL, "small_changes")
 	asked(t, resp, ask)
 	inOrder(t, ask, "Balanced instead of Careful?", "Risky files get a reviewer agent.", "Looser:", ">Use it</button>",
-		htmlText(noApproversSentence), `href="/r/acme/app/agents">Add a reviewer account</a>`)
+		htmlText(noApproversSentence), `href="/r/acme/app/agents?open=addagent">Add a reviewer account</a>`)
 	has(t, useIt(t, srv.URL, ask), "Saved: Careful → Balanced", "Risky files: they get a reviewer agent.")
 	if got := riskyTo(); got != mergerule.ReviewerAgent {
 		t.Fatalf("risky files go to %q", got)

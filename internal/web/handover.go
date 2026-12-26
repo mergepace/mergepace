@@ -37,7 +37,7 @@ const (
 	// setUpAgainRest ends the Detail of the one launcher_added event Set
 	// up again records, before the old adder's login (eventText reads it).
 	setUpAgainRest = " · set up again, replacing the one added by "
-	// setUpAgainQuery is the Team page's query naming the stopped launcher
+	// setUpAgainQuery is the Agents page's query naming the stopped launcher
 	// whose form shows filled in (the row's Set up again).
 	setUpAgainQuery = "again"
 	// setUpAgainAskRepo is what a person who isn't a repository admin
@@ -115,7 +115,7 @@ func (s *Server) levelLauncherOf(ctx context.Context, repo, id string) (l launch
 	return l, levelFrom(l), true, nil
 }
 
-// levelFrom is where launcher l at a level is set, as the Team page says
+// levelFrom is where launcher l at a level is set, as the Agents page says
 // it: "organization acme", for one shared by its repositories too (a
 // project's, moved to them, #806): its organization's admins look after it.
 func levelFrom(l launcher.Launcher) string {
@@ -189,7 +189,7 @@ func (s *Server) setUpAgainFor(r *http.Request, repo, id string, fresh bool) (la
 	return old, &launcherFail{status: http.StatusForbidden, msg: setUpAgainAsk(from)}
 }
 
-// setUpAgainAsks is, for the Team page, the launchers set at repo's
+// setUpAgainAsks is, for the Agents page, the launchers set at repo's
 // organization or project among ids (stopped rows offering Set up again)
 // that the person on r may not set up again, each with who to ask
 // (setUpAgainAsk), or the check's own words when it couldn't be made.
@@ -359,7 +359,7 @@ func setUpAgainReq(repo string, old launcher.Launcher, d *launchDeps) addLaunche
 	return req
 }
 
-// setUpAgainState is the Team page's add form filled in for Set up again
+// setUpAgainState is the Agents page's add form filled in for Set up again
 // on launcher id (the row's button, ?again=<id>): its kind's form with the
 // launcher's address, task size and roles, never its secret. problem says
 // why there is none instead: the person isn't an admin of the repository,
@@ -407,21 +407,20 @@ func setUpAgainFilled(old launcher.Launcher, k formKind) *routineState {
 }
 
 // setUpAgainHref is where a stopped launcher's Set up again goes: the
-// Team page with its kind's form filled in.
+// Agents page with its kind's form filled in.
 func (s *Server) setUpAgainHref(repo string, l launcher.Launcher) string {
 	k, ok := s.Launch.kindFor(l.Kind)
 	if !ok {
 		return ""
 	}
-	fk, ok := formKindOf(k)
-	if !ok {
+	if _, ok := formKindOf(k); !ok {
 		return ""
 	}
-	return teamPath(repo) + "?" + setUpAgainQuery + "=" + url.QueryEscape(l.ID) + "#" + formID(fk)
+	return agentsPath(repo) + "?" + setUpAgainQuery + "=" + url.QueryEscape(l.ID)
 }
 
 // keptOldKey (on the answer that shows a made secret) and keptOldQuery
-// (on the redirect after Save) tell the Team page that Set up again kept
+// (on the redirect after Save) tell the Agents page that Set up again kept
 // the old launcher: it says setUpAgainKeptOld.
 type keptOldKey struct{}
 

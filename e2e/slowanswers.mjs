@@ -4,14 +4,14 @@
 // TestSlowAnswersStayPutBrowser starts the site and runs this; see README.md.
 //
 // Input (environment): E2E_BASE, the site's address; E2E_PAGES, a JSON list
-// of paths (default Setup and Rules of acme/app); E2E_DELAY, how long each
+// of paths (default Setup and Merging of acme/app); E2E_DELAY, how long each
 // page part answers late, in ms (2500); E2E_RELEASE, an address to ask once
 // the first paint is in, for a site whose code host is held until then;
 // E2E_WIDTH, one width instead of both (390 and 1280); E2E_COOKIE, E2E_BROWSER and E2E_CHANNEL as in README.md.
 import * as playwright from "playwright";
 
 const base = process.env.E2E_BASE;
-const pages = JSON.parse(process.env.E2E_PAGES || '["/r/acme/app/setup","/r/acme/app/rules"]');
+const pages = JSON.parse(process.env.E2E_PAGES || '["/settings?repo=acme/app&open=setup","/r/acme/app/merging"]');
 const release = process.env.E2E_RELEASE;
 const delay = Number(process.env.E2E_DELAY || 2500);
 const most = 8; // px

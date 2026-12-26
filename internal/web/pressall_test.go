@@ -47,13 +47,18 @@ type pressWorld struct {
 
 // pressPages are the pages whose forms are pressed.
 var pressPages = []string{
-	"/", "/r/acme/app/today", "/r/acme/app/today?away=1", "/r/acme/app/live", "/r/acme/app/tasks", "/r/acme/app/tasks?add=1",
+	"/", "/r/acme/app/today", "/r/acme/app/today?away=1", "/r/acme/app/live", "/r/acme/app/tasks", "/r/acme/app/tasks?add=1", "/r/acme/app/tasks?open=acme/app/task/%2350", "/r/acme/app/tasks?open=webhook", "/r/acme/app/tasks?open=z_first",
 	"/r/acme/app/task/%2341", "/r/acme/app/task/%2350", "/r/acme/app/pr/42",
-	"/r/acme/app/team", "/r/acme/app/agents", "/r/acme/app/rules", "/r/acme/app/rules/customize", "/r/acme/app/rules/more", "/r/acme/app/rules/loaded",
-	"/r/acme/app/decisions", "/r/acme/app/report", "/r/acme/app/report/activity", "/r/acme/app/security", "/r/acme/app/setup",
-	"/r/acme/app/stop", "/r/acme/app/digest", "/settings", "/settings?repo=acme/app", "/account", "/account/digest", "/notifications", "/connect", "/start",
-	"/w/acme", "/w/acme/projects", "/w/acme/people", "/w/acme/rules", "/w/acme/team", "/w/acme/settings", "/w/acme/model-key",
-	"/w/acme/p/" + apiProjectID, "/w/acme/p/" + apiProjectID + "/rules", "/w/acme/p/" + apiProjectID + "/team", "/w/acme/p/" + apiProjectID + "/people",
+	"/r/acme/app/agents", "/r/acme/app/agents?open=builders", "/r/acme/app/agents?open=reviewers", "/r/acme/app/agents?open=qa", "/r/acme/app/agents?open=security", "/r/acme/app/agents?open=sorter",
+	"/r/acme/app/agents?open=connections", "/r/acme/app/agents?open=addagent", "/r/acme/app/agents?open=addagent&where=ci", "/r/acme/app/agents?open=addagent&where=computer", "/r/acme/app/agents?open=keys",
+	"/r/acme/app/agents?open=z_known", "/r/acme/app/agents?open=z_team", "/r/acme/app/agents?open=budget", "/r/acme/app/agents?open=helper",
+	"/r/acme/app/merging", "/r/acme/app/merging?open=level", "/r/acme/app/merging?open=folders", "/r/acme/app/merging?open=flaky", "/r/acme/app/merging?open=enforce", "/r/acme/app/merging?open=eng", "/r/acme/app/merging?open=notests", "/r/acme/app/merging/rules",
+	"/r/acme/app/knowledge", "/r/acme/app/knowledge?open=addrule", "/r/acme/app/knowledge?open=docs2", "/r/acme/app/knowledge?open=dec", "/r/acme/app/knowledge?open=r2",
+	"/r/acme/app/knowledge?open=z_packs", "/r/acme/app/knowledge?open=code", "/r/acme/app/knowledge?open=files", "/r/acme/app/report", "/r/acme/app/report?open=rp1", "/r/acme/app/report?open=rp2", "/r/acme/app/report?open=rp3", "/r/acme/app/report?open=rp4", "/r/acme/app/report?open=rp5", "/r/acme/app/report?open=rp6", "/r/acme/app/report?open=rp7", "/r/acme/app/report/activity", "/r/acme/app/security", "/r/acme/app/digest",
+	"/settings", "/settings?repo=acme/app", "/settings?repo=acme/app&open=told", "/settings?repo=acme/app&open=changes", "/settings?repo=acme/app&open=setup", "/settings?repo=acme/app&open=leave", "/settings?open=signin", "/settings?open=delme", "/needs", "/connect", "/start",
+	"/w/acme", "/w/acme?open=group", "/w/acme?open=newws", "/w/acme/people", "/w/acme/people?open=people", "/w/acme/people?open=sso", "/w/acme/settings", "/w/acme/settings?open=ws4",
+	"/w/acme/defaults", "/w/acme/defaults?open=atonce", "/w/acme/defaults?open=addrule", "/w/acme/defaults?open=d5", "/w/acme/defaults?open=defaults", "/w/acme/model-key",
+	"/w/acme/p/" + apiProjectID,
 	"/login", "/dev/parts",
 }
 
@@ -357,7 +362,7 @@ func (f appButton) cameBack(t *testing.T, c *http.Client, site, before, answer s
 		return g.action + "|" + g.label + "|" + v.Encode()
 	}
 	same := func(g appButton) bool { return what(g) == what(f) }
-	if f.page == "/r/acme/app/rules/customize" || strings.Contains(answer, "Looser:") {
+	if f.page == "/r/acme/app/merging/rules" || strings.Contains(answer, "Looser:") {
 		return "" // a draft until Save, and a question first: nothing is saved yet
 	}
 	if slices.ContainsFunc(formsOf(f.page, answer), same) || !strings.Contains(answer, "<form") {
@@ -504,7 +509,7 @@ func TestPressEverything(t *testing.T) {
 					t.Errorf("a page links to %s, which answers %d", p, code)
 				}
 				for _, f := range formsOf(p, body) {
-					if w.few && strings.HasPrefix(p, "/r/acme/app/rules/customize") {
+					if w.few && strings.HasPrefix(p, "/r/acme/app/merging/rules") {
 						continue // a draft, the same in every world: the first presses it
 					}
 					if k := f.kind(); !seen[k] {

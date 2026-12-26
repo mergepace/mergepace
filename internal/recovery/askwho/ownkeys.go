@@ -26,11 +26,11 @@ type OwnKeys struct {
 // Errors Ask gives, in plain words with no secret or address in them.
 var (
 	errOwnKeyNoStore = errors.New("model keys need the database and MERGEPACE_TOKEN_KEY; set them and restart Mergepace")
-	errOwnKeyGone    = errors.New("the model key chosen isn't one of this organization's saved keys; add one on Rules, or pick another helper")
+	errOwnKeyGone    = errors.New("the model key chosen isn't one of this organization's saved keys; add one under Agents › AI helper, or pick another helper")
 	// errOwnKeyOwnerUnknown: neither the owner kept in memory nor the one
 	// recorded from deliveries names the repository's organization.
 	errOwnKeyOwnerUnknown = errors.New("Mergepace doesn't know this repository's organization yet; it asks your key next time")
-	errOwnKeyOpen         = errors.New("the saved model key can't be opened; remove it and add it again on Rules")
+	errOwnKeyOpen         = errors.New("the saved model key can't be opened; remove it and add it again under Agents › AI helper")
 )
 
 func (m *OwnKeys) adapter(name string) (model.Model, bool) {

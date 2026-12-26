@@ -32,6 +32,7 @@ import (
 // shows the page's "can't be read" line.
 type SecurityFindingPage interface {
 	SecurityFindings(ctx context.Context, repo string) ([]store.SecurityFinding, error)
+	CountSecurityFindings(ctx context.Context, repo string) (int, error)
 	DismissSecurityFinding(ctx context.Context, repo, id string) (severity string, found bool, err error)
 }
 
@@ -104,7 +105,7 @@ func (s *Server) securityPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := &securityView{Repo: repo}
 	if r.URL.Query().Get("done") == "dismissed" {
-		v.Notice = &uiNotice{Tone: toneOK, Text: "Dismissed. It's gone for everyone, and Recent changes on Rules shows who dismissed it."}
+		v.Notice = &uiNotice{Tone: toneOK, Text: "Dismissed. It's gone for everyone, and What changed here, in Settings, shows who dismissed it."}
 	}
 	s.renderSecurity(w, r, v, http.StatusOK)
 }
@@ -161,6 +162,31 @@ func (s *Server) securityStore() SecurityFindingPage {
 	}
 	st, _ := s.SecurityFindings.(SecurityFindingPage)
 	return st
+}
+
+// securityWaits is how many findings of repo wait, for Needs you: 0 for
+// anyone but the admins who may open the page, and when they can't be read.
+// Where the code host isn't asked (keptHost), only an answer it gave within
+// permTTL counts; the page itself always asks again.
+func securityWaits(ctx context.Context, s *Server, r *http.Request, repo string) int {
+	st := s.securityStore()
+	if st == nil {
+		return 0
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(runsAsReadWait))
+	defer cancel()
+	n, err := st.CountSecurityFindings(ctx, repo)
+	if err != nil {
+		s.Log.Warn("needs you: counting security findings", "repo", repo, "err", err)
+		return 0
+	}
+	if n == 0 {
+		return 0 // nothing to ask about
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return 0
+	}
+	return n
 }
 
 func (s *Server) renderSecurity(w http.ResponseWriter, r *http.Request, v *securityView, code int) {

@@ -62,13 +62,11 @@ func withAudit(o *levelPageSite, pl *projectPageLevels, lines ...store.AuditLine
 // auditFold is the page's Everything changed here, up to its end.
 func auditFold(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `<details class="card" id="audit"`)
-	if i < 0 {
-		t.Fatalf("no Everything changed here:\n%s", page)
-	}
-	j := strings.Index(page[i:], "</details>")
-	return page[i : i+j]
+	return sectionWithID(t, page, "audit")
 }
+
+// auditPage is the panel that holds it.
+const auditPage = "/w/acme/settings?open=ws4"
 
 var auditAt = time.Date(2026, 11, 20, 14, 2, 0, 0, time.UTC)
 
@@ -92,31 +90,31 @@ func orgAuditLines() []store.AuditLine {
 	}
 }
 
-// Rules › Everything changed here: folded, every entry with who and when;
+// Everything changed here: every entry with who and when;
 // the organization's admins read each in full, anyone else its first
 // words, with no name of a repository they can't see.
 func TestLevelAuditFold(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	wantIn(t, "admin", fold, "Everything changed here", "alice · ", "bob · ", "Mergepace · ", `datetime="2026-11-20T14:02:00Z"`,
 		"Deleted project Mobile app; its 2 repositories are now in no project. acme/secret now follows organization acme. Looser: rules for agents",
 		"Moving acme/secret from project Mobile app", "Looser: repository acme/secret applies again")
-	wantNotIn(t, "admin", fold, ` open>`, "Show older", "shortened", "Restore")
-	if !strings.Contains(page[strings.Index(page, "Recent changes here"):], `id="audit"`) {
-		t.Errorf("the fold isn't under Recent changes here")
+	wantNotIn(t, "admin", fold, "Show older", "shortened", "Restore")
+	if !strings.Contains(page[strings.Index(page, "Recent changes"):], `id="audit"`) {
+		t.Errorf("the fold isn't under Recent changes")
 	}
-	if _, page := o.get("/w/acme/team"); strings.Contains(page, "Everything changed here") {
-		t.Errorf("the fold on How much")
+	if _, page := o.get("/w/acme/defaults"); strings.Contains(page, "Everything changed here") {
+		t.Errorf("the list on Defaults")
 	}
 
 	// A member of acme (a fresh site: the admin answer is kept a while).
 	o, pl = newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
 	o.role(acmeMember, http.StatusOK)
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get(auditPage)
 	fold = auditFold(t, page)
 	wantIn(t, "member", fold, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
 		"Merge rules: locked by the workspace.", "alice · ", "bob · ",
@@ -125,7 +123,7 @@ func TestLevelAuditFold(t *testing.T) {
 }
 
 // "Show older" gives the next 50: in place with htmx (that page alone), a
-// page with the fold open without script.
+// page of its own without script.
 func TestLevelAuditShowOlder(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
@@ -135,39 +133,39 @@ func TestLevelAuditShowOlder(t *testing.T) {
 			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made project P%d.", i)}})
 	}
 	withAudit(o, pl, lines...)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
-	wantIn(t, "first page", fold, "Made project P0.", "Made project P49.", `href="/w/acme/rules?audit=50#audit"`, `hx-get="/w/acme/rules?audit=50"`, "Show older")
+	wantIn(t, "first page", fold, "Made project P0.", "Made project P49.", `href="/w/acme/settings?open=ws4&audit=50#audit"`, `hx-get="/w/acme/settings?open=ws4&audit=50"`, "Show older")
 	wantNotIn(t, "first page", fold, "Made project P50.")
-	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/acme/rules?audit=50", nil))
+	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/acme/settings?open=ws4&audit=50", nil))
 	r.Host = "localhost"
 	r.Header.Set("HX-Request", "true")
 	w := httptest.NewRecorder()
 	o.h.ServeHTTP(w, r)
 	part := html.UnescapeString(w.Body.String())
-	if w.Code != http.StatusOK || strings.Contains(part, "<html") || strings.Contains(part, "Rules for every repository") {
+	if w.Code != http.StatusOK || strings.Contains(part, "<html") || strings.Contains(part, "Recent changes") {
 		t.Fatalf("htmx page: %d, want the next page alone:\n%s", w.Code, part)
 	}
 	wantIn(t, "htmx page", part, `class="audit-page"`, "Made project P50.", "Made project P59.")
 	wantNotIn(t, "htmx page", part, "Made project P49.", "Show older")
-	_, page = o.get("/w/acme/rules?audit=50")
+	_, page = o.get("/w/acme/settings?open=ws4&audit=50")
 	fold = auditFold(t, page)
-	wantIn(t, "plain page", fold, `id="audit" open>`, "Made project P50.")
+	wantIn(t, "plain page", fold, "Made project P50.")
 	wantNotIn(t, "plain page", fold, "Made project P0.", "Show older")
 }
 
 // A read that fails says so in words, with the rest of the page as it is;
-// someone who can't open the Rules tab gets no list.
+// someone who can't open the page gets no list.
 func TestLevelAuditStates(t *testing.T) {
 	t.Parallel()
 	o, opl := newProjectPageSite(t)
 	a := withAudit(o, opl)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(auditPage)
 	wantIn(t, "none", auditFold(t, page), "Nothing has changed here yet.")
 	a.fail = errors.New("db down")
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get(auditPage)
 	wantIn(t, "failed", auditFold(t, page), "Couldn't read the changes. Reload the page in 1 minute.")
-	wantIn(t, "failed", page, "Rules for every repository")
+	wantIn(t, "failed", page, "Recent changes")
 
 	// A project of repositories octo can't see: no page, so no list.
 	p, pl := newProjectPageSite(t)
@@ -199,7 +197,7 @@ func TestLevelAuditDownloadNotInPlan(t *testing.T) {
 	withAudit(o, pl, orgAuditLines()...)
 	plan := &switchPlans{}
 	withPlans(plan)(o.app)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	wantIn(t, "not included", fold, "acme's plan doesn't include the audit log download.", `href="/settings#plan"`, "Open Settings › Plan", "Keep it quiet")
 	wantNotIn(t, "not included", fold, "Download (CSV)")
@@ -209,7 +207,7 @@ func TestLevelAuditDownloadNotInPlan(t *testing.T) {
 	wantIn(t, "unread", fold, "Try again in a minute.")
 	wantNotIn(t, "unread", fold, "Download (CSV)", "Open Settings › Plan")
 	plan.set(plans.Plan{AuditLog: true}, true, false)
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get(auditPage)
 	fold = auditFold(t, page)
 	wantIn(t, "included", fold, "Download (CSV)")
 	wantNotIn(t, "included", fold, "plan doesn")

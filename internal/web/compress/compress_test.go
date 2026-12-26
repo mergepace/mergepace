@@ -306,6 +306,8 @@ func TestCompressNeverASecret(t *testing.T) {
 		{"GET", "/cli/setup/part", plain},
 		{"GET", "/invite?t=x", plain},
 		{"GET", "/account", plain},
+		{"GET", "/settings", plain},
+		{"GET", "/settings/panel/signin", plain},
 		{"GET", "/account/link", plain},
 		{"GET", "/auth/callback?code=x", plain},
 		{"GET", "/login", plain},
@@ -314,7 +316,7 @@ func TestCompressNeverASecret(t *testing.T) {
 		{"GET", "/api/v1/repos/acme/app/integrations", plain},
 		{"GET", "/api/v1/work/git", plain},
 		// Pages that show a secret made a moment ago, marked no-store.
-		{"GET", "/r/acme/app/team", noStore}, // the new agent access key (keepNewKey)
+		{"GET", "/r/acme/app/agents", noStore}, // the new agent access key (keepNewKey)
 		{"GET", "/r/acme/app/setup", noStore},
 		{"GET", "/r/acme/app/digest/part", noStore},
 		{"GET", "/w/acme/model-key", noStore},

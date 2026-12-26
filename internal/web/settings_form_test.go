@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Folders with nothing open first on the Rules page (#6680): on by default,
+// Folders with nothing open first on the Merging page (#6680): on by default,
 // switching it off lists a "Looser:" line first, switching it on saves at
 // once, the hand-out form's own save (which doesn't send it) keeps it, and
 // a value that isn't yes or no saves nothing.

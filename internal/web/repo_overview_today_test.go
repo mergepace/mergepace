@@ -77,8 +77,8 @@ func TestOverviewWorkingDetails(t *testing.T) {
 	app.render(rec, "repo", "live", d)
 	body := rec.Body.String()
 	last := -1
-	for _, w := range []string{"Working now", `>#12 Cancel one access key</a>`,
-		"Started 20 min ago · 1 h 40 min left", "<summary>Details</summary>", "builder-2026-10-31-20 · internal/agenttoken/**, internal/web/connect.go"} {
+	for _, w := range []string{"Working now", `href="/r/acme/app/task/%2312">Cancel one access key</a>`,
+		"#12 · Started 20 min ago · 1 h 40 min left", "<summary>Details</summary>", "builder-2026-10-31-20 · internal/agenttoken/**, internal/web/connect.go"} {
 		i := strings.Index(body, w)
 		if i < 0 || i < last {
 			t.Fatalf("%q missing or out of order:\n%s", w, body)
@@ -110,7 +110,7 @@ func TestOverviewWhatHappened(t *testing.T) {
 	if len(all.Rows) != 10 {
 		t.Fatalf("rows: %d, want the last 10", len(all.Rows))
 	}
-	if all.AllHref != "/r/acme/app/report?days=7#all" {
+	if all.AllHref != "/r/acme/app/report?days=7&open=rp1#all" {
 		t.Errorf("Everything that happened links to %q", all.AllHref)
 	}
 	var labels, hrefs []string
@@ -312,7 +312,7 @@ func TestAgentsLineNamesTheLimit(t *testing.T) {
 	app, _ := boardServer(t)
 	rec := httptest.NewRecorder()
 	app.render(rec, "repo", "live", liveData{Repo: "acme/app", Status: route.Status{Agents: 2, Target: 3}})
-	if !strings.Contains(rec.Body.String(), `up to 3 at once on new tasks. <a href="/r/acme/app/team#how-much">Change</a>`) {
+	if !strings.Contains(rec.Body.String(), `up to 3 at once on new tasks. <a href="/r/acme/app/agents?open=atonce">Change</a>`) {
 		t.Errorf("no link to where the limit is set:\n%s", rec.Body.String())
 	}
 }
@@ -377,7 +377,7 @@ func TestOverviewShowsTakenTasks(t *testing.T) {
 	rec := httptest.NewRecorder()
 	app.render(rec, "repo", "live", d)
 	body := rec.Body.String()
-	for _, want := range []string{"#7 Fix &lt;b&gt;it&lt;/b&gt;", "Taken by octocat", `#8`, `Taken by the &#34;jules&#34; label`} {
+	for _, want := range []string{`href="/r/acme/app/task/%237">Fix &lt;b&gt;it&lt;/b&gt;</a>`, "#7 · taken by octocat", "A task with no title yet, #8", `taken by the &#34;jules&#34; label`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q:\n%s", want, body)
 		}
@@ -393,7 +393,7 @@ func TestAgentsPageShowsRemovedNotice(t *testing.T) {
 	t.Parallel()
 
 	_, srv := boardServer(t)
-	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/team?launcher=removed")
+	_, body := getTeam(t, noFollow(), srv.URL+"/r/acme/app/agents?launcher=removed")
 	if !strings.Contains(html.UnescapeString(body), launcherRemovedNotice("")) {
 		t.Errorf("the page lacks the removed notice:\n%s", body)
 	}
@@ -417,13 +417,13 @@ func TestTodayStates(t *testing.T) {
 		{name: "watch only, nothing yet", in: todayIn{Repo: "acme/app", Watch: true},
 			title: "Watching only: agents get no tasks", text: "Mergepace's check holds nothing."},
 		{name: "no agent", in: todayIn{Repo: "acme/app", NoAgent: true, Tasks: 1},
-			title: "No agent has connected yet", text: "Tasks wait for an agent. 1 task waits.", action: "Add an agent", href: "/r/acme/app/agents"},
+			title: "No agent has connected yet", text: "Tasks wait for an agent. 1 task waits.", action: "Add an agent", href: "/r/acme/app/agents?open=addagent"},
 		{name: "budget reached", in: todayIn{Repo: "acme/app", Reached: true, Quiet: "07:00 UTC", Tasks: 3},
 			title: "New starts held: a usage budget is used", text: "Running agents finish; nothing new starts until the budget has room again. 3 tasks wait.",
-			action: "Change the budget", href: "/r/acme/app/team#how-much"},
+			action: "Change the budget", href: "/r/acme/app/agents?open=budget"},
 		{name: "quiet hours", in: todayIn{Repo: "acme/app", Quiet: "07:00 UTC", Tasks: 2},
-			title: "Quiet hours until 07:00 UTC", text: "No new starts at night, as set on Team › How much. 2 tasks wait.",
-			action: "Change quiet hours", href: "/r/acme/app/team#how-much"},
+			title: "Quiet hours until 07:00 UTC", text: "No new starts at night, as set on Agents › How much. 2 tasks wait.",
+			action: "Change quiet hours", href: "/r/acme/app/agents?open=hours"},
 		{name: "read-only", in: todayIn{Repo: "acme/app", ReadOnly: true, Waiting: 4}, instead: true,
 			title: "4 things need an admin", text: "You can see this repository but not change it. Ask an admin of this repository."},
 		{name: "read-only with nothing waiting", in: todayIn{Repo: "acme/app", ReadOnly: true}, none: true},
@@ -454,7 +454,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 		app.render(rec, "repo", "live", d)
 		return rec.Body.String()
 	}
-	clear := overviewStatus(overviewIn{Change: "/r/acme/app/team#how-much", Repo: "acme/app"})
+	clear := overviewStatus(overviewIn{Change: "/r/acme/app/agents?open=atonce", Repo: "acme/app"})
 	if clear.Title != "Nothing needs you" {
 		t.Fatalf("answer %q", clear.Title)
 	}
@@ -478,7 +478,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 
 	// No agent: its one button is filled when the answer is hidden.
 	d.State = todayState(todayIn{Repo: "acme/app", NoAgent: true})
-	if body := render(d); !strings.Contains(body, `class="button primary" href="/r/acme/app/agents">Add an agent</a>`) {
+	if body := render(d); !strings.Contains(body, `class="button primary" href="/r/acme/app/agents?open=addagent">Add an agent</a>`) {
 		t.Errorf("no agent lacks its button:\n%s", body)
 	}
 

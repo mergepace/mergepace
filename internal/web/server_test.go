@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -67,9 +68,21 @@ func get(t *testing.T, c *http.Client, u string) (int, string) {
 	return getOnce(t, c, u)
 }
 
+// oldRulesRe is the address of the old Rules page. A visit is led to Merging;
+// only a page of it that is still open gets its body, with script. Its tests
+// read it that way until it is deleted.
+var oldRulesRe = regexp.MustCompile(`/r/[^/]+/[^/]+/rules(/merge)?(\?|$)`)
+
 func getOnce(t *testing.T, c *http.Client, u string) (int, string) {
 	t.Helper()
-	resp, err := c.Get(u)
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if oldRulesRe.MatchString(u) {
+		req.Header.Set("HX-Request", "true")
+	}
+	resp, err := c.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

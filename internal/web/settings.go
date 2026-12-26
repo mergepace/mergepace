@@ -91,7 +91,9 @@ func (s *Server) editAccess(ctx context.Context, r *http.Request, repo string, f
 	}
 	ok, why := check(ctx, who, access.EditSettings, access.Repo(repo))
 	if why.Reason == access.NotAnswered {
-		s.Log.Warn("settings: access check", "repo", repo, "err", why.Err)
+		if !errors.Is(why.Err, errNoKeptRole) { // not asked: nothing went wrong
+			s.Log.Warn("settings: access check", "repo", repo, "err", why.Err)
+		}
 		return false, why.Err
 	}
 	return ok, nil
@@ -190,7 +192,7 @@ func (s *Server) formFor(r *http.Request, repo string) *settingsForm {
 	st.RerunFailedOnMain = &src.On
 	grant := ""
 	if notAllowed {
-		grant = "/r/" + repo + "/setup" // its row holds the link that grants it
+		grant = setupAt(repo) // its row holds the link that grants it
 	}
 	return &settingsForm{RerunSource: src, RerunNotAllowed: notAllowed, RerunGrantURL: grant, Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
 		Moving: moving || given, GivenUp: given, Problem: strings.TrimSpace(problem), Version: version, OneAtATime: s.oneAtATimeViewFor(r.Context(), repo, canEdit), First: s.firstViewFor(repo, canEdit)}
@@ -329,29 +331,19 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	if sf != nil && sf.CIStatuses == nil {
 		sf.CIStatuses = s.ciStatusesViewFor(r, repo, nil)
 	}
-	if sf != nil && sf.Principles == nil {
-		sf.Principles = s.principlesViewFor(r, repo, sf)
-	}
-	if sf != nil && sf.AgentRules == nil {
-		sf.AgentRules = s.agentRulesViewFor(r, repo, sf)
-	}
 	if sf != nil {
 		sf.Default, sf.Limits = settings.DefaultInstructions, limits
-		sf.Base, sf.BaseImproverDaily = settings.From(repo, s.Config), s.Config.ImproverDailyStarts()
+		sf.Base = settings.From(repo, s.Config)
 		s.loadFocus(r.Context(), repo, sf)
-		s.fillTeam(r.Context(), repo, sf)
+		s.fillTeam(sf)
 		if sf.CanEdit {
 			sf.APIUse = s.apiUseLine(repo)
-		}
-		sf.Digest = s.digestCard(r, repo, sf.CanEdit)
-		if d := sf.Digest; d != nil && (d.Notice != "" || d.Problem != "" || d.Made != "") {
-			sf.Open = true // the outcome of a press, and a secret shown once, are never folded away
 		}
 	}
 	if rulesPartBlock(r) == "" && !isRulesMorePart(r) {
 		mf.Top = s.rulesTopFor(r.Context(), repo, mf)
 	}
-	d := s.page(r, pageData{Title: "Rules for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
+	d := s.page(r, pageData{Title: "Merging for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabRules,
 		Merge: mf, Form: sf})
 	if block := rulesPartBlock(r); block != "" && s.renderHX(w, r, "rules", block, d) {
 		return // a closed fold's body, asked for when it was opened (rulesparts.go)

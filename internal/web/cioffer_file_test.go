@@ -25,7 +25,7 @@ func TestStopUsingRemovesLateCILauncher(t *testing.T) {
 	db.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: "webhook"}
 	app.Launch.Store = &addingLaunchers{offerLaunchers: db}
 	st := app.stopLaunchers(ctx, "acme/app", "octo", 0)
-	if !st.OK || db.count() != 0 || st.Text != "Removed 2 launchers and their secrets." {
+	if !st.OK || db.count() != 0 || st.Text != "Removed 2 connections and their secrets." {
 		t.Fatalf("stop: %+v, %d launchers left", st, db.count())
 	}
 }
@@ -164,7 +164,7 @@ func TestStopUsingWaitsForTheOfferCheck(t *testing.T) {
 	}()
 	app.Launch.Store = &releasing{offerLaunchers: db, release: release}
 	st := app.stopLaunchers(ctx, "acme/app", "octo", 0)
-	if !st.OK || db.count() != 0 || st.Text != "Removed 2 launchers and their secrets." {
+	if !st.OK || db.count() != 0 || st.Text != "Removed 2 connections and their secrets." {
 		t.Fatalf("stop: %+v, %d launchers left", st, db.count())
 	}
 
@@ -285,7 +285,7 @@ func TestCIFileOpenOverHTMX(t *testing.T) {
 	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = db, sealer, kinds
 
 	// The page's button posts over htmx into its card.
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
 	if !strings.Contains(b, `hx-post="/r/acme/app/agents/ci-file" hx-target="#ci-card"`) || !strings.Contains(b, `<div id="ci-card">`) {
 		t.Fatal("the Open the file button doesn't post over htmx into its card")
 	}
@@ -314,10 +314,7 @@ func TestCIFileOpenOverHTMX(t *testing.T) {
 	}
 	card := func(resp *http.Response, body string) {
 		t.Helper()
-		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
-			!strings.HasPrefix(body, `<div id="ci-card">`) || strings.Contains(body, "<html") || strings.Contains(body, `id="keys-card"`) {
-			t.Fatalf("not the card alone: %d no-store=%q %.200s", resp.StatusCode, resp.Header.Get("Cache-Control"), body)
-		}
+		blockAlone(t, resp, body, `<div id="ci-card">`, `id="keys-card"`)
 	}
 
 	// It worked: on to the file, as without script, and the offer is kept.

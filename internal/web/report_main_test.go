@@ -26,7 +26,7 @@ func TestReportTestsOnMain(t *testing.T) {
 	rep := &replay.Report{DefaultBranch: "main", From: from, To: from.Add(3 * 24 * time.Hour),
 		RedMain: []replay.Window{{Workflow: "tests", From: from.Add(30 * time.Hour), To: from.Add(31 * time.Hour)}, {Workflow: "lint", From: from.Add(60 * time.Hour), To: from.Add(70 * time.Hour), Ongoing: true}}}
 	base, _ := reportSite(t, readyJob(rep))
-	_, body := get(t, noFollow(), base+"/r/acme/app/report")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 	if !strings.Contains(body, `<div class="daystrip" aria-hidden="true"><span class="ok"></span><span class="red"></span><span class="red"></span></div>`) {
 		t.Errorf("strip:\n%s", body)
 	}
@@ -73,7 +73,7 @@ func TestOverviewMainFailingOnce(t *testing.T) {
 	week := b.String()
 	// Main's tests are one headline number, "Main green", that opens the
 	// Report's part on main; the hours stay on the Report.
-	if !strings.Contains(week, `<a href="/r/acme/app/report?days=7#mainred">Main green</a>`) || strings.Contains(week, "main was broken") {
+	if !strings.Contains(week, `<a href="/r/acme/app/report?days=7&amp;open=rp3#mainred">Main green</a>`) || strings.Contains(week, "main was broken") {
 		t.Errorf("This week:\n%s", week)
 	}
 	// The Report's Wasted work says the same time, from the same numbers.
@@ -148,7 +148,7 @@ func TestReportMainFailingAndUpdated(t *testing.T) {
 		{Repo: "acme/app", Day: day(12), Agent: "builder-a", MainRedSeconds: 99999},
 	}
 	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 	if !strings.Contains(body, "3 h 36 min failing") || strings.Contains(body, "10 h failing") {
 		t.Errorf("tests on main total:\n%s", body)
 	}

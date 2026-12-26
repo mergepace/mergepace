@@ -525,7 +525,7 @@ func TestChangeOnHoldDroppedIsLogged(t *testing.T) {
 	}
 	out := logs.String()
 	if !strings.Contains(out, "settings changed here while this server copy couldn't read the saved ones") ||
-		!strings.Contains(out, "change these again on the repository's Rules page") || !strings.Contains(out, "claim_minutes") {
+		!strings.Contains(out, "change these again on the repository's Merging page") || !strings.Contains(out, "claim_minutes") {
 		t.Fatalf("no dropped-edits log line naming claim_minutes:\n%s", out)
 	}
 }

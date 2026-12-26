@@ -1292,6 +1292,9 @@ func advice(sg stats.Suggestion, repos []string) statsAdvice {
 		out.Link = sg.Anchor
 		if len(repos) == 1 && page != "" {
 			out.Link = repoPath(repos[0]) + "/" + page + sg.Anchor
+			if at, ok := orgAnchors[sg.Anchor]; ok && page == "rules" { // Rules has moved: its panel now
+				out.Link = repoPath(repos[0]) + at[0]
+			}
 		}
 	case stats.ActionHost:
 		out.HostPage, out.HostRef = sg.HostLink, sg.HostRef

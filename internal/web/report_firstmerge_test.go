@@ -3,12 +3,9 @@ package web
 import (
 	"context"
 	"errors"
-	"html"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/mergepace/mergepace/internal/replay"
 )
 
 // fakeFirstMerge is the stats store with the saved first run and first merge.
@@ -20,17 +17,6 @@ type fakeFirstMerge struct {
 
 func (f *fakeFirstMerge) OnboardingTimes(context.Context, string) (time.Time, time.Time, time.Time, error) {
 	return f.code, f.taken, f.merged, f.err
-}
-
-func firstMergeReport(t *testing.T, f *fakeFirstMerge) string {
-	t.Helper()
-	j := readyJob(&replay.Report{DefaultBranch: "main"})
-	j.Days = 7
-	base, app := reportSite(t, j)
-	app.Now = func() time.Time { return statsNow }
-	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
-	return html.UnescapeString(body)
 }
 
 // With a first run step before the first merge, the Report says how long
@@ -52,7 +38,7 @@ func TestReportFirstMerge(t *testing.T) {
 	}
 	for _, tt := range tests {
 		tt.f.fakeReportUsage = usageRows()
-		body := firstMergeReport(t, tt.f)
+		body := weekReport(t, tt.f)
 		if got := strings.Contains(body, `data-line="first-merge"`); got != tt.want {
 			t.Errorf("%s: line shown = %v, want %v", tt.name, got, tt.want)
 		}

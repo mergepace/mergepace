@@ -209,7 +209,7 @@ func TestLauncherResumeRefusedWhileHeld(t *testing.T) {
 		return call(t, "POST", u+"/"+id+"/resume", sharedToken, `{"repo":"acme/app"}`)
 	}
 	code, body := resume("l-a")
-	if code != http.StatusConflict || !strings.Contains(body, "This connection is paused because the agent b1 is paused. Resume the agent on Team.") {
+	if code != http.StatusConflict || !strings.Contains(body, "This connection is paused because the agent b1 is paused. Resume the agent on Agents.") {
 		t.Fatalf("held launcher: %d %s", code, body)
 	}
 	if !db.saved["l-a"].Paused {

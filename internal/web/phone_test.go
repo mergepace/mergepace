@@ -20,19 +20,50 @@ type phonePage struct {
 	Tabs bool   `json:"tabs"`
 }
 
-// phonePages are every app page: Today, Work, a task page, First run, Team,
-// Rules, Report, Settings, the Going away dialog and the parts page.
+// phonePages are every app page: Today, Work, a task page, First run, Agents,
+// Knowledge, Merging, Report, Settings, the Going away dialog, the parts page and a few
+// side panels over their page.
 var phonePages = []phonePage{
 	{"Today", "/r/acme/app/today", true},
 	{"Work", "/r/acme/app/tasks", true},
 	{"Task page", "/r/acme/app/task/%2341", true},
-	{"First run", "/r/acme/app/setup", false},
-	{"Team", "/r/acme/app/team", true},
-	{"Rules", "/r/acme/app/rules", true},
+	{"First run", "/settings?repo=acme/app&open=setup", true},
+	{"Agents", "/r/acme/app/agents", true},
+	{"Panel with agents", "/r/acme/app/agents?open=builders", true},
+	{"Panel with connections", "/r/acme/app/agents?open=connections", true},
+	{"Panel that adds an agent", "/r/acme/app/agents?open=addagent", true},
+	{"Panel that turns a job on", "/r/acme/app/agents?open=qa", true},
+	{"Panel with keys", "/r/acme/app/agents?open=keys", true},
+	{"Knowledge", "/r/acme/app/knowledge", true},
+	{"Merging", "/r/acme/app/merging", true},
+	{"Rule lines", "/r/acme/app/merging/rules", true},
 	{"Report", "/r/acme/app/report", true},
+	{"Changes merged", "/r/acme/app/report?open=rp1", true},
+	{"Where time goes", "/r/acme/app/report?open=rp2", true},
+	{"Tokens", "/r/acme/app/report?open=rp5", true},
+	{"Suggestions", "/r/acme/app/report?open=rp7", true},
 	{"Settings", "/settings", false},
+	{"Settings from a repository", "/settings?repo=acme/app", true},
+	{"What reaches you", "/settings?repo=acme/app&open=told", true},
+	{"What changed here", "/settings?repo=acme/app&open=changes", true},
+	{"Stop using", "/settings?repo=acme/app&open=leave", true},
+	{"Needs you", "/needs", false},
 	{"Going away", "/r/acme/app/today?away=1", true},
 	{"Parts", "/dev/parts", false},
+	{"Find", "/find?q=budget&in=acme/app", false},
+	{"Panel with questions", "/r/acme/app/merging?open=broken", true},
+	{"Panel with every rare value", "/r/acme/app/merging?open=eng", true},
+	{"Panel with rare values", "/r/acme/app/agents?open=limits", true},
+	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},
+	{"Task in a panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
+	{"Task tools in a panel", "/r/acme/app/tasks?open=trackers", true},
+	{"Panel that adds a document", "/r/acme/app/knowledge?open=docs2", true},
+	{"Workspace Home", "/w/acme", true},
+	{"Workspace Defaults", "/w/acme/defaults", true},
+	{"Workspace People", "/w/acme/people", true},
+	{"Workspace settings", "/w/acme/settings", true},
+	{"Workspace default in a panel", "/w/acme/defaults?open=approval", true},
+	{"Panel with a longer text", "/r/acme/app/knowledge?open=r3", true},
 }
 
 // TestPhonePagesAnswer checks every page the browser pass opens answers 200
@@ -105,7 +136,7 @@ func TestPhoneLayoutInCSS(t *testing.T) {
 	for _, c := range []struct{ rule, keeps string }{
 		{`label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding:`, "a choice card's own padding"},
 		{".mp-step { min-width: 0;", "a task's six step labels from running into each other"},
-		{".mp-board { grid-auto-columns: min(84%, 340px);", "Work's columns wide enough to read"},
+		{".mp-board { grid-auto-flow: row;", "Work's columns wide enough to read, one under the other"},
 		{".top.appbar:has(.account-button) { flex-wrap: nowrap; }", "the app bar on one line"},
 		{".appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }", "Help, Organizations and Settings in the bar when there is no account menu to hold them"},
 		{"body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; }", "the sign-in card as tall as what is in it"},
@@ -164,7 +195,7 @@ func TestPhoneAppBarLinksHaveAMenuHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Operator`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
+	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Cases`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
 		if !strings.Contains(string(b), item) {
 			t.Errorf("layout.html lacks the phone-only account menu item %q", item)
 		}

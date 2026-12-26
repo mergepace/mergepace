@@ -19,6 +19,9 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/todayline"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // repoAskNeed is the Needs-you item for a required file that waits for an
@@ -68,7 +71,7 @@ func (s *Server) repoAskNeedFor(ctx context.Context, r *http.Request, repo strin
 	}
 	n := &repoAskNeed{}
 	for _, q := range asks {
-		n.Rows = append(n.Rows, reachedRow{Text: q.Ask + " " + repoFileLabelOf(q.Kind) + " is required here.", Link: repoPath(repo) + "/setup"})
+		n.Rows = append(n.Rows, reachedRow{Text: q.Ask + " " + repoFileLabelOf(q.Kind) + " is required here.", Link: setupAt(repo)})
 		n.Fields = append(n.Fields, s.repoFilesField(ctx, repo, q))
 	}
 	n.Action = repoPath(repo) + "/setup/" + setupRepoFilesTask
@@ -97,7 +100,7 @@ func (d liveData) FirstNeed() *needLine {
 	repo := repoPath(d.Repo)
 	switch {
 	case len(d.Seen.Waiting) > 0:
-		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
+		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Agents", Href: repo + "/agents?open=" + agentspage.Known}
 	case d.Recovery != nil && d.Recovery.NoCheck && len(d.Recovery.Apart) > 0:
 		// Its buttons post, so the banner goes to the item; the
 		// operator's reason stays in the item.
@@ -150,7 +153,7 @@ func (d liveData) FirstNeed() *needLine {
 	case len(d.Looser) > 0:
 		return &needLine{Text: d.Looser[0].Text, Action: d.Looser[0].Label, Href: d.Looser[0].Home}
 	case len(d.Reached) > 0:
-		return &needLine{Text: d.Reached[0].Text, Action: "Open Team", Href: d.Reached[0].Link}
+		return &needLine{Text: d.Reached[0].Text, Action: "Open Agents", Href: d.Reached[0].Link}
 	case d.RepoAsk != nil && len(d.RepoAsk.Rows) > 0:
 		// The pick is in the item (a form), so the banner goes to it.
 		return &needLine{Text: d.RepoAsk.Rows[0].Text, Action: "Answer it", Href: "#waiting"}
@@ -159,7 +162,7 @@ func (d liveData) FirstNeed() *needLine {
 		return &needLine{Text: n.Text, Action: n.Action, Href: n.Href}
 	}
 	if d.SetupReq() > 0 {
-		return &needLine{Text: "Finish setup: " + plural(d.SetupReq(), "step", "steps") + " left", Action: "Open setup", Href: repo + "/setup"}
+		return &needLine{Text: "Finish setup: " + plural(d.SetupReq(), "step", "steps") + " left", Action: "Open setup", Href: setupAt(d.Repo)}
 	}
 	return nil
 }
@@ -306,15 +309,19 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		}
 		r.Title = plural(n, "strong task waits", "strong tasks wait")
 		r.Details = []string{l.Why, "Strong tasks never run on a lighter model. Add a connection that runs a strong model: Mergepace reads its size from its first run."}
-		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?add&role=builder&tier=strong#add")
+		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?open=addagent&role=builder&tier=strong")
 		r.Also = nil
 	}
 	switch ref := strings.TrimSpace(l.Ref); {
 	case l.SetAside != "":
-		r.Also = append(r.Also, needWhy(whyTaskPath(repo, l.SetAside)))
+		r.Href = whyTaskPath(repo, l.SetAside)
+		r.Also = append(r.Also, needWhy(r.Href))
+	case l.Kind == stuck.NeedsAnswer && strings.HasPrefix(ref, "#"):
+		r.Href = whyTaskPath(repo, ref)
 	case strings.HasPrefix(ref, "PR #"):
 		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
-			r.Also = append(r.Also, needWhy(whyPRPath(repo, n)))
+			r.Href = whyPRPath(repo, n)
+			r.Also = append(r.Also, needWhy(r.Href))
 		}
 	}
 	if l.Note != "" && l.Kind != stuck.NeedsAnswer {
@@ -344,7 +351,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		case d.CanAnswer && len(l.Options) > 0:
 			r.Also = append(r.Also, d.answerButtons(l)...)
 		}
-		r.Also = append(r.Also, needLink("See all decisions", decisionsPath(repo)))
+		r.Also = append(r.Also, needLink("See all decisions", decisionsAt(repo)))
 	}
 	return r
 }
@@ -447,27 +454,28 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.Kind == stuck.QuestionSettled:
 		r.Action = d.needPost("Remove "+l.RemoveLabel, "/remove-question-label", "ref", l.Ref)
 	case l.Copy != "":
-		id := "copy-stuck-" + strconv.Itoa(i)
+		// Needs you has the texts of several repositories.
+		id := "copy-stuck-" + strconv.Itoa(i) + "-" + needslist.ID(d.Repo)
 		r.Fold = &uiFold{Summary: "Task to copy", Extra: template.HTML(`<textarea readonly rows="3" id="` + id + `" aria-label="Task to copy">` + template.HTMLEscapeString(l.Copy) + `</textarea>`)}
 		r.Action = &uiAction{Label: "Copy", Copy: id}
 	case l.Fix == stuck.NoReviewerFix:
-		r.Action = needLink("Add an agent", repo+"/agents?add#add")
-		r.Also = []*uiAction{needLink("Open the Rules page", repo+"/rules")}
+		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
+		r.Also = []*uiAction{needLink("Open Merging", repo+"/merging")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.
 		var pages []*uiAction
 		if p := l.AgentsPage(); p != "" {
-			pages = append(pages, needLink("Open Team", p))
+			pages = append(pages, needLink("Open Agents", p))
 		}
 		if p := l.RulesPage(); p != "" {
-			pages = append(pages, needLink("Open the Rules page", p))
+			pages = append(pages, needLink("Open Merging", p))
 		}
 		r.Action, r.Also = pages[0], pages[1:]
 	case l.URL != "":
 		r.Action = needLink("Open it", l.URL)
 	default:
-		r.Action = needLink("Open Team", repo+"/team")
+		r.Action = needLink("Open Agents", repo+"/agents")
 	}
 	d.startBuilderRow(&r, l)
 	d.runAgainRow(&r, l)
@@ -479,10 +487,10 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	r := d.pullRow(p)
 	if d.host == nil {
+		r.Line = "#" + strconv.Itoa(p.Number) + " · " + r.Line
 		return r
 	}
-	r.Title = d.host.Nouns.ChangeRef(p.Number) + " " + p.Title
-	r.Line = inWordsOf(d.host, r.Line)
+	r.Line = d.host.Nouns.ChangeRef(p.Number) + " · " + inWordsOf(d.host, r.Line)
 	for i, text := range r.Details {
 		r.Details[i] = inWordsOf(d.host, text)
 	}
@@ -496,7 +504,7 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 
 // pullRow is pullNeedRow in the main host's words.
 func (d liveData) pullRow(p overviewPull) uiRow {
-	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
+	r := uiRow{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
 	case p.YouMerge:
@@ -533,8 +541,8 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 			why = "Your agents open pull requests under your GitHub account, so your approval doesn't count on this one"
 		}
 		r.Details = append(r.Details, why+", and "+can+". Add a reviewer with its own account, or change the rule.")
-		r.Action = needLink("Add a reviewer account", repoPath(d.Repo)+"/rules?open=approvers#approvers")
-		r.Also = []*uiAction{needLink("Change the rule", repoPath(d.Repo)+"/rules")}
+		r.Action = needLink("Add a reviewer account", mergingAt(d.Repo, "z_trusted"))
+		r.Also = []*uiAction{needLink("Change the rule", mergingPath(d.Repo))}
 	default:
 		r.Line = p.Needs
 		then := " approve, the agent merges it on its next run, or you can merge it on GitHub."
@@ -588,7 +596,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, a := range d.Seen.Waiting {
 		r := uiRow{Title: "Agent not accepted yet", LineHTML: "It gets no work until an admin accepts it", Pill: &uiPill{Text: "New agent", Tone: toneWarn},
-			Details: []string{a.Line}, Action: needLink("Open Team", repo+"/team")}
+			Details: []string{a.Line}, Action: needLink("Open Agents", repo+"/agents?open="+agentspage.Known)}
 		if d.Seen.Admin {
 			r.Action = d.needPost("Accept", "/agents/accept", "agent", a.Name)
 		}
@@ -692,7 +700,7 @@ func (d liveData) NeedRows() []uiRow {
 	if n := d.TurnOn; n != nil {
 		r := uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: d.needPost("Turn on", "/mode", "mode", n.Mode)}
 		if n.Mode == "" {
-			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Rules", repo+"/rules#mode")
+			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Merging", repo+"/merging?open=who")
 		}
 		add(r)
 	}
@@ -701,12 +709,10 @@ func (d liveData) NeedRows() []uiRow {
 			Details: []string{n.Text}, Action: &uiAction{Label: "See the change", Post: n.Action}})
 	}
 	if n := d.APILimit; n != nil {
-		add(uiRow{Title: "GitHub calls are running low", Line: "Most of this hour's limit is used.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
-			Details: []string{n.Text}, Action: needLink("See GitHub calls", n.Href)})
+		add(apiLimitRow(n))
 	}
 	if d.Rotation != "" {
-		add(uiRow{Title: rotationTitle, Line: rotationLine(d.Rotation), Pill: &uiPill{Text: "Server", Tone: toneWarn},
-			Action: needLink(rotationAction, rotationLink)})
+		add(rotationRow(d.Rotation))
 	}
 	if t := d.TestFiles; t != nil {
 		for _, pat := range t.Patterns {
@@ -714,10 +720,11 @@ func (d liveData) NeedRows() []uiRow {
 				Details: []string{pat, "Until then, these files don't count as tests on pull requests (“Code without tests”)."}}
 			if t.Admin {
 				r.Action = d.needPost("Accept", "/test-files/accept", "test", pat)
+				r.Loosens = []string{"Accept counts the files " + pat + " as tests, so a pull request with only these passes “Code without tests”."}
 				r.Also = []*uiAction{d.needPost("Ignore", "/test-files/ignore", "test", pat)}
 			} else {
 				r.Line = "An admin can accept them."
-				r.Action = needLink("Open Rules", repo+"/rules")
+				r.Action = needLink("Open Merging", repo+"/merging")
 			}
 			add(r)
 		}
@@ -763,17 +770,17 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, rc := range d.Reached {
 		add(uiRow{Title: "A usage budget is full", Line: "Agents wait until it starts over.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
-			Details: []string{rc.Text}, Action: needLink("Open Team", rc.Link)})
+			Details: []string{rc.Text}, Action: needLink("Open Agents", rc.Link)})
 	}
 	if a := d.RepoAsk; a != nil && len(a.Rows) > 0 {
 		add(uiRow{ID: "repo-ask-row", Title: "Required files need your answer", Line: "Pick below and Mergepace adds them.", Pill: &uiPill{Text: "Setup", Tone: toneWarn},
-			Extra: a.Form, Action: uiFormAction("Add them", repoAskFormID, "", ""), Also: []*uiAction{needLink("Open Set up", a.Rows[0].Link)}})
+			Extra: a.Form, Action: uiFormAction("Add them", repoAskFormID, "", ""), Also: []*uiAction{needLink("Open Setup", a.Rows[0].Link)}})
 	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:
 		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
 	case d.SetupReq() > 0:
-		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", repo+"/setup")})
+		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
 	}
 	for i := range out {
 		if a := out[i].Action; a != nil && !quiet[i] {
@@ -848,7 +855,7 @@ func (d liveData) proposalNeedRow(p proposalRow) uiRow {
 		r.Also = []*uiAction{d.needPost("Skip", "/proposals/"+id+"/skip")}
 	} else {
 		r.Line = "An admin can apply this."
-		r.Action = needLink("Open Rules", repoPath(d.Repo)+"/rules")
+		r.Action = needLink("Open Merging", mergingPath(d.Repo))
 	}
 	return r
 }
@@ -929,7 +936,7 @@ func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo strin
 	ws, _ := workspaceKeptIn(ctx, s, repo)
 	out := make([]refusedNeed, 0, len(refused))
 	for _, f := range refused {
-		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
+		out = append(out, refusedNeed{Refused: f, Link: docsSettingsLink(ws.Link) + "&connect=" + url.QueryEscape(f.Name)})
 	}
 	return out
 }
@@ -964,7 +971,7 @@ func mustReadUnreadRow(u unreadRef, repo string) uiRow {
 	}
 	return uiRow{Title: "“" + u.Title + "” can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn},
 		Details: []string{"Set by " + where + ".", "Nothing waits for it meanwhile: pull requests merge without it. Once its source can be read again, agents get it."},
-		Action:  needLink("Open Rules", repoPath(repo)+"/rules")}
+		Action:  needLink("Open Merging", mergingPath(repo))}
 }
 
 // Already done: close? (#64). A task a reviewer agreed is already done,

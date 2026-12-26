@@ -1,0 +1,32 @@
+# 30 phrases written before the ranking was tuned and never used to tune it.
+# phrase<TAB>features, any of which is a right answer in the first 3
+how do I stop everything right now	pause
+I'm off next week	away,hours,pause
+give the bot something to do	task
+my client uses trello	trackers,webhook
+let agents see our figma file	docs2
+who can press merge	who,approval
+an agent deleted important code	undo,risky,reviewers,level,broken
+two reviewers for sensitive stuff	risky,approval,folders
+the monthly bill is too high	budget,plan
+why did my agent stop	builders,limits,stuck,budget
+get rid of an old agent	builders,connections
+customers see an error page	errors
+our tests are unreliable	flaky
+who turned this off	changes
+I got a new laptop	signin
+stop emailing me	told
+someone new joined the team	people
+make a second workspace	newws
+move the repo to another account	ws2
+export everything to a spreadsheet	ws4,data
+don't touch old folders	folders,risky
+agents forget what we agreed	dec,addrule
+main is red	broken,rp3
+too many things merged at once	speed,z_train,z_size
+how much did we spend last week	rp5,budget
+agent works outside office hours	hours
+write tests with every feature	r2,addrule
+look for bugs on the live site	qa
+the leaked token must stop working	keys
+merge by hand while the service is offline	down

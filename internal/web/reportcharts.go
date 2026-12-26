@@ -41,23 +41,6 @@ type reportCharts struct {
 	AgentsNone string
 }
 
-// Section heads of the charts, as the mockup words them.
-func (reportCharts) MergedSection() ui.Section {
-	return ui.Section{ID: "chart-merged", Title: "Changes merged per day"}
-}
-
-func (reportCharts) TimeSection() ui.Section {
-	return ui.Section{ID: "chart-time", Title: "Where a change spends its time"}
-}
-
-func (reportCharts) MainSection() ui.Section {
-	return ui.Section{ID: "chart-main", Title: "Was main green?"}
-}
-
-func (reportCharts) AgentsSection() ui.Section {
-	return ui.Section{ID: "chart-agents", Title: "What each agent did"}
-}
-
 // mergedPerDay is a bar a day of [from, to] (UTC dates) with the agent pull
 // requests merged that day (mergedIn's count, the one the Merged number
 // shows). A week's bars are named by weekday, longer periods by the day of
@@ -85,16 +68,20 @@ func mergedPerDay(pulls []store.StatsPull, from, to time.Time, lastWeek int, has
 	return b
 }
 
-// timeStepLabels are the flow's steps as the chart names them: waiting for
-// an agent and waiting to merge are both waiting in line.
+// timeStepLabels are the flow's steps as the chart names them. Waiting for an
+// agent and waiting to merge are two parts: more agents help only the first.
 var timeStepLabels = map[string]string{
 	stats.StepWorking: "Writing", stats.StepTests: "Tests", stats.StepReview: "Review",
-	stats.StepAgent: "Waiting in line", stats.StepApproved: "Waiting in line",
+	stats.StepAgent: "Waiting for an agent", stats.StepApproved: "Waiting to merge",
 }
 
 // timeStepStates colour the parts: writing is moving, tests run, a review
-// waits; waiting in line is the neutral one.
-var timeStepStates = map[string]string{"Writing": ui.StateDone, "Tests": ui.StateNow, "Review": ui.StateHold, "Waiting in line": ""}
+// waits; waiting for an agent is the neutral one, and waiting to merge the
+// one a person can act on.
+var timeStepStates = map[string]string{"Writing": ui.StateDone, "Tests": ui.StateNow, "Review": ui.StateHold, "Waiting for an agent": "", "Waiting to merge": ui.StateNext}
+
+// timeStepOrder is the chart's order, as a change goes through them.
+var timeStepOrder = []string{"Waiting for an agent", "Writing", "Tests", "Review", "Waiting to merge"}
 
 // endedFlowOf is the flow of only the agent pull requests that ended in
 // [from, to] (UTC dates), each with its whole time, and how many they are.
@@ -133,11 +120,10 @@ func endedFlowOf(pulls []store.StatsPull, from, to time.Time) (stats.FlowStrip, 
 // flow counts only those, see endedFlowOf), so each part is an average
 // change's. Minutes, or hours when an average change takes three hours or
 // more. nil when the flow isn't shown (too few pull requests).
-func timeStackOf(f stats.FlowStrip, ended int) (*ui.Stack, string) {
+func timeStackOf(f stats.FlowStrip, ended int) (*ui.Stack, time.Duration) {
 	if len(f.Steps) == 0 || ended <= 0 {
-		return nil, ""
+		return nil, 0
 	}
-	order := []string{"Writing", "Tests", "Review", "Waiting in line"}
 	secs := map[string]float64{}
 	var total float64
 	for _, st := range f.Steps {
@@ -152,7 +138,7 @@ func timeStackOf(f stats.FlowStrip, ended int) (*ui.Stack, string) {
 	if total >= 3*3600 {
 		s.Unit, scale = "h", 3600
 	}
-	for _, l := range order {
+	for _, l := range timeStepOrder {
 		v := secs[l] / scale
 		if s.Unit == "h" {
 			v = math.Round(v*10) / 10
@@ -161,7 +147,7 @@ func timeStackOf(f stats.FlowStrip, ended int) (*ui.Stack, string) {
 		}
 		s.Items = append(s.Items, ui.Segment{Label: l, Value: v, State: timeStepStates[l]})
 	}
-	return s, "Average change: " + stats.Duration(time.Duration(total)*time.Second) + " from start to main."
+	return s, time.Duration(total) * time.Second
 }
 
 // redSpan is a time main's tests were failing.
@@ -227,14 +213,7 @@ func mainStripOf(red []redSpan, from, to, now time.Time) ui.Strip {
 // number at the top of the page: what no agent here built is the last row,
 // so the rows add up to it. nil when there is none.
 func agentBarsOf(agents []reportAgent, merged int) *uiTable {
-	var rows []reportAgent
-	other := merged
-	for _, a := range agents {
-		if !a.reviewer || a.merged > 0 {
-			rows = append(rows, a)
-			other -= a.merged
-		}
-	}
+	rows, other := codeAgents(agents, merged)
 	if len(rows) == 0 {
 		return nil
 	}
@@ -246,7 +225,7 @@ func agentBarsOf(agents []reportAgent, merged int) *uiTable {
 	})
 	top := float64(max(rows[0].merged, other, 1))
 	// Agents that merged nothing are rows of empty bars: the label counts
-	// them, and every agent stays under For engineers.
+	// them, and every agent is in the table under it.
 	idle := 0
 	if rows[0].merged > 0 {
 		n := slices.IndexFunc(rows, func(a reportAgent) bool { return a.merged == 0 })
@@ -273,6 +252,19 @@ func agentBarsOf(agents []reportAgent, merged int) *uiTable {
 		t.Label += ", " + more
 	}
 	return t
+}
+
+// codeAgents are the agents that write code (reviewers that merged nothing
+// left out), and how many of merged none of them built.
+func codeAgents(agents []reportAgent, merged int) (rows []reportAgent, other int) {
+	other = merged
+	for _, a := range agents {
+		if !a.reviewer || a.merged > 0 {
+			rows = append(rows, a)
+			other -= a.merged
+		}
+	}
+	return rows, other
 }
 
 // otherPulls is the row of merged pull requests whose agent isn't known: no
@@ -455,19 +447,8 @@ func (b *reportBody) Answer() *uiStatus {
 	return reportAnswerOf(f)
 }
 
-// reportHeadOf is the Report's page head: "Your week", "Your month" or
-// "Last N days", and the days it covers with the repository.
-func reportHeadOf(repo string, days int, now time.Time) ui.PageHead {
-	from, to := statsPeriod(days, now)
-	h := ui.PageHead{Title: "Last " + strconv.Itoa(days) + " days", Line: periodLong(from, to) + " · " + strings.Replace(repo, "/", " / ", 1)}
-	switch days {
-	case weekDays:
-		h.Title = "Your week"
-	case monthDays:
-		h.Title = "Your month"
-	}
-	return h
-}
+// reportHead is the Report's page head: its one question.
+var reportHead = ui.PageHead{Title: "Report", Line: "How did the week go, and what could be better?"}
 
 // monthDays is the Report's Month.
 const monthDays = 30

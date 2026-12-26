@@ -116,14 +116,14 @@ func TestMakeByCarriesAccountID(t *testing.T) {
 	}
 }
 
-// Messages people see send them to the repository's Team tab, not the
+// Messages people see send them to the repository's Agents tab, not the
 // old Add agents page or the Agents tab (its old name, #4053).
 func TestErrorsNameTeamTab(t *testing.T) {
 	t.Parallel()
 
 	for _, err := range []error{ErrNoRepoID, ErrOtherRepo} {
-		if msg := err.Error(); strings.Contains(msg, "Add agents") || strings.Contains(msg, "Agents tab") || !strings.Contains(msg, "the repository's Team tab") {
-			t.Errorf("%q: want the repository's Team tab", msg)
+		if msg := err.Error(); strings.Contains(msg, "Add agents") || strings.Contains(msg, "Agents tab") || !strings.Contains(msg, "the repository's Agents tab") {
+			t.Errorf("%q: want the repository's Agents tab", msg)
 		}
 	}
 }

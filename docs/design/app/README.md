@@ -1,5 +1,7 @@
 # The app, rethought (approved 2026-12-19)
 
+> **Newer: [`docs/design/lean`](../lean/README.md) (owner, 2026-12-26).** It wins over this file for the tabs, Team, Rules, Notifications, Account, Setup and Find: one question per page, and every feature a row that opens a side panel. Look, words, Today's line and the phone's bottom bar stay as written here.
+
 Owner, 2026-12-19. **This design wins over `docs/design/ui` and `docs/design/simple` for anything a person sees in the app.** Their rules on what Mergepace does (merge rules, budgets, access, nothing gets looser) still hold; only pages, words and layout change here.
 
 Mockups: [`mockups/`](mockups/), one file per screen, read as a spec (same template language as `docs/design/ui/mockups`). Numbers, names and pull requests in them are examples.

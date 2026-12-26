@@ -27,6 +27,7 @@ func Run(t *testing.T, fresh func(t *testing.T) notify.Store) {
 	for name, check := range map[string]func(*testing.T, notify.Store){
 		"deliver": deliver, "limits": limits, "list": listUnreadDigest, "clean": clean, "case": repoCase,
 		"dated": datedAtDelivery, "follower access": followerAccess, "older changes": olderChanges, "looser replaces": looserReplaces,
+		"looser by two people": looserByTwo,
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Each check has its own store, so the checks run in parallel: a
@@ -369,5 +370,56 @@ func looserReplaces(t *testing.T, st notify.Store) {
 		if starts != 1 || total != want {
 			t.Errorf("person %d: %d starts notices of %d, want 1 of %d: %+v", p, starts, total, want, items)
 		}
+	}
+}
+
+// looserByTwo: two admins make the same setting looser, one after the other.
+// Each is asked about the other's change and not about their own, whichever
+// came last, until they answer.
+func looserByTwo(t *testing.T, st notify.Store) {
+	ctx := context.Background()
+	logins := map[int64]string{1: "ann", 2: "bo"}
+	now := T0.Add(time.Hour)
+	for i, p := range []int64{1, 2} {
+		at := T0.Add(time.Duration(i) * time.Minute)
+		d, ok := notify.SettingsLooser("acme/app", logins[p], "Agent starts a day", fmt.Sprintf("Agent starts a day: %d → %d", i+1, i+2), at, links)
+		if !ok {
+			t.Fatal("no notice")
+		}
+		for to := range logins {
+			it := d.Item
+			it.Person = to
+			if _, err := st.AddItems(ctx, []notify.Item{it}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	asked := func(p int64) []notify.Item {
+		t.Helper()
+		items, err := notify.List(ctx, st, p, 100, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []notify.Item
+		for _, it := range items {
+			if !notify.OwnLooser(it, logins[p]) {
+				out = append(out, it)
+			}
+		}
+		return out
+	}
+	for p, by := range map[int64]string{1: "bo", 2: "ann"} {
+		if got := asked(p); len(got) != 1 || !strings.HasPrefix(got[0].Text, by+" made this looser") {
+			t.Fatalf("%s is asked %+v, want %s's change", logins[p], got, by)
+		}
+	}
+	if ok, err := notify.Keep(ctx, st, 2, asked(2)[0].ID, now); !ok || err != nil {
+		t.Fatalf("Keep it: %v, %v", ok, err)
+	}
+	if got := asked(2); len(got) != 0 {
+		t.Errorf("answered, but still asked: %+v", got)
+	}
+	if got := asked(1); len(got) != 1 {
+		t.Errorf("one person's answer cleared the other's: %+v", got)
 	}
 }

@@ -34,8 +34,14 @@ func pillOf(t *testing.T, page string) int {
 // addLooserChange gives person 1 one "Looser:" change on acme/app.
 func addLooserChange(t *testing.T, st *notify.Memory) {
 	t.Helper()
-	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser,
-		Text: "Looser: change 1", Key: "settings_looser:acme/app:s:1", At: time.Now().Add(-time.Minute)}}); err != nil {
+	addLooserChangeIn(t, st, "acme/app")
+}
+
+// addLooserChangeIn gives person 1 one "Looser:" change on repo.
+func addLooserChangeIn(t *testing.T, st *notify.Memory, repo string) {
+	t.Helper()
+	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: repo, Kind: notify.KindSettingsLooser,
+		Text: "Looser: change 1", Key: "settings_looser:" + repo + ":s:1", At: time.Now().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -82,7 +88,7 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 		t.Errorf("Today's pill says %d, its list has %d", n, want)
 	}
 	get(t, c, srv.URL+"/") // the menu labels only repositories All repositories has a row for
-	if l := app.menuLabels(asSignedIn(t, srv, c), []string{"acme/app"})["acme/app"]; l.Text != strconv.Itoa(want)+" need you" {
+	if l := app.menuLabels([]string{"acme/app"}, app.bellFor(asSignedIn(t, srv, c)).list)["acme/app"]; l.Text != strconv.Itoa(want)+" need you" {
 		t.Errorf("the repository menu says %q, want %d", l.Text, want)
 	}
 	// Each page works it out from the kept cards, not from what Today left.
@@ -160,7 +166,7 @@ func TestNeedLinesMarkTheSharedLimit(t *testing.T) {
 	t.Parallel()
 	d := liveData{Repo: "acme/app", APILimit: &apiLimitNeed{Text: "GitHub calls: 4,600 of 5,000", Href: "/x"}}
 	lines := needLinesOf(d)
-	if len(lines) != 1 || !lines[0].shared {
+	if len(lines) != 1 || !lines[0].item.Shared {
 		t.Errorf("lines %+v, want one shared", lines)
 	}
 	if d.APILimit == nil {
@@ -216,8 +222,8 @@ func TestRepoFindingsRows(t *testing.T) {
 	if l := f.rows(nil)[1].Line; !strings.Contains(l, "Mergepace starts an agent") {
 		t.Errorf("with conflict fixes on, the line is %q", l)
 	}
-	// The cards know which: one is named and linked as other pull requests
-	// are, and says who fixes it; more are listed under the row.
+	// The cards know which: one is named and leads to its page as other pull
+	// requests do, and says who fixes it; more are listed under the row.
 	clash := []overviewPull{{Number: 7, Title: "Edit the README", Link: "https://github.com/acme/app/pull/7", State: "Conflicts with main", Base: "main"}, {Number: 9, Title: "Edit it again"}}
 	for _, c := range []struct {
 		fixing, byAgent bool
@@ -229,7 +235,7 @@ func TestRepoFindingsRows(t *testing.T) {
 		{true, true, "Conflicts with main. Mergepace starts an agent to fix it."},
 	} {
 		f.Fixing, clash[0].ByAgent = c.fixing, c.byAgent
-		if r := f.rows(clash[:1])[1]; r.Title != "#7 Edit the README" || r.Href != clash[0].Link || r.Action.Href != clash[0].Link || r.Line != c.line {
+		if r := f.rows(clash[:1])[1]; r.Title != "Edit the README" || !strings.HasSuffix(r.Href, "/pr/7") || r.Action.Href != clash[0].Link || r.Line != "#7 · "+c.line {
 			t.Errorf("one named, %+v: %+v", c, r)
 		}
 	}
@@ -312,7 +318,7 @@ func TestNeedsYouCountSameBeforeCardsAreKept(t *testing.T) {
 		t.Fatalf("Today says %d, want the 3 stuck ones and the looser change", want)
 	}
 	for _, kept := range []bool{true, false} {
-		for _, path := range []string{"/r/acme/app/tasks", "/settings", "/", "/account"} {
+		for _, path := range []string{"/r/acme/app/tasks", "/settings", "/", "/settings?open=signin"} {
 			if !kept {
 				dropCards(app)
 			}
@@ -327,11 +333,10 @@ func TestNeedsYouCountSameBeforeCardsAreKept(t *testing.T) {
 	}
 }
 
-// noteCount is how many things /notifications says need the person in repo,
-// 0 when it doesn't list it.
+// noteCount is how many things Needs you lists in repo, 0 when none.
 func noteCount(t *testing.T, page, repo string) int {
 	t.Helper()
-	m := regexp.MustCompile(regexp.QuoteMeta(repo) + `</[^>]+>\s*<[^>]*>(\d+) things? needs? you<`).FindStringSubmatch(page)
+	m := regexp.MustCompile(`data-needs="(\d+)"><h2 id="[^"]*" title="` + regexp.QuoteMeta(repo) + `">`).FindStringSubmatch(page)
 	if m == nil {
 		return 0
 	}
@@ -353,22 +358,21 @@ func TestNotificationsCountIsNow(t *testing.T) {
 	t.Parallel()
 	srv, app, c := stuckNeedsSite(t, 3)
 	settleBackground(t, app)
-	_, kept := get(t, c, srv.URL+"/notifications")
+	_, kept := get(t, c, srv.URL+"/needs")
 	was := noteCount(t, kept, "acme/app")
 	if was < 3 {
 		t.Fatalf("with cards just read the page says %d, want the 3 stuck ones:\n%s", was, kept)
 	}
 	// An hour later nothing is stuck any more, and no event said so.
 	ageCards(app, "acme/app")
-	get(t, c, srv.URL+"/notifications") // answers at once and starts the read
+	get(t, c, srv.URL+"/needs") // answers at once and starts the read
 	settleBackground(t, app)
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	get(t, c, srv.URL+"/r/acme/app/today")
 	settleBackground(t, app) // Today shows old cards at once, and new ones as they come in
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
 	list := between(today, `id="waiting-title"`, `<div id="junction"`)
-	// Today lists the looser change too; this page counts it apart.
-	want := strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`) - 1
+	want := strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`)
 	if n := noteCount(t, page, "acme/app"); n != want || n >= was {
 		t.Errorf("the page says %d things (%d before the hour), Today lists %d", n, was, want)
 	}
@@ -380,14 +384,14 @@ func TestNotificationsCountDoesNotHang(t *testing.T) {
 	t.Parallel()
 	srv, app, c := stuckNeedsSite(t, 3)
 	settleBackground(t, app)
-	_, kept := get(t, c, srv.URL+"/notifications")
+	_, kept := get(t, c, srv.URL+"/needs")
 	ageCards(app, "acme/app")
 	never := make(chan struct{}) // a read that never ends
 	app.live.Mu.Lock()
 	app.live.SlotLocked("acme/app").Loading = never
 	app.live.Mu.Unlock()
 	t.Cleanup(func() { close(never) })
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	if n, was := noteCount(t, page, "acme/app"), noteCount(t, kept, "acme/app"); n != was || n == 0 {
 		t.Errorf("while the read runs the page says %d things, want the last count %d", n, was)
 	}

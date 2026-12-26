@@ -404,5 +404,5 @@ func (b *budgetBlock) launcherUsageOf(repo, id string) *launcherUsage {
 	if u, ok := b.Reports[id]; ok {
 		return &u
 	}
-	return &launcherUsage{Text: "Not known: set up the usage report", Href: repoPath(repo) + "/setup#setup-" + setupcheck.KeyUsageReport}
+	return &launcherUsage{Text: "Not known: set up the usage report", Href: setupAt(repo) + "#setup-" + setupcheck.KeyUsageReport}
 }

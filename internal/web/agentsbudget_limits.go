@@ -480,7 +480,7 @@ func limitPressed(form url.Values) string {
 // it" (confirm). The admin check is made again here.
 func (s *Server) saveLimits(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Change the limits on Team.", http.StatusForbidden)
+		http.Error(w, "Change the limits on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -651,4 +651,4 @@ func (s *Server) prepareLimit(ctx context.Context, w http.ResponseWriter, r *htt
 // mergesCopiedText follows the Saved line when Merges an hour was saved
 // without levels on a repository with no merge rules of its own: the
 // server's rules were copied with it (#4548).
-const mergesCopiedText = ". The server's merge rules were copied to this repository with it, so later changes to them don't reach it; change them on Rules."
+const mergesCopiedText = ". The server's merge rules were copied to this repository with it, so later changes to them don't reach it; change them on Merging."

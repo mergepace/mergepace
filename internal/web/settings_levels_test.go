@@ -176,7 +176,7 @@ func TestLevelsBeingMovedShownBeforeSave(t *testing.T) {
 	if n := strings.Count(body, "<fieldset {{"); n != 0 {
 		t.Fatalf("template not executed: %d", n)
 	}
-	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-planner"`)], -1)
+	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-conflicts"`)], -1)
 	if len(open) == 0 {
 		t.Fatal("no settings fieldsets")
 	}
@@ -248,7 +248,7 @@ func TestLevelsOnModeFromLevels(t *testing.T) {
 	}
 }
 
-// A person's pick on the Rules page holds over the mode the workspace
+// A person's pick on the Merging page holds over the mode the workspace
 // sets, also when it is the server's own (Full): it is saved as the
 // repository's, never as "follow the workspace", which would put the
 // workspace's mode in force instead. A repository that follows the
@@ -396,7 +396,7 @@ func heldInForce(t *testing.T, app *Server, set levels.Setting) any {
 	return lr.eff.Get(set).Value
 }
 
-// The numbers of Team › How much hold over the workspace's likewise.
+// The numbers of Agents › How much hold over the workspace's likewise.
 func TestUsagePickOverTheWorkspaces(t *testing.T) {
 	t.Parallel()
 

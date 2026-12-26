@@ -166,7 +166,7 @@ func TestLineAndBoardAgree(t *testing.T) {
 			row := d.line(lineNow, time.UTC).Rows[0]
 			b := buildWorkBoard(workIn{d: d, now: lineNow})
 			wantCol := map[ui.Place]int{ui.PlaceBuilding: colPull, ui.PlaceTests: colPull, ui.PlaceReview: colReview, ui.PlaceMerging: colMerging}[row.Place]
-			cards := b.Columns[wantCol].Cards
+			cards := b.Columns[boardColumn[wantCol]].Cards
 			if len(cards) != 1 || cards[0].State != row.State {
 				t.Errorf("%s (main red %v): the line says %s at %d, the board %+v", phase, red, row.State, row.Place, cards)
 			}

@@ -4,11 +4,12 @@ A decision is something a person settled for a repository: "Use Postgres, not
 SQLite", "Docs changes don't need a second review". Mergepace keeps the
 list so agents can quote it instead of asking the same question again.
 
-Open it from **Rules › More › Decisions**, or at
-`/r/<owner>/<repo>/decisions`.
+Open the repository's **Knowledge** tab and press **Decisions**. The old
+address, `/r/<owner>/<repo>/decisions`, leads there.
 
 To see the decisions of every repository of an organization at once, open
-**Decisions** on the organization's Rules tab (`/w/<organization>/decisions`).
+**Decisions** under **House rules for everyone**, on the organization's
+**Defaults** page (`/w/<organization>/decisions`).
 
 ## Who can do what
 
@@ -25,7 +26,7 @@ The organization's Decisions page lists the decisions of its repositories
 that you can read, newest first (at most 200), each with its repository, who
 recorded it, when and the issue it answers. A decision of a repository you
 can't read never shows there, a private one included. It only lists: press a
-decision to open it on its repository's Decisions page, where it is recorded
+decision to open it on its repository's Knowledge page, where it is recorded
 and struck.
 
 ## Record a decision
@@ -46,7 +47,7 @@ letter case) is only suggested, never recorded on its own: agents often
 post with a person's account. Only comments from people with write access
 to the repository are suggested, the same accounts whose review verdicts
 count; anyone else's `Decision:` comment, or one whose author's access
-Mergepace can't read at the time, is left out. It shows on the Decisions page under
+Mergepace can't read at the time, is left out. It shows under Decisions on the Knowledge page, under
 **Confirm as a decision?** as a short preview (the first line, cut at a
 word to about 200 characters), with who wrote the comment and a link to it;
 the full text is behind the link. When Confirm will answer an issue that is
@@ -83,6 +84,6 @@ marked "replaced on <date>", and is kept for 400 days.
   rule or a permission.
 - A suggested decision is data from outside too: agents never see it until
   someone confirms it.
-- Each record and strike is saved in Rules › Recent changes (who, when,
+- Each record and strike is saved in Settings › What changed here (who, when,
   what).
 - Decisions need Mergepace's database. Without one, the page says so.

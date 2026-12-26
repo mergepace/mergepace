@@ -63,7 +63,7 @@ func TestRulesRecentChanges(t *testing.T) {
 		"alice · Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 ·",
 		"Mergepace · Task label: not set → &#34;ready&#34; ·",
 		"bob · What agents are told with each task: changed ·",
-		"Limits changed on Team show here too.", `id="customize"`)
+		"Limits changed on Agents show here too.", `id="customize"`)
 	if rl.got.Kind != levels.Repo || rl.got.ID != "github.com:9" || rl.max != 5 {
 		t.Errorf("read %+v, most %d: the repository's level, the last 5", rl.got, rl.max)
 	}
@@ -271,7 +271,7 @@ func TestRecentChangesRestoreLooserAsks(t *testing.T) {
 	}
 	_, page = get(t, c, site+loc)
 	const line = undoPerHourLine
-	if !strings.Contains(page, line) || !strings.Contains(page, ">Use it</button>") || !strings.Contains(page, `href="/r/acme/app/rules">Keep</a>`) {
+	if !strings.Contains(page, line) || !strings.Contains(page, ">Use it</button>") || !strings.Contains(page, `href="/r/acme/app/merging">Keep</a>`) {
 		t.Fatalf("no question:\n%s", page)
 	}
 	use := undoFields(page)
@@ -459,7 +459,7 @@ func TestRunsAsNeedsYou(t *testing.T) {
 		t.Fatalf("item %+v", n)
 	}
 	// The old link only goes to Recent changes: it records nothing (#3786).
-	if code, loc := pressRunsAs(t, noFollow(), http.MethodGet, url+"/r/acme/app/today?"+runsAsSeenParam+"=1", url); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+	if code, loc := pressRunsAs(t, noFollow(), http.MethodGet, url+"/r/acme/app/today?"+runsAsSeenParam+"=1", url); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 		t.Fatalf("GET: %d %q", code, loc)
 	}
 	if app.runsAsNeedFor("acme/app") == nil {
@@ -467,7 +467,7 @@ func TestRunsAsNeedsYou(t *testing.T) {
 	}
 	// An admin presses it (no sign-in here, so everyone is one): it goes,
 	// and they land on Recent changes.
-	if code, loc := pressRunsAs(t, noFollow(), http.MethodPost, url+n.Action, url); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+	if code, loc := pressRunsAs(t, noFollow(), http.MethodPost, url+n.Action, url); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 		t.Fatalf("POST: %d %q", code, loc)
 	}
 	if n := app.runsAsNeedFor("acme/app"); n != nil {
@@ -502,7 +502,7 @@ func pressRunsAs(t *testing.T, c *http.Client, method, u, origin string) (int, s
 // Mergepace's own pages ends the item.
 func TestRunsAsSeenSignedIn(t *testing.T) {
 	t.Parallel()
-	const recent = "/r/acme/app/rules#recent-changes"
+	const recent = "/settings?repo=acme/app&open=changes"
 	for _, c := range []struct {
 		name, perm, method, origin, key string // key "hx": an htmx press
 		code                            int
@@ -684,7 +684,7 @@ func TestRolesChangeNeedsYou(t *testing.T) {
 		if n == nil || !strings.Contains(n.Text, want) {
 			t.Fatalf("item %+v, want %q", n, want)
 		}
-		if code, loc := pressRunsAs(t, browser, http.MethodPost, site+n.Action, site); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+		if code, loc := pressRunsAs(t, browser, http.MethodPost, site+n.Action, site); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 			t.Fatalf("See the change: %d %q", code, loc)
 		}
 		if n := app.runsAsNeedFor("acme/app"); n != nil {

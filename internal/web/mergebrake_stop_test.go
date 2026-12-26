@@ -108,7 +108,7 @@ func TestStopUntilAPersonResumes(t *testing.T) {
 	setBrake(t, app, 0, mergerule.StopUntilPerson)
 	breakAfter(app, true, time.Minute, 40*time.Minute)
 	ans, _ := canMergeNow(t, app)
-	if ans.Allowed || ans.Needs != mergeYourself+" Mergepace's own merging stays stopped until an admin presses Resume merging on the Rules tab." {
+	if ans.Allowed || ans.Needs != mergeYourself+" Mergepace's own merging stays stopped until an admin presses Resume merging on the Merging page." {
 		t.Fatalf("stopped: %+v", ans)
 	}
 	// What the answer tells people to do works: the stop holds only
@@ -445,7 +445,7 @@ func TestBadMergeLooksAgainAtALateMerge(t *testing.T) {
 
 // #4232: when main is red only because its CI runner was lost, the stop
 // says so, and names the run to re-run, in can_merge's answer, on Today and
-// on the Rules tab. A real test failure keeps today's words.
+// on the Merging page. A real test failure keeps today's words.
 func TestStopSaysTheRunnerWasLost(t *testing.T) {
 	t.Parallel()
 

@@ -112,11 +112,11 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 	}
 
 	c, _ := signIn(t, srvA, "good")
-	if st, page := get(t, c, srvA.URL+"/notifications"); st != http.StatusOK || !strings.Contains(page, `href="/account">Account</a>`) {
-		t.Fatalf("account menu: %d, want a link to the account page named Account, as its heading (#3216)", st)
+	if st, page := get(t, c, srvA.URL+"/needs"); st != http.StatusOK || !strings.Contains(page, `href="/settings">Settings</a>`) {
+		t.Fatalf("account menu: %d, want a link to Settings, which holds the account", st)
 	}
-	st, page := get(t, c, srvA.URL+"/account")
-	if st != http.StatusOK || !strings.Contains(page, "<strong>octo</strong>") || !strings.Contains(page, `href="/account/digest"`) || !strings.Contains(page, `action="/account/delete"`) ||
+	st, page := get(t, c, srvA.URL+"/settings?open=delme")
+	if st != http.StatusOK || !strings.Contains(page, "Type octo to delete it") || !strings.Contains(page, `href="/settings?open=told"`) || !strings.Contains(page, `action="/account/delete"`) ||
 		!strings.Contains(page, "The connections you added and their secrets") {
 		t.Fatalf("account page: %d\n%s", st, page)
 	}
@@ -131,7 +131,7 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 	if left, err := db.RepoLaunchers(ctx, "acme/app"); err != nil || len(left) != 2 {
 		t.Fatalf("launchers after a refused delete: %d %v", len(left), err)
 	}
-	if st, _ := get(t, c, srvA.URL+"/account"); st != http.StatusOK {
+	if st, _ := get(t, c, srvA.URL+"/settings?open=signin"); st != http.StatusOK {
 		t.Fatalf("still signed in after a refused delete: %d", st)
 	}
 
@@ -217,7 +217,7 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 	}
 
 	// Signed out, on both copies.
-	if st, _ := get(t, c, srvA.URL+"/account"); st != http.StatusFound {
+	if st, _ := get(t, c, srvA.URL+"/settings?open=signin"); st != http.StatusFound {
 		t.Errorf("after delete on A: %d, want sent to sign in", st)
 	}
 	if st, _ := get(t, carry(t, c, srvA, srvB), srvB.URL+"/account"); st != http.StatusFound {
@@ -300,7 +300,7 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 
 	// Signing in again starts a new account.
 	c, _ = signIn(t, srvA, "good")
-	if st, page := get(t, c, srvA.URL+"/account"); st != http.StatusOK || !strings.Contains(page, "<strong>octo</strong>") {
+	if st, page := get(t, c, srvA.URL+"/settings?open=delme"); st != http.StatusOK || !strings.Contains(page, "Type octo to delete it") {
 		t.Fatalf("signed in again: %d", st)
 	}
 }
@@ -348,7 +348,7 @@ func TestDeleteMyAccountOldLaunchers(t *testing.T) {
 		slices.Sort(ids)
 		return ids
 	}
-	const unsure = "remove them on the Agents page first"
+	const unsure = "remove them on Agents first"
 
 	// GitHub can't be read: nothing is deleted, and pressing again is
 	// the next step.
@@ -364,8 +364,8 @@ func TestDeleteMyAccountOldLaunchers(t *testing.T) {
 	// The login octo is account 3's now: the old launcher is named on
 	// the confirmation and stays; octo's own goes.
 	host.set("octo", 3, false)
-	st, page := get(t, c, srv.URL+"/account")
-	if st != http.StatusOK || !strings.Contains(page, unsure) || !strings.Contains(page, `href="/r/acme/app/agents"`) || !strings.Contains(page, "agents.example") || strings.Contains(page, "l-old") ||
+	st, page := get(t, c, srv.URL+"/settings?open=delme")
+	if st != http.StatusOK || !strings.Contains(page, unsure) || !strings.Contains(page, `href="/r/acme/app/team"`) || !strings.Contains(page, "agents.example") || strings.Contains(page, "l-old") ||
 		strings.Contains(page, "l-new") || !strings.Contains(page, "1 more in a repository you can't open") {
 		t.Fatalf("account page, login taken: %d\n%s", st, page)
 	}
@@ -385,7 +385,7 @@ func TestDeleteMyAccountOldLaunchers(t *testing.T) {
 	// the old launcher goes.
 	host.set("octo", 1, false)
 	c, _ = signIn(t, srv, "good")
-	if st, page := get(t, c, srv.URL+"/account"); st != http.StatusOK || strings.Contains(page, unsure) {
+	if st, page := get(t, c, srv.URL+"/settings?open=delme"); st != http.StatusOK || strings.Contains(page, unsure) {
 		t.Fatalf("account page, login theirs: %d\n%s", st, page)
 	}
 	if resp := pressDelete(t, c, srv.URL, "/account/delete"); resp.StatusCode != http.StatusSeeOther {
@@ -436,7 +436,7 @@ func TestDeleteMyAccountFailedKeepsList(t *testing.T) {
 	before := host.reads.Load()
 	st, page := postDelete(t, c, srv.URL)
 	if st != http.StatusServiceUnavailable || !strings.Contains(page, "couldn&#39;t delete your sign-ins") ||
-		!strings.Contains(page, "remove them on the Agents page first") || !strings.Contains(page, `href="/r/acme/app/agents"`) {
+		!strings.Contains(page, "remove them on Agents first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
 		t.Fatalf("failed delete: %d, want 503 with the launcher listed\n%s", st, page)
 	}
 	// The list shown again comes from what the press read (#1994): the
@@ -476,7 +476,7 @@ func TestDeleteMyAccountLaunchersUnreadKeepsList(t *testing.T) {
 	armed.Store(true)
 	st, page := postDelete(t, c, srv.URL)
 	if st != http.StatusServiceUnavailable || !strings.Contains(page, "couldn&#39;t remove your connections just now") ||
-		!strings.Contains(page, "remove them on the Agents page first") || !strings.Contains(page, `href="/r/acme/app/agents"`) {
+		!strings.Contains(page, "remove them on Agents first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
 		t.Fatalf("failed delete: %d, want 503 with the launcher listed\n%s", st, page)
 	}
 }
@@ -585,7 +585,7 @@ func TestDeleteMyAccountNeedsTheName(t *testing.T) {
 	fake := &fakeAccounts{}
 	app.Launch.Store = fake
 	c, _ := signIn(t, site, "good")
-	if st, page := get(t, c, site.URL+"/account"); st != http.StatusOK || !strings.Contains(page, `name="confirm"`) {
+	if st, page := get(t, c, site.URL+"/settings?open=delme"); st != http.StatusOK || !strings.Contains(page, `name="confirm"`) {
 		t.Fatalf("account page: %d, want the name field\n%s", st, page)
 	} else if strings.Contains(page, `pattern=`) {
 		// The server takes the name in any case (below); a browser
@@ -627,35 +627,38 @@ func TestDeleteMyAccountNeedsTheName(t *testing.T) {
 	}
 }
 
-// #2984: Delete my account answers an htmx press with its own block only.
-// A wrong name is said inside the block (200, nothing deleted); the right
-// one sends the browser to the page that says it's done (HX-Redirect), so
-// that page isn't swapped into the block. The form keeps method and action
-// for use without script.
-func TestDeleteMyAccountSwapsItsBlock(t *testing.T) {
+// #2984: Delete my account answers a press with its panel only. A wrong name
+// is said in it (200, nothing deleted); the right one sends the browser to the
+// page that says it's done (HX-Redirect). The form keeps method and action for
+// use without script, where a wrong name shows Settings with the panel open.
+func TestDeleteMyAccountAnswersInItsPanel(t *testing.T) {
 	t.Parallel()
 
 	site, _, app := signinApp(t)
 	fake := &fakeAccounts{}
 	app.Launch.Store = fake
 	c, _ := signIn(t, site, "good")
-	_, page := get(t, c, site.URL+"/account")
-	for _, want := range []string{`method="post" action="/account/delete"`, `hx-post="/account/delete"`, `hx-target="#delete-account"`} {
-		if !strings.Contains(page, want) {
-			t.Fatalf("account page lacks %q\n%s", want, page)
+	_, page := get(t, c, site.URL+"/settings?open=delme")
+	for _, want := range []string{`method="post" action="/account/delete"`, `hx-post="/account/delete"`, `hx-target="#panel"`, "Type octo to delete it"} {
+		if !strings.Contains(panelOf(page), want) {
+			t.Fatalf("the panel lacks %q\n%s", want, page)
 		}
 	}
-	resp, b := hxPost(t, c, site.URL, "/account/delete", url.Values{"confirm": {"hubot"}})
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
-		strings.Contains(b, "<html") || !strings.Contains(b, `id="delete-account"`) || !strings.Contains(b, "Type octo to delete your account.") {
-		t.Fatalf("wrong name: %d\n%s", resp.StatusCode, b)
+	form := url.Values{"confirm": {"hubot"}, panelField: {"/settings/panel/delme"}}
+	code, _, b := panelHX(t, c, site.URL, http.MethodPost, "/account/delete", form)
+	if code != http.StatusOK || strings.Contains(b, "<html") || !strings.Contains(b, `data-panel="delme"`) || !strings.Contains(b, "Type octo to go on.") {
+		t.Fatalf("wrong name: %d\n%s", code, b)
+	}
+	if code, b := postPage(t, c, site.URL, "/account/delete", form); code != http.StatusBadRequest || !strings.Contains(b, "Type octo to delete your account.") || !strings.Contains(b, "This deletes, for good:") {
+		t.Fatalf("wrong name without script: %d\n%s", code, b)
 	}
 	if n := fake.deletes.Load(); n != 0 {
 		t.Fatalf("%d deletes after a wrong name", n)
 	}
-	resp, _ = hxPost(t, c, site.URL, "/account/delete", url.Values{"confirm": {"octo"}})
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != accountDeletedPath || fake.deletes.Load() == 0 {
-		t.Fatalf("right name: %d, HX-Redirect %q, %d deletes", resp.StatusCode, resp.Header.Get("HX-Redirect"), fake.deletes.Load())
+	form.Set("confirm", "octo")
+	code, h, _ := panelHX(t, c, site.URL, http.MethodPost, "/account/delete", form)
+	if code != http.StatusOK || h.Get("HX-Redirect") != accountDeletedPath || fake.deletes.Load() == 0 {
+		t.Fatalf("right name: %d, HX-Redirect %q, %d deletes", code, h.Get("HX-Redirect"), fake.deletes.Load())
 	}
 }
 
@@ -682,7 +685,15 @@ func TestAccountDeletePlainWords(t *testing.T) {
 		"deleted": {Deleted: true, Released: 2},
 	} {
 		w := httptest.NewRecorder()
-		app.renderAccount(w, httptest.NewRequest(http.MethodGet, "/account", nil), v, "")
+		if v.Deleted {
+			app.renderAccount(w, httptest.NewRequest(http.MethodGet, "/account", nil), v)
+		} else {
+			body, err := app.partial("account", "deletegoes", v) // what its panel lists
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = io.WriteString(w, string(body))
+		}
 		page := w.Body.String()
 		for _, bad := range []string{"launcher", "start key", "claim", "called in", "mergepace login"} {
 			if strings.Contains(strings.ToLower(page), bad) {
@@ -737,7 +748,7 @@ func TestDeleteMyAccountLooser(t *testing.T) {
 			}
 			const line = `In acme/app: Reviewer approvals from "Reviewer · standard" now count as another reviewer: it runs as mallory.`
 			c, _ := signIn(t, srv, "good")
-			st, page := get(t, c, srv.URL+"/account")
+			st, page := get(t, c, srv.URL+"/settings?open=delme")
 			page = html.UnescapeString(page)
 			if st != http.StatusOK || strings.Contains(page, "Looser:") != octoBuilds || strings.Contains(page, line) != octoBuilds {
 				t.Fatalf("account page: %d, want Looser: %v\n%s", st, octoBuilds, page)

@@ -17,6 +17,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/learn/runner"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -25,7 +26,9 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // suggestionView is one of the replay's suggestions as the Report shows it:
@@ -63,7 +66,7 @@ func (s *Server) suggestionViews(rep *replay.Report, mayChange bool) []suggestio
 		case sg.Kind == replay.KindDone:
 			v.Done = true
 		case sg.Target == replay.TargetHandout:
-			v.Href, v.Label = repoPath(rep.Repo)+"/rules#handout", "Open the settings"
+			v.Href, v.Label = repoPath(rep.Repo)+"/agents?open=atonce", "Open the settings"
 		case sg.Target == replay.TargetCIDoc && mayChange && s.ciFirstStepOffered(rep.Repo):
 			v.Post, v.Label = repoPath(rep.Repo)+"/setup/"+setupCIFirstStep, ciFirstStepButton
 		case sg.Target == replay.TargetCIDoc && s.ciDocsURL() != "":
@@ -125,14 +128,11 @@ const activityStep = 50
 type reportData struct {
 	Repo string
 	Days int
-	// Head is the page head: "Your week" and the days it covers.
+	// Head is the page head: the Report and its question.
 	Head ui.PageHead
 	// Periods is the Period group, one link each.
 	Periods []periodLink
-	// WouldHave is "What Mergepace would have done" (wouldhave.go), nil
-	// when it isn't shown.
-	WouldHave *wouldHaveView
-	Body      *reportBody
+	Body    *reportBody
 }
 
 // periodLink is one choice in the Period group.
@@ -224,12 +224,44 @@ type reportBody struct {
 	// Learned is "What Mergepace learned" (#555), from the saved trials; nil
 	// when this server keeps none.
 	Learned *learnedView
+	// WouldHave is "What Mergepace would have done" (wouldhave.go), nil
+	// when it isn't shown.
+	WouldHave *wouldHaveView
+	// Period names the days in full; Sections are the page's rows, and Panel
+	// the row whose panel is drawn ("" on the page).
+	Period   string
+	Sections []ui.Features
+	Panel    string
+}
+
+// PartHref is where the body asks for itself again: the page's rows, or the
+// inside of the panel it is drawn in.
+func (b *reportBody) PartHref() string {
+	q := "?" + reportQuery(b.Days, b.Show, b.Limit, b.Before) + "&full=1"
+	if b.Skip > 0 {
+		q += "&skip=" + strconv.Itoa(b.Skip)
+	}
+	if b.Panel != "" {
+		q += "&panel=" + b.Panel
+	}
+	return repoPath(b.Repo) + "/report/part" + q
+}
+
+// PartID is the element that is swapped then.
+func (b *reportBody) PartID() string {
+	if b.Panel != "" {
+		return "report-panel"
+	}
+	return "report-body"
 }
 
 // SkipAction is the suggestion card's Skip: the same page showing the next
 // suggestion. Nothing is saved.
 func (b *reportBody) SkipAction(next int) *uiAction {
-	return &uiAction{Label: "Skip", Href: "?days=" + strconv.Itoa(b.Days) + "&skip=" + strconv.Itoa(next) + "#suggestion-card", Aria: "Skip this suggestion"}
+	skip := *b
+	skip.Skip = next
+	href, _, _ := strings.Cut(weekrows.At(repoPath(b.Repo), b.Days, "suggestion-card"), "#")
+	return &uiAction{Label: "Skip", Href: href + "&skip=" + strconv.Itoa(next) + "#suggestion-card", Get: skip.PartHref(), Target: "#" + b.PartID(), Aria: "Skip this suggestion"}
 }
 
 // skipOf is the ?skip= of the Report: 0 when missing or not a small count.
@@ -257,7 +289,7 @@ type activityView struct {
 	Show    string
 	Filters []activityFilter
 	Rows    []activityRow
-	// ChangeBack is where "Change back" leads (Rules › Recent changes),
+	// ChangeBack is where "Change back" leads (Settings › What changed here),
 	// set only in the filter "Changes and actions" for someone who may
 	// change the repository's rules; "" shows no link.
 	ChangeBack string
@@ -441,39 +473,169 @@ func (s *Server) firstMergeLine(ctx context.Context, repo string) string {
 	return stats.FirstMergeLine(code, taken, merged)
 }
 
-// reportPage is the repository's Report. A stored read is drawn in the
-// page itself, so it works without script; otherwise the page asks the
-// body part to start one (only a page's own request starts reads).
+// reportPage is the repository's Report: seven rows, each opening its chart
+// and its parts in a side panel (weekrows). A stored read is drawn in the page
+// itself, so it works without script; otherwise the page asks the body part to
+// start one (only a page's own request starts reads). It asks the code host
+// for nothing: who the person is comes from the answers already kept, and the
+// part asks again when there is none.
 func (s *Server) reportPage(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
 	}
 	s.rememberRepo(w, r, repo)
-	d := s.page(r, pageData{Title: "Report for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabReport})
-	days := s.days(r, repo)
-	rd := &reportData{Repo: repo, Days: days, Head: reportHeadOf(repo, days, s.Now()), WouldHave: s.wouldHaveFor(r, repo, days)}
+	look := r.WithContext(withKeptHost(r.Context()))
+	b := reportBodyOf(s, look, repo, s.days(r, repo), false)
+	if b.Again == "" && !b.Poll && s.Auth != nil && !s.keptAccessKnown(r, repo) {
+		b.Again = "load"
+	}
+	look = look.WithContext(context.WithValue(look.Context(), reportBodyKey{}, b))
+	rd := &reportData{Repo: repo, Days: b.Days, Head: reportHead, Body: b}
 	for _, p := range reportPeriods {
-		rd.Periods = append(rd.Periods, periodLink{Days: p.Days, Label: p.Label, Href: "?days=" + strconv.Itoa(p.Days), On: p.Days == days})
+		rd.Periods = append(rd.Periods, periodLink{Days: p.Days, Label: p.Label, Href: "?days=" + strconv.Itoa(p.Days), On: p.Days == b.Days})
 	}
-	facts, saved := s.reportFactsFor(r, repo)
-	rd.Body = s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), false, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
-	rd.Body.Saved, rd.Body.Skip = saved, skipOf(r)
-	rd.Body.Learned = reportLearned(s, r, repo, days)
-	if s.usageShown(r, repo) {
-		rd.Body.TokenReport = s.tokenReportCardFor(r.Context(), repo)
-	}
-	s.withMakeTask(r, repo, rd.Body.Stats)
-	rd.Body.chartsAfterMakeTask(s, repo)
-	if rd.Body.Stats != nil && r.URL.Query().Get("undone") == "1" {
-		rd.Body.Stats.Undone = msgUndone
-	}
-	d.ReportPage = rd
-	s.render(w, "report", "layout.html", d)
+	s.render(w, "report", "layout.html", s.page(look, pageData{Title: "Report for " + repo, Repo: repo, Repos: s.myRepos(r), Tab: tabReport, ReportPage: rd}))
 }
 
-// reportBodyPart is the Report's body for htmx: it starts a read when
-// there is none (or "Try again" asks, ?retry=1), and polls while one runs.
+// reportBodyKey holds the body a page is drawn with, for the panel in it.
+type reportBodyKey struct{}
+
+// reportBodyOf is the Report's body as r asks for it: the filter, the page of
+// events and the suggestions passed over are in its address.
+func reportBodyOf(s *Server, r *http.Request, repo string, days int, start bool) *reportBody {
+	if b, _ := r.Context().Value(reportBodyKey{}).(*reportBody); b != nil && b.Repo == repo {
+		here := *b
+		return &here
+	}
+	facts, saved := s.reportFactsFor(r, repo)
+	see := s.usageShown(r, repo)
+	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, see, s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
+	b.Saved, b.Skip = saved, skipOf(r)
+	b.WouldHave = s.wouldHaveFor(r, repo, days)
+	b.Learned = reportLearned(s, r, repo, days)
+	if see {
+		b.TokenReport = s.tokenReportCardFor(r.Context(), repo)
+	}
+	s.withMakeTask(r, repo, b.Stats)
+	b.chartsAfterMakeTask(s, repo)
+	if b.Stats != nil && r.URL.Query().Get("undone") == "1" {
+		b.Stats.Undone = msgUndone
+	}
+	from, to := statsPeriod(days, s.Now())
+	b.Period = periodLong(from, to)
+	v := &panelValues{s: s, r: r, ctx: r.Context(), sp: panelSpot{repo: repo, base: repoPath(repo)}}
+	week := weekFactsOf(b, s.Now())
+	for _, sec := range featurelist.Sections(featurelist.Report) {
+		out := ui.Features{ID: "section-" + strings.ReplaceAll(strings.ToLower(sec.Name), " ", "-"), Title: sec.Name}
+		for _, f := range sec.Features {
+			out.Rows = append(out.Rows, reportRow(v, f, week))
+		}
+		b.Sections = append(b.Sections, out)
+	}
+	return b
+}
+
+// reportPanelAt are the addresses of a Report row's panel, which keep the
+// period.
+func reportPanelAt(sp panelSpot, f featurelist.Feature, days int) panels.Page {
+	at, q := sp.at(f), "?days="+strconv.Itoa(days)
+	panel, closed := at.Panel, at.Close
+	at.Self, at.Close = at.Self+q, closed+q
+	at.Panel = func(id string) string { return panel(id) + q }
+	at.Open = func(id string) string { return closed + q + "&open=" + id }
+	return at
+}
+
+// reportRow is a row of the Report with what its panel shows in a few words.
+func reportRow(v *panelValues, f featurelist.Feature, facts weekrows.Facts) ui.Row {
+	row := panels.Row(f, v, reportPanelAt(v.sp, f, facts.Days))
+	line, value, tone := weekrows.Say(f.ID, facts)
+	if line != "" {
+		row.Line = line
+	}
+	row.Value, row.Tone = value, tone
+	row.Data = []ui.Field{{Name: "parts", Value: strings.Join(weekrows.Parts(f.ID), " ")}}
+	return row
+}
+
+// reportPanel fills the panel of a Report row: its chart, then its parts. days
+// comes from the panel's address.
+func reportPanel(s *Server, r *http.Request, v *panelValues, f featurelist.Feature, p *ui.Panel) {
+	b := reportBodyOf(s, r, v.sp.repo, s.days(r, v.sp.repo), false)
+	b.Panel = f.ID
+	at := reportPanelAt(v.sp, f, b.Days)
+	p.Self, p.Close.Href = at.Self, at.Close
+	row := reportRow(v, f, weekFactsOf(b, s.Now()))
+	p.Row = &row
+	body, err := s.partial("report", "report-panel", b)
+	if err != nil {
+		s.Log.Error("report panel", "panel", f.ID, "err", err)
+		p.Problem = "This part of the Report can't be shown just now. Try again in a minute."
+	}
+	p.Body = body
+	next := map[string]struct{ label, id string }{weekrows.Time: {"See agents at once", "atonce"}, weekrows.Main: {"See what happens then", "flaky"}, weekrows.Tokens: {"Set a budget", "budget"}}
+	if n, ok := next[f.ID]; ok {
+		if to, ok := v.sp.feature(s, n.id); ok {
+			p.Save = &ui.Action{Label: n.label, Href: v.sp.at(to).Open(n.id)}
+		}
+	}
+}
+
+// weekFactsOf are b's numbers as the rows say them.
+func weekFactsOf(b *reportBody, now time.Time) weekrows.Facts {
+	f := weekrows.Facts{Days: b.Days, Waiting: b.State == "start" || b.State == "reading"}
+	if b.Learned != nil && len(b.Learned.Rows) > 0 {
+		f.Trial, f.TrialState = b.Learned.Rows[0].Text, b.Learned.Rows[0].Pill.Text
+	}
+	if b.State != "ready" || b.Rep == nil {
+		return f
+	}
+	f.Listed, f.HasListed = b.Rep.PullsMerged, true
+	v := b.Stats
+	if v == nil {
+		return f
+	}
+	if f.Trial == "" && len(v.Applied) > 0 {
+		f.Trial, f.TrialState = v.Applied[0].Text, "Changed"
+	}
+	if c := v.CardAt(0); c != nil {
+		f.Advice = c.Sentence
+		for _, r := range append(slices.Clone(v.Suggestions), v.More...) {
+			if !r.Done {
+				f.Advices++
+			}
+		}
+	}
+	if !v.Counted {
+		return f
+	}
+	f.Counted = true
+	f.Merged, f.LastWeek, f.HasLastWeek = v.Merged, v.weekLast, v.hasWeek
+	f.Total = v.timeTotal
+	if v.timeStack != nil {
+		f.Steps, f.Unit = v.timeStack.Items, v.timeStack.Unit
+	}
+	from, to := statsPeriod(b.Days, now)
+	f.Red, f.Length = v.mainRed, min(now.Sub(from), to.AddDate(0, 0, 1).Sub(from))
+	if v.RedTime != nil {
+		f.Breaks = len(v.RedTime.episodes)
+	}
+	builders, others := codeAgents(v.Agents, v.Merged)
+	for _, a := range builders {
+		f.Agents = append(f.Agents, weekrows.Agent{Name: a.Name, Merged: a.merged})
+	}
+	f.Others = max(others, 0)
+	f.Runs, f.Idle = v.runs, v.runsIdle
+	if u := v.Usage; u != nil && !u.Hidden && !u.Failed && !u.NoReports {
+		f.Usage = u.Total
+	}
+	return f
+}
+
+// reportBodyPart is the Report's rows for htmx, or with ?panel= the inside of
+// one panel: it starts a read when there is none (or "Try again" asks,
+// ?retry=1), and polls while one runs.
 func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo string, days int) {
 	// Only the page itself starts reading: htmx sends HX-Request, which
 	// another site can't add to a plain link or redirect.
@@ -481,13 +643,13 @@ func (s *Server) reportBodyPart(w http.ResponseWriter, r *http.Request, repo str
 	if start && r.URL.Query().Get("retry") == "1" {
 		s.retryRead(repo, days)
 	}
-	facts, saved := s.reportFactsFor(r, repo)
-	b := s.reportBodyFor(r.Context(), repo, days, showFilter(r), showLimit(r), beforeCursor(r), start, s.usageShown(r, repo), s.mayChangeBack(r, repo, showFilter(r)), s.mayUndo(r, repo), facts)
-	b.Saved, b.Skip = saved, skipOf(r)
-	b.Learned = reportLearned(s, r, repo, days)
-	s.withMakeTask(r, repo, b.Stats)
-	b.chartsAfterMakeTask(s, repo)
+	b := reportBodyOf(s, r, repo, days, start)
 	b.Part = true
+	if id := r.URL.Query().Get("panel"); slices.Contains(weekrows.IDs, id) {
+		b.Panel = id
+		s.render(w, "report", "report-panel", b)
+		return
+	}
 	s.render(w, "report", "reportbody", b)
 }
 
@@ -660,6 +822,8 @@ type reportStatsView struct {
 	mainRed            time.Duration
 	weekThis, weekLast int
 	hasWeek            bool
+	timeTotal          time.Duration
+	runs, runsIdle     int
 }
 
 // QuarantineReader reads a repository's quarantined tests and how often
@@ -1126,7 +1290,7 @@ func (b *reportBody) FailedNotice() *uiNotice {
 		text = readfail.Unknown
 	}
 	return &uiNotice{Tone: toneBad, Text: text, Action: &uiAction{Label: "Try again", Href: fmt.Sprintf("/r/%s/report?days=%d", b.Repo, b.Days),
-		Get: fmt.Sprintf("/r/%s/report/part?days=%d&full=1&retry=1", b.Repo, b.Days), Target: "#report-body"}}
+		Get: b.PartHref() + "&retry=1", Target: "#" + b.PartID()}}
 }
 
 // ReadingNotice is the line while a read runs.
@@ -1258,7 +1422,7 @@ func learnedFor(ctx context.Context, log trialLog, repo string, days int, all, c
 	}
 	if !all && len(rows) > learnedShown {
 		rows = rows[:learnedShown]
-		v.More = &uiAction{Label: "Show more", Href: "?days=" + strconv.Itoa(days) + "&learned=all#learned"}
+		v.More = &uiAction{Label: "Show more", Href: "?days=" + strconv.Itoa(days) + "&open=" + weekrows.Learned + "&learned=all#learned"}
 	}
 	for _, r := range rows {
 		l := learn.Words(learn.Row{Trial: r.Trial, Why: r.Why, Finished: r.Finished, Undone: r.Undone}, now)
@@ -1357,7 +1521,7 @@ func endTrialRequest(s *Server, w http.ResponseWriter, r *http.Request, undo boo
 		return
 	}
 	s.Log.Info("trial ended by a person", "repo", repo, "by", s.user(r), "trial", id, "undo", undo)
-	http.Redirect(w, r, repoPath(repo)+"/report?days="+strconv.Itoa(statsDaysOr(r.PostFormValue("days")))+"#learned", http.StatusSeeOther)
+	http.Redirect(w, r, weekrows.At(repoPath(repo), statsDaysOr(r.PostFormValue("days")), "learned"), http.StatusSeeOther)
 }
 
 // statsDaysOr is the period in v, or the week.
@@ -1384,7 +1548,7 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 		return 0, ""
 	}
 	if t.State != "kept" || !t.Undone.IsZero() || !undoable(t.Trial) {
-		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
+		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Agents."
 	}
 	if runner.IsText(t.Trial) {
 		return undoText(ctx, s, log, repo, t, now)
@@ -1392,7 +1556,7 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 	old, errOld := strconv.Atoi(string(t.Old))
 	nv, errNew := strconv.Atoi(string(t.New))
 	if errOld != nil || errNew != nil {
-		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
+		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Agents."
 	}
 	tg := runner.Target{Setting: t.Setting}
 	_, eff, note, ok := s.repoLevelRead(keptIDsOnly(ctx), repo)
@@ -1400,14 +1564,14 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 		return http.StatusServiceUnavailable, "Nothing was undone. " + note
 	}
 	if cur, ok := trialLevelValue(eff, t.Setting); !ok || cur != nv {
-		return http.StatusConflict, "Nothing was undone: the setting was changed since. To change it now, open Rules."
+		return http.StatusConflict, "Nothing was undone: the setting was changed since. To change it now, open Agents."
 	}
 	because := "undone after a trial: " + strconv.Itoa(old) + " again"
 	if t.Setting == config.TrialReviewParallel {
 		because = "undone after a trial: " + strconv.Itoa(old) + " reviewers at once again"
 	}
 	if err := (learnSource{s}).SaveKept(ctx, repo, tg, old, because); err != nil {
-		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Rules."
+		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Agents."
 	}
 	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
 		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)
@@ -1421,14 +1585,14 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 func undoText(ctx context.Context, s *Server, log trialLog, repo string, t store.TrialResult, now time.Time) (int, string) {
 	var was, added string
 	if json.Unmarshal(t.Old, &was) != nil || json.Unmarshal(t.New, &added) != nil {
-		return http.StatusConflict, "There is nothing to undo here any more. To change the text now, open Rules."
+		return http.StatusConflict, "There is nothing to undo here any more. To change the text now, open Agents › Builders."
 	}
 	because := "undone after a trial: the text it added is taken out again"
 	if err := (learnSource{s}).UndoKeptText(ctx, repo, t.Role, was, added, because); err != nil {
 		if errors.Is(err, errTextChanged) {
-			return http.StatusConflict, "Nothing was undone: the text was changed since. To change it now, open Rules."
+			return http.StatusConflict, "Nothing was undone: the text was changed since. To change it now, open Agents › Builders."
 		}
-		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the text yourself, open Rules."
+		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the text yourself, open Agents › Builders."
 	}
 	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
 		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)

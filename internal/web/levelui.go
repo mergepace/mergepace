@@ -3,9 +3,11 @@ package web
 import (
 	"context"
 	"html/template"
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -15,14 +17,6 @@ import (
 
 // levelSavedPrefix starts a result line that says what a save changed.
 const levelSavedPrefix = "Saved: "
-
-// levelCardID is what the answer to a post on a tab replaces: the tab's card.
-func levelCardID(tab string) string {
-	if tab == orgTabHowMuch {
-		return "#how-much"
-	}
-	return "#rules"
-}
 
 // SavedUI is "Saved: X → Y" with Undo, nil when the result isn't a plain
 // save.
@@ -75,9 +69,6 @@ func (r *levelResult) LooserUI() *uiLooser {
 	for _, f := range a.Fields {
 		use.Fields = append(use.Fields, uiField{Name: f.Name, Value: f.Value})
 	}
-	if len(r.Ranges) > 0 {
-		use.Include = "#level-ranges"
-	}
 	lines := a.Lines
 	if a.Moved {
 		lines = append([]string{"Something changed since this question was shown. Here it is again, as it is now."}, lines...)
@@ -88,11 +79,6 @@ func (r *levelResult) LooserUI() *uiLooser {
 	}
 	return &uiLooser{ID: "level-ask", Title: title, Lines: lines, Use: use, Keep: &uiAction{Label: a.Keep, Href: r.Page}}
 }
-
-// UI is the value as one row: its title and hint, the value in bold, where
-// it comes from as a pill and, for the level's admins, Change. Extra is
-// drawn under the row's line (the Change panel).
-func (r levelRow) UI() uiRow { return r.UIWith("") }
 
 // repoMarker is the marker of a value on a repository's own page, from where
 // its value in force comes from (a zero Ref: the server) and the level that
@@ -190,18 +176,6 @@ func (m levelMarker) UIPill() *uiPill {
 	return &uiPill{Text: m.From, Href: m.Link}
 }
 
-// LockNow answers "Can repositories change this?" in a word or two, beside
-// the closed question.
-func (r levelRow) LockNow() string {
-	switch r.Marker.Below {
-	case belowAnything:
-		return "Yes"
-	case belowStricter:
-		return "Only stricter"
-	}
-	return "No"
-}
-
 // changedRepo is a repository that changed one of the workspace's values,
 // and the address of its control there.
 type changedRepo struct{ Name, Href string }
@@ -219,8 +193,11 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	st, ok := db.(interface {
 		ChangedBelow(ctx context.Context, level levels.Ref) (map[levels.Setting][]string, error)
 	})
-	if !ok || len(repos) == 0 {
+	if !ok {
 		return nil
+	}
+	if len(repos) == 0 {
+		return map[levels.Setting][]changedRepo{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, recentChangesWait)
 	defer cancel()
@@ -247,55 +224,37 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	return out
 }
 
-// controlLink is the address of setting's control on repo's Rules or Team.
+// controlLink is the address of setting's control on repo's Merging or Agents.
 func controlLink(repo string, set levels.Setting) string {
-	rules, team := repoPath(repo)+"/rules", repoPath(repo)+"/team"
+	merging := mergingPath(repo)
+	for _, f := range featurelist.All() {
+		if f.Page == featurelist.Agents && slices.Contains(f.Settings, set) {
+			return agentsAt(repo, f.ID)
+		}
+	}
 	switch set {
 	case levels.Merge:
-		return rules + "?open=answers#answers"
+		return merging + "?open=level"
 	case levels.Mode:
-		return rules + "?open=recent#mode"
-	case levels.StopAfterBreak, levels.FreshBase, levels.AutoRevert:
-		return rules + "?open=approvers#row-merge-brake"
+		return merging + "?open=who"
+	case levels.StopAfterBreak, levels.AutoRevert:
+		return merging + "?open=broken"
+	case levels.FreshBase, levels.Train, levels.TrainSize, levels.TrainsAtOnce:
+		return merging + "?open=speed"
 	case levels.ApprovalCarriesOver:
-		return rules + "?open=approvers#row-approval-carry"
+		return merging + "?open=z_carry"
 	case levels.Reviewers:
-		return rules + "?open=approvers#row-approvers"
-	case levels.RiskyFiles, levels.RerunFailedOnMain, levels.SuggestionsApply:
-		return rules + "?open=" + moreJump + "#customize-fold"
-	case levels.Train, levels.TrainSize, levels.TrainsAtOnce:
-		return rules + "?open=" + moreJump + "#more-train"
-	case levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
-		return rules + "#stuck-work"
-	case levels.Agents:
-		return team + "#how-many"
-	case levels.StartBudget, levels.ReviewParallel:
-		return team + "?usage=custom#usage-more"
-	case levels.QuietHours:
-		return team + "#work-hours"
-	}
-	if key := limitKeyOf(set); key != "" {
-		return team + "?limit=" + key + "#more-limits"
-	}
-	return rules
-}
-
-// limitKeyOf is set's row in Team's More limits, "" when it has none.
-func limitKeyOf(set levels.Setting) string {
-	switch set {
+		return merging + "?open=z_trusted"
+	case levels.RiskyFiles:
+		return merging + "?open=risky"
+	case levels.RerunFailedOnMain:
+		return merging + "?open=flaky"
+	case levels.RecoveryMode, levels.RecoveryAfter, levels.RecoveryActions:
+		return merging + "?open=stuck"
 	case levels.MaxPerHour:
-		return limitMerges
-	case levels.ClaimMinutes:
-		return limitClaim
-	case levels.RunMinutes:
-		return limitRun
-	case levels.ReviewRounds:
-		return limitRounds
+		return merging + "?open=speed"
 	}
-	if d, ok := limitFormDefByLevel(set); ok {
-		return d.Key
-	}
-	return ""
+	return merging
 }
 
 // repoDiffers is the one line at the top of a repository's Rules or Team:
@@ -344,83 +303,18 @@ func (d *repoDiffers) Line() template.HTML {
 
 // rulesSettings and teamSettings are the settings of the workspace's Rules
 // and Team that a repository can change; budgets add up instead.
-func rulesSettings() (out []levels.Setting) {
-	for _, x := range orgRuleSettings {
-		out = append(out, x.setting)
-	}
-	return out
+func rulesSettings() []levels.Setting {
+	return orgRuleSettings
 }
 
-func teamSettings() (out []levels.Setting) {
-	for _, x := range orgHowMuchSettings {
-		if x.setting != levels.UsageBudgets {
-			out = append(out, x.setting)
-		}
-	}
-	return out
-}
-
-// changedFold is "Changed in 3 repositories", folded over a link to the
-// control in each (docs/design/workspace, "Screens"); nil for none.
-func changedFold(repos []changedRepo) *uiFold {
-	if len(repos) == 0 {
-		return nil
-	}
-	var links template.HTML
-	for _, r := range repos {
-		links += "<li>" + cellLink(r.Href, r.Name, false) + "</li>"
-	}
-	return &uiFold{Summary: "Changed in " + plural(len(repos), "repository", "repositories"), Extra: `<ul class="list">` + links + "</ul>"}
-}
-
-// UIWith is UI with extra HTML under the row's line.
-func (r levelRow) UIWith(extra template.HTML) uiRow {
-	u := uiRow{Title: r.Title, ID: r.ID, Value: r.Value}
-	var line []string
-	if r.Hint != "" {
-		line = append(line, r.Hint)
-	}
-	if below := r.Marker.Below; !r.Elsewhere && below != "" && below != belowAnything && !r.Marker.Locked {
-		line = append(line, below)
-	}
-	if r.Marker.Note != "" {
-		line = append(line, r.Marker.Note)
-	}
-	u.Line = strings.Join(line, " · ")
-	if !r.Elsewhere {
-		u.Pill = r.Marker.UIPill()
-	}
-	if r.Change != "" && !r.Open {
-		u.Action = &uiAction{Label: "Change", Href: r.Change, Aria: "Change: " + r.Title}
-	}
-	u.Extra, u.Fold = htmlList(r.Lines)+extra, changedFold(r.Changed)
-	return u
-}
-
-// StepRows are the row's numbers, each a row with its stepper.
-func (r levelRow) StepRows() []uiRow {
-	var out []uiRow
-	for _, s := range r.Steppers {
-		s := s
-		out = append(out, uiRow{Title: s.Label, Stepper: &s})
-	}
-	return out
+func teamSettings() []levels.Setting {
+	return slices.DeleteFunc(slices.Clone(orgHowMuchSettings), func(x levels.Setting) bool { return x == levels.UsageBudgets })
 }
 
 // LockChoices is the lock question's answers as choice cards.
-func (r levelRow) LockChoices() *uiChoices {
-	c := &uiChoices{Name: "lock", Label: r.LockQ}
+func (r levelLock) LockChoices() *uiChoices {
+	c := &uiChoices{Name: "lock", Label: r.Q}
 	for _, l := range r.Locks {
-		c.Items = append(c.Items, uiChoice{Value: l.Value, Title: l.Title, Line: l.Text, On: l.On})
-	}
-	return c
-}
-
-// ValueChoices is the value's own answers as choice cards, each saved as
-// soon as it is picked.
-func (r levelRow) ValueChoices() *uiChoices {
-	c := &uiChoices{Name: "value", Label: r.Title + " for every repository here"}
-	for _, l := range r.Choices {
 		c.Items = append(c.Items, uiChoice{Value: l.Value, Title: l.Title, Line: l.Text, On: l.On})
 	}
 	return c
@@ -439,16 +333,6 @@ func (c *recentChanges) Rows(post string) []uiRow {
 		out = append(out, row)
 	}
 	return out
-}
-
-// UseParentUI takes the value back to the level above's, nil when it
-// can't be.
-func (r levelRow) UseParentUI() *uiAction {
-	if !r.UseParent {
-		return nil
-	}
-	return &uiAction{Label: r.UseParentText, Post: r.Post, Target: r.Card,
-		Fields: []uiField{{Name: "setting", Value: r.Setting}, {Name: "act", Value: "use_server"}, {Name: "v", Value: strconv.FormatInt(r.Version, 10)}}}
 }
 
 // UI is the sentence the page says instead of, or beside, its controls,

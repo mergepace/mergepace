@@ -148,8 +148,8 @@ func TestRepoLiveStuckStartApprovedPersonAuthor(t *testing.T) {
 			t.Fatalf("type %q: %d\n%s", typ, code, body)
 		}
 		if person {
-			inOrder(t, body, "Needs you", `href="/r/acme/app/team#how-agents-start">Open Team</a>`, html.EscapeString(stuck.StartsCountAsOneFixPerson))
-			if !strings.Contains(body, `href="/r/acme/app/rules">Open the Rules page</a>`) {
+			inOrder(t, body, "Needs you", `href="/r/acme/app/agents?open=connections">Open Agents</a>`, html.EscapeString(stuck.StartsCountAsOneFixPerson))
+			if !strings.Contains(body, `href="/r/acme/app/merging">Open Merging</a>`) {
 				t.Errorf("no quiet link to the Rules page:\n%s", body)
 			}
 			if strings.Contains(body, "approve it yourself") || strings.Contains(body, "Approve #2 yourself") || strings.Contains(body, "Team: /r/") {

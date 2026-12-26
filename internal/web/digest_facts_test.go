@@ -90,7 +90,7 @@ func TestDigestFacts(t *testing.T) {
 
 // The "New agents" line (#4168) is built from the saved agents seen only:
 // agents first seen in the digest's time (3 named), and, with "Only known
-// agents" on, those waiting to be accepted, with one link to the Team tab.
+// agents" on, those waiting to be accepted, with one link to the Agents tab.
 func TestDigestNewAgents(t *testing.T) {
 	t.Parallel()
 	_, app, _, _, _, _ := digestSite(t)
@@ -129,7 +129,7 @@ func TestDigestNewAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	d = digest.Build(facts())
-	if n := d.NewAgents; n == nil || n.Count != 4 || n.Waiting != 5 || !strings.HasSuffix(n.Link, "/r/acme/app/team") {
+	if n := d.NewAgents; n == nil || n.Count != 4 || n.Waiting != 5 || !strings.HasSuffix(n.Link, "/r/acme/app/agents") {
 		t.Fatalf("setting on: %+v", n)
 	}
 	if !strings.Contains(d.Text(), "New agents: 4, 5 waiting to be accepted (accept them: ") {

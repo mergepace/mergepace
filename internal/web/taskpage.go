@@ -26,7 +26,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -35,9 +34,11 @@ import (
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/why"
 )
@@ -49,7 +50,7 @@ const (
 	taskAskLine     = "Before it goes on, it needs one answer from you."
 	taskOwnAnswer   = "Write my own answer"
 	taskSent        = "Sent. The agent picks it up within a minute and the task moves on."
-	taskUndoLater   = "Once merged, this page offers Undo this merge: Mergepace opens a pull request that takes the change back out."
+	taskUndoLater   = "Once merged, you can undo it here: Mergepace opens a pull request that takes the change back out."
 	taskUndoLine    = "Mergepace opens a pull request that takes the change back out. It goes through the merge rules like any change."
 	taskFoldSummary = "For engineers: files, checks and the raw log"
 	taskReading     = "Reading where it is…"
@@ -153,6 +154,9 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 		}
 		p.Found, p.Step, p.State, p.Note, p.Title = true, colWorking, ui.StateNow, "Taken by "+by, t.Title
 	}
+	if pr == 0 {
+		pr = d.pullOf(task) // no saved event links them: the cards do
+	}
 	if pr > 0 {
 		for _, o := range d.Over.Pulls {
 			if o.Number != pr {
@@ -194,6 +198,42 @@ func placeTask(d liveData, task string, pr int, now time.Time) taskPlace {
 		}
 	}
 	return p
+}
+
+// pullOf is the open pull request that is task's work, 0 for none: where the
+// task is, as on Today's line and the board.
+func (d liveData) pullOf(task string) int {
+	for _, o := range d.Over.Pulls {
+		if task != "" && todayline.Opened([]todayline.Pull{d.linePull(o)})[strings.ToLower(task)] {
+			return o.Number
+		}
+	}
+	return 0
+}
+
+// taskStop is Stop this run on a task's page: the run's start ID and the
+// agent's name.
+type taskStop struct{ Start, Name string }
+
+// taskStopFor is the run Mergepace started that works on task or pull request
+// pr now, for a viewer who may stop it (stopRunPage asks again); nil for none.
+func taskStopFor(ctx context.Context, s *Server, r *http.Request, d liveData, p taskPlace, v *whyView) *taskStop {
+	stop := taskStop{Name: shownName(p.Agent)}
+	if _, id, ok := launcher.StartIDFromAgent(p.Agent); ok {
+		stop.Start = id
+	}
+	for _, a := range d.Status.Running {
+		if stop.Start == "" && a.StartID != "" && (v.Task != "" && a.Task == v.Task || v.PR > 0 && a.PR == v.PR) {
+			stop = taskStop{Start: a.StartID, Name: shownName(a.Name)}
+		}
+	}
+	if stop.Start == "" || s.startStopper() == nil {
+		return nil
+	}
+	if may, _, _ := s.pageAccess(ctx, r, v.Repo, false); !may {
+		return nil
+	}
+	return &stop
 }
 
 // questionWords is the agent's question in an item waiting for an answer:
@@ -404,22 +444,14 @@ const taskBackField = "back"
 // itself, never another address. False when the press didn't come from
 // one.
 func taskBackPath(r *http.Request, repo string) (string, bool) {
-	rest, ok := strings.CutPrefix(r.PostFormValue(taskBackField), repoPath(repo)+"/")
-	if !ok {
+	at, task, pr, ok := taskAt(r.PostFormValue(taskBackField))
+	switch {
+	case !ok || at != repo:
 		return "", false
+	case pr > 0:
+		return whyPRPath(repo, pr), true
 	}
-	if n, ok := strings.CutPrefix(rest, "pr/"); ok {
-		if num, err := strconv.Atoi(n); err == nil && num > 0 && strconv.Itoa(num) == n {
-			return whyPRPath(repo, num), true
-		}
-		return "", false
-	}
-	if id, ok := strings.CutPrefix(rest, "task/"); ok {
-		if id, err := url.PathUnescape(id); err == nil && validTaskID(id) {
-			return whyTaskPath(repo, id), true
-		}
-	}
-	return "", false
+	return whyTaskPath(repo, task), true
 }
 
 // taskPost is a button that posts to repo's path with the fields given, as
@@ -603,21 +635,10 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	v.Steps.Label = "Steps: " + strings.Join(said, ", ") + "."
 
 	// The head: title, one sentence, the pill, Follow.
-	title := place.Title
-	if place.Pull != nil {
-		title = cmpOr(title, place.Pull.Title)
+	if place.Pull != nil && pr == 0 {
+		pr, v.PR = place.Pull.Number, place.Pull.Number // the cards link them
 	}
-	if title == "" && place.Ask != nil {
-		title = place.Ask.Title
-	}
-	switch {
-	case title != "":
-	case task != "":
-		title = "Task " + task
-	default:
-		title = "Pull request #" + strconv.Itoa(pr)
-	}
-	v.Title = title
+	v.Title = taskTitle(task, pr, place, evs, d.Merges)
 	var kicker []string
 	if task != "" {
 		kicker = append(kicker, "Task "+task)
@@ -628,9 +649,6 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		kicker = append(kicker, "Pull request #"+strconv.Itoa(pr))
 	}
 	v.Kicker = strings.Join(kicker, " · ")
-	if v.Kicker == title {
-		v.Kicker = "" // the title says it already
-	}
 	line := ""
 	switch {
 	case merged:
@@ -652,7 +670,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if closedLine != "" {
 		line = strings.TrimSpace(line + " " + closedLine)
 	}
-	v.Head = ui.PageHead{Title: title, Line: line}
+	v.Head = ui.PageHead{Title: v.Title, Line: line}
 	v.Pill = taskPill(place, merged, closed)
 	if pr > 0 && !v.Unknown {
 		if _, person := s.notifyPerson(r); person != 0 {
@@ -668,10 +686,21 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		}
 	}
 
+	if !merged && !closed {
+		v.Stop = taskStopFor(ctx, s, r, d, place, v)
+	}
+	if r.URL.Query().Get("stopped") == "1" {
+		v.Stopped = stoppedNotice
+	}
+
 	// The one action needed.
 	v.Action = s.taskActionFor(r, d, place, v, undo, merged)
 	if !merged && !prClosed && pr > 0 && v.Action == nil {
 		v.UndoLater = taskUndoLater
+	}
+
+	if !merged && !prClosed && pr > 0 {
+		v.AgentChecks = agentChecksOn(ctx, s, r, repo, pr)
 	}
 
 	// For engineers.
@@ -728,6 +757,39 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	v.StartNow = startNowFor(s, ctx, r, repo, task, v.Errors)
 	v.Attached = attachedRow(ctx, s.Launch.Store, s.Log, repo, task)
 	return v
+}
+
+// taskTitle is what a task's page and panel are called: the task's own title or
+// its pull request's, from the cards or the title saved with an event; else words that say none is known.
+func taskTitle(task string, pr int, p taskPlace, evs []events.Event, merges []mergeSeen) string {
+	pull := "PR #" + strconv.Itoa(pr)
+	ref := cmpOr(task, pull)
+	titles := []string{p.Title}
+	if p.Pull != nil {
+		titles = append(titles, p.Pull.Title)
+	}
+	if p.Ask != nil {
+		titles = append(titles, p.Ask.Title)
+	}
+	for _, e := range evs {
+		switch {
+		case e.Kind == events.PRMerged && e.PR == pr:
+			titles = append(titles, e.Title)
+		case (e.Kind == events.TaskAdded || e.Kind == events.TaskChanged) && task != "" && e.Task == task:
+			titles = append(titles, squashSpace(e.Detail)) // Mergepace's own list keeps the title there
+		}
+	}
+	for _, m := range merges {
+		if m.PR == pr {
+			titles = append(titles, m.Title)
+		}
+	}
+	for _, t := range titles {
+		if t = todayline.Titled(todayline.Titled(t, ref), pull); t != "" {
+			return t
+		}
+	}
+	return todayline.TaskTitle("", ref)
 }
 
 // taskActionFor is the one action the page asks for, nil when none: the

@@ -19,6 +19,7 @@ var filledPages = []phonePage{
 	{"Busy Today", "/r/acme/app/today", true},
 	{"Busy Work", "/r/acme/app/tasks", true},
 	{"Busy task page", "/r/acme/app/task/%2341", true},
+	{"Busy task panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
 }
 
 // filledSite is a test site whose acme/app is busy: long titles, long agent
@@ -100,18 +101,22 @@ func TestFilledPagesBrowser(t *testing.T) {
 var signedInPages = map[string][]phonePage{
 	"admin": {
 		{"Admin Today", "/r/acme/app/today", true},
-		{"Admin Team", "/r/acme/app/team", true},
-		{"Admin Rules", "/r/acme/app/rules", true},
-		{"Admin Customize", "/r/acme/app/rules/customize", true},
+		{"Admin Team", "/r/acme/app/agents", true},
+		{"Admin Merging", "/r/acme/app/merging", true},
+		{"Admin Customize", "/r/acme/app/merging/rules", true},
 		{"Admin Settings", "/settings?repo=acme/app", false},
-		{"Admin Account", "/account", false},
+		{"Admin Account", "/settings?open=signin", false},
 		{"Admin home", "/", false},
 	},
 	"workspace admin": {
-		{"Organization projects", "/w/acme/projects", false},
-		{"Organization people", "/w/acme/people", false},
-		{"Organization rules", "/w/acme/rules", false},
-		{"Organization limits", "/w/acme/team", false},
+		{"Workspace Home", "/w/acme", true},
+		{"Workspace Defaults", "/w/acme/defaults", true},
+		{"Workspace People", "/w/acme/people", true},
+		{"Workspace settings", "/w/acme/settings", true},
+		{"Workspace groups", "/w/acme?open=group", true},
+		{"Workspace default", "/w/acme/defaults?open=approval", true},
+		{"Invite someone", "/w/acme/people?open=people", true},
+		{"Connected accounts", "/w/acme/settings?open=ws2", true},
 	},
 }
 

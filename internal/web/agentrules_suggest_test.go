@@ -116,7 +116,7 @@ func promptSite(t *testing.T, perm string, changes ...helperuse.Change) (app *Se
 	press = func(v url.Values) (int, string) {
 		t.Helper()
 		if v == nil {
-			code, body := get(t, c, srv.URL+"/r/acme/app/rules?open=agent-rules")
+			code, body := get(t, c, srv.URL+"/r/acme/app/knowledge?open=z_suggested")
 			return code, html.UnescapeString(body)
 		}
 		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/rules/agent-rules", v)
@@ -176,13 +176,13 @@ func TestPromptSuggestionLooserAsksFirst(t *testing.T) {
 	_, out := press(promptForm(kept[0].ID, promptApply))
 	m := regexp.MustCompile(`name="confirm" value="(Looser: .*?)"><button`).FindStringSubmatch(out)
 	st, _ := app.Settings.Get("acme/app")
-	if m == nil || !strings.Contains(out, "This change is looser:") || !strings.Contains(out, ">Use it</button>") || st.AgentRules[0].Text != keepSmall.Text {
+	if m == nil || !strings.Contains(out, "ui-looser") || !strings.Contains(out, ">Use it</button>") || st.AgentRules[0].Text != keepSmall.Text {
 		t.Fatalf("no question, or saved before it (%q):\n%s", st.AgentRules[0].Text, out)
 	}
 	if got, _ := mem.state(kept[0].ID); got != helperuse.StateWaiting {
 		t.Fatalf("before Use it: %s", got)
 	}
-	if _, out = press(promptForm(kept[0].ID, promptApply, "confirm", "0123")); !strings.Contains(out, "This change is looser:") {
+	if _, out = press(promptForm(kept[0].ID, promptApply, "confirm", "0123")); !strings.Contains(out, "ui-looser") {
 		t.Fatal("another confirmation was taken")
 	}
 	if _, out = press(promptForm(kept[0].ID, promptApply, "confirm", m[1])); !strings.Contains(out, promptApplied) {
@@ -200,7 +200,7 @@ func TestPromptSuggestionLooserAsksFirst(t *testing.T) {
 	if _, out = press(promptForm(kept[0].ID, promptApply)); !strings.Contains(out, promptNoRule) {
 		t.Fatalf("a sent Apply for a rule that is gone:\n%s", out)
 	}
-	if _, out = press(promptForm(kept[0].ID, promptSkip)); !strings.Contains(out, "Skipped “Change the rule “Small changes””.") {
+	if _, out = press(promptForm(kept[0].ID, promptSkip)); !strings.Contains(out, "“Change the rule “Small changes”” skipped") {
 		t.Fatalf("skip:\n%s", out)
 	}
 	if got, by := mem.state(kept[0].ID); got != helperuse.StateSkipped || by != "octo" {
@@ -250,7 +250,7 @@ func TestHelperTextTheCheckStopsWaits(t *testing.T) {
 	if tr := tl.only(t); string(tr.New) != `"Run go vet."` {
 		t.Fatalf("the trial tries %s, want the clean text", tr.New)
 	}
-	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/rules?open=agent-rules")
+	_, body := get(t, x.site.Client(), x.site.URL+"/r/acme/app/knowledge?open=z_suggested")
 	body = html.UnescapeString(body)
 	for _, want := range []string{promptTried, "Waits for you: Mergepace won't try this by itself: it names a command to run.",
 		"Waits for you: Mergepace won't try this by itself: it names a path that isn't in the repository."} {

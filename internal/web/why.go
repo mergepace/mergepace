@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,6 +54,8 @@ type whyView struct {
 	Task string
 	PR   int
 	Self string
+	// AgentChecks are the checks its agent reported; nil for none.
+	AgentChecks *agentChecksView
 	// Title is the task's or pull request's title (the tab's name in the
 	// repository head); Kicker the line above it ("Task #41 · Pull
 	// request #7").
@@ -94,6 +97,12 @@ type whyView struct {
 	// StartNow is Start now on a task that waits for another's fix
 	// (taskpage.go); nil when there is nothing to show.
 	StartNow *whyStart
+	// Stop is Stop this run, for a run Mergepace started that works on it now,
+	// where the viewer may stop one; Stopped says the last press did.
+	Stop    *taskStop
+	Stopped string
+	// InPanel: it is drawn in the side panel.
+	InPanel bool
 	// Attached is the one line naming the files attached to the task
 	// (attachedRow, taskpage.go); nil when none are saved.
 	Attached *uiRow
@@ -121,6 +130,10 @@ func (s *Server) whyPR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.taskPageFor(r.Context(), r, repo, "", n)
+	if inPanel(r) {
+		showTaskPanel(s, w, r, v)
+		return
+	}
 	code := http.StatusOK
 	if v.Unknown {
 		code = http.StatusNotFound
@@ -134,11 +147,231 @@ func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := s.taskPageFor(r.Context(), r, repo, id, 0)
+	if inPanel(r) {
+		showTaskPanel(s, w, r, v)
+		return
+	}
 	code := http.StatusOK
 	if v.Unknown {
 		code = http.StatusNotFound
 	}
 	s.renderWhyCode(w, r, repo, v, code)
+}
+
+// The same view in a side panel (docs/design/lean, rule 3): on Today, Work,
+// the Report and Needs you a link to a task or a pull request opens its panel
+// (app.js asks the page's own address for it, as htmx, into #panel), and the
+// page's address names it: ?open=owner/name/pr/7 or owner/name/task/#41.
+// Without script, and from anywhere else, the link is the full page.
+
+// tasksOpenOn says whether links to tasks open a panel on the page at path.
+func tasksOpenOn(path string) bool {
+	if path == needsPath {
+		return true
+	}
+	rest, ok := strings.CutPrefix(path, "/r/")
+	parts := strings.Split(rest, "/")
+	return ok && len(parts) == 3 && (parts[2] == "today" || parts[2] == "tasks" || parts[2] == "report")
+}
+
+// taskAt reads the address of a task's or a pull request's page: only one
+// this server makes itself (whyPRPath, whyTaskPath).
+func taskAt(path string) (repo, task string, pr int, ok bool) {
+	rest, ok := strings.CutPrefix(path, "/r/")
+	parts := strings.SplitN(rest, "/", 4)
+	if !ok || len(parts) != 4 || !validRepo(parts[0]+"/"+parts[1]) {
+		return "", "", 0, false
+	}
+	repo = parts[0] + "/" + parts[1]
+	switch parts[2] {
+	case "pr":
+		n, err := strconv.Atoi(parts[3])
+		return repo, "", n, err == nil && n > 0 && strconv.Itoa(n) == parts[3]
+	case "task":
+		id, err := url.PathUnescape(parts[3])
+		return repo, id, 0, err == nil && validTaskID(id)
+	}
+	return "", "", 0, false
+}
+
+// addressedTask is the panel of the task or pull request that ?open= names,
+// on a page whose links open them; nil for anything else, or for a repository
+// that isn't the page's, or isn't in the list the page read (Needs you).
+func addressedTask(s *Server, r *http.Request, d pageData, open string) *ui.Panel {
+	if r.Method != http.MethodGet || d.Error != "" || d.Checking != "" || !tasksOpenOn(r.URL.Path) || strings.Count(open, "/") < 3 {
+		return nil
+	}
+	parts := strings.SplitN(open, "/", 4)
+	self := "/r/" + strings.Join(parts[:3], "/") + "/" + url.PathEscape(parts[3])
+	repo, task, pr, ok := taskAt(self)
+	if !ok || (d.Repo != "" && !strings.EqualFold(repo, d.Repo)) || (d.Repo == "" && (d.Notes == nil || !containsFold(d.Notes.Mine, repo))) {
+		return nil
+	}
+	at := r.Clone(r.Context())
+	at.URL = &url.URL{Path: self} // the page's own query says nothing of the task
+	v := s.taskPageFor(r.Context(), at, repo, task, pr)
+	if v.Unknown {
+		return nil
+	}
+	q := r.URL.Query()
+	q.Del("open")
+	closed := r.URL.Path
+	if len(q) > 0 {
+		closed += "?" + q.Encode()
+	}
+	return taskPanel(s, v, closed, taskPress{})
+}
+
+// taskPanel is v as a panel: closed is the page without it, press
+// what a press did.
+func taskPanel(s *Server, v *whyView, closed string, press taskPress) *ui.Panel {
+	at := "/pr/" + strconv.Itoa(v.PR)
+	if v.Task != "" {
+		at = "/task/" + v.Task
+	}
+	v.toPanel()
+	p := &ui.Panel{ID: "task", At: v.Repo + at, Self: v.Self, Title: v.Title, About: v.Head.Line, Note: press.note, Problem: press.problem,
+		Close: &ui.Action{Label: "Close", Href: closed}}
+	body, err := s.partial("task", "taskpanel", v)
+	if err != nil {
+		s.Log.Error("drawing a task's panel", "repo", v.Repo, "task", v.Task, "pr", v.PR, "err", err)
+		p.Problem = "Mergepace can't show this just now. Try again in a minute."
+	}
+	p.Body = body
+	return p
+}
+
+// toPanel makes what v's page answers with a whole page answer in the panel:
+// every press posts with the way back that names the task (taskPanelAnswers),
+// and a question the page asks at its own address is asked there.
+func (v *whyView) toPanel() {
+	in := func(a *ui.Action) {
+		if a == nil {
+			return
+		}
+		switch {
+		case a.Post != "":
+			a.Plain, a.Target, a.Swap = false, "#panel", "outerHTML"
+			if !slices.ContainsFunc(a.Fields, func(f ui.Field) bool { return f.Name == taskBackField }) {
+				a.Fields = append(slices.Clone(a.Fields), ui.Field{Name: taskBackField, Value: v.Self})
+			}
+		case a.Href == v.Self || strings.HasPrefix(a.Href, v.Self+"?"):
+			a.Get, _, _ = strings.Cut(a.Href, "#")
+			a.Target, a.Swap = "#panel", "outerHTML"
+		}
+	}
+	in(v.Follow)
+	if v.Action != nil {
+		for _, a := range v.Action.Buttons {
+			in(a)
+		}
+	}
+	v.InPanel = true
+}
+
+func showTaskPanel(s *Server, w http.ResponseWriter, r *http.Request, v *whyView) {
+	if v.Unknown {
+		s.notFound(w, r) // the link's own page says it (app.js)
+		return
+	}
+	press, _ := r.Context().Value(taskPressKey{}).(taskPress)
+	s.renderHX(w, r, "task", "mp-panel", taskPanel(s, v, repoPath(v.Repo)+"/tasks", press))
+}
+
+// taskPress is what a press in a task's panel did, for the panel shown after
+// it. While the press runs it is empty: a handler whose refusal is a page of
+// its own (renderUndo) then answers in words.
+type taskPress struct{ note, problem string }
+
+type taskPressKey struct{}
+
+// taskPanelAnswers answers a press in a task's panel (its back field names
+// the task). The handler runs as for a browser without script, with every
+// check it makes; what it refused, or the task as it is now, then shows in
+// the panel. A whole page it answers with takes the page's place.
+func taskPanelAnswers(s *Server, mux http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !inPanel(r) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		self := r.PostFormValue(taskBackField)
+		repo, _, _, ok := taskAt(self)
+		if !ok || !strings.HasPrefix(r.URL.Path, repoPath(repo)+"/") {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		plain := r.Clone(context.WithValue(r.Context(), taskPressKey{}, taskPress{}))
+		plain.Header.Del("HX-Request")
+		rec := &panelRecorder{page: w, header: http.Header{}}
+		mux.ServeHTTP(rec, plain)
+		if rec.through {
+			return // a page of its own took the page's place
+		}
+		for _, name := range []string{"Set-Cookie", "Retry-After"} {
+			for _, x := range rec.header.Values(name) {
+				w.Header().Add(name, x)
+			}
+		}
+		note, problem, query := "", "", ""
+		switch to, err := url.Parse(rec.header.Get("Location")); {
+		case rec.code >= 400 && strings.HasPrefix(rec.header.Get("Content-Type"), "text/plain"):
+			problem = strings.TrimSpace(rec.body.String())
+		case rec.code < 300 || rec.code >= 400 || err != nil:
+			problem = "That didn't work, and Mergepace can't say why here. Open the task's own page and try again."
+		case to.Host != "" || !strings.HasPrefix(to.Path+"/", repoPath(repo)+"/"): // a way on, such as signing in
+			w.Header().Set("HX-Redirect", to.String())
+			w.WriteHeader(http.StatusOK)
+			return
+		default:
+			query = to.RawQuery
+			note = s.taskPressed(repo, strings.TrimPrefix(r.URL.Path, repoPath(repo)), r.PostForm, to.Query())
+		}
+		// Asked again as the page's GET, so the person's access is too.
+		again := r.Clone(context.WithValue(r.Context(), taskPressKey{}, taskPress{note, problem}))
+		again.Method, again.Body, again.ContentLength = http.MethodGet, http.NoBody, 0
+		again.Form, again.PostForm = nil, nil
+		again.URL, _ = url.Parse(self) // taskAt read it
+		again.URL.RawQuery, again.RequestURI = query, self
+		mux.ServeHTTP(w, again)
+	})
+}
+
+// taskPressed is what the press at path (after the repository's address) did,
+// in words. The kept cards show it at once, as after a press on Today, and
+// are read again behind it.
+func (s *Server) taskPressed(repo, path string, form, answer url.Values) string {
+	ref := strings.TrimSpace(form.Get("task"))
+	change, note := noCardChange, ""
+	switch path {
+	case "/tasks/allow":
+		change, note = allowedCards(ref), "Allowed. An agent gets it in its turn."
+	case "/tasks/hand-out-again":
+		change, note = handedOutCards(ref), "Handed out again. An agent gets it in its turn."
+	case answerPath:
+		if answer.Get("answered") != "1" {
+			return "" // the question's own note says what is left to do
+		}
+		change, note = answeredCards(form.Get("ref")), taskSent
+	case "/agents/stop-run":
+		note = stoppedNotice
+	case "/follow":
+		return "You follow it: you are told on each change."
+	case "/unfollow":
+		return "You no longer follow it."
+	default:
+		return ""
+	}
+	s.liveEdit(repo, change)
+	if !s.liveStale(repo) {
+		s.changes.notify(repo)
+	}
+	return note
 }
 
 // whyHeldPart is GET /r/{owner}/{name}/task/{id}/held: the held part
@@ -191,6 +424,10 @@ func (s *Server) renderWhy(w http.ResponseWriter, r *http.Request, repo string, 
 func (s *Server) renderWhyCode(w http.ResponseWriter, r *http.Request, repo string, v *whyView, code int) {
 	s.rememberRepo(w, r, repo)
 	w.Header().Set("Cache-Control", "no-store")
+	if isHX(r) && r.Header.Get("HX-Target") == "task-error" { // Start now
+		s.renderHX(w, r, "task", "taskerror", v)
+		return
+	}
 	d := s.page(r, pageData{Title: v.Title + " in " + repo, Repo: repo, Tab: tabTasks, Why: v})
 	if s.renderHX(w, r, "task", "taskheld", d) {
 		return

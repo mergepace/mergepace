@@ -230,7 +230,7 @@ func (rd *Reader) place(ctx context.Context, title, level, at string) (workspace
 		return ws, "", nil
 	}
 	if level != store.RefLevelRepository {
-		r := stop(fmt.Errorf("A page from %s can be listed only on a workspace's Rules or on a repository's: it is read through the workspace's connection. Remove it here, and add it there.", title))
+		r := stop(fmt.Errorf("A page from %s can be listed only in a workspace's Defaults or on a repository's Knowledge page: it is read through the workspace's connection. Remove it here, and add it there.", title))
 		return "", "", &r
 	}
 	repo := strings.TrimSpace(at)

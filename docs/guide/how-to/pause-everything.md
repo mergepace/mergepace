@@ -15,7 +15,7 @@ Mergepace's check keeps reporting as before, so nobody is locked out.
 
 ## Pause
 
-On the repository's **Today** tab, in the status line at the top (tests on
+On the repository's **Today** page, in the status line at the top (tests on
 main, agents working), open **Pause everything…**, pick when it ends under
 **Until** and press **Pause everything** (an outline button, so it is never
 the screen's main button):
@@ -96,9 +96,8 @@ pause starts instead: `POST /api/v1/launchers/pause-all` (see
 [the launchers reference](../../launchers/README.md#pause-and-resume-all-starts)), or
 pause one launcher.
 
-While starts are paused, the repository's **Rules** page says "Starting
-agents is paused for this repository." An admin presses **Resume starts**
-under that note to turn starts back on (or calls
+While starts are paused, **Pause new starts only** says **Yes** (**Agents › Agents at once**, under
+**Changed less often**). An admin picks **No** there to turn starts back on (or calls
 `POST /api/v1/launchers/resume-all`).
 
 Things a pause does not stop:
