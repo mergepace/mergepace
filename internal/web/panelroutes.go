@@ -606,14 +606,18 @@ func (k *panelRecorder) Write(b []byte) (int, error) {
 // settings at levels on, c is the level read and eff what is in force there;
 // without, everything comes from the repository's saved settings st.
 type panelValues struct {
-	s    *Server
-	r    *http.Request
-	ctx  context.Context
-	sp   panelSpot
-	c    *levelCall
-	eff  levels.Effective
-	st   settings.Settings
-	base config.Config
+	// byGrant: only a role given in Mergepace lets the person change
+	// something here, so what such a role can't change is shown closed
+	// (locked works it out).
+	byGrant bool
+	s       *Server
+	r       *http.Request
+	ctx     context.Context
+	sp      panelSpot
+	c       *levelCall
+	eff     levels.Effective
+	st      settings.Settings
+	base    config.Config
 	// problem says why the values can't be read, or be changed here.
 	problem string
 	// runs are what each role did, read with the first row that says it.
@@ -711,7 +715,10 @@ func (v *panelValues) locked(ctx context.Context, r *http.Request) string {
 	}
 	ed := v.s.canEditLevel(ctx, r, target, false)
 	switch {
-	case ed.OK || v.sp.owner != "" && v.c != nil && v.s.stricterByGrant(ctx, r, v.c):
+	case ed.OK:
+		return ""
+	case v.sp.owner != "" && v.c != nil && v.s.stricterByGrant(ctx, r, v.c):
+		v.byGrant = true
 		return ""
 	case ed.Why != "":
 		return ed.Why
@@ -770,10 +777,10 @@ func (v *panelValues) Value(key string) panels.Value {
 		if set == levels.UsageBudgets { // budgets add up: a panel changes this level's own
 			out.V = mine.Value
 			if bs, _ := mine.Value.(settings.Budgets); len(bs) > 0 && !panels.SimpleBudget(bs[0]) {
-				out.Locked = budgetOwnText
+				out.Locked, out.Kept = budgetOwnText, true
 			}
 			if !v.usageSeen() { // "Who sees usage": a budget's amounts are usage
-				return panels.Value{Locked: budgetHiddenText, Version: out.Version}
+				return panels.Value{Locked: budgetHiddenText, Hidden: true, Version: out.Version}
 			}
 		}
 		if out.Changed && ownLock(v.c, set) == levels.Open { // a lock needs a value to hold
@@ -784,7 +791,9 @@ func (v *panelValues) Value(key string) panels.Value {
 		}
 		out.Version = strconv.FormatInt(v.c.own.Version(set), 10)
 		if l := res.LockedBy; l != nil && l.Kind != v.c.ref.Kind {
-			out.Locked = heldLockedText(d, *l)
+			out.Locked, out.Kept = heldLockedText(d, *l), false
+		} else if v.byGrant && !grantSetting(d) {
+			out.Locked, out.Kept = grantProblem(grantNeedsRoleText, codeHostRoleWho(v.c)).detail, false
 		}
 	case v.sp.repo != "":
 		now, ok := levels.ValueNow(v.st, v.base, set)

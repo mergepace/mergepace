@@ -193,8 +193,11 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	st, ok := db.(interface {
 		ChangedBelow(ctx context.Context, level levels.Ref) (map[levels.Setting][]string, error)
 	})
-	if !ok || len(repos) == 0 {
+	if !ok {
 		return nil
+	}
+	if len(repos) == 0 {
+		return map[levels.Setting][]changedRepo{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, recentChangesWait)
 	defer cancel()

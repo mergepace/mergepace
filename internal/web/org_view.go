@@ -373,6 +373,8 @@ type workspaceHome struct {
 	Part    string
 	// Limits are its lines at 80% or more of a cap this server sets.
 	Limits []string
+	// Caps are its lines about the monthly cap.
+	Caps []*uiNotice
 	// Needs are the first workspaceNeedsMax lines, More the others; NeedsN
 	// counts them all.
 	Needs, More []uiRow
@@ -501,7 +503,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 	page := orgViewOf(url.Values{"page": r.URL.Query()["page"]})
 	rows := s.homeRowsFor(r)
 	o := orgViewData(ctx, s, r, repos, page, rows.build)
-	h.Limits = o.Limits
+	h.Limits, h.Caps = o.Limits, o.Caps
 	h.Answer = workspaceAnswer(o)
 	h.Loading, h.Refresh = o.LoadingText, o.Refresh
 	if rows.updating.Load() > 0 && h.Refresh == 0 {
@@ -645,18 +647,13 @@ func fillProjectHome(ctx context.Context, s *Server, r *http.Request, v *levelPa
 // need the person.
 func workspaceAnswer(o orgData) string {
 	all := plural(o.All, "repository", "repositories") + ". "
-	need := strconv.Itoa(o.Answer.Need) + " need you."
+	need := plural(o.Needs, "thing needs", "things need") + " you."
 	switch {
-	case o.Answer.Need == 0 && o.Loading > 0:
+	case o.Needs == 0 && o.Loading > 0:
 		return all + "Nothing needs you so far."
-	case o.Answer.Need == 0:
+	case o.Needs == 0:
 		return all + "Nothing needs you."
-	case o.All == 1:
-		need = "It needs you."
-	case o.Answer.Need == 1:
-		need = "1 needs you."
-	}
-	if o.Loading > 0 && o.All > 1 {
+	case o.Loading > 0:
 		need = "At least " + need
 	}
 	return all + need

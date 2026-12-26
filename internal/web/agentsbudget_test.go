@@ -389,6 +389,9 @@ func TestAgentsBudgetPrivateForReaders(t *testing.T) {
 			if got := strings.Contains(b, budgetHiddenText); got == c.shown {
 				t.Errorf("the hidden sentence shown %v, want %v:\n%s", got, !c.shown, b)
 			}
+			if row := featureRow(t, body, "budget"); !c.shown && (!strings.Contains(row, budgetHiddenText) || strings.Contains(row, "None")) {
+				t.Errorf("the row doesn't say it is hidden: %s", row)
+			}
 			// Never the form: none of them is an admin.
 			if strings.Contains(body, `class="usage-budget-form"`) || strings.Contains(body, "Set one") {
 				t.Errorf("the budget form shows to a person who isn't an admin:\n%s", b)

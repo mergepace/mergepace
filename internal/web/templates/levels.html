@@ -12,7 +12,7 @@
 {{end}}
 {{with .Roles}}<section class="mp-section" id="roles" aria-labelledby="roles-title"><h2 id="roles-title">What each role may do</h2>
   {{template "rows" .}}
-  <p class="hint">Taking work, merging and loosening a rule always need access on {{hostName}}.</p>
+  <p class="hint">Taking work, pausing agents, merging and loosening a rule always need access on {{hostName}}.</p>
 </section>{{end}}
 {{if .Decisions}}{{template "org-decisions" $v}}{{end}}
 {{if and .Audit .Home}}{{template "level-audit" .Audit}}{{end}}

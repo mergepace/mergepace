@@ -19,7 +19,8 @@ func TestDiffers(t *testing.T) {
 		seen       int
 		text, tone string
 	}{
-		{"none", nil, 3, "Same everywhere", ""},
+		{"not known", nil, 3, "", ""},
+		{"none", map[levels.Setting][]string{}, 3, "Same everywhere", ""},
 		{"another setting", map[levels.Setting][]string{levels.Mode: {"a/b"}}, 3, "Same everywhere", ""},
 		{"one, twice", map[levels.Setting][]string{levels.Agents: {"a/b"}, levels.Merge: {"A/b"}}, 3, "1 of 3 differs", ui.ToneWarn},
 		{"two", map[levels.Setting][]string{levels.Agents: {"a/b", "a/c"}}, 2, "2 of 2 differ", ui.ToneWarn},

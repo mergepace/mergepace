@@ -174,7 +174,8 @@ func workspaceRows(ctx context.Context, s *Server, r *http.Request, v *levelPage
 	for _, sec := range featurelist.Sections(p) {
 		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool {
 			_, ok := sp.feature(s, f.ID)
-			return !ok || v.at.mo == nil && slices.Contains(ownPanels, f.ID) || f.ID == "improve" && len(improveRows(ctx, s, r, v)) == 0
+			return !ok || v.at.mo == nil && slices.Contains(ownPanels, f.ID) || f.ID == "improve" && len(improveRows(ctx, s, r, v)) == 0 ||
+				f.ID == "plan" && v.at.c == nil && s.Plans.Provider == nil // no account, so no count
 		})
 		if len(sec.Features) == 0 {
 			continue
@@ -210,7 +211,7 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 	case "newws":
 		row.Value = "Add"
 	case "people":
-		row.Value = "Invite"
+		row.Value, row.Data = "Invite", append(row.Data, ui.Field{Name: "parts", Value: "invite"}) // old links end in #invite
 	case "sso":
 		row.Value = "Off"
 		if v.People != nil && v.People.Company != nil && v.People.Company.Set {
@@ -275,6 +276,9 @@ func fillDefaults(ctx context.Context, s *Server, r *http.Request, v *levelPage)
 }
 
 func namesBySetting(in map[levels.Setting][]changedRepo) map[levels.Setting][]string {
+	if in == nil { // not known
+		return nil
+	}
 	out := make(map[levels.Setting][]string, len(in))
 	for set, repos := range in {
 		for _, r := range repos {
@@ -367,12 +371,13 @@ func defaultMoreOf(ctx context.Context, s *Server, v *levelPage, vals *panelValu
 			q.Q = "Can repositories change it: " + orgRowName(set) + "?"
 		}
 		byGrant := !v.CanEdit && c.grant && grantSetting(d)
-		if vals.problem == "" && (v.CanEdit || byGrant) && vals.Value(string(set)).Locked == "" {
+		if x := vals.Value(string(set)); vals.problem == "" && (v.CanEdit || byGrant) && (x.Locked == "" || x.Kept) {
 			q.Choices = levelLock{Q: q.Q, Locks: lockChoices(d, now, byGrant)}.LockChoices()
 		}
 		out.Locks = append(out.Locks, q)
 	}
 	changed := s.changedIn(ctx, c, v.at.repos)
+	out.Seen = out.Seen && changed != nil
 	seen := map[string]bool{}
 	for _, set := range sets {
 		if slices.Contains(addsUp, set) {
@@ -481,11 +486,14 @@ func placePanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, f
 		v.Linked = s.buildLinked(ctx, r, c, mo, sp, v.at.own)
 		draw("linked", v)
 	case "plan":
-		repo := ""
-		if len(v.at.repos) > 0 {
-			repo = v.at.repos[0]
+		if c != nil {
+			repo := ""
+			if len(v.at.repos) > 0 {
+				repo = v.at.repos[0]
+			}
+			p.Rows = s.howMuchCapRows(ctx, c.target.Owner, repo, v.CanEdit)
 		}
-		if p.Rows = s.howMuchCapRows(ctx, c.target.Owner, repo, v.CanEdit); len(p.Rows) == 0 {
+		if len(p.Rows) == 0 {
 			p.Now = "No monthly cap"
 		}
 		if s.Plans.Provider != nil { // one plan for each workspace, on Settings
