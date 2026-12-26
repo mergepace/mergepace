@@ -26,7 +26,7 @@ On its settings page, the workspace's owners change **Name and address**: the **
 
 ## Connect and disconnect accounts
 
-**Connected** lists each account connected to the workspace, for example "GitHub organization acme · 3 repositories, 2 in projects" (the repositories you can see), with **Move to another workspace** and **Disconnect** for its admins and the account's owners.
+**Connected** lists each account connected to the workspace, for example "GitHub organization acme · 3 repositories, 2 in projects" (the repositories you can see), with **Move to another workspace** for its admins, and **Disconnect** for the owners of a connected account on its code host and whoever made the workspace. A role given in Mergepace isn't enough to disconnect one, because that makes rules looser.
 
 - **Disconnect** first says what it does, starting "Looser:": the account's repositories stop taking the rules and limits of the workspace. Press **Disconnect** to do it, or **Keep it connected**. Disconnecting the last account takes you back to the home page.
 - **Move to another workspace** first shows what moving changes; see [Move an account to another workspace](../workspaces-and-projects.md#move-an-account-to-another-workspace).
@@ -78,13 +78,13 @@ Rules a project had when projects became groups still go to the repositories tha
 
 ### The merge train
 
-The merge train (`merge.train`, `auto` or `off`) and its size (`merge.train_size`, the most pull requests in one train, 2 to 20) are set here too, for every repository in the workspace ([merge queue](../../merge-queue.md#when-your-code-host-has-no-queue-mergepaces-merge-train)), under **Merge train** or with the settings API ([API](agent-tools-and-api.md)).
+The merge train (`merge.train`, `auto` or `off`), its size (`merge.train_size`, the most pull requests in one train, 2 to 20) and the trains at once (`merge.trains_at_once`, `auto` or 1 to 4) are set here too, for every repository in the workspace ([merge queue](../../merge-queue.md#when-your-code-host-has-no-queue-mergepaces-merge-train)), under **Merge train** or with the settings API ([API](agent-tools-and-api.md)).
 
 - The nearest one wins: the repository's, then the workspace's, then this server's.
 - **Off** is the stricter way. When the workspace holds **off**, or lets repositories only be stricter, no repository can turn the train on. Turning it on lists a "Looser:" line first.
 - The size has no stricter way: repositories may change it, or it is set by the workspace. A size outside 2 to 20 is refused.
 
-This server's file can hold them for everyone too: `lock:` in its `.mergepace.yml` takes `merge.train` (`locked`, or `stricter` so repositories can only turn it off) and `merge.train_size` (`locked`) ([settings file](settings-file.md#lock)).
+This server's file can hold them for everyone too: `lock:` in its `.mergepace.yml` takes `merge.train` (`locked`, or `stricter` so repositories can only turn it off) `merge.train_size` (`locked`) and `merge.trains_at_once` (`locked`, or `stricter` so repositories can only lower it) ([settings file](settings-file.md#lock)).
 
 ### Trusted CI statuses
 

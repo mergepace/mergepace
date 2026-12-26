@@ -34,7 +34,8 @@ package web
 // The running train is saved (MergeTrainStore: its number, branch, commits
 // and pull requests with their heads), so a restart or another server copy
 // lands or ends it without building it again; only one train runs per
-// repository, and only one copy lands it (the saved state moves from
+// repository on its base branch (others may test on top of it: the end of
+// this file), and only one copy lands it (the saved state moves from
 // testing to landing once). A train's branch is deleted when it ends, and
 // the CI still running on it is stopped when it ends without landing
 // (mergequeue.StopEndedCI).
@@ -137,6 +138,8 @@ type trainKnown struct {
 	state   string
 	running bool
 	at      time.Time
+	// above are the trains on top of run (#1170), the one on run first.
+	above []trainStacked
 }
 
 // trainOps are the reads and the merge a train makes outside the code host
@@ -468,9 +471,13 @@ func (s *Server) trainRunning(ctx context.Context, repo string) (mergequeue.Runn
 		s.trainRequeue(repo, run.AllPulls())
 		return mergequeue.Running{}, "", false, nil
 	}
+	var above []trainStacked
+	if ok {
+		above = trainAboveOf(ctx, s, repo, t.Number)
+	}
 	st := s.train()
 	st.mu.Lock()
-	st.known.Put(strings.ToLower(repo), trainKnown{run: run, state: t.State, running: ok, at: s.Now()})
+	st.known.Put(strings.ToLower(repo), trainKnown{run: run, state: t.State, running: ok, at: s.Now(), above: above})
 	st.mu.Unlock()
 	return run, t.State, ok, nil
 }
@@ -506,7 +513,7 @@ func (s *Server) forgetTrainKnown(repo string) {
 func runningOf(t store.MergeTrain) mergequeue.Running {
 	r := mergequeue.Running{Number: t.Number, Branch: t.Branch, BaseBranch: t.BaseBranch, Base: t.Base, Head: t.Head, Started: t.Started,
 		RetryCheck: t.RetryCheck, RetryBase: t.RetryBase, RetryHead: t.RetryHead, SplitOf: t.SplitOf, SplitStarted: t.SplitStarted}
-	r.RanAgain = t.RanAgain
+	r.RanAgain, r.On = t.RanAgain, t.On
 	if len(t.Pulls) > 0 {
 		r.Pulls = trainPulls(t.Pulls)
 	}
@@ -655,7 +662,7 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 			s.holdMerge(ans, halfWaitsWhy(run), again)
 			return
 		case !in:
-			s.holdMerge(ans, waitsTrainWhy(run), again)
+			trainJoinAbove(ctx, s, ans, run, again)
 			return
 		}
 		// In the train at an older head: it moved on, so the train ends
@@ -666,6 +673,7 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		}
 	}
 	if s.trainBuild(ctx, ans.Repo, ans.base) {
+		trainStack(ctx, s, ans.Repo) // the ready ones it had no room for
 		return
 	}
 	// After a stop, the train waits for the pull requests still being
@@ -677,6 +685,23 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		return
 	}
 	s.holdMerge(ans, readyTrainWhy(), time.Time{})
+}
+
+// trainJoinAbove holds ans's pull request, ready but not in repo's running
+// train run: in a train on top of run on its head, it waits for that one;
+// in one at an older head (a new push), that train ends first. Otherwise it
+// waits for the next train, and one more may start on top of run now
+// (trainStack), with it.
+func trainJoinAbove(ctx context.Context, s *Server, ans mergeAnswer, run mergequeue.Running, again time.Time) {
+	if t, p, in := trainInAbove(trainKnownAbove(s, ans.Repo), ans.PR); in {
+		if p.Head == ans.Head {
+			s.holdMerge(ans, stackedTrainWhy(t.run), again)
+			return
+		}
+		trainOutAbove(ctx, s, ans.Repo, ans.PR, "it moved on to a new commit", func(p mergequeue.TrainPull) bool { return p.Head != ans.Head })
+	}
+	s.holdMerge(ans, waitsTrainWhy(run), again)
+	trainStack(ctx, s, ans.Repo)
 }
 
 // The first merge train after merging starts again (#932): when a stop ends
@@ -929,7 +954,18 @@ func (s *Server) trainEnd(ctx context.Context, repo string, run mergequeue.Runni
 	s.forgetTrainKnown(repo)
 	s.trainDropBranch(ctx, repo, run.Branch)
 	mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log)
+	trainAfterEnd(ctx, s, repo, run.Number, why)
 	trainWake(s, repo, run)
+}
+
+// trainAfterEnd acts on the trains on top of repo's train n, which just
+// ended with why: unless it landed in full (then the one on it waits on the
+// base branch now: trainLand reads its CI), they ended with it
+// (trainStopAbove).
+func trainAfterEnd(ctx context.Context, s *Server, repo string, n int, why string) {
+	if why != store.MergeTrainLanded {
+		trainStopAbove(ctx, s, repo, n)
+	}
 }
 
 // trainUnready forgets that pull request pr joined: it joins again with
@@ -1043,6 +1079,8 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 		case "synchronize":
 			if run, ok := s.trainKnownOf(repo); ok && run.Moved(pr.Number, pr.Head.SHA) {
 				s.trainOut(ctx, repo, pr.Number, "it moved on to a new commit")
+			} else if ok && pr.Head.SHA != "" {
+				trainOutAbove(ctx, s, repo, pr.Number, "it moved on to a new commit", func(p mergequeue.TrainPull) bool { return p.Head != pr.Head.SHA })
 			}
 			// Ready on its old head: not any more, on any copy. It joins
 			// again with the new head's check.
@@ -1054,8 +1092,11 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 		case "closed", "converted_to_draft":
 			s.trainNotWaiting(ctx, repo, pr.Number, p.Action == "closed")
 			if run, ok := s.trainKnownOf(repo); ok {
+				why := "it was " + strings.ReplaceAll(p.Action, "_", " ")
 				if _, in := trainHas(run, pr.Number); in {
-					s.trainOut(ctx, repo, pr.Number, "it was "+strings.ReplaceAll(p.Action, "_", " "))
+					s.trainOut(ctx, repo, pr.Number, why)
+				} else {
+					trainOutAbove(ctx, s, repo, pr.Number, why, func(mergequeue.TrainPull) bool { return true })
 				}
 			}
 		}
@@ -1071,8 +1112,11 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 		if asked || p.Action == "dismissed" {
 			s.trainNotWaiting(ctx, repo, pr.Number, false)
 			if run, ok := s.trainKnownOf(repo); ok {
+				const why = "a review asked for changes or was dismissed"
 				if _, in := trainHas(run, pr.Number); in {
-					s.trainOut(ctx, repo, pr.Number, "a review asked for changes or was dismissed")
+					s.trainOut(ctx, repo, pr.Number, why)
+				} else {
+					trainOutAbove(ctx, s, repo, pr.Number, why, func(mergequeue.TrainPull) bool { return true })
 				}
 			}
 		}
@@ -1150,6 +1194,9 @@ func (s *Server) trainCIDone(ctx context.Context, repo string) {
 		}
 		// Only required checks that never ran there left (#418).
 		s.trainMissing(ctx, repo, run)
+		// Some of its jobs finished: test machines may be free for one more
+		// train on top of it.
+		trainStack(ctx, s, repo)
 	}
 }
 
@@ -1162,7 +1209,16 @@ func (s *Server) trainLand(ctx context.Context, repo string, run mergequeue.Runn
 	if ts == nil || h == nil || !s.trainBusy(repo) {
 		return
 	}
-	defer s.trainDone(repo)
+	// A train on top of this one (#1170) takes its place once it landed in
+	// full: its CI is read then, once this landing is done (it may be green
+	// already, and no event comes for it again).
+	above := false
+	defer func() {
+		s.trainDone(repo)
+		if above {
+			s.trainCISoon(repo)
+		}
+	}()
 	ok, err := ts.MoveMergeTrain(ctx, repo, run.Number, store.MergeTrainTesting, store.MergeTrainLanding, s.Now())
 	if err != nil || !ok {
 		return // another copy lands it, or it ended
@@ -1197,6 +1253,7 @@ func (s *Server) trainLand(ctx context.Context, repo string, run mergequeue.Runn
 		// read of the repository and DELETE for it (#5981).
 		landedRun := run
 		landedRun.Branch = ""
+		above = len(run.Halves) == 0 && len(trainAboveOf(ctx, s, repo, run.Number)) > 0
 		s.trainNext(ctx, repo, landedRun, "landed", mergequeue.Running.Green)
 		return
 	}
@@ -1205,6 +1262,7 @@ func (s *Server) trainLand(ctx context.Context, repo string, run mergequeue.Runn
 		s.Log.Warn("merge train: couldn't save that a train ended; the next train ends it once it is stale", "repo", repo, "train", run.Number, "err", err)
 	}
 	s.forgetTrainKnown(repo)
+	trainStopAbove(ctx, s, repo, run.Number) // it landed in part: the ones on it can't merge
 	s.Log.Info("merge train: landed", "repo", repo, "train", run.Number, "merged", len(landed.Merged), "left", len(landed.Left), "stop", why, "err", landed.Err)
 	// A split stops too: the halves still waiting go back as well.
 	s.trainRequeue(repo, slices.Concat(append([][]mergequeue.TrainPull{landed.Left}, run.Halves...)...))
@@ -1321,8 +1379,13 @@ func (s *Server) trainHeldPull(repo string, pr int) (n int, in bool) {
 	if !ok {
 		return 0, false
 	}
-	_, in = trainHas(run, pr)
-	return run.Number, in
+	if _, in = trainHas(run, pr); in {
+		return run.Number, true
+	}
+	if t, _, in := trainInAbove(trainKnownAbove(s, repo), pr); in {
+		return t.run.Number, true
+	}
+	return 0, false
 }
 
 // trainHoldWords are the fresh-base hold's words for ans (title, why,
@@ -1335,6 +1398,14 @@ func (s *Server) trainHoldWords(ans *mergeAnswer, title, why, needs string) (str
 		return title, why, needs, true
 	}
 	p, in := trainHas(run, ans.PR)
+	if !in {
+		if t, p, in := trainInAbove(trainKnownAbove(s, ans.Repo), ans.PR); in && p.Head == ans.Head {
+			// On top of the running train: it waits for that one first.
+			ans.hold = checkmsg.Train(len(t.run.Numbers())-1, t.run.Branch, true)
+			return fmt.Sprintf("Waiting: in merge train #%d", t.run.Number), stackedTrainWhy(t.run),
+				"Nothing to do: Mergepace merges it once the train under it merged and this train's tests pass.", false
+		}
+	}
 	if !in || p.Head != ans.Head {
 		return title, why, needs, true
 	}
@@ -1524,4 +1595,252 @@ func (s *Server) trainPauseCarried(ctx context.Context, repo, before, after stri
 		// Left behind, the pause lifts: the next train ends the same way.
 		s.Log.Warn("merge train: couldn't take the pause along a push; one more train may be tried", "repo", repo, "err", err)
 	}
+}
+
+// A second merge train on top of the first (#1170; mergequeue/stack.go):
+// built on the running train's head while that one is tested, when
+// mergequeue.MayStack allows it. Only the train on the base branch is ever
+// landed (trainCIDone reads it alone); once it lands in full the store hands
+// its place to the train on top (store.DB.EndMergeTrain), whose CI is then
+// read. When it ends in any other way the store ends the trains on top of
+// it too, and trainStopAbove stops their CI and checks their pull requests
+// again, which keep their place in line.
+
+// MergeTrainStacker is the part of a MergeTrainStore that keeps trains on
+// top of the running one (store.DB's); without it one train runs at a time.
+type MergeTrainStacker interface {
+	StartMergeTrainOn(ctx context.Context, repo string, on int, at time.Time) (n int, ok bool, err error)
+	MergeTrainsOn(ctx context.Context, repo string, n int) ([]store.MergeTrain, error)
+	MergeTrainsEndedOn(ctx context.Context, repo string, n int) ([]store.MergeTrain, error)
+}
+
+// trainStacked is a running train on top of another, with its saved state.
+type trainStacked struct {
+	run   mergequeue.Running
+	state string
+}
+
+// trainStacker is where trains on top of the running one are saved; nil
+// when nowhere (one train at a time).
+func trainStacker(s *Server) MergeTrainStacker {
+	ts, _ := s.trainStore().(MergeTrainStacker)
+	return ts
+}
+
+// trainAboveOf reads the running trains on top of train n of repo, the one
+// on n first; none when they can't be read (nothing then counts as held by
+// them: landing decides each pull request again on its exact head anyway).
+func trainAboveOf(ctx context.Context, s *Server, repo string, n int) []trainStacked {
+	ts := trainStacker(s)
+	if ts == nil || n <= 0 {
+		return nil
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	defer cancel()
+	saved, err := ts.MergeTrainsOn(rctx, repo, n)
+	if err != nil {
+		s.Log.Warn("merge train: couldn't read the trains on top of the running one", "repo", repo, "train", n, "err", err)
+		return nil
+	}
+	out := make([]trainStacked, 0, len(saved))
+	for _, t := range saved {
+		out = append(out, trainStacked{run: runningOf(t), state: t.State})
+	}
+	return out
+}
+
+// trainKnownAbove is the trains on top of repo's running one as this copy
+// last read them (trainRunning), for words and branch updates only.
+func trainKnownAbove(s *Server, repo string) []trainStacked {
+	if _, ok := s.trainKnownOf(repo); !ok {
+		return nil
+	}
+	st := s.train()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	k, _ := st.known.Get(strings.ToLower(repo))
+	return k.above
+}
+
+// trainInAbove is the train on top of the running one that holds pull
+// request pr, and pr in it; ok is false when none does.
+func trainInAbove(above []trainStacked, pr int) (t trainStacked, p mergequeue.TrainPull, ok bool) {
+	for _, t := range above {
+		if p, in := trainHas(t.run, pr); in {
+			return t, p, true
+		}
+	}
+	return trainStacked{}, mergequeue.TrainPull{}, false
+}
+
+// stackedTrainWhy is the words a train on top of another puts on its pull
+// requests.
+func stackedTrainWhy(r mergequeue.Running) string {
+	return fmt.Sprintf("In merge train #%d (%s), tested on top of merge train #%d: Mergepace merges them once that train merged and their tests pass on %s.", r.Number, trainRefs(r.Numbers()), r.On, r.Branch)
+}
+
+// trainsAtOnce is merge.trains_at_once in force for repo; 1 when it can't
+// be read (one train at a time, as before #1170).
+func trainsAtOnce(s *Server, repo string) int {
+	if cfg, ok := s.plannerSettingOf(repo); ok {
+		return cfg.TrainsAtOnce()
+	}
+	return 1
+}
+
+// trainStackFacts are the facts mergequeue.MayStack decides on for a train
+// on top of bottom and above (repo's running trains), with ready the pull
+// requests waiting outside them, and repo's ID on h. The code host is read
+// last (the repository, then its queue of test jobs), only when everything
+// else allows a train, so a refusal costs no read.
+func trainStackFacts(ctx context.Context, s *Server, h codehost.Host, repo string, bottom mergequeue.Running, above []trainStacked, ready int) (mergequeue.StackFacts, string) {
+	f := mergequeue.StackFacts{Trains: 1 + len(above), Most: trainsAtOnce(s, repo), Ready: ready, Splitting: splitting(bottom)}
+	probe := f
+	probe.QueueKnown = true
+	if !mergequeue.MayStack(probe) {
+		return f, "" // no: nothing is read
+	}
+	info, err := h.Repo(ctx, repo)
+	if err != nil || info.ID == "" {
+		return f, ""
+	}
+	n, err := h.QueuedRuns(integration.WithCaller(ctx, "merge train"), info.ID)
+	if err != nil {
+		s.Log.Debug("merge train: couldn't read the queued test jobs, so no train starts on top of the running one", "repo", repo, "err", err)
+		return f, info.ID
+	}
+	f.JobsQueued, f.QueueKnown = n, true
+	return f, info.ID
+}
+
+// trainStack starts one more train on repo's running ones when
+// mergequeue.MayStack allows it: built on the top train's head from the
+// pull requests ready outside every running train, saved before its pull
+// requests are held. It says whether one started. The top train must be
+// testing with its head saved: a train still being built has nothing to
+// build on yet.
+func trainStack(ctx context.Context, s *Server, repo string) bool {
+	ts, stk, h, ops := s.trainStore(), trainStacker(s), s.trainHost(), s.train().opsFor(s)
+	if ts == nil || stk == nil || h == nil || !s.trainOn(ctx, repo) || trainsAtOnce(s, repo) < 2 {
+		return false
+	}
+	bottom, state, running, err := s.trainRunning(ctx, repo)
+	if err != nil || !running {
+		return false
+	}
+	above := trainAboveOf(ctx, s, repo, bottom.Number)
+	top, topState := bottom, state
+	if len(above) > 0 {
+		top, topState = above[len(above)-1].run, above[len(above)-1].state
+	}
+	if topState != store.MergeTrainTesting || !mergequeue.FullSHA(top.Head) {
+		return false
+	}
+	now := s.Now()
+	runs := []mergequeue.Running{bottom}
+	for _, a := range above {
+		runs = append(runs, a.run)
+	}
+	ready := mergequeue.OutsideTrains(s.trainReady(repo, now), runs...)
+	if len(ready) < 2 || !s.trainBusy(repo) {
+		return false
+	}
+	defer s.trainDone(repo)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainWorkFor)
+	defer cancel()
+	facts, repoID := trainStackFacts(ctx, s, h, repo, bottom, above, len(ready))
+	if !mergequeue.MayStack(facts) {
+		return false
+	}
+	n, ok, err := stk.StartMergeTrainOn(ctx, repo, top.Number, now)
+	if err != nil || !ok {
+		if err != nil {
+			s.Log.Warn("merge train: couldn't take the number of a train on top of the running one", "repo", repo, "err", err)
+		}
+		return false
+	}
+	end := func(why string) bool {
+		if err := ts.EndMergeTrain(ctx, repo, n, why, s.Now()); err != nil {
+			s.Log.Warn("merge train: couldn't save that a train ended; the next train ends it once it is stale", "repo", repo, "train", n, "err", err)
+		}
+		s.forgetTrainKnown(repo)
+		return false
+	}
+	s.trainFillFiles(ctx, h, repo, repoID, ready)
+	s.trainFillLine(ctx, repo, ready)
+	t := s.trainFix(repo, readyPulls(ready), "")
+	t.Order = mergequeue.LineOrder(now, s.mergeWait(repo))
+	built, err := t.Build(ctx, repoID, n, top.Head, ops.size(repo), ready)
+	if err != nil || built.Branch == "" {
+		if err != nil {
+			s.Log.Warn("merge train: couldn't build the train on top of the running one", "repo", repo, "train", n, "err", err)
+		}
+		return end("not_built")
+	}
+	run := built.Running(bottom.BaseBranch, now)
+	run.On = top.Number
+	if err := ts.SaveMergeTrain(ctx, repo, savedOf(run, store.MergeTrainTesting), s.Now()); err != nil {
+		// The train under it ended meanwhile (and so ended this one), or
+		// the save failed: nothing of it may merge.
+		s.Log.Info("merge train: the train on top of the running one wasn't saved, so it ends", "repo", repo, "train", n, "err", err)
+		t.End(ctx, repoID, built.Branch)
+		mergequeue.StopEndedCI(ctx, h, repo, run, s.goBackground, s.Log)
+		return end("unsaved")
+	}
+	s.forgetTrainKnown(repo)
+	s.noteTrainFormed(repo, n, len(run.Pulls))
+	for _, p := range run.Pulls {
+		s.holdMerge(mergeAnswer{Repo: repo, PR: p.Number, Head: p.Head}, stackedTrainWhy(run), time.Time{})
+	}
+	s.Log.Info("merge train: built on top of the running one; its CI tests what the base branch will be", "repo", repo, "train", n, "on", top.Number, "branch", run.Branch, "prs", run.Numbers())
+	return true
+}
+
+// trainStopAbove acts on the trains on top of repo's train n that ended
+// with it (store.MergeTrainUnder: n ended without landing in full): their
+// branches are deleted, their CI stopped, and their pull requests checked
+// again; each keeps its place in line (its mark's first ready time).
+func trainStopAbove(ctx context.Context, s *Server, repo string, n int) {
+	stk := trainStacker(s)
+	if stk == nil {
+		return
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainSavedFor)
+	ended, err := stk.MergeTrainsEndedOn(rctx, repo, n)
+	cancel()
+	if err != nil {
+		s.Log.Warn("merge train: couldn't read the trains that ended with the one under them; their CI runs to its end", "repo", repo, "train", n, "err", err)
+		return
+	}
+	for _, t := range ended {
+		run := runningOf(t)
+		s.Log.Info("merge train: the train under it ended, so it ends too and its pull requests keep their place", "repo", repo, "train", run.Number, "on", run.On, "prs", run.Numbers())
+		s.trainDropBranch(ctx, repo, run.Branch)
+		mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log)
+		s.trainRequeue(repo, run.Pulls)
+	}
+}
+
+// trainOutAbove takes pull request pr out of the train on top of repo's
+// running one that holds it, when moved says it left (a new push, changes
+// asked, closed): that train ends, and so do those on it (trainStopAbove);
+// the rest are checked again. It says whether one ended.
+func trainOutAbove(ctx context.Context, s *Server, repo string, pr int, why string, moved func(mergequeue.TrainPull) bool) bool {
+	bottom, running := s.trainKnownOf(repo)
+	if !running {
+		return false
+	}
+	t, p, in := trainInAbove(trainAboveOf(ctx, s, repo, bottom.Number), pr)
+	if !in || !moved(p) {
+		return false
+	}
+	s.Log.Info("merge train: a pull request left the train on top of the running one, so it ends and the rest wait for the next", "repo", repo, "train", t.run.Number, "pr", pr, "why", why)
+	s.trainEnd(ctx, repo, t.run, "out")
+	s.trainUnready(repo, pr)
+	for _, n := range t.run.Numbers() {
+		if n != pr {
+			s.queueCheck(repo, n)
+		}
+	}
+	return true
 }

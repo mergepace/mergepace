@@ -247,8 +247,8 @@ func TestWorkspaceRolesAfterTheMove(t *testing.T) {
 	}
 
 	open, err := db.OpenInvites(ctx, levels.Org, rolesAcme, time.Now())
-	if err != nil || len(open) != 1 {
-		t.Fatalf("open invites at acme: %+v %v", open, err)
+	if err != nil || len(open) != 2 || open[0].LevelID != rolesAcme || open[1].LevelID != rolesBeta {
+		t.Fatalf("open invites of acme's workspace: %+v %v, want acme's and beta's", open, err)
 	}
 	if to, err := f.sealer.Open(open[0].AddressSealID(), open[0].SealedAddress); err != nil || to != "ana@example.com" {
 		t.Errorf("the emailed invite's address: %q %v", to, err)

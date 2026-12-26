@@ -143,6 +143,12 @@ const (
 	// the level above's.
 	Train     Setting = "merge.train"
 	TrainSize Setting = "merge.train_size"
+	// TrainsAtOnce is merge.trains_at_once (#1170): how many merge trains
+	// may test at once, each on top of the one before; auto (2) or 1 to 4.
+	// Fewer is stricter (more trains use more test machines, never more
+	// pull requests the merge rules allow), and a value Mergepace can't
+	// read counts as 1, as config.Config.TrainsAtOnce reads it.
+	TrainsAtOnce Setting = "merge.trains_at_once"
 	// TrustedStatuses is ci.trusted_statuses (#5884, #5914): commit
 	// statuses that count as passed even when their account made commits
 	// in the pull request. Fewer pairs is stricter: a "stricter" lock lets
@@ -576,6 +582,14 @@ var defs = append([]Def{
 		// out instead. A number out of range is refused, as config counts
 		// the train off with it, never the level above's number.
 		refuse: true},
+	{Setting: TrainsAtOnce, Name: "Trains at once", Today: "Settings.TrainsAtOnce (merge.trains_at_once)",
+		allowed:     fmt.Sprintf("auto or a whole number from 1 to %d", config.MaxTrainsAtOnce),
+		StricterWay: "fewer: repositories can only run fewer at once", zero: "",
+		ok: func(v any) bool { return slices.Contains(config.TrainsAtOnceValues, v.(string)) },
+		// A value Mergepace can't read counts as 1, the strictest, never as
+		// not set.
+		fix:     func(v any) any { return cleanTrainsAtOnce(v.(string)) },
+		combine: func(floor, v any) any { return lowerRank(config.TrainsAtOnceValues, floor.(string), v.(string)) }},
 	{Setting: TrustedStatuses, Name: "Trusted CI statuses", Today: "Settings.TrustedStatuses (ci.trusted_statuses)",
 		allowed:     fmt.Sprintf("a list of at most %d statuses, each with its name and the account that posts it", config.MaxTrustedStatuses),
 		StricterWay: "fewer statuses: repositories can only remove", zero: []config.TrustedStatus(nil),
@@ -743,6 +757,15 @@ func cleanTrain(v string) string {
 		return v
 	}
 	return config.TrainOff
+}
+
+// cleanTrainsAtOnce is a merge.trains_at_once value as config reads it
+// (case and spaces ignored); anything else is "1" (fail closed).
+func cleanTrainsAtOnce(v string) string {
+	if v = strings.ToLower(strings.TrimSpace(v)); slices.Contains(config.TrainsAtOnceValues, v) {
+		return v
+	}
+	return "1"
 }
 
 // lowerRank is whichever of a and b comes first in order (strictest first).

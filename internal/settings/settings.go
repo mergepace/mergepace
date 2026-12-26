@@ -247,8 +247,13 @@ type Settings struct {
 	// SkillsOnly is skills_only for this repository: nil keeps the server's
 	// (off unless its file says on), true turns it on. On is stricter, so
 	// false never turns off what the server's file turned on (#965).
-	SkillsOnly       *bool    `json:"skills_only,omitempty"`
-	TrainSize        int      `json:"train_size,omitempty"`
+	SkillsOnly *bool `json:"skills_only,omitempty"`
+	TrainSize  int   `json:"train_size,omitempty"`
+	// TrainsAtOnce is merge.trains_at_once (config.Train.AtOnce, #1170):
+	// "" keeps the server's; auto or 1 to 4 replaces it. A saved value
+	// Mergepace can't read is kept and counts as 1; a new one is refused on
+	// save.
+	TrainsAtOnce     string   `json:"trains_at_once,omitempty"`
 	DocsPaths        []string `json:"docs_paths,omitempty"`
 	DocsWatch        []string `json:"docs_watch,omitempty"`
 	ReleaseNotes     string   `json:"release_notes,omitempty"`
@@ -527,6 +532,9 @@ func (st Settings) Apply(base config.Config) config.Config {
 	}
 	if st.TrainSize != 0 {
 		c.Train.Size = st.TrainSize
+	}
+	if v := strings.TrimSpace(st.TrainsAtOnce); v != "" {
+		c.Train.AtOnce = v
 	}
 	if st.FoldersFirst != nil {
 		c.Routing.FoldersFirst = st.FoldersFirst
@@ -1108,6 +1116,19 @@ func (st Settings) validateTrain() error {
 	}
 	if config.TrainSizeError(st.TrainSize) != nil {
 		return fmt.Errorf("Merge train size must be from %d to %d pull requests. Pick a number in that range, then save.", config.MinTrainSize, config.MaxTrainSize)
+	}
+	if config.TrainsAtOnceError(st.TrainsAtOnce) != nil {
+		return fmt.Errorf("Trains at once must be Automatic or 1 to %d. Pick one, then save.", config.MaxTrainsAtOnce)
+	}
+	return nil
+}
+
+// TrainsAtOnceLooser is the "Looser:" line for a save that lets more merge
+// trains run at once (merge.trains_at_once, #1170): looser on test machines
+// only, never on what may merge. Nil when nothing gets looser.
+func TrainsAtOnceLooser(was, now config.Config) []string {
+	if now.TrainOn() && now.TrainsAtOnce() > was.TrainsAtOnce() {
+		return []string{fmt.Sprintf("Looser: up to %d merge trains may test at once, each on top of the one before, so more test machines are used at a time.", now.TrainsAtOnce())}
 	}
 	return nil
 }
