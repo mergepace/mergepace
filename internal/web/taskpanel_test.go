@@ -175,6 +175,7 @@ func TestTaskTitleComesFirst(t *testing.T) {
 		}
 	}
 	// A merged one is named by the title saved with its merge.
+	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Why = fakeWhy{evs: []events.Event{{At: app.Now().Add(-time.Hour), Repo: "acme/app", Kind: events.PRMerged, PR: 7, Title: "Roles for everyone"}}}
 	_, _, body := panelHX(t, c, site, http.MethodGet, "/r/acme/app/pr/7", nil)
 	wantIn(t, "merged", body, "Roles for everyone</h2>")

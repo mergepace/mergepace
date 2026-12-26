@@ -95,6 +95,7 @@ func TestReportShowsItsFrameAtOnce(t *testing.T) {
 	}}
 	gh := *p.app.GitHub.HTTP
 	gh.Transport = host
+	settleBackground(t, p.app) // the page's own reads end before the server changes
 	p.app.GitHub.HTTP = &gh
 	code, page := get(t, p.c, p.srv.URL+"/r/acme/app/report?open=rp6")
 	if code != http.StatusOK {

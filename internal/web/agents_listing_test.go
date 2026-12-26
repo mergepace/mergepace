@@ -126,6 +126,7 @@ func TestAgentsPageShowsRunsThatDidNothing(t *testing.T) {
 	}
 
 	// Without a database there is nothing to say.
+	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Usage = nil
 	d = pageData{Repo: "acme/app"}
 	app.agentsListData(r, &d, true)

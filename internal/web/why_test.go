@@ -93,11 +93,13 @@ func TestWhyPageNothingSaved(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(body, "Nothing saved about it yet") || !strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, "<h1>A pull request with no title yet, #7</h1>") {
 		t.Fatalf("empty page: %d\n%s", code, body)
 	}
+	settleBackground(t, app) // the page's own reads end before the server changes
 	app.Why = fakeWhy{err: errors.New("db down")}
 	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
 	if !strings.Contains(body, "Couldn't read its history") || strings.Contains(body, "db down") || !strings.Contains(body, "<h1>A task with no title yet, #41</h1>") {
 		t.Fatalf("read failure should be said plainly:\n%s", body)
 	}
+	settleBackground(t, app)
 	app.Why = nil
 	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
 	if !strings.Contains(body, "Can't show its history yet") {

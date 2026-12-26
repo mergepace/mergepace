@@ -427,6 +427,7 @@ func TestFinalActionHasNoUndoAndAsksForTheName(t *testing.T) {
 			t.Errorf("%s: %d, want a red button and no Undo:\n%s", f.ID, code, body)
 		}
 	}
+	settleBackground(t, p.app)           // the page's own reads end before the server changes
 	p.app.Launch.Store = &fakeAccounts{} // a database, so an account can be deleted
 	_, _, body := p.hx(http.MethodGet, "/settings/panel/delme", nil)
 	wantIn(t, "delete account", body, "Type octo to delete it", `action="/account/delete"`)
