@@ -188,6 +188,29 @@ func (l launcherDB) SetConnectionSecret(ctx context.Context, id string, before, 
 	return db.SetConnectionSecret(ctx, id, before, sealed, set, by, at)
 }
 
+// launcherDB stops a document connection whose signer left its workspace
+// (#1366): the grants it reads and the write that stops it.
+var (
+	_ docconnect.GrantStore = launcherDB{}
+	_ docconnect.LeftStore  = launcherDB{}
+)
+
+func (l launcherDB) CodeHostGrants(ctx context.Context, key, host string, userID int64) (account, groups bool, err error) {
+	db, err := l.db()
+	if err != nil {
+		return false, false, err
+	}
+	return db.CodeHostGrants(ctx, key, host, userID)
+}
+
+func (l launcherDB) MarkSignerLeft(ctx context.Context, id string, before []byte, login string, at time.Time) (bool, error) {
+	db, err := l.db()
+	if err != nil {
+		return false, err
+	}
+	return db.MarkSignerLeft(ctx, id, before, login, at)
+}
+
 // launcherDB keeps connections' use too (#980): revokes, calls that
 // worked, and the read and write log.
 var _ web.ConnectionUseStore = launcherDB{}

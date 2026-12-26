@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 )
@@ -323,15 +324,9 @@ func Merge(saved string, entries []string) string {
 }
 
 // SignedBy is what a sign-in's secret records as who saved it: the person,
-// and the account at the service it reads with. AccountOf reads it back.
-func SignedBy(login, account string) string { return login + " as " + account }
+// and the account at the service it reads with (docconnect.SignedBy).
+func SignedBy(login, account string) string { return docconnect.SignedBy(login, account) }
 
 // AccountOf is the account a SignedBy line names, and who connected it; ok
-// is false for any other line.
-func AccountOf(by string) (login, account string, ok bool) {
-	i := strings.LastIndex(by, " as ")
-	if i < 0 {
-		return "", "", false
-	}
-	return by[:i], by[i+len(" as "):], true
-}
+// is false for any other line (docconnect.AccountOf).
+func AccountOf(by string) (login, account string, ok bool) { return docconnect.AccountOf(by) }

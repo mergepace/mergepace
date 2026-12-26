@@ -133,6 +133,17 @@ func (rr *referenceReader) readDocsThrough(sealer *secret.Sealer, client *integr
 	rr.docs.RepoNow = rr.repoNow
 }
 
+// stopWhenSignerLeaves has rr check, before each read through a
+// connection made by signing in, that the person who signed in still has
+// a role in the workspace (docconnect.Reader's Leaver, #1366). Nothing
+// changes without a reader of connections or without l.
+func (rr *referenceReader) stopWhenSignerLeaves(l *docconnect.Leaver) {
+	if rr == nil || rr.docs == nil || l == nil {
+		return
+	}
+	rr.docs.Leaver = l
+}
+
 // repoNow is a repository's owner and visibility, read now from the code
 // host readGitThrough set (an error without one: then nothing read
 // through a connection is sent to it).
