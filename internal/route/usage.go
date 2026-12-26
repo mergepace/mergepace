@@ -54,7 +54,7 @@ func RunLimitSentence(minutes int, usageLimit int64) string {
 	if usageLimit > 0 {
 		limit += " / about " + usage.Short(usageLimit) + " tokens"
 	}
-	return "This run reached its limit (" + limit + "). Push nothing half-done, give the task back with release_claim, and stop."
+	return "This run reached its limit (" + limit + "). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop."
 }
 
 // ReviewRunLimit is the run_limit sentence of a reviewer run's can_merge

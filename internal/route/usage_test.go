@@ -442,7 +442,7 @@ func TestHandOutTakeOverMovesReservation(t *testing.T) {
 func TestRunLimitSentences(t *testing.T) {
 	t.Parallel()
 
-	if got, want := RunLimitSentence(180, 1_000_000), "This run reached its limit (180 min / about 1M tokens). Push nothing half-done, give the task back with release_claim, and stop."; got != want {
+	if got, want := RunLimitSentence(180, 1_000_000), "This run reached its limit (180 min / about 1M tokens). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop."; got != want {
 		t.Errorf("with usage: %q", got)
 	}
 	if got := RunLimitSentence(240, 0); !strings.HasPrefix(got, "This run reached its limit (240 min).") {
