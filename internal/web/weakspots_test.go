@@ -12,7 +12,6 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/weakspot"
 	"github.com/mergepace/mergepace/internal/weakspot/presses"
 )
 
