@@ -153,12 +153,12 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		canMerge(t, srv.URL, 42)
 		return html.UnescapeString(sectionWithID(t, pageOK(t, browser, srv.URL+"/r/acme/app/pr/42"), "agent-checks"))
 	}
-	get(t, browser, srv.URL+"/r/acme/app/team") // the answer about access is kept
+	get(t, browser, srv.URL+"/r/acme/app/agents") // the answer about access is kept
 	if sec := onPage(); !strings.Contains(sec, "tests:</span> failed") || !strings.Contains(sec, "Mark as not run here") {
 		t.Fatalf("an admin can't mark the check on its page:\n%s", sec)
 	}
 	setPerm("write")
-	get(t, browser, srv.URL+"/r/acme/app/team")
+	get(t, browser, srv.URL+"/r/acme/app/agents")
 	if sec := onPage(); strings.Contains(sec, "Mark as not run here") {
 		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
 	}
@@ -239,6 +239,14 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	// carried (the latest commit's are read only, store.AgentChecks).
 	if got, _ := mem.AgentChecks(context.Background(), "acme/app", 42, "def456"); len(got) != 0 {
 		t.Fatalf("a new commit has checks: %v", got)
+	}
+	// With script, marking answers with the checks alone, in their place.
+	v = form("abc123", "ran elsewhere")
+	v.Set("check", "vet")
+	resp, b := hxBodyPost(t, browser, srv.URL, "/r/acme/app/rules/agent-checks/not-run", "agent-checks", v)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(b), `<section class="mp-section" id="agent-checks"`) ||
+		!strings.Contains(b, "passed → not run here by octo: ran elsewhere") || strings.Contains(b, "Mark as not run here") {
+		t.Fatalf("marked in place: %d\n%s", resp.StatusCode, b)
 	}
 }
 

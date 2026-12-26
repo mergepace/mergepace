@@ -160,7 +160,7 @@ func TestLauncherTestInWatchOnly(t *testing.T) {
 		t.Fatal("Test allowed in Watch only")
 	}
 	body := w.Body.String()
-	if w.Code != http.StatusConflict || !strings.Contains(body, "only watching acme/app") || !strings.Contains(body, "Rules page") ||
+	if w.Code != http.StatusConflict || !strings.Contains(body, "only watching acme/app") || !strings.Contains(body, "Merging page") ||
 		strings.Contains(body, "Resume all starts") {
 		t.Fatalf("Test in Watch only: %d %s", w.Code, body)
 	}

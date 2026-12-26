@@ -102,7 +102,7 @@
 {{if or .Unsure .UnsureHidden .UnsureUnchecked .UnsureMore}}
 <p>Some connections were added under the login {{.Login}} before Mergepace kept who added them, and that login isn't your {{hostName}} account's now, so Mergepace can't tell they're yours and leaves them.{{if .Unsure}} If they're yours, remove them on Agents first:{{end}}</p>
 {{if .Unsure}}<ul>
-  {{range .Unsure}}<li><a href="/r/{{.Repo}}/team">{{.Repo}}</a>: {{.What}}</li>{{end}}
+  {{range .Unsure}}<li><a href="/r/{{.Repo}}/agents">{{.Repo}}</a>: {{.What}}</li>{{end}}
 </ul>{{end}}
 {{if .UnsureUnchecked}}<p>Mergepace couldn't check which of these connections' repositories you can open, so it doesn't name them. Reload this page in a minute to check again.</p>
 {{else if .UnsureHidden}}<p>{{if .Unsure}}{{plural .UnsureHidden "more" "more"}}{{else}}{{plural .UnsureHidden "connection" "connections"}}{{end}} in {{if eq .UnsureHidden 1}}a repository{{else}}repositories{{end}} you can't open: Mergepace doesn't name {{if eq .UnsureHidden 1}}it{{else}}them{{end}}. A repository in a workspace that requires single sign-on counts as one you can't open until you authorize on {{hostName}}.</p>{{end}}

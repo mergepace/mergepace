@@ -85,12 +85,13 @@ func knowledgeMoved(r *http.Request, repo string) string {
 	return knowledgePath(repo) + "?" + q.Encode()
 }
 
-// knowledgePage is GET /r/{owner}/{name}/knowledge.
-func knowledgePage(s *Server) http.HandlerFunc {
+// leanPage is GET on one of a repository's pages, for whoever may open the
+// repository: draw answers with it.
+func leanPage(s *Server, draw func(s *Server, w http.ResponseWriter, r *http.Request, repo string, code int)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if repo, ok := s.pathRepo(w, r); ok {
 			s.rememberRepo(w, r, repo)
-			drawKnowledge(s, w, r, repo, http.StatusOK)
+			draw(s, w, r, repo, http.StatusOK)
 		}
 	}
 }

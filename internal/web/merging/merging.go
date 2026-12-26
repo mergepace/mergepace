@@ -8,6 +8,7 @@ package merging
 
 import (
 	"encoding/json"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -30,6 +31,13 @@ type Facts struct {
 	// LevelLine is the line of the picked answer of How careful, "" for
 	// rules of the repository's own.
 	LevelLine string
+	// Merges is whether Mergepace presses the button itself: false when the
+	// repository, or this server, has it off.
+	Merges bool
+	// Unused is how many folders of "Needs no tests" do nothing now.
+	Unused int
+	// Updates: Mergepace brings a change that fell behind up to date itself.
+	Updates bool
 	// Risky is how many files the risky list matches, AtLeast when not every
 	// file was looked at; 0 while the files weren't read.
 	Risky   int
@@ -99,7 +107,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 	case "who":
 		switch row.Value {
 		case "Mergepace":
-			row.Tone = ui.ToneOK
+			if row.Tone = ui.ToneOK; !f.Merges {
+				row.Value, row.Line = "Agents", "Agents merge what the rules allow."
+			}
 		case "People":
 			row.Line = "Agents take tasks. A person merges."
 		default:
@@ -120,7 +130,9 @@ func (f Facts) Show(id string, row *ui.Row) {
 		}
 	case "notests":
 		if n := len(f.Policy.NeedsNoTests); n > 0 {
-			row.Value = wording.Count(n, "folder", "folders")
+			if row.Value = wording.Count(n-f.Unused, "folder", "folders"); f.Unused > 0 {
+				row.Line, row.Tone = wording.Count(f.Unused, "folder isn't", "folders aren't")+" used. Open it to see why.", ui.ToneWarn
+			}
 		}
 	case "approval":
 		if f.Policy.CarryOn() {
@@ -157,8 +169,8 @@ func (f Facts) Show(id string, row *ui.Row) {
 	case "conflict":
 		if row.Line = "Someone brings it up to date, so it can merge."; row.Value == "Yes" {
 			row.Value, row.Tone = "A builder", ui.ToneOK
-		} else {
-			row.Value = "You"
+		} else if row.Value = "You"; f.Updates {
+			row.Value, row.Line = "Mergepace, then you", "Mergepace updates it when it can. You fix a conflict."
 		}
 	case "cantopen":
 		if row.Value == "Yes" {
@@ -230,6 +242,7 @@ const (
 	Page   = "/merging"
 	Editor = "/merging/rules"
 	work   = "/tasks"
+	house  = "/knowledge"
 	team   = "/agents"
 )
 
@@ -243,7 +256,8 @@ var parts = map[string]struct{ page, panel string }{
 	"train": {Page, "speed"}, "more-train": {Page, "speed"}, "conflicts": {Page, "conflict"}, "more-conflicts": {Page, "conflict"}, "customize": {Page, "folders"}, "more": {Page, "eng"},
 	"loaded": {Page, "eng"}, "tasks": {work, ""}, "more-tasks": {work, ""}, "planner-tasks": {team, "z_ptasks"}, "errors-question": {work, "errors"}, "more-one-at-a-time": {work, "z_one"},
 	"focus": {work, "order"}, "pace": {team, "atonce"}, "handout": {team, "atonce"}, "limits": {team, "limits"}, "planner": {team, "planner"}, "more-planner": {team, "planner"},
-	"instructions": {team, "z_prompt"}, "open-prs": {work, ""},
+	"instructions": {team, "z_prompt"}, "open-prs": {Editor, ""}, "try-it": {Editor, ""}, "stuck-work": {Page, "stuck"}, "row-merge-brake": {Page, "speed"},
+	"principles": {house, ""}, "agent-rules": {house, "addrule"}, "checklist": {house, "r2"},
 }
 
 // Part is where part of Rules is now: the page after the repository's
@@ -265,12 +279,15 @@ func Parts() []string {
 }
 
 // PartLinks is where each #part of Rules is now, for the repository at base,
-// as JSON, and its recent changes at changes: only the browser knows a #part.
-func PartLinks(base, changes string) string {
-	to := map[string]string{"recent-changes": changes}
+// as JSON, with the parts that are elsewhere now: only the browser knows a
+// #part.
+func PartLinks(base string, elsewhere map[string]string) string {
+	to := maps.Clone(elsewhere)
 	for name, p := range parts {
 		if to[name] = base + p.page; p.panel != "" {
 			to[name] += "?open=" + p.panel
+		} else if p.page == Editor {
+			to[name] += "#" + name // the part is there under its old name
 		}
 	}
 	b, _ := json.Marshal(to) // a map of strings always can

@@ -1655,14 +1655,14 @@ func errorToolView(s *Server, r *http.Request, repo string, n *errorToolCard) *e
 }
 
 // errorToolPart is GET /r/{owner}/{name}/error-tool: the card, loaded
-// behind the Agents page's frame.
+// behind the frame in Work's panel Errors from your app.
 func errorToolPart(s *Server, w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, repoPath(repo)+"/tasks?open=errors", http.StatusSeeOther)
 		return
 	}
 	s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, nil))
@@ -1680,7 +1680,7 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	if !isHX(r) {
 		// The secret is shown once, in the card; a whole-page answer would
 		// lose it, so nothing is made without the card to show it in.
-		http.Error(w, "Nothing was changed: this press needs the page's script to show the signing secret. Turn script on, open Team, and press it there.", http.StatusBadRequest)
+		http.Error(w, "Nothing was changed: this press needs the page's script to show the signing secret. Turn script on, open Work › Errors from your app, and press it there.", http.StatusBadRequest)
 		return
 	}
 	var method, suffix string
@@ -1696,7 +1696,7 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		method, h, adds = http.MethodDelete, s.deleteIntegration, false
 	default:
-		http.Error(w, "Press Connect, Test or Remove on Agents.", http.StatusBadRequest)
+		http.Error(w, "Press Connect, Test or Remove on Work › Errors from your app.", http.StatusBadRequest)
 		return
 	}
 	ans := callIntegration(s, r, repo, apperrors.WebhookName, method+" "+suffix, body, adds, action, h)

@@ -1,12 +1,7 @@
 {{/* What the panel Setup of Settings holds (settingspage.go settingsPanel; docs/design/lean): what is left, each with its button, and what is done, folded. */}}
 {{/* No reloads (#2981): a Setup button posts with hx-post and swaps only its own card (setuptodo, setupdone, setupopt), with the row behind the panel out of band (setuprowbehind). When the card moves to another list, or the button isn't on a card, the answer is the whole part (setuppartanswer) instead. */}}
 {{define "setuppart"}}<div id="setup-part">
-{{if .First}}{{if not .First.Done}}{{with howStrip .Repo}}{{/* Setup's own cards are where each step is set up, so the steps carry no links here. */}}<section class="card how-it-works" aria-labelledby="how-title">
-  <h2 id="how-title">How it works</h2>
-  <ol class="rows">{{range .Steps}}
-    <li>{{.Text}}</li>{{end}}
-  </ol>
-</section>{{end}}{{end}}{{if .First.Done}}{{/* With a Setup step left, "Every step is done" would contradict the list below: nothing shows. */}}{{if eq .First.Left 0}}<details class="card"><summary><strong>Get started: every step is done</strong></summary>{{template "firstrun" .}}</details>{{end}}{{else}}{{template "firstrun" .}}{{end}}{{end}}
+{{if .First}}{{if not .First.Done}}{{with howStrip .Repo}}{{template "howitworks-plain" .}}{{end}}{{end}}{{if .First.Done}}{{/* With a Setup step left, "Every step is done" would contradict the list below: nothing shows. */}}{{if eq .First.Left 0}}<details class="card"><summary><strong>Get started: every step is done</strong></summary>{{template "firstrun" .}}</details>{{end}}{{else}}{{template "firstrun" .}}{{end}}{{end}}
 {{with .SetupPage}}
 {{with .JobLine}}{{template "notice" ($.Info .)}}{{end}}
 {{if .OrgLimits}}<section class="card" aria-labelledby="org-limits-title">

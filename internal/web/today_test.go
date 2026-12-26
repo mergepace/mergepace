@@ -16,28 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// The old Overview address sends people to Today, keeping the query, so
-// links in notifications, bookmarks and docs keep working (#3272).
-func TestOverviewAddressRedirectsToToday(t *testing.T) {
-	t.Parallel()
-
-	_, srv := boardServer(t)
-	for from, to := range map[string]string{
-		"/r/acme/app":                   "/r/acme/app/today",
-		"/r/acme/app?show=merged":       "/r/acme/app/today?show=merged",
-		"/r/acme/app?agents=open#agent": "/r/acme/app/today?agents=open",
-	} {
-		resp, err := noFollow().Get(srv.URL + from)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != to {
-			t.Errorf("%s: %d to %q, want 302 to %q", from, resp.StatusCode, resp.Header.Get("Location"), to)
-		}
-	}
-}
-
 // The first tab reads Today and is the current one on its own address; the
 // page keeps the design's order: the answer beside Needs you, Right now (Working now, Up
 // next, Pull requests on their way behind the line), This week, More.

@@ -9,7 +9,7 @@
 import * as playwright from "playwright";
 
 const failures = [];
-const browser = await playwright[process.env.E2E_BputRowSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
+const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 for (const width of [390, 1280]) {
   const check = (ok, what) => { if (!ok) failures.push(`${width} px: ${what}`); };
   const signedIn = async (site, cookies) => {
@@ -156,6 +156,15 @@ for (const width of [390, 1280]) {
   check(await inPanel(), "Panel: a page that opens with it leaves the keyboard behind");
   await site.locator("#panel [data-panel-close]").click();
   check(await opened() === 0 && await where() === plain, "Panel: Close on a page that opened with it");
+  // A link to a #part of Team or Rules, from an old message, opens its panel;
+  // one whose address opened a panel itself keeps that one.
+  for (const [from, to] of [["/team#add", "/agents?open=addagent"], ["/team#how-much", "/agents?open=atonce"], ["/team?open=limits#add", "/agents?open=limits"], ["/rules#enforce", "/merging?open=enforce"]]) {
+    await site.goto("about:blank");
+    await site.goto(process.env.E2E_PANEL_BASE + "/r/acme/app" + from);
+    await site.waitForSelector("#panel:not([hidden])", { timeout: 10000 }).catch(() => {});
+    await site.waitForLoadState("networkidle");
+    check(await opened() === 1 && await where() === "/r/acme/app" + to, `${from}: leads to ${await where()}, ${await opened()} panels open`);
+  }
   await site.context().close();
   await team.context().close();
   await merging.context().close();

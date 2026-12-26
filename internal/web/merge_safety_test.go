@@ -36,6 +36,27 @@ func TestResumeMergingSwapsOnlyTheBody(t *testing.T) {
 	}
 }
 
+// "Resume merging" ends the stop and leads to Merging, which says so.
+func TestResumeMergingLeadsToMerging(t *testing.T) {
+	t.Parallel()
+
+	srv, app, c := stoppedRulesSite(t, "admin", mergerule.StopUntilPerson)
+	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	if want := `<form method="post" action="/r/acme/app/settings/merge" hx-post="/r/acme/app/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging"`; !strings.Contains(page, want) {
+		t.Fatalf("no Resume merging:\n%s", page)
+	}
+	// A page still open from before sends it for its body: Merging opens
+	// whole then, and says so.
+	resp, b := hxRulesPost(t, c, srv.URL, "/r/acme/app/settings/merge", url.Values{"action": {"resume_merging"}})
+	to := resp.Header.Get("HX-Redirect")
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(to, "/r/acme/app/merging?resumed=") || b != "" || stopped(app) {
+		t.Fatalf("%d to %q, stopped %v\n%s", resp.StatusCode, to, stopped(app), b)
+	}
+	if _, page := get(t, c, srv.URL+to); !strings.Contains(page, "Merging resumed.") {
+		t.Fatalf("Merging doesn't say it:\n%s", page)
+	}
+}
+
 // Merge safety is rows that say what the repository changed, and no fieldsets
 // (#4181); the last line is "Everything else".
 func TestMergeSafetyRows(t *testing.T) {

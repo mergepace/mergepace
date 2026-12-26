@@ -57,7 +57,7 @@ type mergingView struct {
 }
 
 func mergingRoutes(s *Server, mux *http.ServeMux) {
-	mux.Handle("GET /r/{owner}/{name}/merging", s.ui(mergingPage(s)))
+	mux.Handle("GET /r/{owner}/{name}/merging", s.ui(leanPage(s, drawMerging)))
 	// The rule lines (customize.go), and the pages Rules had.
 	mux.Handle("GET /r/{owner}/{name}/merging/rules", s.ui(s.customizePage))
 	mux.Handle("GET /r/{owner}/{name}/rules", s.ui(s.rulesPageQuick))
@@ -109,15 +109,6 @@ func rulesPartMoved(s *Server, old string) http.HandlerFunc {
 	}
 }
 
-func mergingPage(s *Server) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if repo, ok := s.pathRepo(w, r); ok {
-			s.rememberRepo(w, r, repo)
-			drawMerging(s, w, r, repo, http.StatusOK)
-		}
-	}
-}
-
 // drawMerging draws the page from what is saved. Only its one refresh
 // (?refreshed=1) may wait a moment for the code host.
 func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string, code int) {
@@ -136,9 +127,9 @@ func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string,
 	look = look.WithContext(ctx)
 	sp := panelSpot{repo: repo, base: repoPath(repo)}
 	v := readPanelValues(ctx, s, look, sp)
-	facts := mergingFacts(v)
+	facts := mergingFacts(ctx, v)
 	may := v.locked(ctx, look) == ""
-	m := &mergingView{Parts: merging.PartLinks(repoPath(repo), changesAt(repo)), Head: ui.PageHead{Title: "Merging", Line: merging.Question}, Differs: s.repoDiffersOf(ctx, repo, rulesSettings()), Sections: mergingSections(v, facts)}
+	m := &mergingView{Parts: merging.PartLinks(repoPath(repo), map[string]string{"recent-changes": changesAt(repo), "digest": settingsAt(repo, "told")}), Head: ui.PageHead{Title: "Merging", Line: merging.Question}, Differs: s.repoDiffersOf(ctx, repo, rulesSettings()), Sections: mergingSections(v, facts)}
 	if facts.Known {
 		m.Stop = resumedView(r, repo, s.stopViewFor(repo, facts.Policy, may))
 	}
@@ -183,9 +174,9 @@ func answerMerging(s *Server, w http.ResponseWriter, r *http.Request, repo, id s
 }
 
 // mergingFacts are what the rows say beside their features' own values, from
-// what is kept, or read when v's context allows it.
-func mergingFacts(v *panelValues) merging.Facts {
-	s, ctx, repo := v.s, v.ctx, v.sp.repo
+// what is kept, or read when ctx allows it.
+func mergingFacts(ctx context.Context, v *panelValues) merging.Facts {
+	s, repo := v.s, v.sp.repo
 	f := merging.Facts{Enforce: merging.EnforceOf("", false, hostName)}
 	if s.checksOn() {
 		f.Enforce = merging.EnforceOf(s.requireState(ctx, repo), true, hostName)
@@ -195,7 +186,11 @@ func mergingFacts(v *panelValues) merging.Facts {
 		return f
 	}
 	text := func(key string) string { return v.Codec().Text(key, v.Value(key).V) }
-	f.Policy, f.Known = cfg.Merge, true
+	f.Policy, f.Known, f.Merges = cfg.Merge, true, cfg.Merging.Enabled
+	f.Updates = cfg.BranchUpdatesOn()
+	if len(cfg.Merge.NeedsNoTests) > 0 {
+		f.Unused = len(noTestsUnused(s.noTestsRisky(ctx, repo, cfg.Merge), cfg.Merge.NeedsNoTests))
+	}
 	ask, level := askOf(string(levels.Merge)), text(string(levels.Merge))
 	if i := slices.IndexFunc(ask.Choices, func(c featurelist.Choice) bool { return c.Value == level }); i >= 0 {
 		f.LevelLine = ask.Choices[i].Line
@@ -250,13 +245,21 @@ func noTestsOffered(s *Server, sp panelSpot) bool {
 // mergingPanel adds to p, f's panel, what isn't one of its questions.
 func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist.Feature, v *panelValues, p *ui.Panel) {
 	repo := v.sp.repo
-	facts := mergingFacts(v)
-	facts.Show(f.ID, p.Row)
 	kept := withKeptHost(ctx)
+	look, live := kept, r.URL.Query().Has(liveField)
+	if live { // the panel's own second look (panelLive)
+		look = ctx
+	}
+	facts := mergingFacts(look, v)
+	facts.Show(f.ID, p.Row)
 	switch f.ID {
 	case "level":
 		if n, ok := s.approversForRules(kept, repo, facts.Policy.Reviewers); ok && n == 0 {
 			p.Cost = noApproversText("")
+		}
+	case "who":
+		if p.Row.Value == "Agents" {
+			p.Cost = "Mergepace doesn't press the button here. Agents merge what the rules allow."
 		}
 	case "folders":
 		p.Locked = v.locked(ctx, r)
@@ -268,7 +271,11 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		}
 	case "risky", "z_found":
 		p.RowsLast = true
-		found := s.foundNow(kept, repo).Lists.Risky
+		now, has := s.trees().KeptFound(repo)
+		if live && !has {
+			now, has = s.foundNow(ctx, repo), true
+		}
+		found := now.Lists.Risky
 		for _, e := range found[:min(len(found), foundShown)] {
 			row := ui.Row{Title: e.Pattern}
 			if e.From != "" {
@@ -279,15 +286,26 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		if len(found) > 0 {
 			p.Cost = "Mergepace found " + plural(len(found), "entry", "entries") + " in this repository. They count as risky too."
 		}
+		if !live && s.pickerSource(repo) != nil && (!has || f.ID == "risky" && facts.Known && facts.Risky == 0) {
+			panelLive(s, r, v.sp.at(f).Panel(f.ID), p)
+		}
 	case "notests":
-		p.Cost = "Tests that do run must still pass, and a change to a risky file always needs them."
+		p.Cost = "Changes only in these folders may merge when no tests ran on them within 15 minutes of the last push. Every other rule still applies, and a change to a risky file always needs tests."
 		if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && len(floor.NeedsNoTests) > 0 {
-			p.Cost = "This server allows only these folders: " + noTestsTitles(floor.NeedsNoTests) + "."
+			p.Cost += " This server's minimum allows only these folders: " + noTestsTitles(floor.NeedsNoTests) + "."
+		} else if ok {
+			p.Cost = "This server's minimum lets no folder merge without tests, so this list changes nothing until whoever runs the server adds folders there."
+		}
+		for _, x := range noTestsUnused(s.noTestsRisky(look, repo, facts.Policy), facts.Policy.NeedsNoTests) {
+			p.Rows = append(p.Rows, ui.Row{Title: x.Title, Line: x.Unused})
 		}
 	case "enforce":
 		enforcePanel(s, r, repo, facts.Enforce, v.locked(ctx, r), p)
+		if s.checksOn() && facts.Enforce.Value == merging.EnforceOf("", true, "").Value && !live {
+			panelLive(s, r, v.sp.at(f).Panel(f.ID), p)
+		}
 	case "flaky":
-		if !flakyTasksOffered(ctx, s, repo) {
+		if !flakyTasksOffered(kept, s, repo) {
 			p.Cost = "A task for each one works only while " + hostName + " issues are a place tasks come from."
 		}
 	case "z_ts":
@@ -297,6 +315,22 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 	case "eng":
 		filePanel(ctx, s, repo, p)
 	}
+}
+
+// liveField in a panel's address asks the code host for what isn't kept.
+const liveField = "live"
+
+// panelLive has the panel at address panel ask once more, for what only the
+// code host knows: the panel itself never waits for it. A panel that answers
+// a press keeps what it says.
+func panelLive(s *Server, r *http.Request, panel string, p *ui.Panel) {
+	if p.Problem != "" || p.Saved != nil || p.Looser != nil {
+		return
+	}
+	q := r.URL.Query()
+	q.Del("open")
+	q.Set(liveField, "1")
+	p.Body, _ = s.partial("merging", "panel-live", map[string]string{"Get": panel + "?" + q.Encode(), "Form": p.ID + "-panel-form"})
 }
 
 // foundShown bounds the found files a panel lists.
@@ -410,16 +444,15 @@ func switchesOf(st settings.Settings, base config.Config) merging.Switches {
 // noTestsRefused says why a folder next adds to "Needs no tests" can't be in
 // it, "" when all can: it would let a risky file through.
 func noTestsRefused(ctx context.Context, s *Server, repo string, was, next mergerule.Policy) string {
-	if repo == "" {
-		return ""
-	}
 	var risky []string
 	for _, g := range next.NeedsNoTests {
 		if slices.Contains(was.NeedsNoTests, g) {
 			continue
 		}
 		if risky == nil {
-			risky = s.noTestsRisky(ctx, repo, next)
+			if risky = next.RiskyPaths(); repo != "" { // a workspace has no files of its own
+				risky = s.noTestsRisky(ctx, repo, next)
+			}
 		}
 		if why := mergerule.NeedsNoTestsProblem(g, risky); why != "" {
 			return why

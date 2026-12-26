@@ -97,8 +97,8 @@ func TestReportSuggestionsShowTheirAction(t *testing.T) {
 
 	off := render(newApp())
 	for _, want := range []string{
-		`href="/r/acme/app/rules#handout"`, // pace: the setting
-		`Not available on this server yet`, // routing: nothing to open yet
+		`href="/r/acme/app/agents?open=atonce"`, // pace: the setting
+		`Not available on this server yet`,      // routing: nothing to open yet
 	} {
 		if !strings.Contains(off, want) {
 			t.Errorf("report without %q:\n%s", want, off)
@@ -130,7 +130,7 @@ func TestReportSuggestionsShowTheirAction(t *testing.T) {
 		"other":  {ID: "other", Repo: "acme/other", Kind: "webhook", Role: launcher.RoleBuilder},
 	}}
 	none := render(app)
-	if strings.Contains(none, "Already on") || !strings.Contains(none, `href="/r/acme/app/rules#handout"`) {
+	if strings.Contains(none, "Already on") || !strings.Contains(none, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Errorf("pace with no working launcher for the repository should be a setting:\n%s", none)
 	}
 
@@ -138,7 +138,7 @@ func TestReportSuggestionsShowTheirAction(t *testing.T) {
 		"web": {ID: "web", Repo: "acme/app", Kind: "webhook", Role: launcher.RoleBuilder},
 	}}
 	on := render(app)
-	if !strings.Contains(on, "Already on") || strings.Contains(on, `href="/r/acme/app/rules#handout"`) {
+	if !strings.Contains(on, "Already on") || strings.Contains(on, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Errorf("pace with the dispatcher on should be done, with no action:\n%s", on)
 	}
 }

@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // Limits of the call-in matching.
@@ -780,7 +781,7 @@ func (s *Server) testAllowed(w http.ResponseWriter, repo string) bool {
 	case st.ModeNow() == settings.ModeWatch:
 		writeErr(w, http.StatusConflict, watchWords(repo)+" "+modeTurnOn+" So Test started nothing.")
 	case st.StartsPaused:
-		writeErr(w, http.StatusConflict, "Starting agents is paused for "+repo+", so Test started nothing. Answer No to \"Pause new starts only\", under Agents at once on its Agents page, then test again.")
+		writeErr(w, http.StatusConflict, "Starting agents is paused for "+repo+", so Test started nothing. "+stuck.ResumeStartsFix+" Then test again.")
 	default:
 		return true
 	}

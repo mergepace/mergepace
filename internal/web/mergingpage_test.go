@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
@@ -388,7 +390,193 @@ func TestEnforcePanelRefusesInPlace(t *testing.T) {
 	p := newPanelSite(t)
 	p.setPerm("write")
 	_, _, body := p.hx(http.MethodPost, "/r/acme/app/settings/merge/require", url.Values{})
-	if !strings.Contains(body, `data-panel="enforce"`) || !strings.Contains(body, "Nothing") && !strings.Contains(body, "Only the repository's admins") && !strings.Contains(body, "GitHub App") {
+	if !strings.Contains(body, `data-panel="enforce"`) || !strings.Contains(body, "Only the repository's admins can do this.") {
 		t.Errorf("the refusal isn't in the panel:\n%s", body)
 	}
+}
+
+// ownFolderRules are Careful's rules with a line for one folder, and a check
+// an agent ran asked for.
+func ownFolderRules(t *testing.T) mergerule.Policy {
+	t.Helper()
+	own, ok := mergerule.Preset("only_docs")
+	if !ok {
+		t.Fatal("no Careful")
+	}
+	own.Rules = append(slices.Clone(own.Rules), mergerule.Rule{Name: "Billing", When: mergerule.Cond{Touches: []string{"billing/**"}}, Then: mergerule.Outcome{Kind: mergerule.People, People: 2}})
+	own.Preset, own.AgentChecks = "", true
+	return own
+}
+
+// A panel that shows one part of the merge rules can't give all of them up:
+// the folders' own lines would go without a word.
+func TestSmallPanelKeepsTheOtherRules(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	above, _ := mergerule.Preset("only_docs")
+	p.hl.setWorkspace(levels.Merge, levels.Entry{Value: above})
+	p.hl.set(&p.hl.repo, levelsRepo, levels.Merge, levels.Entry{Value: ownFolderRules(t)})
+	p.app.LevelsChanged()
+	for _, id := range []string{"z_reported", "approval", "risky"} {
+		body := p.open(id)
+		lacks(t, body, "Use the workspace's value")
+		form := panelForm(body)
+		form.Set("turn", "follow")
+		p.hx(http.MethodPost, "/r/acme/app/panel/"+id, form)
+		if got, _ := p.saved(levels.Merge).(mergerule.Policy); !slices.ContainsFunc(got.Rules, func(r mergerule.Rule) bool { return r.Name == "Billing" }) {
+			t.Fatalf("%s dropped the folder's line: %+v", id, got)
+		}
+	}
+	// How careful holds all of them: it may, and says first what goes.
+	body := p.open("level")
+	has(t, body, "Use the workspace's value")
+	form := panelForm(body)
+	form.Set("turn", "follow")
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/level", form)
+	has(t, body, `class="ui-looser"`, "Billing")
+	if p.saved(levels.Merge) == nil {
+		t.Fatal("given up without a yes")
+	}
+}
+
+// Who merges says agents do while Mergepace doesn't press the button, here or
+// on the whole server.
+func TestWhoMergesWithoutMergepace(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { off := false; st.MergepaceMerges = &off }); err != nil {
+		t.Fatal(err)
+	}
+	if row := knowledgeRow(mergingOf(t, p.c, p.srv.URL, ""), "who"); !strings.HasSuffix(row, "Agents") || !strings.Contains(row, "Agents merge what the rules allow.") {
+		t.Errorf("off here: %q", row)
+	}
+	off := newPanelSite(t)
+	off.app.Config.Merging.Enabled, off.app.Settings.Base.Merging.Enabled = false, false
+	if row := knowledgeRow(mergingOf(t, off.c, off.srv.URL, ""), "who"); !strings.HasSuffix(row, "Agents") {
+		t.Errorf("off on the server: %q", row)
+	}
+}
+
+// A folder of Needs no tests that does nothing says why, and isn't counted.
+func TestNeedsNoTestsUnused(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.app.Config.Lock.Merge = config.MergeLock{Mode: config.LockOpen}
+	rules, _ := mergerule.Preset("only_docs")
+	rules.NeedsNoTests = []string{"notes/**", "**/*.go"}
+	p.hl.set(&p.hl.repo, levelsRepo, levels.Merge, levels.Entry{Value: rules})
+	p.app.LevelsChanged()
+	if row := knowledgeRow(mergingOf(t, p.c, p.srv.URL, ""), "notests"); !strings.HasSuffix(row, "1 folder") || !strings.Contains(row, "1 folder isn't used") {
+		t.Errorf("row: %q", row)
+	}
+	has(t, p.open("notests"), "Not used: ", "within 15 minutes of the last push")
+}
+
+// A panel never waits for the code host: what only it knows comes after.
+func TestPanelsDontWaitForTheHost(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.open("level") // who may change this is known
+	held := blockReads(t, p.app)
+	for _, id := range []string{"level", "speed", "folders", "enforce", "risky", "conflict"} {
+		done := make(chan string, 1)
+		go func() {
+			_, _, body := p.hx(http.MethodGet, "/r/acme/app/panel/"+id, nil)
+			done <- body
+		}()
+		select {
+		case body := <-done:
+			if late := strings.Contains(body, "live=1"); late != (id == "enforce" && p.app.checksOn() || id == "risky") {
+				t.Errorf("%s asks again: %v", id, late)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("panel %s waited for the code host (%d reads held)", id, held.Load())
+		}
+	}
+}
+
+// Turn on without script asks on Merging, in the panel of who merges, and so
+// does a mode that isn't one: the old Rules page is never the answer.
+func TestModeAnswersOnMerging(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.hl.set(&p.hl.repo, levelsRepo, levels.Mode, levels.Entry{Value: settings.ModeWatch})
+	p.app.LevelsChanged()
+	noScript := func(form url.Values) string {
+		req, _ := http.NewRequest(http.MethodPost, p.srv.URL+"/r/acme/app/mode", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", p.srv.URL)
+		resp, err := p.c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return html.UnescapeString(string(b))
+	}
+	body := noScript(url.Values{"mode": {settings.ModeFull}})
+	has(t, body, "<h1>Merging</h1>", `data-panel="who"`, `class="ui-looser"`, "Looser: ")
+	lacks(t, body, `id="rules-body"`)
+	form := panelUseIt(body)
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/mode", form)
+	has(t, body, `data-panel="who"`, "Saved")
+	if got := p.saved(levels.Mode); got == settings.ModeWatch { // full is the default, so nothing is kept
+		t.Errorf("mode %v after Use it", got)
+	}
+	body = noScript(url.Values{"mode": {"turbo"}})
+	has(t, body, `data-panel="who"`, `role="alert"`)
+	lacks(t, body, `id="rules-body"`)
+}
+
+// Somebody who may only read sees the rules and changes nothing.
+func TestReaderOnMerging(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.setPerm("read")
+	page := mergingOf(t, p.c, p.srv.URL, "")
+	if !strings.HasSuffix(knowledgeRow(page, "level"), "Careful") {
+		t.Error("a reader doesn't see how careful it is")
+	}
+	for _, id := range []string{"level", "speed", "folders"} {
+		body := p.open(id)
+		has(t, body, "Only the repository's admins")
+		lacks(t, body, `>Save</button>`, "Change the rules")
+	}
+	p.hx(http.MethodPost, "/r/acme/app/panel/level", url.Values{"merge": {"people_approve"}})
+	if p.saved(levels.Merge) != nil {
+		t.Fatal("a reader changed the rules")
+	}
+}
+
+// Under a lock from above, the panels show what is in force and take nothing.
+func TestMergingLockedAbove(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.LinkedFolders = &[]string{"own/a + own/b"} }); err != nil {
+		t.Fatal(err)
+	}
+	has(t, p.open("z_linked"), "own/a + own/b")
+	fast, _ := mergerule.Preset("tests_pass")
+	p.hl.set(&p.hl.org, levelsOrg, levels.Merge, levels.Entry{Value: fast, Lock: levels.Locked})
+	p.app.LevelsChanged()
+	if row := knowledgeRow(mergingOf(t, p.c, p.srv.URL, ""), "level"); !strings.HasSuffix(row, "Fast") {
+		t.Errorf("the page doesn't show the rules in force: %q", row)
+	}
+	lacks(t, p.open("level"), `>Save</button>`)
+	body := p.open("z_linked")
+	has(t, body, "locked above this repository")
+	lacks(t, body, `>Save</button>`)
+}
+
+// The rule editor says what its rules mean for open pull requests, and checks
+// one; the old link to Try it leads there.
+func TestRuleEditorTriesPullRequests(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	_, page := get(t, p.c, p.srv.URL+"/r/acme/app/merging/rules?refreshed=1")
+	has(t, page, `id="open-prs"`, "What this means for your open pull requests", `id="try-it"`)
+	_, page = get(t, p.c, p.srv.URL+"/r/acme/app/merging/rules?pr=42")
+	has(t, page, "Pull request #42: ")
+	_, page = get(t, followRules(p.c), p.srv.URL+"/r/acme/app/rules?open=try-it")
+	has(t, page, `id="try-it"`)
 }

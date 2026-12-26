@@ -1,6 +1,7 @@
 package agentspage
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -69,5 +70,20 @@ func TestSayNobodyDoesIt(t *testing.T) {
 	f.Say("qa", &off)
 	if on.Pill == nil || off.Pill != nil {
 		t.Errorf("on: %v, off: %v", on.Pill, off.Pill)
+	}
+}
+
+// An old link's #part leads to the panel that holds it, a connection's own
+// to the list of connections.
+func TestPartLinks(t *testing.T) {
+	t.Parallel()
+	var got map[string]string
+	if err := json.Unmarshal([]byte(PartLinks("/r/acme/app/agents", []launcher.Launcher{{ID: "l-a"}})), &got); err != nil {
+		t.Fatal(err)
+	}
+	for part, want := range map[string]string{"add": "?open=addagent", "how-much": "?open=atonce", "team": "?open=z_team", "launcher-l-a": "?open=connections#launcher-l-a"} {
+		if got[part] != "/r/acme/app/agents"+want {
+			t.Errorf("#%s leads to %q, want %s", part, got[part], want)
+		}
 	}
 }

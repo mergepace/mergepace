@@ -846,6 +846,15 @@ func (v *panelValues) kept(key string) panels.Value {
 		was, _ := keptText(key, settings.From(v.sp.repo, v.base), v.base)
 		out.Changed = was != text
 		switch key {
+		case "merging.standalone_folders", "merging.linked_folders":
+			// Held with the merge rules: under a lock from above the list in
+			// force isn't the repository's own.
+			if h := v.s.mergeHoldOf(v.ctx, v.sp.repo); h.unread || h.lock != nil || h.stricter {
+				out.Locked = "The merge rules are locked above this repository, or can't be read just now, so these folders can't change here."
+				if cfg, err := v.s.repoConfigSaved(v.ctx, v.sp.repo); err == nil {
+					out.Text, _ = panels.KeyText(key, settings.Settings{}, cfg)
+				}
+			}
 		case "first", "only_known_agents":
 			out.Locked = "It shows here, and is changed with the button below."
 		case "sources.webhook": // its panel has its own switch: turning it on makes a secret, shown once

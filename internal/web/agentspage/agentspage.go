@@ -6,6 +6,7 @@
 package agentspage
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -168,6 +169,27 @@ func (f Facts) Say(id string, row *ui.Row) {
 	case row.Value != "Off" && !f.Has[role]:
 		row.Pill = &ui.Pill{Text: "No agent does it", Tone: ui.ToneWarn}
 	}
+}
+
+// parts are the #parts of the page as it was before, with the panel each is
+// in now.
+var parts = map[string]string{
+	"yours": Builders, "how-much": "atonce", "how-agents-start": Connections, "team": ReadyMade, "add": Add, "keys": Keys,
+}
+
+// PartLinks is where each old #part of the page leads now, as JSON, for the
+// page at address page: only the browser knows a link's #part. A connection's
+// own, "launcher-" and its ID, leads to Connections.
+func PartLinks(page string, ls []launcher.Launcher) string {
+	to := map[string]string{}
+	for part, panel := range parts {
+		to[part] = page + "?open=" + panel
+	}
+	for _, l := range ls {
+		to["launcher-"+l.ID] = page + "?open=" + Connections + "#launcher-" + l.ID
+	}
+	b, _ := json.Marshal(to) // a map of strings always can
+	return string(b)
 }
 
 // Nobody reports whether no agent is connected here yet.
