@@ -10,6 +10,7 @@ import (
 	"hash/maphash"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,10 +46,6 @@ type tally struct {
 	lost time.Duration
 }
 
-type sent struct {
-	at []time.Time // the presses of the last minute
-}
-
 // Counter counts until Take. A nil one counts nothing.
 type Counter struct {
 	now   func() time.Time
@@ -57,12 +54,12 @@ type Counter struct {
 
 	mu     sync.Mutex
 	counts map[Key]tally
-	people map[uint64]*sent
+	people map[uint64][]time.Time // who sent what form: the presses of the last minute
 }
 
 // New is an empty Counter on the clock now.
 func New(now func() time.Time) *Counter {
-	return &Counter{now: now, seed: maphash.MakeSeed(), ready: make(chan struct{}, 1), counts: map[Key]tally{}, people: map[uint64]*sent{}}
+	return &Counter{now: now, seed: maphash.MakeSeed(), ready: make(chan struct{}, 1), counts: map[Key]tally{}, people: map[uint64][]time.Time{}}
 }
 
 // Handler counts what next answers. Put it directly around the mux, so the
@@ -143,34 +140,25 @@ func (c *Counter) repeated(person, path string, body uint64, now time.Time) bool
 	id := h.Sum64() ^ body*0x9e3779b97f4a7c15
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := c.people[id]
-	if s == nil {
-		if len(c.people) >= maxPeople {
-			c.forget(now)
-		}
-		if len(c.people) >= maxPeople {
+	at, ok := c.people[id]
+	if !ok && len(c.people) >= maxPeople {
+		if c.forget(now); len(c.people) >= maxPeople {
 			return false
 		}
-		s = &sent{}
-		c.people[id] = s
 	}
-	kept := s.at[:0]
-	for _, t := range s.at {
-		if now.Sub(t) < within {
-			kept = append(kept, t)
-		}
+	at = append(slices.DeleteFunc(at, func(t time.Time) bool { return now.Sub(t) >= within }), now)
+	if len(at) >= again {
+		delete(c.people, id)
+		return true
 	}
-	if s.at = append(kept, now); len(s.at) < again {
-		return false
-	}
-	s.at = s.at[:0]
-	return true
+	c.people[id] = at
+	return false
 }
 
 // forget drops who pressed nothing for a minute. Hold mu.
 func (c *Counter) forget(now time.Time) {
-	for id, s := range c.people {
-		if len(s.at) == 0 || now.Sub(s.at[len(s.at)-1]) >= within {
+	for id, at := range c.people {
+		if now.Sub(at[len(at)-1]) >= within {
 			delete(c.people, id)
 		}
 	}

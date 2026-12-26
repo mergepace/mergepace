@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/weakspot"
 	"github.com/mergepace/mergepace/internal/weakspot/keep"
@@ -40,6 +41,7 @@ func (f *fake) OpenWeakSpot(_ context.Context, w weakspot.Watch) (bool, error) {
 
 // weakHost opens issues in memory.
 type weakHost struct {
+	apperrors.IssueHost
 	bodies []string
 	fail   bool
 }
@@ -53,11 +55,6 @@ func (h *weakHost) OpenIssue(_ context.Context, _, _, _, body string, _ []string
 	}
 	h.bodies = append(h.bodies, body)
 	return 40 + len(h.bodies), nil
-}
-func (h *weakHost) AddComment(context.Context, string, string, int, string) error { return nil }
-func (h *weakHost) ReopenIssue(context.Context, string, string, int) error        { return nil }
-func (h *weakHost) ClosedAt(context.Context, string, string, int) (time.Time, error) {
-	return time.Time{}, nil
 }
 
 var (

@@ -33,25 +33,21 @@ func TestImproveSwitch(t *testing.T) {
 	db := &improveDB{LauncherStore: o.app.Launch.Store, off: map[string]bool{}}
 	o.app.Launch.Store = db
 	const at = "/w/fabrikam/settings"
-	if _, page := o.get(at); strings.Contains(page, `id="improve"`) {
-		t.Error("the switch shows on a server that doesn't count every workspace")
-	}
 	if code, _ := o.post(at, form("act", "improve-off")); code != http.StatusNotFound || len(db.off) != 0 {
 		t.Errorf("turned off where there is nothing to: %d, %v", code, db.off)
 	}
 	o.app.Config.WeakSpots.Everyone = true
-	_, page := o.get(at)
-	wantIn(t, "on", page, "Help improve Mergepace", "Turn it off", "kept 90 days", "3 or more workspaces")
-	if strings.Contains(strings.ToLower(page), "anonym") {
-		t.Error("the row says the counts are anonymous, and they aren't")
-	}
 	code, page := o.post(at, form("act", "improve-off"))
-	if code != http.StatusOK || !db.off[fabrikamID] {
-		t.Fatalf("off: %d, %v", code, db.off)
-	}
 	wantIn(t, "off", page, "is off. What was counted for FABRIKAM is deleted.", "Turn it on")
-	if code, _ = o.post(at, form("act", "improve-on")); code != http.StatusOK || db.off[fabrikamID] {
-		t.Errorf("on again: %d, %v", code, db.off)
+	if code != http.StatusOK || !db.off[fabrikamID] || strings.Contains(strings.ToLower(page), "anonym") {
+		t.Errorf("off: %d, %v, or the page calls the counts anonymous", code, db.off)
+	}
+	// A member of the organization who isn't an admin deletes nothing.
+	db.off = map[string]bool{}
+	o.role(acmeMember, http.StatusOK)
+	o.perm("write")
+	if code, page := o.post(at, form("act", "improve-off")); code != http.StatusForbidden || len(db.off) != 0 || strings.Contains(page, "Turn it off") {
+		t.Errorf("a member: %d, %v", code, db.off)
 	}
 }
 

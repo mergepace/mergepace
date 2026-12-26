@@ -166,17 +166,13 @@ func (h *handler) weakView(weak Weak, days []weakspot.Day, watches []weakspot.Wa
 	return v
 }
 
-func plainTitle(s weakspot.Spot) string {
-	return weakspot.Title(s)
-}
-
 func foundRow(f weakspot.Found, days []weakspot.Day, now time.Time) ui.Row {
 	_, line := weakspot.Words(f.Spot)
 	seen := fmt.Sprintf("%s in %s in the last 7 days.", wording.Count(f.Tally.Count, "time", "times"), wording.Count(f.Workspaces, "workspace", "workspaces"))
 	if f.Lost > 0 {
 		seen += " Time lost: " + wording.Duration(f.Lost) + "."
 	}
-	return ui.Row{Title: plainTitle(f.Spot), Line: seen, Details: weakDetails(line, f.Spot, days, now)}
+	return ui.Row{Title: weakspot.Title(f.Spot), Line: seen, Details: weakDetails(line, f.Spot, days, now)}
 }
 
 func weakDetails(line string, s weakspot.Spot, days []weakspot.Day, now time.Time) []string {
@@ -189,7 +185,7 @@ func weakDetails(line string, s weakspot.Spot, days []weakspot.Day, now time.Tim
 
 func (h *handler) watchRow(w weakspot.Watch, of map[weakspot.Spot]weakspot.Found, days []weakspot.Day, now time.Time) ui.Row {
 	_, line := weakspot.Words(w.Spot)
-	row := ui.Row{Title: plainTitle(w.Spot), Line: watchLine(w), Details: weakDetails(line, w.Spot, days, now)}
+	row := ui.Row{Title: weakspot.Title(w.Spot), Line: watchLine(w), Details: weakDetails(line, w.Spot, days, now)}
 	if f, ok := of[w.Spot]; ok {
 		row.Details = slices.Insert(row.Details, 1, foundRow(f, nil, now).Line)
 	}
