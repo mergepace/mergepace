@@ -692,7 +692,7 @@ func TestNextForWatchOnly(t *testing.T) {
 	now := time.Now()
 	n := app.nextFor(context.Background(), "acme/app", route.Status{}, route.Queue{Ready: 2}, "agent-ready", false, now)
 	if n == nil || n.Lead != "Waiting:" || !strings.Contains(n.Text, "only watching") ||
-		strings.Count(n.Text, "Rules page") != 1 || strings.Contains(n.Text, "starts an agent") {
+		strings.Count(n.Text, "Merging page") != 1 || strings.Contains(n.Text, "starts an agent") {
 		t.Fatalf("got %+v", n)
 	}
 

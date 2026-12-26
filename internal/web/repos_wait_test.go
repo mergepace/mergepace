@@ -20,7 +20,7 @@ import (
 // each used to wait frameWait again for the same slow read.
 func TestPageWaitsForTheListOnce(t *testing.T) {
 	t.Parallel()
-	for _, page := range []string{"today", "tasks", "team", "rules"} {
+	for _, page := range []string{"today", "tasks", "agents", "knowledge", "merging"} {
 		t.Run(page, func(t *testing.T) {
 			t.Parallel()
 			srv, app, _, c := signedInMergeSite(t)

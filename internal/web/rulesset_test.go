@@ -26,7 +26,7 @@ func TestLabelsRow(t *testing.T) {
 	t.Parallel()
 
 	const task, question = "agent-ready", "needs-answer"
-	setupPage := "/r/acme/app/setup#setup-" + setupcheck.KeyTaskLabel
+	setupPage := "/settings?repo=acme/app&open=setup#setup-" + setupcheck.KeyTaskLabel
 	onHost := "Open on " + hostName + " ↗"
 	for _, c := range []struct {
 		name     string

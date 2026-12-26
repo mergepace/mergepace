@@ -252,7 +252,7 @@ func TestTokenReportsStoppedRows(t *testing.T) {
 	n := tokenNeed{Silent: []usage.Silent{{Connection: "claude", Since: old, Runs: 11}}}
 	rows := d.silentRows(n)
 	if len(rows) != 1 || rows[0].Title != "Token reports stopped" || !strings.Contains(rows[0].Line, "last 11 runs") ||
-		rows[0].Action == nil || !strings.HasSuffix(rows[0].Action.Href, "/setup#setup-usage_report") {
+		rows[0].Action == nil || rows[0].Action.Href != "/settings?repo=acme/app&open=setup#setup-usage_report" {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if n.Items() != 1 {
