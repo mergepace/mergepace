@@ -238,7 +238,9 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
     once, on the same commit. If they pass, the train merges as above and
     the test counts as flaky. If anything fails again, or your CI can't run
     jobs again (on GitHub the app needs Actions: read and write), Mergepace
-    goes on as below.
+    goes on as below. This needs no setting in `.mergepace.yml`, unlike
+    `ci.rerun_failed_on_main`: it only runs jobs again on Mergepace's own
+    train branch.
   - When exactly one pull request in the train changes the file of a failed
     test (or, when none does, a file in that test's folder), it is the likely
     culprit: the others are tested together first, and it alone after them.
