@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/route"
@@ -140,6 +141,9 @@ func (d liveData) FirstNeed() *needLine {
 		// The list shows it before the proposals (NeedRows): the banner
 		// names the connection and links to its sign-in form.
 		return &needLine{Text: d.Refused[0].Text(), Action: d.Refused[0].Action(), Href: d.Refused[0].Link}
+	case len(d.Unread) > 0:
+		r := mustReadUnreadRow(d.Unread[0], d.Repo)
+		return &needLine{Text: r.Title, Action: r.Action.Label, Href: r.Action.Href}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
 		return &needLine{Text: "Proposed: “" + d.Proposals.Rows[0].Title + "”", Action: "See it", Href: "#waiting"}
@@ -730,6 +734,9 @@ func (d liveData) NeedRows() []uiRow {
 	for _, n := range d.Refused {
 		add(n.row())
 	}
+	for _, u := range d.Unread {
+		add(mustReadUnreadRow(u, d.Repo))
+	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
 		use := d.needPost("Let it merge", "/principles/let-merge", "pr", strconv.Itoa(w.PR), "head", w.Head, "principle", w.Principle, "looser", "yes")
@@ -925,6 +932,39 @@ func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo strin
 		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
 	}
 	return out
+}
+
+// mustReadUnreadNeedsFor are repo's must-read texts that can't be read
+// (docs/design/mustread, "A document that is down never stops a team"),
+// as the latest merge check found them (keepMustRead), for a viewer who may
+// change repo's rules; none for anyone else. Nothing waits for them
+// meanwhile. Read from memory: the page never waits on another service.
+func mustReadUnreadNeedsFor(ctx context.Context, s *Server, r *http.Request, repo string) []unreadRef {
+	unread := mustReadUnread(s, repo)
+	if len(unread) == 0 {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	return unread
+}
+
+// mustReadUnreadRow is one must-read text that can't be read, as a Needs
+// you row: Rules is where its source is fixed or the mark taken off.
+func mustReadUnreadRow(u unreadRef, repo string) uiRow {
+	where := "this repository"
+	switch u.From.Level {
+	case agentrules.LevelServer:
+		where = "the server"
+	case agentrules.LevelOrganization:
+		where = "the workspace"
+	case agentrules.LevelProject:
+		where = strings.TrimSpace("the project " + u.From.Name)
+	}
+	return uiRow{Title: "“" + u.Title + "” can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn},
+		Details: []string{"Set by " + where + ".", "Nothing waits for it meanwhile: pull requests merge without it. Once its source can be read again, agents get it."},
+		Action:  needLink("Open Rules", repoPath(repo)+"/rules")}
 }
 
 // Already done: close? (#64). A task a reviewer agreed is already done,
