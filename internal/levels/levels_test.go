@@ -90,6 +90,7 @@ func server() Level {
 		AutoRevert:          set(false),
 		Train:               set(config.TrainAuto),
 		TrainSize:           set(config.DefaultTrainSize),
+		TrainsAtOnce:        set(config.TrainsAtOnceAuto),
 		TrustedStatuses:     set([]config.TrustedStatus{}),
 		PRChecklist:         set(prchecks.Settings{}),
 		Planner:             set(config.PlannerOff),

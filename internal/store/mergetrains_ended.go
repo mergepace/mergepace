@@ -90,22 +90,32 @@ func (db *DB) EndMergeTrainMissing(ctx context.Context, repo string, n int, chec
 	if err != nil {
 		return false, err
 	}
-	tag, err := db.pool.Exec(ctx, `UPDATE merge_trains SET ended_at = $3, ended_why = $4, updated_at = $3, blamed = $5
-		WHERE repo = $1 AND number = $2 AND ended_at IS NULL AND state = $6`,
-		strings.ToLower(repo), n, at.UTC(), MergeTrainMissingCheck, saved, MergeTrainTesting)
+	key := strings.ToLower(repo)
+	tx, err := db.pool.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
-	return tag.RowsAffected() == 1, nil
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE merge_trains SET ended_at = $3, ended_why = $4, updated_at = $3, blamed = $5
+		WHERE repo = $1 AND number = $2 AND ended_at IS NULL AND state = $6`,
+		key, n, at.UTC(), MergeTrainMissingCheck, saved, MergeTrainTesting)
+	if err != nil || tag.RowsAffected() != 1 {
+		return false, err
+	}
+	if err := endTrainsAbove(ctx, tx, key, at); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // MergeTrainPaused is repo's pause; ok is false when its newest train
-// didn't end for a missing check.
+// didn't end for a missing check. A train that ended only because the train
+// under it did (MergeTrainUnder) doesn't count: it is never newer news.
 func (db *DB) MergeTrainPaused(ctx context.Context, repo string) (p MergeTrainPause, ok bool, err error) {
 	var why string
 	var saved []byte
 	err = db.pool.QueryRow(ctx, `SELECT number, ended_why, blamed, base_branch, base FROM merge_trains
-		WHERE repo = $1 ORDER BY number DESC LIMIT 1`, strings.ToLower(repo)).Scan(&p.Number, &why, &saved, &p.BaseBranch, &p.Base)
+		WHERE repo = $1 AND ended_why <> $2 ORDER BY number DESC LIMIT 1`, strings.ToLower(repo), MergeTrainUnder).Scan(&p.Number, &why, &saved, &p.BaseBranch, &p.Base)
 	if errors.Is(err, pgx.ErrNoRows) || (err == nil && why != MergeTrainMissingCheck) {
 		return MergeTrainPause{}, false, nil
 	}
@@ -128,7 +138,7 @@ func (db *DB) MergeTrainPaused(ctx context.Context, repo string) (p MergeTrainPa
 func (db *DB) MoveMergeTrainPause(ctx context.Context, repo, before, after string) error {
 	_, err := db.pool.Exec(ctx, `UPDATE merge_trains SET base = $3
 		WHERE repo = $1 AND base = $2 AND ended_why = $4 AND ended_at IS NOT NULL
-		AND number = (SELECT MAX(number) FROM merge_trains WHERE repo = $1)`,
-		strings.ToLower(repo), before, after, MergeTrainMissingCheck)
+		AND number = (SELECT MAX(number) FROM merge_trains WHERE repo = $1 AND ended_why <> $5)`,
+		strings.ToLower(repo), before, after, MergeTrainMissingCheck, MergeTrainUnder)
 	return err
 }

@@ -588,7 +588,7 @@ func Default() Config {
 	c.Revert.MaxAgeMinutes = 60
 	c.Handoff.OpenPullRequest = false
 	c.Merge = mergerule.Default()
-	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize}
+	c.Train = Train{Mode: TrainAuto, Size: DefaultTrainSize, AtOnce: TrainsAtOnceAuto}
 	c.Conflicts = "on"
 	c.DocsTasks = "off"
 	c.BranchUpdates = "off"

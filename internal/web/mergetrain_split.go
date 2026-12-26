@@ -235,6 +235,7 @@ func (s *Server) trainNext(ctx context.Context, repo string, run mergequeue.Runn
 		s.forgetTrainKnown(repo)
 		s.trainDropBranch(ctx, repo, run.Branch)
 		mergequeue.StopEndedCI(ctx, s.trainHost(), repo, run, s.goBackground, s.Log) // "" for a landed train's: left alone
+		trainStopAbove(ctx, s, repo, run.Number)                                     // a split: the trains on it can't merge
 		s.trainBuildHalf(ctx, repo, runningOf(store.MergeTrain{Number: n, State: store.MergeTrainBuilding, BaseBranch: saved.BaseBranch,
 			Halves: saved.Halves, RetryCheck: saved.RetryCheck, RetryBase: saved.RetryBase, RetryHead: saved.RetryHead, Blamed: saved.Blamed, SplitOf: saved.SplitOf}))
 		return

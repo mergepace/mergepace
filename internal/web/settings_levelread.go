@@ -964,6 +964,7 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.StartsPaused:        false,
 	}
 	v[levels.Train], v[levels.TrainSize] = levels.TrainInForce(c)
+	v[levels.TrainsAtOnce] = levels.TrainsAtOnceInForce(c)
 	v[levels.TrustedStatuses] = levels.TrustedStatusesInForce(c) // none trusted unless the file lists some
 	if n := c.Pace.DailyStarts; n >= 1 && n <= settings.MaxDailyStarts {
 		// 0 is "not set" (the dispatcher's default then).
@@ -1116,6 +1117,14 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 	}
 	if n, ok := eff.Get(levels.TrainSize).Value.(int); ok && eff.Get(levels.TrainSize).Set {
 		cfg.Train.Size = n
+	}
+	if r := eff.Get(levels.TrainsAtOnce); r.Set {
+		// A value that isn't one counts as 1 (fail closed).
+		v, ok := r.Value.(string)
+		if !ok || config.TrainsAtOnceError(v) != nil {
+			v = "1"
+		}
+		cfg.Train.AtOnce = v
 	}
 	if r := eff.Get(levels.TrustedStatuses); r.Set {
 		// Resolve gives a list it can't read as none already; anything

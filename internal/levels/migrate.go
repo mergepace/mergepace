@@ -12,6 +12,7 @@ import (
 	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -104,10 +105,10 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 // Later are the settings that joined levels after the one-time copy had
 // already run on servers that were using levels (#3687): Agent starts a
 // day and Reviewers at once (#3687), the merge train and its size
-// (#5892), the trusted CI statuses (#5914), and the most open tasks and
+// (#5892), the trains at once (#1170), the trusted CI statuses (#5914), and the most open tasks and
 // waiting workers (#6042). Starting agents paused isn't one: the saved row stays the
 // repository's own switch (Overlay).
-var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain, SkillsOnly}
+var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrainsAtOnce, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain, SkillsOnly}
 
 // CopyLater is Copy for the settings in Later alone, for a repository whose
 // saved settings were moved to levels before those settings joined them
@@ -177,6 +178,7 @@ func values(c config.Config, st *settings.Settings) map[Setting]any {
 		StartsPaused:        false,
 	}
 	v[Train], v[TrainSize] = TrainInForce(c)
+	v[TrainsAtOnce] = TrainsAtOnceInForce(c)
 	v[TrustedStatuses] = TrustedStatusesInForce(c)
 	if n := c.Pace.DailyStarts; n > 0 {
 		// 0 is "not set" (the dispatcher's default then): left out.
@@ -267,6 +269,17 @@ func TrainInForce(c config.Config) (mode string, size int) {
 		size = c.TrainSize()
 	}
 	return mode, size
+}
+
+// TrainsAtOnceInForce is merge.trains_at_once in force in c, as levels hold
+// it: auto when not set, and "1" for a value Mergepace can't read, as
+// config.Config.TrainsAtOnce counts it (fail closed).
+func TrainsAtOnceInForce(c config.Config) string {
+	v := strings.ToLower(strings.TrimSpace(c.Train.AtOnce))
+	if v == "" {
+		return config.TrainsAtOnceAuto
+	}
+	return cleanTrainsAtOnce(v)
 }
 
 // TrustedStatusesInForce is ci.trusted_statuses in force in c, as levels
@@ -440,6 +453,7 @@ func Overlay(st settings.Settings, lvl Level, base config.Config) settings.Setti
 	}
 	st.QA, st.QAURL = str(QA), str(QAURL)
 	st.Train, st.TrainSize = str(Train), 0 // "" and 0: the server's
+	st.TrainsAtOnce = str(TrainsAtOnce)
 	if v, ok := val2[int](val(TrainSize)); ok {
 		st.TrainSize = v
 	}
@@ -537,7 +551,7 @@ func KeepHeld(edited, kept settings.Settings) settings.Settings {
 	edited.PlannerSkipLimit = kept.PlannerSkipLimit
 	edited.PRChecklist = kept.PRChecklist
 	edited.QA, edited.QAURL = kept.QA, kept.QAURL
-	edited.Train, edited.TrainSize = kept.Train, kept.TrainSize
+	edited.Train, edited.TrainSize, edited.TrainsAtOnce = kept.Train, kept.TrainSize, kept.TrainsAtOnce
 	edited.TrustedStatuses = kept.TrustedStatuses
 	edited.RiskyFoundOff = kept.RiskyFoundOff
 	edited.AgentBranchPrefixes, edited.AgentAuthors = kept.AgentBranchPrefixes, kept.AgentAuthors

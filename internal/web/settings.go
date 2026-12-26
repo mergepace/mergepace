@@ -211,6 +211,7 @@ func (s *Server) showPlannerInForce(st *settings.Settings, own settings.Settings
 	st.QA, st.QAURL = c.QALevel(), c.QAAddress()
 	st.Ideas = c.IdeasLevel()
 	st.Train, st.TrainSize = levels.TrainInForce(c)
+	st.TrainsAtOnce = levels.TrainsAtOnceInForce(c)
 	on := c.FoldersFirstOn()
 	st.FoldersFirst = &on
 	only := c.SkillsOnly
