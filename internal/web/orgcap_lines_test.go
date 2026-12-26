@@ -134,7 +134,7 @@ func TestOrgCapLinesOnPage(t *testing.T) {
 		t.Fatalf("limits %v, needs %+v; want one line and one item, for acme only", limits, needs)
 	}
 	if needs[0].Link != "/w/acme/team#cap" {
-		t.Fatalf("item leads to %q; want the How much tab", needs[0].Link)
+		t.Fatalf("item leads to %q; want the Plan panel", needs[0].Link)
 	}
 	d := s.orgPageOf(nil, nil, orgReads{capNeeds: needs})
 	if len(d.NeedsYou) != 1 || d.NeedsYou[0].Text != needs[0].Text {

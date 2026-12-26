@@ -36,7 +36,9 @@
     </div>
   </div>
   {{end}}
-  {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
+  {{if and .Repo .Tab}}{{template "repotabs" .}}{{else if .Level}}{{with .Level.Tabs}}<nav aria-label="Workspace">{{range .}}
+  <a href="{{.Link}}"{{if .On}} aria-current="page"{{end}}>{{.Text}}</a>{{end}}
+</nav>{{end}}{{end}}
   <div class="spacer"></div>
   {{template "bell" .}}
   {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
@@ -134,8 +136,6 @@
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{/* answer is what a press left (Answer): saved, refused, or asked first. */}}
 {{define "answer"}}{{with .}}{{template "saved" .Saved}}{{template "notice" .Notice}}{{template "looser" .Looser}}{{end}}{{end}}
-{{/* decisions-link leads to a Decisions page (its address) from an organization's Rules (levels.html). */}}
-{{define "decisions-link"}}<p id="decisions-link" class="customize-link"><a href="{{.}}">Decisions</a> <span class="hint">What people decided, for agents to read.</span></p>{{end}}
 {{define "empty"}}{{with .}}<div class="ui-empty"><p>{{.Text}}</p>{{with .Action}}<p>{{template "ui-action" .}}</p>{{end}}</div>{{end}}{{end}}
 {{define "skeleton"}}<ul class="ui-skeleton" aria-busy="true" aria-label="Loading">{{range list 1 2 3}}<li><span class="skel skel-line"></span><span class="skel skel-line short"></span></li>{{end}}</ul>{{end}}
 {{define "table"}}{{with .}}<div class="ui-table-wrap"{{with .Label}} tabindex="0" role="region" aria-label="{{.}}"{{end}}><table class="ui-table{{if .Stack}} stack{{end}}">{{with .Caption}}<caption>{{.}}</caption>{{end}}<thead><tr>{{range $i, $h := .Head}}<th scope="col"{{if $.IsNum $i}} class="num"{{end}}>{{$h}}</th>{{end}}</tr></thead><tbody>{{range .Rows}}<tr>{{range $i, $c := .}}{{if and $.RowHead (eq $i 0)}}<th scope="row"{{if $.Stack}} data-label="{{$.Cell $i}}"{{end}}>{{$c}}</th>{{else}}<td{{if $.Stack}} data-label="{{$.Cell $i}}"{{end}}{{if $.IsNum $i}} class="num"{{end}}>{{$c}}</td>{{end}}{{end}}</tr>{{end}}</tbody></table></div>{{end}}{{end}}

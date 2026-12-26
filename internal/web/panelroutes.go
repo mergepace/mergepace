@@ -39,15 +39,20 @@ import (
 
 // panelSpot is what a panel is about: a repository, a workspace (its code
 // account's login, and the page's address), or with neither the person.
-type panelSpot struct{ repo, owner, base string }
+// empty is a workspace with no connected account: it has no settings, only
+// itself (noCodePanels).
+type panelSpot struct {
+	repo, owner, base string
+	empty             bool
+}
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Merging, Agents and Defaults aren't built yet: their
+// workspace. Merging and Agents aren't built yet: their
 // panels open over the page that holds the feature today. Each entry changes
 // with the task that builds its page.
 var todaysPages = map[featurelist.Page]string{
 	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/rules", featurelist.Report: "/report",
-	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
+	featurelist.Home: "", featurelist.Defaults: "/defaults", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
 // todaysPlaces are where a feature is done while its panel only says what it
@@ -70,16 +75,6 @@ var todaysPlaces = map[string]struct{ at, label string }{
 	"setup":       {"/setup", "Open Setup"},
 	"data":        {"/report.json", "Download"},
 	"leave":       {"/stop", "See what stops"},
-	"group":       {"/projects", "Group them"},
-	"people":      {"/people", "Invite someone"},
-	"sso":         {"/people", "Set it up"},
-	"ws1":         {"/settings", "Change them"},
-	"ws2":         {"/settings", "See the accounts"},
-	"ws4":         {"/settings", "Download"},
-	"ws5":         {"/settings", "See what goes"},
-	"d6":          {"/settings", "Connect one"},
-	"newws":       {newOrgPath, "New workspace"},
-	"plan":        {"/plans/upgrade", "See plans"},
 	"told":        {"/notifications", "Change it"},
 	"delme":       {"/account?open=delete", "See what goes"},
 	"down":        {"/docs", "Open the guides"},
@@ -133,11 +128,14 @@ func panelSpotOf(s *Server, w http.ResponseWriter, r *http.Request) (panelSpot, 
 }
 
 // workspaceSpot is the workspace r's address is about, at its own address;
-// ok is false for one the person can't see, or with no code account yet.
+// ok is false for one the person can't see.
 func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
+	if mo := noCodeOrgOf(r); mo != nil {
+		return panelSpot{owner: mo.org.Slug, base: workspaceSlugPath(mo.org.Slug), empty: true}, true
+	}
 	owner := s.ownerSeen(r, r.PathValue("owner"))
 	o, _ := r.Context().Value(workspaceAtKey{}).(workspaces.Workspace)
-	return panelSpot{owner: owner, base: orgPageOf(o.Slug, owner)}, owner != "" && noCodeOrgOf(r) == nil
+	return panelSpot{owner: owner, base: orgPageOf(o.Slug, owner)}, owner != ""
 }
 
 // feature finds id among the features with a panel at sp. A workspace's
@@ -145,7 +143,7 @@ func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
 // setting.
 func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
 	f, ok := featureAt(id)
-	if !ok || !panelOffered(s, sp, f) {
+	if !ok || !panelOffered(s, sp, f) || sp.empty && !slices.Contains(noCodePanels, id) {
 		return featurelist.Feature{}, false
 	}
 	switch f.Page {
@@ -159,7 +157,13 @@ func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
 	case featurelist.Cases, featurelist.Needs:
 		return f, false
 	}
-	return f, sp.repo != "" || sp.owner != "" && len(f.Settings) > 0
+	return f, sp.repo != "" || sp.owner != "" && savesSetting(f)
+}
+
+// savesSetting reports whether f changes a setting a workspace holds, whole or
+// a part of one (the fewest agents at once).
+func savesSetting(f featurelist.Feature) bool {
+	return len(f.Settings) > 0 || slices.ContainsFunc(f.Asks, func(a featurelist.Ask) bool { _, ok := panels.SettingOf(a.Key); return ok })
 }
 
 // panelOffered leaves out what this server doesn't offer here: errors from an
@@ -180,7 +184,7 @@ func (sp panelSpot) page(f featurelist.Feature) string {
 	switch {
 	case f.Page == featurelist.Settings:
 		return "/settings"
-	case sp.owner != "" && len(f.Settings) > 0:
+	case sp.owner != "" && savesSetting(f):
 		return sp.base + todaysPages[featurelist.Defaults]
 	}
 	return sp.base + todaysPages[f.Page]
@@ -244,12 +248,15 @@ type panelResultKey struct{}
 // page d is drawn for; nil when it names none, or one of another page. Those
 // who may not open the page never get here with its repository.
 func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
-	id := r.URL.Query().Get("open")
+	id, posted := r.URL.Query().Get("open"), d.Level != nil && d.Level.Open != ""
+	if posted { // a post answers with its panel open, whatever its address
+		id = d.Level.Open
+	}
 	if p := addressedTask(s, r, d, id); p != nil {
 		return p
 	}
 	f, ok := featureAt(id)
-	if !ok || r.Method != http.MethodGet || d.Error != "" || d.Checking != "" {
+	if !ok || r.Method != http.MethodGet && !posted || d.Error != "" || d.Checking != "" {
 		return nil
 	}
 	var sp panelSpot
@@ -262,12 +269,13 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 			return nil
 		}
 		here = sp.base + strings.TrimPrefix(here, "/w/"+r.PathValue("owner"))
+		r = withLevelPage(r, d.Level)
 	case r.URL.Path == "/settings":
 		if repo := r.URL.Query().Get("repo"); f.Section == "This repository" && validRepo(repo) && s.canSee(r, repo) {
 			sp = panelSpot{repo: repo, base: repoPath(repo)}
 		}
 	}
-	if f, ok = sp.feature(s, id); !ok || !strings.EqualFold(sp.page(f), here) {
+	if f, ok = sp.feature(s, id); !ok || !posted && !strings.EqualFold(sp.page(f), here) {
 		return nil
 	}
 	res, pressed := r.Context().Value(panelResultKey{}).(panels.Result)
@@ -290,6 +298,9 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		look.Locked = v.locked(ctx, r)
 	}
 	p := panels.Build(f, look)
+	if f.ID == "budget" && look.Locked != "" && v.c != nil && !v.usageSeen() {
+		p.Locked += " " + budgetHiddenText
+	}
 	row := panels.Row(f, v, at)
 	workRow(v, f, &row)
 	p.Row = &row
@@ -313,7 +324,12 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 			p.Rows = append(p.Rows, linkRow(panels.Row(held, v, at)))
 		}
 	}
+	if rows := followRows(v, f, at.Post); len(rows) > 0 && len(f.Asks) > 0 && look.Locked == "" {
+		p.Body, _ = s.partial("levels", "rows", rows)
+	}
 	switch {
+	case sp.owner != "":
+		workspacePanel(ctx, s, r, sp, f, v, at, p)
 	case f.Page == featurelist.Knowledge && sp.repo != "":
 		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
 	case f.ID == "pause":
@@ -328,7 +344,8 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	case f.ID == "signin":
 		p.Second = &ui.Action{Label: "See your sign-ins", Href: "/account"}
 		p.Save = &ui.Action{Label: "Sign out everywhere", Post: signOutEverywherePath, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
-	case f.Confirm != "":
+	}
+	if f.Confirm != "" && p.Locked == "" {
 		if name := confirmName(s, r, sp.owner, f); name != "" {
 			p.Fields = append(p.Fields, ui.PanelField{Name: confirmFields[f.Confirm].field, Label: "Type " + name + " to delete it"})
 			p.Save = &ui.Action{Label: "Delete it", Post: sp.base + confirmFields[f.Confirm].post, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
@@ -340,7 +357,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	}
 	if ok && p.Looser == nil {
 		link := &ui.Action{Label: to.label, Href: to.at}
-		if sp.repo != "" || sp.owner != "" && to.at != newOrgPath && to.at != "/plans/upgrade" {
+		if sp.repo != "" || sp.owner != "" {
 			link.Href = sp.base + to.at
 		}
 		if p.Save == nil {
@@ -375,6 +392,9 @@ func confirmName(s *Server, r *http.Request, owner string, f featurelist.Feature
 			return ""
 		}
 		return who.Login
+	}
+	if mo := noCodeOrgOf(r); mo != nil {
+		return mo.org.Name
 	}
 	c, _, state, missing := s.readLevelPageCall(r.Context(), r, levelSpot{owner: owner})
 	if c == nil || state != nil || missing {
@@ -590,7 +610,7 @@ type panelValues struct {
 func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSpot) *panelValues {
 	v := &panelValues{s: s, r: r, ctx: ctx, sp: sp, base: s.Config}
 	switch {
-	case sp.repo == "" && sp.owner == "":
+	case sp.repo == "" && sp.owner == "", sp.empty:
 		return v
 	case s.Settings != nil:
 		v.base = s.Settings.Base
@@ -615,6 +635,8 @@ func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSp
 	}
 	if sp.repo != "" {
 		v.c = s.undoCall(ctx, r, sp.repo)
+	} else if over := levelPageOver(r); over != nil {
+		v.c = over.at.c
 	} else {
 		c, _, state, missing := s.readLevelPageCall(ctx, r, levelSpot{owner: sp.owner})
 		if !missing && state == nil {
@@ -710,6 +732,9 @@ func (v *panelValues) Value(key string) panels.Value {
 			if bs, _ := mine.Value.(settings.Budgets); len(bs) > 0 && !panels.SimpleBudget(bs[0]) {
 				out.Locked = budgetOwnText
 			}
+			if !v.usageSeen() { // "Who sees usage": a budget's amounts are usage
+				return panels.Value{Locked: budgetHiddenText, Version: out.Version}
+			}
 		}
 		out.Version = strconv.FormatInt(v.c.own.Version(set), 10)
 		if l := res.LockedBy; l != nil && l.Kind != v.c.ref.Kind {
@@ -738,6 +763,19 @@ func (v *panelValues) Value(key string) panels.Value {
 		}
 	}
 	return out
+}
+
+// usageSeen reports whether the person may see the amounts of the budgets set
+// here.
+func (v *panelValues) usageSeen() bool {
+	if v.sp.repo != "" {
+		return v.s.canEditLevel(v.ctx, v.r, levelTarget{Kind: levels.Repo, Repo: v.sp.repo}, false).OK || v.s.usageShown(v.r, v.sp.repo)
+	}
+	over := levelPageOver(v.r)
+	if over == nil {
+		return v.s.canEditLevel(v.ctx, v.r, v.c.target, false).OK || v.s.levelUsageShown(v.r, v.c, v.s.orgPageRepos(v.ctx, v.r, v.c))
+	}
+	return over.CanEdit || v.s.levelUsageShown(v.r, v.c, over.at.repos)
 }
 
 // kept is the value of a key that is no setting at levels.

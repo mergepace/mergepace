@@ -269,8 +269,9 @@ func (s *Server) withConflicts(d *orgData) {
 // withNeeds puts l, what needs the person in d's repositories, on the page:
 // in each repository's Needs you, in Waiting for you, and as the lines of
 // Needs you, those about failing tests first. caps are the organizations'
-// lines about their monthly cap, which come before the others and count
-// apart (orgCapLines).
+// lines about their monthly cap (orgCapLines): every page counts the same
+// list, and reading a cap on every page would cost each one a read, so they
+// show above Needs you and not in it.
 func withNeeds(d *orgData, l needslist.List, caps []orgNeed) {
 	d.list, d.Needs = &l, l.Count()
 	for _, g := range d.Groups {
@@ -288,7 +289,10 @@ func withNeeds(d *orgData, l needslist.List, caps []orgNeed) {
 	for _, n := range append(slices.Clone(d.NeedsYou), d.NeedsMore...) {
 		red[n.item.ID] = red[n.item.ID] || n.red
 	}
-	lines := slices.Clone(caps)
+	for _, c := range caps {
+		d.Limits = append(d.Limits, c.Text)
+	}
+	var lines []orgNeed
 	for _, it := range l.Items {
 		text := it.Title
 		if it.Repo != "" {

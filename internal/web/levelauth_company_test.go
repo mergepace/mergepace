@@ -359,14 +359,10 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 	const project = "/w/acme/p/" + apiProjectID
 	for path, want := range map[string]string{
 		"/w/acme":                   "Workspace: FABRIKAM",
-		"/w/acme/rules":             "Rules for every repository",
-		"/w/fabrikam/rules":         "Rules for every repository",
-		"/w/acme/projects":          "Mobile app",
-		"/w/acme/team":              "Team for every repository",
-		"/w/acme/people":            "Who has which role in workspace FABRIKAM",
-		"/w/acme/settings":          "Workspace settings: FABRIKAM",
+		"/w/acme/defaults":          "How careful",
+		"/w/fabrikam/defaults":      "How careful",
+		"/w/acme/defaults?open=who":  "Who merges",
 		project:                     "Project: Mobile app",
-		"/w/acme/rules?audit=1&x=1": "Rules for every repository",
 	} {
 		code, body := getStatus(t, c, site.URL+path)
 		body = html.UnescapeString(body)

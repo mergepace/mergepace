@@ -467,7 +467,7 @@ func TestPanelLinksOpenAndKeysStayUnnamed(t *testing.T) {
 		if len(f.Settings) == 0 && f.Page != featurelist.Defaults {
 			continue
 		}
-		_, page := o.get("/w/fabrikam/rules?open=" + f.ID)
+		_, page := o.get("/w/fabrikam/defaults?open=" + f.ID)
 		for _, part := range strings.Split(page, `hx-get="/w/fabrikam/panel/`)[1:] {
 			id, _, _ := strings.Cut(part, `"`)
 			n++

@@ -239,20 +239,21 @@
 {{end}}
 
 {{/* ws-home is a workspace's Home under its answer card (#233): Needs you, its repositories as cards under their projects, and the week. */}}
-{{define "ws-home"}}<div id="ws-home"{{if .Refresh}} hx-get="{{.Part}}" hx-trigger="load delay:{{.Refresh}}s" hx-select="#ws-home" hx-select-oob="#answer" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}>
+{{define "ws-home"}}<div id="ws-home"{{if .Swap}} hx-swap-oob="true"{{end}}{{if .Refresh}} hx-get="{{.Part}}" hx-trigger="load delay:{{.Refresh}}s" hx-select="#ws-home" hx-select-oob="#answer" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}>
 {{range .Limits}}{{template "notice" (uiNotice "warn" . nil)}}{{end}}
 {{with .Loading}}<p class="hint" role="status">{{.}}</p>{{end}}
-{{if .Needs}}<section class="card" id="needs-you" aria-labelledby="needs-title">
-  <h2 id="needs-title">Needs you</h2>
+{{if .Needs}}<section class="mp-section" id="needs-you" aria-labelledby="needs-title">
+  <h2 id="needs-title">Needs you <span class="mp-count">{{.NeedsN}}</span></h2>
   {{template "rows" .Needs}}
   {{with .More}}<details class="more"><summary>{{len .}} more</summary>{{template "rows" .}}</details>{{end}}
 </section>{{end}}
-{{with .Nudge}}<p>Group repositories your team follows together. <a href="{{.}}">Make a project</a></p>{{end}}
-{{range .Groups}}<section class="ws-group" aria-label="{{.Name}}">
-  <div class="org-ws-head"><h2>{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2><span class="hint">{{.Count}}</span></div>
-  <div class="mp-cards ws-cards">{{range .Cards}}<a class="mp-card {{.State}}" href="{{.Href}}"><span class="mp-card-title">{{template "mp-mark" .State}}<strong>{{.Name}}</strong></span><span>{{.Answer}}</span>{{if .Merged}}{{template "mp-spark" .Spark}}<span>{{.Merged}}</span>{{end}}</a>{{end}}</div>
-</section>{{end}}
-{{if .ByRole}}<section class="ws-group" id="by-role" aria-labelledby="by-role-title">
+{{range $i, $g := .Groups}}<section class="mp-section mp-features" id="ws-group-{{$i}}" aria-labelledby="ws-group-{{$i}}-title">
+  <h2 id="ws-group-{{$i}}-title">{{if .Href}}<a href="{{.Href}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</h2>
+  {{with .Empty}}<p class="hint">{{.}}</p>{{end}}
+  <ul>{{range .Rows}}<li>{{template "mp-feature" .}}</li>{{end}}</ul>
+</section>
+{{end}}
+{{if .ByRole}}<section class="mp-section" id="by-role" aria-labelledby="by-role-title">
   <h2 id="by-role-title">Seen through your role</h2>
   <p class="hint">{{.ByRoleWhat}}</p>
   <div class="mp-cards ws-cards">{{range .ByRole}}<div class="mp-card"><span class="mp-card-title"><strong>{{.Name}}</strong></span><span>{{.Line}}</span>{{if .Tasks}}<details class="more"><summary>Tasks</summary><ul class="list">{{range .Tasks}}<li>{{.}}</li>{{end}}</ul>{{if .More}}<p class="hint">{{.More}} more</p>{{end}}</details>{{end}}</div>{{end}}</div>

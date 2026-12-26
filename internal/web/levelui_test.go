@@ -65,28 +65,6 @@ func TestLevelResultSharedPieces(t *testing.T) {
 	}
 }
 
-func TestLevelRowIsOneSharedRow(t *testing.T) {
-	t.Parallel()
-	r := levelRow{ID: "row-mode", Title: "Mode", Hint: "How far agents go", Value: "Watch only", Change: "?change=mode", Lines: []string{"<b>x</b>"},
-		Marker: levelMarker{From: levelSetByWorkspace, Locked: true, Link: "/w/acme/rules", Below: belowLocked}}
-	u := r.UI()
-	if u.Value != "Watch only" || u.Pill == nil || u.Pill.Href != "/w/acme/rules" || u.Pill.Text != "Set by the workspace" ||
-		u.Line != "How far agents go" || u.Action == nil || u.Action.Href != "?change=mode" {
-		t.Errorf("row: %+v", u)
-	}
-	if strings.Contains(string(u.Extra), "<b>") {
-		t.Errorf("a line is text, not markup: %s", u.Extra)
-	}
-	r.Open = true
-	if r.UI().Action != nil {
-		t.Errorf("an open row has no Change")
-	}
-	r.Elsewhere = true
-	if r.UI().Pill != nil {
-		t.Errorf("a row set elsewhere has no marker")
-	}
-}
-
 func TestBudgetChoicesFollowTheBudget(t *testing.T) {
 	t.Parallel()
 	each, reached := budgetChoices(true, false)
@@ -117,8 +95,8 @@ func TestRepoMarker(t *testing.T) {
 		{"server", levels.Ref{}, nil, "", "", ""},
 		{"server by name", server, nil, "", "", ""},
 		{"workspace", org, nil, "", "", ""},
-		{"locked by the workspace", org, &org, "Set by the workspace", "/w/acme/team", "Only workspace admins can change this."},
-		{"a lock copied from a project", proj, &proj, "Set by the workspace", "/w/acme/team", "Only workspace admins can change this."},
+		{"locked by the workspace", org, &org, "Set by the workspace", "/w/acme/defaults", "Only workspace admins can change this."},
+		{"a lock copied from a project", proj, &proj, "Set by the workspace", "/w/acme/defaults", "Only workspace admins can change this."},
 		{"locked by the server", server, &server, "Fixed on this server", "", "Whoever runs Mergepace can change it."},
 		{"a lock of a kind Mergepace doesn't know", org, &levels.Ref{Kind: "later"}, "Fixed on this server", "", "Whoever runs Mergepace can change it."},
 		{"a lock at the repository's own level is no lock", repo, &repo, "Changed here", "", ""},
@@ -156,5 +134,41 @@ func TestControlLink(t *testing.T) {
 	}
 	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/team?limit=review_rounds#more-limits" {
 		t.Error(l)
+	}
+}
+
+// The top of a repository's Rules and Team says how many workspace defaults
+// it changes, each a link to its control, and nothing when it changes none
+// or the workspace holds the value (#234).
+func TestRepoDiffers(t *testing.T) {
+	t.Parallel()
+	line := func(page, id string) string {
+		_, rest, _ := strings.Cut(page, `<p id="`+id+`">`)
+		line, _, _ := strings.Cut(rest, "</p>")
+		return line
+	}
+	u, fl := limitsLevelsSite(t)
+	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
+	if got := line(u.page(), "team-differs"); got != "" {
+		t.Errorf("Team with nothing changed: %q", got)
+	}
+	fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
+	fl.put(apiRepo, levels.ClaimMinutes, levels.Entry{Value: 60})
+	u.app.LevelsChanged()
+	if got := line(u.page(), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a> · <a href="/r/acme/app/team?limit=review_rounds#more-limits">Review rounds</a>` {
+		t.Errorf("Team: %q", got)
+	}
+	// Held by the workspace: its own value doesn't apply, so it changes nothing.
+	fl.put(apiOrg, levels.ReviewRounds, levels.Entry{Value: 3, Lock: levels.Locked})
+	u.app.LevelsChanged()
+	if got := line(u.page(), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a>` {
+		t.Errorf("Team, one held: %q", got)
+	}
+
+	srv, app, _, rl, _ := levelsSite(t)
+	rl.set(&rl.repo, levelsRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
+	app.LevelsChanged()
+	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/rules?open=approvers#row-merge-brake">When a merge breaks main</a>` {
+		t.Errorf("Rules: %q", got)
 	}
 }

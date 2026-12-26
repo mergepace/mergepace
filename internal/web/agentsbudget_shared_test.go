@@ -114,8 +114,8 @@ func TestProjectBudgetGone(t *testing.T) {
 		t.Errorf("%d saves; want none", n)
 	}
 	// The workspace's own budget is still saved on its How much tab.
-	if _, page := o.get("/w/acme/team"); !strings.Contains(page, `id="row-usage_budgets"`) {
-		t.Error("the workspace's How much lost its own budget row")
+	if _, page := o.get("/w/acme/defaults?open=budget"); !strings.Contains(page, `name="usage_budgets"`) {
+		t.Error("the workspace's How much lost its own budget")
 	}
 }
 
@@ -167,17 +167,17 @@ func TestSharedBudgetRows(t *testing.T) {
 		t.Fatalf("%d rows; want 2", len(rows))
 	}
 	r := rows[0]
-	if r.ID != sharedBudgetRowID(sharedBudgetOne.ID) || r.Title != "Shared budget: Mobile app" || !r.Elsewhere || r.Change != "" {
+	if r.ID != sharedBudgetRowID(sharedBudgetOne.ID) || r.Title != "Shared budget: Mobile app" || r.Action != nil {
 		t.Errorf("row: %+v", r)
 	}
 	if r.Value != "Every 5 hours: 700k" {
 		t.Errorf("value %q; want Every 5 hours: 700k", r.Value)
 	}
-	if want := "Shared by 2 repositories: acme/app and acme/web. Moved from project Mobile app when projects became groups: a repository added to the project later doesn't join it."; r.Hint != want {
-		t.Errorf("hint %q; want %q", r.Hint, want)
+	if want := "Shared by 2 repositories: acme/app and acme/web. Moved from project Mobile app when projects became groups: a repository added to the project later doesn't join it."; r.Line != want {
+		t.Errorf("hint %q; want %q", r.Line, want)
 	}
-	if want := "Shared by 7 repositories: acme/a, acme/b, acme/c, acme/d, acme/e and 2 more."; rows[1].Hint != want {
-		t.Errorf("hint %q; want %q", rows[1].Hint, want)
+	if want := "Shared by 7 repositories: acme/a, acme/b, acme/c, acme/d, acme/e and 2 more."; rows[1].Line != want {
+		t.Errorf("hint %q; want %q", rows[1].Line, want)
 	}
 	if hidden := sharedBudgetRows(context.Background(), app.Log, c, false); hidden[0].Value != budgetHiddenText {
 		t.Errorf("for someone who doesn't see usage: %q; want %q", hidden[0].Value, budgetHiddenText)
@@ -200,7 +200,7 @@ func TestSharedBudgetWords(t *testing.T) {
 	if got := budgetPlace(ref); got != "shared budget Mobile app" {
 		t.Errorf("place %q", got)
 	}
-	if got := budgetChangeHref("/w/acme", ref); got != "/w/acme/team#"+sharedBudgetRowID(sharedBudgetOne.ID) {
+	if got := budgetChangeHref("/w/acme", ref); got != "/w/acme/defaults?open=d4#"+sharedBudgetRowID(sharedBudgetOne.ID) {
 		t.Errorf("change link %q", got)
 	}
 }

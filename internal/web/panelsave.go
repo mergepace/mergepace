@@ -120,6 +120,9 @@ func (p *panelSave) run() (panels.Result, int) {
 	if undo := form.Get(panels.UndoField); undo != "" {
 		return p.undo(undo)
 	}
+	if set := levels.Setting(form.Get("lock_of") + form.Get("follow")); set != "" {
+		return p.below(set)
+	}
 	changes, problem, wrong := panels.Changes(p.f, p, form)
 	switch {
 	case problem != "":
@@ -150,6 +153,46 @@ func (p *panelSave) run() (panels.Result, int) {
 		said = strconv.Itoa(len(changes)) + " changes"
 	}
 	return p.save(changes, said)
+}
+
+// below answers the two presses about set that aren't a question of the panel:
+// whether repositories may change it (lock_of, a workspace's), and taking it
+// back to the value it follows (follow).
+func (p *panelSave) below(set levels.Setting) (panels.Result, int) {
+	form := p.r.PostForm
+	d, known := levels.Lookup(set)
+	if !known || p.c == nil || !p.saves(set) {
+		return refusedPanel(http.StatusUnprocessableEntity, "that isn't one of the settings here.")
+	}
+	if form.Get("v") != strconv.FormatInt(p.c.own.Version(set), 10) {
+		return refusedPanel(http.StatusConflict, p.staleText(panels.Change{Setting: set}))
+	}
+	if form.Has("follow") {
+		if !p.c.own.Level.Settings[set].IsSet() {
+			return panels.Result{Note: levelUnchanged}, http.StatusOK
+		}
+		return p.save([]panels.Change{{Key: string(set), Setting: set, Value: panels.Unset{}}}, orgRowName(set)+" follows again")
+	}
+	if p.sp.owner == "" {
+		return refusedPanel(http.StatusUnprocessableEntity, "only a workspace says what its repositories may change.")
+	}
+	done, ask, prob := lockLevel(p.ctx, p.s, p.r, p.c, d, form.Get("lock"), form.Get(panels.ConfirmField))
+	switch {
+	case prob != nil:
+		return refusedPanel(prob.code, prob.detail)
+	case ask != nil:
+		res := panels.Result{Ask: ask.Lines, Confirm: ask.Fields[len(ask.Fields)-1].Value, Posted: form}
+		if !ask.Looser {
+			res.AskTitle = "Nothing is saved yet:"
+		}
+		return res, http.StatusOK
+	case done == "":
+		return panels.Result{Note: levelUnchanged}, http.StatusOK
+	}
+	if again := p.reread(); again != nil {
+		p.c = again
+	}
+	return panels.Result{Saved: done}, http.StatusOK
 }
 
 // save saves changes: at the level read those it holds, and in the
@@ -324,11 +367,7 @@ func (p *panelSave) atLevel(ch panels.Change) (cks []*checkedChange, lines []str
 	cks, lines = []*checkedChange{ck}, p.looser(d, ck, change)
 	if ch.Setting == levels.SuggestionsApply && ch.Text == config.SuggestionsTry {
 		// Trying also saves how far each number may move, in the same save.
-		ranges, _, _, prob := learnRangesChange(p.ctx, p.s, p.r, p.c, false)
-		if prob != nil {
-			return nil, nil, prob
-		}
-		if ranges != nil {
+		if ranges := learnRangesChange(p.ctx, p.s, p.c); ranges != nil {
 			cks, lines = append(cks, ranges), addLines(lines, ranges.allLooser())
 		}
 	}

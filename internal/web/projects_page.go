@@ -428,7 +428,7 @@ func (s *Server) orgProjectsPost(w http.ResponseWriter, r *http.Request) {
 		s.notFound(w, r)
 		return
 	}
-	show := func(code int, v projectsView) { s.renderOrgWith(w, r, seen, orgTabProjects, code, nil, "", &v) }
+	show := func(code int, v projectsView) { s.renderOrgWith(w, r, seen, orgTabHome, code, "group", &v) }
 	fail := func(code int, problem string) { show(code, projectsView{Problem: problem}) }
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()

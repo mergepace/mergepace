@@ -932,7 +932,7 @@ func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo strin
 	ws, _ := workspaceKeptIn(ctx, s, repo)
 	out := make([]refusedNeed, 0, len(refused))
 	for _, f := range refused {
-		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
+		out = append(out, refusedNeed{Refused: f, Link: docsSettingsLink(ws.Link) + "&connect=" + url.QueryEscape(f.Name)})
 	}
 	return out
 }

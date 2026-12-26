@@ -487,13 +487,13 @@ func TestLevelExportRefused(t *testing.T) {
 	}
 }
 
-// Rules › Everything changed here has the one Download (CSV) link: the
+// Everything changed here has the one Download (CSV) link: the
 // organization's, and the project's with its ID.
 func TestLevelAuditDownloadLink(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
 	withAudit(o, pl, orgAuditLines()...)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	if strings.Count(fold, "Download (CSV)") != 1 || !strings.Contains(fold, `href="/api/v1/export?format=csv&org=acme&what=audit" download>Download (CSV)<`) {
 		t.Errorf("organization's link:\n%s", fold)

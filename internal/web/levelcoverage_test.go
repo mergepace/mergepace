@@ -44,7 +44,7 @@ func coverageSite(t *testing.T, rows ...setupcheck.Row) (*levelPageSite, *countS
 func TestLevelCoverageLines(t *testing.T) {
 	t.Parallel()
 	o, cs := coverageSite(t, filesRow(setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FileMissing}))
-	code, page := o.get("/w/acme/rules")
+	code, page := o.get("/w/acme/defaults?open=d5")
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, page)
 	}
@@ -62,7 +62,7 @@ func TestLevelCoverageCountsOnlyRequired(t *testing.T) {
 	o, _ := coverageSite(t, filesRow(
 		setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FilePresent},
 		setupcheck.RepoFile{Kind: "security", Status: setupcheck.FileMissing}))
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get("/w/acme/defaults?open=d5")
 	wantIn(t, "coverage", page, "0 of 1 repository misses required files.")
 }
 
@@ -75,13 +75,13 @@ func TestLevelCoverageNotCheckedYet(t *testing.T) {
 		"can't check":  {filesRow(setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FileCantCheck, Why: "no tree"})},
 	} {
 		o, _ := coverageSite(t, rows...)
-		_, page := o.get("/w/acme/rules")
+		_, page := o.get("/w/acme/defaults?open=d5")
 		wantIn(t, name, page, "Not checked yet: 1 repository.", "Not checked yet")
 		wantNotIn(t, name, page, "misses required files")
 	}
 	o, cs := coverageSite(t)
 	cs.ok = false
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get("/w/acme/defaults?open=d5")
 	wantIn(t, "no result", page, "Not checked yet: 1 repository.")
 }
 
@@ -93,7 +93,7 @@ func TestLevelCoverageOwnRules(t *testing.T) {
 	if code, page := o.post("/w/acme/rules", levelRulesForm("0", "new_title", "T", "new_text", "x")); code != http.StatusOK {
 		t.Fatalf("saving a rule: %d\n%s", code, page)
 	}
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get("/w/acme/defaults?open=d5")
 	wantNotIn(t, "own rules", page, "none set here")
 	wantIn(t, "own rules", page, "Rules for agents: ")
 	// A repository with rules of its own no longer gets only the starter ones.
@@ -102,7 +102,7 @@ func TestLevelCoverageOwnRules(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get("/w/acme/defaults?open=d5")
 	wantIn(t, "repository rules", page, "0 of 1 repository gets only the basic rules from this server.")
 }
 
@@ -113,16 +113,16 @@ func TestLevelCoverageNeedsWriteOrRole(t *testing.T) {
 	o, _ := coverageSite(t, filesRow(setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FileMissing}))
 	o.role(acmeMember, http.StatusOK)
 	o.perm("read")
-	code, page := o.get("/w/acme/rules")
+	code, page := o.get("/w/acme/defaults?open=d5")
 	if code != http.StatusOK {
 		t.Fatalf("a reader's page: %d", code)
 	}
-	wantIn(t, "reader", page, "Rules for every repository")
+	wantIn(t, "reader", page, "House rules for everyone")
 	wantNotIn(t, "reader", page, "misses required files", "basic rules.", "Gaps in these repositories")
 	o, _ = coverageSite(t, filesRow(setupcheck.RepoFile{Kind: "agents", Status: setupcheck.FileMissing}))
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get("/w/acme/defaults?open=d5")
 	wantIn(t, "writer", page, "1 of 1 repository misses required files.")
 }
 
@@ -141,7 +141,7 @@ func TestLevelCoverageReadsNoCodeHostPerRepository(t *testing.T) {
 		if !withLines {
 			o.app.Setup = nil
 		}
-		code, page := o.get("/w/acme/rules")
+		code, page := o.get("/w/acme/defaults?open=d5")
 		if code != http.StatusOK {
 			t.Fatalf("got %d\n%s", code, page)
 		}

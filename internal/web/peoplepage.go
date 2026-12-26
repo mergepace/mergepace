@@ -18,6 +18,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/invitemail"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
 // The People tab (#4365, part 4e of #981; docs/design/access/README.md,
@@ -35,14 +36,6 @@ import (
 // orgTabPeople is the People tab.
 const orgTabPeople = "people"
 
-// peopleRoleChoices are the four roles in the words of the People tab.
-var peopleRoleChoices = []peopleRole{
-	{Key: "viewer", Name: "Viewer", Line: "Sees this level's pages, settings, stats and task titles"},
-	{Key: "member", Name: "Member", Line: "Also pauses agents"},
-	{Key: "admin", Name: "Admin", Line: "Also makes rules stricter and gives Member and Viewer"},
-	{Key: "owner", Name: "Owner", Line: "Also gives every role"},
-}
-
 // peopleRole is one role to pick.
 type peopleRole struct {
 	Key, Name, Line string
@@ -57,17 +50,13 @@ type peopleView struct {
 	// Problem is why the tab can't be shown (the People API's own
 	// sentence, with who to ask).
 	Problem string
-	// CodeHost is the roles the code host gives, with "Change on GitHub".
-	CodeHost *uiRow
-	// Hosts is each person whose access comes from a code host, HostsNote
-	// how much of it was read and when.
-	Hosts []uiRow
+	// List is everyone here: those with access from the code hosts, those
+	// given a role in Mergepace, then the open invites. HostsNote is how much
+	// of a code host was read and when.
+	List []uiRow
 	// Left says that people who left the company still have access there.
 	Left      *uiNotice
 	HostsNote string
-	// People is each role given here; Invites the open invite links.
-	People  []uiRow
-	Invites []uiRow
 	// Give and Invite are the roles the person may give, for the forms;
 	// both empty makes the tab read-only (ReadOnly says why).
 	Give, Invite []peopleRole
@@ -79,9 +68,10 @@ type peopleView struct {
 	ReadOnly string
 	// Link is a new invite link, shown once.
 	Link *peopleLink
-	// Workspace is a project's tab: roles are given on the workspace only
-	// (#808), so it leads there.
-	Workspace *uiNotice
+	// In is the panel the last change was made in, "" for one on the page.
+	In string
+	// Swap puts the list in the place of the one on the page.
+	Swap bool
 	// Moved tells an Owner once who now sees more and whose role was
 	// capped when roles given on projects moved to the workspace (#808).
 	Moved *uiNotice
@@ -174,12 +164,8 @@ func (s *Server) peopleViaAPI(r *http.Request, h http.Handler, method, path, que
 func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, res *peopleResult) {
 	pv := &peopleView{Post: sp.base() + "/people"}
 	v.People = pv
-	if sp.project != "" {
-		pv.Workspace = &uiNotice{Text: "Roles are given on the workspace: everyone with a role there sees this project too.",
-			Action: &uiAction{Label: "Open People", Href: levelSpot{owner: sp.owner}.base() + "/people", Aria: "Open the workspace's People"}}
-		return
-	}
 	if res != nil {
+		pv.In = res.panel
 		pv.Done, pv.Failed, pv.Link, pv.Emails, pv.GiveOpen = res.done, res.failed, res.link, res.emails, res.giveOpen
 	}
 	code, raw := s.peopleViaAPI(r, s.peopleAPI(s.apiPeople), http.MethodGet, "/api/v1/levels/people", peopleSpot(sp), nil, "")
@@ -192,17 +178,17 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 		return
 	}
 	if m := a.RolesMoved; m != nil && m.Text != "" {
-		pv.Moved = &uiNotice{Text: m.Text, Action: &uiAction{Label: "Check People", Href: "#given-title", Aria: "Check who has a role given in Mergepace"}}
+		pv.Moved = &uiNotice{Text: m.Text, Action: &uiAction{Label: "Check People", Href: "#people-title", Aria: "Check who has which role"}}
 	}
 	if a.CodeHost.Who != "" {
-		row := uiRow{Title: a.CodeHost.Who, Line: "Owner, from " + hostName}
+		row := uiRow{Title: a.CodeHost.Who, Line: "From " + hostName + ".", Pill: &uiPill{Text: "Owner"}}
 		if org := v.Owner; org != "" {
-			row.Line = "Owner of " + org + ", from " + hostName
+			row.Line = "Owner of " + org + ", from " + hostName + "."
 		}
 		if org := v.Owner; org != "" {
 			row.Action = &uiAction{Label: a.CodeHost.Change + " ↗", Href: s.webBase() + "/orgs/" + url.PathEscape(org) + "/people", Aria: a.CodeHost.Change + ": who owns " + org}
 		}
-		pv.CodeHost = &row
+		pv.List = append(pv.List, row)
 	}
 	fillHostPeople(pv, a.FromCodeHosts, s.Now())
 	for _, p := range a.People {
@@ -219,17 +205,17 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 				Fields: []uiField{{Name: "act", Value: "remove"}, {Name: "account", Value: p.Account}}}
 		}
 		row.Extra = ownsHTML(p, sp)
-		pv.People = append(pv.People, row)
+		pv.List = append(pv.List, row)
 	}
 	for _, inv := range a.Invites {
 		title, line, what := "Invite link for "+roleName(inv.Role), "made by ", "the invite link for "+roleName(inv.Role)
 		if inv.Email != "" {
 			title, line, what = inv.Email, roleName(inv.Role)+", emailed by ", "the invite for "+inv.Email
 		}
-		row := uiRow{Title: title, Line: line + inv.By + ", works once, until " + whenText(inv.Expires),
+		row := uiRow{Title: title, Line: line + inv.By + ", works once, until " + whenText(inv.Expires), Pill: &uiPill{Text: "Invited"},
 			Action: &uiAction{Label: "Withdraw", Aria: "Withdraw " + what, Post: pv.Post, Target: "#people", Swap: "outerHTML",
 				Fields: []uiField{{Name: "act", Value: "withdraw"}, {Name: "invite", Value: strconv.FormatInt(inv.ID, 10)}}}}
-		pv.Invites = append(pv.Invites, row)
+		pv.List = append(pv.List, row)
 	}
 	picked := "member"
 	if res != nil && res.role != "" {
@@ -258,7 +244,7 @@ func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
 	}
 	left := 0
 	for _, p := range l.People {
-		pv.Hosts = append(pv.Hosts, uiRow{Title: p.Name, Line: p.Why, Pill: &uiPill{Text: roleName(p.Role)}})
+		pv.List = append(pv.List, uiRow{Title: p.Name, Line: p.Why, Pill: &uiPill{Text: roleName(p.Role)}})
 		if p.Left {
 			left++
 		}
@@ -284,7 +270,7 @@ func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
 
 // roleName is the role as people read it ("member" → "Member").
 func roleName(role string) string {
-	for _, c := range peopleRoleChoices {
+	for _, c := range wspages.Roles {
 		if c.Key == role {
 			return c.Name
 		}
@@ -297,10 +283,10 @@ func roleName(role string) string {
 // given), or the first one.
 func pickRoles(keys []string, picked string) []peopleRole {
 	var out []peopleRole
-	for _, c := range peopleRoleChoices {
+	for _, c := range wspages.Roles {
 		for _, k := range keys {
 			if k == c.Key {
-				out = append(out, c)
+				out = append(out, peopleRole{Key: c.Key, Name: c.Name, Line: c.Line})
 			}
 		}
 	}
@@ -316,10 +302,12 @@ func pickRoles(keys []string, picked string) []peopleRole {
 	return out
 }
 
-// peopleResult is what a change on the People tab did.
+// peopleResult is what a change on People did.
 type peopleResult struct {
 	done, failed string
-	link         *peopleLink
+	// panel is the panel it was made in, "" for one on the page.
+	panel string
+	link  *peopleLink
 	// emails and role are what was typed and picked, when nothing was
 	// changed; giveOpen opens the login form, when it was that one.
 	emails, role string
@@ -358,6 +346,7 @@ func (s *Server) peoplePost(project bool) http.HandlerFunc {
 		role := strings.TrimSpace(r.PostForm.Get("role"))
 		if act := r.PostForm.Get("act"); strings.HasPrefix(act, "company-") && !project {
 			code, res := s.companyPost(r, sp, act)
+			res.panel = "sso"
 			w.Header().Set("Cache-Control", "no-store")
 			s.renderLevelPeople(w, r, sp, code, res)
 			return
@@ -394,6 +383,9 @@ func (s *Server) peoplePost(project bool) http.HandlerFunc {
 			return
 		}
 		res := &peopleResult{done: done, link: link}
+		if act := r.PostForm.Get("act"); act != "remove" && act != "withdraw" {
+			res.panel = "people"
+		}
 		status := http.StatusOK
 		if code >= 300 {
 			var p struct{ Detail string }
@@ -430,7 +422,7 @@ func emailedText(raw []byte) string {
 
 // renderLevelPeople shows the People tab with what a change did.
 func (s *Server) renderLevelPeople(w http.ResponseWriter, r *http.Request, sp levelSpot, code int, res *peopleResult) {
-	s.renderLevelTab(w, r, sp, orgTabPeople, code, nil, "", nil, res, nil)
+	s.renderLevelTab(w, r, sp, orgTabPeople, code, nil, res.panel, nil, res, nil)
 }
 
 // peoplePageRoutes adds the People tab and its forms (the invite page is
@@ -515,7 +507,7 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 	if len(o.Launchers)+o.LaunchersMore > 0 {
 		b.WriteString(`<p><strong>Launchers</strong></p><ul>`)
 		for _, l := range o.Launchers {
-			href := sp.base() + "/rules"
+			href := sp.base() + "/defaults"
 			if l.Repo != "" {
 				href = teamPath(l.Repo) + "#starts"
 			}
@@ -541,11 +533,11 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 	if len(o.Connections)+o.ConnectionsMore > 0 {
 		b.WriteString(`<p><strong>Connections</strong></p><ul>`)
 		for _, c := range o.Connections {
-			href := sp.base() + "/rules"
+			href := sp.base() + "/defaults"
 			if c.Repo != "" {
 				href = repoPath(c.Repo) + "/rules"
 			}
-			b.WriteString("<li>" + e(c.Integration+" in "+c.Where) + " · " + link(href, "Rules") + "</li>")
+			b.WriteString("<li>" + e(c.Integration+" in "+c.Where) + " · " + link(href, "Open") + "</li>")
 		}
 		b.WriteString(more(o.ConnectionsMore) + "</ul>")
 	}

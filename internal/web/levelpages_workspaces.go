@@ -18,10 +18,12 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/docsignin"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -177,8 +179,8 @@ func workspaceMoved(w http.ResponseWriter, r *http.Request, o workspaces.Workspa
 // a code account and no code host to ask who may see it, so its page
 // opens for its own members as internal/orgs records them (its maker, who
 // is its Owner: orgPageRole with no level; without sign-in, whoever may
-// edit repository settings, #5782), on the Linked tab; its other
-// tabs say to link a code account first. For anyone else the address goes
+// edit repository settings, #5782): Workspace works as ever, and its other
+// pages say to connect an account first. For anyone else the address goes
 // on as one no organization has (the answer is the same as today), so
 // nobody learns it exists. Only its tabs and its own forms (Linked, its
 // name, Delete organization) answer there: nothing reads or changes
@@ -197,11 +199,19 @@ func noCodeOrgOf(r *http.Request) *levelWorkspace {
 
 // noCodeOrgReads are the pages of an organization with no code account
 // (what follows /w/{slug}; "" is the page itself), and noCodeOrgForms its
-// forms.
+// forms. The panels that need no account are noCodePanels.
 var (
-	noCodeOrgReads = []string{"", "/" + orgTabProjects, "/" + workspaceTabPath(orgTabLinked), "/" + orgTabPeople, "/" + orgTabRules, "/" + workspaceTabPath(orgTabHowMuch)}
-	noCodeOrgForms = []string{"/" + workspaceTabPath(orgTabLinked), "/name", "/delete"}
+	noCodeOrgReads = []string{"", "/projects", "/settings", "/people", "/defaults", "/rules", "/team"}
+	noCodeOrgForms = []string{"/settings", "/name", "/delete"}
+	noCodePanels   = []string{"ws1", "ws2", "ws5", "newws"}
 )
+
+// noCodeRead reports whether rest (what follows /w/{slug}) is one of its
+// pages or panels.
+func noCodeRead(rest string) bool {
+	id, panel := strings.CutPrefix(rest, "/panel/")
+	return panel && slices.Contains(noCodePanels, id) || slices.Contains(noCodeOrgReads, rest)
+}
 
 // noCodeWorkspaceAddress is workspaceAddress for mo, an organization with no code
 // account linked: for one of its members, its pages and forms go on to
@@ -217,7 +227,7 @@ func (s *Server) noCodeWorkspaceAddress(w http.ResponseWriter, r *http.Request, 
 	case (moved || seg != mo.org.Slug) && orgRead(r):
 		workspaceMoved(w, r, mo.org, rest)
 		return
-	case orgRead(r) && slices.Contains(noCodeOrgReads, rest), r.Method == http.MethodPost && slices.Contains(noCodeOrgForms, rest):
+	case orgRead(r) && noCodeRead(rest), r.Method == http.MethodPost && slices.Contains(noCodeOrgForms, rest):
 	default:
 		s.notFound(w, r)
 		return
@@ -226,43 +236,53 @@ func (s *Server) noCodeWorkspaceAddress(w http.ResponseWriter, r *http.Request, 
 	next.ServeHTTP(w, r.Clone(ctx))
 }
 
-// noCodeOrgText is what the tabs of a workspace with no connected account
+// noCodeOrgText is what the pages of a workspace with no connected account
 // say.
-const noCodeOrgText = "Its projects, people, rules and limits are for the repositories of its connected accounts, and none is connected yet."
+const noCodeOrgText = "Its groups, people and defaults are for the repositories of its connected accounts, and none is connected yet."
 
-// renderNoCodeOrg shows the page of mo, an organization with no code
-// account, on tab with what a change to it did (res): Linked lists what
-// Link code offers; every other tab says to link a code account first,
-// with the one button that goes there.
+// renderNoCodeOrg shows the page of mo, a workspace with no connected
+// account, on tab with what a change to it did (res): Workspace works, People
+// says who is here now, and every page has the one button that connects one.
 func (s *Server) renderNoCodeOrg(w http.ResponseWriter, r *http.Request, mo *levelWorkspace, tab string, code int, res *orgResult) {
-	ctx := r.Context()
-	sp := levelSpot{owner: mo.org.Slug, slug: mo.org.Slug}
-	v := &levelPage{Owner: mo.org.Name, Tab: tab, Nav: "Workspace", Heading: "Workspace: " + mo.org.Name, Place: "workspace " + mo.org.Name}
-	v.Page, v.Post = sp.base()+"/rules", sp.base()+"/rules"
-	if tab == orgTabLinked {
-		settingsPageHead(v, mo)
-		v.Linked = s.buildLinked(ctx, r, nil, mo, sp, res)
-		v.Answer = settingsAnswer(mo)
-	} else {
-		v.Tabs = orgTabs(sp, tab)
-		v.Answer = "Connect an account first"
-		v.State = &levelState{Text: noCodeOrgText, Link: sp.base() + "/" + workspaceTabPath(orgTabLinked), LinkText: "Connect an account"}
+	v := noCodePage(mo, tab)
+	v.at.own = res
+	if res != nil {
+		v.Open = res.panel()
 	}
-	s.fillOrgOwn(ctx, r, v, nil, mo, sp, tab, res)
+	v.State = &levelState{Text: noCodeOrgText, Link: v.at.sp.base() + "/settings?open=ws2", LinkText: "Connect an account"}
+	if tab == orgTabLinked {
+		v.State.Text = mo.org.Name + " has no connected account yet."
+	}
+	switch tab {
+	case orgTabLinked:
+		v.Sections = workspaceRows(r.Context(), s, r, v, featurelist.Workspace)
+	case orgTabPeople:
+		// Whoever made it: a role is given once an account is connected.
+		role := s.orgPageRole(r.Context(), r, nil, mo, false)
+		if u := s.user(r); u != "" {
+			v.People = &peopleView{List: []uiRow{{Title: u, Line: "You made this workspace.", Pill: &uiPill{Text: roleName(grantRoleOf(role))}}}}
+		}
+		v.Roles = wspages.RoleRows()
+	}
 	if code != http.StatusOK {
 		w.WriteHeader(code)
 	}
 	s.render(w, "levels", "layout.html", s.page(r, pageData{Title: v.Heading, Level: v}))
 }
 
-// renderOrgOwn answers a form of the organization itself (Linked, its
-// name, Delete organization) with its page on tab and what it did (res).
-func (s *Server) renderOrgOwn(w http.ResponseWriter, r *http.Request, mo *levelWorkspace, sp levelSpot, tab string, code int, res *orgResult) {
+// renderOrgOwn answers a form of the workspace itself (its accounts, its
+// documents, its name, Delete) with its page and what it did (res), the panel
+// it was made in open.
+func (s *Server) renderOrgOwn(w http.ResponseWriter, r *http.Request, mo *levelWorkspace, sp levelSpot, code int, res *orgResult) {
 	if noCodeOrgOf(r) != nil {
-		s.renderNoCodeOrg(w, r, mo, tab, code, res)
+		s.renderNoCodeOrg(w, r, mo, orgTabLinked, code, res)
 		return
 	}
-	s.renderLevelTab(w, r, sp, tab, code, nil, "", nil, nil, res)
+	tab := orgTabLinked
+	if res.panel() == "d6" {
+		tab = orgTabDefaults
+	}
+	s.renderLevelTab(w, r, sp, tab, code, nil, res.panel(), nil, nil, res)
 }
 
 // orgServed is the code host c's page reads through, or fallback with no
@@ -547,6 +567,21 @@ type orgResult struct {
 	// refused; docsAsk is Disconnect's question (#1141).
 	docs    *docsPosted
 	docsAsk *uiLooser
+	// deleting: failed is Delete's refusal.
+	deleting bool
+}
+
+// panel is the panel the change was made in.
+func (o *orgResult) panel() string {
+	switch {
+	case o.rename:
+		return "ws1"
+	case o.deleting:
+		return "ws5"
+	case o.docs != nil || o.docsAsk != nil:
+		return "d6"
+	}
+	return "ws2"
 }
 
 // orgUnlinkAsk is Unlink's question.
@@ -556,13 +591,9 @@ type orgUnlinkAsk struct {
 	Lines   []string
 }
 
-// linkedView is Settings › Workspace (#235) but for its name and Delete
-// (orgNameView, orgDeleteOwnView): its connected accounts and its plan.
+// linkedView is Connected accounts (#235), and Documents.
 type linkedView struct {
 	Post string
-	// Name is the workspace's name and address as text, with who may
-	// change them, for anyone but its Owner (who gets the form).
-	Name string
 	// Accounts are the connected accounts, each with Disconnect for those
 	// who may.
 	Accounts []uiRow
@@ -590,96 +621,31 @@ type linkedView struct {
 	Done, Failed string
 	// Work is the line about work sources.
 	Work string
-	// Plan is the workspace's plan row, leading to Settings › Plan, on a
-	// server that sells plans (nil otherwise).
-	Plan []uiRow
 	// Docs is Documents: the sources of pages for Rules the workspace
 	// connects once (#1141); nil for a workspace with no connected account.
 	Docs *docsView
 }
 
-// settingsPageHead is Settings › Workspace's head (#235): the path back to
-// Settings, no tabs (its settings are no tab of the workspace).
-func settingsPageHead(v *levelPage, mo *levelWorkspace) {
-	v.Heading, v.Nav = "Workspace settings: "+mo.org.Name, "Workspace settings"
-	v.Tabs = nil
-	v.Crumbs = []levelCrumb{{Text: "Settings", Link: "/settings#workspace"}, {Text: "Workspace " + mo.org.Name}}
-}
-
-// settingsAnswer is Settings › Workspace's answer: how many accounts are
-// connected.
-func settingsAnswer(mo *levelWorkspace) string {
-	if len(mo.accounts) == 0 {
-		return mo.org.Name + " has no connected account yet."
-	}
-	return mo.org.Name + " holds the repositories of " + plural(len(mo.accounts), "connected account", "connected accounts") + "."
-}
-
-// orgNameView is the organization's name and address at the top of its
-// page, for its Owner to change in place.
-type orgNameView struct {
-	// Name and Slug are the organization's, or what was typed when a
-	// change was refused (Failed says why).
-	Name, Slug, Post string
-	Failed           string
-}
-
-// orgDeleteOwnView is "Delete this workspace" at the bottom of Settings ›
-// Workspace, for the workspace's Owner.
-type orgDeleteOwnView struct {
-	Name, Post string
-	// Lines are what goes, in the design's words.
-	Lines  []string
-	Failed string
-}
+// orgNameView is the workspace's name and address for its Owner to change:
+// what they are, or what was typed when a change was refused.
+type orgNameView struct{ Name, Slug string }
 
 // orgPageRoutes adds the organization's own tab and forms.
 func (s *Server) orgPageRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /w/{owner}/settings", s.orgUI(s.ownerPage(orgTabLinked)))
+	mux.Handle("GET /w/{owner}/settings", s.orgUI(func(w http.ResponseWriter, r *http.Request) {
+		if q := r.URL.Query(); q.Has("connect") || q.Has("signin") { // an old link to Documents, or back from its sign-in
+			q.Set("open", "d6")
+			movedTo(w, r, orgPageAt(r)+"/"+orgTabDefaults, q)
+			return
+		}
+		s.ownerPage(orgTabLinked)(w, r)
+	}))
 	mux.Handle("POST /w/{owner}/settings", s.settingsUI(s.workspaceSettingsPost))
 	mux.Handle("POST /w/{owner}/name", s.settingsUI(s.workspaceNamePost))
 	mux.Handle("POST /w/{owner}/delete", s.settingsUI(s.workspaceDeletePost))
 }
 
-// fillOrgOwn fills, on Settings › Workspace, what only the workspace's
-// Owner changes: its name and address, and Delete this workspace. Anyone
-// else reads its name and address as text. c is nil for a workspace with
-// no connected account (orgPageRole).
-func (s *Server) fillOrgOwn(ctx context.Context, r *http.Request, v *levelPage, c *levelCall, mo *levelWorkspace, sp levelSpot, tab string, res *orgResult) {
-	if tab != orgTabLinked {
-		return
-	}
-	role := s.orgPageRole(ctx, r, c, mo, false)
-	if role < access.Owner {
-		if v.Linked != nil {
-			v.Linked.Name = mo.org.Name + " · address " + workspaceSlugPath(mo.org.Slug) + ". " + orgOwnerOnlyText
-		}
-		return
-	}
-	n := &orgNameView{Name: mo.org.Name, Slug: mo.org.Slug, Post: sp.base() + "/name"}
-	if res != nil && res.rename {
-		n.Name, n.Slug, n.Failed = res.name, res.slug, res.failed
-	}
-	v.OrgName = n
-	if s.Auth == nil {
-		// Without sign-in nobody can be checked as owning every code
-		// account linked to it, which deleting it needs.
-		return
-	}
-	d := &orgDeleteOwnView{Name: mo.org.Name, Post: sp.base() + "/delete", Lines: []string{
-		"Its projects, its settings and every setting below it, and their history",
-		"Its people's roles, connections and launchers, and their secrets",
-	}}
-	if len(mo.accounts) > 0 {
-		d.Lines = append(d.Lines, "What Mergepace keeps about the repositories of its "+plural(len(mo.accounts), "connected account", "connected accounts")+", which are disconnected")
-	}
-	if res != nil && !res.rename && res.failed != "" {
-		d.Failed = res.failed
-	}
-	v.OrgDelete = d
-}
-
-// buildLinked is Settings › Workspace's connected accounts and plan; c is
+// buildLinked is the workspace's connected accounts; c is
 // nil for a workspace with no connected account (#5507), which has none
 // to list and nothing to count.
 func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, res *orgResult) *linkedView {
@@ -746,14 +712,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	if url := s.installURL(ctx); url != "" {
 		lv.Install, lv.InstallText = url, "Install on another "+hostName+" account ↗"
 	}
-	if c != nil {
-		lv.Docs = workspaceDocs(ctx, s, r, c, mo, role, lv.Post, res)
-	}
 	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
-	if s.Plans.Provider != nil {
-		// One plan per workspace, with its count, on Settings › Plan.
-		lv.Plan = []uiRow{{Title: "Plan", Line: "This workspace's plan and its merged agent pull requests this month.", Action: &uiAction{Label: "Open", Href: "/settings#plan"}}}
-	}
 	return lv
 }
 
@@ -957,7 +916,7 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	show := func(code int, res orgResult) {
-		s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &res)
+		s.renderOrgOwn(w, r, mo, sp, code, &res)
 	}
 	u := s.orgRoleUser(r, true)
 	// Without sign-in, whoever may edit repository settings links the
@@ -1200,13 +1159,8 @@ func (s *Server) workspaceNamePost(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	name, slug := strings.TrimSpace(r.PostFormValue("name")), strings.ToLower(strings.TrimSpace(r.PostFormValue("slug")))
-	tab := r.PostFormValue("tab")
-	if !slices.Contains([]string{orgTabHome, orgTabProjects, orgTabLinked, orgTabPeople, orgTabRules, orgTabHowMuch}, tab) {
-		tab = orgTabLinked
-	}
 	refuse := func(code int, why string) {
-		// The form is on Settings › Workspace: shown again there.
-		s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &orgResult{failed: why, rename: true, name: name, slug: r.PostFormValue("slug")})
+		s.renderOrgOwn(w, r, mo, sp, code, &orgResult{failed: why, rename: true, name: name, slug: r.PostFormValue("slug")})
 	}
 	// Without sign-in nobody is signed in: whoever may edit repository
 	// settings is its Owner while it has no code account (orgPageRole).
@@ -1238,11 +1192,7 @@ func (s *Server) workspaceNamePost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Log.Info("organization: renamed", "org", o.ID, "by", orgPerson(u).Login)
 	// The page again at its new address (Post/Redirect/Get).
-	to := levelSpot{owner: sp.owner, slug: o.Slug}.base()
-	if tab != orgTabHome {
-		to += "/" + workspaceTabPath(tab)
-	}
-	http.Redirect(w, r, to, http.StatusSeeOther)
+	http.Redirect(w, r, levelSpot{owner: sp.owner, slug: o.Slug}.base()+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
 }
 
 // orgDeleteStore is what Delete organization needs (store.DB).
@@ -1263,7 +1213,7 @@ func (s *Server) workspaceDeletePost(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	refuse := func(code int, why string) {
-		s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &orgResult{failed: why})
+		s.renderOrgOwn(w, r, mo, sp, code, &orgResult{failed: why, deleting: true})
 	}
 	u := s.orgRoleUser(r, true)
 	if u == nil || s.orgPageRole(ctx, r, c, mo, true) < access.Owner {
@@ -1420,7 +1370,7 @@ func newOrgAccounts(ctx context.Context, s *Server, r *http.Request, fresh bool)
 }
 
 // newOrgForm is New workspace's form with name typed and picked (an
-// account's key, newOrgSkip, or "" for the first one) on.
+// account's key; anything else picks none) on.
 func newOrgForm(s *Server, r *http.Request, name, picked string) *newOrgView {
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(newOrgCodeWait))
 	defer cancel()
@@ -1442,10 +1392,8 @@ func newOrgForm(s *Server, r *http.Request, name, picked string) *newOrgView {
 		on = on || item.On
 		c.Items = append(c.Items, item)
 	}
-	c.Items = append(c.Items, uiChoice{Value: newOrgSkip, Title: "Skip for now", Line: "Link your code later", On: picked == newOrgSkip})
-	if !on && picked != newOrgSkip {
-		c.Items[0].On = true
-	}
+	// Nobody's account is picked for them: it would move into the new workspace.
+	c.Items = append([]uiChoice{{Value: newOrgSkip, Title: "I'll add it later", Line: "Connect it under Workspace.", On: !on}}, c.Items...)
 	v.Code = c
 	return v
 }
@@ -2208,6 +2156,21 @@ func docsRepoChoices(s *Server, r *http.Request, owner string, saved []string) [
 	return docconnect.RepoChoices(names, saved, private)
 }
 
+// docsConnected is how many sources of documents c's workspace has connected.
+func docsConnected(ctx context.Context, s *Server, db ConnectionStore, c *levelCall) (n int) {
+	saved, err := db.LevelConnections(ctx, docconnect.Level, c.ref.ID)
+	if err != nil {
+		s.Log.Warn("workspace defaults: couldn't read the connections", "err", err)
+		return 0
+	}
+	for _, spec := range docsSources(s) {
+		if slices.ContainsFunc(saved, func(x store.Connection) bool { return x.Integration == spec.Name }) {
+			n++
+		}
+	}
+	return n
+}
+
 // workspaceDocs builds Documents for the workspace mo, read through c,
 // for a person with role there, with what the last press did (res).
 func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, role access.Role, post string, res *orgResult) *docsView {
@@ -2268,7 +2231,7 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 			if conn != nil {
 				label = "Change"
 			}
-			row.Action = &uiAction{Label: label, Href: post + "?connect=" + spec.Name + "#documents", Aria: label + " " + spec.Title}
+			row.Action = &uiAction{Label: label, Href: docsSettingsLink(strings.TrimSuffix(post, "/settings")) + "&connect=" + spec.Name, Aria: label + " " + spec.Title}
 		}
 		v.Rows = append(v.Rows, row)
 		if admin && open == spec.Name {
@@ -2284,7 +2247,7 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 // docsFormOf is the Connect or Change form of spec, filled with what is
 // saved (conn, nil when not connected) or what was posted when refused.
 func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec, conn *store.Connection, post string, posted *docsPosted) *docsForm {
-	f := &docsForm{ID: "documents-form", Name: spec.Name, Title: spec.Title, Post: post, Back: post + "#documents", NoRepo: docsNoRepo}
+	f := &docsForm{ID: "documents-form", Name: spec.Name, Title: spec.Title, Post: post, Back: docsSettingsLink(strings.TrimSuffix(post, "/settings")), NoRepo: docsNoRepo}
 	shown := conn
 	var saved []string
 	if conn != nil {
@@ -2344,7 +2307,7 @@ func docsAccountChoices(spec integration.Spec, specs []integration.Spec, saved m
 // read, then removed with confirm=yes). Each is one call of the
 // workspace's integrations API, which checks who may.
 func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, act string) {
-	show := func(code int, res orgResult) { s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &res) }
+	show := func(code int, res orgResult) { s.renderOrgOwn(w, r, mo, sp, code, &res) }
 	name := r.PostFormValue("integration")
 	i := slices.IndexFunc(docsSources(s), func(x integration.Spec) bool { return x.Name == name })
 	if c == nil || i < 0 {
@@ -2489,7 +2452,7 @@ func docsSignInRoutes(s *Server, mux *http.ServeMux) {
 			return
 		}
 		q := url.Values{"signin": {string(o)}, "source": {source}}
-		http.Redirect(w, r, orgPageOf(workspace, "")+"/"+workspaceTabPath(orgTabLinked)+"?"+q.Encode()+"#documents", http.StatusSeeOther)
+		http.Redirect(w, r, docsSettingsLink(orgPageOf(workspace, ""))+"&"+q.Encode(), http.StatusSeeOther)
 	}
 	mux.HandleFunc("GET "+docsignin.BackPath, h.Back)
 }
@@ -2561,7 +2524,7 @@ func docsSignInRow(row *uiRow, app docsignin.App, conn *store.Connection, post s
 	label := si.Label
 	if conn != nil {
 		label = si.More
-		row.Also = []*uiAction{{Label: "Change", Href: post + "?connect=" + spec.Name + "#documents", Aria: "Change " + spec.Title}}
+		row.Also = []*uiAction{{Label: "Change", Href: docsSettingsLink(strings.TrimSuffix(post, "/settings")) + "&connect=" + spec.Name, Aria: "Change " + spec.Title}}
 	}
 	row.Action = &uiAction{Label: label, Post: post,
 		Fields: []uiField{{Name: "act", Value: docsSignInAct}, {Name: "integration", Value: spec.Name}}}

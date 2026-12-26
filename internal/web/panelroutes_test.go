@@ -572,8 +572,8 @@ func TestWorkspacePanels(t *testing.T) {
 		r.Header.Set("HX-Target", "panel")
 		return r
 	}
-	page := mustGet(t, o, "/w/fabrikam/rules?open=speed")
-	wantIn(t, "page", page, `data-panel="speed"`, `action="/w/fabrikam/panel/speed"`, `href="/w/fabrikam/rules" data-panel-close`)
+	page := mustGet(t, o, "/w/fabrikam/defaults?open=speed")
+	wantIn(t, "page", page, `data-panel="speed"`, `action="/w/fabrikam/panel/speed"`, `href="/w/fabrikam/defaults" data-panel-close`)
 	form := panelForm(page)
 	form.Set("merge.max_per_hour", "10")
 	code, body := o.post("/w/fabrikam/panel/speed", form, hx)
@@ -582,7 +582,7 @@ func TestWorkspacePanels(t *testing.T) {
 		t.Fatalf("%d, saves %+v\n%s", code, saves, body)
 	}
 	wantIn(t, "saved", body, "Saved: ", `value="10" checked`)
-	form = panelForm(mustGet(t, o, "/w/fabrikam/rules?open=speed"))
+	form = panelForm(mustGet(t, o, "/w/fabrikam/defaults?open=speed"))
 	form.Set("merge.max_per_hour", "60")
 	if _, body = o.post("/w/fabrikam/panel/speed", form, hx); !strings.Contains(body, `class="ui-looser"`) || len(o.fl.savesMade()) != 1 {
 		t.Errorf("looser isn't asked:\n%s", body)
@@ -603,7 +603,7 @@ func TestWorkspacePanels(t *testing.T) {
 	o2, _ := newOrgPageSite(t, "", nil, nil)
 	o2.role(acmeMember, http.StatusOK)
 	o2.perm("write")
-	shown := mustGet(t, o2, "/w/fabrikam/rules?open=speed")
+	shown := mustGet(t, o2, "/w/fabrikam/defaults?open=speed")
 	wantIn(t, "member", shown, `data-panel="speed"`, `value="30" checked disabled`)
 	form.Set("merge.max_per_hour", "5")
 	if code, _ := o2.post("/w/fabrikam/panel/speed", form); code != http.StatusForbidden || len(o2.fl.savesMade()) != 0 {

@@ -54,7 +54,7 @@ func TestNewOrganization(t *testing.T) {
 
 	page := mustGet(t, o, newOrgPath)
 	wantIn(t, "form", page, "New workspace", `action="/organizations/new"`, `name="name"`, "Make workspace", "Where's the code?",
-		`value="github.com:60" checked`, "GitHub organization beta", `value="github.com:70"`, "Now in workspace gamma, which nobody has set up", `value="skip"`, "Skip for now")
+		`value="github.com:60"`, "GitHub organization beta", `value="github.com:70"`, "Now in workspace gamma, which nobody has set up", `value="skip" checked`, "I'll add it later")
 	for _, not := range []string{`value="github.com:50"`, `value="github.com:80"`, `value="github.com:90"`} {
 		if strings.Contains(page, not) {
 			t.Errorf("the form offers %s", not)

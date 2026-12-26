@@ -53,8 +53,9 @@ var pressPages = []string{
 	"/r/acme/app/knowledge", "/r/acme/app/knowledge?open=addrule", "/r/acme/app/knowledge?open=docs2", "/r/acme/app/knowledge?open=dec", "/r/acme/app/knowledge?open=r2",
 	"/r/acme/app/knowledge?open=z_packs", "/r/acme/app/knowledge?open=code", "/r/acme/app/knowledge?open=files", "/r/acme/app/report", "/r/acme/app/report/activity", "/r/acme/app/security", "/r/acme/app/setup",
 	"/r/acme/app/stop", "/r/acme/app/digest", "/settings", "/settings?repo=acme/app", "/account", "/account/digest", "/notifications", "/connect", "/start",
-	"/w/acme", "/w/acme/projects", "/w/acme/people", "/w/acme/rules", "/w/acme/team", "/w/acme/settings", "/w/acme/model-key",
-	"/w/acme/p/" + apiProjectID, "/w/acme/p/" + apiProjectID + "/rules", "/w/acme/p/" + apiProjectID + "/team", "/w/acme/p/" + apiProjectID + "/people",
+	"/w/acme", "/w/acme?open=group", "/w/acme?open=newws", "/w/acme/people", "/w/acme/people?open=people", "/w/acme/people?open=sso", "/w/acme/settings", "/w/acme/settings?open=ws4",
+	"/w/acme/defaults", "/w/acme/defaults?open=atonce", "/w/acme/defaults?open=addrule", "/w/acme/defaults?open=d5", "/w/acme/defaults?open=defaults", "/w/acme/model-key",
+	"/w/acme/p/" + apiProjectID,
 	"/login", "/dev/parts",
 }
 
