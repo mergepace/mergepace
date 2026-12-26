@@ -37,6 +37,7 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		At:         now,
 		Result:     launcher.ResultPending,
 		WorkTier:   string(ParseTier(string(req.Tier))),
+		Kind:       req.Kind,
 	}
 	log := func() *slog.Logger {
 		return r.log().With("repo", repo, "launcher", l.ID, "start", rec.ID, "rule", rec.Rule)
@@ -49,7 +50,9 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 	// repository's can_merge hand-outs (#884). The hand-out names the start
 	// before its row exists; nothing is sent until the row is recorded, and
 	// a start that can't be recorded gives the head back.
-	handout := rec.Role == launcher.RoleReviewer && rec.PR > 0 && rec.Head != ""
+	// A reviewer of one kind (RuleReviewKind) takes no hand-out: it looks
+	// beside the general reviewer, which keeps the head's.
+	handout := rec.Role == launcher.RoleReviewer && rec.PR > 0 && rec.Head != "" && rec.Rule != string(RuleReviewKind)
 	// endHandout gives the head back when the start didn't go out.
 	endHandout := func() {
 		if handout {
