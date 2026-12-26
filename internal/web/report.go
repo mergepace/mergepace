@@ -63,7 +63,7 @@ func (s *Server) suggestionViews(rep *replay.Report, mayChange bool) []suggestio
 		case sg.Kind == replay.KindDone:
 			v.Done = true
 		case sg.Target == replay.TargetHandout:
-			v.Href, v.Label = repoPath(rep.Repo)+"/rules#handout", "Open the settings"
+			v.Href, v.Label = repoPath(rep.Repo)+"/team?open=atonce", "Open the settings"
 		case sg.Target == replay.TargetCIDoc && mayChange && s.ciFirstStepOffered(rep.Repo):
 			v.Post, v.Label = repoPath(rep.Repo)+"/setup/"+setupCIFirstStep, ciFirstStepButton
 		case sg.Target == replay.TargetCIDoc && s.ciDocsURL() != "":

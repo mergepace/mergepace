@@ -45,7 +45,7 @@ const adminBypassName = "Admins can merge without Mergepace's check"
 // a person does (#4708). Path is under the repository.
 var unsavedMoves = map[string]string{
 	adminBypassName:      "/setup#setup-" + setupcheck.KeyAdminBypass,
-	testFilesName:        "/rules#no-tests-list",
+	testFilesName:        "/merging?open=notests",
 	decisionRecordedName: "/knowledge?open=dec",
 	decisionStruckName:   "/knowledge?open=dec",
 	// A waiver covers one head and isn't undone: the principle is on

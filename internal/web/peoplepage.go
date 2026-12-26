@@ -543,7 +543,7 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 		for _, c := range o.Connections {
 			href := sp.base() + "/rules"
 			if c.Repo != "" {
-				href = repoPath(c.Repo) + "/rules"
+				href = repoPath(c.Repo) + "/tasks?open=trackers"
 			}
 			b.WriteString("<li>" + e(c.Integration+" in "+c.Where) + " · " + link(href, "Rules") + "</li>")
 		}

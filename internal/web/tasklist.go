@@ -113,7 +113,7 @@ type taskFormData struct {
 	Form                taskForm
 	// Picks are the repository's top folders, ticked when the form's paths
 	// hold them, and Other the paths typed besides (the folder picker,
-	// as on the Rules page). Without Picks the paths are only typed, and
+	// as on the Merging page). Without Picks the paths are only typed, and
 	// Unread says the folders couldn't be read.
 	Picks  []principleFolder
 	Other  string

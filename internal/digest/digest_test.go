@@ -325,7 +325,7 @@ func TestSendRefused(t *testing.T) {
 	private := integration.Connection{Options: map[string]string{OptionURL: "https://127.0.0.1/digest"}, Secrets: c.Secrets}
 	if err := w.Send(context.Background(), private, Build(facts())); err == nil {
 		t.Error("sent to a local address")
-	} else if !strings.Contains(err.Error(), "to allow it. Change it on the Rules tab.") || strings.Contains(err.Error(), "..") {
+	} else if !strings.Contains(err.Error(), "to allow it. Change it on the digest's page.") || strings.Contains(err.Error(), "..") {
 		t.Errorf("local address: %q, want one full stop before \"Change it\"", err)
 	}
 	if _, _, n := got(); n != 1 {

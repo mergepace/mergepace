@@ -119,7 +119,7 @@ func (d liveData) riskyNewRow(n *riskyNewNeed) uiRow {
 			"Your risky-files rule keeps the list as it was when it was saved, so these files go through your other rules. Add them and the rule follows the list as it grows: only stricter. Not these keeps your list as it is, and you're asked again only about patterns added later."}}
 	if !n.Admin {
 		r.Line = "An admin can add them."
-		r.Action = needLink("Open Rules", repoPath(d.Repo)+"/rules")
+		r.Action = needLink("Open Merging", mergingAt(d.Repo, "risky"))
 		return r
 	}
 	r.Action = d.needPost("Add them", riskyNewAddPath)

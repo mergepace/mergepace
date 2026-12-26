@@ -154,7 +154,7 @@ func (s *Server) flakyMainReported(ctx context.Context, repo string, l lease.Lea
 // writeFlakyMainTask files or updates the flaky test's task: "filed" when
 // the repository's settings allow it, "off" when they don't.
 func (s *Server) writeFlakyMainTask(ctx context.Context, repo, head, test string) string {
-	if !s.flakyIssuesOn() || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
+	if !s.flakyIssuesOn() || !flakyTasksOn(ctx, s, repo, statusIssueFresh) {
 		return "off"
 	}
 	e := events.Event{At: s.Now(), Repo: repo, Kind: events.Flaky, Detail: events.FlakyDetail(head, "main", []string{test})}

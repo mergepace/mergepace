@@ -113,8 +113,8 @@ var orgWaitParts = map[string]string{
 // server: the path under the repository and the link's words. Any other
 // anchor's suggestion says stats.NotAvailable until its page lands.
 var orgAnchors = map[string][2]string{
-	stats.AnchorInstructions: {"/rules#instructions", "Open Rules: what agents are told"},
-	stats.AnchorPace:         {"/rules#handout", "Open Rules: how work is handed out"},
+	stats.AnchorInstructions: {"/team?open=z_prompt", "Open Team: what builders are told"},
+	stats.AnchorPace:         {"/team?open=atonce", "Open Team: how work is handed out"},
 	stats.AnchorYours:        {"/team#yours", "Open Team: your agents"},
 }
 

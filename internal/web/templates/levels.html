@@ -30,7 +30,7 @@
   {{if not .CanEdit}}<p class="hint">{{if .State}}{{.State.Text}}{{else}}Only the admins of {{.Place}} can change these.{{end}}</p>{{end}}
   {{with .Try}}{{template "level-try" .}}{{end}}
 </section>
-{{/* Rules › More › Rules for agents: the repository's Rules page's section at this level (rules.html, agent-rules-fold). */}}
+{{/* Rules › More › Rules for agents: the repository's Merging page's section at this level (rules.html, agent-rules-fold). */}}
 {{with .AgentRules}}{{partial "rules" "agent-rules-fold" .}}{{end}}
 {{/* The two coverage lines (levelcoverage.go): each a fold of shared rows. */}}
 {{with .Coverage}}<section class="card" id="coverage" aria-labelledby="coverage-title">

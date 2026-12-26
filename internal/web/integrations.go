@@ -1711,10 +1711,10 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	case method == http.MethodDelete:
 		n.Notice = "The error tool is disconnected, and its signing secret is deleted. Errors it sends are refused."
 	default:
-		n.Notice = "Connected. Errors are counted and change nothing until you answer the question on Rules."
+		n.Notice = "Connected. Errors are counted and change nothing until you answer the question on Work."
 		if made := ans.Made[apperrors.SecretKey]; made != "" {
 			n.Made = made
-			n.Notice = "Connected. Copy the signing secret now: Mergepace shows it only this once. Errors are counted and change nothing until you answer the question on Rules."
+			n.Notice = "Connected. Copy the signing secret now: Mergepace shows it only this once. Errors are counted and change nothing until you answer the question on Work."
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store") // the secret, shown once; never compressed or kept

@@ -867,7 +867,7 @@ func (s *Server) followPage(w http.ResponseWriter, r *http.Request) {
 		s.renderNotes(w, r, "")
 		return
 	}
-	back := "/r/" + repo + "/rules#open-prs"
+	back := "/r/" + repo + "/tasks"
 	if r.PostFormValue("from") == "notifications" {
 		back = "/notifications"
 	}
@@ -1055,7 +1055,7 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			// Needs every admin until they keep it or undo it, whatever
 			// Needs you says; Undo leads to Rules › Recent changes.
 			r.Open, r.Keep = true, true
-			r.Home, r.Label = repo+"/rules#recent-changes", "Undo"
+			r.Home, r.Label = repo+"/rules?open=recent", "Undo"
 			if it.Link != "" {
 				r.Home = it.Link
 			}
@@ -1077,7 +1077,7 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 		case notify.KindBudgetNear, notify.KindBudgetUsedUp, notify.KindLimitHeld:
 			r.Home, r.Label = repo+"/team#how-much", "Team › How much"
 		case notify.KindModelChecksUsedUp:
-			r.Home, r.Label = repo+"/rules", "Rules"
+			r.Home, r.Label = repo+"/team?open=helper", "AI helper"
 		case notify.KindLauncherBroken, notify.KindLauncherFixed:
 			r.Home, r.Label = repo+"/team#how-agents-start", "Team"
 			if _, row, ok := strings.Cut(it.Link, "#launcher-"); ok {

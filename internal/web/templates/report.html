@@ -465,7 +465,7 @@ ones this server can't open a page for fold apart (#2929). */}}
   {{if .Partial}}<p class="hint">Mergepace keeps only the newest decisions, so older ones in this period may be missing.</p>{{end}}
   {{if .CanTurnOn}}
   <p>{{if .Ready}}It has watched for a day. When you're happy with what it would do, turn it on.{{else}}You can turn it on now, or wait a day to see more of what it would do.{{end}} Mergepace shows what gets looser before anything changes.</p>
-  <p><a class="button {{if .Ready}}primary{{else}}secondary{{end}}" href="/r/{{.Repo}}/rules#mode">Turn on</a></p>
+  <p><a class="button {{if .Ready}}primary{{else}}secondary{{end}}" href="/r/{{.Repo}}/merging?open=who">Turn on</a></p>
   {{else if .Watching}}<p class="hint">Only the repository's admins can turn Mergepace on.</p>{{end}}
 </section>
 {{end}}

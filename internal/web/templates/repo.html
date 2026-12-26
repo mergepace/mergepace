@@ -63,7 +63,7 @@
 {{define "statuscard"}}{{if .TopShown}}{{with $.Answer}}
 <section class="card status {{.Tone}}" aria-labelledby="status-title" role="status">
   <h1 id="status-title">{{.Title}}</h1>
-  {{if .Brake}}{{with $.Brake}}<p class="warn" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/rules#merge-stop">See it on the Rules tab</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
+  {{if .Brake}}{{with $.Brake}}<p class="warn" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/merging#merge-stop">See it on the Merging page</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
   <p>{{if .Facts}}{{localTimes $.AnswerText}}{{else}}{{localTimes .Text}}{{end}}{{with .Link}} <a href="{{.}}">{{$.Answer.LinkText}}</a>{{end}}</p>
 </section>
 {{end}}{{end}}{{with .State}}
@@ -80,7 +80,7 @@
 {{/* livestatus is the status line's facts: the answer, why merges wait, the host's limit, tests on main and agents working. */}}
 {{define "livestatus"}}
 {{if .Removed}}{{template "statuscard" .}}{{else}}
-{{if and .Top .Top.Brake .TopShown}}{{else}}{{with .Brake}}<p class="card warn" role="status" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/rules#merge-stop">See it on the Rules tab</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
+{{if and .Top .Top.Brake .TopShown}}{{else}}{{with .Brake}}<p class="card warn" role="status" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/merging#merge-stop">See it on the Merging page</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
 {{if .Resumed}}<p class="card" role="status" id="merge-resumed">Merging resumed. Mergepace merges again when the merge rules allow it.</p>{{end}}
 {{with .Updated}}<p class="facts" id="live-updated" role="status">{{.}}</p>{{end}}
 {{if .Limited}}<h1>Waiting for GitHub</h1>{{template "hostlimit" .Limit}}{{else if .Err}}<h1>Couldn't read this repository just now</h1><p class="error card error-card" role="alert">{{.Err}}</p>{{else}}

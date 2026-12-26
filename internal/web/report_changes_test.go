@@ -121,7 +121,7 @@ func TestChangeBackOnlyForAdmins(t *testing.T) {
 		if got := strings.Count(page, ">Change back</a>"); got != btoi(c.want) {
 			t.Errorf("%s: %d Change back links, want %v\n%s", c.perm, got, c.want, page)
 		}
-		if c.want && !strings.Contains(page, `href="/r/acme/app/rules?open=recent#recent-changes"`) {
+		if c.want && !strings.Contains(page, `href="/settings?repo=acme/app&amp;open=changes"`) {
 			t.Errorf("%s: link doesn't lead to Recent changes", c.perm)
 		}
 		_, page = get(t, browser, site.URL+"/r/acme/app/report/activity?days=7")
@@ -152,7 +152,7 @@ func TestChangeBackLeadsToWhereItIsUndone(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, r := range app.activityRows("acme/app", "changes", now) {
-		for name, want := range map[string]string{"Agents at once": "", adminBypassName: "https://github.com/acme/app/settings/rules", testFilesName: "/r/acme/app/rules#no-tests-list"} {
+		for name, want := range map[string]string{"Agents at once": "", adminBypassName: "https://github.com/acme/app/settings/rules", testFilesName: "/r/acme/app/merging?open=notests"} {
 			if strings.Contains(r.Text, name) {
 				got[name] = r.UndoAt
 				if r.UndoAt != want || !r.Setting {

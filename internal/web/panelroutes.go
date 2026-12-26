@@ -42,11 +42,11 @@ import (
 type panelSpot struct{ repo, owner, base string }
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Merging, Agents and Defaults aren't built yet: their
+// workspace. Agents and Defaults aren't built yet: their
 // panels open over the page that holds the feature today. Each entry changes
 // with the task that builds its page.
 var todaysPages = map[featurelist.Page]string{
-	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/merging", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
@@ -62,11 +62,6 @@ var todaysPlaces = map[string]struct{ at, label string }{
 	"connections": {"/team#how-agents-start", "See the connections"},
 	"z_team":      {"/team", "Pick a team"},
 	"keys":        {"/team#keys", "See the keys"},
-	"folders":     {"/rules/customize", "Change the folders"},
-	"notests":     {"/rules?open=no-tests", "Change the folders"},
-	"enforce":     {"/setup", "See if it is on"},
-	"eng":         {"/rules/loaded", "Open the settings file"},
-	"changes":     {"/rules?open=recent", "See the changes"},
 	"setup":       {"/setup", "Open Setup"},
 	"data":        {"/report.json", "Download"},
 	"leave":       {"/stop", "See what stops"},
@@ -165,6 +160,9 @@ func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
 // panelOffered leaves out what this server doesn't offer here: errors from an
 // app (config.AppErrorsOffered).
 func panelOffered(s *Server, sp panelSpot, f featurelist.Feature) bool {
+	if f.ID == "notests" {
+		return noTestsOffered(s, sp)
+	}
 	if f.ID == "errors" || f.Of == "errors" {
 		owner := sp.owner
 		if sp.repo != "" {
@@ -316,6 +314,10 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	switch {
 	case f.Page == featurelist.Knowledge && sp.repo != "":
 		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
+	case f.Page == featurelist.Merging && sp.repo != "":
+		mergingPanel(ctx, s, r, f, v, p)
+	case f.ID == "changes" && sp.repo != "":
+		changesPanel(ctx, s, sp.repo, v.locked(ctx, r), p)
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
 	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):
@@ -728,8 +730,8 @@ func (v *panelValues) Value(key string) panels.Value {
 		}
 	}
 	switch key {
-	case "merge.needs_no_tests", "merge.queue":
-		out.Locked = "It shows here, and is changed on Rules."
+	case "merge.queue":
+		out.Locked = "It shows here. It can be changed through the API today."
 	case "kinds":
 		out.Locked = "It shows here. It can be changed through the API today."
 	case "ci.rerun_failed_on_main":
@@ -744,6 +746,9 @@ func (v *panelValues) Value(key string) panels.Value {
 func (v *panelValues) kept(key string) panels.Value {
 	if v.sp.repo == "" {
 		return panels.Value{Locked: "Each repository has its own."}
+	}
+	if out, ok := v.switchValue(key); ok {
+		return out
 	}
 	if text, ok := keptText(key, v.st, v.base); ok {
 		out := panels.Value{Text: text, Version: shortHash(text)}
@@ -762,14 +767,6 @@ func (v *panelValues) kept(key string) panels.Value {
 	cfg := v.st.Apply(v.base)
 	onOff := func(b bool) panels.Value { return panels.Value{Text: onOffValue(b), Locked: inFile} }
 	switch key {
-	case "ci.rerun_stopped_on_pulls":
-		return onOff(cfg.CI.RerunStoppedOnPulls || known && a.RerunStoppedOnPulls)
-	case "ci.rerun_reported_flaky_on_pulls":
-		return onOff(cfg.CI.RerunReportedFlakyOnPulls || known && a.RerunReportedFlakyOnPulls)
-	case "flaky.issues":
-		return onOff(known && a.FlakyIssues)
-	case "handoff.open_pull_request":
-		return onOff(a.Router.Apply(cfg).Handoff.OpenPullRequest)
 	case "agents.authors":
 		return panels.Value{Text: strings.Join(a.Router.Apply(cfg).Agents.Authors, "\n"), Locked: inFile}
 	case "ci.setup_steps":

@@ -360,7 +360,7 @@ func TestOrgPageChangedIn(t *testing.T) {
 	o.fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
 	o.fl.put(apiRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	_, page := o.get("/w/acme/rules")
-	wantIn(t, "rule", rowOf(t, page, "row-merge-stop_after_break"), "<summary>Changed in 1 repository</summary>", `<a href="/r/acme/app/rules?open=approvers#row-merge-brake">acme/app</a>`)
+	wantIn(t, "rule", rowOf(t, page, "row-merge-stop_after_break"), "<summary>Changed in 1 repository</summary>", `<a href="/r/acme/app/merging?open=broken">acme/app</a>`)
 	wantNotIn(t, "another rule", rowOf(t, page, "row-mode"), "Changed in")
 	_, page = o.get("/w/acme/team")
 	wantIn(t, "limit", rowOf(t, page, "row-review_rounds"), "Changed in 1 repository", `href="/r/acme/app/team?limit=review_rounds#more-limits"`)
@@ -408,7 +408,7 @@ func TestRepoDiffers(t *testing.T) {
 	srv, app, _, rl, _ := levelsSite(t)
 	rl.set(&rl.repo, levelsRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	app.LevelsChanged()
-	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/rules?open=approvers#row-merge-brake">When a merge breaks main</a>` {
+	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/merging?open=broken">When a merge breaks main</a>` {
 		t.Errorf("Rules: %q", got)
 	}
 }

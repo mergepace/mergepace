@@ -360,7 +360,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     <a class="button" href="/r/{{$.Repo}}/team#team">Change</a>
   </form>{{end}}
   {{else}}
-  <p class="hint">Who works on this repository. This sets which agents work; who may merge stays on Rules.</p>
+  <p class="hint">Who works on this repository. This sets which agents work; who may merge stays on Merging.</p>
   <form class="choices" role="radiogroup" aria-label="Who works here" method="get" action="/r/{{$.Repo}}/team">
   {{range .Choices}}
   {{if .Direct}}<label class="choice"><input type="radio" name="answer" value="{{.Key}}" hx-post="/r/{{$.Repo}}/agents/team" hx-trigger="change" hx-vals="{{.Vals}}" hx-target="#team" hx-swap="outerHTML" hx-sync="#team:drop"><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}{{if .Recommended}} Recommended.{{end}}</span></label>

@@ -167,7 +167,7 @@ func TestNeedRowNoReviewer(t *testing.T) {
 	t.Parallel()
 	rows := needRowsFixture()["stuck no reviewer"].NeedRows()
 	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?add#add" ||
-		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open the Rules page" || rows[0].Also[0].Href != "/r/acme/app/rules" {
+		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open Merging" || rows[0].Also[0].Href != "/r/acme/app/merging" {
 		t.Fatalf("rows %+v", rows)
 	}
 	if f := rows[0].Fold; f == nil || f.Summary != "2 pull requests waiting" || !strings.Contains(string(f.Extra), "PR #13") || !strings.Contains(string(f.Extra), "PR #12") {
@@ -188,7 +188,7 @@ func TestNeedRowsTurnOn(t *testing.T) {
 	inOrder(t, renderPart(t, "rows", admin), "Watching only", "Agents get no tasks until you turn it on.",
 		`hx-post="/r/acme/app/mode" hx-target="#live" hx-swap="innerHTML"`, `<input type="hidden" name="mode" value="full">`, ">Turn on</button>")
 	writer := renderPart(t, "rows", needRowsFixture()["turn on writer"].NeedRows())
-	inOrder(t, writer, "Agents get no tasks until an admin turns it on.", `href="/r/acme/app/rules#mode">Open Rules</a>`)
+	inOrder(t, writer, "Agents get no tasks until an admin turns it on.", `href="/r/acme/app/rules#mode">Open Merging</a>`)
 	if strings.Contains(writer, "<form") {
 		t.Errorf("a button for someone who may not press it:\n%s", writer)
 	}

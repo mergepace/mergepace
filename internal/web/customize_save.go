@@ -221,7 +221,7 @@ func (s *Server) customizeSave(w http.ResponseWriter, r *http.Request, repo stri
 		show(http.StatusConflict, func(v *customizeView) { v.Looser, v.Confirm = res.looser, looserKey(res.looser) })
 		return
 	}
-	to := repoPath(repo) + "/rules/customize?saved=1"
+	to := repoPath(repo) + "/merging/rules?saved=1"
 	if res.unchanged {
 		to += "&unchanged=1"
 	} else {

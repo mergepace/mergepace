@@ -189,7 +189,7 @@ func TestOrgCountsLooserChangesAsToday(t *testing.T) {
 	if got := row(o, "acme/web").Needs; got != goingNone {
 		t.Errorf("acme/web's Needs you: %q, want %q", got, goingNone)
 	}
-	if o.Needs != 1 || len(o.NeedsYou) != 1 || o.NeedsYou[0].Text != "acme/app: Looser: reviewers now 1" || o.NeedsYou[0].Link != "/r/acme/app/rules#recent-changes" {
+	if o.Needs != 1 || len(o.NeedsYou) != 1 || o.NeedsYou[0].Text != "acme/app: Looser: reviewers now 1" || o.NeedsYou[0].Link != "/r/acme/app/rules?open=recent" {
 		t.Errorf("Waiting for you %d, lines %+v; want the one Looser change", o.Needs, o.NeedsYou)
 	}
 	// Today lists the same one for acme/app (looserNeedRows).

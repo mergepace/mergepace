@@ -88,3 +88,5 @@
         <button type="submit" class="danger">Stop this run</button>
       </form>
     </details>{{end}}
+{{/* mark-not-run lets an admin say why a check an agent reported wasn't run (agentcheck_notrun.go). */}}
+{{define "mark-not-run"}}<details class="mark-not-run"><summary>Mark as not run here</summary><form method="post" action="/r/{{.Repo}}/rules/agent-checks/not-run"><input type="hidden" name="pr" value="{{.PR}}"><input type="hidden" name="head" value="{{.Head}}"><input type="hidden" name="check" value="{{.Name}}"><label>Why wasn't it run? <input name="reason" required maxlength="200" placeholder="No Docker in the agent's session"></label> <button type="submit" class="secondary">Mark as not run here</button><p class="hint">It then counts once tests pass on this version, as a check the agent couldn't run. A new push needs its checks again.</p></form></details>{{end}}

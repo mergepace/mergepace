@@ -1,0 +1,11 @@
+{{/* Merging: how careful before a change joins main, and what when it goes wrong (mergingpage.go; docs/design/lean, "Pages"). Every row opens its side panel. */}}
+{{define "content"}}
+{{template "mp-head" .Merging.Head}}{{template "headfolds" .}}{{template "headnotices" .}}
+{{template "merging-body" .}}
+{{end}}
+{{/* merging-body asks for itself again once, while something in it waits for the code host's answer. */}}
+{{define "merging-body"}}{{with .Merging}}<div id="merging" data-parts="{{.Parts}}"{{with .Refresh}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
+{{range .Notes}}{{template "notice" .}}{{end}}{{template "merge-stop-card" (dict "Merge" .)}}{{template "saved-line" .Undo}}
+{{with .Differs}}<p class="hint" id="rules-differs">{{.Line}}</p>{{end}}
+{{range .Sections}}{{template "mp-features" .}}
+{{end}}</div>{{end}}{{end}}

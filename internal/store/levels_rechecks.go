@@ -1090,7 +1090,7 @@ func moveRepoRules(ctx context.Context, tx pgx.Tx, who Who, mr RulesMoveRepo, su
 		return levels.Ref{}, &RepoRulesChangedError{Repo: mr.Name}
 	}
 	if st.Host == "" || st.RepoID == "" || st.RepoID == settings.RepoIDGone {
-		return levels.Ref{}, &RefusedError{Msg: "Mergepace doesn't know " + mr.Name + "'s ID on the code host yet, so its rules can't be moved. Open its Rules page once, then try again."}
+		return levels.Ref{}, &RefusedError{Msg: "Mergepace doesn't know " + mr.Name + "'s ID on the code host yet, so its rules can't be moved. Open its Merging page once, then try again."}
 	}
 	st.AgentRules, st.AgentReferences = mr.Rules, mr.References
 	st.UpdatedBy, st.UpdatedAt = who.Login, at.UTC()

@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Only these skills on the repository's own Rules page (#965): off by
+// Only these skills on the repository's own Merging page (#965): off by
 // default, turning it on saves at once, turning it off lists a "Looser:"
 // line first, and a value that isn't yes or no saves nothing.
 func TestRulesSkillsOnly(t *testing.T) {

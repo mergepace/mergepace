@@ -14,7 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
-// The QA tester on the Rules page: one choice folded under "More roles", in
+// The QA tester on the Merging page: one choice folded under "More roles", in
 // force off by default; the address in use is the deploys' until another is
 // given; turning it on lists its "Looser:" line first and is logged;
 // changing when it runs or turning it off needs no confirmation.

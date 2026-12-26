@@ -41,6 +41,10 @@
   {{template "statuscard" .Status}}
   {{if .Story.Events}}{{template "mp-timeline" .Story}}{{end}}
 </section>
+{{with .AgentChecks}}{{$c := .}}<section class="mp-section" id="agent-checks" aria-labelledby="agent-checks-title">
+  <h2 id="agent-checks-title">Checks its agent ran</h2>
+  <ul class="task-facts">{{range .List}}<li><span>{{.Name}}:</span> {{or .Note .Result}}{{if and $c.MayMark .CanMark}}{{template "mark-not-run" (dict "Repo" $why.Repo "PR" $why.PR "Head" $c.Head "Name" .Name)}}{{end}}</li>{{end}}</ul>
+</section>{{end}}
 {{with .UndoLater}}<p class="hint">{{.}}</p>{{end}}
 <details class="ui-fold task-eng"><summary>For engineers: files, checks and the raw log</summary>
   <ul class="task-facts">{{range .Facts}}<li><span>{{.Name}}:</span> {{.Value}}</li>{{end}}</ul>

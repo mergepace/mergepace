@@ -156,7 +156,7 @@ func TestMergeSafetyFoldsOpenWhereNeeded(t *testing.T) {
 }
 
 // "An approval counts after main is merged in" (#5062) and "Undo the merge
-// by itself" (#5306) on the Rules page: off by default; turning one on is
+// by itself" (#5306) on the Merging page: off by default; turning one on is
 // looser, so nothing is saved until its "Looser:" line comes back
 // confirmed; left as shown it stays unset (the server's is inherited); off
 // again saves at once.

@@ -1068,9 +1068,9 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"settingspage":    nil,
 	"devparts":        nil,
 	"devmessages":     nil,
-	"rules":           {"templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
-	"digest":          nil,
-	"loaded":          nil,
+	"merging":         {"templates/mergingparts.html"},
+	"rules":           {"templates/mergingparts.html", "templates/digestcard.html", "templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
+	"digest":          {"templates/digestcard.html", "templates/integration_fields.html"},
 	"customize":       nil,
 	"changemerge":     nil,
 	"invite":          nil,
@@ -1269,17 +1269,13 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/report/make-task", s.settingsUI(s.reportMakeTaskPost))
 	mux.Handle("POST /r/{owner}/{name}/report/make-task/undo", s.settingsUI(s.reportMakeTaskUndo))
 	mux.Handle("GET /r/{owner}/{name}/report.json", s.ui(s.reportJSON))
-	s.levelPagesRoutes(mux) // the organization's page (levelpages.go)
-	mux.Handle("GET /r/{owner}/{name}/rules", s.ui(s.rulesPageQuick))
+	s.levelPagesRoutes(mux)                                               // the organization's page (levelpages.go)
+	mergingRoutes(s, mux)                                                 // mergingpage.go
 	mux.Handle("GET /r/{owner}/{name}/rules/fold", s.ui(s.rulesFoldPart)) // rulesparts.go
 	// The Rules pickers: folders and labels from the code host (pickers.go).
 	// Customize your rules (customize.go): the lines as sentences, picked.
 	mux.Handle("GET /r/{owner}/{name}/rules/more", s.ui(s.rulesMorePart))
-	mux.Handle("GET /r/{owner}/{name}/rules/customize", s.ui(s.customizePage))
 	mux.Handle("POST /r/{owner}/{name}/rules/customize", s.settingsUI(s.saveCustomize))
-	// Change who may merge (changemerge.go): picks post to …/settings/merge.
-	mux.Handle("GET /r/{owner}/{name}/rules/merge", s.ui(s.changeMergeShow))
-	mux.Handle("GET /r/{owner}/{name}/rules/loaded", s.ui(s.loadedPage))
 	mux.Handle("POST /r/{owner}/{name}/rules/undo", s.settingsUI(s.undoRules))
 	// "Which pull requests come from agents" (rules.go): saved at once.
 	mux.Handle("POST /r/{owner}/{name}/rules/agents", s.settingsUI(s.saveAgentPRs))
@@ -1955,8 +1951,6 @@ type pageData struct {
 	How *howData
 	// Digest is the daily digest page's (digest.go).
 	Digest *digestView
-	// Loaded is the Loaded rules page's (loaded.go).
-	Loaded *loadedView
 	// Tab is the repository tab shown as current under the repository
 	// header (overview, rules, agents; report has none). Empty: no header.
 	Tab string
@@ -2047,6 +2041,8 @@ type pageData struct {
 	Leave *leaveView
 	// Knowledge is the Knowledge page (knowledgepage.go).
 	Knowledge *knowledgeView
+	// Merging is the Merging page (mergingpage.go).
+	Merging *mergingView
 	// Security is the Security page (securitypage.go).
 	Security *securityView
 	// Undo is the Undo this merge page (undomerge.go).
@@ -2063,7 +2059,7 @@ type pageData struct {
 	// RepoPage is the repository page; ConnectorURL the MCP address.
 	RepoPage     *repoData
 	ConnectorURL string
-	// Merge is the merge rules form on the Rules page.
+	// Merge is the merge rules form on the Merging page.
 	Merge *mergeForm
 	// Customize is the Customize your rules page (customize.go).
 	Customize *customizeView

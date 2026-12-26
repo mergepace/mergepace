@@ -217,7 +217,7 @@ func (fr *firstRun) PartHref() string {
 // firstCarryLine is said on the Careful step while an approval counts after
 // main is merged in (a new repository starts so, #1319), with where to turn
 // it off.
-const firstCarryLine = "An approval counts after main is merged in. Turn it off in Rules › Customize › Merge safety."
+const firstCarryLine = "An approval counts after main is merged in. Turn it off in Merging › Whose approval counts."
 
 // firstCareful is step 3: the three cards, and what a pick posts with.
 type firstCareful struct {
@@ -242,7 +242,7 @@ var firstTour = []struct{ tab, path, text string }{
 	{"Today", "/today", "One answer: is everything fine, or what needs you."},
 	{"Work", "/tasks", "Every task from idea to merged, as a board."},
 	{"Team", "/team", "How many agents run, and when."},
-	{"Rules", "/rules", "How careful to be before merging."},
+	{"Merging", "/merging", "How careful to be before merging."},
 }
 
 // firstFacts are the facts the steps are worked out from.

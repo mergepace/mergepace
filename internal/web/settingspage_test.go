@@ -116,7 +116,7 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 	}{
 		{"/notifications", []string{`id="notes"`}},
 		{"/account/digest", []string{"Your digest"}},
-		{"/r/acme/app/rules?open=more#digest", []string{`id="digest"`, `id="digest-title">Daily digest<`}},
+		{"/r/acme/app/digest#digest", []string{`id="digest"`, `id="digest-title">Daily digest<`}},
 		{"/r/acme/app/today?away=1#away-block", []string{`action="/r/acme/app/away"`, `name="date"`, "Start away mode"}},
 		{"/account", []string{"Sign out of this browser", `id="signins"`}},
 		{"/account?open=everywhere#everywhere", []string{`id="everywhere"`, "Sign out everywhere"}},
@@ -161,7 +161,7 @@ func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 	site, _, c := settingsPageSite(t, "write", nil)
 	_, b := get(t, c, site+"/settings?repo=acme/app")
 	links := settingsLinks(t, b)
-	for _, admin := range []string{"/r/acme/app/stop", "/r/acme/app/rules?open=more#digest", "/r/acme/app/today?away=1#away-block"} {
+	for _, admin := range []string{"/r/acme/app/stop", "/r/acme/app/digest#digest", "/r/acme/app/today?away=1#away-block"} {
 		if hasLink(links, admin) {
 			t.Errorf("write access is offered %s", admin)
 		}

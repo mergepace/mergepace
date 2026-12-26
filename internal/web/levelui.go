@@ -247,26 +247,30 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	return out
 }
 
-// controlLink is the address of setting's control on repo's Rules or Team.
+// controlLink is the address of setting's control on repo's Merging or Team.
 func controlLink(repo string, set levels.Setting) string {
-	rules, team := repoPath(repo)+"/rules", repoPath(repo)+"/team"
+	merging, team := mergingPath(repo), repoPath(repo)+"/team"
 	switch set {
 	case levels.Merge:
-		return rules + "?open=answers#answers"
+		return merging + "?open=level"
 	case levels.Mode:
-		return rules + "?open=recent#mode"
-	case levels.StopAfterBreak, levels.FreshBase, levels.AutoRevert:
-		return rules + "?open=approvers#row-merge-brake"
+		return merging + "?open=who"
+	case levels.StopAfterBreak, levels.AutoRevert:
+		return merging + "?open=broken"
+	case levels.FreshBase, levels.Train, levels.TrainSize, levels.TrainsAtOnce:
+		return merging + "?open=speed"
 	case levels.ApprovalCarriesOver:
-		return rules + "?open=approvers#row-approval-carry"
+		return merging + "?open=z_carry"
 	case levels.Reviewers:
-		return rules + "?open=approvers#row-approvers"
-	case levels.RiskyFiles, levels.RerunFailedOnMain, levels.SuggestionsApply:
-		return rules + "?open=" + moreJump + "#customize-fold"
-	case levels.Train, levels.TrainSize, levels.TrainsAtOnce:
-		return rules + "?open=" + moreJump + "#more-train"
-	case levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
-		return rules + "#stuck-work"
+		return merging + "?open=z_trusted"
+	case levels.RiskyFiles:
+		return merging + "?open=risky"
+	case levels.RerunFailedOnMain:
+		return merging + "?open=flaky"
+	case levels.SuggestionsApply, levels.RecoveryHelper, levels.RecoveryChecks:
+		return team + "?open=helper"
+	case levels.RecoveryMode, levels.RecoveryAfter, levels.RecoveryActions:
+		return merging + "?open=stuck"
 	case levels.Agents:
 		return team + "#how-many"
 	case levels.StartBudget, levels.ReviewParallel:
@@ -277,7 +281,7 @@ func controlLink(repo string, set levels.Setting) string {
 	if key := limitKeyOf(set); key != "" {
 		return team + "?limit=" + key + "#more-limits"
 	}
-	return rules
+	return merging
 }
 
 // limitKeyOf is set's row in Team's More limits, "" when it has none.

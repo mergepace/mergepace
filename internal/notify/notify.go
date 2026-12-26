@@ -366,7 +366,7 @@ func SettingsLooserAt(repo, who, setting, change, undoAt string, at time.Time, l
 	link := l.repo(repo)
 	if link != "" {
 		if !strings.HasPrefix(undoAt, "/") {
-			undoAt = "/rules#recent-changes"
+			undoAt = "/rules?open=recent"
 		}
 		link = strings.TrimRight(link, "/") + undoAt
 	}

@@ -214,7 +214,7 @@ func TestLocalTimesInActivity(t *testing.T) {
 	}
 }
 
-// The settings' API use line (on the Rules tab) shows its reset time in
+// The settings' API use line (on the Merging page) shows its reset time in
 // the viewer's time zone, as a time alone.
 func TestLocalTimesInAPIUse(t *testing.T) {
 	t.Parallel()

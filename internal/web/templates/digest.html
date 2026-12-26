@@ -1,8 +1,9 @@
 {{define "content"}}
 {{with .Digest}}
 <div class="page-head"><h1>{{if .Repo}}Digest for {{.Repo}}{{else}}Your digest{{end}}</h1>{{if .Repo}}<p><a href="/r/{{.Repo}}">Back to {{.Repo}} Today</a></p>{{end}}</div>
-<p class="lede">What happened since the last daily digest time, from what Mergepace already knows.{{if .Repo}} The repository's admins can have it sent once a day on the <a href="/r/{{.Repo}}/rules#digest">Rules tab</a>.{{end}}</p>
+<p class="lede">What happened since the last daily digest time, from what Mergepace already knows.{{if .Repo}} The repository's admins can have it sent once a day <a href="#digest">below</a>.{{end}}</p>
 {{template "digest-part" .}}
+{{template "digest-card" .Settings}}
 {{with .Part}}<noscript><p><a href="{{.}}">Show the newest digest</a></p></noscript>{{end}}
 {{end}}
 {{end}}

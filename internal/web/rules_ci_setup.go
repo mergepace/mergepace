@@ -11,7 +11,6 @@ package web
 
 import (
 	"context"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -65,11 +64,4 @@ func (s *Server) droppedStatusRow(ctx context.Context, repo string) (setupcheck.
 		return setupcheck.DroppedStatusRow(d.Name, d.Login)
 	}
 	return setupcheck.Row{}, false
-}
-
-// droppedStatusHref is where the row's button goes: the Rules page with
-// the fold open and the pair filled in.
-func droppedStatusHref(repo string, r setupcheck.Row) string {
-	q := url.Values{ciPrefillName: {r.StatusName}, ciPrefillBy: {r.StatusAccount}}
-	return "/r/" + repo + "/rules?" + q.Encode() + "#" + ciStatusesJump
 }

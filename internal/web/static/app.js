@@ -1014,6 +1014,9 @@ function mpOpenHash() {
   if (!id || mpHashOpened === location.href) return;
   try { id = decodeURIComponent(id); } catch (err) { return; }
   var el = document.getElementById(id);
+  // A part of the old Rules page: only the browser knows a link's #part.
+  var moved = !el && document.getElementById("merging");
+  if (moved && (moved = JSON.parse(moved.dataset.parts || "{}")[id])) { location.replace(moved); return; }
   if (!el) {
     // Not on the page yet: it may be inside a fold that fills when opened
     // (lazyfold). Opening those asks for their bodies, and htmx:load

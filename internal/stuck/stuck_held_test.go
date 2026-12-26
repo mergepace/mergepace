@@ -27,7 +27,7 @@ func TestFindHeldFixes(t *testing.T) {
 		{dispatch.HeldChangesAnswered, "It waits for a second review of the same commit: review the pull request yourself, or wait for a reviewer."},
 		{dispatch.HeldApprovedNoLine, "If the pull request can merge, post that line on it yourself; if not, ask for changes again."},
 		{dispatch.HeldReviewStands, "Ask whoever asked for changes on the pull request to review it again; if it still needs changes, fix it yourself."},
-		{dispatch.HoldWatchOnly, "An admin turns Mergepace on on the repository's Rules page."},
+		{dispatch.HoldWatchOnly, "An admin turns Mergepace on on the repository's Merging page."},
 		{dispatch.HoldCodeHostLimit, "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."},
 		{dispatch.HoldReviewParallel, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Team page for more reviewers at once."},
 		{dispatch.HeldMostAgents, "To allow more, an admin raises “Most agents at once” on Team › How much agents may do."},

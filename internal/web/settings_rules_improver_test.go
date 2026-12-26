@@ -11,7 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// The improver setting on the Rules page (#2407): one choice, folded under
+// The improver setting on the Merging page (#2407): one choice, folded under
 // "More roles", shown as in force (off by default) with its starts a day;
 // turning it on lists its "Looser:" line first and is logged; changing how
 // often or turning it off needs no confirmation.

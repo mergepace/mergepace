@@ -349,6 +349,15 @@ type Settings struct {
 	// groups is stricter. A saved list Mergepace can't read links every
 	// folder (mergerule.LinkedOf).
 	LinkedFolders *[]string `json:"linked_folders,omitempty"`
+	// RerunStopped, RerunFlaky, FlakyIssues and OpenPulls turn on
+	// ci.rerun_stopped_on_pulls, ci.rerun_reported_flaky_on_pulls,
+	// flaky.issues and handoff.open_pull_request for this repository, as its
+	// own .mergepace.yml can. Each writes to the repository, so each is off
+	// unless somebody turned it on; what a settings file turns on stays on.
+	RerunStopped OnlyTrue `json:"rerun_stopped_on_pulls,omitempty"`
+	RerunFlaky   OnlyTrue `json:"rerun_reported_flaky_on_pulls,omitempty"`
+	FlakyIssues  OnlyTrue `json:"flaky_issues,omitempty"`
+	OpenPulls    OnlyTrue `json:"open_pull_requests,omitempty"`
 	// AgentRules are the repository's own rules for agents
 	// (docs/design/projects, "Rules for agents add up"): sent with every
 	// task and merge answer after the server's (config.Config.AgentRules),
@@ -540,6 +549,10 @@ func (st Settings) Apply(base config.Config) config.Config {
 		linked = *st.LinkedFolders
 	}
 	c.Merging.LinkedFolders = base.LockedLinkedFolders(linked)
+	c.CI.RerunStoppedOnPulls = c.CI.RerunStoppedOnPulls || bool(st.RerunStopped)
+	c.CI.RerunReportedFlakyOnPulls = c.CI.RerunReportedFlakyOnPulls || bool(st.RerunFlaky)
+	c.Flaky.Saved = bool(st.FlakyIssues)
+	c.Handoff.OpenPullRequest = c.Handoff.OpenPullRequest || bool(st.OpenPulls)
 	if v := strings.TrimSpace(st.Conflicts); v != "" {
 		c.Conflicts = v
 	}
@@ -938,7 +951,7 @@ func RulesPageLooser(was, now Settings, notSent, removedRefs []string) []string 
 
 // ReferencesNotSentLine is the "Looser:" line for references that were sent
 // to agents and no longer are, from where, by title. The one place these
-// words are made: a save on the repository's Rules page and the preview of
+// words are made: a save on the repository's Merging page and the preview of
 // a move between levels both use it.
 func ReferencesNotSentLine(where string, titles []string) string {
 	n := len(titles)
@@ -953,7 +966,7 @@ func ReferencesNotSentLine(where string, titles []string) string {
 // RulesNotSentLine is the "Looser:" line for rules for agents that were
 // sent and no longer are, as they were, from where (as people read it:
 // "this repository", "organization acme"), by title. The one place these
-// words are made: a save on the repository's Rules page and the preview of
+// words are made: a save on the repository's Merging page and the preview of
 // a move between levels both use it.
 func RulesNotSentLine(where string, titles []string) string {
 	n := len(titles)

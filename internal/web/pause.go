@@ -696,7 +696,7 @@ func (s *Server) resumePage(w http.ResponseWriter, r *http.Request) {
 // /api/v1/launchers/resume-all does.
 func (s *Server) resumeStartsPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Resume starts from the repository's Rules page. An access key resumes with POST /api/v1/launchers/resume-all.", http.StatusForbidden)
+		http.Error(w, "Resume starts from the repository's Merging page. An access key resumes with POST /api/v1/launchers/resume-all.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -729,7 +729,7 @@ func (s *Server) resumeStartsPage(w http.ResponseWriter, r *http.Request) {
 		writePagePauseErr(w, s.pauseSaveErr(repo, "Starts weren't resumed: ", err))
 		return
 	}
-	http.Redirect(w, r, repoPath(repo)+"/rules", http.StatusSeeOther)
+	http.Redirect(w, r, repoPath(repo)+"/team?open=z_nostart", http.StatusSeeOther)
 }
 
 // pauseHX answers an htmx post of the pause or resume forms with the

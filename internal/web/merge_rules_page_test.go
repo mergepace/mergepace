@@ -236,7 +236,7 @@ func TestRulesMarksUnreadablePattern(t *testing.T) {
 		}
 	}
 	// The link opens that rule on Customize.
-	_, custom := get(t, browser, site.URL+"/r/acme/app/rules/customize")
+	_, custom := get(t, browser, site.URL+"/r/acme/app/merging/rules")
 	for n, name := range map[int]string{2: "Docs", 4: "Keys"} {
 		i := strings.Index(custom, fmt.Sprintf(`id="line-%d"`, n))
 		j := strings.Index(custom[max(i, 0):], "</li>")
@@ -339,7 +339,7 @@ func TestReviewersShortSameOnSetupRulesAndCustomize(t *testing.T) {
 		browser, _ := signIn(t, site, "good")
 		_, setup := get(t, browser, site.URL+"/r/acme/app/setup")
 		_, rules := get(t, browser, site.URL+"/r/acme/app/rules")
-		_, custom := get(t, browser, site.URL+"/r/acme/app/rules/customize")
+		_, custom := get(t, browser, site.URL+"/r/acme/app/merging/rules")
 		got := []bool{strings.Contains(setup, setupTitle), strings.Contains(rules, flag), strings.Contains(custom, hint)}
 		for i, where := range []string{"Setup", "What's on now", "Customize"} {
 			if got[i] != c.short {

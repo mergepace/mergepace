@@ -468,7 +468,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		// An old link to the item's button (#3786): a GET only goes to
 		// where the change is listed and records nothing, since a link
 		// from another site carries the sign-in cookie too.
-		http.Redirect(w, r, repoPath(repo)+"/rules#recent-changes", http.StatusSeeOther)
+		http.Redirect(w, r, changesAt(repo), http.StatusSeeOther)
 		return
 	}
 	d := s.page(r, pageData{Title: repo, Repo: repo, Repos: s.myRepos(r), Tab: tabToday})
@@ -526,7 +526,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 //   - both: the default rules apply, and connecting agents comes first
 //     (nothing works here without them; the defaults are a working start).
 const (
-	replacedRulesNext  = " The default rules apply. Change them on the Rules tab to give this repository its own."
+	replacedRulesNext  = " The default rules apply. Change them on the Merging page to give this repository its own."
 	replacedAgentsNext = " Connect its agents again to work here."
 	replacedBothNext   = " The default rules apply. Connect its agents again to work here."
 )
@@ -547,7 +547,7 @@ func (p staleParts) notice() *replacedNotice {
 	case p.Agents:
 		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents, LinkText: "Add an agent"}
 	case p.Settings:
-		return &replacedNotice{Text: base + replacedRulesNext, Link: tabRules, LinkText: "Open Rules"}
+		return &replacedNotice{Text: base + replacedRulesNext, Link: "merging", LinkText: "Open Merging"}
 	}
 	return nil
 }
@@ -2188,7 +2188,7 @@ func (s *Server) legacy(w http.ResponseWriter, r *http.Request) {
 	if validRepo(repo) {
 		to = repoPath(repo)
 		if strings.HasPrefix(r.URL.Path, "/settings") {
-			to += "/rules"
+			to += "/merging"
 		}
 	}
 	http.Redirect(w, r, to, http.StatusFound)
@@ -3286,7 +3286,7 @@ func (s *Server) openRunsAs(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	recent := repoPath(repo) + "/rules#recent-changes"
+	recent := changesAt(repo)
 	if r.Header.Get("Authorization") != "" {
 		goTo(w, r, recent)
 		return

@@ -478,7 +478,7 @@ type levelTry struct {
 	Options []levelChoice
 	More    bool
 	// Repo is the repository tried; Lines its rules, each with where its
-	// value comes from; Rules its own Rules page, to check a pull request.
+	// value comes from; Rules its own Merging page, to check a pull request.
 	Repo    string
 	Lines   []levelTryLine
 	Rules   string

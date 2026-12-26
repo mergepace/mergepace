@@ -29,7 +29,7 @@ import (
 // only, each with where it comes from, then this level's own rules (title
 // and text blocks), saved together with one Save and Discard. One section
 // (agentRulesView, the agent-rules-fold template) serves every level: the
-// repository's Rules page, where the repository's references (a document's
+// repository's Merging page, where the repository's references (a document's
 // place and address, with its pin) are set too and a reference's newer
 // version waits for an admin to read the changes and accept it, and the
 // organization's and project's Rules pages (levelAgentRules in

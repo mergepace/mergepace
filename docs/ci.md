@@ -220,7 +220,8 @@ When a test fails on the default branch and then passes on a re-run of the
 same commit (yours, or Mergepace's with the setting above), Mergepace puts
 it on the repository's quarantine list. Mergepace keeps the list itself,
 across restarts; it only needs the flaky test issues turned on
-(`flaky: {issues: true}`, see [Flaky tests](stats.md#flaky-tests)).
+(under **Merging › Tests fail at random**, or `flaky: {issues: true}`, see
+[Flaky tests](stats.md#flaky-tests)).
 
 While the test is on the list and its "Flaky test: [name]" issue is open,
 a failure on main of only quarantined tests doesn't count main as broken:
@@ -283,7 +284,8 @@ A run can stop without any test failing: GitHub cancels it, it never
 starts, its runner dies in the middle of a job, or a job fails while it sets
 up, before any test runs (for example a database container that won't start
 on the runner). To let Mergepace try once
-more, add this to your repository's `.mergepace.yml`:
+more, an admin turns it on under **Merging › Tests fail at random**, or add this
+to your repository's `.mergepace.yml`:
 
 ```yaml
 ci:
@@ -333,8 +335,9 @@ to your repository's CI, so it is off by default and needs the GitHub App's
 Sometimes the only failure on an agent's pull request is a flaky test
 outside its change. A builder that finds this reports it, with the test's
 name, when it reports its checks. To let Mergepace try that pull request's
-CI once more instead of starting another builder, add this to your
-repository's `.mergepace.yml`:
+CI once more instead of starting another builder, an admin turns it on under
+**Merging › Tests fail at random**, or add this to your repository's
+`.mergepace.yml`:
 
 ```yaml
 ci:

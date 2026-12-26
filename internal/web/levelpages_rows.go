@@ -34,7 +34,7 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 		always.Marker = levelMarker{Below: belowAnything}
 	}
 	v.Always = always
-	// The sections of a repository's Rules page, in its order and words
+	// The sections of a repository's Merging page, in its order and words
 	// (merge.html, rules.html; docs/design/workspace, "Screens").
 	groups := []levelGroup{
 		{ID: "mode", Title: "What Mergepace does"},
@@ -202,9 +202,9 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 
 // The merge rules row's hint (#5635): the rules this level shows aren't
 // always the ones a repository below uses, and the page says so, in the
-// words of the repository's Rules page.
+// words of the repository's Merging page.
 const (
-	levelMergeOwnHint  = "A repository that saves its own rules uses those instead: its Rules page shows the rules it uses and where they come from."
+	levelMergeOwnHint  = "A repository that saves its own rules uses those instead: its Merging page shows the rules it uses and where they come from."
 	levelMergeSoloHint = "With these built-in rules, a repository where nobody else can approve gives risky files and open security alerts 1 reviewer agent instead of 1 person."
 )
 

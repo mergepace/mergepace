@@ -95,7 +95,7 @@ func TestSetupPlannerSuggestion(t *testing.T) {
 	}
 
 	d := setupRows("https://github.com", "acme/app", "", []setupcheck.Row{plannerSuggestRow}, setupCan{}, nil)
-	if len(d.Todo) != 0 || len(d.Optional) != 1 || len(d.Optional[0].Links) != 1 || d.Optional[0].Links[0].Href != "/r/acme/app/rules#planner" {
+	if len(d.Todo) != 0 || len(d.Optional) != 1 || len(d.Optional[0].Links) != 1 || d.Optional[0].Links[0].Href != "/r/acme/app/team?open=planner" {
 		t.Fatalf("rows %+v, want one optional card linking to the planner setting", d)
 	}
 }
@@ -183,7 +183,7 @@ func TestSetupAgentsTakeTasksNow(t *testing.T) {
 		t.Fatalf("events %+v", evs)
 	}
 	_, body = get(t, c, srv.URL+"/r/acme/app/setup")
-	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/rules#mode"`)
+	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/merging?open=who"`)
 	if strings.Contains(body, "Let agents take tasks now") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step still offers its buttons or counts\n%s", body)
 	}

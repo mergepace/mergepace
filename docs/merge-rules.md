@@ -92,12 +92,11 @@ else" asks if that is stricter (see [Outside its task's Paths](#outside-its-task
 
 **Which file and rules the server loaded.** To see, without the server's logs,
 which settings file was read and the merge rules a repository uses right now,
-open `/r/owner/name/rules/loaded`. It shows the file's path, when it was read
+open **Merging › For engineers**. It shows the file's path, when it was read
 and the first 12 characters of its SHA-256 (or "No settings file: the built-in
 defaults are used"), then the rules as YAML and whether they come from the
 server's file, the built-in defaults or the repository's saved settings. It is
-read-only and opens for anyone who can open the Rules page; there is no link to
-it from other pages.
+read-only and opens for anyone who can open the Merging page.
 
 **What's on now.** At the top, whichever answer or own rules are on, Rules
 lists the rules in force under the heading **What's on now**: one row per

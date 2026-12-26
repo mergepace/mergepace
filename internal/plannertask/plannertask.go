@@ -204,7 +204,7 @@ func (w Writer) refusal(repo, ref string, err error) error {
 	case errors.As(err, &dropped):
 		return &Refusal{Code: CodeCantWrite, Msg: "Mergepace opened the task without the label \"" + dropped.DroppedLabel() + "\", so builders don't get it yet. Don't send it again: someone with write access adds the label, or gives Mergepace's app permission to label issues."}
 	case errors.Is(route.WriteRefusal(err), route.ErrIssuesOff):
-		return &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: " + where + " is turned off in " + repo + ". An admin turns it on, or picks The planner under Rules › More › Where tasks come from. Don't open the task another way."}
+		return &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: " + where + " is turned off in " + repo + ". An admin turns it on, or picks The planner under Team › Planner. Don't open the task another way."}
 	case errors.Is(route.WriteRefusal(err), route.ErrNotAllowed):
 		return &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: Mergepace isn't allowed to open tasks in " + where + " of " + repo + ". An admin gives Mergepace's app permission to write issues. Don't open the task another way."}
 	case ref != "":

@@ -376,7 +376,7 @@ func TestCustomizeShowsFoundOff(t *testing.T) {
 	if resp, _ := sendFound(t, site, setFoundOff, "db/migrate/**", foundVersion(nil), true); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("turn off: %d", resp.StatusCode)
 	}
-	_, body := get(t, noFollow(), site+"/r/acme/app/rules/customize")
+	_, body := get(t, noFollow(), site+"/r/acme/app/merging/rules")
 	if !strings.Contains(body, "without the found files you turned off: <code>db/migrate/**</code>") {
 		t.Errorf("customize:\n%s", body)
 	}
@@ -561,7 +561,7 @@ func TestOverviewRulesLinksLandOpen(t *testing.T) {
 	}
 }
 
-// Today's "And N more on Rules › Recent changes" lands on Recent changes
+// Today's "And N more in Settings › What changed here" lands on Recent changes
 // (#3783): the link names the part, and Rules draws it with that part open.
 func TestRulesRecentLinkFromToday(t *testing.T) {
 	t.Parallel()

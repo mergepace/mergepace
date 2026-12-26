@@ -176,7 +176,7 @@ func (s *Server) settingsNotifications(r *http.Request, repo string, admin bool)
 	if admin {
 		digest.Line += " Its admins choose when it is sent."
 		digest.Also = []*uiAction{{Label: "See it", Href: "/account/digest"}}
-		digest.Action = &uiAction{Label: "Change", Href: repoPath(repo) + "/rules?open=" + moreJump + "#digest"}
+		digest.Action = &uiAction{Label: "Change", Href: repoPath(repo) + "/digest#digest"}
 	}
 	rows = append(rows, digest)
 	away := uiRow{Title: "Going away", Line: "Only urgent alerts until the day you pick. Nothing gets looser: rules and budgets stay as they are."}

@@ -292,7 +292,7 @@ func stoppedWhy(code string) string {
 // or nothing was learned yet. Both say what to do next.
 func Empty(apply string) string {
 	if apply != "try" {
-		return "Mergepace isn't trying changes. To let it, pick \"Try changes and keep what helps\" under Rules › Apply suggestions."
+		return "Mergepace isn't trying changes. To let it, pick \"Try changes and keep what helps\" under Team › AI helper."
 	}
 	return "Nothing learned yet. Mergepace starts a trial when a Report suggestion shows a change that would help."
 }

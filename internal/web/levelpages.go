@@ -41,7 +41,7 @@ package web
 // as they are for it, each with where its value comes from.
 //
 // Rules › More › Rules for agents (#4950; docs/design/projects, "Rules for
-// agents add up", "Screens") is the repository's Rules page's section
+// agents add up", "Screens") is the repository's Merging page's section
 // (rulesagents.go, the agent-rules-fold template) at this level: the
 // rules from above read only, this level's own with Save and Discard,
 // saved through the same checks (checkLevelChange, then
@@ -83,7 +83,7 @@ const (
 	belowStricter = "Only stricter in repositories"
 	belowLocked   = levelSetByWorkspace
 
-	levelsPageOffText = "Workspace settings aren't in use on this server yet. Each repository's rules are on its own Rules page."
+	levelsPageOffText = "Workspace settings aren't in use on this server yet. Each repository's rules are on its own Merging page."
 	levelStaleText    = "Nothing was saved: this changed since you opened the page. Here it is as it is now; choose again if you still want to change it."
 	levelMovedText    = "Something changed since this question was shown. Here it is again, as it is now."
 	levelUnchanged    = "Nothing changed: it was already set that way."

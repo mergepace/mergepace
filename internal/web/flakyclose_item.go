@@ -82,7 +82,7 @@ func (s *Server) flakyCloseOn(ctx context.Context, repo string, forPage bool) bo
 		}
 	}
 	cfg, err := s.repoConfigSaved(ctx, repo)
-	return err == nil && cfg.SourceOn(config.SourceGitHub)
+	return err == nil && cfg.SourceOn(config.SourceGitHub) && !(forPage && cfg.Flaky.Saved)
 }
 
 // flakyCloseNeedFor is repo's items for a viewer who may press the button,

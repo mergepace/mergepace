@@ -36,7 +36,7 @@ func stopped(app *Server) bool {
 	return st.MergeStop.On()
 }
 
-// An admin sees the stop on the Rules tab and ends it with one click.
+// An admin sees the stop on the Merging page and ends it with one click.
 func TestResumeMergingAdmin(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +62,7 @@ func TestResumeMergingAdmin(t *testing.T) {
 	}
 	// Nothing left to end: back to the page, no "resumed" line.
 	resp, _ = sendMerge(t, c, srv.URL, url.Values{"action": {"resume_merging"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging" {
 		t.Fatalf("again: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	_, b = get(t, c, srv.URL+"/r/acme/app/rules?open=more")
@@ -259,7 +259,7 @@ func TestOverviewShowsTheBrake(t *testing.T) {
 	_, b := get(t, c, srv.URL+"/r/acme/app/live")
 	b = strings.ReplaceAll(b, app.webBase(), "https://github.com") // the test host's address
 	if !strings.Contains(b, `id="merge-brake"`) || !strings.Contains(b, `right after <a href="https://github.com/acme/app/pull/41">#41</a> merged.`) ||
-		!strings.Contains(b, `href="/r/acme/app/rules#merge-stop"`) {
+		!strings.Contains(b, `href="/r/acme/app/merging#merge-stop"`) {
 		t.Fatalf("stopped: %s", b)
 	}
 	if _, err := app.resumeMerging("acme/app", "octo", policyOf(t, app, "acme/app")); err != nil {

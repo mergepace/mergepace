@@ -102,8 +102,8 @@ var signedInPages = map[string][]phonePage{
 	"admin": {
 		{"Admin Today", "/r/acme/app/today", true},
 		{"Admin Team", "/r/acme/app/team", true},
-		{"Admin Rules", "/r/acme/app/rules", true},
-		{"Admin Customize", "/r/acme/app/rules/customize", true},
+		{"Admin Merging", "/r/acme/app/merging", true},
+		{"Admin Customize", "/r/acme/app/merging/rules", true},
 		{"Admin Settings", "/settings?repo=acme/app", false},
 		{"Admin Account", "/account", false},
 		{"Admin home", "/", false},

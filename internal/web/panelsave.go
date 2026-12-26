@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
@@ -249,9 +250,15 @@ func (p *panelSave) refused(changes []panels.Change) string {
 			if ch.Text == "on" && !p.base.Merging.Enabled {
 				return "this server has Mergepace merging off for every repository (merging.enabled in its .mergepace.yml)."
 			}
-		case "merging.standalone_folders":
+		case "merging.standalone_folders", "merging.linked_folders":
 			if h := p.s.mergeHoldOf(p.ctx, p.sp.repo); h.unread || h.lock != nil || h.stricter {
 				return "the merge rules are locked above this repository, or can't be read just now, so these folders can't change."
+			}
+		}
+		if next, ok := ch.Value.(mergerule.Policy); ok {
+			was, _ := p.Value(string(levels.Merge)).V.(mergerule.Policy)
+			if why := noTestsRefused(p.ctx, p.s, p.sp.repo, was, next); why != "" {
+				return why
 			}
 		}
 		switch ch.Setting {
@@ -637,7 +644,8 @@ func (p *panelSave) inRow(changes []panels.Change, yes []string) (panels.Result,
 func (p *panelSave) rowLooser(was, now settings.Settings, changes []panels.Change) []string {
 	a, b := was.Apply(p.base), now.Apply(p.base)
 	lines := slices.Concat(settings.UsageLooser(a, was.Reviewers(), b, now.Reviewers()), p.s.questionLooser(was, now), settings.TeamLooser(a, b), settings.PlannerLooser(a, b), settings.ImproverLooser(a, b))
-	lines = addLines(lines, looserTexts(mergerule.StandaloneChanges(a.Merging.StandaloneFolders, b.Merging.StandaloneFolders)))
+	lines = addLines(lines, looserTexts(folderChanges(a, b)))
+	lines = append(lines, merging.Writes(switchesOf(was, p.base), switchesOf(now, p.base), hostName)...)
 	for _, n := range []struct {
 		key     string
 		was, is int

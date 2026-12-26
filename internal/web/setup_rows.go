@@ -355,10 +355,10 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 	case keyPlannerAgent:
 		add(link("Add a routine or webhook", "/r/"+repo+"/agents#planner-agent"))
 	case keyPlannerSuggest:
-		add(link("Open the planner setting", "/r/"+repo+"/rules#planner"))
+		add(link("Open the planner setting", "/r/"+repo+"/team?open=planner"))
 	case setupcheck.KeyReviewers:
 		add(link("Open Team", reviewersFixHref(repo)))
-		add(link("Open the reviewer count on Rules", "/r/"+repo+"/rules/merge#merge-choices"))
+		add(link("Open the reviewer count on Merging", "/r/"+repo+"/merging?open=level"))
 	case keyCILauncher:
 		if r.Problem == ciProblemExpired {
 			add(link("Open the file again", "/r/"+repo+"/agents?where="+whereCI+"#ci-steps"))

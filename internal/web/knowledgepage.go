@@ -136,11 +136,18 @@ func settingsNow(ctx context.Context, s *Server, repo string) settings.Settings 
 }
 
 // answerKnowledge answers a press on Knowledge with panel id as it is now and
-// what the press left: the panel alone with script, else the page with it.
+// what the press left.
 func answerKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, code int, res panels.Result) {
-	sp := knowledgeSpot(repo)
+	answerPage(s, w, r, repo, id, knowledgeAt(repo, id), code, res, drawKnowledge)
+}
+
+// answerPage answers a press on a page of repo at address at, in panel id (""
+// for one on the page itself): the panel alone with script, else the page
+// draw draws, with it.
+func answerPage(s *Server, w http.ResponseWriter, r *http.Request, repo, id, at string, code int, res panels.Result, draw func(*Server, http.ResponseWriter, *http.Request, string, int)) {
+	sp := panelSpot{repo: repo, base: repoPath(repo)}
 	f, ok := sp.feature(s, id)
-	if !ok {
+	if !ok && id != "" {
 		http.Error(w, "There's nothing by that name here. Open it again from its page.", http.StatusNotFound)
 		return
 	}
@@ -150,13 +157,13 @@ func answerKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo, id
 	page := r.Clone(context.WithValue(r.Context(), panelResultKey{}, res))
 	page.Method, page.Body, page.ContentLength = http.MethodGet, http.NoBody, 0
 	page.Form, page.PostForm = nil, nil
-	page.URL, _ = url.Parse(knowledgeAt(repo, id))
+	page.URL, _ = url.Parse(at)
 	page.RequestURI = page.URL.RequestURI()
-	if isHX(r) {
+	if isHX(r) && id != "" {
 		renderPanel(s, w, page, sp, f, res)
 		return
 	}
-	drawKnowledge(s, w, page, repo, code)
+	draw(s, w, page, repo, code)
 }
 
 // knowledgePress is the panel a refused press with script was made in, by its

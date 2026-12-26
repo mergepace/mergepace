@@ -187,7 +187,7 @@ const followUpsNote = "Follow-ups agents and reviewers listed in pull requests a
 
 // followUpsOff is mark_follow_ups' refusal while repo's planner isn't on
 // "Everything" (or its setting can't be read).
-const followUpsOff = "Follow-ups are filed only while the repository's planner is set to Everything (Rules tab). Stop here."
+const followUpsOff = "Follow-ups are filed only while the repository's planner is set to Everything (Team › Planner). Stop here."
 
 // plannerFilesFollowUps reports whether repo's planner setting in force is
 // "all", the one level that files follow-ups (launch design, "Follow-ups

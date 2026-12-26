@@ -26,7 +26,7 @@ func TestTeamPageOrder(t *testing.T) {
 		`id="add">Add an agent</h2>`, `<h2 id="usage-title">How many agents at once?</h2>`,
 		`id="team-advanced"`, `<h2 id="team-title">Who works here</h2>`,
 		`<h2 id="more-title">More</h2>`, `<h2 id="keys">Access keys</h2>`)
-	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/team" aria-current="page">Team</a>`, `href="/r/acme/app/rules"`)
+	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/team" aria-current="page">Team</a>`, `href="/r/acme/app/merging"`)
 	if !strings.Contains(b, "<title>Team for acme/app · Mergepace</title>") || strings.Contains(b, ">Agents</a>") {
 		t.Errorf("the page or its tab is still called Agents:\n%s", b)
 	}

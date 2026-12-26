@@ -246,7 +246,7 @@ func (s *Server) mayUndo(r *http.Request, repo string) func() bool {
 func (s *Server) activityList(ctx context.Context, db AuditReader, repo string, days int, show string, limit int, before string, changeBack bool) *activityView {
 	v := &activityView{Repo: repo, Days: days, Show: show, Limit: limit}
 	if changeBack && show == "changes" {
-		v.ChangeBack = repoPath(repo) + "/rules?open=recent#recent-changes"
+		v.ChangeBack = changesAt(repo)
 	}
 	now := s.Now()
 	if db != nil && show == "changes" && s.fillChanges(ctx, v, db, before, now) {

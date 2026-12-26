@@ -142,8 +142,8 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	}
 	takeTasks := action == setupTakeTasks || action == setupWatchFirst
 	if (takeTasks || action == setupUsageReport || action == setupStarterTests || action == setupCIFirstStep || action == setupRepoFilesTask) && r.Header.Get("Authorization") != "" {
-		// As on the Rules page (modePage): only a person changes the mode.
-		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Set up or Rules page.", http.StatusForbidden)
+		// As on the Merging page (modePage): only a person changes the mode.
+		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Set up or Merging page.", http.StatusForbidden)
 		return
 	}
 	refuse := func(status int, problem string) {
@@ -487,7 +487,7 @@ func (s *Server) unrequireMergeCheck(ctx context.Context, repo, who string) (sta
 // uninstallWarning is on Setup's "Mergepace is installed" row: what to do
 // first, and that the data goes 30 days after the last uninstall
 // (DeleteOrgsDue).
-const uninstallWarning = "Before uninstalling, press Stop using Mergepace on Rules. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
+const uninstallWarning = "Before uninstalling, press Stop using Mergepace in Settings. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
 
 // Task label look, when Mergepace creates it.
 const (
@@ -690,10 +690,10 @@ func (s *Server) agentsTakeTasksRow(ctx context.Context, repo string, putOff []s
 		r.Detail = "Mergepace can't read what it may do here just now, so it hands out no tasks and starts no agents, as in Watch only. Reload the page in a minute."
 	case mode == settings.ModeFull:
 		r.State = setupcheck.Done
-		r.Detail = "Agents take tasks and merge what the merge rules allow. You can change it on the Rules page."
+		r.Detail = "Agents take tasks and merge what the merge rules allow. You can change it on the Merging page."
 	case mode == settings.ModeHandOut:
 		r.State = setupcheck.Done
-		r.Detail = "Agents take tasks; people merge. You can change it on the Rules page."
+		r.Detail = "Agents take tasks; people merge. You can change it on the Merging page."
 	case fileModeRefuses(s.Config, takeTasksMode) != "":
 		// Nothing a person can do here: an info line under Done, as the
 		// plan's (planBlocked).
@@ -717,7 +717,7 @@ func takeTasksCard(repo string, sr *setupRow, can setupCan) {
 	sr.Anchor = agentsTakeTasksAnchor
 	offer := sr.Problem == takeTasksWatching || sr.Problem == takeTasksPutOff
 	if sr.State == setupcheck.Done && !offer {
-		sr.Link, sr.Href = "Rules", "/r/"+repo+"/rules#mode"
+		sr.Link, sr.Href = "Merging", mergingAt(repo, "who")
 		return
 	}
 	if !offer {

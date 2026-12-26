@@ -13,7 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
-// Folds that start closed on the Rules page fill when they are opened
+// Folds that start closed on the Merging page fill when they are opened
 // (#6056), through the shared "lazyfold" (layout.html; Team's folds use it
 // too, teamparts.go). The page carries a placeholder; opening the fold asks
 // GET /r/{owner}/{name}/rules/fold?part=<name> for the body, built from the

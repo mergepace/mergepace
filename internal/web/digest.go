@@ -8,7 +8,7 @@ package web
 // /account/digest, answered as JSON at GET /api/v1/digest, and sent once a
 // day (on Mondays with "This week", #2382) by the digest webhook (digest.Webhook, a notifier connected through
 // the integrations API) at the time and in the time zone the repository's
-// admin picks on the Rules tab. Nothing is sent on a day when nothing
+// admin picks on the Merging page. Nothing is sent on a day when nothing
 // happened and nothing is stuck.
 
 import (
@@ -366,6 +366,9 @@ type digestView struct {
 	Loading map[string]bool
 	// web is the code host's web address, for IssueURL.
 	web changeLinks
+	// Settings is what an admin has sent of it; nil on the account's digest
+	// and on the part the page loads.
+	Settings *digestSettings
 }
 
 // IssueURL is issue n's page on the code host: the best ideas are issues,
@@ -398,7 +401,14 @@ func (s *Server) digestPage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	s.render(w, "digest", "layout.html", s.page(r, pageData{Title: "Digest for " + repo, Repo: repo, Digest: s.keptView(repo, []string{repo}, repoPath(repo)+"/digest/part")}))
+	drawDigest(s, w, r, repo)
+}
+
+// drawDigest is the page, with what an admin has sent of it under it.
+func drawDigest(s *Server, w http.ResponseWriter, r *http.Request, repo string) {
+	v := s.keptView(repo, []string{repo}, repoPath(repo)+"/digest/part")
+	v.Settings = s.digestCard(r, repo, s.Settings != nil && s.canEdit(r.Context(), r, repo))
+	s.render(w, "digest", "layout.html", s.page(r, pageData{Title: "Digest for " + repo, Repo: repo, Digest: v}))
 }
 
 // digestPart is GET /r/{owner}/{name}/digest/part, with the page's access
@@ -617,7 +627,7 @@ func (s *Server) digestPress(w http.ResponseWriter, r *http.Request) {
 	case "remove":
 		method, h, adds = http.MethodDelete, s.deleteIntegration, false
 	default:
-		http.Error(w, "Press Save, Send a test or Stop sending on the Rules tab.", http.StatusBadRequest)
+		http.Error(w, "Press Save, Send a test or Stop sending on the digest's page.", http.StatusBadRequest)
 		return
 	}
 	if refused != "" {
@@ -665,18 +675,18 @@ func (s *Server) digestShow(w http.ResponseWriter, r *http.Request, repo string,
 		// outcome (a refusal is said inside it: htmx drops other answers).
 		admin, _ := s.mayEdit(r.Context(), r, repo)
 		if card := s.digestCard(page, repo, admin); card != nil {
-			s.renderHX(w, r, "rules", "digest-card", card)
+			s.renderHX(w, r, "digest", "digest-card", card)
 			return
 		}
 	}
 	if code != http.StatusOK {
 		w.WriteHeader(code)
 	}
-	s.renderRules(w, page, repo, nil, nil)
+	drawDigest(s, w, page, repo)
 }
 
-// digestRoutes registers the digest's pages, its API and the Rules tab's
-// card.
+// digestRoutes registers the digest's pages, its API and its
+// settings.
 func (s *Server) digestRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/digest", s.ui(s.digestPage))
 	mux.Handle("GET /r/{owner}/{name}/digest/part", s.ui(s.digestPart))
@@ -858,7 +868,7 @@ func (s *Server) sendDigest(ctx context.Context, w *digest.Webhook, repo string)
 	}
 	secrets, err := openSecrets(ctx, s.Launch.Sealer, *conn)
 	if err != nil {
-		problem := "its signing secret can't be opened. Save the daily digest again on the Rules tab."
+		problem := "its signing secret can't be opened. Save the daily digest again on its page."
 		if !errors.Is(err, secret.ErrCantOpen) {
 			problem = "Mergepace couldn't read its signing secret."
 		}

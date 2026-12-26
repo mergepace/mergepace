@@ -13,7 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// The planner setting on the Rules page (#2385): one choice, shown as in
+// The planner setting on the Merging page (#2385): one choice, shown as in
 // force (off by default); raising it lists its "Looser:" lines first and
 // is logged; lowering it needs no confirmation; planner starts a day sits
 // folded under it.
@@ -256,7 +256,7 @@ func TestRulesPlannerOwnSaveRedraw(t *testing.T) {
 	}
 }
 
-// The plan label and follow-up tasks on the Rules page (#2390): shown
+// The plan label and follow-up tasks on the Merging page (#2390): shown
 // under the planner only for the choices that use them; renaming the plan
 // label while the planner makes plans, and turning follow-up tasks on,
 // list their "Looser:" lines first; turning follow-up tasks off needs no

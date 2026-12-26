@@ -33,7 +33,7 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 	}}
 	body := setupBody(t, f, "admin")
 	inOrder(t, body, `aria-current="page"`, "Setup", "Two things left", "checks this again when something here changes",
-		"1. Connect a repository", "Mergepace is installed", "Before uninstalling, press Stop using Mergepace on Rules. Once it&#39;s uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again.",
+		"1. Connect a repository", "Mergepace is installed", "Before uninstalling, press Stop using Mergepace in Settings. Once it&#39;s uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again.",
 		"3. Who may merge", "Require Mergepace&#39;s check", "Allow it first", "Review on GitHub ↗",
 		"Other checks", "Waiting for you", "Run your tests on pull requests", "GitHub reaches Mergepace", "Try again in a minute.",
 		"Optional", "Tell me on GitHub")
@@ -288,7 +288,7 @@ func TestSetupAlertsRowCount(t *testing.T) {
 
 func TestSetupSaysConflictFixesAddStarts(t *testing.T) {
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
-	if body := setupBody(t, f, "admin"); !strings.Contains(body, "adds builder starts") || !strings.Contains(body, "/rules#conflicts") || strings.Contains(body, "under Settings") {
+	if body := setupBody(t, f, "admin"); !strings.Contains(body, "adds builder starts") || !strings.Contains(body, "/merging?open=conflict") || strings.Contains(body, "under Settings") {
 		t.Fatalf("no line about conflict fixes\n%s", body)
 	}
 	// It sits below the checks with the other lines, not at the top.
@@ -354,7 +354,7 @@ func TestSetupLinksNameTheControlTheyFix(t *testing.T) {
 	if !strings.Contains(rules, `id="conflicts"`) {
 		t.Errorf("Rules has no merge-conflicts control for Setup to link to")
 	}
-	if !strings.Contains(setup, `href="/r/acme/app/rules/merge#merge-choices">Open the reviewer count on Rules<`) {
+	if !strings.Contains(setup, `href="/r/acme/app/merging?open=level">Open the reviewer count on Merging<`) {
 		t.Errorf("the reviewers row doesn't land on the reviewer count\n%s", setup)
 	}
 }
