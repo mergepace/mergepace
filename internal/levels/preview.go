@@ -393,6 +393,8 @@ func noun(s Setting) string {
 		return "where error tasks go"
 	case PlannerTasks:
 		return "who writes the planner's tasks"
+	case MustReadNotReceived:
+		return "when a must-read wasn't received"
 	case AboutCode:
 		return "what agents know about your code"
 	}
@@ -448,6 +450,8 @@ func valueText(s Setting, v any) string {
 			return fmt.Sprintf("%q", suggestionsTitle(x))
 		case PlannerTasks:
 			return fmt.Sprintf("%q", PlannerTasksTitle(x))
+		case MustReadNotReceived:
+			return fmt.Sprintf("%q", config.MustReadNotReceivedTitle(x))
 		}
 	case config.TrialRanges:
 		return rangesText(x)
@@ -594,6 +598,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(appErrorsOrder(s), v.(string)), true
 	case PlannerTasks:
 		return -slices.Index(config.PlannerTasksChoices, config.CleanPlannerTasks(v.(string))), true
+	case MustReadNotReceived:
+		return -slices.Index(config.MustReadNotReceivedChoices, config.CleanMustReadNotReceived(v.(string))), true
 	case AboutCode:
 		return -slices.Index(config.AboutCodeChoices, config.CleanAboutCode(v.(string))), true
 	case Triage:
@@ -758,10 +764,11 @@ type listsSaid struct {
 
 // ownLines are the settings whose lines a function of their own writes.
 var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
-	RepoFiles:         repoFilesLines,
-	SuggestionsRanges: rangesLines,
-	PlannerTasks:      plannerTasksLines,
-	AboutCode:         aboutCodeLines,
+	RepoFiles:           repoFilesLines,
+	SuggestionsRanges:   rangesLines,
+	PlannerTasks:        plannerTasksLines,
+	MustReadNotReceived: mustReadLines,
+	AboutCode:           aboutCodeLines,
 }
 
 // aboutCodeLines adds the lines of a change of AboutCode, each side as
@@ -971,6 +978,9 @@ func referencesLines(c *change, b, a Resolved) {
 	for _, g := range referencesMissing(br, ar) {
 		c.looserLine(settings.ReferencesNotSentLine(g.from, g.titles))
 	}
+	for _, line := range mustReadLooser(br, ar) {
+		c.looserLine(line)
+	}
 	for _, g := range referencesMissing(ar, br) {
 		c.other = append(c.other, fmt.Sprintf("References: %s added (from %s): %s.", wording.Count(len(g.titles), "reference", "references"), g.from, titleList(g.titles)))
 	}
@@ -1163,7 +1173,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, MustReadNotReceived:
 		return true
 	}
 	return false

@@ -199,3 +199,42 @@ func checkLooser(o, n *principles.Check) []string {
 	}
 	return out
 }
+
+// ReferencesLooser lists, as "Looser:" lines, every change from old to new
+// (one level's references, before and after a save) that has agents read
+// less of what that level marks must-read (docs/design/mustread/README.md,
+// "What a person sees"): a mark taken off, or a marked reference removed;
+// fewer roles or fewer files it is for. Marking one, or marking more, is
+// never looser. where names the level, as a message says it ("this
+// repository", "organization fabrikam"). nil when nothing gets looser.
+func ReferencesLooser(where string, old, new []Reference) []string {
+	now := map[string]Reference{}
+	for _, r := range CleanReferences(new) {
+		if _, dup := now[r.Key()]; !dup {
+			now[r.Key()] = r
+		}
+	}
+	var out []string
+	for _, o := range CleanReferences(old) {
+		if !o.MustRead {
+			continue
+		}
+		name := fmt.Sprintf("%q (%s)", clip(o.Title), where)
+		n, ok := now[o.Key()]
+		switch {
+		case !ok:
+			out = append(out, fmt.Sprintf("Looser: agents no longer must read %s: it is removed.", name))
+			continue
+		case !n.MustRead:
+			out = append(out, fmt.Sprintf("Looser: agents no longer must read %s: the mark is off.", name))
+			continue
+		}
+		if narrower(o.Roles, n.Roles) {
+			out = append(out, fmt.Sprintf("Looser: %s must be read by fewer roles.", name))
+		}
+		if narrower(o.Files, n.Files) {
+			out = append(out, fmt.Sprintf("Looser: %s must be read on fewer tasks (files).", name))
+		}
+	}
+	return out
+}

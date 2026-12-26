@@ -3,6 +3,7 @@ package levels
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
@@ -61,6 +62,59 @@ func (e Effective) Rules() []agentrules.Rule {
 func (e Effective) References() []LevelReference {
 	r, _ := e.Get(References).Value.([]LevelReference)
 	return r
+}
+
+// MustRead is the must-read references in force for the repository
+// (docs/design/mustread/README.md, "Decided": any level can mark one, a
+// lower level can add, never remove or unmark): of every level's
+// references, server first, the ones a level marks, each document or
+// skill once, as the highest level that marks it lists it. A lower level
+// listing the same one unmarked never takes the mark off.
+func (e Effective) MustRead() []LevelReference {
+	return mustReadOf(e.References())
+}
+
+// mustReadOf is MustRead over refs, listed top first.
+func mustReadOf(refs []LevelReference) []LevelReference {
+	var out []LevelReference
+	seen := map[string]bool{}
+	for _, lr := range refs {
+		r := agentrules.CleanReferences([]agentrules.Reference{lr.Reference})[0]
+		if !r.MustRead || seen[r.Key()] {
+			continue
+		}
+		seen[r.Key()] = true
+		out = append(out, LevelReference{Level: lr.Level, Reference: r})
+	}
+	return out
+}
+
+// mustReadLooser is the "Looser:" lines of the must-read references in
+// force going from was to now (both top first, as Effective.References
+// lists them): one no level marks any more, or one marked for fewer roles
+// or files (agentrules.ReferencesLooser), named with the level that marked
+// it.
+func mustReadLooser(was, now []LevelReference) []string {
+	in := map[string]agentrules.Reference{}
+	for _, n := range mustReadOf(now) {
+		in[n.Reference.Key()] = n.Reference
+	}
+	// One still listed but marked nowhere is unmarked, not removed.
+	for _, n := range now {
+		r := agentrules.CleanReferences([]agentrules.Reference{n.Reference})[0]
+		if _, ok := in[r.Key()]; !ok {
+			in[r.Key()] = r
+		}
+	}
+	var out []string
+	for _, w := range mustReadOf(was) {
+		var after []agentrules.Reference
+		if n, ok := in[w.Reference.Key()]; ok {
+			after = []agentrules.Reference{n}
+		}
+		out = append(out, agentrules.ReferencesLooser(levelName(w.Level), []agentrules.Reference{w.Reference}, after)...)
+	}
+	return out
 }
 
 // rulesFrom is where a level's rules come from, as agentrules shows it.
@@ -191,15 +245,17 @@ func BelowLock(chain Chain, server Level, at Ref, s Setting, was, now any) error
 }
 
 // referencesBelowLock is agentrules.BelowLock for references: keeping or
-// removing them is allowed, adding or changing one refused. Who added one
-// (AddedBy, set by Mergepace) isn't what it says, so it isn't compared.
+// removing them is allowed, adding or changing one refused, its must-read
+// mark, version and files included. Who added one (AddedBy, set by
+// Mergepace) isn't what it says, so it isn't compared.
 func referencesBelowLock(lockedBy string, was, now []agentrules.Reference) error {
 	used := make([]bool, len(was))
 	first := -1
 	for i, r := range now {
 		j := -1
 		for k, w := range was {
-			if !used[k] && w.Source == r.Source && w.Address == r.Address && w.Title == r.Title {
+			if !used[k] && w.Source == r.Source && w.Address == r.Address && w.Title == r.Title &&
+				w.MustRead == r.MustRead && w.Version == r.Version && slices.Equal(w.Files, r.Files) {
 				j = k
 				break
 			}
