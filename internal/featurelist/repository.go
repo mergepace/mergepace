@@ -72,6 +72,12 @@ func rare(of, id, name, line, words string, asks ...Ask) Feature {
 	return f
 }
 
+// role is an agent's job that one question turns on.
+func role(id, name, line, words, about, needs string, a Ask) Feature {
+	return Feature{ID: id, Name: name, Line: line, Page: Agents, Section: "Who does what", Words: w(words), About: about, Needs: needs, Cost: "Each run uses your own agent plan.",
+		Settings: one(levels.Setting(a.Key)), Switch: a.Key, Asks: []Ask{a}}
+}
+
 func isSetting(s levels.Setting) bool { _, ok := levels.Lookup(s); return ok }
 
 var todayFeatures = []Feature{
@@ -162,10 +168,8 @@ var agentsFeatures = []Feature{
 		About:  "Agents that read a change and approve it or send it back.",
 		Routes: r("setup/reviewers-run-as-me"),
 		Asks:   []Ask{number("review_parallel", "How many at once?", "reviewers", "1 | 2 | 3")}},
-	{ID: "planner", Name: "Planner", Line: "Answers builders and writes the next tasks.", Page: Agents, Section: "Who does what",
-		Words: w("plan questions ideas follow-ups tasks write roles"), Settings: one(levels.Planner), Switch: "planner",
-		About: "Answers questions from builders, and writes tasks when few are left.", Cost: "Each run uses your own agent plan.", Needs: "An agent that may plan, under Connections.",
-		Asks: []Ask{pick("planner", "What may it do?", "questions=Answer questions | questions_and_plans=Questions and plans | all=Everything")}},
+	role("planner", "Planner", "Answers builders and writes the next tasks.", "plan questions ideas follow-ups tasks write roles",
+		"Answers questions from builders, and writes tasks when few are left.", "An agent that may plan, under Connections.", pick("planner", "What may it do?", "questions=Answer questions | questions_and_plans=Questions and plans | all=Everything")),
 	rare("planner", "z_ideas", "Who accepts ideas", "Ideas from agents, before they become tasks.", "accept idea ideas",
 		pick("ideas", "Who accepts them?", "ask=You | decide=The planner")),
 	rare("planner", "z_ptasks", "Who writes its tasks", "The planner opens them, or Mergepace does.", "planner tasks {host} issues",
@@ -199,10 +203,8 @@ var agentsFeatures = []Feature{
 		About:  "Reads an issue from someone without write access, and tells you what it is about.",
 		Needs:  "An agent of its own that can only read. It reads text from strangers.",
 		Asks:   []Ask{pick("triage", "When an outsider opens an issue", "on=Sum it up for me")}},
-	{ID: "improver", Name: "Improver", Line: "Looks at how your agents work together and suggests fixes.", Page: Agents, Section: "Who does what",
-		Words: w("improve ideas suggestions roles"), Settings: one(levels.Improver), Switch: "improver",
-		About: "Looks at how the team works and files ideas. It never changes code.", Cost: "Each run uses your own agent plan.", Needs: "An agent that may improve, under Connections.",
-		Asks: []Ask{pick("improver", "How often?", "daily=Once a day | every_6h=Every 6 hours")}},
+	role("improver", "Improver", "Looks at how your agents work together and suggests fixes.", "improve ideas suggestions roles",
+		"Looks at how the team works and files ideas. It never changes code.", "An agent that may improve, under Connections.", pick("improver", "How often?", "daily=Once a day | every_6h=Every 6 hours")),
 	rare("improver", "z_iday", "Improver runs a day", "After this, it starts again tomorrow.", "improver daily runs",
 		number("improver_daily", "How many?", "runs", "1 | 4 | 10")),
 	{ID: "helper", Name: "AI helper", Line: "Explains what is stuck, and suggests files, rules and settings.", Page: Agents, Section: "Who does what",
@@ -213,9 +215,11 @@ var agentsFeatures = []Feature{
 			pick("suggestions.apply", "May it make safe changes itself?", "ask=Ask me first | auto=Yes, with Undo | try=Yes, and try others=Keeps one only if it clearly helps.")}},
 	rare("helper", "z_checks", "Times it may be asked", "After this, the rules explain alone.", "recovery checks a month",
 		number("recovery.checks_a_month", "How many a month?", "times", "300=300 a month | 1000=1,000 a month")),
-	rare("helper", "z_ranges", "How far it may move a number", "Only while it tries a change.", "suggestions ranges try trial",
-		typed("suggestions.ranges.review_parallel", Text, "Reviewers at once", "1 to 4"), typed("suggestions.ranges.agents", Text, "Agents at once", "4 to 16"),
-		typed("suggestions.ranges.max_open_per_folder", Text, "Open changes per folder", "1 to 4")),
+	{ID: "z_ranges", Of: "helper", Name: "How far it may move a number", Line: "Only while it tries a change.",
+		Words: w("suggestions ranges try trial"), Settings: one(levels.SuggestionsRanges),
+		Keys: []string{"suggestions.ranges.review_parallel", "suggestions.ranges.agents", "suggestions.ranges.max_open_per_folder"},
+		Asks: []Ask{typed("suggestions.ranges.review_parallel", Text, "Reviewers at once", "1 to 4"), typed("suggestions.ranges.agents", Text, "Agents at once", "4 to 16"),
+			typed("suggestions.ranges.max_open_per_folder", Text, "Open changes per folder", "1 to 4")}},
 	rare("helper", "z_uses", "What it may be used for", "Token report, task files, review summary, prompts, error notes.", "helper uses",
 		onOff("helper_uses.token_report", "The token report?"), onOff("helper_uses.task_files", "The files a task touches?"), onOff("helper_uses.approver_summary", "The summary for whoever approves?"),
 		onOff("helper_uses.prompt_suggestions", "Better texts for agents?"), onOff("helper_uses.errors", "Notes on errors from your app?")),
