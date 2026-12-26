@@ -366,7 +366,7 @@ func defaultMoreOf(ctx context.Context, s *Server, v *levelPage, vals *panelValu
 			q.Q = "Can repositories change it: " + orgRowName(set) + "?"
 		}
 		byGrant := !v.CanEdit && c.grant && grantSetting(d)
-		if (v.CanEdit || byGrant) && vals.Value(string(set)).Locked == "" {
+		if vals.problem == "" && (v.CanEdit || byGrant) && vals.Value(string(set)).Locked == "" {
 			q.Choices = levelLock{Q: q.Q, Locks: lockChoices(d, now, byGrant)}.LockChoices()
 		}
 		out.Locks = append(out.Locks, q)

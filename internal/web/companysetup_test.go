@@ -79,7 +79,7 @@ func companySetupSite(t *testing.T, unlinked bool, more ...func(*Server)) (*peop
 	return ps, orgID
 }
 
-// companyForm is the form of "Members sign in with …" with issuer, act and
+// companyForm is the form of "Sign in with your company" with issuer, act and
 // the rest given as pairs (name, value).
 func companyForm(act, issuer string, more ...string) url.Values {
 	f := url.Values{"act": {act}, "option:issuer": {issuer}, "option:client_id": {"mergepace-app"}, "option:group_claim": {"groups"}}
@@ -102,7 +102,7 @@ func TestCompanySignInSetUpOnPeopleTab(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("tab: %d %s", code, body)
 	}
-	mustHave(t, "owner's tab", body, "Members sign in with …", "Members of FABRIKAM sign in with GitHub.", "Sign-in address", "Client ID",
+	mustHave(t, "owner's tab", body, "Sign in with your company", "Members of FABRIKAM sign in with GitHub.", "Sign-in address", "Client ID",
 		"Allowed tenants", "Client secret", "More settings", "Group claim", `value="groups"`, "/auth/company/callback", "Require this sign-in")
 	mustNot(t, "owner's tab", body, `name="required" checked`, "Remove the company sign-in", "OIDC")
 
@@ -200,7 +200,7 @@ func TestCompanySignInOnlyCodeHostOwners(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("ana's tab: %d", code)
 	}
-	mustHave(t, "Owner by grant", body, "Members sign in with …", "Only an owner of acme on GitHub, signed in with GitHub, can set up or change its company sign-in.")
+	mustHave(t, "Owner by grant", body, "Sign in with your company", "Only an owner of acme on GitHub, signed in with GitHub, can set up or change its company sign-in.")
 	mustNot(t, "Owner by grant", body, `id="company-form"`, "Client secret")
 	for _, act := range []string{"company-save", "company-test", "company-remove"} {
 		code, body = ps.page("ana", "POST", "/w/acme/people", companyForm(act, "https://login.example.com/fabrikam", "secret:client_secret", "s3cret-client"))
@@ -243,7 +243,7 @@ func TestCompanySignInNeedsAnOrganization(t *testing.T) {
 	t.Parallel()
 	ps, _ := companySetupSite(t, true)
 	_, body := ps.page("owner", "GET", "/w/acme/people?open=sso", nil)
-	mustHave(t, "unlinked", body, "Members sign in with …", "acme isn&#39;t part of one yet")
+	mustHave(t, "unlinked", body, "Sign in with your company", "acme isn&#39;t part of one yet")
 	mustNot(t, "unlinked", body, `id="company-form"`)
 	if code, _ := ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam", "secret:client_secret", "s")); code != http.StatusConflict {
 		t.Errorf("save: %d", code)
@@ -464,7 +464,7 @@ func TestCompanySignInNeedsPlanFirstTime(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("%s: tab %d", c.what, code)
 		}
-		mustHave(t, c.what+" tab", body, "Members sign in with …", missing, "Open Settings › Plan", `href="/settings#plan"`)
+		mustHave(t, c.what+" tab", body, "Sign in with your company", missing, "Open Settings › Plan", `href="/settings#plan"`)
 		mustNot(t, c.what+" tab", body, `id="company-form"`, "Client secret", "Small")
 		for _, act := range []string{"company-test", "company-save"} {
 			code, body = ps.page("owner", "POST", "/w/acme/people", form(act))

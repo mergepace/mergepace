@@ -211,7 +211,7 @@ func TestWorkspaceHelperChoices(t *testing.T) {
 	o = newLevelPageSite(t)
 	o.app.Config.Suggestions.TryOrgs = []string{"Acme"}
 	body := o.pickDefault("/w/acme", "helper", "suggestions.apply", "try", "0")
-	wantIn(t, "question", body, "Looser:", "open pull requests per folder from 1 to 4")
+	wantIn(t, "question", body, "Looser:", "open pull requests per folder may be tried from 1 to 4")
 	body = o.pickDefault("/w/acme", "helper", "suggestions.apply", "try", "0", "confirm", confirmOf(t, body))
 	saves := o.fl.savesMade()
 	if len(saves) != 1 || len(saves[0].changes) != 2 || saves[0].changes[0].Value != "try" || saves[0].changes[1].Setting != levels.SuggestionsRanges {

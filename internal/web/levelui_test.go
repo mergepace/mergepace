@@ -109,8 +109,8 @@ func TestRepoMarker(t *testing.T) {
 			t.Errorf("%s: pill %+v", c.name, p)
 		}
 	}
-	// #5087: on Rules, the same marker links to the workspace's Rules.
-	if m := repoMarkerOn("acme/app", orgTabRules, org, &org); m.Link != "/w/acme/rules" || !m.Locked {
+	// #5087: on Rules, the same marker links to the workspace's Defaults.
+	if m := repoMarkerOn("acme/app", orgTabRules, org, &org); m.Link != "/w/acme/defaults" || !m.Locked {
 		t.Errorf("the workspace's lock on Rules: %+v", m)
 	}
 }

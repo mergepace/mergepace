@@ -38,6 +38,9 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	post := func(form url.Values) string {
 		t.Helper()
 		code, body := ps.page("cat", http.MethodPost, "/w/acme/panel/atonce", form)
+		if code == http.StatusSeeOther { // saved: the page with the panel open says so
+			code, body = ps.page("cat", http.MethodGet, "/w/acme/defaults?open=atonce", nil)
+		}
 		if code != http.StatusOK && code != http.StatusForbidden {
 			t.Fatalf("cat posts %v: %d\n%s", form, code, body)
 		}

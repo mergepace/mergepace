@@ -424,15 +424,16 @@ func TestAppErrorsTextSettingsAPI(t *testing.T) {
 
 // #577: an organization's and a project's page save no text for someone
 // who isn't an organization admin: a member, or a repository admin the
-// code host doesn't name as one, gets "Nothing was saved".
+// code host doesn't name as one, saves nothing. A workspace offers no such
+// setting at all.
 func TestAppErrorsTextOrgAndProjectPages(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"/w/acme/panel/z_sees", projectPage + "/rules"} {
+	for path, said := range map[string]string{"/w/acme/panel/z_sees": "There's nothing to save by that name here", projectPage + "/rules": "Nothing was saved"} {
 		for _, role := range []string{acmeMember, `{"message":"Not Found"}`} {
 			o, _ := newProjectPageSite(t)
 			o.role(role, http.StatusOK)
 			_, page := o.post(path, form("setting", "app_errors.helper_sees", "app_errors.helper_sees", "text", "v.app_errors.helper_sees", "0"), asPanel)
-			if n := len(o.fl.savesMade()); n != 0 || !strings.Contains(page, "Nothing was saved") {
+			if n := len(o.fl.savesMade()); n != 0 || !strings.Contains(page, said) {
 				t.Fatalf("%s as %s: %d saves\n%s", path, role, n, page)
 			}
 			_, page = o.post(path, form("lock_of", "app_errors.helper_sees", "lock", "locked", "v", "0"), asPanel)

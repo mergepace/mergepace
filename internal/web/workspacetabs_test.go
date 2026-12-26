@@ -12,7 +12,6 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -309,12 +308,15 @@ func TestWorkspaceWithoutAccountWorks(t *testing.T) {
 // may see usage, as the old page did.
 func TestBudgetPanelHidesAmounts(t *testing.T) {
 	t.Parallel()
+	budget := levels.Entry{Value: weekly(7_000_000)}
 	o, _ := newOrgPageSite(t, "", nil, nil)
-	o.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Every: settings.EveryWeek, Amount: 7_000_000}}})
-	wantIn(t, "admin", mustGet(t, o, "/w/fabrikam/defaults?open=budget"), "7")
+	o.fl.put(apiOrg, levels.UsageBudgets, budget)
+	wantIn(t, "admin", mustGet(t, o, "/w/fabrikam/defaults?open=budget"), `name="usage_budgets" value="7`)
+	o, _ = newOrgPageSite(t, "", nil, nil)
+	o.fl.put(apiOrg, levels.UsageBudgets, budget)
 	o.role(acmeMember, http.StatusOK)
 	o.perm("read")
 	page := mustGet(t, o, "/w/fabrikam/defaults?open=budget")
 	wantIn(t, "reader", page, budgetHiddenText)
-	wantNotIn(t, "reader", page, "7000000", "7M")
+	wantNotIn(t, "reader", page, "7000000", "7M", `name="usage_budgets" value="7`, `name="lock"`)
 }

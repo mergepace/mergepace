@@ -1103,7 +1103,7 @@ func TestOrgPageUnlinkNotByAGivenRole(t *testing.T) {
 		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"`+role+`"}`); code != http.StatusOK {
 			t.Fatalf("give %s: %d %v", role, code, out)
 		}
-		code, body := ps.page("ana", http.MethodGet, page, nil)
+		code, body := ps.page("ana", http.MethodGet, page+"?open=ws2", nil)
 		if code != http.StatusOK || strings.Contains(body, `value="unlink"`) {
 			t.Errorf("given %s: %d, offered Disconnect: %v", role, code, strings.Contains(body, `value="unlink"`))
 		}
@@ -1113,7 +1113,7 @@ func TestOrgPageUnlinkNotByAGivenRole(t *testing.T) {
 		}
 		mustHave(t, "given "+role, body, html.EscapeString(workspaces.ErrUnlinkNeedsRole.Error()))
 	}
-	if _, body := ps.page("owner", http.MethodGet, page, nil); !strings.Contains(body, `value="unlink"`) {
+	if _, body := ps.page("owner", http.MethodGet, page+"?open=ws2", nil); !strings.Contains(body, `value="unlink"`) {
 		t.Error("the account's owner isn't offered Disconnect")
 	}
 	if code, _ := ps.page("owner", http.MethodPost, page, unlink); code != http.StatusSeeOther || f.linkedTo(acme.Host, acme.OwnerID) != "" {
