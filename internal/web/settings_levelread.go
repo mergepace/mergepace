@@ -985,6 +985,10 @@ func serverLevelOf(c config.Config) levels.Level {
 	if len(c.Routing.OneAtATime) > 0 {
 		v[levels.OneAtATime] = slices.Clone(c.Routing.OneAtATime)
 	}
+	if len(c.Kinds) > 0 {
+		// kinds: none unless the file lists some; they add up below.
+		v[levels.Kinds] = slices.Clone(c.Kinds)
+	}
 	l := levels.Level{Ref: levels.Ref{Kind: levels.Server, Name: "this server"}, Settings: map[levels.Setting]levels.Entry{}}
 	for name, val := range v {
 		l.Settings[name] = levels.Entry{Value: val}

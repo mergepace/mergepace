@@ -5,6 +5,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // The server's file is a level with tasks.planner_tasks, and its lock:
@@ -41,6 +42,25 @@ func TestServerLevelHasMustReadNotReceived(t *testing.T) {
 		}
 	}
 	c.MustRead.NotReceived = ""
+	if err := serverLevelOf(c).Validate(); err != nil {
+		t.Errorf("server level: %v", err)
+	}
+}
+
+// The server's file is a level with its kinds of work (#1232), none when
+// it lists none, and its lock: section's kinds locks them.
+func TestServerLevelHasKinds(t *testing.T) {
+	t.Parallel()
+	c := config.Default()
+	if _, ok := serverLevelOf(c).Settings[levels.Kinds]; ok {
+		t.Error("the server level sets kinds when the file lists none")
+	}
+	c.Kinds = []reviewkinds.Kind{{Name: "Database", Files: []string{"**/*.sql"}, Text: "Locks.", Size: reviewkinds.SizeStrong}}
+	c.Lock.Modes = map[string]string{"kinds": config.LockLocked}
+	e := serverLevelOf(c).Settings[levels.Kinds]
+	if ks, _ := e.Value.([]reviewkinds.Kind); len(ks) != 1 || ks[0].Name != "Database" || e.Lock != levels.Locked {
+		t.Errorf("kinds = %+v, want Database, locked", e)
+	}
 	if err := serverLevelOf(c).Validate(); err != nil {
 		t.Errorf("server level: %v", err)
 	}

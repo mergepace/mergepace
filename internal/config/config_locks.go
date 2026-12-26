@@ -48,6 +48,9 @@ var LockSettings = []struct {
 	{"starts_paused", true},
 	{"agent_rules", false},
 	{"references", false},
+	// kinds: they add up, as rules for agents do, so a lock only stops a
+	// lower level adding or changing one (docs/design/kinds).
+	{"kinds", false},
 	{"mode", true},
 	{"routing.one_at_a_time", true},
 	{"routing.folders_first", true},

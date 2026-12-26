@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/todayline"
+	"github.com/mergepace/mergepace/internal/web/mergeline"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -97,6 +98,10 @@ type workBoard struct {
 	Err string
 	// Empty is said in place of the columns when the filter leaves no card.
 	Empty *uiEmpty
+	// MergeLine is the merge line's rows over the board (#1171): the
+	// running trains, then what merges next and why; none when nothing is
+	// ready and no train runs.
+	MergeLine []uiRow
 }
 
 // workFilter is one of All / Needs you / Mine.
@@ -141,10 +146,12 @@ type workIn struct {
 	// readAt is when the cards were read: a task of the list changed
 	// after it isn't in the cards yet, so it shows in Up next.
 	readAt time.Time
-	login  string
-	show   string
-	all    bool
-	now    time.Time
+	// line is the merge line, built from saved facts (mergeLineFor).
+	line  mergeline.View
+	login string
+	show  string
+	all   bool
+	now   time.Time
 }
 
 // workCard is a card, with whether it is the viewer's (Mine).
@@ -298,6 +305,9 @@ func buildWorkBoard(in workIn) workBoard {
 		b.Empty = workEmpty(repo, in.show)
 	}
 	b.Updated = d.Updated
+	if !in.line.Empty() {
+		b.MergeLine = mergeLineRows(repo, in.line)
+	}
 	if d.Err != "" || d.PullsUnread {
 		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
 	}
@@ -543,6 +553,7 @@ func (s *Server) workBoardFor(r *http.Request, repo string, v *taskListView) wor
 	if s.Events != nil {
 		in.merged = s.Events.Recent(repo, events.KeepPerRepo)
 	}
+	in.line = mergeLineFor(r.Context(), s, d, now)
 	return buildWorkBoard(in)
 }
 
