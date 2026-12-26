@@ -323,6 +323,9 @@ type prWho struct {
 	// no review it leaves out asks for changes. Only then may its "nothing
 	// asked" lift the dispatcher's older hold on the head (changesHeld).
 	changesKnown bool
+	// changesAskedBy: who asked for the changes the stats reading found
+	// (changesAsked), so the hold names them.
+	changesAskedBy string
 	// approvalsUnchecked: approvals made through Mergepace may have been
 	// left out only because something they need couldn't be read just
 	// now (mergepaceApprovals' unchecked, #1750). They don't count (fail
@@ -1167,7 +1170,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	}
 	asks = kept
 	var askedAt time.Time
-	f.ChangesAsked, askedAt = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
+	f.ChangesAsked, askedAt, who.changesAskedBy = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
 			var rerr error
@@ -1330,6 +1333,7 @@ type mergeAnswer struct {
 	changesAsked      bool
 	changesAskedAt    time.Time
 	changesKnown      bool
+	changesAskedBy    string // who asked (changesAsked's by)
 	// risky: the head touches a risky path (Policy.Risky), so its review
 	// and any fix need a strong agent (#82). alerts: the repository has
 	// open security alerts, or they couldn't be read (the alert line
@@ -2010,7 +2014,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.hasFacts, ans.sortedBy = true, sortedBy
 		ans.risky, ans.alerts = policy.Risky(f), f.Alerts != 0
 		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
-		ans.changesAsked, ans.changesAskedAt, ans.changesKnown = f.ChangesAsked, askedAt, who.changesKnown
+		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {

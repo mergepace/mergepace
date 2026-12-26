@@ -21,13 +21,14 @@ import (
 // head doesn't count. Reviews: each person's newest verdict counts, so a
 // request stands until its author's own newer review, or their own later
 // unedited "Approve" comment (approvedLater), withdraws it; someone else's
-// approval never lifts it. Comments: the newest verdict comment by an
-// account that may write wins (commentVerdict), whatever the reviews say.
+// approval never lifts it. Comments count per person too (commentVerdict,
+// #37): a writer's request stands until its author's own later "Approve"
+// comment, whatever the reviews or anyone else's comments say.
 // A comment counts only when its author may write to the repository
 // (looked up, see mayWrite) and isn't a bot; the pull request's author's
 // and the agent accounts' comments are checked first (see mayHaveWritten);
-// an edited verdict comment that would otherwise count means "no change
-// request" from the comments: its text can't be trusted. The answer's
+// an edited verdict comment asks for nothing (its text can't be trusted),
+// so it only withdraws its own author's request. The answer's
 // Writer says whether the request also holds the head from reviewers: a
 // review asking holds only when its author may write (looked up); one from
 // an account that can't write still starts a builder while it is the
@@ -73,31 +74,7 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	if err != nil {
 		return nil, false, err
 	}
-	// Each person's newest review verdict on the current head (the
-	// reviews are oldest first), as the merge decision reads each person's
-	// latest review (#2400): a request holds until the same person's newer
-	// verdict withdraws it, so someone else's approval, a writer's or not,
-	// never lifts it. Those that ask, newest first.
-	var askers []codehost.Review
-	var newestAt time.Time // the newest review verdict on the head, anyone's
-	seenBy := map[string]bool{}
-	for i := len(reviews) - 1; i >= 0; i-- {
-		r := reviews[i]
-		if st := r.Verdict; st == codehost.Comment || st == codehost.Pending || st == codehost.VerdictUnknown || r.SHA != p.HeadSHA {
-			continue
-		}
-		if newestAt.IsZero() {
-			newestAt = r.At
-		}
-		l := strings.ToLower(r.Login)
-		if seenBy[l] {
-			continue // an older verdict of theirs: their newest stands
-		}
-		seenBy[l] = true
-		if r.Verdict == codehost.RequestChanges {
-			askers = append(askers, r)
-		}
-	}
+	askers, newestAt := reviewAskers(reviews, p.HeadSHA)
 	var asker codehost.Review // the newest asking review, for commentVerdict
 	if len(askers) > 0 {
 		asker = askers[0]
@@ -136,6 +113,11 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	if cvHolds {
 		v = cv
 		v.writer = true
+		// Only its own author lifts it (#37): a reviewer Mergepace starts
+		// posts the Approve line as the agents' account, so that helps
+		// only for a request that account wrote; anyone else's is like
+		// a person's review (ByReview), and no reviewer is started for it.
+		v.review = writers.mayHaveWritten(codehost.Note{Login: cv.by}, p.AuthorLogin) != writerOwn
 	}
 	// A request from an account that can't write holds nothing, and starts
 	// a builder only while it is the newest verdict on the head, as before
@@ -298,6 +280,34 @@ func (s *Server) changeRequest(ctx context.Context, repo string, p codehost.Chan
 	return change, unchecked, nil
 }
 
+// reviewAskers reads reviews (oldest first) as the merge decision reads
+// each person's latest review (#2400): each person's newest review verdict
+// on head counts, so a request holds until the same person's newer verdict
+// withdraws it, and someone else's approval, a writer's or not, never lifts
+// it. askers are the requests that stand, newest first; newestAt is when
+// the newest review verdict on head was given, anyone's.
+func reviewAskers(reviews []codehost.Review, head string) (askers []codehost.Review, newestAt time.Time) {
+	seenBy := map[string]bool{}
+	for i := len(reviews) - 1; i >= 0; i-- {
+		r := reviews[i]
+		if st := r.Verdict; st == codehost.Comment || st == codehost.Pending || st == codehost.VerdictUnknown || r.SHA != head {
+			continue
+		}
+		if newestAt.IsZero() {
+			newestAt = r.At
+		}
+		l := strings.ToLower(r.Login)
+		if seenBy[l] {
+			continue // an older verdict of theirs: their newest stands
+		}
+		seenBy[l] = true
+		if r.Verdict == codehost.RequestChanges {
+			askers = append(askers, r)
+		}
+	}
+	return askers, newestAt
+}
+
 // keepChangeRead keeps r, changeRequest's reading of p (prev, when cached,
 // the one it replaces), and re-runs p's check when the reading holds the
 // head (changesHeld) and the last one didn't, or the other way round: the
@@ -328,8 +338,10 @@ type verdict struct {
 	changes bool // asks for changes (else approves or dismisses)
 	writer  bool // its author is known to have write access
 	// review: a review on the code host, which only its author's newer
-	// review lifts; false for a verdict comment (`Review on <head>:
-	// Request changes`), which a newer Approve line lifts (#2739).
+	// review lifts, or a verdict comment from an account other than the
+	// agents' (#37); false for a verdict comment (`Review on <head>:
+	// Request changes`) from the agents' account, which the Approve line a
+	// reviewer Mergepace starts posts lifts (#2739).
 	review bool
 	id     string
 	at     time.Time
@@ -372,35 +384,47 @@ const (
 // (oldest first); a list this long may be missing the newest.
 const commentsMax = 1000
 
-// commentVerdict is the newest review verdict written as a comment on p's
-// current head, read from the comments alone: a review, whoever gave it
-// and whenever, never lifts a request made by comment, as in the merge
-// decision (commentAskingFirst, #2400). It looks verdicts up newest first, in passes, each only for comments newer than the
-// verdict found so far (by its place in the list, not its time: of two
-// verdicts written in the same second, the one GitHub lists later wins,
-// whoever wrote it): the pull request's author and the agent accounts
-// (#776), then listed people and contributors, then an association not
-// sent or not known (#2326), so each can't run out of lookups before the
-// earlier ones are checked. When a pass runs out of lookups, the later
-// passes still read the comments newer than the one it couldn't look up:
-// a writer's unedited request found there is the newest verdict and holds;
-// anything else gives commentsUnchecked. Outsiders' (writerOutsider) approving verdicts
-// never count; their unedited requests for changes are looked up last,
-// newer than the verdict found (#2046): a writer can show as an outsider
-// (#524). That pass is skipped when the head is already held: a writer's
-// comment found asks, or, with none found, the newest review asks
-// (asker), its author didn't approve by comment since (approvedLater) and
-// may write. When an outsider's
-// request can't be looked up there (commentsOutsidersUnchecked), unread
-// is it. Each outsider counts once, at their newest request. cleared
-// holds the outsiders already found not to write on this head (lower-case
-// login → when). Such an answer stands without a lookup only while it is
-// younger than dispatchSeenFor and neither the outsider nor anyone else has
-// written on the pull request since (its update time and their newest
-// request are no later than the lookup), as a kept reading would. Otherwise
-// they are looked up again, after the outsiders never looked up, oldest
-// answer first, and a lookup that runs out holds the head as for any
-// outsider. Each outsider found not to write is added or renewed (up to
+// commentVerdict is the review verdict written as a comment on p's current
+// head that counts, read from the comments alone: a review, whoever gave
+// it and whenever, never lifts a request made by comment, as in the merge
+// decision (commentAskingFirst, #2400). Each account's newest verdict
+// comment counts (standingAsks, the rule the merge decision shares, #37): a
+// request stands until the same account writes "Review on <head>: Approve"
+// (or an edited verdict, which asks for nothing), so someone else's
+// approval never lifts it.
+//
+// First it finds the newest verdict by a writer, as it always has: it
+// looks verdicts up newest first, in passes, each only for comments newer
+// than the verdict found so far (by its place in the list, not its time: of
+// two verdicts written in the same second, the one GitHub lists later is
+// the newer): the pull request's author and the agent accounts (#776),
+// then listed people and contributors, then an association not sent or not
+// known (#2326), so each can't run out of lookups before the earlier ones
+// are checked. When a pass runs out of lookups, the later passes still read
+// the comments newer than the one it couldn't look up: a writer's unedited
+// request found there is the newest verdict and holds; anything else gives
+// commentsUnchecked. A request found holds (best). An approval found
+// doesn't hold, and is best still: a writer spoke after the reviews older
+// than it, so one from an account that can't write starts no builder
+// (#845). Then, with no request found, the other requests that stand are
+// looked up (standingWriterAsk), in the same passes: the first a writer
+// wrote holds; a lookup that ran out with none found gives
+// commentsUnchecked.
+//
+// Outsiders' (writerOutsider) requests that stand are looked up last (a
+// writer can show as an outsider, #524; their approvals need no lookup,
+// #2046), unless the head is already held by the newest review (asker):
+// its author didn't approve by comment since (approvedLater) and may
+// write. When an outsider's request can't be looked up there
+// (commentsOutsidersUnchecked), unread is it. cleared holds the outsiders
+// already found not to write on this head (lower-case login → when). Such
+// an answer stands without a lookup only while it is younger than
+// dispatchSeenFor and neither the outsider nor anyone else has written on
+// the pull request since (its update time and their newest request are no
+// later than the lookup), as a kept reading would. Otherwise they are
+// looked up again, after the outsiders never looked up, oldest answer
+// first, and a lookup that runs out holds the head as for any outsider.
+// Each outsider found not to write is added or renewed (up to
 // dispatchOutsidersKept), so the next reading looks up the others (#2326).
 // When more than one outsider may write, the first one found holds the head.
 func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codehost.Change, asker codehost.Review, writers *writerChecks, cleared map[string]time.Time) (best, unread verdict, comments []codehost.Note, read commentsRead, err error) {
@@ -482,36 +506,88 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 	if ranOutAt >= 0 {
 		return verdict{}, verdict{}, comments, commentsUnchecked, nil
 	}
-	// Last, outsiders' unedited requests for changes newer than what is
-	// found (an edited one proves nothing, and here it would only clear).
-	// None is looked up when the head is held already (held, at the
-	// first one). Each outsider counts once, at their newest request.
+	// The newest writer's verdict asks for nothing: each account's newest
+	// verdict counts (#37), so another writer's request that still stands
+	// holds the head. Only those are looked up, in the same passes.
 	if best.changes {
 		return best, verdict{}, comments, commentsChecked, nil
 	}
+	standing := standingAsks(comments, p.HeadSHA)
+	held, err := standingWriterAsk(ctx, reader, owner, name, p, comments, standing, passes, writers)
+	if err != nil {
+		return verdict{}, verdict{}, nil, commentsChecked, err
+	}
+	switch {
+	case held.found && held.changes:
+		return held, verdict{}, comments, commentsChecked, nil
+	case held.found:
+		// A request that stands couldn't be looked up: it may be a
+		// writer's, so the answer can't be told this run.
+		return verdict{}, verdict{}, comments, commentsUnchecked, nil
+	}
+	reviewerWrites := func(r codehost.Review, k writerKind) (bool, error) {
+		ok, _, err := s.reviewerMayWrite(ctx, owner, name, r, k, writers)
+		return ok, err
+	}
+	return outsiderAsks(ctx, reader, owner, name, p, comments, standing, best, asker, writers, cleared, s.Now(), reviewerWrites)
+}
+
+// standingWriterAsk looks up, in passes (commentVerdict's), the authors of
+// the requests that stand (standing, newest first): the first a writer
+// wrote holds (found and changes). found without changes: a lookup ran
+// out before any writer's request was found, so it can't tell.
+func standingWriterAsk(ctx context.Context, reader commentReader, owner, name string, p codehost.Change, comments []codehost.Note, standing []int, passes []func(writerKind) bool, writers *writerChecks) (verdict, error) {
+	ranOut := false
+	for _, in := range passes {
+		for _, i := range standing {
+			c := comments[i]
+			k := writers.mayHaveWritten(c, p.AuthorLogin)
+			if !in(k) {
+				continue
+			}
+			ok, out, err := writers.mayWrite(ctx, reader, owner, name, c, k)
+			if err != nil {
+				return verdict{}, err
+			}
+			if ok {
+				return commentAsk(c), nil
+			}
+			ranOut = ranOut || out
+		}
+	}
+	return verdict{found: ranOut}, nil
+}
+
+// commentAsk is the verdict of c, a request for changes that holds.
+func commentAsk(c codehost.Note) verdict {
+	return verdict{found: true, changes: true, id: reviewID(c.Login, c.At), at: c.At, by: c.Login}
+}
+
+// outsiderAsks is commentVerdict's last pass: the outsiders' requests that
+// stand (standing, newest first), looked up within their own lookups, those
+// never looked up first, then those whose answer is too old to stand
+// (oldest answer first), so a head with more of them than one run can look
+// up gets through them all over a few readings. best is what the earlier
+// passes found (no request held). now is the time of the reading;
+// reviewerWrites looks up whether the asker may write (reviewerMayWrite).
+func outsiderAsks(ctx context.Context, reader commentReader, owner, name string, p codehost.Change, comments []codehost.Note, standing []int, best verdict, asker codehost.Review, writers *writerChecks, cleared map[string]time.Time, now time.Time, reviewerWrites func(codehost.Review, writerKind) (bool, error)) (verdict, verdict, []codehost.Note, commentsRead, error) {
 	type ask struct {
 		c     codehost.Note
 		login string
 		at    time.Time // when found not to write (cleared); zero if never
 	}
 	var fresh, again []ask
-	seen := map[string]bool{}
-	for i := len(comments) - 1; i > stop; i-- {
+	for _, i := range standing {
 		c := comments[i]
-		k := writers.mayHaveWritten(c, p.AuthorLogin)
-		if k != writerOutsider || !c.Unedited || !asksChanges(c.Body, p.HeadSHA, false) {
+		if writers.mayHaveWritten(c, p.AuthorLogin) != writerOutsider {
 			continue
 		}
 		login := strings.ToLower(c.Login)
-		if seen[login] {
-			continue // their newest request is the one that counts
-		}
-		seen[login] = true
 		at, ok := cleared[login]
 		switch {
 		case !ok:
 			fresh = append(fresh, ask{c, login, time.Time{}})
-		case s.Now().Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !c.At.After(at):
+		case now.Sub(at) < dispatchSeenFor && !p.Updated.After(at) && !c.At.After(at):
 			// Found not to write a little earlier, and neither they nor
 			// anyone else has written on the pull request since: the
 			// answer stands as long as a reading of it would (#2326).
@@ -519,17 +595,13 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 			again = append(again, ask{c, login, at})
 		}
 	}
-	// Outsiders never looked up first (newest first), then those whose
-	// answer is too old to stand (oldest answer first), so a head with
-	// more of them than one run can look up gets through them all over a
-	// few readings.
 	slices.SortStableFunc(again, func(x, y ask) int { return x.at.Compare(y.at) })
 	for n, a := range append(fresh, again...) {
-		if n == 0 && !best.found && asker.Login != "" && !approvedLater(comments, asker, p.HeadSHA) {
+		if n == 0 && asker.Login != "" && !approvedLater(comments, asker, p.HeadSHA) {
 			// The newest review asks: changeRequest looks its author up
 			// anyway, and the answer is kept for the run.
 			k := writers.mayHaveWritten(codehost.Note{Login: asker.Login, Standing: asker.Standing}, p.AuthorLogin)
-			ok, _, err := s.reviewerMayWrite(ctx, owner, name, asker, k, writers)
+			ok, err := reviewerWrites(asker, k)
 			if err != nil {
 				return verdict{}, verdict{}, nil, commentsChecked, err
 			}
@@ -541,16 +613,14 @@ func (s *Server) commentVerdict(ctx context.Context, owner, name string, p codeh
 		if err != nil {
 			return verdict{}, verdict{}, nil, commentsChecked, err
 		}
-		id := reviewID(a.c.Login, a.c.At)
 		if ranOut {
-			return best, verdict{found: true, changes: true, id: id, at: a.c.At, by: a.c.Login}, comments, commentsOutsidersUnchecked, nil
+			return best, commentAsk(a.c), comments, commentsOutsidersUnchecked, nil
 		}
 		if ok {
-			best = verdict{found: true, changes: true, id: id, at: a.c.At, by: a.c.Login}
-			break
+			return commentAsk(a.c), verdict{}, comments, commentsChecked, nil
 		}
 		if _, kept := cleared[a.login]; cleared != nil && (kept || len(cleared) < dispatchOutsidersKept) {
-			cleared[a.login] = s.Now()
+			cleared[a.login] = now
 		}
 	}
 	return best, verdict{}, comments, commentsChecked, nil

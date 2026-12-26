@@ -584,8 +584,8 @@ func TestCanMergeSaysChangesAsked(t *testing.T) {
 		h.mu.Unlock()
 	}
 	const (
-		fixFirst    = "A new commit that fixes what was asked."
-		said        = "Changes were asked on abc123: the builder pushes a fix first."
+		fixFirst    = `A new commit that fixes what was asked, or "Review on abc123: Approve" from lead.`
+		said        = "lead asked for changes on abc123: the builder pushes a fix first."
 		approve     = `{"body":"Review on abc123: Approve","user":{"login":"rev"},"created_at":"2026-11-01T10:00:00Z","updated_at":"2026-11-01T10:00:00Z"}`
 		asksComment = `{"body":"Review on abc123: Request changes","user":{"login":"lead"},"created_at":"2026-11-01T11:00:00Z","updated_at":"2026-11-01T11:00:00Z"}`
 		leadAsks    = `{"state":"CHANGES_REQUESTED","commit_id":"abc123","user":{"login":"lead"},"submitted_at":"2026-11-01T11:00:00Z"}`
@@ -630,7 +630,7 @@ func TestCanMergeSaysChangesAsked(t *testing.T) {
 		}
 		// Changes asked on an older commit, or none: the answer is the rule's.
 		set(`[]`, "["+approve+","+oldAsks+"]")
-		if out := ask(); out["allowed"] != true || out["merge_with"] == nil || strings.Contains(fmt.Sprint(out["why"]), "Changes were asked") {
+		if out := ask(); out["allowed"] != true || out["merge_with"] == nil || strings.Contains(fmt.Sprint(out["why"]), "asked for changes") {
 			t.Errorf("%s, changes asked on an older commit only: %v", name, out)
 		}
 	}
@@ -645,7 +645,7 @@ func TestCanMergeSaysChangesAsked(t *testing.T) {
 	q := app.queue()
 	seen := func(head string, writer bool, read time.Time) {
 		q.mu.Lock()
-		q.dispatch.seen.put(key, reviewSeen{head: head, read: read, change: &dispatch.ChangeRequest{PR: 42, ReviewAt: app.Now(), Writer: writer}})
+		q.dispatch.seen.put(key, reviewSeen{head: head, read: read, change: &dispatch.ChangeRequest{PR: 42, ReviewID: reviewID("lead", app.Now()), ReviewAt: app.Now(), Writer: writer}})
 		q.mu.Unlock()
 	}
 	for _, c := range []struct {
@@ -682,7 +682,7 @@ func TestCanMergeHandsOutNoReviewWhileChangesAsked(t *testing.T) {
 		approve     = `{"body":"Review on abc123: Approve","user":{"login":"rev"},"created_at":"2026-11-01T10:00:00Z","updated_at":"2026-11-01T10:00:00Z"}`
 		asksComment = `{"body":"Review on abc123: Request changes","user":{"login":"lead"},"created_at":"2026-11-01T11:00:00Z","updated_at":"2026-11-01T11:00:00Z"}`
 		leadAsks    = `{"state":"CHANGES_REQUESTED","commit_id":"abc123","user":{"login":"lead"},"submitted_at":"2026-11-01T11:00:00Z"}`
-		said        = "Changes were asked on abc123: the builder pushes a fix first."
+		said        = "lead asked for changes on abc123: the builder pushes a fix first."
 	)
 	for _, c := range []struct {
 		name  string

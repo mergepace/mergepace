@@ -413,6 +413,39 @@ func (l launcherDB) ReferenceVersionText(ctx context.Context, id int64, version 
 	return db.ReferenceVersionText(ctx, id, version)
 }
 
+// launcherDB ends the must-read versions a task kept once its work is
+// over (web.ReferenceUseEnder, #1364): without it, the type assertion fails
+// and they stay until their reference keeps too many.
+var _ web.ReferenceUseEnder = launcherDB{}
+
+func (l launcherDB) NoteReferencePull(ctx context.Context, repo string, pr int, usedBy []string) error {
+	return l.pullUses(ctx, repo, pr, usedBy, (*store.DB).NoteReferencePull)
+}
+
+func (l launcherDB) EndPullReferenceUses(ctx context.Context, repo string, pr int, usedBy []string) error {
+	return l.pullUses(ctx, repo, pr, usedBy, (*store.DB).EndPullReferenceUses)
+}
+
+// pullUses is f, a pull request's change to the uses of kept versions, on
+// the database.
+func (l launcherDB) pullUses(ctx context.Context, repo string, pr int, usedBy []string,
+	f func(*store.DB, context.Context, string, int, []string) error) error {
+	return l.withDB(func(db *store.DB) error { return f(db, ctx, repo, pr, usedBy) })
+}
+
+func (l launcherDB) EndTaskReferenceUses(ctx context.Context, repo, usedBy string) error {
+	return l.withDB(func(db *store.DB) error { return db.EndTaskReferenceUses(ctx, repo, usedBy) })
+}
+
+// withDB is f on the database, or web.ErrNoDatabase while there is none.
+func (l launcherDB) withDB(f func(*store.DB) error) error {
+	db := l.conn.Load()
+	if db == nil {
+		return web.ErrNoDatabase
+	}
+	return f(db)
+}
+
 // gitDocs is the GitHub client as the git doc source's reader: branches,
 // trees and files, and repositories by their ID (sources.GitRepos). Its
 // calls count as "references" in Report › GitHub calls.

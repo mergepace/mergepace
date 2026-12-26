@@ -75,8 +75,10 @@ func (db *DB) KeepReferenceVersions(ctx context.Context, repo, usedBy string, us
 				u.ReferenceID, u.Version, u.Text, len(u.Text), now.UTC()); err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO reference_version_uses (repo, used_by, reference_id, version, since)
-				VALUES ($1, $2, $3, $4, $5)
+			// A new use joins the open pull request its task's other uses
+			// already name (NoteReferencePull).
+			if _, err := tx.Exec(ctx, `INSERT INTO reference_version_uses (repo, used_by, reference_id, version, since, pull)
+				VALUES ($1, $2, $3, $4, $5, COALESCE((SELECT max(pull) FROM reference_version_uses WHERE repo = $1 AND used_by = $2), 0))
 				ON CONFLICT (repo, used_by, reference_id) DO UPDATE SET version = EXCLUDED.version, since = EXCLUDED.since
 				WHERE reference_version_uses.version <> EXCLUDED.version`,
 				repo, usedBy, u.ReferenceID, u.Version, now.UTC()); err != nil {
@@ -136,12 +138,52 @@ func dropUnusedVersions(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-// EndReferenceUses ends every use usedBy of repo holds (its claim ended
-// with no pull request, or its pull request closed), and deletes the
-// versions nothing uses any more.
-func (db *DB) EndReferenceUses(ctx context.Context, repo, usedBy string) error {
+// NoteReferencePull saves that pull request pr of repo is open for the
+// tasks whose kept versions are saved under usedBy (the keys its branch
+// and its description name), so a task closed meanwhile keeps them
+// (EndTaskReferenceUses) until pr merges or closes (EndPullReferenceUses).
+// A key pr no longer names lets go of it. Uses not kept yet are left
+// alone: a later keep joins pr (KeepReferenceVersions).
+func (db *DB) NoteReferencePull(ctx context.Context, repo string, pr int, usedBy []string) error {
+	if pr <= 0 {
+		return errors.New("store: a pull request that uses kept versions needs its number")
+	}
+	repo = strings.ToLower(repo)
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM reference_version_uses WHERE repo = $1 AND used_by = $2`, strings.ToLower(repo), usedBy); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE reference_version_uses SET pull = 0
+			WHERE repo = $1 AND pull = $2 AND NOT used_by = ANY($3)`, repo, pr, nonNil(usedBy)); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE reference_version_uses SET pull = $2
+			WHERE repo = $1 AND used_by = ANY($3) AND pull <> $2`, repo, pr, nonNil(usedBy))
+		return err
+	})
+}
+
+// EndPullReferenceUses ends the uses pull request pr of repo was the work
+// of, as it merged or closed: those saved under usedBy (the keys its
+// branch and its description name) and those NoteReferencePull tied to
+// pr, and deletes the versions nothing uses any more. A pull request
+// reopened after it gets the versions pinned then.
+func (db *DB) EndPullReferenceUses(ctx context.Context, repo string, pr int, usedBy []string) error {
+	return db.endReferenceUses(ctx, `repo = $1 AND (used_by = ANY($2) OR ($3 > 0 AND pull = $3))`,
+		strings.ToLower(repo), nonNil(usedBy), pr)
+}
+
+// EndTaskReferenceUses ends the uses saved under usedBy in repo as its
+// task closed, and deletes the versions nothing uses any more. A use
+// whose pull request is open (NoteReferencePull) is kept: its reviewers
+// still read that version, and its merge or close ends it.
+func (db *DB) EndTaskReferenceUses(ctx context.Context, repo, usedBy string) error {
+	return db.endReferenceUses(ctx, `repo = $1 AND used_by = $2 AND pull = 0`, strings.ToLower(repo), usedBy)
+}
+
+// endReferenceUses deletes the uses where picks (with args), then the
+// versions no use holds any more.
+func (db *DB) endReferenceUses(ctx context.Context, where string, args ...any) error {
+	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `DELETE FROM reference_version_uses WHERE `+where, args...)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
 		return dropUnusedVersions(ctx, tx)
