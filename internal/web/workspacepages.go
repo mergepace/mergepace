@@ -301,7 +301,8 @@ func defaultRow(ctx context.Context, s *Server, v *levelPage, vals *panelValues,
 		row.Line = "Every repository starts with " + say("level") + "."
 	case "d4":
 		if a, ok := vals.eff.Get(levels.Agents).Value.(levels.AgentRange); ok {
-			row.Line = say("atonce") + ", up to " + plural(a.Most, "agent", "agents") + " at once."
+			now := strings.TrimSuffix(say("atonce"), strconv.Itoa(a.Most))
+			row.Line = strings.TrimSuffix(now, ", ") + ", " + plural(a.Most, "agent", "agents") + " at once."
 		}
 	case "d5":
 		own, _ := v.at.c.own.Level.Settings[levels.AgentRules].Value.([]agentrules.Block)

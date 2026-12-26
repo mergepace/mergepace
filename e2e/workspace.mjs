@@ -44,15 +44,13 @@ const join = async (who, link, name) => {
 if (process.env.E2E_PHASE === "make") {
   const owner = await as(process.env.E2E_OWNER);
   // New workspace: its name, then where its code is: nothing is picked in
-  // advance, and connecting acme shows what it changes first.
+  // advance. acme is in a workspace nobody set up, which the new one takes.
   await owner.goto(base + "/organizations/new");
   await owner.getByRole("textbox", { name: "Name" }).fill("Fabrikam");
   check(await owner.locator('input[name=code][value="skip"]').isChecked(), "New workspace: an account is picked in advance");
   await owner.locator('input[name=code][value="github.com:50"]').check();
   await shot(owner, "new");
-  await owner.getByRole("button", { name: "Make workspace" }).click();
-  await shot(owner, "ask");
-  await Promise.all([owner.waitForURL(base + "/w/fabrikam"), owner.getByRole("button", { name: "Make and connect" }).click()]);
+  await Promise.all([owner.waitForURL(base + "/w/fabrikam"), owner.getByRole("button", { name: "Make workspace" }).click()]);
   check((await owner.textContent("body")).includes("Fabrikam"), "the new workspace's Home doesn't name it");
 
   // People: Invite someone, by link.

@@ -589,8 +589,9 @@ func workspaceHomeRows(ctx context.Context, s *Server, r *http.Request, v *level
 	})
 	last := len(h.Groups) - 1
 	if last < 0 || h.Groups[last].Href != "" {
-		g := workspaceGroup{Name: otherRepos(h.Projects)}
+		g := workspaceGroup{Name: "Groups and workspaces"} // every repository is in a group
 		if len(h.Groups) == 0 {
+			g.Name = otherRepos(0)
 			g.Empty = "No repositories here yet. They come in by themselves once an account is connected."
 		}
 		h.Groups, last = append(h.Groups, g), last+1
