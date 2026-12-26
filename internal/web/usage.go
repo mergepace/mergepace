@@ -361,27 +361,47 @@ func (s *Server) budgetCount(ctx context.Context, repo string) (*store.BudgetCou
 // owner is the caller's login): its hand-outs are held under the start ID.
 // Over the API a report without a start ID ends nothing, as a name alone
 // there isn't checked to be the caller's.
+//
+// A report through the connector is not the end of the run (#1369): the
+// same session may only be waiting for something in the background. It ends
+// nothing now; endQuietReportedRuns ends the run once it hasn't called
+// Mergepace for route.SilentStartAfter after the report, and a later call
+// keeps it.
 func (s *Server) endReportedRun(ctx context.Context, rep usage.Report, from usageFrom, ownStart string, now time.Time) {
-	startID := ownStart
-	agent := ""
-	if from.mcp && from.login != "" && rep.Agent != "" {
-		name := strings.TrimSpace(rep.Agent)
-		if l, rest, ok := strings.Cut(name, "/"); ok && strings.EqualFold(l, from.login) {
-			name = rest
-		}
-		agent = from.login + "/" + name
-		if rep.StartID == "" {
-			startID = s.ownNamedStart(ctx, rep.Repo, name, from, now)
-		}
-	}
-	if startID != "" && agent != "" {
-		// A start's hand-outs are held under its start ID, a session's
-		// under its name: end each.
-		s.endRunHandouts(ctx, rep.Repo, startID, "")
-		s.endRunHandouts(ctx, rep.Repo, "", agent)
+	if from.mcp {
 		return
 	}
-	s.endRunHandouts(ctx, rep.Repo, startID, agent)
+	endRun(s, ctx, rep.Repo, ownStart, "")
+}
+
+// reportedRun is the run a connector session's final report is about: its
+// start ID (ownStart, or the one its agent name ends in once that start is
+// the caller's own) and its session name (login/name), as endRunHandouts
+// takes them.
+func reportedRun(s *Server, ctx context.Context, rep usage.Report, from usageFrom, ownStart string, now time.Time) (startID, agent string) {
+	startID = ownStart
+	if from.login == "" || rep.Agent == "" {
+		return startID, ""
+	}
+	name := strings.TrimSpace(rep.Agent)
+	if l, rest, ok := strings.Cut(name, "/"); ok && strings.EqualFold(l, from.login) {
+		name = rest
+	}
+	if rep.StartID == "" {
+		startID = s.ownNamedStart(ctx, rep.Repo, name, from, now)
+	}
+	return startID, from.login + "/" + name
+}
+
+// endRun ends a run's hand-outs and claims: a start's are held under its
+// start ID, a session's under its name: end each.
+func endRun(s *Server, ctx context.Context, repo, startID, agent string) {
+	if startID != "" && agent != "" {
+		s.endRunHandouts(ctx, repo, startID, "")
+		s.endRunHandouts(ctx, repo, "", agent)
+		return
+	}
+	s.endRunHandouts(ctx, repo, startID, agent)
 }
 
 // ownNamedStart is the start ID at the end of a connector session's agent

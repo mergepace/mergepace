@@ -119,8 +119,8 @@ func (s *Server) savedSendBack(ctx context.Context, repo string, pr int, head st
 }
 
 // savedReport is the principles' results on head as the merge check saved
-// them, under the principles in force, with the waivers given on head
-// applied (applyWaivers): savedSendBack's and Let it merge's
+// them, under the principles in force, and the must-read lines it kept
+// (keepMustRead), with the waivers given on head applied (applyWaivers): savedSendBack's and Let it merge's
 // (waivableRows) read, with no code host call. The rule checks' results
 // and the reviewers' answers (#5528) are joined as the check joins them
 // (joinResults); a principle with only one of them saved shows from that
@@ -139,7 +139,9 @@ func (s *Server) savedReport(ctx context.Context, repo string, pr int, head stri
 	}
 	rules, reviewed := ruleChecked(rp.Rules), reviewerChecked(rp.Rules)
 	if len(rules) == 0 && len(reviewed) == 0 {
-		return principleReport{}, true
+		rep := principleReport{Lines: keptMustReadLines(s, repo, pr, head)}
+		s.applyWaivers(ctx, repo, pr, head, &rep)
+		return rep, true
 	}
 	byRule, ruleOK := []principleResult(nil), false
 	if len(rules) > 0 {
@@ -191,7 +193,9 @@ func (s *Server) savedReport(ctx context.Context, repo string, pr int, head stri
 			break
 		}
 	}
-	rep := principleReport{Lines: lines, Public: public}
+	// The must-read lines its latest check decided (keepMustRead): worked
+	// out from saved facts, so they join with no read of their own.
+	rep := principleReport{Lines: append(lines, keptMustReadLines(s, repo, pr, head)...), Public: public}
 	s.applyWaivers(ctx, repo, pr, head, &rep)
 	return rep, true
 }

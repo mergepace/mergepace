@@ -80,6 +80,9 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 			}
 		}
 	}
+	// Runs whose final report came through the connector and that stayed
+	// quiet after it (#1369).
+	reportedEnded := endQuietReportedRuns(s, ctx, repo)
 	// Claims of runs that stopped calling in (#62) go first: they need no
 	// read of the git host.
 	stalled, serr := s.Router.ReleaseStalled(repo)
@@ -96,7 +99,7 @@ func (s *Server) releaseSilentStarts(ctx context.Context, repo string, evs []eve
 	for _, l := range gone {
 		s.Log.Info("dispatch: released the claim of a silent start: its pull request was pushed and its run stopped calling Mergepace", "repo", repo, "task", l.Task, "agent", l.Agent)
 	}
-	return len(gone) > 0 || len(stalled) > 0
+	return len(gone) > 0 || len(stalled) > 0 || reportedEnded
 }
 
 // ciHold is why CI not starting holds new work in repo (Stuck now's

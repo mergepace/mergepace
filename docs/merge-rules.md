@@ -1093,6 +1093,41 @@ the check lists each one that isn't Advise, one line each, under
 A principle checked both by a rule and by the reviewer fails if either
 fails.
 
+### Must read on the check
+
+When the pull request's task was claimed through Mergepace and its agents
+[must read](agent-rules.md#must-read-skills-and-documents) a skill or a
+document, the check lists each one its builder gets, under **Must read**:
+
+- ✓ **Read: Database guide 4f2a91c**: an agent working on the task got
+  that version's text. This is a receipt: it shows the text was received,
+  not that it was followed. Whether it was followed is the reviewer's work.
+- ✓ **Read: Database guide 4f2a91c (only its first 200 KB: the rest is
+  cut, so it wasn't read whole)**: the text is longer than Mergepace serves
+  in one answer. Reading that first part counts as received, since nothing
+  more can be read.
+- ✗ **Not received: Database guide (version 4f2a91c). Next: the agent
+  reads it and checks its change.** What happens next is the level's
+  choice for "When a must-read wasn't received", the same as for a
+  principle:
+  - **Send it back** (the default): Mergepace doesn't merge the commit and
+    sends a builder back to read it.
+  - **Block the merge**: Mergepace doesn't merge the commit until an admin
+    presses **Let it merge** under **Today › Needs you**.
+  - **Warn** (shown as ⚠): only the line shows. The merge goes ahead.
+
+  Reading the text with `get_reference` and asking `can_merge` again is
+  enough: no new commit is needed. `can_merge` lists each one under
+  `must_read_received`, with `received` true or false.
+- · **Database guide 4f2a91c: marked after this started, so nothing waits
+  for it**: the work started before the text was marked.
+
+Nothing is held for a pull request a person opened when no agent claimed
+its task. A must-read whose text Mergepace can't read (never read from its
+source, or its connection no longer serves the repository) holds nothing
+and isn't listed. Admins get a **Needs you** item for it on Today instead,
+with **Open Rules**.
+
 #### Which files count as code and tests
 
 "Code without tests" finds the repository's code and test files from its

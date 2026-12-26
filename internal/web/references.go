@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -455,13 +456,46 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 	if err := s.referenceWriter(ctx, repo, fresh); err != nil {
 		return nil, err
 	}
+	out, _ := servedAt(ctx, s, repo, owner, lvs)
+	return out, nil
+}
+
+// unreadRef is a must-read reference in force that can't be served: its
+// text was never read from its source, its last read stopped it, or the
+// connection it is read through no longer serves repo. Nothing is held on
+// it (docs/design/mustread, "A document that is down never stops a team"):
+// admins get a Needs-you item instead.
+type unreadRef struct {
+	Title string
+	From  agentrules.From
+	// public: its text is public, so it is in force on a repository that
+	// isn't private too.
+	public bool
+}
+
+// refsInForce are the references in force for repo as servedRefs lists
+// them, with no caller (the merge check's own read): the same levels, the
+// same pins and the same rule for a repository that isn't private. unread
+// are the must-read ones that can't be served.
+func refsInForce(ctx context.Context, s *Server, repo string) (out []servedRef, unread []unreadRef) {
+	repo = strings.ToLower(strings.TrimSpace(repo))
+	owner := s.repoOwnerOnce(ctx, repo)
+	lvs := s.referenceLevels(ctx, repo, owner)
+	if !slices.ContainsFunc(lvs, func(l refLevel) bool { return len(l.listed) > 0 }) {
+		return nil, nil
+	}
+	return servedAt(ctx, s, repo, owner, lvs)
+}
+
+// servedAt is servedRefs past its caller's check: the references of lvs
+// served for repo, and the must-read ones that can't be (unreadRef).
+func servedAt(ctx context.Context, s *Server, repo string, owner func() (int64, bool), lvs []refLevel) (out []servedRef, unread []unreadRef) {
 	db := s.referenceStore()
 	if db == nil {
 		return nil, nil
 	}
 	notSent := skillsNotSent(lvs)
 	through := newThroughServes(s, repo, owner)
-	var out []servedRef
 	for li, l := range lvs {
 		level, at, listed, from := l.level, l.at, l.listed, l.from
 		if len(listed) == 0 {
@@ -487,6 +521,9 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			// repository moved to another organization, or its owner
 			// couldn't be told): not listed, not served.
 			if !ok || st.Served() == "" {
+				if r.MustRead {
+					unread = append(unread, unreadRef{Title: r.Title, From: from, public: referencePublic(r)})
+				}
 				continue
 			}
 			public := referencePublic(r) || (level == store.RefLevelServer && s.GitHub != nil && serverPublicSkill(st, s.GitHub.Host()))
@@ -500,6 +537,9 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			// A page read through a workspace's connection only while the
 			// connection, as it is now, may serve repo (docconnect.Gate).
 			if !through.serves(ctx, l, r) {
+				if r.MustRead {
+					unread = append(unread, unreadRef{Title: r.Title, From: from, public: public})
+				}
 				continue
 			}
 			sr := servedRef{out: referenceOut{ID: st.ID, Title: r.Title, Ref: r.Ref(), Pin: st.Pin, From: from},
@@ -514,18 +554,16 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 	for _, r := range out {
 		private = private || !r.public
 	}
+	for _, r := range unread {
+		private = private || !r.public
+	}
 	if private {
 		if isPrivate, known := s.repoPrivate(ctx, repo); !known || !isPrivate {
-			kept := out[:0]
-			for _, r := range out {
-				if r.public {
-					kept = append(kept, r)
-				}
-			}
-			out = kept
+			out = slices.DeleteFunc(out, func(r servedRef) bool { return !r.public })
+			unread = slices.DeleteFunc(unread, func(r unreadRef) bool { return !r.public })
 		}
 	}
-	return out, nil
+	return out, unread
 }
 
 // throughServes checks, for one answer about repo, the references read
@@ -888,9 +926,16 @@ func (s *Server) recordReferenceRead(ctx context.Context, repo, agent string, a 
 	if run == "" {
 		return
 	}
-	err := db.SaveReferenceReceipt(ctx, store.ReferenceReceipt{Repo: repo, Run: run, ReferenceID: a.ID, Version: a.Pin, How: store.ReadByCall, At: s.Now()})
-	if err != nil {
-		s.Log.Warn("references: couldn't save a read; it is saved when it's read again", "repo", repo, "reference", a.ID, "err", err)
+	runs := []string{run}
+	for _, t := range receiptTasks(ctx, s, repo, agent) {
+		runs = append(runs, mustReadUsedBy(t))
+	}
+	for _, run := range runs {
+		err := db.SaveReferenceReceipt(ctx, store.ReferenceReceipt{Repo: repo, Run: run, ReferenceID: a.ID, Version: a.Pin, How: store.ReadByCall, At: s.Now()})
+		if err != nil {
+			s.Log.Warn("references: couldn't save a read; it is saved when it's read again", "repo", repo, "reference", a.ID, "err", err)
+			return
+		}
 	}
 }
 
@@ -1141,12 +1186,15 @@ type mustReader struct {
 	now func() time.Time
 	// active are repo's active claims; nil when claims aren't known.
 	active func(repo string, now time.Time) []lease.Lease
+	// carry saves for a task just handed out what its run received
+	// before it claimed it (carryStartReceipts); nil does nothing.
+	carry func(ctx context.Context, repo, task string)
 }
 
 // mustReaderOf is s's mustReader.
 func mustReaderOf(s *Server) mustReader {
 	m := mustReader{served: func(ctx context.Context, repo string) ([]servedRef, error) { return s.servedRefs(ctx, repo, false) },
-		log: s.Log, now: s.Now}
+		log: s.Log, now: s.Now, carry: func(ctx context.Context, repo, task string) { carryStartReceipts(ctx, s, repo, task) }}
 	m.db, _ = s.Launch.Store.(MustReadStore)
 	if s.Router != nil && s.Router.Leases != nil {
 		m.active = s.Router.Leases.Active
@@ -1161,6 +1209,9 @@ type mustReadCand struct {
 	id    int64
 	title string
 	text  string
+	// kept: the task keeps a version of it (it was marked when the task
+	// was claimed).
+	kept bool
 }
 
 // list is what role must read in repo for task, whose files are paths, as
@@ -1225,7 +1276,7 @@ func (m mustReader) cands(ctx context.Context, repo, usedBy string, refs []serve
 				MustRead: true, Roles: r.ref.Roles, Files: r.ref.Files, Readable: true}}
 		if v, kept := used[r.out.ID]; kept {
 			// Matched with the task's paths when it was claimed.
-			c.ref.Files = nil
+			c.ref.Files, c.kept = nil, true
 			if v != r.out.Pin {
 				text, found, err := m.db.ReferenceVersionText(ctx, r.out.ID, v)
 				if err != nil {
@@ -1280,6 +1331,9 @@ func (m mustReader) assigned(ctx context.Context, repo string, res route.Result)
 	if res.Status != route.Assigned || res.Task == nil {
 		return mustReadPart{}
 	}
+	if m.carry != nil {
+		m.carry(ctx, repo, res.Task.Ref)
+	}
 	return m.list(ctx, repo, agentrules.RoleBuilder, res.Task.Ref, res.Task.Paths, true)
 }
 
@@ -1303,15 +1357,7 @@ func (m mustReader) claimed(ctx context.Context, repo, agent string, id int64) s
 	if m.db == nil || m.active == nil || agent == "" {
 		return ""
 	}
-	holder := route.HolderFrom(ctx)
-	if u := mcpUser(ctx); u != nil {
-		holder = lease.AccountHolder(u.ID)
-		if !strings.Contains(agent, "/") {
-			agent = u.Login + "/" + agent
-		}
-	} else {
-		agent = approverName(ctx, agent)
-	}
+	holder, agent := callerAgent(ctx, agent)
 	if holder == "" {
 		return ""
 	}
@@ -1404,4 +1450,104 @@ func referenceUsesOf(ctx context.Context, st ReferenceUseEnder, event, repo stri
 		}
 	}
 	return nil
+}
+
+// callerAgent is who the caller in ctx claims as: its holder (a connector
+// session's account, or its key) and agent named in full, as claims name
+// it (with its login in front). "" holder when it holds none.
+func callerAgent(ctx context.Context, agent string) (holder, full string) {
+	holder = route.HolderFrom(ctx)
+	if u := mcpUser(ctx); u != nil {
+		holder = lease.AccountHolder(u.ID)
+		if agent != "" && !strings.Contains(agent, "/") {
+			agent = u.Login + "/" + agent
+		}
+		return holder, agent
+	}
+	return holder, approverName(ctx, agent)
+}
+
+// receiptTasks are the tasks a read by the caller in ctx counts for
+// (docs/design/mustread, "What counts as received"): those of its own
+// claims in repo, or, while it holds none, the task of its newest claim
+// there in the recent events (a builder that gave its claim back reads
+// what can_merge names, then asks again). A start key's run counts for the
+// task its start was made for too (startKeyTask). None for a caller that
+// claims nothing.
+func receiptTasks(ctx context.Context, s *Server, repo, agent string) []string {
+	var out []string
+	if t := startKeyTask(ctx, s, repo); t != "" {
+		out = append(out, t)
+	}
+	holder, agent := callerAgent(ctx, agent)
+	if holder == "" || strings.TrimSpace(agent) == "" {
+		return out
+	}
+	found := false
+	if s.Router != nil && s.Router.Leases != nil {
+		for _, l := range s.Router.Leases.Active(repo, s.Now()) {
+			if lease.SameAgent(l.Agent, agent) && l.Holder == holder {
+				out, found = append(out, l.Task), true
+			}
+		}
+	}
+	if found || s.Events == nil {
+		return out
+	}
+	key := s.heldHolderKey(holder)
+	for _, e := range s.Events.Recent(repo, maxMergeClaimEvents) {
+		if e.Kind == events.ClaimGranted && e.Task != "" && lease.SameAgent(e.Agent, agent) && e.Holder == key {
+			return append(out, e.Task)
+		}
+	}
+	return out
+}
+
+// StartByID reads one start of a repository (store.DB's Start).
+type StartByID interface {
+	Start(ctx context.Context, repo, startID string) (launcher.Start, bool, error)
+}
+
+// startKeyTask is the task the start of a start key in ctx was made for, in
+// repo: "" for any other caller, or a start made for no task.
+func startKeyTask(ctx context.Context, s *Server, repo string) string {
+	c, ok := ctx.Value(keyClaimsKey{}).(agenttoken.Claims)
+	if !ok || c.Kind != agenttoken.KindStart || c.Start == "" {
+		return ""
+	}
+	db, ok := s.Launch.Store.(StartByID)
+	if !ok {
+		return ""
+	}
+	st, found, err := db.Start(ctx, repo, c.Start)
+	if err != nil || !found {
+		return ""
+	}
+	return st.Task
+}
+
+// carryStartReceipts saves for task what the start of a start key in ctx
+// received before it claimed task in repo (its worker's skills put in
+// place, saved for the start alone: noteSkillsInPlace), so the merge check
+// of task's pull request counts them (mustReadLines). Any other caller,
+// and a read or save that fails, carries nothing: the check then counts
+// the skill as not received, and the agent reads it with get_reference.
+func carryStartReceipts(ctx context.Context, s *Server, repo, task string) {
+	c, ok := ctx.Value(keyClaimsKey{}).(agenttoken.Claims)
+	db, okDB := s.Launch.Store.(MustReadReceiptStore)
+	if !ok || !okDB || c.Kind != agenttoken.KindStart || c.Start == "" || task == "" {
+		return
+	}
+	got, err := db.ReferenceReceipts(ctx, repo, "start:"+c.Start)
+	if err != nil {
+		s.Log.Warn("references: couldn't read what a run received to save it for its task", "repo", repo, "err", err)
+		return
+	}
+	for _, r := range got {
+		r.Run = mustReadUsedBy(task)
+		if err := db.SaveReferenceReceipt(ctx, r); err != nil {
+			s.Log.Warn("references: couldn't save what a run received for its task", "repo", repo, "err", err)
+			return
+		}
+	}
 }
