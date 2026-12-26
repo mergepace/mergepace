@@ -1,10 +1,12 @@
 package wspages
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -69,7 +71,9 @@ func TestHolder(t *testing.T) {
 				under[h.ID] = f.ID
 			}
 			for _, id := range f.Holds {
-				if h, ok := featurelist.ByID(id); !ok || len(h.Settings) == 0 {
+				h, ok := featurelist.ByID(id)
+				part := slices.ContainsFunc(h.Asks, func(a featurelist.Ask) bool { _, is := panels.SettingOf(a.Key); return is })
+				if !ok || len(h.Settings) == 0 && !part {
 					t.Errorf("%s holds %q, which saves no setting", f.ID, id)
 				}
 			}

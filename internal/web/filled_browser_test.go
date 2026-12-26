@@ -109,10 +109,14 @@ var signedInPages = map[string][]phonePage{
 		{"Admin home", "/", false},
 	},
 	"workspace admin": {
-		{"Organization projects", "/w/acme/projects", false},
-		{"Organization people", "/w/acme/people", false},
-		{"Organization rules", "/w/acme/rules", false},
-		{"Organization limits", "/w/acme/team", false},
+		{"Workspace Home", "/w/acme", true},
+		{"Workspace Defaults", "/w/acme/defaults", true},
+		{"Workspace People", "/w/acme/people", true},
+		{"Workspace settings", "/w/acme/settings", true},
+		{"Workspace groups", "/w/acme?open=group", true},
+		{"Workspace default", "/w/acme/defaults?open=approval", true},
+		{"Invite someone", "/w/acme/people?open=people", true},
+		{"Connected accounts", "/w/acme/settings?open=ws2", true},
 	},
 }
 
