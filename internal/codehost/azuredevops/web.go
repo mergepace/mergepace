@@ -11,13 +11,15 @@ import (
 // The adapter's own pages: links built from strings on the configured
 // address, with no call to the host (docs/design/hosts, "Open on [host]").
 var (
-	_ codehost.Web          = (*Adapter)(nil)
-	_ codehost.Pages        = (*Adapter)(nil)
-	_ codehost.ChangeLinker = (*Adapter)(nil)
-	_ codehost.Editor       = (*Adapter)(nil)
-	_ codehost.NewFiler     = (*Adapter)(nil)
-	_ codehost.NewIssuer    = (*Adapter)(nil)
+	_ codehost.Web       = (*Adapter)(nil)
+	_ codehost.Pages     = (*Adapter)(nil)
+	_ codehost.Editor    = (*Adapter)(nil)
+	_ codehost.NewFiler  = (*Adapter)(nil)
+	_ codehost.NewIssuer = (*Adapter)(nil)
 )
+
+// ChangeLinker is how links to one change or issue are made.
+var _ codehost.ChangeLinker = (*Adapter)(nil)
 
 // WebBase is the organization's web address, without a closing slash.
 func (a *Adapter) WebBase() string { return a.base }

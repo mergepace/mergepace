@@ -44,30 +44,28 @@ func (l Links) other(repo string) (Linker, bool) {
 
 // Pull is pull request n's page on the repository's host.
 func (l Links) Pull(repo string, n int) string {
-	lk, other := l.other(repo)
-	if !other {
-		return fmt.Sprintf("%s/%s/pull/%d", l.Web, repo, n)
-	}
-	if lk != nil {
-		if u, ok := lk.ChangeLink(n); ok {
-			return u
-		}
-	}
-	return l.Own + "/r/" + repo + "/changes"
+	return l.page(repo, n, "pull", "changes", Linker.ChangeLink)
 }
 
 // Issue is issue n's page on the repository's host.
 func (l Links) Issue(repo string, n int) string {
+	return l.page(repo, n, "issues", "tasks", Linker.IssueLink)
+}
+
+// page is the address of page n: on the main host from its web address
+// (mainKind), on another from its adapter (link), else Mergepace's own page
+// (ownPage).
+func (l Links) page(repo string, n int, mainKind, ownPage string, link func(Linker, int) (string, bool)) string {
 	lk, other := l.other(repo)
 	if !other {
-		return fmt.Sprintf("%s/%s/issues/%d", l.Web, repo, n)
+		return fmt.Sprintf("%s/%s/%s/%d", l.Web, repo, mainKind, n)
 	}
 	if lk != nil {
-		if u, ok := lk.IssueLink(n); ok {
+		if u, ok := link(lk, n); ok {
 			return u
 		}
 	}
-	return l.Own + "/r/" + repo + "/tasks"
+	return l.Own + "/r/" + repo + "/" + ownPage
 }
 
 // Checks is where the tests of pull request n are shown: the main host's own page
