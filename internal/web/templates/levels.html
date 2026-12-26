@@ -357,6 +357,10 @@
   <h2 id="work-title">Work</h2>
   <p class="hint">{{.Work}}</p>
 </section>
+{{with .Improve}}<section class="card" id="improve" aria-labelledby="improve-title">
+  <h2 id="improve-title">Help improve Mergepace</h2>
+  {{template "rows" .}}
+</section>{{end}}
 {{with .Plan}}<section class="card" id="plan" aria-labelledby="plan-title">
   <h2 id="plan-title">Plan</h2>
   {{template "rows" .}}

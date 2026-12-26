@@ -31,6 +31,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot/keep"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -125,6 +126,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	}
 	app.App = ghApp
 	app.Now = in.Now
+	app.Launch.Presses = pressesFor(cfg, in.Now)
 	app.SettingsFile = file
 	if ghApp != nil {
 		// The status issue, where a repository's own .mergepace.yml turns
@@ -733,6 +735,13 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// (#736): a job on the due-work scheduler, woken when a case opens.
 	if keeper != nil {
 		loops.keep(ctx, keepErrorCases(due, keeper.conn.Load, toldFor(app, keeper.conn.Load, log), log))
+	}
+	// Weak spots (docs/design/weakspots): one daily job for all copies, and
+	// the counts each copy keeps in memory; the counts live in the
+	// database, so none without one.
+	if keeper != nil && cfg.WeakSpots.On() {
+		loops.keep(ctx, keepWeakSpots(due, app, cfg, keeper.conn.Load, in.Getenv, log))
+		loops.start(func() { savePresses(ctx, app.Launch.Presses, keep.Who(cfg), keeper.conn.Load, app.Now, log) })
 	}
 	// The fixes of an app's errors that time alone ends (quiet for two days,
 	// or never deployed), and the tasks that wait for one: saved rows only.
