@@ -204,7 +204,7 @@ func noCodeOrgOf(r *http.Request) *levelWorkspace {
 var (
 	noCodeOrgReads = []string{"", "/projects", "/settings", "/people", "/defaults", "/rules", "/team"}
 	noCodeOrgForms = []string{"/settings", "/name", "/delete"}
-	noCodePanels   = []string{"ws1", "ws2", "ws5", "newws"}
+	noCodePanels   = []string{"ws1", "ws2", "plan", "improve", "ws5", "newws"}
 )
 
 // noCodeRead reports whether rest (what follows /w/{slug}) is one of its

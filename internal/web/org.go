@@ -350,6 +350,9 @@ type orgData struct {
 	// Limits are the one organization's lines at 80% or more of a cap
 	// this server sets (orgLimitLines), shown at the top.
 	Limits []string
+	// Caps are the accounts' lines about their monthly cap (orgCapLines), each
+	// once, with where to see the plan.
+	Caps []*uiNotice
 	// Answer is the card that opens the page ("Is everything OK?").
 	Answer orgAnswer
 	// Stats are "What to change" and "Where the time went".
@@ -498,7 +501,7 @@ func (s *Server) orgReadsFor(ctx context.Context, r *http.Request, repos []strin
 	for _, o := range orgs {
 		x.places[strings.ToLower(o)] = workspaceKept(ctx, s, repoOf[o])
 	}
-	x.limits, x.capNeeds = s.orgCapLines(ctx, orgs, repoOf, s.orgLimitLines(ctx, orgs))
+	x.limits, x.capNeeds = s.orgLimitLines(ctx, orgs), s.orgCapLines(ctx, orgs, repoOf)
 	return x
 }
 
@@ -523,7 +526,8 @@ func (s *Server) orgPageOf(repos []string, rows []orgBuilt, x orgReads) orgData 
 	byOrg := map[string][]orgRow{}    // by the workspace's page
 	placeOf := map[string]crumb{}     // the same, its name and page
 	ownersOf := map[string][]string{} // the same, its code accounts
-	needs := append([]orgNeed(nil), x.capNeeds...)
+	var needs []orgNeed
+	d.Caps = capNotices(x.capNeeds)
 	young := s.young(s.Now())
 	reading := s.orgReading(repos)
 	for i, repo := range repos {
@@ -854,7 +858,7 @@ func (s *Server) orgAssemble(r *http.Request, repos []string, rows []orgBuilt, x
 	o := s.orgPageOf(repos, built, x)
 	s.withAlerts(r, &o)
 	s.withConflicts(&o)
-	withNeeds(&o, needsOf(built, x.person), x.capNeeds)
+	withNeeds(&o, needsOf(built, x.person))
 	var all []orgRow
 	for i := range o.Groups {
 		list := o.Groups[i].Rows
