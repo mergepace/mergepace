@@ -10,8 +10,8 @@
   <p class="hint">{{if .Tested}}Mergepace sent it a test run: Connections shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test under Connections.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test under Connections.{{end}}</p>
 </div>
 {{end}}
-{{template "firstnext" .}}
-{{with .AgentsPage}}<div id="agents">
+{{/* While no agent is connected that step is the page's one button; the steps after it show as on Today. */}}{{if not .AgentsPage.First}}{{template "firstnext" .}}{{end}}
+{{with .AgentsPage}}<div id="agents" data-parts="{{.Parts}}">
 {{with .First}}<section class="mp-section agents-first" aria-labelledby="agents-first-title">
   <h2 id="agents-first-title">No agent is connected yet</h2>
   <p>An agent takes a task, writes the code and opens a pull request. Mergepace starts it when there is work.</p>

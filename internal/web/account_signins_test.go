@@ -296,7 +296,7 @@ func TestSignOutEverywhereInOneStep(t *testing.T) {
 	if resp := do(firefox, http.MethodGet, signOutEverywherePath); resp.Header.Get("Location") != auth.SignInAgainPath || !signedIn(chrome) {
 		t.Fatalf("no fresh sign-in: %s, or signed out", resp.Header.Get("Location"))
 	}
-	if _, page := get(t, firefox, srv.URL+auth.SignInAgainPath); !strings.Contains(page, "Nothing was signed out: GitHub didn&#39;t confirm a new sign-in. Press Sign out everywhere to try again.") {
+	if _, page := get(t, firefox, srv.URL+signInAgainAt); !strings.Contains(page, "Nothing was signed out: GitHub didn&#39;t confirm a new sign-in. Press Sign out everywhere to try again.") {
 		t.Errorf("no fresh sign-in: the page doesn't say nothing was signed out:\n%s", page)
 	}
 	// The mark is single use: pressing again, then GitHub's sign-in,

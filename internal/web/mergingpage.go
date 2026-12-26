@@ -57,7 +57,7 @@ type mergingView struct {
 }
 
 func mergingRoutes(s *Server, mux *http.ServeMux) {
-	mux.Handle("GET /r/{owner}/{name}/merging", s.ui(mergingPage(s)))
+	mux.Handle("GET /r/{owner}/{name}/merging", s.ui(leanPage(s, drawMerging)))
 	// The rule lines (customize.go), and the pages Rules had.
 	mux.Handle("GET /r/{owner}/{name}/merging/rules", s.ui(s.customizePage))
 	mux.Handle("GET /r/{owner}/{name}/rules", s.ui(s.rulesPageQuick))
@@ -106,15 +106,6 @@ func rulesPartMoved(s *Server, old string) http.HandlerFunc {
 			to = rulesMoved(r, repo) // what a pick there said
 		}
 		http.Redirect(w, r, to, http.StatusSeeOther)
-	}
-}
-
-func mergingPage(s *Server) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if repo, ok := s.pathRepo(w, r); ok {
-			s.rememberRepo(w, r, repo)
-			drawMerging(s, w, r, repo, http.StatusOK)
-		}
 	}
 }
 

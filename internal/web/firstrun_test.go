@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
@@ -421,18 +422,20 @@ func TestFirstRunWriteTask(t *testing.T) {
 func TestFirstRunEmptyStatesPointToTheNextStep(t *testing.T) {
 	t.Parallel()
 
-	site, s, h, _, setup := firstApp(t)
+	site, s, h, _, setup := firstAppWith(t, func(s *Server) { s.SeenAgents = &agents.Book{Store: &agents.Memory{}} })
 	h.installed.Store(true)
 	browser, _ := signIn(t, site, "good")
-	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/settings?repo=acme/app&open=setup"} {
-		body := pageOK(t, browser, site.URL+p)
-		if p == "/settings?repo=acme/app&open=setup" {
-			continue // the screen with its button: TestFirstRunSetupShowsTheScreen
-		}
-		if !strings.Contains(body, `Get started, step 2 of 4: <a href="/start?repo=acme%2Fapp&amp;step=agent">First agent</a>`) {
-			t.Fatalf("%s\n%s", p, body)
-		}
+	has(t, pageOK(t, browser, site.URL+"/r/acme/app/today"), `Get started, step 2 of 4: <a href="/start?repo=acme%2Fapp&amp;step=agent">First agent</a>`)
+	// Agents has that step as its one button; Setup has the screen with its
+	// button (TestFirstRunSetupShowsTheScreen).
+	has(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "Connect your first agent")
+	// Once an agent is here that button is gone, and Agents names the step left
+	// as Today does.
+	agentSeen(t, s, "octo/b1")
+	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents"} {
+		has(t, pageOK(t, browser, site.URL+p), `Get started, step `)
 	}
+	lacks(t, pageOK(t, browser, site.URL+"/r/acme/app/agents"), "Connect your first agent")
 	setup.set(labelThereRow)
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/b1", Task: "#3"})
 	for _, p := range []string{"/r/acme/app/today", "/r/acme/app/agents", "/settings?repo=acme/app&open=setup"} {

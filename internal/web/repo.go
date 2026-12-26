@@ -544,9 +544,9 @@ func (p staleParts) notice() *replacedNotice {
 	base := settings.ErrReplaced.Error()
 	switch {
 	case p.Settings && p.Agents:
-		return &replacedNotice{Text: base + replacedBothNext, Link: tabAgents, LinkText: "Add an agent"}
+		return &replacedNotice{Text: base + replacedBothNext, Link: tabAgents + "?open=" + agentspage.Add, LinkText: "Add an agent"}
 	case p.Agents:
-		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents, LinkText: "Add an agent"}
+		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents + "?open=" + agentspage.Add, LinkText: "Add an agent"}
 	case p.Settings:
 		return &replacedNotice{Text: base + replacedRulesNext, Link: "merging", LinkText: "Open Merging"}
 	}
@@ -2690,7 +2690,7 @@ func agentRowOf(d pageData, r agentRow) agentRowCtx {
 }
 
 // Groups is the Agents page's rows under their headings, without the older
-// ones (OlderRows); rows no one grouped (AgentGroups unset) each stand
+// ones; rows no one grouped (AgentGroups unset) each stand
 // alone.
 func (d pageData) Groups() []agentGroup {
 	var out []agentGroup
@@ -2706,18 +2706,6 @@ func (d pageData) Groups() []agentGroup {
 	for _, r := range d.AgentRows {
 		if !r.Older {
 			out = append(out, agentGroup{Rows: []agentRow{r}})
-		}
-	}
-	return out
-}
-
-// OlderRows are the agents with no activity for over a day, most recent first
-// (the order of AgentRows), folded under "Older (N)".
-func (d pageData) OlderRows() []agentRow {
-	var out []agentRow
-	for _, r := range d.AgentRows {
-		if r.Older {
-			out = append(out, r)
 		}
 	}
 	return out
