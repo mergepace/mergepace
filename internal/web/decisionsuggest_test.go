@@ -220,8 +220,8 @@ func TestDecisionSuggestionConfirmAndDismiss(t *testing.T) {
 	now := time.Now()
 	s.comment("created", 1, "rev", "Decision: Use Postgres", now)
 	s.comment("created", 2, "rev", "Decision: <b>Ship</b> on Fridays", now.Add(time.Second))
-	_, body := get(t, s.c, s.url+"/r/acme/app/decisions")
-	for _, want := range []string{"Confirm as a decision?", "Use Postgres", "rev on #7", ">Confirm<", ">Dismiss<", "https://github.com/acme/app/issues/7#issuecomment-1"} {
+	_, body := get(t, s.c, s.url+"/r/acme/app/knowledge?open=dec")
+	for _, want := range []string{"To confirm", "Use Postgres", "rev on #7", ">Confirm<", ">Dismiss<", "https://github.com/acme/app/issues/7#issuecomment-1"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
@@ -230,7 +230,7 @@ func TestDecisionSuggestionConfirmAndDismiss(t *testing.T) {
 		t.Error("comment text shown as markup")
 	}
 	code, loc, msg := postDecisions(t, s.c, s.srv, "/confirm", s.url, url.Values{"comment": {"1"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/decisions?done=recorded" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/knowledge?open=dec&done=recorded" {
 		t.Fatalf("confirm: %d %q %q", code, loc, msg)
 	}
 	if fake.count() != 1 || fake.rows[0].Text != "Use Postgres" || fake.rows[0].Who != "octo" {
@@ -244,7 +244,7 @@ func TestDecisionSuggestionConfirmAndDismiss(t *testing.T) {
 		t.Errorf("confirm again: %d %q", code, msg)
 	}
 	code, loc, msg = postDecisions(t, s.c, s.srv, "/dismiss", s.url, url.Values{"comment": {"2"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/decisions?done=dismissed" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/knowledge?open=dec&done=dismissed" {
 		t.Fatalf("dismiss: %d %q %q", code, loc, msg)
 	}
 	if got := fake.open(); len(got) != 0 || fake.count() != 1 {
@@ -255,8 +255,8 @@ func TestDecisionSuggestionConfirmAndDismiss(t *testing.T) {
 	if got := fake.open(); len(got) != 0 {
 		t.Fatalf("dismissed came back %+v", got)
 	}
-	_, body = get(t, s.c, s.url+"/r/acme/app/decisions?done=dismissed")
-	if strings.Contains(body, "Confirm as a decision?") || !strings.Contains(body, "Suggestion dismissed") {
+	_, body = get(t, s.c, s.url+"/r/acme/app/knowledge?open=dec&done=dismissed")
+	if strings.Contains(body, "To confirm") || !strings.Contains(body, "Suggestion dismissed") {
 		t.Errorf("page after dismiss:\n%s", body)
 	}
 }
@@ -272,7 +272,7 @@ func TestDecisionSuggestionRefusals(t *testing.T) {
 		if perm == "write" {
 			origin = "https://evil.example"
 		} else {
-			_, body := get(t, s.c, s.url+"/r/acme/app/decisions")
+			_, body := get(t, s.c, s.url+"/r/acme/app/knowledge?open=dec")
 			if !strings.Contains(body, "Use Postgres") || strings.Contains(body, ">Confirm<") || strings.Contains(body, ">Dismiss<") {
 				t.Errorf("reader's page:\n%s", body)
 			}
@@ -414,7 +414,7 @@ func TestLongSuggestionPreviewAndConfirm(t *testing.T) {
 	s, fake := decSuggestSite(t, "write")
 	full := strings.Repeat("alpha ", 120) + "omega"
 	s.comment("created", 1, "octo", "Decision: "+full, time.Now())
-	_, body := get(t, s.c, s.url+"/r/acme/app/decisions")
+	_, body := get(t, s.c, s.url+"/r/acme/app/knowledge?open=dec")
 	if strings.Contains(body, "omega") || !strings.Contains(body, "alpha") {
 		t.Errorf("row doesn't show a short preview:\n%s", body)
 	}

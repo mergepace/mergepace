@@ -107,12 +107,12 @@ const (
 
 // Names are what the list leaves open, as only an adapter names a code host
 // or a task tool: a text says {host} (its name), {hostkey} (its name in
-// settings) and {trackers} ("A, B or C").
-type Names struct{ Host, HostKey, Trackers string }
+// settings), {trackers} ("A, B or C") and {fewtrackers} ("A, B and more").
+type Names struct{ Host, HostKey, Trackers, FewTrackers string }
 
 // For is f with n's names in every text, value and key.
 func (f Feature) For(n Names) Feature {
-	put := strings.NewReplacer("{host}", n.Host, "{hostkey}", n.HostKey, "{trackers}", n.Trackers).Replace
+	put := strings.NewReplacer("{host}", n.Host, "{hostkey}", n.HostKey, "{trackers}", n.Trackers, "{fewtrackers}", n.FewTrackers).Replace
 	each := func(list []string) []string {
 		out := make([]string, len(list))
 		for i, s := range list {

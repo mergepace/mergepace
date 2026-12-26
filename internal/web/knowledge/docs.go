@@ -1,0 +1,247 @@
+package knowledge
+
+import (
+	"net/url"
+	"path"
+	"strconv"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
+)
+
+// The fields "Add a document" asks with, and the places that are no document
+// source of their own.
+const (
+	WhereField   = "where"
+	AppField     = "app"
+	AddressField = "address"
+	WhenField    = "when"
+	MustField    = "must"
+	WhereSkill   = "skill"
+	WhereApp     = "app"
+)
+
+// Source is a place documents are read from that this repository can use.
+type Source struct{ Name, Title string }
+
+// Doc is one document or skill.
+type Doc struct {
+	// ID is its panel, "" for one that has none (it isn't the repository's).
+	ID  string
+	At  int
+	Ref agentrules.Reference
+	// Place is where it is, in words.
+	Place string
+	// From is the level above that lists it in words, "" for the
+	// repository's own; MustFrom the one that says agents must read it.
+	From, MustFrom string
+	// Waiting: a newer version waits for an admin. Problem: its last read
+	// failed.
+	Waiting bool
+	Problem string
+	// Rows and Texts are the version agents get, one that waits, and what
+	// it changes, as the page draws them.
+	Rows  []ui.Row
+	Texts []ui.PanelText
+}
+
+// DocKey names a document's panel by what it is, so it stays the same while
+// the list around it changes.
+func DocKey(r agentrules.Reference) string { return Of(DocID, Print(r.Key())) }
+
+// Must is whether agents must read it, and who says so when the repository
+// doesn't.
+func (d Doc) Must() (must bool, from string) { return d.Ref.MustRead || d.MustFrom != "", d.MustFrom }
+
+func (d Doc) value() string {
+	switch must, _ := d.Must(); {
+	case d.Waiting:
+		return "New version"
+	case d.Problem != "":
+		return "Can't be read"
+	case must:
+		return "Always read"
+	}
+	return "When useful"
+}
+
+// DocTitle is the title of a document nobody named: the last part of its
+// address.
+func DocTitle(address string) string {
+	address = strings.TrimSpace(address)
+	if u, err := url.Parse(address); err == nil && u.Host != "" {
+		if last := path.Base(u.Path); last != "." && last != "/" {
+			return last
+		}
+		return u.Host
+	}
+	if _, in, ok := strings.Cut(address, ":"); ok && in != "" {
+		address = in
+	}
+	address, _, _ = strings.Cut(address, "@")
+	if last := path.Base(address); last != "." && last != "/" {
+		return last
+	}
+	return address
+}
+
+// Docs is the panel of the documents and skills: the list, and the form that
+// adds one. room is false when no more fit.
+func (d Desk) Docs(p *ui.Panel, docs []Doc, from []Source, room bool) {
+	for _, x := range docs {
+		row := ui.Row{Title: x.Ref.Title, Line: x.Place, Value: x.value()}
+		if x.From != "" {
+			row.Line = "From " + x.From + ". " + x.Place
+		}
+		if x.ID != "" {
+			row.Action = &ui.Action{Label: "Open", Aria: "Open " + x.Ref.Title, Href: d.At.Open(x.ID), Get: d.At.Panel(x.ID), Target: "#panel"}
+		}
+		p.Rows = append(p.Rows, row)
+	}
+	if !d.May {
+		return
+	}
+	if !room {
+		p.Cost = strconv.Itoa(agentrules.MaxReferences) + " documents and skills is the most. Remove one to add another."
+		return
+	}
+	names := map[string]string{"git": "In a repository", "web": "A web page"}
+	where := ui.Choices{Name: WhereField, Label: "Where is it?"}
+	var apps []Source
+	for _, s := range from {
+		if names[s.Name] == "" {
+			apps = append(apps, s)
+			continue
+		}
+		where.Items = append(where.Items, ui.Choice{Value: s.Name, Title: names[s.Name]})
+	}
+	where.Items = append(where.Items, ui.Choice{Value: WhereSkill, Title: "It is a skill", Line: "A folder with a SKILL.md, in a repository."})
+	switch len(apps) {
+	case 0:
+	case 1:
+		where.Items = append(where.Items, ui.Choice{Value: apps[0].Name, Title: "In " + apps[0].Title})
+	default:
+		which := ui.PanelField{Name: AppField, Label: "Which app, if it is in one"}
+		now := d.was(AppField, apps[0].Name)
+		var titles []string
+		for _, a := range apps {
+			titles = append(titles, a.Title)
+			which.Options = append(which.Options, ui.PanelOption{Value: a.Name, Text: a.Title, On: a.Name == now})
+		}
+		where.Items = append(where.Items, ui.Choice{Value: WhereApp, Title: "In another app", Line: wording.OrList(titles) + "."})
+		p.Fields = append(p.Fields, which)
+	}
+	now := d.was(WhereField, where.Items[0].Value)
+	for i := range where.Items {
+		where.Items[i].On = where.Items[i].Value == now
+	}
+	must := d.was(MustField, "off")
+	p.Groups = []ui.Choices{where, mustRead(MustField, must == "on")}
+	p.Fields = append(p.Fields, ui.PanelField{Name: AddressField, Label: "Its address", Value: d.was(AddressField, ""), Placeholder: "https://docs.example.com/handbook",
+		Hint: "In a repository: acme/handbook:docs/rules.md, one you can read yourself.", Wrong: p.Problem != ""},
+		ui.PanelField{Name: WhenField, Label: "For a skill: when do agents use it?", Value: d.was(WhenField, ""), Placeholder: "Before fixing any failing test"})
+	p.Save = &ui.Action{Label: "Add it", Post: d.Base + toldPath, Fields: hidden("action", "add_doc", "v", d.Version)}
+}
+
+func mustRead(name string, on bool) ui.Choices {
+	return ui.Choices{Name: name, Label: "Must agents read it?", Items: []ui.Choice{
+		{Value: "off", Title: "Only when useful", On: !on}, {Value: "on", Title: "Always", Line: "Before each task it is for.", On: on}}}
+}
+
+// Doc is the panel of one of the repository's documents or skills.
+func (d Desk) Doc(p *ui.Panel, x Doc) {
+	p.ID, p.Title, p.About = x.ID, x.Ref.Title, x.Place
+	p.Back = &ui.Action{Label: "Back", Href: d.At.Open("docs2"), Get: d.At.Panel("docs2")}
+	if x.Ref.IsSkill() {
+		p.Cost = "A skill for " + RolesText(x.Ref.Roles) + ". Agents use it: " + x.Ref.When
+	}
+	p.Rows, p.Texts = x.Rows, x.Texts
+	must, above := x.Must()
+	switch {
+	case above != "":
+		p.Now = "Agents must always read it. Set by " + above + "."
+	case must:
+		p.Now = "Agents must always read it"
+	default:
+		p.Now = "Agents read it when it is useful"
+	}
+	if !d.May {
+		return
+	}
+	at := "." + strconv.Itoa(x.At)
+	p.Fields = []ui.PanelField{{Name: "ref_title" + at, Label: "Its name", Value: d.was("ref_title"+at, x.Ref.Title), First: true}}
+	if above == "" { // one set above has no control here
+		p.Groups = append(p.Groups, mustRead("ref_must"+at, d.was("ref_must"+at, onOff(must)) == "on"))
+	}
+	fields := hidden("action", "save", "v", d.Version)
+	if x.Ref.MustRead && !x.Ref.IsSkill() {
+		g := readers("ref_role"+at, d.was("ref_role"+at, strings.Join(x.Ref.Roles, ",")))
+		g.Label = "Who must read it?"
+		p.Groups = append(p.Groups, g)
+		fields = append(fields, hidden("ref_roles"+at, "1")...)
+	}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: fields}
+	p.Second = &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + x.Ref.Title, Post: d.Base + toldPath, Target: "#panel",
+		Fields: hidden("action", "save", "v", d.Version, "ref_remove"+at, "1")}
+}
+
+func onOff(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// AgainDoc is what puts a removed document or skill back as it was.
+func (d Desk) AgainDoc(r agentrules.Reference) []ui.Field {
+	return hidden("action", "again_doc", "v", d.Version, "source", r.Source, AddressField, r.Address, "title", r.Title, "kind", r.Kind, "name", r.Name, WhenField, r.When,
+		RoleField, strings.Join(r.Roles, ","), MustField, onOff(r.MustRead), "version", r.Version, "files", strings.Join(r.Files, "\n"))
+}
+
+// Question is an open question a decision can answer.
+type Question struct {
+	Number int
+	Text   string
+}
+
+// Decisions is the panel of the decisions: the form that records one, then
+// those that wait to be confirmed and the recorded ones.
+func (d Desk) Decisions(p *ui.Panel, waiting, recorded []ui.Row, ask []Question, more bool) {
+	for i := range waiting {
+		waiting[i].Pill = &ui.Pill{Text: "To confirm", Tone: ui.ToneWarn}
+	}
+	p.Rows, p.RowsLast = append(waiting, recorded...), true
+	if len(p.Rows) == 0 {
+		p.Cost = "None recorded yet."
+	}
+	if more {
+		p.Cost = "Only the newest are shown."
+	}
+	if !d.May {
+		return
+	}
+	p.Fields = []ui.PanelField{{Name: "text", Label: "What was decided?", Value: d.was("text", ""), Placeholder: "When X, do Y.", Area: true,
+		Hint: "Up to 1,000 characters, so that someone who wasn't there can follow it.", Wrong: p.Problem != ""}}
+	if len(ask) > 0 {
+		now := d.was("issue", "0")
+		f := ui.PanelField{Name: "issue", Label: "Does it answer a question?", Options: []ui.PanelOption{{Value: "0", Text: "No", On: now == "0"}}}
+		for _, q := range ask {
+			n := strconv.Itoa(q.Number)
+			f.Options = append(f.Options, ui.PanelOption{Value: n, Text: "#" + n + ": " + wording.Shorten(q.Text, 80), On: n == now})
+		}
+		p.Fields = append(p.Fields, f)
+	}
+	p.Save = &ui.Action{Label: "Record it", Post: d.Base + "/decisions"}
+}
+
+// Code adds what agents get about the code to its panel; without a text, why
+// says there is none.
+func Code(p *ui.Panel, text, why string) {
+	if text == "" {
+		p.Cost = why
+		return
+	}
+	p.Texts = []ui.PanelText{{Title: "What agents get", Text: text}}
+}

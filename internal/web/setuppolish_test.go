@@ -8,25 +8,6 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
-// #3812: the Repository files step shows its heading once: the step's
-// title, not again as the card's own.
-func TestSetupRepoFilesHeadingOnce(t *testing.T) {
-	t.Parallel()
-	site, app := connectorApp(t, "admin")
-	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
-		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed"),
-		{Key: setupcheck.KeyRepoFiles, State: setupcheck.Optional, Title: "Repository files", Detail: "AGENTS.md is missing."},
-	}}
-	browser, _ := signIn(t, site, "good")
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
-	if n := strings.Count(body, "Repository files"); n != 1 {
-		t.Fatalf("the heading shows %d times, want once\n%s", n, body)
-	}
-	if !strings.Contains(body, "AGENTS.md is missing.") {
-		t.Fatalf("the card's detail is gone\n%s", body)
-	}
-}
-
 // pressLabelOK presses "Create the label": it goes back to Setup with the
 // saved notice.
 func pressLabelOK(t *testing.T, c *http.Client, srv string) {

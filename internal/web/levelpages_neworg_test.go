@@ -36,7 +36,8 @@ func postAs(o *levelPageSite, path string, v url.Values) *httptest.ResponseRecor
 // New workspace asks its name and where its code is on one page (#681): a
 // code account the person owns that is in no workspace, or in the one
 // Mergepace made for it and nobody has set up; never one in a workspace
-// people use, or one they don't own.
+// people use, or one they don't own. None is picked in advance, and one in no
+// workspace is connected only after what that changes is shown and a yes.
 func TestNewOrganization(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", []string{"beta/web", "gamma/x", "used/x", "theirs/x"}, map[string]string{"beta": "60", "gamma": "70", "used": "80", "theirs": "90"})
@@ -47,6 +48,9 @@ func TestNewOrganization(t *testing.T) {
 		}
 		o.gh("/orgs/"+login+"/memberships/octo", `{"state":"active","role":"`+role+`","user":{"login":"octo","id":1},"organization":{"login":"`+login+`","id":`+id+`}}`)
 	}
+	o.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore {
+		return joinLevels{&orgPageLevels{pageLevels: o.fl, orgPageStore: f}}
+	})
 	f.setUp = map[string]bool{fabrikamID: true}
 	const gammaWS = "0192f0a0-0000-7000-8000-0000000000c1"
 	f.add(workspaces.Workspace{ID: gammaWS, Name: "gamma", Slug: "gamma"}, workspaces.Account{Host: "github.com", OwnerID: "70", Login: "gamma"})
@@ -54,7 +58,7 @@ func TestNewOrganization(t *testing.T) {
 
 	page := mustGet(t, o, newOrgPath)
 	wantIn(t, "form", page, "New workspace", `action="/organizations/new"`, `name="name"`, "Make workspace", "Where's the code?",
-		`value="github.com:60" checked`, "GitHub organization beta", `value="github.com:70"`, "Now in workspace gamma, which nobody has set up", `value="skip"`, "Skip for now")
+		`value="github.com:60"`, "GitHub organization beta", `value="github.com:70"`, "Now in workspace gamma, which nobody has set up", `value="skip" checked`, "Skip for now")
 	for _, not := range []string{`value="github.com:50"`, `value="github.com:80"`, `value="github.com:90"`} {
 		if strings.Contains(page, not) {
 			t.Errorf("the form offers %s", not)
@@ -67,8 +71,23 @@ func TestNewOrganization(t *testing.T) {
 			t.Fatalf("%s with %s: %d to %q, want %s", name, code, w.Code, w.Header().Get("Location"), to)
 		}
 	}
-	// With a free account: made, linked, and its page opens.
-	opens(" Fresh Co ", "github.com:60", "/w/fresh-co")
+	// With a free account: what connecting it changes shows first, and nothing
+	// is made without a yes to those lines.
+	for _, v := range []url.Values{{}, {"confirm": {"yes"}}, {"confirm": {"yes"}, "seen": {"0000000000000000"}}} {
+		v.Set("name", " Fresh Co ")
+		v.Set("code", "github.com:60")
+		w := makeNew(o, v)
+		if code, _ := o.get("/w/fresh-co"); w.Code != http.StatusOK || code != http.StatusNotFound || f.linkedTo("github.com", "60") != "" {
+			t.Fatalf("%v: %d, its page %d, beta in %q", v, w.Code, code, f.linkedTo("github.com", "60"))
+		}
+		page = w.Body.String()
+		wantIn(t, "the question", page, "Make workspace Fresh Co and connect GitHub organization beta?", "to workspace Fresh Co changes 1 repository:",
+			"beta/web changes:", "Nothing changes until you connect it.", "Make and connect", "Not now")
+	}
+	// Yes: made, linked, and its page opens.
+	if w := makeNew(o, url.Values{"name": {"Fresh Co"}, "code": {"github.com:60"}, "confirm": {"yes"}, "seen": {seenIn(t, page)}}); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fresh-co" {
+		t.Fatalf("yes: %d to %q", w.Code, w.Header().Get("Location"))
+	}
 	if got, ok, _ := f.WorkspaceOfAccount(t.Context(), "github.com", "60"); !ok || got.Name != "Fresh Co" {
 		t.Errorf("beta is in %+v", got)
 	}
@@ -180,11 +199,11 @@ func (f *orgPageStore) JoinWorkspace(ctx context.Context, a workspaces.Account, 
 type joinLevels struct{ *orgPageLevels }
 
 func (j joinLevels) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
-	if r.OwnerID == "70" {
+	if r.OwnerID != "50" {
 		empty := func(ref levels.Ref) *store.StoredLevel {
 			return &store.StoredLevel{Level: levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{}}, Versions: map[levels.Setting]int64{}}
 		}
-		return store.StoredChain{Org: empty(levels.Ref{Kind: levels.Org, ID: "github.com:70", Name: "fabrikam"}),
+		return store.StoredChain{Org: empty(levels.Ref{Kind: levels.Org, ID: store.OrgKey(r.Host, r.OwnerID), Name: r.OwnerLogin}),
 			Repo: empty(levels.Ref{Kind: levels.Repo, ID: r.RepoID, Name: r.Name})}, nil
 	}
 	return j.orgPageLevels.ReadChain(ctx, r)

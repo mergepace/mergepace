@@ -47,6 +47,12 @@ refresh. It opens a side panel too: the keyboard goes in, stays in and comes
 back to the row; Escape, Back and a press beside it close it; its address, its
 size on a phone and 44 px targets; and a save, its question and its Undo.
 
+`taskpanel.mjs` (`TestTaskPanelBrowser`, `internal/web/taskpanel_browser_test.go`)
+opens Work, at 390 and 1280 px in light and dark, and checks that a task opens
+in a side panel from there, from Today, the Report and Needs you: its address,
+the keyboard in and back, Back, Stop this run's question, and the task's own
+page when the panel can't be loaded. It opens where tasks come from too.
+
 `find.mjs` (`TestFindBrowser`, `internal/web/findbox_test.go`) uses Find, the
 box in the app bar's menu, at 390 and 1280 px, in light and dark: what it lists
 empty, typed and with nothing found; the arrows, Enter and Escape; 44 px

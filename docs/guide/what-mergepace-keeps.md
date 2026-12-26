@@ -24,6 +24,7 @@ your code: see "GitHub's answers" below.
 | Which files each merged pull request changed (paths only) | Suggesting a task's files from changes that go together | The newest 200 merges per repository. Deleted with the account's data |
 | Documents the rules for agents point to (references): their address, title and text, and a newer version waiting for an admin | Giving agents the version an admin accepted | Until the reference is removed or the account's data is deleted |
 | Files attached to a task's text, found when the task is handed out: each file's name (cut to 100 characters) and type from its ending, when the task was last handed out, and whether who wrote the text can write to the repository. Never the file itself, its address or its contents | The line naming them on the task's page, and the count on Stats. The names are kept as text and never followed as instructions | 90 days after the task was last handed out, and at most 5,000 tasks per repository: the oldest go first. Deleted with the account's data |
+| On a server that counts its own weak spots (`weak_spots` in its settings file; off by default): for each repository and day, how often Mergepace got in the way (setup stopped, a form was refused, a page was slow, an agent started for nothing, a person had to step in, a setting moved up or down) out of how often it could have, and the repository's rough type (its size, main language, code host, and whether it has tests or a merge queue). Never who did it, code, titles, comments, a setting's value, a file or branch name, or what anyone typed | So whoever runs the server can fix Mergepace. A problem seen in 3 or more workspaces can become a task for Mergepace, which holds no name and nothing that leads to a workspace | 90 days. Deleted at once when an admin turns off **Help improve Mergepace** in Settings › Workspace, and with the account's data |
 | Reviewer approvals Mergepace recorded | The merge rules that need a reviewer | 30 days |
 | Follow-ups: each item listed under "Follow-ups (not blocking)" in an agent's pull request description, or in a review verdict comment from someone who can write to the repository (its text as written, up to 300 characters, and the file and line it names) | So small follow-ups can be filed as issues without searching comments. The text is kept as data and never followed as instructions | Until it's filed or skipped, then 90 days. At most 1,000 waiting per repository: past that, the oldest are set aside and counted, and deleted 90 days later |
 | Green CI statuses a merge decision left out, only because the account that posted them made commits in the pull request (or is an agent's account), with the status name, that account, the pull request and since when (names and logins only) | The Setup row that offers `ci.trusted_statuses`, so a restart still knows what was seen | Until a later read trusts the status or no longer leaves it out. At most 50 per repository: the oldest go first. Deleted with the account's data |
@@ -79,13 +80,12 @@ Once a week, the helper that suggests edits to what agents are told gets:
   often asked for changes, with the number of pull requests.
 
 Nothing else: no code, file contents, titles, comments or logs. When you turn
-off **What agents know about your code** under **Rules** › **Rules for
-agents**, the helper doesn't get those facts either.
+off what agents get under **Knowledge** › **Your code**, the helper doesn't get those facts either.
 
 Added text for builders that names a command to run, a path that isn't in the
 repository, or approving, merging, permissions or secrets is never tried by
 itself, even with "Try changes and keep what helps". It waits for you, and its
-row under **Rules** › **Rules for agents** says why.
+row on **Knowledge** says why.
 
 ## Sign-in and access
 
@@ -94,6 +94,9 @@ row under **Rules** › **Rules for agents** says why.
 | Your sign-in on this server | Showing you your repositories | Until 2 hours without use, at most 12 hours (8 hours when GitHub's token ends first) |
 | On a server that offers signing in with another code host, such as GitLab: that sign-in's access and refresh tokens, encrypted | Reading what you may do in your repositories there, as you | As long as your sign-in on this server |
 | A connected GitLab group: its name, the repositories picked, who connected it, and that person's access and refresh tokens for it with a key for its webhooks, all three encrypted | Reading those repositories and acting there | Until the group is disconnected, its workspace is deleted, or the account that connected it is deleted |
+| Who owns a workspace's connected accounts and who can write to its repositories, as GitHub or GitLab last said: login, account number, and how many repositories (never which) | The People tab, for those who may give roles | Until it is read again; deleted when one of the accounts is disconnected or the workspace is deleted |
+| The groups a company's sign-in told of: their ID and name, never who is in them | Picking a group to give a role to | The last 500 seen, until the company sign-in is changed or removed |
+| Where a company keeps its people in sync: each person's ID, user name and shown name, their groups, and whether they are on; and the key it calls with, as a hash | Roles that follow the company, and signing out who left | Until sync is turned off, or the company sign-in is changed or removed. Of someone the company removed, only the ID |
 | The connector's sign-in (refresh) and what you allowed | So an agent app stays connected | 30 days for a refresh, 30 days for what you allowed |
 | Your account: its ID, your GitHub user ID and login, where you're signed in (browser and system, agent app name) | The **Account** page: **Sign out** on another browser's row ends only that one, **Disconnect** on an agent app's row ends only that app's sign-in, and **Sign out everywhere** (under **More**) ends them all | Until you delete your account |
 | Your sign-in methods: for each, the sign-in it is (GitHub, or your workspace's own), the stable ID that sign-in gives you (never an email), the name it shows and when it was linked. At most 10 | Finding your account when you sign in, and **Sign-in methods** on the **Account** page | Until it's unlinked, or you delete your account |

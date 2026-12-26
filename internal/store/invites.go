@@ -354,11 +354,20 @@ func (db *DB) makeInvites(ctx context.Context, level levels.Kind, levelID, role 
 				return err
 			}
 		}
+		key, err := peopleKey(ctx, tx, level, levelID)
+		if err != nil {
+			return err
+		}
 		for _, address := range addresses {
 			token := newInviteToken()
-			inv, err := scanInvite(tx.QueryRow(ctx, `INSERT INTO invites (level, level_id, role, token_hash, by, by_login, created, expires, address)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING `+inviteCols,
-				string(level), levelID, role, inviteTokenHash(token), by.ID, by.Login, now, now.Add(InviteLifetime), address))
+			// Sealed for the key asked, which isn't always the one kept under.
+			seal := ""
+			if address != nil && key != levelID {
+				seal = InviteAddressSealID(level, levelID)
+			}
+			inv, err := scanInvite(tx.QueryRow(ctx, `INSERT INTO invites (level, level_id, role, token_hash, by, by_login, created, expires, address, address_seal)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING `+inviteCols,
+				string(level), key, role, inviteTokenHash(token), by.ID, by.Login, now, now.Add(InviteLifetime), address, seal))
 			if err != nil {
 				return err
 			}
@@ -639,8 +648,9 @@ func (db *DB) PreviewInvite(ctx context.Context, token string, now time.Time) (I
 		inv.LevelName = ref.Name
 		if ref.Name != "" {
 			out.ReposKnown = true
-			err = tx.QueryRow(ctx, `SELECT count(*) FROM org_repos WHERE org = $1 AND freed IS NULL`,
-				strings.ToLower(ref.Name)).Scan(&out.Repos)
+			err = tx.QueryRow(ctx, `SELECT count(*) FROM org_repos WHERE freed IS NULL
+				AND CASE WHEN strpos($2, ':') = 0 THEN org_id::text = lower($2) ELSE org = $1 END`,
+				strings.ToLower(ref.Name), inv.LevelID).Scan(&out.Repos)
 		}
 		out.Invite = inv
 		return err

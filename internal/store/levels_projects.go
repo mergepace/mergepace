@@ -828,9 +828,6 @@ func (db *DB) AddRepo(ctx context.Context, projectID string, repo Repository, wh
 		if err != nil {
 			return err
 		}
-		if p.Host != repo.Host || p.OwnerID != repo.OwnerID {
-			return fmt.Errorf("%s isn't in project %s's organization. A project holds its own organization's repositories only.", repo.Name, p.Name)
-		}
 		if err := projectHolds(ctx, tx, p, repo); err != nil {
 			return err
 		}
@@ -1072,11 +1069,6 @@ func moveReposTx(ctx context.Context, tx pgx.Tx, m RepoMoves) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		for _, r := range m.Repos {
-			if p.Host != r.Repo.Host || p.OwnerID != r.Repo.OwnerID {
-				return false, &RefusedError{Msg: fmt.Sprintf("%s isn't in project %s's organization. A project holds its own organization's repositories only.", r.Repo.Name, p.Name)}
-			}
-		}
 		if strings.EqualFold(id, m.To) {
 			// Only where they go: a repository may always leave a project.
 			for _, r := range m.Repos {
@@ -1195,27 +1187,39 @@ func projectLabel(p Project) string {
 	return "project " + p.Name
 }
 
+// projectRepoOwner is the owner ID of the code account a project's
+// repository belongs to, in a query on project_repos r and projects p with
+// projectRepoOwnerJoin: the one whose login starts its name, among the
+// accounts of the project's workspace. The project's own account when that
+// is the only one, and "" when it can't be told.
+const (
+	projectRepoOwner = `coalesce(h.owner_id, CASE WHEN r.host = p.host AND NOT EXISTS (SELECT 1 FROM workspace_sources o
+			WHERE o.org_id = p.org_id AND NOT (o.host = p.host AND o.owner_id = p.owner_id)) THEN p.owner_id ELSE '' END)`
+	projectRepoOwnerJoin = `LEFT JOIN LATERAL (SELECT h.owner_id, h.owner_login FROM host_owners h WHERE h.host = r.host AND h.owner_login <> ''
+			AND lower(h.owner_login) = lower(split_part(r.repo_name, '/', 1))
+			AND (h.host = p.host AND h.owner_id = p.owner_id
+				OR EXISTS (SELECT 1 FROM workspace_sources s WHERE s.org_id = p.org_id AND s.host = h.host AND s.owner_id = h.owner_id))
+			ORDER BY h.owner_id LIMIT 1) h ON true`
+)
+
 // ProjectRepos lists the repositories in a project (by their names), at most
-// MaxProjectRepos.
+// MaxProjectRepos, each with its own code account: the one whose login
+// starts its name, among those of the project's workspace (a project holds
+// any of them, #1432). OwnerID is "" when that can't be told, so nobody is
+// taken for an owner of it.
 func (db *DB) ProjectRepos(ctx context.Context, projectID string) ([]Repository, error) {
 	if !isUUID(projectID) {
 		return nil, ErrProjectNotFound
 	}
-	rows, err := db.pool.Query(ctx, `SELECT r.host, p.owner_id, r.repo_id, r.repo_name FROM project_repos r JOIN projects p ON p.id = r.project_id
+	rows, err := db.pool.Query(ctx, `SELECT r.host, `+projectRepoOwner+`, coalesce(h.owner_login, ''), r.repo_id, r.repo_name
+		FROM project_repos r JOIN projects p ON p.id = r.project_id `+projectRepoOwnerJoin+`
 		WHERE r.project_id = $1 ORDER BY lower(r.repo_name), r.repo_id LIMIT $2`, projectID, MaxProjectRepos)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []Repository
-	for rows.Next() {
-		var r Repository
-		if err := rows.Scan(&r.Host, &r.OwnerID, &r.RepoID, &r.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (r Repository, err error) {
+		return r, row.Scan(&r.Host, &r.OwnerID, &r.OwnerLogin, &r.RepoID, &r.Name)
+	})
 }
 
 // isUUID reports whether s is a UUID written as 8-4-4-4-12 hex digits.

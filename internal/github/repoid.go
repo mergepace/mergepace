@@ -23,6 +23,10 @@ import (
 // read.
 func (c *Client) Host() string { return HostOf(c.BaseURL) }
 
+// PublicHost is Host for GitHub's own service (github.com), not a server
+// someone runs themselves.
+const PublicHost = "github.com"
+
 // HostOf is Host for an API address.
 func HostOf(apiURL string) string {
 	u, err := url.Parse(strings.TrimSpace(apiURL))
@@ -31,7 +35,7 @@ func HostOf(apiURL string) string {
 	}
 	h := strings.ToLower(u.Hostname())
 	if h == "api.github.com" {
-		return "github.com"
+		return PublicHost
 	}
 	return h
 }

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -309,6 +310,188 @@ func TestModeStaysTheWorkspacesUnlessPicked(t *testing.T) {
 	}
 	if m, _ := app.modeOf("acme/app"); m != settings.ModeWatch {
 		t.Errorf("mode = %s, want the workspace's", m)
+	}
+}
+
+// formPick posts the Rules form as the page shows it with field set to
+// pick, confirming "Looser:" lines, and gives the values the page showed
+// and the answer's status.
+func formPick(t *testing.T, site, field, pick string) (shown []string, code int) {
+	t.Helper()
+	c := noFollow()
+	v := openRules(t, c, site)
+	shown = slices.Clone(v[field])
+	v.Set(field, pick)
+	resp, body := sendForm(t, c, site, v)
+	if confirm, action, ok := confirmIn(body); resp.StatusCode != http.StatusSeeOther && ok {
+		v.Set("confirm", confirm)
+		v.Set("action", action)
+		resp, _ = sendForm(t, c, site, v)
+	}
+	return shown, resp.StatusCode
+}
+
+// A value picked on the Rules form holds over the one its workspace sets,
+// also when it is the server's own (#1449): before, it was saved as "follow
+// the level above", so the workspace's stayed in force. A repository that
+// follows the workspace sees the workspace's value on the form, whether the
+// workspace sets it for all its repositories or on this one.
+func TestFormPickOverTheWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		set         levels.Setting
+		field       string
+		workspace   any
+		shown, pick string
+		want        any
+	}{
+		{levels.ClaimMinutes, "claim_minutes", 33, "33", "120", 120},
+		{levels.AimHours, "target_merge_hours", 7.0, "7", "2", 2.0},
+		{levels.Planner, "planner", config.PlannerAll, config.PlannerAll, config.PlannerOff, config.PlannerOff},
+		{levels.Improver, "improver", config.ImproverOnceADay, config.ImproverOnceADay, config.ImproverOff, config.ImproverOff},
+		{levels.Ideas, "ideas", config.IdeasDecide, config.IdeasDecide, config.IdeasAsk, config.IdeasAsk},
+		{levels.QA, "qa", config.QADaily, config.QADaily, config.QAOff, config.QAOff},
+		{levels.Train, "train", config.TrainOff, config.TrainOff, config.TrainAuto, config.TrainAuto},
+		{levels.TrainSize, "train_size", 3, "3", "6", 6},
+		{levels.TrainsAtOnce, "trains_at_once", "2", "2", config.TrainsAtOnceAuto, config.TrainsAtOnceAuto},
+		{levels.SkillsOnly, "skills_only", true, "yes", "no", false},
+	} {
+		for _, from := range []string{"own", "workspace", "set on it"} {
+			t.Run(tc.field+" "+from, func(t *testing.T) {
+				t.Parallel()
+				site, app, fl := levelsOnSite(t)
+				if from == "set on it" {
+					fl.setWorkspace(tc.set, levels.Entry{Value: tc.workspace})
+				} else {
+					fl.set(&fl.org, levelsOrg, tc.set, levels.Entry{Value: tc.workspace})
+				}
+				if from == "own" {
+					fl.set(&fl.repo, levelsRepo, tc.set, levels.Entry{Value: tc.workspace})
+				}
+				app.LevelsChanged()
+				shown, code := formPick(t, site.URL, tc.field, tc.pick)
+				if !slices.Contains(shown, tc.shown) {
+					t.Errorf("the form shows %q, want the workspace's %s", shown, tc.shown)
+				}
+				if code != http.StatusSeeOther {
+					t.Fatalf("save: %d", code)
+				}
+				if got := heldInForce(t, app, tc.set); got != tc.want {
+					t.Errorf("in force: %v, want the one picked, %v", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// heldInForce is acme/app's value in force for set.
+func heldInForce(t *testing.T, app *Server, set levels.Setting) any {
+	t.Helper()
+	app.LevelsChanged()
+	lr, err := app.readLevels(context.Background(), "acme/app", app.readRepoID(context.Background(), "acme/app"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lr.eff.Get(set).Value
+}
+
+// The numbers of Team › How much hold over the workspace's likewise.
+func TestUsagePickOverTheWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		set             levels.Setting
+		field           string
+		workspace, want any
+		pick            string
+	}{
+		{levels.Agents, "most", levels.AgentRange{Fewest: 1, Most: 4}, levels.AgentRange{Fewest: 1, Most: 8}, "8"},
+		{levels.ReviewParallel, "reviewers", 5, settings.DefaultReviewParallel, strconv.Itoa(settings.DefaultReviewParallel)},
+		{levels.StartBudget, "starts", 7, 24, "24"},
+	} {
+		for _, own := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s own %v", tc.field, own), func(t *testing.T) {
+				t.Parallel()
+				u := newUsageSite(t, "admin")
+				fl := heldLevels(u.app)
+				u.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fl })
+				fl.set(&fl.org, levelsOrg, tc.set, levels.Entry{Value: tc.workspace})
+				if own {
+					fl.set(&fl.repo, levelsRepo, tc.set, levels.Entry{Value: tc.workspace})
+				}
+				u.app.LevelsChanged()
+				code, _, body := u.post(url.Values{tc.field: {tc.pick}, "v": {u.version()}, "confirm": {"1"}, "back": {"agents"}})
+				if code >= 400 {
+					t.Fatalf("save: %d\n%s", code, body)
+				}
+				if got := heldInForce(t, u.app, tc.set); got != tc.want {
+					t.Errorf("in force: %v, want the one picked, %v", got, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// Saving one field gives the repository a value of its own for that field
+// only; what the form shows from the workspace keeps following it, and an
+// emptied text follows it again.
+func TestFormSaveKeepsFollowingTheWorkspace(t *testing.T) {
+	t.Parallel()
+
+	site, app, fl := levelsOnSite(t)
+	for set, v := range map[levels.Setting]any{levels.AimHours: 7.0, levels.Ideas: config.IdeasDecide, levels.Agents: levels.AgentRange{Fewest: 1, Most: 4},
+		levels.Instructions: "Build {task} the workspace's way."} {
+		fl.set(&fl.org, levelsOrg, set, levels.Entry{Value: v})
+	}
+	fl.set(&fl.repo, levelsRepo, levels.Instructions, levels.Entry{Value: "Build {task} here."})
+	app.LevelsChanged()
+	if _, code := formPick(t, site.URL, "claim_minutes", "90"); code != http.StatusSeeOther {
+		t.Fatalf("save: %d", code)
+	}
+	if got := heldWritten(fl); len(got) != 1 || got[levels.ClaimMinutes] != 90 {
+		t.Errorf("the save wrote %v, want claim minutes only", got)
+	}
+	if _, code := formPick(t, site.URL, "instructions", ""); code != http.StatusSeeOther {
+		t.Fatalf("empty the text: %d", code)
+	}
+	if fl.repo.Level.Settings[levels.Instructions].IsSet() {
+		t.Error("the emptied text is still the repository's own")
+	}
+	if got := heldInForce(t, app, levels.Instructions); got != "Build {task} the workspace's way." {
+		t.Errorf("text in force: %v, want the workspace's", got)
+	}
+}
+
+// The reset goes back to following the workspace, not to the server's own
+// values, and asks first when the workspace's are looser.
+func TestResetFollowsTheWorkspace(t *testing.T) {
+	t.Parallel()
+
+	site, app, fl := levelsOnSite(t)
+	fl.set(&fl.org, levelsOrg, levels.ClaimMinutes, levels.Entry{Value: 33})
+	fl.set(&fl.org, levelsOrg, levels.Ideas, levels.Entry{Value: config.IdeasDecide})
+	fl.set(&fl.repo, levelsRepo, levels.ClaimMinutes, levels.Entry{Value: 44})
+	fl.set(&fl.repo, levelsRepo, levels.Ideas, levels.Entry{Value: config.IdeasAsk})
+	app.LevelsChanged()
+	c := noFollow()
+	reset := url.Values{"repo": {"acme/app"}, "action": {"reset"}}
+	resp, body := sendForm(t, c, site.URL, reset)
+	confirm, _, ok := confirmIn(body)
+	if resp.StatusCode != http.StatusOK || !ok || len(fl.savesMade()) != 0 {
+		t.Fatalf("a reset to the workspace's looser value didn't ask first: %d, %d saves", resp.StatusCode, len(fl.savesMade()))
+	}
+	reset.Set("confirm", confirm)
+	if resp, body = sendForm(t, c, site.URL, reset); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("reset: %d\n%s", resp.StatusCode, body)
+	}
+	for set, want := range map[levels.Setting]any{levels.ClaimMinutes: 33, levels.Ideas: config.IdeasDecide} {
+		if fl.repo.Level.Settings[set].IsSet() {
+			t.Errorf("%s is still the repository's own after the reset", set)
+		}
+		if got := heldInForce(t, app, set); got != want {
+			t.Errorf("%s in force: %v, want the workspace's, %v", set, got, want)
+		}
 	}
 }
 

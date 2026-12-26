@@ -116,6 +116,7 @@
 <section class="card" id="new-org" aria-labelledby="new-org-title">
   <h2 id="new-org-title">{{.Answer}}</h2>
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
+  {{template "looser" .Ask}}
   {{if .CanMake}}<form method="post" action="{{.Post}}">
     <p><label for="new-org-name">Name</label> <input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
     <p class="hint">Its address comes from the name.</p>
@@ -219,7 +220,7 @@
 </details>
 {{end}}{{end}}
 
-{{/* The organization page's Projects tab (projects.go): each project with its repositories, "Make a project", Rename, Delete, and per repository "Move to" with "Move". Every button posts a form (with hx-post, answered with this block alone) that shows its preview first; nothing changes until "Move it", "Delete it" or "Undo the delete". Only admins get the buttons (.CanEdit). */}}
+{{/* The organization page's Projects tab (projects.go): each project with its repositories, "Make a project", Rename, Delete, and per repository "Move to" with "Move". Every button posts a form (with hx-post, answered with this block alone) that shows its preview first; nothing changes until "Move it", "Delete it" or "Undo the delete". Only the workspace's members get the buttons (.CanEdit). */}}
 {{define "projects"}}{{$owner := .Owner}}{{with .Proj}}{{$p := .}}
 <section class="card" id="projects" aria-labelledby="projects-title">
   <div class="page-head">
@@ -249,7 +250,7 @@
     </form>
   </div>
   {{end}}
-  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only the admins of this workspace can make one.")}}{{end}}
+  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only members of this workspace can make one.")}}{{end}}
   {{else}}<p class="hint">A project groups repositories, so their numbers add up. Their rules come from the workspace and each repository. A repository is in one project at most.</p>{{end}}
   {{range .Groups}}
   <div class="project" {{if .ID}}id="project-{{.ID}}"{{end}}>
@@ -276,7 +277,7 @@
   <h3 id="deleted-title">Deleted in the last 30 days</h3>
   <ul class="ui-rows" aria-labelledby="deleted-title">{{range .Deleted}}{{template "row" (.Row $p.Post)}}{{end}}</ul>
   {{end}}
-  {{if not .CanEdit}}<p class="hint">Only the admins of this workspace can change projects.</p>{{end}}
+  {{if not .CanEdit}}<p class="hint">Only members of this workspace can change projects.</p>{{end}}
 </section>
 {{end}}{{end}}
 
@@ -356,6 +357,10 @@
   <h2 id="work-title">Work</h2>
   <p class="hint">{{.Work}}</p>
 </section>
+{{with .Improve}}<section class="card" id="improve" aria-labelledby="improve-title">
+  <h2 id="improve-title">Help improve Mergepace</h2>
+  {{template "rows" .}}
+</section>{{end}}
 {{with .Plan}}<section class="card" id="plan" aria-labelledby="plan-title">
   <h2 id="plan-title">Plan</h2>
   {{template "rows" .}}
@@ -405,7 +410,7 @@
 </details>
 {{end}}{{end}}
 
-{{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Decisions page, where it is recorded and struck. */}}
+{{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Knowledge page, where it is recorded and struck. */}}
 {{define "org-decisions"}}{{with .Decisions}}
 <section class="card" id="org-decisions" aria-labelledby="org-decisions-title">
   <h2 id="org-decisions-title">Recorded decisions</h2>
@@ -415,6 +420,6 @@
   {{if .More}}<p class="hint">Only the newest are shown.</p>{{end}}
   {{end}}
   {{with .CutAt}}<p class="hint">Showing the decisions of the first {{.}} repositories.</p>{{end}}
-  <p class="hint">To record or strike a decision, open it on its repository's Decisions page.</p>
+  <p class="hint">To record or strike a decision, open its repository's Knowledge page.</p>
 </section>
 {{end}}{{end}}

@@ -224,32 +224,32 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 	for _, c := range b.Columns {
 		names = append(names, c.Name)
 	}
-	if got := strings.Join(names, " → "); got != "Up next → Working → Pull request → Review → Merging → Merged today" {
+	if got := strings.Join(names, " → "); got != "Up next → Working → Tests and review → Merging → Merged today" {
 		t.Fatalf("columns %s", got)
 	}
 	want := []string{
-		"Up next: Faster sign-in page · Next in line · next",
-		"Up next: Pricing · After #12 merges · hold",
-		"Up next: CI tweak · Waits for you to allow it · stop",
-		"Up next: Big one · Too many review rounds: hand it out again or split it · stop",
-		"Up next: Odd · Its list of files can't be read: correct it on the task · stop",
-		"Working: Explain stuck work · builder-1 · 12 min · now",
-		"Pull request: Weekly report email · #168 · tests running · now",
-		"Review: Owner-less organizations · #10 · allow its task or close it · stop",
-		"Review: Billing copy · #103 · changes asked · hold",
+		"Up next: Faster sign-in page · #5 · Next in line · next",
+		"Up next: Pricing · #6 · After #12 merges · hold",
+		"Up next: CI tweak · #7 · Waits for you to allow it · stop",
+		"Up next: Big one · #8 · Too many review rounds: hand it out again or split it · stop",
+		"Up next: Odd · #9 · Its list of files can't be read: correct it on the task · stop",
+		"Working: Explain stuck work · #3 · builder-1 · 12 min · now",
+		"Tests and review: Weekly report email · #168 · tests running · now",
+		"Tests and review: Owner-less organizations · #10 · allow its task or close it · stop",
+		"Tests and review: Billing copy · #103 · changes asked · hold",
 		"Merging: Dark mode · #164 · next to merge · now",
 		"Merging: In a group · #170 · merging · now",
 		"Merged today: Add dark mode · #15 · merged 2 hours ago · done",
-		"Merged today: Pull request #16 · #16 · merged 3 hours ago · done",
+		"Merged today: A pull request with no title yet, #16 · #16 · merged 3 hours ago · done",
 	}
 	if got := workCardsOf(b); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("cards:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	// Each card opens its task page; Allow and Hand out again are on the
 	// cards that need them, posting back to the board.
-	up := b.Columns[colUpNext].Cards
-	if up[0].Href != "/r/acme/app/task/%235" || b.Columns[colReview].Cards[0].Href != "/r/acme/app/pr/10" {
-		t.Errorf("links %q %q", up[0].Href, b.Columns[colReview].Cards[0].Href)
+	up := b.Columns[boardColumn[colUpNext]].Cards
+	if up[0].Href != "/r/acme/app/task/%235" || b.Columns[boardColumn[colReview]].Cards[1].Href != "/r/acme/app/pr/10" {
+		t.Errorf("links %q %q", up[0].Href, b.Columns[boardColumn[colReview]].Cards[1].Href)
 	}
 	labels := func(k ui.TaskCard) string {
 		var out []string
@@ -258,8 +258,8 @@ func TestWorkBoardPlacesEveryCard(t *testing.T) {
 		}
 		return strings.Join(out, ",")
 	}
-	if labels(up[0]) != "" || labels(up[2]) != "Allow" || labels(up[3]) != "Hand out again" || labels(b.Columns[colReview].Cards[0]) != "Allow" {
-		t.Errorf("menus: %q %q %q %q", labels(up[0]), labels(up[2]), labels(up[3]), labels(b.Columns[colReview].Cards[0]))
+	if labels(up[0]) != "" || labels(up[2]) != "Allow" || labels(up[3]) != "Hand out again" || labels(b.Columns[boardColumn[colReview]].Cards[1]) != "Allow" {
+		t.Errorf("menus: %q %q %q %q", labels(up[0]), labels(up[2]), labels(up[3]), labels(b.Columns[boardColumn[colReview]].Cards[1]))
 	}
 	// Without the right, no buttons: nothing gets looser on the board.
 	d.CanAllow, d.CanHandOut = false, false
@@ -295,7 +295,7 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 	}
 	in := workIn{d: d, own: own, canWrite: true, login: "octo", now: now, readAt: readAt}
 	b := buildWorkBoard(in)
-	up := b.Columns[colUpNext].Cards
+	up := b.Columns[boardColumn[colUpNext]].Cards
 	if len(up) != 3 || up[2].Title != "Just added" || up[2].State != ui.StateNext {
 		t.Fatalf("Up next: %+v", up)
 	}
@@ -315,7 +315,7 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 		t.Errorf("urgent task's menu: %+v", l)
 	}
 	in.canWrite = false
-	if m := buildWorkBoard(in).Columns[colUpNext].Cards[0].Menu; m != nil {
+	if m := buildWorkBoard(in).Columns[boardColumn[colUpNext]].Cards[0].Menu; m != nil {
 		t.Errorf("a reader's menu: %+v", m)
 	}
 	in.canWrite = true
@@ -328,12 +328,12 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 		return strings.Join(out, " ")
 	}
 	in.show = workShowNeeds
-	if got := count(buildWorkBoard(in)); got != "1 0 0 0 0 0" {
+	if got := count(buildWorkBoard(in)); got != "1 0 0 0 0" {
 		t.Errorf("Needs you: %s", got)
 	}
 	in.show = workShowMine
 	nb := buildWorkBoard(in)
-	if got := count(nb); got != "2 0 1 0 0 0" {
+	if got := count(nb); got != "2 0 1 0 0" {
 		t.Errorf("Mine: %s", got)
 	}
 	if !nb.Filters[2].On || nb.Filters[2].Href != "/r/acme/app/tasks?show=mine" || nb.Filters[0].Href != "/r/acme/app/tasks" {
@@ -348,12 +348,12 @@ func TestWorkBoardListTasksAndFilters(t *testing.T) {
 	for i := range 6 {
 		in.d.Queue = append(in.d.Queue, route.Queued{Task: route.Task{Ref: "#" + strconv.Itoa(20+i), Title: "More"}})
 	}
-	col := buildWorkBoard(in).Columns[colUpNext]
+	col := buildWorkBoard(in).Columns[boardColumn[colUpNext]]
 	if len(col.Cards) != 5 || col.Count != 9 || col.More == nil || col.More.Label != "4 more" || col.More.Href != "/r/acme/app/tasks?all=1#col-up-next" {
 		t.Fatalf("Up next folded: %d cards of %d, %+v", len(col.Cards), col.Count, col.More)
 	}
 	in.all = true
-	if col := buildWorkBoard(in).Columns[colUpNext]; len(col.Cards) != 9 || col.More != nil {
+	if col := buildWorkBoard(in).Columns[boardColumn[colUpNext]]; len(col.Cards) != 9 || col.More != nil {
 		t.Fatalf("Up next all: %d cards, %+v", len(col.Cards), col.More)
 	}
 }
@@ -408,26 +408,30 @@ func TestWorkNeedsYouHoldsWhatTodayListsAsStuck(t *testing.T) {
 			{Item: stuck.Item{Ref: "#3"}}, {Item: stuck.Item{Ref: "#6"}},
 			{Item: stuck.Item{Kind: stuck.ApprovedNotMerged, Ref: "PR #10", Refs: []string{"PR #10", "PR #11"}}}}}
 	got := workCardsOf(buildWorkBoard(workIn{d: d, now: now, show: workShowNeeds}))
-	want := []string{"Up next: Waits · After #12 merges · stop", "Working: Quiet · builder-1 · quiet for 2 h · stop",
+	want := []string{"Up next: Waits · #6 · After #12 merges · stop", "Working: Quiet · #3 · builder-1 · quiet for 2 h · stop",
 		"Merging: Approved · #10 · next to merge · stop", "Merging: Approved too · #11 · next to merge · stop"}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("Needs you:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 
-// A filter that leaves no card says so and leads on, in place of six empty
-// columns; All keeps its columns (#527).
+// A filter that leaves no card says so and leads on, in place of the empty
+// columns (#527); All says nothing is on the way, unless GitHub couldn't be
+// read, when the columns stay.
 func TestWorkFilterWithNoCards(t *testing.T) {
 	t.Parallel()
 	app, _ := tokenServer(t)
-	for show, want := range map[string]string{workShowNeeds: `href="/r/acme/app/today"`, workShowMine: `href="/r/acme/app/tasks"`, "": "Up next"} {
+	for show, want := range map[string]string{workShowNeeds: `href="/r/acme/app/today"`, workShowMine: `href="/r/acme/app/tasks"`, "": "Nothing is on the way."} {
 		b := buildWorkBoard(workIn{d: liveData{Repo: "acme/app"}, login: "octo", now: app.Now(), show: show})
 		rec := httptest.NewRecorder()
 		app.render(rec, "work", "workboard", &b)
 		body := rec.Body.String()
-		if hasBoard := strings.Contains(body, `class="mp-board"`); hasBoard != (show == "") || strings.Contains(body, `class="ui-empty"`) == hasBoard || !strings.Contains(body, want) {
+		if hasBoard := strings.Contains(body, `class="mp-board"`); hasBoard || !strings.Contains(body, `class="ui-empty"`) || !strings.Contains(body, want) {
 			t.Errorf("show %q:\n%s", show, body)
 		}
+	}
+	if b := buildWorkBoard(workIn{d: liveData{Repo: "acme/app", PullsUnread: true}, now: app.Now()}); b.Empty != nil || b.Err == "" {
+		t.Errorf("not read, and it says nothing is on the way: %+v", b.Empty)
 	}
 }
 
@@ -456,7 +460,7 @@ func TestWorkTitlesWithoutReadingGitHub(t *testing.T) {
 	if !strings.Contains(b, "<strong>Speed up the board</strong>") || strings.Contains(b, "<strong>#46</strong>") {
 		t.Errorf("the claimed task isn't named by its title:\n%s", b)
 	}
-	if !strings.Contains(b, "&lt;b&gt;Fix the login&lt;/b&gt;") || strings.Contains(b, "<b>Fix the login</b>") || strings.Contains(b, "Pull request #677") {
+	if !strings.Contains(b, "&lt;b&gt;Fix the login&lt;/b&gt;") || strings.Contains(b, "<b>Fix the login</b>") || strings.Contains(b, "no title yet, #677") {
 		t.Errorf("the merge isn't named by its saved title, as text:\n%s", b)
 	}
 	if n := held.Load(); n != 0 {
@@ -465,7 +469,7 @@ func TestWorkTitlesWithoutReadingGitHub(t *testing.T) {
 }
 
 // #723: a claimed task the router has no title for takes the list's own,
-// and one nobody has a title for shows its number, as before.
+// and one nobody has a title for says so, with its number.
 func TestWorkWorkingTitleFromTheList(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
@@ -475,11 +479,11 @@ func TestWorkWorkingTitleFromTheList(t *testing.T) {
 	}}
 	b := buildWorkBoard(workIn{d: d, own: []ownTaskRow{{Ref: "mp-1", Title: "Tidy the docs"}}, now: now})
 	var got []string
-	for _, k := range b.Columns[colWorking].Cards {
+	for _, k := range b.Columns[boardColumn[colWorking]].Cards {
 		got = append(got, k.Title)
 	}
-	if strings.Join(got, ", ") != "Tidy the docs, #46" {
-		t.Fatalf("Working cards %v; want the list's title, then the number", got)
+	if strings.Join(got, ", ") != "Tidy the docs, A task with no title yet, #46" {
+		t.Fatalf("Working cards %v; want the list's title, then words with its number", got)
 	}
 }
 
@@ -496,10 +500,10 @@ func TestWorkMergedTodayIsTheViewersDay(t *testing.T) {
 	}{
 		"none":       {nil, []string{"Add dark mode", "Roles"}},
 		"behind UTC": {time.FixedZone("", -5*3600), []string{"Add dark mode"}},
-		"ahead":      {time.FixedZone("", 9*3600), []string{"Add dark mode", "Roles", "Pull request #8"}},
+		"ahead":      {time.FixedZone("", 9*3600), []string{"Add dark mode", "Roles", "A pull request with no title yet, #8"}},
 	} {
 		var got []string
-		for _, card := range buildWorkBoard(workIn{d: d, merged: merged, now: lineNow, zone: c.zone}).Columns[colMerged].Cards {
+		for _, card := range buildWorkBoard(workIn{d: d, merged: merged, now: lineNow, zone: c.zone}).Columns[boardColumn[colMerged]].Cards {
 			got = append(got, card.Title)
 		}
 		if n := d.line(lineNow, c.zone).Main.Merged; !slices.Equal(got, c.want) || n != len(c.want) {

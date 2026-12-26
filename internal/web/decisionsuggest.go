@@ -210,11 +210,11 @@ func (s *Server) confirmSuggestionPage(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	d, err := s.ConfirmSuggestion(ctx, repo, id, who.Login)
 	if err != nil {
-		s.renderDecisions(w, r, repo, &decisionsView{Repo: repo}, decisionProblem(err), decisionCode(err))
+		answerDecision(s, w, r, repo, decisionCode(err), "", "", decisionProblem(err))
 		return
 	}
 	s.decisionEvent(repo, who.Login, decisionRecordedName+": "+decisionWords(d))
-	http.Redirect(w, r, decisionsPath(repo)+"?done=recorded", http.StatusSeeOther)
+	answerDecision(s, w, r, repo, http.StatusOK, "recorded", "the decision. Agents read it the next time they start", "")
 }
 
 // dismissSuggestionPage is POST /r/{owner}/{name}/decisions/dismiss. It
@@ -231,10 +231,10 @@ func (s *Server) dismissSuggestionPage(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if err := s.DismissSuggestion(ctx, repo, id); err != nil {
-		s.renderDecisions(w, r, repo, &decisionsView{Repo: repo}, decisionProblem(err), decisionCode(err))
+		answerDecision(s, w, r, repo, decisionCode(err), "", "", decisionProblem(err))
 		return
 	}
-	http.Redirect(w, r, decisionsPath(repo)+"?done=dismissed", http.StatusSeeOther)
+	answerDecision(s, w, r, repo, http.StatusOK, "dismissed", "the suggestion is dismissed. Nothing was recorded", "")
 }
 
 // suggestionID is the posted suggestion's comment ID; when it can't be
@@ -242,36 +242,29 @@ func (s *Server) dismissSuggestionPage(w http.ResponseWriter, r *http.Request) {
 func (s *Server) suggestionID(w http.ResponseWriter, r *http.Request, repo string) (int64, bool) {
 	id, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("comment")), 10, 64)
 	if err != nil || id <= 0 {
-		s.renderDecisions(w, r, repo, &decisionsView{Repo: repo}, "Mergepace didn't know which suggestion you meant. Reload the page and press the button on it again.", http.StatusBadRequest)
+		answerDecision(s, w, r, repo, http.StatusBadRequest, "", "", "Mergepace didn't know which suggestion you meant. Reload the page and press the button on it again.")
 		return 0, false
 	}
 	return id, true
 }
 
-// addSuggestions lists repo's open suggestions on v (canWrite adds their
-// buttons). Without a store, or when they can't be read, none is listed:
-// the recorded list says what is wrong.
-func (s *Server) addSuggestions(ctx context.Context, repo string, v *decisionsView) {
+// decisionSuggestionRows are repo's open suggestions, with their buttons when
+// canWrite; answers are the issues a Confirm answers, as ConfirmSuggestion
+// decides. Without a store, or when they can't be read, there are none: the
+// recorded list says what is wrong.
+func decisionSuggestionRows(ctx context.Context, s *Server, repo string, canWrite bool, answers map[int]bool) (out []uiRow) {
 	ds, ok := s.Launch.Store.(DecisionSuggestStore)
 	if !ok {
-		return
+		return nil
 	}
 	list, err := ds.DecisionSuggestions(ctx, repo, store.MaxOpenSuggestions)
 	if err != nil {
-		return
-	}
-	var waiting map[int]bool
-	if v.CanWrite && len(list) > 0 {
-		// Confirm answers the comment's issue when it is an open question,
-		// as ConfirmSuggestion decides; one read for the whole list.
-		waiting = map[int]bool{}
-		for _, q := range s.decisionQuestions(ctx, repo) {
-			waiting[q.Number] = true
-		}
+		return nil
 	}
 	for _, sg := range list {
-		v.Suggestions = append(v.Suggestions, suggestionRow(repo, sg, v.CanWrite, waiting[sg.Issue]))
+		out = append(out, suggestionRow(repo, sg, canWrite, answers[sg.Issue]))
 	}
+	return out
 }
 
 // suggestionPreviewLen is how many characters of a suggestion its row
@@ -316,8 +309,8 @@ func suggestionRow(repo string, sg store.DecisionSuggestion, canWrite, answers b
 	}
 	if canWrite {
 		field := []uiField{{Name: "comment", Value: strconv.FormatInt(sg.CommentID, 10)}}
-		row.Also = []*uiAction{{Label: "Dismiss", Post: decisionsPath(repo) + "/dismiss", Plain: true, Fields: field, Aria: "Dismiss this suggested decision"}}
-		row.Action = &uiAction{Label: "Confirm", Post: decisionsPath(repo) + "/confirm", Primary: true, Plain: true, Fields: field, Aria: "Confirm as a decision"}
+		row.Also = []*uiAction{{Label: "Dismiss", Post: decisionsPath(repo) + "/dismiss", Target: "#panel", Fields: field, Aria: "Dismiss this suggested decision"}}
+		row.Action = &uiAction{Label: "Confirm", Post: decisionsPath(repo) + "/confirm", Target: "#panel", Fields: field, Aria: "Confirm as a decision"}
 	}
 	return row
 }

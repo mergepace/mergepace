@@ -211,7 +211,7 @@ func (s *Server) budgetViewerFor(r *http.Request, repo string) budgetViewer {
 		if u == nil || u.ID <= 0 || !found {
 			return false
 		}
-		yes, err := s.isOwnerAdmin(ctx, u.ID, u.Login, ownerIDOf(got), repo, false)
+		yes, err := s.isOwnerAdmin(ctx, u.ID, u.Login, ownerIDOf(s, got), repo, false)
 		admin = err == nil && yes
 		return admin
 	}
@@ -255,7 +255,7 @@ func (s *Server) budgetViewerFor(r *http.Request, repo string) budgetViewer {
 			if !found {
 				return false
 			}
-			t.Owner, t.OwnerID = got.OwnerLogin, ownerIDOf(got)
+			t.Owner, t.OwnerID = got.OwnerLogin, ownerIDOf(s, got)
 		}
 		return s.canEditLevel(ctx, r, t, false).OK
 	}

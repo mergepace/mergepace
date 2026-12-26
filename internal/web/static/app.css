@@ -829,10 +829,10 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
   .mp-event-text { grid-column: 2; }
 }
 .mp-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: var(--sp-3); overflow-x: auto; padding-bottom: var(--sp-2); }
-/* Phones: one column at a time, the next one showing at the edge, and a swipe stops on a column. */
+/* Phones: the columns one under the other, without the empty ones. */
 @media (max-width: 599px) {
-  .mp-board { grid-auto-columns: min(84%, 340px); scroll-snap-type: x proximity; }
-  .mp-column { scroll-snap-align: start; }
+  .mp-board { grid-auto-flow: row; grid-auto-columns: auto; overflow-x: visible; }
+  .mp-column.none { display: none; }
 }
 .mp-column { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .mp-column h2 { font-family: var(--display); font-size: var(--fs-lg); margin: 0; display: flex; justify-content: space-between; }
@@ -1054,9 +1054,14 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
    board scrolls inside it and the page never scrolls sideways. */
 .task-form p > input { width: 100%; box-sizing: border-box; }
 .work-board { min-width: 0; }
-.work-board .mp-board { max-width: 100%; }
-/* The board gets the wide page, so all six columns fit from about 1200 px. */
-main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480px; }
+.work-board .mp-board { max-width: 100%; grid-auto-columns: minmax(150px, 1fr); }
+.work-board .mp-column { background: none; padding: 0; }
+.work-board .mp-column .mp-card { background: var(--good-bg); border: 0; border-top: 3px solid var(--state-idle); border-radius: var(--r-md); }
+.work-board .mp-column .mp-card:is(.done, .now) { border-top-color: var(--state-go); }
+.work-board .mp-column .mp-card.hold { border-top-color: var(--state-hold); }
+.work-board .mp-column .mp-card.stop { border-top-color: var(--state-stop); }
+.work-board .mp-column .mp-card:hover .mp-card-title { text-decoration: underline; }
+@media (max-width: 599px) { .work-board .mp-board { grid-auto-columns: auto; } }
 .work-board { margin-top: var(--sp-4); }
 .work-board .mp-board:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .work-filters { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; background: var(--card); margin-bottom: var(--sp-3); }
@@ -1122,6 +1127,12 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .task-action.ask { background: var(--warn-bg); border-color: var(--state-hold); }
 .task-words { font-size: var(--fs-lg); margin: var(--sp-2) 0; }
 .task-buttons { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
+.task-do { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-4) 0; }
+.task-do .ui-act, .task-do > details, .task-do summary { margin: 0; }
+.task-panel .mp-step-label { font-size: var(--fs-xs); }
+.task-do > details[open] { flex: 1 1 100%; }
+.task-panel .task-head-side { margin: var(--sp-2) 0 var(--sp-3); }
+.task-panel .task-head-side form, .task-page .task-head-side form { margin: 0; }
 .task-story > h2 { margin: 0 0 var(--sp-3); }
 .task-eng { background: var(--neutral-bg); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
 .task-facts { list-style: none; padding: 0; margin: var(--sp-3) 0; display: grid; gap: var(--sp-1); font-family: var(--mono); color: var(--body); }
@@ -1306,9 +1317,19 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-feature { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-4); min-height: 56px; padding: var(--sp-3) var(--sp-2); border-radius: var(--r-sm); color: var(--fg); text-decoration: none; }
 .mp-feature:hover { background: var(--panel); }
 .mp-feature:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.mp-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-4); }
+.mp-chips-title { color: var(--muted); }
+.mp-chips .mp-feature { min-height: 44px; padding: 0 var(--sp-4); gap: 0; justify-content: flex-start; border: 1px solid var(--ctl); font-weight: 600; }
+.mp-chips .mp-feature-text { display: inline; flex: 0 1 auto; }
+.mp-chips .mp-feature-text > span { display: none; } /* its line is in the panel */
+.mp-chips .mp-feature-value::before { content: ":\00a0"; }
 .mp-feature-text { display: grid; gap: var(--sp-1); flex: 1 1 220px; min-width: 0; }
 .mp-feature-text > span { color: var(--muted); font-size: var(--fs-sm); }
 .mp-feature-value { font-weight: 600; overflow-wrap: anywhere; }
+.mp-feature-value.ok { color: var(--ok); }
+.mp-feature-value.warn { color: var(--warn); }
+.mp-panel-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); background: var(--panel); border-radius: var(--r-sm); padding: var(--sp-3); margin: 0 0 var(--sp-4); }
+.mp-panel .ui-fold { margin: 0 0 var(--sp-4); }
 .mp-panel { position: fixed; inset: 0; z-index: 30; display: flex; justify-content: flex-end; background: color-mix(in srgb, var(--fg) 25%, transparent); }
 .mp-panel[hidden] { display: none; }
 .mp-panel-box { width: min(480px, 100%); height: 100%; overflow-y: auto; overscroll-behavior: contain; background: var(--card); border-left: 1px solid var(--line); padding: var(--sp-5); }
@@ -1322,7 +1343,10 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-panel-q { margin: 0; font-weight: 600; }
 .mp-panel-now { margin: 0 0 var(--sp-3); }
 .mp-panel-field { display: grid; gap: var(--sp-1); margin: 0 0 var(--sp-4); }
-.mp-panel-field :is(input, textarea) { width: 100%; min-height: 44px; font-size: var(--fs-md); }
+.mp-panel-field :is(input:not([type="checkbox"]), textarea, select) { width: 100%; min-height: 44px; font-size: var(--fs-md); }
+fieldset.mp-panel-field { border: 0; padding: 0; min-width: 0; }
+.mp-panel-field legend { padding: 0; }
+.mp-panel-field label.inline { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; overflow-wrap: anywhere; }
 .mp-panel-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-4) 0; }
 .mp-panel-rare { margin-top: var(--sp-5); border-top: 1px solid var(--line); padding-top: var(--sp-4); }
 .mp-panel-rare h3 { margin: 0 0 var(--sp-2); }

@@ -2,7 +2,7 @@
 
 {{define "operatorblock"}}{{with .OperatorPage}}
 <section id="operator">
-  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else if or (eq .Page "people") (eq .Page "person")}}{{template "operatortabs" (dict "Current" "people" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
+  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else if or (eq .Page "people") (eq .Page "person")}}{{template "operatortabs" (dict "Current" "people" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") (and (eq .Page "weak") "weak") "cases") "Open" $.OperatorOpen)}}{{end}}
   {{template "mp-head" .Head}}
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
@@ -12,12 +12,31 @@
   {{else if eq .Page "person"}}{{template "operatorperson" .}}
   {{else if eq .Page "case"}}{{template "operatorcase" .}}
   {{else if eq .Page "workspace"}}{{template "operatorworkspace" .}}
+  {{else if and (eq .Page "weak") .Weak}}{{template "operatorweak" .Weak}}
   {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
   {{else if eq .Page "log"}}{{template "mp-timeline" .Timeline}}
   {{else}}{{with .Day}}<section class="card" aria-labelledby="day-title"><h2 id="day-title">Last 24 hours, by where cases come from</h2>{{template "mp-daylanes" .}}</section>{{end}}{{template "rows" .Rows}}{{end}}
   {{with .Conns}}<section class="card" aria-labelledby="conns-title"><h2 id="conns-title">Database</h2>{{template "rows" .}}</section>{{end}}
 </section>
 {{end}}{{end}}
+
+{{/* Weak spots: what needs the operator, what is being fixed, how each fix did, and, while tasks don't open by themselves, what would have opened one. No workspace or repository is named. Data: operator.WeakView. */}}
+{{define "operatorweak"}}
+<section class="card" aria-labelledby="weak-you"><h2 id="weak-you">Needs you</h2>
+  {{if .NeedsYou}}{{template "rows" .NeedsYou}}{{else}}<p class="muted">Nothing needs you.</p>{{end}}
+</section>
+<section class="card" aria-labelledby="weak-fixing"><h2 id="weak-fixing">Being fixed</h2>
+  {{if .Fixing}}{{template "rows" .Fixing}}{{else}}<p class="muted">Nothing is being fixed.</p>{{end}}
+</section>
+<section class="card" aria-labelledby="weak-fixed"><h2 id="weak-fixed">Fixed</h2>
+  {{if .Fixed}}{{template "rows" .Fixed}}{{else}}<p class="muted">No fix was checked yet.</p>{{end}}
+</section>
+{{if not .Tasks}}<section class="card" aria-labelledby="weak-would"><h2 id="weak-would">Would have opened a task</h2>
+  <p class="hint">In the last 30 days. Tasks don't open by themselves yet. Compare this list with the bugs people filed, then turn on weak_spots.tasks in the server's settings file.</p>
+  {{if .Would}}{{template "rows" .Would}}{{else}}<p class="muted">Nothing would have.</p>{{end}}
+</section>{{end}}
+{{with .Since}}<p class="hint">{{.}}</p>{{end}}
+{{end}}
 
 {{define "operatorcase"}}{{with .Case}}
 <p><a href="/admin">All cases</a>{{with .Owner}} · <a href="/admin/workspace/{{.}}">The workspace {{.}}</a>{{end}}</p>

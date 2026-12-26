@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"hash/fnv"
 	"net/http"
@@ -41,11 +42,11 @@ import (
 type panelSpot struct{ repo, owner, base string }
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Knowledge, Merging, Agents and Defaults aren't built yet: their
+// workspace. Merging, Agents and Defaults aren't built yet: their
 // panels open over the page that holds the feature today. Each entry changes
 // with the task that builds its page.
 var todaysPages = map[featurelist.Page]string{
-	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/rules", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/rules", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
@@ -55,19 +56,12 @@ var todaysPages = map[featurelist.Page]string{
 var todaysPlaces = map[string]struct{ at, label string }{
 	"away":        {"/today?" + awayOpenQuery, "Go away"},
 	"report":      {"/report", "See the Report"},
-	"task":        {"/tasks", "Open the task list"},
-	"trackers":    {"/rules?open=tasks", "Connect one"},
-	"webhook":     {"/rules?open=tasks", "Set it up"},
-	"z_first":     {"/tasks", "Open the task list"},
+	"task":        {"/tasks?add=1", "Add a task"},
 	"builders":    {"/team", "See each agent"},
 	"z_known":     {"/team", "See who waits"},
 	"connections": {"/team#how-agents-start", "See the connections"},
 	"z_team":      {"/team", "Pick a team"},
 	"keys":        {"/team#keys", "See the keys"},
-	"addrule":     {"/rules?open=agent-rules", "Write a rule"},
-	"r1":          {"/rules?open=principles", "See the rules"},
-	"docs2":       {"/rules?open=agent-rules", "Add one"},
-	"dec":         {"/decisions", "See the decisions"},
 	"folders":     {"/rules/customize", "Change the folders"},
 	"notests":     {"/rules?open=no-tests", "Change the folders"},
 	"enforce":     {"/setup", "See if it is on"},
@@ -101,7 +95,11 @@ func (v *panelValues) Names() featurelist.Names {
 	if len(tools) == 0 {
 		tools = []string{"another tool"}
 	}
-	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools)}
+	few := wording.AndList(tools)
+	if len(tools) > 3 {
+		few = strings.Join(tools[:2], ", ") + " and more"
+	}
+	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools), FewTrackers: upperFirst(few)}
 }
 
 // panelRoutes adds the panels of repositories and the person;
@@ -146,7 +144,7 @@ func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
 // panels are its own pages' and, as its defaults, every feature that saves a
 // setting.
 func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
-	f, ok := featurelist.ByID(id)
+	f, ok := featureAt(id)
 	if !ok || !panelOffered(s, sp, f) {
 		return featurelist.Feature{}, false
 	}
@@ -228,7 +226,7 @@ func panelShow(s *Server) http.HandlerFunc {
 
 func renderPanel(s *Server, w http.ResponseWriter, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result) {
 	p := buildPanel(s, r, sp, f, res)
-	if res.Saved != "" {
+	if res.Saved != "" && p.Row != nil {
 		row := p.Row
 		row.Swap = true
 	} else {
@@ -247,7 +245,10 @@ type panelResultKey struct{}
 // who may not open the page never get here with its repository.
 func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 	id := r.URL.Query().Get("open")
-	f, ok := featurelist.ByID(id)
+	if p := addressedTask(s, r, d, id); p != nil {
+		return p
+	}
+	f, ok := featureAt(id)
 	if !ok || r.Method != http.MethodGet || d.Error != "" || d.Checking != "" {
 		return nil
 	}
@@ -269,7 +270,10 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 	if f, ok = sp.feature(s, id); !ok || !strings.EqualFold(sp.page(f), here) {
 		return nil
 	}
-	res, _ := r.Context().Value(panelResultKey{}).(panels.Result)
+	res, pressed := r.Context().Value(panelResultKey{}).(panels.Result)
+	if !pressed {
+		res = panelSaved(r, sp.at(f).Self)
+	}
 	p := buildPanel(s, r, sp, f, res)
 	p.Row = nil
 	return p
@@ -287,6 +291,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	}
 	p := panels.Build(f, look)
 	row := panels.Row(f, v, at)
+	workRow(v, f, &row)
 	p.Row = &row
 	if f.ID == "eng" { // every rare value of the app has its place here too
 		p.RareTitle = "Every rare value"
@@ -296,14 +301,30 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 			}
 		}
 	}
+	if _, ok := sp.feature(s, f.Of); !ok {
+		p.Back = nil
+	}
+	p.Rare = slices.DeleteFunc(p.Rare, func(row ui.Row) bool {
+		_, ok := sp.feature(s, strings.TrimPrefix(row.ID, "feature-"))
+		return !ok
+	})
 	for _, id := range f.Holds {
-		if held, ok := featurelist.ByID(id); ok {
+		if held, ok := sp.feature(s, id); ok {
 			p.Rows = append(p.Rows, linkRow(panels.Row(held, v, at)))
 		}
 	}
 	switch {
+	case f.Page == featurelist.Knowledge && sp.repo != "":
+		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
+	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):
+		sourcesPanel(ctx, s, r, v, p)
+	case sp.repo != "" && f.ID == "z_first":
+		firstPanel(ctx, s, r, v, p)
+	case sp.repo != "" && f.ID == "errors":
+		// The tool that sends them, read behind the panel (errorToolPart).
+		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
 	case f.ID == "signin":
 		p.Second = &ui.Action{Label: "See your sign-ins", Href: "/account"}
 		p.Save = &ui.Action{Label: "Sign out everywhere", Post: signOutEverywherePath, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
@@ -437,8 +458,11 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 				plain.Header.Del(name)
 			}
 		}
-		rec := &panelRecorder{header: http.Header{}}
+		rec := &panelRecorder{page: w, header: http.Header{}}
 		mux.ServeHTTP(rec, plain)
+		if rec.through {
+			return
+		}
 		for _, name := range []string{"Set-Cookie", "Retry-After"} {
 			for _, v := range rec.header.Values(name) {
 				w.Header().Add(name, v)
@@ -447,19 +471,12 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 		res := panels.Result{}
 		switch to := rec.header.Get("Location"); {
 		case rec.code >= 300 && rec.code < 400:
-			if u, err := url.Parse(to); err != nil || u.IsAbs() || base != "/settings" && !strings.HasPrefix(u.Path+"/", base+"/") {
+			if !panelDone(base, strings.TrimPrefix(r.URL.Path, base), to) {
 				w.Header().Set("HX-Redirect", to)
 				w.WriteHeader(http.StatusOK)
 				return
 			}
 			res.Saved = f.Name
-		case strings.HasPrefix(rec.header.Get("Content-Type"), "text/html"):
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			w.Header().Set("HX-Retarget", "body")
-			w.Header().Set("HX-Reswap", "innerHTML show:window:top")
-			_, _ = w.Write(rec.body.Bytes())
-			return
 		case rec.code >= 400:
 			res.Problem = strings.TrimSpace(rec.body.String())
 		}
@@ -467,21 +484,90 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 	})
 }
 
-// panelRecorder keeps a handler's answer instead of sending it.
+// panelDoneAt are the redirects that say a press of a panel did what it
+// says: the action, after the repository's or the workspace's address, and
+// where its handler sends the browser then, after the same address. Any other
+// redirect (a new sign-in first, a page with a question) is followed.
+var panelDoneAt = map[string]string{"/pause": "", "/resume": ""}
+
+func panelDone(base, action, to string) bool {
+	done, ok := panelDoneAt[action]
+	return ok && to == base+done
+}
+
+// panelSavedCookie keeps, for the next page only, what a save without script
+// did. It is a cookie and not the address, so no link can say something was
+// saved or offer an Undo of its own.
+const panelSavedCookie = "mergepace_panel_saved"
+
+func keepPanelSaved(s *Server, w http.ResponseWriter, self string, res panels.Result) {
+	v := url.Values{"at": {self}, "saved": {res.Saved}, "undo": {res.Undo}}.Encode()
+	if res.Saved == "" || len(v) > 3000 {
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: panelSavedCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v)), Path: "/", MaxAge: 20,
+		HttpOnly: true, Secure: s.Auth != nil && s.Auth.Secure(), SameSite: http.SameSiteLaxMode})
+}
+
+// panelSaved is what the last save without script did, when it was the panel
+// at self.
+func panelSaved(r *http.Request, self string) (res panels.Result) {
+	c, err := r.Cookie(panelSavedCookie)
+	if err != nil {
+		return res
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(c.Value)
+	if err != nil {
+		return res
+	}
+	if v, err := url.ParseQuery(string(raw)); err == nil && v.Get("at") == self {
+		res.Saved, res.Undo = v.Get("saved"), v.Get("undo")
+	}
+	return res
+}
+
+// panelRecorder keeps a handler's short answer or way on instead of sending
+// it. A whole page goes straight through to page, with its code, and takes the
+// place of the page the panel is on.
 type panelRecorder struct {
-	header http.Header
-	code   int
-	body   bytes.Buffer
+	page    http.ResponseWriter
+	header  http.Header
+	code    int
+	through bool
+	body    bytes.Buffer
 }
 
 func (k *panelRecorder) Header() http.Header { return k.header }
+
 func (k *panelRecorder) WriteHeader(code int) {
-	if k.code == 0 {
-		k.code = code
+	if k.code != 0 {
+		return
 	}
+	k.code = code
+	if code >= 300 && code < 400 || !strings.HasPrefix(k.header.Get("Content-Type"), "text/html") {
+		return
+	}
+	k.through = true
+	h := k.page.Header()
+	for name, v := range k.header {
+		h[name] = v
+	}
+	h.Set("Cache-Control", "no-store")
+	h.Set("HX-Retarget", "body")
+	h.Set("HX-Reswap", "innerHTML show:window:top")
+	k.page.WriteHeader(code)
 }
+
 func (k *panelRecorder) Write(b []byte) (int, error) {
-	k.WriteHeader(http.StatusOK)
+	if k.code == 0 {
+		if k.header.Get("Content-Type") == "" {
+			k.header.Set("Content-Type", http.DetectContentType(b))
+		}
+		k.WriteHeader(http.StatusOK)
+	}
+	if k.through {
+		return k.page.Write(b)
+	}
 	return k.body.Write(b)
 }
 
@@ -644,6 +730,8 @@ func (v *panelValues) Value(key string) panels.Value {
 	switch key {
 	case "merge.needs_no_tests", "merge.queue":
 		out.Locked = "It shows here, and is changed on Rules."
+	case "kinds":
+		out.Locked = "It shows here. It can be changed through the API today."
 	case "ci.rerun_failed_on_main":
 		if a, kept := v.s.statusIssue.getAlerts(v.sp.repo); kept && a.RerunFailedOnMain {
 			out.V, out.Locked = true, "The repository's settings file turns it on. Change it there."
@@ -662,8 +750,10 @@ func (v *panelValues) kept(key string) panels.Value {
 		was, _ := keptText(key, settings.From(v.sp.repo, v.base), v.base)
 		out.Changed = was != text
 		switch key {
-		case "first", "sources.webhook", "only_known_agents":
+		case "first", "only_known_agents":
 			out.Locked = "It shows here, and is changed with the button below."
+		case "sources.webhook": // its panel has its own switch: turning it on makes a secret, shown once
+			out.Locked = "It is changed in its own panel."
 		}
 		return out
 	}
@@ -788,6 +878,13 @@ func (v *panelValues) Choices(key string) ([]featurelist.Choice, string, bool) {
 			}
 			if len(list) < 4 {
 				list = append(list, featurelist.Choice{Value: ch.Value, Name: ch.Title, Line: ch.Text})
+			}
+		}
+		if v.sp.repo != "" { // which key is the workspace's to know
+			const key = "A key of the workspace"
+			list = slices.DeleteFunc(list, func(c featurelist.Choice) bool { return strings.HasPrefix(c.Value, "model:") })
+			if now, _ := v.eff.Get(levels.RecoveryHelper).Value.(string); strings.HasPrefix(now, "model:") {
+				list = append(list, featurelist.Choice{Value: now, Name: key})
 			}
 		}
 	default:

@@ -21,7 +21,7 @@ type phonePage struct {
 }
 
 // phonePages are every app page: Today, Work, a task page, First run, Team,
-// Rules, Report, Settings, the Going away dialog, the parts page and a few
+// Knowledge, Rules, Report, Settings, the Going away dialog, the parts page and a few
 // side panels over their page.
 var phonePages = []phonePage{
 	{"Today", "/r/acme/app/today", true},
@@ -29,6 +29,7 @@ var phonePages = []phonePage{
 	{"Task page", "/r/acme/app/task/%2341", true},
 	{"First run", "/r/acme/app/setup", false},
 	{"Team", "/r/acme/app/team", true},
+	{"Knowledge", "/r/acme/app/knowledge", true},
 	{"Rules", "/r/acme/app/rules", true},
 	{"Report", "/r/acme/app/report", true},
 	{"Settings", "/settings", false},
@@ -38,6 +39,10 @@ var phonePages = []phonePage{
 	{"Panel with questions", "/r/acme/app/rules?open=broken", true},
 	{"Panel with rare values", "/r/acme/app/team?open=limits", true},
 	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},
+	{"Task in a panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
+	{"Task tools in a panel", "/r/acme/app/tasks?open=trackers", true},
+	{"Panel that adds a document", "/r/acme/app/knowledge?open=docs2", true},
+	{"Panel with a longer text", "/r/acme/app/knowledge?open=r3", true},
 }
 
 // TestPhonePagesAnswer checks every page the browser pass opens answers 200
@@ -110,7 +115,7 @@ func TestPhoneLayoutInCSS(t *testing.T) {
 	for _, c := range []struct{ rule, keeps string }{
 		{`label:not(.choice):has(> input[type="checkbox"]), label:not(.choice):has(> input[type="radio"]) { padding:`, "a choice card's own padding"},
 		{".mp-step { min-width: 0;", "a task's six step labels from running into each other"},
-		{".mp-board { grid-auto-columns: min(84%, 340px);", "Work's columns wide enough to read"},
+		{".mp-board { grid-auto-flow: row;", "Work's columns wide enough to read, one under the other"},
 		{".top.appbar:has(.account-button) { flex-wrap: nowrap; }", "the app bar on one line"},
 		{".appbar:has(.account-button) > .settings-link, .appbar:has(.account-button) > .org-link { display: none; }", "Help, Organizations and Settings in the bar when there is no account menu to hold them"},
 		{"body.plain.signin main { max-width: 420px; display: block; flex: 0 0 auto; }", "the sign-in card as tall as what is in it"},

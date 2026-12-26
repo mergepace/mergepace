@@ -327,6 +327,10 @@ const (
 	refusedLogEvery = time.Minute
 )
 
+// ErrLeftCompany is SaveSignIn's refusal of a sign-in through a company that
+// turned the person off.
+var ErrLeftCompany = errors.New("auth: the company turned this person off")
+
 // ErrSignedOutSince is SaveSignIn's refusal of a session made at or before
 // its account last signed out everywhere: that session ended, and is never
 // saved again (#2123). Signing in again makes a new one.
@@ -647,6 +651,9 @@ func (s *Sessions) start(w http.ResponseWriter, r *http.Request, sess *session, 
 			// session is refused, never saved (#2102).
 			s.cfg.Log.Warn("sign-in: the session was refused: its account signed out everywhere after the sign-in began")
 			return ErrSignedOutSince
+		}
+		if errors.Is(err, ErrLeftCompany) {
+			return ErrLeftCompany
 		}
 		if err != nil {
 			s.cfg.Log.Warn("sign-in: couldn't save the session in the database", "err", err)

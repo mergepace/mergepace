@@ -69,6 +69,9 @@ type header struct {
 	// Panel is the side panel the address names (?open=), nil for none
 	// (panelroutes.go).
 	Panel *ui.Panel
+	// TaskPanels: a link to a task or a pull request opens its panel here
+	// (tasksOpenOn; app.js).
+	TaskPanels bool
 }
 
 // menuGroup is one workspace in the switcher: its page, its projects (of

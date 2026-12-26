@@ -15,19 +15,16 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
-// Rules › Principles (docs/design/projects, "Principles: rules that are
-// checked", "Screens"): the repository's own principles listed one line
-// each, written, edited and removed on the Rules page without a reload, and
-// the ones from the server above it shown read only, where a repository may
-// only make them stricter (a stricter override). Starter packs add a set of
-// principles in one click (#3493), and Undo after it takes out, in one
-// step, the ones it added that nobody changed since (#3568). Applies to and
-// Except in offer the repository's top folders as choices (#3568).
-
-// principlesJump is ?open= that opens More settings on Principles.
-const principlesJump = "principles"
+// The house rules that are checked (docs/design/projects, "Principles: rules
+// that are checked"): the repository's own are written, edited and removed in
+// their side panels on Knowledge (internal/web/knowledge), and the ones from
+// the levels above can only be made stricter there (a stricter override).
+// Starter packs add a set in one press (#3493), and Undo after it takes out,
+// in one step, the ones it added that nobody changed since (#3568).
 
 // principlesMaxForm bounds a principle's form: its text, a few lists and
 // the hidden copy an undo carries, with room to spare.
@@ -137,32 +134,20 @@ func packLines(blocks []agentrules.Block) []packLine {
 // one or two fields it takes.
 type ruleKind struct {
 	Value principles.Kind
-	Label string
 	// Uses names the field it takes: "number", "paths", "text" or "".
 	Uses string
 }
 
 // ruleKinds are the rule checks a person can pick, in plain words.
 var ruleKinds = []ruleKind{
-	{principles.CodeWithoutTests, "Code changed without tests", ""},
-	{principles.CodeWithoutDocs, "Files changed without a change in these docs", "paths"},
-	{principles.OutsidePaths, "A file outside the task's Paths changed", ""},
-	{principles.MaxLines, "More lines changed than the number", "number"},
-	{principles.MaxFiles, "More files changed than the number", "number"},
-	{principles.Touches, "A file in these paths changed", "paths"},
-	{principles.OnlyIn, "A file outside these paths changed", "paths"},
-	{principles.AddsPattern, "A line added that holds this text", "text"},
-}
-
-// whenFailsChoice is one of "When it fails".
-type whenFailsChoice struct{ Value, Label, Hint string }
-
-// whenFailsChoices are the choices a person writes, least strict first,
-// without Advise (that is no check).
-var whenFailsChoices = []whenFailsChoice{
-	{agentrules.Warn, "Warn", "shown on the merge rules check; the merge goes ahead"},
-	{agentrules.BlockMerge, "Block merge", "no merge until a newer commit passes"},
-	{agentrules.SendBack, "Send back", "Block merge, and a builder is sent to fix it"},
+	{principles.CodeWithoutTests, ""},
+	{principles.CodeWithoutDocs, "paths"},
+	{principles.OutsidePaths, ""},
+	{principles.MaxLines, "number"},
+	{principles.MaxFiles, "number"},
+	{principles.Touches, "paths"},
+	{principles.OnlyIn, "paths"},
+	{principles.AddsPattern, "text"},
 }
 
 // principleForm is the fields of writing or editing one principle, as
@@ -183,6 +168,8 @@ type principleForm struct {
 	// is unpack's list: a fingerprint (blockPrint) of each block the pack
 	// added, space-separated, so only the ones nobody changed since go.
 	Pack, Added string
+	// Roles are who reads it (none: everyone).
+	Roles []string
 	// TitleError and so on are each field's problem.
 	TitleError, TextError, RuleError string
 	// Folders: the form offers the repository's top folders as choices
@@ -235,9 +222,9 @@ func (f *principleForm) withFolders(folders []pickerFolder) {
 	f.ExceptPicks, f.ExceptOther = split(f.Except)
 }
 
-// topFolders are repo's top folders for the principle form, from the tree
-// the Rules page reads anyway (cachedRiskyTree: the cached one, or one read
-// within a short wait at background priority); none when it can't be read.
+// topFolders are repo's top folders for a task's form, from the tree
+// Mergepace keeps (cachedRiskyTree: the cached one, or one read within a short
+// wait at background priority); none when it can't be read.
 func (s *Server) topFolders(ctx context.Context, repo string) []pickerFolder {
 	t, ok := s.cachedRiskyTree(ctx, repo)
 	if !ok || t == nil {
@@ -334,63 +321,26 @@ func readPrints(v string) ([]string, bool) {
 	return prints, true
 }
 
-// principleLine is one principle in the list.
-type principleLine struct {
-	ID    string // own: "p3"; inherited: "server:p1"
-	Title string
-	How   string // how it's checked, in words
-	Fails string // when it fails: "Warn", ...
-	From  string // which level
-	// Own: the repository's. Otherwise inherited, and only stricter.
-	Own bool
-	// Stricter says an override from this repository makes it stricter
-	// than where it is set (Base is that level's own value, as a name).
-	Stricter bool
-	Base     string
-	// Choices are the stricter values an inherited principle can take
-	// (empty when nothing is stricter), Current the value the override
-	// holds ("" for none).
-	Choices []whenFailsChoice
-	Current string
-	// Text is shown folded for the reader.
-	Text string
-}
-
 // principleUndo is what "Undo" sends: the opposite save.
 type principleUndo struct {
 	Action string
 	Form   principleForm
 }
 
-// principlesView is the Principles section.
+// principlesView is what a save of a checked rule left, for its panel.
 type principlesView struct {
-	Repo    string
-	CanEdit bool
-	Note    string
-	// Version is the version of the repository's own principles and
-	// overrides shown, sent with every save: a save from a page that is out
-	// of date saves nothing.
-	Version string
-	Lines   []principleLine
-	// Packs are the starter packs, with Add from a pack.
-	Packs []packLine
-	// Edit is the form shown open: a new principle (ID empty) or one's
-	// edit; nil when none is open.
+	// Edit is the form as sent, with each field's problem, after a refusal.
 	Edit *principleForm
-	// Kinds and Fails are the choices of the form.
-	Kinds []ruleKind
-	Fails []whenFailsChoice
-	// Saved is "Saved: X → Y" after a save, with Undo.
+	// Saved is "X → Y" after a save, with Undo.
 	Saved string
 	Undo  *principleUndo
 	// Problem is why a save saved nothing; Stale: the page was out of date.
 	Problem string
 	Stale   bool
-	// Looser are the "Looser:" lines of a save not made yet; Ask is what
-	// "Use it" sends back with Confirm and AskAction.
-	Looser             []string
-	Confirm, AskAction string
-	Ask                *principleForm
+	// Looser are the "Looser:" lines of a save not made yet; "Use it" sends
+	// the same form back with Confirm.
+	Looser  []string
+	Confirm string
 	// Unchanged: the save changed nothing.
 	Unchanged bool
 }
@@ -410,67 +360,20 @@ func principlesVersion(st settings.Settings) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-// checkWords says a rule check in plain words.
-func checkWords(c *principles.Check) string {
-	if c == nil {
-		return ""
-	}
-	list := func(p []string) string {
-		if len(p) == 0 {
-			return "these paths"
-		}
-		return strings.Join(p, ", ")
-	}
-	switch c.Kind {
-	case principles.CodeWithoutTests:
-		return "code changed without tests"
-	case principles.CodeWithoutDocs:
-		return "files changed without a change in " + list(c.Paths)
-	case principles.OutsidePaths:
-		return "a file outside the task's Paths changed"
-	case principles.MaxLines:
-		return "more than " + strconv.Itoa(c.Max) + " lines changed"
-	case principles.MaxFiles:
-		return "more than " + strconv.Itoa(c.Max) + " files changed"
-	case principles.Touches:
-		return "a file in " + list(c.Paths) + " changed"
-	case principles.OnlyIn:
-		return "a file outside " + list(c.Paths) + " changed"
-	case principles.AddsPattern:
-		return "a line added that holds “" + c.Pattern + "”"
-	}
-	return "a rule"
-}
-
-// howChecked says how a principle is checked, in plain words.
-func howChecked(p agentrules.Principle) string {
-	switch p.CheckedBy {
-	case agentrules.ByReviewer:
-		return "checked by the reviewer"
-	case agentrules.ByBoth:
-		if w := checkWords(p.Check); w != "" {
-			return "checked by a rule (" + w + ") and the reviewer"
-		}
-		return "checked by a rule and the reviewer"
-	case agentrules.ByRule:
-		if w := checkWords(p.Check); w != "" {
-			return "checked by a rule: " + w
-		}
-		return "checked by a rule"
-	}
-	return "not checked"
-}
-
-// principleSummary is a principle in a Saved line: how it's checked, then
+// principleSummary is a checked rule in a Saved line: who checks it, then
 // what happens when it fails.
 func principleSummary(b agentrules.Block) string {
-	return howChecked(b.Principle) + ", " + agentrules.WhenFailsName(b.Fails())
+	by := strings.ToLower(strings.TrimSuffix(knowledge.Rule{Block: b}.CheckedBy(), "."))
+	if by == "" {
+		return "only told"
+	}
+	return by + ", " + strings.ToLower(knowledge.FailsName(b.Fails()))
 }
 
 // formOf is the form fields of a principle block, for edit and undo.
 func formOf(b agentrules.Block) principleForm {
 	f := principleForm{ID: b.ID, Title: b.Title, Text: b.Text, CheckedBy: b.CheckedBy, WhenFails: b.Fails(),
-		AppliesTo: strings.Join(b.AppliesTo, "\n"), Except: strings.Join(b.ExceptIn, "\n")}
+		AppliesTo: strings.Join(b.AppliesTo, "\n"), Except: strings.Join(b.ExceptIn, "\n"), Roles: b.Roles}
 	if c := b.Check; c != nil {
 		f.Kind, f.Paths, f.Pattern, f.Regexp = string(c.Kind), strings.Join(c.Paths, "\n"), c.Pattern, c.Regexp
 		if c.Max > 0 {
@@ -487,14 +390,14 @@ func readPrincipleForm(r *http.Request) principleForm {
 		CheckedBy: v("checked_by"), Kind: v("kind"), Number: strings.TrimSpace(v("number")), Paths: v("paths"),
 		Pattern: v("pattern"), Regexp: v("regexp") == "yes", WhenFails: v("when_fails"),
 		AppliesTo: pickedList(r, "applies_to"), Except: pickedList(r, "except_in"),
-		Pack: v("pack"), Added: v("added")}
+		Pack: v("pack"), Added: v("added"), Roles: splitRoles(r.PostForm[knowledge.RoleField])}
 }
 
 // block is the principle the form describes, with the first problem on
 // its own field (set on f) and "" for none. A hand-written principle fails
 // as Warn unless it picks another.
 func (f *principleForm) block() (agentrules.Block, bool) {
-	b := agentrules.Block{Title: f.Title, Text: f.Text}
+	b := agentrules.Block{Title: f.Title, Text: f.Text, Roles: postedRoles(f.Roles)}
 	ok := true
 	if f.Title == "" {
 		f.TitleError, ok = "Give it a short title.", false
@@ -551,65 +454,6 @@ func (f *principleForm) block() (agentrules.Block, bool) {
 	return b, ok
 }
 
-// principlesViewFor is the section for the Rules form sf as saved. ?edit=
-// opens a principle ("new" for a new one) on a GET.
-func (s *Server) principlesViewFor(r *http.Request, repo string, sf *settingsForm) *principlesView {
-	if s.Settings == nil || sf == nil {
-		return nil
-	}
-	st := sf.Settings
-	v := &principlesView{Repo: repo, CanEdit: sf.CanEdit && !sf.Loading && !sf.Moving, Version: principlesVersion(st),
-		Kinds: ruleKinds, Fails: whenFailsChoices, Packs: packLines(st.AgentRules)}
-	switch {
-	case sf.CanEdit && sf.Loading:
-		v.Note = "Saved settings are still loading. Try again in a minute."
-	case sf.CanEdit && sf.GivenUp:
-		v.Note = givenUpNote
-	case sf.CanEdit && sf.Moving:
-		v.Note = "This repository's settings are being moved just now. Try again in a minute."
-	}
-	for _, a := range s.principlesAbove(r, repo, sf.CanEdit) {
-		l := principleLine{ID: a.ID, Title: a.Title, How: howChecked(a.Principle), Fails: agentrules.WhenFailsName(a.WhenFails),
-			From: ruleLevelWords(a.From), Text: a.Text}
-		for _, o := range st.PrincipleOverrides {
-			if o.Principle == a.ID {
-				l.Current = o.WhenFails
-				if agentrules.Strictness(o.WhenFails) > agentrules.Strictness(a.WhenFails) {
-					l.Stricter, l.Base, l.Fails = true, l.Fails, agentrules.WhenFailsName(o.WhenFails)
-				}
-			}
-		}
-		for _, c := range whenFailsChoices {
-			if agentrules.Strictness(c.Value) > agentrules.Strictness(a.WhenFails) {
-				l.Choices = append(l.Choices, c)
-			}
-		}
-		v.Lines = append(v.Lines, l)
-	}
-	for _, b := range st.AgentRules {
-		if b.IsPrinciple() {
-			v.Lines = append(v.Lines, principleLine{ID: b.ID, Title: b.Title, How: howChecked(b.Principle),
-				Fails: agentrules.WhenFailsName(b.Fails()), From: "this repository", Own: true, Text: b.Text})
-		}
-	}
-	if r != nil && r.Method == http.MethodGet && v.CanEdit {
-		switch e := r.URL.Query().Get("edit"); e {
-		case "":
-		case "new":
-			v.Edit = &principleForm{CheckedBy: agentrules.ByReviewer, WhenFails: agentrules.Warn}
-		default:
-			if i := principleIndex(st.AgentRules, e); i >= 0 {
-				f := formOf(st.AgentRules[i])
-				v.Edit = &f
-			}
-		}
-		if v.Edit != nil {
-			v.Edit.withFolders(s.topFolders(r.Context(), repo))
-		}
-	}
-	return v
-}
-
 // principlesAbove are the principles in force from the levels above the
 // repository (server, organization, project), each as that level sets it,
 // before this repository's own stricter overrides: the ones it may make
@@ -664,13 +508,13 @@ func ruleLevelWords(f agentrules.From) string {
 func principleSaved(action string, was, now *agentrules.Block, newID string) (text string, undo principleUndo) {
 	switch {
 	case action == principleRemove && was != nil:
-		return "Saved: “" + was.Title + "” → removed", principleUndo{principleSave, func() principleForm { f := formOf(*was); f.ID = ""; return f }()}
+		return "“" + was.Title + "” → removed", principleUndo{principleSave, func() principleForm { f := formOf(*was); f.ID = ""; return f }()}
 	case was == nil && now != nil:
-		return "Saved: “" + now.Title + "” → added: " + principleSummary(*now), principleUndo{principleRemove, principleForm{ID: newID}}
+		return "“" + now.Title + "” → added: " + principleSummary(*now), principleUndo{principleRemove, principleForm{ID: newID}}
 	case was != nil && now != nil:
-		return "Saved: “" + now.Title + "”: " + principleSummary(*was) + " → " + principleSummary(*now), principleUndo{principleSave, formOf(*was)}
+		return "“" + now.Title + "”: " + principleSummary(*was) + " → " + principleSummary(*now), principleUndo{principleSave, formOf(*was)}
 	}
-	return "Saved.", principleUndo{}
+	return "house rules", principleUndo{}
 }
 
 // savePrinciples is POST /r/<owner>/<name>/rules/principles: Save (action
@@ -684,7 +528,6 @@ func principleSaved(action string, was, now *agentrules.Block, newID string) (te
 // back (confirm), then becomes a Needs-you item for admins as other rule
 // saves do (docs/design/ui, "Layout (amendment, 2026-11-20)").
 func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
-	w = s.hxRulesBody(w, r)
 	if s.Settings == nil {
 		http.NotFound(w, r)
 		return
@@ -701,22 +544,9 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 	action := r.PostFormValue("action")
 	form := readPrincipleForm(r)
 	show := func(code int, edit func(v *principlesView)) {
-		sf := s.formFor(r, repo)
-		v := s.principlesViewFor(r, repo, sf)
-		if v != nil {
-			edit(v)
-			if v.Edit != nil && !v.Edit.Folders {
-				v.Edit.withFolders(s.topFolders(r.Context(), repo))
-			}
-		}
-		sf.Principles = v
-		mf := s.newMergeForm(r, repo)
-		mf.Jump = principlesJump
-		if code == http.StatusServiceUnavailable {
-			w.Header().Set("Retry-After", "60")
-		}
-		w.WriteHeader(code)
-		s.renderRules(w, r, repo, mf, sf)
+		v := &principlesView{}
+		edit(v)
+		s.answerPrinciples(w, r, repo, code, action, form, v)
 	}
 	problem := func(code int, msg string) {
 		show(code, func(v *principlesView) {
@@ -731,7 +561,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 			problem(http.StatusServiceUnavailable, p)
 			return
 		}
-		problem(http.StatusForbidden, "Nothing was saved: only the repository's admins can change principles.")
+		problem(http.StatusForbidden, "Nothing was saved: only the repository's admins can change house rules.")
 		return
 	}
 	if !s.settingsReady() {
@@ -749,7 +579,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		b, ok := form.block()
 		if !ok {
 			show(http.StatusUnprocessableEntity, func(v *principlesView) {
-				v.Problem, v.Edit = "Nothing was saved. Fix what is marked and save again.", &form
+				v.Problem, v.Edit = "Nothing was saved.", &form
 			})
 			return
 		}
@@ -831,7 +661,13 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 				old := next.AgentRules[i]
 				was = &old
 				nb := newBlock
-				nb.ID, nb.Roles, nb.References = old.ID, old.Roles, old.References
+				nb.ID, nb.References = old.ID, old.References
+				if r.PostFormValue(knowledge.RolesSent) != "1" { // a panel that doesn't ask who reads it
+					nb.Roles = old.Roles
+				}
+				if nb.Check != nil && old.Check != nil && nb.Check.Kind == old.Check.Kind {
+					nb.Check.Pairs = old.Check.Pairs // no panel shows them
+				}
 				if sameFolders(nb.AppliesTo, old.AppliesTo) {
 					nb.AppliesTo = old.AppliesTo
 				}
@@ -907,7 +743,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		return
 	case out == ask:
 		show(http.StatusConflict, func(v *principlesView) {
-			v.Looser, v.Confirm, v.AskAction, v.Ask = lines, looserKey(lines), action, &form
+			v.Looser, v.Confirm = lines, looserKey(lines)
 		})
 		return
 	case out == unchanged:
@@ -927,21 +763,21 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 	var undo principleUndo
 	if action == principlePack {
 		pk, _ := agentrules.PackByID(r.PostFormValue("pack"))
-		text = "Saved: added " + pk.Title + " (" + plural(packAdded, "principle", "principles") + "). Change any of them below."
+		text = "added " + pk.Title + " (" + plural(packAdded, "rule", "rules") + "). Open any of them to change it."
 		if packRisky {
-			text += " Risky files now need a reviewer agent (a stricter merge rule)."
+			text += " Risky files now need a reviewer agent, a stricter merge rule."
 		}
 		if packPrinted = packPrints(before, after.AgentRules); len(packPrinted) > 0 {
 			undo = principleUndo{principleUnpack, principleForm{Pack: pk.ID, Added: strings.Join(packPrinted, " ")}}
 		}
 	} else if action == principleUnpack {
 		pk, _ := agentrules.PackByID(form.Pack)
-		text = "Saved: removed " + pk.Title + " (" + plural(unpacked, "principle", "principles") + ")."
+		text = "removed " + pk.Title + " (" + plural(unpacked, "rule", "rules") + ")."
 		if unpackKept > 0 {
 			if unpackKept == 1 {
-				text += " 1 principle was changed since, so it stays."
+				text += " 1 rule was changed since, so it stays."
 			} else {
-				text += " " + strconv.Itoa(unpackKept) + " principles were changed since, so they stay."
+				text += " " + strconv.Itoa(unpackKept) + " rules were changed since, so they stay."
 			}
 		}
 		merge := mergerule.Default()
@@ -950,7 +786,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		}
 		if slices.ContainsFunc(pk.Lines, func(l agentrules.PackLine) bool { return l.RiskyFilesRule }) && hasRiskyRule(merge) {
 			// Undo takes out principles only: the merge rule it turned on stays.
-			text += " Risky files still need a reviewer agent: change that in the merge rules on this page."
+			text += " Risky files still need a reviewer agent: change that under Risky files, on Rules."
 		}
 		undo = principleUndo{principlePack, principleForm{Pack: pk.ID}}
 	} else if action == principleStricter {
@@ -971,9 +807,56 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 	}
 	show(http.StatusOK, func(v *principlesView) {
 		v.Saved, v.Undo = text, &undo
-		// The version a save from this page sends is the new one.
-		v.Version = principlesVersion(after)
 	})
+}
+
+// fields are the form as its hidden copy: what Undo sends back.
+func (f principleForm) fields() []uiField {
+	out := []uiField{{Name: "id", Value: f.ID}, {Name: "title", Value: f.Title}, {Name: "text", Value: f.Text}, {Name: "checked_by", Value: f.CheckedBy},
+		{Name: "kind", Value: f.Kind}, {Name: "number", Value: f.Number}, {Name: "paths", Value: f.Paths}, {Name: "pattern", Value: f.Pattern},
+		{Name: "when_fails", Value: f.WhenFails}, {Name: "applies_to", Value: f.AppliesTo}, {Name: "except_in", Value: f.Except},
+		{Name: knowledge.RolesSent, Value: "1"}, {Name: knowledge.RoleField, Value: strings.Join(f.Roles, ",")}}
+	if f.Regexp {
+		out = append(out, uiField{Name: "regexp", Value: "yes"})
+	}
+	return append(out, uiField{Name: "pack", Value: f.Pack}, uiField{Name: "added", Value: f.Added})
+}
+
+// answerPrinciples answers a save of a checked rule with its panel: the rule
+// itself, or where it was added or removed.
+func (s *Server) answerPrinciples(w http.ResponseWriter, r *http.Request, repo string, code int, action string, form principleForm, v *principlesView) {
+	id := "addrule"
+	switch {
+	case action == principlePack || action == principleUnpack:
+		id = knowledge.PacksID
+	case form.ID != "" && (action != principleRemove || v.Saved == ""):
+		id = knowledge.Of(knowledge.CheckedID, form.ID)
+		if r.PostFormValue(knowledge.FromCheck) != "" {
+			id = knowledge.Of(knowledge.CheckID, form.ID)
+		}
+	}
+	res := panels.Result{Problem: v.Problem, Saved: v.Saved, Ask: v.Looser, Confirm: v.Confirm, Post: repoPath(repo) + "/rules/principles"}
+	if v.Edit != nil {
+		for _, why := range []string{v.Edit.TitleError, v.Edit.TextError, v.Edit.RuleError} {
+			if why != "" {
+				res.Problem += " " + why
+			}
+		}
+	}
+	switch {
+	case v.Stale:
+		res.Problem = panelStale
+	case v.Unchanged:
+		res.Note = levelUnchanged
+	}
+	if v.Problem != "" || len(v.Looser) > 0 {
+		res.Posted = r.PostForm
+	}
+	if v.Saved != "" && v.Undo != nil && v.Undo.Action != "" {
+		res.UndoBy = &uiAction{Post: res.Post, Fields: append(v.Undo.Form.fields(), uiField{Name: "action", Value: v.Undo.Action},
+			uiField{Name: "v", Value: principlesVersion(settingsNow(r.Context(), s, repo))})}
+	}
+	answerKnowledge(s, w, r, repo, id, code, res)
 }
 
 // overrideSaved is the Saved line of a stricter override change for id,
@@ -989,6 +872,6 @@ func overrideSaved(above []agentrules.Rule, id, to, prev string) (string, princi
 	if to != "" {
 		now = to
 	}
-	return "Saved: “" + title + "” → " + agentrules.WhenFailsName(now),
+	return "“" + title + "” → " + strings.ToLower(knowledge.FailsName(now)),
 		principleUndo{principleStricter, principleForm{ID: id, WhenFails: prev}}
 }

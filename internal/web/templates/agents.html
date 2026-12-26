@@ -567,14 +567,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <button type="submit" class="danger">Forget<span class="sr-only"> {{.Name}}</span></button>
       </form>
     </details>{{end}}
-    {{if .CanWrite}}{{range .StopStarts}}<details class="ask-first">
-      <summary class="button danger"><span class="ask-go">Stop this run<span class="sr-only"> of {{$.Name}}</span></span><span class="ask-back">Keep it running<span class="sr-only">: {{$.Name}}</span></span></summary>
-      <form method="post" action="/r/{{$.Repo}}/agents/stop-run" hx-post="/r/{{$.Repo}}/agents/stop-run" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
-        <p>Stop this run of {{$.Name}}{{if gt (len $.StopStarts) 1}} ({{.}}){{end}}? Mergepace answers none of its calls from now on and gives back its claims. This can't be undone.</p>
-        <input type="hidden" name="start" value="{{.}}">
-        <button type="submit" class="danger">Stop this run</button>
-      </form>
-    </details>{{end}}{{end}}
+    {{if .CanWrite}}{{range .StopStarts}}{{template "stop-run" (dict "Repo" $.Repo "Name" $.Name "Start" . "Which" (and (gt (len $.StopStarts) 1) .) "Target" "closest .agent-slot" "Back" "")}}{{end}}{{end}}
     {{if .CanTest}}<form method="post" action="/r/{{.Repo}}/agents/test" hx-post="/r/{{.Repo}}/agents/test" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
       <input type="hidden" name="launcher" value="{{.Name}}">
       <button type="submit" aria-label="Test {{.ConnName}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can test a connection"{{else if .Testing}} disabled title="A test is running: its row updates when the test run calls back"{{end}}>{{if .Testing}}Testing…{{else}}Test{{end}}</button>
@@ -609,30 +602,3 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   <p class="actions">{{range .Links}}{{template "ui-action" .}} {{end}}</p>
 </section>{{end}}
 
-{{/* Team › Connections, "Error tool" (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
-{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
-  <h2 id="error-tool-title">Error tool</h2>
-  <p class="hint">Reading…</p>
-</section>{{end}}
-
-{{/* The card itself. Connect makes the address and the signing secret; the secret is shown this once, in an answer that is never compressed or kept. */}}
-{{define "error-tool-card"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title">
-  <h2 id="error-tool-title">Error tool</h2>
-  <p class="hint">Send the errors your app hits in production here. Mergepace counts them, and the question on Rules says what happens next.</p>
-  {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
-  {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
-  {{if .Connected}}
-  <p>Your tool posts each error to this address, signed with the secret:</p>
-  {{template "copyline" (dict "ID" "error-tool-address" "Label" "Address" "Text" .Address)}}
-  {{with .Made}}{{template "copyline" (dict "ID" "error-tool-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{else}}<p class="hint">The signing secret was shown once, when you connected. If you lost it, remove the connection and connect again.</p>{{end}}
-  <p class="hint">{{.Counted}}</p>
-  {{end}}
-  {{if .CanEdit}}
-  <form method="post" action="/r/{{.Repo}}/error-tool" hx-post="/r/{{.Repo}}/error-tool" hx-target="#error-tool" hx-swap="outerHTML" hx-sync="this:drop">
-    <p class="actions">{{if .Connected}}<button type="submit" name="action" value="test" class="secondary">Test</button>
-    <button type="submit" name="action" value="remove" class="secondary">Remove</button>{{else}}<button type="submit" name="action" value="connect" class="primary">Connect</button>{{end}}</p>
-  </form>
-  {{else if .Off}}<p class="hint">{{.Off}}</p>
-  {{else}}<p class="hint">{{if .Connected}}It is connected.{{else}}It isn't connected.{{end}} Only the repository's admins can change it.</p>{{end}}
-  <p class="hint"><a href="/docs/errors">How to send errors</a></p>
-</section>{{end}}

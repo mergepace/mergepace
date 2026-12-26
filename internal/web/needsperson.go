@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/todayline"
 )
 
 // repoAskNeed is the Needs-you item for a required file that waits for an
@@ -311,10 +312,14 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	}
 	switch ref := strings.TrimSpace(l.Ref); {
 	case l.SetAside != "":
-		r.Also = append(r.Also, needWhy(whyTaskPath(repo, l.SetAside)))
+		r.Href = whyTaskPath(repo, l.SetAside)
+		r.Also = append(r.Also, needWhy(r.Href))
+	case l.Kind == stuck.NeedsAnswer && strings.HasPrefix(ref, "#"):
+		r.Href = whyTaskPath(repo, ref)
 	case strings.HasPrefix(ref, "PR #"):
 		if n, err := strconv.Atoi(strings.TrimPrefix(ref, "PR #")); err == nil && n > 0 {
-			r.Also = append(r.Also, needWhy(whyPRPath(repo, n)))
+			r.Href = whyPRPath(repo, n)
+			r.Also = append(r.Also, needWhy(r.Href))
 		}
 	}
 	if l.Note != "" && l.Kind != stuck.NeedsAnswer {
@@ -344,7 +349,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		case d.CanAnswer && len(l.Options) > 0:
 			r.Also = append(r.Also, d.answerButtons(l)...)
 		}
-		r.Also = append(r.Also, needLink("See all decisions", decisionsPath(repo)))
+		r.Also = append(r.Also, needLink("See all decisions", decisionsAt(repo)))
 	}
 	return r
 }
@@ -479,10 +484,10 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 func (d liveData) pullNeedRow(p overviewPull) uiRow {
 	r := d.pullRow(p)
 	if d.host == nil {
+		r.Line = "#" + strconv.Itoa(p.Number) + " · " + r.Line
 		return r
 	}
-	r.Title = d.host.Nouns.ChangeRef(p.Number) + " " + p.Title
-	r.Line = inWordsOf(d.host, r.Line)
+	r.Line = d.host.Nouns.ChangeRef(p.Number) + " · " + inWordsOf(d.host, r.Line)
 	for i, text := range r.Details {
 		r.Details[i] = inWordsOf(d.host, text)
 	}
@@ -496,7 +501,7 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 
 // pullRow is pullNeedRow in the main host's words.
 func (d liveData) pullRow(p overviewPull) uiRow {
-	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
+	r := uiRow{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(d.Repo, p.Number), Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
 	case p.YouMerge:

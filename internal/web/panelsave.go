@@ -60,6 +60,7 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		case code == http.StatusForbidden || code == http.StatusServiceUnavailable:
 			http.Error(w, res.Problem, code)
 		case code == http.StatusOK && len(res.Ask) == 0:
+			keepPanelSaved(s, w, sp.at(f).Self, res)
 			http.Redirect(w, r, sp.at(f).Open(f.ID), http.StatusSeeOther)
 		default:
 			// The question, or what is wrong, in the page with the panel open.
@@ -148,10 +149,70 @@ func (p *panelSave) run() (panels.Result, int) {
 	if len(changes) > 1 {
 		said = strconv.Itoa(len(changes)) + " changes"
 	}
-	if p.c != nil && !slices.ContainsFunc(changes, func(c panels.Change) bool { return c.Setting == "" }) {
-		return p.atLevel(changes, said)
+	return p.save(changes, said)
+}
+
+// save saves changes: at the level read those it holds, and in the
+// repository's saved settings the rest, after one question for both.
+func (p *panelSave) save(changes []panels.Change, said string) (panels.Result, int) {
+	var kept []panels.Change
+	var cks []*checkedChange
+	var lines, asked []string
+	for _, ch := range changes {
+		asked = append(asked, ch.Key+"="+ch.Text)
+		if p.c == nil || ch.Setting == "" {
+			kept = append(kept, ch)
+			continue
+		}
+		more, l, prob := p.atLevel(ch)
+		if prob != nil {
+			return refusedPanel(prob.code, prob.detail)
+		}
+		cks, lines = append(cks, more...), addLines(lines, l)
 	}
-	return p.inRow(changes, said)
+	return p.commit(cks, kept, lines, asked, said)
+}
+
+// commit asks about lines first, for exactly what asked says, then saves cks
+// in one save and kept after it.
+func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, asked []string, said string) (panels.Result, int) {
+	if len(kept) > 0 {
+		next, problem := p.edited(p.st, kept)
+		if problem != "" {
+			return refusedPanel(http.StatusUnprocessableEntity, problem)
+		}
+		lines = addLines(lines, p.rowLooser(p.st, next, kept))
+	}
+	if len(lines) > 0 {
+		key := undoKey(append(slices.Clone(lines), asked...))
+		if p.r.PostFormValue(panels.ConfirmField) != key {
+			return panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}, http.StatusOK
+		}
+	}
+	undo := url.Values{}
+	if len(cks) > 0 {
+		if res, code := p.commitLevel(cks, lines); code != 0 {
+			return res, code
+		}
+		if again := p.reread(); again != nil && !p.c.grant {
+			for _, ck := range cks {
+				undo.Set("s."+string(ck.change.Setting), strconv.FormatInt(again.own.Version(levels.Setting(ck.change.Setting)), 10))
+			}
+		}
+	}
+	if len(kept) > 0 {
+		was := p.st
+		if res, code := p.inRow(kept, lines); code != 0 {
+			if len(cks) > 0 {
+				res.Problem = "Only a part was saved. " + res.Problem
+			}
+			return res, code
+		}
+		for _, ch := range kept {
+			undo["k."+ch.Key] = []string{p.textIn(was, ch.Key), p.textIn(p.st, ch.Key)}
+		}
+	}
+	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
 }
 
 // ownQueue is the merge queue this level's own rules name.
@@ -184,12 +245,20 @@ func (p *panelSave) refused(changes []panels.Change) string {
 			if ch.Text == "on" && p.s.ownList() == nil {
 				return msgSourcesNoList
 			}
+		case "mergepace_merges":
+			if ch.Text == "on" && !p.base.Merging.Enabled {
+				return "this server has Mergepace merging off for every repository (merging.enabled in its .mergepace.yml)."
+			}
 		case "merging.standalone_folders":
 			if h := p.s.mergeHoldOf(p.ctx, p.sp.repo); h.unread || h.lock != nil || h.stricter {
 				return "the merge rules are locked above this repository, or can't be read just now, so these folders can't change."
 			}
 		}
 		switch ch.Setting {
+		case levels.Mode:
+			if why := p.modeRefused(ch.Value); why != "" {
+				return why
+			}
 		case levels.TrustedStatuses:
 			list, _ := ch.Value.([]config.TrustedStatus)
 			list = slices.Clone(list)
@@ -232,69 +301,38 @@ func (p *panelSave) refused(changes []panels.Change) string {
 	return ""
 }
 
-// atLevel saves changes at the level read, all or none.
-func (p *panelSave) atLevel(changes []panels.Change, said string) (panels.Result, int) {
-	var cks []*checkedChange
-	var lines []string
-	for _, ch := range changes {
-		d, _ := levels.Lookup(ch.Setting)
-		version := p.c.own.Version(ch.Setting)
-		change := store.Change{Setting: ch.Setting, Op: store.SetValue, Value: ch.Value, Version: version}
-		if _, gone := ch.Value.(panels.Unset); gone {
-			change.Op, change.Value = store.UseParent, nil
-		}
-		if rules, ok := change.Value.(mergerule.Policy); ok {
-			// Trusted reviewers and the brake are settings of their own.
-			rules.Reviewers = nil
-			change.Value = rules.WithBrake(nil).WithSwitches(nil)
-		}
-		ck, prob := p.s.checkLevelChange(p.ctx, p.c, d, change)
-		if prob == nil && p.c.grant {
-			prob = p.s.grantValueCheck(p.c, d, ck)
-		}
+// atLevel checks ch as a change at the level read, with its "Looser:" lines,
+// and saves nothing.
+func (p *panelSave) atLevel(ch panels.Change) (cks []*checkedChange, lines []string, prob *levelProblem) {
+	d, _ := levels.Lookup(ch.Setting)
+	change := store.Change{Setting: ch.Setting, Op: store.SetValue, Value: ch.Value, Version: p.c.own.Version(ch.Setting)}
+	if _, gone := ch.Value.(panels.Unset); gone {
+		change.Op, change.Value = store.UseParent, nil
+	}
+	if rules, ok := change.Value.(mergerule.Policy); ok {
+		// Trusted reviewers and the brake are settings of their own.
+		rules.Reviewers = nil
+		change.Value = rules.WithBrake(nil).WithSwitches(nil)
+	}
+	ck, prob := p.s.checkLevelChange(p.ctx, p.c, d, change)
+	if prob == nil && p.c.grant {
+		prob = p.s.grantValueCheck(p.c, d, ck)
+	}
+	if prob != nil {
+		return nil, nil, prob
+	}
+	cks, lines = []*checkedChange{ck}, p.looser(d, ck, change)
+	if ch.Setting == levels.SuggestionsApply && ch.Text == config.SuggestionsTry {
+		// Trying also saves how far each number may move, in the same save.
+		ranges, _, _, prob := learnRangesChange(p.ctx, p.s, p.r, p.c, false)
 		if prob != nil {
-			return refusedPanel(prob.code, prob.detail)
+			return nil, nil, prob
 		}
-		cks = append(cks, ck)
-		lines = addLines(lines, p.looser(d, ck, change))
-		if ch.Setting == levels.SuggestionsApply && ch.Text == config.SuggestionsTry {
-			// Trying also saves how far each number may move, in the same save.
-			ranges, _, _, prob := learnRangesChange(p.ctx, p.s, p.r, p.c, false)
-			if prob != nil {
-				return refusedPanel(prob.code, prob.detail)
-			}
-			if ranges != nil {
-				cks = append(cks, ranges)
-				lines = addLines(lines, ranges.allLooser())
-			}
+		if ranges != nil {
+			cks, lines = append(cks, ranges), addLines(lines, ranges.allLooser())
 		}
 	}
-	if res, ask := p.ask(lines); ask {
-		return res, http.StatusOK
-	}
-	if res, code := p.commit(cks, lines); code != 0 {
-		return res, code
-	}
-	undo := url.Values{}
-	if again := p.reread(); again != nil && !p.c.grant {
-		for _, ck := range cks {
-			undo.Set("s."+string(ck.change.Setting), strconv.FormatInt(again.own.Version(levels.Setting(ck.change.Setting)), 10))
-		}
-	}
-	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
-}
-
-// ask is the "Looser:" question for lines, until the form confirms exactly
-// them.
-func (p *panelSave) ask(lines []string) (panels.Result, bool) {
-	if len(lines) == 0 {
-		return panels.Result{}, false
-	}
-	key := undoKey(lines)
-	if p.r.PostFormValue(panels.ConfirmField) == key {
-		return panels.Result{}, false
-	}
-	return panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}, true
+	return cks, lines, nil
 }
 
 func addLines(have, more []string) []string {
@@ -306,9 +344,9 @@ func addLines(have, more []string) []string {
 	return have
 }
 
-// commit saves cks in one save, with their lines of What happened. code is 0
-// when they are saved.
-func (p *panelSave) commit(cks []*checkedChange, lines []string) (panels.Result, int) {
+// commitLevel saves cks in one save, with their lines of What happened. code
+// is 0 when they are saved.
+func (p *panelSave) commitLevel(cks []*checkedChange, lines []string) (panels.Result, int) {
 	login, id := p.s.userID(p.r)
 	if prob, _ := p.s.saveLevelChangesAs(p.ctx, heldBy{login: login, id: id}, p.c, cks...); prob != nil {
 		detail := prob.detail
@@ -321,8 +359,17 @@ func (p *panelSave) commit(cks []*checkedChange, lines []string) (panels.Result,
 	for _, ck := range cks {
 		set := levels.Setting(ck.change.Setting)
 		d, _ := levels.Lookup(set)
-		p.s.levelChangeSavedBy(p.c, d, ck, pagePauseBy(login))
 		merging = merging || rulesSetting(set)
+		if set != levels.Mode || p.sp.repo == "" { // a change of mode has a line of its own
+			p.s.levelChangeSavedBy(p.c, d, ck, pagePauseBy(login))
+		}
+	}
+	if p.sp.repo != "" {
+		if again := p.reread(); again != nil {
+			if eff, err := p.s.resolveCall(again); err == nil {
+				p.modeMoved(p.eff.Get(levels.Mode).Value, eff.Get(levels.Mode).Value)
+			}
+		}
 	}
 	p.after(lines, merging)
 	return panels.Result{}, 0
@@ -331,7 +378,36 @@ func (p *panelSave) commit(cks []*checkedChange, lines []string) (panels.Result,
 // rulesSetting reports whether open pull requests are decided again when s
 // changes, as a save on Rules does.
 func rulesSetting(s levels.Setting) bool {
-	return slices.Contains([]levels.Setting{levels.Merge, levels.Reviewers, levels.RiskyFiles, levels.RiskyFoundOff, levels.AgentDetection}, s)
+	return levels.ChangesDecisions(s)
+}
+
+// modeMoved tells everything that reads the mode that a save changed it, as
+// setMode does.
+func (p *panelSave) modeMoved(was, now any) {
+	from, _ := was.(string)
+	to, _ := now.(string)
+	before, after := settings.Settings{Mode: fileMode(p.s.Config, from)}, settings.Settings{Mode: fileMode(p.s.Config, to)}
+	if before.ModeNow() != after.ModeNow() {
+		p.s.modeSaved(p.sp.repo, pagePauseBy(p.s.user(p.r)), before, after)
+	}
+}
+
+// modeRefused is why the mode can't become to here, as setMode refuses it:
+// the server's file, or a check the code host requires.
+func (p *panelSave) modeRefused(to any) string {
+	mode, _ := to.(string)
+	if p.sp.repo == "" || mode == "" {
+		return ""
+	}
+	if msg := fileModeRefuses(p.s.Config, mode); msg != "" {
+		return msg
+	}
+	if mode == settings.ModeWatch {
+		if err := p.s.requiredForWatch(p.ctx, p.sp.repo); err != nil {
+			return err.Error()
+		}
+	}
+	return ""
 }
 
 // after makes a save count at once, and logs it.
@@ -382,8 +458,15 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 	}
 	lines := ck.allLooser()
 	switch d.Setting {
+	case levels.Merge:
+		cur, _ := p.eff.Get(levels.Merge).Value.(mergerule.Policy)
+		if next, ok := change.Value.(mergerule.Policy); ok {
+			lines = addLines(p.leavingOwn(cur, next), lines)
+		}
 	case levels.Agents, levels.ClaimMinutes:
-		lines = looserOnce(lines, p.s.howMuchLooser(p.c, d, change))
+		if p.sp.repo == "" { // howMuchLooser reads a workspace's level only
+			lines = looserOnce(lines, p.s.howMuchLooser(p.c, d, change))
+		}
 	case levels.RecoveryMode:
 		if len(lines) > 0 && change.Value == string(recovery.ModeFix) {
 			lines = []string{recoveryLooserText}
@@ -403,6 +486,25 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 		}
 	case levels.PRChecklist:
 		lines = addLines(lines, p.checklistLooser(change))
+	}
+	return lines
+}
+
+// leavingOwn are the lines of picking a ready-made level over rules of the
+// repository's own: what goes, and what gets looser, as a pick on Rules asks
+// (answerLines). None when cur is ready-made, or next is not.
+func (p *panelSave) leavingOwn(cur, next mergerule.Policy) []string {
+	name := func(r mergerule.Policy) bool { return p.Codec().Text(string(levels.Merge), r) != panels.Own }
+	if name(cur) || !name(next) {
+		return nil
+	}
+	changes := mergerule.ChangesLines(cur, next)
+	if a, _, ok := mergerule.ReadBack(next); ok {
+		changes = mergerule.Changes(cur, a)
+	}
+	lines, _, err := answerLines(cur, next, changes, true)
+	if err != nil || len(lines) == 0 {
+		return []string{undoCantCompareText}
 	}
 	return lines
 }
@@ -449,44 +551,27 @@ func mustSetting(s levels.Setting) levels.Def {
 	return d
 }
 
-// inRow saves changes with the repository's saved settings (updateHeld): the
-// choices levels don't hold, and all of them while settings at levels are off.
-func (p *panelSave) inRow(changes []panels.Change, said string) (panels.Result, int) {
-	undo, was := url.Values{}, p.st
+// edited is st with changes made, or what is wrong with one.
+func (p *panelSave) edited(st settings.Settings, changes []panels.Change) (settings.Settings, string) {
 	for _, ch := range changes {
-		undo.Add("k."+ch.Key, p.textIn(was, ch.Key))
-	}
-	res, code := p.updateRow(func(st *settings.Settings) string {
-		for _, ch := range changes {
-			if ch.Setting != "" {
-				next, ok := panels.SetSetting(*st, p.base, ch.Setting, ch.Value)
-				if !ok {
-					return "this value can't be saved on this server yet. Whoever runs it turns on settings at levels."
-				}
-				*st = next
-				continue
+		if ch.Setting != "" {
+			next, ok := panels.SetSetting(st, p.base, ch.Setting, ch.Value)
+			if !ok {
+				return st, "this value can't be saved on this server yet. Whoever runs it turns on settings at levels."
 			}
-			if problem := setKept(st, p.base, ch.Key, ch.Text); problem != "" {
-				return problem
-			}
+			st = next
+			continue
 		}
-		for _, ch := range changes {
-			if problem := panels.Unfinished(ch.Key, *st, p.base); problem != "" {
-				return problem
-			}
+		if problem := setKept(&st, p.base, ch.Key, ch.Text); problem != "" {
+			return st, problem
 		}
-		return ""
-	}, func(st settings.Settings) bool {
-		return slices.ContainsFunc(changes, func(ch panels.Change) bool { return p.textIn(st, ch.Key) != p.textIn(was, ch.Key) })
-	})
-	if code != http.StatusOK || len(res.Ask) > 0 {
-		return res, code
 	}
 	for _, ch := range changes {
-		undo.Add("k."+ch.Key, p.textIn(p.st, ch.Key))
+		if problem := panels.Unfinished(ch.Key, st, p.base); problem != "" {
+			return st, problem
+		}
 	}
-	res.Saved, res.Undo = said, undo.Encode()
-	return res, code
+	return st, ""
 }
 
 // textIn is a key's value in saved settings, as a panel's form holds it.
@@ -499,29 +584,25 @@ func (p *panelSave) textIn(st settings.Settings, key string) string {
 	return text
 }
 
-// updateRow saves what edit changes, unless moved says somebody else changed
-// it since it was read, and leaves the settings as saved in p.st.
-func (p *panelSave) updateRow(edit func(*settings.Settings) string, moved func(settings.Settings) bool) (panels.Result, int) {
-	by := p.s.heldByOf(p.r)
-	if p.c != nil {
-		by.versions = heldVersions(p.c.own)
-	}
-	var problem string
-	var lines []string
-	stale, asked, merging := false, panels.Result{}, false
-	_, after, err := p.s.updateHeld(p.ctx, by, p.sp.repo, func(st *settings.Settings) {
-		problem, lines, stale, asked, merging = "", nil, false, panels.Result{}, false
-		if moved(*st) {
-			stale = true
+// inRow saves changes with the repository's saved settings (updateHeld): the
+// choices levels don't hold, and all of them while settings at levels are
+// off. It saves nothing over a value somebody else changed since it was read,
+// or that is looser in more than yes says. code is 0 when they are saved,
+// and p.st the settings as saved.
+func (p *panelSave) inRow(changes []panels.Change, yes []string) (panels.Result, int) {
+	was := p.st
+	problem, stale, merging := "", false, false
+	before, after, err := p.s.updateHeld(p.ctx, p.s.heldByOf(p.r), p.sp.repo, func(st *settings.Settings) {
+		problem, merging = "", false
+		stale = slices.ContainsFunc(changes, func(ch panels.Change) bool { return p.textIn(*st, ch.Key) != p.textIn(was, ch.Key) })
+		if stale {
 			return
 		}
-		next := *st
-		if problem = edit(&next); problem != "" {
+		next, wrong := p.edited(*st, changes)
+		if problem = wrong; problem != "" {
 			return
 		}
-		lines = p.rowLooser(*st, next)
-		if res, ask := p.ask(lines); ask {
-			asked = res
+		if stale = slices.ContainsFunc(p.rowLooser(*st, next, changes), func(l string) bool { return !slices.Contains(yes, l) }); stale {
 			return
 		}
 		for _, m := range levels.MovedBetween(*st, next, p.base) {
@@ -535,8 +616,6 @@ func (p *panelSave) updateRow(edit func(*settings.Settings) string, moved func(s
 		return refusedPanel(http.StatusUnprocessableEntity, problem)
 	case stale:
 		return refusedPanel(http.StatusConflict, panelStale)
-	case len(asked.Ask) > 0:
-		return asked, http.StatusOK
 	case err != nil:
 		code := http.StatusUnprocessableEntity
 		if errors.Is(err, settings.ErrRepoIDUnknown) {
@@ -546,15 +625,18 @@ func (p *panelSave) updateRow(edit func(*settings.Settings) string, moved func(s
 		return refusedPanel(code, msg)
 	}
 	p.st = after
-	p.after(lines, merging)
-	return panels.Result{}, http.StatusOK
+	if slices.ContainsFunc(changes, func(ch panels.Change) bool { return ch.Setting == levels.Mode }) {
+		p.modeMoved(before.Mode, after.Mode)
+	}
+	p.after(yes, merging || slices.ContainsFunc(changes, func(ch panels.Change) bool { return ch.Setting == "" }))
+	return panels.Result{}, 0
 }
 
 // rowLooser are the "Looser:" lines between two saved settings, as today's
 // forms ask them.
-func (p *panelSave) rowLooser(was, now settings.Settings) []string {
+func (p *panelSave) rowLooser(was, now settings.Settings, changes []panels.Change) []string {
 	a, b := was.Apply(p.base), now.Apply(p.base)
-	lines := slices.Concat(p.s.questionLooser(was, now), settings.TeamLooser(a, b), settings.PlannerLooser(a, b), settings.ImproverLooser(a, b))
+	lines := slices.Concat(settings.UsageLooser(a, was.Reviewers(), b, now.Reviewers()), p.s.questionLooser(was, now), settings.TeamLooser(a, b), settings.PlannerLooser(a, b), settings.ImproverLooser(a, b))
 	lines = addLines(lines, looserTexts(mergerule.StandaloneChanges(a.Merging.StandaloneFolders, b.Merging.StandaloneFolders)))
 	for _, n := range []struct {
 		key     string
@@ -565,13 +647,19 @@ func (p *panelSave) rowLooser(was, now settings.Settings) []string {
 			lines = append(lines, limitDefs[i].Looser(n.was, n.is))
 		}
 	}
-	server, _ := p.s.serverLevel()
+	if !slices.ContainsFunc(changes, func(ch panels.Change) bool { return ch.Setting != "" }) {
+		return lines
+	}
 	before, err1 := levels.Copy(panels.AnyRepo, was, p.base)
 	after, err2 := levels.Copy(panels.AnyRepo, now, p.base)
 	if err1 != nil || err2 != nil {
 		return addLines(lines, []string{inForceLooserText})
 	}
 	for _, m := range levels.MovedBetween(was, now, p.base) {
+		server, known := p.defaulted(m.Setting) // nobody's value is its default, as in looser
+		if !known {
+			server, _ = p.s.serverLevel()
+		}
 		l, err := levels.SettingLooser(m.Setting, levels.Chain{Repo: &before}, levels.Chain{Repo: &after}, server)
 		if err != nil {
 			l = []string{inForceLooserText}
@@ -580,8 +668,18 @@ func (p *panelSave) rowLooser(was, now settings.Settings) []string {
 			i := slices.IndexFunc(limitDefs, func(d limitDef) bool { return d.Key == limitClaim })
 			l = []string{limitDefs[i].Looser(a.Leases.TTLMinutes, b.Leases.TTLMinutes)}
 		}
-		if said := m.Setting == levels.Planner || m.Setting == levels.Improver; said && len(lines) > 0 {
-			continue // in PlannerLooser's and ImproverLooser's words already
+		if slices.Contains([]levels.Setting{levels.Planner, levels.Improver, levels.Agents, levels.StartBudget, levels.ReviewParallel}, m.Setting) && len(lines) > 0 {
+			continue // said by the lines above already
+		}
+		switch m.Setting {
+		case levels.Merge:
+			l = addLines(p.leavingOwn(a.Merge, b.Merge), l)
+		case levels.PRChecklist:
+			from, _ := levels.ValueNow(was, p.base, m.Setting)
+			to, _ := levels.ValueNow(now, p.base, m.Setting)
+			x, _ := from.(prchecks.Settings)
+			y, _ := to.(prchecks.Settings)
+			l = addLines(l, checklistLooser(x.InForce(), y.InForce()))
 		}
 		lines = addLines(lines, l)
 	}
@@ -607,6 +705,12 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 				return refusedPanel(http.StatusConflict, panelStale)
 			}
 			change, prob := p.s.planRestore(p.ctx, p.c, d, version)
+			if prob == nil && d.Setting == levels.Mode {
+				to, _ := p.s.valueWith(p.c, d, change.Value)
+				if why := p.modeRefused(to); why != "" {
+					prob = &levelProblem{code: http.StatusConflict, detail: why}
+				}
+			}
 			var ck *checkedChange
 			var l []string
 			if prob == nil {
@@ -628,6 +732,9 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 		}
 		ch := panels.Change{Key: name, Text: two[0]}
 		if set, isSetting := panels.SettingOf(name); isSetting {
+			if p.c != nil { // levels hold it, with a history to go back in
+				return refusedPanel(http.StatusConflict, panelStale)
+			}
 			value, problem := p.Codec().Put(name, two[0], p.Value(name).V)
 			if problem != "" {
 				return refusedPanel(http.StatusUnprocessableEntity, problem)
@@ -639,19 +746,12 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 	if len(cks) == 0 && len(kept) == 0 {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)
 	}
-	done := "back as it was"
-	if len(kept) > 0 {
-		res, code := p.inRow(kept, done)
-		res.Undo = ""
-		return res, code
+	if why := p.refused(kept); why != "" {
+		return refusedPanel(http.StatusUnprocessableEntity, why)
 	}
-	if res, ask := p.ask(lines); ask {
-		return res, http.StatusOK
-	}
-	if res, code := p.commit(cks, lines); code != 0 {
-		return res, code
-	}
-	return panels.Result{Saved: done}, http.StatusOK
+	res, code := p.commit(cks, kept, lines, []string{token}, "back as it was")
+	res.Undo = ""
+	return res, code
 }
 
 // undoLines checks a change that puts an earlier value back, with its

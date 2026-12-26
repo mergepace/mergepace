@@ -46,15 +46,17 @@ one.
 ## Make a workspace
 
 Press **New workspace** in the header's switcher, or on the home page.
-Type its name, pick where its code is, and press **Make workspace**. Its page
-opens with that code account connected.
+Type its name and press **Make workspace**. No account is picked in advance:
+pick one to connect it right away, or leave **Skip for now**. Before an
+account is connected you see what that changes in its repositories, and
+nothing is made until you press **Make and connect**.
 
 You can pick a code account you own that no team uses in Mergepace yet.
 Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
 press **Install Mergepace on the account** first, then open the page again.
 
-**Skip for now** makes the workspace without code: its page opens on its
+**Skip for now**, picked at first, makes the workspace without code: its page opens on its
 settings, where you connect code later.
 
 ## Settings › Workspace
@@ -74,6 +76,8 @@ the one you came from first. Press **Open** next to one
 - **Plan**, on a server that sells plans: it leads to **Settings › Plan**.
 - **Delete this workspace**, for its owners, at the bottom.
 
+On a server that counts where Mergepace gets in the way of every workspace, there is also **Help improve Mergepace**. It lists what is counted (numbers for each repository and day) and what never is (who did it, code, titles, what anyone typed). An admin of the workspace can turn it off, which deletes what was counted at once. Your server doesn't show it? Then it doesn't count your workspace, unless whoever runs it listed that workspace as their own.
+
 ## Connect code and work
 
 Under **Connect another account**, press **Connect to** next to a code
@@ -88,9 +92,14 @@ workspace's settings.
 Use **Connect work** to add a tracker. Its connection belongs to this
 workspace, and only this workspace's projects use it.
 
-Once a code account is connected, its repositories can join the workspace's
-projects. A repository that isn't in a project gets no agents and no merges
-from Mergepace.
+**Connect to** first shows what connecting changes and changes nothing: how
+many repositories come in, what gets looser or stricter on them, and who sees
+them from then on. Press **Connect** to do it.
+
+Once a code account is connected, all its repositories follow the workspace's
+rules, and they can join its projects. A repository needs no project: those in
+none show as **Other repositories**. Roles belong to the workspace, not to an
+account: connecting, moving or disconnecting one never gives or takes a role.
 
 ## Move an account to another workspace
 
@@ -127,7 +136,7 @@ can see. A project has no settings and no tabs: its rules come from the
 workspace and from each repository. The old addresses of a project's
 **Rules**, **How much agents may do** and **People** lead to its page.
 
-Admins of the workspace get:
+Members, Admins and Owners of the workspace get:
 
 - **Add repositories**: tick the workspace's repositories to add, each with
   the project it is in now, then press **Add**. Mergepace shows what moves

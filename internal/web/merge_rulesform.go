@@ -164,8 +164,6 @@ type mergeForm struct {
 	Tasks *taskSourcesView
 	// NoTests is Rules › More › "Needs no tests" (rules.go, #3913).
 	NoTests *noTestsView
-	// Checklist is Rules › More › "Pull request checklist" (#6112).
-	Checklist *checklistView
 }
 
 type presetChoice struct{ Name, Title string }
@@ -283,7 +281,6 @@ func (s *Server) mergeFormFor(r *http.Request, repo string, canEdit bool) *merge
 	}
 	f.Tasks = s.taskSourcesViewFor(r.Context(), repo, cfg, err, f.CanEdit && !f.Loading && !f.Moving, tasksNote)
 	f.NoTests = s.noTestsViewFor(r, repo, f)
-	f.Checklist = s.checklistViewFor(r, repo, f)
 	for _, n := range mergerule.PresetNames {
 		f.Presets = append(f.Presets, presetChoice{n, answerTitles[n]})
 	}
@@ -878,6 +875,11 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		s.saveTaskSources(w, r, repo, action)
 		return
 	}
+	if action == checklistSave || action == checklistReset {
+		// The checklist's panels on Knowledge (knowledgepage.go).
+		saveChecklist(s, w, r, repo, action)
+		return
+	}
 	ok, problem := s.mayEdit(r.Context(), r, repo)
 	fromToday := action == "resume_merging" && r.PostFormValue("from") == "today"
 	var f *mergeForm
@@ -964,11 +966,6 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		// Rules › More › "Needs no tests" (rules.go): "Looser:" first
 		// when adding, saved at once when removing.
 		s.saveNoTests(w, r, repo, f, action)
-		return
-	}
-	if action == checklistSave || action == checklistReset {
-		// Rules › More › "Pull request checklist" (prchecklist_view.go).
-		s.saveChecklist(w, r, repo, f, action)
 		return
 	}
 	if action == riskyTwoAction {
