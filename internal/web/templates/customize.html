@@ -153,7 +153,7 @@
   <form class="try" method="get" action="/r/{{.Repo}}/merging/rules#try-it" hx-get="/r/{{.Repo}}/merging/rules" hx-target="#try-it" hx-select="#try-it" hx-swap="outerHTML">
     <div class="inline">
       <label for="try-pr">Pull request #</label>
-      <input id="try-pr" name="pr" type="number" min="1" inputmode="numeric" required{{if .TryPR}} value="{{.TryPR}}"{{end}}>
+      <input id="try-pr" name="pr" type="text" inputmode="numeric" pattern="[0-9]+" title="A pull request's number, like 42" autocomplete="off" required{{if .TryPR}} value="{{.TryPR}}"{{end}}>
       <button type="submit">Check</button>
     </div>
     {{if .TryErr}}<p class="error" role="alert">Pull request #{{.TryPR}}: {{.TryErr}}</p>{{end}}
