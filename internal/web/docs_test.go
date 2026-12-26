@@ -19,9 +19,11 @@ import (
 
 	"github.com/mergepace/mergepace/docs/guide"
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
 // privateRepo is the start of links into the project's own repository,
@@ -942,12 +944,11 @@ var (
 	repoNav      = regexp.MustCompile(`(?s)<nav aria-label="Repository">(.*?)</nav>`)
 	navLink      = regexp.MustCompile(`(?s)<a [^>]*>(.*?)</a>`)
 	navWord      = regexp.MustCompile(`^[A-Za-z][A-Za-z ]*`)
-	levelTabText = regexp.MustCompile(`\{Text: "([^"]+)", Link:`)
 )
 
 // Every tab a guide page names is one a page draws. The repository's tabs
-// come from the header the server renders; the organization's and the
-// project's come from the tab list in the code that builds them. A page
+// come from the header the server renders; the workspace's come from the
+// tab list in the code that builds them, with every tab drawn. A page
 // that names a tab that's gone (Setup is in the account menu) fails here.
 func TestDocsNameOnlyTabsThatExist(t *testing.T) {
 	t.Parallel()
@@ -964,29 +965,16 @@ func TestDocsNameOnlyTabsThatExist(t *testing.T) {
 			tabs[strings.TrimSpace(w)] = true
 		}
 	}
-	files, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
+	// Two repositories: with one, the workspace draws no Defaults tab.
+	level := wspages.Tabs("/w/acme", featurelist.Home, 2)
+	for _, tab := range level {
+		tabs[tab.Text] = true
 	}
-	level := 0
-	for _, f := range files {
-		if !strings.HasSuffix(f.Name(), ".go") || strings.HasSuffix(f.Name(), "_test.go") {
-			continue
-		}
-		src, err := os.ReadFile(f.Name())
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range levelTabText.FindAllStringSubmatch(string(src), -1) {
-			tabs[m[1]] = true
-			level++
-		}
-	}
-	if len(tabs) < 4 || level == 0 {
-		t.Fatalf("found %d tabs, %d of them on organization and project pages: the header or the tab list moved", len(tabs), level)
+	if len(tabs) < 4 || len(level) == 0 {
+		t.Fatalf("found %d tabs, %d of them on workspace pages: the header or the tab list moved", len(tabs), len(level))
 	}
 
-	err = fs.WalkDir(guide.Files, ".", func(p string, d fs.DirEntry, err error) error {
+	err := fs.WalkDir(guide.Files, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
