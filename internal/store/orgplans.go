@@ -62,6 +62,9 @@ func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error)
 	}
 	applied := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		if err := loginOfRef(ctx, tx, &org); err != nil {
+			return err
+		}
 		var ws *string
 		if err := tx.QueryRow(ctx, `SELECT id::text FROM workspaces WHERE id = org_id_of_login($1) FOR UPDATE`, org).Scan(&ws); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -111,6 +114,22 @@ func (db *DB) ApplyPlanChange(ctx context.Context, c plans.Change) (bool, error)
 		return err
 	})
 	return applied, err
+}
+
+// loginOfRef turns *org, when it is a plans.AccountRef, into the
+// account's lower-case login, its row held so a rename waits for tx. An
+// account whose login isn't known, or is another account's now, keeps its
+// reference: its rows are kept under it meanwhile (migration 0228).
+func loginOfRef(ctx context.Context, tx pgx.Tx, org *string) error {
+	if !plans.IsAccountRef(*org) {
+		return nil
+	}
+	err := tx.QueryRow(ctx, `SELECT lower(owner_login) FROM host_owners
+		WHERE account_ref(host, owner_id) = $1 AND owner_login <> '' AND NOT rows_aside FOR SHARE`, *org).Scan(org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
 }
 
 // standingSQL reads $1's workspace's accounts' plans, each with whether
