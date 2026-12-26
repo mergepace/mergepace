@@ -81,7 +81,7 @@ GITLAB_TOKEN, BITBUCKET_TOKEN or AZURE_DEVOPS_TOKEN instead (a public GitLab or
 Bitbucket repository needs none). GITHUB_API_URL points them at another GitHub
 API (default https://api.github.com).
 serve turns the agent API on when MERGEPACE_TOKEN_KEY (access keys per repository,
-made on the repository's Team tab) or MERGEPACE_API_TOKEN (one server-wide access key) is set,
+made on the repository's Agents tab) or MERGEPACE_API_TOKEN (one server-wide access key) is set,
 and runs as a GitHub App when MERGEPACE_APP_ID is set (see docs/github-app.md).
 With the GitHub App, MERGEPACE_API_TOKEN is refused unless
 MERGEPACE_ALLOW_SHARED_TOKEN=1 is also set, and even then it can't approve.

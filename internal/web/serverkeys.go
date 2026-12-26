@@ -849,7 +849,7 @@ func (s *Server) cancelAllTokens(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Press Cancel every key here on Team.", http.StatusForbidden)
+		http.Error(w, "Press Cancel every key here on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

@@ -18,7 +18,7 @@ func forgetTeamFacts(app *Server) {
 	app.teamFacts.Mu.Unlock()
 }
 
-// getTeamWarm is GET url (a Team page) once the saved facts the page is
+// getTeamWarm is GET url (a Agents page) once the saved facts the page is
 // drawn from exist: a first visit has none and shows a placeholder while
 // one read fills them in (teamsnap.go), so it visits once, waits for that
 // read, and answers with the visit after.

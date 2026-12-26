@@ -117,7 +117,7 @@ func (s *Server) setupSuggestPress(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Error(w, msg, http.StatusTooManyRequests)
 	case dispatch.SetupNoConnection:
-		http.Error(w, "No connection can take this work now. Turn on the improver role for a connection on Team, then press the button again.", http.StatusConflict)
+		http.Error(w, "No connection can take this work now. Turn on the improver role for a connection on Agents, then press the button again.", http.StatusConflict)
 	case dispatch.SetupPaused:
 		why := res.Detail
 		if why == "" {

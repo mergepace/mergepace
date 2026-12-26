@@ -93,7 +93,7 @@ func TestTryAgainTextIsTheSharedError(t *testing.T) {
 	}
 }
 
-// Old notifications and links to /agents still land on Team, with their
+// Old notifications and links to /agents still land on Agents, with their
 // query.
 func TestOldAgentsLinksLandOnTeam(t *testing.T) {
 	t.Parallel()

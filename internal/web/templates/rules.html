@@ -548,7 +548,7 @@
 <h3>On their own pages</h3>
 <ul class="ui-rows" id="customize-links">
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">For teams that want different rules for some folders, such as billing or legal. Each rule line, for the whole repository or some folders.</span></div></li>
-{{with $.Merge.Set.Limits}}<li class="ui-row" id="pace"><div class="ui-row-main"><span class="ui-row-title"><a href="{{.Href}}">How much agents may do</a></span><span class="ui-row-line">{{.Text}}. Set in one place, on Team.</span></div></li>{{end}}
+{{with $.Merge.Set.Limits}}<li class="ui-row" id="pace"><div class="ui-row-main"><span class="ui-row-title"><a href="{{.Href}}">How much agents may do</a></span><span class="ui-row-line">{{.Text}}. Set in one place, on Agents.</span></div></li>{{end}}
 {{if .CanSeeSecurity}}<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/security">Security findings</a></span><span class="ui-row-line">What security reviewers found. Only admins see it.</span></div></li>{{end}}
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/loaded">The rules file Mergepace loaded</a></span><span class="ui-row-line">Which settings file is in force, and what it says.</span></div></li>
 </ul>

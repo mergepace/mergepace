@@ -246,7 +246,7 @@ const maxNamed = 5
 
 // ownNextSteps are the launcher reasons (Facts.Down's "<launcher> is
 // <why>") that end with their own next step: a hold whose launchers all
-// give one says no generic "Resume or fix one on the Team page." after
+// give one says no generic "Resume or fix one on the Agents page." after
 // them, which would repeat it (#2016).
 var ownNextSteps = []string{SameAccountWhy, SameAccountNoRunsAsWhy, NoKeyWhy}
 
@@ -256,12 +256,12 @@ func saysNextStep(line string) bool {
 	return slices.ContainsFunc(ownNextSteps, func(w string) bool { return strings.HasSuffix(line, w) })
 }
 
-// genericNextStep is " Resume or fix one on the Team page.", said after
+// genericNextStep is " Resume or fix one on the Agents page.", said after
 // the launcher reasons names (Facts.Down lines) unless each already ends
 // with its own next step (saysNextStep, #2016); "" then.
 func genericNextStep(names []string) string {
 	if slices.ContainsFunc(names, func(n string) bool { return !saysNextStep(n) }) {
-		return " Resume or fix one on the Team page."
+		return " Resume or fix one on the Agents page."
 	}
 	return ""
 }

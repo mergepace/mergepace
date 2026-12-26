@@ -106,7 +106,7 @@ func (s *Server) makerChecked(by string, id int64) bool {
 
 // msgMadeBeforeSignIn refuses a key with no maker while sign-in is on
 // (#1630).
-const msgMadeBeforeSignIn = "This access key was made before sign-in was turned on. Make a new one on the repository's Team tab."
+const msgMadeBeforeSignIn = "This access key was made before sign-in was turned on. Make a new one on the repository's Agents tab."
 
 // madeBeforeSignIn reports whether c is a key with no maker while sign-in
 // is on: nobody's access stands behind it, so it is refused (fail closed,
@@ -117,7 +117,7 @@ func (s *Server) madeBeforeSignIn(c agenttoken.Claims) bool {
 	return s.Auth != nil && strings.TrimSpace(c.By) == "" && !c.FromCI() && !c.Recovery()
 }
 
-// tokenStopped is the Team tab's line for a token refused because its
+// tokenStopped is the Agents tab's line for a token refused because its
 // maker no longer has write access (#388), or "" while it works or when
 // that can't be told now. The list keeps the maker's login only, so
 // whoever holds it now is asked (cached like every permission answer).

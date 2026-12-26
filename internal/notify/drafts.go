@@ -421,7 +421,7 @@ func cmpOrTime(a, b time.Time) time.Time {
 // RaiseBudgetHint ends the text of a used-up start budget: where to raise
 // it (the Today banner leaves it out where it offers "Raise the
 // limit" itself).
-const RaiseBudgetHint = " To allow more, raise “Agent starts a day” on Team › How much agents may do."
+const RaiseBudgetHint = " To allow more, raise “Agent starts a day” on Agents › How much."
 
 // LimitHeldAfter is how long another limit must hold waiting work before
 // its admins are told (launch design, part 3, "Limits that hold work
@@ -474,6 +474,9 @@ func FromHeld(repo string, h Held, now time.Time, l Links) (Draft, bool) {
 	// The limits have one home (#3135): these alerts open it.
 	if d.Link != "" {
 		d.Link += "/agents?open=atonce"
+	}
+	if (h.Code == heldBudgetNear || h.Code == heldBudget) && d.Link != "" {
+		d.Link = l.repo(repo) + "/agents?open=z_starts"
 	}
 	day := now.UTC().Format("2006-01-02")
 	switch h.Code {

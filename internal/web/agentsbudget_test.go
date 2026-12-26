@@ -355,7 +355,7 @@ func teamReaderEnv(t *testing.T, perms string, private bool, db *budgetDB) budge
 	return budgetEnvOn(t, site, app, db, budgetNow)
 }
 
-// #4493, "Who sees usage" on the Team tab, as on the Report: a private
+// #4493, "Who sees usage" on the Agents tab, as on the Report: a private
 // repository's usage and budget amounts show to anyone who can see it,
 // read access only included; a public one's only with write access, and
 // others get the sentence, as does anyone whose access can't be read. The

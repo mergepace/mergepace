@@ -164,7 +164,7 @@ func TestTierWeekAndDismiss(t *testing.T) {
 	}
 }
 
-// Team › Change › Automatic (#1362): an update that sets the size back to
+// Agents › Change › Automatic (#1362): an update that sets the size back to
 // standard with the picked mark off clears it, so the size read from the
 // runs is answered again; any other size change still marks it picked,
 // and TierStates says both, with the size read kept under a pick.

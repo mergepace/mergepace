@@ -101,7 +101,7 @@ const OwnAgent = "The issue sorter reads text from strangers, so it needs an age
 // can: the issue sorter's job goes only to a connection that has no other,
 // and was never given one that writes code or approves it.
 func Alone(had, next []launcher.Role) string {
-	if slices.Contains(next, launcher.RoleTriage) && (len(next) > 1 || !slices.Contains(had, launcher.RoleTriage)) {
+	if slices.Contains(next, launcher.RoleTriage) && (len(next) > 1 || len(had) != 1 || had[0] != launcher.RoleTriage) {
 		return OwnAgent
 	}
 	return ""
@@ -115,6 +115,8 @@ type Facts struct {
 	// some agent or connection does, Off those turned off.
 	Working map[launcher.Role]int
 	Has     map[launcher.Role]bool
+	// Seen: an agent has asked for work here.
+	Seen bool
 	// Connected is how many connections there are, and Stopped how many of
 	// them need a person.
 	Connected, Stopped int
@@ -161,4 +163,4 @@ func (f Facts) Say(id string, row *ui.Row) {
 }
 
 // Nobody reports whether no agent is connected here yet.
-func (f Facts) Nobody() bool { return f.Read && f.Connected == 0 && len(f.Has) == 0 }
+func (f Facts) Nobody() bool { return f.Read && f.Connected == 0 && len(f.Has) == 0 && !f.Seen }

@@ -163,7 +163,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	s.agentPauseRoutes(mux)
 	// "Stop this run" on the Agents page (stoprun.go).
 	s.stopRunRoutes(mux)
-	// "How much can agents use?" on the Team tab (agents.go).
+	// "How much can agents use?" on the Agents tab (agents.go).
 	s.agentUsageRoutes(mux)
 	// Accept and "Only known agents" on the repository page (agentsseen.go).
 	s.agentsSeenRoutes(mux)

@@ -151,7 +151,7 @@ func TestTriageNoLauncher(t *testing.T) {
 			found = true
 		}
 	}
-	if !found || !strings.Contains(NoTriageWhy, "add a launcher with only the triage role on Team › How agents start") {
+	if !found || !strings.Contains(NoTriageWhy, "add a launcher with only the triage role on Agents › Connections") {
 		t.Fatalf("held %+v", d.Held)
 	}
 }

@@ -54,7 +54,7 @@ type StartStopper interface {
 // The answers about a stopped run.
 const (
 	// msgRunStopped refuses every call of a stopped run.
-	msgRunStopped = "Stopped by a person: someone stopped this run on Team in Mergepace, so Mergepace answers none of its calls. " +
+	msgRunStopped = "Stopped by a person: someone stopped this run on Agents in Mergepace, so Mergepace answers none of its calls. " +
 		"End the run now; its claims were given back."
 	// msgStopUnread refuses a call of a run whose stop can't be read: it
 	// may have been stopped (fail closed, for that run's calls only).
@@ -389,7 +389,7 @@ const stoppedNotice = "The run was stopped: Mergepace refuses its next call, and
 // and nothing changes. Keys can't: this is a page form.
 func (s *Server) stopRunPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Stop a run on Team.", http.StatusForbidden)
+		http.Error(w, "Stop a run on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -403,7 +403,7 @@ func (s *Server) stopRunPage(w http.ResponseWriter, r *http.Request) {
 	}
 	startID := strings.ToLower(strings.TrimSpace(r.PostFormValue("start")))
 	if !validStartID(startID) {
-		http.Error(w, "Pick the run to stop from the list on Team, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the run to stop from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	// The row the run is on, found before the stop takes the run off it.

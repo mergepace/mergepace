@@ -3126,7 +3126,6 @@ func todayState(in todayIn) *overviewCard {
 	if in.Tasks > 0 {
 		wait = " " + plural(in.Tasks, "task waits.", "tasks wait.")
 	}
-	change := repoPath(in.Repo) + "/agents?open=atonce"
 	switch {
 	case in.Watch:
 		text := "Mergepace's check holds nothing."
@@ -3140,11 +3139,11 @@ func todayState(in todayIn) *overviewCard {
 	case in.Reached:
 		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",
 			Text:   "Running agents finish; nothing new starts until the budget has room again." + wait,
-			Action: "Change the budget", ActionHref: change}
+			Action: "Change the budget", ActionHref: agentsAt(in.Repo, "budget")}
 	case in.Quiet != "":
 		return &overviewCard{Tone: "warn", Title: "Quiet hours until " + in.Quiet,
-			Text:   "No new starts at night, as set on Team › How much." + wait,
-			Action: "Change quiet hours", ActionHref: change}
+			Text:   "No new starts at night, as set on Agents › How much." + wait,
+			Action: "Change quiet hours", ActionHref: agentsAt(in.Repo, "hours")}
 	case in.ReadOnly && in.Waiting > 0:
 		return &overviewCard{Tone: "warn", Instead: true, Title: plural(in.Waiting, "thing needs", "things need") + " an admin",
 			Text: "You can see this repository but not change it. Ask an admin of this repository."}

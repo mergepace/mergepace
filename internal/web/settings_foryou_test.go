@@ -168,7 +168,7 @@ func TestFewestAgentsOnlyInSetForYou(t *testing.T) {
 	}
 	_, page := get(t, c, site.URL+"/r/acme/app/rules?open=more")
 	if strings.Contains(page, `aria-label="Fewest agents at once"`) {
-		t.Fatal("Rules still has a fewest agents control: it lives on Team › How much")
+		t.Fatal("Rules still has a fewest agents control: it lives on Agents › How much")
 	}
 	if strings.Contains(page, `id="min_agents"`) {
 		t.Fatal("More settings still has its own fewest agents field")

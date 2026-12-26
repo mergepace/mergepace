@@ -63,13 +63,13 @@ func TestFindStartBlocked(t *testing.T) {
 	base := func(h ...HeldReason) Facts {
 		return Facts{Now: now, Repo: "o/r", Events: recent, LastAsked: at(tick), MainTests: TestsPassing, Held: h}
 	}
-	why := "No reviewer can be started for o/r: no reviewer connection is working. Check its connection under How agents start on the Team page."
+	why := "No reviewer can be started for o/r: no reviewer connection is working. Check its connection under Connections on the Agents page."
 	blocked := HeldReason{Why: why, Since: at(StartBlockedAfter), Code: heldNoLauncher, Role: "reviewer"}
 	got := Find(base(blocked))
 	if len(got) != 1 || got[0].Kind != StartBlocked || got[0].Ref != "o/r" || got[0].Why != why {
 		t.Fatalf("blocked 20 min: %+v", got)
 	}
-	if want := "Fix or add a connection for reviewers on the Team page."; got[0].Fix != want {
+	if want := "Fix or add a connection for reviewers on the Agents page."; got[0].Fix != want {
 		t.Fatalf("fix = %q, want %q", got[0].Fix, want)
 	}
 	blocked.Since = at(StartBlockedAfter - tick)
@@ -78,7 +78,7 @@ func TestFindStartBlocked(t *testing.T) {
 	}
 	// No launcher at all (no role): the general fix.
 	all := HeldReason{Why: "no connection is working: each is paused, broken, of an unknown kind, limited, failing or near its hourly limit", Since: at(time.Hour), Code: heldNoLauncher}
-	if got := Find(base(all)); len(got) != 1 || got[0].Kind != StartBlocked || got[0].Fix != "Fix or add a connection on the Team page." {
+	if got := Find(base(all)); len(got) != 1 || got[0].Kind != StartBlocked || got[0].Fix != "Fix or add a connection on the Agents page." {
 		t.Fatalf("no connection at all: %+v", got)
 	}
 	// Intended holds stay held, never start_blocked.
@@ -287,7 +287,7 @@ func TestFindReviewerCanStartKeepsEachWait(t *testing.T) {
 	for name, h := range map[string][]HeldReason{
 		"no hold":           nil,
 		"hold under 20 min": {{Why: "No reviewer can be started for o/r: Reviewer is broken.", Since: at(StartBlockedAfter - tick), Code: heldNoLauncher, Role: "reviewer"}},
-		"only a tier": {{Why: "No reviewer can be started for o/r: the work needs a strong agent and no reviewer connection of that tier or stronger is working. Give a connection that tier on the Team page.",
+		"only a tier": {{Why: "No reviewer can be started for o/r: the work needs a strong agent and no reviewer connection of that tier or stronger is working. Give a connection that tier on the Agents page.",
 			Since: at(time.Hour), Code: heldNoLauncher, Role: "reviewer", PR: "#12"}},
 		"builders":     {{Why: "No builder can be started for o/r: Builder is broken.", Since: at(time.Hour), Code: heldNoLauncher, Role: "builder"}},
 		"another hold": {{Why: "Today's 20 starts are used up.", Since: at(time.Hour), Code: heldBudget, Role: "reviewer"}},

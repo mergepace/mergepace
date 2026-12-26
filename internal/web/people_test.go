@@ -179,7 +179,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 		return []string{"acme/app"}, nil
 	}
 	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads}
-	app.Router = nil // the Team page shows its People section without a plan to read
+	app.Router = nil // the Agents page shows its People section without a plan to read
 	app.Settings = &settings.Store{Base: app.Config}
 	site := httptest.NewUnstartedServer(nil)
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: "http://" + site.Listener.Addr().String(),

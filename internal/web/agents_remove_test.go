@@ -14,7 +14,7 @@ import (
 // #3050, #3310: each connection's Change form holds Remove, which asks
 // first and lists what stops, role by role. An admin's press removes it as
 // the API does (event recorded), over htmx the row's place says so, and
-// without script the Team page loads. Write access is refused and sees no
+// without script the Agents page loads. Write access is refused and sees no
 // Change; a key can't use the page address.
 func TestAgentsLauncherRemove(t *testing.T) {
 	t.Parallel()

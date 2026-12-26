@@ -242,7 +242,7 @@ func TestDigestPageAndAPI(t *testing.T) {
 	if strings.Contains(page, "hx-get") || strings.Contains(page, "<html") || strings.Contains(page, "Updated") {
 		t.Errorf("the part should be the newest digest alone: %s", page)
 	}
-	for _, want := range []string{"Questions waiting: 2", "New agents: 1 new agent: octo/&lt;b&gt;b1&lt;/b&gt;; 1 waits to be accepted", `<a href="https://mp.example/r/acme/app/agents">Accept them on the Team tab</a>`, "Deploy: not deployed for 2 h", "Improvements: 4 ideas, 2 accepted, 1 not taken", bestLink, "faster &lt;i&gt;starts&lt;/i&gt;"} {
+	for _, want := range []string{"Questions waiting: 2", "New agents: 1 new agent: octo/&lt;b&gt;b1&lt;/b&gt;; 1 waits to be accepted", `<a href="https://mp.example/r/acme/app/agents">Accept them on the Agents tab</a>`, "Deploy: not deployed for 2 h", "Improvements: 4 ideas, 2 accepted, 1 not taken", bestLink, "faster &lt;i&gt;starts&lt;/i&gt;"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q: %s", want, page)
 		}

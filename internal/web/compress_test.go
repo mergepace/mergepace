@@ -96,7 +96,7 @@ func TestCompressPagesStylesScripts(t *testing.T) {
 }
 
 // Through the real routes: the agent access key a press makes, in the
-// htmx answer and on the Team page that shows it once, goes out plain.
+// htmx answer and on the Agents page that shows it once, goes out plain.
 func TestCompressNeverTheNewKey(t *testing.T) {
 	t.Parallel()
 	app, srv := tokenServer(t)
@@ -154,7 +154,7 @@ func TestCompressNeverTheNewKey(t *testing.T) {
 	}
 	defer page.Body.Close()
 	pb, _ := io.ReadAll(page.Body)
-	plainWithKey(t, "Team page", page, pb)
+	plainWithKey(t, "Agents page", page, pb)
 }
 
 // plainWithKey fails unless the answer came back plain (no Content-Encoding)

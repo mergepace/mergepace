@@ -155,7 +155,7 @@ func TestDecideStops(t *testing.T) {
 				f.Down = map[Role][]string{RoleReviewer: {"Reviewer (strong) is failing since 10:12 UTC", "Reviewer is paused"}}
 				f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}}
 			},
-			want: want{held: []string{"No reviewer can be started for acme/app: Reviewer (strong) is failing since 10:12 UTC; Reviewer is paused. Resume or fix one on the Team page."}},
+			want: want{held: []string{"No reviewer can be started for acme/app: Reviewer (strong) is failing since 10:12 UTC; Reviewer is paused. Resume or fix one on the Agents page."}},
 		},
 		{
 			name: "no reviewer connection: a reason with its own next step gets no generic one (#2016)",
@@ -173,7 +173,7 @@ func TestDecideStops(t *testing.T) {
 				f.Down = map[Role][]string{RoleReviewer: {"Reviewer is " + SameAccountWhy, "Reviewer (strong) is paused"}}
 				f.WaitingReview = []PRHead{{PR: 7, Head: "aaa"}}
 			},
-			want: want{held: []string{"Reviewer (strong) is paused. Resume or fix one on the Team page."}},
+			want: want{held: []string{"Reviewer (strong) is paused. Resume or fix one on the Agents page."}},
 		},
 		{
 			name: "no reviewer connection: more than 5 are named five, then and N more",

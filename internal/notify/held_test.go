@@ -11,7 +11,7 @@ import (
 // once a day each (#883).
 func TestFromHeldBudget(t *testing.T) {
 	near, ok := FromHeld("acme/app", Held{Code: "budget_near", Why: "20 of the 24 starts a day are used.", Since: t0, Used: 20, Limit: 24}, t0, links)
-	if !ok || near.Kind != KindBudgetNear || near.To != Admins || near.Link != "/r/acme/app/agents?open=atonce" || near.PR != 0 {
+	if !ok || near.Kind != KindBudgetNear || near.To != Admins || near.Link != "/r/acme/app/agents?open=z_starts" || near.PR != 0 {
 		t.Fatalf("near = %+v, %v", near, ok)
 	}
 	if want := "20 of the 24 agent starts a day in acme/app are used."; near.Text != want {
@@ -33,8 +33,8 @@ func TestFromHeldBudget(t *testing.T) {
 	if want := "All 24 agent starts a day in acme/app are used up until 8 Nov 14:20 UTC."; used.Text != want {
 		t.Errorf("used up text = %q, want %q", used.Text, want)
 	}
-	if used.Link != "/r/acme/app/agents?open=atonce" {
-		t.Errorf("used up link = %q, want Team › How much agents may do", used.Link)
+	if used.Link != "/r/acme/app/agents?open=z_starts" {
+		t.Errorf("used up link = %q, want Agents › How much", used.Link)
 	}
 	// A reset that isn't known (or is past) says how it resets instead.
 	unknown, _ := FromHeld("acme/app", Held{Code: "budget", Limit: 24}, t0, links)

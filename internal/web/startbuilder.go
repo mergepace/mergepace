@@ -39,7 +39,7 @@ const (
 	startBuilderOff     = "This server doesn't start agents, so it can't start a builder. Whoever runs it turns starting agents on."
 	startBuilderNoPR    = "Say which pull request to start a builder on. Reload Today and press the button on its row."
 	startBuilderUnread  = "Couldn't read this repository's state just now, so no builder was started. Try again in a minute."
-	startBuilderNone    = "No connection starts agents for this repository yet, so no builder can start. Add one on the Team page."
+	startBuilderNone    = "No connection starts agents for this repository yet, so no builder can start. Add one on the Agents page."
 )
 
 // startBuilderKinds are the Stuck now kinds of an agent pull request that
@@ -228,7 +228,7 @@ func (s *Server) startBuilderHeld(ctx context.Context, r *http.Request, repo str
 		}
 	}
 	if most := cfg.Pace.MaxAgents; most > 0 && st.Agents >= most {
-		return fmt.Sprintf("%s working in %s, as many as “Most agents at once” allows, so no builder was started. Press it again when one finishes, or raise “Most agents at once” on Team › How much agents may do.",
+		return fmt.Sprintf("%s working in %s, as many as “Most agents at once” allows, so no builder was started. Press it again when one finishes, or raise “Most agents at once” on Agents › How much.",
 			plural(st.Agents, "agent is", "agents are"), repo), http.StatusConflict
 	}
 	if dispatch.AskedBusy(s.Events.KeptLonger(repo), s.previewStarts(repo, starts), startsClaiming(st.Leases), pr, now) {

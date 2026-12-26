@@ -337,7 +337,7 @@ type agentStatus struct {
 	// times as UTC text for localTimes ("working on #12, 20 min in").
 	Status, Detail string
 	LastSeen       time.Time
-	// Now is what it works on, for its card on Team: "#12, 20 min in" ("" when
+	// Now is what it works on, for its card on Agents: "#12, 20 min in" ("" when
 	// it isn't working).
 	Now string
 	// Paused: its name is paused (the page offers Resume, not Pause).

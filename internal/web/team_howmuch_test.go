@@ -13,7 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// Team › How much shows the Reviewers at once and Agent starts a day in
+// Agents › How much shows the Reviewers at once and Agent starts a day in
 // force from the levels above the repository, with where each comes from,
 // not the server's defaults (#4553); a change pressed on what the page
 // shows is saved, not refused as changed meanwhile.

@@ -443,7 +443,7 @@ const (
 	// <before>)", "no one" when it ran as no one.
 	LauncherRunsAsChanged = "launcher_runs_as_changed"
 	// LauncherSecretReplaced: a person gave a launcher a new token on the
-	// Team page (#3932). Detail names the launcher only: never the token.
+	// Agents page (#3932). Detail names the launcher only: never the token.
 	LauncherSecretReplaced = "launcher_secret_replaced"
 	// LauncherRunsAsSeen: an admin opened the Today › Needs you item about
 	// launcher runs_as changes that make approvals count (#3661). Agent is
@@ -456,7 +456,7 @@ const (
 )
 
 // LauncherAddressChanged: a person gave a launcher a new address on the
-// Team page (#843), with its new token or secret in the same Save. Detail:
+// Agents page (#843), with its new token or secret in the same Save. Detail:
 // the launcher (its new host only), then ": was at <old host>". Never the
 // whole address, which can hold a key in its path. Kept longer
 // (keptLonger): Recent changes lists it, and the row asks for Test until a

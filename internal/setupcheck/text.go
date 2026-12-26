@@ -205,7 +205,7 @@ var text = map[string]string{
 	"reviewers.detail.trusted":    "A merge rule needs {n} reviewer agents. Mergepace's own starts count as one, and a trusted reviewer account can approve here.",
 	"reviewers.detail.key":        "A merge rule needs {n} reviewer agents. Mergepace's own starts count as one, and a second reviewer account can approve here.",
 	"reviewers_starts_one.title":  "A merge rule needs {n} reviewer agents, but Mergepace's own starts count as one",
-	"reviewers_starts_one.detail": "Pull requests under that rule wait for a person. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent on the Rules page.",
+	"reviewers_starts_one.detail": "Pull requests under that rule wait for a person. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent on the Rules page.",
 
 	"issue_templates.title": "Issue templates don't add agent labels",
 	"issue_templates.hint":  "Mergepace checks again when you open this page in 15 minutes, and after a push that changes the templates.",

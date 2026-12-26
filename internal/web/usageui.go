@@ -377,7 +377,7 @@ func levelUsageText(repos []string, by map[string]orgRepoUsage, ok bool) (text s
 
 // levelUsageOf is the usage part for the level c is: read from the saved
 // usage of repos (nothing from the code host), with the budgets as the
-// first repository's Team tab shows them, minus that repository's own. The
+// first repository's Agents tab shows them, minus that repository's own. The
 // caller has checked that the person may see the usage.
 func (s *Server) levelUsageOf(r *http.Request, repos []string) *levelUsage {
 	if len(repos) == 0 {

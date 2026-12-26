@@ -96,7 +96,7 @@ func TestRunNoLauncherHoldNamesEachLauncher(t *testing.T) {
 	if len(held) != 1 || held[0].Code != HoldNoLauncher {
 		t.Fatalf("held: %+v", held)
 	}
-	for _, want := range []string{"Builder is paused", "Builder is broken", "Resume or fix one on the Team page"} {
+	for _, want := range []string{"Builder is paused", "Builder is broken", "Resume or fix one on the Agents page"} {
 		if !strings.Contains(held[0].Why, want) {
 			t.Errorf("hold %q lacks %q", held[0].Why, want)
 		}

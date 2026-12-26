@@ -1090,13 +1090,13 @@ func (s *Server) RepoOpenTasksMax(repo string) int {
 	return 0
 }
 
-// Waiting workers whose agent is paused on Team get no start (#41).
+// Waiting workers whose agent is paused on Agents get no start (#41).
 
 // pauseUnreadDetail is the outcome of a start while a repository's pauses
 // can't be read: nothing is offered (fail closed).
 const pauseUnreadDetail = "Mergepace couldn't check whether the waiting workers are paused, so it offered the start to none. It tries again on the next run."
 
-// workerPauses are the access keys a pause on Team holds in repo (by the
+// workerPauses are the access keys a pause on Agents holds in repo (by the
 // agent's name once it saved its key, or by the key), read from the saved
 // settings with no call to the code host, so every server copy sees a pause
 // or a resume at once. ok is false when the settings can't be read: the
@@ -1129,7 +1129,7 @@ func (h *workHub) noWorkerDetail(repo, role, tier, launcherID string, paused []s
 		n := h.pickExcept(repo, role, tier, launcherID, nil, now)
 		h.mu.Unlock()
 		if n != nil {
-			return "The worker waiting for it is paused on Team in Mergepace, so it got no start. Someone with write access resumes it there."
+			return "The worker waiting for it is paused on Agents in Mergepace, so it got no start. Someone with write access resumes it there."
 		}
 	}
 	return "No worker serving it was waiting."

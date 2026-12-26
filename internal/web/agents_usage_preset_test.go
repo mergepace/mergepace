@@ -75,7 +75,7 @@ func TestUsagePresets(t *testing.T) {
 		!strings.Contains(b, `value="medium" checked`) || !strings.Contains(b, "8 at once · 2 reviewers · 24 agent starts a day") || strings.Contains(b, "tasks a day") || strings.Contains(b, "Your own numbers, not one of") {
 		t.Fatalf("agents page:\n%s", b)
 	}
-	// Setup only links to it: the choice lives on Team.
+	// Setup only links to it: the choice lives on Agents.
 	if b := current("setup"); strings.Contains(b, "How much agents may do") || !strings.Contains(b, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("setup page:\n%s", b)
 	}

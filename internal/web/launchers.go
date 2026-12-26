@@ -281,7 +281,7 @@ const (
 	launchersNoKey      = "Launcher secrets are sealed with MERGEPACE_TOKEN_KEY. Set it and restart Mergepace."
 	launchersDeleting   = "This account's data is being deleted, so no connection can be added for it now. Add it again once that has finished."
 	launchersOtherKey   = "Launchers can't be added for this workspace now: this server's MERGEPACE_TOKEN_KEY isn't the one its secrets' key was made with. Whoever runs the server: put the previous MERGEPACE_TOKEN_KEY back until the organization keys are re-wrapped with the new one."
-	launchersAdminOnly  = "The launcher API takes only the server-wide access key. Repository admins add, test, pause and resume connections on Team."
+	launchersAdminOnly  = "The launcher API takes only the server-wide access key. Repository admins add, test, pause and resume connections on Agents."
 	launchersBadRepo    = `Send "repo" as owner/name, for example acme/app.`
 	launcherBodyLimit   = 16 << 10
 	launcherSecretBytes = 32

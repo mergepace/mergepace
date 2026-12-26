@@ -174,9 +174,9 @@ func TestNeedRowNoReviewer(t *testing.T) {
 	if f := rows[0].Fold; f == nil || f.Summary != "2 pull requests waiting" || !strings.Contains(string(f.Extra), "PR #13") || !strings.Contains(string(f.Extra), "PR #12") {
 		t.Errorf("the pull requests aren't listed: %+v", f)
 	}
-	// One held back by a launcher that is broken or paused is fixed on Team.
+	// One held back by a launcher that is broken or paused is fixed on Agents.
 	d := needRowsFixture()["stuck no reviewer"]
-	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Team page."
+	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Agents page."
 	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Agents" {
 		t.Fatalf("a broken connection: %+v", r)
 	}
