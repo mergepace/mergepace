@@ -2,12 +2,15 @@ package web
 
 import (
 	"net/http"
+	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // orgNoProblem is orgProblem's value for a repository without a problem.
@@ -263,43 +266,39 @@ func (s *Server) withConflicts(d *orgData) {
 	}
 }
 
-// withLooser counts the person's unconfirmed "Looser:" changes (looser,
-// read once for the visit) as Today › Needs you does (looserNeedRows):
-// each in its repository's Needs you, in Waiting for you and as a line of
-// Needs you, in every repository, after the lines that are red.
-func withLooser(d *orgData, looser []noteRow) {
-	if len(looser) == 0 {
-		return
-	}
-	on := map[string]bool{}
+// withNeeds puts l, what needs the person in d's repositories, on the page:
+// in each repository's Needs you, in Waiting for you, and as the lines of
+// Needs you, those about failing tests first. caps are the organizations'
+// lines about their monthly cap, which come before the others and count
+// apart (orgCapLines).
+func withNeeds(d *orgData, l needslist.List, caps []orgNeed) {
+	d.list, d.Needs = &l, l.Count()
 	for _, g := range d.Groups {
-		for _, row := range g.Rows {
-			on[strings.ToLower(row.Name)] = true
+		for j := range g.Rows {
+			row := &g.Rows[j]
+			row.needs, row.listed = 0, true
+			for _, it := range l.In(row.Name) {
+				if !it.Server() { // about no repository, so no row's
+					row.needs++
+				}
+			}
 		}
 	}
-	by := map[string]int{}
-	var lines []orgNeed
-	for _, n := range looser {
-		k := strings.ToLower(n.Repo)
-		if !on[k] {
-			continue
+	red := map[string]bool{}
+	for _, n := range append(slices.Clone(d.NeedsYou), d.NeedsMore...) {
+		red[n.item.ID] = red[n.item.ID] || n.red
+	}
+	lines := slices.Clone(caps)
+	for _, it := range l.Items {
+		text := it.Title
+		if it.Repo != "" {
+			text = it.Repo + ": " + text
 		}
-		by[k]++
-		lines = append(lines, orgNeed{Text: n.Repo + ": " + n.Text, Link: n.Home})
+		lines = append(lines, orgNeed{Text: text, Link: it.Href, red: red[it.ID], item: it})
 	}
-	for i := range d.Groups {
-		for j := range d.Groups[i].Rows {
-			row := &d.Groups[i].Rows[j]
-			row.looserN = by[strings.ToLower(row.Name)]
-		}
-	}
-	if len(lines) == 0 {
-		return
-	}
-	d.Needs += len(lines)
-	all := append(append(append([]orgNeed(nil), d.NeedsYou...), d.NeedsMore...), lines...)
-	d.NeedsYou, d.NeedsMore = all, nil
-	if len(all) > orgNeedsMax {
-		d.NeedsYou, d.NeedsMore = all[:orgNeedsMax], all[orgNeedsMax:]
+	sort.SliceStable(lines, func(i, j int) bool { return lines[i].red && !lines[j].red })
+	d.NeedsYou, d.NeedsMore = lines, nil
+	if len(lines) > orgNeedsMax {
+		d.NeedsYou, d.NeedsMore = lines[:orgNeedsMax], lines[orgNeedsMax:]
 	}
 }

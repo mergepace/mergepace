@@ -692,12 +692,10 @@ func (d liveData) NeedRows() []uiRow {
 			Details: []string{n.Text}, Action: &uiAction{Label: "See the change", Post: n.Action}})
 	}
 	if n := d.APILimit; n != nil {
-		add(uiRow{Title: "GitHub calls are running low", Line: "Most of this hour's limit is used.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
-			Details: []string{n.Text}, Action: needLink("See GitHub calls", n.Href)})
+		add(apiLimitRow(n))
 	}
 	if d.Rotation != "" {
-		add(uiRow{Title: rotationTitle, Line: rotationLine(d.Rotation), Pill: &uiPill{Text: "Server", Tone: toneWarn},
-			Action: needLink(rotationAction, rotationLink)})
+		add(rotationRow(d.Rotation))
 	}
 	if t := d.TestFiles; t != nil {
 		for _, pat := range t.Patterns {

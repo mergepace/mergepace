@@ -24,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // Notifications (#858; docs/design/launch, "A ready-made team", part 3,
@@ -184,6 +185,16 @@ type bell struct {
 	Unread int
 }
 
+// counting is b with l's count, for a page that made the list itself: its
+// pill and what it shows are then one list. Nil stays nil, and with no list
+// b keeps its own count.
+func (b *bell) counting(l *needslist.List) *bell {
+	if b == nil || l == nil {
+		return b
+	}
+	return &bell{Open: l.Count(), Unread: b.Unread}
+}
+
 // bellFor is the bell for r, or nil when notifications are off or nobody is
 // signed in. A store that can't answer shows the bell without a count.
 func (s *Server) bellFor(r *http.Request) *bell {
@@ -209,7 +220,7 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		return b
 	}
 	repos := l.repos
-	b.Open = s.needsOpen(ctx, r, repos, nil)
+	b.Open = needsList(ctx, s, r, repos, nil).Count()
 	return b
 }
 
@@ -902,7 +913,8 @@ type notesPage struct {
 	FixedFirst          string
 	Answer              string
 	// Where is how many things need the person in each repository, most
-	// first, each opening its Today: the pill's number, added up.
+	// first, each opening its Today, then each thing that isn't one
+	// repository's: the pill's number, added up.
 	Where   []uiRow
 	Follows []notify.Follow
 	// NeedUI, FixedUI and FollowUI are the same lists as shared rows.
@@ -1000,42 +1012,22 @@ var noteOpen = map[string]bool{
 	notify.KindSecurity: true,
 }
 
-// needsNow reads the Needs-you lines of repos for the person on r, the same
-// lines Today and All repositories show (needLines, homeRows), and returns how many there are in
-// all and in each repository (lower case) that has any.
-func (s *Server) needsNow(ctx context.Context, r *http.Request, repos []string) (total int, by map[string]int) {
-	by = map[string]int{}
-	if len(repos) > orgReposMax {
-		repos = repos[:orgReposMax]
-	}
-	// Every page's app bar asks this: nothing here waits for the code host,
-	// the file lists that are due again included (foundNow).
-	ctx = withKeptHost(keptIDsOnly(ctx))
-	h := s.homeRowsFor(r) // the rows saved for this copy too, as on All repositories
-	rows := buildOrgRows(repos, func(repo string) orgBuilt {
-		if lines, ok := s.needLines(ctx, r, repo); ok {
-			return orgBuilt{needs: lines}
-		}
-		b := s.orgRowSafe(ctx, repo, h.build)
-		if n := s.repoFindingsFor(r, repo).count(); n > 0 {
-			// As its row on All repositories; a copy, so the kept row stays.
-			b.needs = append(slices.Clone(b.needs), make([]orgNeed, n)...)
-		}
-		return b
-	})
-	for i, b := range rows {
-		n := 0
-		for _, l := range b.needs {
-			if !l.shared {
-				n++
-			}
-		}
-		if n > 0 {
-			total += n
-			by[strings.ToLower(repos[i])] = n
+// needyRepos is how many things each repository (lower case) has that can
+// keep an alert about it open: its own, not the "Looser:" changes (of
+// alerts, the person's), which are alerts themselves, nor what is Shared.
+func needyRepos(l needslist.List, alerts []notify.Item) map[string]int {
+	by, looser := map[string]int{}, map[string]bool{}
+	for _, a := range alerts {
+		if a.Kind == notify.KindSettingsLooser {
+			looser[looserItemID(a)] = true
 		}
 	}
-	return total, by
+	for _, it := range l.Items {
+		if !it.Shared && !looser[it.ID] {
+			by[strings.ToLower(it.Repo)]++
+		}
+	}
+	return by
 }
 
 // noteRows adds the state and the one action to each notification.
@@ -1104,15 +1096,15 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 }
 
 // closeOver closes the rows (noteRows' of items, in the same order) whose
-// problem ended, and login's own "Looser:" changes once they asked long
-// enough: they show under More, with "Undo" still on a looser change.
+// problem ended, and login's own "Looser:" changes: they show under More,
+// with "Undo" still on a looser change.
 func closeOver(rows []noteRow, items []notify.Item, login string, now time.Time, facts func(repo string) notify.Facts) {
 	over := notify.Over(items, now, facts)
 	for i := range rows {
 		if over[i] {
 			rows[i].Open = false
 		}
-		if notify.OwnLooserOver(items[i], login, now) {
+		if notify.OwnLooser(items[i], login) {
 			rows[i].Open, rows[i].Keep = false, false
 		}
 	}
@@ -1166,9 +1158,10 @@ func (s *Server) looserNeedRows(ctx context.Context, r *http.Request, repo strin
 	return s.looserRows(ctx, r, func(it notify.Item) bool { return strings.EqualFold(it.Repo, repo) })
 }
 
-// looserRows are the signed-in person's unconfirmed "Looser:" changes
-// that keep says to, as looserNeedRows makes them: one read for every
-// repository (All repositories counts them per row, withLooser).
+// looserRows are the "Looser:" changes that wait for the signed-in person
+// to confirm, of those keep says to, as looserNeedRows makes them: one read
+// for every repository. A change they made themselves isn't one: they saw
+// what gets looser when they saved it (notify.OwnLooser).
 func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(notify.Item) bool) []noteRow {
 	login, person := s.notifyPerson(r)
 	if person == 0 {
@@ -1181,7 +1174,7 @@ func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(noti
 	}
 	var mine []notify.Item
 	for _, it := range items {
-		if it.Kind == notify.KindSettingsLooser && keep(it) && !notify.OwnLooserOver(it, login, now) {
+		if it.Kind == notify.KindSettingsLooser && keep(it) && !notify.OwnLooser(it, login) {
 			mine = append(mine, it)
 		}
 	}
@@ -1189,26 +1182,36 @@ func (s *Server) looserRows(ctx context.Context, r *http.Request, keep func(noti
 }
 
 // noteWhere is a row for each repository with something that needs the
-// person, the one with the most first (then as listed).
-func noteWhere(repos []string, needs map[string]int) []uiRow {
+// person, the one with the most first (then as listed), and then one for
+// each thing that isn't one repository's. Their numbers add up to
+// needs.Count.
+func noteWhere(repos []string, needs needslist.List) []uiRow {
 	var out []uiRow
-	at := func(repo string) int { return needs[strings.ToLower(repo)] }
+	by := needs.ByRepo()
+	at := func(repo string) int { return by[strings.ToLower(repo)] }
 	repos = slices.Clone(repos)
 	slices.SortStableFunc(repos, func(a, b string) int { return at(b) - at(a) })
 	for _, repo := range repos {
 		if n := at(repo); n > 0 {
-			out = append(out, uiRow{Title: repo, Line: plural(n, "thing needs you", "things need you"),
+			out = append(out, uiRow{Title: repo, Line: plural(n, "thing needs you", "things need you"), Data: []uiField{{Name: "needs", Value: strconv.Itoa(n)}},
 				Action: &uiAction{Label: "Open Today", Href: repoPath(repo) + "/today", Aria: "Open Today for " + repo}})
+		}
+	}
+	for _, it := range needs.Items {
+		if it.Shared {
+			out = append(out, uiRow{Title: it.Title, Line: it.Why, Data: []uiField{{Name: "needs", Value: "1"}}, Action: it.Do})
 		}
 	}
 	return out
 }
 
-// noteAnswer is the card's plain answer, from the open items.
+// noteAnswer is the card's plain answer, from the list's count.
 func noteAnswer(open int) string {
 	switch open {
 	case 0:
 		return "Nothing needs you"
+	case 1:
+		return "1 needs you"
 	}
 	return strconv.Itoa(open) + " need you"
 }
@@ -1278,24 +1281,29 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		return
 	}
 	now := s.Now()
+	var list *needslist.List
 	items, err := notify.List(r.Context(), s.Notify, person, notifyShown, now)
 	if err == nil {
 		d.Notes.Items = items
 		mine := s.myReposNow(r)
-		total, needy := s.needsNow(r.Context(), r, mine)
+		needs := needsList(r.Context(), s, r, mine, nil)
+		list = &needs
+		needy := needyRepos(needs, items)
 		needsReadAgain(s, r, mine, needy)
 		d.Notes.Rows = noteRows(items, needy, now)
 		closeOver(d.Notes.Rows, items, login, now, func(repo string) notify.Facts { return noteFacts(r.Context(), s, repo) })
+		// A looser change of a repository not listed now isn't in the
+		// list, so it asks nothing here either; Keep it and Undo stay.
+		for i, row := range d.Notes.Rows {
+			if row.Kind == notify.KindSettingsLooser && !containsFold(mine, row.Repo) {
+				d.Notes.Rows[i].Open = false
+			}
+		}
 		s.noteWhyLinks(d.Notes.Rows)
 		d.Notes.NeedRows, d.Notes.FixedRows, d.Notes.FixedFirst = foldNoteRows(d.Notes.Rows)
-		// The heading is the pill's number, and the repositories listed
-		// under it add up to it. Alerts that ask with no such line (a
-		// looser change in a repository not listed now) still count.
-		d.Notes.Where = noteWhere(mine, needy)
-		if total == 0 {
-			total = len(d.Notes.NeedRows)
-		}
-		d.Notes.Answer = noteAnswer(total)
+		// The heading is the pill's number, and the rows under it add up
+		// to it: all three are this one list.
+		d.Notes.Where, d.Notes.Answer = noteWhere(mine, needs), noteAnswer(needs.Count())
 		_, d.Notes.Digest = s.connectables().Lookup(digest.Name)
 		d.Notes.Fixed = len(d.Notes.FixedRows)
 		for _, it := range items {
@@ -1315,6 +1323,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		d.Notes.Err = "Mergepace can't read your notifications right now. Reload in a minute."
 	}
 	pd := s.page(r, d)
+	pd.Head.Bell = pd.Head.Bell.counting(list)
 	if !s.renderHX(w, r, "notifications", "notes", pd) {
 		s.render(w, "notifications", "layout.html", pd)
 	}

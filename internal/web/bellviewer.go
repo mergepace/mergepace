@@ -3,32 +3,116 @@ package web
 import (
 	"context"
 	"net/http"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
-// viewerNeeds counts the Needs-you items only this viewer sees and
-// needsNow (the same for everyone) leaves out, so the bell shows the same
-// number as Today › Needs you: the finished token-key rotation (once, for a
-// server admin) and GitHub calls running low (for an admin of the
-// repository; repositories of one installation share the same text, so it
-// counts once per text).
-func (s *Server) viewerNeeds(ctx context.Context, r *http.Request, repos []string) int {
-	n := 0
-	if s.rotationNeedFor(r) != "" {
-		n++
+// personNeeds are the Needs-you items that are the person's on r and no
+// repository's cards have: their unconfirmed "Looser:" changes in repos
+// (looserRows), and what only this viewer sees (viewerItems). It never reads
+// the code host: access comes from the answers already kept.
+func personNeeds(ctx context.Context, s *Server, r *http.Request, repos []string) []needslist.Item {
+	ctx = withKeptHost(keptIDsOnly(ctx))
+	on := map[string]bool{}
+	for _, repo := range repos {
+		on[strings.ToLower(repo)] = true
+	}
+	var out []needslist.Item
+	for _, n := range s.looserRows(ctx, r, func(it notify.Item) bool { return on[strings.ToLower(it.Repo)] }) {
+		out = append(out, looserItem(n))
+	}
+	return append(out, viewerItems(ctx, s, r, repos)...)
+}
+
+// viewerItems are the items that aren't one repository's: the finished
+// token-key rotation (for a server admin) and GitHub calls running low (for
+// an admin of a repository it is about; repositories of one installation
+// share the same text, so together they are one item).
+func viewerItems(ctx context.Context, s *Server, r *http.Request, repos []string) []needslist.Item {
+	var out []needslist.Item
+	if name := s.rotationNeedFor(r); name != "" {
+		it := rowItem("", rotationRow(name))
+		it.ID, it.Shared = needslist.ID("rotation"), true
+		out = append(out, it)
 	}
 	if len(repos) > orgReposMax {
 		repos = repos[:orgReposMax]
 	}
-	seen := map[string]bool{}
+	from := len(out)
+	owner := map[string]string{} // by text, the first owner by name: the ID is the same whatever the order
 	for _, repo := range repos {
 		need := s.apiLimitNeedFor(ctx, repo)
-		if need == nil || seen[need.Text] {
+		if need == nil {
 			continue
 		}
-		if ok, err := s.editAccess(ctx, r, repo, false); err == nil && ok {
-			seen[need.Text] = true
-			n++
+		if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+			continue
+		}
+		out = append(out, limitItem(repo, need))
+		if o := strings.ToLower(ownerOf(repo)); owner[need.Text] == "" || o < owner[need.Text] {
+			owner[need.Text] = o
 		}
 	}
-	return n
+	for i := from; i < len(out); i++ {
+		out[i].ID = needslist.ID("limit", owner[out[i].Why])
+	}
+	return out
+}
+
+// limitItem is GitHub calls running low as repo tells it.
+func limitItem(repo string, need *apiLimitNeed) needslist.Item {
+	it := rowItem(repo, apiLimitRow(need))
+	it.Why, it.Shared = need.Text, true
+	return it
+}
+
+// looserItem is an unconfirmed "Looser:" change as an item: Undo, or Keep it.
+func looserItem(n noteRow) needslist.Item {
+	it := rowItem(n.Repo, noteUIRows([]noteRow{n})[0])
+	it.ID, it.Why = looserItemID(n.Item), "Mergepace may do more than before. Keep it, or undo it."
+	return it
+}
+
+// looserItemID is the ID of the item of a "Looser:" notice.
+func looserItemID(n notify.Item) string { return needslist.ID(notify.KindSettingsLooser, n.Key) }
+
+// rowItem is a Needs-you row of repo as an item.
+func rowItem(repo string, row uiRow) needslist.Item {
+	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href}
+	if it.Why == "" && len(row.Details) > 0 {
+		it.Why = row.Details[0]
+	}
+	use := func(a *uiAction) *uiAction {
+		if a == nil {
+			return nil
+		}
+		c := *a.In(row.Include)
+		c.Primary = false // the page that draws it picks its one filled button
+		return &c
+	}
+	it.Do = use(row.Action)
+	for _, a := range row.Also {
+		if a.Label != needWhy("").Label {
+			it.Else = use(a)
+			break
+		}
+	}
+	if f := row.Fold; f != nil && f.Looser != nil {
+		it.Else, it.Looser = use(f.Looser.Use), f.Looser.Lines
+	}
+	if it.Href == "" && it.Do != nil && it.Do.Post == "" {
+		it.Href = it.Do.Href
+	}
+	// What the button posts tells apart two rows with the same words.
+	parts := []string{strings.ToLower(repo), row.ID, it.Title, it.Href}
+	if it.Do != nil {
+		parts = append(parts, it.Do.Post)
+		for _, f := range it.Do.Fields {
+			parts = append(parts, f.Name, f.Value)
+		}
+	}
+	it.ID = needslist.ID(parts...)
+	return it
 }

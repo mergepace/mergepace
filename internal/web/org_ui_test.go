@@ -525,10 +525,10 @@ func TestHomeYourWorkspaces(t *testing.T) {
 	build := func(repos []string, v orgView, owners []crumb) orgData {
 		at := s.Now()
 		s.orgLast.put("acme/app", orgRow{Name: "acme/app", Link: "/r/acme/app", hasData: true, agents: 2, Going: "All good", Tone: toneGreen}, nil, at)
-		s.orgLast.put("beta/api", orgRow{Name: "beta/api", Link: "/r/beta/api", hasData: true, needs: 1}, nil, at)
+		s.orgLast.put("beta/api", orgRow{Name: "beta/api", Link: "/r/beta/api", hasData: true, needs: 1}, []orgNeed{{Text: "beta/api: look at it", Link: "/r/beta/api/today"}}, at)
 		o := s.orgForView(context.Background(), httptest.NewRequest("GET", "/", nil), repos, v, func(_ context.Context, repo string) (orgRow, []orgNeed, time.Time) {
 			k, _ := s.orgLast.get(repo, at)
-			return k.row, nil, at
+			return k.row, k.needs, at
 		})
 		o.inWorkspaces(owners)
 		return o
@@ -687,7 +687,7 @@ func TestWorkspaceHome(t *testing.T) {
 			needs = append(needs, orgNeed{Text: "acme/app: look at " + strconv.Itoa(i), Link: "/r/acme/app/today"})
 		}
 		o.app.orgLast.put("acme/app", orgRow{Name: "acme/app", Link: "/r/acme/app", Going: goingOK, hasData: true, needs: 5, agents: 2}, needs, now)
-		o.app.orgLast.put("acme/web", orgRow{Name: "acme/web", Link: "/r/acme/web", Going: goingRed, Tone: toneRed, hasData: true, red: true, needs: 1}, nil, now)
+		o.app.orgLast.put("acme/web", orgRow{Name: "acme/web", Link: "/r/acme/web", Going: goingRed, Tone: toneRed, hasData: true, red: true, needs: 1}, []orgNeed{{Text: "acme/web: tests are failing on main", Link: "/r/acme/web", red: true}}, now)
 		o.app.orgLast.put("acme/api", orgRow{Name: "acme/api", Link: "/r/acme/api", Going: goingOK, hasData: true}, nil, now)
 		code, page := o.get("/w/acme")
 		if code != http.StatusOK {
@@ -700,7 +700,7 @@ func TestWorkspaceHome(t *testing.T) {
 	page := home(t, acmeAdmin, true, all...)
 	wantIn(t, "home", page, `<a href="/w/acme" aria-current="page">Home</a>`, "3 repositories. 2 need you.",
 		`<h2><a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `<h2>Not in a project</h2>`,
-		"5 things need you. 2 agents working.", "Tests failing on main.", "All good.", "2 more",
+		"5 things need you. 2 agents working.", "Tests failing on main.", "All good.", "3 more",
 		`href="/w/acme/projects#make">Make a project</a>`, `class="button primary" href="/w/acme/people#invite">Invite people</a>`)
 	wantNotIn(t, "home", page, "secret", "Group repositories your team follows", "Client X", "Rules for every repository")
 	if n := strings.Count(page, `class="button primary"`); n != 1 {

@@ -15,8 +15,10 @@ The number is the same list as Today › Needs you, added up over every
 repository you can see. While a repository's Today list can't be worked out
 just now (right after an update, or a read that was cut short), the last full
 number stays, so the pages never show a shorter one. Each repository with
-something for you has a row with how many, and **Open Today**; the rows add up
-to the number at the top.
+something for you has a row with how many, and **Open Today**, and a thing that
+isn't one repository's (the code host's limit running low) has a row of its own;
+the rows add up to the number at the top. Your repositories, on Home, says the
+same number under **Waiting for you**.
 
 **Alerts still open** lists the alerts whose cause isn't over, each with its
 repository, the time, **! Needs you** and one button that opens the place
@@ -144,17 +146,16 @@ tells you; it never raises a limit by itself.
 See [Troubleshooting](guide/troubleshooting.md#a-limit-holds-work-back) for
 what to do about each.
 
-**A looser change** goes to every admin of the repository, the person who
-made it included, unless they are the only admin: you saw its "Looser:"
-lines when you saved it, so Mergepace keeps it as you saved it and doesn't
-ask you again (any other admin still sees it). When a saved change lets Mergepace do more (a rule, the
-mode, or a limit that allows more), each admin sees a line such as
+**A looser change** asks every admin of the repository except the person who
+made it: you saw its "Looser:" lines when you saved it, so Mergepace keeps it
+as you saved it and doesn't ask you again (any other admin is still asked).
+Your own is under **Earlier, fixed**, with **Undo**, when the repository has
+another admin, and always in Rules › Recent changes. When a saved change lets Mergepace do more (a rule, the
+mode, or a limit that allows more), each other admin sees a line such as
 "octo-owner made this looser in acme/app: Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
 clears it for them only, or **Undo**, which opens Rules › Recent changes,
-where Restore asks before it changes anything. Your own change stops
-asking you after 7 days; other admins keep their line until they press one
-of the two. You can't turn it off, and
+where Restore asks before it changes anything. You can't turn it off, and
 it doesn't depend on any other notification setting. Several looser changes
 to the same setting before you look show as one line, the newest, with its
 before and after. A change that is the same or stricter sends nothing.

@@ -280,6 +280,12 @@ func rotationLine(setting string) string {
 	return "Remove " + setting + " from the server's settings and restart it. Nothing uses the old key any more."
 }
 
+// rotationRow is the item as a row.
+func rotationRow(setting string) uiRow {
+	return uiRow{Title: rotationTitle, Line: rotationLine(setting), Pill: &uiPill{Text: "Server", Tone: toneWarn},
+		Action: needLink(rotationAction, rotationLink)}
+}
+
 // rotationNeedFor names the setting the viewer of r should remove after a
 // finished rotation: "" when none is finished, or the viewer doesn't run
 // the server (serverAdmin; when in doubt, no).

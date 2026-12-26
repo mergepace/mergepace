@@ -169,7 +169,7 @@ func (s *Server) todayPill(ctx context.Context, r *http.Request, d *liveData) *b
 	uctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	b.Unread, _ = notify.Unread(uctx, s.Notify, person, s.Now())
-	b.Open = s.needsOpen(uctx, r, repos, d)
+	b.Open = needsList(uctx, s, r, repos, d).Count()
 	return b
 }
 

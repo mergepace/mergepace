@@ -1,0 +1,113 @@
+// Package needslist is the one list of what needs a person, with its one
+// count. The app bar's pill, Today, Home and the page that lists everything
+// waiting all count a List, so no two of them can say a different number.
+//
+// It holds what was found and adds it up. What is an item, and who may see
+// it, is decided where the item is made.
+package needslist
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// Item is one thing that needs the person.
+type Item struct {
+	// ID names the item, the same on every page and at every count.
+	ID string
+	// Repo is the repository it is in ("owner/name"); "" for a Shared one.
+	Repo string
+	// Title and Why are plain text; Href is where it is dealt with.
+	Title, Why, Href string
+	// Shared: it isn't one repository's (the code host's limit, the
+	// server's settings), so it counts once for all of them.
+	Shared bool
+	// Looser is what gets looser by answering with Else. Whatever draws
+	// Else shows these lines first, under "Looser:".
+	Looser []string
+	// Do is the main button and Else the other answer; nil without one.
+	Do, Else *ui.Action
+
+	// repos are the repositories a Shared item is about, in lower case;
+	// none when it is about the server.
+	repos []string
+}
+
+// List is what needs one person, over the repositories it was made for.
+type List struct{ Items []Item }
+
+// New is the list of items, in their order. The Shared ones with one ID
+// become one item; a Shared item's Repo says which repository it was found
+// in, and "" that it is about the server.
+func New(items []Item) List {
+	l := List{Items: make([]Item, 0, len(items))}
+	shared, times := map[string]int{}, map[string]int{}
+	for _, it := range items {
+		if !it.Shared {
+			// Two things that read the same are still two.
+			if times[it.ID]++; times[it.ID] > 1 {
+				it.ID += "-" + strconv.Itoa(times[it.ID])
+			}
+			l.Items = append(l.Items, it)
+			continue
+		}
+		at, seen := shared[it.ID]
+		if !seen {
+			at = len(l.Items)
+			shared[it.ID] = at
+			l.Items = append(l.Items, it)
+			l.Items[at].Repo, l.Items[at].repos = "", nil
+		}
+		if repo := strings.ToLower(it.Repo); repo != "" && !slices.Contains(l.Items[at].repos, repo) {
+			l.Items[at].repos = append(l.Items[at].repos, repo)
+		}
+	}
+	return l
+}
+
+// Count is how many things need the person: the number every page shows.
+func (l List) Count() int { return len(l.Items) }
+
+// In is what needs the person in repo, as Today lists it: its own items, and
+// the Shared ones about it or about the server.
+func (l List) In(repo string) []Item {
+	var out []Item
+	for _, it := range l.Items {
+		if it.in(repo) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func (it Item) in(repo string) bool {
+	if !it.Shared {
+		return strings.EqualFold(it.Repo, repo)
+	}
+	return it.Server() || slices.Contains(it.repos, strings.ToLower(repo))
+}
+
+// Server says it is about the server and not about any repository.
+func (it Item) Server() bool { return it.Shared && len(it.repos) == 0 }
+
+// ByRepo is how many items each repository has (in lower case), with the
+// Shared ones under "": the numbers add up to Count.
+func (l List) ByRepo() map[string]int {
+	by := map[string]int{}
+	for _, it := range l.Items {
+		by[strings.ToLower(it.Repo)]++
+	}
+	return by
+}
+
+// ID makes an item's ID from what tells it apart from the others: letters
+// and digits only, so it can go in an address or an element's id.
+func ID(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:8])
+}

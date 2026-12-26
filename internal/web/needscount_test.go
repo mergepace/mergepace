@@ -160,7 +160,7 @@ func TestNeedLinesMarkTheSharedLimit(t *testing.T) {
 	t.Parallel()
 	d := liveData{Repo: "acme/app", APILimit: &apiLimitNeed{Text: "GitHub calls: 4,600 of 5,000", Href: "/x"}}
 	lines := needLinesOf(d)
-	if len(lines) != 1 || !lines[0].shared {
+	if len(lines) != 1 || !lines[0].item.Shared {
 		t.Errorf("lines %+v, want one shared", lines)
 	}
 	if d.APILimit == nil {
@@ -367,8 +367,7 @@ func TestNotificationsCountIsNow(t *testing.T) {
 	settleBackground(t, app) // Today shows old cards at once, and new ones as they come in
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
 	list := between(today, `id="waiting-title"`, `<div id="junction"`)
-	// Today lists the looser change too; this page counts it apart.
-	want := strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`) - 1
+	want := strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`)
 	if n := noteCount(t, page, "acme/app"); n != want || n >= was {
 		t.Errorf("the page says %d things (%d before the hour), Today lists %d", n, was, want)
 	}

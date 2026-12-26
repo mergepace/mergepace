@@ -1425,7 +1425,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	s.waiveForViewer(ctx, r, d)
 	d.Findings = s.repoFindingsFor(r, d.Repo)
 	d.needsMore(d.Findings.count())
-	if !count { // counted once for all repositories (needsOpen, withLooser)
+	if !count { // counted once for all repositories (personNeeds)
 		d.Looser = s.looserNeedRows(ctx, r, d.Repo)
 		d.Waiting += len(d.Looser)
 	}

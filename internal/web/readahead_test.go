@@ -217,7 +217,7 @@ func TestNeedsCountReadsNoFileList(t *testing.T) {
 	host.mu.Lock()
 	before := host.heads
 	host.mu.Unlock()
-	app.needsNow(ctx, httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"})
+	needsList(ctx, app, httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"}, nil)
 	settleBackground(t, app)
 	host.mu.Lock()
 	defer host.mu.Unlock()

@@ -10,9 +10,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // All repositories (design: docs/design/ui, build order 3, mockup
@@ -219,7 +219,7 @@ type orgRow struct {
 	// withAlerts); mergeHours and waitSecs order the rows slowest first.
 	conflictN, alertN int
 	// looserN is the person's unconfirmed "Looser:" changes of the
-	// repository, as Today › Needs you lists them (withLooser).
+	// repository, as Today › Needs you lists them (menuStatus).
 	looserN    int
 	mergeHours float64
 	waitSecs   float64
@@ -311,9 +311,9 @@ func (g orgGroup) Table() orgTable {
 type orgNeed struct {
 	Text, Link string
 	red        bool
-	// shared: repositories of one installation have the same one (GitHub
-	// calls running low), so the pill counts it once (viewerNeeds).
-	shared bool
+	// item is the line as an item of the one Needs-you list, where Today's
+	// row made it (needLinesOf); withItems makes it for the others.
+	item needslist.Item
 }
 
 // orgData is what All repositories shows.
@@ -343,6 +343,10 @@ type orgData struct {
 	Groups    []orgGroup
 	NeedsYou  []orgNeed // the first orgNeedsMax
 	NeedsMore []orgNeed
+	// list is what needs the person in every repository of the page
+	// (withNeeds): Needs, each row's count and the lines are from it. Nil
+	// while the page has only names (homeChecking).
+	list *needslist.List
 	// Limits are the one organization's lines at 80% or more of a cap
 	// this server sets (orgLimitLines), shown at the top.
 	Limits []string
@@ -472,8 +476,9 @@ type orgReads struct {
 	// capNeeds are the organizations' monthly merge cap items
 	// (orgCapLines).
 	capNeeds []orgNeed
-	// looser is the person's unconfirmed "Looser:" changes (withLooser).
-	looser []noteRow
+	// person is what only the person has: their unconfirmed "Looser:"
+	// changes and the server's own items (personNeeds).
+	person []needslist.Item
 }
 
 // orgReadsFor reads repos' orgReads.
@@ -732,7 +737,7 @@ func orgViewData(ctx context.Context, s *Server, r *http.Request, repos []string
 	}
 	s.orgBuildAt(ctx, repos, rows, fresh, stale, build)
 	x := s.orgReadsFor(ctx, r, repos)
-	x.looser = s.looserRows(ctx, r, func(notify.Item) bool { return true })
+	x.person = personNeeds(ctx, s, r, repos)
 	o := s.orgAssemble(r, repos, rows, x)
 	// The rows on the page are built for the visit; if any came from an
 	// earlier one, they are built now and the page is put together again
@@ -844,12 +849,12 @@ func (s *Server) orgAssemble(r *http.Request, repos []string, rows []orgBuilt, x
 	defer cancel()
 	built := make([]orgBuilt, len(rows))
 	for i, b := range rows {
-		built[i] = s.withNeedLines(nctx, r, repos[i], b)
+		built[i] = withItems(s, r, repos[i], s.withNeedLines(nctx, r, repos[i], b))
 	}
 	o := s.orgPageOf(repos, built, x)
 	s.withAlerts(r, &o)
 	s.withConflicts(&o)
-	withLooser(&o, x.looser)
+	withNeeds(&o, needsOf(built, x.person), x.capNeeds)
 	var all []orgRow
 	for i := range o.Groups {
 		list := o.Groups[i].Rows
@@ -918,6 +923,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		o := s.homeOrg(ctx, r, list)
+		d.Head.Bell = d.Head.Bell.counting(o.list)
 		o.inWorkspaces(d.Head.Owners)
 		if o.Several {
 			d.Title = "Your workspaces"
