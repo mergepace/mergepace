@@ -33,19 +33,22 @@ func TestReviewersRowNamesWhatCounted(t *testing.T) {
 func TestNoTestsReasonOnTheTestsRow(t *testing.T) {
 	t.Parallel()
 	row := Row{Key: KeyTests, State: Problem, Problem: "no_tests", Detail: "None seen."}
-	if got := WithNoTestsWaiting(row, 0); got != row {
+	if got := WithNoTestsWaiting(row, 0, true); got != row {
 		t.Errorf("no waiting pull requests changed the row: %+v", got)
 	}
-	got := WithNoTestsWaiting(row, 1)
-	if !strings.HasSuffix(got.Detail, NoTestsReason()) || got.NoTestsWaiting != 1 {
+	got := WithNoTestsWaiting(row, 1, true)
+	if !strings.HasSuffix(got.Detail, NoTestsReason(true)) || got.NoTestsWaiting != 1 {
 		t.Errorf("row: %+v", got)
 	}
+	if got := WithNoTestsWaiting(row, 1, false); !strings.HasSuffix(got.Detail, NoTestsReason(false)) || got.NoTestsWaiting != 0 || strings.Contains(got.Detail, "on Merging") {
+		t.Errorf("a server that lets no folder go without tests: %+v", got)
+	}
 	other := Row{Key: KeyEvents, State: Problem, Problem: "no_tests"}
-	if WithNoTestsWaiting(other, 3) != other {
+	if WithNoTestsWaiting(other, 3, true) != other {
 		t.Error("another row changed")
 	}
 	done := Row{Key: KeyTests, State: Done}
-	if WithNoTestsWaiting(done, 3) != done {
+	if WithNoTestsWaiting(done, 3, true) != done {
 		t.Error("a done tests row changed")
 	}
 }

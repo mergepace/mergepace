@@ -1048,7 +1048,7 @@ function mpOpenHash() {
   // #part, and the page says where each is now. An address that opened a panel
   // itself stays.
   var moved = !el && document.querySelector("#panel[hidden]") && document.querySelector("div[data-parts]");
-  if (moved && (moved = JSON.parse(moved.dataset.parts || "{}")[id])) { location.replace(moved); return; }
+  if (moved && (moved = JSON.parse(moved.dataset.parts || "{}")) && Object.hasOwn(moved, id)) { location.replace(moved[id]); return; }
   if (!el) {
     // Not on the page yet: it may be inside a fold that fills when opened
     // (lazyfold). Opening those asks for their bodies, and htmx:load

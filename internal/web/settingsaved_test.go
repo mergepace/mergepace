@@ -347,3 +347,27 @@ func TestSettingSavedLooserBypassLinksToHostRules(t *testing.T) {
 		t.Fatalf("link %q, want %q", got, want)
 	}
 }
+
+// Each choice that lets Mergepace write to the repository is named, and is
+// looser when it is turned on.
+func TestSettingMovesNameTheSwitches(t *testing.T) {
+	t.Parallel()
+	base := config.Default()
+	off := settings.From("acme/app", base)
+	on := off
+	on.RerunStopped, on.RerunFlaky, on.FlakyIssues, on.OpenPulls = true, true, true, true
+	moves := settingMoves(off, on, base)
+	if len(moves) != 4 {
+		t.Fatalf("moves: %+v", moves)
+	}
+	for _, m := range moves {
+		if !m.looser || m.name == "other settings" {
+			t.Errorf("%+v", m)
+		}
+	}
+	for _, m := range settingMoves(on, off, base) {
+		if m.looser {
+			t.Errorf("turning it off is looser: %+v", m)
+		}
+	}
+}

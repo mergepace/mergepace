@@ -178,6 +178,29 @@ func (s *Server) noTestsRisky(ctx context.Context, repo string, p mergerule.Poli
 	return s.policyWithFound(ctx, repo, p).RiskyPaths()
 }
 
+// noTestsItemOf is folder g of "Needs no tests", with why it does nothing
+// while the risky files are risky.
+func noTestsItemOf(risky []string, g string) noTestsItem {
+	it := noTestsItem{Pattern: g, Title: patternTitle(g)}
+	switch {
+	case mergerule.UnreadablePattern(g):
+		it.Unused = "Not used: Mergepace can't read this pattern. Remove it."
+	case mergerule.NeedsNoTestsProblem(g, risky) != "":
+		it.Unused = "Not used: it now also matches files that need a review. Remove it, or pick a narrower folder."
+	}
+	return it
+}
+
+// noTestsUnused are the ones of list that do nothing.
+func noTestsUnused(risky, list []string) (out []noTestsItem) {
+	for _, g := range list {
+		if it := noTestsItemOf(risky, g); it.Unused != "" {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // noTestsViewFor is "Needs no tests" for f, the rules form being shown.
 func (s *Server) noTestsViewFor(r *http.Request, repo string, f *mergeForm) *noTestsView {
 	ctx := r.Context()
@@ -195,14 +218,7 @@ func (s *Server) noTestsViewFor(r *http.Request, repo string, f *mergeForm) *noT
 	}
 	risky := s.noTestsRisky(ctx, repo, f.Policy)
 	for _, g := range f.Policy.NeedsNoTests {
-		it := noTestsItem{Pattern: g, Title: patternTitle(g)}
-		switch {
-		case mergerule.UnreadablePattern(g):
-			it.Unused = "Not used: Mergepace can't read this pattern. Remove it."
-		case mergerule.NeedsNoTestsProblem(g, risky) != "":
-			it.Unused = "Not used: it now also matches files that need a review. Remove it, or pick a narrower folder."
-		}
-		v.List = append(v.List, it)
+		v.List = append(v.List, noTestsItemOf(risky, g))
 	}
 	if !v.CanEdit {
 		return v

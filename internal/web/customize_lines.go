@@ -524,6 +524,13 @@ type customizeView struct {
 	// page was shown; nothing was saved.
 	Saved, Unchanged, Stale bool
 	Problem                 string
+	// Pulls is what the lines shown mean for the open pull requests; nil
+	// while they are read. TryPR is the pull request asked about, with the
+	// saved rules' answer (Try) or why there is none (TryErr).
+	Pulls  *rulesPRList
+	TryPR  int
+	Try    *mergeAnswer
+	TryErr string
 	// NoApprovers: some line needs a person, and nobody but whoever opens
 	// a pull request can approve one here.
 	NoApprovers bool

@@ -116,13 +116,15 @@ type Row struct {
 
 // WithNoTestsWaiting is the tests row with the next action for n pull
 // requests waiting because no tests ran on them: the same reason their wait
-// shows (NoTestsReason). Any other row, or n of 0, is returned as it is.
-func WithNoTestsWaiting(r Row, n int) Row {
+// shows (NoTestsReason, offered). Any other row, or n of 0, is returned as it is.
+func WithNoTestsWaiting(r Row, n int, offered bool) Row {
 	if r.Key != KeyTests || r.State != Problem || r.Problem != "no_tests" || n <= 0 {
 		return r
 	}
-	r.NoTestsWaiting = n
-	r.Detail = strings.TrimSpace(r.Detail + " " + NoTestsReason())
+	if offered {
+		r.NoTestsWaiting = n // its link leads to that list
+	}
+	r.Detail = strings.TrimSpace(r.Detail + " " + NoTestsReason(offered))
 	return r
 }
 

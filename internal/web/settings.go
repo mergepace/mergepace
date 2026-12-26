@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/merging"
 )
 
 type settingsLimits struct {
@@ -390,6 +391,14 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 	switch {
 	case code >= 300 && code < 400 && w.Header().Get("Location") != "":
 		loc, err := url.Parse(w.Header().Get("Location"))
+		if err == nil && (strings.HasSuffix(loc.Path, merging.Page) || strings.Contains(loc.Path, "/pr/")) {
+			// Said on another page now: it opens whole, never inside this one.
+			w.Header().Del("Location")
+			w.Header().Set("HX-Redirect", loc.String())
+			w.moved = true
+			w.ResponseWriter.WriteHeader(http.StatusOK)
+			return
+		}
 		if err == nil && strings.HasSuffix(loc.Path, "/rules") {
 			w.Header().Del("Location")
 			w.moved = true

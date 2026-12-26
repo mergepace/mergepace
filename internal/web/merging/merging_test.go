@@ -1,6 +1,7 @@
 package merging
 
 import (
+	"encoding/json"
 	"net/url"
 	"slices"
 	"strings"
@@ -128,5 +129,45 @@ func TestWithStatus(t *testing.T) {
 	}
 	if got := WithStatus("a: b", url.Values{StatusName: {"x: y\nlint"}, StatusBy: {"bot"}}); got != "a: b" {
 		t.Errorf("a link added two lines: %q", got)
+	}
+}
+
+// What a row says when Mergepace isn't the one that acts.
+func TestWhoActs(t *testing.T) {
+	t.Parallel()
+	show := func(f Facts, id, value string) string {
+		row := ui.Row{Value: value}
+		f.Known = true
+		f.Show(id, &row)
+		return row.Value
+	}
+	for _, c := range []struct {
+		f         Facts
+		id, value string
+		want      string
+	}{
+		{Facts{Merges: true}, "who", "Mergepace", "Mergepace"},
+		{Facts{}, "who", "Mergepace", "Agents"},
+		{Facts{}, "who", "People", "People"},
+		{Facts{}, "conflict", "No", "You"},
+		{Facts{Updates: true}, "conflict", "No", "Mergepace, then you"},
+		{Facts{Updates: true}, "conflict", "Yes", "A builder"},
+	} {
+		if got := show(c.f, c.id, c.value); got != c.want {
+			t.Errorf("%s %s with %+v: %q, want %q", c.id, c.value, c.f, got, c.want)
+		}
+	}
+}
+
+// Every part an old link names leads somewhere.
+func TestOldParts(t *testing.T) {
+	t.Parallel()
+	links := PartLinks("/r/a/b", map[string]string{"digest": "/settings"})
+	for part, want := range map[string]string{"stuck-work": "/r/a/b/merging?open=stuck", "principles": "/r/a/b/knowledge", "agent-rules": "/r/a/b/knowledge?open=addrule",
+		"checklist": "/r/a/b/knowledge?open=r2", "digest": "/settings", "try-it": "/r/a/b/merging/rules#try-it", "row-merge-brake": "/r/a/b/merging?open=speed"} {
+		var to map[string]string
+		if err := json.Unmarshal([]byte(links), &to); err != nil || to[part] != want {
+			t.Errorf("%s leads to %q, want %q (%v)", part, to[part], want, err)
+		}
 	}
 }

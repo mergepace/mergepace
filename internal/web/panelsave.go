@@ -547,7 +547,13 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 	switch d.Setting {
 	case levels.Merge:
 		cur, _ := p.eff.Get(levels.Merge).Value.(mergerule.Policy)
-		if next, ok := change.Value.(mergerule.Policy); ok {
+		next, ok := change.Value.(mergerule.Policy)
+		if change.Value == nil && p.sp.repo != "" { // back to the workspace's
+			if v, err := p.s.valueWith(p.c, d, nil); err == nil {
+				next, ok = v.(mergerule.Policy)
+			}
+		}
+		if ok {
 			if own := p.leavingOwn(cur, next); len(own) > 0 { // all of it, as Rules asked
 				lines = own
 			} else if said := p.answerAsks(cur, next); len(said) > 0 {
