@@ -108,7 +108,7 @@ func TestReferenceVersionsKeptWhileUsed(t *testing.T) {
 	if text, ok, err := db.ReferenceVersionText(c, 7, "v3"); err != nil || !ok || text != "text v3" {
 		t.Fatalf("v3: %q, %v, %v; want its text kept", text, ok, err)
 	}
-	if err := db.EndReferenceUses(c, "ACME/app", "claim:v3"); err != nil {
+	if err := db.EndTaskReferenceUses(c, "ACME/app", "claim:v3"); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, _ := db.ReferenceVersionText(c, 7, "v3"); ok {
@@ -116,6 +116,86 @@ func TestReferenceVersionsKeptWhileUsed(t *testing.T) {
 	}
 	if _, ok, _ := db.ReferenceVersionText(c, 7, "v1"); !ok {
 		t.Fatal("v1 went while pr:12 and claim:v1 still use it")
+	}
+}
+
+// A task's kept versions end when its task closes, unless the pull request
+// that uses them is still open; that pull request merged or closed ends
+// them (by the keys it names, or by its number), and a use kept after the
+// pull request was noted joins it.
+func TestReferenceUsesEndWithTheirTask(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	c := context.Background()
+	now := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	keep := func(by string, id int64, version string) {
+		t.Helper()
+		if _, err := db.KeepReferenceVersions(c, "acme/app", by, []VersionUse{{ReferenceID: id, Version: version, Text: "text " + version}}, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := func(id int64, version string) bool {
+		t.Helper()
+		_, ok, err := db.ReferenceVersionText(c, id, version)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	keep("task:#5", 1, "a1")
+	keep("task:#6", 2, "b1")
+	keep("task:#7", 3, "c1")
+	if err := db.NoteReferencePull(c, "Acme/App", 40, []string{"task:#5", "task:fix/5-x"}); err != nil {
+		t.Fatal(err)
+	}
+	keep("task:#5", 4, "d1") // a later claim of #5 keeps one more: it joins #40
+	if err := db.EndTaskReferenceUses(c, "acme/app", "task:#5"); err != nil {
+		t.Fatal(err)
+	}
+	if !kept(1, "a1") || !kept(4, "d1") {
+		t.Fatal("#5 closed while its pull request is open: its versions went")
+	}
+	if err := db.EndTaskReferenceUses(c, "ACME/app", "task:#6"); err != nil {
+		t.Fatal(err)
+	}
+	if kept(2, "b1") {
+		t.Fatal("#6 closed with no open pull request: its version is still kept")
+	}
+	if err := db.EndPullReferenceUses(c, "acme/app", 40, nil); err != nil {
+		t.Fatal(err)
+	}
+	if kept(1, "a1") || kept(4, "d1") {
+		t.Fatal("#40 closed: the versions it used are still kept")
+	}
+	if !kept(3, "c1") {
+		t.Fatal("#7's version went with another pull request")
+	}
+	// A pull request never noted ends its tasks by the keys it names.
+	if err := db.EndPullReferenceUses(c, "acme/app", 41, []string{"task:#7"}); err != nil {
+		t.Fatal(err)
+	}
+	if kept(3, "c1") {
+		t.Fatal("#41 merged: #7's version is still kept")
+	}
+	if used, err := db.UsedReferenceVersions(c, "acme/app", "task:#5"); err != nil || len(used) != 0 {
+		t.Fatalf("#5 still uses %v, %v", used, err)
+	}
+	// A key the pull request no longer names lets go of it.
+	keep("task:#8", 5, "e1")
+	if err := db.NoteReferencePull(c, "acme/app", 42, []string{"task:#8"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.NoteReferencePull(c, "acme/app", 42, []string{"task:#9"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.EndTaskReferenceUses(c, "acme/app", "task:#8"); err != nil {
+		t.Fatal(err)
+	}
+	if kept(5, "e1") {
+		t.Fatal("#8 closed after #42 stopped naming it: its version is still kept")
+	}
+	if err := db.NoteReferencePull(c, "acme/app", 0, nil); err == nil {
+		t.Fatal("a pull request with no number was noted")
 	}
 }
 

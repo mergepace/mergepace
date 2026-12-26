@@ -472,6 +472,15 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
 			return
 		}
+		// The must-read versions a task keeps end with its work (#1364).
+		// Not saved: the delivery asks to be sent again (safe to repeat).
+		ender, _ := s.Launch.Store.(ReferenceUseEnder)
+		if err := referenceUsesAfter(r.Context(), ender, event, repo, &p); err != nil {
+			s.Log.Warn("webhook: couldn't end the must-read versions a task kept", "repo", repo, "err", err)
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		// Only what the delivery changes is read again, once per burst
 		// (#3501); the dispatcher runs once that burst settles.
 		if c := snapshotChange(event, &p, body); c != (route.Change{}) {

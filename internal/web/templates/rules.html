@@ -590,7 +590,7 @@
 {{range .Refs}}<li class="ui-row ui-row-wrap" id="ref-{{.At}}"><div class="ui-row-body">
   <p><span class="ui-row-title">{{.Title}}</span><br><span class="ui-row-line">{{if .Skill}}Skill {{.Name}} · for {{.RolesText}} · {{end}}{{.SourceTitle}}: {{.Address}}</span></p>
   {{if .Skill}}<p class="hint">Use it: {{.When}}</p>{{end}}
-  <p class="hint">{{if .NotRead}}Not read yet. Mergepace reads it soon.{{else}}Pinned version {{.PinShown}}, last read {{when .LastRead}}.{{end}}</p>
+  <p class="hint">{{if .NotRead}}Not read yet. Mergepace reads it soon.{{else}}Pinned version {{.PinShown}}{{if not .LastRead.IsZero}}, last read {{when .LastRead}}{{end}}.{{end}}</p>
   {{with .Scripts}}<p class="hint skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
   {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{if .Held}}

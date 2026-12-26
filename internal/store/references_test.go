@@ -205,6 +205,54 @@ func TestReadReferencePins(t *testing.T) {
 	}
 }
 
+// Each reference keeps its own last good read: a failed or stopped read
+// leaves it, the next read that works moves it, and it is read back after
+// a restart. One never read well since it was saved says nothing.
+func TestReadReferenceKeepsLastGood(t *testing.T) {
+	t.Parallel()
+	url := testdb.Fresh(t, SchemaKey(), buildTemplate)
+	db := openTest(t, url)
+	c := context.Background()
+	day := time.Date(2026, 12, 20, 9, 0, 0, 0, time.UTC)
+	if _, err := db.SaveReferences(c, RefLevelRepository, "acme/app", []agentrules.Reference{webRef(1)}, day); err != nil {
+		t.Fatal(err)
+	}
+	id := refsOf(t, db)[0].ID
+	read := func(f ReferenceRead, at time.Time) StoredReference {
+		t.Helper()
+		r, ok, err := db.ReadReference(c, id, f, nil, dailyNext(at), at, true)
+		if err != nil || !ok {
+			t.Fatalf("read: %v, %v", ok, err)
+		}
+		return r
+	}
+	fail := func(context.Context, StoredReference) (agentrules.Read, ReferenceTarget) {
+		return agentrules.Read{Err: errors.New("the sign-in was refused")}, ReferenceTarget{}
+	}
+	stop := func(context.Context, StoredReference) (agentrules.Read, ReferenceTarget) {
+		return agentrules.Read{Err: errors.New("it's private now"), Stop: true}, ReferenceTarget{}
+	}
+	if r := read(fail, day); !r.LastGood.IsZero() {
+		t.Fatalf("never read well: last good %v; want none", r.LastGood)
+	}
+	if r := read(readAs("v1", "one"), day.Add(time.Hour)); !r.LastGood.Equal(day.Add(time.Hour)) {
+		t.Fatalf("read well: last good %v", r.LastGood)
+	}
+	if r := read(fail, day.Add(48*time.Hour)); !r.LastGood.Equal(day.Add(time.Hour)) || !r.LastRead.Equal(day.Add(48*time.Hour)) {
+		t.Fatalf("a failed read moved it: last good %v, last read %v", r.LastGood, r.LastRead)
+	}
+	if r := read(stop, day.Add(72*time.Hour)); !r.LastGood.Equal(day.Add(time.Hour)) {
+		t.Fatalf("a stopped read moved it: last good %v", r.LastGood)
+	}
+	after := refsOf(t, openTest(t, url))
+	if len(after) != 1 || !after[0].LastGood.Equal(day.Add(time.Hour)) {
+		t.Fatalf("after a restart: %+v", after)
+	}
+	if r := read(readAs("v1", "one"), day.Add(96*time.Hour)); !r.LastGood.Equal(day.Add(96 * time.Hour)) {
+		t.Fatalf("read well again: last good %v", r.LastGood)
+	}
+}
+
 func refsOf(t *testing.T, db *DB) []StoredReference {
 	t.Helper()
 	refs, err := db.References(ctx(), RefLevelRepository, "acme/app")

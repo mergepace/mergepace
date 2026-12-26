@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -180,3 +181,34 @@ func (brokenMarks) ReadyTrainMarks(context.Context, string, time.Time) ([]store.
 }
 
 func (brokenMarks) DropTrainMarks(context.Context, string, []int) error { return errMarks }
+
+// While the first train after a stop is being gathered, the one pull
+// request ready so far isn't brought up to date on its own (#1043): more
+// may join it, and its tests would run twice. When the gather ends with it
+// alone, it is brought up to date at once, whether the last planned check
+// ended it or its limit passed.
+func TestTrainGatherGetsNoLoneUpdate(t *testing.T) {
+	t.Parallel()
+	for _, end := range []string{"last check", "limit"} {
+		t.Run(end, func(t *testing.T) {
+			t.Parallel()
+			app, mem, clock := gatherSite(t, 2)
+			wants := []catchUpPull{{pr: 1, head: trainSHA("1"), since: clock.Now().Add(-time.Hour)}}
+			gatherCheck(t, app, 1, true)
+			if ok, why := app.mayCatchUp("acme/app", 1, wants); ok || why != trainFormingWhy {
+				t.Fatalf("#1 is brought up to date on its own while the gather waits: %v %q", ok, why)
+			}
+			if end == "limit" {
+				clock.move(mergequeue.GatherLimit + 2*time.Second)
+			} else {
+				gatherCheck(t, app, 2, false)
+			}
+			if _, ok, _ := mem.MergeTrainRunning(context.Background(), "acme/app"); ok {
+				t.Fatal("a train of one was built")
+			}
+			if ok, why := app.mayCatchUp("acme/app", 1, wants); !ok {
+				t.Errorf("#1, left alone when the gather ended, isn't brought up to date: %q", why)
+			}
+		})
+	}
+}
