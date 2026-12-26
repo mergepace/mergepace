@@ -519,7 +519,7 @@ func teamMissing(repo string, cfg config.Config, ls []launcher.Launcher) []planL
 		if slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(r) }) {
 			continue
 		}
-		add := agentsAt(repo, agentspage.Add)
+		add := addFor(repo, r)
 		if p, err := team.Apply(cfg, ls, a); err == nil && slices.ContainsFunc(p.Launchers, func(l launcher.Launcher) bool { return l.ServesRole(r) }) {
 			add = agentsPath(repo) + "?team=" + string(a) + "#team"
 		}
@@ -530,39 +530,39 @@ func teamMissing(repo string, cfg config.Config, ls []launcher.Launcher) []planL
 
 // qaMissing are the lines "What this repository needs" gets while the QA
 // tester is on and can't start: no app address (Mergepace's one next
-// action then: "Add the app's address", with the settings file guide that
-// says where) or no agent for the role. Nothing when qa is off.
+// action then: "Add the app's address", in its panel) or no agent for the role. Nothing when qa is off.
 func (s *Server) qaMissing(ctx context.Context, repo string, cfg config.Config, ls []launcher.Launcher) []planLine {
 	if cfg.QALevel() == config.QAOff {
 		return nil
 	}
 	var out []planLine
 	if addr, _, err := s.qaAddressOf(ctx, repo, cfg); err == nil && addr == "" {
-		add := agentsAt(repo, agentspage.ReadyMade)
-		if u := s.ciDocsURL(); u != "" {
-			add = strings.TrimSuffix(u, "ci.md") + "guide/reference/settings-file.md#qa"
-		}
-		out = append(out, planLine{Text: "Add the app's address: the QA tester needs one to try the app", Gap: true, Add: add})
+		out = append(out, planLine{Text: "Add the app's address: the QA tester needs one to try the app", Gap: true, Add: agentsAt(repo, "qa")})
 	}
 	if !slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(launcher.RoleQA) }) {
-		out = append(out, planLine{Text: "QA tester: it is turned on, and no agent starts it", Gap: true, Add: agentsAt(repo, agentspage.Add)})
+		out = append(out, planLine{Text: "QA tester: it is turned on, and no agent starts it", Gap: true, Add: addFor(repo, launcher.RoleQA)})
 	}
 	return out
+}
+
+// addFor opens Add an agent with role picked.
+func addFor(repo string, role launcher.Role) string {
+	return agentsAt(repo, agentspage.Add) + "&role=" + string(role)
 }
 
 // roleMissing is the line text "What this repository needs" gets while a
 // role is on and no agent of ls that isn't paused starts it (starts says
 // which can); nothing while it is off.
-func roleMissing(repo string, on bool, ls []launcher.Launcher, starts func(launcher.Launcher) bool, text string) []planLine {
+func roleMissing(repo string, role launcher.Role, on bool, ls []launcher.Launcher, starts func(launcher.Launcher) bool, text string) []planLine {
 	if !on || slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return !l.Paused && starts(l) }) {
 		return nil
 	}
-	return []planLine{{Text: text, Gap: true, Add: agentsAt(repo, agentspage.Add)}}
+	return []planLine{{Text: text, Gap: true, Add: addFor(repo, role)}}
 }
 
 // securityMissing is roleMissing for the security reviewer.
 func securityMissing(repo string, cfg config.Config, ls []launcher.Launcher) []planLine {
-	return roleMissing(repo, cfg.SecurityLevel() != config.SecurityOff, ls,
+	return roleMissing(repo, launcher.RoleSecurity, cfg.SecurityLevel() != config.SecurityOff, ls,
 		func(l launcher.Launcher) bool { return l.ServesRole(launcher.RoleSecurity) },
 		"Security reviewer: it is turned on, and no agent starts it")
 }
@@ -571,7 +571,7 @@ func securityMissing(repo string, cfg config.Config, ls []launcher.Launcher) []p
 // one role is triage starts it (launcher.Launcher.TriageOnly), so one that
 // also builds doesn't count.
 func triageMissing(repo string, cfg config.Config, ls []launcher.Launcher) []planLine {
-	return roleMissing(repo, cfg.TriageLevel() == config.TriageOn, ls, launcher.Launcher.TriageOnly,
+	return roleMissing(repo, launcher.RoleTriage, cfg.TriageLevel() == config.TriageOn, ls, launcher.Launcher.TriageOnly,
 		"Triage agent: it is turned on, and no agent with only the triage role starts it")
 }
 
@@ -623,7 +623,7 @@ func (s *Server) teamHX(w http.ResponseWriter, r *http.Request, repo string, sta
 // sent back; otherwise it shows the list again, as it is now.
 func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Set up your team on Team.", http.StatusForbidden)
+		http.Error(w, "Set up your team on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -732,7 +732,7 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 		fail(saveErrCode(w, err), "Nothing was saved: "+err.Error())
 		return
 	case perr != nil:
-		fail(http.StatusUnprocessableEntity, "Nothing was saved: "+perr.Error()+". Change it on Team, then try again.")
+		fail(http.StatusUnprocessableEntity, "Nothing was saved: "+perr.Error()+". Change it on Agents, then try again.")
 		return
 	case stale:
 		s.teamBack(w, r, repo, http.StatusConflict, teamState{Stale: true})

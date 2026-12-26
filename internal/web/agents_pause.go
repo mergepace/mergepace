@@ -23,11 +23,11 @@ import (
 const WhyAgentPaused = "agent_paused"
 
 // agentPausedMsg is next_task's and claim_task's answer to a paused agent.
-const agentPausedMsg = "Stop here: this agent is paused on Team in Mergepace. Someone with write access resumes it there."
+const agentPausedMsg = "Stop here: this agent is paused on Agents in Mergepace. Someone with write access resumes it there."
 
 // keyPausedMsg is that answer to an agent whose access key is paused with
 // another agent (%s: that agent's name).
-const keyPausedMsg = "Stop here: this agent's access key is paused on Team in Mergepace, with the agent %s. Someone with write access resumes it there."
+const keyPausedMsg = "Stop here: this agent's access key is paused on Agents in Mergepace, with the agent %s. Someone with write access resumes it there."
 
 // agentPausedIn is the answer to agent, calling with the access key whose
 // ID is key ("" for none), when st, read without error, has it paused by
@@ -57,7 +57,7 @@ func callKeyID(ctx context.Context) string {
 
 // launcherPausedMsg is that answer to a run of a launcher a pause holds,
 // calling under another name (%s: the paused agent's name).
-const launcherPausedMsg = "Stop here: the connection that started this agent is paused on Team in Mergepace, with the agent %s. Someone with write access resumes it there."
+const launcherPausedMsg = "Stop here: the connection that started this agent is paused on Agents in Mergepace, with the agent %s. Someone with write access resumes it there."
 
 // launcherUnreadMsg is that answer while the launcher of a run's start
 // can't be read and a pause holds a launcher (fail closed).
@@ -204,7 +204,12 @@ func (s *Server) agentsListPart(w http.ResponseWriter, r *http.Request) {
 	if _, job := agentspage.Job(of); !job {
 		of = agentspage.Connections
 	}
+	r, updated := withSavedTeam(s, r, repo)
 	d := agentsLook(s, r, repo, of)
+	if of == agentspage.Builders {
+		d.TeamUpdated = updated
+		buildersList(r.Context(), s, r, &d)
+	}
 	d.RepoPage.Budget = s.agentsBudget(r, repo, d.CanWrite)
 	if of == agentspage.Connections && d.CanAdmin {
 		d.Workers = s.waitingWorkers(repo)
@@ -242,7 +247,7 @@ func (s *Server) agentsNeedsPart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) agentPausePage(pause bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
-			http.Error(w, "Pause or resume an agent on Team.", http.StatusForbidden)
+			http.Error(w, "Pause or resume an agent on Agents.", http.StatusForbidden)
 			return
 		}
 		repo, ok := s.pathRepo(w, r)
@@ -256,7 +261,7 @@ func (s *Server) agentPausePage(pause bool) http.HandlerFunc {
 		}
 		agent := strings.TrimSpace(r.PostFormValue("agent"))
 		if agent == "" || len(agent) > settings.MaxPausedAgentName || notPlain(agent) {
-			http.Error(w, "Pick the agent to pause or resume from the list on Team, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the agent to pause or resume from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		// A name folded into another's row (RanAs) answers with that row.
@@ -574,7 +579,7 @@ func (s *Server) launcherPausePage(paused bool) http.HandlerFunc {
 		}
 		id := strings.TrimSpace(r.PostFormValue("launcher"))
 		if id == "" || len(id) > 64 || notPlain(id) {
-			http.Error(w, "Pick the connection to "+verb+" from the list on Team, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the connection to "+verb+" from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		ctx := r.Context()
@@ -681,7 +686,7 @@ func (s *Server) launcherRemovePage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("launcher"))
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		http.Error(w, "Pick the connection to remove from the list on Team, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the connection to remove from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	ctx := r.Context()

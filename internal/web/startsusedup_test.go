@@ -39,9 +39,9 @@ func TestStartsUsedUpNeedsYou(t *testing.T) {
 	}
 	budget(2)
 	got := app.budgetReachedRows(ctx, "acme/app")
-	want := "No more agent starts today: 2 of 2 used. Raise “Agent starts a day” on Team › How much agents may do."
+	want := "No more agent starts today: 2 of 2 used. Raise “Agent starts a day” on Agents › How much."
 	if len(got) != 1 || got[0].Text != want || got[0].Link != "/r/acme/app/agents?open=atonce" {
-		t.Fatalf("used up: %+v, want %q on Team", got, want)
+		t.Fatalf("used up: %+v, want %q on Agents", got, want)
 	}
 	db.mu.Lock()
 	db.down = true
@@ -100,7 +100,7 @@ func TestStartsUsedUpHeld(t *testing.T) {
 		}
 		return false
 	}
-	want := "No more agent starts today: 2 of 2 used. Raise “Agent starts a day” on Team › How much agents may do."
+	want := "No more agent starts today: 2 of 2 used. Raise “Agent starts a day” on Agents › How much."
 
 	// No dispatcher here: the line still comes from the database.
 	budget(2)

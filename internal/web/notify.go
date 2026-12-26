@@ -1091,7 +1091,9 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			// The button opens the "Looser:" question on the repository's
 			// page (away.go); nothing loosens until "Use it".
 			r.Home, r.Label = repo+"#away-back", "See what gets looser"
-		case notify.KindBudgetNear, notify.KindBudgetUsedUp, notify.KindLimitHeld:
+		case notify.KindBudgetNear, notify.KindBudgetUsedUp: // the agent starts of a day
+			r.Home, r.Label = repo+"/agents?open=z_starts", "Agent starts a day"
+		case notify.KindLimitHeld:
 			r.Home, r.Label = repo+"/agents?open=atonce", "Agents at once"
 		case notify.KindModelChecksUsedUp:
 			r.Home, r.Label = repo+"/rules", "Rules"

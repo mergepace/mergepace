@@ -226,7 +226,7 @@ func (s *Server) withRulesGaps(ctx context.Context, r *http.Request, d *orgData)
 	for i := range d.Groups {
 		g := &d.Groups[i]
 		if mayInviteTo(ctx, s, r, g.owner, g.Plain) {
-			g.Invite = g.Link + "/people#invite"
+			g.Invite = g.Link + "/people?open=people"
 		}
 		if !s.orgGroupWritable(ctx, g.all, login, id) {
 			continue

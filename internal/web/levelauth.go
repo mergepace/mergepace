@@ -156,7 +156,7 @@ func (s *Server) noMembersRead(ctx context.Context, owner, name string) error {
 // with a bearer token: an agent access key (mpt_…), the shared
 // MERGEPACE_API_TOKEN or the /mcp sign-in token. They prove an agent, not
 // a person at a screen; they may still read settings.
-const msgAgentsCantChangeSettings = "Agents can't change settings. Ask an admin to change them on the repository's Rules page (or on its Team page, under How much)."
+const msgAgentsCantChangeSettings = "Agents can't change settings. Ask an admin to change them on the repository's Rules page (or on its Agents page, under How much)."
 
 // levelsNeedSignInText is shown on organization and project settings on a
 // server without sign-in with GitHub (sign-in off, or the web password):

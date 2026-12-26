@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -26,21 +25,6 @@ import (
 // other row on the organization's and a project's Rules tab. Nothing here
 // reads another service: the helper's choices come from saved connections.
 
-// recoveryRuleSettings are the rows of the group, in order: the question,
-// then the advanced ones.
-var recoveryRuleSettings = []levels.Setting{
-	levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks,
-}
-
-// recoveryNumberSetting reports whether s is one of the three numbers.
-func recoveryNumberSetting(s levels.Setting) bool {
-	switch s {
-	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
-		return true
-	}
-	return false
-}
-
 // recoveryLooserText is the question the design shows before Fix is
 // chosen, word for word.
 const recoveryLooserText = "Looser: Mergepace may hand out tasks again, pause a connection, update a branch, run checks again, end a dead claim and start one extra fixer without asking you."
@@ -50,13 +34,6 @@ var recoveryModeChoices = []choice{
 	{string(recovery.ModeTell), "Tell me"},
 	{string(recovery.ModeFix), "Fix what's safe, then tell me"},
 	{string(recovery.ModeOff), "Off"},
-}
-
-// recoveryModeTexts say what each mode does under its title.
-var recoveryModeTexts = map[string]string{
-	string(recovery.ModeTell): "Mergepace says what is stuck, why, and the one button. It does nothing for you.",
-	string(recovery.ModeFix):  "Mergepace does one safe thing, then tells you what it did and whether it helped.",
-	string(recovery.ModeOff):  "Rules only, as before: no extra checks.",
 }
 
 // recoveryModeTitle is a mode's title; an unknown value reads as Tell me,
@@ -168,44 +145,6 @@ func recoveryRowTitle(s levels.Setting) (title, hint string, ok bool) {
 	return "", "", false
 }
 
-// recoveryRowChoices fills the question's own choices; the helper's need
-// the connections (recoveryHelperChoices, filled where a context exists).
-func recoveryRowChoices(row *levelRow, d levels.Def, value any) {
-	if d.Setting != levels.RecoveryMode {
-		return
-	}
-	cur, _ := value.(string)
-	if cur == "" || !config.KnownRecoveryMode(cur) {
-		cur = string(recovery.ModeTell)
-	}
-	for _, ch := range recoveryModeChoices {
-		row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, Text: recoveryModeTexts[ch.Value], On: ch.Value == cur})
-	}
-}
-
-// recoveryValueFrom reads the value a post sets for a recovery setting,
-// or says what is wrong with it. A helper not on the page's choices (a
-// model key of another organization, a connection that was removed) is
-// refused: only a connection the organization saved counts.
-func (s *Server) recoveryValueFrom(ctx context.Context, c *levelCall, d levels.Def, raw string) (any, string) {
-	raw = strings.TrimSpace(raw)
-	switch d.Setting {
-	case levels.RecoveryMode:
-		if !config.KnownRecoveryMode(raw) {
-			return nil, levelPickText
-		}
-		return raw, ""
-	case levels.RecoveryHelper:
-		for _, ch := range s.recoveryHelperChoices(ctx, c, "") {
-			if ch.Value == raw {
-				return raw, ""
-			}
-		}
-		return nil, "Nothing was saved: that choice isn't available here any more. Pick one of the choices."
-	}
-	return nil, levelPickText
-}
-
 // "Apply suggestions" on Rules (docs/design/learning/README.md, "What a
 // person sees"; #554): one question, with three choices, in the same
 // level rows as every other. Choosing "Try changes and keep what helps"
@@ -220,13 +159,6 @@ var learnChoices = []choice{
 	{config.SuggestionsTry, "Try changes and keep what helps"},
 }
 
-// learnChoiceTexts say what each choice does under its title.
-var learnChoiceTexts = map[string]string{
-	config.SuggestionsAsk:  "Every suggestion waits for you to apply it.",
-	config.SuggestionsAuto: "Mergepace makes the changes that are never looser, and tells you, with Undo.",
-	config.SuggestionsTry:  "As above, and Mergepace tries a few numbers for 14 days and keeps one only if it clearly helps.",
-}
-
 // learnNeverText is what a trial never touches, in one sentence.
 const learnNeverText = "Mergepace never tries merge rules, approvals, required checks, permissions, budgets or the reviewers' text."
 
@@ -238,17 +170,6 @@ func learnRowTitle(s levels.Setting) (title, hint string, ok bool) {
 	return "Apply suggestions", "What Mergepace does with the changes it suggests. " + learnNeverText, true
 }
 
-// learnCurrent is the choice in force for an organization: a saved try
-// where the server doesn't offer it counts as auto, and a value that can't
-// be read as ask (the strictest).
-func learnCurrent(v any, offered bool) string {
-	cur := config.CleanSuggestions(fmt.Sprint(v))
-	if cur == config.SuggestionsTry && !offered {
-		return config.SuggestionsAuto
-	}
-	return cur
-}
-
 // learnChoiceTitle is a choice's title, "Ask me" for one it doesn't know.
 func learnChoiceTitle(v any) string {
 	cur, _ := v.(string)
@@ -258,32 +179,6 @@ func learnChoiceTitle(v any) string {
 		}
 	}
 	return learnChoices[0].Title
-}
-
-// learnRowFill sets the question's choices and value on row; offered is
-// whether the server offers "try" to the organization.
-func learnRowFill(row *levelRow, v any, offered bool) {
-	cur := learnCurrent(v, offered)
-	row.Value = learnChoiceTitle(cur)
-	for _, ch := range learnChoices {
-		if ch.Value == config.SuggestionsTry && !offered {
-			continue
-		}
-		row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, Text: learnChoiceTexts[ch.Value], On: ch.Value == cur})
-	}
-}
-
-// learnValueFrom reads the value a post sets: one of the choices, and
-// "try" only where the server offers it (offered).
-func learnValueFrom(owner, raw string, offered bool) (any, string) {
-	raw = strings.TrimSpace(raw)
-	if !slices.ContainsFunc(learnChoices, func(ch choice) bool { return ch.Value == raw }) {
-		return nil, levelPickText
-	}
-	if raw == config.SuggestionsTry && !offered {
-		return nil, "Nothing was saved: this server doesn't offer trying changes to " + owner + ". Pick Ask me or Safe ones by itself."
-	}
-	return raw, ""
 }
 
 // learnDefaultRanges are the ranges "try" starts with: the ranges in force
@@ -317,176 +212,37 @@ func learnDefaultRanges(eff levels.Effective) config.TrialRanges {
 	return out
 }
 
-// learnRangeNames are the words each number goes by on the question.
-var learnRangeNames = map[string]string{
-	config.TrialReviewParallel:   "Reviewers at once",
-	config.TrialAgents:           "Most agents at once",
-	config.TrialMaxOpenPerFolder: "Open pull requests per folder",
-}
-
-// learnRangeField is the name of a range's box on the question.
-func learnRangeField(number, end string) string { return "range_" + number + "_" + end }
-
-// learnRangeBounds are the lowest and highest a number's range may be set
-// to: the setting's own limits, or the range a level above locks.
-func learnRangeBounds(number string, locked config.TrialRange) (lo, hi int) {
-	lo, hi = 1, 0
-	switch number {
-	case config.TrialReviewParallel:
-		hi = config.MaxTrialReviewParallel
-	case config.TrialAgents:
-		hi = config.MaxTrialAgents
-	case config.TrialMaxOpenPerFolder:
-		lo, hi = config.MinMaxOpenPerFolder, config.MaxMaxOpenPerFolder
-	}
-	if locked.Set() {
-		lo, hi = max(lo, locked.Fewest), min(hi, locked.Most)
-	}
-	return lo, hi
-}
-
-// learnPostedRanges is base with the ranges the question's boxes sent:
-// a number whose boxes weren't sent keeps its range; a box that can't be
-// read, or a range upside down or past its limit, gives the problem to
-// say, and nothing is saved.
-func learnPostedRanges(r *http.Request, base config.TrialRanges) (out config.TrialRanges, sent bool, problem string) {
-	out = base
-	for _, n := range config.TrialNumbers {
-		fewest, most := strings.TrimSpace(r.PostFormValue(learnRangeField(n, "fewest"))), strings.TrimSpace(r.PostFormValue(learnRangeField(n, "most")))
-		if fewest == "" && most == "" {
-			continue
-		}
-		sent = true
-		lo, err1 := strconv.Atoi(fewest)
-		hi, err2 := strconv.Atoi(most)
-		got := config.TrialRange{Fewest: lo, Most: hi}
-		if err1 != nil || err2 != nil || !config.TrialRangeUsable(n, got) {
-			return base, true, "Nothing was saved: " + learnRangeNames[n] + " needs two whole numbers, the fewest no more than the most, inside its limits. Fix them and press Use it."
-		}
-		switch n {
-		case config.TrialReviewParallel:
-			out.ReviewParallel = got
-		case config.TrialAgents:
-			out.Agents = got
-		case config.TrialMaxOpenPerFolder:
-			out.MaxOpenPerFolder = got
-		}
-	}
-	return out, sent, ""
-}
-
-// learnRangeSteppers are the question's boxes, one pair for each number
-// that may be tried, filled in with want. A number whose range a level
-// above locks gets no boxes (they would refuse every change): it shows as
-// text instead (learnLockedRanges).
-func learnRangeSteppers(want, locked config.TrialRanges) []stepper {
-	var out []stepper
-	for _, n := range config.TrialNumbers {
-		w, ok := want.Range(n)
-		if !ok {
-			continue
-		}
-		if l, _ := locked.Range(n); l.Set() {
-			continue
-		}
-		lo, hi := learnRangeBounds(n, config.TrialRange{})
-		out = append(out,
-			intStepper(learnRangeField(n, "fewest"), learnRangeNames[n]+": fewest", w.Fewest, lo, hi),
-			intStepper(learnRangeField(n, "most"), learnRangeNames[n]+": most", w.Most, lo, hi))
-	}
-	return out
-}
-
-// learnLockedRanges are the lines of the numbers whose range a level above
-// locks: the range in force, as words, with nothing to change.
-func learnLockedRanges(locked config.TrialRanges) []string {
-	var out []string
-	for _, n := range config.TrialNumbers {
-		if l, _ := locked.Range(n); l.Set() {
-			out = append(out, fmt.Sprintf("%s: %d to %d, set by a level above.", learnRangeNames[n], l.Fewest, l.Most))
-		}
-	}
-	return out
-}
-
 // learnRangesChange is the change of suggestions.ranges that goes with
-// choosing "try" at the call's level: the ranges filled in, or the ones
-// the question's boxes sent. Nil when the ranges in force already are what
-// it would save, or when the level's checks can't be run (then nothing is
-// tried: the strictest). A refusal (a range upside down, past its limit or
-// outside a lock above) comes as the problem, and nothing is saved. want
-// is what the boxes show. With useBoxes false the boxes are ignored: that
-// is the question as first shown, whose lines make the confirm key, so
-// changing a box and pressing Use it saves in one press.
-func learnRangesChange(ctx context.Context, s learnSaver, r *http.Request, c *levelCall, useBoxes bool) (ck *checkedChange, want config.TrialRanges, locked config.TrialRanges, p *levelProblem) {
+// choosing "try" at the call's level, with the ranges filled in; how far a
+// number may move is changed in a panel of its own. Nil when the ranges in
+// force already are what it would save, or when the level's checks don't let
+// them be saved (then nothing is tried: the strictest).
+func learnRangesChange(ctx context.Context, s *Server, c *levelCall) *checkedChange {
 	server, _ := s.serverLevel()
 	eff, err := levels.Resolve(chainTo(c), server)
 	if err != nil {
-		return nil, config.TrialRanges{}, config.TrialRanges{}, nil
+		return nil
 	}
 	cur := eff.Get(levels.SuggestionsRanges)
 	have, _ := cur.Value.(config.TrialRanges)
-	want = learnDefaultRanges(eff)
+	want := learnDefaultRanges(eff)
 	if cur.LockedBy != nil && levelRank(cur.LockedBy.Kind) < levelRank(c.ref.Kind) {
-		locked = have.Usable()
-		want = locked
-	}
-	sent, bad := false, ""
-	if useBoxes {
-		want, sent, bad = learnPostedRanges(r, want)
-	}
-	if bad != "" {
-		return nil, want, locked, &levelProblem{code: http.StatusUnprocessableEntity, detail: strings.TrimPrefix(bad, "Nothing was saved: ")}
+		want = have.Usable()
 	}
 	if have.Usable() == want {
-		return nil, want, locked, nil
+		return nil
 	}
 	d, _ := levels.Lookup(levels.SuggestionsRanges)
-	ck, p = s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: want, Version: c.own.Version(d.Setting)})
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: want, Version: c.own.Version(d.Setting)})
 	if p != nil {
-		if !sent {
-			return nil, want, locked, nil // the filled-in ranges only: not tried
-		}
-		return nil, want, locked, p
+		return nil
 	}
-	return ck, want, locked, nil
-}
-
-// learnTryLines are the "Looser:" lines of choosing "try" with ranges saved
-// too: one for each number that may then be tried, from the settings as the
-// two changes leave them. ok is false when they can't be worked out.
-func learnTryLines(s learnSaver, c *levelCall, apply store.Change, ranges *checkedChange) ([]string, bool) {
-	after := chainTo(c)
-	own := levels.Level{Ref: c.ref, Settings: map[levels.Setting]levels.Entry{}}
-	var cur **levels.Level
-	switch c.ref.Kind {
-	case levels.Org:
-		cur = &after.Org
-	default:
-		return nil, false
-	}
-	if *cur != nil {
-		own.Ref = (*cur).Ref
-		maps.Copy(own.Settings, (*cur).Settings)
-	}
-	set := func(ch store.Change) {
-		e := own.Settings[levels.Setting(ch.Setting)]
-		e.Value = ch.Value
-		own.Settings[levels.Setting(ch.Setting)] = e
-	}
-	set(apply)
-	if ranges != nil {
-		set(ranges.change)
-	}
-	*cur = &own
-	server, _ := s.serverLevel()
-	lines, err := levels.SettingLooser(levels.SuggestionsApply, chainTo(c), after, server)
-	return lines, err == nil
+	return ck
 }
 
 // commitLevelChanges saves ck, with extra (when not nil) in the same save,
 // as the person on r.
-func commitLevelChanges(ctx context.Context, s learnSaver, r *http.Request, c *levelCall, d levels.Def, ck, extra *checkedChange) (*levelProblem, bool) {
+func commitLevelChanges(ctx context.Context, s *Server, r *http.Request, c *levelCall, d levels.Def, ck, extra *checkedChange) (*levelProblem, bool) {
 	if extra == nil {
 		return s.commitLevelChange(ctx, r, c, d, ck)
 	}
@@ -496,17 +252,6 @@ func commitLevelChanges(ctx context.Context, s learnSaver, r *http.Request, c *l
 	}
 	s.levelChangeSavedBy(c, d, ck, pagePauseBy(login))
 	return nil, false
-}
-
-// learnSaver is what the Rules question's save needs from the server: kept
-// as a small interface so the logic above stays out of Server's methods.
-type learnSaver interface {
-	serverLevel() (levels.Level, string)
-	checkLevelChange(ctx context.Context, c *levelCall, d levels.Def, change store.Change) (*checkedChange, *levelProblem)
-	commitLevelChange(ctx context.Context, r *http.Request, c *levelCall, d levels.Def, ck *checkedChange) (*levelProblem, bool)
-	saveLevelChangesAs(ctx context.Context, by heldBy, c *levelCall, cks ...*checkedChange) (*levelProblem, bool)
-	levelChangeSavedBy(c *levelCall, d levels.Def, ck *checkedChange, by string, also ...settingMove)
-	userID(r *http.Request) (string, int64)
 }
 
 // "What should happen with errors from your app?" on Rules
@@ -595,7 +340,7 @@ func errorsEstimate(s *Server, ctx context.Context, repo string) string {
 		AppErrorsSeen(ctx context.Context, repo string, since time.Time) ([]apperrors.Seen, error)
 	})
 	if !ok {
-		return "Errors your tool sends are counted here once it is connected on Team."
+		return "Errors your tool sends are counted here once it is connected on Agents."
 	}
 	now := s.now()
 	seen, err := rd.AppErrorsSeen(ctx, repo, now.UTC().AddDate(0, 0, -(apperrors.WouldMakeDays-1)))

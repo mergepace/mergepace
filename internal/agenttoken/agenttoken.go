@@ -461,12 +461,12 @@ var (
 	ErrReplaced = errors.New("This repository was replaced (different ID); its old settings, launchers and access keys are not used.")
 	// ErrNoRepoID: the token doesn't record which repository it is for
 	// (made before IDs were kept, and not filled in yet), so it isn't used.
-	ErrNoRepoID = errors.New("This access key doesn't record which repository it is for yet, so it isn't used. Try again in a few minutes, or make a new access key on the repository's Team tab.")
+	ErrNoRepoID = errors.New("This access key doesn't record which repository it is for yet, so it isn't used. Try again in a few minutes, or make a new access key on the repository's Agents tab.")
 	// ErrRepoIDUnknown: the repository's current ID couldn't be read, so
 	// no token is used for it (fail closed).
 	ErrRepoIDUnknown = errors.New("Mergepace can't read this repository's ID from the code host right now, so access keys for it aren't used. Check that the code host is reachable and try again.")
 	// ErrOtherRepo: the token is for another repository.
-	ErrOtherRepo = errors.New("This access key is for another repository. Use an access key made for this one on the repository's Team tab.")
+	ErrOtherRepo = errors.New("This access key is for another repository. Use an access key made for this one on the repository's Agents tab.")
 )
 
 // UsableFor reports whether the token may be used on repository repo,

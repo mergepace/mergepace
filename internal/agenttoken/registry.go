@@ -507,7 +507,7 @@ func (notQueued) Is(target error) bool { return target == ErrNotRead }
 type notListed struct{}
 
 func (notListed) Error() string {
-	return "Mergepace has no record of this access key. Make a new one on the repository's Team tab."
+	return "Mergepace has no record of this access key. Make a new one on the repository's Agents tab."
 }
 func (notListed) Is(target error) bool { return target == ErrCancelled }
 

@@ -519,12 +519,12 @@ func startNotOwnText(id string, own []string, login string) string {
 	if len(own) == 0 {
 		return fmt.Sprintf("Start %s wasn't made by a launcher that Mergepace can tie to %s's account now, so this run can't use it. "+
 			"Mergepace can't read the account that launcher runs as from GitHub right now, or the login belonged to another account before: "+
-			"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher on Team › How agents start.",
+			"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher on Agents › Connections.",
 			id, login)
 	}
 	return fmt.Sprintf("Start %s wasn't made by %s, which %s's connector runs, so this run can't use it. "+
 		"Your agent name must end with the start ID from the message that started this run; with none, stop. "+
-		"If it already does, the launcher that started this run doesn't run as %s now (it was removed or changed on Team › How agents start): "+
+		"If it already does, the launcher that started this run doesn't run as %s now (it was removed or changed on Agents › Connections): "+
 		"give back any claim you hold (release_claim), stop, and ask an admin to check that launcher.",
 		id, multiRoleNames(own), login, login)
 }

@@ -9,7 +9,7 @@ import (
 
 // NoTriageWhy is the hold while triage is on and no launcher or worker key
 // starts the triage role alone: its one next action.
-const NoTriageWhy = "No agent can triage outside issues: add a launcher with only the triage role on Team › How agents start."
+const NoTriageWhy = "No agent can triage outside issues: add a launcher with only the triage role on Agents › Connections."
 
 // triage is rule 7d (after the security reviewer, before builders for new
 // work): one triage agent for the oldest issue someone without write

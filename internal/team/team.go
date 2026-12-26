@@ -1,4 +1,4 @@
-// Package team holds the answers of Team › "Who works here" (ui design,
+// Package team holds the answers of Agents › "Who works here" (ui design,
 // "Presets (what each choice sets)"): Just me, Small team and Full team,
 // the roles, planner and improver each sets, which one the settings in
 // force match (else Custom), and what applying one changes, with its

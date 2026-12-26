@@ -283,7 +283,7 @@ func removedTab(path, repo string) string {
 		return tabToday
 	case tabRules, tabAgents, tabSetup:
 		return tab
-	case "team": // the Team page is the tab whose Tab value is still tabAgents
+	case "team": // the Agents page is the tab whose Tab value is still tabAgents
 		return tabAgents
 	}
 	return ""

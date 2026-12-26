@@ -70,7 +70,8 @@ func (s *Server) teamMoved(w http.ResponseWriter, r *http.Request) {
 }
 
 // agentsOpen is the panel an address of the page asks for: ?open=, or what a
-// link from before says (?add=, ?where=, ?team=), "" for none.
+// link from before says (?add=, ?where=, ?team=), or a pick of the ready-made
+// team (?answer=), "" for none.
 func agentsOpen(r *http.Request) string {
 	q := r.URL.Query()
 	switch id := q.Get("open"); {
@@ -87,7 +88,7 @@ func agentsOpen(r *http.Request) string {
 			return agentspage.Add
 		}
 	}
-	if q.Has("team") {
+	if q.Has("team") || q.Has("answer") {
 		return agentspage.ReadyMade
 	}
 	return ""
@@ -166,6 +167,9 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 	for _, in := range s.inheritedLaunchers(r.Context(), repo) {
 		v.Launchers = append(v.Launchers, in.l)
 	}
+	// Has is what a start finds: a job Mergepace starts agents for needs a
+	// connection that starts it, and an agent seen before does nothing for it.
+	// Builders and reviewers also come by themselves.
 	v.Facts.Working, v.Facts.Has = map[launcher.Role]int{}, map[launcher.Role]bool{}
 	for _, l := range v.Launchers {
 		if l.Kind != launcher.KindWorker {
@@ -183,7 +187,10 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 			v.Facts.Stopped++
 		case a.IsLauncher || a.Older || !role.Valid():
 		default:
-			v.Facts.Has[role] = v.Facts.Has[role] || !a.Paused
+			v.Facts.Seen = true
+			if role == launcher.RoleBuilder || role == launcher.RoleReviewer {
+				v.Facts.Has[role] = v.Facts.Has[role] || !a.Paused
+			}
 			if a.Status == statusWorking {
 				v.Facts.Working[role] += max(1, a.Runs)
 			}
@@ -233,7 +240,11 @@ func (d pageData) ListConnections() []agentRow {
 func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result, p *ui.Panel) {
 	_, job := agentspage.Job(f.ID)
 	base, _ := r.Context().Value(agentsBaseKey{}).(pageData)
-	body := ""
+	body, updated := "", base.TeamUpdated
+	if teamFactsOf(r.Context()) == nil && r.Method == http.MethodGet {
+		r, updated = withSavedTeam(s, r, sp.repo)
+		ctx = context.WithValue(ctx, teamFactsKey{}, teamFactsOf(r.Context()))
+	}
 	var d pageData
 	switch {
 	case job || f.ID == agentspage.Connections:
@@ -241,18 +252,8 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		d.RepoPage.Budget = s.agentsBudget(r, sp.repo, d.CanWrite)
 		d.APIOn = s.apiOn()
 		if f.ID == agentspage.Builders {
-			if teamFactsOf(r.Context()) == nil && r.Method == http.MethodGet {
-				// A look answers from the last saved facts, as the page does.
-				var facts *teamFactsView
-				facts, d.TeamUpdated = s.teamFactsFor(r, sp.repo)
-				r = r.WithContext(context.WithValue(r.Context(), teamFactsKey{}, facts))
-			} else {
-				d.TeamUpdated = base.TeamUpdated
-			}
-			d.Lighter = s.lighterSuggestion(ctx, sp.repo)
-			d.Add.planWait = 0
-			s.agentsAdd(r, &d)
-			addMissingJobs(s, r, &d)
+			d.TeamUpdated = updated
+			buildersList(ctx, s, r, &d)
 		}
 		if f.ID == agentspage.Connections && d.CanAdmin {
 			d.Workers = s.waitingWorkers(sp.repo)
@@ -272,6 +273,11 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			d.ConnectorURL = s.OAuth.Resource()
 		}
 		s.agentsAdd(r, &d)
+		if r.URL.Query().Get("team") == teamSaved {
+			// Saving a ready-made team goes on here while one of its jobs has
+			// no agent: what was saved, with Undo, comes along.
+			d.Usage = s.usageForm(r, sp.repo, usageBackAgents, nil)
+		}
 	case f.ID == agentspage.Keys:
 		d, body = base, "keys"
 		d.Repo, d.Tab, d.Error, d.Notice = sp.repo, tabAgents, "", ""
@@ -333,6 +339,21 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 	p.Body = html
 }
 
+// withSavedTeam is r answering from the last saved facts of repo's agents, so
+// a look never waits for the code host, and how old they are.
+func withSavedTeam(s *Server, r *http.Request, repo string) (*http.Request, string) {
+	facts, updated := s.teamFactsFor(r, repo)
+	return r.WithContext(context.WithValue(r.Context(), teamFactsKey{}, facts)), updated
+}
+
+// buildersList adds to d what the Builders panel lists beside its agents.
+func buildersList(ctx context.Context, s *Server, r *http.Request, d *pageData) {
+	d.Lighter = s.lighterSuggestion(ctx, d.Repo)
+	d.Add.planWait = 0
+	s.agentsAdd(r, d)
+	addMissingJobs(s, r, d)
+}
+
 // addMissingJobs adds the jobs that are on with no agent to what "Are there
 // enough?" lists, so it never says all is connected while one is missing.
 func addMissingJobs(s *Server, r *http.Request, d *pageData) {
@@ -391,7 +412,7 @@ func jobPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f f
 		return
 	}
 	if f.ID == agentspage.Sorter && !has {
-		p.Save, p.Second = addAgentLink(sp.repo, string(role)), p.Second
+		p.Save = addAgentLink(sp.repo, string(role))
 		p.Save.Label, p.Save.Primary = "Add a read-only agent", true
 		p.Groups = nil
 		return
@@ -603,7 +624,7 @@ func (s *Server) lazyBody(page string, open bool, block string, data any) (templ
 	return s.partial(page, block, data)
 }
 
-// Team › Your agents' one token suggestion (docs/design/simple, "Agents
+// Agents › Builders' one token suggestion (docs/design/simple, "Agents
 // and tokens", point 2; #21): "Small tasks could run on a lighter model"
 // once a week of usage exists and light tasks are at least a quarter of
 // the week's builder starts (tierread.Suggest). It comes from saved
@@ -694,7 +715,7 @@ func (s *Server) dismissLighter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Header.Get("Authorization") != "" || agentCall(r) {
-		http.Error(w, "Only a person signed in on this page can dismiss a suggestion. Open the Team page and press Dismiss there.", http.StatusForbidden)
+		http.Error(w, "Only a person signed in on this page can dismiss a suggestion. Open the Agents page and press Dismiss there.", http.StatusForbidden)
 		return
 	}
 	switch may, problem := s.mayEdit(r.Context(), r, repo); {

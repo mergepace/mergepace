@@ -536,11 +536,11 @@ func TestHomeYourWorkspaces(t *testing.T) {
 	all := orgView{Show: orgShowAll, Page: 1}
 
 	o := build([]string{"acme/app", "beta/api"}, all, owners)
-	o.Groups[0].Invite = "/w/beta/people#invite"
+	o.Groups[0].Invite = "/w/beta/people?open=people"
 	body := renderOrg(t, s, o)
 	wantIn(t, "several", body, "<h1>Your workspaces</h1>", "Find a workspace or repository", `<h2><a href="/w/acme">acme</a></h2>`,
 		"2 agents working", "1 needs you", `aria-label="Open Fresh"`, "No repositories yet. Open it to link your code.",
-		`href="/w/beta/people#invite">Invite people`, "This week's numbers")
+		`href="/w/beta/people?open=people">Invite people`, "This week's numbers")
 	wantNotIn(t, "several", body, "Projects and their limits", `id="org-show"`, `id="answer"`)
 	if strings.Index(body, `aria-label="beta"`) > strings.Index(body, `aria-label="acme"`) {
 		t.Error("the workspace that needs the person isn't first")
@@ -698,23 +698,23 @@ func TestWorkspaceHome(t *testing.T) {
 	all := []string{"acme/app", "acme/web", "acme/api", "other/secret"}
 
 	page := home(t, acmeAdmin, true, all...)
-	wantIn(t, "home", page, `<a href="/w/acme" aria-current="page">Home</a>`, "3 repositories. 2 need you.",
-		`<h2><a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `<h2>Other repositories</h2>`,
-		"5 things need you. 2 agents working.", "Tests failing on main.", "All good.", "3 more",
-		`href="/w/acme/projects#make">Make a project</a>`, `class="button primary" href="/w/acme/people#invite">Invite people</a>`)
-	wantNotIn(t, "home", page, "secret", "Group repositories your team follows", "Client X", "Rules for every repository")
-	if n := strings.Count(page, `class="button primary"`); n != 1 {
+	wantIn(t, "home", page, "3 repositories. 2 need you.",
+		`<a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `>Other repositories</h2>`,
+		"5 need you", "2 agents working.", "Tests failing on main", "All good", "3 more", `id="feature-group"`, `id="feature-newws"`,
+		`class="button primary ui-act" href="/w/acme/people?open=people">Invite people</a>`)
+	wantNotIn(t, "home", page, "secret", "Client X", "Rules for every repository")
+	if n := strings.Count(page, `class="button primary`); n != 1 {
 		t.Errorf("%d filled buttons, want 1", n)
 	}
 	if project, rest := strings.Index(page, "Mobile app</a></h2>"), strings.Index(page, "Other repositories</h2>"); project > rest {
 		t.Error("projects come after the repositories in none")
 	}
 
-	// With no project it says they exist, to someone who can make one, and
-	// only once there are repositories to group.
-	const nudge = "Group repositories your team follows together."
-	wantIn(t, "no project", home(t, acmeAdmin, false, all...), nudge, `<h2>Repositories</h2>`)
-	wantNotIn(t, "two repositories", home(t, acmeAdmin, false, all[:2]...), nudge)
+	// With no project it says they exist, to someone who can make one.
+	const nudge = "For things your team follows together."
+	page = home(t, acmeAdmin, false, all...)
+	wantIn(t, "no project", page, nudge, `>Repositories</h2>`)
+	wantIn(t, "no project's row", featureRow(t, page, "group"), "None")
 	page = home(t, acmeMember, false, all...)
 	wantIn(t, "a member", page, "3 repositories.", nudge)
 	wantNotIn(t, "a member", page, "Invite people")

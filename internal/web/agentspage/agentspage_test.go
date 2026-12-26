@@ -50,6 +50,7 @@ func TestAlone(t *testing.T) {
 		{"added to a builder", []launcher.Role{b}, []launcher.Role{b, s}, true},
 		{"a builder turned sorter", []launcher.Role{b}, []launcher.Role{s}, true},
 		{"a sorter given building", []launcher.Role{s}, []launcher.Role{s, b}, true},
+		{"a sorter that also built", []launcher.Role{s, b}, []launcher.Role{s}, true},
 		{"stays the sorter", []launcher.Role{s}, []launcher.Role{s}, false},
 		{"no sorter", []launcher.Role{b}, []launcher.Role{b, launcher.RoleQA}, false},
 	} {

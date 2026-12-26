@@ -1,49 +1,57 @@
-{{/* An organization's page (levelpages.go): the tabs Home · Projects · People · Rules · Team, the answer card, the Rules tab (with Rules for agents under it) and the Team tab (levelhowmuch.go; the Projects tab is the "projects" block at the end). A project's page is the workspace's Home narrowed to it (#656): the path "Workspace acme › Project Mobile app" above it, no tabs and no settings, and for admins Add repositories, Rename and Delete. The forms post without script; each answer is the page again with what happened at the top of the Rules card. */}}
+{{/* A workspace's pages (levelpages.go, workspacepages.go; docs/design/lean, "Pages"): Home, Defaults, People and Workspace, whose tabs are in the app bar, and a project's page, which is Home narrowed to it. Every row opens a side panel; the blocks below are what those panels hold beside their questions. */}}
 {{define "content"}}{{with .Level}}{{$v := .}}{{if .NewOrg}}{{template "new-org" .}}{{else}}
 {{with .Crumbs}}<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline">{{range .}}<li>{{if .Link}}<a href="{{.Link}}">{{.Text}}</a>{{else}}<span aria-current="page">{{.Text}}</span>{{end}}</li>{{end}}</ol></nav>{{end}}
-<div class="page-head">
-  <h1>{{.Heading}}</h1>
-  {{if or .Invite .MakeProject}}<div class="links">{{with .MakeProject}}<a class="button{{if not $v.Invite}} primary{{end}}" href="{{.}}">Make a project</a>{{end}}{{with .Invite}}<a class="button{{if $v.Home}} primary{{end}}" href="{{.}}">Invite people</a>{{end}}</div>{{end}}
-  {{with .ProjectHead}}{{if .CanAdd}}{{template "project-add" .}}{{end}}{{end}}
-</div>
-{{with .ProjectHead}}{{template "project-own" .}}{{end}}
-{{with .Tabs}}<div class="tabs"><nav aria-label="{{$v.Nav}}">
-  {{range .}}<a href="{{.Link}}" {{if .On}}aria-current="page"{{end}}>{{.Text}}</a>
-  {{end}}
-</nav></div>{{end}}
-<section class="card" id="answer" aria-labelledby="answer-title">
-  <h2 id="answer-title">{{.Answer}}</h2>
-  {{with .Home}}{{with .Note}}<p class="hint">{{.}}</p>{{end}}{{end}}
-  {{with .State}}{{template "notice" .UI}}{{end}}
-</section>
-{{with .Home}}{{partial "home" "ws-home" .}}{{end}}
-{{if and (eq .Tab "projects") .Proj}}{{template "projects" $v}}{{end}}
-{{if and (eq .Tab "people") .People}}{{template "people" $v}}{{end}}
-{{if and (eq .Tab "linked") .Linked}}{{template "linked" $v}}{{end}}
-{{if and (eq .Tab "rules") .Groups}}
-<section class="card" id="rules" aria-labelledby="rules-title" hx-target="this" hx-swap="outerHTML" hx-select="#rules" hx-select-oob="#answer">
-  <h2 id="rules-title">Rules for every repository</h2>
-  {{with .Res}}{{template "level-result" .}}{{end}}
-  {{with .Always}}<h3 id="always-title">Always</h3>
-  <ul class="ui-rows" aria-labelledby="always-title">{{template "level-row" .}}</ul>{{end}}
-  {{range .Groups}}{{template "level-group" .}}{{end}}
-  {{if not .CanEdit}}<p class="hint">{{if .State}}{{.State.Text}}{{else}}Only the admins of {{.Place}} can change these.{{end}}</p>{{end}}
-  {{with .Try}}{{template "level-try" .}}{{end}}
-</section>
-{{/* Rules › More › Rules for agents: the repository's Rules page's section at this level (rules.html, agent-rules-fold). */}}
-{{with .AgentRules}}{{partial "rules" "agent-rules-fold" .}}{{end}}
-{{/* The two coverage lines (levelcoverage.go): each a fold of shared rows. */}}
-{{with .Coverage}}<section class="card" id="coverage" aria-labelledby="coverage-title">
-  <h2 id="coverage-title" class="sr-only">Gaps in these repositories</h2>
-  {{range .Lines}}<details class="more-item" id="{{.ID}}"><summary><strong>{{.Title}}</strong></summary>
+{{template "mp-head" .Head}}
+{{with .Answer}}<p id="answer" class="hint" role="status">{{.}}</p>{{end}}
+{{with .ProjectHead}}{{if .CanAdd}}{{template "project-add" .}}{{end}}{{template "project-own" .}}{{end}}
+{{if .Res}}{{if not .Open}}{{template "level-result" .}}{{end}}{{end}}
+{{with .State}}{{template "notice" .UI}}{{end}}
+{{with .Home}}{{with .Note}}<p class="hint">{{.}}</p>{{end}}{{partial "home" "ws-home" .}}{{end}}
+{{with .People}}{{template "people" $v}}{{end}}
+{{range .Sections}}{{template "mp-features" .}}
+{{end}}
+{{with .Roles}}<section class="mp-section" id="roles" aria-labelledby="roles-title"><h2 id="roles-title">What each role may do</h2>
+  {{template "rows" .}}
+  <p class="hint">Taking work, merging and loosening a rule always need access on {{hostName}}.</p>
+</section>{{end}}
+{{if .Decisions}}{{template "org-decisions" $v}}{{end}}
+{{if and .Audit .Home}}{{template "level-audit" .Audit}}{{end}}
+{{end}}{{end}}{{end}}
+
+{{/* level-audit is every change and action kept at the level (levelAudit): in Download everything, and on a project's page. "Show older" swaps the next 50 in for itself. Where the plan doesn't include the download, the notice takes its place. */}}
+{{define "level-audit"}}<section class="mp-section" id="audit" aria-labelledby="audit-title"><h2 id="audit-title">Everything changed here</h2>
+  {{with .Download}}<p class="audit-download"><a class="button" href="{{.}}" download>Download (CSV)</a></p>{{end}}
+  {{with .NotInPlan}}{{template "notice" .}}{{end}}
+  {{template "audit-page" .}}
+  {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
+</section>{{end}}
+
+{{/* ws-history is the panel Download everything: the last changes with Restore, then all of them. */}}
+{{define "ws-history"}}{{$v := .}}{{template "level-result" .}}
+{{with .Recent}}<h3>Recent changes</h3>
+  {{if .Problem}}{{template "notice" ($v.Notice .Problem)}}
+  {{else if not .List}}{{template "empty" ($v.Empty .None)}}
+  {{else}}{{template "rows" (.Rows $v.Post)}}{{end}}{{end}}
+{{with .Audit}}{{template "level-audit" .}}{{end}}{{end}}
+
+{{/* ws-usage is what How much shows of what was used: the last 7 days, the budgets, and those several repositories share. */}}
+{{define "ws-usage"}}{{with .Usage}}<div id="level-usage">
+  <h3>Used, last 7 days</h3>
+  <p>{{.Text}}{{with .Fix}} <a href="{{.}}">Set up usage reports</a>{{end}}</p>
+  {{with .Budget}}{{template "budgetblock" .}}{{end}}
+</div>{{end}}
+{{with .Shared}}<h3>Shared budgets</h3>{{template "rows" .}}{{end}}{{end}}
+
+{{/* ws-gaps is under House rules for everyone: the two coverage lines (levelcoverage.go) and the rules set in several repositories (levelrepeated.go), with Move it for the workspace's admins; its confirmation saves the move. */}}
+{{define "ws-gaps"}}{{$v := .}}{{with .Coverage}}<div id="coverage">
+  {{range .Lines}}<details class="ui-fold" id="{{.ID}}"><summary>{{.Title}}</summary>
     {{template "rows" .Rows}}
     {{if .Unchecked}}<h3>Not checked yet</h3>{{template "rows" .Unchecked}}{{end}}
   </details>{{end}}
   {{if .More}}<p class="hint">Showing the first 300 repositories.</p>{{end}}
-</section>{{end}}
-{{/* Repeated rules (levelrepeated.go): each rule or reference set in 3 or more repositories here, its repositories folded under it, with Move it for the level's admins; Move it shows the preview in place of the list, and its confirmation saves the move. */}}
-{{with .Repeated}}{{$rp := .}}<section class="card" id="repeated" aria-labelledby="repeated-title" hx-target="this" hx-swap="outerHTML" hx-select="#repeated">
-  <h2 id="repeated-title" class="sr-only">Rules repeated across repositories</h2>
+</div>{{end}}
+{{with .Repeated}}{{$rp := .}}<div id="repeated" hx-target="this" hx-swap="outerHTML" hx-select="#repeated">
+  
   {{with .Problem}}{{template "notice" ($v.Bad .)}}{{end}}
   {{with .Saved}}{{template "notice" ($v.Notice .)}}{{end}}
   {{with .Preview}}<div class="panel" id="repeated-preview">
@@ -55,10 +63,10 @@
     {{with .Public}}<p class="hint" id="repeated-public">{{.}}</p>{{end}}
     <form method="post" action="{{$v.Post}}" hx-post="{{$v.Post}}">
       {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
-      <button type="submit" class="primary">Move it</button> <a href="{{$v.Page}}#repeated">Keep them</a>
+      <button type="submit" class="primary">Move it</button> <a href="{{$v.Page}}?open=d5">Keep them</a>
     </form>
   </div>{{else}}
-  {{range .Items}}<details class="more-item" id="repeated-{{.ID}}"><summary><strong>{{.Line}}</strong> “{{.Title}}”</summary>
+  {{range .Items}}<details class="ui-fold" id="repeated-{{.ID}}"><summary>{{.Line}} “{{.Title}}”</summary>
     {{template "rows" .Repos}}
     {{if .CanMove}}<form method="post" action="{{$rp.Post}}" hx-post="{{$rp.Post}}">
       <input type="hidden" name="setting" value="agent_rules"><input type="hidden" name="repeated" value="1"><input type="hidden" name="act" value="preview"><input type="hidden" name="item" value="{{.ID}}">
@@ -68,64 +76,37 @@
   {{if and .Items .Who}}<p class="hint">{{.Who}}</p>{{end}}
   {{if .More}}<p class="hint">Showing the first 300 repositories.</p>{{end}}
   {{end}}
-</section>{{end}}
-{{end}}
-{{with .DecisionsLink}}{{template "decisions-link" .}}{{end}}
-{{if and (eq .Tab "decisions") .Decisions}}{{template "org-decisions" $v}}{{end}}
-{{if and (eq .Tab "how-much") .Groups}}
-{{/* The steppers post with htmx and swap this card (and the answer and Recent changes, which a save changes) in place; without script every form posts as on Rules. */}}
-<section class="card" id="how-much" aria-labelledby="how-much-title" hx-target="this" hx-swap="outerHTML" hx-select="#how-much" hx-select-oob="#answer,#recent-changes">
-  <h2 id="how-much-title">Team for every repository</h2>
-  {{with .Res}}{{template "level-result" .}}{{end}}
-  {{with .Usage}}{{/* What was used, then the budgets with how much of each is used (usageui.go); the limits follow. */}}
-  <div id="level-usage">
-    <h3>Used, last 7 days</h3>
-    <p>{{.Text}}{{with .Fix}} <a href="{{.}}">Set up usage reports</a>{{end}}</p>
-    {{with .Budget}}{{template "budgetblock" .}}{{end}}
-  </div>{{end}}
-  {{with .Cap}}<div id="cap">{{template "rows" .}}</div>{{end}}
-  {{range .Groups}}{{template "level-group" .}}{{end}}
-  {{if not .CanEdit}}<p class="hint">{{if .State}}{{.State.Text}}{{else}}Only the admins of {{.Place}} can change these.{{end}}</p>{{end}}
-</section>
-{{end}}
-{{if .Groups}}{{with .Recent}}
-<section class="card" id="recent-changes" aria-labelledby="recent-changes-title">
-  <h2 id="recent-changes-title">Recent changes here</h2>
-  {{if .Problem}}{{template "notice" ($v.Notice .Problem)}}
-  {{else if not .List}}{{template "empty" ($v.Empty .None)}}
-  {{else}}{{template "rows" (.Rows $v.Post)}}
-  {{end}}
-</section>
-{{end}}
-{{end}}
-{{with .Audit}}
-{{/* Everything changed here (#5086): every change and action kept at this level, folded so the tab doesn't grow; "Show older" swaps the next 50 in for itself (a plain link without script). Download (CSV) is all of them as this viewer reads them (#5242); where the plan doesn't include the audit log download, the shared notice with Settings › Plan takes its place (#719). */}}
-<details class="card" id="audit"{{if .Open}} open{{end}}>
-  <summary>Everything changed here</summary>
-  {{with .Download}}<p class="audit-download"><a href="{{.}}" download>Download (CSV)</a></p>{{end}}
-  {{with .NotInPlan}}{{template "notice" .}}{{end}}
-  {{template "audit-page" .}}
-  {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
-</details>
-{{end}}
-{{end}}{{end}}{{end}}
+</div>{{end}}{{end}}
+
+{{/* default-more is under a default's questions: may repositories change it (each answer shows what it does first), and which ones have a value of their own. */}}
+{{define "default-more"}}{{$d := .}}{{range .Locks}}<form method="post" action="{{$d.Post}}" hx-post="{{$d.Post}}" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" class="mp-panel-form" id="lock-{{.ID}}">
+  <input type="hidden" name="lock_of" value="{{.Setting}}"><input type="hidden" name="v" value="{{.Version}}">
+  <div class="mp-panel-ask"><p class="mp-panel-q">{{.Q}}</p>{{if .Choices}}{{template "choices" .Choices}}{{else}}<p><strong>{{.Now}}</strong></p>{{end}}</div>
+  {{if .Choices}}<div class="mp-panel-actions"><button type="submit">Save who may change it</button></div>{{end}}
+</form>{{end}}
+{{if .Who}}<h3>Who differs</h3>{{template "rows" .Who}}{{else if .Seen}}<p class="hint">Same in every repository.</p>{{end}}{{end}}
 
 {{/* new-org is New organization (#5095; docs/design/orgs, "First run and New project"): one field, one button. */}}
 {{define "new-org"}}{{with .NewOrg}}
 <div class="page-head"><h1>New workspace</h1></div>
 <section class="card" id="new-org" aria-labelledby="new-org-title">
   <h2 id="new-org-title">{{.Answer}}</h2>
+  {{template "new-org-form" $}}
+</section>
+{{end}}{{end}}
+
+{{/* new-org-form is its form, on the page and in Home's panel. No account is picked in advance. */}}
+{{define "new-org-form"}}{{with .NewOrg}}
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   {{template "looser" .Ask}}
-  {{if .CanMake}}<form method="post" action="{{.Post}}">
-    <p><label for="new-org-name">Name</label> <input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
+  {{if .CanMake}}<form method="post" action="{{.Post}}" class="mp-panel-form">
+    <label class="mp-panel-field"><span>Name</span><input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></label>
     <p class="hint">Its address comes from the name.</p>
-    {{if .Code}}<h3>Where's the code?</h3>
-    {{template "choices" .Code}}{{end}}
+    {{if .Code}}<div class="mp-panel-ask"><p class="mp-panel-q">Where's the code?</p>
+    {{template "choices" .Code}}</div>{{end}}
     {{if or .Partly .Install (not .Code)}}<p class="hint">{{if .Partly}}Mergepace couldn't check every {{hostName}} account just now: reload the page to see the rest. {{else if not .Code}}No {{hostName}} account of yours is free for a new workspace. {{end}}{{with .Install}}Not here? <a href="{{.}}" rel="noopener noreferrer">Install Mergepace on the account ↗</a> first, then open this page again.{{end}}</p>{{end}}
-    <p><button type="submit" class="primary">Make workspace</button></p>
+    <div class="mp-panel-actions"><button type="submit" class="primary">Make workspace</button></div>
   </form>{{end}}
-</section>
 {{end}}{{end}}
 
 {{/* audit-page is one page of Everything changed here: its entries, then "Show older", which htmx replaces with the next page. */}}
@@ -136,72 +117,14 @@
   {{if .MoreHref}}<p class="audit-more"><a class="button" href="{{.MoreHref}}" hx-get="{{.MorePart}}" hx-target="closest .audit-more" hx-swap="outerHTML">Show older</a></p>{{end}}
 </div>{{end}}{{end}}
 
-{{/* level-group is one heading of the Rules or How much card and its rows: each value, its marker and, for the level's admins, Change. A row that isn't a level setting yet (Elsewhere) says where it is set, with no marker. */}}
-{{define "level-group"}}
-  {{with .Over}}<h3>{{.}}</h3>{{end}}
-  {{if .Fold}}<details class="limit-group" id="{{.ID}}"{{if .Open}} open{{end}}><summary><strong id="{{.ID}}-title">{{.Title}}</strong> <span class="hint">{{.Now}}</span></summary>
-  {{else}}<h3 id="{{.ID}}-title">{{.Title}}</h3>{{end}}
-  {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
-  <ul class="ui-rows" aria-labelledby="{{.ID}}-title">{{range .Rows}}{{template "level-row" .}}{{end}}</ul>
-  {{if .Fold}}</details>{{end}}
-{{end}}
-
-{{/* level-row is one value as the shared row: its title and hint, the value, where it comes from and, for the level's admins, Change; open, its editor goes under it. */}}
-{{define "level-row"}}{{if .Open}}{{template "row" (.UIWith (partial "levels" "level-change" .))}}{{else}}{{template "row" .UI}}{{end}}{{end}}
-
 {{/* level-result is what a post left: "Saved: X → Y" with Undo, a question asked first ("Looser:" lines, a lock's confirmation), or why nothing was saved. */}}
-{{define "level-result"}}{{with .}}{{template "notice" .NoticeUI}}{{template "saved" .SavedUI}}{{with .Ranges}}<div class="panel" id="level-ranges" role="group" aria-label="How far each number may move"><p class="hint">How far each number may move. Change them here, or press Use it as they are.</p>{{range .}}<p><label for="{{.ID}}">{{.Label}}</label> {{template "stepper" .}}</p>{{end}}</div>{{end}}{{with .RangesText}}<div class="panel" id="level-ranges-locked"><p class="hint">How far these numbers may move is set above and can't be changed here.</p>{{range .}}<p>{{.}}</p>{{end}}</div>{{end}}{{template "looser" .LooserUI}}{{end}}{{end}}
-
-{{/* level-change is one row's Change, for the level's admins: its choices (each saves at once, unless it makes things looser) or its list, on How much its steppers (each press saves at once) or the usage budget's small form, then the lock question. */}}
-{{define "level-change"}}{{$p := .}}{{with .}}
-<div class="panel" id="{{.ID}}-change">
-  {{if .Choices}}
-  <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-trigger="change" hx-sync="this:drop">
-    <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="act" value="set"><input type="hidden" name="v" value="{{.Version}}">
-    {{template "choices" .ValueChoices}}
-    <noscript><button type="submit" class="secondary">Save</button></noscript>
-  </form>
-  {{else if .List}}
-  <form method="post" action="{{$p.Post}}">
-    <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="act" value="set"><input type="hidden" name="v" value="{{.Version}}">
-    <label for="{{.ID}}-value">{{.Title}}, one on each line</label>
-    <textarea id="{{.ID}}-value" name="value" rows="5">{{.Text}}</textarea>
-    <p><button type="submit" class="secondary">Save</button></p>
-  </form>
-  {{end}}
-  {{template "rows" .StepRows}}
-  {{with .ActionLink}}<p><a href="{{.}}">{{$p.ActionText}}</a></p>{{end}}
-  {{with .Budget}}
-  <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-sync="this:drop" class="usage-budget-form">
-    <input type="hidden" name="setting" value="{{$p.Setting}}"><input type="hidden" name="act" value="set"><input type="hidden" name="v" value="{{$p.Version}}">
-    <p><label for="{{$p.ID}}-amount">Usage budget for every repository here <span class="hint">(tokens, like 2M or 500k)</span></label>
-      <input id="{{$p.ID}}-amount" name="amount" inputmode="text" autocomplete="off" value="{{.Amount}}" size="10"></p>
-    {{template "choices" (budgetEach .Week .Notify)}}
-    {{template "choices" (budgetReached .Week .Notify)}}
-    <button type="submit" class="primary">Save the budget</button>
-    {{if .Has}}<button type="submit" name="value" value="none" class="secondary danger" formnovalidate>Remove the budget</button>{{end}}
-  </form>
-  {{end}}
-  {{with .Limit}}{{template "limitform" .}}{{end}}
-  {{with .Note}}<p class="hint" role="note">{{.}}</p>{{end}}
-  {{with .UseParentUI}}{{template "ui-action" .}}{{end}}
-  <details class="ui-fold" id="{{.ID}}-lock"><summary>{{.LockQ}} <span class="hint">{{.LockNow}}</span></summary>
-  <form method="post" action="{{$p.Post}}">
-    <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="act" value="lock"><input type="hidden" name="v" value="{{.Version}}">
-    {{template "choices" .LockChoices}}
-    <p><button type="submit" class="secondary">Save</button></p>
-    <p class="hint">A choice that lets repositories set more asks “Looser:” first and lists the repositories it affects.</p>
-  </form>
-  </details>
-  <p><a href="{{$p.Page}}#{{.ID}}">Close</a></p>
-</div>
-{{end}}{{end}}
+{{define "level-result"}}<div id="level-result" hx-target="this" hx-swap="outerHTML" hx-select="#level-result">{{with .Res}}{{template "notice" .NoticeUI}}{{template "saved" .SavedUI}}{{template "looser" .LooserUI}}{{end}}</div>{{end}}
 
 {{/* level-try is the Rules tab's "Try it": first which repository to try (a GET form, so it changes nothing), then the rules on the page as they combine for it, each with where its value comes from. */}}
 {{define "level-try"}}{{$p := .}}{{with .}}
-<details id="try-it" class="try-it" {{if or .Repo .Problem}}open{{end}}>
-  <summary>Try it: see these rules for one repository</summary>
-  <form class="try" method="get" action="{{$p.Page}}#try-it">
+<details id="try-it" class="ui-fold" {{if or .Repo .Problem}}open{{end}}>
+  <summary>See the values for one repository</summary>
+  <form class="try" method="get" action="{{$p.Page}}"><input type="hidden" name="open" value="defaults">
     <div class="inline">
       <label for="try-repo">Repository</label>
       <select id="try-repo" name="try">{{range .Options}}<option value="{{.Value}}"{{if .On}} selected{{end}}>{{.Title}}</option>{{end}}</select>
@@ -214,7 +137,7 @@
   <div role="status">
     <p><strong>For {{.Repo}}, these rules apply:</strong></p>
     {{template "rows" .Rows}}
-    <p class="hint">To check one pull request against them, use <a href="{{.Rules}}">Try it on {{.Repo}}'s Rules page</a>.</p>
+    <p class="hint">To check one pull request against them, use <a href="{{.Rules}}">Try it on {{.Repo}}'s own page</a>.</p>
   </div>
   {{end}}
 </details>
@@ -222,9 +145,8 @@
 
 {{/* The organization page's Projects tab (projects.go): each project with its repositories, "Make a project", Rename, Delete, and per repository "Move to" with "Move". Every button posts a form (with hx-post, answered with this block alone) that shows its preview first; nothing changes until "Move it", "Delete it" or "Undo the delete". Only the workspace's members get the buttons (.CanEdit). */}}
 {{define "projects"}}{{$owner := .Owner}}{{with .Proj}}{{$p := .}}
-<section class="card" id="projects" aria-labelledby="projects-title">
+<section id="projects" aria-label="Groups">
   <div class="page-head">
-    <h2 id="projects-title">Projects</h2>
     {{if .CanEdit}}<details class="make-project"{{if .MakeOpen}} open{{end}}>
       <summary class="button secondary">Make a project</summary>
       <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop" id="make" aria-labelledby="make-title">
@@ -281,6 +203,9 @@
 </section>
 {{end}}{{end}}
 
+{{/* projects-answer is the block again and, when something changed, Home behind it. */}}
+{{define "projects-answer"}}{{template "projects" .}}{{with .Home}}<template>{{partial "home" "ws-home" .}}</template>{{end}}{{end}}
+
 {{/* project-add is a project page's Add repositories (#656), in its page head: one checklist of the workspace's repositories not in it yet, each with where it is now, and one Add. It posts to the Projects tab, which shows what changes before anything moves. */}}
 {{define "project-add"}}<details class="make-project">
   <summary class="button primary">Add repositories</summary>
@@ -315,21 +240,7 @@
 
 {{/* linked is Settings › Workspace (#235; docs/design/workspace, "Screens"): its name and address (a form for its Owner, text for anyone else), its connected accounts, each with Move to another workspace and Disconnect for those who may (asked first, with what gets looser), Connect another account, its plan where the server sells plans, and Delete this workspace at the bottom for its Owner. */}}
 {{define "linked"}}{{with .Linked}}
-<section class="card" id="workspace-name" aria-labelledby="workspace-name-title">
-  <h2 id="workspace-name-title">Name and address</h2>
-  {{with $.OrgName}}
-  {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
-  <form method="post" action="{{.Post}}">
-    <input type="hidden" name="tab" value="{{$.Tab}}">
-    <p><label for="org-name">Name</label> <input id="org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
-    <p><label for="org-slug">Address</label> <span class="hint">/w/</span><input id="org-slug" name="slug" value="{{.Slug}}" maxlength="60" pattern="[a-z0-9]+(-[a-z0-9]+)*" autocomplete="off"></p>
-    <p class="hint">The old address keeps leading here for 90 days.</p>
-    <p><button type="submit" class="primary">Save</button></p>
-  </form>
-  {{else}}<p class="hint">{{.Name}}</p>{{end}}
-</section>
-<section class="card" id="linked" aria-labelledby="linked-title">
-  <h2 id="linked-title">Connected</h2>
+<section id="linked" aria-label="Connected">
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
   {{with .Done}}{{template "notice" ($.Notice .)}}{{end}}
   {{template "looser" .Ask}}
@@ -341,37 +252,23 @@
   </form>{{end}}{{end}}
   {{if .Accounts}}{{template "rows" .Accounts}}{{else}}{{template "empty" ($.Empty "No account is connected yet. Connect one below.")}}{{end}}
 </section>
-<section class="card" id="link-code" aria-labelledby="link-code-title">
-  <h2 id="link-code-title">{{.LinkTitle}}</h2>
+<section id="link-code" aria-labelledby="link-code-title">
+  <h3 id="link-code-title">{{.LinkTitle}}</h3>
   {{with .LinkWhat}}<p class="hint" id="link-what">{{.}}</p>{{end}}
   {{if .Link}}{{template "rows" .Link}}{{else}}<p class="hint">{{.LinkNone}}</p>{{end}}
   {{with .Install}}<p><a class="button" href="{{.}}" rel="noopener noreferrer">{{$.Linked.InstallText}}</a></p>{{end}}
 </section>
-{{if .Unlinked}}<section class="card" id="unlinked" aria-labelledby="unlinked-title">
-  <h2 id="unlinked-title">Disconnected in the last 30 days</h2>
+{{if .Unlinked}}<section id="unlinked" aria-labelledby="unlinked-title">
+  <h3 id="unlinked-title">Disconnected in the last 30 days</h3>
   {{template "rows" .Unlinked}}
 </section>
 {{end}}
-{{if .Docs}}{{template "workspace-docs" $}}{{end}}
-<section class="card" id="work" aria-labelledby="work-title">
-  <h2 id="work-title">Work</h2>
-  <p class="hint">{{.Work}}</p>
-</section>
-{{with .Improve}}<section class="card" id="improve" aria-labelledby="improve-title">
-  <h2 id="improve-title">Help improve Mergepace</h2>
-  {{template "rows" .}}
-</section>{{end}}
-{{with .Plan}}<section class="card" id="plan" aria-labelledby="plan-title">
-  <h2 id="plan-title">Plan</h2>
-  {{template "rows" .}}
-</section>{{end}}
-{{with $.OrgDelete}}{{template "org-delete" $}}{{end}}
+<p class="hint">{{.Work}}</p>
 {{end}}{{end}}
 
 {{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. */}}
 {{define "workspace-docs"}}{{$p := .}}{{with .Linked.Docs}}
-<section class="card" id="documents" aria-labelledby="documents-title">
-  <h2 id="documents-title">Documents</h2>
+<section id="documents" aria-label="Documents">
   <p class="hint">{{.What}}</p>
   {{with .Fails}}{{template "notice" ($p.Bad .)}}{{end}}
   {{with .Done}}{{template "notice" ($p.Notice .)}}{{end}}
@@ -395,21 +292,6 @@
   {{end}}
 </section>{{end}}{{end}}
 
-{{/* org-delete is Delete this workspace at the bottom of Settings › Workspace (#5094, #235), for its Owner: what goes, then its name typed to confirm. */}}
-{{define "org-delete"}}{{with .OrgDelete}}
-<details class="card" id="org-delete"{{if .Failed}} open{{end}}>
-  <summary>Delete this workspace</summary>
-  {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
-  <p>Deleting {{.Name}} deletes, for good:</p>
-  <ul>{{range .Lines}}<li>{{.}}</li>{{end}}</ul>
-  <p class="hint">Nothing changes on the code host. The deletion of the repositories' data runs in the background and can take a while.</p>
-  <form method="post" action="{{.Post}}">
-    <p><label for="org-delete-name">Type <strong>{{.Name}}</strong> to confirm</label> <input id="org-delete-name" name="name" autocomplete="off" required></p>
-    <p><button type="submit" class="danger">Delete workspace</button></p>
-  </form>
-</details>
-{{end}}{{end}}
-
 {{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Knowledge page, where it is recorded and struck. */}}
 {{define "org-decisions"}}{{with .Decisions}}
 <section class="card" id="org-decisions" aria-labelledby="org-decisions-title">
@@ -423,3 +305,155 @@
   <p class="hint">To record or strike a decision, open its repository's Knowledge page.</p>
 </section>
 {{end}}{{end}}
+
+{{/* ws-agent-rules is the house rules every repository gets, in the panels that add a rule or a document: saved through the form that has always saved them, which swaps this block. */}}
+{{define "ws-agent-rules"}}<div id="more-agent-rules">{{template "level-result" .}}{{with .AgentRules}}{{template "agent-rules" .}}{{end}}</div>{{end}}
+
+{{/* agent-rules is the section (rulesagents.go): the rules from the levels above read only, each with where it comes from, then this level's own (and on a repository's page its references), saved together. Saves swap the Rules body on a repository's page, and the fold itself on an organization's or project's. */}}
+{{define "role-choices"}}<fieldset><legend>For{{with .Text}} <span class="pill">{{.}}</span>{{end}}</legend>
+  {{range .Choices}}<label class="inline"><input type="checkbox" name="{{$.Name}}" value="{{.Role}}"{{if .On}} checked{{end}}> {{.Title}}</label>{{end}}
+  <span class="hint">Nothing ticked is every role.</span>
+</fieldset>{{end}}
+{{define "agent-rules"}}<section id="agent-rules" aria-labelledby="agent-rules-title">
+<h3 id="agent-rules-title" class="sr-only">Rules for agents</h3>
+{{if .Note}}<p class="hint" role="status">{{.Note}}</p>{{end}}
+{{with .Problem}}{{template "notice" (uiBad .)}}{{end}}
+{{if .Stale}}<p role="alert">These rules{{if .RefsHere}} or references{{end}} changed while you were looking. The current ones are below; make your change again.</p>{{end}}
+{{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
+{{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
+<p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the workspace's and the repository's. A rule can't change or hide one from above.</p>
+{{if .Starter}}<p id="rules-starter">{{.Starter}}{{if and .CanEdit .RoomRule (not .LockNote)}} <a href="#new_title">Add rules here</a>{{end}}</p>{{end}}
+{{if .Above}}
+<h4>From above</h4>
+<div id="rules-above">{{template "rows" .Above}}</div>
+{{end}}
+{{with .LockNote}}<p class="hint" id="rules-lock">{{.}}</p>{{end}}
+{{if .SkillReviews}}
+<h4>Skills waiting for you</h4>
+<p class="hint">Agents act on a skill's text, so each skill added, changed or updated here waits for an admin to keep it.</p>
+<div id="skill-reviews">{{template "rows" .SkillReviews}}</div>
+{{end}}
+{{range .NotConnected}}<p class="hint not-connected">{{.Text}} {{with .Href}}<a href="{{.}}">Connect it on Defaults</a>{{else}}{{.Ask}}{{end}}</p>{{end}}
+{{if .RefsHidden}}<p class="hint" id="refs-hidden">{{if eq .RefsHidden 1}}1 reference not shown{{else}}{{.RefsHidden}} references not shown{{end}}: {{.RefsHiddenWho}}.</p>{{end}}
+{{if .HiddenHere}}
+<h4>{{.Here}}</h4>
+<p class="hint" id="rules-hidden-here">{{.HiddenHere}}</p>
+<p class="hint">{{.EditWho}}</p>
+{{else if not .CanEdit}}
+<h4>{{.Here}}</h4>
+{{if .ReadOnly}}{{template "rows" .ReadOnly}}{{else}}<p class="hint">{{.None}}{{if .Above}} Agents get the rules from above.{{end}}</p>{{end}}
+<p class="hint">{{.EditWho}}</p>
+{{else}}
+{{if .StarterOffer}}<form id="agent-rules-starter" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
+  <input type="hidden" name="v" value="{{.Version}}">
+  {{with .Setting}}<input type="hidden" name="setting" value="{{.}}">{{end}}
+  <p><button type="submit" name="action" value="starter" class="secondary">Copy these rules here</button></p>
+  <p class="hint">Copies the basic rules from this server in as your own, so you can edit them. They stay in force from this server either way.</p>
+</form>{{end}}
+<form id="agent-rules-form" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{.Target}}" hx-swap="outerHTML"{{with .Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
+<input type="hidden" name="v" value="{{.Version}}">
+{{with .RefsVersion}}<input type="hidden" name="rv" value="{{.}}">{{end}}
+{{with .Setting}}<input type="hidden" name="setting" value="{{.}}">{{end}}{{with .In}}<input type="hidden" name="in" value="{{.}}">{{end}}
+<button type="submit" name="action" value="save" class="sr-only" tabindex="-1" aria-hidden="true">Save</button>
+<fieldset>
+<legend>{{.Here}}</legend>
+{{if .Rules}}<ul class="ui-rows">
+{{range .Rules}}<li class="ui-row ui-row-wrap" id="rule-{{.At}}"><div class="ui-row-body">
+  {{if .BeforeLock}}
+  <p><span class="ui-row-title">{{.Title}}</span> <span class="pill">For {{.RolesText}}</span><br><span class="ui-row-line">{{.Text}}</span></p>
+  <p class="hint">{{.BeforeLock}}: you can remove it, not change it.</p>
+  {{else}}
+  <label for="rule_title_{{.At}}">Title</label>
+  <input type="text" id="rule_title_{{.At}}" name="rule_title.{{.At}}" value="{{.Title}}" maxlength="120">
+  <label for="rule_text_{{.At}}">Rule</label>
+  <textarea id="rule_text_{{.At}}" name="rule_text.{{.At}}" rows="3">{{.Text}}</textarea>
+  <input type="hidden" name="rule_roles.{{.At}}" value="1">
+  {{template "role-choices" (dict "Name" (printf "rule_role.%d" .At) "Choices" .Roles "Text" .RolesText)}}
+  {{end}}
+  <label class="inline"><input type="checkbox" name="rule_remove.{{.At}}" value="1"{{if .Removed}} checked{{end}}> Remove this rule</label>
+</div></li>{{end}}
+</ul>{{else}}<p class="hint">{{.None}}{{if .Above}} Agents get the rules from above.{{end}}</p>{{end}}
+{{if .LockNote}}
+{{else if .RoomRule}}
+<div id="rule-new">
+  <label for="new_title">Add a rule: title</label>
+  <input type="text" id="new_title" name="new_title" value="{{.NewTitle}}" maxlength="120" placeholder="No vendor names outside adapters">
+  <label for="new_text">Rule</label>
+  <textarea id="new_text" name="new_text" rows="3">{{.NewText}}</textarea>
+  {{template "role-choices" (dict "Name" "new_role" "Choices" .NewRoles)}}
+</div>
+{{else}}<p class="hint">{{.MaxRules}} rules is the most. Remove one to add another.</p>{{end}}
+<p class="hint">Each rule is at most {{.MaxBlockChars}} characters and the rules set here at most {{.MaxChars}} in all ({{.Chars}} so far).</p>
+</fieldset>
+{{if .RefsHere}}
+<fieldset id="agent-references">
+<legend>Documents the rules point to</legend>
+{{with .RefsLocked}}<p class="hint" id="refs-lock">{{.}}</p>{{end}}
+{{if .Refs}}<ul class="ui-rows">
+{{range .Refs}}<li class="ui-row ui-row-wrap" id="ref-{{.At}}"><div class="ui-row-body">
+  <p><span class="ui-row-title">{{.Title}}</span><br><span class="ui-row-line">{{if .Skill}}Skill {{.Name}} · for {{.RolesText}} · {{end}}{{.SourceTitle}}: {{.Address}}</span></p>
+  {{if .Skill}}<p class="hint">Use it: {{.When}}</p>{{end}}
+  <p class="hint">{{if .NotRead}}Not read yet. Mergepace reads it soon.{{else}}Pinned version {{.PinShown}}{{if not .LastRead.IsZero}}, last read {{when .LastRead}}{{end}}.{{end}}</p>
+  {{with .Scripts}}<p class="hint skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
+  {{with .Problem}}{{template "notice" (uiBad .)}}{{end}}
+  {{if .Held}}
+  <div class="status-card warn" role="status">
+    <p><strong>New version of {{.Title}} waiting</strong> (read {{when .HeldRead}}). Agents keep getting the pinned version until you accept it.</p>
+    {{with .HeldScripts}}<p class="skill-scripts"><strong>Has scripts:</strong> {{join . ", "}}</p>{{end}}
+    {{if .ShowChanges}}
+      <p class="hint">This is the document's own text, shown as it is. It never changes your rules.</p>
+      {{if .Changes}}<pre class="code">{{range .Changes}}{{.Mark}} {{.Text}}
+{{end}}</pre>{{else}}<p class="hint">{{or .ChangesNote "No lines changed."}}</p>{{end}}
+      {{if and .Changes .ChangesNote}}<p class="hint">{{.ChangesNote}}</p>{{end}}
+    {{else}}<p><a href="{{$.Page}}?open=docs2&amp;changes={{.ID}}#ref-{{.At}}">Show changes</a></p>{{end}}
+    <button type="submit" class="secondary" name="accept" value="{{.ID}}:{{.HeldPin}}" formnovalidate>Accept</button>
+    <p class="hint">Accept doesn't save other changes on this page.</p>
+  </div>
+  {{end}}
+  <label for="ref_title_{{.At}}">Title</label>
+  <input type="text" id="ref_title_{{.At}}" name="ref_title.{{.At}}" value="{{.Title}}" maxlength="120">
+  <label class="inline"><input type="checkbox" name="ref_remove.{{.At}}" value="1"{{if .Removed}} checked{{end}}> Remove this document</label>
+</div></li>{{end}}
+</ul>{{else}}<p class="hint">No documents listed. Rules stay short; list a handbook or architecture guide here and agents can read it.</p>{{end}}
+{{if .RoomRef}}{{if .NoSignIn}}<p class="hint">Adding a document needs people to sign in. Until then, list it in the server's file.</p>{{else}}
+<div id="ref-new">
+  <label for="new_ref_source">Add a document: where it is</label>
+  <select id="new_ref_source" name="new_ref_source">{{range .Sources}}<option value="{{.Name}}"{{if eq .Name $.NewRefSource}} selected{{end}}>{{.Title}}</option>{{end}}</select>
+  <label for="new_ref_address">Address</label>
+  <input type="text" id="new_ref_address" name="new_ref_address" value="{{.NewRefAddress}}" maxlength="1000" placeholder="https://docs.example.com/handbook">
+  <label for="new_ref_title">Title</label>
+  <input type="text" id="new_ref_title" name="new_ref_title" value="{{.NewRefTitle}}" maxlength="120" placeholder="Engineering handbook">
+  <p class="hint">A document in a repository must be in {{.RefsOrg}}, and one you can read yourself. Mergepace reads it soon and pins the version; newer versions wait for you to accept them.</p>
+</div>
+<div id="skill-new">
+  <label for="new_skill_name">Add a skill: name</label>
+  <input type="text" id="new_skill_name" name="new_skill_name" value="{{.NewSkillName}}" maxlength="64" placeholder="systematic-debugging">
+  <label for="new_skill_when">When agents use it</label>
+  <input type="text" id="new_skill_when" name="new_skill_when" value="{{.NewSkillWhen}}" maxlength="200" placeholder="Before fixing any bug or failing test">
+  {{template "role-choices" (dict "Name" "new_skill_role" "Choices" .SkillRoles)}}
+  <label for="new_skill_address">Folder</label>
+  <input type="text" id="new_skill_address" name="new_skill_address" value="{{.NewSkillAddress}}" maxlength="1000" placeholder="acme/skills:systematic-debugging">
+  <p class="hint">A skill is a folder with a SKILL.md at its top, in {{.RefsOrg}} or in any public repository. Leave the name empty to use the folder's, and every role unticked for all of them. Each skill added waits for an admin to keep it.</p>
+</div>{{end}}{{else if not (or .RefsHidden .RefsLocked)}}<p class="hint">{{.MaxRefs}} documents is the most. Remove one to add another.</p>{{end}}
+</fieldset>
+{{end}}
+{{if .LooserUI}}
+<input type="hidden" name="confirm" value="{{.Confirm}}">
+{{template "looser" .LooserUI}}
+{{else}}
+<div class="actions">
+  <button type="submit" name="action" value="save" class="secondary">Save</button>
+  <a class="button secondary" href="{{.Page}}?open=addrule">Discard</a>
+</div>
+{{end}}
+</form>
+{{end}}
+{{with .Lock}}<form id="agent-rules-lock" method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="{{$.Target}}" hx-swap="outerHTML"{{with $.Select}} hx-select="{{.}}"{{end}} hx-sync="this:drop">
+  <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="act" value="lock"><input type="hidden" name="v" value="{{.Version}}">
+  {{template "choices" .LockChoices}}
+  <p><button type="submit" class="secondary">Save the lock</button></p>
+  <p class="hint">A lock stops new rules below. Rules added before it stay, and can be removed.</p>
+</form>{{end}}
+<p class="hint">{{.Order}}</p>
+</section>{{end}}
+

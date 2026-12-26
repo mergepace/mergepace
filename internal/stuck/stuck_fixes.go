@@ -145,9 +145,9 @@ const StartApprovedFix = StartApprovedFixPerson
 // StartApprovedFixPerson is StartApprovedFix when the pull request's
 // author is a person's account (#2904): agents push as that person, and
 // the code host won't let an author approve their own pull request, so it
-// never says to approve it yourself. The Team page's address follows it
+// never says to approve it yourself. The Agents page's address follows it
 // (withLinks).
-const StartApprovedFixPerson = "Pick another account for a reviewer on the Team page."
+const StartApprovedFixPerson = "Pick another account for a reviewer on the Agents page."
 
 // StartApprovedFixFor is StartApprovedFix, or StartApprovedFixPerson when
 // the pull request's author is a person's account.
@@ -168,9 +168,9 @@ const StartsCountAsOneFix = StartsCountAsOneFixPerson
 
 // StartsCountAsOneFixPerson is the one fix for it (#3070), the same words
 // as the agent plan and the held reason give: no "approve it yourself" (the
-// code host refuses an author's own approval, #2904). The Team page's and the Rules page's addresses follow
+// code host refuses an author's own approval, #2904). The Agents page's and the Rules page's addresses follow
 // it (withLinks).
-const StartsCountAsOneFixPerson = "Pick another account for a reviewer on the Team page, or lower the rule to 1 reviewer agent."
+const StartsCountAsOneFixPerson = "Pick another account for a reviewer on the Agents page, or lower the rule to 1 reviewer agent."
 
 // StartsCountAsOneFixFor is StartsCountAsOneFix, or
 // StartsCountAsOneFixPerson when the pull request's author is a person's
@@ -225,9 +225,9 @@ func withRules(fix, repo string) string {
 	return fix + rulesLink + "/r/" + repo + "/rules"
 }
 
-// teamLink comes before the Team page's address at the end of a fix
+// teamLink comes before the Agents page's address at the end of a fix
 // that names it, as rulesLink does for the Rules page. oldAgentsLink is
-// the marker saved items from before the Team tab carry: still read.
+// the marker saved items from before the Agents tab carry: still read.
 const (
 	teamLink      = " Team: "
 	teamSuffix    = "/agents?open=connections"
@@ -235,13 +235,13 @@ const (
 )
 
 // withStartLinks is a start_approved fix for a rule that needs 2 or more
-// reviewer agents with its links: the Team page's, then the Rules page's
+// reviewer agents with its links: the Agents page's, then the Rules page's
 // (the one fix names both, #3070).
 func withStartLinks(fix, repo string, person bool) string {
 	return withRules(withAgents(fix, repo), repo)
 }
 
-// startApprovedItemFix is StartApprovedFixFor(person) with the Team page's
+// startApprovedItemFix is StartApprovedFixFor(person) with the Agents page's
 // address after it for a person's pull request.
 func startApprovedItemFix(person bool, repo string) string {
 	if person {
@@ -256,12 +256,12 @@ func startApprovedItemFix(person bool, repo string) string {
 // can't approve their own pull request.
 func approvalRefusedFix(person bool, repo string) string {
 	if person {
-		return withAgents("Have someone else approve it on the code host, or fix the reviewer setup on the Team page.", repo)
+		return withAgents("Have someone else approve it on the code host, or fix the reviewer setup on the Agents page.", repo)
 	}
-	return withAgents("Approve it yourself on the code host, or fix the reviewer setup on the Team page.", repo)
+	return withAgents("Approve it yourself on the code host, or fix the reviewer setup on the Agents page.", repo)
 }
 
-// withAgents is fix followed by repo's Team page address, when repo is
+// withAgents is fix followed by repo's Agents page address, when repo is
 // known.
 func withAgents(fix, repo string) string {
 	if repo == "" {
@@ -297,15 +297,15 @@ func heldFix(h HeldReason, now time.Time) string {
 	switch h.Code {
 	case heldBudget:
 		if h.Until.After(now) {
-			return "Raise “Agent starts a day” on Team › How much agents may do, or wait until " + wording.ResetAt(h.Until, now) + "."
+			return "Raise “Agent starts a day” on Agents › How much, or wait until " + wording.ResetAt(h.Until, now) + "."
 		}
-		return "Raise “Agent starts a day” on Team › How much agents may do, or wait until the oldest start is a day old."
+		return "Raise “Agent starts a day” on Agents › How much, or wait until the oldest start is a day old."
 	case heldHourlyLimit:
-		return "Fix or resume the connection on the Team page."
+		return "Fix or resume the connection on the Agents page."
 	case heldReviewParallel:
-		return "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Team page for more reviewers at once."
+		return "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once."
 	case heldMostAgents:
-		return "To allow more, an admin raises “Most agents at once” on Team › How much agents may do."
+		return "To allow more, an admin raises “Most agents at once” on Agents › How much."
 	case heldFixMainStalled:
 		return "Fix " + pr + " yourself, or close it: while it is open Mergepace starts no other fixer for main. Once it is closed, a new fixer is started."
 	case heldFixMainRefused:
@@ -313,7 +313,7 @@ func heldFix(h HeldReason, now time.Time) string {
 	case heldOpenQuestion:
 		return "Answer the question on " + task + " and remove the label: a builder is started at the next run."
 	case heldSilentFixer:
-		return "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Team page, then fix " + cmp.Or(h.PR, "the pull request") + " yourself, or ask for changes again."
+		return "If its CI stopped before any test ran, run it again on its Checks tab first. Otherwise check the builder connection on the Agents page, then fix " + cmp.Or(h.PR, "the pull request") + " yourself, or ask for changes again."
 	case heldChangesNotFixed:
 		return "Read the review and the builders' comments on " + cmp.Or(h.PR, "the pull request") + ". Then fix it yourself, or ask for changes again."
 	case heldStartApproved:
@@ -355,11 +355,11 @@ func heldFix(h HeldReason, now time.Time) string {
 	case heldCINotStarted:
 		return fixes[CINotStarted]
 	case heldBudgetNear:
-		return "Nothing to do yet. If agents will need more starts today, raise “Agent starts a day” on Team › How much agents may do."
+		return "Nothing to do yet. If agents will need more starts today, raise “Agent starts a day” on Agents › How much."
 	case heldWatchdog:
-		return "Mergepace already tried to fix this by itself. Open the pull request or task the line names and fix it yourself, or check the Team page for why no agent is started."
+		return "Mergepace already tried to fix this by itself. Open the pull request or task the line names and fix it yourself, or check the Agents page for why no agent is started."
 	case heldNoReason:
-		return "This is a bug in Mergepace. Start an agent yourself from the Team page, and report it."
+		return "This is a bug in Mergepace. Start an agent yourself from the Agents page, and report it."
 	case heldFactsUnread:
 		return "Nothing to do: Mergepace reads the repository again at the next run. If this stays, check that its connection to the code host works on the Setup page."
 	case heldFilesHeld:
@@ -372,7 +372,7 @@ func heldFix(h HeldReason, now time.Time) string {
 		}
 		return "Nothing to do: a builder starts for " + cmp.Or(h.PR, "that pull request") + " once the pull request or agent that holds its files is done."
 	case heldAgentWorking:
-		return "Nothing to do: Mergepace starts the next agent once the one at work gives its claim back or calls in. If it stays quiet for long, check the Team page."
+		return "Nothing to do: Mergepace starts the next agent once the one at work gives its claim back or calls in. If it stays quiet for long, check the Agents page."
 	case heldDailyLimit:
 		return "Nothing to do: Mergepace starts it again once earlier starts are a day old."
 	case heldWaiting:
@@ -387,11 +387,11 @@ func heldFix(h HeldReason, now time.Time) string {
 	case heldMergeLimit:
 		return "Nothing to do: more agents would only wait to merge. Merge the open pull requests that are ready, and Mergepace starts more work."
 	case heldQuietHours:
-		return "Nothing to do: Mergepace starts agents again when quiet hours end. To change them, an admin opens the Team page."
+		return "Nothing to do: Mergepace starts agents again when quiet hours end. To change them, an admin opens the Agents page."
 	case heldPlanLimit:
-		return "Wait for the plan's limit to reset: Mergepace starts agents again by itself then. To start sooner, an admin looks at the Team page."
+		return "Wait for the plan's limit to reset: Mergepace starts agents again by itself then. To start sooner, an admin looks at the Agents page."
 	case heldUsageBudget:
-		return "Wait until the usage budget has room: Mergepace starts the work by itself then. To start sooner, an admin raises the usage budget on the Team page."
+		return "Wait until the usage budget has room: Mergepace starts the work by itself then. To start sooner, an admin raises the usage budget on the Agents page."
 	case heldUsagePace:
 		return "Nothing to do: Mergepace spreads new work over the period so a budget lasts; it starts this work by itself soon."
 	case heldOrgMergeCap:
@@ -435,14 +435,14 @@ func pausedWords(p string) string {
 // startBlockedFix is what to do when no launcher can serve role.
 func startBlockedFix(role string) string {
 	if role == "" {
-		return "Fix or add a connection on the Team page."
+		return "Fix or add a connection on the Agents page."
 	}
 	if role == "triage" {
 		// Triage starts go only to launchers with the triage role alone
 		// (launch design, "Triage").
-		return "Add a launcher with only the triage role on Team › How agents start."
+		return "Add a launcher with only the triage role on Agents › Connections."
 	}
-	return fmt.Sprintf("Fix or add a connection for %ss on the Team page.", role)
+	return fmt.Sprintf("Fix or add a connection for %ss on the Agents page.", role)
 }
 
 // tierOnly is in the why of a no_launcher hold that only the work's tier
@@ -508,9 +508,9 @@ func conflictFix(base, paused string, starting bool) string {
 		return fmt.Sprintf("No builder is started while %s: %s Or merge %s into its branch and fix the conflicts yourself.", strings.TrimSuffix(pausedWords(paused), "."), resumeFix(paused), base)
 	}
 	if starting {
-		return fmt.Sprintf("Mergepace starts a builder to merge %s into its branch and fix the conflicts, one for each new commit. If none comes, check the repository's builder connections on the Team page and “Agent starts a day” on Team › How much agents may do, or fix it yourself.", base)
+		return fmt.Sprintf("Mergepace starts a builder to merge %s into its branch and fix the conflicts, one for each new commit. If none comes, check the repository's builder connections on the Agents page and “Agent starts a day” on Agents › How much, or fix it yourself.", base)
 	}
-	return fmt.Sprintf("Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Team page, or merge %s into its branch and fix the conflicts yourself.", base)
+	return fmt.Sprintf("Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or merge %s into its branch and fix the conflicts yourself.", base)
 }
 
 // conflictLeftFix is what to do about a conflict whose one builder for the
@@ -523,9 +523,9 @@ func conflictLeftFix(base, ago string) string {
 // for or handed.
 func reviewNotStartedFix(starting bool) string {
 	if starting {
-		return "Mergepace starts reviewers up to “Reviewers at once” (2 unless changed). If none starts, check the reviewer connections on the Team page and why starts are held (repo_status shows it), or start a reviewer yourself."
+		return "Mergepace starts reviewers up to “Reviewers at once” (2 unless changed). If none starts, check the reviewer connections on the Agents page and why starts are held (repo_status shows it), or start a reviewer yourself."
 	}
-	return "Mergepace starts no agents for this repository: add a reviewer connection on the Team page, or start a reviewer yourself."
+	return "Mergepace starts no agents for this repository: add a reviewer connection on the Agents page, or start a reviewer yourself."
 }
 
 // failingWhy says that CI fails on ref, and since when nobody has been
@@ -557,9 +557,9 @@ func failingFix(tried bool, paused string, starting bool) string {
 	case tried:
 		return "Read the builder's comment on the pull request, then push a fix or close the pull request. If the failure isn't from this change, re-run the failed checks. Each new push gets a new builder."
 	case starting:
-		return "Mergepace starts a builder to fix it, one for each new commit. If none comes, check the builder connections on the Team page and why starts are held (repo_status shows it), or fix it yourself."
+		return "Mergepace starts a builder to fix it, one for each new commit. If none comes, check the builder connections on the Agents page and why starts are held (repo_status shows it), or fix it yourself."
 	}
-	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Team page, or fix it yourself."
+	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or fix it yourself."
 }
 
 // checksFix is what to do about agent checks nobody reported on an approved
@@ -571,9 +571,9 @@ func checksFix(paused string, starting bool) string {
 	case paused != PauseNone:
 		return fmt.Sprintf("No builder is started while %s: %s Or run the checks and report them (report_checks) yourself.", strings.TrimSuffix(pausedWords(paused), "."), resumeFix(paused))
 	case starting:
-		return "Mergepace starts one builder for each commit to run the checks and report them (report_checks). If none comes, or it left without a report, check the builder connections on the Team page and why starts are held (repo_status shows it), or push a new commit from a builder run: each new commit gets a new builder."
+		return "Mergepace starts one builder for each commit to run the checks and report them (report_checks). If none comes, or it left without a report, check the builder connections on the Agents page and why starts are held (repo_status shows it), or push a new commit from a builder run: each new commit gets a new builder."
 	}
-	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Team page, or run the checks on its latest commit and report them (report_checks)."
+	return "Mergepace starts no agents for this repository, so no builder was started: add a builder connection on the Agents page, or run the checks on its latest commit and report them (report_checks)."
 }
 
 // RunnerLostFix is the main_red item's fix when main failed only because
@@ -617,7 +617,7 @@ const copyTaskFix = "Copy this task and give it to an agent: "
 
 // PageFix is Fix as the Stuck now page shows it: a ci_stopped item's
 // Checks address is left off, since its row already links there, and so
-// are the Team page's and the Rules page's addresses of an item that adds
+// are the Agents page's and the Rules page's addresses of an item that adds
 // them (AgentsPage, RulesPage), which the page shows as links instead.
 // An item with text to copy (Copy) keeps only the lead-in: the page shows
 // the text in a box with a Copy button.
@@ -643,7 +643,7 @@ func (i Item) RulesPage() string {
 	return rules
 }
 
-// AgentsPage is the Team page address an item's fix names, for the page
+// AgentsPage is the Agents page address an item's fix names, for the page
 // to link (#2904): only a start_approved item for a pull request a person
 // opened (withAgents). Empty when none.
 func (i Item) AgentsPage() string {
@@ -651,7 +651,7 @@ func (i Item) AgentsPage() string {
 	return agents
 }
 
-// splitLinks splits an item's fix into the words and the Team page and
+// splitLinks splits an item's fix into the words and the Agents page and
 // Rules page addresses added after them, for the kinds that add them.
 func (i Item) splitLinks() (fix, agents, rules string) {
 	if i.Kind != ReviewWaiting && i.Kind != Held && i.Kind != ChangesNotFixed {
@@ -661,10 +661,11 @@ func (i Item) splitLinks() (fix, agents, rules string) {
 	if f, page, ok := cutLink(fix, rulesLink, "/rules"); ok {
 		fix, rules = f, page
 	}
-	if f, page, ok := cutLink(fix, teamLink, teamSuffix); ok {
-		fix, agents = f, page
-	} else if f, page, ok := cutLink(fix, oldAgentsLink, "/agents"); ok {
-		fix, agents = f, page
+	for _, m := range [...][2]string{{teamLink, teamSuffix}, {teamLink, "/team#how-agents-start"}, {oldAgentsLink, "/agents"}} {
+		if f, page, ok := cutLink(fix, m[0], m[1]); ok {
+			fix, agents = f, page
+			break
+		}
 	}
 	return fix, agents, rules
 }
@@ -722,7 +723,7 @@ const NoChangesFix = "Close this pull request: its work is already on main, or p
 // "#12") once reviewers ended on its head without a verdict that counts
 // (dispatch.HeldReviewNotCounted, #3077).
 func reviewNotCountedFix(pr string) string {
-	return "Open " + cmp.Or(pr, "the pull request") + " and read what the reviewers said. Check that their accounts have write access and that their approvals aren't refused (the Team page), then review it yourself, or push a change: a new commit gets a new review."
+	return "Open " + cmp.Or(pr, "the pull request") + " and read what the reviewers said. Check that their accounts have write access and that their approvals aren't refused (the Agents page), then review it yourself, or push a change: a new commit gets a new review."
 }
 
 // sendBackRoundsFix is what a person does about pull request pr (e.g.
@@ -875,5 +876,5 @@ func CIHoldWhy(it Item) string {
 // (Facts.NoReviewer), and NoReviewerFix what to do about it.
 const (
 	noReviewerHere = "No connection here starts reviewers."
-	NoReviewerFix  = "Add an agent that reviews on the Team page, or start a reviewer yourself. Or pick Balanced or Fast on the Rules page, so fewer changes need one."
+	NoReviewerFix  = "Add an agent that reviews on the Agents page, or start a reviewer yourself. Or pick Balanced or Fast on the Rules page, so fewer changes need one."
 )

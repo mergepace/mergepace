@@ -27,25 +27,25 @@ func TestBuilders(t *testing.T) {
 		{name: "pace allows none", f: Facts{PaceTarget: 0, FreeTasks: 2, FreeTiers: []string{"standard", "standard"}},
 			text: "Builders: the pace allows no agents right now"},
 		{name: "capped by free tasks", f: Facts{PaceTarget: 5, FreeTasks: 2, FreeTiers: []string{"standard", "standard"}},
-			need: map[string]int{"standard": 2}, text: "Builders: 0 working of 2 needed. No builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"standard": 2}},
+			need: map[string]int{"standard": 2}, text: "Builders: 0 working of 2 needed. No builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 2}},
 		{name: "capped by pace", f: Facts{PaceTarget: 2, FreeTasks: 4, FreeTiers: []string{"strong", "standard", "standard", "light"}, Agents: []Agent{builder("standard")}},
-			need: map[string]int{"strong": 1, "standard": 1}, text: "Builders: 0 working of 2 needed (1 strong) · 1 launcher. No strong builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"strong": 1}},
+			need: map[string]int{"strong": 1, "standard": 1}, text: "Builders: 0 working of 2 needed (1 strong) · 1 launcher. No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"strong": 1}},
 		{name: "strongest present asked for even past the pace", f: Facts{PaceTarget: 1, FreeTasks: 3, FreeTiers: []string{"light", "standard", "strong"}},
-			need: map[string]int{"strong": 1}, text: "Builders: 0 working of 1 needed (1 strong). No strong builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"strong": 1}},
+			need: map[string]int{"strong": 1}, text: "Builders: 0 working of 1 needed (1 strong). No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"strong": 1}},
 		{name: "strongest replaces the weakest", f: Facts{PaceTarget: 2, FreeTasks: 3, FreeTiers: []string{"standard", "light", "strong"}},
-			need: map[string]int{"standard": 1, "strong": 1}, text: "Builders: 0 working of 2 needed (1 strong). No strong builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"standard": 1, "strong": 1}},
+			need: map[string]int{"standard": 1, "strong": 1}, text: "Builders: 0 working of 2 needed (1 strong). No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 1, "strong": 1}},
 		{name: "unlisted tasks take their tier from the counts", f: Facts{PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"light"}, FreeByTier: map[string]int{"light": 1, "strong": 2}},
-			need: map[string]int{"light": 1, "strong": 2}, text: "Builders: 0 working of 3 needed (2 strong, 1 light). No strong builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"light": 1, "strong": 2}},
+			need: map[string]int{"light": 1, "strong": 2}, text: "Builders: 0 working of 3 needed (2 strong, 1 light). No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"light": 1, "strong": 2}},
 		{name: "tasks not listed count as standard", f: Facts{PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"light"}},
-			need: map[string]int{"light": 1, "standard": 2}, text: "Builders: 0 working of 3 needed (1 light). No builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"light": 1, "standard": 2}},
+			need: map[string]int{"light": 1, "standard": 2}, text: "Builders: 0 working of 3 needed (1 light). No builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"light": 1, "standard": 2}},
 		{name: "a strong worker covers weaker work", f: Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"light"}, Agents: []Agent{builder("standard", "strong")}},
 			need: map[string]int{"light": 1}, text: "Builders: 0 working of 1 needed (1 light) · 1 launcher"},
 		{name: "a light worker doesn't cover standard work", f: Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"standard"}, Agents: []Agent{builder("light")}},
-			need: map[string]int{"standard": 1}, text: "Builders: 0 working of 1 needed · 1 launcher. No standard builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"standard": 1}},
+			need: map[string]int{"standard": 1}, text: "Builders: 0 working of 1 needed · 1 launcher. No standard builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 1}},
 		{name: "the strong worker is kept for strong work", f: Facts{PaceTarget: 2, FreeTasks: 2, FreeTiers: []string{"standard", "strong"}, Agents: []Agent{builder("strong"), builder("standard")}},
 			need: map[string]int{"standard": 1, "strong": 1}, text: "Builders: 0 working of 2 needed (1 strong) · 2 launchers"},
 		{name: "reviewers don't count as builders", f: Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"standard"}, Agents: []Agent{reviewer("strong")}},
-			need: map[string]int{"standard": 1}, text: "Builders: 0 working of 1 needed. No builder launcher: add one on the Team tab", gap: true, lacked: map[string]int{"standard": 1}},
+			need: map[string]int{"standard": 1}, text: "Builders: 0 working of 1 needed. No builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 1}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -83,32 +83,32 @@ func TestReviewers(t *testing.T) {
 		{name: "nothing waits", f: Facts{RulesAskReviewer: true},
 			text: "Reviewers: nothing waits for a review right now"},
 		{name: "one waits", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 1})},
-			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No reviewer launcher: add one on the Agents tab"},
 		{name: "five wait", f: Facts{RulesAskReviewer: true, Waiting: waiting(5, Review{Reviewers: 1})},
-			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No reviewer launcher: add one on the Agents tab"},
 		{name: "more than five wait", f: Facts{RulesAskReviewer: true, Waiting: waiting(6, Review{Reviewers: 1})},
-			need: map[string]int{"standard": 2}, text: "Reviewers: 0 working of 2 needed. No reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"standard": 2}, text: "Reviewers: 0 working of 2 needed. No reviewer launcher: add one on the Agents tab"},
 		{name: "a rule asks two", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 2})},
-			need: map[string]int{"standard": 2}, text: "Reviewers: 0 working of 2 needed. No reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"standard": 2}, text: "Reviewers: 0 working of 2 needed. No reviewer launcher: add one on the Agents tab"},
 		{name: "rule asks five: still two", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 5})},
-			need: map[string]int{"standard": 2}, text: "Reviewers: 0 working of 2 needed. No reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"standard": 2}, text: "Reviewers: 0 working of 2 needed. No reviewer launcher: add one on the Agents tab"},
 		{name: "strong review", f: Facts{RulesAskReviewer: true, Waiting: []Review{{Reviewers: 1}, {Reviewers: 1, Strong: true}}, Agents: []Agent{reviewer()}},
-			need: map[string]int{"strong": 1}, text: "Reviewers: 0 working of 1 needed (1 strong) · 1 launcher. No strong reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"strong": 1}, text: "Reviewers: 0 working of 1 needed (1 strong) · 1 launcher. No strong reviewer launcher: add one on the Agents tab"},
 		{name: "strong among many", f: Facts{RulesAskReviewer: true, Waiting: append(waiting(6, Review{Reviewers: 1}), Review{Reviewers: 1, Strong: true})},
-			need: map[string]int{"strong": 1, "standard": 1}, text: "Reviewers: 0 working of 2 needed (1 strong). No strong reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"strong": 1, "standard": 1}, text: "Reviewers: 0 working of 2 needed (1 strong). No strong reviewer launcher: add one on the Agents tab"},
 		{name: "strong with two reviewers", f: Facts{RulesAskReviewer: true, Waiting: []Review{{Reviewers: 2, Strong: true}}},
-			need: map[string]int{"strong": 2}, text: "Reviewers: 0 working of 2 needed (2 strong). No strong reviewer launcher: add one on the Team tab"},
+			need: map[string]int{"strong": 2}, text: "Reviewers: 0 working of 2 needed (2 strong). No strong reviewer launcher: add one on the Agents tab"},
 		// A held reviewer launcher (its approvals can't count) starts no
 		// reviewer, so it covers nothing (#2016): the gap shows, and says
 		// which launcher helps.
 		{name: "a held reviewer isn't counted", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 1}), Agents: []Agent{{Role: RoleReviewer, Tiers: []string{"strong"}, Held: true}}},
-			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No standard reviewer launcher whose approvals count: add one on the Team tab"},
+			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No standard reviewer launcher whose approvals count: add one on the Agents tab"},
 		{name: "a held reviewer beside a working one", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 1}), Agents: []Agent{{Role: RoleReviewer, Held: true}, reviewer()}},
 			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed · 1 launcher"},
 		// A launcher held back for failing (#5001) covers nothing now, and
 		// the gap says it is failing rather than that none is connected.
 		{name: "a failing reviewer isn't counted", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 1}), Agents: []Agent{{Role: RoleReviewer, Failing: true}}},
-			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No standard reviewer launcher is working: Mergepace tries the failing one again soon, or press Test on it on the Team tab"},
+			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed. No standard reviewer launcher is working: Mergepace tries the failing one again soon, or press Test on it on the Agents tab"},
 		{name: "a failing reviewer beside a working one", f: Facts{RulesAskReviewer: true, Waiting: waiting(1, Review{Reviewers: 1}), Agents: []Agent{{Role: RoleReviewer, Failing: true}, reviewer()}},
 			need: map[string]int{"standard": 1}, text: "Reviewers: 0 working of 1 needed · 1 launcher"},
 	}
@@ -131,7 +131,7 @@ func TestPlanText(t *testing.T) {
 		t.Errorf("no gap: got %v %q", p.Gap, p.Text)
 	}
 	p = Make(Facts{PaceTarget: 2, FreeTasks: 1, FreeTiers: []string{"strong"}, RulesAskReviewer: true, Waiting: []Review{{Reviewers: 1, Strong: true}}})
-	want := "Builders: 0 working of 1 needed (1 strong). No strong builder launcher: add one on the Team tab. Reviewers: 0 working of 1 needed (1 strong). No strong reviewer launcher: add one on the Team tab."
+	want := "Builders: 0 working of 1 needed (1 strong). No strong builder launcher: add one on the Agents tab. Reviewers: 0 working of 1 needed (1 strong). No strong reviewer launcher: add one on the Agents tab."
 	if !p.Gap || p.Text != want {
 		t.Errorf("gap: got %v %q, want %q", p.Gap, p.Text, want)
 	}
@@ -236,7 +236,7 @@ func TestTrackerBounded(t *testing.T) {
 // name it with what to do, while the counts stay as they were.
 func TestSecondReviewer(t *testing.T) {
 	t.Parallel()
-	const one = "PR #12 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent"
+	const one = "PR #12 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent"
 	cases := []struct {
 		name       string
 		f          Facts
@@ -248,9 +248,9 @@ func TestSecondReviewer(t *testing.T) {
 		{name: "a reviewer is connected", f: Facts{RulesAskReviewer: true, SecondReviewer: []int{12}, Agents: []Agent{reviewer("strong")}},
 			line: "Reviewers: " + one + " · 1 launcher", text: "Reviewers: " + one + " · 1 launcher.", miss: 1},
 		{name: "another pull request waits for a review", f: Facts{RulesAskReviewer: true, SecondReviewer: []int{12}, Waiting: []Review{{Reviewers: 1}}},
-			line: "Reviewers: 0 working of 1 needed · " + one + ". No reviewer launcher: add one on the Team tab", text: "Reviewers: 0 working of 1 needed · " + one + ". No reviewer launcher: add one on the Team tab.", need: 1, miss: 1},
+			line: "Reviewers: 0 working of 1 needed · " + one + ". No reviewer launcher: add one on the Agents tab", text: "Reviewers: 0 working of 1 needed · " + one + ". No reviewer launcher: add one on the Agents tab.", need: 1, miss: 1},
 		{name: "with a builders' gap", f: Facts{RulesAskReviewer: true, SecondReviewer: []int{12}, PaceTarget: 1, FreeTasks: 1},
-			line: "Reviewers: " + one, text: "Builders: 0 working of 1 needed. No builder launcher: add one on the Team tab. Reviewers: " + one + ".", miss: 1},
+			line: "Reviewers: " + one, text: "Builders: 0 working of 1 needed. No builder launcher: add one on the Agents tab. Reviewers: " + one + ".", miss: 1},
 		{name: "rules that never ask a reviewer agent", f: Facts{SecondReviewer: []int{12}},
 			line: "Reviewers: the merge rules never ask a reviewer agent", text: "Everything it needs is connected."},
 		{name: "a rule needs more accounts than can approve", f: Facts{RulesAskReviewer: true, AccountsShort: true},
@@ -275,10 +275,10 @@ func TestSecondReviewerText(t *testing.T) {
 	t.Parallel()
 	cases := map[string][]int{
 		"": nil,
-		"PR #3 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent":                    {3},
-		"PRs #3 and #7 need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent":             {3, 7},
-		"PRs #1, #2 and #3 need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent":         {1, 2, 3},
-		"PRs #1, #2, #3 and 2 more need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent": {1, 2, 3, 4, 5},
+		"PR #3 needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent":                    {3},
+		"PRs #3 and #7 need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent":             {3, 7},
+		"PRs #1, #2 and #3 need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent":         {1, 2, 3},
+		"PRs #1, #2, #3 and 2 more need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent": {1, 2, 3, 4, 5},
 	}
 	for want, prs := range cases {
 		if got := SecondReviewerText(prs); got != want {
@@ -312,7 +312,7 @@ func TestTasksWaitingOnlyForFiles(t *testing.T) {
 	}
 	// A free task: the need is worked out as before, nothing says "wait".
 	p = Make(Facts{PaceTarget: 3, FreeTasks: 1, FileWaits: one})
-	if p.Builders.Text != "Builders: 0 working of 1 needed. No builder launcher: add one on the Team tab" || p.fileWait != "" {
+	if p.Builders.Text != "Builders: 0 working of 1 needed. No builder launcher: add one on the Agents tab" || p.fileWait != "" {
 		t.Errorf("with a free task: %q", p.Builders.Text)
 	}
 	// Nothing waits for files: as before.
@@ -376,7 +376,7 @@ func TestNoLauncherOfTheTier(t *testing.T) {
 	}
 	p := Make(f)
 	l := p.Builders
-	want := "Builders: 3 working of 4 needed (1 strong) · 2 launchers. No strong builder launcher: add one on the Team tab"
+	want := "Builders: 3 working of 4 needed (1 strong) · 2 launchers. No strong builder launcher: add one on the Agents tab"
 	if l.Text != want {
 		t.Errorf("text %q, want %q", l.Text, want)
 	}
@@ -424,7 +424,7 @@ func TestLineAdd(t *testing.T) {
 	t.Parallel()
 	l := Make(Facts{PaceTarget: 1, FreeTasks: 1}).Builders
 	l.Add("1 held")
-	if want := "Builders: 0 working of 1 needed · 1 held. No builder launcher: add one on the Team tab"; l.Text != want {
+	if want := "Builders: 0 working of 1 needed · 1 held. No builder launcher: add one on the Agents tab"; l.Text != want {
 		t.Errorf("with advice: %q, want %q", l.Text, want)
 	}
 	l = Make(Facts{PaceTarget: 1, FreeTasks: 1, Agents: []Agent{builder()}}).Builders

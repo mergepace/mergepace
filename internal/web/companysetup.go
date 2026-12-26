@@ -990,7 +990,7 @@ func companyConfirmView(ends []string, count int, looser []string, remove bool, 
 	}
 	v.Keep = &uiAction{Label: "Keep it as it is", Href: post}
 	if remove {
-		v.Use = &uiAction{Label: "Remove it", Danger: true, Post: post, Target: "#people", Swap: "outerHTML",
+		v.Use = &uiAction{Label: "Remove it", Danger: true, Post: post, Target: "#panel", Swap: "outerHTML",
 			Fields: []uiField{{Name: "act", Value: "company-remove"}, {Name: "confirm", Value: "1"}}}
 	} else {
 		v.Use = &uiAction{Label: "Save anyway", Primary: true, Form: "company-form", Name: "act", Value: "company-confirm"}
@@ -1005,7 +1005,7 @@ func fillCompanySync(v *companyView, out *companySyncOut, ask *companyAsk) {
 		return
 	}
 	act := func(name, label string, danger bool) *uiAction {
-		return &uiAction{Label: label, Danger: danger, Post: v.Post, Target: "#people", Swap: "outerHTML", Fields: []uiField{{Name: "act", Value: name}}}
+		return &uiAction{Label: label, Danger: danger, Post: v.Post, Target: "#panel", Swap: "outerHTML", Fields: []uiField{{Name: "act", Value: name}}}
 	}
 	sv := &companySyncView{companySyncOut: *out}
 	v.Sync = sv
@@ -1039,7 +1039,7 @@ func fillCompanyGroups(v *companyView, out companyOut) {
 			row.Line = g.ID
 		}
 		if out.CanGroup {
-			row.Action = &uiAction{Label: "Remove", Aria: "Remove the role of group " + g.shown(), Post: v.Post, Target: "#people", Swap: "outerHTML",
+			row.Action = &uiAction{Label: "Remove", Aria: "Remove the role of group " + g.shown(), Post: v.Post, Target: "#panel", Swap: "outerHTML",
 				Fields: []uiField{{Name: "act", Value: "company-group-remove"}, {Name: "group", Value: g.ID}}}
 		}
 		v.Groups = append(v.Groups, row)
@@ -1091,7 +1091,7 @@ func (s *Server) companyViewOf(r *http.Request, sp levelSpot, post string, ask *
 		}
 	}
 	if out.Set {
-		v.Remove = &uiAction{Label: "Remove the company sign-in", Danger: true, Post: post, Target: "#people", Swap: "outerHTML",
+		v.Remove = &uiAction{Label: "Remove the company sign-in", Danger: true, Post: post, Target: "#panel", Swap: "outerHTML",
 			Fields: []uiField{{Name: "act", Value: "company-remove"}}}
 	}
 	fillCompanyGroups(v, out)

@@ -181,10 +181,10 @@ async function checkPage(page, p, width, scheme) {
 
     if (p.tabs) {
       const bar = await page.evaluate(() => {
-        const nav = document.querySelector('nav[aria-label="Repository"]');
-        if (!nav || !visible(nav)) return "no repository tabs";
+        const nav = document.querySelector('nav:is([aria-label="Repository"], [aria-label="Workspace"])');
+        if (!nav || !visible(nav)) return "no tabs";
         const r = nav.getBoundingClientRect();
-        if (getComputedStyle(nav).position !== "fixed" || Math.abs(r.bottom - window.innerHeight) > 1) return "the repository tabs are not a bar at the bottom";
+        if (getComputedStyle(nav).position !== "fixed" || Math.abs(r.bottom - window.innerHeight) > 1) return "the tabs are not a bar at the bottom";
         return null;
       });
       if (bar) fail(where, bar);

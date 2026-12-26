@@ -48,7 +48,7 @@ func (s *Server) setupRulesRows(r *http.Request, repo string, canEdit bool) ([]s
 				// Not on a press's answer: the organization link asks the code
 				// host who the person is there, and the next load shows it (#846).
 				if r.Method != http.MethodPost && s.viewerOrgAdmin(ctx, r, repo) {
-					view.Links = append(view.Links, setupLink{Text: "Set rules for the workspace", Href: s.orgPageKept(ctx, repo) + "/rules"})
+					view.Links = append(view.Links, setupLink{Text: "Set rules for the workspace", Href: s.orgPageKept(ctx, repo) + "/defaults?open=addrule"})
 				}
 			}
 		}
@@ -116,9 +116,9 @@ func (s *Server) unreadableRefs(ctx context.Context, repo string) []setupcheck.U
 func (s *Server) refLevelPage(ctx context.Context, repo string, lv refLevel) string {
 	switch lv.level {
 	case store.RefLevelOrganization:
-		return s.orgPageKept(ctx, repo) + "/rules"
+		return s.orgPageKept(ctx, repo) + "/defaults?open=docs2"
 	case store.RefLevelProject:
-		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID) + "/rules"
+		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID)
 	}
 	return knowledgeAt(repo, "docs2")
 }

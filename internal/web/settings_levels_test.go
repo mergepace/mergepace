@@ -396,7 +396,7 @@ func heldInForce(t *testing.T, app *Server, set levels.Setting) any {
 	return lr.eff.Get(set).Value
 }
 
-// The numbers of Team › How much hold over the workspace's likewise.
+// The numbers of Agents › How much hold over the workspace's likewise.
 func TestUsagePickOverTheWorkspaces(t *testing.T) {
 	t.Parallel()
 

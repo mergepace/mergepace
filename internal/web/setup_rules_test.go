@@ -99,7 +99,7 @@ func TestSetupRulesRowOffersTheOrganizationToItsAdmins(t *testing.T) {
 	t.Cleanup(gh.Close)
 	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 	body := setupRulesPage(t, c, srv, app)
-	for _, want := range []string{"Set rules for the workspace", `href="/w/acme/rules"`, "Add rules here"} {
+	for _, want := range []string{"Set rules for the workspace", `href="/w/acme/defaults?open=addrule"`, "Add rules here"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup lacks %q\n%s", want, body)
 		}

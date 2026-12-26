@@ -385,7 +385,7 @@ func TestPhoneLayoutRules(t *testing.T) {
 		`.top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }`,
 		`@media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }`,
 		`.page-head h1 { min-width: 0; overflow-wrap: anywhere;`,
-		`nav[aria-label="Repository"] { display: flex; flex-wrap: nowrap; overflow-x: auto;`,
+		`nav:is([aria-label="Repository"], [aria-label="Workspace"]) { display: flex; flex-wrap: nowrap; overflow-x: auto;`,
 		`html, body { overflow-x: clip; }`)
 }
 

@@ -586,7 +586,7 @@ func TestMergeUsageSettingsKeepsCRLF(t *testing.T) {
 	}
 }
 
-// The usage steps name where access keys are now: on Team (#529).
+// The usage steps name where access keys are now: on Agents (#529).
 func TestUsageStepsNameTeam(t *testing.T) {
 	t.Parallel()
 
@@ -596,7 +596,7 @@ func TestUsageStepsNameTeam(t *testing.T) {
 			steps.WriteString(string(s) + "\n")
 		}
 	}
-	if got := steps.String(); !strings.Contains(got, "Team › Advanced › Access keys") || strings.Contains(got, "Agents, Access keys") {
+	if got := steps.String(); !strings.Contains(got, "Agents › Access keys") || strings.Contains(got, "Agents, Access keys") {
 		t.Fatalf("steps:\n%s", got)
 	}
 }

@@ -292,39 +292,26 @@ func newOrgPageSite(t *testing.T, maker string, repos []string, ids map[string]s
 }
 
 // /w/{slug} shows the workspace: its name, the tabs
-// in the design's order (its settings are no tab: Settings › Workspace,
-// #235), and its links at its slug; its
+// (TestWorkspaceTabs), and its links at its slug; its
 // code account's login still opens it; an old slug redirects, with the
 // tab, for a page, and a slug nobody has is not found.
 func TestOrgPageBySlug(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
-	code, page := o.get("/w/fabrikam/rules")
-	if code != http.StatusOK {
-		t.Fatalf("/w/fabrikam/rules: %d %s", code, page)
-	}
-	wantIn(t, "by slug", page, "Workspace: FABRIKAM", `href="/w/fabrikam/projects"`, `href="/w/fabrikam/people"`, `href="/w/fabrikam/team"`, `action="/w/fabrikam/rules"`)
-	tabs := regexp.MustCompile(`<a href="/w/fabrikam/([a-z-]+)"[^>]*>(Projects|Linked|People|Rules|Team)</a>`).FindAllStringSubmatch(page, -1)
-	var order []string
-	for _, m := range tabs {
-		order = append(order, m[2])
-	}
-	if strings.Join(order, " · ") != "Projects · People · Rules · Team" {
-		t.Errorf("tabs: %v", order)
-	}
-	if code, page := o.get("/w/acme/rules"); code != http.StatusOK || !strings.Contains(page, "Workspace: FABRIKAM") || !strings.Contains(page, `href="/w/fabrikam/people"`) {
-		t.Errorf("/w/acme/rules: %d, want the organization's page with its slug's links", code)
+	wantIn(t, "by slug", mustGet(t, o, "/w/fabrikam/defaults?open=addrule"), "Workspace: FABRIKAM", `href="/w/fabrikam/people"`, `href="/w/fabrikam/settings"`, `action="/w/fabrikam/rules"`)
+	if code, page := o.get("/w/acme/defaults"); code != http.StatusOK || !strings.Contains(page, "Workspace: FABRIKAM") || !strings.Contains(page, `href="/w/fabrikam/people"`) {
+		t.Errorf("/w/acme/defaults: %d, want the organization's page with its slug's links", code)
 	}
 	if _, err := f.RenameWorkspace(context.Background(), fabrikamID, "Fabrikam Inc", "fabrikam-inc", workspaces.Person{}, time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/fabrikam/team?x=1", nil))
+	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/fabrikam/defaults?x=1", nil))
 	w := httptest.NewRecorder()
 	o.h.ServeHTTP(w, r)
-	if w.Code != http.StatusFound || w.Header().Get("Location") != "/w/fabrikam-inc/team?x=1" {
-		t.Errorf("the old slug: %d to %q, want a redirect to /w/fabrikam-inc/team?x=1", w.Code, w.Header().Get("Location"))
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "/w/fabrikam-inc/defaults?x=1" {
+		t.Errorf("the old slug: %d to %q, want a redirect to /w/fabrikam-inc/defaults?x=1", w.Code, w.Header().Get("Location"))
 	}
-	if code, page := o.get("/w/fabrikam-inc/team"); code != http.StatusOK || !strings.Contains(page, "Workspace: Fabrikam Inc") {
+	if code, page := o.get("/w/fabrikam-inc/defaults"); code != http.StatusOK || !strings.Contains(page, "Workspace: Fabrikam Inc") {
 		t.Errorf("the new slug: %d", code)
 	}
 	if code, _ := o.get("/w/nobody"); code != http.StatusNotFound {
@@ -346,16 +333,16 @@ func TestOrgPageSeveralAccounts(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", []string{"beta/web"}, map[string]string{"beta": "60"})
 	f.add(workspaces.Workspace{ID: fabrikamID, Name: "FABRIKAM", Slug: "fabrikam"}, workspaces.Account{Host: "github.com", OwnerID: "60", Login: "beta"})
-	code, page := o.get("/w/fabrikam/rules")
+	code, page := o.get("/w/fabrikam/defaults?open=defaults")
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, page)
 	}
 	wantIn(t, "two code accounts", page, "acme/app", "beta/web")
-	code, page = o.get("/w/fabrikam/settings")
+	code, page = o.get("/w/fabrikam/settings?open=ws2")
 	if code != http.StatusOK {
 		t.Fatalf("linked: %d %s", code, page)
 	}
-	wantIn(t, "linked", page, "Workspace settings: FABRIKAM", "FABRIKAM holds the repositories of 2 connected accounts.", "Connected", "GitHub organization acme", "GitHub organization beta", `aria-label="Disconnect GitHub organization beta from FABRIKAM"`, "1 repository.")
+	wantIn(t, "linked", page, `<span class="mp-feature-value">2</span>`, "Connected", "GitHub organization acme", "GitHub organization beta", `aria-label="Disconnect GitHub organization beta from FABRIKAM"`, "1 repository.")
 }
 
 // Settings › Workspace lists the accounts disconnected in the last 30 days: one
@@ -364,7 +351,7 @@ func TestOrgPageSeveralAccounts(t *testing.T) {
 func TestOrgPageUnlinkedList(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
-	_, page := o.get("/w/fabrikam/settings")
+	_, page := o.get("/w/fabrikam/settings?open=ws2")
 	if strings.Contains(page, "Disconnected in the last 30 days") {
 		t.Errorf("an empty list shows a section")
 	}
@@ -376,7 +363,7 @@ func TestOrgPageUnlinkedList(t *testing.T) {
 		{At: now.Add(-31 * 24 * time.Hour), Text: "GitHub organization ancient was unlinked on 1 Oct 2026: the app was removed.", ByCodeHost: true},
 	}}
 	f.mu.Unlock()
-	_, page = o.get("/w/fabrikam/settings")
+	_, page = o.get("/w/fabrikam/settings?open=ws2")
 	wantIn(t, "unlinked", page, "Disconnected in the last 30 days", "GitHub organization gone was unlinked on 30 Nov 2026: the app was removed.", "Disconnected beta from workspace FABRIKAM.", "an owner of that account and an admin here connect it under Connect another account")
 	if strings.Contains(page, "ancient") {
 		t.Errorf("a code account unlinked over 30 days ago is listed")
@@ -412,7 +399,7 @@ func TestOrgPageLink(t *testing.T) {
 	o.gh("/orgs/beta/memberships/octo", `{"state":"active","role":"admin","user":{"login":"octo","id":1},"organization":{"login":"beta","id":60}}`)
 	o.gh("/orgs/delta/memberships/octo", `{"state":"active","role":"admin","user":{"login":"octo","id":1},"organization":{"login":"delta","id":80}}`)
 	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Other", Slug: "other"}, workspaces.Account{Host: "github.com", OwnerID: "80", Login: "delta"})
-	_, page := o.get("/w/fabrikam/settings")
+	_, page := o.get("/w/fabrikam/settings?open=ws2")
 	wantIn(t, "candidates", page, "Connect another account", "Connect to FABRIKAM", "Connecting puts an account's repositories in FABRIKAM", "You see what changes first.", "Not in a workspace yet.", "Ask an owner of GitHub organization gamma to connect it.", "This account is in workspace Other. An admin of both can move it here from that workspace's settings.")
 
 	// One they don't own: refused, nothing linked.
@@ -509,38 +496,31 @@ func TestOrgPageRename(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "", nil, nil)
 	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b2", Name: "Other", Slug: "other"})
-	_, page := o.get("/w/fabrikam/settings")
-	wantIn(t, "owner", page, "Name and address", `action="/w/fabrikam/name"`, `value="FABRIKAM"`, `name="tab" value="linked"`)
+	_, page := o.get("/w/fabrikam/settings?open=ws1")
+	wantIn(t, "owner", page, "Name and address", `action="/w/fabrikam/name"`, `value="FABRIKAM"`)
 	wantNotIn(t, "owner", mustGet(t, o, "/w/fabrikam/people"), `action="/w/fabrikam/name"`)
 
-	code, page := o.post("/w/fabrikam/name", form("name", "other", "slug", "x", "tab", "people"))
-	if code != http.StatusConflict || !strings.Contains(page, workspaces.ErrNameTaken.Error()) || !strings.Contains(page, `value="other"`) || !strings.Contains(page, "Workspace settings: FABRIKAM") {
+	code, page := o.post("/w/fabrikam/name", form("name", "other", "slug", "x"))
+	if code != http.StatusConflict || !strings.Contains(page, workspaces.ErrNameTaken.Error()) || !strings.Contains(page, `value="other"`) || !strings.Contains(page, `data-panel="ws1"`) {
 		t.Fatalf("a taken name: %d", code)
 	}
 	if code, _ := o.post("/w/fabrikam/name", form("name", "FABRIKAM", "slug", "Not a slug!")); code != http.StatusBadRequest {
 		t.Fatalf("a bad address: %d", code)
 	}
-	rename := func(path, name, tab string) *httptest.ResponseRecorder {
-		r := o.signedIn(httptest.NewRequest(http.MethodPost, path, strings.NewReader(form("name", name, "slug", "", "tab", tab).Encode())))
+	rename := func(path, name string) *httptest.ResponseRecorder {
+		r := o.signedIn(httptest.NewRequest(http.MethodPost, path, strings.NewReader(form("name", name, "slug", "").Encode())))
 		r.Host = "localhost"
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		w := httptest.NewRecorder()
 		o.h.ServeHTTP(w, r)
 		return w
 	}
-	w := rename("/w/fabrikam/name", "Fabrikam Inc", "people")
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fabrikam-inc/people" {
+	w := rename("/w/fabrikam/name", "Fabrikam Inc")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fabrikam-inc/settings" {
 		t.Fatalf("rename: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	if got, _ := f.WorkspaceByID(context.Background(), fabrikamID); got.Name != "Fabrikam Inc" || got.Slug != "fabrikam-inc" {
 		t.Fatalf("renamed to %+v", got)
-	}
-	// From Home, back to Home: the workspace's own address.
-	if w := rename("/w/fabrikam-inc/name", "Fabrikam", "home"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/fabrikam" {
-		t.Errorf("rename from Home: %d to %q", w.Code, w.Header().Get("Location"))
-	}
-	if w := rename("/w/fabrikam/name", "Fabrikam Inc", "home"); w.Header().Get("Location") != "/w/fabrikam-inc" {
-		t.Errorf("rename back from Home: %d to %q", w.Code, w.Header().Get("Location"))
 	}
 	// The old address still leads there.
 	if code, page := o.get("/w/fabrikam-inc"); code != http.StatusOK || !strings.Contains(page, "Workspace: Fabrikam Inc") {
@@ -551,9 +531,12 @@ func TestOrgPageRename(t *testing.T) {
 	m, mf := newOrgPageSite(t, "", nil, nil)
 	m.role(acmeMember, http.StatusOK)
 	m.perm("write")
-	_, page = m.get("/w/fabrikam/settings")
-	wantNotIn(t, "member", page, `action="/w/fabrikam/name"`, "Delete workspace")
-	wantIn(t, "member", page, "FABRIKAM · address /w/fabrikam. "+orgOwnerOnlyText)
+	_, page = m.get("/w/fabrikam/settings?open=ws1")
+	wantNotIn(t, "member", page, `action="/w/fabrikam/name"`)
+	wantIn(t, "member", page, "FABRIKAM, at /w/fabrikam", orgOwnerOnlyText)
+	page = mustGet(t, m, "/w/fabrikam/settings?open=ws5")
+	wantNotIn(t, "member", page, `action="/w/fabrikam/delete"`)
+	wantIn(t, "member", page, orgOwnerOnlyText)
 	if code, _ := m.post("/w/fabrikam/name", form("name", "Mine", "slug", "mine")); code != http.StatusForbidden {
 		t.Errorf("rename by a member: %d", code)
 	}
@@ -570,11 +553,11 @@ func TestOrgPageRename(t *testing.T) {
 func TestOrgPageDelete(t *testing.T) {
 	t.Parallel()
 	o, f := newOrgPageSite(t, "1", []string{"beta/web"}, map[string]string{"beta": "60"})
-	_, page := o.get("/w/fabrikam/settings")
-	wantIn(t, "owner", page, "Delete this workspace", "Delete workspace", `action="/w/fabrikam/delete"`, "Type <strong>FABRIKAM</strong> to confirm")
-	wantNotIn(t, "rules", mustGet(t, o, "/w/fabrikam/rules"), `action="/w/fabrikam/delete"`)
+	_, page := o.get("/w/fabrikam/settings?open=ws5")
+	wantIn(t, "owner", page, "Delete this workspace", "Its groups, its settings", `action="/w/fabrikam/delete"`, "Type FABRIKAM to delete it")
+	wantNotIn(t, "defaults", mustGet(t, o, "/w/fabrikam/defaults"), `action="/w/fabrikam/delete"`)
 
-	if code, page := o.post("/w/fabrikam/delete", form("name", "fabrikam")); code != http.StatusBadRequest || !strings.Contains(page, orgDeleteTypeText) || !strings.Contains(page, `<details class="card" id="org-delete" open>`) || len(f.deleted) != 0 {
+	if code, page := o.post("/w/fabrikam/delete", form("name", "fabrikam")); code != http.StatusBadRequest || !strings.Contains(page, orgDeleteTypeText) || !strings.Contains(page, `data-panel="ws5"`) || len(f.deleted) != 0 {
 		t.Fatalf("the name not typed exactly: %d", code)
 	}
 	// A code account octo doesn't own linked too: refused.
@@ -668,18 +651,19 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("/w/fresh: %d %s", code, page)
 	}
-	wantIn(t, "settings", page, "Workspace settings: Fresh", "Fresh has no connected account yet.", "No account is connected yet.",
-		`<a href="/settings#workspace">Settings</a>`, "Connect to Fresh", "This account is in workspace FABRIKAM.", "Name and address", `action="/w/fresh/name"`, "Delete workspace", `action="/w/fresh/delete"`)
+	wantIn(t, "settings", page, "Workspace: Fresh", "Fresh has no connected account yet.", `href="/w/fresh/settings?open=ws2">Connect an account</a>`, "Name and address", "Delete this workspace")
+	page = mustGet(t, o, "/w/fresh/settings?open=ws2")
+	wantIn(t, "accounts", page, "No account is connected yet.", "Connect to Fresh", "This account is in workspace FABRIKAM.")
 	if !regexp.MustCompile(`<button[^>]*class="[^"]*primary[^"]*"[^>]*aria-label="Connect GitHub organization beta to Fresh"|aria-label="Connect GitHub organization beta to Fresh"[^>]*class="[^"]*primary`).MatchString(page) {
 		t.Errorf("Connect to Fresh isn't the filled button:\n%s", page)
 	}
-	for _, tab := range []string{"rules", "projects", "people", "team"} {
+	for _, tab := range []string{"defaults", "people"} {
 		code, page := o.get("/w/fresh/" + tab)
 		if code != http.StatusOK {
 			t.Fatalf("/w/fresh/%s: %d", tab, code)
 		}
-		wantIn(t, tab, page, "Connect an account first", noCodeOrgText, `href="/w/fresh/settings"`, "Connect an account")
-		wantNotIn(t, tab, page, "Rules for every repository", "Try it", `action="/w/fresh/delete"`)
+		wantIn(t, tab, page, noCodeOrgText, `href="/w/fresh/settings?open=ws2">Connect an account</a>`)
+		wantNotIn(t, tab, page, "How careful", `action="/w/fresh/delete"`)
 	}
 	// Nothing that reads or changes settings answers without a code account.
 	for _, p := range []string{"/w/fresh/p/0192f0a0-0000-7000-8000-0000000000d4"} {
@@ -710,12 +694,12 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 	o.h.ServeHTTP(w, r)
 	wantLinkedTo(t, w, f, "/w/fresh/settings", "60", freshID)
 	o.fl.ownerID = "60" // the fake reads beta's level now
-	code, page = o.get("/w/fresh/settings")
+	code, page = o.get("/w/fresh/settings?open=ws2")
 	if code != http.StatusOK {
 		t.Fatalf("after linking: %d", code)
 	}
 	wantIn(t, "after linking", page, "GitHub organization beta", `aria-label="Disconnect GitHub organization beta from Fresh"`)
-	wantNotIn(t, "after linking", page, "Connect an account first")
+	wantNotIn(t, "after linking", page, "has no connected account yet")
 
 	// One code account: the page opens on Home.
 	o.fl.ownerID = "50"
@@ -724,7 +708,7 @@ func TestOrgPageNoCodeAccount(t *testing.T) {
 		t.Fatalf("/w/fabrikam: %d", code)
 	}
 	wantIn(t, "one code account", page, "1 repository.", `<a href="/w/fabrikam" aria-current="page">Home</a>`)
-	wantNotIn(t, "one code account", page, "Connect an account first")
+	wantNotIn(t, "one code account", page, noCodeOrgText)
 }
 
 // Its maker renames an organization with no code account, and deletes it;
@@ -862,17 +846,20 @@ func TestOrgPageNoCodeAccountWithoutSignIn(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("/w/fresh without sign-in: %d %s", w.Code, page)
 	}
-	wantIn(t, "settings", page, "Workspace settings: Fresh", "Fresh has no connected account yet.",
-		"Connect to Fresh", `aria-label="Connect GitHub organization beta to Fresh"`, "Name and address", `action="/w/fresh/name"`)
-	wantNotIn(t, "settings", page, "Ask an owner of", "Delete workspace")
-	for _, tab := range []string{"rules", "projects", "people", "team"} {
+	wantIn(t, "settings", page, "Workspace: Fresh", "Fresh has no connected account yet.", "Name and address")
+	page = html.UnescapeString(send(http.MethodGet, "/w/fresh/settings?open=ws2", nil, false).Body.String())
+	wantIn(t, "accounts", page, "Connect to Fresh", `aria-label="Connect GitHub organization beta to Fresh"`)
+	wantNotIn(t, "accounts", page, "Ask an owner of")
+	wantIn(t, "name", html.UnescapeString(send(http.MethodGet, "/w/fresh/settings?open=ws1", nil, false).Body.String()), `action="/w/fresh/name"`)
+	wantNotIn(t, "delete", send(http.MethodGet, "/w/fresh/settings?open=ws5", nil, false).Body.String(), `action="/w/fresh/delete"`)
+	for _, tab := range []string{"defaults", "people"} {
 		w := send(http.MethodGet, "/w/fresh/"+tab, nil, false)
 		page := html.UnescapeString(w.Body.String())
 		if w.Code != http.StatusOK {
 			t.Fatalf("/w/fresh/%s: %d", tab, w.Code)
 		}
-		wantIn(t, tab, page, "Connect an account first", noCodeOrgText)
-		wantNotIn(t, tab, page, "Rules for every repository", "Delete workspace")
+		wantIn(t, tab, page, noCodeOrgText)
+		wantNotIn(t, tab, page, "How careful", `action="/w/fresh/delete"`)
 	}
 	// Settings stay read-only: nothing that reads or changes them answers.
 	for _, p := range []string{"/w/fresh/rules", "/w/fresh/people", "/w/fresh/projects"} {
@@ -906,13 +893,10 @@ func TestOrgPageNoCodeAccountWithoutSignIn(t *testing.T) {
 func TestOrgPageMergeRowSaysWhichRules(t *testing.T) {
 	t.Parallel()
 	o := newLevelPageSite(t)
-	_, page := o.get("/w/acme/rules")
-	row := html.UnescapeString(rowOf(t, page, "row-merge"))
-	wantIn(t, "built-in", row, levelMergeOwnHint, levelMergeSoloHint, "Risky files: 1 person approves")
+	wantIn(t, "built-in", mustGet(t, o, "/w/acme/defaults?open=level"), levelMergeOwnHint, levelMergeSoloHint)
 	p, _ := mergerule.Preset("people_approve")
 	o.fl.put(apiOrg, levels.Merge, levels.Entry{Value: p})
-	_, page = o.get("/w/acme/rules")
-	row = html.UnescapeString(rowOf(t, page, "row-merge"))
+	row := mustGet(t, o, "/w/acme/defaults?open=level")
 	wantIn(t, "set here", row, levelMergeOwnHint)
 	wantNotIn(t, "set here", row, levelMergeSoloHint)
 }
@@ -924,8 +908,8 @@ func TestWorkspaceSettingsHaveOneHome(t *testing.T) {
 	o, _ := newOrgPageSite(t, "1", []string{"beta/web", "gamma/api"}, map[string]string{"beta": "60", "gamma": "70"})
 	_, page := o.get("/settings")
 	wantNotIn(t, "Settings", page, `id="workspace-title"`)
-	// No tab of the workspace leads to its settings or holds them.
-	for _, tab := range []string{"", "/rules", "/people", "/projects", "/team"} {
+	// No other page of the workspace holds them.
+	for _, tab := range []string{"", "/defaults", "/people"} {
 		wantNotIn(t, "tab "+tab, mustGet(t, o, "/w/fabrikam"+tab), ">Linked<", `action="/w/fabrikam/name"`, `action="/w/fabrikam/delete"`)
 	}
 }
@@ -952,7 +936,7 @@ func moveForm(more ...string) url.Values {
 func TestMoveAccount(t *testing.T) {
 	t.Parallel()
 	o, f := moveSite(t)
-	_, page := o.get(moveSettings)
+	_, page := o.get(moveSettings + "?open=ws2")
 	wantIn(t, "the row", mainOf(page), "Move to another workspace", `name="act" value="move"`)
 	code, page := o.post(moveSettings, moveForm())
 	if code != http.StatusOK || f.linkedTo("github.com", "70") != fabrikamAutoID {
@@ -1005,7 +989,7 @@ func TestMoveAccountNeedsBoth(t *testing.T) {
 			t.Parallel()
 			o, f := moveSite(t)
 			set(o, f)
-			if _, page := o.get(moveSettings); strings.Contains(page, "Move to another workspace") {
+			if _, page := o.get(moveSettings + "?open=ws2"); strings.Contains(page, "Move to another workspace") {
 				t.Error("offered")
 			}
 			for _, v := range []url.Values{moveForm(), moveForm("to", fabrikamID), moveForm("to", fabrikamID, "confirm", "yes", "seen", "0000000000000000")} {
@@ -1061,7 +1045,7 @@ func TestOrgPageUnlinkNotByAGivenRole(t *testing.T) {
 		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"`+role+`"}`); code != http.StatusOK {
 			t.Fatalf("give %s: %d %v", role, code, out)
 		}
-		code, body := ps.page("ana", http.MethodGet, page, nil)
+		code, body := ps.page("ana", http.MethodGet, page+"?open=ws2", nil)
 		if code != http.StatusOK || strings.Contains(body, `value="unlink"`) {
 			t.Errorf("given %s: %d, offered Disconnect: %v", role, code, strings.Contains(body, `value="unlink"`))
 		}
@@ -1071,7 +1055,7 @@ func TestOrgPageUnlinkNotByAGivenRole(t *testing.T) {
 		}
 		mustHave(t, "given "+role, body, html.EscapeString(workspaces.ErrUnlinkNeedsRole.Error()))
 	}
-	if _, body := ps.page("owner", http.MethodGet, page, nil); !strings.Contains(body, `value="unlink"`) {
+	if _, body := ps.page("owner", http.MethodGet, page+"?open=ws2", nil); !strings.Contains(body, `value="unlink"`) {
 		t.Error("the account's owner isn't offered Disconnect")
 	}
 	if code, _ := ps.page("owner", http.MethodPost, page, unlink); code != http.StatusSeeOther || f.linkedTo(acme.Host, acme.OwnerID) != "" {

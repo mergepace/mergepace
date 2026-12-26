@@ -8,7 +8,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentplan"
 )
 
-// The Team page on the shared page snapshot (#6219, #6045). The agents and
+// The Agents page on the shared page snapshot (#6219, #6045). The agents and
 // launchers it lists come from saved rows. Two facts ask the git host:
 // "Needs you" (the agent plan, from the router's read of the repository)
 // and how many people can approve (for the recommended team). They are
@@ -25,7 +25,7 @@ const (
 	teamCoalesce = 15 * time.Second
 )
 
-// teamPageFacts are the git-host facts of one repository's Team page.
+// teamPageFacts are the git-host facts of one repository's Agents page.
 type teamPageFacts struct {
 	// Plan is "What this repository needs"; PlanOK is false when the
 	// router couldn't make one.
@@ -39,7 +39,7 @@ type teamPageFacts struct {
 	Known     bool
 }
 
-// teamSnap is the Team page's snapshot.
+// teamSnap is the Agents page's snapshot.
 var teamSnap = &snapPage[teamPageFacts]{
 	page:     "team",
 	job:      "team-facts",

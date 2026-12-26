@@ -171,7 +171,7 @@ func TestSharedTokenOnAppServer(t *testing.T) {
 
 	app.App = &ghapp.App{ID: 1}
 	code, body := call(t, "POST", srv.URL+"/api/v1/approve", "shared", approve)
-	if code != http.StatusForbidden || !strings.Contains(body, "can't approve") || !strings.Contains(body, "Team tab of acme/app") {
+	if code != http.StatusForbidden || !strings.Contains(body, "can't approve") || !strings.Contains(body, "Agents tab of acme/app") {
 		t.Fatalf("approve with the server-wide access key on the App: %d %s", code, body)
 	}
 	if n := len(app.Approvals.For("acme/app", 42, "0123456789abcdef0123456789abcdef01234567")); n != 0 {
@@ -337,7 +337,7 @@ func TestKeyMadeBeforeSignInRefusedWithSignIn(t *testing.T) {
 
 	// Sign-in on: refused with what to do next.
 	app.Auth = &auth.Sessions{}
-	want := "This access key was made before sign-in was turned on. Make a new one on the repository's Team tab."
+	want := "This access key was made before sign-in was turned on. Make a new one on the repository's Agents tab."
 	if code, body := next(nobody); code != http.StatusUnauthorized || !strings.Contains(body, want) {
 		t.Fatalf("no maker, sign-in on: %d %s", code, body)
 	}

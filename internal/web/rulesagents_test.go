@@ -1009,8 +1009,8 @@ func TestAgentRulesSaysConfluenceIsNotConnected(t *testing.T) {
 	o.app.Connections = &fakeConnections{}
 	o.app.Launch.Store = &refsDB{}
 	o.fl.put(apiOrg, levels.References, levels.Entry{Value: []agentrules.Reference{page}})
-	_, got := o.get("/w/acme/rules")
-	wantIn(t, "workspace admin", agentRulesFold(t, got), "Confluence isn't connected for this workspace.", `<a href="/w/acme/settings#documents">Connect it on Settings › Workspace</a>`)
+	_, got := o.get(agentRulesPanel)
+	wantIn(t, "workspace admin", agentRulesFold(t, got), "Confluence isn't connected for this workspace.", `<a href="/w/acme/defaults?open=d6">Connect it on Defaults</a>`)
 	if len(docconnect.NotConnectedLines(sources.Default.All(), nil, "workspace", []string{"web"}, "")) != 0 {
 		t.Error("a line for a source with no document listed")
 	}

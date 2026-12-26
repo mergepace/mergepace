@@ -1402,3 +1402,18 @@ func TestReviewKindText(t *testing.T) {
 		t.Errorf("also look: %q", got)
 	}
 }
+
+// A builder whose task touches kinds of work is told to read what builders
+// are told for each (#1248); none tells it nothing.
+func TestBuilderKinds(t *testing.T) {
+	t.Parallel()
+	if got := BuilderKinds(nil); got != "" {
+		t.Errorf("no kinds: %q", got)
+	}
+	if got := BuilderKinds([]string{"Database"}); got != "This task is Database work: before you start, read what builders are told for it in kinds, and do it. It is what its reviewers will look for." {
+		t.Errorf("one kind: %q", got)
+	}
+	if got := BuilderKinds([]string{"Database", "Design", "Tests"}); !strings.HasPrefix(got, "This task is Database, Design and Tests work:") {
+		t.Errorf("three kinds: %q", got)
+	}
+}

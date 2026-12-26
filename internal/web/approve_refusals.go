@@ -394,7 +394,7 @@ func (s *Server) approverRefusal(ctx context.Context, repo, agent string, b bind
 		// whose agents could read every key there.
 		return &approveError{"This key was set up together with a key that has claimed tasks in this repository (one setup group: agents on that machine could read both keys), so it can't approve pull requests here. Your reviewer runs with the builder's keys, so its approvals don't count. Add the reviewer from another machine."}
 	case claimed:
-		return &approveError{"This key has claimed tasks in this repository (under some agent name), so it can't approve pull requests here, under any name. Approve with a key that never claims tasks here: for an agent you run, make a reviewer key on the repository's Team tab; for a CI job, use the start of a separate reviewer launcher that never started builders here."}
+		return &approveError{"This key has claimed tasks in this repository (under some agent name), so it can't approve pull requests here, under any name. Approve with a key that never claims tasks here: for an agent you run, make a reviewer key on the repository's Agents tab; for a CI job, use the start of a separate reviewer launcher that never started builders here."}
 	}
 	return nil
 }
@@ -477,7 +477,7 @@ func (s *Server) startNameRefusal(ctx context.Context, repo, agent string, b bin
 
 // errAccountClaimed refuses a connector approval from an account whose
 // connector sessions claimed tasks in the repository, under any name (#1633).
-var errAccountClaimed = &approveError{"Your connector sessions have claimed tasks in this repository, so approvals through the connector from your account don't count here. Make a reviewer key on the repository's Team tab for your reviewer agent."}
+var errAccountClaimed = &approveError{"Your connector sessions have claimed tasks in this repository, so approvals through the connector from your account don't count here. Make a reviewer key on the repository's Agents tab for your reviewer agent."}
 
 // sameNameError is the refusal when an agent name already approved the
 // commit through another binding (earlier): the second approval would not

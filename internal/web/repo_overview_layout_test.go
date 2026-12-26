@@ -74,7 +74,7 @@ func TestAgentsWorkingSameEverywhere(t *testing.T) {
 }
 
 // #1465: "Most agents at once" holding a free task for 30 minutes is a
-// banner with "Change on Team" for admins (#3136), linking to Agents ›
+// banner with "Change on Agents" for admins (#3136), linking to Agents ›
 // How much agents may do, with no select and nothing posted from the
 // Overview. Held for less, or by pacing below it (no code), there is no
 // banner.
@@ -106,7 +106,7 @@ func TestOverviewMostAgentsBanner(t *testing.T) {
 
 	// Not an admin: the banner says who raises it, and where.
 	got := app.limitBanners(context.Background(), "acme/app", false)
-	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Most agents at once” on Team › How much agents may do.") {
+	if len(got) != 1 || got[0].Change || !strings.HasSuffix(got[0].Detail, "To allow more, an admin raises “Most agents at once” on Agents › How much.") {
 		t.Fatalf("banners for someone who isn't an admin: %+v", got)
 	}
 

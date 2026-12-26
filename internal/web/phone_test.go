@@ -56,6 +56,11 @@ var phonePages = []phonePage{
 	{"Task in a panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
 	{"Task tools in a panel", "/r/acme/app/tasks?open=trackers", true},
 	{"Panel that adds a document", "/r/acme/app/knowledge?open=docs2", true},
+	{"Workspace Home", "/w/acme", true},
+	{"Workspace Defaults", "/w/acme/defaults", true},
+	{"Workspace People", "/w/acme/people", true},
+	{"Workspace settings", "/w/acme/settings", true},
+	{"Workspace default in a panel", "/w/acme/defaults?open=approval", true},
 	{"Panel with a longer text", "/r/acme/app/knowledge?open=r3", true},
 }
 

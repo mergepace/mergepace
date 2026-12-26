@@ -279,14 +279,14 @@ func workspaceDocsSite(t *testing.T) (*levelPageSite, *fakeConnections, *refsDB)
 func TestWorkspaceDocumentsConnect(t *testing.T) {
 	t.Parallel()
 	o, db, refs := workspaceDocsSite(t)
-	code, page := o.get("/w/fabrikam/settings")
+	code, page := o.get("/w/fabrikam/defaults?open=d6")
 	if code != http.StatusOK {
 		t.Fatalf("%d %s", code, page)
 	}
 	wantIn(t, "the section", page, `id="documents"`, "Documents", "Confluence", "Not connected.", `aria-label="Connect Confluence"`)
 	wantNotIn(t, "closed", page, `id="documents-form"`)
 
-	_, page = o.get("/w/fabrikam/settings?connect=confluence")
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=confluence")
 	wantIn(t, "the form", page, `id="documents-form"`, `name="option:url"`, `name="option:email"`, `name="scope:spaces"`, `name="secret:token"`,
 		"Which repositories may use it", "Select all", `value="acme/app">`, `value="acme/api" disabled> acme/api <span class="hint">Public, so it never gets private pages`,
 		`value="acme/site" disabled>`)
@@ -343,7 +343,7 @@ func TestWorkspaceDocumentsNotAdmin(t *testing.T) {
 	o, db, _ := workspaceDocsSite(t)
 	o.role(acmeMember, http.StatusOK)
 	o.perm("write")
-	_, page := o.get("/w/fabrikam/settings?connect=confluence")
+	_, page := o.get("/w/fabrikam/defaults?open=d6&connect=confluence")
 	wantIn(t, "state", page, `id="documents"`, "Confluence", "Not connected.", docsOnlyAdmin)
 	wantNotIn(t, "no button", page, `aria-label="Connect Confluence"`, `id="documents-form"`)
 	add := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://acme.atlassian.net/wiki"}, "scope:spaces": {"ENG"}}
@@ -364,7 +364,7 @@ func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	t.Parallel()
 	o, db, _ := workspaceDocsSite(t)
 	integration.RegisterConnectableIn(o.app.Connectables, &jira.Jira{})
-	_, page := o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	_, page := o.get("/w/fabrikam/defaults?open=d6&connect=" + jira.Name)
 	wantNotIn(t, "nothing to share yet", page, "Use the same account")
 
 	fake := "atlassian-fake-value-1357"
@@ -373,7 +373,7 @@ func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	if code, page := o.post("/w/fabrikam/settings", add); code != http.StatusOK {
 		t.Fatalf("Confluence: %d %s", code, page)
 	}
-	_, page = o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=" + jira.Name)
 	wantIn(t, "the offer", page, `name="same_account_as" value="confluence" checked`, "Use the same account as Confluence", "Nothing to type.",
 		`name="same_account_as" value=""`, "Use another account", `name="scope:projects"`, "Which repositories may use it")
 	form := page[strings.Index(page, `id="documents-form"`):]
@@ -392,6 +392,6 @@ func TestWorkspaceDocumentsSameAccount(t *testing.T) {
 	if got, err := docconnect.OpenSecrets(t.Context(), o.app.Launch.Sealer, j); err != nil || got["token"] != fake {
 		t.Fatalf("Jira's token isn't Confluence's: %v", err)
 	}
-	_, page = o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	_, page = o.get("/w/fabrikam/defaults?open=d6&connect=" + jira.Name)
 	wantNotIn(t, "connected", page, "Use the same account")
 }

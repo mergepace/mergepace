@@ -179,7 +179,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 		return []string{"acme/app"}, nil
 	}
 	app.People = peopleHooked{PeopleStore: db, before: &ps.beforeMake, owned: &ps.owned, ownedReads: &ps.ownedReads}
-	app.Router = nil // the Team page shows its People section without a plan to read
+	app.Router = nil // the Agents page shows its People section without a plan to read
 	app.Settings = &settings.Store{Base: app.Config}
 	site := httptest.NewUnstartedServer(nil)
 	a, err := auth.New(auth.Config{ClientID: "cid", ClientSecret: "sec", PublicURL: "http://" + site.Listener.Addr().String(),
@@ -965,7 +965,7 @@ func TestInviteByEmailOff(t *testing.T) {
 	if code != http.StatusConflict || out["detail"] != invitemail.ErrOff.Error() {
 		t.Errorf("%d %v", code, out)
 	}
-	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	_, body := ps.page("owner", "GET", "/w/acme/people?open=people", nil)
 	mustHave(t, "tab", body, `id="invite"`, "Make an invite link")
 	mustNot(t, "tab", body, "invite-emails", "invite-email")
 }

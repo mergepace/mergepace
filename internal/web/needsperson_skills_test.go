@@ -167,7 +167,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 	t.Parallel()
 	o, db := skillLevelSite(t)
 	o.gh("/repos/acme/skills/collaborators/octo/permission", `{"permission":"read","user":{"login":"octo","id":1}}`)
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(agentRulesPanel)
 	wantIn(t, "the form", agentRulesFold(t, page), `id="new_skill_name"`, `id="new_skill_when"`, `name="new_skill_role" value="builder"`, `id="new_skill_address"`)
 
 	add := levelRulesForm("0", "rv", "0", "new_skill_name", "debugging", "new_skill_when", "Before fixing any bug",
@@ -203,7 +203,7 @@ func TestLevelSkillAddKeepRemove(t *testing.T) {
 	if code, page := o.post("/w/acme/rules", add); code != http.StatusOK {
 		t.Fatalf("second add: %d\n%s", code, agentRulesFold(t, page))
 	}
-	_, page = o.get("/w/acme/rules")
+	_, page = o.get(agentRulesPanel)
 	wantIn(t, "second", page, "Skill review added for every role by octo")
 	rm := skillPost(t, page, skillRemoveAction)
 	sent := rm.Get("confirm")
@@ -258,7 +258,7 @@ func TestLevelSkillChangedAccepted(t *testing.T) {
 		PinnedText: "## SKILL.md\n\nHow to debug.\n\n## scripts/check.sh\n\necho ok\n\n## notes.md\n\nMore.",
 		HeldPin:    "pin2", HeldText: "## SKILL.md\n\nHow.\n\n## tools/run.py\n\nprint()", State: agentrules.StateHeld}}}}
 	db.accept = true
-	_, page := o.get("/w/acme/rules")
+	_, page := o.get(agentRulesPanel)
 	wantIn(t, "scripts", page, "Has scripts:</strong> scripts/check.sh</p>", "Has scripts:</strong> tools/run.py</p>")
 	wantNotIn(t, "scripts", page, "notes.md</p>")
 	code, page := o.post("/w/acme/rules", form("setting", "agent_rules", "action", "save", "v", "0", "accept", "40:pin2"))

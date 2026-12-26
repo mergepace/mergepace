@@ -32,9 +32,10 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	top.Handle("POST "+joinPath, s.settingsUI(func(w http.ResponseWriter, r *http.Request) { installedJoinPost(s, w, r) })) // after installing (#756)
 	mux.Handle("GET /w/{owner}", s.orgUI(s.ownerHome))
 	s.modelKeyRoutes(mux) // Add a model key (team_modelkey.go)
-	mux.Handle("GET /w/{owner}/rules", s.orgUI(s.ownerPage(orgTabRules)))
-	mux.Handle("GET /w/{owner}/projects", s.orgUI(s.ownerPage(orgTabProjects)))
-	mux.Handle("GET /w/{owner}/team", s.orgUI(s.ownerPage(orgTabHowMuch)))
+	mux.Handle("GET /w/{owner}/"+orgTabDefaults, s.orgUI(s.ownerPage(orgTabDefaults)))
+	mux.Handle("GET /w/{owner}/rules", s.orgUI(oldSettingsPage(s)))
+	mux.Handle("GET /w/{owner}/team", s.orgUI(oldSettingsPage(s)))
+	mux.Handle("GET /w/{owner}/projects", s.orgUI(oldProjectsPage(s)))
 	mux.Handle("POST /w/{owner}/rules", s.settingsUI(s.levelRulesPost(false)))
 	mux.Handle("GET /w/{owner}/p/{project}", s.orgUI(s.projectPage(orgTabHome)))
 	// A project holds no settings (#326), so it has no Rules or How much
@@ -195,11 +196,11 @@ func workspaceKeptIn(ctx context.Context, s *Server, repo string) (crumb, bool) 
 // ownerPage shows the organization's page on tab.
 func (s *Server) ownerPage(tab string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		s.renderOrg(w, r, r.PathValue("owner"), tab, http.StatusOK, nil, r.URL.Query().Get("change"))
+		s.renderOrgWith(w, r, r.PathValue("owner"), tab, http.StatusOK, "", nil)
 	}
 }
 
-// ownerHome is /w/{owner}: the workspace's Home (#233), or Linked for one
+// ownerHome is /w/{owner}: the workspace's Home (#233), or Workspace for one
 // with no code account linked yet (#5507), which has nothing to show there.
 func (s *Server) ownerHome(w http.ResponseWriter, r *http.Request) {
 	tab := orgTabHome
@@ -229,7 +230,7 @@ func (s *Server) projectPage(tab string) http.HandlerFunc {
 			http.Redirect(w, r, to, http.StatusMovedPermanently)
 			return
 		}
-		s.renderLevel(w, r, levelSpot{owner: seen, project: id}, tab, http.StatusOK, nil, r.URL.Query().Get("change"), nil)
+		s.renderLevel(w, r, levelSpot{owner: seen, project: id}, tab, http.StatusOK, nil, "")
 	}
 }
 
@@ -413,10 +414,8 @@ var soonPages = map[string]bool{
 	"GET /r/{owner}/{name}/setup":           true,
 	"GET /r/{owner}/{name}/stop":            true,
 	"GET /w/{owner}":                        true,
-	"GET /w/{owner}/rules":                  true,
-	"GET /w/{owner}/projects":               true,
+	"GET /w/{owner}/defaults":               true,
 	"GET /w/{owner}/people":                 true,
-	"GET /w/{owner}/team":                   true,
 	"GET /w/{owner}/settings":               true,
 	"GET /w/{owner}/model-key":              true,
 	"GET /w/{owner}/p/{project}":            true,

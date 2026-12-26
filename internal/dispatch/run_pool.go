@@ -432,7 +432,7 @@ func (p *pool) noReviewerHold(repo string, waiting bool, decided []Hold, now tim
 	if _, ok := p.codeHostHeld(now)[RoleReviewer]; ok {
 		return Hold{}, false
 	}
-	why := fmt.Sprintf("No %s can be started for %s: no %s connection is working. Check its connection under How agents start on the Team page.", RoleReviewer, repo, RoleReviewer)
+	why := fmt.Sprintf("No %s can be started for %s: no %s connection is working. Check its connection under Connections on the Agents page.", RoleReviewer, repo, RoleReviewer)
 	if down := p.down(now)[RoleReviewer]; len(down) > 0 {
 		why = fmt.Sprintf("No %s can be started for %s: %s.", RoleReviewer, repo, joinNamed(down)) + genericNextStep(down)
 	}
@@ -458,13 +458,13 @@ const NoKeyWhy = "getting no approval key for its runs, so its approvals don't c
 // SameAccountWhy is why a launcher starts no reviewer while its reviewer
 // runs sign in as the builders' account (Runner.ReviewersCantApprove), in
 // the hold's "Reviewer is …" line.
-const SameAccountWhy = "signing in as the same account as your builders, so its approvals don't count here: pick another account for it on the Team page (How agents start › Change); once it signs in as another account, pause and resume the connection (or change its tier) to start it again, or wait: Mergepace tries one more start by itself 30 minutes after the last reviewer start"
+const SameAccountWhy = "signing in as the same account as your builders, so its approvals don't count here: pick another account for it on the Agents page (Connections › Change); once it signs in as another account, pause and resume the connection (or change its tier) to start it again, or wait: Mergepace tries one more start by itself 30 minutes after the last reviewer start"
 
 // SameAccountNoRunsAsWhy is SameAccountWhy for a launcher with no "runs as"
 // account: Setup's one-click fix comes first, the reviewer key after it (#2977).
-const SameAccountNoRunsAsWhy = "signing in as the same account as your builders, so its approvals don't count here: on Setup, press \"Use my account for the reviewer launchers\", or pick another account for it on the Team page (How agents start › Change); once it signs in as another account, pause and resume the connection (or change its tier) to start it again, or wait: Mergepace tries one more start by itself 30 minutes after the last reviewer start"
+const SameAccountNoRunsAsWhy = "signing in as the same account as your builders, so its approvals don't count here: on Setup, press \"Use my account for the reviewer launchers\", or pick another account for it on the Agents page (Connections › Change); once it signs in as another account, pause and resume the connection (or change its tier) to start it again, or wait: Mergepace tries one more start by itself 30 minutes after the last reviewer start"
 
-// name is the launcher's name on the Team page: its role, and its tier
+// name is the launcher's name on the Agents page: its role, and its tier
 // when that isn't standard.
 func (s *slot) name(role launcher.Role) string {
 	n := strings.ToUpper(string(role[:1])) + string(role[1:])

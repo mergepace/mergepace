@@ -1,26 +1,12 @@
 package web
 
-// The How much tab of an organization's and a project's page (#3555;
-// docs/design/ui/README.md, "Layout (amendment, 2026-11-20)" › After launch
-// › Organization and project pages, and › Launch › Agents › How much agents
-// may do; mockup docs/design/ui/mockups/after-launch/OrgLevel.dc.html): the
-// limits of a repository's How much card that are level settings today, set
-// once for every repository here. They are Agents at once (with the sizes
-// Low, Normal and High, and Custom: Fewest and Most), the usage budget, and
-// Agent starts a day and Reviewers at once (#3674; the repository's Agents
-// page rows, same words), and More limits (merges an hour, longest run,
-// review rounds, quiet hours and how long a task is held). Agent starts a day
-// is a limit each repository gets, not one pool shared by all of them.
-//
-// Every row is a row of the Rules tab (levelpages.go levelRow): the same
-// marker (Set here, From this server, Locked by …) and "Below this level"
-// (anything, only stricter, locked), the same Change with the lock question
-// and "Use this server's value", the same save path (orgSetValue, then
-// orgCommit: the admin asked fresh, locks from above, the version read,
-// "Looser:" first, "Saved: X → Y" with Undo) and Recent changes here. The
-// numbers use the repository card's stepper and words (limitDefs), the
-// budget its small form (budgetSpec, parseBudgetAmount, budgetFrom), so the
-// two can't drift.
+// The limits a workspace sets for its repositories, in words: their titles,
+// their values and what gets looser (docs/design/lean/README.md, "Where every
+// setting goes"). They are changed in the side panels of Defaults
+// (panelsave.go); Recent changes and the "Looser:" questions read these words,
+// which are the ones a repository's own limits use (limitDefs), so the two
+// can't drift. Agent starts a day is a limit each repository gets, not one
+// pool shared by all of them.
 
 import (
 	"context"
@@ -28,64 +14,23 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
-	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/limitgroups"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
 )
 
-// The How much tab's groups.
-const (
-	howMuchAgents = "agents"
-	howMuchHours  = "hours"
-	howMuchBudget = "budget"
-	howMuchLimits = "limits"
-)
+// orgHowMuchSettings are the limits a workspace sets.
+var orgHowMuchSettings = []levels.Setting{levels.Agents, levels.StartBudget, levels.ReviewParallel, levels.QuietHours, levels.UsageBudgets, levels.MaxPerHour,
+	levels.ClaimMinutes, levels.RunMinutes, levels.ReviewRounds, levels.BiggestTask, levels.PlanLimit, levels.UseLeftover}
 
-// orgHowMuchSettings are the settings the How much tab changes, in its
-// order, with the group each is under.
-var orgHowMuchSettings = []struct {
-	group   string
-	setting levels.Setting
-}{
-	{howMuchAgents, levels.Agents},
-	{howMuchAgents, levels.StartBudget},
-	{howMuchAgents, levels.ReviewParallel},
-	{howMuchHours, levels.QuietHours},
-	{howMuchBudget, levels.UsageBudgets},
-	{howMuchLimits, levels.MaxPerHour},
-	{howMuchLimits, levels.ClaimMinutes},
-	{howMuchLimits, levels.RunMinutes},
-	{howMuchLimits, levels.ReviewRounds},
-	{howMuchLimits, levels.BiggestTask},
-	{howMuchLimits, levels.PlanLimit},
-	{howMuchLimits, levels.UseLeftover},
-}
-
-// orgHowMuchSetting reports whether s is one the How much tab changes.
-func orgHowMuchSetting(s levels.Setting) bool {
-	for _, x := range orgHowMuchSettings {
-		if x.setting == s {
-			return true
-		}
-	}
-	return false
-}
-
-// Words of the tab.
-const (
-	howMuchCardTitle = "Team for every repository"
-	howMuchSizeNote  = "A size here sets Most agents at once only: agent starts a day and reviewers at once are set in their own rows."
-	howMuchBudgetOwn = "This budget has settings this page doesn't show (a rolling window or a tier), so it can't be changed here. It can be changed with the settings API."
-	howMuchQuietNote = "Shown only: setting the hours here comes later. What repositories below may do can be changed."
-	howMuchQuietSave = "Nothing was saved: quiet hours can't be set on this page yet."
-)
+// orgHowMuchSetting reports whether s is one of them.
+func orgHowMuchSetting(s levels.Setting) bool { return slices.Contains(orgHowMuchSettings, s) }
 
 // howMuchNumber is one whole-number limit of the tab: its range, its
 // default when no level sets it (0: the server always sets it) and its
@@ -252,341 +197,6 @@ func howMuchValueText(s levels.Setting, v any) (string, bool) {
 	return num.unit(n), true
 }
 
-// levelBudgetForm is the usage budget's small form in a row's Change.
-type levelBudgetForm struct {
-	// Has: the level sets a budget the form shows (Remove is offered).
-	Has bool
-	// Amount is the amount the box shows; Week and Notify the choices.
-	Amount       string
-	Week, Notify bool
-}
-
-// fillLevelHowMuch fills the How much tab: its groups, with each value's
-// marker and, for an admin, its Change, and Recent changes here. orgPlace
-// names the organization on a project's page.
-func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, repos []string, open, orgPlace string) {
-	server, _ := s.serverLevel()
-	eff, err := levels.Resolve(chainTo(c), server)
-	if err != nil {
-		v.State = &levelState{Text: "The settings above " + levelThis(c.ref.Kind) + " can't be used just now, so they can't be shown. Try again in a minute."}
-		return
-	}
-	groups := []levelGroup{
-		{ID: howMuchAgents, Title: "How many agents at once?"},
-		{ID: howMuchHours, Title: "When do they work?"},
-		{ID: howMuchBudget, Title: "How much may agents use?"},
-		{ID: howMuchLimits, Title: "More limits"},
-	}
-	usageShown := v.CanEdit || s.levelUsageShown(r, c, repos)
-	changed := s.changedIn(r.Context(), c, repos)
-	for _, x := range orgHowMuchSettings {
-		if x.setting == levels.UsageBudgets && c.ref.Kind == levels.Group {
-			continue // a project holds no budget: its shared one moved to the workspace (#805)
-		}
-		d, _ := levels.Lookup(x.setting)
-		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
-		row.Post, row.Page, row.Card = v.Post, v.Page, levelCardID(v.Tab)
-		s.howMuchRow(&row, c, eff, d)
-		if d.Setting == levels.Agents {
-			row.Title = "Size" // the section already says "How many agents at once?"
-		}
-		row.Changed = changed[d.Setting]
-		if d.Setting == levels.UsageBudgets && !usageShown {
-			// "Who sees usage": a budget's amounts are usage.
-			row.Value, row.Hint, row.Note, row.Budget, row.Open = budgetHiddenText, "", "", nil, false
-		}
-		for i := range groups {
-			if groups[i].ID != x.group {
-				continue
-			}
-			groups[i].Rows = append(groups[i].Rows, row)
-		}
-	}
-	if c.ref.Kind == levels.Org {
-		for i := range groups {
-			if groups[i].ID == howMuchBudget {
-				groups[i].Rows = append(groups[i].Rows, sharedBudgetRows(r.Context(), s.Log, c, usageShown)...)
-			}
-		}
-	}
-	v.Groups = foldLimits(groups)
-	org, _, _ := strings.Cut(v.Owner, "/")
-	repo := ""
-	if len(repos) > 0 {
-		org, _, _ = strings.Cut(repos[0], "/")
-		repo = repos[0]
-	}
-	v.Cap = s.howMuchCapRows(r.Context(), org, repo, v.CanEdit)
-	if usageShown {
-		v.Usage = s.levelUsageOf(r, repos)
-	}
-}
-
-// foldLimits puts More limits' rows in the folds a repository's Team has them
-// in (limitgroups), each saying its values while it is closed; one whose
-// Change is open is drawn open.
-func foldLimits(groups []levelGroup) []levelGroup {
-	var out []levelGroup
-	for _, g := range groups {
-		if g.ID != howMuchLimits {
-			out = append(out, g)
-			continue
-		}
-		var in []limitgroups.Row
-		byKey := map[string]levelRow{}
-		for _, row := range g.Rows {
-			key := limitKeyOf(levels.Setting(row.Setting))
-			byKey[key] = row
-			in = append(in, limitgroups.Row{Key: key, Name: row.Title, Text: row.Value})
-		}
-		for i, lg := range limitgroups.Of(in) {
-			f := levelGroup{ID: "limits-" + lg.ID, Title: lg.Title, Now: lg.Now, Fold: true}
-			if i == 0 {
-				f.Over = g.Title
-			}
-			for _, key := range lg.Keys {
-				f.Rows = append(f.Rows, byKey[key])
-				f.Open = f.Open || byKey[key].Open
-			}
-			out = append(out, f)
-		}
-	}
-	return out
-}
-
-// howMuchRow fills a How much row's value in words and, when its Change is
-// open, its editor: the sizes and the Fewest and Most steppers, a number's
-// stepper, or the budget's form. Each control posts to the page's save path.
-func (s *Server) howMuchRow(row *levelRow, c *levelCall, eff levels.Effective, d levels.Def) {
-	res := eff.Get(d.Setting)
-	row.Title, row.Hint, _ = howMuchTitle(d.Setting)
-	// A marker from the organization links to where the value is set: its
-	// How much tab.
-	row.Marker.Link = strings.Replace(row.Marker.Link, "/rules#", "/"+workspaceTabPath(orgTabHowMuch)+"#", 1)
-	hidden := func(more ...stepperField) []stepperField {
-		return append([]stepperField{{"setting", row.Setting}, {"act", orgActSet}, {"v", strconv.FormatInt(row.Version, 10)}}, more...)
-	}
-	switch d.Setting {
-	case levels.Agents:
-		a, _ := res.Value.(levels.AgentRange)
-		row.Value = agentsText(a)
-		size := "Custom"
-		for _, p := range settings.UsagePresets {
-			if p.MaxAgents == a.Most {
-				size = p.Name
-			}
-		}
-		row.Hint = "Size: " + size + ". " + row.Hint
-		if !row.Open {
-			return
-		}
-		row.Choices = nil
-		for _, p := range settings.UsagePresets {
-			row.Choices = append(row.Choices, levelChoice{Value: p.Key, Title: p.Name,
-				Text: fmt.Sprintf("Most %d agents at once. %s", p.MaxAgents, p.Hint), On: p.MaxAgents == a.Most})
-		}
-		row.Note = howMuchSizeNote
-		fewest := intStepper("fewest", "Fewest agents at once", a.Fewest, 1, max(a.Most, 1))
-		fewest.Post = &stepperPost{URL: row.Post, Down: a.Fewest - 1, Up: a.Fewest + 1, Hidden: hidden(stepperField{"most", strconv.Itoa(a.Most)})}
-		most := intStepper("most", "Most agents at once", a.Most, 1, settings.MaxAgents)
-		most.Post = &stepperPost{URL: row.Post, Down: a.Most - 1, Up: a.Most + 1, Hidden: hidden(stepperField{"fewest", strconv.Itoa(a.Fewest)})}
-		row.Steppers = []stepper{fewest, most}
-	case levels.UsageBudgets:
-		own := ownBudgets(c)
-		row.Value = budgetsText(own)
-		row.Value = strings.ToUpper(row.Value[:1]) + row.Value[1:]
-		if n := len(eff.Budgets()) - len(own); n > 0 {
-			row.Hint = plural(n, "more budget from above applies too.", "more budgets from above apply too.") + " " + row.Hint
-		}
-		if !row.Open {
-			return
-		}
-		if len(own) > 0 && !simpleBudget(own[0]) {
-			row.Note = howMuchBudgetOwn
-			return
-		}
-		f := &levelBudgetForm{Week: true} // a budget each week is what most people set
-		if len(own) > 0 {
-			spec := specOf(own[0])
-			f.Has, f.Amount, f.Week, f.Notify = true, strconv.FormatInt(spec.Amount, 10), spec.Week, spec.Notify
-		}
-		row.Budget = f
-	case levels.QuietHours:
-		q, _ := res.Value.(settings.QuietHours)
-		row.Value = limitQuietText(q)
-		if row.Open {
-			row.Note = howMuchQuietNote
-		}
-	case levels.BiggestTask, levels.PlanLimit, levels.UseLeftover:
-		if !formLimitReadable(d.Setting, res.Value) {
-			row.Value = "not known just now"
-			return
-		}
-		row.Value = limitFormText(d.Setting, res.Value)
-		if !row.Open {
-			return
-		}
-		// The boxes start from what this level sets, else what is in force.
-		f := limitFormOf(d.Setting, res.Value, "A plan limit reported in any repository here holds all of "+levelThis(c.ref.Kind)+".")
-		f.ID, f.Post = row.ID+"-form", row.Post
-		for _, h := range hidden() {
-			f.Hidden = append(f.Hidden, uiField{Name: h.Name, Value: h.Value})
-		}
-		row.Limit = f
-	default:
-		howMuchNumberRow(row, res, d, hidden)
-	}
-}
-
-// howMuchNumberRow fills a number's row: its value in words and, when its
-// Change is open, a stepper that posts to the page's save path (hidden are
-// the fields every press sends). A setting that isn't a number leaves it
-// as it is.
-func howMuchNumberRow(row *levelRow, res levels.Resolved, d levels.Def, hidden func(more ...stepperField) []stepperField) {
-	num, ok := howMuchNumberOf(d.Setting)
-	if !ok {
-		return
-	}
-	n, _ := res.Value.(int)
-	if n == 0 {
-		n = num.def
-	}
-	row.Value = "not known just now"
-	if n > 0 {
-		row.Value = num.unit(n)
-	}
-	if !row.Open || n == 0 {
-		return
-	}
-	st := intStepper("value", row.Title, n, num.min, num.max)
-	st.Post = &stepperPost{URL: row.Post, Down: n - 1, Up: n + 1, Hidden: hidden()}
-	row.Steppers = []stepper{st}
-}
-
-// howMuchForm puts the value a How much editor sends in the field "value",
-// as orgSetValue reads it: Fewest and Most as "1-8", the budget's form as
-// "2M/week/hold". A post that already has a value ("Use it", a size, Remove)
-// is left as it is.
-func howMuchForm(r *http.Request, s levels.Setting) {
-	pressedSteps(r.PostForm)
-	if r.PostForm == nil || r.PostFormValue("act") != orgActSet || r.PostFormValue("value") != "" {
-		return
-	}
-	switch s {
-	case levels.Agents:
-		f, m := strings.TrimSpace(r.PostFormValue("fewest")), strings.TrimSpace(r.PostFormValue("most"))
-		if f != "" || m != "" {
-			r.PostForm.Set("value", f+"-"+m)
-		}
-	case levels.UsageBudgets:
-		each, reached := "week", "hold"
-		if r.PostFormValue("each") == "day" {
-			each = "day"
-		}
-		if r.PostFormValue("reached") == settings.ReachedNotify {
-			reached = "notify"
-		}
-		r.PostForm.Set("value", strings.TrimSpace(r.PostFormValue("amount"))+"/"+each+"/"+reached)
-	case levels.BiggestTask, levels.PlanLimit, levels.UseLeftover:
-		// The boxes are saved as one line of the same names (what "Use it"
-		// and Undo send back as well); howMuchValueFrom reads it.
-		keys := []string{"amount", "hold"}
-		switch s {
-		case levels.PlanLimit:
-			keys = []string{"percent", "all"}
-		case levels.UseLeftover:
-			keys = []string{"leftover"}
-		}
-		q := url.Values{}
-		for _, k := range keys {
-			q.Set(k, strings.TrimSpace(r.PostFormValue(k)))
-		}
-		r.PostForm.Set("value", q.Encode())
-	default:
-		if _, ok := howMuchNumberOf(s); ok {
-			// A stepper posts its number as "value" already; nothing to do.
-			return
-		}
-	}
-}
-
-// howMuchValueFrom reads the value a post sets for How much setting d at
-// the call's level, or says what is wrong with it.
-func (s *Server) howMuchValueFrom(c *levelCall, d levels.Def, raw string) (any, string) {
-	switch d.Setting {
-	case levels.Agents:
-		cur, _ := s.orgInForce(c, d).(levels.AgentRange)
-		if p, ok := settings.UsageByKey(raw); ok {
-			// A size sets Most; Fewest comes down with it, never above it.
-			return levels.AgentRange{Fewest: max(min(cur.Fewest, p.MaxAgents), 1), Most: p.MaxAgents}, ""
-		}
-		fs, ms, ok := strings.Cut(raw, "-")
-		f, ferr := strconv.Atoi(strings.TrimSpace(fs))
-		m, merr := strconv.Atoi(strings.TrimSpace(ms))
-		if !ok || ferr != nil || merr != nil || f < 1 || m < 1 || f > settings.MaxAgents || m > settings.MaxAgents {
-			return nil, fmt.Sprintf("Nothing was saved: agents at once must be whole numbers from 1 to %d. Type one in that range.", settings.MaxAgents)
-		}
-		if f > m {
-			if m >= cur.Most {
-				return nil, "Nothing was saved: Fewest agents at once can't be above Most. Raise Most first."
-			}
-			f = m // lowering Most brings Fewest down with it
-		}
-		return levels.AgentRange{Fewest: f, Most: m}, ""
-	case levels.UsageBudgets:
-		own := ownBudgets(c)
-		if len(own) > 0 && !simpleBudget(own[0]) {
-			return nil, "Nothing was saved: " + howMuchBudgetOwn
-		}
-		if raw == "none" {
-			if len(own) == 0 {
-				return nil, "Nothing was removed: no usage budget is set here."
-			}
-			return append(settings.Budgets{}, own[1:]...), ""
-		}
-		parts := strings.Split(raw, "/")
-		amount, ok := int64(0), false
-		if len(parts) == 3 {
-			amount, ok = parseBudgetAmount(parts[0])
-		}
-		if !ok {
-			return nil, fmt.Sprintf("Nothing was saved: type the usage budget as a number of tokens from %s to %s, for example 2M or 500k.",
-				usage.Short(settings.MinBudgetAmount), usage.Short(settings.MaxBudgetAmount))
-		}
-		if (parts[1] != "day" && parts[1] != "week") || (parts[2] != "hold" && parts[2] != "notify") {
-			return nil, levelPickText
-		}
-		spec := budgetSpec{Amount: amount, Week: parts[1] == "week", Notify: parts[2] == "notify"}
-		var prev *settings.Budget
-		if len(own) > 0 {
-			prev = &own[0]
-		}
-		next := settings.Budgets{budgetFrom(prev, spec)}
-		if len(own) > 1 {
-			next = append(next, own[1:]...)
-		}
-		return next, ""
-	case levels.QuietHours:
-		return nil, howMuchQuietSave
-	case levels.BiggestTask, levels.PlanLimit, levels.UseLeftover:
-		q, err := url.ParseQuery(raw)
-		if err != nil {
-			return nil, levelPickText
-		}
-		return limitFormValue(d.Setting, q.Get)
-	}
-	num, ok := howMuchNumberOf(d.Setting)
-	if !ok {
-		return nil, levelPickText
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || n < num.min || n > num.max {
-		title, _, _ := howMuchTitle(d.Setting)
-		return nil, fmt.Sprintf("Nothing was saved: %s must be a whole number from %d to %d. Type one in that range.", title, num.min, num.max)
-	}
-	return n, ""
-}
-
 // howMuchLooser is the "Looser:" lines of a change of a How much setting
 // that the levels' preview doesn't order (more agents at once, a task held
 // longer), from the values in force at the call's level before and after
@@ -683,12 +293,6 @@ func looserOnce(preview, howMuch []string) []string {
 	return howMuch
 }
 
-// howMuchAnswer is Team's answer card: how many repositories the limits
-// reach, and how many they can't raise.
-func howMuchAnswer(n int, v *levelPage) string {
-	return levelReach(n, v, "gets these limits", "get these limits", "limit")
-}
-
 // levelUsageShown reports whether the person on r may see the usage
 // amounts of the level c is (an organization's or a project's), whose
 // repositories they can see are repos: the level's admins and people who
@@ -730,9 +334,9 @@ const sharedBudgetUnread = "Shared budgets can't be read just now. Try again in 
 
 // sharedBudgetRows are the workspace's shared budgets on its How much tab
 // (#805): each a budget for the repositories it names, moved from a
-// project when projects became groups. They are shown, not changed, here
-// (Elsewhere: no marker, no Change); amounts only when usageShown.
-func sharedBudgetRows(ctx context.Context, log *slog.Logger, c *levelCall, usageShown bool) []levelRow {
+// project when projects became groups. They are shown, not changed, here;
+// amounts only when usageShown.
+func sharedBudgetRows(ctx context.Context, log *slog.Logger, c *levelCall, usageShown bool) []uiRow {
 	db, ok := c.db.(workspaceBudgetsStore)
 	if !ok || c.orgHost == "" || c.orgOwnerID == "" {
 		return nil
@@ -740,16 +344,16 @@ func sharedBudgetRows(ctx context.Context, log *slog.Logger, c *levelCall, usage
 	list, err := db.WorkspaceBudgetsOf(ctx, c.orgHost, c.orgOwnerID)
 	if err != nil {
 		log.Warn("how much: couldn't read the workspace's shared budgets", "err", err)
-		return []levelRow{{ID: sharedBudgetsRow, Title: "Shared budgets", Value: sharedBudgetUnread, Elsewhere: true}}
+		return []uiRow{{ID: sharedBudgetsRow, Title: "Shared budgets", Value: sharedBudgetUnread}}
 	}
-	rows := make([]levelRow, 0, len(list))
+	rows := make([]uiRow, 0, len(list))
 	for _, b := range list {
-		row := levelRow{ID: sharedBudgetRowID(b.ID), Title: "Shared budget: " + b.Name, Elsewhere: true}
+		row := uiRow{ID: sharedBudgetRowID(b.ID), Title: "Shared budget: " + b.Name}
 		row.Value = budgetHiddenText
 		if usageShown {
 			row.Value = sharedBudgetText(b.Budgets)
 		}
-		row.Hint = sharedBudgetHint(b)
+		row.Line = sharedBudgetHint(b)
 		rows = append(rows, row)
 	}
 	return rows
@@ -789,20 +393,44 @@ func sharedBudgetHint(b store.WorkspaceBudget) string {
 	return t
 }
 
-// limitKeyOf is set's row in Team's More limits, "" when it has none.
-func limitKeyOf(set levels.Setting) string {
-	switch set {
-	case levels.MaxPerHour:
-		return limitMerges
-	case levels.ClaimMinutes:
-		return limitClaim
-	case levels.RunMinutes:
-		return limitRun
-	case levels.ReviewRounds:
-		return limitRounds
+// The monthly merge cap under Plan (#92): this month's merged
+// agent pull requests against the organization's cap and, when a plan
+// provider is set and the person is an admin, its one action (Upgrade, or
+// Manage plan), as the Plan section of Settings draws it (planRow,
+// planUIRows). It is read from saved counts and plans (OrgCapState,
+// PlanOf): no call to a provider or the code host while the page draws;
+// the provider is asked only when the person presses the button.
+
+// howMuchCapRows is the tab's cap row, or nil: no cap set (nothing to
+// show), or no way to read it. org is the organization; repo one of its
+// repositories ("" when none is known), which the button names; admin says
+// the person may change settings here, who alone gets the button (and
+// /plans/upgrade asks again when pressed).
+func (s *Server) howMuchCapRows(ctx context.Context, org, repo string, admin bool) []uiRow {
+	if s.OrgCapState == nil || org == "" {
+		return nil
 	}
-	if d, ok := limitFormDefByLevel(set); ok {
-		return d.Key
+	c := s.OrgCapState(ctx, org, s.Now())
+	if !c.Capped() && !c.Unread {
+		return nil
 	}
-	return ""
+	row := planRowView{Org: org, Text: capLine(c)}
+	if s.Plans.Provider != nil && s.Plans.Store != nil {
+		row = s.planRow(ctx, org, repo, c)
+	}
+	if !admin {
+		row.Link, row.Button, row.Choices = "", "", nil
+	}
+	if c.Capped() && !c.Unread {
+		row.Text = strings.TrimSpace(row.Text)
+	}
+	rows := planUIRows([]planRowView{row})
+	rows[0].Title = "Merged this month"
+	return rows
+}
+
+// howMuchLink is where a cap sentence points: Plan of repo's workspace, built
+// from kept IDs only.
+func (s *Server) howMuchLink(ctx context.Context, repo string) string {
+	return s.orgPageKept(ctx, repo) + "/settings?open=plan"
 }

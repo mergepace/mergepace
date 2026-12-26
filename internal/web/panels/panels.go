@@ -88,9 +88,11 @@ type Result struct {
 	Post string
 	// Ask are the "Looser:" lines to say yes to first, and Confirm the key
 	// that says it.
-	Ask     []string
-	Confirm string
-	Problem string
+	// AskTitle is the line over them when nothing gets looser.
+	Ask      []string
+	Confirm  string
+	AskTitle string
+	Problem  string
 	// Note is said when the press changed nothing.
 	Note string
 	// Wrong is the question Problem is about.
@@ -381,7 +383,7 @@ func (b *builder) ask() *ui.Looser {
 	}
 	slices.SortFunc(fields, func(x, y ui.Field) int { return strings.Compare(x.Name, y.Name) })
 	fields = append(fields, ui.Field{Name: ConfirmField, Value: b.l.Result.Confirm})
-	return &ui.Looser{ID: "panel-looser", Lines: b.l.Result.Ask,
+	return &ui.Looser{ID: "panel-looser", Title: b.l.Result.AskTitle, Lines: b.l.Result.Ask,
 		Use:  &ui.Action{Label: "Use it", Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
 		Keep: &ui.Action{Label: "Keep it as it is", Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
 }

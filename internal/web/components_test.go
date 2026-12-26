@@ -58,7 +58,7 @@ func TestRows(t *testing.T) {
 		{Title: "PR #3021 can't merge: it needs 2 reviewer agents", Href: "/pr/3021",
 			Line: "Both reviewers run as one account.", Pill: &uiPill{Text: "Needs you", Tone: toneWarn},
 			Action: &uiAction{Label: "Pick an account", Href: "/r/acme/app/agents#reviewers"}},
-		{Title: "Agent starts a day 200 → 1,000", Line: "Team › How much · Thu, 3:02 PM",
+		{Title: "Agent starts a day 200 → 1,000", Line: "Agents › How much · Thu, 3:02 PM",
 			Action: &uiAction{Label: "Undo", Post: "/r/acme/app/settings-change", Fields: []uiField{{Name: "id", Value: "7"}}, Aria: "Undo: agent starts a day 200 → 1,000"}},
 		{Title: "Nothing else"},
 	})

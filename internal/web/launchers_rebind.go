@@ -43,7 +43,7 @@ const (
 	rebindWait = 10 * time.Second
 	// rebindNotReplaced refuses a launcher that isn't from the replaced
 	// repository (any more).
-	rebindNotReplaced = "This connection already belongs to this repository, or to no replaced one. Reload the Team page."
+	rebindNotReplaced = "This connection already belongs to this repository, or to no replaced one. Reload the Agents page."
 	// rebindDone is the row's notice after the move.
 	rebindDone = "It belongs to this repository now: it starts agents here again."
 	// rebindDoneToken follows rebindDone when a new token was given.
@@ -51,7 +51,7 @@ const (
 )
 
 // Replaced says the row is a launcher from the replaced repository: the
-// Team page offers "Use for this repository" instead of Test.
+// Agents page offers "Use for this repository" instead of Test.
 func (r agentRow) Replaced() bool { return r.IsLauncher && r.Status == statusReplaced }
 
 // cachedRepoID is repo's code host and the ID kept for it, without reading
@@ -105,7 +105,7 @@ func (s *Server) rebindRoutes(mux *http.ServeMux) {
 // by a repository admin (asked fresh), or what to say and its status.
 func (s *Server) rebindTarget(ctx context.Context, r *http.Request, repo, id string) (launcher.Launcher, string, int) {
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		return launcher.Launcher{}, "Pick the connection from the list on the Team page.", http.StatusUnprocessableEntity
+		return launcher.Launcher{}, "Pick the connection from the list on the Agents page.", http.StatusUnprocessableEntity
 	}
 	switch may, problem := s.mayEdit(ctx, r, repo); {
 	case problem != "":
@@ -130,7 +130,7 @@ func (s *Server) rebindTarget(ctx context.Context, r *http.Request, repo, id str
 // launcherRebindForm is GET /r/{owner}/{name}/agents/launcher-rebind, the
 // confirm step its row's "Use for this repository" opens: what it does,
 // the new token's field when its kind takes one, and the button that does
-// it. Without htmx, the Team page.
+// it. Without htmx, the Agents page.
 func (s *Server) launcherRebindForm(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
@@ -170,7 +170,7 @@ func (s *Server) rebindFormOf(repo string, l launcher.Launcher, problem string) 
 // dispatcher runs again.
 func (s *Server) launcherRebindPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Move a connection on Team.", http.StatusForbidden)
+		http.Error(w, "Move a connection on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -255,7 +255,7 @@ func (s *Server) launcherRebindPage(w http.ResponseWriter, r *http.Request) {
 		ask(f.status, f.msg)
 		return
 	case !saved:
-		s.rowFail(w, r, repo, match, connChangedMeanwhile+" Reload the Team page.", http.StatusConflict)
+		s.rowFail(w, r, repo, match, connChangedMeanwhile+" Reload the Agents page.", http.StatusConflict)
 		return
 	}
 	detail := describe(l)

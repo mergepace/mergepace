@@ -1,9 +1,9 @@
 {{/* Add a model key (team_modelkey.go): an organization's own key for the model that works out why work is stuck. The key is typed here once, tested with one small call, sealed, and shown afterwards only as "Key ending …abcd". */}}
 {{define "content"}}{{with .ModelKey}}
-<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline"><li><a href="{{.Back}}">Rules</a> ›</li><li><span aria-current="page">Add a model key</span></li></ol></nav>
+<nav aria-label="Breadcrumb" class="crumbs"><ol class="inline"><li><a href="{{.Back}}">AI helper</a> ›</li><li><span aria-current="page">Add a model key</span></li></ol></nav>
 <div class="page-head"><h1>Add a model key</h1></div>
 {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
-{{if .Saved}}<p role="status">{{.Saved}} <a href="{{.Back}}">Choose it on Rules</a></p>{{end}}
+{{if .Saved}}<p role="status">{{.Saved}} <a href="{{.Back}}">Choose it for the AI helper</a></p>{{end}}
 <section class="card" aria-labelledby="mk-saved">
   <h2 id="mk-saved">Keys for {{.Owner}}</h2>
   {{if .Keys}}

@@ -1061,7 +1061,7 @@ func (s *Server) addLauncherPage(w http.ResponseWriter, r *http.Request) {
 // when it gives none.
 func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func(*http.Request) (formKind, bool), noKind string) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Add the agent on Team.", http.StatusForbidden)
+		http.Error(w, "Add the agent on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -1087,7 +1087,8 @@ func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func
 		s.renderAgents(w, r.WithContext(context.WithValue(r.Context(), routineStateKey{}, st)), repo, nil)
 	}
 	tier := strings.TrimSpace(r.PostFormValue("tier"))
-	st.Values["tier"] = tier
+	// Kept from here on, so a refusal opens the form for the same job.
+	st.Values["tier"], st.Values["role"] = tier, strings.TrimSpace(r.PostFormValue("role"))
 	if s.Auth == nil {
 		back(http.StatusForbidden, routineNoSignIn(n))
 		return
@@ -1111,7 +1112,6 @@ func (s *Server) addKindPage(w http.ResponseWriter, r *http.Request, kindOf func
 		back(http.StatusServiceUnavailable, routineNoStore)
 		return
 	}
-	st.Values["role"] = strings.TrimSpace(r.PostFormValue("role"))
 	roles, ok := s.addRoles(repo, st.Values["role"])
 	if !ok {
 		st.Values["role"] = ""

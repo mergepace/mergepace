@@ -48,7 +48,7 @@ func TestRulesSetForYouIsOpenUnderTheMergeChoice(t *testing.T) {
 }
 
 // #3135: the Rules page shows the limits in force in one line and links to
-// Team › How much agents may do, their one home.
+// Agents › How much, their one home.
 func TestRulesLimitsCardLinksToAgents(t *testing.T) {
 	t.Parallel()
 
@@ -62,7 +62,7 @@ func TestRulesLimitsCardLinksToAgents(t *testing.T) {
 		t.Fatalf("the limits card isn't after the merge choice and Set for you (%d, %d, %d)", question, set, card)
 	}
 	line, _, _ := strings.Cut(outside[card:], "</li>")
-	for _, want := range []string{"How much agents may do", " at once · ", " reviewers · ", " agent starts a day", `href="/r/acme/app/agents?open=atonce"`, "Set in one place, on Team."} {
+	for _, want := range []string{"How much agents may do", " at once · ", " reviewers · ", " agent starts a day", `href="/r/acme/app/agents?open=atonce"`, "Set in one place, on Agents."} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the limits card lacks %q:\n%s", want, line)
 		}

@@ -17,7 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// soonServer serves h as the Team page's handler, wrapped in soon. The wait
+// soonServer serves h as the Agents page's handler, wrapped in soon. The wait
 // is over at once for the frame's own request (askedLate) or for a person's
 // load (not askedLate); the other waits until the build ends.
 func soonServer(t *testing.T, askedLate bool, h http.HandlerFunc) (*Server, *httptest.Server) {

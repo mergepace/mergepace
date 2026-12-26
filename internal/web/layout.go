@@ -225,6 +225,9 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 		}
 		return
 	}
+	if d.Level != nil && d.Level.at.mo != nil {
+		place.Text = d.Level.at.mo.org.Name // as just read: the kept name may be from before a rename
+	}
 	h.Path = []crumb{place}
 	pdb, ok := projectsStoreOf(s.levelsStore())
 	if !ok {

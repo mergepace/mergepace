@@ -523,7 +523,7 @@ func (s *Server) usageHX(w http.ResponseWriter, r *http.Request, repo, back stri
 // saveUsage is POST /r/{owner}/{name}/agents/usage.
 func (s *Server) saveUsage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Choose how much agents can use on Team.", http.StatusForbidden)
+		http.Error(w, "Choose how much agents can use on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

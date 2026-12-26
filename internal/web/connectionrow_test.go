@@ -17,7 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
-// connSite is a Team page signed in as octo (an admin), with two
+// connSite is a Agents page signed in as octo (an admin), with two
 // connections of a kind that takes a pasted token: a builder (l-b) and a
 // reviewer (l-r), both running as mallory.
 func connSite(t *testing.T) (site string, app *Server, db *startsDB, browser *http.Client, set func(string)) {
@@ -108,7 +108,7 @@ func TestConnectionChangeForm(t *testing.T) {
 		t.Error("the form names the connection by its ID")
 	}
 
-	// Without script: the Team page.
+	// Without script: the Agents page.
 	if code, _ := postPage(t, browser, site, "/r/acme/app/agents/launcher-change", nil); code == http.StatusOK {
 		t.Error("an empty post was taken")
 	}

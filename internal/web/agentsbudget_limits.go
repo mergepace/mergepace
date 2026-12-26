@@ -480,7 +480,7 @@ func limitPressed(form url.Values) string {
 // it" (confirm). The admin check is made again here.
 func (s *Server) saveLimits(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Change the limits on Team.", http.StatusForbidden)
+		http.Error(w, "Change the limits on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)

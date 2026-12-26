@@ -24,6 +24,7 @@
 
 {{/* add-steps is Add an agent, in its panel: where it runs, then what to do there. A pick asks for the panel again with that way open. */}}
 {{define "add-steps"}}<div id="add-steps">
+  {{with .Usage}}{{with .Team}}{{if .Saved}}{{template "saved" .SavedUI}}{{end}}{{end}}{{end}}
   {{if and .Repo .Tab}}{{with .Add.Methods}}<form method="get" action="/r/{{$.Repo}}/agents" id="add-how" data-autosubmit hx-get="/r/{{$.Repo}}/panel/addagent" hx-trigger="change" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:replace">
     <input type="hidden" name="open" value="addagent">{{with $.Add.For}}<input type="hidden" name="role" value="{{.}}">{{end}}
     {{template "choices" .}}
@@ -508,7 +509,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   </div>
 {{end}}
 
-{{/* A connection's Remove, loaded when its More fold opens (launchers_more.go, #61): not in the Team page's first load. */}}
+{{/* A connection's Remove, loaded when its More fold opens (launchers_more.go, #61): not in the Agents page's first load. */}}
 {{define "launcherremove"}}{{if .CanAdmin}}<details class="ask-first" id="remove-{{.Name}}"><summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.ConnName}}</span></span><span class="ask-back">Keep it</span></summary><form method="post" action="/r/{{.Repo}}/agents/launcher-remove" hx-boost="true" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop"><button name="launcher" value="{{.Name}}" class="danger">Remove</button></form></details>{{end}}{{end}}
 
 {{define "agentrow"}}{{if .IsLauncher}}{{template "launcherrow" .}}{{else}}

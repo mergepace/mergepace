@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 //go:embed builder.txt reviewer.txt kind.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
@@ -155,6 +156,18 @@ func KindsAlsoLook(pr int, kinds []string) string {
 		return ""
 	}
 	return fmt.Sprintf("Reviewers of these kinds also look at #%d, each with its own comment: %s. Don't go deep on what they cover: review the pull request as a whole, and your verdict is still the one that counts.", pr, strings.Join(kinds, ", "))
+}
+
+// BuilderKinds is what next_task and claim_task add to a builder's
+// instructions when its task touches kinds of work that tell builders
+// something (docs/design/kinds/builders.md, "How a builder gets it"): the
+// kinds by name, the texts themselves being in the answer's kinds. "" when
+// none.
+func BuilderKinds(kinds []string) string {
+	if len(kinds) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("This task is %s work: before you start, read what builders are told for it in kinds, and do it. It is what its reviewers will look for.", wording.AndList(kinds))
 }
 
 // Planner is the task text for a planner agent answering questions in repo

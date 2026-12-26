@@ -54,7 +54,7 @@ func TestPeopleRolesMovedNotice(t *testing.T) {
 	mustNot(t, "an Admin", body, "now see every project here")
 
 	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
-	mustHave(t, "the owner, first", body, text, `href="#given-title"`, "Check People")
+	mustHave(t, "the owner, first", body, text, `href="#people-title"`, "Check People")
 	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
 	mustNot(t, "the owner, again", body, "now see every project here")
 

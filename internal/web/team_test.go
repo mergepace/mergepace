@@ -77,7 +77,7 @@ func TestTeamMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := full.Config
-	if got := teamMissing("acme/app", cfg, nil); len(got) != 2 || got[0].Add != "/r/acme/app/agents?open=addagent" ||
+	if got := teamMissing("acme/app", cfg, nil); len(got) != 2 || got[0].Add != "/r/acme/app/agents?open=addagent&role=planner" ||
 		!strings.HasPrefix(got[0].Text, "Planner agent") || !strings.HasPrefix(got[1].Text, "Improver agent") {
 		t.Fatalf("nothing connected: %+v", got)
 	}
