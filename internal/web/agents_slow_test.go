@@ -129,7 +129,7 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 			t.Fatalf("%s: %d to %q", step.path, code, loc)
 		}
 		// The page it goes back to, while the read after it stalls.
-		code, page := get(t, c, srv.URL+onTeam(loc))
+		code, page := getTeam(t, c, srv.URL+onTeam(loc))
 		if code != http.StatusOK {
 			t.Fatalf("after %s: %d", step.path, code)
 		}

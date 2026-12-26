@@ -36,7 +36,7 @@
 </details>
   {{/* Who does what, how much and what agents are told are on Agents (agentspage.go). This form still saves them all together, so it carries what is saved; one left out would read as off. */}}
   <p class="hint" id="on-agents">Who does what, how much agents may do and what they are told: <a href="/r/{{.Repo}}/agents">Agents</a>.</p>
-  {{if not (or .Loading .Moving)}}<div hidden>
+  {{if not .Loading}}<div hidden>
     <input type="hidden" name="target_merge_hours" value="{{(.Stepper "target_merge_hours").Value}}" form="rules-form">
     <input type="hidden" name="claim_minutes" value="{{(.Stepper "claim_minutes").Value}}" form="rules-form">
     <input type="hidden" name="instructions" value="{{.Instructions}}" form="rules-form">

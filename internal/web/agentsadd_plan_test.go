@@ -97,7 +97,7 @@ func TestAgentsScreenSlotsCapped(t *testing.T) {
 	if m == nil {
 		t.Fatalf("no Add link for the gap:\n%s", b)
 	}
-	if !strings.Contains(html.UnescapeString(m[1]), "add=routine") {
+	if !strings.Contains(html.UnescapeString(m[1]), "open=addagent") {
 		t.Fatalf("Add link %s doesn't open the routine", m[1])
 	}
 	slots := regexp.MustCompile(`name="slots"[^>]*value="` + strconv.Itoa(setupSlotsMax) + `"`)

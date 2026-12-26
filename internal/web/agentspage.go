@@ -158,7 +158,7 @@ func agentsUsed(ctx context.Context, s *Server, r *http.Request, repo string) st
 // agentsLook reads repo's agents and connections, for the page (of "") or for
 // feature of's panel.
 func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
-	d := pageData{Repo: repo, Tab: tabAgents}
+	d := pageData{Repo: repo, Tab: tabAgents, Admin: s.serverAdmin(r)}
 	s.agentsListData(r, &d, of == agentspage.Builders)
 	v := &agentsPageView{Of: of}
 	v.Launchers, v.Facts.Read = s.teamLaunchers(r.Context(), repo)
@@ -240,6 +240,14 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		d.RepoPage.Budget = s.agentsBudget(r, sp.repo, d.CanWrite)
 		d.APIOn = s.apiOn()
 		if f.ID == agentspage.Builders {
+			if teamFactsOf(r.Context()) == nil && r.Method == http.MethodGet {
+				// A look answers from the last saved facts, as the page does.
+				var facts *teamFactsView
+				facts, d.TeamUpdated = s.teamFactsFor(r, sp.repo)
+				r = r.WithContext(context.WithValue(r.Context(), teamFactsKey{}, facts))
+			} else {
+				d.TeamUpdated = base.TeamUpdated
+			}
 			d.Lighter = s.lighterSuggestion(ctx, sp.repo)
 			d.Add.planWait = 0
 			s.agentsAdd(r, &d)

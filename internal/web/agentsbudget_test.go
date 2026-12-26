@@ -12,7 +12,6 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
 	"html"
-	"html/template"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -257,7 +256,7 @@ func TestAgentsBudgetNormal(t *testing.T) {
 	if !strings.Contains(body, "Reports usage: yes, last report 10 minutes ago") {
 		t.Error("the launcher row doesn't say when its runs last reported")
 	}
-	if strings.Contains(body, template.HTMLEscapeString(notSnapshotText)) {
+	if strings.Contains(html.UnescapeString(body), notSnapshotText) {
 		t.Error("a launcher that sends snapshots is said not to")
 	}
 
@@ -285,7 +284,7 @@ func TestAgentsBudgetHolding(t *testing.T) {
 	if !strings.Contains(b, "about 5M of 5M used (100%)") || !strings.Contains(b, "Holding: the weekly budget is used up. Starts again about") {
 		t.Errorf("Budget block %q", b)
 	}
-	if !strings.Contains(body, template.HTMLEscapeString(notSnapshotText)) {
+	if !strings.Contains(html.UnescapeString(body), notSnapshotText) {
 		t.Error("a launcher that sends no snapshots under a budget isn't flagged")
 	}
 }
@@ -410,7 +409,7 @@ func TestAgentsBudgetUnread(t *testing.T) {
 	page, fl, _ := budgetSite(t, "write", db)
 	fl.set(&fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	b := budgetSection(t, page())
-	if !strings.Contains(b, template.HTMLEscapeString(budgetUnreadText)) || strings.Contains(b, "Starting normally") || strings.Contains(b, "No usage budget") {
+	if !strings.Contains(html.UnescapeString(b), budgetUnreadText) || strings.Contains(b, "Starting normally") || strings.Contains(b, "No usage budget") {
 		t.Errorf("Budget block %q", b)
 	}
 }

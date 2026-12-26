@@ -422,7 +422,7 @@ func TestPanelUsesTheWorkspaceValueAgain(t *testing.T) {
 	j := newJobSite(t)
 	j.hl.setWorkspace(levels.ReviewRounds, levels.Entry{Value: 2})
 	lacks(t, j.open("limits"), "Use the workspace&#39;s value")
-	j.save("limits", url.Values{"review_rounds": {"1"}, "review_rounds.other": {"1"}})
+	j.save("limits", url.Values{"review_rounds": {"5"}})
 	panel := j.open("limits")
 	has(t, panel, "Use the workspace&#39;s value")
 	v := regexp.MustCompile(`name="v.review_rounds" value="(\d+)"`).FindStringSubmatch(panel)

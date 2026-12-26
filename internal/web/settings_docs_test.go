@@ -51,8 +51,6 @@ func teamSite(t *testing.T) (*httptest.Server, *Server, *atomic.Int64) {
 	return site, app, &trees
 }
 
-var rulesHiddenRe = regexp.MustCompile(`<input type="hidden"(?: form="rules-form")? name="([^"]+)" value="([^"]*)"`)
-
 // Rules' one Save carries what is changed on Agents now, so changing something
 // else there never turns off docs tasks or drops what agents are told.
 func TestRulesSaveKeepsWhatAgentsHolds(t *testing.T) {
@@ -69,11 +67,8 @@ func TestRulesSaveKeepsWhatAgentsHolds(t *testing.T) {
 	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
 	lacks(t, page, `name="planner"`, `name="qa"`, `name="improver"`, "More roles")
 	has(t, page, `href="/r/acme/app/agents"`)
-	f := url.Values{"repo": {"acme/app"}, "action": {"save_all"}, "handout": {"1"}, "hv": {fieldAfter(page, `name="hv" value="`, `"`)}, "label": {"todo"}}
-	block := page[strings.Index(page, `id="handout-fields"`):]
-	for _, m := range rulesHiddenRe.FindAllStringSubmatch(block, -1) {
-		f.Add(m[1], html.UnescapeString(m[2]))
-	}
+	f := openRules(t, noFollow(), site.URL)
+	f.Set("label", "todo")
 	if resp, body := sendForm(t, noFollow(), site.URL, f); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save: %d\n%s", resp.StatusCode, body)
 	}

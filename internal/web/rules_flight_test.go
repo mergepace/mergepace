@@ -171,7 +171,7 @@ func TestRulesRefreshGetsFinishedBuild(t *testing.T) {
 	}
 	host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
 	app.GitHub.HTTP.Transport = host
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.forgetRequire("acme/app")
