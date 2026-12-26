@@ -34,7 +34,8 @@ package web
 // The running train is saved (MergeTrainStore: its number, branch, commits
 // and pull requests with their heads), so a restart or another server copy
 // lands or ends it without building it again; only one train runs per
-// repository, and only one copy lands it (the saved state moves from
+// repository on its base branch (others may test on top of it: the end of
+// this file), and only one copy lands it (the saved state moves from
 // testing to landing once). A train's branch is deleted when it ends, and
 // the CI still running on it is stopped when it ends without landing
 // (mergequeue.StopEndedCI).
@@ -1689,27 +1690,27 @@ func trainsAtOnce(s *Server, repo string) int {
 
 // trainStackFacts are the facts mergequeue.MayStack decides on for a train
 // on top of bottom and above (repo's running trains), with ready the pull
-// requests waiting outside them. The code host's queue of test jobs is read
-// last, only when everything else allows a train, so a refusal costs no
-// read.
-func trainStackFacts(ctx context.Context, s *Server, repo, repoID string, bottom mergequeue.Running, above []trainStacked, ready int) mergequeue.StackFacts {
+// requests waiting outside them, and repo's ID on h. The code host is read
+// last (the repository, then its queue of test jobs), only when everything
+// else allows a train, so a refusal costs no read.
+func trainStackFacts(ctx context.Context, s *Server, h codehost.Host, repo string, bottom mergequeue.Running, above []trainStacked, ready int) (mergequeue.StackFacts, string) {
 	f := mergequeue.StackFacts{Trains: 1 + len(above), Most: trainsAtOnce(s, repo), Ready: ready, Splitting: splitting(bottom)}
 	probe := f
 	probe.QueueKnown = true
 	if !mergequeue.MayStack(probe) {
-		return f // no: the queue isn't read
+		return f, "" // no: nothing is read
 	}
-	h := s.trainHost()
-	if h == nil || repoID == "" {
-		return f
+	info, err := h.Repo(ctx, repo)
+	if err != nil || info.ID == "" {
+		return f, ""
 	}
-	n, err := h.QueuedRuns(integration.WithCaller(ctx, "merge train"), repoID)
+	n, err := h.QueuedRuns(integration.WithCaller(ctx, "merge train"), info.ID)
 	if err != nil {
 		s.Log.Debug("merge train: couldn't read the queued test jobs, so no train starts on top of the running one", "repo", repo, "err", err)
-		return f
+		return f, info.ID
 	}
 	f.JobsQueued, f.QueueKnown = n, true
-	return f
+	return f, info.ID
 }
 
 // trainStack starts one more train on repo's running ones when
@@ -1747,11 +1748,8 @@ func trainStack(ctx context.Context, s *Server, repo string) bool {
 	defer s.trainDone(repo)
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), trainWorkFor)
 	defer cancel()
-	info, err := h.Repo(ctx, repo)
-	if err != nil || info.ID == "" {
-		return false
-	}
-	if !mergequeue.MayStack(trainStackFacts(ctx, s, repo, info.ID, bottom, above, len(ready))) {
+	facts, repoID := trainStackFacts(ctx, s, h, repo, bottom, above, len(ready))
+	if !mergequeue.MayStack(facts) {
 		return false
 	}
 	n, ok, err := stk.StartMergeTrainOn(ctx, repo, top.Number, now)
@@ -1768,11 +1766,11 @@ func trainStack(ctx context.Context, s *Server, repo string) bool {
 		s.forgetTrainKnown(repo)
 		return false
 	}
-	s.trainFillFiles(ctx, h, repo, info.ID, ready)
+	s.trainFillFiles(ctx, h, repo, repoID, ready)
 	s.trainFillLine(ctx, repo, ready)
 	t := s.trainFix(repo, readyPulls(ready), "")
 	t.Order = mergequeue.LineOrder(now, s.mergeWait(repo))
-	built, err := t.Build(ctx, info.ID, n, top.Head, ops.size(repo), ready)
+	built, err := t.Build(ctx, repoID, n, top.Head, ops.size(repo), ready)
 	if err != nil || built.Branch == "" {
 		if err != nil {
 			s.Log.Warn("merge train: couldn't build the train on top of the running one", "repo", repo, "train", n, "err", err)
@@ -1785,7 +1783,7 @@ func trainStack(ctx context.Context, s *Server, repo string) bool {
 		// The train under it ended meanwhile (and so ended this one), or
 		// the save failed: nothing of it may merge.
 		s.Log.Info("merge train: the train on top of the running one wasn't saved, so it ends", "repo", repo, "train", n, "err", err)
-		t.End(ctx, info.ID, built.Branch)
+		t.End(ctx, repoID, built.Branch)
 		mergequeue.StopEndedCI(ctx, h, repo, run, s.goBackground, s.Log)
 		return end("unsaved")
 	}
