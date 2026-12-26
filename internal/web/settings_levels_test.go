@@ -176,7 +176,7 @@ func TestLevelsBeingMovedShownBeforeSave(t *testing.T) {
 	if n := strings.Count(body, "<fieldset {{"); n != 0 {
 		t.Fatalf("template not executed: %d", n)
 	}
-	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-planner"`)], -1)
+	open := regexp.MustCompile(`<fieldset[^>]*>`).FindAllString(body[strings.Index(body, `id="handout-fields"`):strings.Index(body, `id="more-conflicts"`)], -1)
 	if len(open) == 0 {
 		t.Fatal("no settings fieldsets")
 	}
