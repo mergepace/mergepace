@@ -28,8 +28,10 @@ const notSetUp = `o.made_by_id = '' AND o.made_by_login = ''
 	AND NOT EXISTS (SELECT 1 FROM deleted_projects p WHERE p.org_id = o.id)
 	AND NOT EXISTS (SELECT 1 FROM level_settings v WHERE v.level_kind = 'org' AND v.level_key = o.id::text)
 	AND NOT EXISTS (SELECT 1 FROM level_settings_history v WHERE v.level_kind = 'org' AND v.level_key = o.id::text)
-	AND NOT EXISTS (SELECT 1 FROM grants g JOIN workspace_sources l ON l.org_id = o.id AND g.level = 'org' AND g.level_id = l.host || ':' || l.owner_id)
-	AND NOT EXISTS (SELECT 1 FROM invites i JOIN workspace_sources l ON l.org_id = o.id AND i.level = 'org' AND i.level_id = l.host || ':' || l.owner_id)
+	AND NOT EXISTS (SELECT 1 FROM grants g WHERE g.level = 'org' AND (g.level_id = o.id::text
+		OR g.level_id IN (SELECT l.host || ':' || l.owner_id FROM workspace_sources l WHERE l.org_id = o.id)))
+	AND NOT EXISTS (SELECT 1 FROM invites i WHERE i.level = 'org' AND (i.level_id = o.id::text
+		OR i.level_id IN (SELECT l.host || ':' || l.owner_id FROM workspace_sources l WHERE l.org_id = o.id)))
 	AND NOT EXISTS (SELECT 1 FROM company_signins c WHERE c.org_id = o.id)
 	AND NOT EXISTS (SELECT 1 FROM org_pending_links f WHERE f.org_id = o.id)
 	AND NOT EXISTS (SELECT 1 FROM org_file_projects f WHERE f.org_id = o.id)`

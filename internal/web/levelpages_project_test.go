@@ -94,6 +94,7 @@ func TestProjectPageIsHome(t *testing.T) {
 		o.app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "acme/web"}, nil }
 		if ro {
 			o.role(acmeMember, http.StatusOK)
+			o.perm("read")
 		}
 		o.fl.put(apiOrg, levels.Mode, levels.Entry{Value: settings.ModeHandOut, Lock: levels.Locked})
 		o.fl.putWorkspace(levels.StopAfterBreak, "until_person", "")
@@ -216,6 +217,7 @@ func TestProjectPageNotFound(t *testing.T) {
 		pl.setRepos("acme/secret")
 		if ro {
 			o.role(acmeMember, http.StatusOK)
+			o.perm("read")
 		}
 		if code, page := o.get(projectPage); code != http.StatusNotFound {
 			t.Errorf("readOnly %v: project with no repository they see: %d\n%s", ro, code, page)

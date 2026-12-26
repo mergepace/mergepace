@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
@@ -283,11 +284,21 @@ func (s *Server) canEditOwnerLevel(ctx context.Context, r *http.Request, t level
 		// these, not trying again later.
 		return levelEdit{Why: signInToChangeText}
 	}
+	u := s.Auth.Current(r)
+	if !onMainHost(s, t.Host) {
+		if u == nil || u.ID <= 0 {
+			return levelEdit{Why: signInToChangeText}
+		}
+		yes, err := ownsElsewhere(ctx, s, r, t.Host, t.OwnerKey, fresh)
+		if err != nil {
+			return levelEdit{Why: accessCheckFailed, Failed: true}
+		}
+		return s.orgWideEdit(ctx, r, u, t, yes, fresh)
+	}
 	owner, _, _ := strings.Cut(t.Repo, "/")
 	if t.OwnerID <= 0 || !validRepo(t.Repo) || !strings.EqualFold(owner, t.Owner) {
 		return levelEdit{Why: levelUnknownText}
 	}
-	u := s.Auth.Current(r)
 	if u == nil || u.ID <= 0 {
 		return levelEdit{Why: signInToChangeText}
 	}
@@ -337,17 +348,47 @@ func workspacesStoreOf(db LevelsStore) (workspaces.Store, bool) {
 	return o, ok
 }
 
-// webHostRoles is workspaces.HostRoles for the person signed in on r, through
-// this server's code host: a code account's owners by isOwnerAdmin,
-// asked through one of its repositories (via); a repository's admins by
-// editAccess. A code account or repository of another host, or one with
-// no repository to ask through, can't be read: no role (fail closed).
-// known holds answers already read in this request.
+// onMainHost is whether host, as a code account's or a repository's record
+// names it, is the one people sign in with here ("" is a record from before
+// hosts were kept: the main one). The IDs of any other host are other
+// people's and accounts', so they are never compared with a main host's.
+// GitHub's own name is always a main host's: the server's file can't list it
+// as another host.
+func onMainHost(s *Server, host string) bool {
+	return host == "" || host == github.PublicHost || s.GitHub != nil && host == s.GitHub.Host()
+}
+
+// ownsElsewhere is whether the person signed in on r owns the code account
+// ownerID on host, a host other than the main one: asked of that host with
+// their own sign-in there (groupconnect.Handler.Owns). Someone who isn't
+// signed in with it owns nothing.
+func ownsElsewhere(ctx context.Context, s *Server, r *http.Request, host, ownerID string, fresh bool) (bool, error) {
+	if s.Auth == nil {
+		return false, nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, ownsElsewhereWait)
+	defer cancel()
+	yes, err := s.MoreSignIns.Groups.Owns(ctx, s.Auth.SessionHash(r), host, ownerID, fresh)
+	if err != nil {
+		s.Log.Warn("workspace: couldn't ask a code host who owns an account; refused", "host", host, "err", err)
+	}
+	return yes, err
+}
+
+// ownsElsewhereWait is how long another code host has to say who owns an
+// account; after it, the answer is no.
+const ownsElsewhereWait = 5 * time.Second
+
+// webHostRoles is workspaces.HostRoles for the person signed in on r. On the
+// main host a code account's owners are read by isOwnerAdmin, asked through
+// one of its repositories (via); on another, by ownsElsewhere. A
+// repository's admins are read by editAccess, on the main host only. One
+// that can't be asked about is no role (fail closed). known holds answers
+// already read in this request.
 type webHostRoles struct {
 	s     *Server
 	r     *http.Request
 	u     *auth.User
-	host  string
 	via   map[workspaces.Account]string
 	known map[workspaces.Account]bool
 }
@@ -364,13 +405,8 @@ func (h webHostRoles) AccountRole(ctx context.Context, a workspaces.Account, _ w
 		}
 		return codehost.RoleNone, nil
 	}
-	id, err := strconv.ParseInt(a.OwnerID, 10, 64)
-	repo := h.via[k]
-	if a.Host != h.host || err != nil || id <= 0 || repo == "" {
-		return codehost.RoleNone, nil
-	}
-	yes, err := h.s.isOwnerAdmin(ctx, h.u.ID, h.u.Login, id, repo, fresh)
-	if err != nil {
+	yes, asked, err := h.owns(ctx, a, h.via[k], fresh)
+	if err != nil || !asked {
 		return codehost.RoleNone, err
 	}
 	h.known[k] = yes
@@ -380,8 +416,23 @@ func (h webHostRoles) AccountRole(ctx context.Context, a workspaces.Account, _ w
 	return codehost.RoleNone, nil
 }
 
+// owns asks a's own host whether the person owns a; asked is false when
+// there is nothing to ask it through.
+func (h webHostRoles) owns(ctx context.Context, a workspaces.Account, repo string, fresh bool) (yes, asked bool, err error) {
+	if !onMainHost(h.s, a.Host) {
+		yes, err = ownsElsewhere(ctx, h.s, h.r, a.Host, a.OwnerID, fresh)
+		return yes, err == nil, err
+	}
+	id, err := strconv.ParseInt(a.OwnerID, 10, 64)
+	if err != nil || id <= 0 || repo == "" {
+		return false, false, nil
+	}
+	yes, err = h.s.isOwnerAdmin(ctx, h.u.ID, h.u.Login, id, repo, fresh)
+	return yes, err == nil, err
+}
+
 func (h webHostRoles) RepoRole(ctx context.Context, r workspaces.Repo, _ workspaces.Person, fresh bool) (codehost.Role, error) {
-	if r.Account.Host != h.host || !validRepo(r.Path) {
+	if !onMainHost(h.s, r.Account.Host) || !validRepo(r.Path) {
 		return codehost.RoleNone, nil
 	}
 	ok, err := h.s.editAccess(ctx, h.r, r.Path, fresh)
@@ -421,7 +472,7 @@ func (s *Server) orgWideEdit(ctx context.Context, r *http.Request, u *auth.User,
 		return alone()
 	}
 	target := workspaces.Account{Host: t.Host, OwnerID: t.OwnerKey, Login: t.Owner}
-	h := webHostRoles{s: s, r: r, u: u, host: t.Host,
+	h := webHostRoles{s: s, r: r, u: u,
 		via:   map[workspaces.Account]string{accountKey(target): t.Repo},
 		known: map[workspaces.Account]bool{accountKey(target): ownsTarget}}
 	var repos []workspaces.Repo
@@ -648,8 +699,8 @@ func (o orgRoleSource) Role(ctx context.Context, _ access.Who, level access.Leve
 	if err != nil || len(accounts) > maxOrgListed {
 		return access.None, nil
 	}
-	host, target := level.ID[:i], workspaces.Account{Host: level.ID[:i], OwnerID: level.ID[i+1:]}
-	h := webHostRoles{s: o.s, r: o.r, u: o.u, host: host, via: map[workspaces.Account]string{}, known: map[workspaces.Account]bool{}}
+	target := workspaces.Account{Host: level.ID[:i], OwnerID: level.ID[i+1:]}
+	h := webHostRoles{s: o.s, r: o.r, u: o.u, via: map[workspaces.Account]string{}, known: map[workspaces.Account]bool{}}
 	if validRepo(o.via) {
 		h.via[target] = o.via
 	}

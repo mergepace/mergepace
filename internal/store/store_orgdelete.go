@@ -576,10 +576,10 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "usage_buckets", only: `level_kind = 'shared'`, key: "lower(level_key)", keys: orgSharedBudgets},
 	// Roles given at the organization (#4372; grants, migration 0139; a
 	// project holds none since migration 0214).
-	{table: "grants", only: `level = 'org'`, key: "level_id", keys: orgGrantKeys},
+	{table: "grants", only: `level = 'org'`, key: "level_id", keys: orgPeopleKeys},
 	// Invite links made at the organization, open, used or withdrawn
 	// (#4419; invites, migration 0140, keyed as grants are).
-	{table: "invites", only: `level = 'org'`, key: "level_id", keys: orgGrantKeys},
+	{table: "invites", only: `level = 'org'`, key: "level_id", keys: orgPeopleKeys},
 	{table: "projects", key: "id::text", keys: orgProjects, bump: bumpLevelSettings},
 	{table: "deleted_projects", key: "id::text", keys: orgDeletedProjects},
 	// An old name of a moved repository that another repository's

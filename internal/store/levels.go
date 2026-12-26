@@ -617,7 +617,7 @@ func repoRowOwner(ctx context.Context, tx pgx.Tx, level levels.Ref, repo *Reposi
 	}
 	o := rowOwner{name: level.Name}
 	err := tx.QueryRow(ctx, `SELECT coalesce((SELECT owner_id FROM level_settings WHERE level_kind = 'repo' AND level_key = $1 AND owner_id <> '' LIMIT 1),
-		(SELECT p.owner_id FROM project_repos r JOIN projects p ON p.id = r.project_id WHERE r.host || ':' || r.repo_id = $1), '')`, level.ID).Scan(&o.ownerID)
+		(SELECT `+projectRepoOwner+` FROM project_repos r JOIN projects p ON p.id = r.project_id `+projectRepoOwnerJoin+` WHERE r.host || ':' || r.repo_id = $1), '')`, level.ID).Scan(&o.ownerID)
 	return o, err
 }
 

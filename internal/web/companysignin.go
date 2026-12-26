@@ -77,6 +77,10 @@ type MoreSignIns struct {
 	// it, CompanySignIns and Auth, the Sign in page offers "Sign in with
 	// your company". Nil: it doesn't.
 	Company *oidc.Kind
+	// CompanySync: whoever runs this server lets companies keep their people
+	// in sync (MERGEPACE_COMPANY_SYNC, internal/scim). Off, nothing about it
+	// shows and no call of a company is answered.
+	CompanySync bool
 	// Hosts signs in with the code hosts the server's file lists besides
 	// GitHub; nil: there are none.
 	Hosts *hostsignin.Handler
