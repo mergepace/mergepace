@@ -242,10 +242,13 @@ func TestWeakSpotTasks(t *testing.T) {
 		}
 	}
 	list, err := db.WeakSpots(ctx, weakDay)
-	if err != nil || len(list) != 1 || list[0].Before != w.Before || !list[0].Opened.Equal(weakDay) || !list[0].Ended.IsZero() {
+	if err != nil || len(list) != 1 {
 		t.Fatalf("%+v, %v", list, err)
 	}
 	got := list[0]
+	if got.Before != w.Before || !got.Opened.Equal(weakDay) || !got.Ended.IsZero() {
+		t.Errorf("saved %+v, want %+v", got, w)
+	}
 	got.State, got.Down, got.Closed, got.Ended = weakspot.Fixed, 60, weakDay, weakDay.AddDate(0, 0, 20)
 	for i, want := range []bool{true, false} {
 		if saved, err := db.SaveWeakSpot(ctx, got, weakspot.Open); err != nil || saved != want {

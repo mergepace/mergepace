@@ -85,10 +85,14 @@ func Decide(days []Day, now time.Time) []Found {
 		}
 		out = append(out, f)
 	}
-	slices.SortFunc(out, func(a, b Found) int {
+	return costlyFirst(out)
+}
+
+func costlyFirst(found []Found) []Found {
+	slices.SortFunc(found, func(a, b Found) int {
 		return cmp.Or(cmp.Compare(b.cost(), a.cost()), cmp.Compare(a.Spot.Kind, b.Spot.Kind), cmp.Compare(a.Spot.What, b.Spot.What))
 	})
-	return out
+	return found
 }
 
 func (s *seen) add(d Day) {

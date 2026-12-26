@@ -1,8 +1,6 @@
 package weakspot
 
 import (
-	"cmp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,10 +22,7 @@ func WouldOpen(days []Day, now time.Time, n int) []Found {
 	for _, f := range by {
 		out = append(out, f)
 	}
-	slices.SortFunc(out, func(a, b Found) int {
-		return cmp.Or(cmp.Compare(b.cost(), a.cost()), cmp.Compare(a.Spot.Kind, b.Spot.Kind), cmp.Compare(a.Spot.What, b.Spot.What))
-	})
-	return out
+	return costlyFirst(out)
 }
 
 // Trend says how often spot happened in each of the 4 weeks before today,

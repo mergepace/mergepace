@@ -80,7 +80,7 @@ func TestTypes(t *testing.T) {
 		want []string
 	}{
 		"nothing known": {Shape{}, nil},
-		"a small one":   {Shape{Files: 500, Language: "Go", Settings: true, Host: "GitHub"}, []string{"host GitHub", "language Go", "no_queue", "no_tests", "small"}},
+		"a small one":   {Shape{Files: 500, Language: "Go", Settings: true, Host: "Some Host"}, []string{"host Some Host", "language Go", "no_queue", "no_tests", "small"}},
 		"a medium one":  {Shape{Files: 501, Tests: true, Settings: true, Queue: true}, []string{"medium", "queue", "tests"}},
 		"a large one":   {Shape{Files: 5001, Tests: true, Language: "octo/app"}, []string{"large", "tests"}},
 	} {

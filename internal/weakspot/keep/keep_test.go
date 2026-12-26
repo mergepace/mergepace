@@ -56,11 +56,13 @@ func (h *fakeHost) FindTitledIssue(_ context.Context, _, _, title string) (int, 
 	return 0, false, h.fail
 }
 func (h *fakeHost) OpenIssue(_ context.Context, _, _, title, body string, labels []string) (int, error) {
-	h.issues = append(h.issues, &issue{title: title, body: body, labels: labels})
-	return len(h.issues), nil
+	n := len(h.issues) + 1
+	h.issues = append(h.issues, &issue{title, body, labels, time.Time{}, nil})
+	return n, nil
 }
 func (h *fakeHost) AddComment(_ context.Context, _, _ string, n int, body string) error {
-	h.issues[n-1].comments = append(h.issues[n-1].comments, body)
+	i := h.issues[n-1]
+	i.comments = append(i.comments, body)
 	return nil
 }
 func (h *fakeHost) ReopenIssue(_ context.Context, _, _ string, n int) error {
