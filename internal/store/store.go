@@ -34,6 +34,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/mergepace/mergepace/internal/slowpage"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
@@ -160,6 +161,7 @@ func Open(ctx context.Context, url string) (*DB, error) {
 	cfg.MaxConns = maxConns(os.Getenv("MERGEPACE_DB_MAX_CONNS"))
 	cfg.MaxConnIdleTime = time.Minute // let a scale-to-zero database sleep
 	cfg.MinConns = 0
+	cfg.ConnConfig.Tracer = waitTracer{}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -1529,5 +1531,31 @@ func (db *DB) deleteBatchedArgs(ctx context.Context, table, where string, args .
 		if err != nil || tag.RowsAffected() < int64(RawBatch) {
 			return n, err
 		}
+	}
+}
+
+// waitTracer tells slowpage how long each query and bulk copy took, for the
+// "slow page" line (#1405). It adds no query: it only notes start and end.
+type waitTracer struct{}
+
+type waitEndKey struct{}
+
+func (waitTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+	return context.WithValue(ctx, waitEndKey{}, slowpage.Begin(ctx, slowpage.Database, ""))
+}
+
+func (waitTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryEndData) {
+	if end, ok := ctx.Value(waitEndKey{}).(func()); ok {
+		end()
+	}
+}
+
+func (waitTracer) TraceCopyFromStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceCopyFromStartData) context.Context {
+	return context.WithValue(ctx, waitEndKey{}, slowpage.Begin(ctx, slowpage.Database, ""))
+}
+
+func (waitTracer) TraceCopyFromEnd(ctx context.Context, _ *pgx.Conn, _ pgx.TraceCopyFromEndData) {
+	if end, ok := ctx.Value(waitEndKey{}).(func()); ok {
+		end()
 	}
 }
