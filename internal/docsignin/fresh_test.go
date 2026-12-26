@@ -55,7 +55,7 @@ func keeper(t *testing.T, x *fixture, now time.Time, refresh http.HandlerFunc) (
 		calls.Add(1)
 		refresh(w, r)
 	})
-	tok := integration.SignedInTokens{Access: "OLDACCESS", Refresh: "REFRESHTOKEN", Expiry: now.Add(30 * time.Second)}
+	tok := integration.SignedInTokens{Access: "OLDACCESS", Refresh: "fakerefresh", Expiry: now.Add(30 * time.Second)}
 	secrets := map[string]string{"sign_in": tok.Encode()}
 	m := &memory{c: store.Connection{ID: "c-1", Level: "org", LevelID: "host.example:5", Integration: "docs",
 		SealedSecret: sealedOf(secrets), ChangedBy: "ana", Changed: now.Add(-time.Hour)}}
@@ -111,7 +111,7 @@ func TestFreshRenewsOneAtATime(t *testing.T) {
 	}
 	saved, _ := k.Open(context.Background(), m.c)
 	tok, _ := integration.DecodeSignedIn(saved["sign_in"])
-	if tok.Access != "NEWACCESS" || tok.Refresh != "REFRESHTOKEN" || m.c.ChangedBy != "ana" || !m.c.Changed.Equal(now.Add(-time.Hour)) {
+	if tok.Access != "NEWACCESS" || tok.Refresh != "fakerefresh" || m.c.ChangedBy != "ana" || !m.c.Changed.Equal(now.Add(-time.Hour)) {
 		t.Errorf("saved %v, changed by %s at %v", tok.Expiry, m.c.ChangedBy, m.c.Changed)
 	}
 	// Fresh now: no call.
@@ -139,10 +139,10 @@ func TestFreshRefusedMarksTheConnection(t *testing.T) {
 		t.Errorf("refused renewal: %v, %v, marked %d", err, tok.Access, m.refused)
 	}
 	// Google down: an error in plain words, nothing saved, no token in it.
-	k2, m2, _ := keeper(t, x, now, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "REFRESHTOKEN", http.StatusBadGateway) })
+	k2, m2, _ := keeper(t, x, now, func(w http.ResponseWriter, _ *http.Request) { http.Error(w, "fakerefresh", http.StatusBadGateway) })
 	before := string(m2.c.SealedSecret)
 	opened, _ = k2.Open(context.Background(), m2.c)
-	if _, err := k2.Fresh(context.Background(), m2.c, opened); err == nil || strings.Contains(err.Error(), "REFRESHTOKEN") || strings.Contains(err.Error(), "OLDACCESS") {
+	if _, err := k2.Fresh(context.Background(), m2.c, opened); err == nil || strings.Contains(err.Error(), "fakerefresh") || strings.Contains(err.Error(), "OLDACCESS") {
 		t.Errorf("down: %v", err)
 	}
 	if string(m2.c.SealedSecret) != before {

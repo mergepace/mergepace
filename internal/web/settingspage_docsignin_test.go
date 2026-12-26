@@ -37,7 +37,7 @@ func signInSite(t *testing.T, on bool) (*levelPageSite, *fakeConnections, *atomi
 		switch r.URL.Path {
 		case "/token":
 			tokens.Add(1)
-			w.Write([]byte(`{"access_token":"GOOGLEACCESS","refresh_token":"GOOGLEREFRESH","token_type":"Bearer","expires_in":3600}`))
+			w.Write([]byte(`{"access_token":"gfakeaccess","refresh_token":"gfakerefre","token_type":"Bearer","expires_in":3600}`))
 		case "/drive/v3/about":
 			w.Write([]byte(`{"user":{"emailAddress":"ana@example.com"}}`))
 		}
@@ -114,7 +114,7 @@ func TestConnectWithGoogle(t *testing.T) {
 	if !ok || saved.Scope[sources.GoogleDocsScope] != gDocA || len(saved.MayServe) != 0 || saved.SealedSecret == nil {
 		t.Fatalf("saved %+v %v", saved, ok)
 	}
-	for _, leak := range []string{"GOOGLEACCESS", "GOOGLEREFRESH"} {
+	for _, leak := range []string{"gfakeaccess", "gfakerefre"} {
 		if bytes.Contains(saved.SealedSecret, []byte(leak)) {
 			t.Fatalf("%s isn't sealed", leak)
 		}
@@ -125,7 +125,7 @@ func TestConnectWithGoogle(t *testing.T) {
 	_, page = o.get(landing(back))
 	wantIn(t, "connected", page, "Google Docs can read the documents you picked now.", "Reads as ana@example.com, connected by octo",
 		"Choose documents in Google", `id="documents-form"`, "Which repositories may use it")
-	for _, leak := range []string{"GOOGLEACCESS", "GOOGLEREFRESH"} {
+	for _, leak := range []string{"gfakeaccess", "gfakerefre"} {
 		if strings.Contains(page, leak) {
 			t.Fatalf("the page shows %s", leak)
 		}

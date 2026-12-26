@@ -111,14 +111,14 @@ func newFixture(t *testing.T) *fixture {
 			switch r.PostForm.Get("code") {
 			case "GOODCODE":
 				w.Header().Set("Content-Type", "application/json")
-				w.Write([]byte(`{"access_token":"ACCESSTOKEN","refresh_token":"REFRESHTOKEN","token_type":"Bearer","expires_in":3600}`))
+				w.Write([]byte(`{"access_token":"fakeaccess","refresh_token":"fakerefresh","token_type":"Bearer","expires_in":3600}`))
 			default:
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusBadRequest)
 				w.Write([]byte(`{"error":"invalid_grant"}`))
 			}
 		case "/me":
-			if r.Header.Get("Authorization") != "Bearer ACCESSTOKEN" {
+			if r.Header.Get("Authorization") != "Bearer fakeaccess" {
 				http.Error(w, "no", http.StatusUnauthorized)
 				return
 			}
@@ -231,7 +231,7 @@ func TestBackSavesWhatWasPicked(t *testing.T) {
 	}
 	p := x.saved[0]
 	if !slices.Equal(p.Entries, []string{docA, docB}) || p.Workspace != "acme" || p.Account != "ana@example.com" ||
-		p.Tokens.Access != "ACCESSTOKEN" || p.Tokens.Refresh != "REFRESHTOKEN" || p.Tokens.Expiry.IsZero() {
+		p.Tokens.Access != "fakeaccess" || p.Tokens.Refresh != "fakerefresh" || p.Tokens.Expiry.IsZero() {
 		t.Errorf("picked %+v", p)
 	}
 	// Taken once: the same way back again saves nothing.
@@ -246,7 +246,7 @@ func TestBackSavesWhatWasPicked(t *testing.T) {
 	if x.done[2] != docsignin.NotAllowed {
 		t.Errorf("a refused save: %v", x.done)
 	}
-	for _, leak := range []string{"ACCESSTOKEN", "REFRESHTOKEN", "GOODCODE", "APPSECRET"} {
+	for _, leak := range []string{"fakeaccess", "fakerefresh", "GOODCODE", "APPSECRET"} {
 		if strings.Contains(x.logs.String(), leak) {
 			t.Errorf("the log holds %s", leak)
 		}
