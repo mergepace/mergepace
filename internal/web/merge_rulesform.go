@@ -790,24 +790,7 @@ func (s *Server) rulesPageWith(w http.ResponseWriter, r *http.Request, refresh s
 		sf = s.formFor(r, repo)
 		sf.Saved, sf.Cleared = q.Get("saved") == savedSettings, q.Get("cleared") == "1"
 	}
-	if n, err := strconv.Atoi(q.Get("pr")); err == nil && n > 0 {
-		f.TryPR = n
-		if ans, err := s.decideMerge(r.Context(), repo, n); err != nil {
-			f.TryErr = mergeFail(err)
-		} else {
-			// The same holds as can_merge (apiCanMerge): a pause, the
-			// brake (main red, the stop after a bad merge, the cap) and
-			// changes asked. The page never says "can be merged now"
-			// while Mergepace wouldn't merge it.
-			rulesAllow := ans.Allowed
-			paused := s.pauseMerge(&ans)
-			s.holdChangesPaused(&ans, paused)
-			if rulesAllow && !paused {
-				s.modeRulesWords(&ans)
-			}
-			f.Try = &ans
-		}
-	}
+	f.TryPR, f.Try, f.TryErr = tryPull(s, r, repo)
 	f.RefreshHref = refresh
 	s.renderRules(w, r, repo, f, sf)
 }

@@ -153,12 +153,12 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		canMerge(t, srv.URL, 42)
 		return html.UnescapeString(sectionWithID(t, pageOK(t, browser, srv.URL+"/r/acme/app/pr/42"), "agent-checks"))
 	}
-	get(t, browser, srv.URL+"/r/acme/app/team") // the answer about access is kept
+	get(t, browser, srv.URL+"/r/acme/app/agents") // the answer about access is kept
 	if sec := onPage(); !strings.Contains(sec, "tests:</span> failed") || !strings.Contains(sec, "Mark as not run here") {
 		t.Fatalf("an admin can't mark the check on its page:\n%s", sec)
 	}
 	setPerm("write")
-	get(t, browser, srv.URL+"/r/acme/app/team")
+	get(t, browser, srv.URL+"/r/acme/app/agents")
 	if sec := onPage(); strings.Contains(sec, "Mark as not run here") {
 		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
 	}

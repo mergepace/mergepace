@@ -308,7 +308,7 @@ func TestSetupTestsRowPointsAtNeedsNoTests(t *testing.T) {
 
 	row := setupcheck.Row{Key: setupcheck.KeyTests, State: setupcheck.Problem, Problem: "no_tests", Title: "Run your tests", Detail: "None seen."}
 	for n, want := range map[int]bool{0: false, 2: true} {
-		d := setupRows("https://github.com", "acme/app", "https://docs.example/ci.md", []setupcheck.Row{setupcheck.WithNoTestsWaiting(row, n)}, setupCan{Edit: true}, nil)
+		d := setupRows("https://github.com", "acme/app", "https://docs.example/ci.md", []setupcheck.Row{setupcheck.WithNoTestsWaiting(row, n, true)}, setupCan{Edit: true}, nil)
 		if len(d.Todo) != 1 {
 			t.Fatalf("rows: %+v", d.Todo)
 		}

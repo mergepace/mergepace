@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // WhyWatchOnly is the Why code of next_task's and claim_task's answer in
@@ -1027,7 +1029,11 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 	mode := r.PostFormValue("mode")
 	was, _ := s.modeOf(repo)
 	_, err := s.setMode(r.Context(), repo, s.heldByOf(r), mode, postedConfirm(r))
-	if s.liveHXWith(w, r, repo, "", err == nil, modeNote(repo, was, mode, err).on(repo)) {
+	if err == nil && inPanel(r) {
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Saved: "Who merges"})
+		return // "Use it" in the panel
+	}
+	if !inPanel(r) && s.liveHXWith(w, r, repo, "", err == nil, modeNote(repo, was, mode, err).on(repo)) {
 		return // pressed on Today
 	}
 	var need *errModeNeedsConfirm
@@ -1037,15 +1043,10 @@ func (s *Server) modePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, repoPath(repo)+"/rules?mode=saved#mode", http.StatusSeeOther)
 		return
 	case errors.As(err, &need):
-		mf := s.newMergeForm(r, repo)
-		mf.Mode.Looser, mf.Mode.Pick, mf.Mode.Confirm = need.lines, mode, looserKey(need.lines)
-		s.renderRules(w, r, repo, mf, nil)
+		answerMerging(s, w, r, repo, "who", http.StatusOK, panels.Result{Ask: need.lines, Confirm: looserKey(need.lines), Post: repoPath(repo) + "/mode", Posted: url.Values{"mode": {mode}}})
 		return
 	case errors.As(err, &me):
-		mf := s.newMergeForm(r, repo)
-		mf.Mode.Problem = me.msg
-		w.WriteHeader(me.code)
-		s.renderRules(w, r, repo, mf, nil)
+		answerMerging(s, w, r, repo, "who", me.code, panels.Result{Problem: me.msg})
 		return
 	}
 	http.Error(w, err.Error(), http.StatusInternalServerError)

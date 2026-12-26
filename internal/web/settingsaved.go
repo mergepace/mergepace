@@ -143,6 +143,11 @@ func settingMoves(before, after settings.Settings, base config.Config) []setting
 	count("Improver starts a day", was.ImproverDaily, now.ImproverDaily)
 	onOff("Mergepace merges the agents' pull requests", was.Merging.Enabled, now.Merging.Enabled, true)
 	onOff("Only known agents", before.OnlyKnownAgents, after.OnlyKnownAgents, false)
+	// What Mergepace may write to the repository (merging.Switches).
+	onOff("Run stopped tests again on pull requests", was.CI.RerunStoppedOnPulls, now.CI.RerunStoppedOnPulls, true)
+	onOff("Run tests that fail at random again on pull requests", was.CI.RerunReportedFlakyOnPulls, now.CI.RerunReportedFlakyOnPulls, true)
+	onOff("A task for each test that fails at random", was.Flaky.Saved, now.Flaky.Saved, true)
+	onOff("Open an agent's pull request for it", was.Handoff.OpenPullRequest, now.Handoff.OpenPullRequest, true)
 	if !sameSaved(settingsRest(before.Clean()), settingsRest(after.Clean())) {
 		out = append(out, settingMove{name: "other settings"})
 	}
@@ -162,6 +167,7 @@ func settingsRest(st settings.Settings) settings.Settings {
 	st.Merge, st.AgentBranchPrefixes, st.AgentAuthors = nil, nil, nil
 	st.DailyStarts, st.ReviewParallel, st.PlannerDaily, st.ImproverDaily = 0, 0, 0, 0
 	st.MergepaceMerges, st.OnlyKnownAgents = nil, false
+	st.RerunStopped, st.RerunFlaky, st.FlakyIssues, st.OpenPulls = false, false, false, false
 	return st
 }
 

@@ -9,3 +9,5 @@
 {{with .Differs}}<p class="hint" id="rules-differs">{{.Line}}</p>{{end}}
 {{range .Sections}}{{template "mp-features" .}}
 {{end}}</div>{{end}}{{end}}
+{{/* panel-live has a panel ask once more, for what only the code host knows (panelLive). */}}
+{{define "panel-live"}}<p class="hint" role="status" hx-get="{{.Get}}" hx-trigger="load" hx-target="#panel" hx-swap="outerHTML" data-skip-if-editing="{{.Form}}">Asking {{hostName}}. It shows here in a moment.</p>{{end}}

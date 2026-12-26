@@ -26,6 +26,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -575,12 +576,26 @@ func (s *Server) saveTaskSources(w http.ResponseWriter, r *http.Request, repo, a
 	w.Header().Set("Cache-Control", "no-store")
 	// show answers with the page, edit saying what happened on the fold.
 	show := func(code int, edit func(v *taskSourcesView)) {
+		id := "trackers"
+		if action == secretAction || action == sourcesTestAction || action == sourcesAction {
+			id = "webhook"
+		}
 		if inPanel(r) {
-			id := "trackers"
-			if action == secretAction || action == sourcesTestAction || action == sourcesAction {
-				id = "webhook"
-			}
 			showPressed(s, w, r, repo, id, workPress{sources: edit})
+			return
+		}
+		if !isHX(r) { // without script: Work, with the panel as it is now
+			page := r.Clone(context.WithValue(r.Context(), workPressKey{}, workPress{sources: edit}))
+			page.Method, page.Body, page.ContentLength, page.Form, page.PostForm = http.MethodGet, http.NoBody, 0, nil, nil
+			page.URL = &url.URL{Path: repoPath(repo) + "/tasks", RawQuery: "open=" + id}
+			page.RequestURI = page.URL.RequestURI()
+			if code == http.StatusServiceUnavailable {
+				w.Header().Set("Retry-After", "60")
+			}
+			if code != http.StatusOK {
+				w.WriteHeader(code)
+			}
+			s.taskListPage(w, page)
 			return
 		}
 		mf := s.newMergeForm(r, repo)

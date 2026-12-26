@@ -50,7 +50,7 @@ func TestYourTeamSoloRisky(t *testing.T) {
 	}
 	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(b, `name="answer" value="small_team" checked disabled>`) || !strings.Contains(b, html.EscapeString(teamSoloRiskyText)) ||
-		!strings.Contains(b, `name="risky" value="reviewer"`) || !strings.Contains(b, `value="answer:only_docs" class="primary">Use a reviewer agent for risky files</button>`) {
+		!strings.Contains(b, `href="/r/acme/app/merging?open=risky">Choose who reads risky files</a>`) || strings.Contains(b, `/settings/merge"`) {
 		t.Fatalf("solo owner on Small team:\n%s", b)
 	}
 	if got := app.Settings.For("acme/app"); got.Merge != nil {
