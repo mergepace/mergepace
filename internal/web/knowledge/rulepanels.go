@@ -20,8 +20,10 @@ type Desk struct {
 	// May: the person may change it. A panel without that shows what is
 	// saved, and p.Locked says why.
 	May bool
-	// Version is the version of what the form changes, as it was read.
-	Version string
+	// Told and Checked are the versions the two addresses house rules save
+	// at compare with (toldPath, checkedPath), as they were read: a panel can
+	// have a form for each. Version is that of what any other form changes.
+	Told, Checked, Version string
 	// Posted is a form that asked something or was refused, shown again as
 	// it was filled in; nil shows what is saved.
 	Posted url.Values
@@ -115,7 +117,7 @@ func (d Desk) Add(p *ui.Panel) {
 	p.Groups = []ui.Choices{readers(RoleField, role), {Name: CheckField, Label: "Should Mergepace check it?", Items: []ui.Choice{
 		{Value: "yes", Title: "Yes", Line: "Next, you pick what happens when a change breaks it.", On: check == "yes"},
 		{Value: "no", Title: "No, only tell them", On: check != "yes"}}}}
-	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + toldPath, Fields: hidden("action", "add", "v", d.Version)}
+	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + toldPath, Fields: hidden("action", "add", "v", d.Told)}
 }
 
 const agentrulesSecret = "Never put a password or a key in a rule: every agent reads it."
@@ -124,7 +126,7 @@ const agentrulesSecret = "Never put a password or a key in a rule: every agent r
 func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	offer, ok := Match(words)
 	c, fails := offer.Check, offer.Fails
-	fields := hidden("action", "save", "v", d.Version, WordsField, words, RoleField, role, CheckField, "yes", RolesSent, "1", "title", Title(words), "text", strings.TrimSpace(words))
+	fields := hidden("action", "save", "v", d.Checked, WordsField, words, RoleField, role, CheckField, "yes", RolesSent, "1", "title", Title(words), "text", strings.TrimSpace(words))
 	if ok {
 		p.About = "“" + strings.TrimSpace(words) + "” Mergepace can check this by itself. A change breaks it when " + CheckWords(c) + "."
 		fields = append(fields, checkFields(agentrules.Principle{CheckedBy: agentrules.ByRule, Check: c, AppliesTo: offer.AppliesTo})...)
@@ -136,7 +138,7 @@ func (d Desk) addChecked(p *ui.Panel, words, role string) {
 	p.Groups = []ui.Choices{failing(d.was("when_fails", fails))}
 	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + checkedPath, Fields: fields}
 	p.Second = &ui.Action{Label: "Only tell agents", Post: d.Base + toldPath, Target: "#panel",
-		Fields: hidden("action", "add", "v", d.Version, WordsField, words, RoleField, role, CheckField, "no")}
+		Fields: hidden("action", "add", "v", d.Told, WordsField, words, RoleField, role, CheckField, "no")}
 }
 
 // checkFields are how a rule is checked, as today's form sends it: a panel
@@ -189,7 +191,7 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 	}
 	at := "." + strconv.Itoa(r.At)
 	remove := &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + toldPath, Target: "#panel",
-		Fields: hidden("action", "save", "v", d.Version, "rule_remove"+at, "1")}
+		Fields: hidden("action", "save", "v", d.Told, "rule_remove"+at, "1")}
 	switch {
 	case !d.May:
 		return
@@ -202,15 +204,21 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 	p.Fields = []ui.PanelField{{Name: "rule_title" + at, Label: "Short name", Value: d.was("rule_title"+at, r.Title), First: true},
 		{Name: "rule_text" + at, Label: "What it says", Value: d.was("rule_text"+at, r.Text), Area: true, First: true}}
 	p.Groups = []ui.Choices{readers("rule_role"+at, d.was("rule_role"+at, strings.Join(r.Roles, ",")))}
-	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Version, "rule_roles"+at, "1")}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Told, "rule_roles"+at, "1")}
 	p.Second = remove
 }
 
 func (d Desk) checked(p *ui.Panel, r Rule) {
 	p.Now = howChecked(r)
+	remove := &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + checkedPath, Target: "#panel",
+		Fields: hidden("action", "remove", "v", d.Checked, "id", r.Key)}
 	engineers := ui.Row{ID: "feature-" + Of(CheckID, r.Key), Title: "For engineers", Line: "How it is checked, and in which folders.", Href: d.At.Open(Of(CheckID, r.Key)), Panel: d.At.Panel(Of(CheckID, r.Key))}
 	p.Rare = append(p.Rare, engineers)
-	if !d.May {
+	switch {
+	case !d.May:
+		return
+	case r.BeforeLock != "":
+		p.Locked, p.Second = r.BeforeLock+": you can remove it, not change it.", remove
 		return
 	}
 	p.About = ""
@@ -218,9 +226,8 @@ func (d Desk) checked(p *ui.Panel, r Rule) {
 		{Name: "text", Label: "What it says", Value: d.was("text", r.Text), Area: true, First: true}}
 	p.Groups = []ui.Choices{readers(RoleField, d.was(RoleField, strings.Join(r.Roles, ","))), failing(d.was("when_fails", r.Fails()))}
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath,
-		Fields: append(hidden("action", "save", "v", d.Version, "id", r.Key, RolesSent, "1"), checkFields(r.Principle)...)}
-	p.Second = &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + checkedPath, Target: "#panel",
-		Fields: hidden("action", "remove", "v", d.Version, "id", r.Key)}
+		Fields: append(hidden("action", "save", "v", d.Checked, "id", r.Key, RolesSent, "1"), checkFields(r.Principle)...)}
+	p.Second = remove
 }
 
 // howChecked says who checks a rule, when a change breaks it, and what
@@ -254,7 +261,7 @@ func (d Desk) inherited(p *ui.Panel, r Rule) {
 		return
 	}
 	p.Groups = []ui.Choices{g}
-	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath, Fields: hidden("action", "stricter", "v", d.Version, "id", r.Key)}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath, Fields: hidden("action", "stricter", "v", d.Checked, "id", r.Key)}
 }
 
 // Folder is one of the repository's top folders a check can be about.
@@ -282,6 +289,9 @@ func (d Desk) Check(p *ui.Panel, r Rule, folders []Folder) {
 	p.ID, p.Title = Of(CheckID, r.Key), "For engineers"
 	p.About = "How “" + r.Title + "” is checked."
 	p.Back = &ui.Action{Label: "Back", Href: d.At.Open(r.ID), Get: d.At.Panel(r.ID)}
+	if d.May && r.BeforeLock != "" {
+		d.May, p.Locked = false, r.BeforeLock+": you can remove it, not change it."
+	}
 	c := r.Check
 	if c == nil {
 		c = &principles.Check{}
@@ -323,7 +333,7 @@ func (d Desk) Check(p *ui.Panel, r Rule, folders []Folder) {
 		return
 	}
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath,
-		Fields: hidden("action", "save", "v", d.Version, "id", r.Key, "title", r.Title, "text", r.Text, "when_fails", r.Fails(), FromCheck, "1")}
+		Fields: hidden("action", "save", "v", d.Checked, "id", r.Key, "title", r.Title, "text", r.Text, "when_fails", r.Fails(), FromCheck, "1")}
 }
 
 // folders are the fields of a list of paths: the repository's top folders to
@@ -403,7 +413,7 @@ func (d Desk) Packs(p *ui.Panel, blocks []agentrules.Block) {
 			row.Pill = &ui.Pill{Text: "Added", Tone: ui.ToneOK}
 		case d.May:
 			row.Action = &ui.Action{Label: "Add", Aria: "Add " + pk.Title, Post: d.Base + checkedPath, Target: "#panel",
-				Fields: hidden("action", "pack", "v", d.Version, "pack", pk.ID)}
+				Fields: hidden("action", "pack", "v", d.Checked, "pack", pk.ID)}
 		}
 		p.Rows = append(p.Rows, row)
 	}
