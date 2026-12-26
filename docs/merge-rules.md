@@ -938,6 +938,18 @@ pull request the same way, and Mergepace starts a builder to fix it.
 Only a request for changes is read that way: an approval is only ever the
 exact `Review on <commit SHA>: Approve` line.
 
+Each person's own verdict counts, as for reviews. A request for changes
+holds its commit until the account that asked writes
+`Review on <commit SHA>: Approve` on that commit, or a new commit is
+pushed. Someone else's approval, by comment or by review, doesn't lift it.
+All the agents an account runs post as that account, so they count as one:
+a reviewer agent's second look lifts its own first one. An edited verdict
+comment asks for nothing, so it only lifts its own author's request. While a
+request holds, the answer names who asked and what lifts it, for example
+"rev asked for changes on 1a2b3c4d5e6f: the builder pushes a fix first."
+and "A new commit that fixes what was asked, or "Review on <commit SHA>:
+Approve" from rev."
+
 Outside **Full**, the answer always stays "can't be merged yet". When the
 rules alone would allow the pull request (and it isn't paused), it says that first: "Mergepace is
 watching: the rules would allow this." in Watch only, "The rules would allow

@@ -15,9 +15,8 @@ import (
 // comment approving head (approving: the exact "Review on <head>: Approve"
 // line, as hasLine reads it, in a comment that doesn't also ask for changes)
 // by an account with write access: it is a review event too, so the stats
-// count the pull request as reviewed (#2756). One is enough for that, and
-// the newest writer's is the one the decision looked up first, so it
-// usually costs no lookup of its own. Approving comments are looked at
+// count the pull request as reviewed (#2756). One is enough for that: the
+// newest writer's. Approving comments are looked at
 // after every asking one, so they never use up lookups the asking ones
 // need, and an outsider's (skipVerdict) is skipped without a lookup, as
 // commentAsking skips it. Each person is looked up once in all: the answer
@@ -61,6 +60,32 @@ func verdictComments(comments []codehost.Note, head string, own map[string]bool,
 	return asking, approving
 }
 
+// standingAsks is where, in comments (oldest first), the requests for
+// changes on head that still stand are, newest first: the rule the
+// dispatcher (commentVerdict) and the merge decision (commentAskingFirst)
+// share (approvals.StandingRequests, #37). A verdict is "Review on <head>:
+// Approve" (hasLine) or a request (asksChanges); each account's newest one
+// counts, and an edited one asks for nothing (its text can't be trusted),
+// so it only withdraws its own author's request.
+func standingAsks(comments []codehost.Note, head string) []int {
+	approve := "Review on " + head + ": Approve"
+	var vs []approvals.CommentVerdict
+	var at []int // vs[j] is comments[at[j]]
+	for i, c := range comments {
+		asks := asksChanges(c.Body, head, !c.Unedited)
+		if c.Login == "" || (!asks && !hasLine(c.Body, approve)) {
+			continue
+		}
+		vs = append(vs, approvals.CommentVerdict{Login: c.Login, Asks: asks && c.Unedited})
+		at = append(at, i)
+	}
+	out := approvals.StandingRequests(vs)
+	for j, k := range out {
+		out[j] = at[k]
+	}
+	return out
+}
+
 // head12 is a commit's first 12 characters, as events carry it.
 func head12(sha string) string {
 	if len(sha) > 12 {
@@ -80,8 +105,8 @@ func (s *Server) changesAskedFor() time.Duration {
 // changesAsked says, for the stats only (Facts.ChangesAsked), whether a
 // counted reviewer asks for changes on head: a trusted reviewer account's
 // latest review (trustedAsks: those asking on head), a person's latest review
-// (people and latest as for approvals), or the newest verdict comment
-// (commentAsksChanges). A review asking for changes no longer counts once
+// (people and latest as for approvals), or a request for changes by comment
+// that still stands (commentAsksChanges: until its own author approves). A review asking for changes no longer counts once
 // the same login wrote an unedited "Review on <head>: Approve" comment after
 // it (approvedLater). comments reads the comments once (the verdict
 // comments are always looked at, so every call reads them) and later calls
@@ -97,8 +122,8 @@ func (s *Server) changesAskedFor() time.Duration {
 // changes on.
 //
 // It also returns when the newest verdict asking for changes was given
-// (zero when nothing asks): the newest of the reviews asking and the verdict
-// comment asking. People are looked up newest review first, and no more
+// (zero when nothing asks), and by whom (by, the login the hold names): the
+// newest of the reviews asking and the verdict comment asking. People are looked up newest review first, and no more
 // once a verdict already found is at least as new as every review left.
 // Outsiders' approving verdict comments are skipped without a lookup, except
 // from own (skipVerdict); their comments asking for changes are looked up
@@ -106,20 +131,19 @@ func (s *Server) changesAskedFor() time.Duration {
 // changes on head (late) are still looked up, after the people's reviews:
 // the dispatcher holds the head for any asker who can write
 // (changeRequest), and a writer can show as an outsider (#524).
-func changesAsked(trustedAsks []codehost.Review, people []string, latest map[string]codehost.Review, late []codehost.Review, head string, own map[string]bool, writer func(string) (ok, checked bool), comments func() ([]codehost.Note, bool)) (bool, time.Time) {
+func changesAsked(trustedAsks []codehost.Review, people []string, latest map[string]codehost.Review, late []codehost.Review, head string, own map[string]bool, writer func(string) (ok, checked bool), comments func() ([]codehost.Note, bool)) (asked bool, at time.Time, by string) {
 	stands := func(r codehost.Review) bool {
 		cs, ok := comments()
 		return ok && !approvedLater(cs, r, head)
 	}
-	asked, at := false, time.Time{}
-	found := func(t time.Time) {
+	found := func(t time.Time, login string) {
 		if !asked || t.After(at) {
-			asked, at = true, t
+			asked, at, by = true, t, login
 		}
 	}
 	for _, r := range trustedAsks {
 		if (!asked || r.At.After(at)) && stands(r) {
-			found(r.At)
+			found(r.At, r.Login)
 		}
 	}
 	// The verdict comments come before the people's reviews: a comment
@@ -130,7 +154,7 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 	if cs, ok := comments(); ok {
 		c, yes, late := commentAskingFirst(cs, head, own, writer)
 		if yes {
-			found(c.At)
+			found(c.At, c.Login)
 		}
 		lateComments = late
 	}
@@ -152,7 +176,7 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 				continue // the cap is reached or the lookup failed: others may already be known
 			}
 			if ok && stands(r) {
-				found(r.At)
+				found(r.At, r.Login)
 			}
 		}
 	}
@@ -166,11 +190,11 @@ func changesAsked(trustedAsks []codehost.Review, people []string, latest map[str
 			break
 		}
 		if ok, checked := writer(c.Login); ok && checked {
-			found(c.At)
+			found(c.At, c.Login)
 			break
 		}
 	}
-	return asked, at
+	return asked, at, by
 }
 
 // approvedLater reports whether r's author wrote an unedited "Review on
@@ -193,18 +217,19 @@ func approvedLater(comments []codehost.Note, r codehost.Review, head string) boo
 	return false
 }
 
-// commentAsksChanges reports whether the newest review verdict written as a
-// comment on head ("Review on <head>: Approve" or "…: Request changes", read
-// with hasLine, as the dispatcher does) by an account with write access asks
-// for changes. Any such account counts, the pull request's author included
-// (their own "Request changes" comment shows the pull request in Stuck
-// now): it is for the stats only. An edited verdict proves nothing about its
-// author, so it asks for nothing. writer looks up write access (within the
-// decision's cap); when it can't check a verdict's author, a newer verdict
-// may be missed, so it asks for nothing, as it does when the list is full
-// (commentsMax: the newest comments may be missing). comments are oldest
-// first. It also returns when that verdict was written (zero when it asks
-// for nothing).
+// commentAsksChanges reports whether a request for changes written as a
+// comment on head ("Review on <head>: Request changes", read as the
+// dispatcher reads it) still stands from an account with write access:
+// each account's newest verdict comment counts, so only the same account's
+// later "Review on <head>: Approve" withdraws it (standingAsks, #37). Any
+// such account counts, the pull request's author included (their own
+// "Request changes" comment shows the pull request in Stuck now): it is for
+// the stats only. An edited verdict proves nothing about its author, so it
+// asks for nothing. writer looks up write access (within the decision's
+// cap); a request whose author it can't check counts as not asking, and the
+// list being full (commentsMax: the newest comments may be missing) asks
+// for nothing. comments are oldest first. It also returns when that
+// request was written (zero when it asks for nothing).
 func commentAsksChanges(comments []codehost.Note, head string, writer func(string) (ok, checked bool)) (bool, time.Time) {
 	c, yes := commentAsking(comments, head, nil, writer)
 	return yes, c.At
@@ -213,12 +238,11 @@ func commentAsksChanges(comments []codehost.Note, head string, writer func(strin
 // commentAsking is commentAsksChanges, giving the comment that asks (the
 // zero Comment and false when none does).
 //
-// Outsiders (skipVerdict) are never looked up for an approving verdict:
-// they can't use up the lookups before writers. But a writer can show as
-// an outsider (#524), and the dispatcher holds the head for their request
-// for changes, so an outsider's unedited "Request changes" newer than the
-// newest writer's verdict is looked up after everyone else's, newest
-// first (#2046). A lookup it can't make there still asks for nothing (and
+// Only requests are looked up, never an approval: an approval only
+// withdraws its own author's request, which needs no lookup. A writer can
+// show as an outsider (#524), and the dispatcher holds the head for their
+// request for changes, so an outsider's (skipVerdict) request that stands
+// is looked up after everyone else's, newest first (#2046). A lookup it can't make there still asks for nothing (and
 // the caller's writer marks the reading unsure, so the hold stays).
 func commentAsking(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) (codehost.Note, bool) {
 	c, yes, late := commentAskingFirst(comments, head, own, writer)
@@ -238,38 +262,25 @@ func commentAsking(comments []codehost.Note, head string, own map[string]bool, w
 }
 
 // commentAskingFirst is commentAsking without the outsiders' lookups: the
-// writer's comment that asks, if the newest writer's verdict does, or else
-// late, the outsiders' unedited requests for changes newer than the
-// newest writer's verdict, newest first, still to look up (none when a
-// lookup couldn't be made: then it can't tell, and asks for nothing).
+// newest request that stands (standingAsks) from an account found to
+// write, or else late, the outsiders' requests that stand, newest first,
+// still to look up.
 func commentAskingFirst(comments []codehost.Note, head string, own map[string]bool, writer func(string) (ok, checked bool)) (c codehost.Note, yes bool, late []codehost.Note) {
 	if len(comments) >= commentsMax {
 		return codehost.Note{}, false, nil
 	}
-	approve := "Review on " + head + ": Approve"
-	for i := len(comments) - 1; i >= 0; i-- { // newest first
+	for _, i := range standingAsks(comments, head) { // newest first
 		c := comments[i]
-		asks := asksChanges(c.Body, head, !c.Unedited)
-		if c.Login == "" || (!asks && !hasLine(c.Body, approve)) {
-			continue
-		}
 		if skipVerdict(c, own) {
-			if asks && c.Unedited {
-				late = append(late, c)
-			}
-			continue // no lookup now: an approval never, a request last
+			late = append(late, c)
+			continue // no lookup now: an outsider's request last
 		}
-		ok, checked := writer(c.Login)
-		if !checked {
-			return codehost.Note{}, false, nil
-		}
-		if !ok {
-			continue
-		}
-		if asks && c.Unedited {
+		// A lookup that can't be made counts this request as not asking
+		// (best-effort; writer marks the reading unsure, so the hold
+		// stays), and the other people's requests are still checked.
+		if ok, checked := writer(c.Login); ok && checked {
 			return c, true, nil
 		}
-		break // the newest writer's verdict asks for nothing: only newer requests can still ask
 	}
 	return codehost.Note{}, false, late
 }
