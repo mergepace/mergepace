@@ -907,6 +907,9 @@ func (s *Server) followedIn(r *http.Request, repo string) map[int]bool {
 
 // notesPage is the Notifications page.
 type notesPage struct {
+	// Mine are the person's repositories as this page read them just now, never
+	// the last known list: a task's panel opens only in one of them.
+	Mine  []string
 	Items []notify.Item
 	Rows  []noteRow
 	// NeedRows are the rows that need the person, FixedRows the rest (news
@@ -1290,6 +1293,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 	if err == nil {
 		d.Notes.Items = items
 		mine := s.myReposNow(r)
+		d.Notes.Mine = mine
 		needs := needsList(r.Context(), s, r, mine, nil)
 		list = &needs
 		needy := needyRepos(needs, items)
