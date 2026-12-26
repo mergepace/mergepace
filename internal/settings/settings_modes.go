@@ -29,8 +29,8 @@ var Modes = []string{ModeWatch, ModeHandOut, ModeFull}
 // The planner setting's "Looser:" lines (launch design, "The planner
 // role").
 const (
-	plannerAnswers   = "Looser: Agents may answer builders' questions, write task issues, make existing issues ready and set tier labels."
-	plannerTasks     = "Looser: Agents may create task issues that builders take."
+	plannerAnswers   = "Looser: Agents may answer builders' questions."
+	plannerTasks     = "Looser: Agents may write task issues, make existing issues ready and set tier labels, so builders take work you didn't approve one by one."
 	plannerFollowUps = "Looser: follow-up issues from reviews go to builders without a person."
 )
 

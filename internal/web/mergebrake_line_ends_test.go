@@ -64,7 +64,7 @@ func TestStopCardSaysWhenItEnds(t *testing.T) {
 // with no name keeps the plain title.
 func TestFlakyRowsNameTheTest(t *testing.T) {
 	t.Parallel()
-	d := liveData{Repo: "acme/app", Stuck: stuckLines("", "acme/app", []stuck.Item{
+	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{
 		{Kind: stuck.FlakyTest, Ref: "TestLogin", Why: "why", Copy: "task"},
 		{Kind: stuck.FlakyTest, Ref: "test (web-1)", Why: "why", Copy: "task"},
 		{Kind: stuck.FlakyTest, Why: "why"},

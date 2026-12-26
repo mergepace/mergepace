@@ -229,7 +229,7 @@ func TestStuckCIStoppedSinceFirstSeen(t *testing.T) {
 	if want := "https://github.com/acme/app/pull/2/checks"; !strings.HasSuffix(items[0].Fix, " "+want) {
 		t.Errorf("fix = %q, want it to end with the Checks link", items[0].Fix)
 	}
-	if lines := stuckLines("https://github.com", "acme/app", items); lines[0].URL != "https://github.com/acme/app/pull/2/checks" {
+	if lines := stuckLines(changeLinks{Web: "https://github.com"}, "acme/app", items); lines[0].URL != "https://github.com/acme/app/pull/2/checks" {
 		t.Errorf("row link = %q, want the pull request's Checks", lines[0].URL)
 	}
 }

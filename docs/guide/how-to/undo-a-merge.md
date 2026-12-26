@@ -33,7 +33,7 @@ change (a revert of a risky file still needs what risky files need).
 
 ## Undo by itself
 
-Turn on **Undo the merge by itself** (**Rules › Customize**, under "When a
+Turn on **Undo the merge by itself** (**Rules › Customize › Merge safety**, under "When a
 merge breaks main", or `merge.auto_revert: true` in `.mergepace.yml`) and Mergepace
 opens the revert for you when a merge it made breaks main. It's off unless
 you turn it on, because it writes to your repository.

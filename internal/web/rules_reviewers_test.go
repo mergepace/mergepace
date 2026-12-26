@@ -61,6 +61,7 @@ func TestRulesUseTwoReviewersForRisky(t *testing.T) {
 		t.Fatalf("one account: %d saved=%v\n%s", resp.StatusCode, savedMerge(app), body)
 	}
 
+	settleBackground(t, app)
 	app.Settings.Base.Merge.Reviewers = []string{"review-bot[bot]"}
 	_, b = get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=more")
 	v = rulesVersionOn(t, b)

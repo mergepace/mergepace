@@ -181,11 +181,11 @@ var text = map[string]string{
 	"outbound.looser.proxy": "Looser: those calls go through the proxy {proxy}, which sees where they go.",
 
 	"pending_link.title.one": "Waiting for {host} to confirm {account}",
-	"pending_link.detail.one": "The server's file adds {account} to the organization {org}. Install Mergepace on {account} on {host}: " +
+	"pending_link.detail.one": "The server's file adds {account} to the workspace {org}. Install Mergepace on {account} on {host}: " +
 		"it joins {org} as soon as {host} confirms.",
 	"pending_link.title.many": "Waiting for {host} to confirm {n} accounts",
 	"pending_link.detail.many": "The server's file adds {list}. Install Mergepace on each of them on {host}: " +
-		"each joins its organization as soon as {host} confirms.",
+		"each joins its workspace as soon as {host} confirms.",
 	"pending_link.pair": "{account} to {org}",
 	"pending_link.more": "and others",
 
@@ -193,7 +193,7 @@ var text = map[string]string{
 	"docs_watch.detail": "In the last 90 days, changes to {folders} most often came with docs changes. " +
 		"On the Rules page, under More roles, pick them and turn on docs tasks: after a merge that changes them and no docs, an agent gets a small task to update the docs.",
 
-	"rules.detail":          "Agents get only the basic rules from this server until someone adds rules for the organization or this repository. Nothing waits for this.",
+	"rules.detail":          "Agents get only the basic rules from this server until someone adds rules for the workspace or this repository. Nothing waits for this.",
 	"references.title.one":  "A reference can't be read",
 	"references.title.many": "Some references can't be read",
 	"references.detail":     "Agents keep getting the last text that was read, if there is one. Nothing waits for this.",

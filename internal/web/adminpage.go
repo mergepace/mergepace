@@ -164,6 +164,8 @@ type OperatorStore interface {
 	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
 	ReportTurns(ctx context.Context, cases []int64) (map[int64]opcase.Turn, error)
 	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
+	SaveOperatorCaseTask(ctx context.Context, caseID int64, issue int, at time.Time) error
+	OperatorCaseTask(ctx context.Context, caseID int64) (int, error)
 	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
 	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
 	ForgetEventOnce(ctx context.Context, repo, key string) error
@@ -296,7 +298,7 @@ func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
 			}
 			return s.RepoPublic(ctx, repo)
 		},
-		URL: func(n int) string { return issueURL(s.webBase(), repo, n) },
+		URL: func(n int) string { return issueURL(linksOf(s), repo, n) },
 		Go:  func(name string, f func()) { s.goBackground(name, f) },
 	}
 }

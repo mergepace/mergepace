@@ -352,7 +352,7 @@ func publishLive(ctx context.Context, s *Server, repo string, at time.Time, d li
 		return
 	}
 	now := s.Now()
-	f := livepublic.Facts{Facts: d.publicFacts(now, s.webBase())}
+	f := livepublic.Facts{Facts: d.publicFacts(now, linksOf(s))}
 	f.Updated = at
 	if len(d.Merges) > 0 {
 		f.Newest = d.Merges[0].PR
@@ -408,7 +408,7 @@ func mergesCounted(ctx context.Context, s *Server, repo string, since, now time.
 // publicFacts is the cards as the live page may use them. A task that isn't
 // an issue of the repository itself (Mergepace's own list, another tracker)
 // isn't public there, so it has no title and no name.
-func (d liveData) publicFacts(now time.Time, webBase string) livepage.Facts {
+func (d liveData) publicFacts(now time.Time, webBase changeLinks) livepage.Facts {
 	const aTask = "A task"
 	d.Working = slices.Clone(d.Working)
 	for i := range d.Working {

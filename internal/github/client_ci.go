@@ -57,6 +57,8 @@ type CIJob struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	StartedAt   *time.Time `json:"started_at"`
 	CompletedAt *time.Time `json:"completed_at"`
+	// Labels are what the job asks of its runner (runs-on).
+	Labels []string `json:"labels"`
 }
 
 const (
@@ -405,9 +407,9 @@ func runnerLost(jobs []runJob) bool {
 const maxWaitRuns = 20
 
 // RunnerWaits returns the queued and started times of the CI jobs of the
-// runs created since the given time (newest first, at most maxWaitRuns
-// runs), for the runner wait of the pace: a job still waiting has a zero
-// Started. An empty answer means no job was queued then: the wait isn't
+// runs created since the given time, and of older ones that aren't done
+// (waitRuns; at most maxWaitRuns runs from GitHub), for the runner wait of
+// the pace: a job still waiting has a zero Started. An empty answer means no job was queued then: the wait isn't
 // known. Job times come with job results, so it needs no new permission.
 // While the repository's workflow run and workflow job events arrive
 // (KeepRuns), the times are read from the runs and jobs kept from them,
@@ -422,13 +424,14 @@ func (c *Client) RunnerWaits(ctx context.Context, owner, name string, since time
 	var runs struct {
 		WorkflowRuns []Run `json:"workflow_runs"`
 	}
-	path := repoPath(owner, name) + fmt.Sprintf("/actions/runs?created=%s&per_page=%d", url.QueryEscape(">="+since.UTC().Format(time.RFC3339)), maxWaitRuns)
+	path := repoPath(owner, name) + fmt.Sprintf("/actions/runs?created=%s&per_page=%d", url.QueryEscape(">="+queuedSince(since).UTC().Format(time.RFC3339)), maxWaitRuns)
 	if err := c.get(ctx, path, &runs); err != nil {
 		return nil, err
 	}
 	var out []pace.JobWait
 	var kept []CIJob
-	for _, run := range runs.WorkflowRuns {
+	read := waitRuns(runs.WorkflowRuns, since)
+	for _, run := range read {
 		var page struct {
 			Jobs []CIJob `json:"jobs"`
 		}
@@ -446,20 +449,35 @@ func (c *Client) RunnerWaits(ctx context.Context, owner, name string, since time
 			kept = append(kept, j)
 		}
 	}
-	c.fillFeed(ctx, "waits", owner, name, runs.WorkflowRuns, kept)
+	c.fillFeed(ctx, "waits", owner, name, read, kept)
 	return out, nil
 }
 
-// feedWaits is RunnerWaits from the kept runs all (newest first) and their
-// kept jobs: those of each run's latest attempt, at most maxRunJobs a run,
-// as GitHub lists them. ok is false when the jobs can't be read.
-func (c *Client) feedWaits(ctx context.Context, owner, name string, all []Run, since time.Time) (out []pace.JobWait, ok bool) {
+// queuedSince is how far back a job that still waits counts, when a started
+// one counts from since (pace.RunnerWaitWindow ago).
+func queuedSince(since time.Time) time.Time {
+	return since.Add(pace.RunnerWaitWindow - pace.RunnerQueuedWindow)
+}
+
+// waitRuns are the runs of all (newest first) whose jobs say how long jobs
+// wait: the newest maxWaitRuns since then, and every older one that isn't
+// done, whose jobs may be the ones that wait the longest.
+func waitRuns(all []Run, since time.Time) []Run {
 	var runs []Run
 	for _, r := range all {
-		if !r.CreatedAt.Before(since) && len(runs) < maxWaitRuns {
+		newest := !r.CreatedAt.Before(since) && len(runs) < maxWaitRuns
+		if newest || r.Status != "completed" && !r.CreatedAt.Before(queuedSince(since)) {
 			runs = append(runs, r)
 		}
 	}
+	return runs
+}
+
+// feedWaits is RunnerWaits from the kept runs all (newest first) and their
+// kept jobs: those of each run's latest attempt, at most maxRunJobs a run, as
+// GitHub lists them. ok is false when the jobs can't be read.
+func (c *Client) feedWaits(ctx context.Context, owner, name string, all []Run, since time.Time) (out []pace.JobWait, ok bool) {
+	runs := waitRuns(all, since)
 	if len(runs) == 0 {
 		return nil, true
 	}
@@ -486,21 +504,48 @@ func (c *Client) feedWaits(ctx context.Context, owner, name string, all []Run, s
 }
 
 // appendWaits adds the runner waits of jobs to out: a queued job's
-// creation, a started one's creation and start; a job neither queued nor
-// started isn't waiting for a runner (waiting on approval, or skipped).
+// creation, a started one's creation and start. A job that never needed a
+// runner says nothing about the wait for one and is left out: it waits on
+// approval, was skipped, or was cancelled before a runner took it.
 func appendWaits(out []pace.JobWait, jobs []CIJob) []pace.JobWait {
 	for _, j := range jobs {
-		w := pace.JobWait{Created: j.CreatedAt}
+		w := pace.JobWait{Created: j.CreatedAt, Kind: j.runnerKind()}
 		switch {
+		case j.neverRan():
+			continue
 		case j.Status == "queued":
 		case j.StartedAt != nil && !j.StartedAt.IsZero():
 			w.Started = *j.StartedAt
 		default:
-			continue // not waiting for a runner (waiting on approval, or skipped)
+			continue // waiting on approval
 		}
 		out = append(out, w)
 	}
 	return out
+}
+
+// runnerKind names the kind of runner the job needs: its labels, in one order
+// ("" when it has none, as for a job kept before labels were).
+func (j CIJob) runnerKind() string {
+	labels := slices.Clone(j.Labels)
+	for i, l := range labels {
+		labels[i] = strings.ToLower(l)
+	}
+	slices.Sort(labels)
+	return strings.Join(slices.Compact(labels), ",")
+}
+
+// neverRan reports whether the job ended without a runner: skipped, or
+// cancelled while it was still queued. GitHub gives such a job the time it
+// was created as its start.
+func (j CIJob) neverRan() bool {
+	switch j.Conclusion {
+	case "skipped":
+		return true
+	case "cancelled":
+		return j.StartedAt == nil || !j.StartedAt.After(j.CreatedAt)
+	}
+	return false
 }
 
 // MergedPullForCommit is the pull request whose merge commit is sha (0 when

@@ -225,7 +225,7 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 		{http.MethodPut, "/api/v1/levels/settings/label/restore?org=acme", `{"version":1}`, "/api/v1/workspaces/fabrikam/settings/label/restore"},
 	} {
 		code, out, hd := levelsCall(t, h, c.method, c.path, c.body, signedIn)
-		problemOK(t, c.method+" "+c.path, code, out, hd, http.StatusGone, "Organization settings moved: send this "+c.method+" to "+c.to+" instead.")
+		problemOK(t, c.method+" "+c.path, code, out, hd, http.StatusGone, "Workspace settings moved: send this "+c.method+" to "+c.to+" instead.")
 	}
 	if n := len(fp.savesMade()); n != 0 {
 		t.Fatalf("%d saves made through the old routes", n)
@@ -233,7 +233,7 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 	// After the window, GET is refused too.
 	now = orgRoutesMovedUntil
 	code, out, hd := levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=acme", "", signedIn)
-	problemOK(t, "GET after the window", code, out, hd, http.StatusGone, "Organization settings moved: send this GET to /api/v1/workspaces/fabrikam/settings/label instead.")
+	problemOK(t, "GET after the window", code, out, hd, http.StatusGone, "Workspace settings moved: send this GET to /api/v1/workspaces/fabrikam/settings/label instead.")
 	// Today's checks come first: a token is refused as before, without
 	// learning where the organization moved.
 	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=acme", "", bearer("shared-token"))
@@ -248,9 +248,9 @@ func TestOrgsAPIOldRoutes(t *testing.T) {
 	}
 	now = orgRoutesMovedUntil.Add(-time.Hour)
 	code, out, hd = levelsCall(t, h, http.MethodGet, "/api/v1/levels/settings/label?org=acme", "", signedIn)
-	problemOK(t, "unlinked GET", code, out, hd, http.StatusNotFound, "acme isn't in an organization in Mergepace. Link it to an organization first.")
+	problemOK(t, "unlinked GET", code, out, hd, http.StatusNotFound, "acme isn't in a workspace in Mergepace. Connect it to one first.")
 	code, out, hd = levelsCall(t, h, http.MethodPut, "/api/v1/levels/settings/label?org=acme", putBody(t, "x", 0), signedIn)
-	problemOK(t, "unlinked PUT", code, out, hd, http.StatusNotFound, "acme isn't in an organization in Mergepace. Link it to an organization first.")
+	problemOK(t, "unlinked PUT", code, out, hd, http.StatusNotFound, "acme isn't in a workspace in Mergepace. Connect it to one first.")
 }
 
 // An organization with no code account linked (#5781): its maker (its

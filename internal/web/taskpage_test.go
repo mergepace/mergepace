@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"html"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -156,7 +158,7 @@ func TestTaskPageAllowAndHandOutComeBack(t *testing.T) {
 		t.Fatalf("next_task: %+v %v", res, err)
 	}
 	d, _ := app.computeLive(context.Background(), "acme/app")
-	d.Stuck = stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: "#50 had 3 review rounds (the last on #812), so it is set aside."}})
+	d.Stuck = stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: "#50 had 3 review rounds (the last on #812), so it is set aside."}})
 	seedCards(app, d)
 	_, body = get(t, c, srv.URL+"/r/acme/app/task/%2350")
 	at = strings.Index(body, `<form method="post" action="/r/acme/app/tasks/hand-out-again" class="ui-act"><input type="hidden" name="task" value="#50">`)
@@ -409,5 +411,90 @@ func TestTaskPageUnknownTaskIs404(t *testing.T) {
 	seedCards(app, liveData{Repo: "acme/app"})
 	if code, body := get(t, c, srv.URL+"/r/acme/app/pr/99"); code != http.StatusNotFound || strings.Contains(body, ">Follow</button>") {
 		t.Errorf("unknown pull request: %d, Follow offered: %v", code, strings.Contains(body, ">Follow</button>"))
+	}
+}
+
+// "What happened" names the tests that failed, from what was saved, as
+// text only; an older failure with nothing saved, or saved names that
+// can't be read, read "Tests failed" as before (#26).
+func TestTaskPageNamesFailedTests(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	st := newMemFailedNames(
+		events.FailedRun{PR: 7, Run: "CI", At: at.Add(30*time.Minute + time.Second), Names: []string{"TestX", "TestY", "TestZ"}, Count: 3},
+		events.FailedRun{PR: 7, Run: "Lint", At: at.Add(50 * time.Minute), Names: []string{"<b>lint</b>"}, Count: 1, Jobs: true},
+	)
+	settleBackground(t, app)
+	app.Why = fakeWhy{evs: []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},
+		{At: at.Add(10 * time.Minute), Repo: "acme/app", Kind: events.CIFailed, PR: 7, Detail: "CI"},
+		{At: at.Add(30 * time.Minute), Repo: "acme/app", Kind: events.CIFailed, PR: 7, Detail: "CI"},
+		{At: at.Add(50 * time.Minute), Repo: "acme/app", Kind: events.CIFailed, PR: 7, Detail: "Lint"},
+	}}
+	app.Launch.Store = st
+	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
+	if code != http.StatusOK {
+		t.Fatalf("%d", code)
+	}
+	inOrder(t, body, "What happened", "Pull request opened", "Tests failed", "CI finished and a test failed.",
+		"Tests failed: TestX and 2 more", "CI finished and 3 tests failed: TestX, TestY and TestZ.",
+		"Tests failed: <b>lint</b>", "CI finished and the job <b>lint</b> failed.")
+	resp, err := browser.Get(srv.URL + "/r/acme/app/pr/7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(raw), "<b>lint</b>") || !strings.Contains(string(raw), "&lt;b&gt;lint&lt;/b&gt;") {
+		t.Error("a job's name is shown as HTML, not as text")
+	}
+
+	st.mu.Lock()
+	st.fail = true
+	st.mu.Unlock()
+	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
+	if strings.Contains(body, "Tests failed:") || !strings.Contains(body, "Tests failed") {
+		t.Error("without the saved names, a failure doesn't read as before")
+	}
+}
+
+// The task page has one line naming the files attached to the task, from
+// what was saved when it was handed out, as text only; nothing when none
+// were saved or they can't be read (#1261).
+func TestTaskPageNamesAttachedFiles(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	st := newMemAttached(attachments.Saved{Task: "#41", At: at, Author: attachments.Writer,
+		Files: []attachments.File{{Name: "login.png", Kind: attachments.Picture}, {Name: "<b>spec</b>.docx", Kind: attachments.Word}}})
+	settleBackground(t, app)
+	app.Why = fakeWhy{evs: []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#42", PR: 8},
+	}}
+	app.Launch.Store = st
+	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
+	if code != http.StatusOK {
+		t.Fatalf("%d", code)
+	}
+	inOrder(t, body, "Where it is", "2 files: login.png, <b>spec</b>.docx", attachments.PageNote, "What happened")
+	resp, err := browser.Get(srv.URL + "/r/acme/app/task/%2341")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(raw), "<b>spec</b>") {
+		t.Error("a file's name is shown as HTML, not as text")
+	}
+	if _, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2342"); strings.Contains(body, attachments.PageNote) {
+		t.Error("a task with nothing saved shows a files line")
+	}
+	st.mu.Lock()
+	st.fail = true
+	st.mu.Unlock()
+	if code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341"); code != http.StatusOK || strings.Contains(body, "login.png") {
+		t.Errorf("with the saved files unreadable: %d, line shown: %v", code, strings.Contains(body, "login.png"))
 	}
 }

@@ -68,3 +68,26 @@ func TestEditAndNewLinks(t *testing.T) {
 		t.Error("NewIssueLink without repo should be false")
 	}
 }
+
+func TestChangeAndIssueLinks(t *testing.T) {
+	t.Parallel()
+	a := New(Config{ID: "x", Web: "https://bb.example.com/"})
+	if got, ok := a.ChangeLink("ws/repo", 7); !ok || got != "https://bb.example.com/ws/repo/pull-requests/7" {
+		t.Errorf("ChangeLink = %q, %v", got, ok)
+	}
+	if got, ok := a.IssueLink("ws/repo", 3); !ok || got != "https://bb.example.com/ws/repo/issues/3" {
+		t.Errorf("IssueLink = %q, %v", got, ok)
+	}
+	if _, ok := a.ChangeLink("", 7); ok {
+		t.Error("a change link without a repository")
+	}
+	if _, ok := a.IssueLink("", 3); ok {
+		t.Error("an issue link without a repository")
+	}
+	if _, ok := a.ChangeLink("ws/repo", 0); ok {
+		t.Error("a change link without a number")
+	}
+	if _, ok := a.IssueLink("ws/repo", 0); ok {
+		t.Error("an issue link without a number")
+	}
+}

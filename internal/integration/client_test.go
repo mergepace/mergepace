@@ -673,3 +673,47 @@ func TestBodyReadFailureIsAnError(t *testing.T) {
 		}
 	})
 }
+
+// Only a 401 is a refused sign-in: a 403 (a page or a rate limit), a 5xx
+// (down) and a timeout (slow) aren't.
+func TestSignInRefused(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		status := map[string]int{"/401": 401, "/403": 403, "/limit": 403, "/503": 503}
+		block := make(chan struct{})
+		defer close(block)
+		c, base := fake(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/slow" {
+				<-block
+				return
+			}
+			if r.URL.Path == "/limit" {
+				w.Header().Set("X-RateLimit-Remaining", "0")
+				w.Header().Set("X-RateLimit-Reset", strconv.FormatInt(time.Now().Add(time.Hour).Unix(), 10))
+			}
+			w.WriteHeader(status[r.URL.Path])
+		})
+		c.Retries = -1
+		c.HTTP.Timeout = time.Second
+		// In order: a rate limit holds every later call to the host.
+		for _, tc := range []struct {
+			path string
+			want bool
+		}{{"/401", true}, {"/403", false}, {"/503", false}, {"/slow", false}, {"/limit", false}} {
+			path, want := tc.path, tc.want
+			_, err := c.JSON(context.Background(), Request{URL: base + path}, nil, nil)
+			if err == nil {
+				t.Fatalf("%s: no error", path)
+			}
+			if got := IsSignInRefused(err); got != want {
+				t.Errorf("%s: refused %v, want %v (%v)", path, got, want, err)
+			}
+			if got := IsSignInRefused(fmt.Errorf("wrapped: %w", err)); got != want {
+				t.Errorf("%s wrapped: refused %v, want %v", path, got, want)
+			}
+		}
+		if IsSignInRefused(errors.New("401")) || !SignInRefusedStatus(401) || SignInRefusedStatus(403) || SignInRefusedStatus(0) {
+			t.Fatal("SignInRefusedStatus")
+		}
+	})
+}

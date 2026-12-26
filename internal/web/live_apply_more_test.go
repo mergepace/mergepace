@@ -65,7 +65,7 @@ func TestCIFixedAnswersAtOnce(t *testing.T) {
 		{Kind: stuck.CINotStarted, Since: time.Now().Add(-time.Hour), Why: "CI has not started on 2 runs in a row."},
 		{Kind: stuck.MergeConflict, Ref: "PR #7", Since: time.Now().Add(-time.Hour), Why: "PR #7 conflicts with main."},
 	}
-	seedCards(app, liveData{Repo: "acme/app", Waiting: 2, Stuck: stuckLines("", "acme/app", items)})
+	seedCards(app, liveData{Repo: "acme/app", Waiting: 2, Stuck: stuckLines(changeLinks{}, "acme/app", items)})
 	blockReads(t, app)
 	c.Timeout = 30 * time.Second
 	code, _, body := postHX(t, c, srv.URL, "/r/acme/app/ci-fixed", nil)
@@ -94,7 +94,7 @@ func TestLabelRemovedCards(t *testing.T) {
 		{Kind: stuck.QuestionSettled, Ref: "#13", Why: "No open question left on #13."},
 		{Kind: stuck.NeedsAnswer, Ref: "#12", Why: "asked"},
 	}
-	d := liveData{Repo: "acme/app", Waiting: 3, Stuck: stuckLines("", "acme/app", items)}
+	d := liveData{Repo: "acme/app", Waiting: 3, Stuck: stuckLines(changeLinks{}, "acme/app", items)}
 	labelRemovedCards("#12")(&d)
 	if len(d.Stuck) != 2 || d.Stuck[0].Ref != "#13" || d.Stuck[1].Kind != stuck.NeedsAnswer || d.Waiting != 2 {
 		t.Fatalf("cards: %+v", d)

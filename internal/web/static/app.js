@@ -21,9 +21,12 @@ function mpTyped(root) {
 // its top when it is taller than the screen. On a phone the repository's
 // tabs cover the bottom.
 function mpShow(el) {
-  var tabs = document.querySelector(".appbar > nav"), bottom = innerHeight, r = el.getBoundingClientRect();
-  if (tabs && getComputedStyle(tabs).position === "fixed") bottom = tabs.getBoundingClientRect().top;
-  if (r.top < 0 || r.bottom > bottom) el.scrollIntoView({ block: r.height < bottom ? "center" : "start" });
+  if (!mpInView(el)) el.scrollIntoView({ block: el.getBoundingClientRect().height < mpBottom() ? "center" : "start" });
+}
+function mpInView(el) { var r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= mpBottom(); }
+function mpBottom() {
+  var tabs = document.querySelector(".appbar > nav");
+  return tabs && getComputedStyle(tabs).position === "fixed" ? tabs.getBoundingClientRect().top : innerHeight;
 }
 // mpNoFocus: nothing on the page has the focus.
 function mpNoFocus() { return !document.activeElement || document.activeElement === document.body; }
@@ -425,7 +428,7 @@ document.addEventListener("htmx:configRequest", function (e) {
 // An answer to their own press keeps the other folds too, but may close or
 // open the one the press came from (a form that saved).
 (function () {
-  var folds = ".ui-fold, .more-item, .card, .fold";
+  var folds = ".ui-fold, .more-item, .card, .fold, .limit-group";
   var before = null, down = 0, up = 0, presses = 0, waiting = 0;
   function press(d) { return !!d.requestConfig && String(d.requestConfig.verb).toLowerCase() !== "get"; }
   // byItself: a refresh nobody pressed for (a timer, an event, a load).
@@ -481,7 +484,8 @@ document.addEventListener("htmx:configRequest", function (e) {
     if (mpNoFocus()) at = sent && sent._mpAt;
     if (at) {
       if (at.matches(focusable) && !at.id) each(focusable, ownWords, function (k, el) { if (el === at) b.focus = k; });
-      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top };
+      anchoring(false); // before it is measured, so the browser has let go
+      b.at = { el: at, value: at.value, from: at.selectionStart, to: at.selectionEnd, top: at.getBoundingClientRect().top, y: scrollY };
     }
     if (!b.byItself && d.requestConfig && d.requestConfig.elt && d.requestConfig.elt.closest) {
       var own = d.requestConfig.elt.closest("details");
@@ -517,12 +521,21 @@ document.addEventListener("htmx:configRequest", function (e) {
       f.focus({ preventScroll: true });
       if (typeof at.from === "number" && f.value === at.value && document.activeElement === f) f.setSelectionRange(at.from, at.to);
     }
-    // It stays where it is on screen: what is drawn above it pushes it away,
-    // and some browsers follow what the answer replaced.
-    // A page that gets shorter for a moment is scrolled by the browser itself.
-    var by = f.getClientRects().length ? f.getBoundingClientRect().top - at.top : 0;
-    if (!settled && at.top >= 0 && at.top < innerHeight && Math.abs(by) >= 1) scrollBy(0, by);
+    // It stays where it is on screen: what is drawn above it pushes it away.
+    // A scroll since it was measured moved it on screen by itself: that is
+    // the person's (the browser's own is off, below), and is not scrolled
+    // back. An answer that changes several parts comes here once for each.
+    if (settled || at.top < 0 || at.top >= innerHeight || !f.getClientRects().length) return;
+    var by = f.getBoundingClientRect().top - (at.top - (scrollY - at.y));
+    if (Math.abs(by) >= 1) scrollBy(0, by);
+    at.top = f.getBoundingClientRect().top;
+    at.y = scrollY;
   }
+  // Browsers follow something of their own choice when what is above it
+  // changes (scroll anchoring), often what the answer replaced: not while the
+  // page is held to what the person has the focus on.
+  // (On <body>: Chrome doesn't listen to it on <html>.)
+  function anchoring(on) { document.body.classList.toggle("mp-held", !on); }
   // again is what had the focus, or the one drawn in its stead.
   function again(b) {
     var was = b.at.el, now = null;
@@ -553,11 +566,6 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   document.addEventListener("htmx:beforeSend", function (e) { if (press(e.detail)) waiting++; });
   document.addEventListener("htmx:afterRequest", function (e) { if (press(e.detail) && waiting) waiting--; });
-  // Measured again last, right before the redraw (window hears an event after
-  // document): a person's scroll until then counts, and is not undone.
-  window.addEventListener("htmx:beforeSwap", function () {
-    if (before && before.at && before.at.el.isConnected) before.at.top = before.at.el.getBoundingClientRect().top;
-  });
   document.addEventListener("htmx:beforeSwap", function (e) {
     var d = e.detail;
     before = null;
@@ -580,7 +588,7 @@ document.addEventListener("htmx:configRequest", function (e) {
   });
   // What a press answers with is brought on screen when it was drawn above or
   // below it: a long form's Save is often far from where the page says so.
-  var answers = "[role=alert], .ui-notice, .ui-looser, .ui-saved, .saved-line, .error, .ok[role=status]";
+  var answers = "[role=alert], .ui-notice, .ui-looser, .ui-saved, .saved-line, #saved-line, .error, .ok[role=status], .card[role=status], .save-bar [role=status]";
   function shown(el) { return el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null; }
   function answerLines() {
     var out = [];
@@ -601,11 +609,38 @@ document.addEventListener("htmx:configRequest", function (e) {
     // A question takes the focus too, so it is read out and answered next.
     var q = fresh[1].closest("[data-focus]");
     if (q) q.focus({ preventScroll: true });
-    mpShow(fresh[1]);
+    if (!q && fresh[1].getAttribute("role") === "status" && !mpInView(fresh[1])) toast(fresh[1]);
+    else mpShow(fresh[1]);
+  }
+  // toast shows what was done, drawn above or below the screen, in #said: the
+  // page stays where the person is. Its buttons keep what they take from the
+  // parts around them (htmx reads hx-* from there).
+  function toast(line) {
+    var box = document.getElementById("said"), card = document.createElement("div");
+    if (!box) { mpShow(line); return; }
+    ["hx-target", "hx-swap", "hx-select", "hx-select-oob", "hx-include"].forEach(function (n) {
+      var from = line.closest("[" + n + "]");
+      if (!from) return;
+      var v = from.getAttribute(n);
+      if (v !== "this") card.setAttribute(n, v);
+      else if (from.id) card.setAttribute(n, "#" + from.id);
+    });
+    card.className = "card mp-toast";
+    var at = mpNoFocus() ? null : document.activeElement, top = at && at.getBoundingClientRect().top;
+    card.appendChild(line); // what was under it moves up
+    if (at && at.isConnected) scrollBy(0, at.getBoundingClientRect().top - top);
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "secondary";
+    b.setAttribute("data-said-close", "");
+    b.textContent = "Close";
+    card.appendChild(b);
+    box.replaceChildren(card);
+    if (window.htmx) htmx.process(card);
   }
   document.addEventListener("htmx:oobAfterSwap", function () { back(false); });
   document.addEventListener("htmx:afterSwap", function () { back(false); });
-  document.addEventListener("htmx:afterSettle", function () { back(true); bringAnswer(); });
+  document.addEventListener("htmx:afterSettle", function () { back(true); bringAnswer(); requestAnimationFrame(function () { anchoring(true); }); });
 })();
 
 // A page that couldn't be built at once shows its frame (data-page-soon,

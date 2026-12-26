@@ -1,6 +1,7 @@
 package hostsource
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"testing"
@@ -41,5 +42,40 @@ func TestReadsForAMergeDecision(t *testing.T) {
 	k.lost = true
 	if _, err := r.Change(ctx, 3); !errors.Is(err, ErrAccessLost) {
 		t.Errorf("with its group's access lost: %v", err)
+	}
+}
+
+// Whose change it is, is told by the account the person linked on its host.
+func TestWhoOpenedAChange(t *testing.T) {
+	t.Parallel()
+	s, f, k := newForge(t)
+	k.linked = map[string][]string{"1 on forge.example": {"70", "71"}, "71 on other.example": {"71"}}
+	for n, c := range map[int]codehost.Change{3: {}, 4: {FromFork: true}, 5: {State: codehost.ChangeMerged}, 6: {AuthorID: "9"}} {
+		c.Number, c.AuthorID = n, cmp.Or(c.AuthorID, "71")
+		c.State = cmp.Or(c.State, codehost.ChangeOpen)
+		f.Put("r-1", c, codehost.Files{})
+	}
+	ctx, r := context.Background(), s.Of("forge.example:acme/apps:web")
+	for _, x := range []struct {
+		change int
+		user   int64
+		want   bool
+	}{{3, 1, true}, {3, 71, false}, {3, 0, false}, {4, 1, false}, {5, 1, false}, {6, 1, false}} {
+		if got, err := r.OpenedBy(ctx, x.change, x.user); err != nil || got != x.want {
+			t.Errorf("#%d by user %d: %v, %v; want %v", x.change, x.user, got, err, x.want)
+		}
+	}
+	k.away = true
+	if got, err := r.OpenedBy(ctx, 3, 1); err == nil || got {
+		t.Errorf("when it can't be read: %v, %v", got, err)
+	}
+	if err := r.Merge(ctx, 3, "old"); !errors.Is(err, codehost.ErrStale) {
+		t.Errorf("merging another commit: %v", err)
+	}
+	if err := r.ReportCheck(ctx, "h3", codehost.Check{State: codehost.CheckPass}); err != nil {
+		t.Error(err)
+	}
+	if c, ok := f.Checks("r-1", "h3"); !ok || c.State != codehost.CheckPass {
+		t.Errorf("its check: %+v, %v", c, ok)
 	}
 }

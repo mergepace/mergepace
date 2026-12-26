@@ -7,13 +7,18 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/web/help"
+	"github.com/mergepace/mergepace/internal/web/help/helptest"
 )
 
 // The ring counts the errors of the last errWindow only: one at the
@@ -265,5 +270,38 @@ func TestPanicValueNotLogged(t *testing.T) {
 		if strings.Contains(log, leak) {
 			t.Fatalf("log names %q: %q", leak, log)
 		}
+	}
+}
+
+// With reports on and no support address, a panic's answer names Report a
+// problem to someone signed in, and not to someone signed out (who has no
+// link).
+func TestPanicTextNamesReportWhenReportsOn(t *testing.T) {
+	t.Setenv(help.ReportsEnv, "on")
+	t.Setenv(help.SupportEnv, "")
+	db := &helpReports{fakeLaunchers: &fakeLaunchers{saved: map[string]launcher.Launcher{}}, Reports: &helptest.Reports{}}
+	var app *Server
+	site, _, _ := signinAppWith(t, fakeOAuth(t), func(a *Server, _ *auth.Sessions) { a.Launch.Store = db; app = a })
+	browser, _ := signIn(t, site, "good")
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /boom", func(http.ResponseWriter, *http.Request) { panic("broken") })
+	h := app.countErrors(mux)
+	siteURL, _ := url.Parse(site.URL)
+	ask := func(cookies bool) string {
+		req := httptest.NewRequest(http.MethodGet, "/boom", nil)
+		if cookies {
+			for _, c := range browser.Jar.Cookies(siteURL) {
+				req.AddCookie(c)
+			}
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		return w.Body.String()
+	}
+	if got := ask(true); !strings.Contains(got, "use Report a problem") {
+		t.Fatalf("signed in: %q, want it to name Report a problem", got)
+	}
+	if got := ask(false); strings.Contains(got, "Report a problem") {
+		t.Fatalf("signed out: %q, want no Report a problem", got)
 	}
 }

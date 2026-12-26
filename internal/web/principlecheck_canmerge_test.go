@@ -86,7 +86,7 @@ func TestCanMergeOrgPrinciplesForWriters(t *testing.T) {
 	h.octo = "read"
 	h.mu.Unlock()
 	org := agentrules.Rule{Title: "Org", Text: "Org text.", Principle: agentrules.Principle{ID: "org:p1", CheckedBy: agentrules.ByReviewer, WhenFails: agentrules.BlockMerge},
-		From: agentrules.From{Level: agentrules.LevelOrganization, Name: "acme", Label: "Rules from organization acme"}}
+		From: agentrules.From{Level: agentrules.LevelOrganization, Name: "acme", Label: "Rules from the workspace"}}
 	repo := agentrules.Rule{Title: "Repo", Principle: agentrules.Principle{ID: "repo:p1", CheckedBy: agentrules.ByRule, WhenFails: agentrules.Warn},
 		From: agentrules.From{Level: agentrules.LevelRepository}}
 	rep := principleReport{Public: true, Lines: []principleResult{
@@ -113,14 +113,14 @@ func TestCanMergeOrgPrinciplesForWriters(t *testing.T) {
 		why := principlesWhy(got, only)
 		if !c.writes {
 			if only || !got.Public || len(part.Principles) != 1 || part.Principles[0].ID != "repo:p1" ||
-				len(part.PrinciplesCounted) != 1 || part.PrinciplesCounted[0] != "1 principle from organization acme: 0 pass, 0 fail, 1 waits for review" ||
+				len(part.PrinciplesCounted) != 1 || part.PrinciplesCounted[0] != "1 principle from the workspace: 0 pass, 0 fail, 1 waits for review" ||
 				strings.Contains(why, "Org") {
 				t.Fatalf("%s: %+v %q", name, part, why)
 			}
 			continue
 		}
 		if !only || got.Public || len(part.PrinciplesCounted) != 0 || len(part.Principles) != 2 ||
-			part.Principles[0] != (principleOut{ID: "org:p1", Title: "Org", Text: "Org text.", From: "Rules from organization acme", CheckedBy: "reviewer",
+			part.Principles[0] != (principleOut{ID: "org:p1", Title: "Org", Text: "Org text.", From: "Rules from the workspace", CheckedBy: "reviewer",
 				WhenFails: "block_merge", Result: "waiting_for_review", ApprovePROnly: true}) || part.Principles[1].Text != "" || part.Principles[1].ApprovePROnly {
 			t.Fatalf("%s: %+v", name, part)
 		}

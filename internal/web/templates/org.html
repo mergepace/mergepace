@@ -31,7 +31,7 @@
 
 {{/* The first run (firstrun.go; docs/design/app, "Screens › First run"; mockup FirstRun.dc.html): the progress bar, then the screen shown. Its title is the page's h1 where the first run is the page (.Page), else an h2. One filled button per screen. */}}
 {{define "firstrun"}}{{with .First}}
-<section id="first-run" class="first-run" aria-labelledby="first-run-title" data-step="{{.Open}}"{{if .Poll}} hx-get="{{.PartHref}}" hx-trigger="every {{.Poll}}s" hx-swap="outerHTML"{{end}}>
+<section id="first-run" class="first-run" aria-labelledby="first-run-title" data-step="{{.Open}}"{{if .Poll}} hx-get="{{.PartHref}}" hx-trigger="every {{.Poll}}s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}>
   <p class="first-run-count">{{if .Open}}Step {{.StepNo}} of 4{{else}}Every step is done{{end}}</p>
   {{template "mp-steps" .Track}}
   {{with .Notice}}<p role="status">{{.}}</p>{{end}}
@@ -39,7 +39,8 @@
   <div class="first-run-text">
   {{if .Page}}<h1 id="first-run-title">{{.Title}}</h1>{{else}}<h2 id="first-run-title">{{.Title}}</h2>{{end}}
   <p class="lede">{{.Line}}</p>
-  {{if eq .Open "repo"}}
+  {{if .Join}}{{template "join-ask" .Join}}
+  {{else if eq .Open "repo"}}
     {{with .Pick}}<form method="get" action="/start">
       <input type="hidden" name="step" value="agent">
       {{template "choices" .}}
@@ -66,11 +67,21 @@
     {{with .TourLink}}<p><a href="{{.Href}}">{{.Text}}</a></p>{{end}}
   {{end}}
   </div>
-  {{if eq .Open "repo"}}{{template "mp-junction"}}{{end}}
+  {{if and (eq .Open "repo") (not .Join)}}{{template "mp-junction"}}{{end}}
   </div>
-  {{if eq .Open "tour"}}<div class="mp-cards first-tour">{{range .Tour}}{{template "mp-card" .}}{{end}}</div>
+  {{if and (eq .Open "tour") (not .Join)}}<div class="mp-cards first-tour">{{range .Tour}}{{template "mp-card" .}}{{end}}</div>
   <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="/r/{{.Repo}}/today">Go to Today</a></p>{{end}}
 </section>
+{{end}}{{end}}
+
+{{/* The one question after installing (#756; firstrun.go's joinAsk): which workspace the code account joins, with the existing one picked; where adding it makes something looser, the "Looser:" list and its yes in place of the form. */}}
+{{define "join-ask"}}{{with .}}
+    {{template "notice" .Failed}}
+    {{if .Looser}}{{template "looser" .Looser}}{{else}}<form method="post" action="{{.Post}}" hx-boost="true">
+      <input type="hidden" name="repo" value="{{.Repo}}">
+      {{template "choices" .Choices}}
+      <p class="actions"><button type="submit" class="primary">Continue</button></p>
+    </form>{{end}}
 {{end}}{{end}}
 
 {{define "org-gaps"}}{{with .}}<details class="org-gaps"><summary>{{.Title}}</summary>{{template "rows" .Rows}}</details>{{end}}{{end}}
@@ -96,7 +107,7 @@
 </section>{{end}}
 
 {{define "org"}}{{with .Org}}{{$o := .}}
-<div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="load delay:{{.Refresh}}s" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
+<div id="org-numbers"{{if .Refresh}} hx-get="{{.View.PartHref}}" hx-trigger="load delay:{{.Refresh}}s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-skip-if-editing="org-find"{{end}}>
 {{$many := or .Several (gt (len $.Head.Owners) 1)}}
 <div class="org-head">
   <h1>{{if $many}}Your workspaces{{else}}All repositories{{end}}</h1>
@@ -228,7 +239,7 @@
 {{end}}
 
 {{/* ws-home is a workspace's Home under its answer card (#233): Needs you, its repositories as cards under their projects, and the week. */}}
-{{define "ws-home"}}<div id="ws-home"{{if .Refresh}} hx-get="{{.Part}}" hx-trigger="load delay:{{.Refresh}}s" hx-select="#ws-home" hx-select-oob="#answer" hx-swap="outerHTML"{{end}}>
+{{define "ws-home"}}<div id="ws-home"{{if .Refresh}} hx-get="{{.Part}}" hx-trigger="load delay:{{.Refresh}}s" hx-select="#ws-home" hx-select-oob="#answer" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}>
 {{range .Limits}}{{template "notice" (uiNotice "warn" . nil)}}{{end}}
 {{with .Loading}}<p class="hint" role="status">{{.}}</p>{{end}}
 {{if .Needs}}<section class="card" id="needs-you" aria-labelledby="needs-title">

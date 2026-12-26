@@ -217,7 +217,19 @@ async function checkPage(page, p, width, scheme) {
       for (let e = el; e; e = e.parentElement) if (["fixed", "sticky", "absolute"].includes(getComputedStyle(e).position)) fixed = true;
       if (fixed) continue;
       range.selectNodeContents(t);
-      for (const r of range.getClientRects()) if (r.width > 2 && r.height > 2) lines.push({ r, t, el });
+      // Words a box cuts off aren't drawn: a title kept to two lines hides the rest.
+      const cuts = [];
+      for (let e = el; e && e !== document.body; e = e.parentElement) if (getComputedStyle(e).overflowY !== "visible") {
+        const b = e.getBoundingClientRect(), left = b.left + e.clientLeft, top = b.top + e.clientTop; // cut inside its border
+        cuts.push({ left, top, right: left + e.clientWidth, bottom: top + e.clientHeight });
+      }
+      for (const full of range.getClientRects()) {
+        const r = cuts.reduce((q, c) => {
+          const left = Math.max(q.left, c.left), right = Math.min(q.right, c.right), top = Math.max(q.top, c.top), bottom = Math.min(q.bottom, c.bottom);
+          return { left, right, top, bottom, width: right - left, height: bottom - top };
+        }, full);
+        if (r.width > 2 && r.height > 2) lines.push({ r, t, el });
+      }
     }
     lines.sort((a, b) => a.r.top - b.r.top);
     for (let i = 0; i < lines.length && out.length < 5; i++) {

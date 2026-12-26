@@ -471,7 +471,7 @@ func splitSite(t *testing.T, perm string) splitFixture {
 		for _, ck := range c.Jar.Cookies(u) {
 			req.AddCookie(ck)
 		}
-		d := liveData{Repo: "acme/app", Stuck: stuckLines("https://github.com", "acme/app", []stuck.Item{
+		d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{Web: "https://github.com"}, "acme/app", []stuck.Item{
 			{Kind: stuck.Held, Ref: "acme/app", Why: dispatch.ReviewRoundsWhy("#50", 3, 40)},
 		})}
 		d.Waiting = d.stuckNeedsYou()

@@ -148,7 +148,28 @@ func TestErrorComesBackAfterItsFix(t *testing.T) {
 	l.merged(ref, "c2")
 	l.now = l.now.Add(time.Hour)
 	l.saw("v3")
-	l.openAgain(ref, apperrors.AskBy, "after a second fix")
+	l.openAgain(ref, route.ErrorAgainBy, "after a second fix")
+	l.forPersonOnly(ref)
+}
+
+// forPersonOnly checks that ref, open again after its second fix, stays a
+// person's to start whoever edits it, and that a person's Start hands it
+// out.
+func (l *errorLab) forPersonOnly(ref string) {
+	l.t.Helper()
+	ctx := context.Background()
+	if err := l.hooks.own.Edit(ctx, "acme/app", "api", ref, route.TaskPatch{Priority: new(2)}); err != nil {
+		l.t.Fatal(err)
+	}
+	if got := l.task(ref); got.By != route.ErrorAgainBy || got.Priority != 2 {
+		l.t.Fatalf("after an edit: by %q, priority %d; want it still a person's", got.By, got.Priority)
+	}
+	if ok, err := l.hooks.own.Start(ctx, "acme/app", ref, "octo"); err != nil || !ok {
+		l.t.Fatalf("start: %v %v", ok, err)
+	}
+	if got := l.task(ref); got.By != apperrors.FixBy {
+		l.t.Fatalf("after start: by %q", got.By)
+	}
 }
 
 // Quiet for two days after the deploy, the task says the fix worked: the

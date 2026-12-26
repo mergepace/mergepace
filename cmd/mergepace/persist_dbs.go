@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/identity"
@@ -24,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	operatorpage "github.com/mergepace/mergepace/internal/web/operator"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -893,7 +895,7 @@ var errAgentsNotConnected = errors.New("the database isn't connected yet")
 // MERGEPACE_TOKEN_KEY's sealer; without it they stay in each copy's
 // memory (app.SignIns stays nil). It is part of useDatabase, so the tests
 // of the wired server see a store method missing (#894); main runs the
-// sweep of ended rows (app.SweepSignIns) on one copy at a time.
+// sweep of ended rows (app.SweepSignInsOnce, a due-work job) on one copy at a time.
 func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 	if app.Launch.Sealer == nil {
 		log.Info("sign-ins stay in this server copy's memory (a restart signs everyone out); set MERGEPACE_TOKEN_KEY to keep them in the database")
@@ -943,6 +945,11 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 type launcherDB struct{ *persister }
 
 var _ web.LauncherStore = launcherDB{}
+
+// launcherDB reads the database's connections for the operator's Cases
+// page (#1208): without it, the page's type assertion fails and the row
+// is left out.
+var _ operatorpage.ConnReader = launcherDB{}
 
 // launcherDB also records webhook events once across server copies; the
 // check keeps the webhook's type assertion matching (#741).
@@ -1098,6 +1105,28 @@ var (
 	_ web.WorkerStarts   = launcherDB{}
 	_ web.StartReofferer = launcherDB{}
 )
+
+// launcherDB keeps which CI jobs and runs failed (#26), so a task's
+// history names the tests or jobs that failed: without these, the
+// web.FailedNamesStore type assertion fails and it says only "Tests
+// failed".
+var _ web.FailedNamesStore = launcherDB{}
+
+func (l launcherDB) SaveFailedJob(ctx context.Context, repo string, j events.FailedJob, at time.Time) error {
+	return dbDo(l, func(db *store.DB) error { return db.SaveFailedJob(ctx, repo, j, at) })
+}
+
+func (l launcherDB) SaveFailedRun(ctx context.Context, repo string, runID int64, attempt int, sha, name string, prs []int, at time.Time) error {
+	return dbDo(l, func(db *store.DB) error { return db.SaveFailedRun(ctx, repo, runID, attempt, sha, name, prs, at) })
+}
+
+func (l launcherDB) FailedRuns(ctx context.Context, repo string, pr int) (runs []events.FailedRun, err error) {
+	err = dbDo(l, func(db *store.DB) error {
+		runs, err = db.FailedRuns(ctx, repo, pr)
+		return err
+	})
+	return runs, err
+}
 
 // notifyDB is the server's notification store (notify.Store): the
 // persister's database, or web.ErrNoDatabase while it isn't connected.

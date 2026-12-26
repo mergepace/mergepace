@@ -81,16 +81,6 @@ func TestTryLockRepo(t *testing.T) {
 		t.Fatalf("lock after the other copy let go: %v, %v", ok, err)
 	}
 	unlock3.Unlock()
-
-	// Closing the DB closes the lock connection, with no lock held on it.
-	l := db.repoLocks.Load()
-	db.Close()
-	l.mu.Lock()
-	closed := l.conn == nil
-	l.mu.Unlock()
-	if !closed {
-		t.Fatal("the lock connection stayed open after the DB was closed")
-	}
 }
 
 func TestRepoLockKey(t *testing.T) {
@@ -308,9 +298,9 @@ func fakeLockDB(t *testing.T, timeout time.Duration) (*DB, *[]*pgConn, *chan str
 
 // #373: cancelling one repository's lock call while it runs doesn't close
 // the shared connection, so another repository's lock is still held.
-func TestTryRepoLockCancelKeepsOtherLocks(t *testing.T) {
+func TestSessionLockCancelKeepsOtherLocks(t *testing.T) {
 	db, conns, _ := fakeLockDB(t, 5*time.Second)
-	a, ok, err := db.TryRepoLock(context.Background(), "acme/a")
+	a, ok, err := db.trySessionLock(context.Background(), RepoLockKey("acme/a"))
 	if err != nil || !ok {
 		t.Fatalf("lock a: %v, %v", ok, err)
 	}
@@ -324,7 +314,7 @@ func TestTryRepoLockCancelKeepsOtherLocks(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := db.TryRepoLock(ctx, "acme/b")
+		_, _, err := db.trySessionLock(ctx, RepoLockKey("acme/b"))
 		done <- err
 	}()
 	<-waiting // b's lock query is waiting
@@ -342,17 +332,17 @@ func TestTryRepoLockCancelKeepsOtherLocks(t *testing.T) {
 // #373: a hung database can't hold the lock's mutex forever: every call
 // gives up after lockTimeout, and the next one works again. A lock lost
 // with its connection says so (Held), and letting go of it does nothing.
-func TestTryRepoLockHungDatabase(t *testing.T) {
+func TestSessionLockHungDatabase(t *testing.T) {
 	db, conns, dialHang := fakeLockDB(t, 50*time.Millisecond)
 	ctx := context.Background()
-	a, ok, err := db.TryRepoLock(ctx, "acme/a")
+	a, ok, err := db.trySessionLock(ctx, RepoLockKey("acme/a"))
 	if err != nil || !ok {
 		t.Fatalf("lock a: %v, %v", ok, err)
 	}
 	conn := (*conns)[0]
 	conn.setHang(make(chan struct{})) // never answers
 	start := time.Now()
-	if _, ok, err := db.TryRepoLock(ctx, "acme/b"); err == nil || ok {
+	if _, ok, err := db.trySessionLock(ctx, RepoLockKey("acme/b")); err == nil || ok {
 		t.Fatalf("lock b on a hung database: %v, %v, want an error", ok, err)
 	}
 	if took := time.Since(start); took > 2*time.Second {
@@ -369,7 +359,7 @@ func TestTryRepoLockHungDatabase(t *testing.T) {
 		t.Fatalf("unlock took %v", took)
 	}
 	// A new connection works.
-	c, ok, err := db.TryRepoLock(ctx, "acme/c")
+	c, ok, err := db.trySessionLock(ctx, RepoLockKey("acme/c"))
 	if err != nil || !ok || !c.Held() || len(*conns) != 2 {
 		t.Fatalf("lock c on a new connection: %v, %v (%d connections)", ok, err, len(*conns))
 	}
@@ -383,7 +373,7 @@ func TestTryRepoLockHungDatabase(t *testing.T) {
 	// Connecting that hangs gives up in time.
 	*dialHang = make(chan struct{})
 	start = time.Now()
-	if _, ok, err := db.TryRepoLock(ctx, "acme/d"); err == nil || ok {
+	if _, ok, err := db.trySessionLock(ctx, RepoLockKey("acme/d")); err == nil || ok {
 		t.Fatalf("lock while connecting hangs: %v, %v, want an error", ok, err)
 	}
 	if took := time.Since(start); took > 2*time.Second {

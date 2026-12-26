@@ -79,7 +79,17 @@ type Connection struct {
 	RevokedAt    *time.Time
 	RevokedBy    string
 	RevokedInUse bool
+	// RefusedAt is when its source first refused its sign-in since the
+	// last call that worked (nil: it didn't). Set by MarkConnectionRefused;
+	// a call that works after it (MarkConnectionUsed) or a new secret ends
+	// it.
+	RefusedAt *time.Time
 }
+
+// Refused is whether c's source refuses its sign-in now: refused since
+// RefusedAt, and c still has its secret (one an admin revoked isn't
+// refused, it is revoked).
+func (c Connection) Refused() bool { return c.RefusedAt != nil && c.SealedSecret != nil }
 
 // InUse is whether c is in use: a call made for it worked, or it was in
 // use when its secret was revoked (docs/design/access: changing it then
@@ -146,14 +156,14 @@ const connectionCols = `id, level, level_id, integration, repo, options, scope, 
 
 // connectionReadCols are connectionCols and the columns only this file's
 // own updates set (in use, revoked).
-const connectionReadCols = connectionCols + `, first_used, last_used, last_used_by, revoked_at, revoked_by, revoked_in_use`
+const connectionReadCols = connectionCols + `, first_used, last_used, last_used_by, revoked_at, revoked_by, revoked_in_use, refused_at`
 
 func scanConnection(row pgx.Row) (Connection, error) {
 	var c Connection
 	var options, scope, set []byte
 	err := row.Scan(&c.ID, &c.Level, &c.LevelID, &c.Integration, &c.Repo, &options, &scope, &c.Audience, &c.MayServe,
 		&c.SealedSecret, &set, &c.AddedBy, &c.AddedByID, &c.At, &c.ChangedBy, &c.Changed,
-		&c.FirstUsed, &c.LastUsed, &c.LastUsedBy, &c.RevokedAt, &c.RevokedBy, &c.RevokedInUse)
+		&c.FirstUsed, &c.LastUsed, &c.LastUsedBy, &c.RevokedAt, &c.RevokedBy, &c.RevokedInUse, &c.RefusedAt)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -196,16 +206,33 @@ func (db *DB) LevelConnections(ctx context.Context, level, levelID string) ([]Co
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []Connection
-	for rows.Next() {
-		c, err := scanConnection(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
+	return collectConnections(rows)
+}
+
+// collectConnections reads rows of connectionReadCols.
+func collectConnections(rows pgx.Rows) ([]Connection, error) {
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Connection, error) { return scanConnection(r) })
+	if len(out) == 0 {
+		out = nil
 	}
-	return out, rows.Err()
+	return out, err
+}
+
+// maxServing caps ServingConnections' answer.
+const maxServing = 20
+
+// ServingConnections returns the connections at level to integration whose
+// "may serve" names repo (owner/name, any case), by level ID: at most a
+// few, as each repository is in one workspace. It reads only the
+// database, so a page can ask it on its way.
+func (db *DB) ServingConnections(ctx context.Context, level, integ, repo string) ([]Connection, error) {
+	rows, err := db.pool.Query(ctx, `SELECT `+connectionReadCols+` FROM connections
+		WHERE level = $1 AND integration = $2 AND EXISTS (SELECT 1 FROM unnest(may_serve) m WHERE lower(m) = lower($3))
+		ORDER BY level_id LIMIT $4`, level, integ, strings.TrimSpace(repo), maxServing)
+	if err != nil {
+		return nil, err
+	}
+	return collectConnections(rows)
 }
 
 // AddConnection adds c and never replaces a connection: the level already
@@ -283,7 +310,8 @@ func (db *DB) setConnectionSecret(ctx context.Context, id string, before, sealed
 		}
 	}
 	// $7 NULL: SetConnectionSecret, which checks neither.
-	tag, err := db.pool.Exec(ctx, `UPDATE connections SET sealed_secret = $3, secrets_set = $4, changed_by = $5, changed = $6
+	// A new secret ends a refusal: it was the old one's.
+	tag, err := db.pool.Exec(ctx, `UPDATE connections SET sealed_secret = $3, secrets_set = $4, changed_by = $5, changed = $6, refused_at = NULL
 		WHERE id = $1 AND sealed_secret IS NOT DISTINCT FROM $2
 		AND ($7::boolean IS NULL OR ((first_used IS NOT NULL OR revoked_in_use) = $7 AND revoked_at IS NOT DISTINCT FROM $8))`,
 		id, before, sealed, jsonMap(set), by, at, inUse, revokedAt)
@@ -300,7 +328,7 @@ func (db *DB) setConnectionSecret(ctx context.Context, id string, before, sealed
 // row as it is now; ok is false when the row is gone or its secrets
 // changed meanwhile.
 func (db *DB) RevokeConnectionSecret(ctx context.Context, id string, before []byte, by string, at time.Time) (Connection, bool, error) {
-	c, err := scanConnection(db.pool.QueryRow(ctx, `UPDATE connections SET sealed_secret = NULL, secrets_set = '{}',
+	c, err := scanConnection(db.pool.QueryRow(ctx, `UPDATE connections SET sealed_secret = NULL, secrets_set = '{}', refused_at = NULL,
 		revoked_at = $3, revoked_by = $4, revoked_in_use = (revoked_in_use OR first_used IS NOT NULL), changed_by = $4, changed = $3
 		WHERE id = $1 AND sealed_secret IS NOT DISTINCT FROM $2 RETURNING `+connectionReadCols, id, before, at, by))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -311,11 +339,24 @@ func (db *DB) RevokeConnectionSecret(ctx context.Context, id string, before []by
 
 // MarkConnectionUsed records that a call made for connection id worked
 // at at, made by caller (a name such as "task source", never a secret):
-// the first time, the connection is in use from then on. A removed
+// the first time, the connection is in use from then on. It ends a
+// refusal from at or before at (a refusal after it stays). A removed
 // connection is left alone.
 func (db *DB) MarkConnectionUsed(ctx context.Context, id, caller string, at time.Time) error {
-	_, err := db.pool.Exec(ctx, `UPDATE connections SET first_used = COALESCE(first_used, $2), last_used = $2, last_used_by = $3
+	_, err := db.pool.Exec(ctx, `UPDATE connections SET first_used = COALESCE(first_used, $2), last_used = $2, last_used_by = $3,
+		refused_at = CASE WHEN refused_at <= $2 THEN NULL ELSE refused_at END
 		WHERE id = $1 AND (last_used IS NULL OR last_used <= $2)`, id, at, caller)
+	return err
+}
+
+// MarkConnectionRefused records that connection id's source refused its
+// sign-in at at (integration.SignInRefusedStatus). The first refusal
+// since the last call that worked is kept ("Refused since"); a call that
+// worked after at leaves it unrefused, and a connection without its
+// secret (revoked) or removed is left alone.
+func (db *DB) MarkConnectionRefused(ctx context.Context, id string, at time.Time) error {
+	_, err := db.pool.Exec(ctx, `UPDATE connections SET refused_at = COALESCE(refused_at, $2)
+		WHERE id = $1 AND sealed_secret IS NOT NULL AND (last_used IS NULL OR last_used < $2)`, id, at)
 	return err
 }
 

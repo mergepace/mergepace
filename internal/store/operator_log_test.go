@@ -2,8 +2,11 @@ package store
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/mergepace/mergepace/internal/operator"
 )
@@ -82,5 +85,40 @@ func TestWorkspaceActsBounded(t *testing.T) {
 		if err != nil || len(acts) != WorkspaceActsMax {
 			t.Errorf("limit %d: %d lines, %v", limit, len(acts), err)
 		}
+	}
+}
+
+// A page of one workspace's log is read from the operator_log_owner_id
+// index, newest first, never by sorting all its lines; even the plan made
+// for any owner and any page (a generic plan) does (#1099).
+func TestWorkspaceActsReadFromTheIndex(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck
+	// The test's log is empty, so without these a scan of all its lines,
+	// then a sort, would look as cheap. A sort stays allowed: the plan
+	// mustn't need one.
+	for _, q := range []string{`SET LOCAL enable_seqscan = off`, `SET LOCAL enable_bitmapscan = off`, `SET LOCAL plan_cache_mode = force_generic_plan`,
+		`PREPARE workspace_acts (text, bigint, int, text) AS ` + workspaceActsSQL} {
+		if _, err := tx.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := tx.Query(ctx, `EXPLAIN EXECUTE workspace_acts ('acme', 0, 50, 'report')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := strings.Join(lines, "\n")
+	if !strings.Contains(plan, "operator_log_owner_id") || strings.Contains(plan, "Sort") {
+		t.Errorf("plan doesn't read the index in order:\n%s", plan)
 	}
 }

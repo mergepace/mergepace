@@ -160,7 +160,8 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+referencesOrgLock+`)`, org); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id, source, address, title, position, kind, skill_name, skill_when, skill_roles
+		rows, err := tx.Query(ctx, `SELECT id, source, address, title, position, kind, skill_name, skill_when, skill_roles,
+				must_read, follow, files
 			FROM agent_references WHERE repo = $1 AND level = $2`, repo, level)
 		if err != nil {
 			return err
@@ -173,10 +174,12 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 		saved := map[string]had{}
 		var id int64
 		var src, addr, title, kind, name, when string
-		var roles []string
+		var roles, files []string
 		var pos int
-		_, err = pgx.ForEachRow(rows, []any{&id, &src, &addr, &title, &pos, &kind, &name, &when, &roles}, func() error {
-			r := agentrules.Reference{Source: src, Address: addr, Title: title, Kind: kind, Name: name, When: when, Roles: rolesOf(roles)}
+		var must, follow bool
+		_, err = pgx.ForEachRow(rows, []any{&id, &src, &addr, &title, &pos, &kind, &name, &when, &roles, &must, &follow, &files}, func() error {
+			r := agentrules.Reference{Source: src, Address: addr, Title: title, Kind: kind, Name: name, When: when, Roles: rolesOf(roles),
+				MustRead: must, Version: versionOf(follow), Files: rolesOf(files)}
 			saved[r.Key()] = had{id, r, pos}
 			return nil
 		})
@@ -199,9 +202,11 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 				added = append(added, i)
 			case !ok:
 				added = append(added, i)
-			case h.ref.Title != r.Title || h.position != i || h.ref.Name != r.Name || h.ref.When != r.When || !slices.Equal(h.ref.Roles, r.Roles):
-				if _, err := tx.Exec(ctx, `UPDATE agent_references SET title = $2, position = $3, skill_name = $4, skill_when = $5, skill_roles = $6 WHERE id = $1`,
-					h.id, r.Title, i, r.Name, r.When, rolesCol(r.Roles)); err != nil {
+			case h.ref.Title != r.Title || h.position != i || h.ref.Name != r.Name || h.ref.When != r.When || !slices.Equal(h.ref.Roles, r.Roles) ||
+				h.ref.MustRead != r.MustRead || h.ref.Version != r.Version || !slices.Equal(h.ref.Files, r.Files):
+				if _, err := tx.Exec(ctx, `UPDATE agent_references SET title = $2, position = $3, skill_name = $4, skill_when = $5, skill_roles = $6,
+						must_read = $7, follow = $8, files = $9 WHERE id = $1`,
+					h.id, r.Title, i, r.Name, r.When, rolesCol(r.Roles), r.MustRead, !r.Stays(), rolesCol(r.Files)); err != nil {
 					return err
 				}
 				changed = true
@@ -230,10 +235,10 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 			r := refs[i]
 			if _, err := tx.Exec(ctx, `INSERT INTO agent_references
 					(level, repo, org, position, source, address, title, state, next_read, added_by, added_at,
-					kind, skill_name, skill_when, skill_roles)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $11, $12, $13, $14)`,
+					kind, skill_name, skill_when, skill_roles, must_read, follow, files)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $9, $11, $12, $13, $14, $15, $16, $17)`,
 				level, repo, org, i, r.Source, r.Address, r.Title, agentrules.StateNew, now.UTC(), r.AddedBy,
-				r.Kind, r.Name, r.When, rolesCol(r.Roles)); err != nil {
+				r.Kind, r.Name, r.When, rolesCol(r.Roles), r.MustRead, !r.Stays(), rolesCol(r.Files)); err != nil {
 				return err
 			}
 		}
@@ -250,18 +255,19 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 const referenceColumns = `id, level, repo, org, source, address, title, added_by, added_at,
 	pin, pinned_text, held_pin, held_text, last_read, next_read, state, problem,
 	ref_host, ref_repo_id, ref_owner_id, ref_public, push_head, push_by,
-	kind, skill_name, skill_when, skill_roles, ref_foreign`
+	kind, skill_name, skill_when, skill_roles, ref_foreign, must_read, follow, files`
 
 // scanReference reads one row of referenceColumns.
 func scanReference(row pgx.Row) (StoredReference, error) {
 	var r StoredReference
 	var last, next *time.Time
-	var roles []string
+	var roles, files []string
+	var follow bool
 	err := row.Scan(&r.ID, &r.Level, &r.Repo, &r.Org, &r.Source, &r.Address, &r.Title, &r.AddedBy, &r.AddedAt,
 		&r.Pin, &r.PinnedText, &r.HeldPin, &r.HeldText, &last, &next, &r.State, &r.Problem,
 		&r.Target.Host, &r.Target.RepoID, &r.Target.OwnerID, &r.Target.Public, &r.PushHead, &r.PushBy,
-		&r.Kind, &r.Name, &r.When, &roles, &r.Target.Foreign)
-	r.Roles = rolesOf(roles)
+		&r.Kind, &r.Name, &r.When, &roles, &r.Target.Foreign, &r.MustRead, &follow, &files)
+	r.Roles, r.Files, r.Version = rolesOf(roles), rolesOf(files), versionOf(follow)
 	if last != nil {
 		r.LastRead = last.UTC()
 	}
@@ -350,7 +356,7 @@ func MovedByPush(r StoredReference, read agentrules.Read) bool {
 	return r.PushHead != "" && !r.Target.Foreign && read.Err == nil && read.Version == r.PushHead
 }
 
-// rolesOf is a skill's saved roles: nil for none.
+// rolesOf is a reference's saved roles or files: nil for none.
 func rolesOf(roles []string) []string {
 	if len(roles) == 0 {
 		return nil
@@ -358,7 +364,16 @@ func rolesOf(roles []string) []string {
 	return roles
 }
 
-// rolesCol is roles as the skill_roles column saves them: never NULL.
+// versionOf is a reference's version choice as the follow column saves it.
+func versionOf(follow bool) string {
+	if follow {
+		return ""
+	}
+	return agentrules.VersionStay
+}
+
+// rolesCol is roles (or files) as the skill_roles (files) column saves
+// them: never NULL.
 func rolesCol(roles []string) []string {
 	if roles == nil {
 		return []string{}
@@ -608,7 +623,9 @@ func AcceptedSummary(ref, from, to string) string {
 
 // moveOrgReferences moves an organization's own references and its
 // projects' (agent_references, levels 'organization' and 'project'; a
-// deleted project's too, as its repositories may still name them: #326) to its
+// deleted project's too, as its repositories may still name them: #326, also
+// one deleted more than 30 days ago, found by the repositories' own rows
+// that name it) to its
 // new login, with their pins, held versions and text, so a rename on the
 // code host leaves them served and pins nothing again. The rows are found
 // by the level's key (the organization's host and owner ID, or a project's
@@ -628,7 +645,9 @@ func moveOrgReferences(ctx context.Context, tx pgx.Tx, host, ownerID, login stri
 	// levels that aren't under the new login yet.
 	moving := `(o.level = 'organization' AND split_part(o.repo, '/', 2) = lower($1 || ':' || $2)
 			OR o.level = 'project' AND split_part(o.repo, '/', 2) IN (SELECT lower(id::text) FROM projects WHERE host = $1 AND owner_id = $2
-				UNION ALL SELECT lower(id::text) FROM deleted_projects WHERE host = $1 AND owner_id = $2))
+				UNION ALL SELECT lower(id::text) FROM deleted_projects WHERE host = $1 AND owner_id = $2
+				UNION ALL SELECT lower(workspace_from) FROM level_settings WHERE level_kind = 'repo' AND setting = 'references'
+					AND workspace_from <> '' AND owner_id = $2 AND level_key LIKE $1 || ':%'))
 		AND o.repo <> $3 || '/' || split_part(o.repo, '/', 2)`
 	if _, err := tx.Exec(ctx, `DELETE FROM agent_references k USING agent_references o
 		WHERE `+moving+` AND k.level = o.level AND k.source = o.source AND k.address = o.address

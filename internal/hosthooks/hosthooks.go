@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosttoken"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
@@ -68,6 +69,8 @@ type Host struct {
 	// EventRepo is the ID of the repository an event's body names, "" for
 	// none; nothing it says is believed before Check passes.
 	EventRepo func(body []byte) string
+	// About is what else it names.
+	About func(body []byte) codehost.Event
 	// Check passes an event sent by a webhook holding secret only.
 	Check func(h http.Header, body, secret []byte) error
 }
@@ -121,8 +124,9 @@ type Keeper struct {
 	Log    *slog.Logger
 	Now    func() time.Time // nil: time.Now
 	// Arrived is told of each event that was believed, with its repository's
-	// name (hostconnect.RepoName); nil: nobody is.
-	Arrived func(repo string)
+	// name (hostconnect.RepoName) and what it is about; nil: nobody is. An
+	// error has the host told to send it again.
+	Arrived func(ctx context.Context, repo string, about codehost.Event) error
 
 	// Blocked answers a request from an address that sent too many bad ones,
 	// and says so; Refuse answers a bad one and counts it.
@@ -160,20 +164,6 @@ func (k *Keeper) address(id string) string {
 
 // Run looks at the webhooks due now, for a job that runs Every.
 func (k *Keeper) Run(ctx context.Context) { k.look(ctx, "") }
-
-// Loop is Run at its pace until ctx ends.
-func (k *Keeper) Loop(ctx context.Context) {
-	tick := time.NewTicker(Every)
-	defer tick.Stop()
-	for {
-		k.Run(ctx)
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-	}
-}
 
 // Added looks at the webhooks of the connection with this ID now, as far as
 // ctx's time allows; Run does the rest.
@@ -328,7 +318,11 @@ func (k *Keeper) Receive(w http.ResponseWriter, r *http.Request) {
 		k.Log.Warn("host webhooks: couldn't save that a group had an event", "host", host.ID, "err", err)
 	}
 	if k.Arrived != nil {
-		k.Arrived(hostconnect.RepoName(host.ID, found.Path))
+		if err := k.Arrived(r.Context(), hostconnect.RepoName(host.ID, found.Path), host.About(body)); err != nil {
+			k.Log.Warn("host webhooks: couldn't act on an event", "host", host.ID, "err", err)
+			http.Error(w, "Mergepace couldn't act on it just now. Send it again.", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

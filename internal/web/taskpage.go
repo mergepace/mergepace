@@ -24,6 +24,7 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -31,6 +32,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -428,6 +431,50 @@ func taskPost(back, label, repo, path string, pairs ...string) *ui.Action {
 	return a
 }
 
+// failedRuns is what launchers (the server's store) saved about pull
+// request pr's failed runs, so its history names the tests or jobs that
+// failed (#26). None when the history wasn't read, there is no store for
+// them or it can't be read: each failure then reads "Tests failed" as
+// before.
+func failedRuns(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo string, pr int, read bool) []events.FailedRun {
+	st, ok := launchers.(FailedNamesStore)
+	if !read || !ok || pr <= 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+	defer cancel()
+	runs, err := st.FailedRuns(ctx, repo, pr)
+	if err != nil {
+		log.Warn("task page: reading which tests failed", "repo", repo, "pr", pr, "err", err)
+		return nil
+	}
+	return runs
+}
+
+// attachedRow is the task page's one line naming the files attached to
+// task (attachments design, "What a person sees"), from the facts saved
+// when it was handed out: nil when there are none, nothing is saved, or
+// the read fails. Nothing is read from the code host and no file is
+// opened.
+func attachedRow(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo, task string) *uiRow {
+	st, ok := launchers.(attachments.Store)
+	if !ok || task == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+	defer cancel()
+	saved, found, err := st.Attached(ctx, repo, task)
+	if err != nil {
+		log.Warn("task page: reading the attached files", "repo", repo, "task", task, "err", err)
+		return nil
+	}
+	line := attachments.PageLine(saved.Files, saved.More)
+	if !found || line == "" {
+		return nil
+	}
+	return &uiRow{Title: line, Line: attachments.PageNote}
+}
+
 // taskPageFor builds the task page of task and/or pull request pr for the
 // viewer on r. Only saved data is read.
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
@@ -454,7 +501,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	if task != "" {
 		v.Self = whyTaskPath(repo, task)
 	}
-	lines := why.ForTaskAndPR(evs, task, pr)
+	lines := why.ForTaskAndPR(evs, task, pr, failedRuns(ctx, s.Launch.Store, s.Log, repo, pr, histRead)...)
 	for _, l := range lines {
 		state := ui.StateDone
 		if l.Waits {
@@ -657,6 +704,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.Facts = append(v.Facts, taskFact{"Merged under", undo.Rule})
 	}
 	host := s.hostTitle()
+	if other := hostInfo(s.Router, repo); other != nil {
+		host = other.Title // "Open on GitLab", never GitHub, for a repository there
+	}
 	switch {
 	case pr > 0:
 		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(func() string {
@@ -664,9 +714,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 				return place.Pull.Link
 			}
 			return ""
-		}(), pullURL(s.webBase(), repo, pr))}
+		}(), pullURL(linksOf(s), repo, pr))}
 	case issueOf(task) > 0:
-		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(place.Link, issueURL(s.webBase(), repo, issueOf(task)))}
+		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(place.Link, issueURL(linksOf(s), repo, issueOf(task)))}
 	case strings.HasPrefix(place.Link, "https://"):
 		v.HostLink = &ui.Action{Label: "Open its page", Href: place.Link}
 	}
@@ -675,6 +725,8 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	}
 	v.TaskHref = whyTaskPath(repo, task)
 	v.Errors = taskErrorsFor(ctx, s.TaskHooks, s.Log, s.ownList(), repo, task, s.Now())
+	v.StartNow = startNowFor(s, ctx, r, repo, task, v.Errors)
+	v.Attached = attachedRow(ctx, s.Launch.Store, s.Log, repo, task)
 	return v
 }
 
@@ -691,7 +743,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		case undo.Revert != 0:
 			n := strconv.Itoa(undo.Revert)
 			return &taskAction{Title: "Undone", Line: "Undone: #" + n + " reverts it. Mergepace asked " + undo.Host + " to undo #" + strconv.Itoa(v.PR) + "; the revert goes through the merge rules like any change.",
-				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(s.webBase(), repo, undo.Revert)}}}
+				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(linksOf(s), repo, undo.Revert)}}}
 		case undo.Refused == "":
 			if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
 				if q.Get("undo") == "1" {
@@ -718,7 +770,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		if link := cmpOr(p.Ask.Link, p.Link); strings.HasPrefix(link, "https://") {
 			a.Own = &ui.Action{Label: taskOwnAnswer, Href: link}
 		} else if n := issueOf(v.Task); n > 0 {
-			a.Own = &ui.Action{Label: taskOwnAnswer, Href: issueURL(s.webBase(), repo, n)}
+			a.Own = &ui.Action{Label: taskOwnAnswer, Href: issueURL(linksOf(s), repo, n)}
 		}
 		switch {
 		case q.Get("answered") == "1":
@@ -780,3 +832,92 @@ func validTaskID(id string) bool {
 // historyReading is what a page says while the repository's creation time
 // isn't kept yet (#346).
 const historyReading = "Mergepace is still reading when this repository was created, so it shows no history yet. This page checks again in a few seconds."
+
+// errorStarter is what Start now needs of the task webhook's store: whether
+// an error task waits for another one's fix now (from the saved waits), and
+// ending that wait (apperrors.Maker, wired in cmd/mergepace/wire.go).
+type errorStarter interface {
+	Waiting(ctx context.Context, repo, ref string) (bool, error)
+	StartNow(ctx context.Context, repo, ref string) (started bool, err error)
+}
+
+// whyStart is the task page's Start now: Button says whether to show it
+// (the task waits and the viewer may press it); Result and Error answer a
+// press.
+type whyStart struct {
+	Button bool
+	Result string
+	Error  string
+}
+
+// startNowFor is the Start now part of an error task's page, nil when
+// there is nothing to show. It reads saved data and the cached permission
+// only; the press asks the git host fresh.
+func startNowFor(s *Server, ctx context.Context, r *http.Request, repo, task string, e *stats.ErrorTask) *whyStart {
+	st, _ := s.TaskHooks.(errorStarter)
+	if st == nil || e == nil || s.Auth == nil || !strings.HasPrefix(task, apperrors.RefPrefix) {
+		return nil
+	}
+	waiting, err := st.Waiting(ctx, repo, task)
+	if err != nil {
+		s.Log.Warn("start now: reading whether a task waits", "repo", repo, "task", task, "err", err)
+		return nil
+	}
+	if !waiting {
+		e.Waits = "" // the line outlives the wait in the task's text
+		return nil
+	}
+	if may, _, _ := s.pageAccess(ctx, r, repo, false); !may {
+		return nil
+	}
+	return &whyStart{Button: true}
+}
+
+// taskStartNow answers POST /r/{owner}/{name}/task/{id} with start=1: Start
+// now. Only a person on the pages, signed in, with write access asked
+// fresh; a second press finds no wait and changes nothing. false when the
+// form isn't a Start now (Accept's).
+func taskStartNow(s *Server, w http.ResponseWriter, r *http.Request, repo, id string) bool {
+	if err := r.ParseForm(); err != nil || r.PostFormValue("start") == "" {
+		return false
+	}
+	ctx := r.Context()
+	answer := func(res, msg string, code int) {
+		v := s.taskPageFor(ctx, r, repo, id, 0)
+		v.StartNow = &whyStart{Result: res, Error: msg}
+		s.renderWhyCode(w, r, repo, v, code)
+	}
+	st, _ := s.TaskHooks.(errorStarter)
+	switch {
+	case st == nil || !strings.HasPrefix(id, apperrors.RefPrefix):
+		answer("", id+" doesn't wait for another task, so there is nothing to start.", http.StatusBadRequest)
+		return true
+	case s.Auth == nil:
+		answer("", "Start now needs sign-in with GitHub, which this server doesn't use. Ask for the error to be seen again, or wait 7 days.", http.StatusForbidden)
+		return true
+	}
+	may, who, problem := s.pageAccess(ctx, r, repo, true)
+	switch {
+	case problem != "":
+		answer("", problem, http.StatusServiceUnavailable)
+		return true
+	case !may || who == "":
+		answer("", "Only people with write access to "+repo+" can start it. Ask someone who has it.", http.StatusForbidden)
+		return true
+	}
+	started, err := st.StartNow(ctx, repo, id)
+	switch {
+	case err != nil:
+		s.Log.Warn("start now: ending a task's wait", "repo", repo, "task", id, "err", err)
+		answer("", "Mergepace couldn't start "+id+" just now, so nothing changed. Try again in a minute.", http.StatusServiceUnavailable)
+	case !started:
+		answer("It isn't waiting any more, so nothing changed.", "", http.StatusOK)
+	default:
+		s.Log.Info("start now: a task that waited for another's fix", "repo", repo, "task", id, "by", who)
+		if wait, follow := s.Router.Changed(repo, route.Change{Tasks: true, Follow: true}); follow {
+			s.kickAfter(ctx, repo, wait)
+		}
+		answer("Started: Mergepace hands "+id+" out now.", "", http.StatusOK)
+	}
+	return true
+}

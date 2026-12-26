@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/safe"
 	"html/template"
 	"io"
@@ -674,6 +675,9 @@ type liveData struct {
 	// pill is the app bar's pill as Today counts it (todayPill), for the
 	// person who looks; never saved.
 	pill *bell
+	// host is what the repository's own code host calls things, nil on the
+	// main one (hostInfo); never saved.
+	host *codehost.Info
 	Err  string
 	// Updated is "Updated 30 minutes ago · updating": the cards shown are
 	// older and a read is running behind them (#4692).
@@ -867,6 +871,11 @@ type liveData struct {
 	// (needsperson_skills.go, #179): Keep or Remove. Only for its admins;
 	// never saved: liveForViewer adds them.
 	Skills []skillNeed
+	// Refused are the workspace's document connections whose source
+	// refuses Mergepace's sign-in (needsperson_refused.go, #1260): one each,
+	// for a viewer who may change the repository's rules; never saved:
+	// liveForViewer adds them.
+	Refused []refusedNeed
 	// Proposals are the improvement proposals waiting for an admin
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
@@ -909,7 +918,7 @@ func (s *Server) lastSeenPulls(d *liveData, st route.Status, lim integration.Lim
 	now := s.Now()
 	for _, fl := range st.InFlight {
 		if fl.PR > 0 {
-			d.Saved = append(d.Saved, lastSeenPull{Number: fl.PR, Link: pullURL(s.webBase(), d.Repo, fl.PR), Branch: fl.Branch})
+			d.Saved = append(d.Saved, lastSeenPull{Number: fl.PR, Link: pullURL(linksOf(s), d.Repo, fl.PR), Branch: fl.Branch})
 		}
 	}
 	slices.SortFunc(d.Saved, func(a, b lastSeenPull) int { return a.Number - b.Number })
@@ -1021,10 +1030,12 @@ type stuckLine struct {
 	// title and Todo the unchecked lines of its Done when (outside text:
 	// shown as data, never followed).
 	// Reason is what the page says after its title.
-	GivenBack bool
-	Title     string
-	Reason    string
-	Todo      []string
+	// ErrorAgain: set aside because its error came back after a second fix.
+	GivenBack  bool
+	ErrorAgain bool
+	Title      string
+	Reason     string
+	Todo       []string
 	// Options and Recommended are a needs_answer item's options and the
 	// number of the recommended one (askedOf), for its answer buttons
 	// (#5269); Note is what pressing one said, for this viewer only.
@@ -1043,31 +1054,12 @@ type stuckLine struct {
 	OnIt bool
 }
 
-// givenBackLines are the set-aside lines of the queue's tasks set aside
-// after builders gave them back (rows, from heldRowsFor), since the newest
-// give-back; a task already listed as set aside (have) isn't listed twice.
-func givenBackLines(rows []heldRow, queue []route.Queued, have []stuckLine) []stuckLine {
-	var out []stuckLine
-	for _, h := range rows {
-		if !h.GivenBack || slices.ContainsFunc(have, func(l stuckLine) bool { return l.SetAside == h.Ref }) {
-			continue
-		}
-		l := stuckLine{Item: stuck.Item{Kind: stuck.Held, Ref: h.Ref, Why: h.Ref + " was given back twice with no pull request"},
-			URL: h.Link, SetAside: h.Ref, GivenBack: true, Title: h.Title, Reason: h.Why, Todo: h.Todo}
-		if i := slices.IndexFunc(queue, func(q route.Queued) bool { return q.Ref == h.Ref }); i >= 0 {
-			l.Since = queue[i].GivenBackAt()
-		}
-		out = append(out, l)
-	}
-	return out
-}
-
 // setAsideWhy reads dispatch.ReviewRoundsWhy's sentence back: the task that
 // is set aside and its review rounds.
 var setAsideWhy = regexp.MustCompile(`^(#\d+) had (\d+) review rounds \(the last on #\d+\), so it is set aside`)
 
 // stuckLines adds links to items.
-func stuckLines(web, repo string, items []stuck.Item) []stuckLine {
+func stuckLines(web changeLinks, repo string, items []stuck.Item) []stuckLine {
 	out := make([]stuckLine, 0, len(items))
 	for _, it := range items {
 		l := stuckLine{Item: it}
@@ -1077,7 +1069,7 @@ func stuckLines(web, repo string, items []stuck.Item) []stuckLine {
 			if ref != it.Ref {
 				l.URL = pullURL(web, repo, n)
 				if it.Kind == stuck.CIStopped {
-					l.URL += "/checks" // the one place to run it again
+					l.URL = web.Checks(repo, n) // the one place to run it again
 				}
 			}
 		}
@@ -1214,7 +1206,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 	d.Status = st
 	d.RunningLine = runningLine(st.Running)
 	if err == nil && !d.Limited {
-		d.Stuck = stuckLines(s.webBase(), repo, s.stuckNow(ctx, repo, st, &q))
+		d.Stuck = stuckLines(linksOf(s), repo, s.stuckNow(ctx, repo, st, &q))
 		s.questionOptions(ctx, repo, d.Stuck)
 	}
 	now := s.Now()
@@ -1224,7 +1216,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 			wk.Since = agoMark(l.Granted, now)
 		}
 		if n, err := strconv.Atoi(strings.TrimPrefix(l.Task, "#")); err == nil && strings.HasPrefix(l.Task, "#") && n > 0 {
-			wk.URL = issueURL(s.webBase(), repo, n)
+			wk.URL = issueURL(linksOf(s), repo, n)
 		}
 		d.Working = append(d.Working, wk)
 	}
@@ -1237,7 +1229,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 			d.Connect = false
 		}
 	}
-	d.Started = startedRows(s.webBase(), repo, st.Running, now)
+	d.Started = startedRows(linksOf(s), repo, st.Running, now)
 	if err == nil && !d.Limited {
 		d.Next = s.nextFor(ctx, repo, st, q, d.Label, d.Connect, now)
 	}
@@ -1309,6 +1301,7 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 // counts as Needs you matters (needLines): the improvement proposals, which
 // are suggestions, aren't read.
 func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveData, count bool) {
+	d.host = hostInfo(s.Router, d.Repo)
 	d.agoWords(s.Now())
 	// Agents not accepted yet and Watching only are Needs you items that
 	// depend on the viewer, so the count, the answer card and the state card
@@ -1326,7 +1319,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if d.setAsideShown() {
 		may, _ := s.allowShown(ctx, r, d.Repo)
-		d.CanHandOut = may && (s.TaskRounds != nil || s.keepsGiveBacks())
+		d.CanHandOut = may && (s.TaskRounds != nil || s.keepsGiveBacks() || s.ownList() != nil)
 	}
 	if d.hasOptions() {
 		d.CanAnswer = s.mayAnswer(ctx, r, d.Repo)
@@ -1408,6 +1401,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := s.skillNeedsFor(ctx, r, d.Repo); len(n) > 0 {
 		d.Skills = n
+		d.Waiting += len(n)
+	}
+	if n := refusedNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
+		d.Refused = n
 		d.Waiting += len(n)
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {
@@ -1753,7 +1750,7 @@ func (r startedRow) words(now time.Time) string {
 // startedRows is the agents in running that hold no claim (a start whose
 // run has claimed nothing is named by its start ID, route.RunningAgents),
 // oldest first, as running lists them.
-func startedRows(base, repo string, running []route.RunningAgent, now time.Time) []startedRow {
+func startedRows(base changeLinks, repo string, running []route.RunningAgent, now time.Time) []startedRow {
 	var out []startedRow
 	for _, a := range running {
 		if a.StartID == "" || !strings.EqualFold(a.Name, a.StartID) {
@@ -1848,7 +1845,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		return nil
 	}
 	if pr, outcome, ok := s.testsRunningOn(ctx, repo, st); ok {
-		n := &nextLine{Lead: "Next:", Link: pullURL(s.webBase(), repo, pr), LinkText: "#" + strconv.Itoa(pr), After: "."}
+		n := &nextLine{Lead: "Next:", Link: pullURL(linksOf(s), repo, pr), LinkText: "#" + strconv.Itoa(pr), After: "."}
 		switch {
 		case outcome == mergerule.ReviewerAgent && dispatcherOn:
 			n.Text = "a reviewer starts when tests pass on"
@@ -2264,6 +2261,7 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 		}
 	}
 	d.FirstNext = s.firstNextFor(r, repo)
+	d.Lighter = s.lighterSuggestion(r.Context(), repo)
 	d.Usage = s.usageForm(r, repo, usageBackAgents, usageStateOf(r, state))
 	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
 }
@@ -2315,7 +2313,7 @@ func (s *Server) agentsListData(r *http.Request, d *pageData, withIdle bool) {
 		if a.KeyUnread && d.AgentsErr == "" {
 			d.AgentsErr = keysUnreadText
 		}
-		d.AgentRows = append(d.AgentRows, agentRow{Name: a.Name, Status: a.Status, Class: statusClass(a.Status), Detail: a.Detail, Paused: a.Paused, Runs: a.Runs, Also: a.Also, StillRuns: a.StillRuns, Slot: slotText(a.Role, a.Tier), IsLauncher: a.IsLauncher,
+		d.AgentRows = append(d.AgentRows, agentRow{Name: a.Name, Status: a.Status, Class: statusClass(a.Status), Detail: a.Detail, Now: a.Now, Paused: a.Paused, Runs: a.Runs, Also: a.Also, StillRuns: a.StillRuns, Slot: slotText(a.Role, a.Tier), IsLauncher: a.IsLauncher,
 			CanTest: a.IsLauncher && a.Inherited == nil, SetUpAgain: a.SetUpAgain, StopStart: a.RunStart, MoreStarts: a.MoreStarts, LastSeen: a.LastSeen, Label: launcherLabel(a), Same: a.Same, SkillsTold: a.SkillsTold,
 			Older: agentOlder(a, s.Now()), Connector: a.Connector, RanAs: a.RanAs, Where: agentWhere(a)})
 		if a.Status == statusTesting {
@@ -2786,7 +2784,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	// Tasks set aside after builders gave them back show as set aside,
 	// with the same Hand it out again as review rounds (#5114).
 	d.Held = s.heldRowsFor(ctx, repo, q.Tasks)
-	d.Stuck = append(d.Stuck, givenBackLines(d.Held, q.Tasks, d.Stuck)...)
+	d.Stuck = append(d.Stuck, setAsideLines(d.Held, q.Tasks, d.Stuck)...)
 	d.Stuck = markOnIt(d.Stuck, s.Now())
 	d.Held = heldForAllow(append(d.Held, heldInWork(ctx, s, repo, q.HeldInWork, d.Over)...))
 	d.Waivable = s.waivableRows(ctx, repo, d.Stuck)

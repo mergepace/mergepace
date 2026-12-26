@@ -13,7 +13,7 @@
     {{range .Done}}<li><strong>{{.Title}}:</strong> {{if .OK}}{{.Text}}{{else}}<span class="error" role="alert">{{.Text}}</span>{{end}}</li>{{end}}
   </ol>
   {{if .Failed}}<p>Nothing after that step was tried. Fix it, then press <strong>Stop using Mergepace</strong> again: what is done stays done.</p>
-  {{else if .NoApp}}<p role="status">Done. Mergepace stays paused here until someone resumes. {{if eq .LeaveNext "deleting"}}Mergepace is already deleting {{.Owner}}'s data (below).{{else if eq .LeaveNext "delete"}}To leave for good, press <strong>Delete this organization's data</strong> below.{{else if eq .LeaveNext "admin"}}To leave for good, press <strong>Remove {{.Owner}}</strong> below.{{else if eq .LeaveNext "nodb"}}To leave for good, restart this server: it has no database, so what Mergepace keeps about {{.Owner}} goes then, and its agents' claims when they expire.{{else}}To leave for good, ask whoever runs this server to remove {{.Owner}}'s data.{{end}}</p>
+  {{else if .NoApp}}<p role="status">Done. Mergepace stays paused here until someone resumes. {{if eq .LeaveNext "deleting"}}Mergepace is already deleting {{.Owner}}'s data (below).{{else if eq .LeaveNext "delete"}}To leave for good, press <strong>Delete this account's data</strong> below.{{else if eq .LeaveNext "admin"}}To leave for good, press <strong>Remove {{.Owner}}</strong> below.{{else if eq .LeaveNext "nodb"}}To leave for good, restart this server: it has no database, so what Mergepace keeps about {{.Owner}} goes then, and its agents' claims when they expire.{{else}}To leave for good, ask whoever runs this server to remove {{.Owner}}'s data.{{end}}</p>
   {{else}}<p role="status">Done. Mergepace stays paused here until someone resumes. To leave for good, uninstall the app on {{hostName}} next (<a href="/docs/how-to/uninstall">How to uninstall</a>).</p>{{end}}
   {{else}}
   <p>This removes what Mergepace left on {{hostName}} for {{$.Repo}}, in this order:</p>
@@ -51,7 +51,7 @@
 </section>
 {{with .Org}}
 <section class="card" aria-labelledby="org-delete-title">
-  <h2 id="org-delete-title">Delete this organization's data</h2>
+  <h2 id="org-delete-title">Delete this account's data</h2>
   {{if .MembersURL}}
   <p class="hint">{{.Refused}} <a href="{{.MembersURL}}" rel="noopener noreferrer">How ↗</a></p>
   {{else if .Refused}}
@@ -59,7 +59,7 @@
   {{if .Uninstall}}<p class="hint"><a href="/docs/how-to/uninstall">How to uninstall</a></p>{{end}}
   {{else if .Deleting}}
   <p role="status">{{if .Confirming}}Waiting to confirm the app is uninstalled from {{.Owner}}…{{else if .HasTotal}}Deleting… ({{.Done}} of {{.Total}}){{else}}Deleting…{{end}}</p>
-  {{if and .NoHost (not .Confirming)}}<p class="hint">Mergepace started deleting {{.Owner}}'s data without knowing its {{hostName}} server, so its projects and its repositories' settings wait. {{if .CanFillHost}}Press <strong>Delete this organization's data</strong> below to delete them too.{{else if .ServerAdmin}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Delete this organization's data</strong> again.{{else}}They stay until someone asks again on a server connected to {{hostName}}: ask whoever runs this server.{{end}}</p>
+  {{if and .NoHost (not .Confirming)}}<p class="hint">Mergepace started deleting {{.Owner}}'s data without knowing its {{hostName}} server, so its projects and its repositories' settings wait. {{if .CanFillHost}}Press <strong>Delete this account's data</strong> below to delete them too.{{else if .ServerAdmin}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Delete this account's data</strong> again.{{else}}They stay until someone asks again on a server connected to {{hostName}}: ask whoever runs this server.{{end}}</p>
   {{end}}
   {{if and .Retrying (not .Confirming)}}<p class="hint">The last batch didn't go through. Mergepace tries again on its own{{if not .NoHost}}: nothing to do{{end}}.</p>{{end}}
   <p class="hint">Mergepace deletes in small batches so nothing slows down. Reload this page to see how far it got.</p>
@@ -96,11 +96,12 @@
 {{define "orgDeleteForm"}}
 {{with .Leave.Org}}
 <details class="ask-first">
-  <summary class="button danger"><span class="ask-go">Delete this organization's data</span><span class="ask-back">Keep the data</span></summary>
+  <summary class="button danger"><span class="ask-go">Delete this account's data</span><span class="ask-back">Keep the data</span></summary>
   <form method="post" action="/r/{{$.Repo}}/stop" hx-post="/r/{{$.Repo}}/stop" hx-target="#stop" hx-swap="outerHTML" hx-sync="this:drop">
     <input type="hidden" name="delete" value="org">
     <p>Delete {{.Owner}}'s data? For every repository of {{.Owner}}, this goes:</p>
     <ul>
+      <li>Its own settings and their history</li>
       <li>Settings of its projects and repositories</li>
       <li>Projects</li>
       <li>Launchers and their secrets (first)</li>
@@ -110,7 +111,7 @@
       <li>Stats and history</li>
     </ul>
     <p>It can't be undone. Nothing changes on {{hostName}}: what Mergepace left there is listed under <a href="#stop-title">Stop using Mergepace</a> above.</p>
-    <button type="submit" class="danger">Delete this organization's data</button>
+    <button type="submit" class="danger">Delete this account's data</button>
   </form>
 </details>
 {{end}}
@@ -123,7 +124,8 @@
     <input type="hidden" name="org" value="{{.Owner}}">
     <p>Remove {{.Owner}}? For every repository of {{.Owner}}, this goes:</p>
     <ul>
-      {{if eq .Projects "go"}}<li>Settings of its repositories</li>
+      {{if eq .Projects "go"}}<li>Its own settings and their history</li>
+      <li>Settings of its repositories</li>
       <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Owner}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
       <li>Launchers and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>

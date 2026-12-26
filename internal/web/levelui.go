@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"html/template"
 	"strconv"
 	"strings"
@@ -95,55 +96,51 @@ func (r levelRow) UI() uiRow { return r.UIWith("") }
 
 // repoMarker is the marker of a value on a repository's own page, from where
 // its value in force comes from (a zero Ref: the server) and the level that
-// locks it, if one does (levelHeld says which locks count). Set here, From
-// server, From project X, From organization X, or Locked by ... : the one
-// place these words are made for a repository (Agents › How much, Rules),
-// the same marker the levels pages draw. "From …" and "Locked by …" link to
-// that level's How much tab (repoMarkerOn names another tab).
+// locks it, if one does (levelHeld says which locks count): "Changed here",
+// "Set by the workspace" (or "Fixed on this server") with who can change it,
+// and nothing for a value that is simply the workspace's (docs/design/workspace,
+// "Screens"; #234). The one place these words are made for a repository.
+// "Set by the workspace" links to the workspace's Team tab (repoMarkerOn names
+// another tab).
 func repoMarker(repo string, from levels.Ref, lock *levels.Ref) levelMarker {
 	return repoMarkerOn(repo, orgTabHowMuch, from, lock)
 }
 
-// repoMarkerOn is repoMarker with "From …" and "Locked by …" linking to
-// the level's tab (orgTabRules, orgTabHowMuch), where the setting is. The
-// server's lock reads "Locked by this server's settings" (projects design,
-// "The server's floor"), with no link: the server has no page.
+// repoMarkerOn is repoMarker with its link to the workspace's tab
+// (orgTabRules, orgTabHowMuch), where the setting is. The server's has none:
+// the server has no page.
 func repoMarkerOn(repo, tab string, from levels.Ref, lock *levels.Ref) levelMarker {
 	return repoMarkerAt("", repo, tab, from, lock)
 }
 
 // repoMarkerAt is repoMarkerOn with the links built from slug, the
-// organization's slug read with the chain (store.StoredChain.Slug; #5505).
-// "": the repository's owner has no organization, so its login is the
+// workspace's slug read with the chain (store.StoredChain.Slug; #5505).
+// "": the repository's owner is in no workspace, so its login is the
 // address.
 func repoMarkerAt(slug, repo, tab string, from levels.Ref, lock *levels.Ref) levelMarker {
 	if lock != nil && lock.Kind != levels.Repo {
-		m := levelMarker{From: "Locked by " + markerPlace(*lock), Note: heldUnlocker(*lock), Locked: true}
-		if lock.Kind == levels.Server {
-			m.From = "Locked by this server's settings"
+		if lock.Kind != levels.Org && lock.Kind != levels.Group {
+			return levelMarker{From: levelLockedServer, Note: levelServerNote, Locked: true}
 		}
-		m.Link = markerLinkAt(slug, repo, *lock, tab)
-		return m
+		return levelMarker{From: levelSetByWorkspace, Note: levelWorkspaceNote, Locked: true, Link: markerLinkAt(slug, repo, *lock, tab)}
 	}
-	switch from.Kind {
-	case levels.Repo:
-		return levelMarker{From: levelSetHere}
-	case levels.Group, levels.Org:
-		return levelMarker{From: "From " + markerPlace(from), Link: markerLinkAt(slug, repo, from, tab)}
+	if from.Kind == levels.Repo {
+		return levelMarker{From: levelChangedHere}
 	}
-	return levelMarker{From: "From server"}
+	return levelMarker{}
 }
 
-// markerPlace names a level in a marker: "server", "organization acme" or
-// "project Mobile app".
+// markerPlace names a level in a sentence on a repository's page: "this
+// server", "the workspace" or, for rules for agents copied from one, "project
+// Mobile app".
 func markerPlace(l levels.Ref) string {
 	switch l.Kind {
 	case levels.Org:
-		return "organization " + l.Name
+		return "the workspace"
 	case levels.Group:
 		return "project " + l.Name
 	}
-	return "server"
+	return "this server"
 }
 
 // markerLinkOn is the tab of the level l, for repo ("" for the server: it
@@ -158,10 +155,9 @@ func markerLinkAt(slug, repo string, l levels.Ref, tab string) string {
 	owner, _, _ := strings.Cut(repo, "/")
 	switch {
 	case owner == "":
-	case l.Kind == levels.Org:
+	case l.Kind == levels.Org, l.Kind == levels.Group:
+		// A project holds no settings (#656): the workspace's page does.
 		return orgPageOf(slug, owner) + "/" + workspaceTabPath(tab)
-	case l.Kind == levels.Group && projectIDShape(l.ID):
-		return orgPageOf(slug, owner) + "/p/" + l.ID + "/" + workspaceTabPath(tab)
 	}
 	return ""
 }
@@ -177,9 +173,6 @@ func withMarker(r uiRow, m *levelMarker) uiRow {
 		line = cellText(r.Line + " · ")
 	}
 	text := m.From
-	if m.Locked {
-		text = "🔒 " + text
-	}
 	if m.Link != "" {
 		line += cellLink(m.Link, text, false)
 	} else {
@@ -194,18 +187,190 @@ func (m levelMarker) UIPill() *uiPill {
 	if m.From == "" {
 		return nil
 	}
-	text := m.From
-	if m.Locked {
-		text = "🔒 " + text
-	}
-	return &uiPill{Text: text, Href: m.Link}
+	return &uiPill{Text: m.From, Href: m.Link}
 }
 
-// saysBelowOnlyWhenDifferent leaves "Repositories may set anything" to the
-// page's answer card, which says it once: a row says what repositories may
-// do only when it differs (a lock or a stricter-only rule).
-func (r *levelRow) saysBelowOnlyWhenDifferent() {
-	r.BelowOnPage = r.Marker.Below == belowAnything && r.Marker.BelowNote == ""
+// LockNow answers "Can repositories change this?" in a word or two, beside
+// the closed question.
+func (r levelRow) LockNow() string {
+	switch r.Marker.Below {
+	case belowAnything:
+		return "Yes"
+	case belowStricter:
+		return "Only stricter"
+	}
+	return "No"
+}
+
+// changedRepo is a repository that changed one of the workspace's values,
+// and the address of its control there.
+type changedRepo struct{ Name, Href string }
+
+// changedIn is, by setting, which of repos (the ones the viewer can see here)
+// changed the workspace's value. It names no other repository, so the count
+// tells nobody of one they can't see. A usage budget is left out: budgets add
+// up, so a repository's own changes nothing here. Nil when it can't be read:
+// the page then says nothing rather than something wrong.
+func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) map[levels.Setting][]changedRepo {
+	db := c.db
+	if k, ok := db.(keptChains); ok {
+		db = k.LevelsStore
+	}
+	st, ok := db.(interface {
+		ChangedBelow(ctx context.Context, level levels.Ref) (map[levels.Setting][]string, error)
+	})
+	if !ok || len(repos) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, recentChangesWait)
+	defer cancel()
+	all, err := st.ChangedBelow(ctx, c.ref)
+	if err != nil {
+		s.Log.Warn("workspace page: couldn't read which repositories changed a value", "owner", c.target.Owner, "err", err)
+		return nil
+	}
+	seen := make(map[string]string, len(repos))
+	for _, repo := range repos {
+		seen[strings.ToLower(repo)] = repo
+	}
+	out := map[levels.Setting][]changedRepo{}
+	for set, names := range all {
+		if set == levels.UsageBudgets {
+			continue
+		}
+		for _, name := range names {
+			if repo, ok := seen[strings.ToLower(name)]; ok {
+				out[set] = append(out[set], changedRepo{Name: repo, Href: controlLink(repo, set)})
+			}
+		}
+	}
+	return out
+}
+
+// controlLink is the address of setting's control on repo's Rules or Team.
+func controlLink(repo string, set levels.Setting) string {
+	rules, team := repoPath(repo)+"/rules", repoPath(repo)+"/team"
+	switch set {
+	case levels.Merge:
+		return rules + "?open=answers#answers"
+	case levels.Mode:
+		return rules + "?open=recent#mode"
+	case levels.StopAfterBreak, levels.FreshBase, levels.AutoRevert:
+		return rules + "?open=approvers#row-merge-brake"
+	case levels.ApprovalCarriesOver:
+		return rules + "?open=approvers#row-approval-carry"
+	case levels.Reviewers:
+		return rules + "?open=approvers#row-approvers"
+	case levels.RiskyFiles, levels.RerunFailedOnMain, levels.SuggestionsApply:
+		return rules + "?open=" + moreJump + "#customize-fold"
+	case levels.Train, levels.TrainSize:
+		return rules + "?open=" + moreJump + "#more-train"
+	case levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
+		return rules + "#stuck-work"
+	case levels.Agents:
+		return team + "#how-many"
+	case levels.StartBudget, levels.ReviewParallel:
+		return team + "?usage=custom#usage-more"
+	case levels.QuietHours:
+		return team + "#work-hours"
+	}
+	if key := limitKeyOf(set); key != "" {
+		return team + "?limit=" + key + "#more-limits"
+	}
+	return rules
+}
+
+// limitKeyOf is set's row in Team's More limits, "" when it has none.
+func limitKeyOf(set levels.Setting) string {
+	switch set {
+	case levels.MaxPerHour:
+		return limitMerges
+	case levels.ClaimMinutes:
+		return limitClaim
+	case levels.RunMinutes:
+		return limitRun
+	case levels.ReviewRounds:
+		return limitRounds
+	}
+	if d, ok := limitFormDefByLevel(set); ok {
+		return d.Key
+	}
+	return ""
+}
+
+// repoDiffers is the one line at the top of a repository's Rules or Team:
+// "This repository changes 2 workspace defaults:" and a link to the control of
+// each, from the settings of that page (docs/design/workspace, "Screens").
+type repoDiffers struct {
+	Text  string
+	Links []levelCrumb
+}
+
+// repoDiffersOf are the workspace defaults of sets that repo changes; nil
+// when it changes none, or its settings can't be read.
+func (s *Server) repoDiffersOf(ctx context.Context, repo string, sets []levels.Setting) *repoDiffers {
+	if !s.levelsOn(ctx) {
+		return nil
+	}
+	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil || lv == nil {
+		return nil
+	}
+	var out repoDiffers
+	for _, set := range sets {
+		if r := lv.eff.Get(set); r.From.Kind == levels.Repo && r.LockedBy == nil {
+			title, _ := orgRowTitle(set)
+			out.Links = append(out.Links, levelCrumb{Text: title, Link: controlLink(repo, set)})
+		}
+	}
+	if len(out.Links) == 0 {
+		return nil
+	}
+	out.Text = "This repository changes " + plural(len(out.Links), "workspace default", "workspace defaults") + ":"
+	return &out
+}
+
+// Line is the summary as one line of text and links, each piece escaped.
+func (d *repoDiffers) Line() template.HTML {
+	out := cellText(d.Text + " ")
+	for i, l := range d.Links {
+		if i > 0 {
+			out += cellText(" · ")
+		}
+		out += cellLink(l.Link, l.Text, false)
+	}
+	return out
+}
+
+// rulesSettings and teamSettings are the settings of the workspace's Rules
+// and Team that a repository can change; budgets add up instead.
+func rulesSettings() (out []levels.Setting) {
+	for _, x := range orgRuleSettings {
+		out = append(out, x.setting)
+	}
+	return out
+}
+
+func teamSettings() (out []levels.Setting) {
+	for _, x := range orgHowMuchSettings {
+		if x.setting != levels.UsageBudgets {
+			out = append(out, x.setting)
+		}
+	}
+	return out
+}
+
+// changedFold is "Changed in 3 repositories", folded over a link to the
+// control in each (docs/design/workspace, "Screens"); nil for none.
+func changedFold(repos []changedRepo) *uiFold {
+	if len(repos) == 0 {
+		return nil
+	}
+	var links template.HTML
+	for _, r := range repos {
+		links += "<li>" + cellLink(r.Href, r.Name, false) + "</li>"
+	}
+	return &uiFold{Summary: "Changed in " + plural(len(repos), "repository", "repositories"), Extra: `<ul class="list">` + links + "</ul>"}
 }
 
 // UIWith is UI with extra HTML under the row's line.
@@ -215,11 +380,7 @@ func (r levelRow) UIWith(extra template.HTML) uiRow {
 	if r.Hint != "" {
 		line = append(line, r.Hint)
 	}
-	if !r.Elsewhere && !r.BelowOnPage && r.Marker.Below != "" {
-		below := "Below this level: " + r.Marker.Below
-		if r.Marker.BelowNote != "" {
-			below += " (" + r.Marker.BelowNote + ")"
-		}
+	if below := r.Marker.Below; !r.Elsewhere && below != "" && below != belowAnything && !r.Marker.Locked {
 		line = append(line, below)
 	}
 	if r.Marker.Note != "" {
@@ -232,7 +393,7 @@ func (r levelRow) UIWith(extra template.HTML) uiRow {
 	if r.Change != "" && !r.Open {
 		u.Action = &uiAction{Label: "Change", Href: r.Change, Aria: "Change: " + r.Title}
 	}
-	u.Extra = htmlList(r.Lines) + extra
+	u.Extra, u.Fold = htmlList(r.Lines)+extra, changedFold(r.Changed)
 	return u
 }
 

@@ -31,13 +31,13 @@ func TestUsageShowsReviewersAndStartsFromLevels(t *testing.T) {
 		return r
 	}
 	b := html.UnescapeString(u.page())
-	if r := row(b, settings.UsageReviewers); !strings.Contains(r, "From organization acme") || !strings.Contains(r, `value="4"`) {
+	if r := row(b, settings.UsageReviewers); strings.Contains(r, "From ") || !strings.Contains(r, `value="4"`) {
 		t.Errorf("Reviewers at once row:\n%s", r)
 	}
-	if r := row(b, settings.UsageStarts); !strings.Contains(r, "From organization acme") || !strings.Contains(r, `value="6"`) {
+	if r := row(b, settings.UsageStarts); strings.Contains(r, "From ") || !strings.Contains(r, `value="6"`) {
 		t.Errorf("Agent starts a day row:\n%s", r)
 	}
-	if r := row(b, settings.UsageMost); !strings.Contains(r, "From server") {
+	if r := row(b, settings.UsageMost); strings.Contains(r, "From ") || !strings.Contains(r, "default 8") {
 		t.Errorf("Most agents at once row:\n%s", r)
 	}
 
@@ -49,7 +49,7 @@ func TestUsageShowsReviewersAndStartsFromLevels(t *testing.T) {
 	if got := heldWritten(fl)[levels.StartBudget]; got != 4 {
 		t.Fatalf("Agent starts a day at the level = %v, want 4", got)
 	}
-	if b := u.page(); !strings.Contains(row(b, settings.UsageStarts), "Set here") || !strings.Contains(row(b, settings.UsageReviewers), "From organization acme") {
+	if b := u.page(); !strings.Contains(row(b, settings.UsageStarts), "Changed here") || strings.Contains(row(b, settings.UsageReviewers), "Changed here") {
 		t.Errorf("after the save:\n%s", b)
 	}
 }

@@ -18,8 +18,8 @@ import (
 
 // Deleting an organization's data: launchers (sealed secrets) go in the
 // first batch, keys are cancelled before their rows go, each batch deletes
-// at most its limit, settings below the organization and its projects go
-// while the organization's own settings stay, another organization (even
+// at most its limit, settings below the organization, its projects and the
+// organization's own settings go (#39), another organization (even
 // one whose name starts the same) is untouched, and two copies never work
 // on the same organization at once.
 func TestDeleteOrgBatch(t *testing.T) {
@@ -64,8 +64,8 @@ func TestDeleteOrgBatch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The organization's own level, and one of another organization's
-	// whose ID equals a repository's ID: both stay.
+	// The organization's own level goes (#39); one of another
+	// organization's whose ID equals a repository's ID stays.
 	exec(`INSERT INTO level_settings (level_kind, level_key, setting, value, version) VALUES ('org', 'github.com:7', 'x', '1', 1)`)
 	exec(`INSERT INTO level_settings (level_kind, level_key, setting, value, version) VALUES ('org', 'github.com:id-acme/web', 'x', '1', 1)`)
 	exec(`INSERT INTO projects (id, host, owner_id, name) VALUES ('0190b2a0-0000-7000-8000-000000000001', 'github.com', '7', 'P')`)
@@ -137,9 +137,9 @@ func TestDeleteOrgBatch(t *testing.T) {
 		t.Errorf("counted: %d repository levels left, want 2 (nothing but secrets yet)", n)
 	}
 	// 3 launchers, 2 new keys, 2 keys, 2 repo settings, 1 project, 3 repo
-	// levels, 5 usage buckets, 14 events, 2 places.
-	if d.Total != 34 {
-		t.Errorf("total = %d, want 34", d.Total)
+	// levels, 1 organization level, 5 usage buckets, 14 events, 2 places.
+	if d.Total != 35 {
+		t.Errorf("total = %d, want 35", d.Total)
 	}
 	// A launcher saved after its stage passed goes in the last pass.
 	late := false
@@ -159,7 +159,7 @@ func TestDeleteOrgBatch(t *testing.T) {
 			t.Fatalf("done %d of %d", d.Done, d.Total)
 		}
 	}
-	if d.Finished.IsZero() || d.Done != 35 || !late {
+	if d.Finished.IsZero() || d.Done != 36 || !late {
 		t.Fatalf("not finished: %+v (late launcher saved: %v)", d, late)
 	}
 	// Every server copy reads settings again.
@@ -180,7 +180,7 @@ func TestDeleteOrgBatch(t *testing.T) {
 		`SELECT count(*) FROM org_repos`:                                             2,
 		`SELECT count(*) FROM events`:                                                14,
 		`SELECT count(*) FROM events WHERE lower(repo) LIKE 'acme/%'`:                0,
-		`SELECT count(*) FROM level_settings WHERE level_kind = 'org'`:               2,
+		`SELECT count(*) FROM level_settings WHERE level_kind = 'org'`:               1,
 		`SELECT count(*) FROM level_settings WHERE level_kind = 'repo'`:              2,
 		`SELECT count(*) FROM level_settings WHERE level_key = 'github.com:id-solo'`: 0,
 		`SELECT count(*) FROM new_keys`:                                              2,
@@ -450,7 +450,7 @@ func TestDeleteOrgDeletedProjectHistory(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its follow-ups and their dropped
+// "Delete this account's data" takes its follow-ups and their dropped
 // counts too (#2403), and leaves other organizations' alone.
 func TestDeleteOrgFollowUps(t *testing.T) {
 	t.Parallel()
@@ -505,7 +505,7 @@ func TestDeleteOrgFollowUps(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes every stats table's rows, the
+// "Delete this account's data" takes every stats table's rows, the
 // code host reviews' accounts included (#2581), and leaves other
 // organizations' alone. A stats table missing from orgDeleteStages fails
 // here, so the next one isn't left behind.
@@ -595,7 +595,7 @@ func TestDeleteOrgStageKeysHaveIndex(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' task allows
+// "Delete this account's data" takes its repositories' task allows
 // (and the logins in them), and leaves other organizations' alone (#2669).
 func TestDeleteOrgTaskAllows(t *testing.T) {
 	t.Parallel()
@@ -629,7 +629,7 @@ func TestDeleteOrgTaskAllows(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes the answers saved about its
+// "Delete this account's data" takes the answers saved about its
 // repositories' commits (accounts and changed files, #3509), however the
 // repository was written, and leaves other organizations' alone.
 func TestDeleteOrgCommitFacts(t *testing.T) {
@@ -664,7 +664,7 @@ func TestDeleteOrgCommitFacts(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' saved merges
+// "Delete this account's data" takes its repositories' saved merges
 // and their changed files (#6195), however the repository was written, and
 // leaves other organizations' alone.
 func TestDeleteOrgMergedFiles(t *testing.T) {
@@ -699,7 +699,7 @@ func TestDeleteOrgMergedFiles(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' connections
+// "Delete this account's data" takes its repositories' connections
 // and their sealed secrets (#346): found by the repository's level key
 // (renamed since) or its name, and leaves other organizations' alone.
 func TestDeleteOrgConnections(t *testing.T) {
@@ -941,7 +941,7 @@ func TestOrgUninstalled(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" removes the roles given at the
+// "Delete this account's data" removes the roles given at the
 // organization, and the stops of group roles there (#1017), and leaves
 // another organization's alone (#4372).
 func TestDeleteOrgGrants(t *testing.T) {

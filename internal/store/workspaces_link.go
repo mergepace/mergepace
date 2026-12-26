@@ -65,7 +65,7 @@ func (db *DB) LinkWorkspaceSource(ctx context.Context, id string, a workspaces.A
 		if err := bumpVersion(ctx, tx, &v); err != nil {
 			return err
 		}
-		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "code account linked", fmt.Sprintf("Linked %s to organization %s.", accountName(a), o.Name))
+		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "code account linked", fmt.Sprintf("Connected %s to workspace %s.", accountName(a), o.Name))
 	})
 }
 
@@ -90,7 +90,7 @@ func (db *DB) UnlinkWorkspaceSource(ctx context.Context, id string, a workspaces
 			return err
 		}
 		return unlinkTx(ctx, tx, o, a, whoOf(by), func(left int64) string {
-			what := fmt.Sprintf("Unlinked %s from organization %s.", accountName(a), o.Name)
+			what := fmt.Sprintf("Disconnected %s from workspace %s.", accountName(a), o.Name)
 			if left > 0 {
 				what += fmt.Sprintf(" %d repositories left their projects.", left)
 			}
@@ -164,7 +164,7 @@ func (db *DB) UnlinkAccountGone(ctx context.Context, a workspaces.Account, name,
 			return err
 		}
 		err = unlinkTx(ctx, tx, o, a, CodeHostWho, func(int64) string {
-			return fmt.Sprintf("%s was unlinked on %s: %s.", cmp.Or(strings.TrimSpace(name), accountName(a)), now.UTC().Format("2 Jan 2006"), why)
+			return fmt.Sprintf("%s was disconnected on %s: %s.", cmp.Or(strings.TrimSpace(name), accountName(a)), now.UTC().Format("2 Jan 2006"), why)
 		})
 		if errors.Is(err, workspaces.ErrNotLinked) {
 			return nil // unlinked meanwhile
@@ -223,7 +223,8 @@ func accountName(a workspaces.Account) string {
 
 // DeleteWorkspace deletes the organization (workspaces.Store): workspaces.ErrHasProjects
 // while it has projects (deleted ones waiting for their 30 days count).
-// Its keys go first (deleteOrgKeys), then its settings and their history,
+// Its keys go first (deleteOrgKeys), then its roles, invite links and
+// stops under its ID (deleteWorkspaceRoles), its settings and their history,
 // its code accounts are unlinked and its old slugs freed; its places are
 // no longer marked as its.
 func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Person) error {
@@ -260,6 +261,9 @@ func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Pers
 		if _, err := deleteOrgKeys(ctx, tx, o.ID, logins); err != nil {
 			return err
 		}
+		if err := deleteWorkspaceRoles(ctx, tx, []string{o.ID}); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			`DELETE FROM level_settings WHERE level_kind = 'org' AND level_key = $1`,
 			`DELETE FROM level_settings_history WHERE level_kind = 'org' AND level_key = $1`,
@@ -274,7 +278,7 @@ func (db *DB) DeleteWorkspace(ctx context.Context, id string, by workspaces.Pers
 		if err := bumpVersion(ctx, tx, &v); err != nil {
 			return err
 		}
-		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization deleted", fmt.Sprintf("Deleted organization %s.", o.Name))
+		return addAudit(ctx, tx, whoOf(by), orgLevelRef(o), "organization deleted", fmt.Sprintf("Deleted workspace %s.", o.Name))
 	})
 }
 
@@ -366,8 +370,8 @@ type WorkspaceAccountDelete struct {
 // of its secrets opens from then on; then the deletion of each linked
 // code account's data is asked (AskOrgDelete: its projects, settings below, history,
 // connections and key go in batches, as "Delete this organization's
-// data" does), then the organization goes with its own settings, their
-// history and its audit rows (both kinds: under its ID and under each
+// data" does), then the organization goes with its roles, invite links
+// and stops (deleteWorkspaceRoles), its own settings, their history and its audit rows (both kinds: under its ID and under each
 // code account's key, host:ID), its links (so its code accounts are
 // unlinked) and its old slugs. Its projects no longer name it: the
 // deletions remove them. A code account with no login known can't be
@@ -420,6 +424,9 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 			asked = append(asked, WorkspaceAccountDelete{Account: a, Org: d.Org})
 			keys = append(keys, a.Host+":"+a.OwnerID)
 		}
+		if err := deleteWorkspaceRoles(ctx, tx, keys); err != nil {
+			return err
+		}
 		for _, q := range []string{
 			`DELETE FROM level_settings WHERE level_kind = 'org' AND level_key = ANY($1)`,
 			`DELETE FROM level_settings_history WHERE level_kind = 'org' AND level_key = ANY($1)`,
@@ -445,7 +452,7 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 		}
 		// Its own audit rows are gone: the server's keeps that it was.
 		return addAudit(ctx, tx, whoOf(by), levels.Ref{Kind: levels.Server}, "organization deleted",
-			fmt.Sprintf("Deleted organization %s and asked to delete the data of its %d code accounts.", o.Name, len(asked)))
+			fmt.Sprintf("Deleted workspace %s and asked to delete the data of its %d connected accounts.", o.Name, len(asked)))
 	})
 	if err != nil {
 		return nil, err
@@ -453,9 +460,23 @@ func (db *DB) DeleteWorkspaceWithData(ctx context.Context, id string, by workspa
 	return asked, nil
 }
 
+// deleteWorkspaceRoles deletes, in tx, the roles (grants), invite links
+// and stops of group roles (grant_stops) kept at the organization level
+// under any of keys (#1154): the workspace's own ID, and for
+// DeleteWorkspaceWithData its code accounts' keys too, so nobody keeps a
+// role in a workspace that is gone.
+func deleteWorkspaceRoles(ctx context.Context, tx pgx.Tx, keys []string) error {
+	for _, table := range []string{"grants", "invites", "grant_stops"} {
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE level = 'org' AND level_id = ANY($1)`, keys); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // ErrNoAccountLogin is DeleteWorkspaceWithData's refusal when a linked code
 // account's login isn't known yet.
-var ErrNoAccountLogin = errors.New("Mergepace doesn't know the name of one of this organization's code accounts yet, so it can't delete its data. Open one of its repositories here, then try again.")
+var ErrNoAccountLogin = errors.New("Mergepace doesn't know the name of one of this workspace's accounts yet, so it can't delete its data. Open one of its repositories here, then try again.")
 
 // WorkspaceProjectRepoCounts is how many repositories the organization's
 // projects hold, by the code account they're under (its login in lower

@@ -12,8 +12,10 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
@@ -80,6 +82,10 @@ type referenceReader struct {
 	// so, as without a code host). gitHost is that code host's name.
 	git     *sources.Git
 	gitHost string
+	// docs reads the pages of sources that read only through a
+	// workspace's connection (docconnect, #1015); nil: they aren't read,
+	// and say so.
+	docs *docconnect.Reader
 }
 
 // newReferenceReader reads through conn, with the server's references.
@@ -96,6 +102,65 @@ func (rr *referenceReader) readGitThrough(host sources.GitReader, hostName strin
 		return
 	}
 	rr.git, rr.gitHost = &sources.Git{Reader: host}, strings.ToLower(hostName)
+}
+
+// readDocsThrough has rr read the pages of sources that read through a
+// workspace's connection (docconnect.Reader): connections in the database
+// conn gives, their secrets opened with sealer, through client, each call
+// logged in the connection's read and write log. A repository's own page
+// is read only once its code host says the repository is private now
+// (readGitThrough's reader; without one it isn't read).
+func (rr *referenceReader) readDocsThrough(sealer *secret.Sealer, client *integration.Client) {
+	if sealer == nil {
+		return
+	}
+	rr.docs = &docconnect.Reader{
+		Store: dbConnections{rr.conn},
+		Open: func(ctx context.Context, c store.Connection) (map[string]string, error) {
+			return docconnect.OpenSecrets(ctx, sealer, c)
+		},
+		Client: client,
+		Now:    func() time.Time { return rr.now() },
+		Log: func(c store.Connection, org, forRepo string) func(context.Context, integration.Use) {
+			db := rr.conn()
+			if db == nil {
+				return nil
+			}
+			return docconnect.Uses{Store: db, Warn: func(msg string, err error) { rr.log.Warn(msg, "integration", c.Integration, "err", err) }}.
+				Log(c, org, forRepo, "", true)
+		},
+	}
+	rr.docs.RepoNow = rr.repoNow
+}
+
+// repoNow is a repository's owner and visibility, read now from the code
+// host readGitThrough set (an error without one: then nothing read
+// through a connection is sent to it).
+func (rr *referenceReader) repoNow(ctx context.Context, repo string) (docconnect.Repo, error) {
+	var repos sources.GitRepos
+	if rr.git != nil {
+		repos, _ = rr.git.Reader.(sources.GitRepos)
+	}
+	if repos == nil {
+		return docconnect.Repo{}, errors.New("no code host to ask")
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	got, err := repos.RepoNamed(ctx, owner, name)
+	if err != nil {
+		return docconnect.Repo{}, err
+	}
+	return docconnect.Repo{Host: rr.gitHost, OwnerID: got.OwnerID, Public: got.Public}, nil
+}
+
+// dbConnections reads connections from the database conn gives.
+type dbConnections struct{ conn func() *store.DB }
+
+func (d dbConnections) LevelConnection(ctx context.Context, level, levelID, integ string) (store.Connection, bool, error) {
+	db := d.conn()
+	if db == nil {
+		return store.Connection{}, false, web.ErrNoDatabase
+	}
+	return db.LevelConnection(ctx, level, levelID, integ)
 }
 
 // kick asks for a look soon. It never blocks.
@@ -145,6 +210,11 @@ func (rr *referenceReader) look(ctx context.Context) {
 		default:
 			rr.serverSaved = true
 		}
+	}
+	// Receipts are kept as long as claims are; older ones go here, a
+	// handful of rows on each look.
+	if _, err := db.DeleteOldReferenceReceipts(ctx, now.Add(-store.ReferenceReadsKeep)); err != nil {
+		rr.log.Warn("database: couldn't delete old reads of references; trying again later", "err", err)
 	}
 	due, err := db.DueReferences(ctx, now, referenceLookMost)
 	if err != nil {
@@ -209,6 +279,15 @@ func (rr *referenceReader) readReference(ctx context.Context, r store.StoredRefe
 	defer cancel()
 	if r.IsSkill() && src.Name() != "git" {
 		return agentrules.Read{Err: errors.New("a skill is a folder in a repository (git). Remove it, and add the skill again from a repository.")}, store.ReferenceTarget{}
+	}
+	if th, ok := sources.ThroughOf(src); ok {
+		// Read through the workspace's connection, checked on every read:
+		// a page that may not be sent now is stopped, never served old.
+		if rr.docs == nil {
+			return agentrules.Read{Err: fmt.Errorf("This server can't read %s pages yet: it has no database or no MERGEPACE_TOKEN_KEY. Whoever runs it can set them.", th.Spec().Title), Stop: true}, store.ReferenceTarget{}
+		}
+		got := rr.docs.Read(ctx, th, r.Level, r.Repo, r.Address)
+		return agentrules.Read{Version: got.Doc.Version, Text: got.Doc.Text, Err: got.Err, Stop: got.Stop}, store.ReferenceTarget{}
 	}
 	if src.Name() != "git" {
 		doc, err := sources.Fetch(ctx, src, r.Address)
@@ -291,6 +370,47 @@ func (l launcherDB) NoteReferencePush(ctx context.Context, ids []int64, push sto
 		l.refs.kick()
 	}
 	return nil
+}
+
+// launcherDB saves what a run received (web.ReferenceReceiptStore, #1226):
+// without it, the type assertion fails and no read is saved.
+var _ web.ReferenceReceiptStore = launcherDB{}
+
+func (l launcherDB) SaveReferenceReceipt(ctx context.Context, r store.ReferenceReceipt) error {
+	db := l.conn.Load()
+	if db == nil {
+		return web.ErrNoDatabase
+	}
+	return db.SaveReferenceReceipt(ctx, r)
+}
+
+// launcherDB keeps the must-read versions a task uses (web.MustReadStore,
+// #1227): without it, the type assertion fails and the version pinned now
+// is listed and served.
+var _ web.MustReadStore = launcherDB{}
+
+func (l launcherDB) KeepReferenceVersions(ctx context.Context, repo, usedBy string, uses []store.VersionUse, now time.Time) ([]store.VersionMove, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, web.ErrNoDatabase
+	}
+	return db.KeepReferenceVersions(ctx, repo, usedBy, uses, now)
+}
+
+func (l launcherDB) UsedReferenceVersions(ctx context.Context, repo, usedBy string) (map[int64]string, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, web.ErrNoDatabase
+	}
+	return db.UsedReferenceVersions(ctx, repo, usedBy)
+}
+
+func (l launcherDB) ReferenceVersionText(ctx context.Context, id int64, version string) (string, bool, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return "", false, web.ErrNoDatabase
+	}
+	return db.ReferenceVersionText(ctx, id, version)
 }
 
 // gitDocs is the GitHub client as the git doc source's reader: branches,

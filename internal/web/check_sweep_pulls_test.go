@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -335,97 +334,5 @@ func TestSweepSkipsUnchangedRecheck(t *testing.T) {
 	move(3 * time.Hour)
 	if due, _ := app.sweepDue("acme/app", neutral([]github.PullRequest{p})); len(due) != 1 {
 		t.Fatal("not queued 3 hours after its last decision")
-	}
-}
-
-// TestSweepOpenPullsCapMovesOn: when the round's cap stops it early, the
-// next round starts at the first repository not fully queued, so busy
-// repositories at the front don't hide the ones after them, and one with
-// checkSweep or more agent pull requests doesn't hold every round.
-func TestSweepOpenPullsCapMovesOn(t *testing.T) {
-	t.Parallel()
-
-	var mu sync.Mutex
-	listed := map[string]int{}
-	open := map[string]int{"acme/a": 100, "acme/b": 100, "acme/c": 100, "acme/d": 100, "acme/big": checkSweep + 50, "acme/e": 1}
-	gh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		repo := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/repos/"), "/pulls")
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		mu.Lock()
-		if page == 1 {
-			listed[repo]++
-		}
-		mu.Unlock()
-		var items []string
-		for n := (page-1)*100 + 1; n <= min(page*100, open[repo]); n++ {
-			items = append(items, fmt.Sprintf(`{"number":%d,"user":{"login":"octo"},"head":{"ref":"claude/x%d","repo":{"full_name":"%s"}},"base":{"ref":"main","repo":{"full_name":"%s"}}}`, n, n, repo, repo))
-		}
-		io.WriteString(w, "["+strings.Join(items, ",")+"]")
-	}))
-	defer gh.Close()
-	key := testAppKey(t)
-	app, err := New(&github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}, config.Default(), slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.App = ghapp.New(99, key, "http://unused.invalid")
-	count := func() map[string]int {
-		mu.Lock()
-		defer mu.Unlock()
-		out := maps.Clone(listed)
-		clear(listed)
-		return out
-	}
-
-	// Four repositories with 100 agent pull requests each: two fill a
-	// round, and the next round goes on with the other two.
-	repos := []string{"acme/a", "acme/b", "acme/c", "acme/d"}
-	next, queued := newRound(app).sweepOpenPulls(context.Background(), repos, 0, 0)
-	if next != 2 || queued != checkSweep {
-		t.Fatalf("round 1: next %d, queued %d; want 2, %d", next, queued, checkSweep)
-	}
-	next, _ = newRound(app).sweepOpenPulls(context.Background(), repos, next, 0)
-	if next != 0 {
-		t.Fatalf("round 2: next %d, want 0", next)
-	}
-	if got := count(); len(got) != 4 {
-		t.Fatalf("two rounds listed %v, want all four repositories", got)
-	}
-
-	// A cut-off repository starts the next round.
-	repos = []string{"acme/a", "acme/big", "acme/e"}
-	next, _ = newRound(app).sweepOpenPulls(context.Background(), repos, 0, 0)
-	if next != 1 {
-		t.Fatalf("next %d, want 1 (acme/big wasn't fully queued)", next)
-	}
-	// One with more than a round's worth moves on all the same.
-	next, queued = newRound(app).sweepOpenPulls(context.Background(), repos, next, 0)
-	if next != 2 || queued != checkSweep {
-		t.Fatalf("next %d, queued %d; want 2, %d", next, queued, checkSweep)
-	}
-	next, _ = newRound(app).sweepOpenPulls(context.Background(), repos, next, 0)
-	if got := count(); got["acme/e"] == 0 {
-		t.Fatalf("acme/e never listed: %v (next %d)", got, next)
-	}
-}
-
-// After a server copy starts (a deploy), the first sweep of open pull
-// requests runs within a minute, not a whole round later: a re-check the
-// old copy queued was lost with it, and the check would stay "Waiting for
-// CI to finish" with no reviewer started (#2031). Later rounds keep their
-// spread around CheckEvery.
-func TestSweepFirstRoundSoonAfterStart(t *testing.T) {
-	t.Parallel()
-	every := 15 * time.Minute
-	for range 200 {
-		if w := sweepWait(0, every); w < 0 || w >= sweepFirstWithin {
-			t.Fatalf("first round waits %v, want under %v", w, sweepFirstWithin)
-		}
-		if w := sweepWait(1, every); w < every/2 || w >= every*3/2 {
-			t.Fatalf("later round waits %v, want between %v and %v", w, every/2, every*3/2)
-		}
-	}
-	if w := sweepWait(0, 10*time.Second); w >= 10*time.Second {
-		t.Fatalf("first round with a short CheckEvery waits %v, want under 10s", w)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,15 @@ type Wait struct {
 	For   string    // the task it waits for
 	Since time.Time // when it started waiting
 	Task  Task
+}
+
+// Covers are the kind refs of the errors w's task is about: all of a
+// task for many errors, else its own ref. Seeing any of them ends the wait.
+func (w Wait) Covers() []string {
+	if k := strings.Fields(w.Task.Kinds); len(k) > 0 {
+		return k
+	}
+	return []string{w.Ref}
 }
 
 // Waits keeps the waits across restarts and server copies.
@@ -244,22 +254,65 @@ func (m *Maker) Release(ctx context.Context, repo string, seen []Report) error {
 	now := m.Now()
 	var errs []error
 	for _, w := range waits {
-		if !again[w.Ref] && now.Sub(w.Since) < WaitFor {
+		if !slices.ContainsFunc(w.Covers(), func(k string) bool { return again[k] }) && now.Sub(w.Since) < WaitFor {
 			continue
 		}
-		ended, err := m.Notes.Waits.EndErrorWait(ctx, repo, w.Ref)
-		if err != nil || !ended {
+		if _, err := m.handOut(ctx, repo, w); err != nil {
 			errs = append(errs, err)
-			continue
-		}
-		t := w.Task
-		t.By = byInForce(t.By, m.Act(ctx, repo))
-		if err := m.Tasks.PutErrorTask(ctx, repo, t); err != nil {
-			errs = append(errs, fmt.Errorf("app errors: couldn't hand out a waiting task: %w", err))
-			if serr := m.Notes.Waits.SaveErrorWait(ctx, repo, w); serr != nil {
-				errs = append(errs, serr)
-			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// handOut ends w's wait and writes its task as it is handed out. handed is
+// false when another copy ended the wait first (it hands the task out). A
+// task that couldn't be written waits again, so the next call tries again.
+func (m *Maker) handOut(ctx context.Context, repo string, w Wait) (handed bool, err error) {
+	ended, err := m.Notes.Waits.EndErrorWait(ctx, repo, w.Ref)
+	if err != nil || !ended {
+		return false, err
+	}
+	t := w.Task
+	t.By = byInForce(t.By, m.Act(ctx, repo))
+	if err := m.Tasks.PutErrorTask(ctx, repo, t); err != nil {
+		errs := []error{fmt.Errorf("app errors: couldn't hand out a waiting task: %w", err)}
+		if serr := m.Notes.Waits.SaveErrorWait(ctx, repo, w); serr != nil {
+			errs = append(errs, serr)
+		}
+		return false, errors.Join(errs...)
+	}
+	return true, nil
+}
+
+// Waiting says whether repo's task ref is waiting for another one now, from
+// the saved waits.
+func (m *Maker) Waiting(ctx context.Context, repo, ref string) (bool, error) {
+	if m == nil || m.Notes == nil || m.Notes.Waits == nil {
+		return false, nil
+	}
+	waits, err := m.Notes.Waits.ErrorWaits(ctx, strings.ToLower(repo))
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(waits, func(w Wait) bool { return w.Ref == ref }), nil
+}
+
+// StartNow is a person's Start now: it ends repo's task ref's wait and hands
+// the task out as the choice in force says. started is false when it
+// wasn't waiting (a second press, or another copy got there first), and
+// nothing changes then.
+func (m *Maker) StartNow(ctx context.Context, repo, ref string) (started bool, err error) {
+	if m == nil || m.Notes == nil || m.Notes.Waits == nil {
+		return false, nil
+	}
+	repo = strings.ToLower(repo)
+	waits, err := m.Notes.Waits.ErrorWaits(ctx, repo)
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(waits, func(w Wait) bool { return w.Ref == ref })
+	if i < 0 {
+		return false, nil
+	}
+	return m.handOut(ctx, repo, waits[i])
 }

@@ -170,27 +170,20 @@ func TestRulesLabelTypedNameWinsAndAsksLooser(t *testing.T) {
 	}
 }
 
-// A save whose redirect names a place on the page (#handout) keeps it: the
-// body swap scrolls there (#3603).
-func TestRulesBodyWriterKeepsFragment(t *testing.T) {
+// A save whose redirect names a place on the page (#handout) never scrolls
+// there: the page stays where the person pressed, and app.js shows what was
+// saved on screen (e2e/staysput.mjs).
+func TestRulesBodyWriterNeverScrolls(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ frag, want string }{
-		{"handout", "outerHTML show:#handout:top"},
-		{"", ""},
-		{"a b", ""},
-		{"x]y", ""},
-	} {
-		rec := httptest.NewRecorder()
-		rec.Header().Set("Location", "/r/acme/app/rules?x=1#"+c.frag)
-		s := &Server{}
-		req := httptest.NewRequest(http.MethodPost, "/r/acme/app/settings", nil)
-		func() {
-			defer func() { _ = recover() }() // rulesPage needs a full server; the header is set before it
-			(&rulesBodyWriter{ResponseWriter: rec, s: s, r: req}).WriteHeader(http.StatusSeeOther)
-		}()
-		if got := rec.Header().Get("HX-Reswap"); got != c.want {
-			t.Errorf("fragment %q: HX-Reswap %q, want %q", c.frag, got, c.want)
-		}
+	rec := httptest.NewRecorder()
+	rec.Header().Set("Location", "/r/acme/app/rules?x=1#handout")
+	req := httptest.NewRequest(http.MethodPost, "/r/acme/app/settings", nil)
+	func() {
+		defer func() { _ = recover() }() // rulesPage needs a full server; the headers are set before it
+		(&rulesBodyWriter{ResponseWriter: rec, s: &Server{}, r: req}).WriteHeader(http.StatusSeeOther)
+	}()
+	if got := rec.Header().Get("HX-Reswap"); got != "" || rec.Header().Get("Location") != "" {
+		t.Errorf("HX-Reswap %q, Location %q, want neither", got, rec.Header().Get("Location"))
 	}
 }
 

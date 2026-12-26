@@ -165,9 +165,18 @@ func siteWith(t *testing.T, f *fake, admin bool, login string, tune func(*Deps))
 	return s
 }
 
+// newClient is a client with connections of its own. The tests here run side
+// by side, and httptest closes the idle connections of http's default
+// transport each time a server closes: a request another test was sending on
+// one then fails.
+func newClient() *http.Client {
+	return &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+}
+
 func do(t *testing.T, method, url string, form url.Values) (int, string, string) {
 	t.Helper()
-	c := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := newClient()
+	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, _ := http.NewRequest(method, url, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := c.Do(req)
@@ -209,6 +218,9 @@ func text(v *View) string {
 			b.WriteString(" [filled]")
 		}
 		b.WriteString("\n")
+	}
+	for _, r := range v.Conns {
+		fmt.Fprintf(&b, "conns: %s | %s (%s %s)\n", r.Title, r.Line, r.Pill.Text, r.Pill.Tone)
 	}
 	if c := v.Case; c != nil {
 		for _, l := range append([]string{c.Sentence}, c.Facts...) {
@@ -431,7 +443,9 @@ func TestClosingWithHTMXAnswersWithTheListAndSaysSoOnASecondPress(t *testing.T) 
 		req, _ := http.NewRequest("POST", s.URL+"/admin/case/2/close", strings.NewReader(url.Values{"why": {"fixed"}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.Header.Set("HX-Request", "true")
-		resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+		c := newClient()
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		resp, err := c.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -480,5 +494,54 @@ func TestCaseSaysTheAnswersEmailDidntGo(t *testing.T) {
 	f.actsDown = true
 	if code, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin/case/4", nil); code != http.StatusOK || strings.Contains(body, AnswerEmailAct) || !strings.Contains(body, "me answered, for Mergepace's team |") {
 		t.Errorf("log unread: %d\n%s", code, body)
+	}
+}
+
+// withConns is the fake with the database's connections: use, or err.
+type withConns struct {
+	*fake
+	use op.ConnUse
+	err error
+}
+
+func (w withConns) ReadConnUse(context.Context) (op.ConnUse, error) { return w.use, w.err }
+
+// #1208: the Cases page shows the database's connections in use out of
+// the most allowed, read as it opens; a database that doesn't say its
+// most reads "not known", and one that can't be read says so. The cases
+// still show when the connections can't be read, and the other way round.
+func TestCasesShowTheDatabaseConnections(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		st   withConns
+		want string
+	}{
+		{"known", withConns{fake: twoCases(), use: op.ConnUse{InUse: 12, Most: 97}},
+			"conns: Database connections | 12 of 97 in use (12%), by all server copies. A case opens at 80% for 5 minutes. (12% ok)"},
+		{"high", withConns{fake: &fake{}, use: op.ConnUse{InUse: 90, Most: 100}},
+			"conns: Database connections | 90 of 100 in use (90%), by all server copies. A case opens at 80% for 5 minutes. (90% bad)"},
+		{"not known", withConns{fake: twoCases(), use: op.ConnUse{InUse: 5}},
+			"conns: Database connections | 5 in use, by all server copies. The most allowed is not known: the database doesn't say. (Not known )"},
+		{"unread", withConns{fake: twoCases(), err: errDown},
+			"conns: Database connections | Couldn't read them just now. Reload in a minute. (Not read warn)"},
+		{"cases unread", withConns{fake: &fake{down: true}, use: op.ConnUse{InUse: 1, Most: 10}},
+			"conns: Database connections | 1 of 10 in use (10%)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			s := siteWith(t, nil, true, "me", func(d *Deps) { d.Store = func() Store { return c.st } })
+			_, _, body := do(t, "GET", s.URL+"/admin", nil)
+			if !strings.Contains(body, c.want) {
+				t.Errorf("want %q in:\n%s", c.want, body)
+			}
+			if c.st.fake.down != strings.Contains(body, "Unread\n") {
+				t.Errorf("the cases' own state changed:\n%s", body)
+			}
+		})
+	}
+	// A store that can't say shows no row.
+	if _, _, body := do(t, "GET", site(t, twoCases(), true, "me").URL+"/admin", nil); strings.Contains(body, "conns:") {
+		t.Errorf("a row without a way to read them:\n%s", body)
 	}
 }

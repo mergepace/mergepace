@@ -58,8 +58,8 @@
 {{template "rules-top" .}}
 <details class="ui-fold rules-customize" id="customize-fold"{{if .Merge.CustomizeOpen}} open{{end}}>
 <summary>Customize: per-folder rules, required checks, security, loaded rules</summary>
-{{template "rules-customize-links" .}}
 {{template "merge-form" .}}
+{{template "rules-customize-links" .}}
 </details>
 </div>{{end}}
 
@@ -84,7 +84,7 @@
   {{if not .CanEdit}}
   <section class="card settings" id="planner" aria-labelledby="planner-ro-title">
     <h3 id="planner-ro-title">Planner agent</h3>
-    <p>{{if eq .Planner "off"}}Off: no planner agent. Builders' questions wait for a person.{{else if eq .Planner "questions"}}Answers questions: it answers builders' questions from your agent rules and designs, or says a person must decide.{{else if eq .Planner "questions_and_plans"}}Questions and plans: it also turns issues with the plan label into tasks for builders.{{else}}Everything: it also files the follow-ups from reviews as issues after a merge.{{end}}</p>
+    <p>{{if eq .Planner "off"}}Off: no planner agent. Builders' questions wait for a person.{{else if eq .Planner "questions"}}Answers questions: it answers builders' questions from your agent rules and designs, or says a person must decide.{{else if eq .Planner "questions_and_plans"}}Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.{{else}}Everything: it also files the follow-ups from reviews as issues after a merge.{{end}}</p>
     {{if and (ne .Planner "off") (ne .Planner "questions")}}<p>Plan label: <strong>{{or .PlanLabel "the server's label"}}</strong></p>{{end}}
     {{if eq .Planner "all"}}<p>Follow-ups as tasks: <strong>{{if .PlannerFollowUpTasks}}yes{{else}}no{{end}}</strong></p>{{end}}
     <p>Improvement ideas: <strong>{{if eq .Ideas "decide"}}agents decide{{else}}a person accepts them{{end}}</strong></p>
@@ -97,7 +97,7 @@
     <p class="hint">Mergepace can start a planner agent to help your builders. Pick what it may do.</p>
     <label class="inline"><input type="radio" name="planner" value="off"{{if eq .Planner "off"}} checked{{end}} form="rules-form"> Off: no planner agent. Builders' questions wait for a person.</label>
     <label class="inline"><input type="radio" name="planner" value="questions"{{if eq .Planner "questions"}} checked{{end}} form="rules-form"> Answer questions: it answers builders' questions from your agent rules and designs, or says a person must decide.</label>
-    <label class="inline"><input type="radio" name="planner" value="questions_and_plans"{{if eq .Planner "questions_and_plans"}} checked{{end}} form="rules-form"> Questions and plans: it also turns issues with the plan label into tasks for builders.</label>
+    <label class="inline"><input type="radio" name="planner" value="questions_and_plans"{{if eq .Planner "questions_and_plans"}} checked{{end}} form="rules-form"> Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.</label>
     <label class="inline"><input type="radio" name="planner" value="all"{{if eq .Planner "all"}} checked{{end}} form="rules-form"> Everything: it also files the follow-ups from reviews as issues after a merge.</label>
     <div class="planner-plans{{if .KeepPlanLabel}} keep{{end}}"{{if not .ShowPlanLabel}} hidden{{end}}>
       {{template "label-field" (.LabelField "plan_label" "Issue label for plans" .PlanLabel false "Use the server's label")}}
@@ -183,7 +183,7 @@
 {{define "agent-prs"}}
 <section class="card" id="agent-prs" aria-labelledby="agent-prs-title">
   <h3 id="agent-prs-title">Which pull requests come from agents</h3>
-  <p class="hint">{{if not .Own}}<strong>From server.</strong> {{end}}These pull requests follow the merge rules for agents. One entry per line.</p>
+  <p class="hint">These pull requests follow the merge rules for agents. One entry per line.</p>
   {{if not .CanEdit}}
   <p>Branch starts with: <span class="lines"><strong>{{or .Prefixes .ServerPrefixes "nothing set"}}</strong></span></p>
   <p>…or opened by the {{hostName}} account: <span class="lines"><strong>{{or .Authors .ServerAuthors "nothing set"}}</strong></span></p>
@@ -230,7 +230,7 @@
 {{define "branch-names"}}
 <section class="card" id="branch-names" aria-labelledby="branch-names-title">
   <h3 id="branch-names-title">Branch names</h3>
-  <p class="hint">{{if not .Own}}<strong>From server.</strong> {{end}}Mergepace suggests this name to the agent for each task. Change it only if your team names branches another way.</p>
+  <p class="hint">Mergepace suggests this name to the agent for each task. Change it only if your team names branches another way.</p>
   {{if not .CanEdit}}
   <p>Name: <strong>{{or .Pattern .ServerPattern}}</strong></p>
   <p>Types: <span class="lines"><strong>{{or .Types .ServerTypes "none set"}}</strong></span></p>
@@ -456,7 +456,17 @@
 
 {{/* The blocks the Rules page's lazy folds fill (rulesparts.go): the page and /rules/fold draw the same ones, from the same page data. */}}
 {{define "rules-part-no-tests"}}{{with .Merge}}{{template "needs-no-tests-body" .}}{{end}}{{end}}
-{{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{end}}{{end}}{{end}}
+{{define "rules-part-agent-rules"}}{{with .Form}}{{with .AgentRules}}{{template "agent-rules" .}}{{with .About}}{{template "about-code" .}}{{end}}{{end}}{{end}}{{end}}
+{{/* about-code is "What agents know about your code" (aboutcode.go): the text agents get, or why there is none, and one button. */}}
+{{define "about-code"}}<section id="{{.ID}}" class="about-code" aria-labelledby="about-code-title">
+<h3 id="about-code-title">What agents know about your code</h3>
+{{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
+{{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
+{{if .Text}}<pre class="about-code-text">{{.Text}}</pre>{{else}}<p class="hint">{{.Words}}</p>{{end}}
+{{with .Locked}}<p class="hint" id="about-code-lock">🔒 {{.}}</p>{{end}}
+{{template "looser" .Looser}}
+{{if and .Action (not .Looser)}}{{template "ui-action" .Action}}{{end}}
+</section>{{end}}
 {{define "rules-part-tasks"}}{{with .Merge}}{{with .Tasks}}{{template "where-tasks-body" .}}{{template "planner-tasks" .Planner}}{{end}}{{end}}{{end}}
 
 {{/* Who writes the planner's tasks (#626): under the sources, one row. */}}
@@ -502,7 +512,7 @@
 {{if .Stale}}<p class="error" role="alert">These rules{{if .RefsHere}} or references{{end}} changed while you were looking. The current ones are below; make your change again.</p>{{end}}
 {{if .Saved}}<p role="status">{{.Saved}}</p>{{end}}
 {{if .Unchanged}}<p role="status">Nothing changed.</p>{{end}}
-<p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the organization's, the project's and the repository's. A rule can't change or hide one from above.</p>
+<p class="hint"><strong>{{.Warning}}</strong> Rules add up: every agent gets the server's rules first, then the workspace's and the repository's. A rule can't change or hide one from above.</p>
 {{if .Starter}}<p id="rules-starter">{{.Starter}}{{if and .CanEdit .RoomRule (not .LockNote)}} <a href="#new_title">Add rules here</a>{{end}}</p>{{end}}
 {{if .Suggested}}
 <h4>Suggested edits</h4>
@@ -520,6 +530,7 @@
 <p class="hint">Agents act on a skill's text, so each skill added, changed or updated here waits for an admin to keep it.</p>
 <div id="skill-reviews">{{template "rows" .SkillReviews}}</div>
 {{end}}
+{{range .NotConnected}}<p class="hint not-connected">{{.Text}} {{with .Href}}<a href="{{.}}">Connect it on Settings › Workspace</a>{{else}}{{.Ask}}{{end}}</p>{{end}}
 {{if .RefsHidden}}<p class="hint" id="refs-hidden">{{if eq .RefsHidden 1}}1 reference not shown{{else}}{{.RefsHidden}} references not shown{{end}}: {{.RefsHiddenWho}}.</p>{{end}}
 {{if .HiddenHere}}
 <h4>{{.Here}}</h4>
@@ -672,6 +683,7 @@
 
 {{/* The top of Rules (rulesparts.go, rulesTopFor; docs/design/app, Screens › Rules): the one choice, the gates it sets, what agents should know and when work gets stuck. */}}
 {{define "rules-top"}}{{with .Merge}}{{with .Top}}{{$t := .}}
+{{with .Differs}}<p id="rules-differs">{{.Line}}</p>{{end}}
 <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="#rules-body:replace" id="rules-level" class="rules-level" data-autosubmit><input type="hidden" name="page" value="rules">{{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}<input type="hidden" name="v" value="{{.Version}}">
 {{template "choices" .Levels}}
 {{if .CanPick}}<noscript><button type="submit" class="secondary">Use this</button></noscript>{{end}}
@@ -698,7 +710,7 @@
 {{template "rows" .Stuck}}
 {{if .StuckUnknown}}<p class="hint">Mergepace can't read this setting just now. Until it can, it only tells you.</p>{{else}}<p class="hint">Worked out by: {{.Helper}}. Set in Mergepace's settings file: <a href="/docs/reference/settings-file#recovery">how to change it</a>.</p>{{end}}
 </section>
-{{if not $.Merge.Reading}}<div id="errors-question" hx-get="/r/{{.Repo}}/rules/errors" hx-trigger="load" hx-target="this" hx-swap="outerHTML" aria-busy="true"></div>{{end}}
+{{if not $.Merge.Reading}}<div id="errors-question" hx-get="/r/{{.Repo}}/rules/errors" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" aria-busy="true"></div>{{end}}
 {{end}}{{end}}{{end}}
 
 {{/* "What should happen with errors from your app?" (rules_recovery.go errorsQuestionFor, #574): loaded behind the page from saved data, and left out where the server doesn't offer it. Three choices, Nothing first; where tasks go and what the helper may see are folded away (the text choice only for an organization admin); a pick that lets agents start work, or the helper see an error's text, asks "Looser:" first. */}}
@@ -742,11 +754,10 @@
 
 {{/* rules-customize-links: the way into each part of Customize, and the pages Rules leads to. */}}
 {{define "rules-customize-links"}}{{with .Merge}}{{with .Top}}
-<p class="hint">For teams that want different rules for some folders, such as billing or legal. Your choices are saved as this repository's rules.</p>
+<h3>On their own pages</h3>
 <ul class="ui-rows" id="customize-links">
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">Each rule line, for the whole repository or some folders.</span></div></li>
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/merge">Who may merge</a></span><span class="ui-row-line">Every choice, with what it means for your open pull requests.</span></div></li>
-<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="#enforce">Required checks</a></span><span class="ui-row-line">Make the code host refuse merges these rules don't allow.</span></div></li>
+<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/customize">Rules for some folders</a></span><span class="ui-row-line">For teams that want different rules for some folders, such as billing or legal. Each rule line, for the whole repository or some folders.</span></div></li>
+{{with $.Merge.Set.Limits}}<li class="ui-row" id="pace"><div class="ui-row-main"><span class="ui-row-title"><a href="{{.Href}}">How much agents may do</a></span><span class="ui-row-line">{{.Text}}. Set in one place, on Team.</span></div></li>{{end}}
 {{if .CanSeeSecurity}}<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/security">Security findings</a></span><span class="ui-row-line">What security reviewers found. Only admins see it.</span></div></li>{{end}}
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/rules/loaded">The rules file Mergepace loaded</a></span><span class="ui-row-line">Which settings file is in force, and what it says.</span></div></li>
 <li class="ui-row"><div class="ui-row-main"><span class="ui-row-title"><a href="/r/{{.Repo}}/decisions">All decisions</a></span><span class="ui-row-line">Every decision, and Strike for one that no longer holds.</span></div></li>

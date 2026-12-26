@@ -101,7 +101,7 @@ func TestLevelsStartsPausedInForce(t *testing.T) {
 	fl.set(&fl.org, levelsOrg, levels.StartsPaused, levels.Entry{Value: true})
 	app.LevelsChanged()
 	why, code := app.StartsHold("acme/app")
-	if code != dispatch.HoldPaused || why != "Starting agents is paused for acme/app, from organization acme." {
+	if code != dispatch.HoldPaused || why != "Starting agents is paused for acme/app, from the workspace." {
 		t.Fatalf("hold = %q %q, want paused from the organization", why, code)
 	}
 	if !app.StartsPaused("acme/app") {
@@ -111,7 +111,7 @@ func TestLevelsStartsPausedInForce(t *testing.T) {
 	_, err := app.setStartsPaused("acme/app", "octo", false)
 	var he *heldSaveError
 	if !errors.As(err, &he) || he.code != http.StatusConflict ||
-		he.msg != "starting agents is paused for every repository in organization acme, so it can't be resumed here. An admin of acme can resume them on its page." {
+		he.msg != "starting agents is paused for every repository in the workspace, so it can't be resumed here. A workspace admin can resume them on the workspace's page." {
 		t.Fatalf("resume under the organization's pause: %v", err)
 	}
 	if len(fl.savesMade()) != 0 {
@@ -200,11 +200,11 @@ func TestHeldAllowedStartSettings(t *testing.T) {
 		want string
 	}{
 		"lower budget":    {store.Change{Setting: levels.StartBudget, Op: store.SetValue, Value: 4}, ""},
-		"higher budget":   {store.Change{Setting: levels.StartBudget, Op: store.SetValue, Value: 30}, "This repository may only make agent starts a day stricter (from organization acme): lower: lower levels can only lower it."},
+		"higher budget":   {store.Change{Setting: levels.StartBudget, Op: store.SetValue, Value: 30}, "This repository may only make agent starts a day stricter (from the workspace): lower: repositories can only lower it."},
 		"follow budget":   {store.Change{Setting: levels.StartBudget, Op: store.UseParent}, ""},
 		"budget too high": {store.Change{Setting: levels.StartBudget, Op: store.SetValue, Value: settings.MaxDailyStarts + 1}, "must be a whole number from 1 to"},
-		"reviewers":       {store.Change{Setting: levels.ReviewParallel, Op: store.SetValue, Value: 1}, "Reviewers at once is locked by organization acme"},
-		"un-pause":        {store.Change{Setting: levels.StartsPaused, Op: store.SetValue, Value: false}, "Starting agents paused is locked by organization acme"},
+		"reviewers":       {store.Change{Setting: levels.ReviewParallel, Op: store.SetValue, Value: 1}, "Reviewers at once is locked by the workspace"},
+		"un-pause":        {store.Change{Setting: levels.StartsPaused, Op: store.SetValue, Value: false}, "Starting agents paused is locked by the workspace"},
 		"pause":           {store.Change{Setting: levels.StartsPaused, Op: store.SetValue, Value: true}, ""},
 	} {
 		err := heldAllowed(chain, server, []store.Change{tc.c})

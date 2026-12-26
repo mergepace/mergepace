@@ -10,12 +10,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/listcache"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -32,12 +34,47 @@ func (e *undecidedError) Error() string { return e.err.Error() }
 
 func (e *undecidedError) Unwrap() error { return e.err }
 
+// elsewhereWords says for a repository on another host what is said of the main
+// one.
+var elsewhereWords = strings.NewReplacer(
+	"from GitHub", "from its code host",
+	"reach GitHub", "reach its code host",
+	"check with GitHub", "check with its code host",
+	"give the app Contents and Pull requests: Read and write", "connect its group again, as someone who may merge there",
+	"GitHub refused", "Its code host refused",
+	"GitHub didn't merge", "Its code host didn't merge",
+)
+
 // hostWords is msg, which may name the main host, for repo.
 func hostWords(repo, msg string) string {
 	if !strings.Contains(repo, ":") { // hostconnect.RepoName: one on another host has its name in front
 		return msg
 	}
-	return strings.Replace(msg, "from GitHub", "from its code host", 1)
+	return elsewhereWords.Replace(msg)
+}
+
+// hostInfo is what a repository's own host calls itself and its things; nil on
+// the main host, whose words the pages are written in.
+func hostInfo(rt *route.Router, repo string) *codehost.Info {
+	src := sourceElsewhere(rt, repo)
+	if src == nil {
+		return nil
+	}
+	if r, ok := src.(interface{ Info() (codehost.Info, bool) }); ok {
+		if info, ok := r.Info(); ok {
+			return &info
+		}
+	}
+	return &codehost.Info{Title: "its code host", Nouns: codehost.Nouns{Change: "change", ChangePrefix: "#"}}
+}
+
+// inWordsOf is text about a change, written for the main host, in host's words.
+// Use it on Mergepace's own sentences only, never on a title or a comment.
+func inWordsOf(host *codehost.Info, text string) string {
+	if host == nil {
+		return text
+	}
+	return strings.NewReplacer("GitHub", host.Title, "pull request", host.Nouns.Change).Replace(text)
 }
 
 // mergeFail says in words why a pull request couldn't be judged.

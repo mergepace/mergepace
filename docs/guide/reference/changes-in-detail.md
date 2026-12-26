@@ -5,7 +5,7 @@ Every detail. For the short version, read [How to see and undo a change](../how-
 **Recent changes** on Rules lists the last 5 changes saved at your repository: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Restore** puts the earlier value back. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
 
 1. On the repository, open **Rules**.
-2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and scroll to **Recent changes**, just above **More**.
+2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and then **Recent changes**, just above **More**.
 
 Each line reads "who · what: before → after · when". For example: `alice · Agents at the same time: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone). When the two ends are the same, it is one number: `3 → 3 to 6`.
 
@@ -22,7 +22,7 @@ Anyone who can open Rules sees the list.
 The newest change of each setting has **Restore** (**Restore the earlier rules** for who may merge). Press it to put back the value from before that change.
 
 - If that is the same or stricter, it saves at once and the page says what it saved, for example "Saved: Merges per hour: 3 → 2", with **Undo**.
-- If anything gets looser, nothing is saved yet: the page lists the "Looser:" lines, in the same words as saving that value yourself would show, for example "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from organization acme)." **Use it** saves; **Keep** leaves things as they are. The saved change keeps the same lines in its history.
+- If anything gets looser, nothing is saved yet: the page lists the "Looser:" lines, in the same words as saving that value yourself would show, for example "Looser: merges per hour was 2 an hour (from this repository), now 5 an hour (from workspace acme)." **Use it** saves; **Keep** leaves things as they are. The saved change keeps the same lines in its history.
 - If Mergepace can't read or compare the values just now, it counts the change as looser and asks the same way.
 - If the setting changed since you opened the page, nothing is saved: the page says so and shows the list as it is now. Press **Restore** again if you still want to.
 

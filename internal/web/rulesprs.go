@@ -246,7 +246,7 @@ func (s *Server) rulesPRs(ctx context.Context, repo string, policy mergerule.Pol
 	inForce := !changed && err == nil && reflect.DeepEqual(policy, saved)
 	soloPolicy, soloOK := riskyByReviewerAgent(policy)
 	for i, p := range open {
-		row := rulesPR{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number)}
+		row := rulesPR{Number: p.Number, Title: p.Title, Link: pullURL(linksOf(s), repo, p.Number)}
 		h, ok := facts[i]
 		if ok && h.sortedBy != sortedBy && (h.facts.Approvals > 0 || len(h.facts.Reviewers) > 0) {
 			// Its approvals were sorted into people's and reviewer agents'

@@ -77,6 +77,45 @@ func launcherWhere(launcher string) string {
 	return "the launcher " + launcher
 }
 
+// MaxPassedRefusedFixStarts is the most builders for one commit that may
+// get no claim when every refusal was one that passes by itself (the pace
+// target, a broken main): one more round than MaxRefusedFixStarts, so the
+// pull request isn't left for good once the reason is gone (#1173).
+const MaxPassedRefusedFixStarts = 2 * MaxRefusedFixStarts
+
+// passes reports whether s got no claim for a reason that passes by itself:
+// told to wait for the pace target, or refused for a broken main, and for
+// no file, claim or person.
+func (s Start) passes() bool {
+	return !s.ClaimGranted && (s.HeldPace || s.HeldMain) && s.HeldBy == 0 && s.HeldClaim == "" && !s.HeldPerson
+}
+
+// refusedFixCapped reports whether no builder may start for pr at head
+// because too many got no claim: MaxRefusedFixStarts, or
+// MaxPassedRefusedFixStarts when every refusal was one that passes (#1173).
+// What it returns is the count, and why says which reason they got.
+func (d *decider) refusedFixCapped(rule Rule, pr int, head string) (capped bool, n int, why string) {
+	n = d.refusedStartsFor(RoleBuilder, rule, pr, head)
+	passing, main := 0, false
+	for _, s := range d.f.Starts {
+		if s.Role == RoleBuilder && s.Rule == rule && s.PR == pr && s.Head == head && s.passes() {
+			passing++
+			main = main || s.HeldMain
+		}
+	}
+	switch {
+	case n < MaxRefusedFixStarts:
+		return false, n, ""
+	case passing < n:
+		return true, n, ""
+	case main:
+		why = "main was broken"
+	default:
+		why = "enough agents were working"
+	}
+	return n >= MaxPassedRefusedFixStarts, n, why
+}
+
 // holdRefusedFix is the last check before a ci_failing or checks start for
 // pr at head: it reports whether MaxRefusedFixStarts builders already got no
 // claim for this commit, which is why none more is started. It then holds
@@ -84,7 +123,8 @@ func launcherWhere(launcher string) string {
 // latest refused start's HeldBy holds the files (#6584). Nothing is added
 // while the task is held or waits for an answer: those holds already say why.
 func (d *decider) holdRefusedFix(rule Rule, pr int, head, task string) bool {
-	if d.refusedStartsFor(RoleBuilder, rule, pr, head) < MaxRefusedFixStarts {
+	capped, n, why := d.refusedFixCapped(rule, pr, head)
+	if !capped {
 		return false
 	}
 	if d.waitsForAnswer(pr, task) {
@@ -96,14 +136,18 @@ func (d *decider) holdRefusedFix(rule Rule, pr int, head, task string) bool {
 			latest = s
 		}
 	}
-	d.holdReason(HeldSilentFixer, pr, task, RefusedFixWhy(MaxRefusedFixStarts, pr, latest.HeldBy, latest.Launcher))
+	d.holdReason(HeldSilentFixer, pr, task, RefusedFixWhy(n, pr, latest.HeldBy, latest.Launcher, why))
 	return true
 }
 
 // RefusedFixWhy is the held line for a pull request whose fix builders got
 // no claim. heldBy is the pull request that held the files of the latest
 // refused one (0 when it wasn't refused for files).
-func RefusedFixWhy(n, pr, heldBy int, launcher string) string {
+// why, when known, is the reason the builders got (#1173).
+func RefusedFixWhy(n, pr, heldBy int, launcher, why string) string {
+	if why != "" {
+		return fmt.Sprintf("#%d: %d builders started to fix it got no claim, because %s each time, so none more is started for this commit. Push to start again.", pr, n, why)
+	}
 	if heldBy > 0 {
 		return fmt.Sprintf("#%d: %d builders started to fix it got no claim, because #%d holds files it changes, so none more is started for this commit. Merge or close #%d, or push to start again.", pr, n, heldBy, heldBy)
 	}

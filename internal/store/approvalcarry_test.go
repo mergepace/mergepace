@@ -99,7 +99,7 @@ func TestApprovalCarrySavedPerHeadPair(t *testing.T) {
 	}
 }
 
-// #5061: "Delete this organization's data" takes its saved decisions and
+// #5061: "Delete this account's data" takes its saved decisions and
 // leaves other organizations' alone.
 func TestDeleteOrgApprovalCarries(t *testing.T) {
 	t.Parallel()

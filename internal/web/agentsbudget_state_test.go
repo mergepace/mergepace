@@ -43,7 +43,7 @@ func TestBudgetState(t *testing.T) {
 		{"plan through the organization", func(f *budgetFacts) {
 			f.chain.PlanLevels = []store.BudgetLevel{{Kind: store.BudgetOrg, Key: levelsOrg.ID}}
 			f.reports = []store.UsageReport{report("acme/web", 99)}
-		}, "A plan limit was reported in organization acme. Starts again at 14:20 UTC."},
+		}, "A plan limit was reported in workspace acme. Starts again at 14:20 UTC."},
 		{"plan under the limit", func(f *budgetFacts) { f.reports = []store.UsageReport{report("acme/app", 50)} }, "Starting normally."},
 		{"plan reports unread", func(f *budgetFacts) { f.plansRead = false }, ""},
 		{"spreading", func(f *budgetFacts) {
@@ -55,11 +55,11 @@ func TestBudgetState(t *testing.T) {
 		{"shared, not visible", func(f *budgetFacts) {
 			f.states[0] = usage.BudgetState{Amount: 1_000_000, Counted: 1_000_000, PaceRoom: -1, FreesAt: now.Add(140 * time.Minute)}
 			f.refs[0] = levels.LevelBudget{Level: levelsOrg, Budget: five}
-		}, "Held by a shared budget of organization acme; starts again about 14:20 UTC."},
+		}, "Held by a shared budget of workspace acme; starts again about 14:20 UTC."},
 		{"shared, visible", func(f *budgetFacts) {
 			f.states[0] = usage.BudgetState{Amount: 1_000_000, Counted: 1_000_000, PaceRoom: -1, FreesAt: now.Add(26 * time.Hour), Visible: true}
 			f.refs[0] = levels.LevelBudget{Level: levelsOrg, Budget: five}
-		}, "Holding: the 5-hour budget of organization acme is used up. Starts again about Fri Nov 20, 14:00 UTC."},
+		}, "Holding: the 5-hour budget of workspace acme is used up. Starts again about Fri Nov 20, 14:00 UTC."},
 	}
 	for _, c := range cases {
 		f := base()
@@ -75,11 +75,11 @@ func TestBudgetLineOf(t *testing.T) {
 	t.Parallel()
 	st := usage.BudgetState{Amount: 5_000_000, Counted: 4_100_000, Tier: "strong"}
 	bud := settings.Budget{Amount: 5_000_000, Window: settings.WindowFixed, Every: settings.EveryWeek, Tier: "strong"}
-	if got := budgetLineOf(st, levelsOrg, bud); got.Shown || got.Text != "Organization acme has a weekly budget for strong tasks (amounts shown to its admins)." {
+	if got := budgetLineOf(st, levelsOrg, bud); got.Shown || got.Text != "Workspace acme has a weekly budget for strong tasks (amounts shown to its admins)." {
 		t.Errorf("hidden: %+v", got)
 	}
 	st.Visible = true
-	if got := budgetLineOf(st, levelsOrg, bud); !got.Shown || got.Bar != "82.0%" || got.Text != "Each week, organization acme, strong tasks: about 4.1M of 5M used (82%)" {
+	if got := budgetLineOf(st, levelsOrg, bud); !got.Shown || got.Bar != "82.0%" || got.Text != "Each week, workspace acme, strong tasks: about 4.1M of 5M used (82%)" {
 		t.Errorf("visible: %+v", got)
 	}
 	eight := settings.Budget{Amount: 100_000, Window: settings.WindowRolling, Hours: 8}

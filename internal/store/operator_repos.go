@@ -57,10 +57,15 @@ func (db *DB) OperatorRuns(ctx context.Context, person int64) ([]string, error) 
 
 // OperatorOpenCount is how many open cases person has to look at, for the
 // bar's "Operator" link: every one but stuck work in a workspace they run
-// themselves (OperatorRuns). One count, no places read.
+// themselves (OperatorRuns) and reports waiting for their sender (the team
+// wrote last: operator.TheirsTurn), as the list's head counts them. One
+// count, no places read.
 func (db *DB) OperatorOpenCount(ctx context.Context, person int64) (int, error) {
 	var n int
-	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM operator_cases WHERE closed IS NULL
-		AND NOT (source = $2 AND owner IN (`+operatorRunsSQL+`))`, person, string(operator.Stuck)).Scan(&n)
+	err := db.pool.QueryRow(ctx, `SELECT count(*) FROM operator_cases c WHERE c.closed IS NULL
+		AND NOT (c.source = $2 AND c.owner IN (`+operatorRunsSQL+`))
+		AND NOT (c.source = $3 AND coalesce((SELECT m.from_team FROM operator_report_messages m
+			WHERE m.case_id = c.id ORDER BY m.id DESC LIMIT 1), false))`,
+		person, string(operator.Stuck), string(operator.Report)).Scan(&n)
 	return n, err
 }

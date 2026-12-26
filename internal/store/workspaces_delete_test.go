@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -133,7 +134,7 @@ func TestDeleteOrgWithData(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" removes the organization's own audit
+// "Delete this account's data" removes the organization's own audit
 // rows kept under its code account's key (host:ID), and no other
 // organization's (#5094).
 func TestDeleteOrgBatchOrgAudit(t *testing.T) {
@@ -165,5 +166,87 @@ func TestDeleteOrgBatchOrgAudit(t *testing.T) {
 	var left string
 	if err := db.pool.QueryRow(ctx, `SELECT string_agg(level_key, ',' ORDER BY level_key) FROM audit WHERE level_kind = 'org'`).Scan(&left); err != nil || left != "github.com:8" {
 		t.Fatalf("organization audit rows left: %q, %v; want only github.com:8", left, err)
+	}
+}
+
+// Deleting a workspace takes the roles, invite links and stops of group
+// roles kept under its ID with it, in the same transaction (#1154), both
+// with its data (DeleteWorkspaceWithData) and without (DeleteWorkspace):
+// another workspace's stay, and a deletion that fails part way leaves
+// every one of them.
+func TestDeleteWorkspaceRoles(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	by := workspaces.Person{ID: alice.ID, Login: alice.Login}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	// left counts the rows of each kind kept under the level key.
+	left := func(key string) string {
+		t.Helper()
+		var g, i, s int
+		if err := db.pool.QueryRow(ctx, `SELECT
+			(SELECT count(*) FROM grants WHERE level = 'org' AND level_id = $1),
+			(SELECT count(*) FROM invites WHERE level = 'org' AND level_id = $1),
+			(SELECT count(*) FROM grant_stops WHERE level = 'org' AND level_id = $1)`, key).Scan(&g, &i, &s); err != nil {
+			t.Fatal(err)
+		}
+		return fmt.Sprintf("%d grants, %d invites, %d stops", g, i, s)
+	}
+	give := func(key string) {
+		t.Helper()
+		exec(`INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, role, by, at)
+			VALUES ('org', $1, 'account', '7', 'github.com', '70', 'admin', 'alice', $2),
+			('org', $1, 'group', 'g-1', '', '', 'member', 'alice', $2)`, key, now)
+		exec(`INSERT INTO invites (level, level_id, role, token_hash, by, created, expires)
+			VALUES ('org', $1, 'member', 'hash-' || $1, 'alice', $2, $3)`, key, now, now.Add(7*24*time.Hour))
+		exec(`INSERT INTO grant_stops (level, level_id, account_id, by, at) VALUES ('org', $1, 7, 'alice', $2)`, key, now)
+	}
+	const all = "2 grants, 1 invites, 1 stops"
+	const none = "0 grants, 0 invites, 0 stops"
+	newWS := func(name string) workspaces.Workspace {
+		t.Helper()
+		w, err := db.MakeWorkspace(ctx, name, strings.ToLower(name), by)
+		if err != nil {
+			t.Fatal(err)
+		}
+		give(w.ID)
+		return w
+	}
+	withData, plain, failing, other := newWS("WithData"), newWS("Plain"), newWS("Failing"), newWS("Other")
+
+	// A deletion that fails after the roles went: the transaction rolls
+	// back, so they are all still there.
+	exec(`CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN IF OLD.id::text = '` + failing.ID + `' THEN RAISE EXCEPTION 'refused'; END IF; RETURN OLD; END $$`)
+	exec(`CREATE TRIGGER refuse_delete BEFORE DELETE ON workspaces FOR EACH ROW EXECUTE FUNCTION refuse_delete()`)
+	if _, err := db.DeleteWorkspaceWithData(ctx, failing.ID, by, now); err == nil {
+		t.Fatal("the refused deletion with its data succeeded")
+	}
+	if err := db.DeleteWorkspace(ctx, failing.ID, by); err == nil {
+		t.Fatal("the refused deletion succeeded")
+	}
+	if got := left(failing.ID); got != all {
+		t.Errorf("after failed deletions: %s left, want %s", got, all)
+	}
+
+	if _, err := db.DeleteWorkspaceWithData(ctx, withData.ID, by, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteWorkspace(ctx, plain.ID, by); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []workspaces.Workspace{withData, plain} {
+		if got := left(w.ID); got != none {
+			t.Errorf("deleted workspace %s: %s left, want none", w.Name, got)
+		}
+	}
+	if got := left(other.ID); got != all {
+		t.Errorf("another workspace: %s left, want %s", got, all)
 	}
 }

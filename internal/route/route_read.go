@@ -302,7 +302,8 @@ func (r *Router) DropTask(repo string, number int) {
 // RestoreTask undoes DropTask: the issue got the task label back or was
 // reopened, so the next read of the git host may hand it out again; a
 // remembered "closed" state for it (a prerequisite) is forgotten too, the
-// one saved in the database (Closed) included.
+// one saved in the database (Closed) included. When it was put back is
+// saved (Reopened), so no copy counts a merge before it as done (#1210).
 func (r *Router) RestoreTask(repo string, number int) {
 	key := strings.ToLower(repo)
 	now := r.now()
@@ -321,4 +322,5 @@ func (r *Router) RestoreTask(repo string, number int) {
 	}
 	r.mu.Unlock()
 	r.forgetSavedClosed(repo, number)
+	r.saveReopened(repo, number, now)
 }

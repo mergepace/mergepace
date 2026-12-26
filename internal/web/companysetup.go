@@ -73,9 +73,9 @@ const companyEndsShown = 10
 
 // Sentences of the company sign-in's setup.
 const (
-	companyOrgOnlyText  = "A company sign-in is set on an organization. Use ?org={owner}."
+	companyOrgOnlyText  = "A company sign-in is set on a workspace. Use ?org={owner}."
 	companyOffText      = "Company sign-in isn't available on this server: whoever runs it turns on sign-in with GitHub with a database and sets MERGEPACE_TOKEN_KEY (docs/company-sign-in.md)."
-	companyNoOrgText    = "A company sign-in belongs to an organization in Mergepace, and %s isn't part of one yet. Whoever runs this server lists it under orgs: in the server's settings file (docs/guide/reference/settings-file.md#organizations)."
+	companyNoOrgText    = "A company sign-in belongs to a workspace in Mergepace, and %s isn't part of one yet. Whoever runs this server lists it under orgs: in the server's settings file (docs/guide/reference/settings-file.md#organizations)."
 	companyOwnerText    = "Only an owner of %s on %s, signed in with %s, can set up or change its company sign-in. Ask the owners of %s on %s."
 	companyGitHubText   = "Sign in with %s to change the company sign-in: only an owner of %s on %s can."
 	companySecretText   = "Paste the client secret of the app you made for Mergepace, then save again."

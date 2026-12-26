@@ -31,12 +31,12 @@ func TestLockConnKeptBetweenTries(t *testing.T) {
 		pg := &fakePG{owner: map[int64]*pgConn{}}
 		a, b := pg.copy(t), pg.copy(t)
 		ctx := context.Background()
-		held, ok, err := a.db.TryLoopLock(ctx, "sweep")
+		held, ok, err := a.db.trySessionLock(ctx, LoopLockKey("sweep"))
 		if err != nil || !ok {
 			t.Fatalf("copy a's lock: %v, %v", ok, err)
 		}
 		for range 10 {
-			if _, ok, err := b.db.TryLoopLock(ctx, "sweep"); err != nil || ok {
+			if _, ok, err := b.db.trySessionLock(ctx, LoopLockKey("sweep")); err != nil || ok {
 				t.Fatalf("copy b's try: %v, %v, want not taken", ok, err)
 			}
 			time.Sleep(AloneEvery * 3 / 2) // the longest wait between two tries
@@ -45,7 +45,7 @@ func TestLockConnKeptBetweenTries(t *testing.T) {
 			t.Fatalf("copy b opened %d connections for 10 tries, want 1", n)
 		}
 		held.Unlock()
-		if _, ok, err := a.db.TryLoopLock(ctx, "sweep"); err != nil || !ok || a.made() != 1 {
+		if _, ok, err := a.db.trySessionLock(ctx, LoopLockKey("sweep")); err != nil || !ok || a.made() != 1 {
 			t.Fatalf("taking it again: %v, %v on %d connections, want 1", ok, err, a.made())
 		}
 	})
@@ -59,13 +59,13 @@ func TestLockConnClosedWhenIdle(t *testing.T) {
 		pg := &fakePG{owner: map[int64]*pgConn{}}
 		a := pg.copy(t)
 		ctx := context.Background()
-		first, ok, err := a.db.TryRepoLock(ctx, "acme/a")
+		first, ok, err := a.db.trySessionLock(ctx, RepoLockKey("acme/a"))
 		if err != nil || !ok {
 			t.Fatalf("lock: %v, %v", ok, err)
 		}
 		first.Unlock()
 		time.Sleep(lockIdle / 2)
-		second, ok, err := a.db.TryRepoLock(ctx, "acme/a")
+		second, ok, err := a.db.trySessionLock(ctx, RepoLockKey("acme/a"))
 		if err != nil || !ok {
 			t.Fatalf("second lock: %v, %v", ok, err)
 		}
@@ -94,13 +94,13 @@ func TestLockConnReplacedWhenDead(t *testing.T) {
 		pg := &fakePG{owner: map[int64]*pgConn{}}
 		a := pg.copy(t)
 		ctx := context.Background()
-		l, ok, err := a.db.TryRepoLock(ctx, "acme/a")
+		l, ok, err := a.db.trySessionLock(ctx, RepoLockKey("acme/a"))
 		if err != nil || !ok {
 			t.Fatalf("lock: %v, %v", ok, err)
 		}
 		l.Unlock()
 		pg.kill(&a.conns, &a.mu)
-		l, ok, err = a.db.TryRepoLock(ctx, "acme/a")
+		l, ok, err = a.db.trySessionLock(ctx, RepoLockKey("acme/a"))
 		if err != nil || !ok || !l.Held() || a.made() != 2 {
 			t.Fatalf("after the idle connection died: %v, %v on %d connections, want the lock on a second", ok, err, a.made())
 		}
@@ -123,7 +123,7 @@ func TestLockConnWaitsAfterRefusal(t *testing.T) {
 		ctx := context.Background()
 		a.refuse.Store(true)
 		for range 20 {
-			if _, ok, err := a.db.TryRepoLock(ctx, "acme/a"); err == nil || ok {
+			if _, ok, err := a.db.trySessionLock(ctx, RepoLockKey("acme/a")); err == nil || ok {
 				t.Fatalf("a refused connection: %v, %v, want an error", ok, err)
 			}
 		}
@@ -132,7 +132,7 @@ func TestLockConnWaitsAfterRefusal(t *testing.T) {
 		}
 		for range 300 {
 			time.Sleep(time.Second)
-			_, _, _ = a.db.TryRepoLock(ctx, "acme/a")
+			_, _, _ = a.db.trySessionLock(ctx, RepoLockKey("acme/a"))
 		}
 		// Every lockRetryMost at the slowest, half that at the quickest.
 		if least, most := 300/int(lockRetryMost/time.Second), 2*300/int(lockRetryMost/time.Second)+6; dials < least || dials > most {
@@ -140,7 +140,7 @@ func TestLockConnWaitsAfterRefusal(t *testing.T) {
 		}
 		a.refuse.Store(false)
 		time.Sleep(lockRetryMost)
-		if _, ok, err := a.db.TryRepoLock(ctx, "acme/a"); err != nil || !ok {
+		if _, ok, err := a.db.trySessionLock(ctx, RepoLockKey("acme/a")); err != nil || !ok {
 			t.Fatalf("once it answers again: %v, %v", ok, err)
 		}
 		if l.dialFails != 0 {
@@ -176,12 +176,12 @@ func TestLockConnClosedWithDB(t *testing.T) {
 		pg := &fakePG{owner: map[int64]*pgConn{}}
 		idle, busy := pg.copy(t), pg.copy(t)
 		ctx := context.Background()
-		x, _, err := idle.db.TryRepoLock(ctx, "acme/a")
+		x, _, err := idle.db.trySessionLock(ctx, RepoLockKey("acme/a"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		x.Unlock()
-		y, _, err := busy.db.TryRepoLock(ctx, "acme/b")
+		y, _, err := busy.db.trySessionLock(ctx, RepoLockKey("acme/b"))
 		if err != nil {
 			t.Fatal(err)
 		}

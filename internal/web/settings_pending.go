@@ -438,9 +438,7 @@ func (s *Server) heldFrom(ctx context.Context, repo string, row settings.Setting
 	if err != nil {
 		return heldUnreadable
 	}
-	if chain.Repo == nil {
-		chain.Repo = &store.StoredLevel{Level: levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: store.RepoKey(r.Host, r.RepoID), Name: r.Name}}}
-	}
+	ensureRepoLevel(&chain.Repo, r)
 	own := chain.Repo.Level.Settings
 	if slices.Contains(names, levels.Agents) {
 		// Mergepace's own Small preset for a new repository sets Agent
@@ -467,6 +465,12 @@ func (s *Server) heldFrom(ctx context.Context, repo string, row settings.Setting
 			next.Fewest = min(next.Fewest, next.Most)
 			if next != cur {
 				want, was = next, cur
+			}
+		case levels.ApprovalCarriesOver:
+			// A new repository's own start (#1319): the row's value is
+			// brought as it is, when it is on and the level isn't yet.
+			if cur, _ := own[n].Value.(bool); !cur && row.Merge != nil && row.Merge.CarryOn() {
+				want, was = true, false
 			}
 		case levels.StartBudget, levels.ReviewParallel:
 			rowN, def := row.DailyStarts, s.Settings.Base.Pace.DailyStarts

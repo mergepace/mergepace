@@ -94,6 +94,15 @@ func Run(t *testing.T, a agent.Adapter) {
 			t.Errorf("SetByTier(Tier(%q)) is empty: it must find what the preset sets", tier)
 		}
 	}
+	// A model it reads as a tier reads as one of the tiers, and a name
+	// that is no model reads as none (counted as standard, #21).
+	if mt, ok := a.(agent.ModelTierer); ok {
+		for _, m := range []string{"", "not-a-model", "do #7"} {
+			if got := mt.ModelTier(m); got != "" {
+				t.Errorf("ModelTier(%q) = %q: a name that is no model must read as \"\"", m, got)
+			}
+		}
+	}
 	if got := a.SetByTier(a.Defaults()); len(got) > 0 {
 		t.Errorf("SetByTier flags %q in the defaults, which the presets don't set", got)
 	}

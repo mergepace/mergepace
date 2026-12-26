@@ -3,8 +3,11 @@ package web
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,8 +16,13 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/docsignin"
+	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -486,10 +494,16 @@ type orgResult struct {
 	done, failed string
 	// unlink is the question Unlink asks first: what unlinking does.
 	unlink *orgUnlinkAsk
+	// move is Move to another workspace's question.
+	move *moveAsk
 	// rename: failed is the rename's refusal, and name and slug what was
 	// typed, shown again.
 	rename     bool
 	name, slug string
+	// docs is what Documents' form posted, shown again when it was
+	// refused; docsAsk is Disconnect's question (#1141).
+	docs    *docsPosted
+	docsAsk *uiLooser
 }
 
 // orgUnlinkAsk is Unlink's question.
@@ -509,8 +523,10 @@ type linkedView struct {
 	// Accounts are the connected accounts, each with Disconnect for those
 	// who may.
 	Accounts []uiRow
-	// Ask is Disconnect's question, with its two buttons.
-	Ask *uiLooser
+	// Ask is Disconnect's question, or the move's, with its two buttons;
+	// Move asks which workspace first, where there are several.
+	Ask  *uiLooser
+	Move *moveAsk
 	// Link is Connect another account: the accounts of the person's
 	// repositories not connected here, each with Connect to FABRIKAM for
 	// its owners, or who to ask; Install is the link to install the app on
@@ -534,6 +550,9 @@ type linkedView struct {
 	// Plan is the workspace's plan row, leading to Settings › Plan, on a
 	// server that sells plans (nil otherwise).
 	Plan []uiRow
+	// Docs is Documents: the sources of pages for Rules the workspace
+	// connects once (#1141); nil for a workspace with no connected account.
+	Docs *docsView
 }
 
 // settingsPageHead is Settings › Workspace's head (#235): the path back to
@@ -634,6 +653,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	}
 	count := s.sourceRepoCounts(ctx, r, c, mo)
 	linked := map[workspaces.Account]bool{}
+	movable := u != nil && role >= access.Admin && len(moveTargetsOf(ctx, s, r, mo, false)) > 0
 	for _, a := range mo.accounts {
 		linked[accountKey(a)] = true
 		row := uiRow{Title: accountWords(a, orgServed(c, a.Host), uid), Line: count(a)}
@@ -647,7 +667,14 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 				Aria:   "Disconnect " + row.Title + " from " + mo.org.Name,
 				Fields: []uiField{{Name: "act", Value: "unlink"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID}}}
 		}
+		if movable {
+			row.Also = []*uiAction{{Label: "Move to another workspace", Post: lv.Post, Plain: true, Aria: "Move " + row.Title + " to another workspace",
+				Fields: []uiField{{Name: "act", Value: "move"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID}}}}
+		}
 		lv.Accounts = append(lv.Accounts, row)
+	}
+	if res != nil && res.move != nil {
+		lv.Move, lv.Ask = res.move, res.move.Ask
 	}
 	if res != nil && res.unlink != nil {
 		a := res.unlink.Account
@@ -671,6 +698,9 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	}
 	if url := s.installURL(ctx); url != "" {
 		lv.Install, lv.InstallText = url, "Install on another "+hostName+" account ↗"
+	}
+	if c != nil {
+		lv.Docs = workspaceDocs(ctx, s, r, c, mo, role, lv.Post, res)
 	}
 	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
 	if s.Plans.Provider != nil {
@@ -890,10 +920,16 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 		show(http.StatusForbidden, orgResult{failed: levelSignInText})
 		return
 	}
+	if act := r.PostFormValue("act"); strings.HasPrefix(act, "docs-") {
+		workspaceDocsPost(s, w, r, c, mo, sp, act)
+		return
+	}
 	who := orgPerson(u)
 	a := workspaces.Account{Host: r.PostFormValue("host"), OwnerID: r.PostFormValue("owner_id")}
 	_, uid := s.userID(r)
 	switch r.PostFormValue("act") {
+	case "move":
+		moveSourcePost(ctx, s, w, r, c, mo, a, show)
 	case "link":
 		// Only a code account of the person's own repositories, as Link
 		// code listed it: its login and a repository to ask its owners
@@ -999,7 +1035,7 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 		}
 		show(http.StatusOK, orgResult{done: "Disconnected " + name + " from " + mo.org.Name + "."})
 	default:
-		show(http.StatusBadRequest, orgResult{failed: "Nothing was changed: press Connect or Disconnect on one of the rows."})
+		show(http.StatusBadRequest, orgResult{failed: "Nothing was changed: press a button on one of the rows."})
 	}
 }
 
@@ -1139,7 +1175,7 @@ type newOrgView struct {
 const newOrgSkip = "skip"
 
 const (
-	newOrgAccountGoneText = "That code account can't be used for a new workspace any more: it was set up in another one, or you don't own it. Pick again."
+	newOrgAccountGoneText = "That account can't be used for a new workspace any more: it was set up in another one, or you don't own it. Pick again."
 	newOrgNeedsSignInText = "Sign in to make a workspace."
 	newOrgNotAllowedText  = "Only people who may change this server's settings can make a workspace here. Ask one of them to make it for you."
 	newOrgOffText         = "Workspaces aren't on for this server yet. Ask whoever runs it to turn them on."
@@ -1371,4 +1407,1012 @@ func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 		to += "/" + workspaceTabPath(orgTabLinked)
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// After installing (#756; docs/design/workspace, "One person, a big
+// organization"): installing Mergepace on a code account makes a workspace
+// named after it at once. Someone who is already an Admin of a workspace
+// people set up is asked one question first: "Add GitHub organization
+// fabrikam to workspace Fabrikam, or make a new workspace?", with the
+// existing one picked. Adding it moves the account out of the workspace
+// just made for it (JoinWorkspace: only while nobody has set that one up)
+// and under the rules of the one picked, which may be looser: then the
+// "Looser:" list shows first and nothing moves without a yes. Making a new
+// workspace keeps the one just made, now theirs, so the question isn't
+// asked again.
+
+// joinPath is where the question posts.
+const joinPath = "/installed/workspace"
+
+// joinNew is the choice of keeping the new workspace.
+const joinNew = "new"
+
+// joinTargetsMax bounds the workspaces the question offers, and
+// joinPreviewMax the repositories its preview lists one by one.
+const (
+	joinTargetsMax = 10
+	joinPreviewMax = 20
+)
+
+// joinWait bounds working out the question on the page that follows the
+// install (pageWait): past it, the first run shows without it.
+const joinWait = 2 * time.Second
+
+const (
+	joinGoneText     = "That workspace can't take it now: you're no longer an admin of it, or it was deleted. Pick again."
+	joinUnknownText  = "Mergepace can't tell what adding it changes just now, so nothing was moved. Try again in 1 minute."
+	joinSetUpText    = "Nothing was moved: the workspace Mergepace made for it was set up meanwhile. Open Settings › Workspace to see where it is."
+	joinNotOwnerText = "Only an owner of this account on the code host can pick its workspace. Ask one of them to install Mergepace on it again."
+)
+
+// joinStore is what the question needs of the store (store.DB).
+type joinStore interface {
+	newWorkspaceStore
+	JoinWorkspace(ctx context.Context, a workspaces.Account, to string, by workspaces.Person) (workspaces.Workspace, error)
+}
+
+var _ joinStore = (*store.DB)(nil)
+
+// joinAsk is the question, on the first run's screen (template "join-ask").
+type joinAsk struct {
+	Post, Repo string
+	Choices    *uiChoices
+	// Looser asks before adding it where something gets looser; Failed
+	// says why nothing changed.
+	Looser *uiLooser
+	Failed *uiNotice
+}
+
+// joinFrom is the code account just installed, while it is in the
+// workspace Mergepace made for it that nobody has set up.
+type joinFrom struct {
+	a    workspaces.Account
+	repo string // one of its repositories the person can see
+	name string // as the screen names it ("GitHub organization fabrikam")
+	own  workspaces.Workspace
+	svc  workspaces.Service
+	db   joinStore
+}
+
+// joinTarget is a workspace the person is Admin of that the account may
+// join: c is nil for one with no code account yet.
+type joinTarget struct {
+	mo *levelWorkspace
+	c  *levelCall
+}
+
+// joinSourceOf is repo's code account, when it is in the workspace
+// Mergepace made for it and nobody has set up; false otherwise (or when
+// it can't be read: then nothing is asked).
+func joinSourceOf(ctx context.Context, s *Server, r *http.Request, repo string) (joinFrom, bool) {
+	db := s.levelsStore()
+	ostore, ok := workspacesStoreOf(db)
+	js, ok2 := unkept(db).(joinStore)
+	if !ok || !ok2 || !s.levelsOn(ctx) {
+		return joinFrom{}, false
+	}
+	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil || sr.Host == "" || sr.OwnerID == "" {
+		return joinFrom{}, false
+	}
+	owner, _, _ := strings.Cut(repo, "/")
+	a := workspaces.Account{Host: sr.Host, OwnerID: sr.OwnerID, Login: cmp.Or(sr.OwnerLogin, owner)}
+	svc := workspaces.Service{Store: ostore, Now: s.Now}
+	own, linked, err := svc.ForRepo(ctx, a.Host, a.OwnerID)
+	if err != nil || !linked {
+		return joinFrom{}, false
+	}
+	if free, err := js.WorkspaceNotSetUp(ctx, own.ID); err != nil || !free {
+		return joinFrom{}, false
+	}
+	_, uid := s.userID(r)
+	return joinFrom{a: a, repo: repo, name: accountWords(a, a.Host, uid), own: own, svc: svc, db: js}, true
+}
+
+// joinTargetsOf is the workspaces people set up that the person on r is
+// Admin of, other than from's own, by name: those of the code accounts of
+// their repositories, then those they made with no code account yet. fresh
+// reads their roles again (for a change).
+func joinTargetsOf(ctx context.Context, s *Server, r *http.Request, from joinFrom, fresh bool) []joinTarget {
+	return adminWorkspacesOf(ctx, s, r, from, false, fresh)
+}
+
+// adminWorkspacesOf is joinTargetsOf, with the workspaces Mergepace made by
+// itself and nobody set up only when made says so.
+func adminWorkspacesOf(ctx context.Context, s *Server, r *http.Request, from joinFrom, made, fresh bool) []joinTarget {
+	u := s.orgRoleUser(r, fresh)
+	if u == nil {
+		return nil
+	}
+	seen := map[string]bool{from.own.ID: true}
+	var out []joinTarget
+	for _, lc := range s.linkCandidatesOf(ctx, r, nil) {
+		if len(out) == joinTargetsMax {
+			break
+		}
+		o, linked, err := from.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
+		if err != nil || !linked || seen[o.ID] {
+			continue
+		}
+		seen[o.ID] = true
+		if free, err := from.db.WorkspaceNotSetUp(ctx, o.ID); err != nil || free && !made {
+			continue // one nobody set up is no workspace they have
+		}
+		c, _, _ := s.readLevelOf(ctx, r, levelSpot{owner: lc.a.Login})
+		if c == nil {
+			continue
+		}
+		mo := s.levelWorkspaceOf(ctx, c)
+		if mo == nil || mo.org.ID != o.ID || s.orgPageRole(ctx, r, c, mo, fresh) < access.Admin {
+			continue
+		}
+		out = append(out, joinTarget{mo: mo, c: c})
+	}
+	if lister, ok := from.svc.Store.(orgsMadeStore); ok && len(out) < joinTargetsMax {
+		list, err := lister.WorkspacesMadeWithNoAccount(ctx, strconv.FormatInt(u.ID, 10), joinTargetsMax)
+		if err == nil {
+			for _, o := range list {
+				mo := &levelWorkspace{org: o, svc: from.svc}
+				if len(out) < joinTargetsMax && !seen[o.ID] && s.orgPageRole(ctx, r, nil, mo, fresh) >= access.Admin {
+					seen[o.ID] = true
+					out = append(out, joinTarget{mo: mo})
+				}
+			}
+		}
+	}
+	slices.SortFunc(out, func(x, y joinTarget) int {
+		return cmp.Compare(strings.ToLower(x.mo.org.Name), strings.ToLower(y.mo.org.Name))
+	})
+	return out
+}
+
+// joinQuestion is the question for repo just installed, nil when it isn't
+// asked: its code account isn't in a workspace Mergepace just made, or the
+// person is Admin of no other workspace.
+func joinQuestion(ctx context.Context, s *Server, r *http.Request, repo string) (*joinAsk, string) {
+	ctx, cancel := context.WithTimeout(ctx, pageWait(joinWait))
+	defer cancel()
+	from, ok := joinSourceOf(ctx, s, r, repo)
+	if !ok {
+		return nil, ""
+	}
+	targets := joinTargetsOf(ctx, s, r, from, false)
+	if len(targets) == 0 {
+		return nil, ""
+	}
+	return joinForm(from, targets, ""), joinTitle(from, targets)
+}
+
+// joinTitle is the question's words: the design's, with the workspace
+// named when there is one to pick.
+func joinTitle(from joinFrom, targets []joinTarget) string {
+	if len(targets) == 1 {
+		return "Add " + from.name + " to workspace " + targets[0].mo.org.Name + ", or make a new workspace?"
+	}
+	return "Add " + from.name + " to one of your workspaces, or make a new workspace?"
+}
+
+// joinForm is the question's choices, picked on (a workspace's ID, or
+// joinNew; "" picks the first workspace).
+func joinForm(from joinFrom, targets []joinTarget, picked string) *joinAsk {
+	c := &uiChoices{Name: "to", Label: "Where " + from.name + " goes"}
+	for i, t := range targets {
+		name := t.mo.org.Name
+		c.Items = append(c.Items, uiChoice{Value: t.mo.org.ID, Title: "Add it to " + name,
+			Line: "Its repositories take " + name + "'s rules, and " + name + "'s people see them.",
+			On:   picked == t.mo.org.ID || (picked == "" && i == 0)})
+	}
+	c.Items = append(c.Items, uiChoice{Value: joinNew, Title: "Make a new workspace",
+		Line: "Named " + from.own.Name + ", with you as its owner. You can rename it in Settings.", On: picked == joinNew})
+	if !slices.ContainsFunc(c.Items, func(x uiChoice) bool { return x.On }) {
+		c.Items[0].On = true
+	}
+	return &joinAsk{Post: joinPath, Repo: from.repo, Choices: c}
+}
+
+// joinPreviewOf is what adding from's code account to t changes, in
+// levels.LinkPreview's words: each of its repositories the person can see
+// (at most joinPreviewMax; past that the rest count as looser, as
+// Mergepace can't list them: fail closed). An error when a chain can't be
+// read: the caller then moves nothing.
+func joinPreviewOf(ctx context.Context, s *Server, r *http.Request, from joinFrom, t joinTarget) (levels.Preview, error) {
+	return sourcePreviewOf(ctx, s, r, from, t, levels.LinkPreview)
+}
+
+// sourcePreviewOf is joinPreviewOf in the words of preview.
+func sourcePreviewOf(ctx context.Context, s *Server, r *http.Request, from joinFrom, t joinTarget, preview func(account, org string, moves []levels.Move, server levels.Level) (levels.Preview, error)) (levels.Preview, error) {
+	var repos []string
+	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
+		if owner, _, _ := strings.Cut(repo, "/"); strings.EqualFold(owner, from.a.Login) {
+			repos = append(repos, repo)
+		}
+	}
+	slices.SortFunc(repos, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	repos = slices.Compact(repos)
+	var org *levels.Level
+	if t.c != nil {
+		org = t.c.chain.Chain().Org
+	}
+	var moves []levels.Move
+	for _, repo := range repos[:min(len(repos), joinPreviewMax)] {
+		rc := &levelCall{db: s.levelsStore()}
+		if err := s.loadRepoLevel(ctx, rc, repo); err != nil {
+			return levels.Preview{}, err
+		}
+		before := rc.chain.Chain()
+		moves = append(moves, levels.Move{Repo: repo, Before: before, After: levels.Chain{Org: org, Repo: before.Repo}})
+	}
+	server, _ := s.serverLevel()
+	pv, err := preview(from.name, t.mo.org.Name, moves, server)
+	if err != nil {
+		return levels.Preview{}, err
+	}
+	if more := len(repos) - len(moves); more > 0 {
+		last := len(pv.Lines) - 1
+		pv.Lines = slices.Insert(pv.Lines, last, "Looser, maybe: "+wording.Count(more, "more repository", "more repositories")+" of it aren't listed here, so Mergepace counts them as looser.")
+		pv.Looser = true
+	}
+	return pv, nil
+}
+
+// joinMark is a short mark of a preview's lines: a yes counts only for the
+// lines that were shown.
+func joinMark(pv levels.Preview) string {
+	h := sha256.Sum256([]byte(strings.Join(pv.Lines, "\n")))
+	return hex.EncodeToString(h[:8])
+}
+
+// installedJoinPost is POST /installed/workspace: the answer to the
+// question, for an owner of the code account on its host (read fresh).
+// to=new keeps the workspace Mergepace made for it, now theirs; a
+// workspace's ID adds it there, for its Admin (read fresh), after the
+// "Looser:" list and a yes when anything gets looser. Then the first run
+// goes on. Once the account's workspace is set up, there is nothing left
+// to ask, and the first run goes on.
+func installedJoinPost(s *Server, w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "This form is too large to read.", http.StatusRequestEntityTooLarge)
+		return
+	}
+	ctx := r.Context()
+	repo := r.PostFormValue("repo")
+	if !slices.Contains(s.myReposNow(r), repo) {
+		http.Error(w, "You can't open this repository. Go back and pick one of yours.", http.StatusNotFound)
+		return
+	}
+	u := s.orgRoleUser(r, true)
+	if u == nil {
+		http.Error(w, levelSignInText, http.StatusForbidden)
+		return
+	}
+	from, ok := joinSourceOf(ctx, s, r, repo)
+	if !ok {
+		joinGoOn(w, r, s, repo)
+		return
+	}
+	who := orgPerson(u)
+	to := r.PostFormValue("to")
+	targets := joinTargetsOf(ctx, s, r, from, true)
+	again := func(code int, failed string, looser *uiLooser) {
+		q := joinForm(from, targets, to)
+		if failed != "" {
+			q.Failed = &uiNotice{Tone: toneBad, Text: failed}
+		}
+		q.Looser = looser
+		renderJoin(w, r, s, code, q, joinTitle(from, targets))
+	}
+	h := webHostRoles{s: s, r: r, u: u, host: from.a.Host, via: map[workspaces.Account]string{accountKey(from.a): from.repo}, known: map[workspaces.Account]bool{}}
+	if got, err := h.AccountRole(ctx, from.a, who, true); err != nil || got != codehost.RoleOwner {
+		again(http.StatusForbidden, joinNotOwnerText, nil)
+		return
+	}
+	if to == joinNew {
+		// Theirs now, under the name it has: never asked again.
+		if _, err := from.db.TakeNewWorkspace(ctx, from.a, from.own.Name, from.own.Slug, who, s.Now()); err != nil {
+			s.Log.Warn("after installing: couldn't keep the new workspace", "org", from.own.ID, "err", err)
+		}
+		joinGoOn(w, r, s, repo)
+		return
+	}
+	i := slices.IndexFunc(targets, func(t joinTarget) bool { return t.mo.org.ID == to })
+	if i < 0 {
+		again(http.StatusConflict, joinGoneText, nil)
+		return
+	}
+	t := targets[i]
+	pv, err := joinPreviewOf(ctx, s, r, from, t)
+	if err != nil {
+		s.Log.Warn("after installing: couldn't preview adding the account", "err", err)
+		again(http.StatusServiceUnavailable, joinUnknownText, nil)
+		return
+	}
+	if pv.Looser && (r.PostFormValue("confirm") != "yes" || r.PostFormValue("seen") != joinMark(pv)) {
+		fields := []uiField{{Name: "repo", Value: repo}, {Name: "to", Value: to}}
+		again(http.StatusOK, "", &uiLooser{ID: "join", Title: "Add " + from.name + " to " + t.mo.org.Name + "?", Lines: pv.Lines,
+			Use: &uiAction{Label: "Add it", Post: joinPath, Plain: true, Primary: true,
+				Fields: append(slices.Clone(fields), uiField{Name: "confirm", Value: "yes"}, uiField{Name: "seen", Value: joinMark(pv)})},
+			Keep: &uiAction{Label: "Make a new workspace instead", Post: joinPath, Plain: true,
+				Fields: []uiField{{Name: "repo", Value: repo}, {Name: "to", Value: joinNew}}}})
+		return
+	}
+	_, err = from.db.JoinWorkspace(ctx, from.a, t.mo.org.ID, who)
+	switch {
+	case errors.Is(err, workspaces.ErrLinkedElsewhere), errors.Is(err, workspaces.ErrNotLinked):
+		again(http.StatusConflict, joinSetUpText, nil)
+		return
+	case errors.Is(err, workspaces.ErrNotFound):
+		again(http.StatusConflict, joinGoneText, nil)
+		return
+	case errors.Is(err, workspaces.ErrTooManyAccounts):
+		again(http.StatusConflict, err.Error(), nil)
+		return
+	case err != nil:
+		s.Log.Warn("after installing: couldn't add the account", "err", err)
+		again(http.StatusServiceUnavailable, orgChangeFailedText, nil)
+		return
+	}
+	s.Log.Info("workspace: installed account added", "org", t.mo.org.ID, "host", from.a.Host, "owner_id", from.a.OwnerID, "by", who.Login)
+	joinGoOn(w, r, s, repo)
+}
+
+// renderJoin answers with the first run for q's repository, the question
+// on its screen.
+func renderJoin(w http.ResponseWriter, r *http.Request, s *Server, code int, q *joinAsk, title string) {
+	w.Header().Set("Cache-Control", "no-store")
+	d := s.page(r, pageData{Title: "Get started", Repos: s.myReposNow(r)})
+	d.First = s.firstRunFor(r.Context(), r, q.Repo)
+	d.First.ask(q, title)
+	d.Repo = q.Repo
+	if code != http.StatusOK {
+		w.WriteHeader(code)
+	}
+	s.render(w, "home", "layout.html", d)
+}
+
+// joinGoOn sends the person on to the first run's screen for repo.
+func joinGoOn(w http.ResponseWriter, r *http.Request, s *Server, repo string) {
+	fr := s.firstRunFor(r.Context(), r, repo)
+	http.Redirect(w, r, firstRunHref(repo, cmp.Or(fr.Open, stepTour)), http.StatusSeeOther)
+}
+
+// Move to another workspace (#1199; docs/design/workspace, "Connected
+// source"): on each connected account, for someone who is Admin of this
+// workspace and of another one. Pressed, it asks which workspace where there
+// are several, then shows what the move changes, "Looser:" lines first and who
+// gains and loses access, and moves nothing without a yes to exactly those
+// lines. Both roles are read fresh each time.
+
+// Sentences of the move.
+const (
+	moveNoneText    = "Nothing was moved: you're an admin of no other workspace. Make one, or ask an admin of the one you want for the Admin role there."
+	moveUnknownText = "Mergepace can't tell what moving it changes just now, so nothing was moved. Try again in 1 minute."
+	moveGoneText    = "Nothing was moved: it isn't in this workspace any more. Reload the page."
+	movePeopleShown = 5
+)
+
+// moveStore is what the move needs of the store (store.DB).
+type moveStore interface {
+	joinStore
+	MoveWorkspaceSource(ctx context.Context, from, to string, a workspaces.Account, by workspaces.Person) (workspaces.Workspace, error)
+	HostOrgRepoNames(ctx context.Context, host, ownerID string) ([]string, error)
+}
+
+var _ moveStore = (*store.DB)(nil)
+
+// moveAsk is the move's question: which workspace (Choices), or, with one
+// picked, what changes (Ask).
+type moveAsk struct {
+	Title   string
+	Fields  []uiField
+	Choices *uiChoices
+	Ask     *uiLooser
+}
+
+// moveFrom is a, one of mo's connected accounts, as the first run's question
+// names one; false on a store that can't move it.
+func moveFrom(s *Server, r *http.Request, mo *levelWorkspace, a workspaces.Account) (joinFrom, moveStore, bool) {
+	db, ok := unkept(s.levelsStore()).(moveStore)
+	_, uid := s.userID(r)
+	return joinFrom{a: a, name: accountWords(a, a.Host, uid), own: mo.org, svc: mo.svc, db: db}, db, ok
+}
+
+// moveTargetsOf is the workspaces the person on r may move an account of mo
+// to: the others they are Admin of.
+func moveTargetsOf(ctx context.Context, s *Server, r *http.Request, mo *levelWorkspace, fresh bool) []joinTarget {
+	from, _, ok := moveFrom(s, r, mo, workspaces.Account{})
+	if !ok {
+		return nil
+	}
+	return adminWorkspacesOf(ctx, s, r, from, true, fresh)
+}
+
+// movePreviewOf is what moving from's account to t changes: the settings of
+// its repositories, then its projects, its key and who sees it.
+func movePreviewOf(ctx context.Context, s *Server, r *http.Request, db moveStore, from joinFrom, t joinTarget) (levels.Preview, error) {
+	pv, err := sourcePreviewOf(ctx, s, r, from, t, levels.MoveSourcePreview)
+	if err != nil {
+		return pv, err
+	}
+	// A repository of it the person can't see is never named, but it changes
+	// too: Mergepace can't show how, so it counts as looser.
+	names, err := db.HostOrgRepoNames(ctx, from.a.Host, from.a.OwnerID)
+	if err != nil {
+		return pv, err
+	}
+	mine := s.levelRepos(r, s.myRepos(r))
+	hidden := slices.ContainsFunc(names, func(n string) bool {
+		return !slices.ContainsFunc(mine, func(m string) bool { return strings.EqualFold(m, n) })
+	})
+	last := len(pv.Lines) - 1
+	end := pv.Lines[last]
+	pv.Lines = pv.Lines[:last:last]
+	if hidden {
+		pv.Looser = true
+		pv.Lines = append(pv.Lines, "Looser, maybe: it has repositories you can't see here, so Mergepace counts them as looser.")
+	}
+	gain, err := moveGains(ctx, db, t)
+	if err != nil {
+		return pv, err
+	}
+	pv.Lines = append(pv.Lines, gain,
+		"Loses access: everyone whose role is in "+from.own.Name+" only. People who can open its repositories on "+hostName+" keep that access.",
+		"Its repositories leave the projects of "+from.own.Name+" and keep their own changes. Its key, its launchers and this month's counts move with it.",
+		end)
+	return pv, nil
+}
+
+// moveGains says who sees the account's repositories once it is in t: the
+// people with a role given there by name, at most movePeopleShown, and the
+// owners of its accounts.
+func moveGains(ctx context.Context, db moveStore, t joinTarget) (string, error) {
+	name := t.mo.org.Name
+	people, ok := db.(PeopleStore)
+	if t.c == nil || !ok {
+		return "Gains access: everyone with a role in " + name + ".", nil
+	}
+	var ids []int64
+	for _, a := range t.mo.accounts {
+		grants, err := people.LevelGrants(ctx, levels.Org, store.OrgKey(a.Host, a.OwnerID))
+		if err != nil {
+			return "", err
+		}
+		for _, g := range grants {
+			if id, err := strconv.ParseInt(g.Grantee, 10, 64); err == nil && g.GranteeKind == store.GranteeAccount && !slices.Contains(ids, id) {
+				ids = append(ids, id)
+			}
+		}
+	}
+	known, err := people.AccountNames(ctx, ids[:min(len(ids), movePeopleShown)])
+	if err != nil {
+		return "", err
+	}
+	var names []string
+	for _, id := range ids {
+		if n := known[id]; n != "" {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	if more := len(ids) - len(names); more > 0 {
+		names = append(names, wording.Count(more, "more person with a role in ", "more people with a role in ")+name)
+	}
+	return "Gains access: " + strings.Join(append(names, "the owners of the accounts in "+name), ", ") + ".", nil
+}
+
+// moveSourcePost is act=move on Settings › Workspace, for mo's connected
+// account a; show answers with the page.
+func moveSourcePost(ctx context.Context, s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, a workspaces.Account, show func(int, orgResult)) {
+	fail := func(code int, why string) { show(code, orgResult{failed: why}) }
+	i := slices.IndexFunc(mo.accounts, func(l workspaces.Account) bool { return accountKey(l) == accountKey(a) })
+	if i < 0 || c == nil {
+		fail(http.StatusConflict, moveGoneText)
+		return
+	}
+	a = mo.accounts[i]
+	from, db, ok := moveFrom(s, r, mo, a)
+	u := s.orgRoleUser(r, true)
+	if !ok || u == nil {
+		fail(http.StatusServiceUnavailable, orgChangeFailedText)
+		return
+	}
+	who, h := orgPerson(u), s.orgHostRoles(ctx, r, u, c, mo)
+	role := s.orgPageRole(ctx, r, c, mo, true)
+	if role < access.Admin {
+		fail(http.StatusForbidden, workspaces.ErrMoveNeedsAdmin.Error())
+		return
+	}
+	targets := moveTargetsOf(ctx, s, r, mo, true)
+	to := r.PostFormValue("to")
+	fields := []uiField{{Name: "act", Value: "move"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID}}
+	switch {
+	case len(targets) == 0:
+		fail(http.StatusForbidden, moveNoneText)
+		return
+	case to == "" && len(targets) > 1:
+		choices := &uiChoices{Name: "to", Label: "Workspace"}
+		for i, t := range targets {
+			choices.Items = append(choices.Items, uiChoice{Value: t.mo.org.ID, Title: t.mo.org.Name, On: i == 0})
+		}
+		show(http.StatusOK, orgResult{move: &moveAsk{Title: "Move " + from.name + " to which workspace?", Fields: fields, Choices: choices}})
+		return
+	case to == "":
+		to = targets[0].mo.org.ID
+	}
+	i = slices.IndexFunc(targets, func(t joinTarget) bool { return t.mo.org.ID == to })
+	if i < 0 {
+		// Not one of theirs, or not any more: the same words either way.
+		fail(http.StatusForbidden, workspaces.ErrMoveNeedsAdmin.Error())
+		return
+	}
+	t := targets[i]
+	pv, err := movePreviewOf(ctx, s, r, db, from, t)
+	if err != nil {
+		s.Log.Warn("workspace settings: couldn't preview moving an account", "org", mo.org.ID, "err", err)
+		fail(http.StatusServiceUnavailable, moveUnknownText)
+		return
+	}
+	// adminWorkspacesOf read the role in t fresh: Admin at least.
+	if err := workspaces.MayMove(ctx, a, role, access.Admin, pv.Looser, who, h); err != nil {
+		fail(http.StatusForbidden, err.Error())
+		return
+	}
+	if r.PostFormValue("confirm") != "yes" || r.PostFormValue("seen") != joinMark(pv) {
+		page := levelSpot{owner: mo.org.Slug, slug: mo.org.Slug}.base() + "/" + workspaceTabPath(orgTabLinked)
+		show(http.StatusOK, orgResult{move: &moveAsk{Ask: &uiLooser{ID: "move", Title: "Move " + from.name + " to " + t.mo.org.Name + "?", Lines: pv.Lines,
+			Use: &uiAction{Label: "Move it", Post: page, Plain: true, Primary: true,
+				Fields: append(fields, uiField{Name: "to", Value: to}, uiField{Name: "confirm", Value: "yes"}, uiField{Name: "seen", Value: joinMark(pv)})},
+			Keep: &uiAction{Label: "Keep it here", Href: page}}}})
+		return
+	}
+	o, err := db.MoveWorkspaceSource(ctx, mo.org.ID, to, a, who)
+	switch {
+	case errors.Is(err, workspaces.ErrNotLinked), errors.Is(err, workspaces.ErrNotFound):
+		fail(http.StatusConflict, moveGoneText)
+		return
+	case errors.Is(err, workspaces.ErrTooManyAccounts):
+		fail(http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		s.Log.Warn("workspace settings: couldn't move an account", "org", mo.org.ID, "err", err)
+		fail(http.StatusServiceUnavailable, orgChangeFailedText)
+		return
+	}
+	s.Log.Info("workspace: account moved", "from", mo.org.ID, "to", o.ID, "host", a.Host, "owner_id", a.OwnerID, "by", who.Login)
+	if len(mo.accounts) == 1 {
+		// Its last account: this page was read through it. Its new
+		// workspace shows it.
+		http.Redirect(w, r, levelSpot{owner: o.Slug, slug: o.Slug}.base()+"/"+workspaceTabPath(orgTabLinked), http.StatusSeeOther)
+		return
+	}
+	show(http.StatusOK, orgResult{done: "Moved " + from.name + " to " + o.Name + ". Its repositories take " + o.Name + "'s rules now."})
+}
+
+// Settings › Workspace › Documents (#1141; docs/design/access,
+// "Connections" and "Screens"): each doc source that reads only through a
+// workspace's connection (Confluence today), drawn from its Spec, with its
+// state and one button for an admin of the workspace: Connect, or Change.
+// Every press goes through the workspace's integrations API's own handler
+// (callWorkspaceIntegration), so its checks are the API's: who may
+// connect, change a connection in use or widen it, and which
+// repositories it may serve. The section reads only the database and the
+// kept repository list: it never waits on the code host or the source.
+
+// Sentences of Documents.
+const (
+	docsWhat      = "Sources of pages that Rules can list, connected once for the whole workspace. Only the repositories you pick get what is read."
+	docsOnlyAdmin = "Only an admin of this workspace can connect a source or change one. Ask one of them."
+	docsCantRead  = "The saved connections can't be read just now. Reload the page in a minute."
+	docsGone      = "Nothing was changed: that source can't be connected here. Reload the page and try again."
+	docsNoRepo    = "None of your private repositories here can be picked yet. A public repository never gets private pages."
+)
+
+// docsView is Documents.
+type docsView struct {
+	What  string
+	Rows  []uiRow
+	Hint  string
+	Ask   *uiLooser
+	Form  *docsForm
+	Done  string
+	Fails string
+}
+
+// docsForm is the open Connect or Change form of one source.
+type docsForm struct {
+	ID, Name, Title, Post, Back string
+	Fields                      integrationFieldsView
+	// Account is "Use the same account as …" (docconnect.AccountOffers)
+	// and "Use another account", picked from; nil when nothing is offered.
+	Account *uiChoices
+	Repos   []docconnect.RepoChoice
+	NoRepo  string
+	// Remove is Disconnect, once it is connected.
+	Remove *uiAction
+}
+
+// docsPosted is what the form posted, to show it again when refused.
+type docsPosted struct {
+	name          string
+	options, scop map[string]string
+	repos         []string
+	// account is the source whose account was picked, "" for another.
+	account      string
+	done, failed string
+}
+
+// docsSources are the sources a workspace connects, from the server's
+// integrations: those its integrations API offers.
+func docsSources(s *Server) []integration.Spec {
+	at := integrationCall{level: docconnect.Level}
+	var out []integration.Spec
+	for _, k := range s.connectables().All() {
+		if at.offers(k) {
+			out = append(out, k.Spec())
+		}
+	}
+	return out
+}
+
+// docsRepoChoices are the repositories offered for a connection: the
+// workspace's account's in the person's kept list, each locked unless what
+// is kept (the repository's kept visibility, or the person's list from
+// sign-in) says it is private (fail closed), and the saved ones.
+func docsRepoChoices(s *Server, r *http.Request, owner string, saved []string) []docconnect.RepoChoice {
+	var names []string
+	for _, repo := range s.myRepos(r) {
+		if o, _, _ := strings.Cut(repo, "/"); strings.EqualFold(o, owner) {
+			names = append(names, repo)
+		}
+	}
+	private := func(repo string) bool {
+		if p, ok := s.knownPrivate(repo); ok {
+			return p
+		}
+		return s.Auth != nil && s.Auth.CanSeePrivate(r, repo)
+	}
+	return docconnect.RepoChoices(names, saved, private)
+}
+
+// workspaceDocs builds Documents for the workspace mo, read through c,
+// for a person with role there, with what the last press did (res).
+func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, role access.Role, post string, res *orgResult) *docsView {
+	v := &docsView{What: docsWhat}
+	byName := map[string]*store.Connection{}
+	if db := s.connectionStore(); db != nil {
+		saved, err := db.LevelConnections(ctx, docconnect.Level, c.ref.ID)
+		if err != nil {
+			s.Log.Warn("workspace settings: couldn't read the connections", "err", err)
+			v.Fails = docsCantRead
+		}
+		for i := range saved {
+			byName[saved[i].Integration] = &saved[i]
+		}
+	}
+	admin := role >= access.Admin && s.Auth != nil
+	switch {
+	case s.Auth == nil:
+		v.Hint = workspaceIntegrationsNoSign
+	case !admin:
+		v.Hint = docsOnlyAdmin
+	}
+	open := ""
+	if r.Method == http.MethodGet {
+		open = r.URL.Query().Get("connect")
+	}
+	if text, done, source := docsSignInSaid(s, r); text != "" {
+		// Back from a sign-in: what it came to, and the form open to pick
+		// the repositories once it worked.
+		if done {
+			v.Done, open = text, source
+		} else {
+			v.Fails = text
+		}
+	}
+	var posted *docsPosted
+	if res != nil {
+		posted, v.Ask = res.docs, res.docsAsk
+		if posted != nil {
+			v.Done, v.Fails = posted.done, cmp.Or(posted.failed, v.Fails)
+			if posted.failed != "" {
+				open = posted.name
+			}
+		}
+	}
+	for _, spec := range docsSources(s) {
+		conn := byName[spec.Name]
+		line := docconnect.State(spec, conn, whenText)
+		if conn != nil {
+			line += " " + strings.Join(docconnect.Secrets(typedSecrets(spec), conn, whenText), " ")
+		}
+		row := uiRow{ID: "doc-" + spec.Name, Title: spec.Title, Line: line}
+		if app, ok := s.DocSignIns.App(spec.Name); ok {
+			// Connect with Google and its like: a button, no key.
+			docsSignInRow(&row, app, conn, post, admin)
+		} else if admin {
+			label := "Connect"
+			if conn != nil {
+				label = "Change"
+			}
+			row.Action = &uiAction{Label: label, Href: post + "?connect=" + spec.Name + "#documents", Aria: label + " " + spec.Title}
+		}
+		v.Rows = append(v.Rows, row)
+		if admin && open == spec.Name {
+			v.Form = docsFormOf(s, r, c, spec, conn, post, posted)
+			if conn == nil {
+				v.Form.Account = docsAccountChoices(spec, docsSources(s), byName, posted)
+			}
+		}
+	}
+	return v
+}
+
+// docsFormOf is the Connect or Change form of spec, filled with what is
+// saved (conn, nil when not connected) or what was posted when refused.
+func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec, conn *store.Connection, post string, posted *docsPosted) *docsForm {
+	f := &docsForm{ID: "documents-form", Name: spec.Name, Title: spec.Title, Post: post, Back: post + "#documents", NoRepo: docsNoRepo}
+	shown := conn
+	var saved []string
+	if conn != nil {
+		saved = conn.MayServe
+		f.Remove = &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true, Aria: "Disconnect " + spec.Title,
+			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}}}
+	}
+	if posted != nil && posted.name == spec.Name {
+		typed := store.Connection{Options: posted.options, Scope: posted.scop}
+		if conn != nil {
+			typed.SealedSecret, typed.SecretsSet = conn.SealedSecret, conn.SecretsSet
+		}
+		shown = &typed
+	}
+	f.Fields = s.integrationFields(spec, shown)
+	if _, ok := s.DocSignIns.App(spec.Name); ok {
+		f.Fields.Secrets = nil // signed in with the button: no key to paste
+	}
+	f.Repos = docsRepoChoices(s, r, c.target.Owner, saved)
+	if posted != nil && posted.name == spec.Name {
+		for i := range f.Repos {
+			f.Repos[i].Ticked = slices.ContainsFunc(posted.repos, func(x string) bool { return strings.EqualFold(x, f.Repos[i].Name) })
+		}
+	}
+	return f
+}
+
+// docsAccount is the field of "Use the same account as …".
+const docsAccount = "same_account_as"
+
+// docsAccountChoices are the account choices of a new connection of spec:
+// the same account as each source saved that shares one (picked first,
+// so nothing is typed), and another account. nil when none is offered. A
+// refused post keeps what was picked.
+func docsAccountChoices(spec integration.Spec, specs []integration.Spec, saved map[string]*store.Connection, posted *docsPosted) *uiChoices {
+	offers := docconnect.AccountOffers(spec, specs, saved)
+	if len(offers) == 0 {
+		return nil
+	}
+	picked := offers[0].Name
+	if posted != nil && posted.name == spec.Name {
+		picked = posted.account
+	}
+	ch := &uiChoices{Name: docsAccount, Label: "Which account " + spec.Title + " reads with"}
+	for _, o := range offers {
+		ch.Items = append(ch.Items, uiChoice{Value: o.Name, Title: "Use the same account as " + o.Title,
+			Line: "Mergepace takes its sign-in over and never shows it. Nothing to type.", On: picked == o.Name})
+	}
+	ch.Items = append(ch.Items, uiChoice{Value: "", Title: "Use another account", Line: "Type its sign-in below.", On: picked == ""})
+	return ch
+}
+
+// workspaceDocsPost is Documents' presses on POST /w/{slug}/settings:
+// docs-save (Connect or Change: options, scope, the repositories that may
+// use it, then a new secret when one was typed) and docs-remove
+// (Disconnect: asked first with how many documents on Rules stop being
+// read, then removed with confirm=yes). Each is one call of the
+// workspace's integrations API, which checks who may.
+func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, mo *levelWorkspace, sp levelSpot, act string) {
+	show := func(code int, res orgResult) { s.renderOrgOwn(w, r, mo, sp, orgTabLinked, code, &res) }
+	name := r.PostFormValue("integration")
+	i := slices.IndexFunc(docsSources(s), func(x integration.Spec) bool { return x.Name == name })
+	if c == nil || i < 0 {
+		show(http.StatusBadRequest, orgResult{failed: docsGone})
+		return
+	}
+	spec := docsSources(s)[i]
+	conn, found := docsSaved(r.Context(), s, c, name)
+	switch act {
+	case docsSignInAct:
+		if _, ok := s.DocSignIns.App(name); !ok {
+			show(http.StatusBadRequest, orgResult{failed: docsGone})
+			return
+		}
+		docsSignInStart(s, w, r, c, mo.org.Slug, spec, show)
+	case "docs-save":
+		p := &docsPosted{name: name, options: docconnect.FormValues(r.PostFormValue, "option", spec.Options),
+			scop: docconnect.FormValues(r.PostFormValue, "scope", spec.Scope)}
+		var kept []string
+		if found {
+			kept = conn.MayServe
+		}
+		p.repos = docconnect.Picked(r.PostForm["repo"], r.PostFormValue("all") == "1", docsRepoChoices(s, r, c.target.Owner, kept))
+		body := map[string]any{"options": p.options, "scope": p.scop, "may_serve": p.repos}
+		if p.account = strings.TrimSpace(r.PostFormValue(docsAccount)); p.account != "" {
+			// The account is taken over on the server: what was typed
+			// of it (a browser that shows the hidden fields) is dropped.
+			p.options = nil
+			body = map[string]any{"scope": p.scop, "may_serve": p.repos, docsAccount: p.account}
+		}
+		ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut, body, access.Connect, s.putIntegration)
+		if ans.Code >= 300 {
+			p.failed = "Nothing was saved. " + ans.Error
+			show(ans.Code, orgResult{docs: p})
+			return
+		}
+		secrets := docconnect.FormValues(r.PostFormValue, "secret", secretOptions(spec))
+		if len(secrets) > 0 && p.account == "" {
+			if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut+" /secret", map[string]any{"secrets": secrets}, access.Connect, s.putIntegrationSecret); ans.Code >= 300 {
+				p.failed = "The settings are saved, but the secret isn't. " + ans.Error
+				show(ans.Code, orgResult{docs: p})
+				return
+			}
+		}
+		show(http.StatusOK, orgResult{docs: &docsPosted{name: name, done: "Saved " + spec.Title + " for " + mo.org.Name + "."}})
+	case "docs-remove":
+		if !found {
+			show(http.StatusConflict, orgResult{docs: &docsPosted{name: name, failed: spec.Title + " isn't connected, so there's nothing to disconnect."}})
+			return
+		}
+		if r.PostFormValue("confirm") != "yes" {
+			show(http.StatusOK, orgResult{docsAsk: docsRemoveAsk(r.Context(), s, c, mo, spec, conn, sp.base()+"/"+workspaceTabPath(orgTabLinked))})
+			return
+		}
+		if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodDelete, nil, access.Connect, s.deleteIntegration); ans.Code >= 300 {
+			show(ans.Code, orgResult{docs: &docsPosted{failed: "Nothing was disconnected. " + ans.Error}})
+			return
+		}
+		show(http.StatusOK, orgResult{docs: &docsPosted{done: "Disconnected " + spec.Title + " from " + mo.org.Name + ". Its secret is deleted."}})
+	default:
+		show(http.StatusBadRequest, orgResult{failed: docsGone})
+	}
+}
+
+// secretOptions are spec's secrets a person types (not those Mergepace
+// makes), as options, for FormValues.
+func secretOptions(spec integration.Spec) []integration.Option {
+	var out []integration.Option
+	for _, sec := range spec.Secrets {
+		if !sec.Made && !sec.SignedIn {
+			out = append(out, integration.Option{Key: sec.Key})
+		}
+	}
+	return out
+}
+
+// docsSaved is the workspace's saved connection to name, read from the
+// database; found is false without one or when it can't be read.
+func docsSaved(ctx context.Context, s *Server, c *levelCall, name string) (store.Connection, bool) {
+	db := s.connectionStore()
+	if db == nil {
+		return store.Connection{}, false
+	}
+	conn, found, err := db.LevelConnection(ctx, docconnect.Level, c.ref.ID, name)
+	return conn, err == nil && found
+}
+
+// docsRemoveAsk is Disconnect's question: how many documents on Rules
+// stop being read (the workspace's own and those of each repository it
+// serves, read from the database), and the two buttons.
+func docsRemoveAsk(ctx context.Context, s *Server, c *levelCall, mo *levelWorkspace, spec integration.Spec, conn store.Connection, post string) *uiLooser {
+	line := "Mergepace can't count just now which documents on Rules read through it: any that do stop being read."
+	if db := s.referenceStore(); db != nil {
+		lists := make([][]store.StoredReference, 0, len(conn.MayServe)+1)
+		own, err := db.References(ctx, store.RefLevelOrganization, store.RefAt(c.target.Owner, c.ref.ID))
+		ok := err == nil
+		lists = append(lists, own)
+		for _, repo := range conn.MayServe {
+			got, err := db.References(ctx, store.RefLevelRepository, repo)
+			ok = ok && err == nil
+			lists = append(lists, got)
+		}
+		if ok {
+			switch n := docconnect.ReadThrough(spec.Name, lists...); n {
+			case 0:
+				line = "No document on Rules reads through it now."
+			case 1:
+				line = "1 document on Rules stops being read: agents no longer get it."
+			default:
+				line = plural(n, "document", "documents") + " on Rules stop being read: agents no longer get them."
+			}
+		}
+	}
+	return &uiLooser{ID: "docs-remove", Title: "Disconnect " + spec.Title + " from " + mo.org.Name + "?",
+		Lines: []string{line, "Its secret is deleted. To connect it again, paste a new one."},
+		Use: &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true,
+			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}, {Name: "confirm", Value: "yes"}}},
+		Keep: &uiAction{Label: "Keep it connected", Href: post + "#documents"}}
+}
+
+// Connect with Google and its like (#1256; internal/docsignin): the press
+// that sends an admin to the source's sign-in and chooser, the way back's
+// answer, and what the row says. Nothing here reads another service.
+
+// docsSignInAct is the press that starts a sign-in.
+const docsSignInAct = "docs-signin"
+
+// docsSignInRoutes is the way back from the sources' sign-ins, when the
+// server has any.
+func docsSignInRoutes(s *Server, mux *http.ServeMux) {
+	h := s.DocSignIns
+	if h == nil || s.Auth == nil {
+		return
+	}
+	h.Save = func(ctx context.Context, r *http.Request, p docsignin.Picked) docsignin.Outcome {
+		return docsSignInSave(s, ctx, r, p)
+	}
+	h.Done = func(w http.ResponseWriter, r *http.Request, source, workspace string, o docsignin.Outcome) {
+		if workspace == "" {
+			text, _ := docsignin.Words(o, "it", "the button")
+			http.Error(w, text, http.StatusBadRequest)
+			return
+		}
+		q := url.Values{"signin": {string(o)}, "source": {source}}
+		http.Redirect(w, r, orgPageOf(workspace, "")+"/"+workspaceTabPath(orgTabLinked)+"?"+q.Encode()+"#documents", http.StatusSeeOther)
+	}
+	mux.HandleFunc("GET "+docsignin.BackPath, h.Back)
+}
+
+// docsSignInStart is the press of Connect with Google (or Choose documents
+// in Google) for spec: for a person who may change the workspace's
+// settings, asked fresh (as its integrations API asks), it sends them to
+// the sign-in; anyone else is refused, and nothing is sent.
+func docsSignInStart(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, slug string, spec integration.Spec, show func(code int, res orgResult)) {
+	edit := s.mayEditLevel(r.Context(), r, c.target)
+	switch {
+	case edit.Failed:
+		show(http.StatusServiceUnavailable, orgResult{docs: &docsPosted{failed: edit.Why}})
+		return
+	case !edit.OK:
+		show(http.StatusForbidden, orgResult{docs: &docsPosted{failed: docsOnlyAdmin}})
+		return
+	}
+	if err := s.DocSignIns.Start(w, r, spec.Name, slug); err != nil {
+		show(http.StatusBadRequest, orgResult{docs: &docsPosted{failed: "Nothing was changed. " + err.Error()}})
+	}
+}
+
+// docsSignInRow makes row the row of a source this server signs in to:
+// whose account it reads with, and the button (Connect with Google, then
+// Choose documents in Google beside Change) for an admin.
+func docsSignInRow(row *uiRow, app docsignin.App, conn *store.Connection, post string, admin bool) {
+	spec, si := app.Spec, app.Spec.SignIn
+	if conn != nil {
+		row.Line = docconnect.State(spec, conn, whenText)
+		if set, ok := conn.SecretsSet[si.Secret]; ok && conn.SealedSecret != nil {
+			if who, account, ok := docsignin.AccountOf(set.By); ok {
+				row.Line += " Reads as " + account + ", connected by " + who + ", " + whenText(set.At) + "."
+			}
+		}
+	}
+	if !admin {
+		return
+	}
+	label := si.Label
+	if conn != nil {
+		label = si.More
+		row.Also = []*uiAction{{Label: "Change", Href: post + "?connect=" + spec.Name + "#documents", Aria: "Change " + spec.Title}}
+	}
+	row.Action = &uiAction{Label: label, Post: post,
+		Fields: []uiField{{Name: "act", Value: docsSignInAct}, {Name: "integration", Value: spec.Name}}}
+}
+
+// docsSignInSaid is what Documents says of the way back the page's address
+// names (?signin=…&source=…): only one of docsignin's fixed outcomes, for a
+// source this server signs in to; "" for anything else.
+func docsSignInSaid(s *Server, r *http.Request) (text string, done bool, source string) {
+	q := r.URL.Query()
+	app, ok := s.DocSignIns.App(q.Get("source"))
+	if !ok || r.Method != http.MethodGet {
+		return "", false, ""
+	}
+	text, done = docsignin.Words(docsignin.Outcome(q.Get("signin")), app.Spec.Title, app.Spec.SignIn.More)
+	return text, done, app.Spec.Name
 }

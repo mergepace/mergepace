@@ -215,6 +215,12 @@ var (
 // firstApp is a server with sign-in and the GitHub App, on firstHost.
 func firstApp(t *testing.T) (*httptest.Server, *Server, *firstHost, *firstFiles, *firstSetup) {
 	t.Helper()
+	return firstAppWith(t, nil)
+}
+
+// firstAppWith is firstApp with prep run on the server before it starts.
+func firstAppWith(t *testing.T, prep func(*Server)) (*httptest.Server, *Server, *firstHost, *firstFiles, *firstSetup) {
+	t.Helper()
 	h := &firstHost{}
 	h.perm.Store("admin")
 	gh := httptest.NewTLSServer(http.HandlerFunc(h.serve))
@@ -242,6 +248,9 @@ func firstApp(t *testing.T) (*httptest.Server, *Server, *firstHost, *firstFiles,
 		GitHubURL: gh.URL, APIURL: gh.URL, HTTP: gh.Client()})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if prep != nil {
+		prep(s)
 	}
 	mountApp(t, site, s)
 	site.Start()
@@ -1353,5 +1362,30 @@ func TestFirstRunGuideLinkExists(t *testing.T) {
 	}
 	if !strings.Contains(string(guide), "\n## 2. Connect your first agent\n") {
 		t.Fatal("the guide has no part 2, Connect your first agent")
+	}
+}
+
+// #1319: the Careful step says in one line that an approval counts after
+// main is merged in, and where to turn it off, only while it does.
+func TestFirstRunCarefulSaysCarryOver(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	browser, _ := signIn(t, site, "good")
+	u := site.URL + "/start?repo=acme/app&step=careful"
+	if body := pageOK(t, browser, u); strings.Contains(body, firstCarryLine) {
+		t.Fatalf("said it while it is off\n%s", body)
+	}
+	if _, _, err := s.Settings.Update("acme/app", func(st *settings.Settings) {
+		m := s.Settings.Base.Merge
+		on := true
+		m.ApprovalCarriesOver = &on
+		st.Merge = &m
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if body := pageOK(t, browser, u); !strings.Contains(body, htmlText(firstCarryLine)) {
+		t.Fatalf("didn't say it while it is on\n%s", body)
 	}
 }

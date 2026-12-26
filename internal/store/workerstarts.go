@@ -233,10 +233,11 @@ const OfferChannel = "work_offer"
 // 10 s). A copy that died without DropCopyWaits stops counting by then.
 const CopySeenWithin = 30 * time.Second
 
-// SeeCopy records that copy is alive at now.
+// SeeCopy records that copy is alive at now, and that it holds its locks as
+// claims (claims.go), which a copy of an older version doesn't say.
 func (db *DB) SeeCopy(ctx context.Context, copy string, now time.Time) error {
-	_, err := db.pool.Exec(ctx, `INSERT INTO worker_copies (copy, seen) VALUES ($1, $2)
-		ON CONFLICT (copy) DO UPDATE SET seen = greatest(worker_copies.seen, EXCLUDED.seen)`, copy, now)
+	_, err := db.pool.Exec(ctx, `INSERT INTO worker_copies (copy, seen, locks) VALUES ($1, $2, true)
+		ON CONFLICT (copy) DO UPDATE SET seen = greatest(worker_copies.seen, EXCLUDED.seen), locks = true`, copy, now)
 	return err
 }
 
@@ -406,13 +407,18 @@ func (db *DB) DropCopyWaits(ctx context.Context, copy string) error {
 
 // WaitsFor reports whether a worker whose agent is ready, with a free slot, waits for repo,
 // role and tier on a copy other than copy seen within CopySeenWithin, at
-// now.
-func (db *DB) WaitsFor(ctx context.Context, copy, repo, role, tier string, now time.Time) (bool, error) {
+// now. A wait whose key is in paused (the keys a pause holds, #41) doesn't
+// count.
+func (db *DB) WaitsFor(ctx context.Context, copy, repo, role, tier string, paused []string, now time.Time) (bool, error) {
 	var ok bool
+	if paused == nil {
+		paused = []string{} // a nil slice is NULL, and NOT (x = ANY(NULL)) matches nothing
+	}
 	err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM worker_waits
 		WHERE repo = lower($1) AND copy <> $2 AND role = $3 AND $4 = ANY(tiers) AND ready AND slots > 0 AND until > $5
+		AND NOT (nonce = ANY($7))
 		AND copy IN (SELECT copy FROM worker_copies WHERE seen > $6))`,
-		repo, copy, role, tier, now, now.Add(-CopySeenWithin)).Scan(&ok)
+		repo, copy, role, tier, now, now.Add(-CopySeenWithin), paused).Scan(&ok)
 	return ok, err
 }
 

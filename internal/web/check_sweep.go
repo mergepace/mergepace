@@ -18,44 +18,6 @@ import (
 // The open pull request sweep and each repository's pace: what Mergepace
 // reads on a timer as a backstop for webhooks, and what it saves of that.
 
-func (s *Server) SweepOpenPulls(ctx context.Context) {
-	ctx = background(ctx, "merge check sweep")
-	if !s.checksOn() {
-		return
-	}
-	if s.requestsMode() {
-		<-ctx.Done() // no timer: the sweep is a job on the scheduler (CheckJobs)
-		return
-	}
-	every := s.checkRound()
-	q := s.queue()
-	q.mu.Lock()
-	if q.sweepSpread == nil {
-		q.sweepSpread = rand.N[time.Duration]
-	}
-	q.mu.Unlock()
-	from := 0
-	for round := 0; ; round++ {
-		t := time.NewTimer(sweepWait(round, every))
-		select {
-		case <-ctx.Done():
-			t.Stop()
-			return
-		case <-t.C:
-		}
-		lctx, cancel := context.WithTimeout(ctx, time.Minute)
-		repos, err := s.App.InstalledRepos(lctx)
-		cancel()
-		if err != nil {
-			if ctx.Err() == nil {
-				s.Log.Warn("merge check sweep: couldn't list the installed repositories; trying again next round", "err", err)
-			}
-			continue
-		}
-		from, _ = s.sweepOpenPulls(ctx, repos, from, every/2)
-	}
-}
-
 // checkRound is how often green or waiting checks are made again: the
 // server's CheckEvery, or checkEvery.
 func (s *Server) checkRound() time.Duration {
@@ -63,74 +25,6 @@ func (s *Server) checkRound() time.Duration {
 		return s.CheckEvery
 	}
 	return checkEvery
-}
-
-// sweepWait is how long SweepOpenPulls waits before round (from 0): the
-// first within sweepFirstWithin of starting, each later one between half
-// and one and a half of every.
-func sweepWait(round int, every time.Duration) time.Duration {
-	if round == 0 {
-		return rand.N(min(sweepFirstWithin, every))
-	}
-	return every/2 + rand.N(every)
-}
-
-// sweepOpenPulls is one round of SweepOpenPulls over repos: it lists the
-// open pull requests of at most checkSweep repositories, from index from
-// on (wrapping round), with a pause of spread divided among them between
-// listings, and queues the agent ones, at most checkSweep. A repository
-// whose settings can't be read has all its open pull requests queued. It
-// returns where the next round starts, and how many it queued. When the
-// cap stops the round early, the next round starts at the first
-// repository not fully queued, so the ones after it aren't skipped; a
-// round always moves on by at least one repository. A repository cut off
-// keeps its place in its own list (sweepPos), so one with checkSweep or
-// more agent pull requests gets the rest queued in later rounds. An agent
-// pull request whose last check here failed on its current head is queued
-// less and less often (sweepBackoff): only an event no webhook reports
-// changes it, and those are rare.
-func (s *Server) sweepOpenPulls(ctx context.Context, repos []string, from int, spread time.Duration) (next, queued int) {
-	if len(repos) == 0 {
-		return 0, 0
-	}
-	n := min(len(repos), checkSweep)
-	gap := spread / time.Duration(n)
-	from %= len(repos)
-	listed := 0
-	for i := range n {
-		if queued >= checkSweep {
-			return (from + i) % len(repos), queued
-		}
-		repo := repos[(from+i)%len(repos)]
-		if !validRepo(repo) {
-			continue
-		}
-		s.loadSweepFacts(ctx, repo) // once per repository: its saved pace and checks (#3697)
-		if !s.sweepRepoDue(repo) {
-			continue // not listed: it isn't due on its own pace (paceEvery)
-		}
-		if listed > 0 && gap > 0 {
-			t := time.NewTimer(gap)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return (from + i) % len(repos), queued
-			case <-t.C:
-			}
-		}
-		listed++
-		done, cut, err := s.sweepRepo(ctx, repo, checkSweep-queued)
-		if err != nil {
-			continue // logged; tried again next round
-		}
-		queued += done
-		if cut {
-			// This repository wasn't fully queued: the next round starts
-			// with it, or after it when it began this round.
-			return (from + max(i, 1)) % len(repos), queued
-		}
-	}
-	return (from + n) % len(repos), queued
 }
 
 // sweepRepo lists repo's open pull requests and queues its agent ones,
@@ -301,19 +195,11 @@ func (s *Server) sweepRepoDue(repo string) bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	rk := strings.ToLower(repo)
-	_, known := q.paces[rk]
 	p := s.repoSweepLocked(q, rk, now)
 	if p == nil {
 		return true // no pace kept: the busy pace
 	}
 	round := s.checkRound()
-	if spread := q.sweepSpread; spread != nil && !known && p.listed.IsZero() {
-		// The sweep itself made this pace (no event, agent call, visit or
-		// saved fact came first): list it at a random point of the first
-		// round, so a new copy doesn't list every repository at once. An
-		// event, agent call or visit makes it due at once (clearNotBefore).
-		p.notBefore = now.Add(spread(round))
-	}
 	every, stopped := paceEvery(*p, now, round)
 	if stopped || now.Before(p.notBefore) {
 		return false
@@ -709,6 +595,9 @@ func (s *Server) openPulls(ctx context.Context, repo string) ([]codehost.Change,
 	owner, name, _ := strings.Cut(repo, "/")
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		return src.OpenChanges(ctx, owner, name)
+	}
 	return s.GitHub.OpenChanges(ctx, owner, name)
 }
 

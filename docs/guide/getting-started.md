@@ -49,6 +49,16 @@ repositories; GitHub sends you back and the next screen opens. With several,
 pick one and press **Use this repository**. With just one, Mergepace skips
 this screen.
 
+Installing on an account makes a workspace named after it, with you as its
+owner. If you're already an admin of a workspace your team set up, Mergepace
+first asks one question: **Add GitHub organization fabrikam to workspace
+Fabrikam, or make a new workspace?** Your workspace is picked; press
+**Continue**. Adding it gives its repositories that workspace's rules, and
+its people see them. If that lets more through, Mergepace first lists what
+gets looser: press **Add it**, or **Make a new workspace instead**. Pick
+**Make a new workspace** to keep the new one, named after the account. You
+can rename it in **Settings › Workspace**.
+
 ## 2. Connect your first agent
 
 Copy the one line, `mergepace next --repo owner/name`, and paste it where
@@ -102,7 +112,10 @@ Today**.
 
 A new repository starts on **Low** (2 agents at once, 1 reviewer, 10 starts a
 day), so a small plan doesn't run out. Change it any time on **Team › How
-many agents at once?**.
+many agents at once?**. It also starts with **An approval counts after main
+is merged in** on, so a reviewer agent doesn't read a pull request again when
+only main was merged into it; turn it off in **Rules › Customize › Merge
+safety**.
 
 ## 6. Write a first task
 

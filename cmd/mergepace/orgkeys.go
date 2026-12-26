@@ -89,14 +89,12 @@ type orgSecretsDB interface {
 // key onto their organization's key (the re-seal migration), and those
 // sealed with another organization's key, of a repository that moved to
 // another organization since. It runs on a
-// hosted server only, on one server copy at a time (store.RunAlone);
+// hosted server only, on one server copy at a time (jobReseal);
 // should two ever run it at once, a secret is only replaced if it is still
 // the one read, so nothing is lost.
 type orgReseal struct {
 	db     func() orgSecretsDB // nil while the database isn't open
 	sealer *secret.Sealer
-	every  time.Duration
-	wait   func(time.Duration) time.Duration         // a random time from 0 to d
 	sleep  func(context.Context, time.Duration) bool // false when ctx ends
 	pause  time.Duration
 	batch  int
@@ -104,13 +102,7 @@ type orgReseal struct {
 }
 
 func newOrgReseal(db func() orgSecretsDB, sealer *secret.Sealer, log *slog.Logger) orgReseal {
-	return orgReseal{db: db, sealer: sealer, every: resealEvery, wait: jitter, sleep: sleepCtx, pause: resealPause, batch: resealBatch, log: log}
-}
-
-// run re-seals at a random time within the first period, then every half
-// to one and a half periods, until ctx ends.
-func (r orgReseal) run(ctx context.Context) {
-	repeat(ctx, "organization secrets re-seal", r.every, r.wait, r.sleep, func(ctx context.Context) { r.once(ctx) })
+	return orgReseal{db: db, sealer: sealer, sleep: sleepCtx, pause: resealPause, batch: resealBatch, log: log}
 }
 
 // once moves every secret it finds and reports how many it moved. One the

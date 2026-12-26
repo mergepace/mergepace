@@ -83,6 +83,20 @@ func (k *kept) LinkedAccounts(_ context.Context, user int64, host string) ([]str
 	return k.linked[fmt.Sprintf("%d on %s", user, host)], nil
 }
 
+func (k *kept) LinkedUsers(_ context.Context, host string, accounts []string) (users []int64, err error) {
+	for who, linked := range k.linked {
+		var user int64
+		var at string
+		if _, err := fmt.Sscanf(who, "%d on %s", &user, &at); err != nil {
+			return nil, err
+		}
+		if at == host && slices.ContainsFunc(linked, func(a string) bool { return slices.Contains(accounts, a) }) {
+			users = append(users, user)
+		}
+	}
+	return users, nil
+}
+
 func (k *kept) ConnectedPaths(_ context.Context, host string, ids []string) (paths []string, err error) {
 	for name, f := range k.repos {
 		if at, path, _ := strings.Cut(name, ":"); at == host && slices.Contains(ids, f.RepoID) {
@@ -97,6 +111,18 @@ func (k *kept) Token(_ context.Context, group, host string) (string, error) {
 		return "", oauthclient.ErrSignInAgain
 	}
 	return "token of " + group + " on " + host, nil
+}
+
+// Info is what the host calls itself; one this server doesn't list has none.
+func TestInfo(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newForge(t)
+	if got, ok := s.Of("forge.example:acme/web").Info(); !ok || got.Title != f.Info().Title || got.Title == "" {
+		t.Errorf("a listed host: %+v, %v", got, ok)
+	}
+	if got, ok := s.Of("other.example:acme/web").Info(); ok {
+		t.Errorf("one that isn't listed: %+v", got)
+	}
 }
 
 func newForge(t *testing.T) (*Sources, *forge, *kept) {
@@ -220,5 +246,40 @@ func TestRefusals(t *testing.T) {
 	s.Store = func() Store { return nil }
 	if _, err := s.Of("forge.example:other/web").OpenChanges(ctx, "", ""); !errors.Is(err, errNoDatabase) {
 		t.Errorf("no database: %v", err)
+	}
+}
+
+// linkForge is the made-up host with pages for changes and issues.
+type linkForge struct{ *forge }
+
+func (linkForge) ChangeLink(repo string, n int) (string, bool) {
+	return fmt.Sprintf("https://forge.example/%s/changes/%d", repo, n), n > 0
+}
+
+func (linkForge) IssueLink(repo string, n int) (string, bool) {
+	return fmt.Sprintf("https://forge.example/%s/tickets/%d", repo, n), n > 0
+}
+
+func TestChangeAndIssueLinks(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newForge(t)
+	s.Hosts["linked.example"] = linkForge{f}
+	r := s.Of("linked.example:acme/web")
+	if got, ok := r.ChangeLink(7); !ok || got != "https://forge.example/acme/web/changes/7" {
+		t.Errorf("ChangeLink = %q, %v", got, ok)
+	}
+	if got, ok := r.IssueLink(3); !ok || got != "https://forge.example/acme/web/tickets/3" {
+		t.Errorf("IssueLink = %q, %v", got, ok)
+	}
+	// A host that isn't listed, and one whose adapter has no such pages, give
+	// false, so the link goes to Mergepace's own page.
+	for _, repo := range []string{"other.example:acme/web", "forge.example:acme/apps/web"} {
+		o := s.Of(repo)
+		if got, ok := o.ChangeLink(7); ok {
+			t.Errorf("%s ChangeLink = %q, want none", repo, got)
+		}
+		if got, ok := o.IssueLink(3); ok {
+			t.Errorf("%s IssueLink = %q, want none", repo, got)
+		}
 	}
 }

@@ -162,7 +162,7 @@ func TestLauncherDBTakesOnRepos(t *testing.T) {
 }
 
 // #2052: the wired server's launcher store records each repository's
-// owner account ID in the database, so "Delete this organization's data"
+// owner account ID in the database, so "Delete this account's data"
 // finds it; before the database is up, reading it is an error (refused).
 func TestLauncherDBRecordsRepoOwners(t *testing.T) {
 	p, _, app := newPersister(t, freshDB(t))
@@ -221,6 +221,9 @@ func TestLauncherDBMovesRepoOwner(t *testing.T) {
 // before the database is up rather than renaming without it.
 func TestLauncherDBLocksRenames(t *testing.T) {
 	url := freshDB(t)
+	// The wait below is seen on the advisory lock, taken beside the claim
+	// for an hour after an update (the test database may be older).
+	sqlExec(t, url, `UPDATE lock_both SET until = now() + interval '1 hour'`)
 	p, _, app := newPersister(t, url)
 	useDatabase(app, p)
 	rl, ok := app.Launch.Store.(web.RenameLocker)

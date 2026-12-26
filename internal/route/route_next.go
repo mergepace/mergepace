@@ -775,6 +775,7 @@ func (r *Router) cachedTask(repo, ref string, paths []string, leaseID string) *T
 		if c.Number == n {
 			t.Number, t.Title, t.URL, t.Tier = c.Number, c.Title, c.URL, c.Tier
 			t.DoneWhen, t.SourceName = c.DoneWhen, c.SourceName
+			t.Attached, t.AttachedBy = c.Attached, c.AttachedBy
 			break
 		}
 	}

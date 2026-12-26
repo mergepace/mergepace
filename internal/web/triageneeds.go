@@ -90,6 +90,7 @@ type triageNeed struct {
 	Notes      []store.TriageNote
 	More       int
 	Web        string
+	Links      changeLinks
 	CanLabel   bool
 	CanDismiss bool
 	Note       string
@@ -111,7 +112,7 @@ func (s *Server) triageNeedFor(ctx context.Context, r *http.Request, repo string
 	if len(notes) == 0 {
 		return nil
 	}
-	n := &triageNeed{Notes: notes, More: max(total-len(notes), 0), Web: s.webBase()}
+	n := &triageNeed{Notes: notes, More: max(total-len(notes), 0), Web: s.webBase(), Links: linksOf(s)}
 	if agentCall(r) {
 		return n
 	}
@@ -162,7 +163,7 @@ func (d liveData) triageRows(n *triageNeed) []uiRow {
 	var out []uiRow
 	for _, note := range n.Notes {
 		issue := strconv.Itoa(note.Issue)
-		link := issueURL(n.Web, d.Repo, note.Issue)
+		link := issueURL(n.Links, d.Repo, note.Issue)
 		r := uiRow{ID: "triage-" + issue, Title: "Outside issue #" + issue + ": " + triageKindWords(note), Href: link,
 			Line: triageNotDecision, Pill: &uiPill{Text: "Triage", Tone: toneWarn},
 			// Outside text: the template escapes each line.
@@ -174,7 +175,7 @@ func (d liveData) triageRows(n *triageNeed) []uiRow {
 		if n.Note != "" {
 			r.Details = append(r.Details, n.Note)
 		}
-		open := &uiAction{Label: "Open on GitHub ↗", Href: link}
+		open := &uiAction{Label: inWordsOf(d.host, "Open on GitHub ↗"), Href: link}
 		if n.CanLabel {
 			r.Action = d.needPost("Add the task label", triageLabelPath, "issue", issue)
 			r.Also = []*uiAction{open}

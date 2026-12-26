@@ -1,12 +1,15 @@
 package gitlab
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -56,6 +59,30 @@ func decisions(w http.ResponseWriter, r *http.Request, p string) bool {
 		})
 	case "/projects/101/merge_requests/8/pipelines":
 		pageOf(w, r, []any{pipe(3, 101, headSHA, "feat-8", "external", "failed")})
+	case "/projects/101/merge_requests/20/pipelines":
+		pageOf(w, r, []any{ // each has Mergepace's own status in it, but the last two
+			pipe(20, 101, headSHA, "a", "push", "running"),
+			pipe(21, 101, headSHA, "b", "push", "failed"),
+			pipe(22, 101, headSHA, "c", "push", "running"),
+			pipe(23, 101, headSHA, "d", "external", "pending"),
+			pipe(24, 101, headSHA, "e", "push", "failed"),
+			pipe(25, 101, headSHA, "f", "push", "failed"),
+			pipe(26, 101, headSHA, "g", "push", "canceled"),
+		})
+	case "/projects/101/repository/commits/" + headSHA + "/statuses":
+		own := obj("name", "mergepace", "status", "pending", "target_url", "https://app.example/r/x")
+		job := func(name, status string, allow bool) any {
+			return obj("name", name, "status", status, "allow_failure", allow, "target_url", "https://"+r.Host+"/top/sub/app/-/jobs/1")
+		}
+		pageOf(w, r, map[string][]any{
+			"20": {own, job("test", "success", false), job("lint", "failed", true), job("deploy", "manual", true), job("old", "skipped", false)},
+			"21": {own, job("test", "failed", false), job("next", "created", false)},
+			"22": {own, job("test", "success", false), job("next", "created", false)},
+			"23": {own},
+			"24": {job("mergepace", "failed", false), job("test", "success", false)}, // a job of the project's
+			"25": {own},
+			"26": {own, job("test", "canceled", false)},
+		}[r.URL.Query().Get("pipeline_id")])
 	case "/projects/101/merge_requests/9/pipelines":
 		pageOf(w, r, []any{
 			pipe(13, 101, mergedSHA, "refs/merge-requests/9/merge", "merge_request_event", "success"),
@@ -90,7 +117,18 @@ func decisions(w http.ResponseWriter, r *http.Request, p string) bool {
 			obj("id", 3, "username", "left", "access_level", 40, "state", "blocked"),
 			obj("id", 4, "username", "project_101_bot_ab", "access_level", 40, "state", "active"),
 			obj("id", 5, "username", "ben", "access_level", 50, "state", "active"),
+			obj("id", 6, "username", "duo-code-review-top", "access_level", 30, "state", "active"), // a service account
+			obj("id", 8, "username", "unread", "access_level", 30, "state", "active"),
 		})
+	case "/users/1", "/users/5", "/users/6":
+		id, _ := strconv.Atoi(strings.TrimPrefix(p, "/users/"))
+		_ = json.NewEncoder(w).Encode(obj("id", id, "state", "active", "bot", id == 6))
+	case "/projects/102/members/all":
+		var many []any
+		for id := 201; id <= 230; id++ {
+			many = append(many, obj("id", id, "username", "m"+strconv.Itoa(id), "access_level", 30, "state", "active"))
+		}
+		pageOf(w, r, many)
 	default:
 		return false
 	}
@@ -147,6 +185,19 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 		t.Errorf("a failure someone posted: %q, want 3", got)
 	}
 
+	runs, err := a.ChangeRuns(ctx, "101", 20, headSHA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, r := range runs {
+		said = append(said, r.ID+" "+cmp.Or(string(r.Result), string(r.Status)))
+	}
+	// 25 failed without a job, and 26 is newer (TestAPipelineWithoutAJob).
+	if want := []string{"20 passed", "21 failed", "22 queued", "24 failed", "26 cancelled"}; !slices.Equal(said, want) {
+		t.Errorf("with Mergepace's own status: %q, want %q", said, want)
+	}
+
 	if at, err := a.BaseChanges(ctx, "101", 7); err != nil || len(at) != 1 || at[0].Minute() != 1 {
 		t.Errorf("the base branch changed at %v, %v", at, err)
 	}
@@ -154,7 +205,7 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 	if err != nil || !ahead.Complete || !slices.Equal(ahead.Commits, []string{manySHA}) || !slices.Equal(ahead.Files, []string{"n", "lib", "y", "x"}) || !slices.Equal(ahead.Added, []string{"n"}) {
 		t.Errorf("what main has that the change hasn't: %+v, %v", ahead, err)
 	}
-	if who, err := a.Writers(ctx, "101"); err != nil || !slices.Equal(who, []string{"ana", "ben"}) {
+	if who, err := a.Writers(ctx, "101"); err != nil || !slices.Equal(who, []string{"ana", "ben", "unread"}) {
 		t.Errorf("who can write: %v, %v", who, err)
 	}
 	for name, err := range map[string]error{
@@ -165,6 +216,75 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 	} {
 		if !errors.Is(err, codehost.ErrNotFound) {
 			t.Errorf("%s that isn't there: %v", name, err)
+		}
+	}
+}
+
+// TestManyWritersCostFewReads: only some of the accounts are asked about.
+func TestManyWritersCostFewReads(t *testing.T) {
+	t.Parallel()
+	var asked atomic.Int32
+	srv, _ := fakeGitLabWith(t, func(w http.ResponseWriter, r *http.Request, p string) bool {
+		if id, ok := strings.CutPrefix(p, "/users/2"); ok {
+			asked.Add(1)
+			_, _ = w.Write([]byte(`{"id": 2` + id + `, "bot": true}`))
+			return true
+		}
+		return decisions(w, r, p)
+	})
+	who, err := newAdapter(t, srv).Writers(context.Background(), "102")
+	if err != nil || len(who) != 30-botReadsMax || asked.Load() != botReadsMax {
+		t.Errorf("of 30 bots %d stay after %d reads, %v; want %d after %d", len(who), asked.Load(), err, 30-botReadsMax, botReadsMax)
+	}
+}
+
+// A pipeline that failed before it had a job says nothing once a newer one ran.
+// One that failed with a job is never hidden.
+func TestAPipelineWithoutAJob(t *testing.T) {
+	t.Parallel()
+	const (
+		own  = `{"name":"mergepace","status":"failed","target_url":"https://app.example/r/x"}`
+		test = `{"name":"test","status":"success"}`
+		bad  = `{"name":"test","status":"failed"}`
+		said = `{"name":"other-ci","status":"failed","target_url":"https://ci.example/1"}`
+	)
+	pipe := func(id int, source, status, project string) string {
+		return `{"id":` + strconv.Itoa(id) + `,"project_id":` + project + `,"sha":"` + headSHA + `","ref":"` + source + `","source":"` + source + `","status":"` + status + `"}`
+	}
+	for name, c := range map[string]struct {
+		pipelines []string
+		jobs      map[string]string // by pipeline; none: no job
+		want      string
+	}{
+		"as seen on a real project": {[]string{pipe(3, "web", "failed", "101"), pipe(2, "merge_request_event", "failed", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"3": test + "," + own}, "3 passed"},
+		"the newer passed":          {[]string{pipe(2, "web", "success", "101"), pipe(1, "push", "failed", "101")}, nil, "2 passed"},
+		"the newer failed":          {[]string{pipe(2, "web", "failed", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"2": bad}, "2 failed"},
+		"the newer has none either": {[]string{pipe(2, "web", "failed", "101"), pipe(1, "push", "failed", "101")}, nil, "2 failed, 1 failed"},
+		"it is the newest":          {[]string{pipe(2, "push", "failed", "101"), pipe(1, "web", "success", "101")}, nil, "2 failed, 1 passed"},
+		"only our own check in it":  {[]string{pipe(2, "web", "success", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"1": own}, "2 passed"},
+		"it ran a job":              {[]string{pipe(2, "web", "success", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"1": bad}, "2 passed, 1 failed"},
+		"another CI's failure":      {[]string{pipe(2, "web", "success", "101"), pipe(1, "external", "failed", "101")}, map[string]string{"1": said}, "2 passed, 1 failed"},
+		"someone's word is newer":   {[]string{pipe(2, "external", "success", "101"), pipe(1, "push", "failed", "101")}, nil, "1 failed"},
+		"a fork's own is newer":     {[]string{pipe(2, "web", "success", "555"), pipe(1, "push", "failed", "101")}, nil, "1 failed"},
+	} {
+		srv, _ := fakeGitLabWith(t, func(w http.ResponseWriter, r *http.Request, p string) bool {
+			switch p {
+			case "/projects/101/merge_requests/7/pipelines":
+				_, _ = w.Write([]byte("[" + strings.Join(c.pipelines, ",") + "]"))
+			case "/projects/101/repository/commits/" + headSHA + "/statuses":
+				_, _ = w.Write([]byte("[" + c.jobs[r.URL.Query().Get("pipeline_id")] + "]"))
+			default:
+				return false
+			}
+			return true
+		})
+		runs, err := newAdapter(t, srv).ChangeRuns(context.Background(), "101", 7, headSHA)
+		var got []string
+		for _, r := range runs {
+			got = append(got, r.ID+" "+string(r.Result))
+		}
+		if s := strings.Join(got, ", "); err != nil || s != c.want {
+			t.Errorf("%s: %q, %v; want %q", name, s, err, c.want)
 		}
 	}
 }

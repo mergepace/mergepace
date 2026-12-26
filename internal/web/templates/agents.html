@@ -2,12 +2,13 @@
 {{if .Tab}}{{template "mp-head" .TeamHead}}{{template "headfolds" .}}{{template "headnotices" .}}{{else}}<h1>Agents</h1>{{end}}
 {{if .Error}}<p class="error" role="alert">{{template "error" .}}</p>{{end}}
 {{if .Notice}}<p class="card" role="status"><strong>Done.</strong> {{localTimes .Notice}}</p>{{end}}
-{{/* The Team page in the app design's order (docs/design/app, "Screens › Team"; mockup Team.dc.html): your agents right now → Add an agent → Needs you → How many at once, When do they work, How much may agents use → People → Advanced. */}}
+{{/* The Team page in the app design's order (docs/design/app, "Screens › Team"; mockup Team.dc.html): your agents right now → Needs you → Add an agent → How many at once, When do they work, How much may agents use → People → Advanced. */}}
 {{template "firstnext" .}}
 {{if .Tab}}{{template "teamnow" .}}{{end}}
-{{/* Add an agent: the four pictured choices always; the picked one's steps show when asked (a choice, a plan's Add) or while no agent has called in. */}}
+{{if .Tab}}{{template "needs" .}}{{end}}
+{{/* Add an agent: folded once a repository has agents, as most visits aren't for this; open while it has none, and when its steps are asked for (a choice, a plan's Add, a link to #add). The picked choice's steps show under the pictured choices. */}}
 <section class="mp-section" id="add-agent-box" aria-labelledby="add">
-  <h2 id="add">Add an agent</h2>
+  <details class="section-fold" id="add-agent"{{if or .Add.Open (not .Tab) (not .AgentCards)}} open{{end}}><summary><h2 id="add">Add an agent</h2> <span class="hint">A chat app, a routine, a computer, your CI or a webhook</span></summary>
   <p class="hint">Pick where it runs. Each choice shows one line to copy and a check that it connected.</p>
   {{if and .APIOn .Repo .Tab}}{{with .Add.Methods}}<form method="get" action="{{$.Add.Back}}#add" id="add-how" data-autosubmit>
     <input type="hidden" name="add" value="1">
@@ -97,21 +98,8 @@
   {{else}}
   <p><strong>Task routing is off on this server.</strong> {{if .Admin}}Start it with <code>MERGEPACE_TOKEN_KEY</code> set (and GitHub sign-in for the connector).{{else}}Ask whoever runs this server to turn on handing out tasks.{{end}}</p>
   {{end}}
-  </div>{{end}}
-</section>
-{{if .Tab}}{{template "needs" .}}{{end}}
-{{if .Tab}}{{with .Add.Made}}
-<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus{{if $.Repo}} data-replace-url="/r/{{$.Repo}}/team"{{end}}>
-  {{template "madecopy" (dict "Lead" "Saved. " "ID" "made-secret-value" "Label" .Label "Secret" .Secret "Help" .Help)}}
-  <p class="hint">{{if .Tested}}Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test on the row.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test on its row under Your agents.{{end}}</p>
-</div>
-{{end}}{{with .Add.Saved}}<p class="card ok" role="status" id="saved">{{.}}</p>{{end}}{{end}}
-{{if .Tab}}{{template "usage" .}}{{end}}
-{{if .Tab}}{{with .Usage}}{{if .PeopleLater}}{{template "teampeople-loading" $}}{{else}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}{{end}}
-
-{{if .Add.Open}}
-{{if and .Tab (or .Add.Other .Add.Events .Add.Planner .Add.Improver)}}
-<section class="card" aria-labelledby="{{if or .Add.Other .Add.Events}}other{{else}}planner-agent{{end}}">
+  {{if and .Tab (or .Add.Other .Add.Events .Add.Planner .Add.Improver)}}
+<section aria-labelledby="{{if or .Add.Other .Add.Events}}other{{else}}planner-agent{{end}}">
   {{if or .Add.Planner .Add.Improver}}<p id="planner-agent">{{if .Add.Planner}}The planner is on{{if .Add.Improver}} and so is the improver{{end}}{{else}}The improver is on{{end}}, so routines and webhooks you add from now on serve every role: build, review{{if and .Add.Planner .Add.Improver}}, plan (answer builders' questions) and improve{{else if .Add.Planner}} and plan (answer builders' questions){{else}} and improve{{end}}. One added before keeps the roles it has.</p>{{end}}
   {{if or .Add.Other .Add.Events}}<details{{if or .Add.Planner .Add.Improver}} open{{end}}>
     <summary id="other">Other ways</summary>
@@ -137,14 +125,25 @@
   </details>{{end}}
 </section>
 {{end}}
+  </div>{{end}}
+  </details>
+</section>
+{{if .Tab}}{{with .Add.Made}}
+<div class="card just-made" role="status" id="made-secret" tabindex="-1" data-focus{{if $.Repo}} data-replace-url="/r/{{$.Repo}}/team"{{end}}>
+  {{template "madecopy" (dict "Lead" "Saved. " "ID" "made-secret-value" "Label" .Label "Secret" .Secret "Help" .Help)}}
+  <p class="hint">{{if .Tested}}Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix. If the test fails because your side doesn't have the {{.Label}} yet, add it there, then press Test on the row.{{else if .AtLevel}}Add it on your side: Mergepace starts agents with it on its next run.{{else}}Add it on your side, then press Test on its row under Your agents.{{end}}</p>
+</div>
+{{end}}{{with .Add.Saved}}<p class="card ok" role="status" id="saved">{{.}}</p>{{end}}{{end}}
+{{if .Tab}}{{template "usage" .}}{{end}}
+{{if .Tab}}{{with .Usage}}{{if .PeopleLater}}{{template "teampeople-loading" $}}{{else}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}{{end}}
 
-{{end}}
 {{if .Tab}}{{template "teamadvanced" .}}{{end}}
 {{end}}
 
 {{/* "Your agents right now" (mockup Team.dc.html): a card per agent and waiting worker, its state on the card's edge; each agent's buttons (Pause, Test, Change, Stop this run) are in the fold under them. */}}
 {{define "teamnow"}}<section class="mp-section" id="agents-now" aria-labelledby="agents-now-title">
   <h2 id="agents-now-title">Your agents right now</h2>
+  {{with .Lighter}}<ul class="ui-rows" aria-label="Suggestion">{{template "row" .}}</ul>{{end}}
   {{with .AgentCards}}<div class="mp-cards">{{range .}}{{template "mp-card" .}}{{end}}</div>
   {{else}}{{if not $.AgentsStarting}}<p class="hint">No agent has asked for work yet. Add one below; it shows up here after its first request.</p>{{end}}{{end}}
   {{if .Workers}}<details class="ui-fold" id="workers-waiting"><summary>Workers waiting for {{.Repo}}</summary>
@@ -395,9 +394,8 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if and (not .Add.PlanOK) .Add.PlanLoading}}<span class="sr-only" role="status">Loading</span><div class="skeleton" aria-hidden="true">{{range list 1 2}}<span class="skel skel-row"></span>{{end}}</div>
   {{else if not .Add.PlanOK}}<p class="hint">Couldn't work out what this repository needs. Reload the page in 1 minute.</p>
   {{else}}{{$missing := false}}{{with .Usage}}{{with .Team}}{{if .Missing}}{{$missing = true}}{{end}}{{end}}{{end}}
-  {{if and .Add.Everything (not $missing) (not .Add.SetupReq)}}<p class="ok" role="status">Everything it needs is connected.</p>
-  {{with .Add.SetupOptional}}<p class="hint">Optional: <a href="/r/{{$.Repo}}/setup">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
-  {{else if and .Add.Everything (not $missing)}}<p role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
+  {{if and .Add.Everything (not $missing) (not .Add.SetupReq)}}<p class="ok needs-none" role="status">Everything it needs is connected.{{with .Add.SetupOptional}} <span class="hint">Optional: <a href="/r/{{$.Repo}}/setup">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</span>{{end}}</p>
+  {{else if and .Add.Everything (not $missing)}}<p class="needs-none" role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
   {{else}}{{template "rows" .NeedsRows}}{{end}}{{end}}
 </section>
 {{end}}
@@ -537,7 +535,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
         <input type="hidden" name="launcher" value="{{.Name}}">
         <button type="submit" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}} {{.Name}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can {{if .Paused}}resume{{else}}pause{{end}} a connection"{{end}}>{{if .Paused}}Resume{{else}}Pause{{end}}</button>
       </form>{{end}}
-      {{if .CanAdmin}}<span hx-get="/r/{{.Repo}}/agents/launcher-more?launcher={{.Name}}" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop" hx-swap="outerHTML"></span>{{end}}
+      {{if .CanAdmin}}<span hx-get="/r/{{.Repo}}/agents/launcher-more?launcher={{.Name}}" hx-trigger="toggle from:closest details once, click from:closest details once" hx-sync="this:drop" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"></span>{{end}}
       {{if .CanAdmin}}<details class="conn-change" id="change-{{.Name}}" hx-get="/r/{{.Repo}}/agents/launcher-change?launcher={{.Name}}" hx-trigger="toggle once, click from:find summary once" hx-sync="this:drop" hx-target="find .conn-body" hx-swap="innerHTML">
         <summary class="button">Change<span class="sr-only"> {{.ConnName}}</span></summary>
         <div class="conn-body" id="change-body-{{.Name}}"><p class="hint" role="status">Loading…</p></div>
@@ -598,7 +596,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{/* The People section of the Team page (agents.go, teamPeople): who has which role on this repository and where it comes from, read-only, on the shared rows and pills. Roles are changed on the People tab of the level they come from. */}}
 {{define "peoplepart"}}{{with .Usage}}{{with .People}}{{template "teampeople" .}}{{end}}{{end}}{{end}}
 
-{{define "teampeople-loading"}}<section class="card" id="people" aria-labelledby="people-title" hx-get="/r/{{.Repo}}/agents/people" hx-trigger="load" hx-swap="outerHTML">
+{{define "teampeople-loading"}}<section class="card" id="people" aria-labelledby="people-title" hx-get="/r/{{.Repo}}/agents/people" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <h2 id="people-title">People</h2>
   <p class="hint" role="status">Reading…</p>
 </section>{{end}}
@@ -612,7 +610,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 </section>{{end}}
 
 {{/* Team › Connections, "Error tool" (docs/design/errors, "What a person sees"; integrations.go errorToolCard). The frame shows at once and the card loads behind it from saved data, so the page never waits on it. */}}
-{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-swap="outerHTML">
+{{define "error-tool-loading"}}<section class="card" id="error-tool" aria-labelledby="error-tool-title" hx-get="/r/{{.Repo}}/error-tool" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <h2 id="error-tool-title">Error tool</h2>
   <p class="hint">Reading…</p>
 </section>{{end}}

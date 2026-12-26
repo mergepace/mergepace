@@ -31,12 +31,12 @@ but you can approve, it also says that a reviewer agent reads risky files
 instead of a person; the choices you pick later keep that.
 
 Right when you have a second approver: **Only people approve**, where a
-person approves each pull request. Open **Customize › Who may merge** to
-pick it.
+person approves each pull request. Open **Customize › When agents' pull
+requests can merge** and press **Change who may merge** to pick it.
 
 ## Set for you
 
-Under **Customize › What's on now**, **Set for you** shows what Mergepace worked out
+Under **Customize**, **Set for you** shows what Mergepace worked out
 for your repository. Each choice saves when you pick it.
 
 ## Customize your rules

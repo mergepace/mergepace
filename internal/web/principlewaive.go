@@ -182,7 +182,7 @@ func (s *Server) waivableRows(ctx context.Context, repo string, lines []stuckLin
 			if l.Result.Outcome != principles.Fail || !blocks(l.Rule) || l.Rule.ID == "" {
 				continue
 			}
-			row := waiveRow{PR: p.Number, Link: pullURL(s.webBase(), repo, p.Number), Head: strings.ToLower(head), Short: short(head),
+			row := waiveRow{PR: p.Number, Link: pullURL(linksOf(s), repo, p.Number), Head: strings.ToLower(head), Short: short(head),
 				Principle: l.Rule.ID, Title: l.Rule.Title, rule: l.Rule}
 			switch why, sent := rounds[p.Number]; {
 			case agentrules.Strictness(l.Rule.WhenFails) >= agentrules.Strictness(agentrules.SendBack):
@@ -383,9 +383,9 @@ func waiveAdminsOnly(from agentrules.From) string {
 	case agentrules.LevelServer:
 		return "This principle comes from the server's settings: only whoever runs the server can let it merge."
 	case agentrules.LevelOrganization:
-		return "This principle comes from organization " + cmpName(from.Name, "the organization") + ": only its admins can let it merge. Ask one of them."
+		return "This principle comes from the workspace: only its admins can let it merge. Ask one of them."
 	case agentrules.LevelProject:
-		return "This principle comes from project " + cmpName(from.Name, "the project") + ": only its organization's admins can let it merge. Ask one of them."
+		return "This principle comes from project " + cmpName(from.Name, "the project") + ": only its workspace's admins can let it merge. Ask one of them."
 	}
 	return "Only an admin of this repository can let it merge. Ask one of them."
 }

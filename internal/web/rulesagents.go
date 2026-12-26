@@ -16,6 +16,8 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -38,7 +40,7 @@ import (
 const agentRulesWarning = "Never put secrets in rules: every agent reads them."
 
 // agentRulesOrder ends the section: the order rules win in.
-const agentRulesOrder = "If rules disagree, the higher level wins: server, then organization, then project, then repository."
+const agentRulesOrder = "If rules disagree, the higher level wins: server, then workspace, then project, then repository."
 
 // agentRulesMaxForm bounds the form: ten rules and ten references with
 // room to spare.
@@ -136,6 +138,10 @@ type sourceChoice struct{ Name, Title, Hint string }
 
 // agentRulesView is the section, at any level.
 type agentRulesView struct {
+	// About is the block "What agents know about your code" (aboutcode.go),
+	// on a repository's page only.
+	About *aboutCodeView
+
 	Repo    string
 	CanEdit bool
 	Note    string // why nothing can be changed just now
@@ -187,7 +193,7 @@ type agentRulesView struct {
 	// organization's or a project's page, the version of its references
 	// the form read (Version is its rules'); on a repository's page
 	// Version covers both. RefsOrg names the organization a repository
-	// file must be in ("this repository's organization"), RefsHiddenWho
+	// file must be in ("this repository's workspace"), RefsHiddenWho
 	// who sees the references not shown, and RefsLocked says a level above
 	// locked references.
 	RefsHere                                        bool
@@ -205,6 +211,10 @@ type agentRulesView struct {
 	// LooserUI is the "Looser:" confirm (the shared looser block).
 	LooserUI *uiLooser
 	Sources  []sourceChoice
+	// NotConnected says, for each source that reads through the
+	// workspace's connection and has none here, where it is connected
+	// (#1141).
+	NotConnected []docconnect.NotConnected
 	// RoomRule, RoomRef: another rule, another reference fits.
 	RoomRule, RoomRef bool
 	// What the form posted again when it was refused, so nothing typed is lost.
@@ -261,15 +271,62 @@ func ownRules(blocks []agentrules.Block) []ruleRow {
 	return out
 }
 
-// sourceChoices are the doc sources this server reads, for the picker.
-func sourceChoices() []sourceChoice {
+// sourceChoices are the doc sources this server reads, for the picker:
+// each one offered says (sources.Readable when nil). A source that reads
+// through a workspace's connection is offered only where it is connected
+// (docconnect.OfferedForRepo, OfferedForWorkspace), never server-wide.
+func sourceChoices(offered func(sources.DocSource) bool) []sourceChoice {
+	if offered == nil {
+		offered = sources.Readable
+	}
 	var out []sourceChoice
 	for _, n := range sources.Default.Names() {
-		if src, ok := sources.Default.Lookup(n); ok && sources.Readable(src) {
+		if src, ok := sources.Default.Lookup(n); ok && offered(src) {
 			out = append(out, sourceChoice{Name: n, Title: src.Spec().Title})
 		}
 	}
 	return out
+}
+
+// repoSourceChoices are sourceChoices for repo's Rules: a workspace's
+// connection counts where it serves repo, read from the database only.
+func repoSourceChoices(ctx context.Context, s *Server, repo string) []sourceChoice {
+	return sourceChoices(repoOffered(ctx, s, repo))
+}
+
+// repoOffered says whether a source counts as connected for repo
+// (docconnect.OfferedForRepo), read from the database only.
+func repoOffered(ctx context.Context, s *Server, repo string) func(sources.DocSource) bool {
+	serving, _ := s.connectionStore().(docconnect.Serving)
+	return func(src sources.DocSource) bool { return docconnect.OfferedForRepo(ctx, serving, src, repo) }
+}
+
+// refSources are the source names of rows, for docconnect.NotConnectedLines.
+func refSources(rows []refRow) []string {
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.Source)
+	}
+	return out
+}
+
+// docsSettingsLink is the address of Settings › Workspace › Documents of
+// the workspace whose page is page (/w/{slug}).
+func docsSettingsLink(page string) string { return page + "/settings#documents" }
+
+// repoNotConnected are the Rules lines of repo for the sources that read
+// through its workspace's connection, have none serving it and have a
+// document listed (listed, as refSources) (#1141):
+// with a link to the workspace's Documents for someone who may change the
+// repository's rules (canEdit), who reaches the page that says whether
+// they may connect it there; "Ask an admin of the workspace." for anyone
+// else. Read from what is kept: the page never waits on another service.
+func repoNotConnected(ctx context.Context, s *Server, repo string, listed []string, canEdit bool) []docconnect.NotConnected {
+	href := ""
+	if ws, in := workspaceKeptIn(ctx, s, repo); in && canEdit {
+		href = docsSettingsLink(ws.Link)
+	}
+	return docconnect.NotConnectedLines(sources.Default.All(), repoOffered(ctx, s, repo), "repository", listed, href)
 }
 
 // refRows are refs with what is saved of each: its pin, when it was read,
@@ -469,8 +526,8 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	}
 	st, base := sf.Settings, s.Settings.Base
 	v := newAgentRulesView(r)
-	v.Repo, v.CanEdit, v.Version, v.Sources, v.RefsHere = repo, sf.CanEdit && !sf.Loading && !sf.Moving, agentRulesVersion(st), sourceChoices(), true
-	v.RefsOrg, v.RefsHiddenWho = "this repository's organization", "only people who can push to this repository see them"
+	v.Repo, v.CanEdit, v.Version, v.Sources, v.RefsHere = repo, sf.CanEdit && !sf.Loading && !sf.Moving, agentRulesVersion(st), repoSourceChoices(r.Context(), s, repo), true
+	v.RefsOrg, v.RefsHiddenWho = "this repository's workspace", "only people who can push to this repository see them"
 	v.Post, v.Page, v.Target = repoPath(repo)+"/rules/agent-rules", repoPath(repo)+"/rules", "#"+rulesBodyID
 	v.Here, v.None, v.EditWho = "This repository's rules", agentRulesNoneRepo, "Only the repository's admins can change these."
 	switch {
@@ -500,7 +557,7 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 	if lv, ok := s.rulesLevels(r.Context(), repo, server); ok {
 		stack = lv
 	} else if s.levelsOn(r.Context()) {
-		v.Note = strings.TrimSpace(v.Note + " The organization's and project's rules can't be read just now, so they aren't shown.")
+		v.Note = strings.TrimSpace(v.Note + " The workspace's rules can't be read just now, so they aren't shown.")
 	}
 	seeAbove := showRefs
 	if !seeAbove {
@@ -529,11 +586,13 @@ func (s *Server) agentRulesViewFor(r *http.Request, repo string, sf *settingsFor
 			showID, _ = strconv.ParseInt(r.URL.Query().Get("changes"), 10, 64)
 		}
 		v.Refs = refRows(st.AgentReferences, repoSaved, showID)
+		v.NotConnected = repoNotConnected(r.Context(), s, repo, refSources(v.Refs), v.CanEdit)
 	} else {
 		v.RefsHidden = s.refsHiddenCount(r.Context(), repo, base.AgentReferences)
 	}
 	v.fillReadOnly()
 	s.fillPromptSuggestions(r.Context(), v, st.AgentRules)
+	v.About = aboutCodeBlock(s, r.Context(), repo, v.CanEdit)
 	return v
 }
 
@@ -627,7 +686,7 @@ func rulesFromText(f agentrules.From) string {
 	case agentrules.LevelServer:
 		return "from this server"
 	case agentrules.LevelOrganization:
-		return "from organization " + f.Name
+		return "from the workspace"
 	case agentrules.LevelProject:
 		return "from project " + f.Name
 	}
@@ -891,7 +950,7 @@ func newReferenceRefused(ref agentrules.Reference, owner string, signedIn bool) 
 		if other == "" {
 			other = "that repository"
 		}
-		return other + " belongs to another organization. Copy the document into " + owner + "."
+		return other + " belongs to another account. Copy the document into " + owner + "."
 	}
 	return ""
 }
@@ -1373,4 +1432,185 @@ func skillFolderName(address string) string {
 		return ""
 	}
 	return strings.ToLower(path.Base(place))
+}
+
+// Rules › Rules for agents › "What agents know about your code"
+// (docs/design/prompts/README.md, "What a person sees"): part 2 as start_info
+// sends it, with one button, Turn off or Turn on. It reads only saved
+// data (the kept file list, saved findings and saved settings): no code host
+// call on the page's request path.
+
+const (
+	aboutCodeID       = "about-code"
+	aboutCodeNoTree   = "Mergepace hasn't read this repository's file list yet. Agents work as usual until then."
+	aboutCodeNothing  = "Mergepace has nothing true to say about this repository's code yet. Agents work as usual until then."
+	aboutCodeOffText  = "Agents aren't told this."
+	aboutCodeUnread   = "This setting can't be read just now, so agents aren't told this. Try again in a minute."
+	aboutCodeValue    = "value"
+	aboutCodeLevelOff = "Saved settings are off on this server, so this can't be changed here."
+)
+
+// aboutCodeView is the block: Text is what agents get (empty when they get
+// none), Words says why when it is empty, Action is the one button (nil
+// when the viewer can't press it or it is locked), Locked says who locked
+// it and Looser asks first when turning it on.
+type aboutCodeView struct {
+	ID, Post, Text, Words, Locked, Problem, Saved string
+	On                                            bool
+	Action                                        *uiAction
+	Looser                                        *uiLooser
+}
+
+// aboutCodeBlock reads the block for repo from what is saved. canEdit
+// says the viewer is an admin of repo.
+func aboutCodeBlock(s *Server, ctx context.Context, repo string, canEdit bool) *aboutCodeView {
+	v := &aboutCodeView{ID: aboutCodeID, Post: repoPath(repo) + "/rules/about-code"}
+	if s.Router == nil {
+		return nil
+	}
+	var lv *levelsRead
+	var readErr error
+	read := func() (*levelsRead, error) {
+		if lv == nil && readErr == nil {
+			lv, readErr = s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+		}
+		return lv, readErr
+	}
+	v.On = aboutCodeOn(s.Router, repo, s.Settings != nil, read)
+	if _, err := read(); err != nil {
+		v.Words = aboutCodeUnread
+		return v
+	}
+	switch tree, ok := s.trees().Cached(repo); {
+	case !v.On:
+		v.Words = aboutCodeOffText
+	case !ok:
+		v.Words = aboutCodeNoTree
+	default:
+		v.Text = aboutCodeText(tree.Files, s.briefFindings(repo))
+		if v.Text == "" {
+			v.Words = aboutCodeNothing
+		}
+	}
+	if lv != nil {
+		if by := lv.eff.Get(levels.AboutCode).LockedBy; by != nil && by.Kind != levels.Repo {
+			v.Locked = "Set by " + heldPlace(*by) + ": " + heldUnlocker(*by)
+			return v
+		}
+	}
+	if canEdit && lv != nil {
+		v.Action = aboutCodeButton(v.Post, v.On, "")
+	}
+	return v
+}
+
+// aboutCodeButton is the one button: Turn off when it is on, else Turn on.
+// confirm carries the "Looser:" lines' key back.
+func aboutCodeButton(post string, on bool, confirm string) *uiAction {
+	to, label := config.AboutCodeOff, "Turn off"
+	if !on {
+		to, label = config.AboutCodeOn, "Turn on"
+	}
+	fields := []uiField{{Name: aboutCodeValue, Value: to}}
+	if confirm != "" {
+		fields = append(fields, uiField{Name: "confirm", Value: confirm})
+	}
+	return &uiAction{Label: label, Post: post, Fields: fields, Primary: !on, Target: "#" + aboutCodeID}
+}
+
+// saveAboutCode is POST /r/<owner>/<name>/rules/about-code: sets
+// prompts.about_code at the repository's level to value. Admin access is
+// checked here, whatever the page showed; a level above that locks it
+// refuses it. Turning it on lists the "Looser:" lines first and saves only
+// when "Use it" sends their key back.
+func saveAboutCode(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { saveAboutCodeTo(s, w, r) }
+}
+
+func saveAboutCodeTo(s *Server, w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+		return
+	}
+	ctx := r.Context()
+	if ok, p := s.mayEdit(ctx, r, repo); !ok {
+		if p == "" {
+			http.Error(w, "Nothing was saved: only the repository's admins can change this.", http.StatusForbidden)
+			return
+		}
+		aboutCodeAnswer(s, w, r, repo, http.StatusServiceUnavailable, func(v *aboutCodeView) { v.Problem = p })
+		return
+	}
+	to := r.PostFormValue(aboutCodeValue)
+	if to != config.AboutCodeOn && to != config.AboutCodeOff {
+		http.Error(w, "Nothing was saved. Reload the page and try again.", http.StatusUnprocessableEntity)
+		return
+	}
+	aboutCodeAnswer(s, w, r, repo, http.StatusOK, setAboutCode(s, ctx, r, repo, to))
+}
+
+// setAboutCode makes the save and returns what the block then shows.
+func setAboutCode(s *Server, ctx context.Context, r *http.Request, repo, to string) func(v *aboutCodeView) {
+	stop := func(msg string) func(*aboutCodeView) {
+		return func(v *aboutCodeView) { v.Problem = "Nothing was saved: " + msg }
+	}
+	db := s.levelsStore()
+	if db == nil || !s.levelsOn(ctx) {
+		return stop(aboutCodeLevelOff)
+	}
+	c := &levelCall{db: db}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return stop(levelReadFailedText)
+	}
+	d, _ := levels.Lookup(levels.AboutCode)
+	ck, p := s.checkLevelChange(ctx, c, d, store.Change{Setting: d.Setting, Op: store.SetValue, Value: to, Version: c.own.Version(d.Setting)})
+	if p != nil {
+		return stop(p.detail)
+	}
+	if lines := ck.allLooser(); len(lines) > 0 && postedConfirm(r) != looserKey(lines) {
+		return func(v *aboutCodeView) {
+			v.Looser = &uiLooser{ID: "about-code-looser", Title: "Nothing is saved yet. This change is looser:", Lines: lines,
+				Use:  aboutCodeButton(v.Post, false, looserKey(lines)),
+				Keep: &uiAction{Label: "Cancel", Href: repoPath(repo) + "/rules?open=" + agentRulesJump + "#" + aboutCodeID}}
+			v.Looser.Use.Label, v.Looser.Use.Primary = "Use it", true
+		}
+	}
+	if p, _ := s.commitLevelChange(ctx, r, c, d, ck); p != nil {
+		return stop(p.detail)
+	}
+	return func(v *aboutCodeView) { v.Saved = "Saved." }
+}
+
+// aboutCodeAnswer answers with the block as saved, after edit: for htmx the
+// block alone, else a redirect back to the section.
+func aboutCodeAnswer(s *Server, w http.ResponseWriter, r *http.Request, repo string, code int, edit func(v *aboutCodeView)) {
+	v := aboutCodeBlock(s, r.Context(), repo, true)
+	if v == nil {
+		http.NotFound(w, r)
+		return
+	}
+	if edit != nil {
+		edit(v)
+	}
+	if s.renderHX(w, r, "rules", "about-code", v) {
+		return
+	}
+	if v.Looser != nil || v.Problem != "" {
+		// Without script a redirect would lose the question or the problem:
+		// answer with the block alone, its buttons still posting here.
+		t := s.pageTemplates("rules")
+		if t == nil || t.Lookup("about-code") == nil {
+			http.Error(w, "Something went wrong on this page. Reload it.", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_ = t.ExecuteTemplate(w, "about-code", v)
+		return
+	}
+	http.Redirect(w, r, repoPath(repo)+"/rules?open="+agentRulesJump+"#"+aboutCodeID, http.StatusSeeOther)
 }

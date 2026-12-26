@@ -14,7 +14,6 @@ package web
 import (
 	"context"
 	"errors"
-	"math/rand/v2"
 	"net/http"
 	"sort"
 	"strconv"
@@ -366,7 +365,7 @@ type digestView struct {
 	Kept    bool
 	Loading map[string]bool
 	// web is the code host's web address, for IssueURL.
-	web string
+	web changeLinks
 }
 
 // IssueURL is issue n's page on the code host: the best ideas are issues,
@@ -376,7 +375,7 @@ func (v *digestView) IssueURL(repo string, n int) string { return issueURL(v.web
 // keptView is the digest of each of repos as last built, at once: a repository
 // with none built yet shows "Loading…". The newest loads from part.
 func (s *Server) keptView(repo string, repos []string, part string) *digestView {
-	v := &digestView{Repo: repo, Part: part, Kept: true, Repos: []digest.Digest{}, Loading: map[string]bool{}, web: s.webBase()}
+	v := &digestView{Repo: repo, Part: part, Kept: true, Repos: []digest.Digest{}, Loading: map[string]bool{}, web: linksOf(s)}
 	if len(repos) > digest.MaxAccountRepos {
 		v.Skipped = len(repos) - digest.MaxAccountRepos
 		repos = repos[:digest.MaxAccountRepos]
@@ -440,7 +439,7 @@ func (s *Server) accountDigestPart(w http.ResponseWriter, r *http.Request) {
 // the whole page otherwise.
 func (s *Server) digestPartShow(w http.ResponseWriter, r *http.Request, d pageData) {
 	w.Header().Set("Cache-Control", "no-store")
-	d.Digest.web = s.webBase()
+	d.Digest.web = linksOf(s)
 	if isHX(r) {
 		s.render(w, "digest", "digest-part", d.Digest)
 		return
@@ -689,14 +688,14 @@ func (s *Server) digestRoutes(mux *http.ServeMux) {
 
 // KeepDigests sends each repository's digest once a day, at its time in
 // its time zone (plus its own few minutes, digest.Offset), until ctx
-// ends: a round every digestEvery, the repositories spread evenly over it.
+// ends, as a job on the due-work scheduler.
 // A day's digest is sent once across restarts and server copies
 // (EventOnce, the key digest:<repo>:<day>), and not at all when nothing
-// happened and nothing is stuck. Only one server copy should run it
-// (store.RunAlone); without the GitHub App (the installed repositories),
-// the connections store or the digest webhook, it returns at once.
+// happened and nothing is stuck. Without the scheduler, the GitHub App (the
+// installed repositories), the connections store or the digest webhook, it
+// returns at once.
 func (s *Server) KeepDigests(ctx context.Context) {
-	if s.App == nil || s.connectionStore() == nil || s.Launch.Sealer == nil {
+	if s.Due == nil || s.App == nil || s.connectionStore() == nil || s.Launch.Sealer == nil {
 		return
 	}
 	hook, ok := s.connectables().Lookup(digest.Name)
@@ -707,63 +706,14 @@ func (s *Server) KeepDigests(ctx context.Context) {
 	if !ok {
 		return
 	}
-	if s.requestsMode() && s.Due != nil {
-		s.keepDigestJob(integration.WithPriority(integration.WithCaller(ctx, "digest"), integration.Background), w)
-		return
-	}
-	wait := func(d time.Duration) bool {
-		t := time.NewTimer(d)
-		defer t.Stop()
-		select {
-		case <-ctx.Done():
-			return false
-		case <-t.C:
-			return true
-		}
-	}
-	if !wait(rand.N(digestEvery / 4)) {
-		return
-	}
-	for {
-		lctx, cancel := context.WithTimeout(ctx, digestTimeout)
-		repos, err := s.App.InstalledRepos(lctx)
-		cancel()
-		if err != nil {
-			if ctx.Err() == nil {
-				s.Log.Warn("digest: couldn't list the installed repositories; trying again next round", "err", err)
-			}
-			if !wait(digestEvery) {
-				return
-			}
-			continue
-		}
-		gap := digestEvery
-		if len(repos) > 0 {
-			gap = digestEvery / time.Duration(len(repos))
-		}
-		for _, repo := range repos {
-			safe.Step(ctx, "digest", func() {
-				rctx, cancel := context.WithTimeout(integration.WithPriority(integration.WithCaller(ctx, "digest"), integration.Background), digestTimeout)
-				defer cancel()
-				s.sendDigest(rctx, w, repo)
-			})
-			if !wait(gap) {
-				return
-			}
-		}
-		if len(repos) == 0 && !wait(gap) {
-			return
-		}
-	}
+	s.keepDigestJob(integration.WithPriority(integration.WithCaller(ctx, "digest"), integration.Background), w)
 }
 
 // digestJobName names the digest's due-work job and its saved rows.
 const digestJobName = "daily-digests"
 
-// keepDigestJob is KeepDigests in requests mode (#4895): no timer. The
-// digest is one job on the server's scheduler, one pair per installed
-// repository, due at that repository's send time (the same hour as the
-// loop), so the pair's lease, not store.RunAlone, keeps two copies from
+// keepDigestJob is KeepDigests' job: the digest is one job on the server's scheduler, one pair per installed
+// repository, due at that repository's send time so the pair's lease keeps two copies from
 // sending at once; EventOnce still makes a day's digest one send. Saving a
 // repository's digest settings wakes its pair. It returns when ctx ends.
 func (s *Server) keepDigestJob(ctx context.Context, w *digest.Webhook) {
@@ -775,6 +725,7 @@ func (s *Server) keepDigestJob(ctx context.Context, w *digest.Webhook) {
 func (s *Server) registerDigestJob(w *digest.Webhook) {
 	err := s.Due.Register(duework.Job{
 		Name:  digestJobName,
+		Loop:  true,
 		Repos: s.App.InstalledRepos,
 		Run: func(rctx context.Context, repo string, now time.Time) (time.Time, error) {
 			return s.digestJobRun(integration.WithPriority(integration.WithCaller(rctx, "digest"), integration.Background), w, repo, now)
@@ -832,10 +783,10 @@ func (s *Server) digestJobRun(ctx context.Context, w *digest.Webhook, repo strin
 	return next.Add(digest.Offset(repo)), nil
 }
 
-// wakeDigest asks for repo's digest to be looked at now (requests mode),
+// wakeDigest asks for repo's digest to be looked at now,
 // after its settings were saved.
 func (s *Server) wakeDigest(ctx context.Context, repo string) {
-	if !s.requestsMode() || s.Due == nil {
+	if s.Due == nil {
 		return
 	}
 	if err := s.Due.Wake(ctx, digestJobName, strings.ToLower(repo)); err != nil && ctx.Err() == nil {

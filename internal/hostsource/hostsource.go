@@ -41,6 +41,7 @@ type Reader interface {
 	codehost.AccountRoles
 	codehost.MemberRepos
 	codehost.ChangeReader
+	codehost.CheckReporter
 }
 
 // Found is a connected repository: its stable ID on its host, and the group
@@ -59,6 +60,9 @@ type Store interface {
 	// account of the person who is user on the main host; none when they
 	// linked none.
 	LinkedAccounts(ctx context.Context, user int64, host string) ([]string, error)
+	// LinkedUsers are the main host's user IDs of the people who linked one of
+	// these accounts on host.
+	LinkedUsers(ctx context.Context, host string, accounts []string) ([]int64, error)
 	// ConnectedPaths are the paths of those of the repositories with these IDs
 	// on host that a group's connection has.
 	ConnectedPaths(ctx context.Context, host string, ids []string) ([]string, error)
@@ -168,6 +172,34 @@ func (s *Sources) find(ctx context.Context, host, path string) (Found, error) {
 type Repo struct {
 	s          *Sources
 	host, path string
+}
+
+// Info is what the repository's host calls itself and its things; false for one
+// this server doesn't list.
+func (r *Repo) Info() (codehost.Info, bool) {
+	h, ok := r.s.Hosts[r.host]
+	if !ok {
+		return codehost.Info{}, false
+	}
+	return h.Info(), true
+}
+
+// ChangeLink is change n's page on the repository's own host; false when the
+// host isn't listed or has no such page.
+func (r *Repo) ChangeLink(n int) (string, bool) {
+	if l, ok := r.s.Hosts[r.host].(codehost.ChangeLinker); ok {
+		return l.ChangeLink(r.path, n)
+	}
+	return "", false
+}
+
+// IssueLink is issue n's page on the repository's own host; false when the host
+// isn't listed or has no such page.
+func (r *Repo) IssueLink(n int) (string, bool) {
+	if l, ok := r.s.Hosts[r.host].(codehost.ChangeLinker); ok {
+		return l.IssueLink(r.path, n)
+	}
+	return "", false
 }
 
 // open is what a read needs: the adapter, the repository, and ctx with its

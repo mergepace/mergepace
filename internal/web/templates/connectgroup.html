@@ -9,7 +9,7 @@
 <body class="plain connect-group">
 <main class="wide">
     <div class="brand"><img src="{{static "favicon.svg"}}" alt="" width="24" height="24"> Mergepace</div>
-    {{if .Reading}}<div id="connect-group" role="status" hx-get="{{.Reading}}" hx-trigger="load" hx-swap="outerHTML" hx-request='{"timeout":60000}' data-load-part>
+    {{if .Reading}}<div id="connect-group" role="status" hx-get="{{.Reading}}" hx-trigger="load" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" hx-request='{"timeout":60000}' data-load-part>
     <h1>Connect a {{.Host}} group</h1>
     <p class="lede" data-loading>{{.ReadingText}}</p>
     <p class="error" data-load-failed hidden>Mergepace couldn't read them from {{.Host}} just now. Reload the page in a minute.</p>
@@ -38,8 +38,8 @@
         {{end}}
       </fieldset>
       <p class="hint">Mergepace will act on {{$.Host}} as you ({{$.Login}}): read these repositories, add a webhook to each, post its check and, when your rules allow, merge. Use a bot account if you'd rather it wasn't you.</p>
-      {{if .Joins}}<p class="hint">This adds {{.Top}} to {{.Joins}}, the organization you run on Mergepace.</p>
-      {{else if .MakesOrg}}<p class="hint">This also makes an organization on Mergepace for {{.Top}}, with you as its owner.</p>{{end}}
+      {{if .Joins}}<p class="hint">This adds {{.Top}} to {{.Joins}}, the workspace you run on Mergepace.</p>
+      {{else if .MakesOrg}}<p class="hint">This also makes a workspace on Mergepace for {{.Top}}, with you as its owner.</p>{{end}}
       <button type="submit" class="primary">Continue on {{$.Host}}</button>
     </form>
     <p class="back"><a href="{{$.Action}}">Pick another group</a></p>

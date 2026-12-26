@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"html/template"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -178,6 +181,8 @@ func heldTaskLines(rows []heldRow) []string {
 				line += " Still to do, from its Done when (the task's own text, from outside Mergepace): " + strings.Join(h.Todo, "; ") + "."
 			}
 			out = append(out, line+" Read its last comments; if it is already done, close the issue, otherwise correct it if needed and press Hand it out again on Today.")
+		case h.ErrorAgain:
+			out = append(out, h.Ref+" waits for a person: its error was seen again after a second fix, so no agent starts on it. Decide what to do next: press Hand it out again on Today for an agent, or close it.")
 		case h.Fix:
 			out = append(out, h.Ref+" isn't handed out: its Paths line can't be read. Correct it on the issue.")
 		case h.File != "":
@@ -213,6 +218,7 @@ var needKindTitles = map[string]string{
 	stuck.NoMerges:           "Nothing has merged lately",
 	stuck.Held:               "Task held",
 	stuck.CINotStarted:       "CI doesn't start",
+	stuck.CIBlocked:          "Tests wait for a machine",
 	stuck.CIStopped:          "CI stopped",
 	stuck.FlakyTest:          "A test fails at random",
 	stuck.ReviewNotCounted:   "A review didn't count",
@@ -237,7 +243,7 @@ func stuckPill(l stuckLine) string {
 	switch l.Kind {
 	case stuck.NeedsAnswer, stuck.QuestionSettled:
 		return "Question"
-	case stuck.MainRed, stuck.FlakyTest, stuck.FailingNotFixed, stuck.CIStopped, stuck.CINotStarted, stuck.ChecksMissing:
+	case stuck.MainRed, stuck.FlakyTest, stuck.FailingNotFixed, stuck.CIStopped, stuck.CINotStarted, stuck.CIBlocked, stuck.ChecksMissing:
 		return "Test"
 	case stuck.Held, stuck.TaskDoneElsewhere, stuck.IssueDoneElsewhere, stuck.PathsUnread, stuck.WaitingDone, stuck.WaitingNotTask:
 		return "Task"
@@ -279,6 +285,20 @@ func needSince(t time.Time) template.HTML {
 func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	r := d.stuckRowBase(i, l)
 	repo := d.Repo
+	if strongWaits(l) {
+		// A strong task no connection of its size can take (#21): it
+		// never runs lighter, so the one fix is a strong connection.
+		n := 0
+		for _, o := range d.Stuck {
+			if strongWaits(o) {
+				n++
+			}
+		}
+		r.Title = plural(n, "strong task waits", "strong tasks wait")
+		r.Details = []string{l.Why, "Strong tasks never run on a lighter model. Add a connection that runs a strong model: Mergepace reads its size from its first run."}
+		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?add&role=builder&tier=strong#add")
+		r.Also = nil
+	}
 	switch ref := strings.TrimSpace(l.Ref); {
 	case l.SetAside != "":
 		r.Also = append(r.Also, needWhy(whyTaskPath(repo, l.SetAside)))
@@ -319,6 +339,17 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 	return r
 }
 
+// errorAgainNext is what a person does with a task whose error came back
+// after a second fix.
+const errorAgainNext = "Decide what to do next: look at the error yourself, hand it out again for an agent, or close it."
+
+// strongWaits reports whether l says strong work waits because no
+// connection of that size or stronger works (the dispatcher's tier-only
+// no_launcher hold, as stuck lists it), not because of a limit.
+func strongWaits(l stuckLine) bool {
+	return l.Kind == stuck.StartBlocked && strings.Contains(l.Why, ": the work needs a strong agent and no ")
+}
+
 func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	repo := repoPath(d.Repo)
 	r := uiRow{Href: l.URL, Pill: &uiPill{Text: stuckPill(l), Tone: toneWarn}, LineHTML: needSince(l.Since)}
@@ -333,6 +364,13 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		for _, t := range l.Todo {
 			r.Details = append(r.Details, "Still to do: "+t)
 		}
+	case l.ErrorAgain:
+		r.Title = l.SetAside
+		if l.Title != "" {
+			r.Title += " “" + l.Title + "”"
+		}
+		r.LineHTML = "Its error came back after a second fix"
+		r.Details = []string{l.Reason, errorAgainNext}
 	case l.SetAside != "":
 		r.Title = l.SetAside
 		r.LineHTML = "Needs a person or a split: " + template.HTML(plural(l.Rounds, "review round", "review rounds"))
@@ -384,6 +422,9 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		if l.GivenBack && l.URL != "" && d.CanHandOut {
 			r.Also = []*uiAction{{Label: "Close on GitHub ↗", Href: l.URL}}
 		}
+		if l.ErrorAgain && d.CanHandOut {
+			r.Also = append(r.Also, needLink("Close it", repoPath(d.Repo)+"/tasks?remove="+url.QueryEscape(l.SetAside)))
+		}
 		return r
 	}
 	switch {
@@ -419,8 +460,28 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	return r
 }
 
-// pullNeedRow is a pull request that waits for a person as a row.
+// pullNeedRow is a pull request that waits for a person as a row, in the words
+// of the repository's own code host.
 func (d liveData) pullNeedRow(p overviewPull) uiRow {
+	r := d.pullRow(p)
+	if d.host == nil {
+		return r
+	}
+	r.Title = d.host.Nouns.ChangeRef(p.Number) + " " + p.Title
+	r.Line = inWordsOf(d.host, r.Line)
+	for i, text := range r.Details {
+		r.Details[i] = inWordsOf(d.host, text)
+	}
+	for _, a := range append([]*uiAction{r.Action}, r.Also...) {
+		if a != nil {
+			a.Label = inWordsOf(d.host, a.Label)
+		}
+	}
+	return r
+}
+
+// pullRow is pullNeedRow in the main host's words.
+func (d liveData) pullRow(p overviewPull) uiRow {
 	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
@@ -449,7 +510,11 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 		case 1:
 			can = "only 1 other person can"
 		}
-		r.Details = append(r.Details, "Your agents open pull requests under your GitHub account, so GitHub doesn't let you approve this one, and "+can+". Add a reviewer with its own account, or change the rule.")
+		why := "Your agents open pull requests under your GitHub account, so GitHub doesn't let you approve this one"
+		if d.host != nil { // the rule there is Mergepace's own, not the host's
+			why = "Your agents open pull requests under your GitHub account, so your approval doesn't count on this one"
+		}
+		r.Details = append(r.Details, why+", and "+can+". Add a reviewer with its own account, or change the rule.")
 		r.Action = needLink("Add a reviewer account", repoPath(d.Repo)+"/rules?open=approvers#approvers")
 		r.Also = []*uiAction{needLink("Change the rule", repoPath(d.Repo)+"/rules")}
 	default:
@@ -531,7 +596,14 @@ func (d liveData) NeedRows() []uiRow {
 			add(r)
 		}
 	}
+	strongRow := false // one row stands for every strong task that waits
 	for i, l := range d.Stuck {
+		if strongWaits(l) {
+			if strongRow {
+				continue
+			}
+			strongRow = true
+		}
 		r := onItRow(d.stuckRow(i, l), l.OnIt)
 		if l.OnIt && l.Kind == stuck.Held && !strings.Contains(l.Ref, "#") {
 			r.Title = "New work waits" // for something, not for a person
@@ -636,6 +708,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, rv := range d.Skills {
 		add(d.skillNeedRow(rv))
+	}
+	for _, n := range d.Refused {
+		add(n.row())
 	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
@@ -782,4 +857,53 @@ func checklistNeedLines(p overviewPull) []string {
 		return nil
 	}
 	return append([]string{"The pull request checklist (a reminder for the agent that opened it; it doesn't hold the merge):"}, p.Checklist...)
+}
+
+// refusedNeed is the Needs you item of one workspace document connection
+// whose source refuses Mergepace's sign-in (#1260; docs/design/docsources,
+// "When a source says no"): one for the connection, never one for each
+// document. Link opens the connection's form on Settings › Workspace ›
+// Documents.
+type refusedNeed struct {
+	docconnect.Refused
+	Link string
+}
+
+// row is the item as a Needs you row.
+func (n refusedNeed) row() uiRow {
+	return uiRow{Title: n.Text(), Line: n.Line(), Pill: &uiPill{Text: "Sign-in", Tone: toneWarn},
+		Details: []string{docconnect.RefusedLine(whenText(n.Since))},
+		Action:  needLink("Sign in again", n.Link)}
+}
+
+// refusedNeedsFor are repo's workspace's refused document connections, for
+// a viewer who may change repo's rules (as Rules links them to the
+// workspace's Documents, which says whether they may change it there);
+// none for anyone else, or when the repository's owner isn't known. Read from what
+// is kept: the page never waits on another service.
+func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo string) []refusedNeed {
+	st := s.connectionStore()
+	if st == nil || !s.levelsOn(ctx) {
+		return nil
+	}
+	ctx = keptIDsOnly(ctx)
+	sr, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
+	if err != nil || sr.Host == "" || sr.OwnerID == "" {
+		return nil
+	}
+	refused := docconnect.RefusedFor(ctx, st, store.OrgKey(sr.Host, sr.OwnerID))
+	if len(refused) == 0 {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	// The page of the code account the connection was made at, whether or
+	// not it is linked to a workspace yet.
+	ws, _ := workspaceKeptIn(ctx, s, repo)
+	out := make([]refusedNeed, 0, len(refused))
+	for _, f := range refused {
+		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
+	}
+	return out
 }

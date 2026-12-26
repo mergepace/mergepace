@@ -28,25 +28,27 @@ func (s *Server) fillLevelRules(ctx context.Context, r *http.Request, v *levelPa
 	always := &levelRow{ID: "row-always", Title: "Nothing merges while tests fail"}
 	if floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge); ok && testsGuard(floor) {
 		always.Value = "Always"
-		always.Marker = levelMarker{From: levelLockedServer, Note: levelServerNote, Locked: true, Below: belowLocked, BelowNote: "by this server"}
+		always.Marker = levelMarker{From: levelLockedServer, Note: levelServerNote, Locked: true, Below: belowLocked}
 	} else {
 		always.Value = "Off on this server"
-		always.Marker = levelMarker{From: levelFromServer, Below: belowAnything}
+		always.Marker = levelMarker{Below: belowAnything}
 	}
 	v.Always = always
+	// The sections of a repository's Rules page, in its order and words
+	// (merge.html, rules.html; docs/design/workspace, "Screens").
 	groups := []levelGroup{
-		{ID: "tests-pass", Title: "When tests pass"},
+		{ID: "mode", Title: "What Mergepace does"},
+		{ID: "tests-pass", Title: "When agents' pull requests can merge"},
 		{ID: "safety", Title: "Merge safety"},
-		{ID: "risky", Title: "Risky files", Hint: "Files whose changes need more than other changes, as the merge rules say."},
-		{ID: "ci", Title: "CI", Hint: "Runs on main that Mergepace may start again."},
 		{ID: "train", Title: "Merge train", Hint: "Where the code host has no merge queue, Mergepace tests ready pull requests together and merges them one run later."},
 		{ID: "stuck", Title: "When work gets stuck", Hint: "What Mergepace does when work stops moving and the rules alone didn't help."},
 		{ID: "learn", Title: "Suggestions"},
 	}
+	changed := s.changedIn(ctx, c, repos)
 	for _, x := range orgRuleSettings {
 		d, _ := levels.Lookup(x.setting)
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
-		row.saysBelowOnlyWhenDifferent()
+		row.Changed = changed[d.Setting]
 		if d.Setting == levels.RecoveryHelper && row.Open {
 			cur, _ := eff.Get(d.Setting).Value.(string)
 			if cur == "" {
@@ -102,24 +104,12 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 	byOrg := above && !byServer
 	switch {
 	case byServer:
-		row.Marker.From, row.Marker.Note = levelLockedServer, levelServerNote
-		row.Marker.Locked = true
+		row.Marker = levelMarker{From: levelLockedServer, Note: levelServerNote, Locked: true}
 	case byOrg:
-		row.Marker.From, row.Marker.Note = "Locked by "+orgPlace, heldUnlocker(*res.LockedBy)
-		row.Marker.Link, row.Marker.Locked = orgLink, true
-	case own.IsSet():
-		row.Marker.From = levelSetHere
-	case project && res.Set && res.From.Kind == levels.Org:
-		row.Marker.From, row.Marker.Link = "From "+orgPlace, orgLink
-	default:
-		row.Marker.From = levelFromServer
+		row.Marker = levelMarker{From: levelSetByWorkspace, Note: levelWorkspaceNote, Link: orgLink, Locked: true}
 	}
 	switch lock := ownLock(c, d.Setting); {
-	case byServer:
-		row.Marker.Below, row.Marker.BelowNote = belowLocked, "by this server"
-	case byOrg:
-		row.Marker.Below, row.Marker.BelowNote = belowLocked, "by "+orgPlace
-	case lock == levels.Locked:
+	case above, lock == levels.Locked:
 		row.Marker.Below = belowLocked
 	case lock == levels.Stricter:
 		row.Marker.Below = belowStricter
@@ -132,7 +122,7 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 			case f.Level.Kind == levels.Server:
 				row.Marker.Note = "This server lets repositories only make it stricter."
 			case project && f.Level.Kind == levels.Org:
-				row.Marker.Note = "Projects and repositories in " + c.target.Owner + " may only make it stricter (from " + orgPlace + ")."
+				row.Marker.Note = "The workspace lets repositories only make it stricter."
 			}
 		}
 	}
@@ -148,15 +138,11 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 	}
 	row.Open = true
 	row.UseParent = own.IsSet() && ownLock(c, d.Setting) == levels.Open
-	row.UseParentText = "Use this server's value"
-	row.LockQ = "Below this level: can repositories in " + c.target.Owner + " change this?"
+	row.UseParentText = "Use Mergepace's own value"
 	if project {
-		row.UseParentText = "Use the workspace value"
-		if strings.HasPrefix(orgPlace, "your account") {
-			row.UseParentText = "Use your account's value"
-		}
-		row.LockQ = "Can repositories in " + c.project.Name + " change this?"
+		row.UseParentText = useWorkspaceValue
 	}
+	row.LockQ = "Can repositories change this?"
 	switch d.Setting {
 	case levels.Merge:
 		on := ""

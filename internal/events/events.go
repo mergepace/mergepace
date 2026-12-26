@@ -67,9 +67,18 @@ const (
 	// Mergepace didn't start), a space, and why: run_ended (the run sent
 	// its final report) or not_started (the launcher refused the start).
 	ReviewHandoutEnded = "review_handout_ended"
-	MainFixed          = "main_fixed" // the default branch's CI passes again: Agent is who held the fix-main task, if anyone
-	MainRed            = "main_red"   // tests on the default branch start failing: PR is the pull request that broke it, when known; Detail is the commit (12 characters)
-	MainGreen          = "main_green" // every test failing on the default branch passes again: Detail is the commit (12 characters)
+	// FixerStarted: Mergepace started a builder to fix a pull request (a
+	// review asked for changes, CI failed, a merge conflict, or the agent
+	// checks). Agent is "Mergepace"; PR and Task are the work's; Detail is
+	// "<start ID> <rule>" (FixerDetail). Kept longer, so a task's history
+	// still shows it.
+	FixerStarted = "fixer_started"
+	// FixerEnded: that fixer's run ended and the pull request had no new
+	// commit since it started. Same fields and Detail as FixerStarted.
+	FixerEnded = "fixer_ended"
+	MainFixed  = "main_fixed" // the default branch's CI passes again: Agent is who held the fix-main task, if anyone
+	MainRed    = "main_red"   // tests on the default branch start failing: PR is the pull request that broke it, when known; Detail is the commit (12 characters)
+	MainGreen  = "main_green" // every test failing on the default branch passes again: Detail is the commit (12 characters)
 	// MergeFailed: Mergepace tried to merge a pull request the merge rules
 	// allow ("Mergepace merges") and the code host refused. PR is the pull
 	// request; Detail is the head commit (12 characters), a space, the
@@ -200,9 +209,16 @@ const (
 	// nothing could merge, so time to merge leaves them out (#5623). Stats
 	// only: saved to the database, not kept among the newest events.
 	MergeHoldStarted = "merge_hold_started"
-	// MergeHoldEnded: main stayed green long enough and merging went on
-	// again. Stats only, like MergeHoldStarted.
+	// MergeHoldEnded: main stayed green long enough, or its failure
+	// passed when run again (MergeFalseRed), and merging went on again.
+	// Stats only, like MergeHoldStarted.
 	MergeHoldEnded = "merge_hold_ended"
+	// MergeFalseRed: a stop after a bad merge ended at once, because the
+	// commit that failed on main passed when it was run again and no
+	// other commit failed since the stop began (#1167). PR is the pull
+	// request whose merge the stop followed; Detail is the commit (12
+	// characters). Shown on Today.
+	MergeFalseRed = "merge_false_red"
 	// TaskClosed: Mergepace closed a task it made itself, without a pull
 	// request: a builder found that a docs task ("mergepace:docs-12")
 	// needs no docs change (release_claim reason no_docs_needed). Task is
@@ -387,7 +403,7 @@ func ParseFlakyFiles(detail string) (commit, job string, tests, files []string) 
 var statsOnly = map[string]bool{PRPhase: true, TaskHeld: true, TaskSeen: true, TaskAsked: true, PRSize: true, PROutsidePaths: true, TestRun: true, StartHeld: true, MergeHoldStarted: true, MergeHoldEnded: true, StartEmpty: true, WatchdogHealed: true,
 	OnboardingStep: true, ApproveRefused: true, StuckSeen: true, FollowUp: true,
 	IssueClosed: true, IssueChanged: true, TaskQuestion: true, PRReverts: true, TaskCausedBy: true,
-	TaskAdded: true, TaskChanged: true, TaskRemoved: true, TaskDone: true, ReferenceServed: true,
+	TaskAdded: true, TaskChanged: true, TaskRemoved: true, TaskDone: true,
 	FolderWait: true, TrainFormed: true, TrainSkipped: true, Deployed: true, TestQueued: true}
 
 // StatsOnly lists the stats-only kinds, so a query can leave them out.
@@ -560,15 +576,6 @@ const (
 	// Kept longer (keptLonger), and stats only: not shown among the newest
 	// events.
 	ApproveRefused = "approve_refused"
-	// ReferenceServed: an agent read a reference's pinned text
-	// (get_reference, GET /api/v1/references/{id}; docs/design/projects,
-	// "Every read is recorded"). Agent is the agent name given, with its
-	// key owner's or connector account's login in front ("" when none was
-	// given); Holder the key or account it came through, never shown;
-	// Detail "<source>:<address>@<pin>", with " · <document>" for one of a
-	// folder's documents. Stats only: an agent reading its references
-	// again and again never pushes a person's events out of Recent.
-	ReferenceServed = "reference_served"
 	// ReferenceMoved: a reference's pin moved on its own, to the commit a
 	// push to a branch the code host reports protected with required
 	// reviews put there (docs/design/projects, "Who moves a pin"). Repo is
@@ -884,7 +891,7 @@ func TaskChange(repo, kind, by, ref, title string, at time.Time) Event {
 // kinds here they stay among the newest KeepLongerPerRepo, and for
 // KeepLongerFor whatever comes after).
 var keptLonger = map[string]bool{
-	ReviewHandedOut: true, ReviewHandoutEnded: true, Approved: true, Review: true,
+	ReviewHandedOut: true, ReviewHandoutEnded: true, FixerStarted: true, FixerEnded: true, Approved: true, Review: true,
 	PROpened: true, PRMerged: true, PRClosed: true, PRPushed: true,
 	CIHoldStarted: true, CIHoldEnded: true, CIHoldCleared: true, CIFixed: true,
 	BuilderAsked: true,
@@ -1267,4 +1274,14 @@ func ParseStartEmpty(detail string) (tier string, kinds []string, skips []StartE
 		}
 	}
 	return tier, kinds, skips
+}
+
+// FixerDetail builds a fixer_started or fixer_ended event's Detail: the
+// start's ID and the rule that made it (fixed words, never outside text).
+func FixerDetail(startID, rule string) string { return startID + " " + rule }
+
+// ParseFixerDetail reads FixerDetail's answer back.
+func ParseFixerDetail(detail string) (startID, rule string) {
+	startID, rule, _ = strings.Cut(strings.TrimSpace(detail), " ")
+	return startID, rule
 }

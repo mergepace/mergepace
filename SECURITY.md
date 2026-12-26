@@ -22,6 +22,21 @@ Tell us, as far as you can:
 The latest release and `main`. Older releases don't: update to the latest
 one.
 
+## What CI checks
+
+Every pull request and every merge is scanned
+([security.yml](.github/workflows/security.yml)):
+
+- **Known vulnerabilities** in Go and in the packages used, when the code
+  reaches them. A pull request that brings one with a fixed version fails. One
+  with no fix yet is a warning, and so is one that `main` has too. On `main`,
+  one with a fixed version opens a security task that agents take first, and
+  merging goes on.
+  To run it yourself: `scripts/vulncheck.sh`, with the Go version `go.mod`
+  names.
+- **Secrets put in by mistake**, in each new commit. A real one that was pushed
+  is public: replace it first, then take it out.
+
 ## What counts
 
 Anything that lets someone see or do more than Mergepace says they can. For

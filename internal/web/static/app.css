@@ -134,6 +134,11 @@ details.ask-first[open] > summary.button.danger { color: var(--accent); border-c
 #planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked) .planner-plans:not(.keep),
 #planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked, input[name=planner][value=questions_and_plans]:checked) .planner-all,
 #improver:has(input[name=improver][value=off]:checked) .improver-more { display: none; }
+/* Settings › Workspace › Documents (#1254): with "Use the same account as
+   …" picked, the account's own fields (every option and secret: a source
+   is offered it only when the other gives them all) hide, and "Can reach"
+   stays. A browser without :has() shows them; the server ignores them. */
+#documents-form:has(input[name=same_account_as]:not([value=""]):checked) .integration-fields > .field { display: none; }
 .error { color: var(--bad); margin: 0; font-size: .95rem; }
 .error-card { border-color: var(--bad); background: var(--bad-bg); }
 .muted { color: var(--muted); }
@@ -629,6 +634,13 @@ a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-ite
 .ui-row-side .stepper, .ui-row-side .stepper form.inline { flex-wrap: nowrap; align-items: center; gap: .4rem; }
 .ui-row-side .stepper input[type="number"] { width: 5.5em; min-width: 0; }
 .ui-row-side .stepper button { margin-top: 0; }
+/* Steppers of a list stand in one column, whatever is beside them: the
+   range, then where the value comes from and Reset. */
+@media (min-width: 900px) {
+  .ui-row-side:has(> .stepper) { display: grid; grid-template-columns: auto 6.5rem 9rem 11rem; justify-items: start; }
+  .ui-row-side:has(> .stepper) > .ui-pill { grid-column: 3; grid-row: 1; }
+  .ui-row-side:has(> .stepper) > .ui-act { grid-column: 4; grid-row: 1; justify-self: end; }
+}
 
 .ui-pill { display: inline-flex; align-items: center; white-space: nowrap; font-size: var(--fs-xs); font-weight: 500; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-round); background: var(--neutral-bg); color: var(--neutral); }
 .ui-pill.warn { background: var(--warn-bg); color: var(--warn); }
@@ -871,6 +883,10 @@ details.card:not([open]) > summary::-webkit-details-marker { display: none; }
 details.card:not(.org-group):not([open]) > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
 .mp-dialog { position: static; display: grid; gap: var(--sp-3); max-width: 520px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-5); margin: 0 0 var(--sp-4); }
 .mp-said { position: fixed; z-index: 21; left: var(--sp-4); right: var(--sp-4); bottom: var(--sp-4); max-width: 560px; max-height: 60vh; overflow: auto; margin: 0 auto; }
+.mp-held { overflow-anchor: none; } /* app.js holds the page to the focus while an answer is drawn */
+.mp-toast { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4); }
+.mp-toast > :first-child { flex: 1 1 16rem; margin: 0; }
+.mp-toast button { margin: 0; }
 .mp-said.in-page { position: static; margin: 0; }
 .mp-said > * { margin: 0; border-color: var(--ctl); box-shadow: 0 8px 24px color-mix(in srgb, var(--fg) 25%, transparent); }
 @media (max-width: 599px) { body:has(.appbar > nav[aria-label="Repository"]) .mp-said { bottom: calc(var(--sp-6) * 2 + var(--sp-4)); } }
@@ -1054,10 +1070,33 @@ main:has(.work-board), main:has(.work-board) ~ footer.running { max-width: 1480p
 .mp-lanes rect { fill: var(--neutral-bg); }
 .mp-lanes rect.now { fill: var(--state-go); }
 .mp-lanes rect.hold { fill: var(--state-hold); }
-.team-usage-block { display: grid; gap: var(--sp-5); }
+.team-usage-block { display: grid; gap: var(--sp-4); margin-bottom: var(--sp-4); }
+.team-usage-block > .mp-section { margin-bottom: 0; }
 .team-howmany { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; margin: var(--sp-3) 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
+.usage-more > .ui-rows { font-size: var(--fs-md); color: var(--fg); }
 .team-advanced { margin-top: var(--sp-5); }
+/* A section that is one fold (Add an agent), and folds that say their values
+   while closed (More limits): the arrow, the name, then what is in it. */
+.section-fold > summary, .limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
+.section-fold > summary { min-height: 0; padding: 0; }
+.section-fold > summary h2 { margin: 0; }
+.section-fold > summary::-webkit-details-marker, .limit-group > summary::-webkit-details-marker { display: none; }
+.section-fold > summary::before, .limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
+.section-fold[open] > summary::before, .limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
+.limit-group { border-top: 1px solid var(--line); padding: var(--sp-1) 0; }
+.limit-group > summary > .hint { flex: 1 1 20rem; }
+.limit-group[open] > summary > .hint { display: none; }
+.limit-group[open] { padding-bottom: var(--sp-4); }
+/* In a fold of Customize the part itself needs no second frame, and its title is the fold's. */
+.rules-customize .limit-group > .card { background: none; border: 0; box-shadow: none; padding: 0; margin: 0; }
+.rules-customize .limit-group > .card > :is(h2, h3):first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.rules-customize .limit-group > .more-item { margin-top: var(--sp-3); }
+.rules-customize > .card { margin-top: var(--sp-5); }
+/* Nothing is missing: one quiet line, not a card. */
+.card:has(> .needs-none) { background: none; border: 0; padding: 0 var(--sp-1); }
+.card:has(> .needs-none) > h2 { display: none; }
+.needs-none { margin: 0; font-size: var(--fs-sm); }
 .choice.pictured input[type="radio"] { grid-row: 1 / span 3; }
 /* Task page (#192; docs/design/app, "Screens" › Task page): the line over
    the head, the pill and Follow beside it, the one action in the "needs

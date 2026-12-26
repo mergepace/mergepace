@@ -63,7 +63,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	v.Applied = reportAppliedOf(repo, days, shown.window, mayUndo)
 	v.inWindow = shown.inWindow
 	v.suggestions(s, repo, a)
-	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to))
+	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to), flowNowFor(ctx, s.Router, repo, now, s.usageNow))
 	v.Flow = flowStripFrom(flow)
 	endedFlow, endedN := endedFlowOf(rows.pulls, from, to)
 	v.timeStack, v.timeLine = timeStackOf(endedFlow, endedN)
@@ -434,7 +434,7 @@ func (s *Server) slowestPulls(repo string, pulls []store.StatsPull, from, to tim
 		for i, g := range segs {
 			text[i] = g.name + " " + stats.Duration(secondsOf(g.secs))
 		}
-		out = append(out, slowPull{PR: "#" + strconv.Itoa(p.PR), URL: pullURL(s.webBase(), repo, p.PR), Agent: p.Agent,
+		out = append(out, slowPull{PR: "#" + strconv.Itoa(p.PR), URL: pullURL(linksOf(s), repo, p.PR), Agent: p.Agent,
 			Total: stats.Duration(secondsOf(total)), Parts: strings.Join(text, " · "), secs: total, num: p.PR})
 	}
 	sort.SliceStable(out, func(i, j int) bool {

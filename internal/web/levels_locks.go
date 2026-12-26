@@ -20,7 +20,7 @@ import (
 const (
 	levelLockBodyText     = `Send JSON: {"lock": "open", "locked" or "stricter", "versions": […]}. Take versions from the preview (POST …/lock/preview with the same lock), so a change made since isn't missed.`
 	levelPreviewMovedText = "Something changed since this preview. Here is the new one."
-	levelRepoLockText     = "A repository has no levels below it, so it has nothing to lock. Lock this setting at its project or organization."
+	levelRepoLockText     = "A repository has no levels below it, so it has nothing to lock. Lock this setting at its workspace."
 	levelRestoreBodyText  = `Send JSON: {"version": …}: the setting's version now (version, from GET on the same address). Restoring it again with the version it then has undoes the restore.`
 )
 
@@ -157,7 +157,7 @@ func (s *Server) planLock(ctx context.Context, c *levelCall, d levels.Def, to st
 	}
 	if plan.to == levels.Stricter && !d.CanBeStricter() {
 		return plan, &levelProblem{code: http.StatusUnprocessableEntity,
-			detail: d.Name + " has no stricter direction, so lower levels can either change it or not: lock it, or leave it open."}
+			detail: d.Name + " has no stricter direction, so repositories can either change it or not: lock it, or leave it open."}
 	}
 	ldb, ok := locksStoreOf(c.db)
 	if !ok {
@@ -359,7 +359,7 @@ func lockSummary(at levels.Ref, d levels.Def, to levels.Lock) string {
 	case levels.Locked:
 		return d.Name + ": locked by " + levelName(at) + "."
 	case levels.Stricter:
-		return d.Name + ": lower levels may only make it stricter (" + levelName(at) + ")."
+		return d.Name + ": repositories may only make it stricter (" + levelName(at) + ")."
 	}
 	return d.Name + ": unlocked by " + levelName(at) + "."
 }

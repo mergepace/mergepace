@@ -287,19 +287,19 @@ func TestOnboardingStepIsStatsOnly(t *testing.T) {
 	}
 }
 
-// reference_served is counted (written for the stats) but never takes a
-// place among a repository's newest events.
-func TestReferenceServedIsStatsOnly(t *testing.T) {
+// A stats-only kind is recorded once under one key (written for the
+// stats) but never takes a place among a repository's newest events.
+func TestStatsOnlyAddOnce(t *testing.T) {
 	t.Parallel()
 	var l Log
-	e := Event{Repo: "acme/app", Kind: ReferenceServed, Agent: "octo/b1", Detail: "git:acme/handbook:docs@bbb222"}
-	if !l.AddOnce(e, "read 1", time.Time{}) || l.AddOnce(e, "read 1", time.Time{}) {
+	e := Event{Repo: "acme/app", Kind: TaskSeen, Agent: "octo/b1", Detail: "#12"}
+	if !l.AddOnce(e, "seen 1", time.Time{}) || l.AddOnce(e, "seen 1", time.Time{}) {
 		t.Fatal("recorded twice under one key, or not at all")
 	}
 	if got := l.Recent("acme/app", KeepPerRepo); len(got) != 0 {
 		t.Fatalf("in Recent: %v", got)
 	}
-	if list, _ := l.Pending(); len(list) != 1 || list[0].Kind != ReferenceServed {
+	if list, _ := l.Pending(); len(list) != 1 || list[0].Kind != TaskSeen {
 		t.Fatalf("pending %v", list)
 	}
 }
@@ -395,5 +395,13 @@ func TestPRRevertsKeptLonger(t *testing.T) {
 	got := l.KeptLonger("acme/app")
 	if len(got) != 1 || got[0].Kind != PRReverts || got[0].Detail != "41" {
 		t.Fatalf("KeptLonger: %+v", got)
+	}
+}
+
+func TestFixerDetailRoundTrip(t *testing.T) {
+	t.Parallel()
+	id, rule := ParseFixerDetail(FixerDetail("s-1", "ci_failing"))
+	if id != "s-1" || rule != "ci_failing" {
+		t.Fatalf("got %q %q", id, rule)
 	}
 }

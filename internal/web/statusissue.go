@@ -716,16 +716,16 @@ func (s *Server) closeStatusIssueOff(ctx context.Context, repo string) {
 }
 
 // KeepStatusIssues keeps every installed repository's status issue up to date
-// until ctx ends: one round every statusIssueEvery, the repositories
-// spread evenly over it (no burst on start or on a round). Only one server
-// copy should run it (store.RunAlone); without the GitHub App, or a code
-// host that can keep the issue, it returns at once.
+// until ctx ends: a job on the due-work scheduler, or, without a database
+// (one copy), a round every statusIssueEvery, the repositories spread evenly
+// over it (no burst on start or on a round). Without the GitHub App, or a
+// code host that can keep the issue, it returns at once.
 func (s *Server) KeepStatusIssues(ctx context.Context) {
 	ctx = background(ctx, "status issue")
 	if s.App == nil || !s.statusIssuesOn() {
 		return
 	}
-	if s.requestsMode() && s.Due != nil {
+	if s.Due != nil {
 		s.keepStatusIssueJob(ctx)
 		return
 	}
@@ -782,11 +782,10 @@ func (s *Server) KeepStatusIssues(ctx context.Context) {
 // rows.
 const statusIssueJobName = "status-issues"
 
-// keepStatusIssueJob is KeepStatusIssues in requests mode (#4895): no
-// timer. The update is one job on the server's scheduler, one pair per
+// keepStatusIssueJob is KeepStatusIssues with a database. The update is one job on the server's scheduler, one pair per
 // installed repository, each due again after statusIssueEvery (plus a
-// jitter, so the repositories spread out). The pair's lease, not
-// store.RunAlone, keeps two copies from updating one issue at once. It
+// jitter, so the repositories spread out). The pair's lease keeps
+// two copies from updating one issue at once. It
 // returns when ctx ends.
 func (s *Server) keepStatusIssueJob(ctx context.Context) {
 	s.registerStatusIssueJob()
@@ -797,6 +796,7 @@ func (s *Server) keepStatusIssueJob(ctx context.Context) {
 func (s *Server) registerStatusIssueJob() {
 	err := s.Due.Register(duework.Job{
 		Name: statusIssueJobName,
+		Loop: true,
 		Repos: func(ctx context.Context) ([]string, error) {
 			repos, err := s.App.InstalledRepos(ctx)
 			if err == nil {
@@ -833,7 +833,7 @@ func (s *Server) statusIssueSetup(ctx context.Context, repo string, canEdit bool
 	a := s.repoAlertsFor(ctx, repo, statusIssueFresh)
 	synced, _ := s.issueSync(repo)
 	f := setupcheck.StatusIssue{Host: hostName, On: a.On, IssuesOff: errors.Is(synced.Refused, route.ErrIssuesOff)}
-	view = &statusIssueView{Web: s.webBase(), Repo: repo, Branch: a.Branch, Exists: a.Exists, Number: synced.Number, CanEdit: canEdit}
+	view = &statusIssueView{Web: s.webBase(), Links: linksOf(s), Repo: repo, Branch: a.Branch, Exists: a.Exists, Number: synced.Number, CanEdit: canEdit}
 	// What the code host allows, read only when it changes the card: the
 	// issue is on, or the person may turn it on.
 	if host := s.codeHost(); host != nil && (a.On == setupcheck.Yes || canEdit) {
@@ -879,7 +879,9 @@ func (s *Server) statusIssueProblem(repo string) bool {
 // statusIssueView is what the status issue's Setup card offers.
 type statusIssueView struct {
 	// Web is the code host's web address, for its links.
-	Web          string
+	Web string
+	// Links makes the addresses of its issue on the repository's own host.
+	Links        changeLinks
 	Repo, Branch string
 	// Exists: the default branch has a .mergepace.yml, so the lines are
 	// added by hand (the host's new-file page can't add to a file).
@@ -958,10 +960,18 @@ func (v *statusIssueView) links(r setupcheck.Row) (out []setupLink, copyText, no
 	return out, copyText, note
 }
 
+// links are the view's change links: its Links, or the main host's at Web.
+func (v *statusIssueView) changeLinks() changeLinks {
+	if v.Links.Web == "" {
+		return changeLinks{Web: v.Web}
+	}
+	return v.Links
+}
+
 // doneLink is the done row's link: the issue once known, else the issues.
 func (v *statusIssueView) doneLink() (text, href string) {
 	if v.Number > 0 {
-		return "Open it ↗", issueURL(v.Web, v.Repo, v.Number)
+		return "Open it ↗", issueURL(v.changeLinks(), v.Repo, v.Number)
 	}
 	l, ok := hostWeb(v.Web).PageLink(codehost.PageIssues, v.Repo)
 	if !ok || l.URL == "" {

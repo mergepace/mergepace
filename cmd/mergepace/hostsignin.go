@@ -66,7 +66,7 @@ func hostSignIns(cfg config.Config, sessions *auth.Sessions, getenv func(string)
 				}
 				return out, err
 			}})
-		hooks = append(hooks, hosthooks.Host{ID: h.ID, EventRepo: gitlab.EventRepo, Check: a.CheckEvent,
+		hooks = append(hooks, hosthooks.Host{ID: h.ID, EventRepo: gitlab.EventRepo, About: gitlab.EventAbout, Check: a.CheckEvent,
 			Open: func(token string) (hosthooks.Hooks, error) {
 				return gitlab.New(gitlab.Config{ID: h.ID, BaseURL: h.URL, Token: func(context.Context) (string, error) { return token, nil }})
 			}})
@@ -157,10 +157,9 @@ func (conn hostTokensDB) RenewHostToken(ctx context.Context, id string, renew fu
 // have this name: keep it the same between versions.
 const jobHostHooks = "host webhooks"
 
-// registerHostHooks runs k as a due-work job in requests mode; in always mode
-// it is a loop, as every job is.
-func registerHostHooks(k *hosthooks.Keeper, due *duework.Scheduler, mode duework.Mode) error {
-	if due == nil || mode != duework.Requests {
+// registerHostHooks runs k as a due-work job, one copy at a time.
+func registerHostHooks(k *hosthooks.Keeper, due *duework.Scheduler) error {
+	if due == nil {
 		return nil
 	}
 	return due.Register(pass(jobHostHooks, hosthooks.Every, k.Run))

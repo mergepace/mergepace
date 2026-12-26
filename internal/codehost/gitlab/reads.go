@@ -338,10 +338,10 @@ func (a *Adapter) ChangeForCommit(ctx context.Context, repoID, sha string) (code
 	return page.Items[best].change(a), nil
 }
 
-// Reviews reads who approved a merge request. GitLab doesn't say which
-// commit an approval was for, so each Review has no SHA and counts for no
-// head: an approval is never taken for a commit it may not be about (the
-// stricter reading).
+// Reviews reads who approved a merge request. GitLab says when each
+// approved, not which commit: it was the newest one it had by then. Without a
+// time, or a version that old, a Review has no SHA and counts for no head: an
+// approval is never taken for a commit it may not be about.
 func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]codehost.Review, error) {
 	p, ok := mrPath(repoID, number, "/approvals")
 	if !ok {
@@ -349,19 +349,49 @@ func (a *Adapter) Reviews(ctx context.Context, repoID string, number int) ([]cod
 	}
 	var ap struct {
 		ApprovedBy []struct {
-			User mrUser `json:"user"`
+			User mrUser    `json:"user"`
+			At   time.Time `json:"approved_at"`
 		} `json:"approved_by"`
 	}
 	if err := a.get(ctx, p, &ap); err != nil {
 		return nil, fail(err)
 	}
+	if len(ap.ApprovedBy) == 0 {
+		return nil, nil
+	}
+	headAt, err := a.heads(ctx, repoID, number)
+	if err != nil {
+		return nil, err
+	}
 	var out []codehost.Review
 	for _, r := range ap.ApprovedBy {
 		if r.User.ID > 0 {
-			out = append(out, codehost.Review{AccountID: strconv.FormatInt(r.User.ID, 10), Login: r.User.Username, Verdict: codehost.Approve})
+			out = append(out, codehost.Review{AccountID: strconv.FormatInt(r.User.ID, 10), Login: r.User.Username, Verdict: codehost.Approve, SHA: headAt(r.At), At: r.At})
 		}
 	}
 	return out, nil
+}
+
+// heads reads the versions of a merge request, one for each push, and gives
+// which commit was its newest at a time: "" when that can't be told.
+func (a *Adapter) heads(ctx context.Context, repoID string, number int) (func(at time.Time) string, error) {
+	p, _ := mrPath(repoID, number, "/versions"+query("per_page", pageSize))
+	page, err := list[struct {
+		Head string    `json:"head_commit_sha"`
+		At   time.Time `json:"created_at"`
+	}](ctx, a, p)
+	if err != nil {
+		return nil, err
+	}
+	return func(at time.Time) string {
+		sha, since := "", time.Time{}
+		for _, v := range page.Items { // when there are more than are read, those are the oldest
+			if !at.IsZero() && !v.At.IsZero() && !v.At.After(at) && v.At.After(since) {
+				sha, since = v.Head, v.At
+			}
+		}
+		return sha
+	}, nil
 }
 
 var errTooManyNotes = errors.New("this merge request has more comments than Mergepace reads, so it can't see the newest ones")

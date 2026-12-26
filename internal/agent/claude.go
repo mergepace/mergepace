@@ -152,14 +152,22 @@ func (Claude) Looser(args []string) []string {
 // SetByTier finds --model.
 func (Claude) SetByTier(args []string) []string { return optionsNamed(args, "--model") }
 
+// claudeTiers are Claude Code's stable model aliases, by tier.
+var claudeTiers = map[string]string{"light": "haiku", "standard": "sonnet", "strong": "opus"}
+
 // Tier uses Claude Code's stable model aliases.
 func (Claude) Tier(tier string) []string {
-	m := map[string]string{"light": "haiku", "standard": "sonnet", "strong": "opus"}[tier]
+	m := claudeTiers[tier]
 	if m == "" {
 		return nil
 	}
 	return []string{"--model", m}
 }
+
+// ModelTier reads the tier from a model's name by the same aliases the
+// presets use: a name with "haiku" in it is light, "sonnet" standard,
+// "opus" strong. Any other name is "" (not known).
+func (Claude) ModelTier(model string) string { return aliasTier(model, claudeTiers) }
 
 // Setup: Claude Code's own package; running `claude` once in a terminal
 // asks the person to sign in. `claude auth status` prints JSON with

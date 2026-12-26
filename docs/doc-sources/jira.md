@@ -1,28 +1,63 @@
 # Jira doc source
 
-> **Can't be connected yet.** This server has no way to connect Jira, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
+The `jira-docs` source reads the description of one Jira issue or epic as
+text, so an agent can be given it as a reference. It needs a connection: a
+workspace admin connects Jira once for the workspace, and picks the projects
+it may read and the repositories that may use it.
 
-The `jira` source reads the description of one Jira issue or epic as text, so
-an agent can be given it as a reference.
+This connection only reads, and is apart from the Jira a repository
+connects to [hand out tasks](../tasks.md): that one is named `jira`, this
+one `jira-docs`, so neither is ever used for the other.
+
+## How to connect it
+
+An admin of the workspace connects it on the workspace's settings:
+
+1. Open **Settings** in the app bar, then **Open** on the workspace.
+2. Under **Documents**, press **Connect** on Jira.
+3. When Confluence is already connected for the workspace on the same
+   Atlassian Cloud site, **Use the same account as Confluence** is picked
+   already: the site, email and token are taken over on the server and never
+   shown. Otherwise fill in the site, the account email and the token.
+4. Fill in the projects, tick the repositories that may use it (or **Select
+   all**), and press **Save**.
+
+Jira keeps its own sealed copy of a token taken over, so disconnecting
+Confluence leaves Jira working.
+
+The same is possible through the API: someone who may change the
+workspace's settings, signed in on Mergepace, sends the calls in
+[Integrations](../integrations.md#options-and-credentials)
+to `/api/v1/workspaces/{slug}/integrations/jira-docs`:
+
+1. `PUT` the site, the account email, the projects and the repositories:
+   `{"options": {"url": "https://acme.atlassian.net", "email": "bot@example.com"}, "scope": {"projects": "MOB"}, "may_serve": ["acme/app"]}`.
+   With Confluence connected on the same site, send
+   `{"scope": {"projects": "MOB"}, "may_serve": ["acme/app"], "same_account_as": "confluence"}`
+   instead, and skip the next step.
+2. `PUT .../secret` the API token: `{"secrets": {"token": "..."}}`.
+3. `POST .../test`: Mergepace reads each project once (at most 10) and says
+   which it read, or what to fix.
+
+Then Jira shows in the list of documents on the workspace's Rules, and on
+the Rules of each repository it may serve. Elsewhere it isn't offered.
+`DELETE .../jira-docs` removes the connection and its token.
 
 ## What to connect
 
-A connection to Jira has three things:
-
-- **Jira site**: the address of your site, like `https://acme.atlassian.net`.
+- **Jira site**: the address of your site, like `https://acme.atlassian.net`,
+  with nothing after the name.
 - **Account email** and **API token**: make the token at
   id.atlassian.com, under Security, then API tokens. Use an account made for
   Mergepace. The token is sealed when it is saved and never shown again.
 - **Projects**: the Jira projects Mergepace may read, one key per line, like
-  `MOB`. An organization connects once and each repository only reaches what
-  it was given.
+  `MOB`. A connection that lists none reads nothing.
+- **Repositories**: the workspace's repositories that may use it. A public
+  repository can't be picked.
 
 The narrowest permission that works: an account that can only **browse** the
 projects you list. Mergepace never writes to Jira from this source, so the
 account needs no edit or admin permission.
-
-If Jira is also connected as a task source, it uses the same site, email,
-token and projects: connect once.
 
 ## Address
 
@@ -40,16 +75,16 @@ The issue's key, like `MOB-123`. An epic's key works the same way.
 - A document is cut at 200 KB (the text ends with "cut at 200 KB").
 - The version is the issue's last update time: it changes when the issue is
   edited.
-- A call for a project that isn't in the connection's list is refused before
-  anything is sent, with a message naming the project.
+- An issue in a project that isn't in the connection's list is refused
+  before anything is sent, with a message naming the project. A project
+  taken off the list stops its issues at once: what was read before isn't
+  sent either.
 - These documents are private: they are never given to agents working in a
-  public repository.
+  public repository, nor to a repository the connection doesn't serve.
 
 ## How changes are found
 
-When a Jira webhook ("issue updated") is set up for the connection, Mergepace
-reads the issue when Jira tells it. Without one, Mergepace reads it again
-once a day.
+Mergepace reads the issue again once a day.
 
 See [Integrations](../integrations.md#doc-sources) for how doc sources are
 built.

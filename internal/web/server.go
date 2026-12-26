@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
-	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -25,6 +24,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/clienterr"
+	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/groupconnect"
 	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/hosthooks"
@@ -213,6 +213,10 @@ type Server struct {
 	CompanySignIns CompanySignInStore
 	// MoreSignIns are the ways to sign in besides GitHub's.
 	MoreSignIns MoreSignIns
+	// DocSignIns connects doc sources by signing in with them ("Connect
+	// with Google", internal/docsignin); nil: none is set up, and no
+	// button is shown.
+	DocSignIns *docsignin.Handler
 	// CompanySetup keeps them for their organization's People tab, where
 	// its code host owners set them up (companysetup.go); nil: they can't
 	// be set up here.
@@ -810,29 +814,15 @@ func (s *Server) openTokens(id string, sealed []byte) ([]string, error) {
 	return strings.Split(plain, "\n"), nil
 }
 
-// SweepSignIns deletes the sign-ins that ended from the database about
-// every few minutes, at a random moment, until ctx ends, and cancels the
-// access keys of codes nobody collected. Run it on one copy at a time.
-func (s *Server) SweepSignIns(ctx context.Context) {
-	for {
-		wait := sweepSignInsEvery/2 + time.Duration(mathrand.Int64N(int64(sweepSignInsEvery)))
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		s.sweepSignInsOnce(ctx)
-	}
-}
-
-// SweepSignInsOnce is one pass of SweepSignIns, for a due-work job in
-// requests mode (#4905): the scheduler's lease keeps it to one copy.
+// SweepSignInsOnce deletes the sign-ins that ended from the database and
+// cancels the access keys of codes nobody collected: one pass, for the
+// due-work job (#4905, #1184), whose lease keeps it to one copy.
 func (s *Server) SweepSignInsOnce(ctx context.Context) { s.sweepSignInsOnce(ctx) }
 
 // SweepSignInsEvery is about how often a sweep of sign-ins is due.
 const SweepSignInsEvery = sweepSignInsEvery
 
-// sweepSignInsEvery is about how often SweepSignIns runs.
+// sweepSignInsEvery is about how often a sweep of sign-ins is due.
 const sweepSignInsEvery = 5 * time.Minute
 
 func (s *Server) sweepSignInsOnce(ctx context.Context) {
@@ -971,6 +961,7 @@ func New(gh *github.Client, cfg config.Config, log *slog.Logger) (*Server, error
 // templateFuncs are the functions the page templates call.
 func (s *Server) templateFuncs() template.FuncMap {
 	funcs := template.FuncMap{
+		"groupedText":    groupedText,
 		"hostName":       func() string { return hostName },
 		"settingsHref":   settingsHref,
 		"static":         func(name string) string { return embeddedStatic().URL(name) },
@@ -991,7 +982,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 		// repoURL is the repository's page on the code host.
 		"repoURL": s.repoURL,
 		// pullURL is a pull request's page on the code host.
-		"pullURL":   func(repo string, pr int) string { return pullURL(s.webBase(), repo, pr) },
+		"pullURL":   func(repo string, pr int) string { return pullURL(linksOf(s), repo, pr) },
 		"hours":     replay.FormatHours,
 		"minutes":   replay.FormatMinutes,
 		"cancelled": replay.CancelledLine,
@@ -1220,8 +1211,10 @@ func (s *Server) Routes() (http.Handler, error) {
 				s.renderSignin(w, r, code, signinData{Next: next, HostProblem: problem})
 			}
 			mux.HandleFunc("GET "+hostsignin.StartPath, h.Start)
-			mux.HandleFunc("GET "+hostsignin.FinishPath, h.Finish)
+			mux.HandleFunc("GET "+hostsignin.FinishPath, finishHostSignIn(s, h))
 		}
+		// Connect a doc source by signing in with it (internal/docsignin).
+		docsSignInRoutes(s, mux)
 		// Connect a group of one (internal/groupconnect).
 		if h := s.MoreSignIns.Groups; h != nil {
 			h.Wait = pageWait(connectGroupWait)
@@ -1294,12 +1287,14 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/rules/principles", s.settingsUI(s.savePrinciples))
 	// Rules › Rules for agents and references (rulesagents.go).
 	mux.Handle("POST /r/{owner}/{name}/rules/agent-rules", s.settingsUI(s.saveAgentRules))
-	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
+	mux.Handle("POST /r/{owner}/{name}/rules/about-code", s.settingsUI(saveAboutCode(s))) // aboutcode.go
+	s.agentCheckNotRunRoutes(mux)                                                         // "Mark as not run here" on an agent check (agentcheck_notrun.go)
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
 	// The Team page (was the Agents tab): old /agents links land on the same
 	// section of it (teamMoved).
 	mux.Handle("GET /r/{owner}/{name}/team", s.ui(s.agentsPage))
+	mux.Handle("POST /r/{owner}/{name}"+lighterDismissPath, s.ui(s.dismissLighter)) // teamparts.go
 	mux.Handle("GET /r/{owner}/{name}/agents", s.ui(s.teamMoved))
 	// Add agents › CI's "Open the file on GitHub": saves the launcher to
 	// add once the file lands (cioffer.go).
@@ -2081,6 +2076,9 @@ type pageData struct {
 	FirstNext *firstNext
 	// Usage is "How much can agents use?" on the Agents and Setup tabs.
 	Usage *usageView
+	// Lighter is Team › Your agents' "Small tasks could run on a lighter
+	// model" (teamparts.go, #21); nil when there is none.
+	Lighter *uiRow
 	// ReportPage is the repository's Report page.
 	ReportPage *reportData
 	// SetupPage is the repository's Setup page; SetupTodo the number on

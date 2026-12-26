@@ -161,7 +161,7 @@ func (d *decider) waitingForTasks() {
 	if free <= 0 || f.FreeTasks >= free {
 		return
 	}
-	d.holdReason(HeldWaiting, 0, "", fmt.Sprintf("Agents are waiting for tasks: %d ready, %d agents free. Label more issues agent-ready, or turn on the planner.", max(f.FreeTasks, 0), free))
+	d.holdReason(HeldWaiting, 0, "", fmt.Sprintf("Agents are waiting for tasks: %d ready, %d agents free. Label more issues agent-ready, or set the planner to Questions and plans.", max(f.FreeTasks, 0), free))
 }
 
 // freeTasks is how many tasks next_task would hand out: FreeTasks, and

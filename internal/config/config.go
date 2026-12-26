@@ -171,6 +171,16 @@ type Config struct {
 		// carries a control character is left out (SetupStepsOf).
 		SetupSteps SetupSteps `yaml:"setup_steps"`
 	} `yaml:"ci"`
+	// Prompts says what Mergepace adds to the agents' instructions
+	// (docs/design/prompts/README.md).
+	Prompts struct {
+		// AboutCode is prompts.about_code: AboutCodeOn (the default, also
+		// when left out) gives builders and reviewers a few sentences
+		// about the repository's code, made from its saved file list and
+		// review findings; AboutCodeOff leaves them out. Off is stricter:
+		// a value Mergepace can't read counts as off (AboutCodeIn).
+		AboutCode string `yaml:"about_code"`
+	} `yaml:"prompts"`
 	// Tasks says where agents get work from.
 	Tasks struct {
 		// Label marks open issues that are ready for an agent.
@@ -415,6 +425,11 @@ type Config struct {
 	// HostList is the server file's hosts: (Hosts reads it): the code
 	// hosts Mergepace may use. Not set, github.com only.
 	HostList []HostEntry `yaml:"hosts"`
+	// DocSignIns is the server file's doc_sign_in: the apps workspace
+	// admins connect a doc source with by signing in ("Connect with
+	// Google"; docs/design/docsources, "Google Docs: a button first").
+	// Not set, none: that source isn't offered with a button.
+	DocSignIns []DocSignIn `yaml:"doc_sign_in"`
 	// Orgs is the server file's orgs: (ServerOrgs reads it): organizations
 	// with their linked code accounts and projects, which win over the
 	// screens for what they list. Only the server's own file counts.
@@ -468,6 +483,15 @@ type Config struct {
 	// it in the database. Only the server's own file counts; none by
 	// default.
 	AgentReferences []agentrules.Reference `yaml:"agent_references"`
+	// MustRead is must_read: what happens when an agent didn't read a
+	// reference marked must-read (docs/design/mustread/README.md; #1226).
+	MustRead struct {
+		// NotReceived is must_read.not_received, a level setting:
+		// block_merge, send_back (the default, also when left out) or
+		// warn, strictest first. A value Mergepace can't read counts as
+		// block_merge (MustReadNotReceivedIn).
+		NotReceived string `yaml:"not_received"`
+	} `yaml:"must_read"`
 	// Outbound lets a server on a private network call some private
 	// addresses, and send its calls through a proxy, for the addresses
 	// people type in (launcher URLs, trackers, notifiers; trust design,
@@ -501,6 +525,40 @@ const (
 // refuses a file whose outbound can't be read.
 func (c Config) OutboundRules() (safehttp.Outbound, error) {
 	return safehttp.ParseOutbound(c.Outbound.Allow, c.Outbound.Proxy)
+}
+
+// DocSignIn is one doc source's sign-in app in the server file's
+// doc_sign_in: list.
+type DocSignIn struct {
+	// Source is the doc source's name (googledocs).
+	Source string `yaml:"source"`
+	// AppID is the OAuth app's client ID. It isn't a secret.
+	AppID string `yaml:"app_id"`
+	// SecretEnv is the name of the environment variable that holds the
+	// app's secret, never the secret itself.
+	SecretEnv string `yaml:"secret_env"`
+}
+
+// validateDocSignIns refuses an entry with no source, app_id or secret_env
+// name, or a source listed twice.
+func (c Config) validateDocSignIns() error {
+	seen := map[string]bool{}
+	for i, e := range c.DocSignIns {
+		where := fmt.Sprintf("doc_sign_in entry %d", i+1)
+		src := strings.TrimSpace(e.Source)
+		switch {
+		case src == "":
+			return fmt.Errorf("%s needs source: the doc source it signs in to, such as googledocs", where)
+		case seen[src]:
+			return fmt.Errorf("%s: %s is listed twice. Keep one", where, src)
+		case strings.TrimSpace(e.AppID) == "":
+			return fmt.Errorf("%s (%s) needs app_id, the client ID of its OAuth app", where, src)
+		case !secretEnvName(e.SecretEnv):
+			return fmt.Errorf("%s (%s) needs secret_env: the name of the environment variable that holds the app's secret", where, src)
+		}
+		seen[src] = true
+	}
+	return nil
 }
 
 // Default returns the settings used when a repository has no file.
@@ -667,6 +725,9 @@ func (c Config) Validate() error {
 	if err := c.validateHosts(); err != nil {
 		return err
 	}
+	if err := c.validateDocSignIns(); err != nil {
+		return err
+	}
 	if err := c.validateOrgs(); err != nil {
 		return err
 	}
@@ -737,6 +798,12 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := PlannerTasksError(c.Tasks.PlannerTasks); err != nil {
+		return err
+	}
+	if err := AboutCodeError(c.Prompts.AboutCode); err != nil {
+		return err
+	}
+	if err := MustReadNotReceivedError(c.MustRead.NotReceived); err != nil {
 		return err
 	}
 	if !KnownTriage(c.Triage) {
@@ -932,4 +999,36 @@ func (v SetupSteps) With(more SetupSteps) SetupSteps {
 		}
 	}
 	return out
+}
+
+// prompts.about_code's values, strictest first (AboutCodeChoices).
+const (
+	AboutCodeOff = "off"
+	AboutCodeOn  = "on"
+)
+
+// AboutCodeChoices are prompts.about_code's values, strictest first: off
+// sends agents less.
+var AboutCodeChoices = []string{AboutCodeOff, AboutCodeOn}
+
+// CleanAboutCode reads v as one of AboutCodeChoices, ignoring case and
+// spaces: left out is on (the default), and a value Mergepace can't read
+// is off, the stricter (fail closed).
+func CleanAboutCode(v string) string {
+	if strings.TrimSpace(v) == "" {
+		return AboutCodeOn
+	}
+	return cleanChoice(AboutCodeChoices, v)
+}
+
+// AboutCodeIn reports whether prompts.about_code is on in c.
+func (c Config) AboutCodeIn() bool { return CleanAboutCode(c.Prompts.AboutCode) == AboutCodeOn }
+
+// AboutCodeError says what is wrong with v as prompts.about_code, or nil:
+// on, off, or left out.
+func AboutCodeError(v string) error {
+	if v == "" || knownChoice(AboutCodeChoices, v) {
+		return nil
+	}
+	return fmt.Errorf("prompts.about_code must be on or off, not %q. Leave it out for on", v)
 }

@@ -80,17 +80,17 @@ type Person struct {
 
 // The refusals, each saying what to do next.
 var (
-	ErrNotFound  = errors.New("There is no such organization. Check the address, or pick it from the list of organizations.")
-	ErrNameTaken = errors.New("Another organization on this server has that name. Pick another name.")
-	ErrSlugTaken = errors.New("Another organization on this server uses that address, or did in the last 90 days. Pick another name.")
+	ErrNotFound  = errors.New("There is no such workspace. Check the address, or pick it from the list of workspaces.")
+	ErrNameTaken = errors.New("Another workspace on this server has that name. Pick another name.")
+	ErrSlugTaken = errors.New("Another workspace on this server uses that address, or did in the last 90 days. Pick another name.")
 	// ErrLinkedElsewhere is linking a code account another organization
 	// holds. It doesn't name that organization: only the code account's
 	// owners may learn it (the caller tells them).
-	ErrLinkedElsewhere = errors.New("This code account is linked to another organization. Unlink it there first.")
-	ErrNotLinked       = errors.New("This code account isn't linked to this organization, so there is nothing to unlink.")
-	ErrHasProjects     = errors.New("This organization still has projects. Delete them first, then delete the organization.")
-	ErrNoAccount       = errors.New("A code account needs its code host and the owner's ID. Read them from the code host again.")
-	ErrTooManyAccounts = fmt.Errorf("This organization has %d code accounts linked, the most it can have. Unlink one it no longer needs first.", MaxAccounts)
+	ErrLinkedElsewhere = errors.New("This account is in another workspace. An admin of both can move it here from that workspace's settings.")
+	ErrNotLinked       = errors.New("This account isn't connected to this workspace, so there is nothing to disconnect.")
+	ErrHasProjects     = errors.New("This workspace still has projects. Delete them first, then delete the workspace.")
+	ErrNoAccount       = errors.New("An account needs its code host and the owner's ID. Read them from the code host again.")
+	ErrTooManyAccounts = fmt.Errorf("This workspace has %d connected accounts, the most it can have. Disconnect one it no longer needs first.", MaxAccounts)
 )
 
 // CheckName returns name trimmed, or why it can't be an organization's
@@ -101,9 +101,9 @@ func CheckName(name string) (string, error) {
 	n := utf8.RuneCountInString(name)
 	switch {
 	case n == 0:
-		return "", errors.New("An organization needs a name. Type one, such as your company's.")
+		return "", errors.New("A workspace needs a name. Type one, such as your company's.")
 	case n > MaxName:
-		return "", fmt.Errorf("An organization's name is at most %d characters. Make it shorter.", MaxName)
+		return "", fmt.Errorf("A workspace's name is at most %d characters. Make it shorter.", MaxName)
 	case !utf8.ValidString(name):
 		return "", errors.New("The name has characters that can't be read. Type it again.")
 	}
@@ -117,7 +117,7 @@ func CheckName(name string) (string, error) {
 		}
 	}
 	if !hasWord {
-		return "", errors.New("An organization's name needs at least one letter or digit.")
+		return "", errors.New("A workspace's name needs at least one letter or digit.")
 	}
 	return name, nil
 }
@@ -223,7 +223,7 @@ type UnlinkedStore interface {
 }
 
 // ErrNoUnlinkedList is Unlinked on a Store that doesn't keep the list.
-var ErrNoUnlinkedList = errors.New("Mergepace can't list the code accounts unlinked from this organization just now. Try again in a minute.")
+var ErrNoUnlinkedList = errors.New("Mergepace can't list the accounts disconnected from this workspace just now. Try again in a minute.")
 
 // Service is organizations on a Store.
 type Service struct {
@@ -381,7 +381,7 @@ type FileStore interface {
 
 // ErrNoFileStore is ApplyFile on a Store that can't keep the file's
 // organizations.
-var ErrNoFileStore = errors.New("Mergepace can't apply the server file's organizations without its database. Check DATABASE_URL.")
+var ErrNoFileStore = errors.New("Mergepace can't apply the server file's workspaces without its database. Check DATABASE_URL.")
 
 // ApplyFile applies the server file's organizations (CleanFile first).
 func (s Service) ApplyFile(ctx context.Context, list []FileWorkspace) error {
@@ -417,7 +417,7 @@ func RepoOwner(path string) string {
 // from a code account its organization doesn't list.
 func CleanFile(list []FileWorkspace) ([]FileWorkspace, error) {
 	if len(list) > MaxFileOrgs {
-		return nil, fmt.Errorf("orgs: the file lists %d organizations, the most is %d. List fewer.", len(list), MaxFileOrgs)
+		return nil, fmt.Errorf("orgs: the file lists %d workspaces, the most is %d. List fewer.", len(list), MaxFileOrgs)
 	}
 	out := make([]FileWorkspace, 0, len(list))
 	names := map[string]string{}
@@ -427,10 +427,10 @@ func CleanFile(list []FileWorkspace) ([]FileWorkspace, error) {
 	for i, o := range list {
 		name, err := CheckName(o.Name)
 		if err != nil {
-			return nil, fmt.Errorf("orgs: organization %d: %w", i+1, err)
+			return nil, fmt.Errorf("orgs: workspace %d: %w", i+1, err)
 		}
 		if was, dup := names[strings.ToLower(name)]; dup {
-			return nil, fmt.Errorf("orgs: %s and %s are the same name. Give each organization its own name.", was, name)
+			return nil, fmt.Errorf("orgs: %s and %s are the same name. Give each workspace its own name.", was, name)
 		}
 		names[strings.ToLower(name)] = name
 		slug := strings.ToLower(strings.TrimSpace(o.Slug))
@@ -445,7 +445,7 @@ func CleanFile(list []FileWorkspace) ([]FileWorkspace, error) {
 		slugs[slug] = name
 		c := FileWorkspace{Name: name, Slug: slug}
 		if len(o.Accounts) > MaxAccounts {
-			return nil, fmt.Errorf("orgs: %s lists %d code accounts, the most is %d. List fewer.", name, len(o.Accounts), MaxAccounts)
+			return nil, fmt.Errorf("orgs: %s lists %d accounts, the most is %d. List fewer.", name, len(o.Accounts), MaxAccounts)
 		}
 		mine := map[string][]string{} // owner → hosts
 		for j, a := range o.Accounts {
@@ -458,9 +458,9 @@ func CleanFile(list []FileWorkspace) ([]FileWorkspace, error) {
 			}
 			if was, dup := accountOrg[a]; dup {
 				if was == name {
-					return nil, fmt.Errorf("orgs: %s lists code account %s twice. List it once.", name, FileAccountName(a))
+					return nil, fmt.Errorf("orgs: %s lists account %s twice. List it once.", name, FileAccountName(a))
 				}
-				return nil, fmt.Errorf("orgs: code account %s is listed under %s and %s. A code account is linked to one organization: list it under one of them.", FileAccountName(a), was, name)
+				return nil, fmt.Errorf("orgs: account %s is listed under %s and %s. An account is in one workspace: list it under one of them.", FileAccountName(a), was, name)
 			}
 			accountOrg[a] = name
 			mine[a.Owner] = append(mine[a.Owner], a.Host)
@@ -490,14 +490,14 @@ func CleanFile(list []FileWorkspace) ([]FileWorkspace, error) {
 					if other, ok := accountWorkspaceByOwner(accountOrg, owner); ok {
 						where = fmt.Sprintf(" (it is listed under %s)", other)
 					}
-					return nil, fmt.Errorf("orgs: %s, project %s: repository %s is from code account %s, which isn't linked to %s%s. A project holds only its organization's code: list %s under %s's accounts, or put the repository in a project of the organization it is linked to.", name, pname, r, owner, name, where, owner, name)
+					return nil, fmt.Errorf("orgs: %s, project %s: repository %s is from account %s, which isn't connected to %s%s. A project holds only its workspace's repositories: list %s under %s's accounts, or put the repository in a project of the workspace it is connected to.", name, pname, r, owner, name, where, owner, name)
 				case len(hosts) > 1:
 					return nil, fmt.Errorf("orgs: %s, project %s: repository %s could be on %s. A project in the file can't tell them apart: put it in a project on the screen instead.", name, pname, r, strings.Join(hosts, " or "))
 				}
 				if projectOwner == "" {
 					projectOwner = owner
 				} else if owner != projectOwner {
-					return nil, fmt.Errorf("orgs: %s, project %s: repositories from code accounts %s and %s. A project holds one code account's repositories: list each code account's repositories in its own project.", name, pname, projectOwner, owner)
+					return nil, fmt.Errorf("orgs: %s, project %s: repositories from accounts %s and %s. A project holds one account's repositories: list each account's repositories in its own project.", name, pname, projectOwner, owner)
 				}
 				if was, dup := repoAt[r]; dup {
 					return nil, fmt.Errorf("orgs: repository %s is listed in %s and in %s, project %s. A repository is in one project: list it once.", r, was, name, pname)

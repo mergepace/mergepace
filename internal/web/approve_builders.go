@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostsource"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/route"
@@ -42,6 +45,23 @@ type builders struct {
 	// counts under review.other_person; ids and logins still hold those
 	// known (its author), whose GitHub reviews don't count.
 	unknown bool
+	// there, for a repository on another code host, is who built it by their
+	// logins on that host; ids and logins are the main host's, and never
+	// matched with an account there. nil on the main host.
+	there map[string]bool
+	// thereUnknown: someone who built it may have an account there that
+	// can't be told, so no review there counts.
+	thereUnknown bool
+	noID         bool // a claim said its maker's login, not the account's ID
+}
+
+// reviewers are the logins of who built it as the repository's own host has
+// them: the ones its reviews and comments are by.
+func (b builders) reviewers() map[string]bool {
+	if b.there != nil {
+		return b.there
+	}
+	return b.logins
 }
 
 func (b *builders) add(id int64, login string) {
@@ -189,6 +209,7 @@ func textLinks(claims []events.Event, files []string) bool {
 // approval through Mergepace can be told apart from its builder's.
 func (b *builders) addClaim(makerID int64, maker, agent string) {
 	named := false
+	b.noID = b.noID || makerID <= 0
 	if makerID > 0 || strings.TrimSpace(maker) != "" {
 		b.add(makerID, maker)
 		named = true
@@ -248,12 +269,52 @@ func pullByAgent(pd github.PullDetail, cfg config.Config) bool {
 // missing is errNoDatabase, one that can't be read errNoHistory, never
 // "nobody", even when GitHub listed only some files; one with too many
 // claims to read is errTooManyClaims.
-// Who opened one on another code host is an account there, which isn't matched
-// to a person here yet: its builders are unknown, so no approval counts.
+// For a pull request on another code host, see buildersElsewhere.
 func (s *Server) prBuildersOf(ctx context.Context, repo string, f builtFrom) (builders, error) {
-	if sourceElsewhere(s.Router, repo) != nil {
-		return builders{ids: map[int64]bool{}, logins: map[string]bool{}, unknown: true}, nil
+	if src := sourceElsewhere(s.Router, repo); src != nil {
+		return buildersElsewhere(ctx, s, repo, src, f)
 	}
+	return buildersHere(ctx, s, repo, f)
+}
+
+// builtElsewhere tells who built a change on another host (hostsource.Repo).
+type builtElsewhere interface {
+	BuiltBy(ctx context.Context, number int, users []int64) (hostsource.Built, error)
+}
+
+// buildersElsewhere is prBuildersOf on another code host. Who made the change
+// there and who claimed its work here are matched by the sign-ins they linked.
+// What can't be told counts for nobody.
+func buildersElsewhere(ctx context.Context, s *Server, repo string, src route.Source, f builtFrom) (builders, error) {
+	r, ok := src.(builtElsewhere)
+	if !ok {
+		return builders{ids: map[int64]bool{}, logins: map[string]bool{}, there: map[string]bool{}, unknown: true, thereUnknown: true}, nil
+	}
+	f.pd.User.ID, f.pd.User.Login = 0, "" // an account there
+	b, err := buildersHere(ctx, s, repo, f)
+	if err != nil {
+		return b, err
+	}
+	built, err := r.BuiltBy(ctx, f.pd.Number, slices.Sorted(maps.Keys(b.ids)))
+	if err != nil {
+		return b, err
+	}
+	for _, id := range built.Users {
+		b.ids[id] = true
+	}
+	b.there = map[string]bool{}
+	for _, l := range built.Logins {
+		b.there[strings.ToLower(l)] = true
+	}
+	// Not b.unknown: as on the main host, a review there still counts for a
+	// change that no claim leads to.
+	b.thereUnknown = built.Unknown || built.Unlinked || b.noID
+	b.unknown = b.unknown || built.Unknown || b.noID
+	return b, nil
+}
+
+// buildersHere is prBuildersOf by the claims, and who opened f.pd.
+func buildersHere(ctx context.Context, s *Server, repo string, f builtFrom) (builders, error) {
 	b, claims, err := s.textBuilders(ctx, repo, f.pd)
 	if err != nil {
 		return b, err

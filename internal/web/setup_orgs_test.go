@@ -219,7 +219,7 @@ func TestSetupOrgsNearCaps(t *testing.T) {
 	}
 
 	body := page("octo")
-	inOrder(t, body, "Organizations near this server's limits",
+	inOrder(t, body, "Workspaces near this server's limits",
 		"full has 60 launchers; this server allows 50, so no more can be added.",
 		"close uses 450 of 500 repositories this server allows. close uses 240 of 300 agent keys this server allows.",
 		"o00 uses 400 of 500 repositories this server allows.")

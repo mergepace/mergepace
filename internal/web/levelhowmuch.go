@@ -34,6 +34,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/limitgroups"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -42,6 +43,7 @@ import (
 // The How much tab's groups.
 const (
 	howMuchAgents = "agents"
+	howMuchHours  = "hours"
 	howMuchBudget = "budget"
 	howMuchLimits = "limits"
 )
@@ -55,15 +57,15 @@ var orgHowMuchSettings = []struct {
 	{howMuchAgents, levels.Agents},
 	{howMuchAgents, levels.StartBudget},
 	{howMuchAgents, levels.ReviewParallel},
+	{howMuchHours, levels.QuietHours},
 	{howMuchBudget, levels.UsageBudgets},
 	{howMuchLimits, levels.MaxPerHour},
+	{howMuchLimits, levels.ClaimMinutes},
 	{howMuchLimits, levels.RunMinutes},
 	{howMuchLimits, levels.ReviewRounds},
-	{howMuchLimits, levels.QuietHours},
 	{howMuchLimits, levels.BiggestTask},
 	{howMuchLimits, levels.PlanLimit},
 	{howMuchLimits, levels.UseLeftover},
-	{howMuchLimits, levels.ClaimMinutes},
 }
 
 // orgHowMuchSetting reports whether s is one the How much tab changes.
@@ -78,7 +80,7 @@ func orgHowMuchSetting(s levels.Setting) bool {
 
 // Words of the tab.
 const (
-	howMuchCardTitle = "How much agents may do, for every repository here"
+	howMuchCardTitle = "Team for every repository"
 	howMuchSizeNote  = "A size here sets Most agents at once only: agent starts a day and reviewers at once are set in their own rows."
 	howMuchBudgetOwn = "This budget has settings this page doesn't show (a rolling window or a tier), so it can't be changed here. It can be changed with the settings API."
 	howMuchQuietNote = "Shown only: setting the hours here comes later. What repositories below may do can be changed."
@@ -270,11 +272,13 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 		return
 	}
 	groups := []levelGroup{
-		{ID: howMuchAgents, Title: "Agents at once"},
-		{ID: howMuchBudget, Title: "Usage budget"},
+		{ID: howMuchAgents, Title: "How many agents at once?"},
+		{ID: howMuchHours, Title: "When do they work?"},
+		{ID: howMuchBudget, Title: "How much may agents use?"},
 		{ID: howMuchLimits, Title: "More limits"},
 	}
 	usageShown := v.CanEdit || s.levelUsageShown(r, c, repos)
+	changed := s.changedIn(r.Context(), c, repos)
 	for _, x := range orgHowMuchSettings {
 		if x.setting == levels.UsageBudgets && c.ref.Kind == levels.Group {
 			continue // a project holds no budget: its shared one moved to the workspace (#805)
@@ -283,12 +287,10 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 		row := s.levelRow(c, eff, d, v.CanEdit, open == string(d.Setting), orgPlace)
 		row.Post, row.Page, row.Card = v.Post, v.Page, levelCardID(v.Tab)
 		s.howMuchRow(&row, c, eff, d)
-		row.saysBelowOnlyWhenDifferent()
-		if d.Setting == levels.Agents && !row.Elsewhere {
-			if n := s.sizeOverrides(r.Context(), repos); n > 0 {
-				row.Hint = plural(n, "repository overrides this.", "repositories override this.") + " " + row.Hint
-			}
+		if d.Setting == levels.Agents {
+			row.Title = "Size" // the section already says "How many agents at once?"
 		}
+		row.Changed = changed[d.Setting]
 		if d.Setting == levels.UsageBudgets && !usageShown {
 			// "Who sees usage": a budget's amounts are usage.
 			row.Value, row.Hint, row.Note, row.Budget, row.Open = budgetHiddenText, "", "", nil, false
@@ -307,7 +309,7 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 			}
 		}
 	}
-	v.Groups = groups
+	v.Groups = foldLimits(groups)
 	org, _, _ := strings.Cut(v.Owner, "/")
 	repo := ""
 	if len(repos) > 0 {
@@ -318,6 +320,38 @@ func (s *Server) fillLevelHowMuch(r *http.Request, v *levelPage, c *levelCall, r
 	if usageShown {
 		v.Usage = s.levelUsageOf(r, repos)
 	}
+}
+
+// foldLimits puts More limits' rows in the folds a repository's Team has them
+// in (limitgroups), each saying its values while it is closed; one whose
+// Change is open is drawn open.
+func foldLimits(groups []levelGroup) []levelGroup {
+	var out []levelGroup
+	for _, g := range groups {
+		if g.ID != howMuchLimits {
+			out = append(out, g)
+			continue
+		}
+		var in []limitgroups.Row
+		byKey := map[string]levelRow{}
+		for _, row := range g.Rows {
+			key := limitKeyOf(levels.Setting(row.Setting))
+			byKey[key] = row
+			in = append(in, limitgroups.Row{Key: key, Name: row.Title, Text: row.Value})
+		}
+		for i, lg := range limitgroups.Of(in) {
+			f := levelGroup{ID: "limits-" + lg.ID, Title: lg.Title, Now: lg.Now, Fold: true}
+			if i == 0 {
+				f.Over = g.Title
+			}
+			for _, key := range lg.Keys {
+				f.Rows = append(f.Rows, byKey[key])
+				f.Open = f.Open || byKey[key].Open
+			}
+			out = append(out, f)
+		}
+	}
+	return out
 }
 
 // howMuchRow fills a How much row's value in words and, when its Change is
@@ -649,60 +683,10 @@ func looserOnce(preview, howMuch []string) []string {
 	return howMuch
 }
 
-// sizeOverrides is how many of repos set their own size (Most agents at
-// once) instead of following the level above. Nothing is read from the code
-// host (keptIDsOnly); a repository whose settings can't be read counts as not
-// overriding, so the number is never too high, and at most levelCoverageMax
-// are counted.
-func (s *Server) sizeOverrides(ctx context.Context, repos []string) int {
-	ctx = keptIDsOnly(ctx)
-	n := 0
-	for _, repo := range repos[:min(len(repos), levelCoverageMax)] {
-		lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
-		if err == nil && lv != nil && lv.eff.Get(levels.Agents).From.Kind == levels.Repo {
-			n++
-		}
-	}
-	return n
-}
-
-// howMuchAnswer is the How much tab's answer card: how many repositories
-// the limits reach, and how many are set or locked here.
+// howMuchAnswer is Team's answer card: how many repositories the limits
+// reach, and how many they can't raise.
 func howMuchAnswer(n int, v *levelPage) string {
-	out := howMuchCounts(n, v)
-	if len(v.Groups) == 0 {
-		return out
-	}
-	return out + " Below this level: " + belowAnything + ", unless a row says otherwise."
-}
-
-// howMuchCounts is howMuchAnswer without its closing "Below this level".
-func howMuchCounts(n int, v *levelPage) string {
-	reach := plural(n, "repository you can see here gets these limits, unless it sets its own.", "repositories you can see here get these limits, unless they set their own.")
-	if len(v.Groups) == 0 {
-		return reach
-	}
-	set, locked := 0, 0
-	for _, g := range v.Groups {
-		for _, row := range g.Rows {
-			if row.Elsewhere {
-				continue
-			}
-			if row.Marker.From == levelSetHere {
-				set++
-			}
-			if row.Marker.Below != belowAnything && row.Marker.BelowNote == "" {
-				locked++
-			}
-		}
-	}
-	switch {
-	case set == 0 && locked == 0:
-		return reach + " Nothing is set here yet: every limit comes from this server."
-	case locked == 0:
-		return reach + " " + plural(set, "limit is set here", "limits are set here") + "; repositories may change any of them."
-	}
-	return reach + " " + plural(set, "limit is set here", "limits are set here") + ", " + plural(locked, "is", "are") + " locked or only stricter for repositories below."
+	return levelReach(n, v, "gets these limits", "get these limits", "limit")
 }
 
 // levelUsageShown reports whether the person on r may see the usage
@@ -760,7 +744,7 @@ func sharedBudgetRows(ctx context.Context, log *slog.Logger, c *levelCall, usage
 	}
 	rows := make([]levelRow, 0, len(list))
 	for _, b := range list {
-		row := levelRow{ID: sharedBudgetRowID(b.ID), Title: "Shared budget: " + b.Name, Elsewhere: true, BelowOnPage: true}
+		row := levelRow{ID: sharedBudgetRowID(b.ID), Title: "Shared budget: " + b.Name, Elsewhere: true}
 		row.Value = budgetHiddenText
 		if usageShown {
 			row.Value = sharedBudgetText(b.Budgets)

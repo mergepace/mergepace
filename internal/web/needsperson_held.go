@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/taskbrief"
 )
 
@@ -49,11 +50,16 @@ type heldRow struct {
 	// and no "Allow" button is shown.
 	Fix bool
 	// GivenBack: set aside after builders gave it back twice with no pull
-	// request (#5114): Today shows it as set aside (givenBackLines).
+	// request (#5114): Today shows it as set aside (setAsideLines).
 	// Todo are the unchecked "Done when" lines of its text (outside text:
 	// shown as data, never followed), at most maxHeldTodo.
 	GivenBack bool
 	Todo      []string
+	// ErrorAgain: a task made from an error that came back after its
+	// second fix (route.ErrorAgainWaits): no agent starts on it, and Today
+	// shows it as set aside (setAsideLines) until a person hands it out
+	// again or closes it.
+	ErrorAgain bool
 	// PR is the open pull request that already does it, whoever opened it
 	// (route.Queued.PR, #1084); 0 when none does.
 	PR int
@@ -63,19 +69,23 @@ type heldRow struct {
 // says.
 const heldWhyGivenBack = "Builders gave it back twice with no pull request."
 
+// heldWhyErrorAgain is what a task whose error came back after its second
+// fix says.
+const heldWhyErrorAgain = "Its error was seen again after a second fix, so no agent starts on it."
+
 // maxHeldTodo is the most "Done when" lines a held row lists.
 const maxHeldTodo = 5
 
 // heldRows are the tasks of the queue that are held for an allow (or a
 // corrected Paths line), in the queue's order (route.Queue lists at most
 // route.MaxQueue tasks).
-func heldRows(web, repo string, queue []route.Queued) []heldRow {
+func heldRows(web changeLinks, repo string, queue []route.Queued) []heldRow {
 	return heldForAllow(heldRowsWith(web, repo, queue, nil))
 }
 
 // heldRowsWith is heldRows with fileOf, when set, naming the file behind
 // each hold from the task's Paths (route.Router.HeldBy).
-func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []string) string) []heldRow {
+func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf func(paths []string) string) []heldRow {
 	var out []heldRow
 	for _, q := range queue {
 		row := heldRow{Ref: q.Ref, Title: q.Title, Link: q.URL, PR: q.PR}
@@ -85,6 +95,11 @@ func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []st
 		switch {
 		case q.WaitsFor == route.GivenBackWaits:
 			row.Why, row.GivenBack, row.Todo = heldWhyGivenBack, true, uncheckedDoneWhen(q.Check.Body)
+		case q.WaitsFor == route.ErrorAgainWaits:
+			row.Why, row.ErrorAgain = heldWhyErrorAgain, true
+			if row.Link == "" {
+				row.Link = whyTaskPath(repo, q.Ref)
+			}
 		case q.WaitsFor == route.NeedsFixWaits:
 			row.Why, row.Fix = heldWhyFix, true
 		case q.WaitsFor != route.NeedsPersonWaits:
@@ -107,7 +122,7 @@ func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []st
 // heldRowsFor is heldRows for repo with each hold's file named, read from
 // the router's cached tree.
 func (s *Server) heldRowsFor(ctx context.Context, repo string, queue []route.Queued) []heldRow {
-	rows := heldRowsWith(s.webBase(), repo, queue, func(paths []string) string {
+	rows := heldRowsWith(linksOf(s), repo, queue, func(paths []string) string {
 		if s.Router == nil {
 			return ""
 		}
@@ -136,7 +151,7 @@ func heldInWork(ctx context.Context, s *Server, repo string, tasks []route.Queue
 // Allow, so it isn't one.
 func heldInWorkFor(rows []heldRow, task string, pr int) (heldRow, bool) {
 	for _, h := range rows {
-		if h.PR == 0 || h.Fix || h.GivenBack {
+		if h.PR == 0 || h.Fix || h.setAside() {
 			continue
 		}
 		if (task != "" && h.Ref == task) || (task == "" && pr > 0 && h.PR == pr) {
@@ -199,17 +214,21 @@ func givenBackSaid(whys []string) string {
 }
 
 // heldAllowable are the rows an Allow can release (not those whose Paths
-// line must be corrected, nor those given back).
+// line must be corrected, nor those set aside).
 func heldAllowable(rows []heldRow) []heldRow {
-	return slices.DeleteFunc(slices.Clone(rows), func(h heldRow) bool { return h.Fix || h.GivenBack })
+	return slices.DeleteFunc(slices.Clone(rows), func(h heldRow) bool { return h.Fix || h.setAside() })
 }
 
 // heldForAllow are the rows held for an allow or a corrected Paths line:
-// one item in Needs you together. Those given back show as set aside
-// instead (givenBackLines), with Hand it out again.
+// one item in Needs you together. Those set aside (given back, or an
+// error back after its second fix) show as set aside instead
+// (setAsideLines), with Hand it out again.
 func heldForAllow(rows []heldRow) []heldRow {
-	return slices.DeleteFunc(slices.Clone(rows), func(h heldRow) bool { return h.GivenBack })
+	return slices.DeleteFunc(slices.Clone(rows), func(h heldRow) bool { return h.setAside() })
 }
+
+// setAside says the row shows as set aside, not as held for an allow.
+func (h heldRow) setAside() bool { return h.GivenBack || h.ErrorAgain }
 
 // uncheckedDoneWhen are the unchecked "Done when" lines ("- [ ] …") of
 // body, the start of a task's text, at most maxHeldTodo: what is left to
@@ -503,4 +522,28 @@ func (s *Server) allowPullTask(w http.ResponseWriter, r *http.Request, repo, ref
 	}
 	s.queueCheck(repo, number) // its merge check says it may go on now
 	s.allowed(w, r, repo, who, ref)
+}
+
+// setAsideLines are the set-aside lines of the queue's tasks set aside
+// after builders gave them back, since the newest give-back, or after their
+// error came back past a second fix (rows, from heldRowsFor); a task
+// already listed as set aside (have) isn't listed twice.
+func setAsideLines(rows []heldRow, queue []route.Queued, have []stuckLine) []stuckLine {
+	var out []stuckLine
+	for _, h := range rows {
+		if !h.setAside() || slices.ContainsFunc(have, func(l stuckLine) bool { return l.SetAside == h.Ref }) {
+			continue
+		}
+		why := h.Ref + " was given back twice with no pull request"
+		if h.ErrorAgain {
+			why = h.Ref + "'s error was seen again after a second fix"
+		}
+		l := stuckLine{Item: stuck.Item{Kind: stuck.Held, Ref: h.Ref, Why: why},
+			URL: h.Link, SetAside: h.Ref, GivenBack: h.GivenBack, ErrorAgain: h.ErrorAgain, Title: h.Title, Reason: h.Why, Todo: h.Todo}
+		if i := slices.IndexFunc(queue, func(q route.Queued) bool { return q.Ref == h.Ref }); i >= 0 && h.GivenBack {
+			l.Since = queue[i].GivenBackAt()
+		}
+		out = append(out, l)
+	}
+	return out
 }

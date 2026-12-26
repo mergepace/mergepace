@@ -15,7 +15,7 @@
 {{end}}{{end}}
 
 {{/* workboard is the filters and the board; it asks again on the repository's events (data-changes), and every 60 seconds as a backstop. With no cards yet it says "Reading…" and asks again in a few seconds. */}}
-{{define "workboard"}}<div class="work-board" id="work-board" hx-get="{{.Part}}" hx-trigger="{{if .Loading}}load delay:3s{{else}}every 60s, mp:visible, mp:changed{{end}}" hx-swap="outerHTML" data-changes="/r/{{.Repo}}/changes">
+{{define "workboard"}}<div class="work-board" id="work-board" hx-get="{{.Part}}" hx-trigger="{{if .Loading}}load delay:3s{{else}}every 60s, mp:visible, mp:changed{{end}}" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML" data-changes="/r/{{.Repo}}/changes">
 {{if .Filters}}<div class="work-filters" role="group" aria-label="Show">{{range .Filters}}<a href="{{.Href}}"{{if .On}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</div>{{end}}
 {{with .Updated}}<p class="facts" role="status">{{.}}</p>{{end}}
 {{with .Err}}<p class="card warn" role="status">{{.}}</p>{{end}}

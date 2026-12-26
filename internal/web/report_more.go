@@ -2,12 +2,15 @@ package web
 
 import (
 	"context"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // moreOf fills the Report's "More" lines (stats design, "Under More") from
@@ -39,7 +42,34 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, repo string, ro
 			}
 		}
 	}
-	v.MoreLines = stats.More(in, from, end)
+	var eventReader teamEventReader
+	if r, ok := s.Usage.(teamEventReader); ok {
+		eventReader = r
+	}
+	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, s.statsStore(), eventReader, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
+		return s.trainHistoryFor(ctx, repo, since)
+	}, repo, from, end, s.Now())...)
+	if l, ok := attachedMoreLine(ctx, s.Launch.Store, s.Log, repo, s.Now()); ok {
+		v.MoreLines = append(v.MoreLines, l)
+	}
+}
+
+// attachedMoreLine is the line on files attached to the tasks handed out
+// in the last 30 days (attachments design, step 1), from the facts saved
+// at each hand-out: ok false without a database, when it can't be read
+// or when no task was handed out (left out, never shown as 0).
+func attachedMoreLine(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo string, now time.Time) (stats.MoreLine, bool) {
+	st, ok := launchers.(attachments.Store)
+	if !ok {
+		return stats.MoreLine{}, false
+	}
+	from := now.Add(-stats.AttachedWindow)
+	saved, err := st.AttachedSince(ctx, repo, from)
+	if err != nil {
+		log.Warn("report: the attached files", "repo", repo, "err", err)
+		return stats.MoreLine{}, false
+	}
+	return stats.AttachedLine(stats.CountAttached(saved, from, now.Add(time.Nanosecond)))
 }
 
 // revertsOf are the merged reverts in evs: a pull request opened as a revert
@@ -69,4 +99,41 @@ func revertsOf(evs []events.Event) []stats.Revert {
 		}
 	}
 	return out
+}
+
+// mergeFlowLines are the Report's four numbers on how well merging flows
+// (launch design, "Merge planner"), each against the period before: from saved
+// pull request rows, saved events and ended trains only, no read of the code
+// host. A part that can't be read leaves its numbers out, never shown as 0.
+// [from, end) is the period; trains reads the ended trains since a time.
+func mergeFlowLines(ctx context.Context, log *slog.Logger, x StatsStore, er teamEventReader, trains func(time.Time) ([]store.EndedMergeTrain, bool, error), repo string, from, end, now time.Time) []stats.MoreLine {
+	if x == nil {
+		return nil
+	}
+	before := from.Add(-end.Sub(from))
+	rows, err := readStatsRows(ctx, x, []string{repo}, before, end.AddDate(0, 0, -1), now)
+	if err != nil {
+		log.Warn("report merge flow", "repo", repo, "err", err)
+		return nil
+	}
+	in := stats.MergeFlowInput{Pulls: headlinePulls(rows.pulls)}
+	if er != nil {
+		if got, err := er.StatsEventsBetween(ctx, repo, before, end, nil, nil); err == nil {
+			in.Events = make([]events.Event, 0, len(got))
+			for _, e := range got {
+				in.Events = append(in.Events, e.Event)
+			}
+		} else {
+			log.Warn("report merge flow: the events", "repo", repo, "err", err)
+		}
+	}
+	if ended, ok, err := trains(before); err == nil && ok {
+		in.TrainsRead = true
+		for _, t := range ended {
+			in.Trains = append(in.Trains, stats.TrainEnd{Why: t.Why, Pulls: t.Numbers, Started: t.Started, Ended: t.Ended})
+		}
+	} else if err != nil {
+		log.Warn("report merge flow: the trains", "repo", repo, "err", err)
+	}
+	return stats.MergeFlowLines(in, from, end)
 }

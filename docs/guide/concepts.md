@@ -80,17 +80,16 @@ limit is reached; **Waiting for work** means nothing is free to take.
 
 The **Team** tab asks three questions, each on its own card:
 
-- **How many agents at once?** One number with − and +, and a picture of the
-  lanes: more agents finish more work until they wait on each other's
-  folders. The sizes below it set several numbers at once.
+- **How many agents at once?** Pick a size, or set the number yourself with −
+  and +. The picture of the lanes shows why more isn't always faster: more
+  agents finish more work until they wait on each other's folders.
 - **When do they work?** A bar per group of days, on your own clock: agents
   start new tasks only in the green hours. **Change hours** opens the quiet
   hours under the bars: pick from, to and the days, and save.
 - **How much may agents use?** A bar of the budget used so far. Change it, or
   remove it, under the bar.
 
-Under **How many agents at once? › Sizes, fewest agents, reviewers and agent
-starts a day**, pick a size:
+Under **How many agents at once?**, pick a size:
 
 | Size | Agents at once | Reviewers at once | Agent starts a day |
 |---|---|---|---|
@@ -99,13 +98,17 @@ starts a day**, pick a size:
 | **High** | 20 | 3 | 200 |
 
 Lowering saves at once, with **Undo**. Raising lists what gets looser
-first.
+first. Both are said under the row you changed.
+
+**More limits**, the last card, holds what most teams never change, in four
+groups. Each group says its numbers while it is closed.
 
 ### Projects
 
-A project groups some of an organization's repositories so they share
-settings. Make one on the organization's **Projects** tab. See
-[Organizations and projects](organizations-and-projects.md).
+A project groups some of a workspace's repositories, so you see them
+together. It holds no settings: those are on the workspace and on each
+repository. Make one on the workspace's **Projects** tab. See
+[Workspaces and projects](workspaces-and-projects.md).
 
 ### Who works here
 
@@ -133,7 +136,7 @@ question, how careful Mergepace should be, with three choices:
 Under it, a picture shows the gates each change passes on its way to main
 (tests, reviewer, up to date with main, one at a time) for the choice in
 force. **Only people approve**, stricter than Careful, is under
-**Customize › Who may merge**.
+**Customize › When agents' pull requests can merge**, then **Change who may merge**.
 
 Nothing merges while tests fail or haven't run. A **reviewer agent** reviews
 and approves, so a rule that asks for a review doesn't need a person.

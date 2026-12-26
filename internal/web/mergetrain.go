@@ -286,7 +286,7 @@ func (o serverTrainOps) size(repo string) int {
 // up to date (TrainAllowed), trains can be saved, and the code host can
 // build a train's branch. Anything not known says no.
 func (s *Server) trainOn(ctx context.Context, repo string) bool {
-	if s.trainStore() == nil {
+	if s.trainStore() == nil || sourceElsewhere(s.Router, repo) != nil { // the train's branch is made on the main host
 		return false
 	}
 	h := s.trainHost()
@@ -1115,6 +1115,7 @@ func (s *Server) trainLand(ctx context.Context, repo string, run mergequeue.Runn
 		s.trainRequeue(repo, run.Pulls)
 		return
 	}
+	ctx = s.withLead(ctx, repo) // asked again before each of its merges (mergeOwn)
 	landed := mergequeue.Train{Host: h}.Land(ctx, info.ID, run, true, trainLander{s: s, repo: repo, base: run.BaseBranch})
 	if len(landed.Merged) > 0 {
 		merged := make([]int, 0, len(landed.Merged))

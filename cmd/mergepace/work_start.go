@@ -475,6 +475,23 @@ func (w *workCmd) runStartWhy(ctx context.Context, repo, token, startID, tier st
 type endWords struct {
 	check bool
 	last  string
+	// inPlace are the skills this start's worker put in place, with the
+	// version served (docs/design/mustread, "How an agent gets it").
+	inPlace []inPlaceSkill
+}
+
+// inPlaceSkill is one skill put in place for a start, as /api/v1/work/end
+// takes it.
+type inPlaceSkill struct {
+	ID      int64  `json:"id"`
+	Version string `json:"version"`
+}
+
+// addInPlace notes a skill put in place (nil e: nothing to note).
+func (e *endWords) addInPlace(id int64, version string) {
+	if e != nil && id > 0 && version != "" {
+		e.inPlace = append(e.inPlace, inPlaceSkill{ID: id, Version: version})
+	}
 }
 
 // endWordsKey carries a start's *endWords to runOne.
@@ -485,6 +502,9 @@ func (e *endWords) body(token string) map[string]any {
 	b := map[string]any{"token": token}
 	if e.check {
 		b["check_silent"], b["last_words"] = true, e.last
+	}
+	if len(e.inPlace) > 0 {
+		b["skills_in_place"] = e.inPlace
 	}
 	return b
 }

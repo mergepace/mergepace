@@ -159,13 +159,14 @@ Options:
 - **One process, every role you have a key for.** With a builder and a reviewer access key both signed in (and a planner key, if you added one), `mergepace work` serves each of them (it keeps one wait per key). `--role` limits it to one.
 - **`--slots N`** (1 to 8, default 1) is how many starts the process runs at once, shared by its roles. One slot is one start at a time. A worker whose slots are all busy keeps no wait open and doesn't confirm an offer, so Mergepace gives it to another worker. Mergepace still decides how many agents work; slots are only the most this machine accepts. The server can offer several starts on one wait (see "Slots on the server" below); `mergepace work` itself still asks for one start per wait, so it fills its slots one wait at a time until it sends its free slots with each wait.
 - **A fresh folder per start**, made under `--dir` (default `mergepace/work` in your cache folder), private to you, and removed when the start ends. The agent runs inside it, so two starts never edit the same files. With `--clone "https://git.example.com/{repo}.git"` the worker first clones the repository there (`{repo}` is `owner/name`), using this computer's own git sign-in; without it the folder is empty and the agent fetches the code itself. A worker stopped hard (killed, or the computer lost power) can't remove its folders, so at start-up `mergepace work` removes the starts' folders in `--dir` older than any run can last (3 hours 35 minutes); it touches nothing else there.
+- **A repository on another code host** (a connected GitLab group's): the run uses this computer's own git sign-in there and opens the pull request itself, as Mergepace gives git access on GitHub only. Leave `--clone` out for such a repository: its `{repo}` isn't the repository's path there.
 - **A settings file**, `work.json` beside the access keys (or `--settings <file>`), with the same names as the options (`agent`, `role`, `tiers`, `light`, `standard`, `strong`, `agent-args`, `args`, `repo`, `name`, `slots`, `dir`, `clone`). A flag on the command line wins over the file. A name the worker doesn't know is refused, so a typo isn't ignored.
 
   ```json
   {"agent": "claude", "tiers": "light,standard,strong", "slots": 3, "clone": "https://git.example.com/{repo}.git"}
   ```
 
-- **Slots.** Each wait asks for one start per free slot, so several slots fill at once. The repository's **Team** tab shows the machine once, with one line per slot under it (its role and task size, and whether it is busy or waiting). A slot no launcher started shows the task sizes its key last waited for (the largest); just after the server restarts, it shows none until the worker waits again. Keys made by one setup count as one machine; **Pause** and **Resume** stay on each line.
+- **Slots.** Each wait asks for one start per free slot, so several slots fill at once. The repository's **Team** tab shows the machine once, with one line per slot under it (its role and task size, and whether it is busy or waiting). A slot no launcher started shows the task sizes its key last waited for (the largest); just after the server restarts, it shows none until the worker waits again. Keys made by one setup count as one machine; **Pause** and **Resume** stay on each line. A worker whose agent is paused (by its key, or by its name once its key is saved) is offered no start, on any server copy, until you resume it; Mergepace's reason for the missing start says it is paused on Team.
 
 ### Agents that can't read the worker's keys
 
@@ -253,6 +254,14 @@ For whoever runs the server. Several copies of the server can share one PostgreS
 A run may take up to 2 hours 55 minutes, a little under a start key's 3 hours, so the task can still be given back. If the access key itself is refused (logged out, expired, its maker lost access), `mergepace work` stops; any other error ends just that run.
 
 **Run the worker in a separate VM or container** with no access to your other files, like a CI runner. The agent runs as the same user as the worker, so on a shared machine it could read the access key file; in its own VM or container there is nothing else for it to read. The ready-made container ([worker-container.md](worker-container.md)) does this for you.
+
+## Skills the worker puts in place
+
+Before the agent starts, the worker writes the skills for its role into the agent's skills folder in the run's own checkout, and takes them away when the run ends. When a run ends, the worker tells Mergepace which skills it put in place and at which version, for that run only. That counts as the agent having received them, so it needn't fetch them.
+
+- A skill that couldn't be fetched isn't reported. The start line says "isn't counted as received", and the run goes on.
+- A skill already in the repository is used as it is. It counts only when its `SKILL.md` has exactly the same text as the one Mergepace serves; if it differs, the start line says so and the agent reads the served one.
+- It shows that the agent got the text, not that it followed it.
 
 ## In CI
 

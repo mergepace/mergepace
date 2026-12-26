@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/limitgroups"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/route"
@@ -171,6 +173,9 @@ type limitsResult struct {
 	// Hours: the hours form was pressed, so the answer stands over their
 	// picture instead of in the fold.
 	Hours bool
+	// Row is the key of the row the press was about: the answer stands under
+	// it. "" when it was about none: then it stands over the rows.
+	Row string
 	// Ask is the "Looser:" question.
 	Ask *limitsAsk
 }
@@ -195,7 +200,9 @@ type limitsView struct {
 	Version string
 	CanEdit bool
 	Open    bool
-	Res     *limitsResult
+	// Named is the row the address asks for (?limit=<key>).
+	Named string
+	Res   *limitsResult
 	// Hours is the row of Quiet hours, shown under their picture and not in
 	// the fold; HoursOpen shows their form open. Clock is the clock of the
 	// person who looks, which every hour here is on.
@@ -204,6 +211,35 @@ type limitsView struct {
 	Clock     quiethours.Clock
 	// Unknown says the values can't be read just now (nothing else shows).
 	Unknown string
+}
+
+// limitGroup is one fold of More limits with its rows. Open: the address names
+// one of them, or the last press was about one.
+type limitGroup struct {
+	limitgroups.Group
+	Rows []limitRow
+	Open bool
+}
+
+// Groups are the rows in their folds; none while they can't be read.
+func (v *limitsView) Groups() []limitGroup {
+	var in []limitgroups.Row
+	for _, r := range v.Rows {
+		g := limitgroups.Row{Key: r.Key, Name: r.Name, Text: r.Text, Value: r.Value}
+		if r.Form != nil {
+			g.Value = 0 // its words say it
+		}
+		in = append(in, g)
+	}
+	var out []limitGroup
+	for _, g := range limitgroups.Of(in) {
+		lg := limitGroup{Group: g, Open: slices.Contains(g.Keys, v.Named) || (v.Open && v.Res != nil && slices.Contains(g.Keys, v.Res.Row))}
+		for _, key := range g.Keys {
+			lg.Rows = append(lg.Rows, v.Rows[slices.IndexFunc(v.Rows, func(r limitRow) bool { return r.Key == key })])
+		}
+		out = append(out, lg)
+	}
+	return out
 }
 
 // limitsSync is what the fold's saves wait on: one goes at a time, since
@@ -229,9 +265,6 @@ type limitFacts struct {
 	// forms are the values in force of the small forms (Biggest task, Plan
 	// limits, Use what's left); a key with no value has none set.
 	forms map[string]any
-	// above says where a setting's value comes from without the
-	// repository's own level (nil until a row needs it).
-	above func(levels.Setting) levels.Ref
 }
 
 // markerOf is the marker of a setting read at levels: where its value in
@@ -260,8 +293,8 @@ func (f *limitFacts) useOf(set levels.Setting, r levels.Resolved, fmtKept func(a
 		}
 		return "", ""
 	}
-	if r.From.Kind == levels.Repo && f.above != nil {
-		return usageUseText(f.above(set)), ""
+	if r.From.Kind == levels.Repo {
+		return useWorkspaceValue, ""
 	}
 	return "", ""
 }
@@ -323,10 +356,6 @@ func (s *Server) limitFactsFor(ctx context.Context, repo string, c quiethours.Cl
 		return r, r.Set
 	}
 	f := limitFacts{repo: repo, clock: c, vals: map[string]int{}, forms: map[string]any{}}
-	if on {
-		// Only a row set here needs to know what it would go back to.
-		f.above = s.levelsAbove(ctx, repo)
-	}
 	add := func(d limitDef, now, def int, m levelMarker, locked, use, kept string) {
 		f.vals[d.Key] = now
 		f.rows = append(f.rows, limitRow{Key: d.Key, Name: d.Name, Text: d.Unit(now), Value: now, Min: d.Min, Max: d.Max,
@@ -392,6 +421,7 @@ func (s *Server) limitsViewFor(r *http.Request, repo string, res *limitsResult) 
 	}
 	v.Version = limitsVersion(f.vals)
 	named := r.URL.Query().Get("limit")
+	v.Named = named
 	res = v.Res
 	refused := res.Problem != "" || res.Stale
 	v.Open = !res.Hours && (res.Saved || res.Ask != nil || refused)
@@ -421,7 +451,7 @@ func (s *Server) agentLimitsRoutes(mux *http.ServeMux) {
 // limitsBack shows the card with res: an htmx press gets the card alone
 // (200 whatever happened, the problem said inside it); else the page.
 func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string, code int, res limitsResult) {
-	res.Hours = r.PostFormValue(limitQuiet) != ""
+	res.Hours, res.Row = r.PostFormValue(limitQuiet) != "", limitPressed(r.PostForm)
 	if s.usageHX(w, r, repo, usageBackAgents, &usageState{Limits: &res}) {
 		return
 	}
@@ -429,6 +459,19 @@ func (s *Server) limitsBack(w http.ResponseWriter, r *http.Request, repo string,
 		w.WriteHeader(code)
 	}
 	s.renderAgents(w, r, repo, &usageState{Limits: &res})
+}
+
+// limitPressed is the key of the row a post of the fold is about, "" for
+// none.
+func limitPressed(form url.Values) string {
+	if d, ok := limitFormDefByKey(form.Get(limitField)); ok {
+		return d.Key
+	}
+	i := slices.IndexFunc(limitDefs, func(d limitDef) bool { return form.Has(d.Key) })
+	if i < 0 {
+		return ""
+	}
+	return limitDefs[i].Key
 }
 
 // saveLimits is POST /r/{owner}/{name}/agents/limits: one number of the

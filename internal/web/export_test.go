@@ -445,7 +445,7 @@ func TestLevelExportProjectAndMember(t *testing.T) {
 		t.Fatalf("project as a member:\n%s", body)
 	}
 	_, body, _ = levelExportGet(t, o, orgExport+"&format=csv")
-	wantIn(t, "member", body, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.", "Merge rules: locked by organization acme.")
+	wantIn(t, "member", body, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.", "Merge rules: locked by the workspace.")
 	wantNotIn(t, "member", body, "acme/secret", "Keep it quiet", "900", "Looser:")
 }
 

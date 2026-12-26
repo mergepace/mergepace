@@ -73,7 +73,7 @@ func TestAppRemovalUnlinksOneAccount(t *testing.T) {
 	}
 	svc := workspaces.Service{Store: db, Now: func() time.Time { return now }}
 	list, err := svc.Unlinked(ctx, o.ID)
-	want := "GitHub organization acme was unlinked on " + now.Format("2 Jan 2006") + ": the app was removed."
+	want := "GitHub organization acme was disconnected on " + now.Format("2 Jan 2006") + ": the app was removed."
 	if err != nil || len(list) != 1 || list[0].Text != want || !list[0].ByCodeHost {
 		t.Fatalf("Unlinked = %+v, %v; want %q", list, err, want)
 	}

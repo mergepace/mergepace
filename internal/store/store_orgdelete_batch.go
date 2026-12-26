@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/mergepace/mergepace/internal/levels"
 )
 
 // MaxOrgDeleteBatch caps the rows one DeleteOrgBatch deletes.
@@ -43,6 +45,11 @@ type orgBatchOpts struct {
 	// time a stage has deleted some of its rows (or found none), with the
 	// stage's index.
 	stageRan func(stage int)
+	// finish, when set, is called inside the batch's transaction once an
+	// asked deletion has dropped the organization's own settings
+	// (dropAskedOrg); an error fails the batch, so tests stop a deletion
+	// on its very last step.
+	finish func() error
 }
 
 // orgDeleteRetry is how long a deletion whose batch failed waits before
@@ -126,109 +133,24 @@ func (db *DB) deleteOrgBatch(ctx context.Context, now time.Time, limit int, o or
 			seen.countStage = &c
 		}
 		d.byteOrder = byteOrder
+		if err := startOrgStages(bctx, tx, &d, now, started, stage == 0 && len(keys) == 0 && !lastPass); err != nil {
+			return err
+		}
 		if started == nil {
-			// The level keys, while the launchers they're also found
-			// through are still there (none without the code host: the
-			// stages that need them wait then), and the total counted
-			// once the secrets are gone.
-			d.Started = now.UTC()
-			// Moves noted by an earlier deletion of the organization's
-			// data were for that one: this one deletes what is under
-			// the organization's names now. Under the organization's key
-			// lock first, as orgKeysStage takes it later in this batch:
-			// a RenameRepo holding it shared deletes its own notes, so
-			// taking the notes' rows first would deadlock with it.
-			if _, err := tx.Exec(bctx, `SELECT pg_advisory_xact_lock(`+orgKeyLock+`)`, d.Org); err != nil {
-				return fmt.Errorf("moved repositories: %w", err)
-			}
-			if _, err := tx.Exec(bctx, `DELETE FROM org_delete_moves WHERE org = $1`, d.Org); err != nil {
-				return fmt.Errorf("moved repositories: %w", err)
-			}
-			if d.Host != "" {
-				if d.levelKeys, err = orgLevelKeysNow(bctx, tx, d); err != nil {
-					return fmt.Errorf("level keys: %w", err)
-				}
-			}
-			d.Total = 0
 			first := orgDeleteSecretStages
 			countStage = &first
-		} else {
-			d.Started = *started
-			if d.Host != "" && len(d.levelKeys) == 0 && stage == 0 && len(keys) == 0 && !lastPass {
-				// Started without the code host and asked again with it
-				// (AskOrgDelete starts the stages again): its level keys,
-				// from the settings kept for them (keepNoHost).
-				if d.levelKeys, err = orgLevelKeysNow(bctx, tx, d); err != nil {
-					return fmt.Errorf("level keys: %w", err)
-				}
-			}
 		}
 		// Until the total is counted, only the secrets go.
 		end := len(orgDeleteStages)
 		if countStage != nil {
 			end = min(end, orgDeleteSecretStages)
 		}
-		var n int64
-		uncounted := false
-		for stage < end && n == 0 {
-			st := orgDeleteStages[stage]
-			if d.Host == "" && st.keepNoHost {
-				stage, keys = stage+1, nil
-				continue
-			}
-			if st.cancel != "" {
-				if _, err := tx.Exec(bctx, st.cancel, d.Org, now.UTC(), OrgDeleteBy); err != nil {
-					return fmt.Errorf("%s: %w", st.table, err)
-				}
-				stage++
-				continue
-			}
-			fresh := false
-			if st.key != "" && len(keys) == 0 {
-				keys, err = st.keysOf(bctx, tx, d)
-				if errors.Is(err, errOrgNoHost) {
-					// Waits for the code host; the rest goes on.
-					stage, keys = stage+1, nil
-					continue
-				}
-				if err != nil {
-					return fmt.Errorf("%s: %w", st.table, err)
-				}
-				if len(keys) == 0 {
-					stage++
-					continue
-				}
-				fresh = true
-			}
-			if st.before != nil {
-				if err := st.before(bctx, tx, d); err != nil {
-					return fmt.Errorf("%s: %w", st.table, err)
-				}
-			}
-			if n, err = st.deleteSome(bctx, tx, d.Org, keys, limit); err != nil {
-				return fmt.Errorf("%s: %w", st.table, err)
-			}
-			uncounted = st.uncounted
-			if n > 0 && st.bump != nil {
-				q, err := st.bump(bctx, tx, d)
-				if err != nil {
-					return fmt.Errorf("%s: %w", st.table, err)
-				}
-				requeued = requeued || q
-			}
-			if o.stageRan != nil {
-				o.stageRan(stage)
-			}
-			switch {
-			case n == 0 && (st.key == "" || fresh):
-				// Nothing more of org's here.
-				stage, keys = stage+1, nil
-			case n < int64(limit):
-				// Short: read the keys again, so a row saved meanwhile
-				// is found, and move on once there are none.
-				keys = nil
-			}
+		run, err := runOrgStages(bctx, tx, d, now, stage, keys, end, limit, o)
+		if err != nil {
+			return err
 		}
+		stage, keys, n, uncounted := run.stage, run.keys, run.n, run.uncounted
+		requeued = requeued || run.requeued
 		if !uncounted {
 			d.Done += n
 		}
@@ -265,6 +187,13 @@ func (db *DB) deleteOrgBatch(ctx context.Context, now time.Time, limit int, o or
 				stage, keys = 0, nil
 			case lastPass:
 				d.Finished = now.UTC()
+				if d.Reason == OrgDeleteAsked {
+					q, err := dropAskedOrg(bctx, tx, d, o)
+					if err != nil {
+						return fmt.Errorf("the organization's own settings: %w", err)
+					}
+					requeued = requeued || q
+				}
 			default:
 				// Once more over every stage, for rows saved meanwhile.
 				stage, keys, lastPass = 0, nil, true
@@ -299,21 +228,7 @@ func (db *DB) deleteOrgBatch(ctx context.Context, now time.Time, limit int, o or
 		return d, true, nil
 	}
 	if err != nil {
-		if picked != "" && ctx.Err() == nil {
-			// It waits, so the other due deletions go first (a batch
-			// that ran out of its own time too: it may be too slow every
-			// time). Not when ctx ended: the caller's time was up or the
-			// server is stopping, so the batch didn't fail.
-			if errors.Is(context.Cause(bctx), errOrgBatchSlow) {
-				err = fmt.Errorf("%w (%w)", err, errOrgBatchSlow)
-			}
-			wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
-			if werr := db.noteOrgDeleteFail(wctx, picked, now, seen); werr != nil {
-				err = errors.Join(err, fmt.Errorf("noting the failure: %w", werr))
-			}
-			cancel()
-		}
-		return OrgDelete{Org: picked}, false, err
+		return OrgDelete{Org: picked}, false, db.orgBatchFailed(ctx, bctx, err, picked, now, seen)
 	}
 	// Gone through: no failures in a row any more (as saved above).
 	d.Fails, d.RetryAfter, d.Failed = 0, time.Time{}, false
@@ -374,5 +289,226 @@ func (db *DB) noteOrgDeleteFail(ctx context.Context, org string, now time.Time, 
 		WHERE org = $1 AND finished IS NULL AND fails = $5 AND stage = $6 AND done = $7
 			AND count_stage IS NOT DISTINCT FROM $8::integer AND last_pass = $9`,
 		org, now.UTC(), orgDeleteRetry.Seconds(), orgDeleteRetryMax.Seconds(), seen.fails, seen.stage, seen.done, seen.countStage, seen.lastPass)
+	return err
+}
+
+// orgStagesRun is where one batch's stages got to (runOrgStages): the
+// stage and its keys to go on from, the rows the last stage deleted (n),
+// whether they don't count (uncounted), and whether a recheck of open pull
+// requests was queued.
+type orgStagesRun struct {
+	stage     int
+	keys      []string
+	n         int64
+	uncounted bool
+	requeued  bool
+}
+
+// runOrgStages runs d's stages from stage (with its keys, if read
+// already) up to, not including, end, until one deletes some rows: at most
+// limit, in tx.
+func runOrgStages(ctx context.Context, tx pgx.Tx, d OrgDelete, now time.Time, stage int, keys []string, end, limit int, o orgBatchOpts) (orgStagesRun, error) {
+	var run orgStagesRun
+	var n int64
+	var err error
+	for stage < end && n == 0 {
+		st := orgDeleteStages[stage]
+		if d.Host == "" && st.keepNoHost {
+			stage, keys = stage+1, nil
+			continue
+		}
+		if st.cancel != "" {
+			if _, err := tx.Exec(ctx, st.cancel, d.Org, now.UTC(), OrgDeleteBy); err != nil {
+				return run, fmt.Errorf("%s: %w", st.table, err)
+			}
+			stage++
+			continue
+		}
+		fresh := false
+		if st.key != "" && len(keys) == 0 {
+			keys, err = st.keysOf(ctx, tx, d)
+			if errors.Is(err, errOrgNoHost) {
+				// Waits for the code host; the rest goes on.
+				stage, keys = stage+1, nil
+				continue
+			}
+			if err != nil {
+				return run, fmt.Errorf("%s: %w", st.table, err)
+			}
+			if len(keys) == 0 {
+				stage++
+				continue
+			}
+			fresh = true
+		}
+		if st.before != nil {
+			if err := st.before(ctx, tx, d); err != nil {
+				return run, fmt.Errorf("%s: %w", st.table, err)
+			}
+		}
+		if n, err = st.deleteSome(ctx, tx, d.Org, keys, limit); err != nil {
+			return run, fmt.Errorf("%s: %w", st.table, err)
+		}
+		run.uncounted = st.uncounted
+		if n > 0 && st.bump != nil {
+			q, err := st.bump(ctx, tx, d)
+			if err != nil {
+				return run, fmt.Errorf("%s: %w", st.table, err)
+			}
+			run.requeued = run.requeued || q
+		}
+		if o.stageRan != nil {
+			o.stageRan(stage)
+		}
+		switch {
+		case n == 0 && (st.key == "" || fresh):
+			// Nothing more of org's here.
+			stage, keys = stage+1, nil
+		case n < int64(limit):
+			// Short: read the keys again, so a row saved meanwhile
+			// is found, and move on once there are none.
+			keys = nil
+		}
+	}
+	run.stage, run.keys, run.n = stage, keys, n
+	return run, nil
+}
+
+// dropAskedOrg removes, in the batch that finishes an asked deletion of
+// d's data, what the stages leave of the organization itself (owner,
+// 2026-12-25: an asked deletion leaves nothing behind, as the deletion
+// after an uninstall does): its code account and, when no other code
+// account is linked to its workspace, the workspace's own settings, their
+// history and the workspace (dropUninstalledOrg, the uninstall's own
+// code). A workspace that goes takes its roles, invite links and audit
+// rows with it; a shared one keeps all of it for its other accounts. The
+// server's audit keeps that it was deleted, and by whom.
+//
+// It reports whether it queued the recheck of open pull requests: the
+// caller wakes this copy for it once the batch commits.
+func dropAskedOrg(ctx context.Context, tx pgx.Tx, d OrgDelete, o orgBatchOpts) (requeued bool, err error) {
+	if d.OwnerID != "" {
+		if requeued, err = dropAskedAccount(ctx, tx, d); err != nil {
+			return false, err
+		}
+	}
+	if err := addAudit(ctx, tx, Who{Login: d.By}, levels.Ref{Kind: levels.Server}, "organization data deleted", orgDeletedText(d)); err != nil {
+		return false, err
+	}
+	if o.finish != nil {
+		return false, o.finish()
+	}
+	return requeued, nil
+}
+
+// dropAskedAccount is dropAskedOrg's step for d's code account and its
+// workspace. Only when the workspace's own settings went does it tell
+// every server copy and queue the organization's recheck
+// (bumpLevelSettings), as any change of settings does; it reports whether
+// it queued one.
+func dropAskedAccount(ctx context.Context, tx pgx.Tx, d OrgDelete) (bool, error) {
+	id, err := linkedWorkspace(ctx, tx, d.Host, d.OwnerID)
+	if err != nil {
+		return false, err
+	}
+	had := false
+	if id != "" {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM level_settings WHERE level_kind = 'org' AND level_key = $1)`, id).Scan(&had); err != nil {
+			return false, err
+		}
+	}
+	if err := dropUninstalledOrg(ctx, tx, d.Host, d.OwnerID); err != nil {
+		return false, err
+	}
+	if id == "" {
+		return false, nil
+	}
+	var gone, kept bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM workspaces WHERE id::text = $1),
+		EXISTS (SELECT 1 FROM level_settings WHERE level_kind = 'org' AND level_key = $1)`, id).Scan(&gone, &kept); err != nil {
+		return false, err
+	}
+	if gone {
+		if err := deleteWorkspaceRoles(ctx, tx, []string{id}); err != nil {
+			return false, err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM audit WHERE level_kind = 'org' AND level_key = $1`, id); err != nil {
+			return false, err
+		}
+	}
+	if !had || kept {
+		return false, nil
+	}
+	return bumpLevelSettings(ctx, tx, d)
+}
+
+// orgDeletedText is the server's audit entry of an asked deletion of d's
+// data that finished.
+func orgDeletedText(d OrgDelete) string {
+	who := "someone"
+	if d.By != "" {
+		who = d.By
+	}
+	return fmt.Sprintf("Deleted everything Mergepace kept about %s, its own settings included: %s asked for it.", d.Org, who)
+}
+
+// startOrgStages, in the batch's transaction, starts d's deletion at now
+// when it hasn't started (started nil): the moves an earlier deletion
+// noted go, and its level keys are read, while the launchers they're also
+// found through are still there (none without the code host: the stages
+// that need them wait then); the total is counted once the secrets are
+// gone. One that started without its code host and was asked again with
+// it (fromTop: AskOrgDelete starts the stages again) reads its level keys
+// from the settings kept for them (keepNoHost).
+func startOrgStages(ctx context.Context, tx pgx.Tx, d *OrgDelete, now time.Time, started *time.Time, fromTop bool) error {
+	var err error
+	if started != nil {
+		d.Started = *started
+		if d.Host != "" && len(d.levelKeys) == 0 && fromTop {
+			if d.levelKeys, err = orgLevelKeysNow(ctx, tx, *d); err != nil {
+				return fmt.Errorf("level keys: %w", err)
+			}
+		}
+		return nil
+	}
+	d.Started = now.UTC()
+	// Moves noted by an earlier deletion of the organization's data were
+	// for that one: this one deletes what is under the organization's
+	// names now. Under the organization's key lock first, as orgKeysStage
+	// takes it later in this batch: a RenameRepo holding it shared deletes
+	// its own notes, so taking the notes' rows first would deadlock with
+	// it.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+orgKeyLock+`)`, d.Org); err != nil {
+		return fmt.Errorf("moved repositories: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM org_delete_moves WHERE org = $1`, d.Org); err != nil {
+		return fmt.Errorf("moved repositories: %w", err)
+	}
+	if d.Host != "" {
+		if d.levelKeys, err = orgLevelKeysNow(ctx, tx, *d); err != nil {
+			return fmt.Errorf("level keys: %w", err)
+		}
+	}
+	d.Total = 0
+	return nil
+}
+
+// orgBatchFailed is the error of a batch of picked's deletion that failed
+// with err. Its deletion waits, so the other due deletions go first (a
+// batch that ran out of its own time too, bctx's cause: it may be too
+// slow every time). Not when ctx ended: the caller's time was up or the
+// server is stopping, so the batch didn't fail.
+func (db *DB) orgBatchFailed(ctx, bctx context.Context, err error, picked string, now time.Time, seen orgDeleteSeen) error {
+	if picked == "" || ctx.Err() != nil {
+		return err
+	}
+	if errors.Is(context.Cause(bctx), errOrgBatchSlow) {
+		err = fmt.Errorf("%w (%w)", err, errOrgBatchSlow)
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	if werr := db.noteOrgDeleteFail(wctx, picked, now, seen); werr != nil {
+		err = errors.Join(err, fmt.Errorf("noting the failure: %w", werr))
+	}
 	return err
 }

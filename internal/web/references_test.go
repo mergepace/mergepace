@@ -16,7 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -37,6 +36,28 @@ type refsDB struct {
 	// it moved one for.
 	accept   bool
 	accepted []levels.Ref
+	// receipts are the SaveReferenceReceipt calls.
+	receipts []store.ReferenceReceipt
+}
+
+func (f *refsDB) SaveReferenceReceipt(_ context.Context, r store.ReferenceReceipt) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.receipts = append(f.receipts, r)
+	return nil
+}
+
+// receiptsOf are the receipts saved for reference id, as "run@version".
+func (f *refsDB) receiptsOf(id int64) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, r := range f.receipts {
+		if r.ReferenceID == id {
+			out = append(out, r.Run+"@"+r.Version)
+		}
+	}
+	return out
 }
 
 // refsSaved is one SaveReferences call.
@@ -421,8 +442,8 @@ func TestPrivateReferenceNotServedForPublicRepo(t *testing.T) {
 }
 
 // One answer carries one document, always with the note: a folder lists
-// its documents and doc picks one; a long document is cut at 200 KB. Each
-// read is recorded once.
+// its documents and doc picks one; a long document is cut at 200 KB. A
+// whole text read is saved as received.
 func TestServeReferenceOneDocument(t *testing.T) {
 	t.Parallel()
 	app, db := refsApp(t, "write")
@@ -459,25 +480,20 @@ func TestServeReferenceOneDocument(t *testing.T) {
 		t.Fatalf("long document: %d bytes, %v", len(out.Text), err)
 	}
 
-	// Read twice as b1 above (docs/b.md): counted once (an event written
-	// for the stats), and never among the recent events.
-	for _, e := range app.Events.Recent("acme/app", 100) {
-		if e.Kind == events.ReferenceServed {
-			t.Fatalf("a served read is among the recent events: %+v", e)
-		}
+	// Only whole texts count as received: the folder's list and its second
+	// document don't; the document read (cut at 200 KB, all Mergepace
+	// serves of it) does, under the run it came through.
+	if got := db.receiptsOf(8); len(got) != 0 {
+		t.Fatalf("receipts for the folder before its first document was read: %v", got)
 	}
-	pending, _ := app.Events.Pending()
-	n := 0
-	for _, e := range pending {
-		if e.Kind == events.ReferenceServed && e.Detail == "git:acme/handbook:docs@bbb222 · docs/b.md" {
-			n++
-			if e.Agent != "octo/b1" || e.Holder != "account:1" {
-				t.Fatalf("recorded as %q through %q", e.Agent, e.Holder)
-			}
-		}
+	if got := db.receiptsOf(7); len(got) != 1 || got[0] != "agent:account:1|@aaa111" {
+		t.Fatalf("receipts for the document: %v", got)
 	}
-	if n != 1 {
-		t.Fatalf("%d events for one document's reads, want 1", n)
+	if _, err := app.serveReference(ctx, "acme/app", 8, "docs/a.md", "b1", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.receiptsOf(8); len(got) != 1 || got[0] != "agent:account:1|octo/b1@bbb222" {
+		t.Fatalf("receipts for the folder's first document: %v", got)
 	}
 }
 
@@ -688,5 +704,78 @@ func TestServerPublicSkillOfAnotherOrganizationIsSent(t *testing.T) {
 				t.Errorf("private=%v: reference %d served: %v", private, id, err)
 			}
 		}
+	}
+}
+
+// A Confluence page on the workspace's Rules, or on a repository's, is
+// served only while the workspace's connection, as saved now, serves the
+// repository with its secret and still holds the page's space: removing
+// the repository, the space or the connection stops it at once, never
+// falling back to the text read before, and a public repository never
+// gets it.
+func TestConnectedPageServedOnlyWhileItsConnectionServes(t *testing.T) {
+	t.Parallel()
+	app, fl, db := orgRefsApp(t, "write")
+	page := agentrules.Reference{Source: "confluence", Address: "ENG:7", Title: "Team rules"}
+	own := agentrules.Reference{Source: "confluence", Address: "ENG:8", Title: "App rules"}
+	onProject := agentrules.Reference{Source: "confluence", Address: "ENG:9", Title: "Project rules"}
+	fl.set(&fl.org, levelsOrg, levels.References, levels.Entry{Value: []agentrules.Reference{refOrgPage, page}})
+	fl.setWorkspace(levels.References, levels.Entry{Value: []agentrules.Reference{refProject, onProject}})
+	app.LevelsChanged()
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{own} }); err != nil {
+		t.Fatal(err)
+	}
+	orgAt := store.RefAt("acme", levelsOrg.ID)
+	db.mu.Lock()
+	db.at[store.RefLevelOrganization+" "+orgAt] = []store.StoredReference{
+		{ID: 20, Level: store.RefLevelOrganization, Repo: orgAt, Org: "acme", Reference: refOrgPage, Pinned: agentrules.Pinned{Pin: "o1", PinnedText: "Org.", State: agentrules.StatePinned}},
+		{ID: 22, Level: store.RefLevelOrganization, Repo: orgAt, Org: "acme", Reference: page, Pinned: agentrules.Pinned{Pin: "3", PinnedText: "Be kind.", State: agentrules.StatePinned}},
+	}
+	projectAt := store.RefAt("acme", levelsProject.ID)
+	db.at[store.RefLevelProject+" "+projectAt] = append(db.at[store.RefLevelProject+" "+projectAt], store.StoredReference{ID: 31, Level: store.RefLevelProject,
+		Repo: projectAt, Org: "acme", Reference: onProject, Pinned: agentrules.Pinned{Pin: "5", PinnedText: "Project text.", State: agentrules.StatePinned}})
+	db.repo = []store.StoredReference{{ID: 23, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: own,
+		Pinned: agentrules.Pinned{Pin: "4", PinnedText: "Ship small.", State: agentrules.StatePinned}}}
+	db.mu.Unlock()
+	conns := &fakeConnections{}
+	conn := store.Connection{ID: "c-1", Level: string(levels.Org), LevelID: levelsOrg.ID, Integration: "confluence",
+		Options: map[string]string{"url": "https://acme.atlassian.net/wiki"}, Scope: map[string]string{"spaces": "ENG"},
+		Audience: store.ConnectionAudienceAdmins, MayServe: []string{"acme/app"}, SealedSecret: []byte("sealed")}
+	conns.rows = map[string]store.Connection{conn.ID: conn}
+	app.Connections = conns
+	ctx := connectorCtx("octo", 1)
+	listed := func() []int64 { return refIDs(app.rulesFor(ctx, "acme/app").References) }
+	if got := listed(); !sameIDs(got, 20, 22, 30, 23) {
+		t.Fatalf("listed %v, want the pages on the workspace's Rules and the repository's, not the project's", got)
+	}
+	if got, err := app.serveReference(ctx, "acme/app", 22, "", "", true); err != nil || got.Text != "Be kind." {
+		t.Fatalf("served: %+v %v", got, err)
+	}
+	change := func(f func(*store.Connection)) {
+		conns.mu.Lock()
+		c := conn
+		c.Scope = map[string]string{"spaces": "ENG"}
+		f(&c)
+		conns.rows = map[string]store.Connection{c.ID: c}
+		conns.mu.Unlock()
+	}
+	for name, f := range map[string]func(*store.Connection){
+		"its repository removed": func(c *store.Connection) { c.MayServe = []string{"acme/api"} },
+		"its space removed":      func(c *store.Connection) { c.Scope["spaces"] = "OPS" },
+		"its secret revoked":     func(c *store.Connection) { c.SealedSecret = nil },
+		"removed":                func(c *store.Connection) { c.Level = "repo" },
+	} {
+		change(f)
+		if got := listed(); !sameIDs(got, 20, 30) {
+			t.Errorf("%s: listed %v, want none of the pages read through it", name, got)
+		}
+		if _, err := app.serveReference(ctx, "acme/app", 22, "", "", true); err == nil {
+			t.Errorf("%s: still served", name)
+		}
+	}
+	change(func(*store.Connection) {})
+	app.keepRepoFacts("acme/app", false, 5)
+	if got := listed(); !sameIDs(got, 20) {
+		t.Errorf("public repository: listed %v, want only the public page", got)
 	}
 }

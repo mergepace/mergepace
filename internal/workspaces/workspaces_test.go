@@ -323,7 +323,7 @@ func TestCleanFileAndApply(t *testing.T) {
 		{Name: "A", Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "acme"}}},
 		{Name: "B", Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "ACME"}}},
 	}
-	if _, err := workspaces.CleanFile(two); err == nil || !strings.Contains(err.Error(), "code account acme on git.example.com is listed under A and B") {
+	if _, err := workspaces.CleanFile(two); err == nil || !strings.Contains(err.Error(), "account acme on git.example.com is listed under A and B") {
 		t.Fatalf("an account in two organizations: %v", err)
 	}
 	if _, err := workspaces.CleanFile([]workspaces.FileWorkspace{{Name: "A", Slug: "Not ok!"}}); err == nil || !strings.Contains(err.Error(), `slug "Not ok!"`) {
@@ -335,8 +335,8 @@ func TestCleanFileAndApply(t *testing.T) {
 	mixed := []workspaces.FileWorkspace{{Name: "A",
 		Accounts: []workspaces.FileAccount{{Host: "git.example.com", Owner: "acme"}, {Host: "git.example.com", Owner: "beta"}},
 		Projects: []workspaces.FileProject{{Name: "Web", Repos: []string{"acme/app", "beta/site"}}}}}
-	if _, err := workspaces.CleanFile(mixed); err == nil || !strings.Contains(err.Error(), "A, project Web: repositories from code accounts acme and beta") ||
-		!strings.Contains(err.Error(), "list each code account's repositories in its own project") {
+	if _, err := workspaces.CleanFile(mixed); err == nil || !strings.Contains(err.Error(), "A, project Web: repositories from accounts acme and beta") ||
+		!strings.Contains(err.Error(), "list each account's repositories in its own project") {
 		t.Fatalf("a project with two code accounts' repositories: %v", err)
 	}
 	mixed[0].Projects = []workspaces.FileProject{{Name: "Web", Repos: []string{"acme/app"}}, {Name: "Site", Repos: []string{"beta/site"}}}

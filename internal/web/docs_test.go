@@ -1070,3 +1070,28 @@ func TestWhatsNewTopFive(t *testing.T) {
 	lacks(t, main+week, "Everything else", "ui-fold")
 	has(t, week, "Details of change 4.")
 }
+
+// A page that has a new name keeps its old address and the links to it from
+// older What's new entries (#237).
+func TestDocsMovedPages(t *testing.T) {
+	t.Parallel()
+	srv := appServer(t, "")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for old, now := range docsMoved {
+		res, err := client.Get(srv.URL + "/docs/" + old)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusMovedPermanently || res.Header.Get("Location") != "/docs/"+now {
+			t.Errorf("/docs/%s: %d to %q, want /docs/%s", old, res.StatusCode, res.Header.Get("Location"), now)
+		}
+		if code, _ := get(t, client, srv.URL+"/docs/"+now); code != http.StatusOK {
+			t.Errorf("/docs/%s answers %d", now, code)
+		}
+		href, outside := docLinker("whats-new/x", map[string]bool{now: true}, "")("../" + old + ".md#a")
+		if href != "/docs/"+now+"#a" || outside {
+			t.Errorf("a link to %s leads to %q", old, href)
+		}
+	}
+}

@@ -126,21 +126,32 @@ func MovesPreview(project string, isNew bool, moves []Move, server Level) (Previ
 	return p, nil
 }
 
-// LinkPreview is the preview of linking a code account (named account, as
-// the screen names it: "GitLab group acme") to organization org
-// (docs/design/orgs, "Roles": a repository that joins can't inherit a
-// value nobody with a role on it approved): each of the code account's
-// repositories (moves, one each: Before its chain now, After with org's
-// level, and no project, since it joins none by being linked) and its
-// lines as in MovePreview, "Looser:" lines first. Nothing is linked until
-// it is confirmed.
+// LinkPreview is the preview of adding a code account (named account, as
+// the screen names it: "GitLab group acme") to workspace org
+// (docs/design/workspace, "One person, a big organization"; a repository
+// that joins can't inherit a value nobody with a role on it approved):
+// each of the code account's repositories (moves, one each: Before its
+// chain now, After with org's level, and no project, since it joins none
+// by being added) and its lines as in MovePreview, "Looser:" lines first.
+// Nothing is added until it is confirmed.
 func LinkPreview(account, org string, moves []Move, server Level) (Preview, error) {
+	return sourcePreview("Adding", "add", account, org, moves, server)
+}
+
+// MoveSourcePreview is LinkPreview for a code account that leaves another
+// workspace for org (docs/design/workspace, "Connected source"; #1199): Before
+// is each repository's chain in the workspace it is in now.
+func MoveSourcePreview(account, org string, moves []Move, server Level) (Preview, error) {
+	return sourcePreview("Moving", "move", account, org, moves, server)
+}
+
+func sourcePreview(doing, do, account, org string, moves []Move, server Level) (Preview, error) {
 	var p Preview
 	switch len(moves) {
 	case 0:
-		p.Lines = append(p.Lines, fmt.Sprintf("Linking %s to organization %s changes no repositories: Mergepace serves none of its repositories yet.", account, org))
+		p.Lines = append(p.Lines, fmt.Sprintf("%s %s to workspace %s changes no repositories: Mergepace serves none of its repositories yet.", doing, account, org))
 	default:
-		p.Lines = append(p.Lines, fmt.Sprintf("Linking %s to organization %s changes %s:", account, org,
+		p.Lines = append(p.Lines, fmt.Sprintf("%s %s to workspace %s changes %s:", doing, account, org,
 			wording.Count(len(moves), "repository", "repositories")))
 	}
 	for _, m := range moves {
@@ -151,7 +162,7 @@ func LinkPreview(account, org string, moves []Move, server Level) (Preview, erro
 		p.Lines = append(p.Lines, fmt.Sprintf("%s changes:", m.Repo))
 		p.add(ch)
 	}
-	p.Lines = append(p.Lines, "Nothing changes until you link it.")
+	p.Lines = append(p.Lines, "Nothing changes until you "+do+" it.")
 	return p, nil
 }
 
@@ -189,7 +200,7 @@ func ownerName(c Chain) string {
 	if c.Org == nil {
 		return "an owner Mergepace doesn't know"
 	}
-	return "organization " + c.Org.Ref.Name
+	return c.Org.Ref.Name
 }
 
 // change is one repository's lines: looser first, then the others, then
@@ -382,6 +393,10 @@ func noun(s Setting) string {
 		return "where error tasks go"
 	case PlannerTasks:
 		return "who writes the planner's tasks"
+	case MustReadNotReceived:
+		return "when a must-read wasn't received"
+	case AboutCode:
+		return "what agents know about your code"
 	}
 	return strings.ToLower(string(s))
 }
@@ -392,7 +407,7 @@ func from(r Ref) string {
 	case Server:
 		return "this server's settings"
 	case Org:
-		return "organization " + r.Name
+		return workspaceNamed(r.Name)
 	case Group:
 		return "project " + r.Name
 	case Repo:
@@ -429,12 +444,14 @@ func valueText(s Setting, v any) string {
 			return `"Full"`
 		case StopAfterBreak:
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
-		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn:
+		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
 		case PlannerTasks:
 			return fmt.Sprintf("%q", PlannerTasksTitle(x))
+		case MustReadNotReceived:
+			return fmt.Sprintf("%q", config.MustReadNotReceivedTitle(x))
 		}
 	case config.TrialRanges:
 		return rangesText(x)
@@ -581,6 +598,10 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(appErrorsOrder(s), v.(string)), true
 	case PlannerTasks:
 		return -slices.Index(config.PlannerTasksChoices, config.CleanPlannerTasks(v.(string))), true
+	case MustReadNotReceived:
+		return -slices.Index(config.MustReadNotReceivedChoices, config.CleanMustReadNotReceived(v.(string))), true
+	case AboutCode:
+		return -slices.Index(config.AboutCodeChoices, config.CleanAboutCode(v.(string))), true
 	case Triage:
 		return -slices.Index(config.TriageLevels, v.(string)), true
 	case Ideas:
@@ -743,9 +764,36 @@ type listsSaid struct {
 
 // ownLines are the settings whose lines a function of their own writes.
 var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
-	RepoFiles:         repoFilesLines,
-	SuggestionsRanges: rangesLines,
-	PlannerTasks:      plannerTasksLines,
+	RepoFiles:           repoFilesLines,
+	SuggestionsRanges:   rangesLines,
+	PlannerTasks:        plannerTasksLines,
+	MustReadNotReceived: mustReadLines,
+	AboutCode:           aboutCodeLines,
+}
+
+// aboutCodeLines adds the lines of a change of AboutCode, each side as
+// Mergepace reads it (not set is on, a value it can't read is off): the
+// "Looser:" line when it is turned on again, else one line saying what it
+// was and is.
+func aboutCodeLines(c *change, d Def, b, a Resolved) {
+	read := func(r Resolved) string {
+		if !r.Set {
+			return config.AboutCodeOn
+		}
+		v, _ := r.Value.(string)
+		return config.CleanAboutCode(v)
+	}
+	was, now := read(b), read(a)
+	if was == now {
+		return // the same in force, written differently
+	}
+	if lines := settings.AboutCodeLooser(was, now); len(lines) > 0 {
+		for _, l := range lines {
+			c.looserLine(l)
+		}
+		return
+	}
+	c.other = append(c.other, fmt.Sprintf("%s: was %s, now %s.", d.Name, was, now))
 }
 
 // settingLines adds the lines for one setting other than the merge rules:
@@ -929,6 +977,9 @@ func referencesLines(c *change, b, a Resolved) {
 	}
 	for _, g := range referencesMissing(br, ar) {
 		c.looserLine(settings.ReferencesNotSentLine(g.from, g.titles))
+	}
+	for _, line := range mustReadLooser(br, ar) {
+		c.looserLine(line)
 	}
 	for _, g := range referencesMissing(ar, br) {
 		c.other = append(c.other, fmt.Sprintf("References: %s added (from %s): %s.", wording.Count(len(g.titles), "reference", "references"), g.from, titleList(g.titles)))
@@ -1122,7 +1173,7 @@ func orderedSetting(s Setting) bool {
 	switch s {
 	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
-		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks:
+		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, MustReadNotReceived:
 		return true
 	}
 	return false

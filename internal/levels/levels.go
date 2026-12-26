@@ -248,6 +248,13 @@ const (
 	// writes to the repository's CI); a value Mergepace can't read is
 	// refused, never taken as on.
 	RerunFailedOnMain Setting = "ci.rerun_failed_on_main"
+	// AboutCode is prompts.about_code ("What agents know about your
+	// code"; docs/design/prompts/README.md, part 2): on, the default (also
+	// when no level sets it), builders and reviewers are told a few facts
+	// about the repository's code. Off is stricter (agents are sent less):
+	// a "stricter" lock lets lower levels only turn it off, and a value
+	// Mergepace can't read is refused or counts as off, never as on.
+	AboutCode Setting = "prompts.about_code"
 	// SuggestionsApply is suggestions.apply ("Apply suggestions"; stats
 	// design, "Suggestions that act"; learning design, "Settings"): ask (a
 	// person decides each one), auto (Mergepace applies the suggestions
@@ -398,7 +405,7 @@ func viaSettings(set func(*settings.Settings)) error {
 // least, and one of another type is refused.
 func lowerWins(s Setting, name, today string, lo, hi int) Def {
 	return Def{Setting: s, Name: name, Today: today,
-		StricterWay: "lower: lower levels can only lower it", zero: 0,
+		StricterWay: "lower: repositories can only lower it", zero: 0,
 		allowed: fmt.Sprintf("a whole number from %d to %d", lo, hi),
 		ok: func(v any) bool {
 			n := v.(int)
@@ -439,7 +446,7 @@ var defs = append([]Def{
 			return r
 		}},
 	{Setting: ReviewParallel, Name: "Reviewers at once", Today: "Settings.ReviewParallel",
-		StricterWay: "lower: lower levels can only lower it", zero: 0,
+		StricterWay: "lower: repositories can only lower it", zero: 0,
 		allowed: fmt.Sprintf("a whole number from %d to %d", settings.MinReviewParallel, settings.MaxReviewParallel),
 		ok: func(v any) bool {
 			n := v.(int)
@@ -475,11 +482,11 @@ var defs = append([]Def{
 		strict: func(v any) error { return v.(mergerule.Policy).Validate() }},
 	{Setting: RiskyFiles, Name: "Risky files", Today: "the risky files list (\"Which files?\") of the merge rules",
 		allowed:     "a list of file patterns",
-		StricterWay: "more patterns: lower levels can only add", zero: []string(nil),
+		StricterWay: "more patterns: repositories can only add", zero: []string(nil),
 		combine: func(floor, v any) any { return addFolded(floor.([]string), v.([]string)) }},
 	{Setting: RiskyFoundOff, Name: "Found files not treated as risky", Today: "Settings.RiskyFoundOff",
 		allowed:     "a short list of the files Mergepace found, written as shown",
-		StricterWay: "fewer files: lower levels can only turn fewer off", zero: []string(nil),
+		StricterWay: "fewer files: repositories can only turn fewer off", zero: []string(nil),
 		ok: func(v any) bool { return settings.ValidFoundOff(v.([]string)) },
 		// A list Mergepace can't read turns nothing off (the strictest),
 		// never the list from above.
@@ -490,23 +497,23 @@ var defs = append([]Def{
 		unsetFloor: []string{}},
 	{Setting: Reviewers, Name: "Trusted reviewer accounts", Today: "Merge.Reviewers",
 		allowed:     "a list of GitHub accounts",
-		StricterWay: "fewer accounts: lower levels can only remove", zero: []string(nil),
+		StricterWay: "fewer accounts: repositories can only remove", zero: []string(nil),
 		combine:    func(floor, v any) any { return intersect(floor.([]string), v.([]string)) },
 		unsetFloor: []string{}},
 	{Setting: AgentDetection, Name: "Which pull requests come from agents", Today: "Agents.BranchPrefixes, Agents.Authors",
 		allowed:     "a list of branch prefixes and a list of accounts",
-		StricterWay: "more prefixes and accounts: lower levels can only add", zero: Detection{},
+		StricterWay: "more prefixes and accounts: repositories can only add", zero: Detection{},
 		combine: func(floor, v any) any { return addDetection(floor.(Detection), v.(Detection)) }},
 	{Setting: Mode, Name: "Mode", Today: "Settings.Mode",
 		allowed:     "watch_only, hand_out_work or full",
-		StricterWay: "Watch only, then Hand out work, then Full: lower levels can only move towards Watch only", zero: "",
+		StricterWay: "Watch only, then Hand out work, then Full: repositories can only move towards Watch only", zero: "",
 		ok: func(v any) bool { return slices.Contains(settings.Modes, v.(string)) },
 		// A mode Mergepace can't read counts as Watch only, the strictest
 		// (fail closed), never as not set.
 		fix:     func(v any) any { return settings.CleanMode(v.(string)) },
 		combine: func(floor, v any) any { return settings.StricterMode(floor.(string), v.(string)) }},
 	{Setting: MaxPerHour, Name: "Merges per hour", Today: "Settings.Merge.MaxPerHour",
-		StricterWay: "lower: lower levels can only lower it", zero: 0,
+		StricterWay: "lower: repositories can only lower it", zero: 0,
 		allowed: fmt.Sprintf("a whole number from 1 to %d", mergerule.MaxMaxPerHour),
 		ok:      func(v any) bool { n := v.(int); return n >= 1 && n <= mergerule.MaxMaxPerHour },
 		// A number out of range counts as 1, the strictest (as
@@ -520,7 +527,7 @@ var defs = append([]Def{
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }},
 	{Setting: StopAfterBreak, Name: "Stop after a bad merge", Today: "Settings.Merge.StopAfterBreak",
 		allowed:     "until_person, until_green or off",
-		StricterWay: "until a person resumes, then until main is green, then don't stop: lower levels can only move towards until a person resumes", zero: "",
+		StricterWay: "until a person resumes, then until main is green, then don't stop: repositories can only move towards until a person resumes", zero: "",
 		ok: func(v any) bool { return stopRank(v.(string)) >= 0 },
 		// A choice Mergepace can't read counts as until_person, the
 		// strictest (as mergerule.Policy.StopAfter reads it).
@@ -533,14 +540,14 @@ var defs = append([]Def{
 		}},
 	{Setting: FreshBase, Name: "Wait for a fresh base before merging", Today: "Settings.Merge.FreshBase",
 		allowed:     "true or false",
-		StricterWay: "on: lower levels can only turn it on", zero: false,
+		StricterWay: "on: repositories can only turn it on", zero: false,
 		// Not set is on (mergerule.Policy.FreshBaseOn). A value that isn't
 		// true or false is refused: dropping it could leave it off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
 	{Setting: ApprovalCarriesOver, Name: "An approval counts after main is merged in", Today: "Settings.Merge.ApprovalCarriesOver",
 		allowed:     "true or false",
-		StricterWay: "off: lower levels can only turn it off", zero: false,
+		StricterWay: "off: repositories can only turn it off", zero: false,
 		// Not set is off (mergerule.Policy.CarryOn). A value that isn't
 		// true or false is refused: the rules in force then count it as
 		// off.
@@ -548,7 +555,7 @@ var defs = append([]Def{
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
 	{Setting: AutoRevert, Name: "Undo the merge by itself", Today: "Settings.Merge.AutoRevert",
 		allowed:     "true or false",
-		StricterWay: "off: lower levels can only turn it off", zero: false,
+		StricterWay: "off: repositories can only turn it off", zero: false,
 		// Not set is off (mergerule.Policy.AutoRevertOn). A value that
 		// isn't true or false is refused: the rules in force then count
 		// it as off.
@@ -556,7 +563,7 @@ var defs = append([]Def{
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
 	{Setting: Train, Name: "Merge train", Today: "Settings.Train (merge.train)",
 		allowed:     "auto or off",
-		StricterWay: "off, then auto: lower levels can only turn it off", zero: "",
+		StricterWay: "off, then auto: repositories can only turn it off", zero: "",
 		ok: func(v any) bool { return slices.Contains(trainLevels, v.(string)) },
 		// A value Mergepace can't read counts as off, the strictest (as
 		// config.Config.TrainOn reads it), never as not set.
@@ -571,7 +578,7 @@ var defs = append([]Def{
 		refuse: true},
 	{Setting: TrustedStatuses, Name: "Trusted CI statuses", Today: "Settings.TrustedStatuses (ci.trusted_statuses)",
 		allowed:     fmt.Sprintf("a list of at most %d statuses, each with its name and the account that posts it", config.MaxTrustedStatuses),
-		StricterWay: "fewer statuses: lower levels can only remove", zero: []config.TrustedStatus(nil),
+		StricterWay: "fewer statuses: repositories can only remove", zero: []config.TrustedStatus(nil),
 		ok:  func(v any) bool { return config.TrustedStatusesError(v.([]config.TrustedStatus)) == nil },
 		why: func(v any) error { return config.TrustedStatusesError(v.([]config.TrustedStatus)) },
 		// A list Mergepace can't read trusts no status, the strictest.
@@ -597,9 +604,9 @@ var defs = append([]Def{
 		}},
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.PlannerLevel reads it), never as not set.
-	rankedDef(Planner, "Planner agent", "Settings.Planner", "off, questions, questions_and_plans or all", "off, then questions, then questions and plans, then all: lower levels can only move towards off", config.PlannerLevels, config.CleanPlanner),
+	rankedDef(Planner, "Planner agent", "Settings.Planner", "off, questions, questions_and_plans or all", "off, then questions, then questions and plans, then all: repositories can only move towards off", config.PlannerLevels, config.CleanPlanner),
 	{Setting: PlannerSkipLimit, Name: "Planner skip limit", Today: "Settings.PlannerSkipLimit",
-		StricterWay: "fewer skips: lower levels can only lower it, and can't turn it off while a level above has it on", zero: 0,
+		StricterWay: "fewer skips: repositories can only lower it, and can't turn it off while a level above has it on", zero: 0,
 		allowed: fmt.Sprintf("a whole number of skips in 24 hours from %d (off) to %d", config.MinPlannerSkipLimit, config.MaxPlannerSkipLimit),
 		ok: func(v any) bool {
 			n := v.(int)
@@ -611,25 +618,25 @@ var defs = append([]Def{
 		unsetFloor: config.DefaultPlannerSkipLimit},
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.ImproverLevel reads it), never as not set.
-	rankedDef(Improver, "Improver agent", "Settings.Improver", "off, daily or every_6h", "off, then once a day, then every 6 hours: lower levels can only move towards off", config.ImproverLevels, config.CleanImprover),
+	rankedDef(Improver, "Improver agent", "Settings.Improver", "off, daily or every_6h", "off, then once a day, then every 6 hours: repositories can only move towards off", config.ImproverLevels, config.CleanImprover),
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.QALevel reads it), never as not set.
-	rankedDef(QA, "QA tester", "qa in the server's .mergepace.yml", "off, after_deploy or daily", "off, then after a deploy, then once a day: lower levels can only move towards off", config.QALevels, config.CleanQA),
+	rankedDef(QA, "QA tester", "qa in the server's .mergepace.yml", "off, after_deploy or daily", "off, then after a deploy, then once a day: repositories can only move towards off", config.QALevels, config.CleanQA),
 	{Setting: QAURL, Name: "QA tester's app address", Today: "qa_url in the server's .mergepace.yml", zero: "",
 		allowed: "an https:// address, or empty for the address of your deploys",
 		ok:      func(v any) bool { return config.QAURLError(v.(string)) == nil },
 		why:     func(v any) error { return config.QAURLError(v.(string)) }},
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.SecurityLevel reads it), never as not set.
-	rankedDef(Security, "Security reviewer", "security in the server's .mergepace.yml", "off, weekly or risky_merges", "off, then once a week, then after risky merges: lower levels can only move towards off", config.SecurityLevels, config.CleanSecurity),
+	rankedDef(Security, "Security reviewer", "security in the server's .mergepace.yml", "off, weekly or risky_merges", "off, then once a week, then after risky merges: repositories can only move towards off", config.SecurityLevels, config.CleanSecurity),
 	// A value Mergepace can't read counts as off, the strictest (as
 	// config.Config.TriageLevel reads it), never as not set.
-	rankedDef(Triage, "Triage agent", "triage in the server's .mergepace.yml", "off or on", "off, then on: lower levels can only turn it off", config.TriageLevels, config.CleanTriage),
+	rankedDef(Triage, "Triage agent", "triage in the server's .mergepace.yml", "off or on", "off, then on: repositories can only turn it off", config.TriageLevels, config.CleanTriage),
 	// A value Mergepace can't read counts as ask, the strictest (as
 	// config.Config.IdeasLevel reads it), never as not set.
-	rankedDef(Ideas, "Improvement ideas", "Settings.Ideas", "ask or decide", "ask, then decide: lower levels can only move towards ask", config.IdeasLevels, config.CleanIdeas),
+	rankedDef(Ideas, "Improvement ideas", "Settings.Ideas", "ask or decide", "ask, then decide: repositories can only move towards ask", config.IdeasLevels, config.CleanIdeas),
 	{Setting: StartBudget, Name: "Agent starts a day", Today: "Settings.DailyStarts (pace.daily_starts)",
-		StricterWay: "lower: lower levels can only lower it", zero: 0,
+		StricterWay: "lower: repositories can only lower it", zero: 0,
 		allowed: "a whole number from 1 to " + wording.Thousands(settings.MaxDailyStarts),
 		ok:      func(v any) bool { n := v.(int); return n >= 1 && n <= settings.MaxDailyStarts },
 		// A number out of range counts as 1, the strictest, never as not
@@ -641,17 +648,17 @@ var defs = append([]Def{
 		combine: func(floor, v any) any { return min(floor.(int), v.(int)) }},
 	{Setting: StartsPaused, Name: "Starting agents paused", Today: "Settings.StartsPaused",
 		allowed:     "true or false",
-		StricterWay: "paused: lower levels can only pause", zero: false,
+		StricterWay: "paused: repositories can only pause", zero: false,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) },
 		anyOn:   true},
 	{Setting: RepoFiles, Name: "Repository files", Today: "repo_files in the server's .mergepace.yml",
 		allowed:     "a list of repository file kinds, each set to required, recommended or off",
-		StricterWay: "required, then recommended, then off: lower levels can only move towards required",
+		StricterWay: "required, then recommended, then off: repositories can only move towards required",
 		zero:        map[string]string(nil),
 		ok:          repoFilesOK, why: repoFilesWhy, fix: repoFilesFix, refuse: true,
 		layer: repoFilesLayer, combine: repoFilesCombine},
 	{Setting: OneAtATime, Name: "One pull request at a time", Today: "routing.one_at_a_time in the server's .mergepace.yml",
-		StricterWay: "more files: lower levels can only add", zero: []string(nil),
+		StricterWay: "more files: repositories can only add", zero: []string(nil),
 		allowed: fmt.Sprintf("a list of at most %d files or globs", config.MaxOneAtATime),
 		ok:      func(v any) bool { return config.OneAtATimeError(v.([]string)) == nil },
 		why:     func(v any) error { return config.OneAtATimeError(v.([]string)) },
@@ -659,31 +666,32 @@ var defs = append([]Def{
 		combine: func(floor, v any) any { return addExact(floor.([]string), v.([]string)) }},
 	{Setting: FoldersFirst, Name: "Folders with nothing open first", Today: "routing.folders_first in the server's .mergepace.yml",
 		allowed:     "true or false",
-		StricterWay: "on: lower levels can only turn it on", zero: false,
+		StricterWay: "on: repositories can only turn it on", zero: false,
 		// Not set is on (config.Config.FoldersFirstOn). A value that isn't
 		// true or false is refused: dropping it could leave it off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
 	{Setting: SkillsOnly, Name: "Only these skills", Today: "skills_only in the server's .mergepace.yml",
 		allowed:     "true or false",
-		StricterWay: "on: lower levels can only turn it on", zero: false,
+		StricterWay: "on: repositories can only turn it on", zero: false,
 		// Not set is off. A value that isn't true or false is refused:
 		// dropping it could leave it off.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) || v.(bool) }},
 	{Setting: RerunFailedOnMain, Name: "Run main's failed jobs again once", Today: "ci.rerun_failed_on_main in the server's .mergepace.yml",
 		allowed:     "true or false",
-		StricterWay: "off: lower levels can only turn it off", zero: false,
+		StricterWay: "off: repositories can only turn it off", zero: false,
 		// Not set is off (config.Config.CI.RerunFailedOnMain). A value that
 		// isn't true or false is refused: dropping it could leave it on.
 		refuse:  true,
 		combine: func(floor, v any) any { return floor.(bool) && v.(bool) }},
+	aboutCodeDef(),
 	// A value Mergepace can't read counts as ask, the strictest (as
 	// config.Config.SuggestionsApply reads it), never as not set.
-	rankedDef(SuggestionsApply, "Apply suggestions", "suggestions.apply in the server's .mergepace.yml", "ask, auto or try", "ask, then auto, then try: lower levels can only move towards ask", config.SuggestionsLevels, config.CleanSuggestions),
+	rankedDef(SuggestionsApply, "Apply suggestions", "suggestions.apply in the server's .mergepace.yml", "ask, auto or try", "ask, then auto, then try: repositories can only move towards ask", config.SuggestionsLevels, config.CleanSuggestions),
 	{Setting: SuggestionsRanges, Name: "How far each number may move", Today: "suggestions.ranges in the server's .mergepace.yml",
 		allowed:     fmt.Sprintf("for reviewers at once (up to %d), the most agents at once (up to %d) and the most open pull requests per folder (up to %d), the fewest and the most a trial may use, from 1 up, with the most no lower than the fewest", config.MaxTrialReviewParallel, config.MaxTrialAgents, config.MaxMaxOpenPerFolder),
-		StricterWay: "narrower: lower levels can only narrow each range", zero: config.TrialRanges{},
+		StricterWay: "narrower: repositories can only narrow each range", zero: config.TrialRanges{},
 		ok: func(v any) bool { r := v.(config.TrialRanges); return r == r.Usable() },
 		// A range Mergepace can't read, or one upside down, means that
 		// number isn't tried (the strictest), never the range from above.
@@ -702,7 +710,28 @@ var defs = append([]Def{
 		ok:      func(v any) bool { return config.BranchTypesError(v.(map[string]string)) == nil },
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
-}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, plannerTasksDefs...)...)...)...)...)
+}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, append(plannerTasksDefs, mustReadDefs...)...)...)...)...)...)
+
+// aboutCodeDef is AboutCode's Def: on or off, off the stricter. A value of
+// another type is refused rather than dropped for a looser one from above.
+func aboutCodeDef() Def {
+	d := rankedDef(AboutCode, "What agents know about your code", "prompts.about_code in the server's .mergepace.yml", "on or off",
+		"off, then on: repositories can only turn it off", config.AboutCodeChoices, config.CleanAboutCode)
+	d.refuse = true
+	return d
+}
+
+// AboutCodeOn reports whether builders and reviewers of a repository are
+// told about its code, eff its settings in force and cfg its config (the
+// server file's prompts.about_code, when no level sets it). Not set is on;
+// a value Mergepace can't read is off.
+func AboutCodeOn(eff Effective, cfg config.Config) bool {
+	if r := eff.Get(AboutCode); r.Set {
+		v, ok := r.Value.(string)
+		return ok && config.CleanAboutCode(v) == config.AboutCodeOn
+	}
+	return cfg.AboutCodeIn()
+}
 
 // trainLevels are merge.train's values, the strictest first.
 var trainLevels = []string{config.TrainOff, config.TrainAuto}
@@ -851,7 +880,7 @@ func (c Chain) Validate(server Level) error {
 			continue
 		}
 		if x.l.Ref.Kind != x.kind {
-			return fmt.Errorf("A %s level is in the %s place. Build the chain from the server down: organization, repository.", x.l.Ref.Kind, x.kind)
+			return fmt.Errorf("A %s level is in the %s place. Build the chain from the server down: workspace, repository.", x.l.Ref.Kind, x.kind)
 		}
 		if err := x.l.Validate(); err != nil {
 			return err

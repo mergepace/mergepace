@@ -337,6 +337,9 @@ type agentStatus struct {
 	// times as UTC text for localTimes ("working on #12, 20 min in").
 	Status, Detail string
 	LastSeen       time.Time
+	// Now is what it works on, for its card on Team: "#12, 20 min in" ("" when
+	// it isn't working).
+	Now string
 	// Paused: its name is paused (the page offers Resume, not Pause).
 	Paused bool
 	// Also says, before it is paused, which other agents pausing it holds:
@@ -634,7 +637,8 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 			if _, id, ok := launcher.StartIDFromAgent(l.Agent); ok {
 				as.RunStart = id
 			}
-			as.Detail = joinDetail(via, "working on "+l.Task+", "+minutesIn(now.Sub(l.Granted))+" in")
+			as.Now = l.Task + ", " + minutesIn(now.Sub(l.Granted)) + " in"
+			as.Detail = joinDetail(via, "working on "+as.Now)
 			if stuck.Quiet(l.LastNews(), now) {
 				// The same words and limit as Working now and Stuck now.
 				as.Status = statusQuiet
@@ -653,7 +657,8 @@ func (s *Server) seenStatuses(ctx context.Context, repo string, now time.Time, r
 			r := byAgent[a.Name][0]
 			as.Status = statusWorking
 			as.RunStart = runStartID(r)
-			as.Detail = joinDetail(via, runningWhat(r)+", "+minutesIn(now.Sub(r.Since))+" in")
+			as.Now = runningWhat(r) + ", " + minutesIn(now.Sub(r.Since)) + " in"
+			as.Detail = joinDetail(via, as.Now)
 			as.Runs = len(byAgent[a.Name])
 			for _, o := range byAgent[a.Name][1:] {
 				if id := runStartID(o); id != "" && id != as.RunStart && !slices.Contains(as.MoreStarts, id) {

@@ -36,7 +36,7 @@ func TestResumeMergingSwapsOnlyTheBody(t *testing.T) {
 	}
 }
 
-// Merge safety is rows with where each value comes from, and no fieldsets
+// Merge safety is rows that say what the repository changed, and no fieldsets
 // (#4181); the last line is "Everything else".
 func TestMergeSafetyRows(t *testing.T) {
 	t.Parallel()
@@ -44,14 +44,14 @@ func TestMergeSafetyRows(t *testing.T) {
 	f.Policy.AgentChecks = true
 	f.Policy.Reviewers = []string{"bot[bot]"}
 	rows := f.safetyRows()
-	if r := rows["agent-checks"]; r.Value != "On" || r.Pill.Text != "Set here" {
+	if r := rows["agent-checks"]; r.Value != "On" || r.Pill.Text != "Changed here" {
 		t.Errorf("agent checks row = %+v", r)
 	}
 	if r := rows["approvers"]; r.Value != "bot[bot]" {
 		t.Errorf("approvers row = %+v", r)
 	}
 	f.Custom = false
-	if r := f.safetyRows()["brake"]; r.Pill.Text != "From server" {
+	if r := f.safetyRows()["brake"]; r.Pill != nil {
 		t.Errorf("brake row = %+v", r)
 	}
 	if got := lineWords(mergerule.Decision{}, mergerule.Policy{}); got != "Everything else" {
@@ -74,8 +74,8 @@ func TestMergeSafetyPageHasRowsNoFieldsets(t *testing.T) {
 			t.Errorf("rows lack %s", want)
 		}
 	}
-	if !strings.Contains(section, "Set here") && !strings.Contains(section, "From server") {
-		t.Errorf("rows say no source")
+	if strings.Contains(section, "From server") || strings.Contains(section, "Set here") {
+		t.Errorf("rows say where the workspace's values come from")
 	}
 	if strings.Contains(section, "<fieldset") {
 		t.Errorf("fieldset left in Merge safety rows:\n%s", section)
@@ -100,7 +100,7 @@ func TestMergeSafetyEditablePagePostsMarkers(t *testing.T) {
 	}
 }
 
-// Each Merge safety row says where its own value comes from: "Set here"
+// Each Merge safety row says where its own value comes from: "Changed here"
 // only when the repository has its own rules and the value differs from the
 // server's (#4181).
 func TestMergeSafetyRowSourceIsPerSetting(t *testing.T) {
@@ -108,17 +108,17 @@ func TestMergeSafetyRowSourceIsPerSetting(t *testing.T) {
 	f := mergeForm{Custom: true, Stops: stopChoices}
 	f.Policy.AgentChecks = true
 	rows := f.safetyRows()
-	if got := rows["agent-checks"].Pill.Text; got != "Set here" {
-		t.Errorf("agent checks (differs) = %q, want Set here", got)
+	if got := rows["agent-checks"].Pill.Text; got != "Changed here" {
+		t.Errorf("agent checks (differs) = %q, want Changed here", got)
 	}
 	for _, k := range []string{"other-person", "approvers", "brake"} {
-		if got := rows[k].Pill.Text; got != "From server" {
-			t.Errorf("%s (same as the server's) = %q, want From server", k, got)
+		if got := rows[k].Pill; got != nil {
+			t.Errorf("%s (same as the server's) = %+v, want nothing", k, got)
 		}
 	}
 	f.Custom = false
-	if got := f.safetyRows()["agent-checks"].Pill.Text; got != "From server" {
-		t.Errorf("no own rules = %q, want From server", got)
+	if got := f.safetyRows()["agent-checks"].Pill; got != nil {
+		t.Errorf("no own rules = %+v, want nothing", got)
 	}
 }
 

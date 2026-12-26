@@ -46,11 +46,13 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	t.Parallel()
 	u := newUsageSite(t, "admin")
 	b := u.page()
-	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" data-autosave>`) {
-		t.Fatalf("the fold is missing or open:\n%s", b)
+	for _, id := range []string{"pace", "time", "queue", "tokens"} {
+		if !strings.Contains(b, `<details class="limit-group" id="limits-`+id+`"><summary>`) {
+			t.Fatalf("the group %s is missing or open:\n%s", id, b)
+		}
 	}
 	for _, want := range []string{"More limits", "Merges an hour", "Planner starts a day", "Improver starts a day", "How long a task is held",
-		"Longest run", "Review rounds", "From server", "default 30 an hour", "default 20 a day", "default 4 a day",
+		"Longest run", "Review rounds", "Merges an hour: 30 · Planner starts a day: 20 · Improver starts a day: 4", "Longest run: 180 minutes", "default 30 an hour", "default 20 a day", "default 4 a day",
 		"default 180 minutes", "default 3 rounds", "Not available yet", plannerDailyHint()} {
 		if !strings.Contains(b, want) {
 			t.Errorf("the fold doesn't say %q", want)
@@ -68,8 +70,8 @@ func TestMoreLimitsFoldListsTheLimits(t *testing.T) {
 	}
 	// The address names a row: the fold opens.
 	_, b = get(t, u.c, u.srv.URL+"/r/acme/app/team?limit=claim_minutes")
-	if !strings.Contains(b, `<details id="more-limits" class="usage-limits" data-autosave open>`) {
-		t.Errorf("the fold stays closed for a named row")
+	if !strings.Contains(b, `id="limits-time" open>`) || strings.Count(b, `<details class="limit-group" id=`) != 4 || strings.Contains(b, `id="limits-pace" open`) {
+		t.Errorf("a named row opens its group, and only that")
 	}
 }
 
@@ -96,8 +98,8 @@ func TestMoreLimitsSaveLowerAndRaise(t *testing.T) {
 	if err := u.app.Settings.Set(st); err != nil {
 		t.Fatal(err)
 	}
-	if page := u.page(); !strings.Contains(page, ">Set here</span>") || !strings.Contains(page, "default 4 a day") {
-		t.Errorf("the fold doesn't show Rules' improver starts as set here")
+	if page := u.page(); !strings.Contains(page, ">Changed here</span>") || !strings.Contains(page, "default 4 a day") {
+		t.Errorf("the fold doesn't show Rules' improver starts as changed here")
 	}
 	// Raising asks first and saves nothing.
 	code, b = u.postLimits(url.Values{"planner_daily": {"10"}, "v": {u.limitsVersion()}}, true)
@@ -266,7 +268,7 @@ func TestMoreLimitsLockedAbove(t *testing.T) {
 	fl.setWorkspace(levels.ClaimMinutes, levels.Entry{Value: 45, Lock: levels.Locked})
 	u.app.LevelsChanged()
 	b := u.page()
-	if !strings.Contains(b, "45 minutes without news") || !strings.Contains(b, "Locked by organization acme") || !strings.Contains(b, "How much") {
+	if !strings.Contains(b, "45 minutes without news") || !strings.Contains(b, "Set by the workspace") || !strings.Contains(b, "How much") {
 		t.Fatalf("lock not shown:\n%s", b)
 	}
 	if strings.Contains(b, `aria-label="One less: How long a task is held"`) {
@@ -285,7 +287,7 @@ func TestMoreLimitsLockedAbove(t *testing.T) {
 	// A level's value for the read-only rows shows with where it comes from.
 	fl.setWorkspace(levels.ReviewRounds, levels.Entry{Value: 2})
 	u.app.LevelsChanged()
-	if b := u.page(); !strings.Contains(b, "From organization acme") || !strings.Contains(b, `name="review_rounds" value="2"`) {
+	if b := u.page(); strings.Contains(b, `id="team-differs"`) || !strings.Contains(b, `name="review_rounds" value="2"`) {
 		t.Errorf("review rounds the workspace set not shown")
 	}
 }

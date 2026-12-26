@@ -372,7 +372,9 @@ func TestCleanupRaw(t *testing.T) {
 		return n
 	}
 
-	// Another copy holds the lock: nothing is deleted.
+	// Another copy, of an older version (an advisory lock), holds the lock:
+	// nothing is deleted.
+	setBoth(t, db, true)
 	other, err := db.pool.Acquire(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -640,7 +642,7 @@ func TestDeleteOrgListsEveryRepoTable(t *testing.T) {
 	}
 }
 
-// "Delete this organization's data" takes its repositories' own task list,
+// "Delete this account's data" takes its repositories' own task list,
 // its change counter and its improvement proposals, and leaves other
 // organizations' alone (#3402).
 func TestDeleteOrgOwnTasksAndProposals(t *testing.T) {

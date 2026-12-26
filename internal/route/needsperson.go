@@ -47,6 +47,10 @@ const NeedsFixWaits = "its Paths line to be corrected"
 // can be read.
 const needsPersonWith = "a person must allow it on Today first: its Paths line is missing or could change agent rules, .mergepace.yml or CI"
 
+// plannerUnreadWith is the Skip.With of a task Mergepace wrote for a
+// planner whose saved record can't be read (Task.plannerUnread).
+const plannerUnreadWith = "a person must allow it on Today first: Mergepace couldn't read its record of writing this task for a planner run"
+
 // NeedsPersonFiles are the files a task may not reach without a person's
 // allow while ideas is decide: the files that steer agents (AGENTS.md,
 // CLAUDE.md, CLAUDE.local.md and the other agents' rules files, and
@@ -278,10 +282,10 @@ type rulesOnBranch struct {
 }
 
 // holds reports whether t, which NeedsPerson holds on the safe side, is
-// held on the files that exist: its Paths line is missing or can't be
-// read, or one entry heldPath holds.
+// held on the files that exist: its planner row or Paths line can't be
+// read, its Paths line is missing, or one entry heldPath holds.
 func (b *rulesOnBranch) holds(t Task) bool {
-	if t.PathsUnread != "" || len(t.Paths) == 0 {
+	if t.plannerUnread || t.PathsUnread != "" || len(t.Paths) == 0 {
 		return true
 	}
 	return slices.ContainsFunc(t.Paths, b.heldPath)
@@ -459,6 +463,10 @@ type TaskAllow struct {
 	// a planner start, so it is held for a person whatever the ideas
 	// setting says (markNeedsPerson).
 	PlannerOnly bool
+	// PlannerUnread: as PlannerOnly, but its saved record couldn't be
+	// read, so it is held until a person allows it or the record reads
+	// again.
+	PlannerUnread bool
 }
 
 // TaskAllowOf reads whether a person allowed repo's ready task ref for its
@@ -477,7 +485,7 @@ func (r *Router) TaskAllowOf(ctx context.Context, repo, ref string) (TaskAllow, 
 		if t.Ref != ref {
 			continue
 		}
-		a := TaskAllow{Found: true, Unread: t.PathsUnread != "", Key: PathsKey(t.Paths), PlannerOnly: t.plannerOnly}
+		a := TaskAllow{Found: true, Unread: t.PathsUnread != "", Key: PathsKey(t.Paths), PlannerOnly: t.plannerOnly, PlannerUnread: t.plannerUnread}
 		if !a.Unread {
 			a.Allowed = allowedFor(t, r.allows(ctx, repo, []string{ref}))
 		}
@@ -529,6 +537,9 @@ func (r *Router) PullNeedsPerson(ctx context.Context, repo string, cfg config.Co
 	if !decide && (!a.Found || !a.PlannerOnly) {
 		return PullHold{}
 	}
+	if a.PlannerUnread && !a.Allowed {
+		r.logger().Warn("route: the task's planner record can't be read; its pull request needs a person", "repo", repo, "task", task)
+	}
 	return PullHold{Needs: !a.Allowed, Files: files, NoTask: !a.Found}
 }
 
@@ -549,9 +560,11 @@ func NeedsPersonChanged(changed []string) []string {
 // planner start (held for a person whatever ideas says).
 func isPlannerOnly(t Task) bool { return t.plannerOnly }
 
-// held reports whether t needs a person's allow while ideas is decide.
+// held reports whether t needs a person's allow while ideas is decide. A
+// task whose planner row can't be read (plannerUnread) is held at every
+// level, whatever its Paths line says.
 func held(t Task) bool {
-	return t.PathsUnread != "" || NeedsPerson(t.Paths)
+	return t.plannerUnread || t.PathsUnread != "" || NeedsPerson(t.Paths)
 }
 
 // needsPersonSkip is the Skip for t, held for a person. Its key changes
@@ -560,6 +573,9 @@ func needsPersonSkip(t Task) Skip {
 	if t.PathsUnread != "" {
 		return Skip{Task: t.Ref, Kind: SkipNeedsPerson, heldKey: PathsKey(append(slices.Clone(t.Paths), "\x00"+string(t.PathsUnread))),
 			With: "Paths line can't be read: " + t.PathsUnread.Entry() + ". Ask for the issue's Paths line to be corrected (" + t.PathsUnread.Fix() + "): allowing it on Today won't release it."}
+	}
+	if t.plannerUnread {
+		return Skip{Task: t.Ref, With: plannerUnreadWith, Kind: SkipNeedsPerson, heldKey: PathsKey(t.Paths)}
 	}
 	return Skip{Task: t.Ref, With: needsPersonWith, Kind: SkipNeedsPerson, heldKey: PathsKey(t.Paths)}
 }
@@ -663,6 +679,9 @@ func (r *Router) heldClaim(ctx context.Context, repo string, cfg config.Config, 
 func needsPersonReason(t Task) string {
 	if t.PathsUnread != "" {
 		return t.Ref + " isn't handed out: its Paths line can't be read (" + t.PathsUnread.Entry() + "), so the files it reaches can't be told. The issue's Paths line must be corrected first (" + t.PathsUnread.Fix() + "); allowing it on Today won't release it. Pick another task, or stop."
+	}
+	if t.plannerUnread {
+		return t.Ref + " isn't handed out yet: Mergepace couldn't read its record of writing this task for a planner run, so whether it still counts can't be told. A person with write access must allow it on the repository's Today page first, or it goes on once that record can be read again. Pick another task, or stop."
 	}
 	return t.Ref + " isn't handed out yet: its Paths line is missing or could change agent rules, .mergepace.yml or CI, so a person with write access must allow it on the repository's Today page first. Pick another task, or stop."
 }

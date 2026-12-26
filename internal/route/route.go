@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/codehost"
 
 	"github.com/mergepace/mergepace/internal/config"
@@ -269,6 +270,12 @@ type Router struct {
 	// same one after a restart, doesn't read each of them again (#3696).
 	// nil, or an error, reads them from the git host as before.
 	Closed ClosedStore
+	// Reopened, when set, keeps when each issue was put back as a task
+	// (reopened, or given the task label again) in the database
+	// (*store.DB; doneelsewhere.go, #1210), so on every server copy and
+	// after a restart a pull request merged before then doesn't count as
+	// having done it. nil keeps it in memory only, as before.
+	Reopened ReopenedStore
 	// Saved, when set, keeps each repository's snapshot parts in the
 	// database (*store.DB), so a new server copy, or the same one after a
 	// restart, doesn't read the parts younger than CacheFor again
@@ -722,8 +729,15 @@ type Task struct {
 	// "(new)" marks, the Done when list and the length from it
 	// (Queued.Check). Every task source sets it. Never in JSON. Outside
 	// text: only those fields count, and they change no rule.
-	CheckText string   `json:"-"`
-	Paths     []string `json:"paths"`
+	CheckText string `json:"-"`
+	// Attached are the files its text links to at its platform's own file
+	// addresses (attachments design, step 1), names cleaned, and
+	// AttachedBy whether who wrote that text can write to the repository.
+	// Only the GitHub source sets them yet. Never in JSON: agents are told
+	// the names among the task's text, as outside text.
+	Attached   []attachments.File `json:"-"`
+	AttachedBy attachments.Author `json:"-"`
+	Paths      []string           `json:"paths"`
 	// Order is when the task was written; older tasks go first.
 	Order time.Time `json:"order,omitzero"`
 	// Priority is 0 to 3; higher goes first. UrgentPriority is urgent.
@@ -767,6 +781,11 @@ type Task struct {
 	// a planner start (plannertasks.go), so it is held for a person on a
 	// risky Paths line whatever the ideas setting says.
 	plannerOnly bool
+	// plannerUnread: as plannerOnly, but its saved row couldn't be read
+	// this time (plannerApproved), so whether it still counts can't be
+	// told: it is held for a person whatever its Paths line says, and the
+	// next read decides again (fail closed).
+	plannerUnread bool
 	// textKey is the TextKey of the task's whole text from its source (an
 	// issue's body), "" when its source doesn't report it: such a task
 	// counts as approved as it is. edited is set when it is held as

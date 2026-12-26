@@ -6,9 +6,11 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	_ "github.com/mergepace/mergepace/internal/agentrules/sources/jira" // doc sources in their own package, one import each
 	"github.com/mergepace/mergepace/internal/apperrors/tools"
 	githubqueue "github.com/mergepace/mergepace/internal/codehost/githubhost/mergequeue"
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/identity"
 	"github.com/mergepace/mergepace/internal/identity/oidc"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -56,7 +58,11 @@ func init() {
 	// and secrets (task sources, notifiers …) register here with
 	// integration.RegisterConnectable, one line each.
 	integration.RegisterConnectable(&digest.Webhook{Client: notifierClient})
-	integration.RegisterConnectable(&sources.Confluence{Client: docSourceClient})
+	// The doc sources a workspace connects to: every registered one that
+	// reads only through a connection. Adding one is its import above.
+	for _, c := range throughConnectables(&sources.Default, docSourceClient) {
+		integration.RegisterConnectable(c)
+	}
 	// The error tools a repository connects to (docs/design/errors): each
 	// one the signed webhook's Tools registry lists.
 	for _, t := range tools.Tools().All() {
@@ -72,6 +78,23 @@ func init() {
 	identity.Register(&oidc.Kind{Client: identityClient})
 }
 
+// throughConnectables are the doc sources in reg that read only through a
+// connection (sources.Through), each as the integration a workspace
+// connects to and tests, making its calls with client.
+func throughConnectables(reg *integration.Registry[sources.DocSource], client *integration.Client) []integration.Connectable {
+	var out []integration.Connectable
+	for _, src := range reg.All() {
+		th, ok := sources.ThroughOf(src)
+		if !ok {
+			continue
+		}
+		if c, ok := th.Through(client, nil).(integration.Connectable); ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // trackerSources are the connected task trackers of every repository.
 func trackerSources(app *web.Server) *connected.Set {
 	return connected.New(connected.Kinds(&tasksources.Default), web.TrackerConnections(app), app.Log, app.Now)
@@ -85,12 +108,18 @@ var identityClient = &integration.Client{
 	Health: &integration.Health{},
 }
 
+// docSourceMaxBody is the most bytes of a doc source's answer read: a
+// Word file up to 8 MB.
+const docSourceMaxBody = 8 << 20
+
 // docSourceClient makes the doc sources' calls that connections test (and
 // later read with), with its own per-host limit and Health.
 var docSourceClient = &integration.Client{
-	Name:   "docsources",
-	Title:  "The doc sources' addresses",
-	Health: &integration.Health{},
+	Name:  "docsources",
+	Title: "The doc sources' addresses",
+	// A Word file is read whole, so answers up to 8 MB are kept.
+	MaxBody: docSourceMaxBody,
+	Health:  &integration.Health{},
 }
 
 // notifierClient makes the notifiers' calls (the daily digest's), with
@@ -121,6 +150,18 @@ func (l launcherDB) LevelConnections(ctx context.Context, level, levelID string)
 		return nil, err
 	}
 	return db.LevelConnections(ctx, level, levelID)
+}
+
+// launcherDB finds the workspace connections that serve a repository
+// (#1015), for the list of documents on its Rules.
+var _ docconnect.Serving = launcherDB{}
+
+func (l launcherDB) ServingConnections(ctx context.Context, level, integ, repo string) ([]store.Connection, error) {
+	db, err := l.db()
+	if err != nil {
+		return nil, err
+	}
+	return db.ServingConnections(ctx, level, integ, repo)
 }
 
 func (l launcherDB) AddConnection(ctx context.Context, c store.Connection) error {

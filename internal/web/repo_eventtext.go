@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/hostlinks"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/route"
@@ -47,16 +48,12 @@ func pastClock(t, now time.Time) string {
 	return whenText(t)
 }
 
-// pullURL is pull request n's page on the git host.
-func pullURL(web, repo string, n int) string {
-	return fmt.Sprintf("%s/%s/pull/%d", web, repo, n)
-}
+// pullURL is pull request n's page on repo's own code host (changeLinks).
+func pullURL(l changeLinks, repo string, n int) string { return l.Pull(repo, n) }
 
-// issueURL is an issue's page on the code host (next to pullURL, so the
-// host's addresses are made in one place).
-func issueURL(web, repo string, n int) string {
-	return fmt.Sprintf("%s/%s/issues/%d", web, repo, n)
-}
+// issueURL is an issue's page on repo's own code host (next to pullURL, so
+// the host's addresses are made in one place).
+func issueURL(l changeLinks, repo string, n int) string { return l.Issue(repo, n) }
 
 // eventText says what an event means, in words, with its times in full
 // (eventTextAt with no now).
@@ -207,6 +204,8 @@ func eventTextAt(e events.Event, now time.Time) string {
 		return what + " failed and then passed on the same commit " + commit
 	case events.MainGreen:
 		return "Tests pass on main again. Tasks are handed out again."
+	case events.MergeFalseRed:
+		return "Merging started again: main's failure passed when it was run again."
 	case events.MergeFailed:
 		head, rest, _ := strings.Cut(e.Detail, " ")
 		_, answer, _ := strings.Cut(rest, " ")
@@ -245,6 +244,10 @@ func eventTextAt(e events.Event, now time.Time) string {
 			return "A reviewer was started for " + pr + " at " + short(head)
 		}
 		return who + " was handed " + pr + " at " + short(head) + " to review"
+	case events.FixerStarted:
+		return "A fixer was started for " + pr
+	case events.FixerEnded:
+		return "The fixer for " + pr + " stopped without a change"
 	case events.ReviewHandoutEnded:
 		head, rest, _ := strings.Cut(e.Detail, " ")
 		_, why, _ := strings.Cut(rest, " ")
@@ -637,4 +640,26 @@ func quietText(last, now time.Time) string {
 		return stuck.QuietFor(now.Sub(last))
 	}
 	return ""
+}
+
+// changeLinks makes the addresses of changes and issues on a repository's own
+// code host (internal/hostlinks).
+type changeLinks = hostlinks.Links
+
+// linksOf is the change links of s's pages (relative addresses on Mergepace's
+// own pages).
+func linksOf(s *Server) changeLinks {
+	l := changeLinks{Web: s.webBase()}
+	if s.Router != nil && s.Router.SourceOf != nil {
+		l.Elsewhere = func(repo string) any { return sourceElsewhere(s.Router, repo) }
+	}
+	return l
+}
+
+// fullLinksOf is linksOf with full addresses for Mergepace's own pages, for
+// text read outside the page (notifications).
+func fullLinksOf(s *Server, own string) changeLinks {
+	l := linksOf(s)
+	l.Own = strings.TrimSuffix(own, "/")
+	return l
 }

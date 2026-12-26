@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentplan"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -17,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -202,8 +205,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 	seen := s.testsSeen(repo, now)
 	mode, modeKnown := s.modeShown(ctx, repo)
 	noReviewer := reviewerMissing(&s.plans, repo, now)
+	var holds []dispatch.HeldReason // the dispatcher's last holds (memory only)
+	if s.Launch.Held != nil {
+		holds = s.Launch.Held(repo)
+	}
 	for _, p := range open {
-		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
+		item := overviewPull{Number: p.Number, Title: p.Title, Link: pullURL(linksOf(s), repo, p.Number), Opener: p.AuthorLogin, Tasks: route.OwnTasks(p.Head, p.Closes, p.PartOf)}
 		ans, err := s.decideMerge(ctx, repo, p.Number)
 		if err != nil || !ans.hasFacts {
 			item.Phase, item.State = stateUnknown, overviewLabel[stateUnknown]
@@ -245,6 +252,9 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.State = w
 		}
 		item.Next = overviewNext(ph.Phase, ans, held)
+		if w := noBuilderNext(ph.Phase, holds, p.Number, now); w != "" {
+			item.Next = w
+		}
 		if ph.Phase == stats.PhaseNoTests {
 			item.Next, item.NextHref, item.NextLinkText = noTestsNext(repo, ans.facts)
 		}
@@ -277,6 +287,11 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		}
 		o.Pulls = append(o.Pulls, item)
 	}
+	if host := hostInfo(s.Router, repo); host != nil {
+		for i := range o.Pulls {
+			o.Pulls[i].elsewhere(host, open[i].WebURL)
+		}
+	}
 	sort.SliceStable(o.Pulls, func(i, j int) bool {
 		a, b := o.Pulls[i], o.Pulls[j]
 		if overviewOrder[a.Phase] != overviewOrder[b.Phase] {
@@ -305,6 +320,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		o.MainRed = m
 	}
 	return o
+}
+
+// elsewhere makes p's own sentences host's, and its link the change's page there.
+func (p *overviewPull) elsewhere(host *codehost.Info, link string) {
+	p.Link = link
+	p.Next, p.Facts = inWordsOf(host, p.Next), inWordsOf(host, p.Facts)
 }
 
 // soloRiskyNext is the sentence under a pull request whose risky files
@@ -470,6 +491,37 @@ func overviewNext(phase string, ans mergeAnswer, held string) string {
 		return "The merge rules hold it."
 	}
 	return ""
+}
+
+// noBuilderNext is the sentence under a pull request that waits for a fix
+// (tests that fail, changes asked, a conflict) when the dispatcher holds
+// the fix for good: no builder is started for it, so it says who acts next
+// from the same hold as Needs you (stuck.HeldFix), and not "the agent fixes
+// it on its next run" (#6). "" when a builder is on its way.
+func noBuilderNext(phase string, holds []dispatch.HeldReason, pr int, now time.Time) string {
+	switch phase {
+	case stats.PhaseChangesAsked, stats.PhaseTestsFailed, stateConflict:
+	default:
+		return ""
+	}
+	for _, h := range holds {
+		if h.PR != pr || !noBuilderHold[h.Code] {
+			continue
+		}
+		return stuck.HeldFix(stuck.HeldReason{Why: h.Why, Since: h.Since, Code: string(h.Code), Role: string(h.Role), Task: h.Task,
+			PR: "#" + strconv.Itoa(pr), Until: h.Resets}, now)
+	}
+	return ""
+}
+
+// noBuilderHold are the holds after which no builder is started for the
+// pull request while they last: some end by themselves (a wait for main or
+// for a task), the others when a person acts.
+var noBuilderHold = map[dispatch.HoldCode]bool{
+	dispatch.HeldOpenQuestion: true, dispatch.HeldSilentFixer: true, dispatch.HeldChangesNotFixed: true,
+	dispatch.HeldNoChanges: true, dispatch.HeldSendBackRounds: true, dispatch.HeldReviewRounds: true,
+	dispatch.HeldPersonPushes: true, dispatch.HeldNeedsPerson: true, dispatch.HeldWaitsForMain: true,
+	dispatch.HeldWaitsForTask: true, dispatch.HeldNotOwned: true,
 }
 
 // allowAsked says some pull request that waits for people waits for a
@@ -886,7 +938,7 @@ var liveGrown = snap.NewGrown[savedLive](liveVersion,
 	"D.Updated", "D.Older", "D.CanUseFiles", "D.Seen", "D.CanAllow", "D.CanHandOut", "D.CanRunAgain", "D.CanAnswer",
 	"D.CanStartBuilder", "D.CanResume", "D.Resumed", "D.AllowNote", "D.State", "D.TurnOn", "D.Paused", "D.RepoAsk",
 	"D.RunsAs", "D.FlakyClose", "D.APILimit", "D.Rotation", "D.TestFiles", "D.RiskyNew", "D.Recovery", "D.TokenReport",
-	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Proposals", "D.Since")
+	"D.Joined", "D.Triage", "D.Waive", "D.Findings", "D.Looser", "D.Skills", "D.Refused", "D.Proposals", "D.Since")
 
 // liveShape names the shape of the saved cards.
 var liveShape = liveGrown.Shape()

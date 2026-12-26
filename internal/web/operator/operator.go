@@ -45,8 +45,10 @@ type Store interface {
 	ReportOfCase(ctx context.Context, caseID int64) (store.SavedReport, bool, error)
 	ReportTurns(ctx context.Context, cases []int64) (map[int64]operator.Turn, error)
 	AddReportMessage(ctx context.Context, m store.NewReportMessage) (int64, error)
-	// A report made a task (tasks.go): its log line, and the key that
-	// lets one press open its issue.
+	// A report made a task (tasks.go): its issue, kept in a row of its
+	// own, its log line, and the key that lets one press open its issue.
+	SaveOperatorCaseTask(ctx context.Context, caseID int64, issue int, at time.Time) error
+	OperatorCaseTask(ctx context.Context, caseID int64) (int, error)
 	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
 	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
 	ForgetEventOnce(ctx context.Context, repo, key string) error
@@ -146,6 +148,9 @@ type View struct {
 	Rows  []ui.Row
 	// Day is the last 24 hours of cases by source; nil when not drawn.
 	Day *ui.DayLanes
+	// Conns is the row about the database's connections on the Cases
+	// page; nil when the store can't say.
+	Conns []ui.Row
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
 	Case *CaseView
@@ -240,6 +245,9 @@ func sentence(c store.OperatorCase) string {
 	}
 	switch c.Source {
 	case operator.Report:
+		if c.Owner == "" {
+			who = "Someone" // sent without names: no workspace to say
+		}
 		if c.Title != "" {
 			return who + " sent a report: " + c.Title
 		}
@@ -338,6 +346,7 @@ func (h *handler) casesView(r *http.Request) *View {
 	}
 	ctx, cancel := h.ctx(r)
 	defer cancel()
+	v.Conns = h.connsRow(ctx, db)
 	cases, err := db.OperatorCases(ctx, true, 0, 100)
 	if err != nil {
 		h.Log.Warn("operator page: couldn't read the cases", "err", err)
@@ -385,6 +394,40 @@ func (h *handler) casesView(r *http.Request) *View {
 	v.Rows = append(v.Rows, waiting...)
 	v.Rows[0].Action.Primary = true
 	return v
+}
+
+// ConnReader reads how many of the database's connections are in use
+// (store.DB): a Store that has it shows them on the Cases page.
+type ConnReader interface {
+	ReadConnUse(ctx context.Context) (operator.ConnUse, error)
+}
+
+// connsRow is the row about the database's connections, read from the
+// database as the page opens (#1208); nil when db can't say.
+func (h *handler) connsRow(ctx context.Context, db Store) []ui.Row {
+	cr, ok := db.(ConnReader)
+	if !ok {
+		return nil
+	}
+	row := ui.Row{ID: "conns", Title: "Database connections"}
+	u, err := cr.ReadConnUse(ctx)
+	switch {
+	case err != nil:
+		h.Log.Warn("operator page: couldn't read the database's connections", "err", err)
+		row.Line = "Couldn't read them just now. Reload in a minute."
+		row.Pill = &ui.Pill{Text: "Not read", Tone: ui.ToneWarn}
+	case !u.Known():
+		row.Line = fmt.Sprintf("%d in use, by all server copies. The most allowed is not known: the database doesn't say.", u.InUse)
+		row.Pill = &ui.Pill{Text: "Not known"}
+	default:
+		row.Line = fmt.Sprintf("%d of %d in use (%d%%), by all server copies. A case opens at %d%% for %d minutes.",
+			u.InUse, u.Most, u.Percent(), operator.ConnWarnAt, int(operator.ConnWarnFor.Minutes()))
+		row.Pill = &ui.Pill{Text: fmt.Sprintf("%d%%", u.Percent()), Tone: ui.ToneOK}
+		if u.Percent() >= operator.ConnWarnAt {
+			row.Pill.Tone = ui.ToneBad
+		}
+	}
+	return []ui.Row{row}
 }
 
 // turns is whose turn it is on each report among cases. When that can't

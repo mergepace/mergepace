@@ -164,6 +164,17 @@ type firstRun struct {
 	// What Setup's steps read (setFlow): the agent connected, the task
 	// label is there (or a task was taken), a first task was taken.
 	AgentDone, TasksOn, Took bool
+
+	// Join is the one question after installing, before the steps: which
+	// workspace the code account joins (#756); nil when it isn't asked.
+	Join *joinAsk
+}
+
+// ask puts the question q, titled title, on the screen in place of the
+// step's own, and stops the screen's checks, which would take it away.
+func (fr *firstRun) ask(q *joinAsk, title string) {
+	fr.Join, fr.Title, fr.Poll, fr.Quiet = q, title, 0, false
+	fr.Line = "A workspace holds your team's repositories, people and rules. Mergepace made a new one for this account; pick where it goes."
 }
 
 // firstStep is one step of the first run.
@@ -202,6 +213,11 @@ func (fr *firstRun) PartHref() string {
 	}
 	return u
 }
+
+// firstCarryLine is said on the Careful step while an approval counts after
+// main is merged in (a new repository starts so, #1319), with where to turn
+// it off.
+const firstCarryLine = "An approval counts after main is merged in. Turn it off in Rules › Customize › Merge safety."
 
 // firstCareful is step 3: the three cards, and what a pick posts with.
 type firstCareful struct {
@@ -582,6 +598,9 @@ func (s *Server) firstCarefulFor(ctx context.Context, r *http.Request, repo stri
 		on, riskyReviewer = answerOf(cfg.Merge)
 		c.Version = rulesVersion(cfg.Merge, s.Settings != nil && s.Settings.For(repo).Merge != nil)
 		c.Held = s.heldShown(ctx, repo)
+	}
+	if known && cfg.Merge.CarryOn() {
+		c.Note = strings.TrimSpace(c.Note + " " + firstCarryLine)
 	}
 	var chosen string
 	c.Levels, chosen = levelChoices(on, riskyReviewer, c.CanPick) // the same choice as Rules
@@ -1321,6 +1340,9 @@ func (s *Server) installed(w http.ResponseWriter, r *http.Request) {
 	d := s.page(r, pageData{Title: "Get started", Repos: mine})
 	if action == "install" {
 		d.First = s.installedRun(ctx, r, added[0])
+		if q, title := joinQuestion(ctx, s, r, added[0]); q != nil {
+			d.First.ask(q, title)
+		}
 	} else {
 		// Asked for: wait from what the person sees now.
 		d.First, _ = s.waitingRun(ctx, r, mine, knownOf(mine, firstHadMax))

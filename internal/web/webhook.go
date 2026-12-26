@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"slices"
@@ -13,7 +14,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostevents"
 	signature "github.com/mergepace/mergepace/internal/integration/sign"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
@@ -258,6 +261,9 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 		defaultBranch = p.Repository.DefaultBranch
 	}
 	s.recordEventsIn(r.Context(), event, p.Action, repoName(p.Repository), defaultBranch, p.PullRequest, p.WorkflowRun, p.Review)
+	if st, ok := s.Launch.Store.(FailedNamesStore); ok {
+		noteFailedNames(r.Context(), st, s.Log, s.Now(), event, p.Action, repoName(p.Repository), body, p.WorkflowRun)
+	}
 	s.recordIssueEvents(event, repoName(p.Repository), &p)
 	s.noteDecisionComment(r.Context(), event, p.Action, repoName(p.Repository), &p)
 	s.noteAskedEvent(r.Context(), event, repoName(p.Repository), &p) // recovery's kept questions (recovery_asked.go)
@@ -588,40 +594,17 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// errorFixes is told which tasks a merged pull request ends, so an error's
-// fix is watched after its deploy (apperrors.After). refs hold any task's.
-type errorFixes interface {
-	ErrorFixMerged(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
-}
-
-// endMerged ends the tasks merged pull request pr names in its
-// description ("Done LIN-482": route.ClosingRefs), when it merged into
-// repo's default branch (defaultBranch; unknown counts as not): their
-// claims are released and the source that owns each is told it is done
-// (Router.EndMerged). Only refs of tasks or claims that exist count. The
-// caller has checked pr isn't from a fork. False: it couldn't be told
-// (the settings or a task source couldn't be read), and the delivery
-// should come again.
+// endMerged ends the tasks merged pull request pr names in its description,
+// as for every host (hostevents.Ends.End). The caller has checked pr isn't
+// from a fork. False: they couldn't be ended, and the delivery should come
+// again.
 func (s *Server) endMerged(ctx context.Context, repo, defaultBranch string, pr *webhookPR) bool {
-	if defaultBranch == "" || pr.Base.Ref != defaultBranch {
-		return true
+	ends := hostevents.Ends{EndMerged: s.Router.EndMerged, Log: s.Log}
+	if h, ok := s.TaskHooks.(hostevents.Fixes); ok {
+		ends.Fixed = h.ErrorFixMerged
 	}
-	refs := route.ClosingRefs(pr.Body)
-	if len(refs) == 0 {
-		return true
-	}
-	// Before its task is done: how it was made is still on it.
-	if h, ok := s.TaskHooks.(errorFixes); ok {
-		if err := h.ErrorFixMerged(ctx, repo, refs, pr.MergeCommitSHA, s.Now()); err != nil {
-			s.Log.Error("app errors: couldn't watch a merged fix", "repo", repo, "pr", pr.Number, "err", err)
-			return false
-		}
-	}
-	released, err := s.Router.EndMerged(ctx, repo, refs)
-	for _, t := range released {
-		s.Log.Info("claim released", "repo", repo, "task", t, "event", "pull_request")
-	}
-	if err != nil {
+	m := hostevents.Merge{DefaultBranch: defaultBranch, Base: pr.Base.Ref, Body: pr.Body, Commit: pr.MergeCommitSHA, At: s.Now()}
+	if err := ends.End(ctx, repo, m); err != nil {
 		s.Log.Error("ending a merged pull request's tasks", "repo", repo, "pr", pr.Number, "err", err)
 		return false
 	}
@@ -899,5 +882,54 @@ func (s *Server) setupEvent(event string, p *webhookPayload) {
 				s.dropAnswers(repo)
 			}
 		}
+	}
+}
+
+// FailedNamesStore keeps what a task's history names when tests fail
+// (#26; store.DB's failed names): the failed jobs and each pull request's
+// failed runs, from deliveries already received, and reads them back.
+type FailedNamesStore interface {
+	SaveFailedJob(ctx context.Context, repo string, j events.FailedJob, at time.Time) error
+	SaveFailedRun(ctx context.Context, repo string, runID int64, attempt int, sha, name string, prs []int, at time.Time) error
+	FailedRuns(ctx context.Context, repo string, pr int) ([]events.FailedRun, error)
+}
+
+// noteFailedNames saves a failed job of a completed workflow_job delivery,
+// or a failed run of a completed workflow_run delivery for its pull
+// requests, in st, at now. It reads nothing from the git host. The names
+// are outside text: the store cuts them and they are only ever shown.
+func noteFailedNames(ctx context.Context, st FailedNamesStore, log *slog.Logger, now time.Time, event, action, repo string, body []byte, run *checkEvent) {
+	if action != "completed" || repo == "" {
+		return
+	}
+	var err error
+	switch event {
+	case "workflow_job":
+		var p struct {
+			Job *struct {
+				ID         int64  `json:"id"`
+				RunID      int64  `json:"run_id"`
+				RunAttempt int    `json:"run_attempt"`
+				HeadSHA    string `json:"head_sha"`
+				Name       string `json:"name"`
+				Conclusion string `json:"conclusion"`
+			} `json:"workflow_job"`
+		}
+		if json.Unmarshal(body, &p) != nil || p.Job == nil || p.Job.ID <= 0 || p.Job.RunID <= 0 || !events.FailedConclusion(p.Job.Conclusion) {
+			return
+		}
+		err = st.SaveFailedJob(ctx, repo, events.FailedJob{ID: p.Job.ID, RunID: p.Job.RunID, Attempt: p.Job.RunAttempt, SHA: p.Job.HeadSHA, Name: p.Job.Name}, now)
+	case "workflow_run":
+		if run == nil || run.ID <= 0 || !events.FailedConclusion(run.Conclusion) {
+			return
+		}
+		prs := run.prNumbers(repo)
+		if len(prs) == 0 {
+			return
+		}
+		err = st.SaveFailedRun(ctx, repo, run.ID, run.RunAttempt, run.HeadSHA, run.Name, prs, now)
+	}
+	if err != nil {
+		log.Warn("webhook: couldn't save which CI job failed; the task's history says only that tests failed", "event", event, "repo", repo, "err", err)
 	}
 }

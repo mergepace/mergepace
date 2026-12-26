@@ -16,8 +16,12 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/store"
@@ -895,5 +899,260 @@ func TestErrorToolCard(t *testing.T) {
 	resp, b = press("remove", true)
 	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || len(db.rows) != 0 || !strings.Contains(b, "disconnected") {
 		t.Fatalf("remove: %d, %d rows\n%s", resp.StatusCode, len(db.rows), b)
+	}
+}
+
+// workspaceIntegrationsSite is orgsAPISite with a connection store, a key,
+// Confluence and a tracker to connect, and acme/app private and
+// acme/site public.
+func workspaceIntegrationsSite(t *testing.T) (call func(method, path, body string, prep ...func(*http.Request) *http.Request) (int, map[string]any), db *fakeConnections, app *Server, h *http.ServeMux) {
+	t.Helper()
+	app, _, _, _, _, signedIn := orgsAPISite(t)
+	h = http.NewServeMux()
+	app.levelsRoutes(h)
+	app.integrationRoutes(h)
+	db = &fakeConnections{}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, &fakeTracker{})
+	integration.RegisterConnectableIn(app.Connectables, &sources.Confluence{})
+	app.Connections = db
+	sealer, err := secret.NewSealer("integrations test key: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Launch.Sealer = sealer
+	app.RepoPublic = func(_ context.Context, repo string) (bool, error) { return repo == "acme/site", nil }
+	call = func(method, path, body string, prep ...func(*http.Request) *http.Request) (int, map[string]any) {
+		t.Helper()
+		code, out, _ := levelsCall(t, h, method, "/api/v1/workspaces/fabrikam/integrations"+path, body, append([]func(*http.Request) *http.Request{signedIn}, prep...)...)
+		return code, out
+	}
+	return call, db, app, h
+}
+
+// A workspace admin connects Confluence once for the workspace, at its
+// settings' level ID: address, account email, spaces, the repositories it
+// serves (its own, private) and the token, sealed and never answered;
+// then changes and removes it. Only integrations a workspace connects are
+// offered.
+func TestWorkspaceIntegrationsAPI(t *testing.T) {
+	t.Parallel()
+	call, db, _, _ := workspaceIntegrationsSite(t)
+	code, out := call("GET", "", "")
+	list, _ := out["integrations"].([]any)
+	if code != http.StatusOK || out["workspace"] != "fabrikam" || len(list) != 1 || list[0].(map[string]any)["integration"] != "confluence" {
+		t.Fatalf("list: %d %v", code, out)
+	}
+	if code, out := call("PUT", "/tracker", `{}`); code != http.StatusNotFound {
+		t.Errorf("a tracker for a workspace: %d %v", code, out)
+	}
+	add := `{"options":{"url":"https://acme.atlassian.net/wiki","email":"bot@example.com"},"scope":{"spaces":"ENG"},"may_serve":["acme/app"]}`
+	if code, out := call("PUT", "/confluence", add); code != http.StatusCreated || out["connected"] != true {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	saved, ok := db.find("org", apiOrg.ID, "confluence")
+	if !ok || saved.Options["email"] != "bot@example.com" || saved.Scope["spaces"] != "ENG" || strings.Join(saved.MayServe, ",") != "acme/app" || saved.Repo != "" {
+		t.Fatalf("saved: %+v %v", saved, ok)
+	}
+	fake := "confluence-fake-value-1234"
+	code, out = call("PUT", "/confluence/secret", `{"secrets":{"token":"`+fake+`"}}`)
+	if code != http.StatusOK {
+		t.Fatalf("token: %d %v", code, out)
+	}
+	if b, _ := json.Marshal(out); strings.Contains(string(b), fake) {
+		t.Errorf("the token is answered: %s", b)
+	}
+	saved, _ = db.find("org", apiOrg.ID, "confluence")
+	if saved.SealedSecret == nil || bytes.Contains(saved.SealedSecret, []byte(fake)) {
+		t.Errorf("the token isn't sealed: %q", saved.SealedSecret)
+	}
+	for _, tc := range []struct {
+		serve string
+		code  int
+		want  string
+	}{
+		{`["beta/app"]`, http.StatusUnprocessableEntity, "isn't in this workspace"},
+		{`["acme/site"]`, http.StatusUnprocessableEntity, "is public"},
+	} {
+		code, out := call("PUT", "/confluence", `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"},"may_serve":`+tc.serve+`}`)
+		if code != tc.code || !strings.Contains(str(out["error"]), tc.want) {
+			t.Errorf("may serve %s: %d %v, want %q", tc.serve, code, out, tc.want)
+		}
+	}
+	if code, out := call("PUT", "/confluence", `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG\nOPS"},"may_serve":["acme/app","acme/api"]}`); code != http.StatusOK {
+		t.Fatalf("change: %d %v", code, out)
+	}
+	saved, _ = db.find("org", apiOrg.ID, "confluence")
+	if saved.Scope["spaces"] != "ENG\nOPS" || len(saved.MayServe) != 2 || saved.SealedSecret == nil {
+		t.Errorf("changed: %+v", saved)
+	}
+	if code, out := call("DELETE", "/confluence", ""); code != http.StatusOK {
+		t.Fatalf("remove: %d %v", code, out)
+	}
+	if _, ok := db.find("org", apiOrg.ID, "confluence"); ok {
+		t.Error("removed, but still saved")
+	}
+}
+
+// Only an admin of the workspace, signed in on the pages, may: an access
+// key, a person signed out and a member who may only write are refused,
+// and nothing is saved.
+func TestWorkspaceIntegrationsAPIRefusals(t *testing.T) {
+	t.Parallel()
+	call, db, app, h := workspaceIntegrationsSite(t)
+	// octo may write to acme/app, and is a member of acme, not an admin:
+	// set before the first call.
+	gh := httptest.NewTLSServer(githubtest.Routes{
+		"/orgs/acme/memberships/octo":                   acmeMember,
+		"/repos/acme/app/collaborators/octo/permission": `{"permission":"write","user":{"login":"octo","id":1}}`,
+		"/repos/acme/app/installation":                  `{"id":7,"account":{"login":"acme","id":50}}`,
+	})
+	t.Cleanup(gh.Close)
+	app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
+	add := `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"}}`
+	if code, out := call("PUT", "/confluence", add, bearer("shared-token")); code != http.StatusForbidden || !strings.Contains(str(out["error"]), "access keys") {
+		t.Errorf("an access key: %d %v", code, out)
+	}
+	signedOut := httptest.NewRecorder()
+	h.ServeHTTP(signedOut, httptest.NewRequest("PUT", "/api/v1/workspaces/fabrikam/integrations/confluence", strings.NewReader(add)))
+	if signedOut.Code != http.StatusUnauthorized {
+		t.Errorf("signed out: %d %s", signedOut.Code, signedOut.Body)
+	}
+	if code, out := call("PUT", "/confluence", add); code != http.StatusForbidden || !strings.Contains(str(out["error"]), "Only the admins of workspace FABRIKAM") {
+		t.Errorf("a member: %d %v", code, out)
+	}
+	if len(db.rows) != 0 {
+		t.Errorf("saved by a refused call: %+v", db.rows)
+	}
+}
+
+// ServingConnections finds the saved connections at level to integ that
+// serve repo (docconnect.Serving).
+func (f *fakeConnections) ServingConnections(_ context.Context, level, integ, repo string) ([]store.Connection, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.Connection
+	for _, c := range f.rows {
+		if c.Level == level && c.Integration == integ && c.Serves(repo) {
+			out = append(out, c)
+		}
+	}
+	return out, f.err
+}
+
+// Confluence reads only through a workspace's connection, so connecting
+// it for one repository is refused, and says where to do it instead; the
+// repository's list leaves it out. Nothing is saved.
+func TestRepoIntegrationsRefuseWorkspaceOnly(t *testing.T) {
+	t.Parallel()
+	call, app, db, _, _, _ := integrationSite(t)
+	integration.RegisterConnectableIn(app.Connectables, &sources.Confluence{})
+	for _, path := range []string{"/confluence", "/confluence/secret", "/confluence/test"} {
+		method := map[bool]string{true: "PUT", false: "POST"}[!strings.HasSuffix(path, "/test")]
+		code, body := call(method, path, `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"},"secrets":{"token":"x"}}`)
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Settings › Workspace › Documents") {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
+	}
+	if code, body := call("GET", "", ""); code != http.StatusOK || strings.Contains(body, "confluence") || !strings.Contains(body, "tracker") {
+		t.Errorf("the list: %d %s", code, body)
+	}
+	if len(db.rows) != 0 {
+		t.Errorf("saved %d rows", len(db.rows))
+	}
+}
+
+// twoWays is a Connectable with two ways to connect, each its own pasted
+// secret: saving one replaces the other, after asking.
+type twoWays struct{}
+
+func (twoWays) Name() string { return "twoways" }
+
+func (twoWays) Spec() integration.Spec {
+	return integration.Spec{Name: "twoways", Title: "Two ways", Area: integration.AreaTaskSource, Docs: "docs/twoways.md",
+		Secrets: []integration.SecretSpec{
+			{Key: "button", Label: "Button", Way: "button"},
+			{Key: "key", Label: "Key", Way: "key"},
+		}}
+}
+
+func (twoWays) Test(context.Context, integration.Connection) (string, error) { return "ok", nil }
+
+// A connection made one way is told from one made the other way, and saving
+// the other way changes nothing until the person says yes.
+func TestIntegrationsSecretWaysAskBeforeReplacing(t *testing.T) {
+	t.Parallel()
+	call, app, db, _, _, _ := integrationSite(t)
+	integration.RegisterConnectableIn(app.Connectables, twoWays{})
+	secrets := func() map[string]string {
+		c := db.only(t)
+		plain, err := app.Launch.Sealer.Open(c.ID, c.SealedSecret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]string
+		_ = json.Unmarshal([]byte(plain), &m)
+		return m
+	}
+	if code, body := call("PUT", "/twoways", `{}`); code != http.StatusCreated {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	if code, body := call("PUT", "/twoways/secret", `{"secrets":{"key":"KEYSECRET-1234"}}`); code != http.StatusOK || !strings.Contains(body, `"way": "key"`) {
+		t.Fatalf("the first way: %d %s", code, body)
+	}
+	// Another secret of the same way is no clash.
+	if code, body := call("PUT", "/twoways/secret", `{"secrets":{"key":"KEYSECRET-5678"}}`); code != http.StatusOK {
+		t.Fatalf("the same way again: %d %s", code, body)
+	}
+	// The other way asks first, and changes nothing.
+	code, body := call("PUT", "/twoways/secret", `{"secrets":{"button":"BUTTON-1234"}}`)
+	if code != http.StatusConflict || !strings.Contains(body, `replace\": true`) || strings.Contains(body, "KEYSECRET") || strings.Contains(body, "BUTTON-1234") {
+		t.Fatalf("the other way wasn't asked about: %d %s", code, body)
+	}
+	if m := secrets(); m["key"] != "KEYSECRET-5678" || m["button"] != "" {
+		t.Errorf("asking changed the secrets: %d kept", len(m))
+	}
+	// Yes replaces it: the key is gone and the connection is the other way.
+	code, body = call("PUT", "/twoways/secret", `{"secrets":{"button":"BUTTON-1234"},"replace":true}`)
+	if code != http.StatusOK || !strings.Contains(body, `"way": "button"`) {
+		t.Fatalf("replace: %d %s", code, body)
+	}
+	if m := secrets(); m["button"] != "BUTTON-1234" || m["key"] != "" {
+		t.Errorf("after replacing, kept %d secrets, want only the button's", len(m))
+	}
+}
+
+// "Connect with Google" on a connection made with a key can't ask first
+// (the way back is a redirect), so it is refused and the key is kept.
+func TestDocsSignInRefusedOverKey(t *testing.T) {
+	t.Parallel()
+	app, _, _, _, _, signedIn := orgsAPISite(t)
+	db := &fakeConnections{}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, &sources.GoogleDocs{})
+	app.Connections = db
+	sealer, err := secret.NewSealer("integrations test key: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Launch.Sealer = sealer
+	h := http.NewServeMux()
+	app.levelsRoutes(h)
+	app.integrationRoutes(h)
+	if code, out, _ := levelsCall(t, h, "PUT", "/api/v1/workspaces/fabrikam/integrations/googledocs", `{}`, signedIn); code != http.StatusCreated {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	if code, out, _ := levelsCall(t, h, "PUT", "/api/v1/workspaces/fabrikam/integrations/googledocs/secret", `{"secrets":{"service_account":"{\"a\":\"b\"}"}}`, signedIn); code != http.StatusOK {
+		t.Fatalf("key: %d %v", code, out)
+	}
+	req := signedIn(httptest.NewRequest(http.MethodGet, "/auth/docs/googledocs", nil))
+	got := docsSignInSave(app, req.Context(), req, docsignin.Picked{Source: "googledocs", Workspace: "fabrikam",
+		Entries: []string{"abcdefghijklmnopqrstuvwxyz"}, Tokens: integration.SignedInTokens{Access: "ACCESS"}, Account: "a@example.com"})
+	if got != docsignin.Failed {
+		t.Errorf("sign-in over a key: %v, want failed", got)
+	}
+	c, _ := db.find("org", apiOrg.ID, "googledocs")
+	if _, ok := c.SecretsSet["service_account"]; !ok || len(c.SecretsSet) != 1 || c.Scope["documents"] != "" {
+		t.Errorf("the key connection changed: %+v", c.SecretsSet)
 	}
 }

@@ -185,7 +185,7 @@ func TestStackFourLevels(t *testing.T) {
 	}
 	want := []string{
 		"server/S/Rules from this Mergepace server",
-		"organization/O/Rules from organization fabrikam",
+		"organization/O/Rules from the workspace",
 		"project/P/Rules from project Mobile app",
 		"repository/R/Rules from repository fabrikam/app",
 	}
@@ -195,7 +195,7 @@ func TestStackFourLevels(t *testing.T) {
 	if got[1].From.Name != "fabrikam" || got[2].From.Name != "Mobile app" {
 		t.Fatalf("names: %+v %+v", got[1].From, got[2].From)
 	}
-	if !strings.Contains(Text(got), "server, then organization, then project, then repository") {
+	if !strings.Contains(Text(got), "server, then workspace, then project, then repository") {
 		t.Fatalf("text heading doesn't name the four levels: %q", Text(got))
 	}
 }

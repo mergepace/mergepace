@@ -842,6 +842,11 @@ func lockDB(t *testing.T) (*store.DB, func() bool) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.Close(context.Background()) })
+	// Advisory locks are taken beside the claims for an hour after an update
+	// (the test database may be older).
+	if _, err := conn.Exec(context.Background(), `UPDATE lock_both SET until = now() + interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
 	return db, func() bool {
 		t.Helper()
 		var waiting bool

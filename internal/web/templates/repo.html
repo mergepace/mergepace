@@ -205,7 +205,7 @@
 {{define "history"}}
 {{with .Job}}
 {{if not .Done}}
-<div hx-get="/r/{{.Repo}}/report/part?days={{.Days}}" hx-trigger="every 2s" hx-swap="outerHTML">
+<div hx-get="/r/{{.Repo}}/report/part?days={{.Days}}" hx-trigger="every 2s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   <p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading the last {{.Days}} days: {{.Progress}}…</p>
   {{template "skeleton-history"}}
 </div>
@@ -223,7 +223,7 @@
 <p class="hint">Updated {{when .Started}}. <a href="/r/{{.Repo}}/report?days={{.Days}}">Full report</a></p>
 {{end}}
 {{else}}
-<div hx-get="/r/{{.Repo}}/report/part?days={{.Days}}" hx-trigger="every 5s" hx-swap="outerHTML">
+<div hx-get="/r/{{.Repo}}/report/part?days={{.Days}}" hx-trigger="every 5s" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML">
   {{if .Busy}}<p class="progress-line" role="status">Other repositories are being read; this starts in a moment.</p>{{end}}
   {{template "skeleton-history"}}
 </div>

@@ -62,6 +62,10 @@ func (e *RateLimitError) Error() string {
 // LimitedUntil is when the limit resets.
 func (e *RateLimitError) LimitedUntil() time.Time { return e.Until }
 
+// ShortTerm is true for the secondary limit (too many calls at once), not the
+// hourly budget.
+func (e *RateLimitError) ShortTerm() bool { return e.Secondary }
+
 // LimitText is "GitHub's API limit for this installation is used up until
 // 13:00 UTC (in 8 min)."
 func (e *RateLimitError) LimitText(now time.Time) string {

@@ -752,7 +752,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 		built = &b
 		who.built, who.builtIDs, who.builtKnown = b.logins, b.ids, true
-		for l := range b.logins {
+		tooMany = tooMany || b.thereUnknown
+		for l := range b.reviewers() {
 			excluded[l] = true
 			own[l] = true
 		}
@@ -1367,6 +1368,9 @@ type mergeAnswer struct {
 	// dirs the folders Head changes (dirsAll: every one), for the
 	// fresh-base rule (freshHold, #3757). Kept in memory only.
 	baseSHA string
+	// files are the files Head changes (for a reviewer's brief); kept in
+	// memory only.
+	files   []string
 	dirs    []string
 	dirsAll bool
 	// carryOn: merge.approval_carries_over was on when Head was decided
@@ -1955,6 +1959,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			}
 		}
 		ans.Decision, ans.WaitsForCI = cd.Decision, cd.WaitsForCI
+		ans.Needs = inWordsOf(hostInfo(s.Router, repo), ans.Needs)
 		ans.reviewInOnceGreen = reviewInOnceGreen(chain, cd, f.CIState)
 		ans.noTests = f.CIState == github.ChecksNone && chainNoTests(chain)
 		ans.RulesFrom, ans.DecidedByFloor = decidedLevels(cd.Set, len(chain), who.sets, lv, s.serverFloorOn())
@@ -2015,6 +2020,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			docs = s.docsFactsFor(dctx, repo, f.Files)
 			cancel()
 		}
+		ans.files = f.Files
 		ans.dirs, ans.dirsAll = prDirs(f.Files, f.Partial, f.Submodules, docs)
 		if who.peopleRead != nil {
 			ans.people = who.peopleRead.logins()

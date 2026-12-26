@@ -21,13 +21,17 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/prompts"
+	"github.com/mergepace/mergepace/internal/repoprompt"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/taskbrief"
 )
 
 // apiStartKey makes a start key for one start of the request's worker key:
@@ -469,6 +473,7 @@ func (s *Server) apiWorkEnd(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.Issued.Cancel(sc.Nonce, "run ended", s.Now()); err != nil {
 		s.Log.Warn("could not end a run's key", "err", err)
 	}
+	noteSkillsInPlace(r.Context(), s.Launch.Store, func(ctx context.Context, repo string) ([]servedRef, error) { return s.servedRefs(ctx, repo, false) }, s.Log, s.Now(), sc.Repo, sc.Start, req.Skills)
 	if req.Check {
 		// Before its claims are given back, so the dispatcher still sees
 		// the builder at work until its end is checked (api_work.go).
@@ -530,6 +535,9 @@ func (s *Server) releaseHeldBy(ctx context.Context, repo, holder string) {
 // startInfoAnswer is what start_info and GET /api/v1/starts/{start_id}
 // answer.
 type startInfoAnswer struct {
+	// The must-read references for the start's role, first
+	// (mustReader.start).
+	mustReadPart
 	StartID string   `json:"start_id"`
 	Repo    string   `json:"repo"`
 	Role    string   `json:"role"`
@@ -778,27 +786,27 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	if why.PR > 0 {
 		why.PRTasks = s.reviewTasks(ctx, st) // reviewer starts only: a builder's needs no git host read
 	}
-	// The role's own instructions, then the blocks for its role (those
-	// naming it or no role), the server's first.
-	if blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role))); blocks != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n" + blocks
-	}
+	// The role's own instructions, then what Mergepace worked out about
+	// the code (builders and reviewers only), then the blocks for its role
+	// (those naming it or no role), the server's first.
+	about := aboutCodeFor(st, s.trees(), s.briefFindings, func() bool {
+		read := func() (*levelsRead, error) { return s.readLevels(ctx, st.Repo, s.readRepoID(ctx, st.Repo)) }
+		return aboutCodeOn(s.Router, st.Repo, s.Settings != nil, read)
+	})
+	blocks := agentrules.Text(agentrules.ForRole(s.readerRules(ctx, st.Repo, s.allRulesFor(ctx, st.Repo)).Rules, string(st.Role)))
 	// Then, on a trial's new side, the block it adds after the admins'
 	// text (builders only, #557); its trial and side are saved with the
 	// start.
-	if added := (learnSource{s}).trialText(ctx, st); added != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n" + added
-	}
+	added := (learnSource{s}).trialText(ctx, st)
 	// Then the skills for its role, as references are listed: only to a
 	// caller with live write on the repository, each fetched with
 	// get_reference (docs/design/projects, "Who gets them").
 	_, skills := s.answerReferences(ctx, st.Repo, string(st.Role))
-	if listed := prompts.SkillsText(promptSkills(skills)); listed != "" {
-		text = strings.TrimRight(text, "\n") + "\n\n" + listed
-	}
+	text = joinStartText(text, about, blocks, added, prompts.SkillsText(promptSkills(skills)))
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
-		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo)}
+		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo),
+		mustReadPart: mustReaderOf(s).start(ctx, st, why)}
 	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
 	if login != "" && st.Role == launcher.RoleReviewer {
 		// Through the connector only: a run through the API already
@@ -832,6 +840,18 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	ans.ReviewFindings = s.startFixFindings(ctx, st)
 	ans.Decisions = s.startDecisions(ctx, st.Repo)
 	return ans, nil
+}
+
+// joinStartText is a start's instructions: the role's own text, then each
+// part that isn't empty, in order, a blank line before each.
+func joinStartText(role string, parts ...string) string {
+	text := role
+	for _, p := range parts {
+		if p != "" {
+			text = strings.TrimRight(text, "\n") + "\n\n" + p
+		}
+	}
+	return text
 }
 
 // StartTextSaver saves which instructions a start's run was given: the
@@ -1289,14 +1309,14 @@ func apiOrgRefuse(w http.ResponseWriter, code int, msg string) bool {
 }
 
 // workerMayStart checks that worker key c's maker may still work on repo
-// and that the app is still installed there.
+// and that the app is still installed there (on the main host).
 func (s *Server) workerMayStart(ctx context.Context, c agenttoken.Claims, repo string) error {
 	// Its organization's cap of repositories before anything is read
 	// from the code host for it.
 	if code, msg := s.checkOrgRepo(ctx, repo); code != 0 {
 		return &startInfoErr{code, msg}
 	}
-	if s.App != nil {
+	if s.App != nil && sourceElsewhere(s.Router, repo) == nil { // the app is installed on the main host only
 		owner, name, _ := strings.Cut(repo, "/")
 		if _, err := s.App.Installation(ctx, owner, name); err != nil {
 			if errors.Is(err, ghapp.ErrNotInstalled) {
@@ -1315,7 +1335,7 @@ func (s *Server) workerMayStart(ctx context.Context, c agenttoken.Claims, repo s
 	if s.makerChecked(c.By, c.ID) {
 		ok, err := s.makerMayWrite(ctx, c.By, c.ID, repo)
 		if err != nil {
-			return &startInfoErr{http.StatusServiceUnavailable, "Couldn't check with GitHub whether " + c.By + " still has write access to " + repo + ". Try again in a minute."}
+			return &startInfoErr{http.StatusServiceUnavailable, hostWords(repo, "Couldn't check with GitHub whether "+c.By+" still has write access to "+repo+". Try again in a minute.")}
 		}
 		if !ok {
 			return &startInfoErr{http.StatusForbidden, "Stopped: " + c.By + " made this access key and no longer has write access to " + repo + "."}
@@ -1407,4 +1427,57 @@ func (s *Server) skillsOnly(ctx context.Context, repo string) bool {
 	}
 	on, _ := lv.eff.Get(levels.SkillsOnly).Value.(bool)
 	return on
+}
+
+// aboutCodeFor is the "About this code" part of st's instructions
+// (docs/design/prompts/README.md, part 2), for builder and reviewer starts
+// only: "" for any other role, while no file list of the repository is
+// kept (it never reads one, so the start is answered at once), while
+// prompts.about_code is off or can't be read, or when there is nothing
+// true to say. It is made from the kept file list (trees) and the saved
+// review findings: no code host call and no model. on is asked only once
+// a file list is kept.
+func aboutCodeFor(st launcher.Start, trees *codehost.Trees, findings func(repo string) []taskbrief.Finding, on func() bool) string {
+	if st.Role != launcher.RoleBuilder && st.Role != launcher.RoleReviewer {
+		return ""
+	}
+	tree, ok := trees.Cached(st.Repo)
+	if !ok || !on() {
+		return ""
+	}
+	return aboutCodeText(tree.Files, findings(st.Repo))
+}
+
+// aboutCodeText is part 2's text for a file list and saved findings.
+func aboutCodeText(files []string, found []taskbrief.Finding) string {
+	fs := make([]repoprompt.Finding, len(found))
+	for i, f := range found {
+		fs[i] = repoprompt.Finding(f)
+	}
+	return repoprompt.FactsOf(files, fs).Text()
+}
+
+// aboutCodeOn reports whether prompts.about_code is on for repo: the
+// settings in force at its levels (read, used only when leveled settings
+// are kept), else the server's file (not set is on). Settings that can't
+// be read count as off, the stricter (fail closed).
+func aboutCodeOn(router *route.Router, repo string, leveled bool, read func() (*levelsRead, error)) bool {
+	if router == nil {
+		return false
+	}
+	cfg, err := router.ConfigOf(repo)
+	if err != nil {
+		return false
+	}
+	if !leveled {
+		return cfg.AboutCodeIn()
+	}
+	lv, err := read()
+	if err != nil {
+		return false
+	}
+	if lv == nil {
+		return cfg.AboutCodeIn()
+	}
+	return levels.AboutCodeOn(lv.eff, cfg)
 }

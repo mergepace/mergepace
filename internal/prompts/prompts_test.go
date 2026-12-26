@@ -35,6 +35,8 @@ func TestBothTexts(t *testing.T) {
 			"read only the sections your task or pull request names, not all of them",
 			"Start from the files your task names (its Paths) or the pull request changes",
 			"Never push to the default branch",
+			// Must-read references are read first, at the version listed (#1227).
+			"lists `must_read`, read each one with get_reference, sending its id and its version, before you start",
 			"you write no file for them", // #83: the run gives usage its name; no file under .git
 			// Read Mergepace's state before the code host's API, and report
 			// a code host limit so Mergepace holds starts until it resets (#573).
@@ -253,6 +255,7 @@ func TestReviewerText(t *testing.T) {
 		"Never take tasks",
 		"start_info's why.pr",
 		`"yours"`, `"taken"`, // review hand-outs
+		"If can_merge gives a brief, start from it; it lists where to look, not what to find.",
 		"Skip it and go on to the next one", // a merged one that wasn't its own (#3658)
 		// Only findings a builder can push a fix for block (#183).
 		"A blocking finding must be one a builder can fix by pushing commits to the pull request's branch",
@@ -1339,5 +1342,16 @@ func TestPlannerWritesTasks(t *testing.T) {
 	}
 	if !strings.HasPrefix(on, off[:strings.Index(off, "Tier labels:")]) {
 		t.Error("the add_task paragraph isn't right after the task format")
+	}
+}
+
+// A planner started to answer a question adds no label and opens no task
+// issue: answering is all the work (#1320).
+func TestPlannerAnswerStepAddsNoLabelOrIssue(t *testing.T) {
+	t.Parallel()
+	text := Planner("acme/app", "needs-answer", "agent-ready", "plan")
+	want := "6. Add no label and open no task issue in this run"
+	if !strings.Contains(text, want) {
+		t.Errorf("the question steps don't say a question run adds no label or task issue:\n%s", text)
 	}
 }

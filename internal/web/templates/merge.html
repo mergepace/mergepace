@@ -1,12 +1,13 @@
 {{define "merge-form"}}
 {{with .Merge}}
-<h2>Merge rules</h2>
-<p class="lede">What is on now, who may merge, what Mergepace does and what keeps merges safe. A choice saves as soon as you pick it, unless it makes merging looser: then it asks first.</p>
+<h2 class="sr-only">Merge rules</h2>
+<p class="hint">Each line says what it is set to now. A choice saves as soon as you pick it, unless it makes merging looser: then it asks first.</p>
 {{with .Answers}}<p role="status" aria-live="polite" id="answers-status" class="saved-line">{{if .Unchanged}}Nothing changed. These were already the rules.{{end}}</p>{{end}}
 <div id="merge-problem">{{if .Problem}}<p class="error card error-card" role="alert">{{.Problem}}</p>{{end}}</div>
 {{if .Unchanged}}<p class="card" role="status">Nothing changed. These were already the rules.</p>{{else if and .Saved $.Form $.Form.Undo}}{{/* The Saved line above says it, with Undo: only what got stricter or looser here. */}}{{with .Changes}}<p class="card" role="status">{{range $i, $c := .}}{{if $i}}<br>{{end}}<strong>{{$c.Text}}</strong>{{end}}</p>{{end}}{{else if .Saved}}<p class="card" role="status">Saved. The next question from an agent uses these rules.{{range .Changes}}<br><strong>{{.Text}}</strong>{{end}}</p>{{end}}
 {{if .Loading}}<p class="card" role="status">Saved settings are still loading. You can change the rules in a minute.</p>{{end}}
 {{with .Mode}}
+{{template "rules-fold" (dict "ID" "mode" "Title" "What Mergepace does" "Now" .Name "Open" ($.Merge.FoldOpen "mode"))}}
 <section class="card" id="mode" aria-labelledby="mode-title">
   <h2 id="mode-title">What Mergepace does</h2>
   {{if .Problem}}<p class="error card error-card" role="alert" tabindex="-1" data-focus>{{.Problem}}</p>{{end}}
@@ -21,9 +22,11 @@
   </form>
   {{if not .CanEdit}}<p class="hint">{{if $.Merge.EditNote}}{{$.Merge.EditNote}}{{else}}Only the repository's admins can change this.{{end}}</p>{{end}}
 </section>
+</details>
 {{end}}
 {{with .Answers}}
 {{/* data-version: the version of the rules What's on now shows (rulesVersion), as Change who may merge sends it with a pick. */}}
+{{template "rules-fold" (dict "ID" "answers" "Title" "When agents' pull requests can merge" "Now" $.Merge.AnswersNow "Open" ($.Merge.FoldOpen "answers"))}}
 <section class="card answers" id="answers" aria-labelledby="answers-title" data-version="{{.Version}}">
   <h3 id="answers-title">When can agents' pull requests merge?</h3>
   {{if .FromFile}}<p class="hint"><span class="pill">from .mergepace.yml</span> These rules come from the server's .mergepace.yml, so they can't be changed here.</p>
@@ -33,7 +36,7 @@
   {{if .Stale}}<p class="card error-card" role="alert" tabindex="-1" data-focus>Nothing was saved: these rules changed since you opened the page. Here they are as they are now; pick again if you still want to change them.</p>{{end}}
   <div class="rule-lines" id="rule-lines">
     <h4>What's on now</h4>
-    {{if .Guard}}<p class="always-on"><strong>Always:</strong> nothing merges while tests fail or haven't run{{if .GuardServer}} <span class="hint">· From server · locked</span>{{end}}</p>{{end}}
+    {{if .Guard}}<p class="always-on"><strong>Always:</strong> nothing merges while tests fail or haven't run{{if .GuardServer}} <span class="hint">· Fixed on this server</span>{{end}}</p>{{end}}
     {{$before := .Rows true}}
     {{template "rows" $before}}
     <p><strong>When tests pass:</strong></p>
@@ -68,14 +71,18 @@
   {{end}}
   </div>
 </section>
+</details>
 {{end}}
 {{if .PRsWaiting}}
+{{template "rules-fold" (dict "ID" "open-prs" "Title" "Your open pull requests" "Now" "Reading them now" "Open" (.FoldOpen "open-prs"))}}
 <section class="card" id="open-prs" aria-labelledby="open-prs-title">
   <h3 id="open-prs-title">What this means for your open pull requests</h3>
   <p class="hint" role="status">Reading your open pull requests from {{hostName}}. They show here in a moment.</p>
 </section>
+</details>
 {{end}}
 {{with .PRs}}
+{{$n := printf "%d open" .Total}}{{if .Err}}{{$n = "Can't list them right now"}}{{else if not .Rows}}{{$n = "None open"}}{{end}}{{template "rules-fold" (dict "ID" "open-prs" "Title" "Your open pull requests" "Now" $n "Open" ($.Merge.FoldOpen "open-prs"))}}
 <section class="card" id="open-prs" aria-labelledby="open-prs-title">
   <h3 id="open-prs-title">What this means for your open pull requests</h3>
   {{if .Err}}<p class="hint" role="status">Can't list your open pull requests right now. Reload in a minute.</p>
@@ -90,13 +97,14 @@
   {{if .More}}{{if .All}}<p class="hint">Showing the newest {{len .Rows}} of {{.Total}}.</p>{{else if and $.Merge.Dirty $.Merge.CanEdit (not $.Merge.Loading)}}<p><button type="submit" form="rules-form" name="all" value="1" class="link" formnovalidate>Show all {{.Total}}</button></p>{{else}}<p><a href="/r/{{$.Merge.Repo}}/rules?all=1#open-prs">Show all {{.Total}}</a></p>{{end}}{{end}}
   {{end}}
 </section>
+</details>
 {{end}}
-<section id="advanced" class="merge-safety" aria-labelledby="merge-safety-title">
-<h2 id="merge-safety-title">Merge safety</h2>
+<section id="advanced" class="merge-safety" aria-label="Merge safety">
 {{/* Which pull requests come from agents is the first thing here (#323, #3271). */}}
-{{with $.Form}}{{with .Agents}}{{template "agent-prs" .}}{{end}}{{end}}
+{{with $.Form}}{{with .Agents}}{{template "rules-fold" (dict "ID" "agents" "Title" "Which pull requests come from agents" "Now" (or (and .Own "Changed here") "The server's list") "Open" ($.Merge.FoldOpen "agents"))}}{{template "agent-prs" .}}</details>{{end}}{{end}}
 {{if .CheckRefused}}<p class="card error-card" role="alert">GitHub refused Mergepace's check on this repository. In the GitHub App's settings, give it <strong>Checks: Read and write</strong>, then accept the new permission on the installation.</p>
 {{else if .CheckOn}}
+{{$now := "Not required yet"}}{{$fix := false}}{{if eq .Require "yes"}}{{$now = "Required"}}{{else if eq .Require "plan"}}{{$now = "Needs a paid GitHub plan, or a public repository"}}{{else if or (eq .Require "other_app") (eq .Require "unpinned")}}{{$now = "Needs fixing on GitHub"}}{{$fix = true}}{{else if ne .Require "no"}}{{$now = "Can't tell right now"}}{{end}}{{template "rules-fold" (dict "ID" "enforce" "Title" "Required checks" "Now" $now "Open" (or $fix (.FoldOpen "enforce")))}}
 <section class="card enforce" id="enforce" aria-label="Require Mergepace's check">
   {{if and .Mode (eq .Mode.Mode "watch_only") .Mode.Known}}<p class="hint" role="status">Mergepace is only watching: this check won't hold merges until you turn it on.</p>{{end}}
   {{if .Bypassed}}<p role="status"><strong>Done.</strong> GitHub now refuses any merge these rules don't allow. Admins can still merge pull requests by hand if Mergepace is down.</p>
@@ -128,7 +136,9 @@
   </details>
   {{end}}
 </section>
+</details>
 {{end}}
+{{template "rules-fold" (dict "ID" "safety" "Title" "Merge safety" "Now" .SafetyNow "Open" (.FoldOpen "safety"))}}
 <form class="card rules" method="post" action="/r/{{.Repo}}/settings/merge" id="rules-form"{{if and .CanEdit (not .Loading)}} novalidate hx-post="/r/{{.Repo}}/settings/merge" hx-trigger="change" hx-vals='{"action":"save"}'{{if $.Form}} hx-params="not handout,hv,label,urgent_label,strong_label,light_label,question_label,focus,min_agents,target_merge_hours,claim_minutes,instructions,conflicts,branch_updates,docs_tasks,docs_watch,release_notes,docs_paths,release_notes_path,improver,improver_daily,qa,qa_url,planner,plan_label,planner_follow_up_tasks,ideas,planner_daily,train,train_size,folders_first,skills_only,rerun_failed_on_main,rerun_failed_on_main_shown"{{end}} hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>{{with $.Merge.Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
   {{/* No rule-line fields here: Customize is the one editor for lines (#3225). A post without them keeps the saved lines exactly (keepSavedLines). */}}
   <input type="hidden" name="v" value="{{.Version}}">
@@ -136,6 +146,15 @@
   {{$f := .}}
   {{/* Merge safety as rows (#4181): each row's head is the shared ui-row look (name, value, where it comes from); its control opens under "Change". A choice saves as soon as it changes (#5510: the form posts action=save on change), or shows its "Looser:" lines first. */}}
   {{$dis := or (not .CanEdit) .Loading .Moving}}
+  {{if .BrakeLooser}}
+  <div class="card error-card" role="alert" id="brake-looser">
+    <p>Nothing is saved yet. This change is looser:{{range .BrakeLooser}}<br><strong>{{.}}</strong>{{end}}</p>
+    <input type="hidden" name="confirm" value="{{.BrakeConfirm}}">
+    <input type="hidden" name="looser_action" value="{{.BrakeAction}}">
+    <button type="submit" name="action" value="confirm_looser" hx-post="/r/{{.Repo}}/settings/merge" hx-vals='{"action":"confirm_looser"}' hx-target="#rules-body" hx-swap="outerHTML" hx-sync="closest form:drop" class="primary">Use it</button>
+    <a class="button secondary" href="/r/{{.Repo}}/rules#merge-brake-choices">Cancel</a>
+  </div>
+  {{end}}
   <ul class="ui-rows" id="safety-rows">
     <li class="ui-row ui-row-wrap" id="other-person">
       {{template "safety-head" (index .Safety "other-person")}}
@@ -183,29 +202,19 @@
       </details></div>
     </li>
   </ul>
-  {{if .BrakeLooser}}
-  <div class="card error-card" role="alert" id="brake-looser">
-    <p>Nothing is saved yet. This change is looser:{{range .BrakeLooser}}<br><strong>{{.}}</strong>{{end}}</p>
-    <input type="hidden" name="confirm" value="{{.BrakeConfirm}}">
-    <input type="hidden" name="looser_action" value="{{.BrakeAction}}">
-    <button type="submit" name="action" value="confirm_looser" hx-post="/r/{{.Repo}}/settings/merge" hx-vals='{"action":"confirm_looser"}' hx-target="#rules-body" hx-swap="outerHTML" hx-sync="closest form:drop" class="primary">Use it</button>
-    <a class="button secondary" href="/r/{{.Repo}}/rules#merge-brake-choices">Cancel</a>
-  </div>
-  {{end}}
   {{if and .CanEdit (not .Loading)}}
-  {{if .Dirty}}<div class="actions"><span class="hint">Not saved yet: Save is at the bottom of the page.</span></div>{{end}}
+  {{if and .Dirty (not .BrakeLooser)}}<div class="actions"><span class="hint">Not saved yet: Save is at the bottom of the page.</span></div>{{end}}
   {{else if not .CanEdit}}<p class="hint">{{if .EditNote}}{{.EditNote}}{{else}}Only the repository's admins can change these rules.{{end}}</p>{{end}}
 </form>
+</details>
 {{/* Trusted CI statuses (rules_ci.go, #5888): a folded-away fold of Merge safety. */}}
-{{with $.Form}}{{with .CIStatuses}}{{template "lazyfold" (dict "ID" "ci-statuses" "Part" "ci-statuses" "Page" "rules" "Class" "card" "Title" "Trusted CI statuses" "Hint" .Summary "Repo" $.Repo "Open" .Open "Body" (lazyBody "rules" .Open "rules-part-ci-statuses" $))}}{{end}}{{end}}
+{{with $.Form}}{{with .CIStatuses}}{{template "lazyfold" (dict "ID" "ci-statuses" "Part" "ci-statuses" "Page" "rules" "Class" "limit-group" "Title" "Trusted CI statuses" "Hint" .Summary "Repo" $.Repo "Open" .Open "Body" (lazyBody "rules" .Open "rules-part-ci-statuses" $))}}{{end}}{{end}}
 </section>
-{{/* The limits have one home, Team › How much agents may do (#3135): one line here. */}}
-{{with .Set.Limits}}<section class="card" id="pace" aria-labelledby="how-much-title">
-  <h3 id="how-much-title">How much agents may do</h3>
-  <p>{{.Text}}</p>
-  <p class="hint">Set in one place, on Team.</p>
-  <p><a class="button secondary" href="{{.Href}}">Change on Team</a></p>
-</section>{{end}}
+{{template "recent-changes" .}}
+{{/* Everything but the one merge question is folded under "More settings": closed unless something in it has news (a saved line, a problem, a "Looser:" ask) or a link's #anchor points into it (the script below). An answer swapped into the page opens it only for news of its own: the page's script keeps it as the person had it. */}}
+{{$more := not (not (or .MoreJump (and (not .Swapped) (or .Dirty .Saved .Open .TryPR .TryErr .AdvancedOpen .Set.Saved .Set.Unchanged .Set.Problem .Set.Stale .Set.Confirm .BrakeLooser)) (and .Tasks (or .Tasks.Open .Tasks.Jumped)) (and $.Form (or $.Form.Problem $.Form.Looser $.Form.Saved $.Form.Cleared $.Form.Open $.Form.BarProblem $.Form.BarSaved))))}}
+{{$loaded := or $more (eq .Jump "loaded") (and .Swapped (ne .Jump ""))}}
+{{template "lazyfold" (dict "ID" "more-settings" "Class" "limit-group more-settings" "Title" "More" "Hint" "Rules for agents, labels, the planner and where tasks come from" "Repo" .Repo "Href" (printf "/r/%s/rules/more" .Repo) "Show" (printf "/r/%s/rules?open=more#more-settings" .Repo) "Open" $more "Loaded" $loaded "Body" (lazyBody "rules" $loaded "rules-more-body" $))}}
 {{/* "Set for you" is open under the merge choice, never folded (#3037). */}}
 {{with .SetForYou}}{{$m := $.Merge}}{{$edit := and $m.CanEdit (not $m.Loading) (not $m.Moving) $m.Set.Version}}
 <section class="card" id="set-for-you" aria-labelledby="set-for-you-title">
@@ -241,11 +250,6 @@
   {{if $m.CanEdit}}<form method="post" action="/r/{{$m.Repo}}/resume-starts" id="resume-starts"><button type="submit">Resume starts</button></form>{{end}}{{end}}
 </section>
 {{end}}
-{{template "recent-changes" .}}
-{{/* Everything but the one merge question is folded under "More settings": closed unless something in it has news (a saved line, a problem, a "Looser:" ask) or a link's #anchor points into it (the script below). */}}
-{{$more := not (not (or (and .Jump (ne .Jump "loaded")) .Dirty .Saved .Open .TryPR .TryErr .AdvancedOpen .Set.Saved .Set.Unchanged .Set.Problem .Set.Stale .Set.Confirm .BrakeLooser (and .Tasks (or .Tasks.Open .Tasks.Jumped)) (and $.Form (or $.Form.Problem $.Form.Looser $.Form.Saved $.Form.Cleared $.Form.Open $.Form.BarProblem $.Form.BarSaved))))}}
-{{$loaded := or $more (eq .Jump "loaded")}}
-{{template "lazyfold" (dict "ID" "more-settings" "Class" "card more-settings" "Summary" "More" "Repo" .Repo "Href" (printf "/r/%s/rules/more" .Repo) "Show" (printf "/r/%s/rules?open=more#more-settings" .Repo) "Open" $more "Loaded" $loaded "Body" (lazyBody "rules" $loaded "rules-more-body" $))}}
 {{end}}
 {{end}}
 
@@ -253,6 +257,7 @@
 {{define "safety-head"}}<div class="ui-row-main"><span class="ui-row-title">{{.Title}}</span><span class="ui-row-line">{{.Value}}</span></div><div class="ui-row-side">{{template "pill" .Pill}}</div>{{end}}
 
 {{define "recent-changes"}}{{with .Recent}}
+{{$now := "None yet"}}{{if .Problem}}{{$now = "Can't read them right now"}}{{else if .List}}{{$now = printf "The last %d, with a way back" (len .List)}}{{end}}{{template "rules-fold" (dict "ID" "recent" "Title" "Recent changes" "Now" $now "Open" ($.FoldOpen "recent"))}}
 <section class="card" id="recent-changes" aria-labelledby="recent-changes-title">
   <h2 id="recent-changes-title">Recent changes</h2>
   {{if .Problem}}<p class="hint" role="status">{{.Problem}}</p>
@@ -265,7 +270,11 @@
   <p class="hint">{{.Hint}}</p>
   {{end}}
 </section>
+</details>
 {{end}}{{end}}
+
+{{/* rules-fold begins one fold of Customize (rulefolds): its title and what it is set to now, so nobody opens it to find out. The caller ends it with </details>. */}}
+{{define "rules-fold"}}<details class="limit-group" id="fold-{{.ID}}"{{if .Open}} open{{end}}><summary><strong>{{.Title}}</strong> <span class="hint">{{.Now}}</span></summary>{{end}}
 
 {{define "found-risky"}}{{$f := .}}{{$ctl := and $f.CanEdit (not $f.Locked) (not $f.Unread)}}
 <div class="found-risky" id="found-risky">
@@ -315,8 +324,8 @@
   {{else}}
   {{if .None}}<p id="no-sources"><strong>{{.NoneText}}.</strong></p>{{end}}
   <ul class="rows">
-    <li id="source-github"><span><strong>GitHub issues with the label <code>{{.Label}}</code></strong></span>
-      {{template "source-switch" ($t.Switch "github")}}</li>
+    {{if not .NotOnGitHub}}<li id="source-github"><span><strong>GitHub issues with the label <code>{{.Label}}</code></strong></span>
+      {{template "source-switch" ($t.Switch "github")}}</li>{{end}}
     <li id="source-builtin"><span><strong>Mergepace's list</strong>{{if not .ListReady}} <span class="hint">Needs the database: whoever runs Mergepace sets DATABASE_URL.</span>{{end}}</span>
       {{template "source-switch" ($t.Switch "builtin")}}
       {{if .AddHref}}<a href="{{.AddHref}}" rel="noopener noreferrer">Add a task</a>{{else}}<span class="hint">Add a task: ask your agent to "add a task to Mergepace's list", or use <code>mergepace task add</code>.</span>{{end}}</li>

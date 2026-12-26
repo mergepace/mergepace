@@ -34,9 +34,15 @@ const (
 	// deployLinkRuns is the most runs searched for the job a deployment's
 	// check-run link names.
 	deployLinkRuns = 10
+	// deployStartReads is how many of the newest deployments are read to
+	// tell how deploys start.
+	deployStartReads = 5
 )
 
-var _ deploy.Host = DeployHost{}
+var (
+	_ deploy.Host    = DeployHost{}
+	_ deploy.Starter = DeployHost{}
+)
 
 // Deploys implements deploy.Host. With workflow set, its runs that didn't
 // skip are the deploys (a workflow that runs on every push and deploys only
@@ -130,6 +136,76 @@ func (g DeployHost) branchDeployments(ctx context.Context, owner, name, branch, 
 	}
 	sort.SliceStable(all, func(i, j int) bool { return all[i].CreatedAt.After(all[j].CreatedAt) })
 	return all, envs, nil
+}
+
+// StartedApart implements deploy.Starter: with workflow set, from its runs
+// that didn't skip; else from the GitHub Actions runs that made the newest
+// deployStartReads deployments of branch. A deployment nothing links to a
+// run could follow the push, so it says no. It is asked again on each check
+// while an alert waits; answers that didn't change cost no call (ETag).
+func (g DeployHost) StartedApart(ctx context.Context, repo, branch, workflow string) (bool, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	if workflow != "" {
+		runs, err := g.Client.WorkflowRuns(ctx, owner, name, workflow, branch, deploy.MaxDeploys)
+		if err != nil {
+			return false, err
+		}
+		found := false
+		for _, r := range runs {
+			if r.Status == "completed" && r.Conclusion == "skipped" {
+				continue // it didn't deploy
+			}
+			if !startedApart(r.Event) {
+				return false, nil
+			}
+			found = true
+		}
+		return found, nil
+	}
+	ds, _, err := g.branchDeployments(ctx, owner, name, branch, "")
+	if err != nil {
+		return false, err
+	}
+	ds = ds[:min(len(ds), deployStartReads)]
+	for _, d := range ds {
+		event, err := g.deployEvent(ctx, owner, name, d)
+		if err != nil || !startedApart(event) {
+			return false, err
+		}
+	}
+	return len(ds) > 0, nil
+}
+
+// deployEvent is what started the GitHub Actions run that made d; "" when
+// no run of its commit is known to have made it.
+func (g DeployHost) deployEvent(ctx context.Context, owner, name string, d Deployment) (string, error) {
+	st, found, err := g.Client.DeploymentState(ctx, owner, name, d.ID)
+	if err != nil || !found || !isCommit(d.SHA) {
+		return "", err
+	}
+	id, _, ok := actionsJob(st.LogURL, owner, name)
+	if !ok {
+		id, _, ok = actionsJob(st.TargetURL, owner, name)
+	}
+	if !ok || id == 0 {
+		return "", nil
+	}
+	runs, err := g.Client.CommitRuns(ctx, owner, name, d.SHA, deployCommitRuns)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range runs {
+		if r.ID == id {
+			return r.Event, nil
+		}
+	}
+	return "", nil
+}
+
+// startedApart says whether event, what started a run, is a timer or a
+// person (or a tool in their place), not a push or what follows one.
+func startedApart(event string) bool {
+	return event == "schedule" || event == "workflow_dispatch"
 }
 
 // CIPassed implements deploy.Host. The deploy is never CI: with workflow

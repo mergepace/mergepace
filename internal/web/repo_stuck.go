@@ -262,7 +262,10 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 	// Whether Mergepace re-runs a stopped run once: the server's settings or
 	// the repository's own file, unreadable counts as off.
 	f.RerunStoppedOn = s.Router.RerunStoppedOnFor(ctx, repo, s.RerunStoppedOnPulls)
-	f.Handoffs = s.pendingHandoffs(ctx, repo, now) // saved rows, no host call (#6264)
+	f.Handoffs = s.pendingHandoffs(ctx, repo, now)        // saved rows, no host call (#6264)
+	for _, b := range s.Router.RunnerBlocked(repo, now) { // the last read of the saved job times, no call
+		f.Blocked = append(f.Blocked, stuck.RunnerBlock{Labels: b.Labels(), Jobs: b.Jobs, Since: b.Since})
+	}
 	items := stuck.Find(f)
 	if items == nil {
 		items = []stuck.Item{} // "stuck": [] in JSON
@@ -606,7 +609,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)
 				}
 				p.OtherApp = s.otherAppHead(repo, fl.PR, ans.Head)
-				p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
+				p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
 			}
 		}
 		if p.Tests == stuck.TestsNone && !ans.Draft {
@@ -625,7 +628,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			// (otherAppPendingHead): nothing is read here (#1733).
 			if apps, since := s.otherAppPendingHead(repo, fl.PR, ans.Head); apps != "" {
 				p.OtherApp, p.TestsSince = apps, since
-				p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
+				p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
 			}
 		}
 		if p.Tests == stuck.TestsStopped {
@@ -638,7 +641,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			if p.TestsSince.IsZero() {
 				p.TestsSince = ev.changed
 			}
-			p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
+			p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
 			// Already re-run once (saved, so every copy and restart
 			// agrees; unreadable counts as done): Stuck says "Run it
 			// again.", never that Mergepace will.

@@ -664,10 +664,17 @@ database from step 4b: the copies share their claims through it):
    to the service and use the socket form,
    `host=/cloudsql/PROJECT:REGION:INSTANCE user=... password=... dbname=...`.
    Each copy keeps up to `MERGEPACE_DB_MAX_CONNS` connections (default 4);
-   keep copies × this below the database's limit. A copy also opens a few
-   connections besides that pool (the listener and the locks), and a deploy
-   runs the old and the new version together for a while, so leave room for
-   both.
+   and one more, the listener. A deploy runs the old and the new version
+   together for a while, so leave room for one more copy: with 3 copies and
+   the default, that is (3 + 1) × 5 = 20 connections. For the first hour
+   after an update from a version before 25 December 2026, each copy keeps
+   one more, for the locks the older version uses. The operator's **Cases**
+   page (`/admin`) shows how many connections are in use, by all copies and
+   anything else connected, out of the most the database allows ("not
+   known" when it doesn't say). At 80% or more for 5 minutes it opens a
+   case and tells the operators like any new case. The case stays open
+   while use is between 70% and 80%, its title shows the latest percentage,
+   and it closes by itself once use falls under 70%.
 4. Set `MERGEPACE_PUBLIC_URL` to the service's URL, and point the GitHub
    webhook at `<service URL>/webhooks/github`.
 5. Set `MERGEPACE_CLIENT_IP_HEADER` to `X-Forwarded-For`, so each visitor
@@ -946,8 +953,20 @@ who somebody is. Someone who is Maintainer or Owner of a group can then connect
 it at `/connect/host/gitlab.com`: they pick its repositories, and GitLab asks
 them for `api`. The first group of a top-level group needs an Owner of it.
 Mergepace adds a webhook to each of them, so GitLab must be able to reach
-`https://mergepace.example.com/webhooks/host/gitlab.com`. It can't hand out work
-on GitLab yet.
+`https://mergepace.example.com/webhooks/host/gitlab.com`. Through it Mergepace
+hears of each merge request: a merge into the default branch ends the tasks its
+description says it finishes ("Fixes mp-7f3c1a"), whoever merged it, and one from
+a fork ends nothing.
+
+A person's approval on GitLab counts for the commit that was the newest when they
+gave it; after a push, they take it back and approve again. It doesn't count
+from whoever opened the merge request, pushed to it or made one of its commits,
+nor from a bot or a service account. When GitLab can't match a commit's email
+address to an account, nobody's approval there counts: commit with an address
+confirmed on the GitLab account. With **Only another person** on, people are
+matched by the GitLab account they linked on their Account page, never by name.
+While someone who claimed the work has linked none, no approval given on GitLab
+counts.
 
 ## Going back to an older version
 
@@ -1306,9 +1325,9 @@ never treats an unknown as "nothing waits" or "all clear".
   one copy (on Cloud Run, maximum instances 1).
 - **Background jobs that run on one copy at a time.** With the database,
   a second server copy (during a deploy, or one started by mistake) doesn't
-  double these up: each runs on whichever copy holds its lock in the
-  database, and moves to another copy within about a minute when that one
-  stops: the Setup checks of every repository (each result is saved, so
+  double these up. The database keeps when each is due and which copy runs
+  it; any copy takes the next one that is due, and one a stopped copy left
+  halfway goes to another within about 5 minutes: the Setup checks of every repository (each result is saved, so
   every copy shows the same Setup rows, and how the last check post went, the
   last status issue refusal and when a first run was seen done; **Check
   again** works on any copy),

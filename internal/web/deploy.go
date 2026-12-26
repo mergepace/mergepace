@@ -56,11 +56,11 @@ type deployState struct {
 }
 
 // deployPacer paces the deploy fact per repository: events ask for a check
-// soon (one per burst), and the round loop is only the backstop.
+// soon (one per burst), and the job's own pace is only the backstop.
 type deployPacer struct {
 	now   func() time.Time
 	after func(time.Duration, func()) // runs f after d; time.AfterFunc outside tests
-	run   func(repo string) bool      // checks repo's deploy fact; true when it was read
+	run   func(repo string)           // asks for a check of repo's deploy fact
 	// wake, when set (requests mode), is how an event asks for a check: it
 	// brings the repository's due-work pair forward, so no timer runs.
 	wake func(repo string)
@@ -134,9 +134,7 @@ func (p *deployPacer) event(repo string, check bool) {
 			st.pending = false
 		}
 		p.mu.Unlock()
-		if p.run(repo) {
-			p.read(repo)
-		}
+		p.run(repo)
 	})
 }
 
@@ -148,24 +146,6 @@ func (p *deployPacer) read(repo string) {
 	if st := p.state(key, now); st != nil {
 		st.checked = now
 	}
-}
-
-// dueNow says whether the backstop should read repo now. A deploy due
-// (deploy.Fact.Due) counts as busy.
-func (p *deployPacer) dueNow(repo string, deployDue bool) bool {
-	key, now := strings.ToLower(repo), p.now()
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	st := p.state(key, now)
-	if st == nil {
-		return true // over the cap: the plain pace
-	}
-	every, stopped := deployBackstopEvery(now.Sub(st.active), deployDue)
-	if stopped {
-		return false
-	}
-	// Due a little early (a twentieth), as rounds come on their own clock.
-	return st.checked.IsZero() || now.Sub(st.checked) >= every-every/20
 }
 
 // forget drops the repositories that are no longer listed.
@@ -237,45 +217,40 @@ func (s *Server) deployList() func(context.Context) ([]string, error) {
 func (s *Server) KeepDeployFacts(ctx context.Context) {
 	ctx = background(ctx, "deploy facts")
 	list := s.deployList()
-	if s.Deploys == nil || s.RepoFiles == nil || list == nil || s.deployReader() == nil {
+	if s.Due == nil || s.Deploys == nil || s.RepoFiles == nil || list == nil || s.deployReader() == nil {
 		return
 	}
-	if s.requestsMode() && s.Due != nil {
-		s.keepDeployJob(ctx, list)
-		return
-	}
-	wait := func(d time.Duration) bool {
-		t := time.NewTimer(d)
-		defer t.Stop()
-		select {
-		case <-ctx.Done():
-			return false
-		case <-t.C:
-			return true
-		}
-	}
-	s.keepDeployFacts(ctx, list, wait, rand.N[time.Duration])
+	s.keepDeployJob(ctx, list)
 }
 
 // deployJobName names the deploy fact's due-work job and its saved rows.
 const deployJobName = "deploy-facts"
 
-// keepDeployJob is KeepDeployFacts in requests mode (#4895): no timer. The
+// keepDeployJob is KeepDeployFacts' job. The
 // deploy fact is one job on the server's scheduler, run per repository at
 // the backstop's pace (deployBackstopEvery, with a jitter), and a deploy
-// event wakes that repository's pair instead of waiting for it. It returns
-// when ctx ends, as the loop does.
+// event wakes that repository's pair instead of waiting for it, once a
+// burst of events is over (at once in requests mode, where no timer runs).
+// It returns when ctx ends.
 func (s *Server) keepDeployJob(ctx context.Context, list func(context.Context) ([]string, error)) {
 	pace := &deployPacer{now: s.Now}
-	pace.wake = func(repo string) {
+	wake := func(repo string) {
 		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		if err := s.Due.Wake(wctx, deployJobName, strings.ToLower(repo)); err != nil && ctx.Err() == nil {
 			s.Log.Warn("deploy fact: couldn't ask for a check; the backstop reads it", "repo", repo, "err", err)
 		}
 	}
+	if s.requestsMode() {
+		pace.wake = wake
+	} else {
+		pace.after = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
+		pace.jitter = rand.N[time.Duration]
+		pace.run = wake
+	}
 	err := s.Due.Register(duework.Job{
 		Name: deployJobName,
+		Loop: true,
 		Repos: func(ctx context.Context) ([]string, error) {
 			repos, err := list(ctx)
 			if err != nil {
@@ -344,68 +319,6 @@ func (s *Server) savedDeployRepos(context.Context) ([]string, error) {
 		out = append(out, st.Repo)
 	}
 	return out, nil
-}
-
-// keepDeployFacts is KeepDeployFacts' loop: wait waits d (false when it
-// must stop), start picks the first round's start below its argument.
-func (s *Server) keepDeployFacts(ctx context.Context, list func(context.Context) ([]string, error), wait func(time.Duration) bool, start func(time.Duration) time.Duration) {
-	pace := &deployPacer{now: s.Now, after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }, jitter: rand.N[time.Duration]}
-	pace.run = func(repo string) bool { return s.deployStep(ctx, repo) }
-	s.per.deployPacer.set(pace)
-	defer s.per.deployPacer.clear()
-	// The first round starts at a random point, so copies restarting
-	// together don't read at once.
-	if !wait(start(deployEvery / 4)) {
-		return
-	}
-	for {
-		lctx, cancel := context.WithTimeout(ctx, deployTimeout)
-		repos, err := list(lctx)
-		cancel()
-		if err != nil {
-			if ctx.Err() == nil {
-				s.Log.Warn("deploy fact: couldn't list the installed repositories; trying again next round", "err", err)
-			}
-			if !wait(deployEvery) {
-				return
-			}
-			continue
-		}
-		pace.forget(repos)
-		gap := deployEvery
-		if len(repos) > 0 {
-			gap = deployEvery / time.Duration(len(repos))
-		}
-		for _, repo := range repos {
-			// The round only asks the pacer: a quiet repository is skipped
-			// (its events already checked it), and the wait stays so reads
-			// remain spread.
-			if pace.dueNow(repo, s.deployIsDue(ctx, repo)) && s.deployStep(ctx, repo) {
-				pace.read(repo)
-			}
-			if !wait(gap) {
-				return
-			}
-		}
-		if len(repos) == 0 && !wait(gap) {
-			return
-		}
-	}
-}
-
-// deployStep checks repo's deploy fact once, logging a failed read; it says
-// whether the read worked.
-func (s *Server) deployStep(ctx context.Context, repo string) (ok bool) {
-	safe.Step(ctx, "deploy fact", func() {
-		rctx, cancel := context.WithTimeout(ctx, deployTimeout)
-		defer cancel()
-		err := s.checkDeploy(rctx, repo)
-		if err != nil && ctx.Err() == nil {
-			s.Log.Info("deploy fact: couldn't read the deploys; trying again next round", "repo", repo, "err", err)
-		}
-		ok = err == nil
-	})
-	return ok
 }
 
 // deployIsDue says whether repo's saved fact has CI or deploys still to

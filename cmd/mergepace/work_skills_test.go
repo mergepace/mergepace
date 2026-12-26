@@ -9,7 +9,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,10 +46,10 @@ func skillServer(t *testing.T) *httptest.Server {
 					names = append(names, n)
 				}
 			}
-			json.NewEncoder(w).Encode(map[string]any{"doc": "SKILL.md", "docs": names, "text": fs["SKILL.md"]})
+			json.NewEncoder(w).Encode(map[string]any{"pin": "pin" + path.Base(r.URL.Path), "doc": "SKILL.md", "docs": names, "text": fs["SKILL.md"]})
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"doc": doc, "text": fs[doc]})
+		json.NewEncoder(w).Encode(map[string]any{"pin": "pin" + path.Base(r.URL.Path), "doc": doc, "text": fs[doc]})
 	}))
 }
 
@@ -207,5 +209,41 @@ func TestRunOnePutsSkillsInPlace(t *testing.T) {
 	}
 	if seen != "# debug\nstep by step\n" {
 		t.Fatalf("the agent saw %q", seen)
+	}
+}
+
+// A worker reports the skills it put in place, with the version served: one
+// it couldn't fetch is never reported, and the start line says it isn't
+// counted. The repository's own copy counts only when its text is the same.
+func TestPutSkillsReportsWhatIsInPlace(t *testing.T) {
+	t.Parallel()
+	srv := skillServer(t)
+	defer srv.Close()
+	dir := skillGitRepo(t)
+	for name, text := range map[string]string{"same": "# server copy\n", "other": "# edited\n"} {
+		os.MkdirAll(filepath.Join(dir, ".claude", "skills", name), 0o755)
+		os.WriteFile(filepath.Join(dir, ".claude", "skills", name, "SKILL.md"), []byte(text), 0o644)
+	}
+	w := skillWorker(t, srv, "claude")
+	words := &endWords{}
+	ctx := context.WithValue(context.Background(), endWordsKey{}, words)
+	var out bytes.Buffer
+	remove := w.putSkills(ctx, dir, "acme/app", "tok",
+		[]startSkill{{"debugging", 1}, {"same", 2}, {"other", 2}, {"gone", 3}, {"evil", 4}}, &out)
+	defer remove()
+	want := []inPlaceSkill{{1, "pin1"}, {2, "pin2"}}
+	if !slices.Equal(words.inPlace, want) {
+		t.Fatalf("reported %v, want %v (the edited copy and the failed puts are not)", words.inPlace, want)
+	}
+	if !strings.Contains(out.String(), "Skill gone: couldn't be fetched") || !strings.Contains(out.String(), "isn't counted as received") ||
+		!strings.Contains(out.String(), "Skill other: using the repository's copy; its text differs") {
+		t.Fatalf("start line: %q", out.String())
+	}
+	b, _ := json.Marshal(words.body("tok"))
+	if !strings.Contains(string(b), `"skills_in_place":[{"id":1,"version":"pin1"},{"id":2,"version":"pin2"}]`) {
+		t.Fatalf("end body: %s", b)
+	}
+	if got := (&endWords{}).body("tok"); got["skills_in_place"] != nil {
+		t.Fatalf("an end with nothing in place reports %v", got)
 	}
 }

@@ -103,7 +103,8 @@ func TestRulesColdLoadDoesNotWaitOnHost(t *testing.T) {
 		body = buf.String()
 		return !strings.Contains(body, "Updating the rest from") && !strings.Contains(body, "Reading your open pull requests")
 	})
-	if strings.Contains(body, "Updating the rest from") || !strings.Contains(body, "Merge rules") || !strings.Contains(body, "It isn't required yet") {
+	if strings.Contains(body, "Updating the rest from") || !strings.Contains(body, "Merge rules") || !strings.Contains(body, "It isn't required yet") ||
+		!strings.Contains(body, `<strong>Required checks</strong> <span class="hint">Not required yet</span>`) {
 		t.Fatalf("refresh didn't show the rules:\n%s", body)
 	}
 }

@@ -105,7 +105,7 @@ Things a pause does not stop:
 
 - A scheduled task you made yourself on a platform still wakes up and
   uses your plan. Pause it on that platform too.
-- An organization-wide pause isn't there yet: pause each repository.
+- A workspace-wide pause isn't there yet: pause each repository.
 
 To stop only one agent, see [How to pause one agent](pause-one-agent.md).
 

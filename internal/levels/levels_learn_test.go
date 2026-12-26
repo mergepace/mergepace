@@ -85,7 +85,7 @@ func TestTryLooserLines(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		`Looser: apply suggestions was "Safe ones by itself" (from organization fabrikam), now "Try changes and keep what helps" (from organization fabrikam).`,
+		`Looser: apply suggestions was "Safe ones by itself" (from workspace fabrikam), now "Try changes and keep what helps" (from workspace fabrikam).`,
 		"Looser: Mergepace may try reviewers at once from 2 to 4, and keep it when it helps.",
 		"Looser: Mergepace may try the most open pull requests per folder from 1 to 4, and keep it when it helps.",
 	}
@@ -112,8 +112,8 @@ func TestTryLooserLines(t *testing.T) {
 	wider := config.TrialRanges{ReviewParallel: config.TrialRange{Fewest: 1, Most: 4}, Agents: config.TrialRange{Fewest: 3, Most: 6}, MaxOpenPerFolder: config.TrialRange{Fewest: 1, Most: 4}}
 	got, _ = SettingLooser(SuggestionsRanges, withRanges(try, ranges), withRanges(try, wider), server())
 	want = []string{
-		"Looser: reviewers at once may be tried from 1 to 4, instead of from 2 to 4 (from organization fabrikam).",
-		"Looser: the most agents at once may be tried from 3 to 6, instead of not at all (from organization fabrikam).",
+		"Looser: reviewers at once may be tried from 1 to 4, instead of from 2 to 4 (from workspace fabrikam).",
+		"Looser: the most agents at once may be tried from 3 to 6, instead of not at all (from workspace fabrikam).",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("wider:\n got %q\nwant %q", got, want)

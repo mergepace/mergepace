@@ -2,14 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strconv"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/duework"
-	"github.com/mergepace/mergepace/internal/faults"
-	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/operator/told"
 	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
@@ -114,39 +114,53 @@ func (e errorCases) SawServerError(ctx context.Context, key, title, ver string, 
 	return id, opened, err
 }
 
-const (
-	// errorFirstLook, errorLook and errorBudget are when and for how long
-	// the job is run on a server whose background work is on timers: a
-	// look with nothing due is one read of saved rows.
-	errorFirstLook = 2 * time.Minute
-	errorLook      = 30 * time.Minute
-	errorBudget    = 5 * time.Minute
-)
-
 // keepErrorCases registers the job that closes the cases of errors that
-// stayed away (operator.CloseQuietErrors), until ctx ends. In requests mode
-// the tick and the requests run it; otherwise nothing runs the scheduler, so
-// it runs the job itself. Without the scheduler it does nothing.
-func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, mode duework.Mode, log *slog.Logger) func(context.Context) {
+// stayed away (operator.CloseQuietErrors) and keeps the case about the
+// database's connections in step with their use (operator.WatchConns,
+// #1208), until ctx ends. Without the scheduler it does nothing.
+func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, told operatorTold, log *slog.Logger) func(context.Context) {
 	return keepJob(due, operator.ErrorJob, func(ctx context.Context, now time.Time) (time.Time, error) {
 		db := conn()
 		if db == nil {
 			return time.Time{}, web.ErrNoDatabase
 		}
-		return operator.CloseQuietErrors(ctx, db, version, now)
-	}, mode, log)
+		return serverCasesPass(ctx, db, connCases{DB: db, cases: errorCases{conn: conn, told: told, wake: func() {}}}, version, now)
+	}, log)
+}
+
+// serverCasesPass is one look of the server cases' job: the error cases
+// that are over close, and the connections are read. The job's own pace
+// is the sooner of the two; the connections are read on it, never on a
+// timer of their own.
+func serverCasesPass(ctx context.Context, errs operator.ErrorStore, conns operator.ConnStore, running string, now time.Time) (time.Time, error) {
+	next, err := operator.CloseQuietErrors(ctx, errs, running, now)
+	connNext, connErr := operator.WatchConns(ctx, conns, now)
+	if next.IsZero() || connNext.Before(next) {
+		next = connNext
+	}
+	return next, errors.Join(err, connErr)
+}
+
+// connCases is the database for operator.WatchConns: the case about
+// connections is a server case, saved like a server error's on the running
+// version, and the operators are told when it opens, like any new case.
+type connCases struct {
+	*store.DB
+	cases errorCases
+}
+
+func (c connCases) OpenConnCase(ctx context.Context, title string, now time.Time) (int64, bool, error) {
+	return c.cases.SawServerError(ctx, operator.ConnCause, title, version, now)
 }
 
 // keepJob registers run as the server-wide job name on due, until ctx ends.
-// In requests mode the tick and the requests run it; otherwise nothing runs
-// the scheduler, so it runs the job itself: first errorFirstLook after the
-// start, then every errorLook. Without the scheduler it does nothing.
-func keepJob(due *duework.Scheduler, name string, run func(context.Context, time.Time) (time.Time, error), mode duework.Mode, log *slog.Logger) func(context.Context) {
+// Without the scheduler it does nothing.
+func keepJob(due *duework.Scheduler, name string, run func(context.Context, time.Time) (time.Time, error), log *slog.Logger) func(context.Context) {
 	return func(ctx context.Context) {
 		if due == nil {
 			return
 		}
-		err := due.Register(duework.Job{Name: name, Run: func(ctx context.Context, _ string, now time.Time) (next time.Time, err error) {
+		err := due.Register(duework.Job{Name: name, Loop: true, Run: func(ctx context.Context, _ string, now time.Time) (next time.Time, err error) {
 			safe.Step(ctx, name, func() { next, err = run(ctx, now) })
 			return next, err
 		}})
@@ -154,23 +168,7 @@ func keepJob(due *duework.Scheduler, name string, run func(context.Context, time
 			log.Error(name+": couldn't register its job, so it never runs until this is fixed and the server restarts", "err", err)
 			return
 		}
-		if mode == duework.Requests {
-			<-ctx.Done()
-			return
-		}
-		t := time.NewTimer(errorFirstLook)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-			}
-			if _, err := due.RunJobs(ctx, errorBudget, name); err != nil && ctx.Err() == nil {
-				log.Warn(name+": some work couldn't be read or saved; it is tried again later", "err", err)
-			}
-			t.Reset(errorLook)
-		}
+		<-ctx.Done()
 	}
 }
 
@@ -199,33 +197,12 @@ func (t operatorTold) Told(ctx context.Context, ids []int64) {
 	if db == nil {
 		return
 	}
-	now := t.now()
-	people, err := db.OperatorPeople(ctx, t.admins(), now)
-	if err != nil || len(people) == 0 {
-		if err != nil {
-			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
-		}
-		return
-	}
-	times, err := db.OperatorCaseTimes(ctx, now.Add(-faults.Gather))
-	if err != nil {
-		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
-		return
-	}
-	told := 0 // stuck work opens quietly, so it is no part of a burst
-	for _, c := range times {
-		if c.Source != operator.Stuck {
-			told++
-		}
-	}
 	base := ""
 	if t.base != nil {
 		base = t.base()
 	}
-	for _, d := range notify.OperatorCaseDrafts(ids, told, now, base) {
-		if _, err := notify.DeliverToOperators(ctx, db, d, people, 0, now); err != nil {
-			t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
-		}
+	if err := told.Operators(ctx, db, db, t.admins(), ids, t.now(), base); err != nil {
+		t.log.Warn("operator: couldn't tell the operators about a new case; it is on the Cases list", "err", err)
 	}
 }
 

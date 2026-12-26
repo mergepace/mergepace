@@ -1,18 +1,49 @@
 # Confluence doc source
 
-> **Can't be connected yet.** This server has no way to connect Confluence, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
-
 The `confluence` source reads pages of your Confluence as text, so an agent
-can be given them as a reference. It needs a connection: an organization
-connects Confluence once, and its repositories use it.
+can be given them as a reference. It needs a connection: a workspace admin
+connects Confluence once for the workspace, and picks the spaces it may
+read and the repositories that may use it.
 
 ## How to connect it
 
-Open **Integrations**, pick **Confluence** and fill in the three things
-below. Press **Test**: Mergepace makes one harmless read and says what it
-found, or what to fix. Pages from Confluence are given to agents as
-references once references are served (#354); until then the connection is
-saved and tested, and nothing is read for agents.
+An admin of the workspace connects it on the workspace's settings:
+
+1. Open **Settings** in the app bar, then **Open** on the workspace.
+2. Under **Documents**, press **Connect** on Confluence.
+3. Fill in the address, the account email, the spaces and the token, tick
+   the repositories that may use it (or **Select all**), and press **Save**.
+
+Then Confluence shows in the list of documents on the workspace's Rules,
+and on the Rules of each repository it may serve. Elsewhere it isn't
+offered. Where a Confluence page is listed and no connection covers it, the
+Rules say "Confluence isn't connected for this repository." (or "for this
+workspace"): an admin gets a link to **Documents**, anyone else is asked to
+ask an admin of the workspace.
+
+To change the spaces or the repositories, press **Change**; leave the token
+empty to keep it. **Disconnect** says first how many documents on Rules
+stop being read. Only someone who may change the workspace's settings can
+connect it, give it more spaces or more repositories, or disconnect it.
+
+The same is possible through the API: someone who may change the
+workspace's settings, signed in on Mergepace, sends the calls in
+[Integrations](../integrations.md#options-and-credentials) to
+`/api/v1/workspaces/{slug}/integrations/confluence`:
+
+1. `PUT` the address, the account email, the spaces and the repositories:
+   `{"options": {"url": "https://acme.atlassian.net/wiki", "email": "bot@example.com"}, "scope": {"spaces": "ENG"}, "may_serve": ["acme/app"]}`.
+2. `PUT .../secret` the token: `{"secrets": {"token": "..."}}`.
+3. `POST .../test`: Mergepace reads each space once and says what it found,
+   or what to fix.
+
+When Jira is already connected for the workspace on the same Atlassian
+Cloud site, the form offers **Use the same account as Jira**, picked
+already: then only the spaces and the repositories are asked, and the site,
+email and token are taken over on the server, never shown. Confluence keeps
+its own sealed copy of the token, so disconnecting Jira leaves it. Through
+the API, send `"same_account_as": "jira-docs"` instead of the options and
+the token. A Confluence you run on your own server isn't offered it.
 
 ## What to connect
 
@@ -23,6 +54,9 @@ saved and tested, and nothing is read for agents.
   give its email in **Account email**. On a Confluence you run yourself, make
   a personal access token and leave the email empty.
 - **Spaces**: the space keys Mergepace may read, one per line, like `ENG`.
+- **Repositories**: the workspace's repositories that may use it. A public
+  repository is listed as "Public, so it never gets private pages" and
+  can't be picked.
 
 ## The narrowest permission needed
 
@@ -55,8 +89,17 @@ A page in another space is refused, whatever its address says.
 - Changes: when a signed webhook for page updates is set up, Confluence tells
   Mergepace and the page is read then. Otherwise Mergepace reads it once a
   day.
-- A reference read through this connection is private: it is never sent for a
-  public repository, and only for the repositories the connection may serve.
+- Where a page can be listed: on the workspace's Rules, or on the Rules of a
+  repository the connection may serve. Listed anywhere else (a project, or a
+  repository it doesn't serve), it isn't read, and the Rules say why.
+- A page read through this connection is private: it is never sent for a
+  public repository (or one Mergepace can't tell is private), and only for
+  the repositories the connection may serve, also when it is on the
+  workspace's Rules.
+- Each time a page is sent, the connection is checked as it is now: once it
+  is removed, its token revoked, or the repository or the page's space taken
+  out of it, the page isn't sent any more. Mergepace never falls back to
+  the text it read before.
 
 Mergepace keeps the token sealed and never shows it again.
 

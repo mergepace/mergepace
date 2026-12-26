@@ -12,7 +12,8 @@ lines are changed) and **Try it** (check one pull request); your open pull
 requests; **What Mergepace does** (**Agents take tasks and merge**,
 **Agents take tasks, people merge** or **Watch only**; a choice that does
 more asks first, with "Looser:"); **Merge safety** (one row for each setting, with its value and **Set here** when this repository has its own, or **From server**; trusted reviewer accounts and "Slow merging down" open under **Change**); **Recent changes**; and
-**More**.
+**More**. Each is a fold that says what it is set to while it is closed. A link
+to a part opens the fold it is in; a save without script opens them all.
 
 The page has one **Save** and one **Discard**, at the bottom, under **More**.
 **Save** saves the settings under **Merge safety** (trusted reviewer accounts, "Only another person's
@@ -49,7 +50,8 @@ anything does, and waits for **Use it**. A pick there keeps who reads risky
 files; when only you can approve pull requests here it gives them to a reviewer
 agent, says so, and lists that as looser too.
 
-**Change who may merge** (**Customize › Who may merge**) is a page of its own
+**Change who may merge** (under **Customize › When agents' pull requests can
+merge**) is a page of its own
 with one question, **Who may merge agents' pull requests?**, and four choices:
 those three and **Only people approve**; the one
 in force is picked. The choice marked **Recommended** is the default. Picking
@@ -635,7 +637,10 @@ Then one outcome:
   approval counts for a new commit that only merges the base branch in,
   when the pull request's own changes are the same." before it saves. An
   organization or project that locks it, or sets it "only stricter" and
-  off, keeps it off. A value Mergepace can't read counts as off.
+  off, keeps it off. A value Mergepace can't read counts as off. A repository the app is installed on from now on
+  starts with it on, saved as its own setting beside Low by "Mergepace (new
+  repository)", unless a level above locks it off or allows only stricter;
+  repositories already connected, and any value not set, stay off.
 
   **A pull request whose history is too long gets no approval.** Mergepace
   reads up to 1,000 events of a pull request's history (comments, pushes,
@@ -1553,6 +1558,16 @@ If tests start failing on main within 30 minutes after an agent's pull
 request merged, Mergepace stops its own merging in that repository
 (`merge.stop_after_break`). By default it merges again by itself once main
 has been green for 30 minutes; with `until_person` it waits for a person.
+
+A failure that wasn't real doesn't keep merging stopped: with the default
+(`until_green`), when the commit that failed on main passes when its tests
+are run again, and no other commit failed on main since the stop began,
+merging starts again at once, and **Today** says "Merging started again:
+main's failure passed when it was run again." Pull requests that waited are
+checked again and go into one train, as when the 30 minutes end. A pass on
+another commit (it may be a real fix), a second failing commit, or anything
+Mergepace can't read keeps the 30 minutes; `until_person` still waits for a
+person.
 
 The **Today** and the **Rules** tab then show "Mergepace stopped
 merging here", with the pull request whose merge was followed by red main. A repository admin

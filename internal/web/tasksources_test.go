@@ -678,7 +678,7 @@ func TestPlannerTasksRowRefuses(t *testing.T) {
 	form.Set("v", version())
 	fl.set(&fl.org, levelsOrg, levels.PlannerTasks, levels.Entry{Value: config.PlannerTasksPlanner, Lock: levels.Locked})
 	row = plannerTasksRow(t, st.page(t))
-	if strings.Contains(row, `name="planner_tasks"`) || !strings.Contains(row, "Locked by organization acme, so it can&#39;t be changed here.") {
+	if strings.Contains(row, `name="planner_tasks"`) || !strings.Contains(row, "Set by the workspace, so it can&#39;t be changed here.") {
 		t.Fatalf("locked:\n%s", row)
 	}
 	if code, body := st.post(t, form, false); code != http.StatusConflict || !strings.Contains(plannerTasksRow(t, body), "Nothing was saved") {
@@ -695,5 +695,23 @@ func TestPlannerTasksRowRefuses(t *testing.T) {
 	}
 	if v, set := plannerTasksSaved(fl); set {
 		t.Fatalf("a refused pick saved %v", v)
+	}
+}
+
+// A repository that isn't on GitHub isn't offered GitHub issues, and they
+// never count among the sources that are on.
+func TestTaskSourcesNoGitHubIssuesElsewhere(t *testing.T) {
+	t.Parallel()
+	st := sourcesSite(t)
+	var session string
+	main := st.app.Router.Src
+	st.app.Router.SourceOf = func(string) route.Source { return seenRepo{Source: main, session: &session, ok: true} }
+	page := st.page(t)
+	fold := sourcesFold(t, page)
+	if strings.Contains(fold, `id="source-github"`) || strings.Contains(fold, "GitHub issues") {
+		t.Fatalf("GitHub issues offered for a repository elsewhere:\n%s", fold)
+	}
+	if !strings.Contains(fold, `id="source-builtin"`) {
+		t.Fatalf("the other rows are gone:\n%s", fold)
 	}
 }

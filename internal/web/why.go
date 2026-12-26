@@ -91,6 +91,12 @@ type whyView struct {
 	// Errors is what an error task shows: first seen, how often, the
 	// helper's notes and the result after the deploy (nil for others).
 	Errors *stats.ErrorTask
+	// StartNow is Start now on a task that waits for another's fix
+	// (taskpage.go); nil when there is nothing to show.
+	StartNow *whyStart
+	// Attached is the one line naming the files attached to the task
+	// (attachedRow, taskpage.go); nil when none are saved.
+	Attached *uiRow
 }
 
 func (s *Server) whyRoutes(mux *http.ServeMux) {
@@ -331,6 +337,9 @@ func (s *Server) whyAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	w.Header().Set("Cache-Control", "no-store")
+	if taskStartNow(s, w, r, repo, id) {
+		return
+	}
 	ctx := r.Context()
 	answer := func(h *whyHeld, code int) {
 		v := s.taskPageFor(ctx, r, repo, id, 0)

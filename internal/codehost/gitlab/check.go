@@ -15,10 +15,10 @@ import (
 // "Report the merge check"). GitLab keeps one status per name on a commit:
 // posting the same name again replaces the earlier one.
 //
-// Mergepace's own status must never count as CI. The adapter reads
-// pipelines only (BranchRuns, QueuedRuns), never commit statuses, so the
-// status named checkName can't change a run. If a reader of statuses is
-// ever added, it must leave out checkName.
+// Mergepace's own status must never count as CI, though GitLab puts it in the
+// commit's pipeline: ChangeRuns, which merge decisions read, leaves it out
+// (withoutOwn). BranchRuns and QueuedRuns read whole pipelines, of branches
+// Mergepace posts nothing on.
 
 // checkName is the status name people require on GitLab.
 const checkName = "mergepace"
@@ -75,7 +75,7 @@ func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehos
 	if strings.HasPrefix(c.URL, "https://") || strings.HasPrefix(c.URL, "http://") {
 		body.TargetURL = c.URL
 	}
-	err := a.call(ctx, http.MethodPost, "/projects/"+repoID+"/statuses/"+sha, body, nil)
+	err := a.postStatus(ctx, repoID, sha, body)
 	if err == nil {
 		return nil
 	}
@@ -94,4 +94,29 @@ func (a *Adapter) ReportCheck(ctx context.Context, repoID, sha string, c codehos
 	// Anything else (a server error, a rate limit) passes through: the
 	// client's errors hold no secret.
 	return err
+}
+
+// postStatus sends the status. GitLab changes a status only while it is
+// pending or running, and only forward: pending to running, never back, and
+// never to the state it already has (400). So when a waiting check whose
+// words changed is refused, the old status is ended as canceled (never a
+// pass) and the new words are posted as a fresh waiting status. That works
+// any number of times on one commit. A passed or failed check is sent once
+// and a refusal of it is returned as it is.
+func (a *Adapter) postStatus(ctx context.Context, repoID, sha string, body statusBody) error {
+	path := "/projects/" + repoID + "/statuses/" + sha
+	err := a.call(ctx, http.MethodPost, path, body, nil)
+	if err == nil || (body.State != "pending" && body.State != "running") {
+		return err
+	}
+	var e *integration.Error
+	if !errors.As(err, &e) || e.Status != http.StatusBadRequest {
+		return err
+	}
+	ended := body
+	ended.State = "canceled"
+	if a.call(ctx, http.MethodPost, path, ended, nil) != nil {
+		return err
+	}
+	return a.call(ctx, http.MethodPost, path, body, nil)
 }

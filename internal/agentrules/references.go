@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/plaintext"
+	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -55,7 +56,35 @@ type Reference struct {
 	When    string   `json:"when,omitempty" yaml:"when,omitempty"`
 	Roles   []string `json:"roles,omitempty" yaml:"roles,omitempty"`
 	AddedBy string   `json:"added_by,omitempty" yaml:"-"`
+	// MustRead, Version and Files are the must-read mark (docs/design/
+	// mustread/README.md, "What it is"), on a skill or a document: agents
+	// of Roles (every role when empty) whose task touches Files (every
+	// task when empty) must read it, at the version Version picks
+	// (VersionFollow, or VersionStay: the pin never moves by itself).
+	// Roles on a document only count with the mark.
+	MustRead bool     `json:"must_read,omitempty" yaml:"must_read,omitempty"`
+	Version  string   `json:"version,omitempty" yaml:"version,omitempty"`
+	Files    []string `json:"files,omitempty" yaml:"files,omitempty"`
 }
+
+// The version choices of a reference (Reference.Version).
+const (
+	// VersionFollow follows the source, as references always did: a pin
+	// moves by itself where the source's own reviews decided the change,
+	// otherwise a newer version waits for Accept. It is the default, and
+	// is kept as "".
+	VersionFollow = "follow"
+	// VersionStay stays on the pinned version: a newer one is only ever
+	// offered (held), never taken by itself.
+	VersionStay = "stay"
+)
+
+// MaxReferenceFiles is the most file patterns one reference's Files lists.
+const MaxReferenceFiles = 20
+
+// Stays is whether the reference stays on its pinned version
+// (VersionStay).
+func (r Reference) Stays() bool { return r.Version == VersionStay }
 
 // Key is what tells references apart within a level: the source and the
 // address. Two with the same key are the same document.
@@ -92,6 +121,10 @@ func CleanReferences(refs []Reference) []Reference {
 			When:    strings.TrimSpace(r.When),
 			Roles:   cleanRoles(r.Roles),
 			AddedBy: strings.TrimSpace(r.AddedBy),
+
+			MustRead: r.MustRead,
+			Version:  cleanVersion(r.Version),
+			Files:    cleanFiles(r.Files),
 		}
 		if c.IsSkill() && c.Title == "" {
 			c.Title = c.Name
@@ -101,11 +134,58 @@ func CleanReferences(refs []Reference) []Reference {
 	return out
 }
 
+// cleanVersion is a version choice as saves keep it: lower case, and ""
+// for VersionFollow (the default).
+func cleanVersion(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == VersionFollow {
+		return ""
+	}
+	return v
+}
+
+// cleanFiles is a reference's file patterns trimmed, without empty ones
+// or repeats, in their order.
+func cleanFiles(files []string) []string {
+	var out []string
+	for _, f := range files {
+		if f = strings.TrimSpace(f); f != "" && !slices.Contains(out, f) {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// checkMustRead says what's wrong with a reference's must-read fields, or
+// nil: a known version choice, at most MaxReferenceFiles patterns, each one
+// principles accept, and known roles (a document's included).
+func checkMustRead(name, where string, r Reference) error {
+	switch {
+	case r.Version != "" && r.Version != VersionStay:
+		return fmt.Errorf("%s at %s says version %q; use %s to follow the source or %s to stay on the version read.", name, where, clip(r.Version), VersionFollow, VersionStay)
+	case len(r.Files) > MaxReferenceFiles:
+		return fmt.Errorf("%s at %s lists %d file patterns; the most is %d. Use fewer, wider patterns, like internal/store/**.", name, where, len(r.Files), MaxReferenceFiles)
+	case unknownRole(r.Roles) != "":
+		return fmt.Errorf("%s at %s names the role %q, which isn't one of %s. Use those names, or leave roles out for every role.", name, where, clip(unknownRole(r.Roles)), RolesList())
+	}
+	for _, f := range r.Files {
+		if utf8.RuneCountInString(f) > MaxAddressChars || !plaintext.Label(f) {
+			return fmt.Errorf("%s at %s has a file pattern Mergepace can't use. Type it again on one line, like internal/store/**.", name, where)
+		}
+	}
+	if err := principles.Validate(principles.Check{Kind: principles.OutsidePaths, AppliesTo: r.Files}); err != nil {
+		return fmt.Errorf("%s at %s: %s", name, where, err.Error())
+	}
+	return nil
+}
+
 // CheckReferences says, in plain words, what's wrong with one level's
 // references (where names the level, e.g. "this server" or "acme/app"), or
 // nil: at most MaxReferences, each with a known source, an address its
 // source accepts (its Check, which makes no call) and a one-line title, and
-// no document listed twice. A skill (Kind KindSkill) also passes
+// no document listed twice, and must-read fields it can use (checkMustRead:
+// a version choice, file patterns and roles, which documents may have
+// too). A skill (Kind KindSkill) also passes
 // checkSkill, and no two skills of a level share a name; skills count in
 // the level's MaxReferences like any reference. Adding or removing one
 // loosens no rule.
@@ -144,7 +224,14 @@ func CheckReferences(where string, refs []Reference) error {
 			return fmt.Errorf("%s at %s is the same document as reference %d. Remove one of them.", name, where, j+1)
 		}
 		seen[r.Key()] = i
-		if err := checkSkill(name, where, r); err != nil {
+		if err := checkMustRead(name, where, r); err != nil {
+			return err
+		}
+		asSkill := r
+		if !r.IsSkill() {
+			asSkill.Roles = nil // a document's roles are checked above
+		}
+		if err := checkSkill(name, where, asSkill); err != nil {
 			return err
 		}
 		if r.IsSkill() {
@@ -173,7 +260,8 @@ func sourcesList() string {
 // fields, roles in order.
 func SameReference(a, b Reference) bool {
 	return a.Source == b.Source && a.Address == b.Address && a.Title == b.Title && a.Kind == b.Kind &&
-		a.Name == b.Name && a.When == b.When && slices.Equal(a.Roles, b.Roles) && a.AddedBy == b.AddedBy
+		a.Name == b.Name && a.When == b.When && slices.Equal(a.Roles, b.Roles) && a.AddedBy == b.AddedBy &&
+		a.MustRead == b.MustRead && a.Version == b.Version && slices.Equal(a.Files, b.Files)
 }
 
 // ReferencesChanged is whether a save changes a level's references (their
@@ -249,7 +337,10 @@ type Read struct {
 //     one is dropped: the document went back to what is pinned);
 //   - a newer version is held, and the old pin keeps being served, unless
 //     moves (the source's own reviews decided the change: a git branch
-//     the code host reports protected with required reviews), which pins it;
+//     the code host reports protected with required reviews), which pins
+//     it; a reference that stays on its version (Reference.Stays) never
+//     moves by itself: the newer version is only held, offered to a
+//     person;
 //   - an error keeps the pin and what was held, and records "can't read
 //     <ref>: <reason>";
 //   - a stop (read.Stop) keeps nothing new, drops what was held (so
@@ -280,6 +371,9 @@ func (p Pinned) Apply(ref Reference, read Read, moves bool, room int64, holder s
 		return p
 	}
 	p.Problem = ""
+	if ref.Stays() {
+		moves = false
+	}
 	switch {
 	case read.Version == p.Pin:
 		p.HeldPin, p.HeldText = "", ""

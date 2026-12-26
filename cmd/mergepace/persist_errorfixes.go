@@ -33,7 +33,7 @@ const jobErrorFixes = "app error fixes"
 
 // errorFixesEvery is how often it does: they end after hours or days. It
 // reads saved rows only.
-const errorFixesEvery = errorLook
+const errorFixesEvery = 30 * time.Minute
 
 // errorWaitsDB keeps the waits in the database, for tasks in Mergepace's own
 // list only: an issue can't be handed out later by itself, so it never waits.
@@ -71,7 +71,13 @@ func (d taskHooksDB) saveErrorIssue(now func() time.Time) func(context.Context, 
 // errorTasksAfter changes a task of Mergepace's own list after its fix.
 type errorTasksAfter struct{ list *route.Builtin }
 
-func (a errorTasksAfter) ReopenErrorTask(ctx context.Context, repo, ref, by, note string, _ bool) error {
+// ReopenErrorTask opens ref again for by; needsYou (after the second fix)
+// opens it for a person instead, so no agent starts on it and Today lists
+// it under Needs you until a person starts or closes it.
+func (a errorTasksAfter) ReopenErrorTask(ctx context.Context, repo, ref, by, note string, needsYou bool) error {
+	if needsYou {
+		return a.list.ReopenForPerson(ctx, repo, ref, note)
+	}
 	return a.list.Reopen(ctx, repo, ref, by, note)
 }
 

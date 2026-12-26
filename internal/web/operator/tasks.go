@@ -22,7 +22,8 @@ import (
 // login, the workspace, the names they sent or the case's address
 // (operator.Leaks) isn't sent. The issue holds exactly the operator's words,
 // so nothing links it back to the case or the person; the case links to the
-// issue, from the operator's log line, and a second press opens nothing.
+// issue, kept for the case in a row of its own (and named in the operator's
+// log line), and a second press opens nothing.
 
 // ProblemsRepoEnv names the server's own repository (owner/name), where
 // issues for the server's own errors (docs/server-problems.md) and tasks
@@ -160,8 +161,13 @@ func (h *handler) tasks() *Tasks {
 	return h.Tasks()
 }
 
-// taskOf is the issue made from case id, 0 for none.
+// taskOf is the issue made from case id, 0 for none: the one kept for the
+// case, else the one its log line names (a task whose row couldn't be
+// saved).
 func taskOf(ctx context.Context, db Store, id int64) (int, error) {
+	if n, err := db.OperatorCaseTask(ctx, id); err != nil || n > 0 {
+		return n, err
+	}
 	act, found, err := db.OperatorCaseAct(ctx, id, operator.TaskAct)
 	if err != nil || !found {
 		return 0, err
@@ -301,14 +307,30 @@ func (h *handler) openTask(w http.ResponseWriter, r *http.Request, ctx context.C
 			h.Log.Warn("operator page: the task was opened, but its text wasn't kept as approved; add its task label again to approve it", "err", err)
 		}
 	}
-	if _, err := db.LogOperatorAct(context.WithoutCancel(ctx), store.OperatorAct{At: now, By: by, Owner: rep.Owner, What: operator.TaskAct, Why: operator.TaskWhy(n), Case: id}); err != nil {
-		h.Log.Warn("operator page: the task was opened but its log line wasn't saved, so the case doesn't link to it", "issue", n, "err", err)
-	}
+	h.keepTask(context.WithoutCancel(ctx), db, store.OperatorAct{At: now, By: by, Owner: rep.Owner, What: operator.TaskAct, Why: operator.TaskWhy(n), Case: id}, n)
 	if h.IsHX(r) {
 		h.taskAnswer(w, r, ctx, db, id, http.StatusOK, msgTaskOpened, nil)
 		return
 	}
 	admin.GoTo(w, r, false, "/admin/case/"+strconv.FormatInt(id, 10)+"?done=task")
+}
+
+// keepTask keeps issue n as the task of act's case, then writes act, the
+// operator's log line about it. Either one links the case to the issue
+// (taskOf), so a failed log line loses no link; the key openTask claimed
+// stays held either way, so nothing opens twice.
+func (h *handler) keepTask(ctx context.Context, db Store, act store.OperatorAct, n int) {
+	kept := db.SaveOperatorCaseTask(ctx, act.Case, n, act.At)
+	if kept != nil {
+		h.Log.Warn("operator page: the task was opened but wasn't kept for its case; its log line links it", "issue", n, "err", kept)
+	}
+	if _, err := db.LogOperatorAct(ctx, act); err != nil {
+		if kept != nil {
+			h.Log.Warn("operator page: the task was opened but neither its case nor its log line was saved, so the case doesn't link to it", "issue", n, "err", err)
+			return
+		}
+		h.Log.Warn("operator page: the task was opened and kept for its case, but its log line wasn't saved", "issue", n, "err", err)
+	}
 }
 
 // taskAnswer draws the case again with msg over it (a notice for status
