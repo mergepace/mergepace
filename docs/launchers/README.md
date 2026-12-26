@@ -760,12 +760,13 @@ To check a broken launcher, fix what's wrong on its side (an expired token,
 a disabled task, a receiver that's down), then press **Test** on its row
 on the repository's Team page (repository admins). You don't have to:
 Mergepace tests a broken launcher on its own too, so one whose cause went
-away (an outage that ended, a token someone renewed) starts agents again
+away (an outage that ended, a token someone renewed, an agent account's
+credits that came back) starts agents again
 with no one acting:
 
-- the first test comes 30 minutes after the launcher's newest start; each
-  test in the last day (yours or Mergepace's) doubles the wait, up to 6
-  hours, and after 4 tests in a day Mergepace waits for the next day;
+- the first test comes 30 minutes after the launcher's newest start, then
+  one an hour after each test (yours or Mergepace's), until a test run calls
+  in. Tests don't count toward the starts a day;
 - it tests the launcher's first role, and not while the launcher is paused,
   starting agents is paused for the repository, or it only watches;
 - launchers are spread over a few minutes, so many marked broken at once

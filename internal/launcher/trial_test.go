@@ -11,6 +11,11 @@ func TestTrialDue(t *testing.T) {
 	isTest := func(s Start) bool { return s.Rule == "test" }
 	at := func(ago time.Duration, rule string) Start { return Start{At: now.Add(-ago), Rule: rule} }
 	spread := trialOffset("l-1")
+	// Credits that come back after a day are noticed within the hour (#1455).
+	var hourly []Start
+	for h := 1; h <= 24; h++ {
+		hourly = append(hourly, at(time.Duration(h)*time.Hour+spread, "test"))
+	}
 	cases := []struct {
 		name   string
 		starts []Start
@@ -19,11 +24,11 @@ func TestTrialDue(t *testing.T) {
 		{"no starts", nil, true},
 		{"newest start too recent", []Start{at(TrialFirst-time.Minute, "review")}, false},
 		{"first trial due", []Start{at(TrialFirst+spread, "review"), at(2*time.Hour, "review")}, true},
-		{"one test: wait doubles", []Start{at(TrialFirst+spread, "test")}, false},
-		{"one test, doubled wait passed", []Start{at(2*TrialFirst+spread, "test")}, true},
-		{"wait capped", []Start{at(TrialMaxWait+spread, "test"), at(TrialMaxWait+time.Hour, "test"), at(TrialMaxWait+2*time.Hour, "test")}, true},
-		{"day's trials used", []Start{at(7*time.Hour, "test"), at(8*time.Hour, "test"), at(9*time.Hour, "test"), at(10*time.Hour, "test")}, false},
-		{"older tests don't count", []Start{at(TrialFirst+spread, "review"), at(25*time.Hour, "test"), at(26*time.Hour, "test"), at(27*time.Hour, "test"), at(28*time.Hour, "test")}, true},
+		{"a test under an hour ago", []Start{at(TrialEvery-time.Minute, "test")}, false},
+		{"a test an hour ago", []Start{at(TrialEvery+spread, "test")}, true},
+		{"a test, then a start", []Start{at(TrialFirst+spread, "review"), at(2*time.Hour, "test")}, true},
+		{"a day of hourly tests", hourly, true},
+		{"a day of hourly tests, the last just now", append([]Start{at(time.Minute, "test")}, hourly...), false},
 	}
 	for _, c := range cases {
 		if got := TrialDue("l-1", c.starts, isTest, now); got != c.want {
