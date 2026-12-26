@@ -104,7 +104,7 @@ func findPage(s *Server) http.HandlerFunc {
 // newFindCall is a search from a page about the repository in ("" for none).
 func newFindCall(ctx context.Context, s *Server, r *http.Request, in string) *findCall {
 	c := &findCall{s: s, r: r, ctx: ctx}
-	l := s.repoListOf(r, true)
+	l := repoListNow(s, r)
 	c.sure = !l.saved && !l.reading
 	c.repos = slices.DeleteFunc(l.repos, func(repo string) bool { return accessLostSince(s, r, repo, l.at) })
 	if i := slices.IndexFunc(c.repos, func(repo string) bool { return strings.EqualFold(repo, in) }); i >= 0 {
