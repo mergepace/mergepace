@@ -1,0 +1,5 @@
+# Findings the secret scan of new commits skips, one fingerprint a line
+# (commit:file:rule:line). Only for a made-up sample in a commit that can't be
+# rewritten; a later commit must already have removed it.
+# A made-up cloud key sample in a test, built at runtime since 7c7e2a4.
+020f4ce696e5eb76b7c9a7da9c7193aeefcc2682:internal/savework/script_test.go:aws-access-token:199
