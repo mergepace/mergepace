@@ -41,11 +41,10 @@ var skillName = regexp.MustCompile(`^[a-z0-9-]+$`)
 // IsSkill is whether the reference is a skill.
 func (r Reference) IsSkill() bool { return r.Kind == KindSkill }
 
-// ForRole is whether the skill is for a start of role: it names no role,
-// or names this one (as rules blocks).
-func (r Reference) ForRole(role string) bool {
-	return len(r.Roles) == 0 || slices.Contains(r.Roles, role)
-}
+// ForRole is whether the skill is for a start of role (RoleMatches, as
+// rules blocks): it names no role, or names this one; a reviewer of one
+// kind (reviewer/database) also gets the skills naming reviewer.
+func (r Reference) ForRole(role string) bool { return RoleMatches(r.Roles, role) }
 
 // checkSkill says what's wrong with the skill fields of one cleaned
 // reference (name names it in the message, where its level), or nil. A

@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/mergequeue"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -95,8 +96,10 @@ func StartApprovedWhy(pr int, _ bool) string {
 // longest), after the fix-main pull request (#693). Main being broken
 // changes nothing here: reviews go on (#3939).
 func (d *decider) reviewer() {
-	// After the pull requests' reviews, whichever way they end.
+	// After the pull requests' reviews, whichever way they end: the
+	// reviewers of each kind, then the already-done checks.
 	defer d.doneChecks()
+	defer d.reviewKinds()
 	f := d.f
 	for _, u := range f.UnreadTask {
 		d.holdReason(HeldFactsUnread, u.PR, "", fmt.Sprintf("#%d waits for a review, but its task couldn't be read; Mergepace reads it again next run.", u.PR))
@@ -155,12 +158,8 @@ func (d *decider) reviewer() {
 	}
 	limit := ReviewParallel(f.ReviewParallel)
 	taken := map[string]bool{}
-	holders := map[string]bool{}
 	for _, h := range f.Handouts {
 		taken[headKey(h.PR, h.Head)] = true
-		if h.StartID != "" {
-			holders[h.StartID] = true
-		}
 	}
 	// Starts that were ever handed a head (open or ended): their hand-out,
 	// not their start time, says whether they hold it.
@@ -170,24 +169,7 @@ func (d *decider) reviewer() {
 			handed[strings.ToLower(h.StartID)] = true
 		}
 	}
-	// Each open hand-out is a reviewer at work, except one held by a start
-	// whose run never came (neverCame): it keeps its head until the
-	// hand-out ends, but no reviewer works on it, so it holds no place
-	// (#1863).
-	busy := 0
-	for _, h := range f.Handouts {
-		if !d.neverCame(h) {
-			busy++
-		}
-	}
-	for _, s := range f.Starts {
-		// A reviewer that called in and holds no hand-out counts only for
-		// IdleGrace after its last call, as a builder with no claim does
-		// (#5002): it is waiting for work or ended without a report.
-		if s.Role == RoleReviewer && d.running(s) && (s.ID == "" || !holders[s.ID]) && !idle(s, d.f.Now) {
-			busy++
-		}
-	}
+	busy := d.reviewersBusy()
 	// The merge line's order (mergequeue.Before, #1166), after the
 	// reviewers' own rule: rank keeps pull requests that share files, or
 	// with changes asked, oldest first. The facts carry no merge wait yet,
@@ -323,6 +305,130 @@ func (d *decider) reviewer() {
 		})
 		return
 	}
+}
+
+// reviewersBusy is how many reviewers are at work in the repository for
+// the "Reviewers at once" limit. Each open hand-out is a reviewer at work,
+// except one held by a start whose run never came (neverCame): it keeps
+// its head until the hand-out ends, but no reviewer works on it, so it
+// holds no place (#1863). A running reviewer start that holds no hand-out
+// counts too (a reviewer of one kind never holds one), but one that
+// called in counts only for IdleGrace after its last call, as a builder
+// with no claim does (#5002): it is waiting for work or ended without a
+// report. Reviewer starts this run already made count as well.
+func (d *decider) reviewersBusy() int {
+	holders := map[string]bool{}
+	busy := 0
+	for _, h := range d.f.Handouts {
+		if h.StartID != "" {
+			holders[h.StartID] = true
+		}
+		if !d.neverCame(h) {
+			busy++
+		}
+	}
+	for _, s := range d.f.Starts {
+		if s.Role == RoleReviewer && d.running(s) && (s.ID == "" || !holders[s.ID]) && !idle(s, d.f.Now) {
+			busy++
+		}
+	}
+	for _, s := range d.out.Starts {
+		if s.Role == RoleReviewer {
+			busy++
+		}
+	}
+	return busy
+}
+
+// reviewKinds starts the reviewers of each kind (docs/design/kinds/
+// README.md, "Who reviews what"): for every head waiting for its review
+// whose changes call a kind in force (reviewkinds.Called: from the files
+// and labels, no model asked; a file list that isn't whole calls every
+// needed kind), one reviewer of that kind, once per kind and commit,
+// beside the general reviewer and on the same connections. A start of a
+// kind ever made for the head covers it, so a kind is never started twice
+// for one commit. It waits as the general reviewer does: while the task
+// is still claimed, or for its After: tasks; not while a review asks for
+// changes on the head (its builder's push gives a new commit). Each start
+// counts in "Reviewers at once" and in the day's starts (startAfterTier).
+// A strong kind needs a strong reviewer connection: while none works, it
+// waits and the hold says so. Until approvals carry the kind, a kind's
+// review is advice: it never takes the head's hand-out and nothing waits
+// for it.
+func (d *decider) reviewKinds() {
+	f := d.f
+	if len(f.Kinds) == 0 || len(f.WaitingReview) == 0 {
+		return
+	}
+	limit := ReviewParallel(f.ReviewParallel)
+	for _, w := range f.WaitingReview {
+		if w.TaskHeld || w.ChangesAsked || d.waitsForAfter(w.PR) {
+			continue
+		}
+		var c reviewkinds.Changes // not known: not whole
+		if w.Changes != nil {
+			c = *w.Changes
+		}
+		for _, k := range reviewkinds.Called(f.Kinds, c) {
+			if d.kindStarted(w.PR, w.Head, k.Name) {
+				continue
+			}
+			tier := reviewTier(w)
+			if k.Size == reviewkinds.SizeStrong {
+				tier = TierStrong
+			}
+			req := StartRequest{Role: RoleReviewer, Rule: RuleReviewKind, PR: w.PR, Head: w.Head, Tier: tier, Kind: k.Name,
+				Reason: fmt.Sprintf("Mergepace started you: pull request #%d in %s changes files the %s reviewer reads. Review it for %s only.", w.PR, f.Repo, k.Name, k.Name)}
+			if tier == TierStrong && !d.strongReviewer() {
+				d.holdCode(HoldNoLauncher, d.about(req, Hold{Why: KindNoStrongWhy(k.Name, w.PR)}))
+				continue
+			}
+			if busy := d.reviewersBusy(); busy >= limit {
+				d.holdCode(HoldReviewParallel, d.about(req, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): the %s review of #%d waits for one of them.",
+					f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, k.Name, w.PR)}))
+				return
+			}
+			d.start(req)
+		}
+	}
+}
+
+// HostFileCap is how many changed files a git host lists for a pull
+// request at most (some stop at 3,000): a list that long may be cut
+// short, so it isn't whole and calls every needed kind
+// (docs/design/kinds/README.md, "Who reviews what").
+const HostFileCap = 3000
+
+// KindNoStrongWhy is the hold's sentence for the kind's review of pull
+// request pr while no strong reviewer connection works.
+func KindNoStrongWhy(kind string, pr int) string {
+	return fmt.Sprintf("The %s review of #%d needs a strong agent, and no reviewer connection of that tier is working: it waits for one. Give a reviewer connection the strong tier on the Team page.", kind, pr)
+}
+
+// strongReviewer reports whether a strong reviewer connection is usable now.
+func (d *decider) strongReviewer() bool {
+	if d.f.LauncherTiers == nil {
+		return false // tiers not known: a strong kind waits (fail closed)
+	}
+	_, ok := launcherTier(d.f.LauncherTiers[RoleReviewer], TierStrong)
+	return ok
+}
+
+// kindStarted reports whether a reviewer of kind was started for pull
+// request pr at head, by an earlier run or this one: a start whose request
+// failed or was limited isn't in Facts.Starts, so it is tried again.
+func (d *decider) kindStarted(pr int, head, kind string) bool {
+	for _, s := range d.f.Starts {
+		if s.Rule == RuleReviewKind && s.PR == pr && strings.EqualFold(s.Head, head) && strings.EqualFold(s.Kind, kind) {
+			return true
+		}
+	}
+	for _, s := range d.out.Starts {
+		if s.Rule == RuleReviewKind && s.PR == pr && strings.EqualFold(s.Head, head) && strings.EqualFold(s.Kind, kind) {
+			return true
+		}
+	}
+	return false
 }
 
 // unhandedReviewer reports whether a reviewer start made for the pull

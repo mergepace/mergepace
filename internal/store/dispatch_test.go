@@ -391,10 +391,11 @@ func TestHeadStarts(t *testing.T) {
 	for _, s := range []launcher.Start{
 		{ID: "s-0000000001", Rule: "review", Head: "aaa", PR: 1, At: old, Role: launcher.RoleReviewer},
 		{ID: "s-0000000002", Rule: "merge", Head: "bbb", PR: 2, At: old},
-		{ID: "s-0000000003", Rule: "review", Head: "ccc", PR: 3, At: old, Role: launcher.RoleReviewer},     // another head
-		{ID: "s-0000000004", Rule: "new_work", Head: "aaa", Task: "#4", At: old},                           // another rule
-		{ID: "s-0000000005", Rule: "ci_failing", Head: "aaa", PR: 1, Task: "#4", At: old},                  // a fix for red CI on aaa
-		{ID: "s-0000000006", Rule: "planner", Head: "#9", Task: "#9", At: old, Role: launcher.RolePlanner}, // a planner start, keyed by its issue ref
+		{ID: "s-0000000003", Rule: "review", Head: "ccc", PR: 3, At: old, Role: launcher.RoleReviewer},                        // another head
+		{ID: "s-0000000004", Rule: "new_work", Head: "aaa", Task: "#4", At: old},                                              // another rule
+		{ID: "s-0000000005", Rule: "ci_failing", Head: "aaa", PR: 1, Task: "#4", At: old},                                     // a fix for red CI on aaa
+		{ID: "s-0000000006", Rule: "planner", Head: "#9", Task: "#9", At: old, Role: launcher.RolePlanner},                    // a planner start, keyed by its issue ref
+		{ID: "s-0000000007", Rule: "review_kind", Kind: "Database", Head: "aaa", PR: 1, At: old, Role: launcher.RoleReviewer}, // a kind's reviewer (#1233)
 	} {
 		s.Repo, s.LauncherID, s.Result = "acme/app", "l-aaaaaaaaaaaa", launcher.ResultSent
 		if s.Role == "" {
@@ -413,8 +414,8 @@ func TestHeadStarts(t *testing.T) {
 		ids = append(ids, s.ID)
 	}
 	slices.Sort(ids)
-	if strings.Join(ids, ",") != "s-0000000001,s-0000000002,s-0000000005" {
-		t.Fatalf("head starts: %v, want the review and CI-failing starts for aaa and the merge start for bbb", ids)
+	if strings.Join(ids, ",") != "s-0000000001,s-0000000002,s-0000000005,s-0000000007" {
+		t.Fatalf("head starts: %v, want the review, kind review and CI-failing starts for aaa and the merge start for bbb", ids)
 	}
 	// A planner start is found by its issue's ref, however old it is.
 	if got, err := db.HeadStarts(ctx, "acme/app", []string{"#9"}); err != nil || len(got) != 1 || got[0].ID != "s-0000000006" {
@@ -429,12 +430,15 @@ func TestHeadStarts(t *testing.T) {
 		t.Fatalf("mark ended: %v, %v", ok, err)
 	}
 	got, err = db.HeadStarts(ctx, "acme/app", []string{"aaa"})
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("head starts for aaa: %+v, %v", got, err)
 	}
 	for _, s := range got {
 		if (s.ID == "s-0000000001") != s.Ended.Equal(ended) || (s.ID != "s-0000000001" && !s.Ended.IsZero()) {
 			t.Errorf("%s: ended %v", s.ID, s.Ended)
+		}
+		if (s.ID == "s-0000000007") != (s.Kind == "Database") {
+			t.Errorf("%s: kind %q", s.ID, s.Kind)
 		}
 	}
 	// The starts are found by head through an index of their own, not by

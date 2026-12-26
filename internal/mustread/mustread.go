@@ -9,6 +9,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/match"
 )
 
@@ -85,17 +86,9 @@ func Select(refs []Ref, role string, files []string) Chosen {
 	return c
 }
 
-func forRole(r Ref, role string) bool {
-	if len(r.Roles) == 0 {
-		return true
-	}
-	for _, x := range r.Roles {
-		if x == role {
-			return true
-		}
-	}
-	return false
-}
+// forRole is whether r is for a start of role (agentrules.RoleMatches): a
+// reviewer of one kind also reads what names reviewer.
+func forRole(r Ref, role string) bool { return agentrules.RoleMatches(r.Roles, role) }
 
 func forFiles(r Ref, files []string) bool {
 	if len(r.Files) == 0 {

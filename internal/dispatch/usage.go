@@ -219,7 +219,7 @@ func ruleEstimates(rows []store.UsageEstimate, now time.Time) map[Rule]int64 {
 	}
 	setup := high(usage.RoleSetup)
 	out := map[Rule]int64{}
-	for _, rule := range []Rule{RuleFixMain, RuleReview, RuleMerge, RuleChanges, RuleCIFailing, RuleConflict, RuleChecks, RuleNewWork,
+	for _, rule := range []Rule{RuleFixMain, RuleReview, RuleReviewKind, RuleMerge, RuleChanges, RuleCIFailing, RuleConflict, RuleChecks, RuleNewWork,
 		RulePlanner, RulePlan, RuleIdea, RuleFollowUps, RuleRunway, RulePaths, RuleImprover, RuleQA, RuleSecurity, RuleTriage} {
 		out[rule] = setup + high(ruleRole(rule))
 	}
@@ -229,7 +229,7 @@ func ruleEstimates(rows []store.UsageEstimate, now time.Time) map[Rule]int64 {
 // ruleRole is the kind of estimate a rule's start reserves.
 func ruleRole(rule Rule) string {
 	switch rule {
-	case RuleReview:
+	case RuleReview, RuleReviewKind:
 		return usage.RoleReview
 	case RuleMerge:
 		return usage.RoleMerger
@@ -242,7 +242,7 @@ func ruleRole(rule Rule) string {
 // ruleKind is the kind a rule's reservation is filed under.
 func ruleKind(rule Rule) string {
 	switch rule {
-	case RuleReview:
+	case RuleReview, RuleReviewKind:
 		return usage.ReserveReview
 	case RuleMerge:
 		return usage.ReserveMerger
