@@ -664,3 +664,45 @@ func TestStandaloneFoldersSetting(t *testing.T) {
 		t.Errorf("locked by the server: %q, want the server's", got)
 	}
 }
+
+// Folders that belong together (#920): not set is the server's, a list (an
+// empty one too) is the repository's own; a new list that can't be used is
+// refused, a saved one is kept, so it links every folder rather than none.
+func TestLinkedFoldersSetting(t *testing.T) {
+	t.Parallel()
+	base := config.Default()
+	base.Merging.LinkedFolders = []string{"backend/migrations + backend/db"}
+	st := From("acme/app", base)
+	in := func() []string { return st.Apply(base).Merging.LinkedFolders }
+	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
+		t.Fatalf("not set: %q, want the server's", got)
+	}
+	for _, own := range [][]string{{}, {"api + gen"}} {
+		st.LinkedFolders = &own
+		if got := in(); !slices.Equal(got, own) {
+			t.Errorf("own %q: %q", own, got)
+		}
+		b, _ := json.Marshal(st)
+		var back Settings
+		if err := json.Unmarshal(b, &back); err != nil || back.LinkedFolders == nil || !slices.Equal(*back.LinkedFolders, own) {
+			t.Errorf("own %q saved and read back: %+v %v", own, back.LinkedFolders, err)
+		}
+	}
+	bad := []string{"backend/db"}
+	st.LinkedFolders = &bad
+	if got := in(); !slices.Equal(got, bad) || !mergerule.LinkedOf(got).Every() {
+		t.Errorf("saved, can't be read: %q, want it kept, linking every folder", got)
+	}
+	if err := st.Validate(); err == nil || !strings.Contains(err.Error(), "backend/db") {
+		t.Errorf("a new bad list: %v, want a refusal naming it", err)
+	}
+	list := []string{" api/ +gen "}
+	st.LinkedFolders = &list
+	if got := *st.Clean().LinkedFolders; !slices.Equal(got, []string{"api + gen"}) {
+		t.Errorf("cleaned: %q", got)
+	}
+	base.Lock.Merge.Mode = config.LockLocked
+	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
+		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}
