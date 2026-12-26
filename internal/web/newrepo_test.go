@@ -269,3 +269,55 @@ func TestStartWatchingKeepsModeWhileCheckRequired(t *testing.T) {
 		})
 	}
 }
+
+// #1319: a new repository starts with an approval that counts after main is
+// merged in, saved beside Small and brought to its level, by Mergepace.
+func TestNewRepoStartsWithCarryOver(t *testing.T) {
+	t.Parallel()
+
+	app := tokenOnlyApp(t)
+	fl := heldLevels(app)
+	app.startNewSeen(context.Background(), "acme/app")
+	row, _ := app.Settings.Get("acme/app")
+	if !app.Settings.Config("acme/app").Merge.CarryOn() || row.UpdatedBy != newRepoBy {
+		t.Fatalf("saved %+v: want carry-over on, by %q", row, newRepoBy)
+	}
+	if got := heldWritten(fl)[levels.ApprovalCarriesOver]; got != true {
+		t.Errorf("level got %v, want true", got)
+	}
+	// Seen again, or saved already: nothing changes.
+	app.newSeen = newSeen{}
+	app.startNewSeen(context.Background(), "acme/app")
+	if n := len(fl.savesMade()); n != 1 {
+		t.Errorf("saves at the level: %d, want 1", n)
+	}
+	// A repository nothing started stays off.
+	if app.Settings.Config("acme/other").Merge.CarryOn() {
+		t.Error("a repository nobody started carries approvals over")
+	}
+}
+
+// A level above that locks it off, or allows only stricter, wins: nothing
+// is saved for carry-over (the Small preset still is).
+func TestNewRepoCarryOverRefusedAbove(t *testing.T) {
+	t.Parallel()
+
+	for name, lock := range map[string]levels.Lock{"locked": levels.Locked, "stricter": levels.Stricter} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			app := tokenOnlyApp(t)
+			fl := heldLevels(app)
+			fl.set(&fl.org, levelsOrg, levels.ApprovalCarriesOver, levels.Entry{Value: false, Lock: lock})
+			app.startNewSeen(context.Background(), "acme/app")
+			if app.Settings.Config("acme/app").Merge.CarryOn() {
+				t.Error("carry-over saved under a lock")
+			}
+			if _, ok := heldWritten(fl)[levels.ApprovalCarriesOver]; ok {
+				t.Error("carry-over written at the level under a lock")
+			}
+			if usageOf(app, "acme/app") != "small" {
+				t.Errorf("usage %q, want small", usageOf(app, "acme/app"))
+			}
+		})
+	}
+}

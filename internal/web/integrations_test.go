@@ -1038,3 +1038,25 @@ func (f *fakeConnections) ServingConnections(_ context.Context, level, integ, re
 	}
 	return out, f.err
 }
+
+// Confluence reads only through a workspace's connection, so connecting
+// it for one repository is refused, and says where to do it instead; the
+// repository's list leaves it out. Nothing is saved.
+func TestRepoIntegrationsRefuseWorkspaceOnly(t *testing.T) {
+	t.Parallel()
+	call, app, db, _, _, _ := integrationSite(t)
+	integration.RegisterConnectableIn(app.Connectables, &sources.Confluence{})
+	for _, path := range []string{"/confluence", "/confluence/secret", "/confluence/test"} {
+		method := map[bool]string{true: "PUT", false: "POST"}[!strings.HasSuffix(path, "/test")]
+		code, body := call(method, path, `{"options":{"url":"https://acme.atlassian.net/wiki"},"scope":{"spaces":"ENG"},"secrets":{"token":"x"}}`)
+		if code != http.StatusUnprocessableEntity || !strings.Contains(body, "Settings › Workspace › Documents") {
+			t.Errorf("%s: %d %s", path, code, body)
+		}
+	}
+	if code, body := call("GET", "", ""); code != http.StatusOK || strings.Contains(body, "confluence") || !strings.Contains(body, "tracker") {
+		t.Errorf("the list: %d %s", code, body)
+	}
+	if len(db.rows) != 0 {
+		t.Errorf("saved %d rows", len(db.rows))
+	}
+}

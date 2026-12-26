@@ -46,12 +46,19 @@ type Use struct {
 	Reach Reach
 	// For is the repository the call was made for ("" for a test).
 	For string
+	// Level is where the call was read for when it names no repository
+	// (Guard.Level, e.g. LevelWorkspace); "" otherwise.
+	Level string
 	// Outcome is "refused" (not sent: outside the scope), "failed" (no
 	// usable answer, or a 4xx or 5xx) or "ok".
 	Outcome string
 	// Status is the answer's HTTP status; 0 when none came.
 	Status int
 }
+
+// LevelWorkspace is Guard.Level of a read made for a workspace's own
+// Rules, which goes to no repository yet.
+const LevelWorkspace = "workspace"
 
 // The outcomes of a Use.
 const (
@@ -84,6 +91,9 @@ type Guard struct {
 	// Test marks a test of the connection by a person: nothing it reads
 	// goes to a repository, so it needs no For.
 	Test bool
+	// Level says where a call with no For is read for (LevelWorkspace), so
+	// the log says so and doesn't read like a test.
+	Level string
 	// Log, when set, gets every call checked, refused ones included. It
 	// must not block for long: it runs on the call's path.
 	Log func(ctx context.Context, u Use)
@@ -216,5 +226,5 @@ func (g *Guard) log(ctx context.Context, method, target string, reach Reach, out
 		return
 	}
 	g.Log(ctx, Use{At: g.now(), Caller: CallerOf(ctx), Method: method, Write: method != http.MethodGet && method != http.MethodHead,
-		Target: target, Reach: reach, For: g.For, Outcome: outcome, Status: status})
+		Target: target, Reach: reach, For: g.For, Level: g.Level, Outcome: outcome, Status: status})
 }

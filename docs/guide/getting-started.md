@@ -112,7 +112,10 @@ Today**.
 
 A new repository starts on **Low** (2 agents at once, 1 reviewer, 10 starts a
 day), so a small plan doesn't run out. Change it any time on **Team › How
-many agents at once?**.
+many agents at once?**. It also starts with **An approval counts after main
+is merged in** on, so a reviewer agent doesn't read a pull request again when
+only main was merged into it; turn it off in **Rules › Customize › Merge
+safety**.
 
 ## 6. Write a first task
 

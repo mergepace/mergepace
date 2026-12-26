@@ -153,6 +153,7 @@ func (rd *Reader) Read(ctx context.Context, src sources.Through, level, at, addr
 		// repository until Gate checks "may serve" on each serve, so the
 		// scope is checked with no repository named.
 		g.Test = true
+		g.Level = integration.LevelWorkspace
 	}
 	var log func(context.Context, integration.Use)
 	if rd.Log != nil {
