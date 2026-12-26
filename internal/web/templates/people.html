@@ -1,4 +1,4 @@
-{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions, choice cards and notice (once for each Owner after roles given on projects moved to the workspace). Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
+{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why (those with access from a code host too, for who may give roles), Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions, choice cards and notice (once for each Owner after roles given on projects moved to the workspace). Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
 {{define "people"}}{{with .People}}{{$p := .}}
 <section class="card" id="people" aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
@@ -41,7 +41,8 @@
   </details>
   {{else}}<p class="hint">{{.ReadOnly}}</p>{{end}}
   <h3 id="code-host-title">From {{hostName}}</h3>
-  {{with .CodeHost}}<ul class="ui-rows" aria-labelledby="code-host-title">{{template "row" .}}</ul>{{end}}
+  {{with .CodeHost}}<ul class="ui-rows" aria-labelledby="code-host-title">{{template "row" .}}{{range $p.Hosts}}{{template "row" .}}{{end}}</ul>{{end}}
+  {{with .HostsNote}}<p class="hint" id="hosts-note">{{.}}</p>{{end}}
   <h3 id="given-title">Given in Mergepace</h3>
   {{if $p.People}}<ul class="ui-rows" aria-labelledby="given-title">{{range $p.People}}{{template "row" .}}{{end}}</ul>
   {{else}}<p class="hint">Nobody has a role given here yet.</p>{{end}}

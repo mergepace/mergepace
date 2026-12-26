@@ -50,6 +50,8 @@ func peopleHost(t *testing.T, noMembers *atomic.Bool, noWrite *sync.Map) *httpte
 		"/app/installations/7/access_tokens": `{"token":"ghs_x","expires_at":"2099-01-01T00:00:00Z"}`,
 		"/installation/repositories":         `{"repositories":[{"full_name":"acme/app"}]}`}
 	routes["/repos/acme/app"] = `{"full_name":"acme/app","id":99,"owner":{"login":"acme","id":50}}`
+	routes["/orgs/acme/members"] = fmt.Sprintf(`[{"login":"owner","id":%d}]`, peopleUsers["owner"])
+	routes["/repos/acme/app/collaborators"] = fmt.Sprintf(`[{"login":"owner","id":%d,"permissions":{"admin":true}},{"login":"ana","id":%d}]`, peopleUsers["owner"], peopleUsers["ana"])
 	for login, id := range peopleUsers {
 		role := "member"
 		if login == "owner" {
@@ -563,7 +565,7 @@ func TestPeopleInvitePreview(t *testing.T) {
 	for range 2 {
 		code, out = ps.call("cat", "POST", "/api/v1/invites/preview", body)
 		lvl, _ := out["level"].(map[string]any)
-		if code != 200 || out["role"] != "member" || out["repos"] != float64(3) || lvl["level"] != "org" || lvl["id"] != apiOrg.ID ||
+		if code != 200 || out["role"] != "member" || out["repos"] != float64(3) || lvl["level"] != "org" || lvl["id"] != workspaceIDOf(t, ps.db) ||
 			out["join"] != "Join acme as Member" || out["sees"] != "You'll see settings, stats and task titles of 3 repositories." {
 			t.Fatalf("preview: %d %v", code, out)
 		}
@@ -1049,5 +1051,66 @@ func TestInviteByEmailSameAddressAtOnce(t *testing.T) {
 	}
 	if made != 1 {
 		t.Errorf("%d sends made an invite for one address, want 1 (%v)", made, codes)
+	}
+}
+
+// workspaceIDOf is the ID of the workspace acme is in.
+func workspaceIDOf(t *testing.T, db *store.DB) string {
+	t.Helper()
+	o, ok, err := db.WorkspaceOfAccount(t.Context(), "github.com", "50")
+	if err != nil || !ok {
+		t.Fatalf("workspace of acme: %v, %v", ok, err)
+	}
+	return o.ID
+}
+
+// People lists who has access from the code host to those who may give roles:
+// from what is saved, read behind the page, and again once the host says that
+// someone's access changed. Someone with a role given here too is one row.
+func TestPeopleFromTheCodeHost(t *testing.T) {
+	t.Parallel()
+	var app *Server
+	ps := newPeopleSite(t, func(s *Server) {
+		app = s
+		s.People = s.People.(peopleHooked).PeopleStore
+	})
+	if _, err := ps.db.RenameHostOrg(t.Context(), "github.com", "50", "", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ps.db.TakeOnRepo(t.Context(), "acme/app", time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"viewer"}`); code >= 300 {
+		t.Fatalf("give ana a role: %d %v", code, out)
+	}
+	list := func(login string) map[string]any {
+		t.Helper()
+		code, out := ps.call(login, "GET", "/api/v1/levels/people?"+peopleOrg, "")
+		if code != http.StatusOK {
+			t.Fatalf("list as %s: %d %v", login, code, out)
+		}
+		app.waitBackground()
+		l, _ := out["from_code_hosts"].(map[string]any)
+		return l
+	}
+	if l := list("bob"); l != nil {
+		t.Errorf("someone who may not give roles got %v", l)
+	}
+	if l := list("owner"); l == nil || l["reading"] != true || l["read"] != nil {
+		t.Errorf("first visit: %v", l)
+	}
+	l := list("owner")
+	if got := fmt.Sprint(l["people"]); l["reading"] != nil || got != "[map[host:github.com name:owner role:owner why:owner of acme on GitHub]]" {
+		t.Errorf("second visit: %v", l)
+	}
+	_, page := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "page", page, "owner of acme on GitHub", "granted by owner; can write to 1 repository on GitHub", ">Member<", `id="hosts-note"`)
+	hostPeopleEvent(t.Context(), app, 51)
+	if l := list("owner"); l["reading"] != nil {
+		t.Errorf("another account's event: %v", l)
+	}
+	hostPeopleEvent(t.Context(), app, 50)
+	if l := list("owner"); l["reading"] != true || l["people"] == nil {
+		t.Errorf("after the host's event: %v", l)
 	}
 }

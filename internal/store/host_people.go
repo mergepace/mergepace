@@ -1,0 +1,66 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/mergepace/mergepace/internal/hostpeople"
+	"github.com/mergepace/mergepace/internal/workspaces"
+)
+
+// HostPeople is the workspace's saved list of who has access from its code
+// hosts; the zero List when there is none.
+func (db *DB) HostPeople(ctx context.Context, workspace string) (hostpeople.List, error) {
+	var l hostpeople.List
+	if !isUUID(workspace) {
+		return l, workspaces.ErrNotFound
+	}
+	var raw []byte
+	var read, changed *time.Time
+	err := db.pool.QueryRow(ctx, `SELECT list, read_at, changed_at FROM workspace_host_people WHERE org_id = $1`, workspace).Scan(&raw, &read, &changed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return l, nil
+	}
+	if err != nil || read == nil {
+		return l, err
+	}
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return hostpeople.List{}, err
+	}
+	l.Read, l.Stale = *read, changed != nil && !changed.Before(*read)
+	return l, nil
+}
+
+// ClaimHostPeople implements hostpeople.Store: one server copy at a time reads
+// a list, and a copy that stopped is replaced at until.
+func (db *DB) ClaimHostPeople(ctx context.Context, workspace string, now, until time.Time) (bool, error) {
+	tag, err := db.pool.Exec(ctx, `INSERT INTO workspace_host_people AS p (org_id, claimed_until) SELECT id, $3 FROM workspaces WHERE id = $1
+		ON CONFLICT (org_id) DO UPDATE SET claimed_until = EXCLUDED.claimed_until WHERE p.claimed_until IS NULL OR p.claimed_until <= $2`,
+		workspace, now, until)
+	return tag.RowsAffected() == 1, err
+}
+
+// SaveHostPeople keeps l, whose read started at started: what a host says
+// changed after that marks it again. A list whose row went meanwhile (the
+// workspace was deleted or an account disconnected) isn't kept.
+func (db *DB) SaveHostPeople(ctx context.Context, workspace string, l hostpeople.List, started time.Time) error {
+	raw, err := json.Marshal(l)
+	if err != nil {
+		return err
+	}
+	_, err = db.pool.Exec(ctx, `UPDATE workspace_host_people SET list = $2, read_at = $3 WHERE org_id = $1 AND (read_at IS NULL OR read_at < $3)`,
+		workspace, raw, started)
+	return err
+}
+
+// HostPeopleChanged marks the list of the workspace the code account host,
+// ownerID is in: its host said someone's access changed at at.
+func (db *DB) HostPeopleChanged(ctx context.Context, host, ownerID string, at time.Time) error {
+	_, err := db.pool.Exec(ctx, `UPDATE workspace_host_people p SET changed_at = $3 FROM workspace_sources s
+		WHERE s.org_id = p.org_id AND s.host = $1 AND s.owner_id = $2 AND (p.changed_at IS NULL OR p.changed_at < $3)`, host, ownerID, at)
+	return err
+}

@@ -119,6 +119,10 @@ func unlinkTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a workspac
 	if err := keepPeople(ctx, tx, o.ID, a); err != nil {
 		return err
 	}
+	// Who has access on a's host is nothing of o's any more.
+	if _, err := tx.Exec(ctx, `DELETE FROM workspace_host_people WHERE org_id = $1`, o.ID); err != nil {
+		return err
+	}
 	// A repository belongs to the account whose login starts its name.
 	left, err := tx.Exec(ctx, `DELETE FROM project_repos r USING projects p, host_owners h
 		WHERE p.id = r.project_id AND p.org_id = $1
