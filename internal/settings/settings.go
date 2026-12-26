@@ -836,13 +836,18 @@ func numberRules(was Settings, st *Settings) {
 // organization's and project's principles stack above them (agentrules.
 // Stack) and aren't the repository's to remove, so no line names one as
 // removed; easing or removing the repository's override of one is a line.
+// So is taking the must-read mark off one of the repository's own
+// references, or marking it for fewer roles or files
+// (agentrules.ReferencesLooser).
 func AgentRulesLooser(was, now Settings) []string {
 	level := func(st Settings) agentrules.Level {
 		l := agentrules.Repository(strings.ToLower(strings.TrimSpace(st.Repo)), st.AgentRules)
 		l.Overrides = st.PrincipleOverrides
 		return l
 	}
-	return agentrules.Looser(level(was.Clean()), level(now.Clean()))
+	w, n := was.Clean(), now.Clean()
+	out := agentrules.Looser(level(w), level(n))
+	return append(out, agentrules.ReferencesLooser("this repository", w.AgentReferences, n.AgentReferences)...)
 }
 
 // RulesPageLooser is AgentRulesLooser for a save on the repository's Rules

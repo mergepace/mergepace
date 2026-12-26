@@ -16,7 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -37,6 +36,28 @@ type refsDB struct {
 	// it moved one for.
 	accept   bool
 	accepted []levels.Ref
+	// receipts are the SaveReferenceReceipt calls.
+	receipts []store.ReferenceReceipt
+}
+
+func (f *refsDB) SaveReferenceReceipt(_ context.Context, r store.ReferenceReceipt) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.receipts = append(f.receipts, r)
+	return nil
+}
+
+// receiptsOf are the receipts saved for reference id, as "run@version".
+func (f *refsDB) receiptsOf(id int64) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for _, r := range f.receipts {
+		if r.ReferenceID == id {
+			out = append(out, r.Run+"@"+r.Version)
+		}
+	}
+	return out
 }
 
 // refsSaved is one SaveReferences call.
@@ -421,8 +442,8 @@ func TestPrivateReferenceNotServedForPublicRepo(t *testing.T) {
 }
 
 // One answer carries one document, always with the note: a folder lists
-// its documents and doc picks one; a long document is cut at 200 KB. Each
-// read is recorded once.
+// its documents and doc picks one; a long document is cut at 200 KB. A
+// whole text read is saved as received.
 func TestServeReferenceOneDocument(t *testing.T) {
 	t.Parallel()
 	app, db := refsApp(t, "write")
@@ -459,25 +480,20 @@ func TestServeReferenceOneDocument(t *testing.T) {
 		t.Fatalf("long document: %d bytes, %v", len(out.Text), err)
 	}
 
-	// Read twice as b1 above (docs/b.md): counted once (an event written
-	// for the stats), and never among the recent events.
-	for _, e := range app.Events.Recent("acme/app", 100) {
-		if e.Kind == events.ReferenceServed {
-			t.Fatalf("a served read is among the recent events: %+v", e)
-		}
+	// Only whole texts count as received: the folder's list and its second
+	// document don't; the document read (cut at 200 KB, all Mergepace
+	// serves of it) does, under the run it came through.
+	if got := db.receiptsOf(8); len(got) != 0 {
+		t.Fatalf("receipts for the folder before its first document was read: %v", got)
 	}
-	pending, _ := app.Events.Pending()
-	n := 0
-	for _, e := range pending {
-		if e.Kind == events.ReferenceServed && e.Detail == "git:acme/handbook:docs@bbb222 · docs/b.md" {
-			n++
-			if e.Agent != "octo/b1" || e.Holder != "account:1" {
-				t.Fatalf("recorded as %q through %q", e.Agent, e.Holder)
-			}
-		}
+	if got := db.receiptsOf(7); len(got) != 1 || got[0] != "agent:account:1|@aaa111" {
+		t.Fatalf("receipts for the document: %v", got)
 	}
-	if n != 1 {
-		t.Fatalf("%d events for one document's reads, want 1", n)
+	if _, err := app.serveReference(ctx, "acme/app", 8, "docs/a.md", "b1", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.receiptsOf(8); len(got) != 1 || got[0] != "agent:account:1|octo/b1@bbb222" {
+		t.Fatalf("receipts for the folder's first document: %v", got)
 	}
 }
 

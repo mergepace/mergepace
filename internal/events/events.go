@@ -403,7 +403,7 @@ func ParseFlakyFiles(detail string) (commit, job string, tests, files []string) 
 var statsOnly = map[string]bool{PRPhase: true, TaskHeld: true, TaskSeen: true, TaskAsked: true, PRSize: true, PROutsidePaths: true, TestRun: true, StartHeld: true, MergeHoldStarted: true, MergeHoldEnded: true, StartEmpty: true, WatchdogHealed: true,
 	OnboardingStep: true, ApproveRefused: true, StuckSeen: true, FollowUp: true,
 	IssueClosed: true, IssueChanged: true, TaskQuestion: true, PRReverts: true, TaskCausedBy: true,
-	TaskAdded: true, TaskChanged: true, TaskRemoved: true, TaskDone: true, ReferenceServed: true,
+	TaskAdded: true, TaskChanged: true, TaskRemoved: true, TaskDone: true,
 	FolderWait: true, TrainFormed: true, TrainSkipped: true, Deployed: true, TestQueued: true}
 
 // StatsOnly lists the stats-only kinds, so a query can leave them out.
@@ -576,15 +576,6 @@ const (
 	// Kept longer (keptLonger), and stats only: not shown among the newest
 	// events.
 	ApproveRefused = "approve_refused"
-	// ReferenceServed: an agent read a reference's pinned text
-	// (get_reference, GET /api/v1/references/{id}; docs/design/projects,
-	// "Every read is recorded"). Agent is the agent name given, with its
-	// key owner's or connector account's login in front ("" when none was
-	// given); Holder the key or account it came through, never shown;
-	// Detail "<source>:<address>@<pin>", with " · <document>" for one of a
-	// folder's documents. Stats only: an agent reading its references
-	// again and again never pushes a person's events out of Recent.
-	ReferenceServed = "reference_served"
 	// ReferenceMoved: a reference's pin moved on its own, to the commit a
 	// push to a branch the code host reports protected with required
 	// reviews put there (docs/design/projects, "Who moves a pin"). Repo is

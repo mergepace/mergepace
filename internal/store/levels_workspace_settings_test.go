@@ -19,6 +19,10 @@ import (
 // workspaceSettingsMigration is migration 0216's file name.
 const workspaceSettingsMigration = "migrations/0216_workspace_settings_levels.sql"
 
+// mustReadMigration is the migration that adds the must-read columns
+// (#1226).
+const mustReadMigration = "migrations/0224_must_read.sql"
+
 // The fixed data of the settings move (#326): the workspace FABRIKAM with
 // the code accounts fabrikam (github.com:100) and beta (github.com:101),
 // sharing one set of workspace values (a locked label "org-ready" is
@@ -76,6 +80,16 @@ func seedProjectSettings(t *testing.T, db *DB) settingsFixture {
 			t.Fatal(err)
 		}
 		f.values[c.s] = levels.Entry{Value: seededValue(t, c.s, c.value), Lock: cmp.Or(c.lock, levels.Open)}
+	}
+	// SaveReferences is today's: it writes the must-read columns of a later
+	// migration, so that one runs first (all IF NOT EXISTS: running it
+	// again later changes nothing).
+	mustRead, err := fs.ReadFile(migrations, mustReadMigration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, string(mustRead)); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := db.SaveReferences(ctx, RefLevelProject, RefAt("fabrikam", p.ID), []agentrules.Reference{f.style}, time.Now()); err != nil {
 		t.Fatal(err)

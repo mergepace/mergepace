@@ -478,6 +478,15 @@ type Config struct {
 	// it in the database. Only the server's own file counts; none by
 	// default.
 	AgentReferences []agentrules.Reference `yaml:"agent_references"`
+	// MustRead is must_read: what happens when an agent didn't read a
+	// reference marked must-read (docs/design/mustread/README.md; #1226).
+	MustRead struct {
+		// NotReceived is must_read.not_received, a level setting:
+		// block_merge, send_back (the default, also when left out) or
+		// warn, strictest first. A value Mergepace can't read counts as
+		// block_merge (MustReadNotReceivedIn).
+		NotReceived string `yaml:"not_received"`
+	} `yaml:"must_read"`
 	// Outbound lets a server on a private network call some private
 	// addresses, and send its calls through a proxy, for the addresses
 	// people type in (launcher URLs, trackers, notifiers; trust design,
@@ -750,6 +759,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := AboutCodeError(c.Prompts.AboutCode); err != nil {
+		return err
+	}
+	if err := MustReadNotReceivedError(c.MustRead.NotReceived); err != nil {
 		return err
 	}
 	if !KnownTriage(c.Triage) {

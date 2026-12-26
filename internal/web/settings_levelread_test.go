@@ -27,3 +27,21 @@ func TestServerLevelHasPlannerTasksAndItsLock(t *testing.T) {
 		t.Errorf("server level: %v", err)
 	}
 }
+
+// The server's file is a level with must_read.not_received (#1226):
+// send_back when left out, its own value when set, and block_merge for one
+// Mergepace can't read.
+func TestServerLevelHasMustReadNotReceived(t *testing.T) {
+	t.Parallel()
+	c := config.Default()
+	for _, tc := range []struct{ in, want string }{{"", "send_back"}, {"warn", "warn"}, {"garbled", "block_merge"}} {
+		c.MustRead.NotReceived = tc.in
+		if e := serverLevelOf(c).Settings[levels.MustReadNotReceived]; e.Value != tc.want {
+			t.Errorf("%q: %+v, want %s", tc.in, e, tc.want)
+		}
+	}
+	c.MustRead.NotReceived = ""
+	if err := serverLevelOf(c).Validate(); err != nil {
+		t.Errorf("server level: %v", err)
+	}
+}

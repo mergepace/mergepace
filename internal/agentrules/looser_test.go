@@ -127,3 +127,45 @@ func TestLooserRemovalsAndOverrides(t *testing.T) {
 		t.Fatalf("override added: %q", got)
 	}
 }
+
+// Taking a must-read mark off, removing a marked reference, or marking it
+// for fewer roles or files is looser; marking one, or for more, isn't.
+func TestReferencesLooser(t *testing.T) {
+	t.Parallel()
+	marked := Reference{Source: "web", Address: "https://docs.example.com/db", Title: "Database guide", MustRead: true,
+		Roles: []string{"builder", "reviewer"}, Files: []string{"internal/store/**"}}
+	edit := func(f func(*Reference)) []Reference {
+		r := marked
+		f(&r)
+		return []Reference{r}
+	}
+	for _, c := range []struct {
+		name string
+		now  []Reference
+		want string
+	}{
+		{"unmarked", edit(func(r *Reference) { r.MustRead = false }), `Looser: agents no longer must read "Database guide" (this repository): the mark is off.`},
+		{"removed", nil, `Looser: agents no longer must read "Database guide" (this repository): it is removed.`},
+		{"fewer roles", edit(func(r *Reference) { r.Roles = []string{"builder"} }), `Looser: "Database guide" (this repository) must be read by fewer roles.`},
+		{"fewer files", edit(func(r *Reference) { r.Files = []string{"internal/store/a.go"} }), `Looser: "Database guide" (this repository) must be read on fewer tasks (files).`},
+	} {
+		got := ReferencesLooser("this repository", []Reference{marked}, c.now)
+		if len(got) != 1 || got[0] != c.want {
+			t.Errorf("%s: %q; want %q", c.name, got, c.want)
+		}
+	}
+	for _, c := range []struct {
+		name     string
+		old, now []Reference
+	}{
+		{"marked", edit(func(r *Reference) { r.MustRead = false }), []Reference{marked}},
+		{"every role", []Reference{marked}, edit(func(r *Reference) { r.Roles = nil })},
+		{"every file", []Reference{marked}, edit(func(r *Reference) { r.Files = nil })},
+		{"stay", []Reference{marked}, edit(func(r *Reference) { r.Version = VersionStay })},
+		{"unmarked removed", edit(func(r *Reference) { r.MustRead = false }), nil},
+	} {
+		if got := ReferencesLooser("this repository", c.old, c.now); got != nil {
+			t.Errorf("%s: %q; want nothing looser", c.name, got)
+		}
+	}
+}
