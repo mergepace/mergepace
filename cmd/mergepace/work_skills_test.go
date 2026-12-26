@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	agentpkg "github.com/mergepace/mergepace/internal/agent"
@@ -23,12 +25,23 @@ import (
 // outside its folder.
 func skillServer(t *testing.T) *httptest.Server {
 	t.Helper()
+	return skillServerWith(t, nil)
+}
+
+// skillServerWith is skillServer, with POST /api/v1/work/skills answered by
+// report (nil: not found, as a server older than that route).
+func skillServerWith(t *testing.T, report http.HandlerFunc) *httptest.Server {
+	t.Helper()
 	files := map[string]map[string]string{
 		"1": {"SKILL.md": "# debug\nstep by step\n", "scripts/check.sh": "#!/bin/sh\necho ok\n"},
 		"2": {"SKILL.md": "# server copy\n"},
 		"4": {"SKILL.md": "x", "../evil": "x"},
 	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/work/skills" && report != nil {
+			report(w, r)
+			return
+		}
 		if r.Header.Get("Authorization") != "Bearer tok" || r.URL.Query().Get("repo") != "acme/app" {
 			w.WriteHeader(http.StatusForbidden)
 			return
@@ -245,5 +258,63 @@ func TestPutSkillsReportsWhatIsInPlace(t *testing.T) {
 	}
 	if got := (&endWords{}).body("tok"); got["skills_in_place"] != nil {
 		t.Fatalf("an end with nothing in place reports %v", got)
+	}
+}
+
+// #1365: the worker reports the skills it put in place, with the start's
+// own key, before the agent starts. A report that fails (a server older
+// than the route, or one that errs) doesn't stop the run, and the end
+// still reports them.
+func TestRunOneReportsSkillsBeforeTheAgent(t *testing.T) {
+	t.Parallel()
+	for _, code := range []int{http.StatusOK, http.StatusNotFound, http.StatusInternalServerError} {
+		var mu sync.Mutex
+		var reports []string
+		srv := skillServerWith(t, func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			mu.Lock()
+			reports = append(reports, r.Method+" "+r.Header.Get("Authorization")+" "+strings.TrimSpace(string(b)))
+			mu.Unlock()
+			w.WriteHeader(code)
+			io.WriteString(w, `{"status":"noted"}`)
+		})
+		w := skillWorker(t, srv, "claude")
+		w.tiers = map[string]string{"standard": ""}
+		w.dir = t.TempDir()
+		var before []string
+		ran := false
+		w.run = func(context.Context, []string, []string, string, io.Writer) error {
+			mu.Lock()
+			before = slices.Clone(reports)
+			mu.Unlock()
+			ran = true
+			return nil
+		}
+		words := &endWords{}
+		ctx := context.WithValue(withSkills(context.Background(), []startSkill{{"debugging", 1}}), endWordsKey{}, words)
+		if err := w.runOne(ctx, "acme/app", "w-s-1", "tok", "s-0000abcd", "standard", "do it", "#1", ""); err != nil || !ran {
+			t.Fatalf("%d: the run stopped: %v (agent ran %v)", code, err, ran)
+		}
+		srv.Close()
+		want := `POST Bearer tok {"skills_in_place":[{"id":1,"version":"pin1"}]}`
+		if len(before) != 1 || before[0] != want {
+			t.Fatalf("%d: reported before the agent started %q, want %q", code, before, want)
+		}
+		if !slices.Equal(words.inPlace, []inPlaceSkill{{1, "pin1"}}) {
+			t.Fatalf("%d: the end reports %v", code, words.inPlace)
+		}
+	}
+}
+
+// Nothing put in place: nothing is reported.
+func TestReportSkillsInPlaceNone(t *testing.T) {
+	t.Parallel()
+	var called atomic.Bool
+	srv := skillServerWith(t, func(http.ResponseWriter, *http.Request) { called.Store(true) })
+	defer srv.Close()
+	w := skillWorker(t, srv, "claude")
+	w.reportSkillsInPlace(context.Background(), "tok", nil)
+	if called.Load() {
+		t.Fatal("reported an empty list")
 	}
 }
