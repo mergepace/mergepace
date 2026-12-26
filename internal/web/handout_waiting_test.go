@@ -429,8 +429,13 @@ func TestFinalUsageReportEndsHandouts(t *testing.T) {
 		t.Fatalf("after the start's final report: %+v", live)
 	}
 	report("r4", "final", "", "reviewer", usageFrom{login: "octo", mcp: true})
+	if live := handouts(app); len(live) != 1 {
+		t.Fatalf("a connector session's report ends nothing at once: %+v", live)
+	}
+	*now = now.Add(route.SilentStartAfter + time.Minute)
+	endQuietReportedRuns(app, ctx, "acme/app")
 	if live := handouts(app); len(live) != 0 {
-		t.Fatalf("after the session's final report: %+v", live)
+		t.Fatalf("after the session stayed quiet: %+v", live)
 	}
 }
 
@@ -494,8 +499,13 @@ func TestFinalUsageReportEndsNamedStartsHandouts(t *testing.T) {
 		t.Fatalf("after another login's report under the start's name: %+v", live)
 	}
 	report("o1", "octo")
+	if live := handouts(app); len(live) != 1 {
+		t.Fatalf("a connector report ends nothing at once: %+v", live)
+	}
+	*now = now.Add(route.SilentStartAfter + time.Minute)
+	endQuietReportedRuns(app, ctx, "acme/app")
 	if live := handouts(app); len(live) != 0 {
-		t.Fatalf("after the start's own session's final report: %+v", live)
+		t.Fatalf("after the start's own session stayed quiet: %+v", live)
 	}
 }
 
