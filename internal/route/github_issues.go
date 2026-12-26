@@ -307,6 +307,9 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 		for _, l := range is.Labels {
 			t.labels = append(t.labels, l.Name)
 		}
+		if trust != nil {
+			t.securityOK = tc.securityBy(ctx, is)
+		}
 		if isUrgent {
 			t.Priority = UrgentPriority
 		}
@@ -331,6 +334,7 @@ type trustCheck struct {
 	selfName    string                           // its answer
 	writer      map[string]bool                  // login (lower case) → has write access
 	reads       int                              // label event reads so far
+	adders      map[int]map[string][]string      // issue → its label events read this read (securityBy)
 }
 
 // check says whether issue is a task (ok) and whether its urgent label, if
@@ -376,6 +380,7 @@ func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent s
 	if err != nil {
 		return false, false, plannerNone
 	}
+	c.keepAdders(is.Number, adders)
 	labelAdders := adders[strings.ToLower(strings.TrimSpace(label))]
 	if !c.anyWriter(ctx, labelAdders) && !c.appApproved(ctx, is, labelAdders) {
 		how := c.plannerApproved(ctx, is, labelAdders)
@@ -386,6 +391,40 @@ func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent s
 		return true, false, how
 	}
 	return true, urgent != "" && c.anyWriter(ctx, adders[strings.ToLower(urgent)]), plannerNone
+}
+
+// securityBy says whether issue's SecurityLabel counts (#1381): someone
+// with write access added it, as its label events say, whoever wrote the
+// issue. An app's account never counts by itself (anyWriter), and a read
+// that fails, or one past maxTrustReads, counts as no (fail closed). The
+// events check already read are used again; otherwise it costs one read,
+// only for an issue carrying the label.
+func (c *trustCheck) securityBy(ctx context.Context, is github.Issue) bool {
+	if !issueHasLabel(is.Labels, SecurityLabel) {
+		return false
+	}
+	adders, ok := c.adders[is.Number]
+	if !ok {
+		if c.reads >= maxTrustReads {
+			return false
+		}
+		c.reads++
+		var err error
+		if adders, err = c.src.LabelAdders(ctx, c.owner, c.name, is.Number); err != nil {
+			return false
+		}
+		c.keepAdders(is.Number, adders)
+	}
+	return c.anyWriter(ctx, adders[SecurityLabel])
+}
+
+// keepAdders keeps the label events read for issue number, for the rest
+// of this read.
+func (c *trustCheck) keepAdders(number int, adders map[string][]string) {
+	if c.adders == nil {
+		c.adders = map[int]map[string][]string{}
+	}
+	c.adders[number] = adders
 }
 
 // appApproved is true when an app's account ("…[bot]") is one of adders

@@ -778,6 +778,10 @@ type Task struct {
 	// labels are the task's labels, when its source has them; the router
 	// sets Tier from them and Paths (TaskTier).
 	labels []string
+	// securityOK: it carries SecurityLabel and someone with write access
+	// added it (trustCheck.securityBy, #1381), so its pull request goes
+	// first in the merge line. False whenever that can't be told.
+	securityOK bool
 	// focus is the place of its focus label (tasks.focus), set by
 	// mergeTasks: tasks are sorted further only among those with the same.
 	focus int
