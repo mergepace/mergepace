@@ -27,7 +27,7 @@ func TestFolders(t *testing.T) {
 	}
 	row := ui.Row{}
 	Facts{Policy: p, Known: true}.Show("folders", &row)
-	if row.Value != "3 folders" || row.Line != "deploy/, internal/access/ and 1 more." {
+	if row.Value != "3 folders" || row.Line != "deploy/, internal/access/ and 1 more" {
 		t.Errorf("row %+v", row)
 	}
 }

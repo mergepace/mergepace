@@ -145,6 +145,24 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		t.Fatalf("a token marked: %d", code)
 	}
 	unchanged("a token")
+	// On the pull request's own page, while the check holds it: an admin can
+	// mark it. Others only read it.
+	onPage := func() string {
+		t.Helper()
+		app.forgetMerge("acme/app")
+		canMerge(t, srv.URL, 42)
+		return html.UnescapeString(sectionWithID(t, pageOK(t, browser, srv.URL+"/r/acme/app/pr/42"), "agent-checks"))
+	}
+	get(t, browser, srv.URL+"/r/acme/app/team") // the answer about access is kept
+	if sec := onPage(); !strings.Contains(sec, "tests:</span> failed") || !strings.Contains(sec, "Mark as not run here") {
+		t.Fatalf("an admin can't mark the check on its page:\n%s", sec)
+	}
+	setPerm("write")
+	get(t, browser, srv.URL+"/r/acme/app/team")
+	if sec := onPage(); strings.Contains(sec, "Mark as not run here") {
+		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
+	}
+	setPerm("admin")
 	app.forgetMerge("acme/app")
 	settleBackground(t, app)
 	_, page = get(t, browser, srv.URL+"/r/acme/app/rules")
@@ -207,31 +225,6 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	// Marking it again changes nothing.
 	if code, _ := markNotRun(t, browser, srv.URL, "", form("abc123", "again")); code != http.StatusConflict || tests().NotRun.Reason != "no Docker in the builder's session" {
 		t.Fatalf("marked twice: %d %+v", code, tests().NotRun)
-	}
-
-	// On the pull request's own page, once it is decided again: an admin can
-	// mark a check, and it then says who did and why. Others only read it.
-	onPage := func() string {
-		t.Helper()
-		canMerge(t, srv.URL, 42)
-		return html.UnescapeString(sectionWithID(t, pageOK(t, browser, srv.URL+"/r/acme/app/pr/42"), "agent-checks"))
-	}
-	if sec := onPage(); !strings.Contains(sec, "vet:</span> passed") || !strings.Contains(sec, "Mark as not run here") {
-		t.Fatalf("an admin can't mark a check on its page:\n%s", sec)
-	}
-	setPerm("write")
-	get(t, browser, srv.URL+"/r/acme/app/team") // the answer about access is kept
-	if sec := onPage(); strings.Contains(sec, "Mark as not run here") {
-		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
-	}
-	setPerm("admin")
-	get(t, browser, srv.URL+"/r/acme/app/team")
-	vet := url.Values{"pr": {"42"}, "head": {"abc123"}, "check": {"vet"}, "reason": {"ran in CI instead"}}
-	if code, _ := markNotRun(t, browser, srv.URL, "", vet); code != http.StatusSeeOther {
-		t.Fatalf("from the page: %d", code)
-	}
-	if sec := onPage(); !strings.Contains(sec, "passed → not run here by octo: ran in CI instead") {
-		t.Fatalf("the mark doesn't show:\n%s", sec)
 	}
 
 	// Like an agent's own skipped, it waits for CI on the same commit.

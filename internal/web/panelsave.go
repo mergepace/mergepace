@@ -468,7 +468,9 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 	case levels.Merge:
 		cur, _ := p.eff.Get(levels.Merge).Value.(mergerule.Policy)
 		if next, ok := change.Value.(mergerule.Policy); ok {
-			lines = addLines(p.leavingOwn(cur, next), lines)
+			if own := p.leavingOwn(cur, next); len(own) > 0 { // all of it, as Rules asked
+				lines = own
+			}
 		}
 	case levels.Agents, levels.ClaimMinutes:
 		if p.sp.repo == "" { // howMuchLooser reads a workspace's level only
@@ -681,7 +683,9 @@ func (p *panelSave) rowLooser(was, now settings.Settings, changes []panels.Chang
 		}
 		switch m.Setting {
 		case levels.Merge:
-			l = addLines(p.leavingOwn(a.Merge, b.Merge), l)
+			if own := p.leavingOwn(a.Merge, b.Merge); len(own) > 0 {
+				l = own
+			}
 		case levels.PRChecklist:
 			from, _ := levels.ValueNow(was, p.base, m.Setting)
 			to, _ := levels.ValueNow(now, p.base, m.Setting)

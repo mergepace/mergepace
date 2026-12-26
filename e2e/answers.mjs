@@ -259,7 +259,10 @@ for (const width of [390, 1280]) {
   const picked = () => page.evaluate(() => document.querySelector("#panel input[name=merge]:checked")?.value);
   await inPanel("level", "Fast");
   await shot("level");
-  check(await onScreen("#panel button", "Use it"), "How careful: the question isn't on screen");
+  // It lists all that goes with the repository's own rules, so it can be
+  // longer than a phone: it starts on screen, and is read out.
+  check(await page.evaluate(() => { const t = document.querySelector("#panel .ui-looser").getBoundingClientRect().top; return t > -1 && t < innerHeight / 2; }), "How careful: the question doesn't start on screen");
+  check(await focusIn("#panel"), "How careful: the question isn't read out (no focus)");
   await page.locator("#panel a", { hasText: "Keep it as it is" }).click();
   await page.waitForSelector("#panel .ui-looser", { state: "detached" });
   check((await picked()) === "own", `How careful: Keep left ${await picked()} picked`);

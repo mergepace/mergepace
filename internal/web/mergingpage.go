@@ -124,7 +124,9 @@ func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string,
 	again := r.URL.Query().Get("refreshed") != ""
 	look := r
 	if !again {
-		rulesRoleReady(s, r, repo) // at most a moment, and only while no role is kept
+		if r.URL.Query().Get("open") != "" { // the panel isn't asked for again: at most a moment, while no role is kept
+			rulesRoleReady(s, r, repo)
+		}
 		look = r.WithContext(withKeptHost(r.Context()))
 	}
 	ctx, cancel := context.WithTimeout(look.Context(), pageWait(heldSaveWait))

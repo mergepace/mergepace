@@ -102,7 +102,7 @@ func (f Facts) Show(id string, row *ui.Row) {
 		folders := Folders(f.Policy)
 		if row.Value = "None"; len(folders) > 0 {
 			row.Value = wording.Count(len(folders), "folder", "folders")
-			row.Line = wording.AndMore(folders[:min(2, len(folders))], len(folders)-min(2, len(folders))) + "."
+			row.Line = wording.AndMore(folders[:min(2, len(folders))], len(folders)-min(2, len(folders)))
 		}
 	case "notests":
 		if n := len(f.Policy.NeedsNoTests); n > 0 {
