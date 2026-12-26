@@ -318,3 +318,25 @@ func TestOperatorCloseErrorCase(t *testing.T) {
 		t.Fatalf("still open: %+v", open)
 	}
 }
+
+// The connections case takes the latest title when a new look joins it, and
+// the job that closes quiet errors never lists it.
+func TestOperatorConnCaseTitleAndErrorCases(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	id, opened, err := db.SawServerError(ctx, operator.ConnCause, "82% in use", "v1", opNow)
+	if err != nil || !opened {
+		t.Fatalf("open: %v %v", opened, err)
+	}
+	if again, opened, err := db.SawServerError(ctx, operator.ConnCause, "91% in use", "v1", opNow.Add(time.Minute)); err != nil || opened || again != id {
+		t.Fatalf("join: %d %v %v", again, opened, err)
+	}
+	c, _, err := db.OperatorCaseOf(ctx, id)
+	if err != nil || c.Title != "91% in use" {
+		t.Fatalf("title %q %v", c.Title, err)
+	}
+	if open, err := db.OpenErrorCases(ctx); err != nil || len(open) != 0 {
+		t.Fatalf("error cases list the connections case: %+v %v", open, err)
+	}
+}

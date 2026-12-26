@@ -146,3 +146,17 @@ func TestOperatorToldWithoutSetup(t *testing.T) {
 	operatorTold{}.Told(context.Background(), []int64{1})
 	operatorTold{conn: func() *store.DB { return nil }, admins: func() []string { return nil }, now: time.Now}.Told(context.Background(), []int64{1})
 }
+
+// The connections case tells the operators when it opens, like any case.
+func TestConnCaseTellsOperators(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	db, told := toldSite(t, at)
+	c := connCases{DB: db, cases: errorCases{conn: told.conn, told: told, wake: func() {}}}
+	if _, opened, err := c.OpenConnCase(context.Background(), "91% in use", at); err != nil || !opened {
+		t.Fatalf("open: %v %v", opened, err)
+	}
+	if items := notesOf(t, db, 1, at.Add(time.Minute)); len(items) != 1 {
+		t.Fatalf("operator told %+v, want one", items)
+	}
+}
