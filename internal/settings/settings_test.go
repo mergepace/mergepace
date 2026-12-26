@@ -635,17 +635,7 @@ func TestStandaloneFoldersSetting(t *testing.T) {
 	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
 		t.Fatalf("not set: %q, want the server's", got)
 	}
-	for _, own := range [][]string{{}, {"notes"}} {
-		st.StandaloneFolders = &own
-		if got := in(); !slices.Equal(got, own) {
-			t.Errorf("own %q: %q", own, got)
-		}
-		b, _ := json.Marshal(st)
-		var back Settings
-		if err := json.Unmarshal(b, &back); err != nil || back.StandaloneFolders == nil || !slices.Equal(*back.StandaloneFolders, own) {
-			t.Errorf("own %q saved and read back: %+v %v", own, back.StandaloneFolders, err)
-		}
-	}
+	ownLists(t, &st, [][]string{{}, {"notes"}}, in, func(st *Settings) **[]string { return &st.StandaloneFolders })
 	bad := []string{"docs/**"}
 	st.StandaloneFolders = &bad
 	if got := in(); len(got) != 0 {
@@ -662,5 +652,54 @@ func TestStandaloneFoldersSetting(t *testing.T) {
 	base.Lock.Merge.Mode = config.LockLocked
 	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
 		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}
+
+// Folders that belong together (#920): not set is the server's, a list (an
+// empty one too) is the repository's own; a new list that can't be used is
+// refused, a saved one is kept, so it links every folder rather than none.
+func TestLinkedFoldersSetting(t *testing.T) {
+	t.Parallel()
+	base := config.Default()
+	base.Merging.LinkedFolders = []string{"backend/migrations + backend/db"}
+	st := From("acme/app", base)
+	in := func() []string { return st.Apply(base).Merging.LinkedFolders }
+	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
+		t.Fatalf("not set: %q, want the server's", got)
+	}
+	ownLists(t, &st, [][]string{{}, {"api + gen"}}, in, func(st *Settings) **[]string { return &st.LinkedFolders })
+	bad := []string{"backend/db"}
+	st.LinkedFolders = &bad
+	if got := in(); !slices.Equal(got, bad) || !mergerule.LinkedOf(got).Every() {
+		t.Errorf("saved, can't be read: %q, want it kept, linking every folder", got)
+	}
+	if err := st.Validate(); err == nil || !strings.Contains(err.Error(), "backend/db") {
+		t.Errorf("a new bad list: %v, want a refusal naming it", err)
+	}
+	list := []string{" api/ +gen "}
+	st.LinkedFolders = &list
+	if got := *st.Clean().LinkedFolders; !slices.Equal(got, []string{"api + gen"}) {
+		t.Errorf("cleaned: %q", got)
+	}
+	base.Lock.Merge.Mode = config.LockLocked
+	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
+		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}
+
+// ownLists sets each of owns as st's own list (field), and checks it is the
+// one in force (in) and that it is saved and read back as it is.
+func ownLists(t *testing.T, st *Settings, owns [][]string, in func() []string, field func(*Settings) **[]string) {
+	t.Helper()
+	for _, own := range owns {
+		*field(st) = &own
+		if got := in(); !slices.Equal(got, own) {
+			t.Errorf("own %q: %q", own, got)
+		}
+		b, _ := json.Marshal(st)
+		var back Settings
+		if err := json.Unmarshal(b, &back); err != nil || *field(&back) == nil || !slices.Equal(**field(&back), own) {
+			t.Errorf("own %q saved and read back: %+v %v", own, *field(&back), err)
+		}
 	}
 }

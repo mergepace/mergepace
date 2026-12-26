@@ -261,6 +261,12 @@ type Config struct {
 		// whose new files don't make pull requests wait for each other
 		// (mergerule.WithoutStandalone). None by default; more is looser.
 		StandaloneFolders []string `yaml:"standalone_folders,omitempty"`
+		// LinkedFolders is merging.linked_folders (#920): groups of
+		// folders, a line each (`backend/migrations + backend/db`), where
+		// a change in one counts as a change in all of them for the
+		// fresh-base rule (mergerule.Linked). None by default; more is
+		// stricter. A list that can't be read links every folder.
+		LinkedFolders []string `yaml:"linked_folders,omitempty"`
 	} `yaml:"merging"`
 	// Launch tunes how Mergepace starts agents.
 	Launch struct {
