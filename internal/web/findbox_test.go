@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 )
 
@@ -22,6 +23,8 @@ func findSite(t *testing.T) (*peopleSite, *Server) {
 	var app *Server
 	ps := newPeopleSite(t, func(s *Server) {
 		app = s
+		s.Launch.Store = adminDB{&fakeLaunchers{saved: map[string]launcher.Launcher{}}, nil, &fakeOrgList{}} // so there is an operator's page
+		s.ServerAdmins = []string{"owner"}
 		s.listReposFn = func(_ context.Context, r *http.Request) ([]string, error) {
 			u := s.Auth.Current(r)
 			if u == nil {
@@ -104,6 +107,7 @@ func TestFindShowsOnlyWhatYouMaySee(t *testing.T) {
 	for _, login := range []string{"ana", "cat"} {
 		mustNot(t, login+" looks for the operator's log", ps.found(login, "operator log", ""), `href="/admin`)
 	}
+	mustHave(t, "the operator", ps.found("owner", "operator log", ""), `href="/admin/log"`)
 	// Features open where the person is, never in a repository they can't.
 	mustHave(t, "ana, budget", ps.found("ana", "budget", "acme/vault"), "open=budget", "· acme/app")
 	mustNot(t, "ana, budget", ps.found("ana", "budget", "acme/vault"), "vault")
