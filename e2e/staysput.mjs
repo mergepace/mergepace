@@ -9,7 +9,7 @@
 import * as playwright from "playwright";
 
 const failures = [];
-const browser = await playwright[process.env.E2E_BROWSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
+const browser = await playwright[process.env.E2E_BputRowSER || "chromium"].launch({ channel: process.env.E2E_CHANNEL || undefined });
 for (const width of [390, 1280]) {
   const check = (ok, what) => { if (!ok) failures.push(`${width} px: ${what}`); };
   const signedIn = async (site, cookies) => {
@@ -128,11 +128,12 @@ for (const width of [390, 1280]) {
   };
   await site.goto(process.env.E2E_PANEL_BASE + "/r/acme/app/team");
   await site.waitForLoadState("networkidle");
-  await site.evaluate(() => {
+  const putRow = () => {
     const main = document.getElementById("main");
     main.insertAdjacentHTML("beforeend", '<a class="mp-feature" id="feature-limits" href="/r/acme/app/team?open=limits" hx-get="/r/acme/app/panel/limits" hx-target="#panel" hx-swap="outerHTML"><strong>Limits for one task</strong><span class="mp-feature-value">Default</span></a>');
     htmx.process(main);
-  });
+  };
+  await site.evaluate(putRow);
   const row = site.locator("#feature-limits");
   await row.scrollIntoViewIfNeeded();
   const where = () => site.evaluate(() => location.pathname + location.search);
@@ -198,6 +199,28 @@ for (const width of [390, 1280]) {
   await site.keyboard.press("Escape");
   await site.waitForTimeout(200);
   check(await opened() === 0 && await onRow() && await where() === plain, `Panel: Escape after going into a rare value leaves ${await where()}`);
+  // Back twice and Forward twice, then Escape: off the panel and on the page
+  // it was opened from, not a page before it.
+  await openRow();
+  await site.locator("#panel .mp-panel-rare .mp-feature").first().click();
+  await site.waitForSelector('#panel[data-panel="z_usage"]');
+  for (const go of ["goBack", "goBack", "goForward", "goForward"]) { await site[go](); await site.waitForTimeout(500); }
+  check(await site.locator('#panel[data-panel="z_usage"]').count() === 1, "Panel: Forward twice isn't on the rare value");
+  await site.keyboard.press("Escape");
+  await site.waitForTimeout(400);
+  check(await opened() === 0 && await where() === plain && await site.evaluate(() => window.mpStillHere === true), `Panel: Escape after Forward twice leaves ${await where()}`);
+  // A whole page that answers a save takes the page's place, whatever its
+  // code, and can be scrolled and used.
+  await openRow();
+  await site.route("**/panel/limits", (route) => route.fulfill({ status: 409, contentType: "text/html; charset=utf-8",
+    headers: { "HX-Retarget": "body", "HX-Reswap": "innerHTML show:window:top" }, body: '<!doctype html><html><body><main id="main"><h1 id="asked">One question first</h1></main></body></html>' }));
+  await press(async () => { await site.locator('#panel input[name=review_rounds][value="2"]').check(); await site.locator("#panel .mp-panel-actions button", { hasText: "Save" }).click(); });
+  check(await site.locator("#asked").count() === 1, "Panel: a whole page that answers a save doesn't show");
+  check(await site.evaluate(() => !document.documentElement.classList.contains("mp-panel-open") && ![...document.body.children].some((el) => el.inert)), "Panel: a whole page that answers a save can't be scrolled or used");
+  await site.unroute("**/panel/limits");
+  await site.goto(process.env.E2E_PANEL_BASE + "/r/acme/app/team");
+  await site.waitForLoadState("networkidle");
+  await site.evaluate(putRow);
   // A panel that can't be loaded opens its page instead, and a page that opens
   // with one in it closes it in place.
   await site.route("**/panel/limits", (route) => route.abort());

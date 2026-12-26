@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/quiethours"
 	"github.com/mergepace/mergepace/internal/repofiles"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/wording"
 )
@@ -27,9 +28,9 @@ import (
 const (
 	on  = "on"
 	off = "off"
-	// own is the text of a value none of the choices stands for (rules of the
+	// Own is the text of a value none of the choices stands for (rules of the
 	// repository's own, hours that differ from day to day, a mix).
-	own = "own"
+	Own = "own"
 )
 
 // Unset is Put's value for "follow what is above": the level's own value goes.
@@ -170,6 +171,8 @@ func (c Codec) Text(key string, v any) string {
 			return strings.Join(v.Authors, "\n")
 		}
 		return strings.Join(v.BranchPrefixes, "\n")
+	case []reviewkinds.Kind:
+		return kindLines(v)
 	case []config.TrustedStatus:
 		out := make([]string, len(v))
 		for i, t := range v {
@@ -231,6 +234,8 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 	}
 	text = strings.TrimSpace(strings.ReplaceAll(text, "\r\n", "\n"))
 	switch v := v.(type) {
+	case []reviewkinds.Kind:
+		return nil, "Kinds of work can't be changed here yet." // kindLines leaves out their texts
 	case string:
 		return text, ""
 	case bool:
@@ -420,7 +425,7 @@ func mapLines(m map[string]string) string {
 	return strings.Join(out, "\n")
 }
 
-// sameForAll is what every kind of repository file is set to, or own when
+// sameForAll is what every kind of repository file is set to, or Own when
 // they differ. A kind left out is recommended.
 func sameForAll(m map[string]string) string {
 	all := ""
@@ -433,7 +438,7 @@ func sameForAll(m map[string]string) string {
 			all = v
 		}
 		if v != all {
-			return own
+			return Own
 		}
 	}
 	return all
@@ -486,7 +491,7 @@ func Amount(raw string) (int64, bool) {
 }
 
 // ruleText is a part of the merge rules. A rule set that isn't one of the
-// ready-made ones, or whose risky files aren't one line, is own.
+// ready-made ones, or whose risky files aren't one line, is Own.
 func (c Codec) ruleText(key string, p mergerule.Policy) string {
 	switch key {
 	case "merge.other_person":
@@ -500,7 +505,7 @@ func (c Codec) ruleText(key string, p mergerule.Policy) string {
 	case "merge.risky":
 		then, ok := Risky(p)
 		if !ok {
-			return own
+			return Own
 		}
 		return outcomeText(then)
 	}
@@ -509,7 +514,29 @@ func (c Codec) ruleText(key string, p mergerule.Policy) string {
 			return name
 		}
 	}
-	return own
+	return Own
+}
+
+// kindLines say kinds of work to read, one a line: not enough to save one.
+func kindLines(kinds []reviewkinds.Kind) string {
+	if len(kinds) == 0 {
+		return "None"
+	}
+	out := make([]string, len(kinds))
+	for i, k := range kinds {
+		reads, told := "advice only", "builders not told"
+		switch {
+		case k.NoReview:
+			reads = "no reviewer"
+		case k.Needed():
+			reads = "needed"
+		}
+		if k.Builders != nil && k.Builders.On {
+			told = "builders told"
+		}
+		out[i] = k.Name + ": " + wording.Count(len(k.Files), "file pattern", "file patterns") + ", " + reads + ", " + told
+	}
+	return strings.Join(out, "\n")
 }
 
 // Risky is what a change to risky files needs under p: the two lines the
@@ -548,7 +575,7 @@ func outcomeText(o mergerule.Outcome) string {
 	case mergerule.ReviewerAgent:
 		return "reviewer:" + strconv.Itoa(o.ReviewersNeeded())
 	}
-	return own
+	return Own
 }
 
 func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
@@ -578,7 +605,7 @@ func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
 		p.Preset = ""
 		p = p.Normalize()
 	case string(levels.Merge):
-		if c.Careful == nil || text == own {
+		if c.Careful == nil || text == Own {
 			return nil, pickOne
 		}
 		p = c.Careful(text, p)
@@ -745,7 +772,7 @@ func (c Codec) hoursText(key string, q settings.QuietHours) string {
 			return name
 		}
 	}
-	return own
+	return Own
 }
 
 // putHours is the hours a form says, all its parts together: one question
@@ -759,7 +786,7 @@ func (c Codec) putHours(get func(string) string) (any, string) {
 		pick = workDays
 	case "night":
 		pick = atNight
-	case own:
+	case Own:
 		start, ok1 := hourOf(get("quiet_hours.start"))
 		end, ok2 := hourOf(get("quiet_hours.end"))
 		if !ok1 || !ok2 {
