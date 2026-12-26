@@ -88,7 +88,7 @@ func TestNeedsYouIsOneCountEverywhere(t *testing.T) {
 		t.Errorf("Today's pill says %d, its list has %d", n, want)
 	}
 	get(t, c, srv.URL+"/") // the menu labels only repositories All repositories has a row for
-	if l := app.menuLabels(asSignedIn(t, srv, c), []string{"acme/app"})["acme/app"]; l.Text != strconv.Itoa(want)+" need you" {
+	if l := app.menuLabels([]string{"acme/app"}, app.bellFor(asSignedIn(t, srv, c)).list)["acme/app"]; l.Text != strconv.Itoa(want)+" need you" {
 		t.Errorf("the repository menu says %q, want %d", l.Text, want)
 	}
 	// Each page works it out from the kept cards, not from what Today left.
