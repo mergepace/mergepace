@@ -50,6 +50,9 @@ type Item struct {
 	// After are the refs of an "After:" line the fake must add to the
 	// item's text (AfterText).
 	After []string
+	// BlockedBy are the refs the fake must give the item as the tracker's
+	// own "blocked by" links, beside its text (not in it).
+	BlockedBy []string
 	// Text, when set, is the item's whole text, written by taskform.Write:
 	// the fake holds it as the item's description, in its tracker's own
 	// markup, instead of what Paths, DoneWhen and After build.
@@ -109,6 +112,13 @@ type Fixture struct {
 	// (AfterText): the kit then checks the source reads the "After:" line
 	// into the task, and says whether a task of its own is done (RefStater).
 	ReadsAfter bool
+	// ReadsLinks is true when the fake carries Item.BlockedBy in the list
+	// it answers (no call for each task): the kit then checks the source
+	// reads them into the task (Task.SetBlockedBy), beside the After line.
+	ReadsLinks bool
+	// Blockers are two refs in the tracker's own form for checkLinks; left
+	// out, "ENG-4" and "ENG-5".
+	Blockers []string
 	// ReadsText is true when the fake keeps Item.Text, so the kit checks
 	// that the source reads every field of the sample tasks back
 	// (Samples). False for a source that holds fields, not text.
@@ -137,7 +147,7 @@ type check struct {
 var checks = []check{
 	{"spec", checkSpec}, {"mapping", checkMapping}, {"paging", checkPaging}, {"owns", checkOwns},
 	{"done", checkDone}, {"no Paths line", checkNoPaths}, {"conflicting ref", checkConflict},
-	{"task text", checkText}, {"after", checkAfter}, {"task format", checkFormat},
+	{"task text", checkText}, {"after", checkAfter}, {"blocked by links", checkLinks}, {"task format", checkFormat},
 }
 
 // Checks are the names of the source checks, in the order Run makes them.
@@ -405,6 +415,37 @@ func checkAfter(ctx context.Context, _ integration.Spec, fx Fixture) (p problems
 		if _, err := rs.RefState(ctx, fx.Repo, ref); !errors.Is(err, route.ErrRefNotHere) {
 			p.addf("RefState(%q), a ref of another source's form, answered %v, want route.ErrRefNotHere", ref, err)
 		}
+	}
+	return p
+}
+
+// checkLinks: the platform's own "blocked by" links reach the task beside
+// the After: line, which keeps its refs; a ref in both is an After ref.
+func checkLinks(ctx context.Context, _ integration.Spec, fx Fixture) (p problems) {
+	if !fx.ReadsLinks {
+		return nil
+	}
+	one, two := "ENG-4", "ENG-5"
+	if len(fx.Blockers) == 2 {
+		one, two = fx.Blockers[0], fx.Blockers[1]
+	}
+	refs := fx.Seed([]Item{{Title: "Waits", After: []string{two}, BlockedBy: []string{one, two}}, {Title: "Free"}})
+	tasks, err := fx.Source.Tasks(ctx, fx.Repo)
+	if err != nil {
+		return problems{"Tasks: " + err.Error()}
+	}
+	tk, free := find(tasks, refs[0]), find(tasks, refs[1])
+	if tk == nil || free == nil {
+		return problems{fmt.Sprintf("got tasks %v, want %v", refsOf(tasks), refs)}
+	}
+	if got, want := tk.AfterRefs(), []string{two, one}; !slices.Equal(got, want) {
+		p.addf("%s: waits for %q, want %q: call Task.SetBlockedBy with the links the list carries", tk.Ref, got, want)
+	}
+	if got, want := tk.BlockedByRefs(), []string{one}; !slices.Equal(got, want) {
+		p.addf("%s: blocked-by link refs are %q, want %q", tk.Ref, got, want)
+	}
+	if got := free.AfterRefs(); len(got) != 0 {
+		p.addf("%s has no links but waits for %q", free.Ref, got)
 	}
 	return p
 }
