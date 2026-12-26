@@ -19,8 +19,7 @@ import (
 
 // Work, and a task in a side panel (docs/design/lean/README.md).
 
-// taskPanelSite has one task at work (#41), its pull request 7 open, and a
-// task nobody has a title for.
+// taskPanelSite has one task at work (#41), and its pull request 7 open.
 func taskPanelSite(t *testing.T) (site string, app *Server, c *http.Client) {
 	t.Helper()
 	srv, app, h, c := signedInMergeSite(t)
@@ -28,10 +27,10 @@ func taskPanelSite(t *testing.T) (site string, app *Server, c *http.Client) {
 	h.octo = "write"
 	h.mu.Unlock()
 	at := app.Now().Add(-2 * time.Hour)
-	app.Why = fakeWhy{evs: []events.Event{
-		{At: at, Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-a", Task: "#41"},
-		{At: at.Add(time.Minute), Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},
-	}}
+	taken := events.Event{At: at, Repo: "acme/app", Kind: events.ClaimGranted, Agent: "octo/builder-a", Task: "#41"}
+	opened := taken
+	opened.At, opened.Kind, opened.Agent, opened.PR = at.Add(time.Minute), events.PROpened, "", 7
+	app.Why = fakeWhy{evs: []events.Event{taken, opened}}
 	seedCards(app, liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{
 		{Number: 7, Title: "Handle organizations that have no owner", Link: "https://github.com/acme/app/pull/7", Phase: stats.PhaseTests, State: "Tests running", Tasks: []int{41}},
 	}}})
