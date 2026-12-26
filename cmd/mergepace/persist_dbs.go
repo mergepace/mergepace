@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web"
+	operatorpage "github.com/mergepace/mergepace/internal/web/operator"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -894,7 +895,7 @@ var errAgentsNotConnected = errors.New("the database isn't connected yet")
 // MERGEPACE_TOKEN_KEY's sealer; without it they stay in each copy's
 // memory (app.SignIns stays nil). It is part of useDatabase, so the tests
 // of the wired server see a store method missing (#894); main runs the
-// sweep of ended rows (app.SweepSignIns) on one copy at a time.
+// sweep of ended rows (app.SweepSignInsOnce, a due-work job) on one copy at a time.
 func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 	if app.Launch.Sealer == nil {
 		log.Info("sign-ins stay in this server copy's memory (a restart signs everyone out); set MERGEPACE_TOKEN_KEY to keep them in the database")
@@ -944,6 +945,11 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 type launcherDB struct{ *persister }
 
 var _ web.LauncherStore = launcherDB{}
+
+// launcherDB reads the database's connections for the operator's Cases
+// page (#1208): without it, the page's type assertion fails and the row
+// is left out.
+var _ operatorpage.ConnReader = launcherDB{}
 
 // launcherDB also records webhook events once across server copies; the
 // check keeps the webhook's type assertion matching (#741).
