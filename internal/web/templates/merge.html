@@ -198,6 +198,9 @@
         <p class="brake-control"><label>Folders whose new files stand alone<br><textarea name="standalone_folders" rows="2" autocapitalize="off" spellcheck="false" placeholder="docs/changes" aria-describedby="standalone-hint"{{if or $dis .Standalone.Held}} disabled{{end}}>{{.Standalone.Text}}</textarea></label></p>
         <input type="hidden" name="standalone_shown" value="{{.Standalone.Shown}}"{{if or $dis .Standalone.Held}} disabled{{end}}>
         <p class="hint" id="standalone-hint">One folder on each line. A new file directly in one of them, such as a release note, makes no pull request wait. Changed, renamed and removed files there still do. Empty by default.</p>
+        <p class="brake-control"><label>Folders that belong together<br><textarea name="linked_folders" rows="2" autocapitalize="off" spellcheck="false" placeholder="backend/migrations + backend/db" aria-describedby="linked-hint"{{if or $dis .Linked.Held}} disabled{{end}}>{{.Linked.Text}}</textarea></label></p>
+        <input type="hidden" name="linked_shown" value="{{.Linked.Shown}}"{{if or $dis .Linked.Held}} disabled{{end}}>
+        <p class="hint" id="linked-hint">One group on each line, its folders joined by +, such as code made from another folder's files. After a merge that changes one of them, a pull request that changes another waits for fresh tests. Empty by default.</p>
         <p class="hint">These hold only Mergepace's own merges and agents'; people can always merge on GitHub. Anything looser is listed before it saves.</p>
       </details></div>
     </li>

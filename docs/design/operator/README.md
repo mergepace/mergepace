@@ -44,7 +44,7 @@ Fixed rules decide, never a model. There is one open case per workspace and caus
 | **Server errors** | A new kind of error, by the rules of `internal/problems`, or a background job that stopped |
 | **Plan** | The plan provider says a payment failed or a plan was cancelled, or the days of grace after the monthly cap started |
 
-- **The same cause in 3 or more workspaces within an hour is one server case:** it is most likely Mergepace's own bug. The others attach to it, and one reply can go to all.
+- **The same cause in 3 or more workspaces within an hour is one server case:** it is most likely Mergepace's own bug. The others attach to it, and one reply can go to all. Over 7 days, and for problems that aren't errors, see `docs/design/weakspots/README.md` (owner, 2026-12-26): those are weak spots, on their own tab, not cases.
 - A stuck-work case closes by itself once the thing moves. A server error's case closes when the error stays away for 48 hours after a newer version went live.
 - An operator is notified only when a case needs a person. Stuck work never notifies: it is on the Cases list and in the number beside "Operator" (owner, 2026-12-24).
 - Stuck work in a workspace an operator runs themselves (an admin of one of its repositories) is left out of that operator's list and number: its Today page tells them already. Other operators see it (owner, 2026-12-24).

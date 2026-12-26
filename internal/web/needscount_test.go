@@ -60,7 +60,7 @@ func seedStuck(app *Server, n int) {
 	d := cardsOf(app, "acme/app")
 	var items []stuck.Item
 	for i := range n {
-		items = append(items, stuck.Item{Kind: stuck.FlakyTest, Ref: "#" + strconv.Itoa(70+i), Since: time.Now().Add(-time.Hour), Why: "A test fails at random."})
+		items = append(items, stuck.Item{Kind: stuck.NoChanges, Ref: "#" + strconv.Itoa(70+i), Since: time.Now().Add(-time.Hour), Why: "An agent made no changes."})
 	}
 	d.Stuck = stuckLines(changeLinks{}, "acme/app", items)
 	seedCards(app, d)
