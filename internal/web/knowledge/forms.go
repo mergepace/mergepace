@@ -85,7 +85,7 @@ func PostedDoc(form url.Values, again bool) agentrules.Reference {
 // its Undo sends: the opposite save, checked and asked about as any other. A
 // save that changed more than one thing has none.
 func Undo(wasRules, rules []agentrules.Block, wasRefs, refs []agentrules.Reference, version string) (said string, back []ui.Field) {
-	d := Desk{Version: version}
+	d := Desk{Told: version}
 	name := func(title string) string { return "“" + title + "”" }
 	base := hidden("action", "save", "v", version)
 	i, kind := oneChange(wasRules, rules)
