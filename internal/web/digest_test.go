@@ -457,8 +457,10 @@ func TestDigestAPIKeys(t *testing.T) {
 func TestDigestMatchesToday(t *testing.T) {
 	t.Parallel()
 	d := liveData{Repo: "acme/app", Ready: 4,
-		Held:  []heldRow{{Ref: "#9", Title: "t", Why: "its Paths line can't be read"}},
-		Stuck: []stuckLine{{Item: stuck.Item{Kind: "waiting_not_task", Ref: "#7", Why: "#7 isn't a task yet: add the task label."}}, {Item: stuck.Item{Kind: "needs_answer", Ref: "#8", Why: "#8 has a question for you."}}},
+		Held: []heldRow{{Ref: "#9", Title: "t", Why: "its Paths line can't be read"}},
+		Stuck: []stuckLine{{Item: stuck.Item{Kind: "waiting_not_task", Ref: "#7", Why: "#7 isn't a task yet: add the task label."}}, {Item: stuck.Item{Kind: "needs_answer", Ref: "#8", Why: "#8 has a question for you."}},
+			// Tests that fail at random hold no work: neither list has them.
+			{Item: stuck.Item{Kind: stuck.FlakyTest, Ref: "TestRace", Why: "why", Copy: "task"}}, {Item: stuck.Item{Kind: stuck.FlakyTest, Ref: "TestB", Why: "why", Fix: "Being fixed: #4"}, OnIt: true}},
 	}
 	d.Over.ForYou = []overviewPull{{Number: 5, Link: "https://example.test/5", Needs: "waits for your approval"}}
 	d.Waiting = len(d.Over.ForYou) + d.heldItem() + len(d.Reached) + d.stuckNeedsYou()

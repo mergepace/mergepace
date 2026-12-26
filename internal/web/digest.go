@@ -1088,7 +1088,7 @@ func (s *Server) digestCards(ctx context.Context, repo string) (liveData, bool) 
 // lines, in the words Today uses. Needs you has exactly d.Waiting lines.
 func (s *Server) digestLines(repo string, d liveData) (stuckNow, needs []digest.Line) {
 	home := s.mergepaceLink(repoPath(repo))
-	for _, it := range d.Stuck {
+	for _, it := range holdingWork(d.Stuck) {
 		stuckNow = append(stuckNow, digest.Line{Text: it.Why, Link: home})
 	}
 	for _, p := range d.Over.ForYou {
