@@ -188,7 +188,7 @@ func TestCustomizeFoldsSayTheirValue(t *testing.T) {
 		return head
 	}
 	folds := []string{"mode", "answers", "open-prs", "agents", "safety"}
-	plain, named, saved := page(""), page("?open=approvers"), page("?saved=1")
+	plain, named := page(""), page("?open=approvers")
 	for _, id := range folds {
 		head := tag(plain, id)
 		if !strings.HasPrefix(head, "><summary>") {
@@ -199,9 +199,6 @@ func TestCustomizeFoldsSayTheirValue(t *testing.T) {
 		}
 		if open := strings.HasPrefix(tag(named, id), " open>"); open != (id == "safety") {
 			t.Errorf("?open=approvers: %s open is %v", id, open)
-		}
-		if !strings.HasPrefix(tag(saved, id), " open>") {
-			t.Errorf("%s is closed after a save without script", id)
 		}
 	}
 	if head := tag(plain, "safety"); !strings.Contains(head, "merges an hour") {

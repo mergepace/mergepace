@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -208,22 +209,29 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		t.Fatalf("marked twice: %d %+v", code, tests().NotRun)
 	}
 
-	// From the page itself (htmx): the Rules body comes back with the
-	// mark, no reload.
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/rules/agent-checks/not-run",
-		strings.NewReader(url.Values{"pr": {"42"}, "head": {"abc123"}, "check": {"vet"}, "reason": {"ran in CI instead"}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", srv.URL)
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", rulesBodyID)
-	resp, err := browser.Do(req)
-	if err != nil {
-		t.Fatal(err)
+	// On the pull request's own page, once it is decided again: an admin can
+	// mark a check, and it then says who did and why. Others only read it.
+	onPage := func() string {
+		t.Helper()
+		canMerge(t, srv.URL, 42)
+		return html.UnescapeString(sectionWithID(t, pageOK(t, browser, srv.URL+"/r/acme/app/pr/42"), "agent-checks"))
 	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), "passed → not run here by octo: ran in CI instead") {
-		t.Fatalf("from the page: %d\n%s", resp.StatusCode, b)
+	if sec := onPage(); !strings.Contains(sec, "vet:</span> passed") || !strings.Contains(sec, "Mark as not run here") {
+		t.Fatalf("an admin can't mark a check on its page:\n%s", sec)
+	}
+	setPerm("write")
+	get(t, browser, srv.URL+"/r/acme/app/team") // the answer about access is kept
+	if sec := onPage(); strings.Contains(sec, "Mark as not run here") {
+		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
+	}
+	setPerm("admin")
+	get(t, browser, srv.URL+"/r/acme/app/team")
+	vet := url.Values{"pr": {"42"}, "head": {"abc123"}, "check": {"vet"}, "reason": {"ran in CI instead"}}
+	if code, _ := markNotRun(t, browser, srv.URL, "", vet); code != http.StatusSeeOther {
+		t.Fatalf("from the page: %d", code)
+	}
+	if sec := onPage(); !strings.Contains(sec, "passed → not run here by octo: ran in CI instead") {
+		t.Fatalf("the mark doesn't show:\n%s", sec)
 	}
 
 	// Like an agent's own skipped, it waits for CI on the same commit.

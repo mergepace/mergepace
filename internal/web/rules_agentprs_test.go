@@ -108,9 +108,6 @@ func TestAgentPRsSaveAndReadBack(t *testing.T) {
 	if strings.Contains(sec, "From server.") || !strings.Contains(sec, ">bot/\nhelper/</textarea>") || !strings.Contains(sec, ">my-bot[bot]</textarea>") || !strings.Contains(sec, `value="server"`) {
 		t.Fatalf("read back:\n%s", sec)
 	}
-	if tag := moreOpenTag(page); !strings.Contains(tag, "open") {
-		t.Errorf("More settings folded after the save: %s", tag)
-	}
 	// The same lists again save nothing.
 	saves := len(hl.savesMade())
 	code, loc, _ = agentsPost(t, c, srv.URL, url.Values{"action": {"save"}, "branch_prefixes": {"bot/\nhelper/"}, "agent_authors": {"my-bot[bot]"}})

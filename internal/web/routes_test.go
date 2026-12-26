@@ -71,10 +71,10 @@ func TestRepositoryTabs(t *testing.T) {
 
 	site, _ := settingsSite(t)
 	c := noFollow()
-	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Team", "/r/acme/app/team"}, {"Rules", "/r/acme/app/rules"}, {"Setup", "/r/acme/app/setup"}}
+	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Team", "/r/acme/app/team"}, {"Merging", "/r/acme/app/merging"}, {"Setup", "/r/acme/app/setup"}}
 	for _, tc := range []struct{ path, current, h1 string }{
 		{"/r/acme/app/today", "Today", ""},
-		{"/r/acme/app/rules", "Rules", "Rules"},
+		{"/r/acme/app/merging", "Merging", "Merging"},
 		{"/r/acme/app/team", "Team", "Team"},
 		{"/r/acme/app/setup", "Setup", "Setup"},
 		{"/r/acme/app/report", "", "Your week"}, // the Report mockup's head (#196)
@@ -114,7 +114,7 @@ func TestRepositoryTabs(t *testing.T) {
 	}
 	// Each page links to the new addresses only (the shared header, in
 	// layout.html, changed in #32).
-	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/team", "/r/acme/app/report"} {
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/merging", "/r/acme/app/team", "/r/acme/app/report"} {
 		_, body := get(t, c, site.URL+path)
 		body = body[strings.Index(body, "<main id=\"main\">"):strings.Index(body, "</main>")]
 		for _, old := range []string{`href="/r/acme/app/settings`, `/history`, `href="/connect`, `action="/r/acme/app/settings/merge"` + ` method="get"`} {

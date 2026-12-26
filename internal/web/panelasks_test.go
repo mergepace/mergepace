@@ -433,7 +433,7 @@ func TestPanelSavedWithoutScript(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(page, "Saved: ") || !panelUndoRe.MatchString(page) {
 		t.Errorf("%d, no Saved with Undo on the page", resp.StatusCode)
 	}
-	if _, page = get(t, p.c, p.srv.URL+"/r/acme/app/rules?open=z_train"); strings.Contains(page[strings.Index(page, `data-panel="z_train"`):], "Saved: ") {
+	if _, page = get(t, p.c, p.srv.URL+"/r/acme/app/merging?open=z_train"); strings.Contains(page[strings.Index(page, `data-panel="z_train"`):], "Saved: ") {
 		t.Error("another panel says it was saved")
 	}
 }

@@ -115,6 +115,7 @@ var orgWaitParts = map[string]string{
 var orgAnchors = map[string][2]string{
 	stats.AnchorInstructions: {"/team?open=z_prompt", "Open Team: what builders are told"},
 	stats.AnchorPace:         {"/team?open=atonce", "Open Team: how work is handed out"},
+	stats.AnchorWho:          {"/merging?open=level", "Open Merging: how careful"},
 	stats.AnchorYours:        {"/team#yours", "Open Team: your agents"},
 }
 
