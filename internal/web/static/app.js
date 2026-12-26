@@ -1272,8 +1272,8 @@ document.addEventListener("change", function (e) {
     var id = openID();
     if (!id) return;
     if (new URL(window.location.href).searchParams.get("open") !== id) {
-      history.pushState({ mpPanel: id }, "", address(id));
       steps++;
+      history.pushState({ mpPanel: id, steps: steps }, "", address(id));
     }
     enter();
   });
@@ -1286,7 +1286,7 @@ document.addEventListener("change", function (e) {
     if (!open && !at[id]) return; // no panel's step: htmx's own
     e.stopImmediatePropagation();
     if (!id) { steps = 0; shut(); return; }
-    steps = Math.max(0, steps - 1);
+    steps = (e.state && e.state.steps) || 0; // how many are behind this one, going back or forward
     if (at[id] && window.htmx) window.htmx.ajax("GET", at[id], { target: "#panel", swap: "outerHTML" });
     else window.location.reload();
   }, true);
@@ -1317,6 +1317,19 @@ document.addEventListener("change", function (e) {
     if (el && el.matches && el.matches("a.mp-feature, #panel a[hx-get]")) window.location.assign(el.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
+  // A whole page came instead (a question of its own): it is shown whatever
+  // its code, and nothing is behind a panel any more.
+  document.addEventListener("htmx:beforeSwap", function (e) {
+    var d = e.detail, x = d && d.xhr;
+    if (!x || d.boosted || x.status < 400 || x.getResponseHeader("HX-Retarget") !== "body") return;
+    d.shouldSwap = true;
+    d.isError = false;
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    if (!e.detail || e.detail.target !== document.body) return;
+    steps = 0; at = {}; opener = null;
+    if (openID()) enter(); else behind(false);
+  });
   // A page that opened with a panel in it.
   if (openID()) enter();
   document.addEventListener("htmx:afterSettle", function (e) {

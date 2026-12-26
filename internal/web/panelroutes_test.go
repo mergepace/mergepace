@@ -71,7 +71,7 @@ func (p *panelSite) open(id string) string {
 var (
 	panelFormRe  = regexp.MustCompile(`(?s)<form class="mp-panel-form".*?</form>`)
 	panelInputRe = regexp.MustCompile(`<input type="(hidden|radio|text|number)" name="([^"]+)" value="([^"]*)"([^>]*)>`)
-	panelAreaRe  = regexp.MustCompile(`(?s)<textarea name="([^"]+)"[^>]*>(.*?)</textarea>`)
+	panelAreaRe  = regexp.MustCompile(`(?s)<textarea name="([^"]+)"([^>]*)>(.*?)</textarea>`)
 	panelUndoRe  = regexp.MustCompile(`name="undo" value="([^"]*)"`)
 	looserFormRe = regexp.MustCompile(`(?s)<div class="ui-looser".*?</form>`)
 )
@@ -87,7 +87,9 @@ func panelForm(panel string) url.Values {
 		form.Set(m[2], m[3])
 	}
 	for _, m := range panelAreaRe.FindAllStringSubmatch(block, -1) {
-		form.Set(m[1], m[2])
+		if !strings.Contains(m[2], "disabled") {
+			form.Set(m[1], m[3])
+		}
 	}
 	return form
 }
