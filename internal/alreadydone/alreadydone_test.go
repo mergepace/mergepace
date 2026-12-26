@@ -159,3 +159,15 @@ func TestWordsQuoted(t *testing.T) {
 		t.Errorf("RefusedLine = %q", l)
 	}
 }
+
+func TestGoesBackAtIsKeepAfterClaim(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	c := Claim{At: at, State: Done}
+	if got, want := c.GoesBackAt(), time.Date(2026, 12, 8, 9, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("GoesBackAt = %v, want %v", got, want)
+	}
+	if c.Holds(c.GoesBackAt()) {
+		t.Fatal("claim still holds at its go-back time")
+	}
+}
