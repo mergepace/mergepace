@@ -518,7 +518,7 @@ func Run(ctx context.Context, cfg Config) (*Report, error) {
 	s.label = ccfg.Tasks.Label
 	ccfg.Pace.DailyStarts = 100000
 	if cfg.PlannerDaily > 0 {
-		ccfg.Planner, ccfg.PlannerDaily = config.PlannerQuestions, cfg.PlannerDaily
+		ccfg.Planner, ccfg.PlannerDaily = config.PlannerQuestionsAndPlans, cfg.PlannerDaily
 	}
 	// Repositories and their agents.
 	type plan struct {
