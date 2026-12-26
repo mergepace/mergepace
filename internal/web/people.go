@@ -640,6 +640,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 			}
 		case store.GranteeGroup:
 			o.Group = g.Grantee
+			o.Name = groupNameOf(ctx, s, g)
 			o.Why += ", from a group of the workspace's sign-in"
 		}
 		people = append(people, o)
@@ -672,6 +673,23 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 		out["roles_moved"] = moved
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// groupNameOf is the company's name for g's group, "" when it gave none.
+func groupNameOf(ctx context.Context, s *Server, g store.Grant) string {
+	if s.CompanySetup == nil {
+		return ""
+	}
+	seen, err := s.CompanySetup.CompanyGroups(ctx, g.ProviderConfig)
+	if err != nil {
+		s.Log.Warn("people: couldn't read a group's name", "err", err)
+	}
+	for _, c := range seen {
+		if c.ID == g.Grantee && c.Name != "" {
+			return c.Name
+		}
+	}
+	return ""
 }
 
 // rolesMovedOut is what moving the workspace's project roles changed
@@ -1426,6 +1444,7 @@ type hostPeopleStore interface {
 	WorkspaceOfAccount(ctx context.Context, host, ownerID string) (workspaces.Workspace, bool, error)
 	WorkspaceAccounts(ctx context.Context, id string) ([]workspaces.Account, error)
 	WorkspaceRepoNames(ctx context.Context, id string) ([]string, error)
+	LeftCompany(ctx context.Context, workspace string) (map[string]bool, error)
 }
 
 var _ hostPeopleStore = (*store.DB)(nil)
@@ -1439,6 +1458,8 @@ type hostPersonOut struct {
 	// what they may do in a repository is still what the host says there.
 	Role string `json:"role"`
 	Why  string `json:"why"`
+	// Left: their company turned them off, and they still have this access.
+	Left bool `json:"left_company,omitempty"`
 }
 
 // hostPeopleOut is the list, as it was last read.
@@ -1450,7 +1471,8 @@ type hostPeopleOut struct {
 	Of           int        `json:"of"`
 	Read         *time.Time `json:"read,omitempty"`
 	// Reading: it is being read (again) now.
-	Reading bool `json:"reading,omitempty"`
+	Reading bool            `json:"reading,omitempty"`
+	left    map[string]bool // LeftCompany
 }
 
 // hostPeopleOf is who has access to lv's workspace from its code hosts, from
@@ -1495,6 +1517,9 @@ func hostPeopleOf(ctx context.Context, s *Server, db PeopleStore, lv *peopleLeve
 	if !l.Read.IsZero() {
 		out.Read = &l.Read
 	}
+	if out.left, err = st.LeftCompany(ctx, o.ID); err != nil {
+		failed(err)
+	}
 	return l.People, out
 }
 
@@ -1516,6 +1541,10 @@ func joinHostPeople(s *Server, people []personOut, grants []store.Grant, from []
 	}
 	for _, p := range from {
 		why, role := p.Line(hostTitle(s, p.Host)), hostRole(p)
+		left := onMainHost(s, p.Host) && out.left[p.ID]
+		if left {
+			why = "left the company, still " + why
+		}
 		if i := slices.IndexFunc(grants, func(g store.Grant) bool { return same(g, p) }); i >= 0 {
 			people[i].Why += "; " + why
 			if roleOfGrant(role) > roleOfGrant(people[i].Role) {
@@ -1523,7 +1552,7 @@ func joinHostPeople(s *Server, people []personOut, grants []store.Grant, from []
 			}
 			continue
 		}
-		out.People = append(out.People, hostPersonOut{Name: p.Login, Host: p.Host, Role: role, Why: why})
+		out.People = append(out.People, hostPersonOut{Name: p.Login, Host: p.Host, Role: role, Why: why, Left: left})
 	}
 }
 

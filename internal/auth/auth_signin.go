@@ -227,6 +227,8 @@ func (s *Sessions) signInAccount(w http.ResponseWriter, r *http.Request, a Accou
 	switch {
 	case errors.Is(err, ErrSignedOutSince):
 		return nil, errors.New(MsgSignedOutSince)
+	case errors.Is(err, ErrLeftCompany):
+		return nil, errors.New(MsgLeftCompany)
 	case err != nil:
 		return nil, errors.New(MsgCantSignIn)
 	}

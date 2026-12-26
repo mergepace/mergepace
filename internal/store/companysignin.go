@@ -162,6 +162,13 @@ func (db *DB) SaveCompanySignIn(ctx context.Context, c CompanySignIn) (changed b
 			if _, err := tx.Exec(ctx, `DELETE FROM session_signins WHERE org_id = $1`, org); err != nil {
 				return err
 			}
+			if _, err := tx.Exec(ctx, `DELETE FROM company_groups WHERE provider_config = ANY($1)`, []string{oldProvider, c.Provider}); err != nil {
+				return err
+			}
+			// Another company, for all Mergepace knows: its people come anew.
+			if _, err := tx.Exec(ctx, `DELETE FROM company_sync WHERE org_id = $1`, org); err != nil {
+				return err
+			}
 			if err := endGroupGrants(ctx, tx, oldProvider, c.SetBy, c.SetAt); err != nil {
 				return err
 			}
@@ -375,6 +382,7 @@ func (db *DB) SaveSessionSignIn(ctx context.Context, sessionHash string, identit
 			return err
 		}
 		var org *string
+		groups := cleanGroups(s.Groups)
 		if s.Org.Kind != 0 || s.Org.ID != "" || s.Org.Name != "" || len(s.Org.Within) != 0 {
 			id, err := companyOrgID(ctx, tx, s.Org)
 			if err != nil {
@@ -397,11 +405,20 @@ func (db *DB) SaveSessionSignIn(ctx context.Context, sessionHash string, identit
 				return ErrNotCompanyProvider
 			}
 			org = &id
+			synced, err := syncedSignIn(ctx, tx, id, identityID)
+			if err != nil {
+				return err
+			}
+			if groups = nil; !synced {
+				if groups, err = seenGroups(ctx, tx, s); err != nil {
+					return err
+				}
+			}
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO session_signins (session_hash, identity_id, provider_config, signed_in_at, groups, org_id, tenant)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)
 			ON CONFLICT (session_hash, identity_id) DO UPDATE SET provider_config = $3, signed_in_at = $4, groups = $5, org_id = $6, tenant = $7`,
-			sessionHash, identityID, s.Provider, s.At, cleanGroups(s.Groups), org, s.Tenant); err != nil {
+			sessionHash, identityID, s.Provider, s.At, cleanGroups(groups), org, s.Tenant); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM session_signins WHERE session_hash = $1 AND identity_id IN (
@@ -415,15 +432,24 @@ func (db *DB) SaveSessionSignIn(ctx context.Context, sessionHash string, identit
 // sessionHash, newest first, at most access.MaxSignIns with at most
 // access.MaxGroups groups each. A sign-in through an organization's
 // provider comes with its organization (access.Org of its ID and name);
-// one through a provider that is no longer that organization's sign-in is
+// while the company keeps its people in sync, its groups are the ones the
+// company sent, as they are now, never those the sign-in carried. One
+// through a provider that is no longer that organization's sign-in is
 // left out. One with no organization (a code host or a server-level
 // method) has the zero Org: whether it is the code host's is the
 // caller's to say (access.Session.CodeHost).
 func (db *DB) SessionSignIns(ctx context.Context, sessionHash string) ([]access.SignIn, error) {
-	rows, err := db.pool.Query(ctx, `SELECT s.provider_config, coalesce(s.org_id::text, ''), coalesce(o.name, ''), s.tenant, s.signed_in_at, s.groups
+	rows, err := db.pool.Query(ctx, `SELECT s.provider_config, coalesce(s.org_id::text, ''), coalesce(o.name, ''), s.tenant, s.signed_in_at,
+			CASE WHEN y.org_id IS NULL THEN s.groups ELSE ARRAY(
+				SELECT g.group_key FROM identities i JOIN company_people p ON p.org_id = y.org_id AND p.external_id = i.subject AND p.active
+					JOIN company_sync_members m ON m.person_id = p.id JOIN company_sync_groups g ON g.id = m.group_id
+				WHERE i.id = s.identity_id AND s.tenant = y.tenant AND EXISTS (SELECT 1 FROM grants r
+					WHERE r.grantee_kind = 'group' AND r.provider_config = s.provider_config AND r.grantee = g.group_key)
+				ORDER BY 1) END
 		FROM session_signins s
 		LEFT JOIN workspaces o ON o.id = s.org_id
 		LEFT JOIN company_signins c ON c.org_id = s.org_id AND c.provider_config = s.provider_config
+		LEFT JOIN company_sync y ON y.org_id = c.org_id
 		WHERE s.session_hash = $1 AND (s.org_id IS NULL OR c.org_id IS NOT NULL)
 		ORDER BY s.signed_in_at DESC, s.identity_id DESC LIMIT $2`, sessionHash, access.MaxSignIns)
 	if err != nil {

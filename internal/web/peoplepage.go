@@ -61,7 +61,9 @@ type peopleView struct {
 	CodeHost *uiRow
 	// Hosts is each person whose access comes from a code host, HostsNote
 	// how much of it was read and when.
-	Hosts     []uiRow
+	Hosts []uiRow
+	// Left says that people who left the company still have access there.
+	Left      *uiNotice
 	HostsNote string
 	// People is each role given here; Invites the open invite links.
 	People  []uiRow
@@ -205,8 +207,11 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 	fillHostPeople(pv, a.FromCodeHosts, s.Now())
 	for _, p := range a.People {
 		who := p.Name
+		if p.Group != "" && who != "" {
+			who = "Group " + who
+		}
 		if who == "" {
-			who = "A group of the workspace's sign-in"
+			who = "Group " + p.Group
 		}
 		row := uiRow{Title: who, Line: p.Why, Pill: &uiPill{Text: roleName(cmp.Or(p.HostRole, p.Role))}}
 		if p.Account != "" && len(a.You.CanGive) > 0 {
@@ -251,8 +256,19 @@ func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
 	if l == nil {
 		return
 	}
+	left := 0
 	for _, p := range l.People {
 		pv.Hosts = append(pv.Hosts, uiRow{Title: p.Name, Line: p.Why, Pill: &uiPill{Text: roleName(p.Role)}})
+		if p.Left {
+			left++
+		}
+	}
+	if left > 0 {
+		has := " have"
+		if left == 1 {
+			has = " has"
+		}
+		pv.Left = &uiNotice{Tone: toneWarn, Text: countText(left, "person who left the company still", "people who left the company still") + has + " access on the code host. Take it away there: Mergepace never does."}
 	}
 	switch {
 	case l.Read == nil:

@@ -1105,12 +1105,33 @@ func TestPeopleFromTheCodeHost(t *testing.T) {
 	}
 	_, page := ps.page("owner", "GET", "/w/acme/people", nil)
 	mustHave(t, "page", page, "owner of acme on GitHub", "granted by owner; can write to 1 repository on GitHub", ">Member<", `id="hosts-note"`)
-	hostPeopleEvent(t.Context(), app, 51)
-	if l := list("owner"); l["reading"] != nil {
-		t.Errorf("another account's event: %v", l)
+	// GitHub's words that someone's access changed mark that account's list.
+	marks := &hostMarks{DB: ps.db}
+	app.People = marks
+	var p webhookPayload
+	if err := json.Unmarshal([]byte(`{"action":"member_removed","organization":{"id":50,"login":"acme"}}`), &p); err != nil {
+		t.Fatal(err)
 	}
-	hostPeopleEvent(t.Context(), app, 50)
+	app.accessEvent(t.Context(), "organization", &p)
+	if want := app.GitHub.Host() + " 50"; marks.got != want {
+		t.Errorf("marked %q, want %q", marks.got, want)
+	}
+	app.People = ps.db
+	if err := ps.db.HostPeopleChanged(t.Context(), "github.com", "50", app.Now()); err != nil {
+		t.Fatal(err)
+	}
 	if l := list("owner"); l["reading"] != true || l["people"] == nil {
 		t.Errorf("after the host's event: %v", l)
 	}
+}
+
+// hostMarks keeps what HostPeopleChanged was told.
+type hostMarks struct {
+	*store.DB
+	got string
+}
+
+func (m *hostMarks) HostPeopleChanged(_ context.Context, host, ownerID string, _ time.Time) error {
+	m.got = host + " " + ownerID
+	return nil
 }

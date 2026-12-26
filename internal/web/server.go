@@ -1436,6 +1436,7 @@ func (s *Server) Routes() (http.Handler, error) {
 			mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
 		}
 	}
+	companySyncRoutes(s, mux) // each call with a company's own key (companysetup.go)
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))
 	// Called by the host's scheduler with MERGEPACE_TICK_SECRET, so not

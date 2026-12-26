@@ -447,8 +447,11 @@ func (s *Server) teamPeople(r *http.Request, repo string) *teamPeopleView {
 		v.Given += len(a.People)
 		for _, p := range a.People {
 			who := p.Name
+			if p.Group != "" && who != "" {
+				who = "Group " + who
+			}
 			if who == "" {
-				who = "A group of the workspace's sign-in"
+				who = "Group " + p.Group
 			}
 			v.Rows = append(v.Rows, uiRow{Title: who, Line: p.Why + ", in " + names[i], Pill: &uiPill{Text: roleName(p.Role)}})
 		}

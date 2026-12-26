@@ -3,6 +3,11 @@
 When a person leaves, what they set up keeps working only while they still
 have access. Remove their access first; the rest follows.
 
+If your workspace [keeps people in sync](../../company-sign-in.md#keep-people-in-sync)
+with your company, turning someone off there signs them out here and removes
+the role given to them. Their access on GitHub or GitLab stays until you take
+it away there: the **People** tab says who still has it.
+
 1. **See what they own.** Open the **People** tab of the workspace
    ([How to give people a role](people.md#see-what-each-person-owns)):
    under their name it lists the launchers they added, the access keys they

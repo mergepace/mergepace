@@ -46,13 +46,14 @@ func (db *DB) ClaimHostPeople(ctx context.Context, workspace string, now, until 
 
 // SaveHostPeople keeps l, whose read started at started: what a host says
 // changed after that marks it again. A list whose row went meanwhile (the
-// workspace was deleted or an account disconnected) isn't kept.
+// workspace was deleted or an account disconnected) isn't kept. Another read may
+// start a minute after this one did: many changes at once make one read.
 func (db *DB) SaveHostPeople(ctx context.Context, workspace string, l hostpeople.List, started time.Time) error {
 	raw, err := json.Marshal(l)
 	if err != nil {
 		return err
 	}
-	_, err = db.pool.Exec(ctx, `UPDATE workspace_host_people SET list = $2, read_at = $3 WHERE org_id = $1 AND (read_at IS NULL OR read_at < $3)`,
+	_, err = db.pool.Exec(ctx, `UPDATE workspace_host_people SET list = $2, read_at = $3, claimed_until = $3::timestamptz + interval '1 minute' WHERE org_id = $1 AND (read_at IS NULL OR read_at < $3)`,
 		workspace, raw, started)
 	return err
 }

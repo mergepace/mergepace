@@ -190,6 +190,9 @@ func (g Grant) check() error {
 		if g.CodeHost != "" || g.CodeHostUserID != "" {
 			return errors.New("A role given to a group names no code host account.")
 		}
+		if g.Role == GrantOwner {
+			return errors.New("A group can be Admin at most. Give Owner to a person by name.")
+		}
 	}
 	return nil
 }
