@@ -49,7 +49,7 @@ func TestTodayAndDigestShowTheSameHeadline(t *testing.T) {
 		if got, want := w.Tiles[i].Label+": "+w.Tiles[i].Num, r.Label+": "+r.Value; got != want {
 			t.Errorf("tile %d is %q, the digest's is %q", i, got, want)
 		}
-		if !strings.HasPrefix(w.Tiles[i].Href, "/r/acme/app/report?days=7#") {
+		if !strings.HasPrefix(w.Tiles[i].Href, "/r/acme/app/report?days=7&open=rp") {
 			t.Errorf("tile %d opens %q", i, w.Tiles[i].Href)
 		}
 	}

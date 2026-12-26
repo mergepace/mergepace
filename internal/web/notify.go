@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/needslist"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // Notifications (#858; docs/design/launch, "A ready-made team", part 3,
@@ -1069,7 +1070,7 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 		case notify.KindSuggestionApplied:
 			// News, not a to-do: Undo leads to the Report's line for the
 			// change, where it is one press.
-			r.Home, r.Label = repo+"/report#applied", "Undo"
+			r.Home, r.Label = weekrows.At(repo, 0, "applied"), "Undo"
 			if it.Link != "" {
 				r.Home = it.Link
 			}

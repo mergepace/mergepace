@@ -54,10 +54,10 @@ func statsPeriodFrom(days int) time.Time {
 	return from
 }
 
-// Where a change spends its time: the flow's steps averaged per change, in
-// four parts, waiting for an agent and waiting to merge counted as waiting
-// in line.
-func TestReportTimeStack(t *testing.T) {
+// Where a change spends its time: the flow's steps averaged per change, with
+// waiting for an agent and waiting to merge as two parts: more agents help
+// only the first.
+func TestReportSplitsTheWait(t *testing.T) {
 	t.Parallel()
 	f := stats.FlowStrip{Steps: []stats.FlowStep{
 		{Name: stats.StepAgent, Seconds: 60 * 10},
@@ -67,27 +67,27 @@ func TestReportTimeStack(t *testing.T) {
 		{Name: stats.StepApproved, Seconds: 60 * 30},
 		{Name: stats.StepMerged},
 	}}
-	s, line := timeStackOf(f, 10)
+	s, total := timeStackOf(f, 10)
 	if s == nil {
 		t.Fatal("no stack")
 	}
-	if got := s.Text(); got != "Where a change spends its time: Writing 22 min, Tests 8 min, Review 6 min, Waiting in line 4 min" {
+	if got := s.Text(); got != "Where a change spends its time: Waiting for an agent 1 min, Writing 22 min, Tests 8 min, Review 6 min, Waiting to merge 3 min" {
 		t.Errorf("text = %q", got)
 	}
-	want := []string{ui.StateDone, ui.StateNow, ui.StateHold, ""}
+	want := []string{"", ui.StateDone, ui.StateNow, ui.StateHold, ui.StateNext}
 	for i, sg := range s.Items {
 		if sg.State != want[i] {
 			t.Errorf("%s state %q, want %q", sg.Label, sg.State, want[i])
 		}
 	}
-	if line != "Average change: 40 min from start to main." {
-		t.Errorf("line = %q", line)
+	if total != 40*time.Minute {
+		t.Errorf("total = %s", total)
 	}
 	if s, _ := timeStackOf(stats.FlowStrip{}, 3); s != nil {
 		t.Error("too few pull requests: no stack")
 	}
 	long, _ := timeStackOf(stats.FlowStrip{Steps: []stats.FlowStep{{Name: stats.StepWorking, Seconds: 3600 * 50}}}, 10)
-	if long.Unit != "h" || long.Items[0].Value != 5 {
+	if long.Unit != "h" || long.Items[1].Value != 5 {
 		t.Errorf("long changes are in hours: %+v", long)
 	}
 }
@@ -108,7 +108,7 @@ func TestReportTimeStackIgnoresOpen(t *testing.T) {
 		}
 		pulls = append(pulls, p)
 	}
-	stack := func(ps []store.StatsPull, days int) (string, string) {
+	stack := func(ps []store.StatsPull, days int) (string, time.Duration) {
 		f, t2 := statsPeriod(days, statsNow)
 		fl, n := endedFlowOf(ps, f, t2)
 		s, line := timeStackOf(fl, n)
@@ -118,8 +118,8 @@ func TestReportTimeStackIgnoresOpen(t *testing.T) {
 		return s.Text(), line
 	}
 	text, line := stack(pulls, 7)
-	if line != "Average change: 15 min from start to main." {
-		t.Errorf("line = %q", line)
+	if line != 15*time.Minute {
+		t.Errorf("total = %s", line)
 	}
 	open := store.StatsPull{Repo: "acme/app", Outcome: stats.OutcomeOpen, Opened: from,
 		Parts: map[string]store.StatsPart{stats.PartReviewPeople: {Seconds: 9 * 3600, Starts: 1}}}
@@ -258,24 +258,22 @@ func TestReportSuggestionCard(t *testing.T) {
 	}
 }
 
-// The Report page follows its mockup: Back to Today, "Your week" with the
-// days and the repository, Week / Month, the answer, one suggestion with
-// Apply and Skip, the four charts (each labelled with its numbers), What to
-// change folded, and every other section in the For engineers fold.
-func TestReportPageFollowsMockup(t *testing.T) {
+// The Report page follows its design (docs/design/lean): Back to Today, its
+// question, Week / Month, the answer with the days it covers, seven rows; then
+// each row's panel, with its chart (labelled with its numbers) and its parts.
+func TestReportPageFollowsItsDesign(t *testing.T) {
 	t.Parallel()
 	body := statsReport(t, twoReposTwoDays(), true, 7)
 	inBodyOrder(t, body,
 		`class="back" href="/r/acme/app/today">Back to Today`,
-		`<h1>Your week</h1>`, `<p>7 to 13 November · acme / app</p>`,
+		`<h1>Report</h1>`, `<p>How did the week go, and what could be better?</p>`,
 		`aria-label="Period"`, `aria-current="true">Week</a>`, `href="?days=30">Month</a>`,
-		`id="report-line"`, `class="status-card"`, "Agents merged ",
-		`id="chart-merged"`, `<h2 id="chart-merged-title">Changes merged per day</h2>`, `role="img" aria-label="Changes merged per day: Sat 0`,
+		`id="report-line"`, `class="status-card"`, "Agents merged ", "7 to 13 November", `id="feature-rp1"`, `id="feature-rp7"`,
+		`id="chart-merged"`, `role="img" aria-label="Changes merged per day: Sat 0`,
 		`id="chart-time"`, `Where a change spends its time`,
-		`id="chart-main"`, `Was main green?`, `role="img" aria-label="Was main green, hour by hour (UTC): Sat broken`, "Red is broken.",
-		`id="chart-agents"`, `What each agent did`,
-		`data-fold="what-to-change"`, `data-fold="for-engineers"`, "<summary>For engineers:", `id="numbers"`, `data-fold="where-the-time-went"`,
-		`id="download"`)
+		`id="chart-main"`, `role="img" aria-label="Was main green, hour by hour (UTC): Sat broken`, "Red is broken.",
+		`id="chart-agents"`, `data-fold="what-to-change"`)
+	inBodyOrder(t, body, `id="chart-merged"`, `id="numbers"`, `id="download"`, `id="chart-time"`, `data-fold="where-the-time-went"`, `id="chart-main"`)
 	if strings.Contains(body, `id="pause-block"`) || strings.Contains(body, "Full report") {
 		t.Error("the Report still shows the old head")
 	}
@@ -296,17 +294,17 @@ func TestReportMonthAndSkip(t *testing.T) {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = twoReposTwoDays()
-	_, month := get(t, noFollow(), base+"/r/acme/app/report?days=30")
+	_, month := getReport(t, noFollow(), base+"/r/acme/app/report?days=30")
 	month = html.UnescapeString(month)
-	for _, want := range []string{"<h1>Your month</h1>", "15 October to 13 November", `aria-current="true">Month</a>`, "Agents merged ", "in the last 30 days."} {
+	for _, want := range []string{"<h1>Report</h1>", "15 October to 13 November", `aria-current="true">Month</a>`, "Agents merged ", "in the last 30 days."} {
 		if !strings.Contains(month, want) {
 			t.Errorf("month: no %q", want)
 		}
 	}
 	// The page and the part that polls both take ?skip= (the card itself:
 	// TestReportCardTemplate).
-	for _, u := range []string{"/r/acme/app/report?days=30&skip=99", "/r/acme/app/report/part?days=30&full=1&skip=99"} {
-		if _, b := get(t, noFollow(), base+u); !strings.Contains(b, "No more suggestions for now.") {
+	for _, u := range []string{"/r/acme/app/report?days=30&skip=99", "/r/acme/app/report/part?days=30&full=1&panel=rp7&skip=99"} {
+		if _, b := getReport(t, noFollow(), base+u); !strings.Contains(b, "No more suggestions for now.") {
 			t.Errorf("%s: skip isn't kept", u)
 		}
 	}
@@ -324,7 +322,7 @@ func TestReportCardTemplate(t *testing.T) {
 	v.suggestions(app, "acme/app", statsAnswer{EndedPulls: 10, Suggestions: []statsAdvice{open("one", stats.AnchorInstructions), open("two", stats.AnchorPace)}})
 	draw := func(skip int) string {
 		var b bytes.Buffer
-		if err := app.pageTemplates("report").ExecuteTemplate(&b, "report-card", &reportBody{Days: 7, Stats: v, Skip: skip}); err != nil {
+		if err := app.pageTemplates("report").ExecuteTemplate(&b, "report-card", &reportBody{Repo: "acme/app", Days: 7, Stats: v, Skip: skip, Panel: "rp7"}); err != nil {
 			t.Fatal(err)
 		}
 		return html.UnescapeString(b.String())
@@ -332,7 +330,7 @@ func TestReportCardTemplate(t *testing.T) {
 	first := draw(0)
 	inBodyOrder(t, first, `id="suggestion-card"`, "<strong>Suggestion:</strong> Do one.",
 		`class="button primary ui-act" href="/r/acme/app/agents?open=z_prompt" aria-label="Apply: Open the setting">Apply</a>`,
-		`href="?days=7&skip=1#suggestion-card" aria-label="Skip this suggestion">Skip</a>`)
+		`href="/r/acme/app/report?days=7&open=rp7&skip=1#suggestion-card"`, `aria-label="Skip this suggestion">Skip</a>`)
 	if n := len(filledButton.FindAllString(first, -1)); n != 1 {
 		t.Errorf("%d filled buttons in the card, want 1", n)
 	}

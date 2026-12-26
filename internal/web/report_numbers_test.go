@@ -12,17 +12,18 @@ import (
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
-// With enough numbers the Report shows What to change, Where the time went
-// and Wasted work, in that order around the numbers, each with its parts.
+// With enough numbers the Report shows the numbers, Where the time went,
+// Wasted work and What to change, each in its panel with its parts.
 func TestReportShowsWhatToChangeTimeAndWaste(t *testing.T) {
 	t.Parallel()
 
 	f := twoReposTwoDays()
 	body := statsReport(t, f, true, 7)
-	inBodyOrder(t, body, `id="report-line"`, `<span id="change">What to change`, "Why this?", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing",
-		`id="more"`, `id="numbers"`, "Updated ", `<span id="time">Where the time went`, `<span id="waste">Wasted work`, `<span id="red-title">Tests on main`)
+	inBodyOrder(t, body, `id="report-line"`, `id="numbers"`, "Updated ", `<span id="time">Where the time went`, `<span id="red-title">Tests on main`, `<span id="waste">Wasted work`,
+		`<span id="change">What to change`, "Why this?", "Mergepace makes a suggested change by itself only when it is never looser and costs nothing")
 	for _, want := range []string{
 		"broke the tests on main",
 		"Most waiting: the reviewer agent.",
@@ -227,7 +228,7 @@ func TestReportStripFromStoredNumbers(t *testing.T) {
 		if f != nil {
 			app.Usage = f
 		}
-		_, body := get(t, noFollow(), base+"/r/acme/app/report")
+		_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 		i := strings.Index(body, `<div class="daystrip" aria-hidden="true">`)
 		if i < 0 {
 			t.Fatalf("no strip in:\n%s", body)
@@ -269,7 +270,7 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = f
-	_, raw := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, raw := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	body := html.UnescapeString(raw)
 	for _, want := range []string{
 		// Merged a day: the agents' pull requests of 7-13 Nov.
@@ -301,7 +302,7 @@ func TestReportShowsEachMeasureOnce(t *testing.T) {
 	base0, app0 := reportSite(t, j0)
 	app0.Now = func() time.Time { return statsNow }
 	app0.Usage = twoReposTwoDays()
-	_, raw0 := get(t, noFollow(), base0+"/r/acme/app/report?days=7")
+	_, raw0 := getReport(t, noFollow(), base0+"/r/acme/app/report?days=7")
 	if !strings.Contains(raw0, "No file was changed by several pull requests at the same time.") || strings.Contains(raw0, "No single file stood out") {
 		t.Errorf("count 0: want only the empty sentence:\n%s", raw0)
 	}
@@ -342,7 +343,7 @@ func TestWeekMergedIsTheReportsTile(t *testing.T) {
 	}
 	tile := func(base string) string {
 		t.Helper()
-		_, raw := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+		_, raw := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 		_, rest, ok := strings.Cut(html.UnescapeString(raw), `data-number="merged"><span class="lbl">Merged a day</span>`)
 		if !ok {
 			t.Fatalf("no Merged tile in:\n%s", raw)
@@ -394,19 +395,18 @@ func TestReportDroppedLine(t *testing.T) {
 	}
 }
 
-// The page head names the period picked (#196): "Your week" only for 7
-// days, "Your month" for 30.
+// The page names the days it covers, in full, for every period (#196).
 func TestReportLineTitleFollowsPeriod(t *testing.T) {
 	t.Parallel()
 
-	for days, want := range map[int]string{7: "Your week", 3: "Last 3 days", 14: "Last 14 days", 30: "Your month"} {
+	for days, want := range map[int]string{7: "7 to 13 November", 3: "11 to 13 November", 14: "31 October to 13 November", 30: "15 October to 13 November"} {
 		base, app := reportSite(t, func() *job { j := readyJob(&replay.Report{DefaultBranch: "main"}); j.Days = days; return j }())
 		app.Now = func() time.Time { return statsNow }
-		_, page := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
-		if !strings.Contains(page, `<h1>`+want+`</h1>`) {
-			t.Errorf("%d days: no heading %q in:\n%s", days, want, page)
+		_, page := getReport(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
+		if !strings.Contains(page, `data-line="period">`+want) {
+			t.Errorf("%d days: it doesn't say %q in:\n%s", days, want, page)
 		}
-		if days != 7 && strings.Contains(page, "Your week") {
+		if days != 7 && strings.Contains(page, "this week") {
 			t.Errorf("%d days: still says this week", days)
 		}
 	}
@@ -472,7 +472,7 @@ func TestReportNumbersAreTheSixHeadline(t *testing.T) {
 	base, app := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", From: statsNow.AddDate(0, 0, -7), To: statsNow}))
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = twoReposTwoDays()
-	_, raw := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, raw := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	body := html.UnescapeString(raw)
 
 	today := app.weekFor(context.Background(), "acme/app").Tiles
@@ -490,7 +490,7 @@ func TestReportNumbersAreTheSixHeadline(t *testing.T) {
 		if keys[i] != "wait" && !strings.Contains(tileHTML, "vs. the 7 days before: ") {
 			t.Errorf("tile %q doesn't say what it is against: %s", keys[i], tileHTML)
 		}
-		if !strings.Contains(tileHTML, `href="#`+headlineAnchor(keys[i])+`"`) {
+		if !strings.Contains(tileHTML, `href="`+weekrows.At("/r/acme/app", 7, headlineAnchor(keys[i]))+`"`) {
 			t.Errorf("tile %q doesn't open its part: %s", keys[i], tileHTML)
 		}
 	}

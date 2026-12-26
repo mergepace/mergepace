@@ -1038,7 +1038,7 @@ document.addEventListener("htmx:afterSettle", function (e) {
 // the #part of the address changes.
 // Each address is opened once: a part of the page that refreshes later
 // leaves the folds and the scroll position as the person has them.
-var mpHashOpened = null;
+var mpHashOpened = null, mpRowOpened = null;
 function mpOpenHash() {
   var id = location.hash.slice(1);
   if (!id || mpHashOpened === location.href) return;
@@ -1049,6 +1049,10 @@ function mpOpenHash() {
     // (lazyfold). Opening those asks for their bodies, and htmx:load
     // comes back here once they are in.
     document.querySelectorAll("details[hx-trigger~='toggle']:not([open])").forEach(function (f) { f.open = true; });
+    // Or it is in the panel of a row that says so (an old link to a part of
+    // the Report): that opens it, once.
+    var row = document.querySelector('a.mp-feature[data-parts~="' + CSS.escape(id) + '"]');
+    if (row && window.htmx && mpRowOpened !== location.hash) { mpRowOpened = location.hash; window.htmx.process(row); row.click(); }
     return;
   }
   for (var d = el; d; d = d.parentElement) {
@@ -1389,8 +1393,15 @@ document.addEventListener("change", function (e) {
     if (openID()) enter(); else behind(false);
   });
   // A page that opened with a panel in it.
-  // Its address is the panel's own name for it, as when a link opened it.
+  // Its address is the panel's own name for it, as when a link opened it, on
+  // the page Close goes to: a panel's own address can draw that page too.
   function drawn() {
+    var shutTo = panel().querySelector("[data-panel-close]");
+    if (shutTo && shutTo.origin === window.location.origin && shutTo.pathname !== window.location.pathname) {
+      var u = new URL(shutTo.href);
+      u.searchParams.set("open", openID());
+      history.replaceState(history.state, "", u.pathname + u.search + window.location.hash);
+    }
     if (new URL(window.location.href).searchParams.get("open") !== openID()) history.replaceState(history.state, "", address(openID()));
     enter();
   }

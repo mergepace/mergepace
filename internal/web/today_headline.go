@@ -9,6 +9,7 @@ import (
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // headlineFor is the six headline numbers of a repository's last 7 days
@@ -86,7 +87,7 @@ func headlineRuns(agents []store.StatsDay) []stats.Run {
 // design: 1 the merged list, 2 where the time went, 3 review rounds, 4
 // wasted work, 5 tests on main, 6 the suggestion).
 func headlineHref(repo, key string) string {
-	return repoPath(repo) + "/report?days=7#" + headlineAnchor(key)
+	return weekrows.At(repoPath(repo), weekDays, headlineAnchor(key))
 }
 
 // headlineAnchor is the id of the Report's part a headline number opens.

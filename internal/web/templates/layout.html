@@ -46,7 +46,7 @@
   {{/* The menu needs script; without it Find is a page. */}}<noscript><a class="help-link" href="/find{{with .Repo}}?in={{.}}{{end}}">Find</a></noscript>
   <div class="spacer"></div>
   {{template "bell" .}}
-  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
+  {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
   {{if and (not .Head.Who) .Repo .Tab}}<a class="help-link" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a>{{end}}
   {{$inMenu := and .Head.Who .Repo .Tab}}
   {{if not $inMenu}}<a class="help-link{{if .Head.Who}} wide-only{{end}}" href="{{.Help}}"{{if eq .Help "/docs"}} aria-label="Help pages"{{end}}>Help</a>
@@ -61,7 +61,7 @@
         {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
         {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
-        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
+        {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
         {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
@@ -89,14 +89,6 @@
 </html>
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
 {{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
-{{/* The tabs of the server admin area: Cases, Workspaces, People, Weak spots, Log. Current is "cases", "workspaces", "people", "weak" or "log". */}}
-{{define "operatortabs"}}<div class="tabs"><nav aria-label="Operator">
-  <a href="/admin"{{if eq .Current "cases"}} aria-current="page"{{end}}>Cases{{if .Open}} ({{.Open}}){{end}}</a>
-  <a href="/admin/workspaces"{{if eq .Current "workspaces"}} aria-current="page"{{end}}>Workspaces</a>
-  <a href="/admin/people"{{if eq .Current "people"}} aria-current="page"{{end}}>People</a>
-  <a href="/admin/weak-spots"{{if eq .Current "weak"}} aria-current="page"{{end}}>Weak spots</a>
-  <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
-</nav></div>{{end}}
 {{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
 {{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}

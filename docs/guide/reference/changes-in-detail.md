@@ -62,4 +62,4 @@ Every task and its pull request have one **task page**. Open it from the task's 
 
 ## Changes older than the last five
 
-**Report › For engineers › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Rules › Recent changes. If Mergepace can't read the older ones, the list says so; try again in a minute.
+**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Rules › Recent changes. If Mergepace can't read the older ones, the list says so; try again in a minute.

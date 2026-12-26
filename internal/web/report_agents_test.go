@@ -41,10 +41,8 @@ func TestReportShowsAgentsTable(t *testing.T) {
 	body := statsReport(t, f, true, 7)
 	// The chart "What each agent did" (#196) names the agents too; the
 	// table is the Agents fold.
-	if i := strings.Index(body, `data-fold="for-engineers"`); i >= 0 {
-		body = body[i:]
-	}
-	inBodyOrder(t, body, `<span id="waste">Wasted work`, `<span id="agents-title">Agents`, `<th scope="col">Tasks taken`, "Changes asked, average",
+	body = body[max(strings.Index(body, `data-fold="agents"`), 0):]
+	inBodyOrder(t, body, `<span id="agents-title">Agents`, `<th scope="col">Tasks taken`, "Changes asked, average",
 		`<th scope="col">Did nothing`, `<th scope="col">Given back`, "builder-a", "Not through Mergepace", "alice", "Reviews on GitHub (by account, not by agent): sjn 14 approved, 4 changes asked.")
 	// builder-a: 3 tasks, 3 pull requests, 2 merged, 1.5 changes asked on
 	// average, 6 runs of which 2 did nothing, 1 given back.

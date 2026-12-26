@@ -1440,9 +1440,9 @@ never treats an unknown as "nothing waits" or "all clear".
   and `0` (or leaving it out) turn it off; any other value stops the
   server with a message saying what to set.
 - **Cases (`/admin`).** Whoever runs the server opens `/admin` from the
-  **Operator** link at the top of every page, which shows how many cases are
-  open. It lists the open cases, the oldest first, one sentence and one
-  button each; **Look at it** opens one case with what Mergepace knows, and
+  **Cases** link at the top of every page, which shows how many cases are
+  open. It lists the open cases, the oldest first, one sentence each; press
+  one to open it in a side panel with what Mergepace knows, and
   **Close the case** asks why (Fixed, Not a problem, They'll handle it) and
   writes a line in the log (`/admin/log`, newest first). A repository is
   never named there: it reads "Repository 2", numbered by when the
@@ -1475,8 +1475,8 @@ never treats an unknown as "nothing waits" or "all clear".
   title or report text is on it. A part that can't be read says so and the
   others still show. Anyone who doesn't run the server, and anyone asking
   for a workspace that doesn't exist, gets "not found".
-- **People (`/admin/people`, `/admin/person/{id}`).** The **People** tab
-  lists the accounts, newest first, 25 at a time (**Older accounts** goes
+- **People (`/admin/people`, `/admin/person/{id}`).** **People**, under
+  **Look up**, lists the accounts, newest first, 25 at a time (**Older accounts** goes
   to the next page), with a search by name or login. A person's page says
   how they sign in, when they joined and were last here (from the saved
   sign-ins), and where they stopped and for how long: someone who signed in
@@ -1518,7 +1518,7 @@ never treats an unknown as "nothing waits" or "all clear".
   without sign-in.
 - **Organizations on this server (`/admin/workspaces`).** Whoever runs the server (the
   same people who see server settings, above) can open `/admin/workspaces` (the
-  **Workspaces** tab of the Operator pages, the guide and the
+  **Workspaces** row of Cases; the link to Cases is on the guide and the
   privacy and terms pages included, when the server has a database): one list of
   the organizations using this server, 100 a page, with their repositories
   (0 when all of them stopped using Mergepace but their data is still

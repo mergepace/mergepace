@@ -140,6 +140,7 @@ func (s *Server) agentsRows(ctx context.Context, r *http.Request, repo string, v
 		rows := panels.Rows(sec, vals, sp.at(sec.Features[0]))
 		for i, f := range sec.Features {
 			v.Facts.Say(f.ID, &rows.Rows[i])
+			didRow(vals, f, &rows.Rows[i])
 		}
 		v.Sections = append(v.Sections, rows)
 	}

@@ -71,8 +71,14 @@ func (f *fakeOperatorDB) AddReportMessage(_ context.Context, m store.NewReportMe
 	return f.reports.next, nil
 }
 
-func (f *fakeOperatorDB) OperatorCases(context.Context, bool, int64, int) ([]store.OperatorCase, error) {
-	return f.cases, nil
+func (f *fakeOperatorDB) OperatorCases(_ context.Context, open bool, _ int64, _ int) ([]store.OperatorCase, error) {
+	var out []store.OperatorCase
+	for _, c := range f.cases {
+		if c.Open() == open {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 func (f *fakeOperatorDB) OperatorCaseOf(_ context.Context, id int64) (store.OperatorCase, bool, error) {
 	for _, c := range f.cases {
@@ -134,14 +140,14 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 	}}
 	app.Launch.Store = db
 	_, body := get(t, noFollow(), site.URL+"/admin")
-	inOrder(t, body, `href="/admin" aria-current="page">Operator (2)</a>`, "Cases", "Mergepace: A page failed", "Look at it")
+	inOrder(t, body, `href="/admin" aria-current="page">Cases (2)</a>`, "<h1>Cases</h1>", "Who needs help from us?", "2 cases need you.", "Mergepace: A page failed", "Look at it", "Look up", "Workspaces", "Log")
 	_, body = get(t, noFollow(), site.URL+"/admin/case/6")
 	if !strings.Contains(body, "Repository 1, #1") || strings.Contains(body, "acme/app") {
 		t.Errorf("a repository is named, not numbered:\n%s", body)
 	}
-	for _, path := range []string{"/admin/workspaces", "/admin/log"} {
-		if code, body := get(t, noFollow(), site.URL+path); code != http.StatusOK || !strings.Contains(body, `href="/admin/workspaces"`) {
-			t.Errorf("%s: %d, no tabs\n%s", path, code, body)
+	for _, path := range []string{"/admin/workspaces", "/admin/log", "/admin/weak-spots", "/admin/server"} {
+		if code, body := get(t, noFollow(), site.URL+path); code != http.StatusOK || strings.Count(body, `id="panel" class="mp-panel"`) != 1 || !strings.Contains(body, "<h1>Cases</h1>") {
+			t.Errorf("%s: %d, no panel over Cases\n%s", path, code, body)
 		}
 	}
 
@@ -149,18 +155,19 @@ func TestOperatorPagesInTheServer(t *testing.T) {
 	db.weak = []weakspot.Day{{Workspace: "acme", Repo: "acme/app", Date: weakspot.Today(time.Now()).AddDate(0, 0, -1), Own: true,
 		Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Count: 3, Chances: 40}}
 	_, body = get(t, noFollow(), site.URL+"/admin/weak-spots")
-	inOrder(t, body, `aria-current="page">Weak spots</a>`, "Needs you", "Being fixed", "Fixed", "Would have opened a task", "Ready tasks wait while no agent starts", "3 times in 1 workspace")
-	if strings.Contains(body, "acme") {
+	inOrder(t, body, "<h1>Cases</h1>", `tabindex="-1">Weak spots</h2>`, "Needs you", "Being fixed", "Fixed", "Would have opened a task", "Ready tasks wait while no agent starts", "3 times in 1 workspace")
+	_, _, body = panelHX(t, noFollow(), site.URL, http.MethodGet, "/admin/weak-spots", nil) // the panel alone: Cases behind it names workspaces
+	if !strings.Contains(body, "3 times in 1 workspace") || strings.Contains(body, "acme") {
 		t.Errorf("the page names whose work it was:\n%s", body)
 	}
 
 	app.Hosted = true // nobody signed in runs the hosted server
-	for _, path := range []string{"/admin", "/admin/case/6", "/admin/log", "/admin/workspaces", "/admin/weak-spots"} {
+	for _, path := range []string{"/admin", "/admin/case/6", "/admin/log", "/admin/workspaces", "/admin/weak-spots", "/admin/server"} {
 		if code, _ := get(t, noFollow(), site.URL+path); code != http.StatusNotFound {
 			t.Errorf("%s for someone who doesn't run the server: %d, want 404", path, code)
 		}
 	}
-	if _, body := get(t, noFollow(), site.URL+"/"); strings.Contains(body, "Operator (") {
+	if _, body := get(t, noFollow(), site.URL+"/"); strings.Contains(body, "Cases (") {
 		t.Errorf("the case count shows to someone who doesn't run the server:\n%s", body)
 	}
 }

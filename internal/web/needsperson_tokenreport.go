@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // tokenNeed is the item: the waiting suggestions, oldest first.
@@ -110,7 +111,7 @@ func (d liveData) tokenRow(n tokenNeed) uiRow {
 	}
 	if !n.Admin {
 		r.Line = "An admin can apply this."
-		r.Action = needLink("Open Report", repoPath(d.Repo)+"/report#usage-suggestions")
+		r.Action = needLink("Open Report", weekrows.At(repoPath(d.Repo), 0, "usage-suggestions"))
 		return r
 	}
 	r.Action = d.needPost("Apply", "/usage-suggestions/"+id+"/apply")

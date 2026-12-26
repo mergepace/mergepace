@@ -244,7 +244,7 @@ func TestSuggestionAppliedTellsAdmins(t *testing.T) {
 			t.Fatalf("person %d: %+v, want one notice %q", person, got, notice)
 		}
 		rows := noteRows(got, nil, now)
-		if rows[0].Label != "Undo" || !strings.HasSuffix(rows[0].Home, "/r/acme/app/report#applied") || rows[0].Open {
+		if rows[0].Label != "Undo" || !strings.HasSuffix(rows[0].Home, "/r/acme/app/report?open=rp6#applied") || rows[0].Open {
 			t.Errorf("row %+v: want Undo to the Report, as news", rows[0])
 		}
 	}
@@ -265,7 +265,7 @@ func TestSuggestionAppliedTellsAdmins(t *testing.T) {
 	app.PublicURL = "https://mp.example"
 	lines := app.appliedLines(ctx, "acme/app", now.Add(-24*time.Hour), now, now)
 	if len(lines) != 1 || lines[0].Text != "Mergepace added internal/web/server.go to “One pull request at a time” because Most pull requests at once: 4." ||
-		!strings.HasSuffix(lines[0].Link, "/r/acme/app/report#applied") {
+		!strings.HasSuffix(lines[0].Link, "/r/acme/app/report?open=rp6#applied") {
 		t.Fatalf("digest lines %+v, want the one change made today, with Undo", lines)
 	}
 	if got := app.appliedLines(ctx, "acme/app", now.Add(-30*24*time.Hour), now, now); len(got) != 2 || got[1].Link != "" {

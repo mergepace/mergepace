@@ -229,14 +229,15 @@ func (c *findCall) features(q string) []find.Thing {
 
 // operatorKept is serverAdmin where the server's own settings answer it. The
 // App's owner on the code host is asked there, which a search never waits for:
-// they have Operator in the app bar.
+// they have Cases in the app bar.
 func operatorKept(s *Server, r *http.Request) bool {
 	login, _ := s.userID(r)
 	return s.orgListStore() != nil && (s.Auth == nil && !s.Hosted || s.Auth != nil && s.listedAdmin(login))
 }
 
-// operatorPlaces are the operator's pages, which have no panels.
-var operatorPlaces = map[string]string{"o1": "/admin", "o2": "/admin/workspaces", "o3": "/admin/log", "o4": "/admin/people"}
+// operatorPlaces are the operator's page and the panels over it.
+var operatorPlaces = map[string]string{"o1": "/admin", "o2": "/admin/workspaces", "o3": "/admin/log", "o4": "/admin/people",
+	"o5": "/admin/weak-spots", "o6": "/admin/server"}
 
 // work is every task and pull request on the boards of the person's
 // repositories, from the cards kept (buildWorkBoard shows the same ones).

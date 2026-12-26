@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/replay"
 	"github.com/mergepace/mergepace/internal/stats"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // fakeFirstChecks answers FirstCheckCounts from fixed counts for the
@@ -42,7 +44,11 @@ func firstCheckReport(t *testing.T, f *fakeFirstChecks) string {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	u, err := url.Parse(base + "/r/acme/app/report?days=7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := reportPanelOf(t, noFollow(), u, weekrows.Agents)
 	return body
 }
 
@@ -53,7 +59,9 @@ func TestReportShowsFirstChecks(t *testing.T) {
 	f := &fakeFirstChecks{fakeReportUsage: usageRows(), cur: stats.FirstChecks{Passed: 3, Failed: 2}, before: stats.FirstChecks{Passed: 1, Failed: 1}}
 	body := firstCheckReport(t, f)
 	want := "3 of 5 new tasks passed the check on the first try (the 7 days before: 1 of 2 new tasks)."
-	if !strings.Contains(body, want) || strings.Contains(body, "%)") {
+	_, card, _ := strings.Cut(body, `id="firstcheck-card"`)
+	card, _, _ = strings.Cut(card, "</section>")
+	if !strings.Contains(card, want) || strings.Contains(card, "%)") {
 		t.Errorf("line missing, or a percentage under 20 tasks:\n%s", body)
 	}
 	f.mu.Lock()

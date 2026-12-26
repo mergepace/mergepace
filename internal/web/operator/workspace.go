@@ -111,7 +111,7 @@ func (h *handler) workspace(w http.ResponseWriter, r *http.Request) {
 	row, found, err := ws.OperatorWorkspaceOf(ctx, name)
 	if err != nil {
 		h.Log.Warn("operator page: couldn't read a workspace", "err", err)
-		h.show(w, r, http.StatusOK, &View{Page: PageWorkspace, Head: ui.PageHead{Title: name}, Unread: true})
+		h.show(w, r, http.StatusOK, &View{Page: PageWorkspace, At: workspaceLink(name), Head: ui.PageHead{Title: name}, Unread: true})
 		return
 	}
 	if !found {
@@ -129,7 +129,7 @@ func (h *handler) workspace(w http.ResponseWriter, r *http.Request) {
 func (h *handler) workspaceView(ctx context.Context, db Store, ws WorkspaceStore, row store.OrgRow) *View {
 	now := h.Now()
 	wv := &WorkspaceView{Name: row.Org}
-	v := &View{Page: PageWorkspace, Workspace: wv}
+	v := &View{Page: PageWorkspace, At: workspaceLink(row.Org), Workspace: wv}
 	nums := h.numbers(ctx, db, row.Org)
 
 	open, err := ws.OperatorWorkspaceCases(ctx, row.Org, true, 100)
@@ -159,7 +159,7 @@ func (h *handler) workspaceView(ctx context.Context, db Store, ws WorkspaceStore
 		wv.Before = append(wv.Before, ui.Row{
 			Title:  plainSentence(c),
 			Line:   sourceName(c.Source) + ", closed " + when(c.Closed, now),
-			Action: &ui.Action{Label: "Look at it", Href: "/admin/case/" + strconv.FormatInt(c.ID, 10)},
+			Action: look("Look at it", caseLink(c.ID)),
 			ID:     "case-" + strconv.FormatInt(c.ID, 10),
 		})
 	}

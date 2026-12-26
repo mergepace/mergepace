@@ -578,7 +578,7 @@ func SuggestionApplied(repo, rule, target, did, because string, at time.Time, l 
 	}
 	d := Draft{To: Admins, Happened: at, Item: Item{Repo: repo, Kind: KindSuggestionApplied, Link: l.repo(repo)}}
 	if d.Link != "" {
-		d.Link = strings.TrimRight(d.Link, "/") + "/report#applied"
+		d.Link = strings.TrimRight(d.Link, "/") + "/report?open=rp6#applied"
 	}
 	d.Text = "Mergepace made a change in " + repo + ". See it on the Report."
 	if full := "Mergepace " + did + " in " + repo + "."; because == "" {

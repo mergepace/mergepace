@@ -90,7 +90,7 @@ func needRowsFixture() map[string]liveData {
 		d.RunsAs = &runsAsNeed{Text: "reviewer now runs as octo-login.", Action: "/r/acme/app/today/runs-as-seen"}
 	})
 	with("api limit", func(d *liveData) {
-		d.APILimit = &apiLimitNeed{Text: "GitHub calls: 4,000 of 5,000 used.", Href: "/r/acme/app/report#github-calls"}
+		d.APILimit = &apiLimitNeed{Text: "GitHub calls: 4,000 of 5,000 used.", Href: "/r/acme/app/report?open=rp5#github-calls"}
 	})
 	with("test files", func(d *liveData) { d.TestFiles = &testFilesNeed{Patterns: []string{"**/*.spec.js"}, Admin: true} })
 	with("test files reader", func(d *liveData) { d.TestFiles = &testFilesNeed{Patterns: []string{"**/*.spec.js"}} })
