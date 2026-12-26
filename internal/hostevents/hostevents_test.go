@@ -96,6 +96,15 @@ func TestWhatAStepDoes(t *testing.T) {
 	if err := f.handler(now).Arrived(t.Context(), repo, 5, merge); err == nil {
 		t.Error("tasks that don't end are no error")
 	}
+	// A mark or unmark that fails is only logged, as on the main host: no error, so
+	// the host isn't asked to send it again.
+	for _, what := range []codehost.StepKind{codehost.StepClosed, codehost.StepReopened} {
+		f = &team{claim: errors.New("no database")}
+		step := with(func(s *codehost.Step) { s.What = what })
+		if err := f.handler(now).Arrived(t.Context(), repo, 5, step); err != nil {
+			t.Errorf("%s with claims that can't be changed: %v", what, err)
+		}
+	}
 	f = &team{claim: errors.New("no database")}
 	if err := f.handler(now).Arrived(t.Context(), repo, 5, merge); err == nil || !slices.Contains(f.did, "end mp-1") {
 		t.Errorf("a claim that can't be ended: %v after %q; want an error and the tasks ended", err, f.did)
@@ -141,5 +150,34 @@ func TestEndingAMerge(t *testing.T) {
 				t.Errorf("End: %v, did %q; want error %v, did %q", err, f.did, c.err, c.want)
 			}
 		})
+	}
+}
+
+// A change closed without merging tells the files task its text names, on
+// any host: not one from a fork, and even when its time can't be read.
+func TestClosedChangeTellsTheFilesTask(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	closed := codehost.Step{What: codehost.StepClosed, At: now, Body: "Fixes repo-files", Head: "mp-1"}
+	for name, c := range map[string]struct {
+		step codehost.Step
+		want []string
+	}{
+		"closed":           {closed, []string{"Fixes repo-files"}},
+		"no readable time": {func() codehost.Step { s := closed; s.At = time.Time{}; return s }(), []string{"Fixes repo-files"}},
+		"from a fork":      {func() codehost.Step { s := closed; s.FromFork = true; return s }(), nil},
+		"merged":           {func() codehost.Step { s := closed; s.What = codehost.StepMerged; return s }(), nil},
+		"no branch":        {func() codehost.Step { s := closed; s.Head = ""; return s }(), nil},
+	} {
+		f := &team{}
+		var got []string
+		h := f.handler(now)
+		h.Closed = func(_ context.Context, _, body string) { got = append(got, body) }
+		if err := h.Arrived(t.Context(), repo, 5, c.step); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s: told %q, want %q", name, got, c.want)
+		}
 	}
 }

@@ -207,3 +207,133 @@ func TestTrainRefuses(t *testing.T) {
 		t.Error("a failed train's branch was left behind")
 	}
 }
+
+// readyN is n ready pull requests, #1 to #n, ready in that order, each
+// changing its own file; the files of the ones in clash are "x" instead.
+func readyN(n int, clash ...int) []Ready {
+	var rs []Ready
+	for i := 1; i <= n; i++ {
+		file := "f" + itoa(i)
+		if slices.Contains(clash, i) {
+			file = "x"
+		}
+		rs = append(rs, Ready{Number: i, Head: sha(itoa(i)), Since: t0.Add(time.Duration(i) * time.Minute), Files: []string{file}})
+	}
+	return rs
+}
+
+// A train starts CI once (#1168), however many pull requests it holds and
+// whichever conflict: the branch and its merges start none, and the one
+// start comes after the last pull request in line was tried, on the
+// branch's head.
+func TestOneCIStartPerTrain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		name  string
+		ready []Ready
+		size  int
+		pulls int
+	}{
+		{"2 pull requests", readyN(2), 6, 2},
+		{"6 pull requests", readyN(6), 6, 6},
+		{"the last one conflicts", readyN(6, 1, 6), 6, 5},
+		{"more ready than fit", readyN(8), 6, 6},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := trainFake(c.ready...)
+			b, err := Train{Host: f}.Build(ctx, "r1", 1, sha("ba5e"), c.size, c.ready)
+			if err != nil || len(b.Pulls) != c.pulls {
+				t.Fatalf("built %+v, %v; want %d pull requests", b, err, c.pulls)
+			}
+			oneStart(t, f, b)
+		})
+	}
+	for _, c := range []struct {
+		name  string
+		pulls []TrainPull
+	}{
+		{"a half", pulls(1, 2, 3)},
+		{"one tested alone", pulls(4)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := trainFake(readyN(4)...)
+			for i := range c.pulls {
+				c.pulls[i].Head = sha(itoa(c.pulls[i].Number))
+			}
+			b, err := Train{Host: f}.BuildHalf(ctx, "r1", 1, sha("ba5e"), c.pulls)
+			if err != nil || len(b.Pulls) != len(c.pulls) {
+				t.Fatalf("built %+v, %v", b, err)
+			}
+			oneStart(t, f, b)
+		})
+	}
+	t.Run("a train of one starts none", func(t *testing.T) {
+		t.Parallel()
+		rs := readyN(2, 1, 2)
+		f := trainFake(rs...)
+		if b, err := (Train{Host: f}).Build(ctx, "r1", 1, sha("ba5e"), 6, rs); err != nil || b.Branch != "" {
+			t.Fatalf("built %+v, %v", b, err)
+		}
+		if n := f.CIStarts("r1", TrainBranch(1)); n != 0 {
+			t.Errorf("%d CI starts, want none", n)
+		}
+	})
+}
+
+// oneStart checks that b's branch started CI exactly once, on the commit
+// b says CI tests, and that each step stays the commit right after its
+// pull request merged in.
+func oneStart(t *testing.T, f *codehosttest.Fake, b Built) {
+	t.Helper()
+	if n := f.CIStarts("r1", b.Branch); n != 1 {
+		t.Errorf("%s started CI %d times, want once", b.Branch, n)
+	}
+	head, merged, ok := f.Branch("r1", b.Branch)
+	if !ok || head != b.Head {
+		t.Errorf("the branch's head %q (%v), want the commit CI tests %q", head, ok, b.Head)
+	}
+	if len(b.Steps) != len(b.Pulls) || len(merged) != len(b.Pulls) {
+		t.Errorf("steps %v for pulls %v, merged %v", b.Steps, b.Pulls, merged)
+	}
+	if same, err := f.SameTree(context.Background(), "r1", b.Head, b.Steps[len(b.Steps)-1]); err != nil || !same {
+		t.Errorf("the commit CI tests holds other files than the last step: %v, %v", same, err)
+	}
+}
+
+// startFailHost fails StartCI with err.
+type startFailHost struct {
+	*codehosttest.Fake
+	err error
+}
+
+func (h startFailHost) StartCI(context.Context, string, string, string) (string, error) {
+	return "", h.err
+}
+
+// A train whose CI can't start is no train: the error comes back and the
+// branch is deleted, for a whole train and for a half.
+func TestTrainCIStartFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	boom := errors.New("host down")
+	rs := readyN(2)
+	f := trainFake(rs...)
+	h := startFailHost{f, boom}
+	if _, err := (Train{Host: h}).Build(ctx, "r1", 1, sha("ba5e"), 6, rs); !errors.Is(err, boom) {
+		t.Errorf("Build: %v, want the host's error", err)
+	}
+	if _, err := (Train{Host: h}).BuildHalf(ctx, "r1", 2, sha("ba5e"), []TrainPull{{Number: 1, Head: sha("1")}}); !errors.Is(err, boom) {
+		t.Errorf("BuildHalf: %v, want the host's error", err)
+	}
+	if _, err := (Train{Host: startFailHost{f, nil}}).Build(ctx, "r1", 3, sha("ba5e"), 6, rs); err == nil {
+		t.Error("a start that names no commit was taken")
+	}
+	for _, n := range []int{1, 2, 3} {
+		if _, _, ok := f.Branch("r1", TrainBranch(n)); ok {
+			t.Errorf("%s was left behind", TrainBranch(n))
+		}
+	}
+}

@@ -40,6 +40,10 @@ type fakeRepo struct {
 	// trees are the tree of each commit a branch call made.
 	trees map[string]string
 	made  int // commits made by MergeInto
+	// ciStarts counts the CI runs started on each branch. CI runs on every
+	// branch: each push starts one, except a commit CreateBranch or
+	// MergeInto made, which starts none; StartCI starts one on the head.
+	ciStarts map[string]int
 }
 
 // fakeBranch is a branch made with CreateBranch: its head, and the change
@@ -75,6 +79,7 @@ func (f *Fake) AddRepo(id, path string) {
 		checks:   map[string]codehost.Check{},
 		branches: map[string]*fakeBranch{},
 		trees:    map[string]string{},
+		ciStarts: map[string]int{},
 	}
 }
 
@@ -431,7 +436,8 @@ func (f *Fake) Checks(id, sha string) (codehost.Check, bool) {
 	return c, ok
 }
 
-// CreateBranch makes branch at sha; an error when it exists.
+// CreateBranch makes branch at sha, starting no CI; an error when it
+// exists.
 func (f *Fake) CreateBranch(_ context.Context, id, branch, sha string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -485,6 +491,40 @@ func (f *Fake) MergeInto(_ context.Context, id, branch, head string) (string, er
 	b.head = "merge-" + strconv.Itoa(r.made)
 	r.trees[b.head] = strings.Join(b.merged, "+")
 	return b.head, nil
+}
+
+// StartCI starts CI once on branch at its head, head: this host starts a
+// run on a commit it has, so the commit CI tests is head itself. A branch
+// that isn't there is codehost.ErrNotFound; one whose head moved is an
+// error, and starts nothing.
+func (f *Fake) StartCI(_ context.Context, id, branch, head string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, err := f.get(id)
+	if err != nil {
+		return "", err
+	}
+	b, ok := r.branches[branch]
+	if !ok {
+		return "", codehost.ErrNotFound
+	}
+	if b.head != head {
+		return "", errors.New("the branch moved")
+	}
+	r.ciStarts[branch]++
+	return head, nil
+}
+
+// CIStarts counts the CI runs started on branch of repository id, deleted
+// or not.
+func (f *Fake) CIStarts(id, branch string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.repos[id]
+	if !ok {
+		return 0
+	}
+	return r.ciStarts[branch]
 }
 
 // SameTree compares two commits' trees: a commit MergeInto made holds the

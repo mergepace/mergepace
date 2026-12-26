@@ -72,7 +72,13 @@ func (c *Client) CreateBranch(ctx context.Context, owner, name, branch, sha stri
 // from it (force). Only for a branch Mergepace keeps for its own changes,
 // with no open pull request.
 func (c *Client) ResetBranch(ctx context.Context, owner, name, branch, sha string) error {
-	body := map[string]any{"sha": sha, "force": true}
+	return c.updateRef(ctx, owner, name, branch, sha, true)
+}
+
+// updateRef moves branch to sha (PATCH /git/refs/heads/{branch}); force
+// allows dropping commits from it.
+func (c *Client) updateRef(ctx context.Context, owner, name, branch, sha string, force bool) error {
+	body := map[string]any{"sha": sha, "force": force}
 	return c.send(ctx, http.MethodPatch, strings.Replace(refPath(owner, name, branch), "/git/ref/", "/git/refs/", 1), body, nil)
 }
 

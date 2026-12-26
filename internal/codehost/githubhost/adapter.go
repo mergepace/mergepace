@@ -39,6 +39,8 @@ type API interface {
 	CreateBranch(ctx context.Context, owner, name, branch, sha string) error
 	MergeIntoBranch(ctx context.Context, owner, name, branch, head, message string) (string, error)
 	CommitTree(ctx context.Context, owner, name, sha string) (string, error)
+	CreateCommit(ctx context.Context, owner, name, tree, message string, parents []string) (string, error)
+	MoveBranch(ctx context.Context, owner, name, branch, sha string) error
 	DeleteBranch(ctx context.Context, owner, name, branch string) error
 }
 

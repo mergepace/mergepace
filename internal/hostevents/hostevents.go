@@ -47,6 +47,9 @@ type Handler struct {
 	Fixed     func(ctx context.Context, repo string, refs []string, commit string, at time.Time) error
 	// Record keeps the step for the pages, the stats and the merge brake.
 	Record func(ctx context.Context, repo string, number int, step codehost.Step)
+	// Closed is told the text of a change closed without merging, as the main host's
+	// webhook does (the repository files task it finishes); nil: nobody.
+	Closed func(ctx context.Context, repo, body string)
 	Now    func() time.Time // nil: time.Now
 	Log    *slog.Logger
 }
@@ -56,6 +59,10 @@ type Handler struct {
 // is done twice then.
 func (h Handler) Arrived(ctx context.Context, repo string, number int, step codehost.Step) error {
 	h.Record(ctx, repo, number, step)
+	if step.What == codehost.StepClosed && !step.FromFork && step.Head != "" && h.Closed != nil {
+		// Like the main host's path, with no check of the time: it is safe to repeat.
+		h.Closed(ctx, repo, step.Body)
+	}
 	// Anyone can open a change from a fork and name a task in it.
 	if step.FromFork || !h.recent(step.At) {
 		return nil
@@ -64,11 +71,11 @@ func (h Handler) Arrived(ctx context.Context, repo string, number int, step code
 	case codehost.StepMerged:
 		return h.merged(ctx, repo, step)
 	case codehost.StepClosed:
-		return h.branch(repo, step.Head, func() (int, error) {
+		h.markOnly(repo, step.Head, "mark", func() (int, error) {
 			return h.Claims.MarkEnded(repo, step.Head, lease.EndPRClosed)
 		})
 	case codehost.StepReopened:
-		return h.branch(repo, step.Head, func() (int, error) {
+		h.markOnly(repo, step.Head, "unmark", func() (int, error) {
 			return h.Claims.DropEnded(repo, step.Head, lease.EndPRClosed)
 		})
 	}
@@ -94,6 +101,17 @@ func (h Handler) branch(repo, branch string, change func() (int, error)) error {
 		h.Log.Info("host events: a change's claims changed", "repo", repo, "task", branch)
 	}
 	return err
+}
+
+// markOnly marks or unmarks a branch's claims and only logs a failure, as
+// the main host's webhook does. Nothing gets looser by it (the agent works on, as
+// before) and a repeat of the event isn't needed to mend it: the claim ends at
+// its own time. Answering with an error would only have the host send the
+// event again, over and over, for a mark that doesn't decide anything.
+func (h Handler) markOnly(repo, branch, what string, change func() (int, error)) {
+	if err := h.branch(repo, branch, change); err != nil {
+		h.Log.Warn("host events: couldn't "+what+" a change's claims", "repo", repo, "task", branch, "err", err)
+	}
 }
 
 // merged ends the claims under the change's branch and, for a merge into the
