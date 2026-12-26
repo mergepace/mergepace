@@ -114,7 +114,8 @@ func TestRepoFactsChangesRequestedByComment(t *testing.T) {
 			note("rev", verdictNote("h1", "Request changes"), -30*time.Minute, false) + "]"
 		// #2: changes asked on an older head.
 		h.notes[2] = "[" + note("rev", verdictNote("h0", "Request changes"), -30*time.Minute, false) + "]"
-		// #3: changes asked, then approved by comment.
+		// #3: changes asked, then approved by comment by someone else: the
+		// request stands until rev withdraws it (#37).
 		h.notes[3] = "[" + note("rev", verdictNote("h3", "Request changes"), -2*time.Hour, false) + "," +
 			note("rev2", verdictNote("h3", "Approve"), -time.Hour, false) + "]"
 		// #4: by the pull request's own author, who can write: it counts
@@ -133,9 +134,17 @@ func TestRepoFactsChangesRequestedByComment(t *testing.T) {
 		h.reviews[8] = `[{"state":"APPROVED","commit_id":"h8","user":{"login":"rev2"},"submitted_at":"` + dts(-time.Hour) + `"}]`
 	})
 	f := h.facts(t)
-	if len(f.ChangesRequested) != 4 {
+	var prs []int
+	for _, c := range f.ChangesRequested {
+		prs = append(prs, c.PR)
+	}
+	if !slices.Equal(prs, []int{1, 3, 4, 7, 8}) {
 		t.Fatalf("changes requested: %+v", f.ChangesRequested)
 	}
+	if c3 := f.ChangesRequested[1]; !c3.Writer || c3.ReviewID != "rev@"+dispatchNow.Add(-2*time.Hour).Format(time.RFC3339) {
+		t.Fatalf("#3: %+v, want rev's request", c3)
+	}
+	f.ChangesRequested = slices.Delete(f.ChangesRequested, 1, 2)
 	if c8 := f.ChangesRequested[3]; c8.PR != 8 || !c8.Writer || !c8.ReviewAt.Equal(dispatchNow.Add(-2*time.Hour)) {
 		t.Fatalf("#8: %+v", c8)
 	}
@@ -156,7 +165,7 @@ func TestRepoFactsChangesRequestedByComment(t *testing.T) {
 
 	// Nothing changed: comments aren't read again.
 	f = h.facts(t)
-	if len(f.ChangesRequested) != 4 {
+	if len(f.ChangesRequested) != 5 {
 		t.Fatalf("second run: %+v", f.ChangesRequested)
 	}
 	if got := h.read("comments"); got != comments {
@@ -166,17 +175,26 @@ func TestRepoFactsChangesRequestedByComment(t *testing.T) {
 		t.Fatalf("permissions looked up again: %d, then %d", perms, got)
 	}
 
-	// An approval comment on #1 updates it: read again, and it clears.
+	// An approval comment on #1 by someone else updates it: read again,
+	// and rev's request stands; rev's own approval then clears it.
 	h.set(func() {
-		h.pulls[0] = agentPull(1, "h1", -time.Minute)
-		h.notes[1] = h.notes[1][:len(h.notes[1])-1] + "," + note("rev2", verdictNote("h1", "Approve"), -time.Minute, false) + "]"
+		h.pulls[0] = agentPull(1, "h1", -2*time.Minute)
+		h.notes[1] = h.notes[1][:len(h.notes[1])-1] + "," + note("rev2", verdictNote("h1", "Approve"), -2*time.Minute, false) + "]"
 	})
 	f = h.facts(t)
-	if len(f.ChangesRequested) != 3 || f.ChangesRequested[0].PR != 4 || f.ChangesRequested[1].PR != 7 || f.ChangesRequested[2].PR != 8 {
-		t.Fatalf("after the approval comment: %+v", f.ChangesRequested)
+	if c := changeFor(f, 1); c == nil || c.ReviewID != "rev@"+at.Format(time.RFC3339) {
+		t.Fatalf("after someone else's approval comment: %+v", f.ChangesRequested)
 	}
 	if got := h.read("comments"); got != comments+1 {
 		t.Fatalf("comments read %d times after one update, want %d", got, comments+1)
+	}
+	h.set(func() {
+		h.pulls[0] = agentPull(1, "h1", -time.Minute)
+		h.notes[1] = h.notes[1][:len(h.notes[1])-1] + "," + note("rev", verdictNote("h1", "Approve"), -time.Minute, false) + "]"
+	})
+	f = h.facts(t)
+	if len(f.ChangesRequested) != 4 || changeFor(f, 1) != nil {
+		t.Fatalf("after rev's own approval comment: %+v", f.ChangesRequested)
 	}
 }
 
@@ -251,8 +269,9 @@ func TestRepoFactsListedKeepTheirShare(t *testing.T) {
 	}
 }
 
-// Two verdicts written in the same second: the one GitHub lists later wins,
-// whether it is the pull request author's or a collaborator's.
+// Two verdicts written in the same second by different people: each
+// person's own verdict counts (#37), so the collaborator's request holds
+// whichever GitHub lists later; the author's approval doesn't lift it.
 func TestRepoFactsVerdictTieGoesToTheLaterListed(t *testing.T) {
 	t.Parallel()
 
@@ -269,8 +288,8 @@ func TestRepoFactsVerdictTieGoesToTheLaterListed(t *testing.T) {
 			note("alex", verdictNote("h2", "Approve"), -30*time.Minute, false) + "]"
 	})
 	f := h.facts(t)
-	if len(f.ChangesRequested) != 1 || f.ChangesRequested[0].PR != 1 {
-		t.Fatalf("changes requested: %+v, want only #1", f.ChangesRequested)
+	if len(f.ChangesRequested) != 2 || f.ChangesRequested[0].PR != 1 || f.ChangesRequested[1].PR != 2 {
+		t.Fatalf("changes requested: %+v, want #1 and #2", f.ChangesRequested)
 	}
 }
 
@@ -386,20 +405,24 @@ func TestRepoFactsSharedAccountVerdictsCount(t *testing.T) {
 	}
 }
 
-// An edited verdict comment on the head, newer than a change request made
-// by comment, means no change request: its text can't be trusted, so it
-// doesn't let the older one win again. It never lifts someone else's
-// review asking for changes (#2400): only that reviewer's own newer verdict
-// does, as in the merge decision.
-func TestRepoFactsEditedNewestVerdictClears(t *testing.T) {
+// An edited verdict comment on the head asks for nothing (its text can't be
+// trusted), so it withdraws only its own author's request made by comment
+// (#37): never someone else's, by comment, or by a review asking for
+// changes (#2400), as in the merge decision.
+func TestRepoFactsEditedVerdictWithdrawsOnlyItsAuthors(t *testing.T) {
 	t.Parallel()
 
 	h := newDispatchHost(t)
 	h.set(func() {
-		h.pulls = []string{agentPull(1, "h1", -time.Hour), agentPull(2, "h2", -time.Hour)}
-		h.bodies[1], h.bodies[2] = "Closes #11", "Closes #12"
+		h.pulls = []string{agentPull(1, "h1", -time.Hour), agentPull(2, "h2", -time.Hour), agentPull(3, "h3", -time.Hour)}
+		h.bodies[1], h.bodies[2], h.bodies[3] = "Closes #11", "Closes #12", "Closes #13"
 		h.perms["rev"], h.perms["rev2"] = "write", "write"
-		// #1: changes asked by comment, then an edited approval.
+		// #3: changes asked by comment, then the same person's edited
+		// approval: withdrawn.
+		h.notes[3] = "[" + note("rev", verdictNote("h3", "Request changes"), -2*time.Hour, false) + "," +
+			note("rev", verdictNote("h3", "Approve"), -time.Hour, true) + "]"
+		// #1: changes asked by comment, then someone else's edited
+		// approval: it only ever withdraws its own author's request (#37).
 		h.notes[1] = "[" + note("rev", verdictNote("h1", "Request changes"), -2*time.Hour, false) + "," +
 			note("rev2", verdictNote("h1", "Approve"), -time.Hour, true) + "]"
 		// #2: changes asked by review, then rev2's edited change request:
@@ -407,8 +430,8 @@ func TestRepoFactsEditedNewestVerdictClears(t *testing.T) {
 		h.reviews[2] = `[{"state":"CHANGES_REQUESTED","commit_id":"h2","user":{"login":"rev"},"submitted_at":"` + dts(-2*time.Hour) + `"}]`
 		h.notes[2] = "[" + note("rev2", verdictNote("h2", "Request changes"), -time.Hour, true) + "]"
 	})
-	if f := h.facts(t); len(f.ChangesRequested) != 1 || f.ChangesRequested[0].PR != 2 || !f.ChangesRequested[0].Writer {
-		t.Fatalf("changes requested: %+v, want #2's review only", f.ChangesRequested)
+	if f := h.facts(t); len(f.ChangesRequested) != 2 || f.ChangesRequested[0].PR != 1 || f.ChangesRequested[1].PR != 2 || !f.ChangesRequested[1].Writer {
+		t.Fatalf("changes requested: %+v, want #1's comment and #2's review", f.ChangesRequested)
 	}
 }
 
@@ -512,9 +535,11 @@ func secondNote(word, sha, verdict string) string {
 	return "**" + word + " review on " + sha + ": " + verdict + "**\n\n1. internal/x.go:12: fix it."
 }
 
-// #776: the newest verdict still wins across the two passes: a newer
-// verdict from a member or collaborator with write access replaces the
-// author's or an agent account's, both ways.
+// #776: the passes look up the author's and the agent accounts' verdicts
+// and the members' and collaborators' alike: a newer request from a member
+// or collaborator holds over the author's or an agent account's approval,
+// and, each person's own verdict counting (#37), a newer approval from them
+// doesn't lift the author's or the agent account's request.
 func TestRepoFactsNewerWriterVerdictBeatsAuthorAndAgent(t *testing.T) {
 	t.Parallel()
 
@@ -544,8 +569,8 @@ func TestRepoFactsNewerWriterVerdictBeatsAuthorAndAgent(t *testing.T) {
 	for _, c := range f.ChangesRequested {
 		got = append(got, fmt.Sprintf("#%d %s", c.PR, c.ReviewID))
 	}
-	at := dispatchNow.Add(-20 * time.Minute).Format(time.RFC3339)
-	if want := "#3 member@" + at + ", #4 collab@" + at; strings.Join(got, ", ") != want {
+	at, first := dispatchNow.Add(-20*time.Minute).Format(time.RFC3339), dispatchNow.Add(-40*time.Minute).Format(time.RFC3339)
+	if want := "#1 alex@" + first + ", #2 agent-account@" + first + ", #3 member@" + at + ", #4 collab@" + at; strings.Join(got, ", ") != want {
 		t.Fatalf("changes requested: %v, want %s", got, want)
 	}
 }
@@ -632,59 +657,142 @@ func TestChangesAskedOneRule(t *testing.T) {
 			reviews: []string{review("rev", "CHANGES_REQUESTED", -2*time.Hour)}, notes: []string{note("rev", verdictNote("h1", "Approve"), -time.Hour, false)}},
 		"writer's review, withdrawn by their own approving review": {
 			reviews: []string{review("rev", "CHANGES_REQUESTED", -2*time.Hour), review("rev", "APPROVED", -time.Hour)}},
-		"writer's comment, then another writer's approving comment": {
-			notes: []string{note("rev", verdictNote("h1", "Request changes"), -2*time.Hour, false), note("rev2", verdictNote("h1", "Approve"), -time.Hour, false)}},
+		"writer's comment, then another writer's approving comment (#37)": {
+			notes: []string{note("rev", verdictNote("h1", "Request changes"), -2*time.Hour, false), note("rev2", verdictNote("h1", "Approve"), -time.Hour, false)}, held: true},
+		"writer's comment, withdrawn by their own approving comment": {
+			notes: []string{note("rev", verdictNote("h1", "Request changes"), -2*time.Hour, false), note("rev", verdictNote("h1", "Approve"), -time.Hour, false)}},
+		"a reviewer agent's second look lifts its own first one (one account)": {
+			notes: []string{note("rev", verdictNote("h1", "Request changes"), -2*time.Hour, false), note("rev2", verdictNote("h1", "Approve"), -90*time.Minute, false),
+				note("rev", secondNote("Second", "h1", "Request changes"), -time.Hour, false), note("rev", verdictNote("h1", "Approve"), -30*time.Minute, false)}},
+		"two writers ask, one withdraws": {
+			notes: []string{note("rev", verdictNote("h1", "Request changes"), -2*time.Hour, false), note("rev2", verdictNote("h1", "Request changes"), -90*time.Minute, false),
+				note("rev2", verdictNote("h1", "Approve"), -time.Hour, false)}, held: true},
+		"a non-writer's request, then a writer's approval": {
+			notes: []string{note("visitor", verdictNote("h1", "Request changes"), -2*time.Hour, false), note("rev", verdictNote("h1", "Approve"), -time.Hour, false)}},
 	} {
-		perms := map[string]string{"rev": "write", "rev2": "admin", "visitor": "read"}
-		h := newDispatchHost(t)
-		h.set(func() {
-			h.pulls = []string{agentPull(1, "h1", -3*time.Hour)}
-			h.bodies[1] = "Closes #11"
-			maps.Copy(h.perms, perms)
-			h.reviews[1] = "[" + strings.Join(c.reviews, ",") + "]"
-			h.notes[1] = "[" + strings.Join(c.notes, ",") + "]"
-		})
-		held := false
-		for _, cr := range h.facts(t).ChangesRequested {
-			held = held || (cr.PR == 1 && cr.Writer)
+		dispatcher, merge := bothReadings(t, c.reviews, c.notes)
+		if dispatcher != c.held {
+			t.Errorf("%s: dispatcher holds %v, want %v", name, dispatcher, c.held)
 		}
-		if held != c.held || h.app.changesHeld(mergeAnswer{Repo: "acme/app", PR: 1, Head: "h1"}) != c.held {
-			t.Errorf("%s: dispatcher holds %v, want %v", name, held, c.held)
+		if merge != c.held {
+			t.Errorf("%s: the merge decision counts changes asked %v, want %v", name, merge, c.held)
 		}
+	}
+}
 
-		// The merge decision's reading of the same reviews and comments.
-		var hostReviews []github.Review
-		var hostComments []github.Comment
-		if err := json.Unmarshal([]byte(h.reviews[1]), &hostReviews); err != nil {
-			t.Fatal(err)
+// bothReadings runs the dispatcher's reading (changeRequest, and the hold
+// changesHeld) and the merge decision's (changesAsked) of the same reviews
+// and comments on head h1, by rev (write), rev2 (admin) and visitor (read),
+// and answers whether each holds the head.
+func bothReadings(t *testing.T, reviewList, noteList []string) (dispatcher, merge bool) {
+	t.Helper()
+	perms := map[string]string{"rev": "write", "rev2": "admin", "visitor": "read"}
+	h := newDispatchHost(t)
+	h.set(func() {
+		h.pulls = []string{agentPull(1, "h1", -3*time.Hour)}
+		h.bodies[1] = "Closes #11"
+		maps.Copy(h.perms, perms)
+		h.reviews[1] = "[" + strings.Join(reviewList, ",") + "]"
+		h.notes[1] = "[" + strings.Join(noteList, ",") + "]"
+	})
+	held := false
+	for _, cr := range h.facts(t).ChangesRequested {
+		held = held || (cr.PR == 1 && cr.Writer)
+	}
+	if held != h.app.changesHeld(mergeAnswer{Repo: "acme/app", PR: 1, Head: "h1"}) {
+		t.Errorf("the dispatcher's reading (%v) and its hold disagree", held)
+	}
+
+	var hostReviews []github.Review
+	var hostComments []github.Comment
+	if err := json.Unmarshal([]byte(h.reviews[1]), &hostReviews); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(h.notes[1]), &hostComments); err != nil {
+		t.Fatal(err)
+	}
+	var reviews []codehost.Review
+	var comments []codehost.Note
+	for _, r := range hostReviews {
+		reviews = append(reviews, r.Neutral())
+	}
+	for _, c := range hostComments {
+		comments = append(comments, c.Neutral())
+	}
+	latest := map[string]codehost.Review{}
+	var people []string
+	for _, r := range reviews {
+		if _, ok := latest[r.Login]; !ok {
+			people = append(people, r.Login)
 		}
-		if err := json.Unmarshal([]byte(h.notes[1]), &hostComments); err != nil {
-			t.Fatal(err)
+		latest[r.Login] = r
+	}
+	writer := func(login string) (bool, bool) {
+		p := perms[login]
+		return p == "write" || p == "admin", true
+	}
+	asked, _, _ := changesAsked(nil, people, latest, nil, "h1", nil, writer, func() ([]codehost.Note, bool) { return comments, true })
+	return held, asked
+}
+
+// #37: it only gets stricter, and both readings agree. For every list of up
+// to three verdict comments by two writers and an account that can't
+// write, each asking or approving, both readings hold exactly where some
+// writer's own newest verdict asks, which includes every list the old rule
+// held (the newest writer's verdict, whoever wrote it, asks).
+func TestCommentRequestsOnlyStricter(t *testing.T) {
+	t.Parallel()
+
+	type v struct {
+		login string
+		asks  bool
+	}
+	var lists [][]v
+	var grow func(l []v)
+	grow = func(l []v) {
+		if len(l) > 0 {
+			lists = append(lists, l)
 		}
-		var reviews []codehost.Review
-		var comments []codehost.Note
-		for _, r := range hostReviews {
-			reviews = append(reviews, r.Neutral())
+		if len(l) == 3 {
+			return
 		}
-		for _, c := range hostComments {
-			comments = append(comments, c.Neutral())
-		}
-		latest := map[string]codehost.Review{}
-		var people []string
-		for _, r := range reviews {
-			if _, ok := latest[r.Login]; !ok {
-				people = append(people, r.Login)
+		for _, login := range []string{"rev", "rev2", "visitor"} {
+			for _, asks := range []bool{false, true} {
+				grow(append(slices.Clip(l), v{login, asks}))
 			}
-			latest[r.Login] = r
 		}
-		writer := func(login string) (bool, bool) {
-			p := perms[login]
-			return p == "write" || p == "admin", true
+	}
+	grow(nil)
+	stricter := 0
+	for _, l := range lists {
+		var notes, said []string
+		newest := map[string]bool{}
+		old := false // the newest writer's verdict asks
+		for i, x := range l {
+			word := "Approve"
+			if x.asks {
+				word = "Request changes"
+			}
+			notes = append(notes, note(x.login, verdictNote("h1", word), time.Duration(i-len(l))*time.Minute-time.Hour, false))
+			said = append(said, x.login+" "+word)
+			if x.login != "visitor" {
+				newest[x.login], old = x.asks, x.asks
+			}
 		}
-		asked, _ := changesAsked(nil, people, latest, nil, "h1", nil, writer, func() ([]codehost.Note, bool) { return comments, true })
-		if asked != c.held {
-			t.Errorf("%s: the merge decision counts changes asked %v, want %v", name, asked, c.held)
+		want := newest["rev"] || newest["rev2"]
+		dispatcher, merge := bothReadings(t, nil, notes)
+		if dispatcher != want || merge != want {
+			t.Errorf("%v: dispatcher holds %v, merge decision %v, want %v", said, dispatcher, merge, want)
 		}
+		if old && !want {
+			t.Errorf("%v: held before, not now", said)
+		}
+		if want && !old {
+			stricter++
+		}
+	}
+	if stricter == 0 {
+		t.Fatal("no list is held now that wasn't before")
 	}
 }
 
@@ -732,19 +840,23 @@ func TestRepoFactsBaseChangesKeptBetweenRuns(t *testing.T) {
 // only their newer review lifts. A writer's newer review over an older
 // comment request is a review. The reviewer started to post the line needs
 // no hand-out (a head with changes held gets none): its comment, from the
-// account the agents post as, lifts the request.
+// account the agents post as, lifts a request that account made by comment.
+// A request made by comment by anyone else is like a person's review (#37):
+// only its own author lifts it, so no reviewer is started for it.
 func TestRepoFactsChangeRequestSaysComment(t *testing.T) {
 	t.Parallel()
 
 	h := newDispatchHost(t)
 	h.set(func() {
-		for n := 1; n <= 3; n++ {
+		for n := 1; n <= 4; n++ {
 			h.pulls = append(h.pulls, agentPull(n, fmt.Sprintf("h%d", n), -time.Hour))
 			h.bodies[n] = fmt.Sprintf("Closes #%d", 10+n)
 		}
 		h.perms["rev"], h.perms["dev"], h.perms["alex"] = "write", "write", "admin"
-		// #1: asked by comment.
-		h.notes[1] = "[" + note("rev", verdictNote("h1", "Request changes"), -30*time.Minute, false) + "]"
+		// #1: asked by comment, by the account the agents post as.
+		h.notes[1] = "[" + noteAs("alex", "OWNER", verdictNote("h1", "Request changes"), -30*time.Minute, false) + "]"
+		// #4: asked by comment, by a person.
+		h.notes[4] = "[" + note("rev", verdictNote("h4", "Request changes"), -30*time.Minute, false) + "]"
 		// #2: asked in a review by a person who can write.
 		h.reviews[2] = `[{"state":"CHANGES_REQUESTED","commit_id":"h2","user":{"login":"dev"},"submitted_at":"` + dts(-30*time.Minute) + `"}]`
 		// #3: asked by comment, then in a newer review by a writer.
@@ -759,26 +871,29 @@ func TestRepoFactsChangeRequestSaysComment(t *testing.T) {
 		}
 		got[c.PR] = !c.ByReview
 	}
-	if want := map[int]bool{1: true, 2: false, 3: false}; !maps.Equal(got, want) {
+	if want := map[int]bool{1: true, 2: false, 3: false, 4: false}; !maps.Equal(got, want) {
 		t.Fatalf("comment requests %v, want %v", got, want)
 	}
 
 	// The started reviewer posts the line as the account the agents post
 	// as (here the pull request's author): #1's request is lifted; the
-	// same line doesn't lift #2's person's review.
+	// same line doesn't lift #2's person's review, nor #4's person's
+	// comment.
 	h.set(func() {
 		h.pulls[0] = agentPull(1, "h1", -time.Minute)
 		h.notes[1] = h.notes[1][:len(h.notes[1])-1] + "," + noteAs("alex", "OWNER", verdictNote("h1", "Approve"), -time.Minute, false) + "]"
 		h.pulls[1] = agentPull(2, "h2", -time.Minute)
 		h.notes[2] = "[" + noteAs("alex", "OWNER", verdictNote("h2", "Approve"), -time.Minute, false) + "]"
+		h.pulls[3] = agentPull(4, "h4", -time.Minute)
+		h.notes[4] = h.notes[4][:len(h.notes[4])-1] + "," + noteAs("alex", "OWNER", verdictNote("h4", "Approve"), -time.Minute, false) + "]"
 	})
 	f = h.facts(t)
 	var left []int
 	for _, c := range f.ChangesRequested {
 		left = append(left, c.PR)
 	}
-	if !slices.Equal(left, []int{2, 3}) {
-		t.Fatalf("after the Approve lines: requests on %v, want #2 and #3 only", left)
+	if !slices.Equal(left, []int{2, 3, 4}) {
+		t.Fatalf("after the Approve lines: requests on %v, want #2, #3 and #4", left)
 	}
 }
 
