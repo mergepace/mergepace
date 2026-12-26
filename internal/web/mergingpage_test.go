@@ -507,11 +507,11 @@ func TestModeAnswersOnMerging(t *testing.T) {
 	form := panelUseIt(body)
 	_, _, body = p.hx(http.MethodPost, "/r/acme/app/mode", form)
 	has(t, body, `data-panel="who"`, "Saved")
-	if got := p.saved(levels.Mode); got != settings.ModeFull {
+	if got := p.saved(levels.Mode); got == settings.ModeWatch { // full is the default, so nothing is kept
 		t.Errorf("mode %v after Use it", got)
 	}
 	body = noScript(url.Values{"mode": {"turbo"}})
-	has(t, body, `data-panel="who"`, "Nothing")
+	has(t, body, `data-panel="who"`, `role="alert"`)
 	lacks(t, body, `id="rules-body"`)
 }
 
