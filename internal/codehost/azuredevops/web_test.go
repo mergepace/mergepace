@@ -92,3 +92,30 @@ func TestNewIssueLink(t *testing.T) {
 		t.Errorf("WebBase = %q", a.WebBase())
 	}
 }
+
+func TestChangeAndIssueLinks(t *testing.T) {
+	t.Parallel()
+	a := webAdapter(t, "https://dev.azure.com/acme/")
+	repo := "acme/My Project/web app"
+	p := "https://dev.azure.com/acme/My%20Project"
+	if got, ok := a.ChangeLink(repo, 7); !ok || got != p+"/_git/web%20app/pullrequest/7" {
+		t.Errorf("ChangeLink = %q, %v", got, ok)
+	}
+	if got, ok := a.IssueLink(repo, 3); !ok || got != p+"/_workitems/edit/3" {
+		t.Errorf("IssueLink = %q, %v", got, ok)
+	}
+	for _, bad := range []string{"", "acme/web app", "other/My Project/web app"} {
+		if _, ok := a.ChangeLink(bad, 7); ok {
+			t.Errorf("ChangeLink(%q) should be false", bad)
+		}
+		if _, ok := a.IssueLink(bad, 3); ok {
+			t.Errorf("IssueLink(%q) should be false", bad)
+		}
+	}
+	if _, ok := a.ChangeLink(repo, 0); ok {
+		t.Error("a change link without a number")
+	}
+	if _, ok := a.IssueLink(repo, 0); ok {
+		t.Error("an issue link without a number")
+	}
+}
