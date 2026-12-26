@@ -11,15 +11,13 @@ import (
 
 const (
 	// TrialFirst is how long after a broken launcher's newest start its
-	// first trial comes; each trial in the last day doubles the wait.
+	// first trial comes.
 	TrialFirst = 30 * time.Minute
-	// TrialMaxWait caps the wait between trials.
-	TrialMaxWait = 6 * time.Hour
-	// TrialsPerDay caps the Test starts (by a person or a trial) after
-	// which no trial is made in a day.
-	TrialsPerDay = 4
-	// trialDay is the window TrialsPerDay counts in.
-	trialDay = 24 * time.Hour
+	// TrialEvery is the wait after each Test start (by a person or a
+	// trial). It never grows and there is no daily stop (#1455): an
+	// account's used-up credits can come back at any hour, and a run that
+	// can't start costs nothing.
+	TrialEvery = time.Hour
 	// trialSpread spreads each launcher's trials over this much, by its
 	// ID, so launchers marked broken at once aren't all tried at once.
 	trialSpread = 5 * time.Minute
@@ -28,29 +26,23 @@ const (
 // TrialDue says whether a broken launcher (id) may get a trial start at
 // now. starts are that launcher's starts in the last day or more, in any
 // order; isTest tells which are Test starts (by a person or an earlier
-// trial). The wait from the newest start is TrialFirst, doubled for each
-// Test start in the last day, up to TrialMaxWait, plus the launcher's own
-// spread; after TrialsPerDay Test starts in the last day there is none.
+// trial). The wait from the newest start is TrialEvery when that start was
+// a Test, else TrialFirst, plus the launcher's own spread.
 func TrialDue(id string, starts []Start, isTest func(Start) bool, now time.Time) bool {
-	var newest time.Time
-	tests := 0
+	var newest Start
 	for _, s := range starts {
-		if s.At.After(newest) {
-			newest = s.At
-		}
-		if isTest(s) && now.Sub(s.At) < trialDay {
-			tests++
+		if s.At.After(newest.At) {
+			newest = s
 		}
 	}
-	if tests >= TrialsPerDay {
-		return false
+	if newest.At.IsZero() {
+		return true
 	}
 	wait := TrialFirst
-	for i := 0; i < tests && wait < TrialMaxWait; i++ {
-		wait *= 2
+	if isTest(newest) {
+		wait = TrialEvery
 	}
-	wait = min(wait, TrialMaxWait) + trialOffset(id)
-	return newest.IsZero() || !now.Before(newest.Add(wait))
+	return !now.Before(newest.At.Add(wait + trialOffset(id)))
 }
 
 // trialOffset is id's place in trialSpread.

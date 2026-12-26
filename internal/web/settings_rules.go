@@ -74,7 +74,7 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		QA, QAURL                              string
 		Train                                  bool
 		TrainSize                              int
-		TrainsAtOnce                           int
+		TrainsAtOnce                           string
 		FoldersFirst                           bool
 		RerunFailedOnMain, SkillsOnly          bool
 	}{c.Tasks.Label, c.Tasks.UrgentLabel, c.Tasks.StrongLabel, c.Tasks.LightLabel, c.Tasks.QuestionLabel,
@@ -82,7 +82,7 @@ func handoutVersion(st settings.Settings, base config.Config) string {
 		strings.ToLower(strings.TrimSpace(c.DocsTasks)), c.ConflictsOn(), c.BranchUpdatesOn(), list(c.Docs.Paths), list(c.Docs.Watch),
 		strings.ToLower(strings.TrimSpace(c.ReleaseNotes)), strings.TrimSpace(c.ReleaseNotesPath), st.Instructions,
 		c.PlannerLevel(), c.PlannerDailyStarts(), c.Tasks.PlanLabel, c.PlannerFollowUpTasks,
-		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), c.TrainsAtOnce(), c.FoldersFirstOn(), c.CI.RerunFailedOnMain, c.SkillsOnly})
+		c.ImproverLevel(), c.ImproverDailyStarts(), c.IdeasLevel(), c.QALevel(), c.QAAddress(), c.TrainOn(), c.TrainSize(), levels.TrainsAtOnceInForce(c), c.FoldersFirstOn(), c.CI.RerunFailedOnMain, c.SkillsOnly})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
 }
