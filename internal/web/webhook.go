@@ -239,6 +239,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	s.setupWakeStopped(repoName(p.Repository))
 	s.setupEvent(event, &p)
 	s.accessEvent(r.Context(), event, &p)
+	memberLeftEvent(s, event, &p, body)
 	if repos := s.rerunAllowedRepos(event, &p); len(repos) > 0 {
 		s.rerunAllowed(r.Context(), repos, arrived)
 	}

@@ -62,12 +62,23 @@ jobs:
           REPO: ${{ github.repository }}
           TRAIN: ${{ github.ref_name }}
         run: |
-          # A train is the default branch plus one merge commit for each pull
-          # request, "Merge <commit> into <train>". Walk them back, newest first.
-          at="$GITHUB_SHA"; count=0
+          # A train is the default branch, "Start <train>", one merge commit for
+          # each pull request, "Merge <commit> into <train>", and "Test <train>"
+          # (internal/codehost/githubhost/train.go). Messages may end in
+          # "[skip ci]". Start and Test hold no change: each is skipped only
+          # with one parent and exactly that parent's files. Walk them back,
+          # newest first.
+          at="$GITHUB_SHA"; count=0; same=0
           while [ "$count" -lt 20 ]; do
-            read -r base head subject < <(gh api "repos/$REPO/commits/$at" \
-              --jq '[.parents[0].sha // "-", .parents[1].sha // "-", (.commit.message | split("\n")[0])] | join(" ")')
+            read -r base head tree subject < <(gh api "repos/$REPO/commits/$at" \
+              --jq '[.parents[0].sha // "-", .parents[1].sha // "-", .commit.tree.sha, (.commit.message | split("\n")[0])] | join(" ")')
+            subject="${subject% \[skip ci\]}"
+            if [ "$head" = - ] && [ "$same" -lt 2 ] && { [ "$subject" = "Test $TRAIN" ] || [ "$subject" = "Start $TRAIN" ]; }; then
+              if [ "$(gh api "repos/$REPO/commits/$base" --jq .commit.tree.sha)" != "$tree" ]; then
+                echo "::error::$at changes files outside a pull request."; exit 1
+              fi
+              at="$base"; same=$((same + 1)); continue
+            fi
             [ "$subject" = "Merge $head into $TRAIN" ] || break
             result=$(gh api -X GET "repos/$REPO/commits/$head/check-runs" -f check_name='Contributor agreement' -f filter=latest \
               --jq '[.check_runs[] | select(.app.slug == "github-actions") | .conclusion] | if length > 0 and all(. == "success") then "passed" else "missing" end')

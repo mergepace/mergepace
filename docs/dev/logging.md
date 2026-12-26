@@ -15,3 +15,7 @@ Examples:
 - Error: a background job couldn't be registered, so it never runs.
 - Warning: a background job failed once or twice; it is tried again with a longer wait.
 - Warning: the helper answered 429 or 500; Mergepace uses the rules' words now and asks again next time.
+
+## The "slow page" line
+
+A `slow page` warning (an answer of a second or more) carries what it waited for: `code_host_calls`/`code_host_ms`, `db_queries`/`db_ms` and the slowest code host call by endpoint pattern (`slowest_call`). `internal/slowpage` keeps the count in the request's context; the code host client (`roundTrip`) and the database tracer call `slowpage.Begin` around each call. Anything new that waits on another service and runs inside a request calls it too. The label is an endpoint pattern, never a repository, person or address.

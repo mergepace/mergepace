@@ -678,9 +678,7 @@ func (r *Runner) Run(ctx context.Context, repo string) (runErr error) {
 		}
 	}
 	decided := decideStarts(known, r.lastSeen(repo))
-	for _, e := range FixerEvents(repo, now.Add(-24*time.Hour), decided, r.Events.KeptLonger(repo)) {
-		r.Events.Add(e)
-	}
+	recordFixerEvents(r.Events, repo, now, decided)
 	// The day's starts as the database counts them when the list was cut
 	// (a limit above 1,000); that can't be read: nothing starts.
 	startsToday, counted, err := UsedToday(ctx, r.Store, repo, since, starts, p.waitingIDs())

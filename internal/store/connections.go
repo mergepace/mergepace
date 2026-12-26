@@ -84,7 +84,18 @@ type Connection struct {
 	// a call that works after it (MarkConnectionUsed) or a new secret ends
 	// it.
 	RefusedAt *time.Time
+	// SignerLeftAt is when the person who signed in for it (made by
+	// signing in, #1366) was found to have no role left in its workspace:
+	// their sign-in was deleted then (nil: they didn't leave). SignerLeft
+	// is their login then. Set by MarkSignerLeft; a new secret or a revoke
+	// ends it.
+	SignerLeftAt *time.Time
+	SignerLeft   string
 }
+
+// Left is whether c stopped because the person who signed in for it left
+// its workspace (MarkSignerLeft), and wasn't connected again since.
+func (c Connection) Left() bool { return c.SignerLeftAt != nil && c.SealedSecret == nil }
 
 // Refused is whether c's source refuses its sign-in now: refused since
 // RefusedAt, and c still has its secret (one an admin revoked isn't
@@ -107,9 +118,13 @@ func (c Connection) Serves(repo string) bool {
 }
 
 // SecretSet is when and by whom one secret was set; never its value.
+// ByID is the code host account ID of By's person, saved for a sign-in
+// (#1366): it says whose account the sign-in reads with; 0 when it wasn't
+// saved (a key, or a sign-in saved before).
 type SecretSet struct {
-	At time.Time `json:"at"`
-	By string    `json:"by"`
+	At   time.Time `json:"at"`
+	By   string    `json:"by"`
+	ByID int64     `json:"by_id,omitempty"`
 }
 
 // check refuses a row that mustn't be saved.
@@ -156,14 +171,14 @@ const connectionCols = `id, level, level_id, integration, repo, options, scope, 
 
 // connectionReadCols are connectionCols and the columns only this file's
 // own updates set (in use, revoked).
-const connectionReadCols = connectionCols + `, first_used, last_used, last_used_by, revoked_at, revoked_by, revoked_in_use, refused_at`
+const connectionReadCols = connectionCols + `, first_used, last_used, last_used_by, revoked_at, revoked_by, revoked_in_use, refused_at, signer_left_at, signer_left`
 
 func scanConnection(row pgx.Row) (Connection, error) {
 	var c Connection
 	var options, scope, set []byte
 	err := row.Scan(&c.ID, &c.Level, &c.LevelID, &c.Integration, &c.Repo, &options, &scope, &c.Audience, &c.MayServe,
 		&c.SealedSecret, &set, &c.AddedBy, &c.AddedByID, &c.At, &c.ChangedBy, &c.Changed,
-		&c.FirstUsed, &c.LastUsed, &c.LastUsedBy, &c.RevokedAt, &c.RevokedBy, &c.RevokedInUse, &c.RefusedAt)
+		&c.FirstUsed, &c.LastUsed, &c.LastUsedBy, &c.RevokedAt, &c.RevokedBy, &c.RevokedInUse, &c.RefusedAt, &c.SignerLeftAt, &c.SignerLeft)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -310,8 +325,10 @@ func (db *DB) setConnectionSecret(ctx context.Context, id string, before, sealed
 		}
 	}
 	// $7 NULL: SetConnectionSecret, which checks neither.
-	// A new secret ends a refusal: it was the old one's.
-	tag, err := db.pool.Exec(ctx, `UPDATE connections SET sealed_secret = $3, secrets_set = $4, changed_by = $5, changed = $6, refused_at = NULL
+	// A new secret ends a refusal (it was the old one's) and a sign-in
+	// stopped because its person left (connected again).
+	tag, err := db.pool.Exec(ctx, `UPDATE connections SET sealed_secret = $3, secrets_set = $4, changed_by = $5, changed = $6, refused_at = NULL,
+		signer_left_at = NULL, signer_left = ''
 		WHERE id = $1 AND sealed_secret IS NOT DISTINCT FROM $2
 		AND ($7::boolean IS NULL OR ((first_used IS NOT NULL OR revoked_in_use) = $7 AND revoked_at IS NOT DISTINCT FROM $8))`,
 		id, before, sealed, jsonMap(set), by, at, inUse, revokedAt)
@@ -329,7 +346,7 @@ func (db *DB) setConnectionSecret(ctx context.Context, id string, before, sealed
 // changed meanwhile.
 func (db *DB) RevokeConnectionSecret(ctx context.Context, id string, before []byte, by string, at time.Time) (Connection, bool, error) {
 	c, err := scanConnection(db.pool.QueryRow(ctx, `UPDATE connections SET sealed_secret = NULL, secrets_set = '{}', refused_at = NULL,
-		revoked_at = $3, revoked_by = $4, revoked_in_use = (revoked_in_use OR first_used IS NOT NULL), changed_by = $4, changed = $3
+		signer_left_at = NULL, signer_left = '', revoked_at = $3, revoked_by = $4, revoked_in_use = (revoked_in_use OR first_used IS NOT NULL), changed_by = $4, changed = $3
 		WHERE id = $1 AND sealed_secret IS NOT DISTINCT FROM $2 RETURNING `+connectionReadCols, id, before, at, by))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Connection{}, false, nil
@@ -358,6 +375,25 @@ func (db *DB) MarkConnectionRefused(ctx context.Context, id string, at time.Time
 	_, err := db.pool.Exec(ctx, `UPDATE connections SET refused_at = COALESCE(refused_at, $2)
 		WHERE id = $1 AND sealed_secret IS NOT NULL AND (last_used IS NULL OR last_used < $2)`, id, at)
 	return err
+}
+
+// MarkSignerLeft stops connection id because the person who signed in
+// for it (login) has no role left in its workspace (#1366): it deletes
+// its saved sign-in (its sealed secrets) and records when, while its
+// secrets are still before (the sign-in that person made: a new one saved
+// meanwhile is kept). ok is false when nothing changed: the row is gone,
+// or its secrets changed or were removed meanwhile.
+func (db *DB) MarkSignerLeft(ctx context.Context, id string, before []byte, login string, at time.Time) (bool, error) {
+	if before == nil {
+		return false, nil
+	}
+	tag, err := db.pool.Exec(ctx, `UPDATE connections SET sealed_secret = NULL, secrets_set = '{}', refused_at = NULL,
+		signer_left_at = $3, signer_left = $4
+		WHERE id = $1 AND sealed_secret = $2`, id, before, at, login)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
 }
 
 // DeleteConnection removes the level's connection to integration, its

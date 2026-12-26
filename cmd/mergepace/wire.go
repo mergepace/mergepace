@@ -440,6 +440,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// Connections made by signing in (Connect with Google) renew
 		// their sign-in before a read, one at a time (#1256).
 		renewDocSignIns(keeper.refs, app.DocSignIns, app.Launch.Sealer, log)
+		// They stop when the person who signed in has no role left in the
+		// workspace, checked before each read (#1366).
+		keeper.refs.stopWhenSignerLeaves(web.DocLeaver(app))
 		later(func() { go safe.Restart(ctx, "references", keeper.refs.run) })
 		// The one-time copy of today's settings into levels, and the
 		// switch that reads them (#207), on with the pages (projects

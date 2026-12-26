@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
@@ -30,22 +31,62 @@ func RefusedLine(since string) string { return "Refused since " + since + "." }
 // Refused is one connection of a workspace whose source refuses its
 // sign-in: a Needs you item for its admins, one for each connection, never
 // one for each document.
+//
+// Left is set instead for a connection stopped because the person who
+// signed in for it left the workspace (#1366): they are named, and an
+// admin connects it again.
 type Refused struct {
 	// Name and Title are the source's (its Spec).
 	Name, Title string
 	Since       time.Time
+	// Left is the login of the person who signed in and left; "" for a
+	// refusal.
+	Left string
 }
 
 // Text is the item's title.
-func (r Refused) Text() string { return r.Title + " refused Mergepace's sign-in" }
+func (r Refused) Text() string {
+	if r.Left != "" {
+		return r.Title + " stopped: " + r.Left + " left the workspace"
+	}
+	return r.Title + " refused Mergepace's sign-in"
+}
 
 // Line is the item's one sentence: why, and what next.
 func (r Refused) Line() string {
+	if r.Left != "" {
+		return "It read with " + r.Left + "'s account, so it stopped. An admin connects it again. Until then agents get the text read before."
+	}
 	return "Sign in again to read its documents. Until then agents get the text read before."
 }
 
-// RefusedOf are conns' refused connections to the sources in all that read
-// through a connection, in all's order: one each.
+// Detail is the item's line of since when.
+func (r Refused) Detail(when func(time.Time) string) string {
+	if r.Left != "" {
+		return "Stopped " + when(r.Since) + "."
+	}
+	return RefusedLine(when(r.Since))
+}
+
+// Action is the item's button.
+func (r Refused) Action() string {
+	if r.Left != "" {
+		return "Connect again"
+	}
+	return "Sign in again"
+}
+
+// leftName is who left, in words, for c (Left).
+func leftName(c store.Connection) string {
+	if n := strings.TrimSpace(c.SignerLeft); n != "" {
+		return n
+	}
+	return "the person who signed in"
+}
+
+// RefusedOf are conns' refused connections, and those whose signer left
+// (store.Connection.Left), to the sources in all that read through a
+// connection, in all's order: one each.
 func RefusedOf(all []sources.DocSource, conns []store.Connection) []Refused {
 	var out []Refused
 	for _, src := range all {
@@ -53,10 +94,13 @@ func RefusedOf(all []sources.DocSource, conns []store.Connection) []Refused {
 			continue
 		}
 		i := slices.IndexFunc(conns, func(c store.Connection) bool { return c.Integration == src.Name() })
-		if i < 0 || !conns[i].Refused() {
-			continue
+		switch {
+		case i < 0:
+		case conns[i].Left():
+			out = append(out, Refused{Name: src.Name(), Title: src.Spec().Title, Since: *conns[i].SignerLeftAt, Left: leftName(conns[i])})
+		case conns[i].Refused():
+			out = append(out, Refused{Name: src.Name(), Title: src.Spec().Title, Since: *conns[i].RefusedAt})
 		}
-		out = append(out, Refused{Name: src.Name(), Title: src.Spec().Title, Since: *conns[i].RefusedAt})
 	}
 	return out
 }
@@ -96,23 +140,37 @@ type Stale struct {
 var errNoConn = errors.New("no connection")
 
 // ReadOn says, for a page from src read through workspace's connection
-// that Serves allowed, whether its source refuses the sign-in now: then
+// that Serves allowed, whether its source refuses the sign-in now, or its
+// signer left the workspace (#1366): then
 // the text served is the one read before, marked with lastGood, the day
 // that page was last read well (zero when it isn't known: "Read before"
 // the refusal, which is all that is known). ok is false while it doesn't
 // refuse, or the connection can't be read.
 func (g *Gate) ReadOn(ctx context.Context, src sources.Through, workspace string, lastGood time.Time) (Stale, bool) {
 	c, err := g.conn(ctx, src, workspace)
-	if err != nil || !c.Refused() {
+	if err != nil {
+		return Stale{}, false
+	}
+	var since time.Time
+	var why string
+	switch {
+	case c.Left():
+		// The person who signed in left the workspace (#1366): no name
+		// goes to agents.
+		since = *c.SignerLeftAt
+		why = fmt.Sprintf("%s stopped on %s, as the person who connected it left the workspace", src.Spec().Title, since.UTC().Format("2 January"))
+	case c.Refused():
+		since = *c.RefusedAt
+		why = fmt.Sprintf("%s refuses Mergepace's sign-in since %s", src.Spec().Title, since.UTC().Format("2 January"))
+	default:
 		return Stale{}, false
 	}
 	var out Stale
-	read := "Read before " + c.RefusedAt.UTC().Format("2 January 2006")
+	read := "Read before " + since.UTC().Format("2 January 2006")
 	if !lastGood.IsZero() {
 		out.ReadOn = lastGood.UTC().Format(time.DateOnly)
 		read = "Read on " + lastGood.UTC().Format("2 January 2006")
 	}
-	out.Note = fmt.Sprintf("%s: %s refuses Mergepace's sign-in since %s, so this may be out of date.",
-		read, src.Spec().Title, c.RefusedAt.UTC().Format("2 January"))
+	out.Note = read + ": " + why + ", so this may be out of date."
 	return out, true
 }

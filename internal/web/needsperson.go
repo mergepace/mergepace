@@ -139,7 +139,7 @@ func (d liveData) FirstNeed() *needLine {
 	case len(d.Refused) > 0:
 		// The list shows it before the proposals (NeedRows): the banner
 		// names the connection and links to its sign-in form.
-		return &needLine{Text: d.Refused[0].Text(), Action: "Sign in again", Href: d.Refused[0].Link}
+		return &needLine{Text: d.Refused[0].Text(), Action: d.Refused[0].Action(), Href: d.Refused[0].Link}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
 		return &needLine{Text: "Proposed: “" + d.Proposals.Rows[0].Title + "”", Action: "See it", Href: "#waiting"}
@@ -874,8 +874,9 @@ func checklistNeedLines(p overviewPull) []string {
 
 // refusedNeed is the Needs you item of one workspace document connection
 // whose source refuses Mergepace's sign-in (#1260; docs/design/docsources,
-// "When a source says no"): one for the connection, never one for each
-// document. Link opens the connection's form on Settings › Workspace ›
+// "When a source says no"), or that stopped as the person who signed in
+// for it left the workspace (#1366): one for the connection, never one for
+// each document. Link opens the connection's form on Settings › Workspace ›
 // Documents.
 type refusedNeed struct {
 	docconnect.Refused
@@ -885,8 +886,8 @@ type refusedNeed struct {
 // row is the item as a Needs you row.
 func (n refusedNeed) row() uiRow {
 	return uiRow{Title: n.Text(), Line: n.Line(), Pill: &uiPill{Text: "Sign-in", Tone: toneWarn},
-		Details: []string{docconnect.RefusedLine(whenText(n.Since))},
-		Action:  needLink("Sign in again", n.Link)}
+		Details: []string{n.Detail(whenText)},
+		Action:  needLink(n.Action(), n.Link)}
 }
 
 // refusedNeedsFor are repo's workspace's refused document connections, for
@@ -939,6 +940,8 @@ const (
 // words, outside text shown as theirs.
 type doneCloseItem struct {
 	Task, Why, Verdict string
+	// BackAt is when the task goes back to the queue if nobody closes it.
+	BackAt time.Time
 }
 
 // doneCloseNeedFor is repo's items for a viewer who may press Close it; nil
@@ -958,7 +961,7 @@ func doneCloseNeedFor(ctx context.Context, s *Server, r *http.Request, repo stri
 	}
 	out := make([]doneCloseItem, 0, len(claims))
 	for _, cl := range claims {
-		out = append(out, doneCloseItem{Task: cl.Task, Why: cl.Why, Verdict: cl.Verdict})
+		out = append(out, doneCloseItem{Task: cl.Task, Why: cl.Why, Verdict: cl.Verdict, BackAt: cl.GoesBackAt()})
 	}
 	return out
 }
@@ -970,7 +973,8 @@ func (d liveData) doneCloseRow(it doneCloseItem) uiRow {
 		Line:  "A reviewer agent agreed. Close it?",
 		Pill:  &uiPill{Text: "Needs you", Tone: toneWarn},
 		Details: []string{"The builder's words: “" + it.Why + "”", "The reviewer's words: “" + it.Verdict + "”",
-			"Closing ends the task where it lives; for an issue it writes a comment saying why."},
+			"Closing ends the task where it lives; for an issue it writes a comment saying why.",
+			"If nobody closes it, it goes back to the queue on " + it.BackAt.UTC().Format("2 January 2006") + "."},
 		Action: d.needPost("Close it", doneClosePath, "task", it.Task),
 	}
 }

@@ -53,6 +53,8 @@ func State(spec integration.Spec, c *store.Connection, when func(time.Time) stri
 	}
 	line := "Connected. " + strings.Join(parts, " · ") + "."
 	switch {
+	case c.Left():
+		line += " " + LeftLine(leftName(*c), when(*c.SignerLeftAt))
 	case c.SealedSecret == nil:
 		line += " Nothing is read until its secret is saved."
 	case c.Refused():
