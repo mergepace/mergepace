@@ -289,9 +289,12 @@ func (s *Server) canEditOwnerLevel(ctx context.Context, r *http.Request, t level
 		if u == nil || u.ID <= 0 {
 			return levelEdit{Why: signInToChangeText}
 		}
-		yes, err := ownsElsewhere(ctx, s, r, t.Host, t.OwnerKey, fresh)
+		yes, checking, err := ownsElsewhereKnown(ctx, s, r, t.Host, t.OwnerKey, fresh)
 		if err != nil {
 			return levelEdit{Why: accessCheckFailed, Failed: true}
+		}
+		if checking {
+			return levelEdit{Why: stillCheckingHostText}
 		}
 		return s.orgWideEdit(ctx, r, u, t, yes, fresh)
 	}
@@ -363,17 +366,41 @@ func onMainHost(s *Server, host string) bool {
 // their own sign-in there (groupconnect.Handler.Owns). Someone who isn't
 // signed in with it owns nothing.
 func ownsElsewhere(ctx context.Context, s *Server, r *http.Request, host, ownerID string, fresh bool) (bool, error) {
+	yes, _, err := ownsElsewhereKnown(ctx, s, r, host, ownerID, fresh)
+	return yes, err
+}
+
+// ownsElsewhereKnown is ownsElsewhere that also says checking: with fresh
+// false it only uses the kept answer and never waits for the other host; a
+// missing or old one is read again behind the page (one read for many
+// visits), and with none kept yet the person counts as no owner for now
+// (checking true). With fresh true the host is asked right now, and one
+// that can't answer is refused.
+func ownsElsewhereKnown(ctx context.Context, s *Server, r *http.Request, host, ownerID string, fresh bool) (yes, checking bool, err error) {
 	if s.Auth == nil {
-		return false, nil
+		return false, false, nil
+	}
+	g := s.MoreSignIns.Groups
+	session := s.Auth.SessionHash(r)
+	if !fresh {
+		yes, known, stale := g.Kept(session, host, ownerID)
+		if !known || stale {
+			g.Refresh(s.goBackground, session, host, ownerID, ownsElsewhereWait)
+		}
+		return yes, !known, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, ownsElsewhereWait)
 	defer cancel()
-	yes, err := s.MoreSignIns.Groups.Owns(ctx, s.Auth.SessionHash(r), host, ownerID, fresh)
+	yes, err = g.Owns(ctx, session, host, ownerID, true)
 	if err != nil {
 		s.Log.Warn("workspace: couldn't ask a code host who owns an account; refused", "host", host, "err", err)
 	}
-	return yes, err
+	return yes, false, err
 }
+
+// stillCheckingHostText is what a page says while another code host's
+// answer is being read behind it.
+const stillCheckingHostText = "Still checking with the other code host. Reload this page in a moment."
 
 // ownsElsewhereWait is how long another code host has to say who owns an
 // account; after it, the answer is no.

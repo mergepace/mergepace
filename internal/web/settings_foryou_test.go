@@ -19,7 +19,7 @@ func TestSetForYouControls(t *testing.T) {
 	site, app := settingsSite(t)
 	c := noFollow()
 	_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	for _, want := range []string{`href="/r/acme/app/team#how-much"`, `<div class="card advanced" id="handout">`} {
+	for _, want := range []string{`href="/r/acme/app/agents?open=atonce"`, `<div class="card advanced" id="handout">`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("page lacks %s:\n%s", want, body)
 		}

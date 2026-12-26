@@ -131,7 +131,7 @@ func TestLauncherTestPage(t *testing.T) {
 	if st := db.start("acme/app", calls[0].Request.StartID); st.Rule != testRule {
 		t.Fatalf("start recorded as %+v", st)
 	}
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team?tested=1")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents?tested=1")
 	if !strings.Contains(body, "Mergepace sent a test run.") {
 		t.Error("the page doesn't say the test run was sent")
 	}
@@ -271,7 +271,7 @@ func TestLauncherTestRowHX(t *testing.T) {
 
 	code, hd, body := postHX(t, http.DefaultClient, site, path, url.Values{"launcher": {"l-1"}})
 	onlyRow(t, code, hd, body, testedNotice, `hx-post="/r/acme/app/agents/test"`)
-	if code, hd, body := postHX(t, http.DefaultClient, site, path, url.Values{"launcher": {"l-9"}}); code != http.StatusOK || hd.Get("HX-Redirect") != "/r/acme/app/team?rowfail=gone" || strings.Contains(body, "agent-slot") {
+	if code, hd, body := postHX(t, http.DefaultClient, site, path, url.Values{"launcher": {"l-9"}}); code != http.StatusOK || hd.Get("HX-Redirect") != "/r/acme/app/agents?rowfail=gone" || strings.Contains(body, "agent-slot") {
 		t.Fatalf("unknown launcher: %d %v %s", code, hd, body)
 	}
 	if code, _ := postPage(t, http.DefaultClient, site, path, url.Values{"launcher": {"l-1"}}); code != http.StatusSeeOther {

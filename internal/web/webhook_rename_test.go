@@ -682,7 +682,7 @@ func TestRepoPageReplacedNotice(t *testing.T) {
 	const (
 		notice   = "This repository was replaced (different ID)"
 		defaults = "The default rules apply."
-		agents   = `href="/r/acme/app/agents">Add an agent`
+		agents   = `href="/r/acme/app/agents?open=addagent">Add an agent`
 		rules    = `href="/r/acme/app/rules">Open Rules`
 	)
 	// want checks the notice: shown, saying the default rules apply or

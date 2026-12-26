@@ -563,7 +563,7 @@ func (v *customizeView) TestsNote() string {
 // NoApproversUI says nobody else can approve here and how to fix it.
 func (v *customizeView) NoApproversUI() *uiNotice {
 	return &uiNotice{Tone: toneBad, Text: noApproversText(" A rule that needs a person can never be met."),
-		Action: &uiAction{Label: "Add a reviewer account", Href: "/r/" + v.Repo + "/agents"}}
+		Action: &uiAction{Label: "Add a reviewer account", Href: reviewersFixHref(v.Repo)}}
 }
 
 // LooserUI is what a Save that lets more through asks first: the "Looser:"

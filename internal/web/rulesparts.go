@@ -15,7 +15,7 @@ import (
 
 // Folds that start closed on the Rules page fill when they are opened
 // (#6056), through the shared "lazyfold" (layout.html; Team's folds use it
-// too, teamparts.go). The page carries a placeholder; opening the fold asks
+// too, agentspage.go). The page carries a placeholder; opening the fold asks
 // GET /r/{owner}/{name}/rules/fold?part=<name> for the body, built from the
 // same page data and the same template block the page would have used, read
 // fresh. A save, or the address (?open=<name>), names a fold open and then

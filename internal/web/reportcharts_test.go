@@ -329,7 +329,7 @@ func TestReportCardTemplate(t *testing.T) {
 	}
 	first := draw(0)
 	inBodyOrder(t, first, `id="suggestion-card"`, "<strong>Suggestion:</strong> Do one.",
-		`class="button primary ui-act" href="/r/acme/app/rules#instructions" aria-label="Apply: Open the setting">Apply</a>`,
+		`class="button primary ui-act" href="/r/acme/app/agents?open=z_prompt" aria-label="Apply: Open the setting">Apply</a>`,
 		`href="/r/acme/app/report?days=7&open=rp7&skip=1#suggestion-card"`, `aria-label="Skip this suggestion">Skip</a>`)
 	if n := len(filledButton.FindAllString(first, -1)); n != 1 {
 		t.Errorf("%d filled buttons in the card, want 1", n)

@@ -1343,11 +1343,17 @@ func (m mustReader) assigned(ctx context.Context, repo string, res route.Result)
 // known yet gets those for every task; next_task lists the rest with its
 // task. Nothing is kept here: a claim keeps them.
 func (m mustReader) start(ctx context.Context, st launcher.Start, why startWhy) mustReadPart {
+	return m.startAs(ctx, st, string(st.Role), why)
+}
+
+// startAs is start for role: a reviewer of one kind reads as
+// reviewer/<kind> (agentrules.KindRole).
+func (m mustReader) startAs(ctx context.Context, st launcher.Start, role string, why startWhy) mustReadPart {
 	task := why.Task
 	if why.PRTasks != nil && len(*why.PRTasks) > 0 {
 		task = (*why.PRTasks)[0]
 	}
-	return m.list(ctx, st.Repo, string(st.Role), task, nil, false)
+	return m.list(ctx, st.Repo, role, task, nil, false)
 }
 
 // claimed is the version of reference id the task of agent's own claim in

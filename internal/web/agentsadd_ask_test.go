@@ -54,7 +54,7 @@ func TestAskFirstOpenShowsKeepNotASecondRedButton(t *testing.T) {
 	if code, _ := tokenForm(t, c, site.URL+"/connect/tokens", site.URL, url.Values{"repo": {"acme/app"}, "name": {"reviewer-2"}}); code != http.StatusOK {
 		t.Fatalf("make: %d", code)
 	}
-	_, page := get(t, c, site.URL+"/r/acme/app/team")
+	_, page := getTeam(t, c, site.URL+"/r/acme/app/agents")
 	i := strings.Index(page, `action="/connect/tokens/cancel"`)
 	if i < 0 {
 		t.Fatalf("no Cancel for the key:\n%s", page)

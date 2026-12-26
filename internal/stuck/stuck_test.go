@@ -454,7 +454,7 @@ func TestPullBlocksTasksItems(t *testing.T) {
 func TestSplitLinksReadsOldAgentsMarker(t *testing.T) {
 	t.Parallel()
 	for marker, page := range map[string]string{
-		" Team: ":   "/r/acme/app/team#how-agents-start",
+		" Team: ":   "/r/acme/app/agents?open=connections",
 		" Agents: ": "/r/acme/app/agents",
 	} {
 		it := Item{Kind: Held, Fix: "Do this." + marker + page + " Rules: /r/acme/app/rules"}

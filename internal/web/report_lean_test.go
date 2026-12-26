@@ -4,6 +4,7 @@ import (
 	"context"
 	"html"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
@@ -134,6 +135,19 @@ func TestRowSaysWhatItDid(t *testing.T) {
 		if got := line(id); strings.Contains(got, "days") || got == "" {
 			t.Errorf("%s has no saved run, and its row says %q", id, got)
 		}
+	}
+	// The page's own rows say it too.
+	req := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
+	page := &agentsPageView{}
+	p.app.agentsRows(req.Context(), req, "acme/app", page)
+	said := map[string]string{}
+	for _, sec := range page.Sections {
+		for _, row := range sec.Rows {
+			said[row.ID] = row.Line
+		}
+	}
+	if !strings.HasSuffix(said["feature-planner"], "Started 4 times in the last 7 days.") || strings.Contains(said["feature-qa"], "days") {
+		t.Errorf("Agents says %q", said)
 	}
 }
 

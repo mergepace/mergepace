@@ -230,7 +230,7 @@ func withRules(fix, repo string) string {
 // the marker saved items from before the Team tab carry: still read.
 const (
 	teamLink      = " Team: "
-	teamSuffix    = "/team#how-agents-start"
+	teamSuffix    = "/agents?open=connections"
 	oldAgentsLink = " Agents: "
 )
 

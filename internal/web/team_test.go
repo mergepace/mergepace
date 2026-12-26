@@ -1,8 +1,6 @@
 package web
 
 import (
-	"net/http"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -10,7 +8,6 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/team"
-	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // The recommended answer: Small team once a reviewer whose approvals count
@@ -80,13 +77,13 @@ func TestTeamMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := full.Config
-	if got := teamMissing("acme/app", cfg, nil); len(got) != 2 || got[0].Add != "/r/acme/app/team#add" ||
+	if got := teamMissing("acme/app", cfg, nil); len(got) != 2 || got[0].Add != "/r/acme/app/agents?open=addagent" ||
 		!strings.HasPrefix(got[0].Text, "Planner agent") || !strings.HasPrefix(got[1].Text, "Improver agent") {
 		t.Fatalf("nothing connected: %+v", got)
 	}
 	r := launcher.Launcher{ID: "r", Repo: "acme/app", Kind: "claude_code", Role: launcher.RoleBuilder,
 		Roles: []launcher.Role{launcher.RoleBuilder, launcher.RoleReviewer, launcher.RolePlanner}, RunsAs: "octo"}
-	if got := teamMissing("acme/app", cfg, []launcher.Launcher{r}); len(got) != 1 || got[0].Add != "/r/acme/app/team?team=full_team#team" ||
+	if got := teamMissing("acme/app", cfg, []launcher.Launcher{r}); len(got) != 1 || got[0].Add != "/r/acme/app/agents?team=full_team#team" ||
 		!strings.HasPrefix(got[0].Text, "Improver agent") {
 		t.Fatalf("a routine without the improver: %+v", got)
 	}
@@ -139,106 +136,6 @@ func TestRecommendTeamSoloNoKey(t *testing.T) {
 	}
 	if _, why = recommendTeam(config.Default(), nil, nil, true); why != teamWhySolo {
 		t.Fatalf("nothing connected: %q", why)
-	}
-}
-
-// The Team page in the app design's order (mockup Team.dc.html, #194): the
-// head, the agents right now, Add an agent's four pictured choices, How
-// many at once with its lane picture, When do they work, How much may
-// agents use, then the Advanced fold with the keys, who works here and
-// only known agents.
-func TestTeamPageFollowsTheMockup(t *testing.T) {
-	t.Parallel()
-	srv, _, _, c, _, _ := routineSite(t)
-	code, b := get(t, c, srv.URL+"/r/acme/app/team")
-	if code != http.StatusOK {
-		t.Fatalf("team page: %d", code)
-	}
-	order := []string{`<header class="mp-head">`, `<h1>Team</h1>`, "Who works here, how many at once, when, and how much they may use.",
-		`id="agents-now-title">Your agents right now</h2>`, `id="add">Add an agent</h2>`,
-		`<span class="choice-title">A scheduled routine</span>`,
-		`id="usage-title">How many agents at once?</h2>`, `<svg class="mp-lanes"`,
-		`id="work-hours-title">When do they work?</h2>`,
-		`id="usage-budget-title">How much may agents use?</h2>`,
-		`<summary>Advanced: access keys, known agents only, who works here, paused and older agents</summary>`,
-		`id="team-title">Who works here</h2>`, `Only known agents`, `id="keys">Access keys</h2>`}
-	at := 0
-	for _, w := range order {
-		i := strings.Index(b[at:], w)
-		if i < 0 {
-			t.Errorf("page lacks %q after the parts before it", w)
-			continue
-		}
-		at += i
-	}
-	if n := strings.Count(b, `<svg class="mp-icon"`); n < 1 {
-		t.Errorf("Add an agent's choices have no pictures")
-	}
-	// Every action of the old page stays: each agent's buttons, the sizes,
-	// the budget and the limits are in their folds.
-	has(t, b, `Each agent: pause, test, change or stop a run`, "Agents by role", `id="usage-more"`, `id="budget"`, `id="more-limits"`,
-		`name="preset"`)
-	if strings.Contains(b, `class="status-card`) {
-		t.Error("the Team page opens with its head, not an answer card")
-	}
-}
-
-// Agent cards: waiting workers first (one too old says to update it, with
-// the line to run), then each agent with its state, not launchers' rows or
-// older agents; a paused agent says so.
-func TestTeamAgentCards(t *testing.T) {
-	t.Parallel()
-	d := pageData{
-		Workers: []workerLine{{By: "octo", Role: "builder"}, {By: "octo", Role: "reviewer", Update: true, UpdateLine: "mergepace update"}},
-		AgentRows: []agentRow{
-			{Name: "builder-1", Status: statusWorking, Class: statusClass(statusWorking)},
-			{Name: "builder-2", Status: statusWorking, Class: statusClass(statusWorking), Paused: true},
-			{Name: "launcher-1", IsLauncher: true, Status: statusConnected},
-			{Name: "old", Older: true},
-			{Name: "gone", Status: statusKeyCancelled, Class: statusClass(statusKeyCancelled)},
-		},
-	}
-	got := d.AgentCards()
-	want := []ui.TaskCard{
-		{Title: "octo's builder worker", Note: "Waiting for work", State: ui.StateHold},
-		{Title: "octo's reviewer worker", Note: "Update this worker: it is too old for this server and gets no work. On its machine, run mergepace update, then start it again.", State: ui.StateStop},
-		{Title: "gone", Note: statusKeyCancelled, State: ui.StateStop},
-		{Title: "builder-1", Note: statusWorking, State: ui.StateNow},
-		{Title: "builder-2", Note: "Paused", State: ui.StateNext},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("cards = %+v", got)
-	}
-	for i := range want {
-		if !reflect.DeepEqual(got[i], want[i]) {
-			t.Errorf("card %d = %+v, want %+v", i, got[i], want[i])
-		}
-	}
-	for i := 0; i < 20; i++ {
-		d.AgentRows = append(d.AgentRows, agentRow{Name: "more"})
-	}
-	if n := len(d.AgentCards()); n != teamCardsShown {
-		t.Errorf("%d cards, want at most %d", n, teamCardsShown)
-	}
-}
-
-// "Right now" is who is at work, then who is ready for work: however many
-// agents went quiet, they come after and never push them off the page.
-func TestAgentCardsAtWorkBeforeQuiet(t *testing.T) {
-	t.Parallel()
-	d := pageData{}
-	for range teamCardsShown + 3 {
-		d.AgentRows = append(d.AgentRows, agentRow{Name: "quiet", Status: statusQuiet, Class: statusClass(statusQuiet)})
-	}
-	d.AgentRows = append(d.AgentRows,
-		agentRow{Name: "ready", Status: statusWaiting, Class: statusClass(statusWaiting)},
-		agentRow{Name: "working", Status: statusWorking, Class: statusClass(statusWorking)})
-	var got []string
-	for _, c := range d.AgentCards()[:3] {
-		got = append(got, c.Title)
-	}
-	if strings.Join(got, " ") != "working ready quiet" {
-		t.Errorf("first cards %q", got)
 	}
 }
 

@@ -503,7 +503,7 @@ const reviewerAccountNote = "Sign in there with the other GitHub account and sav
 
 // setupPickAccountHref is where "Pick an account" opens: Agents › Add an
 // agent.
-func setupPickAccountHref(repo string) string { return "/r/" + repo + "/agents?add#add" }
+func setupPickAccountHref(repo string) string { return "/r/" + repo + "/agents?open=addagent" }
 
 // keyReviewerNoKey is the Setup row shown while a launcher's reviewer runs
 // got no approval key twice in a row (#2429). Its card has one link, to the
@@ -660,7 +660,7 @@ func (s *Server) reviewersFact(ctx context.Context, repo string) setupcheck.Revi
 // Rules › What's on now's "Fix it" and Customize's hint all lead there:
 // Agents › Add an agent, where Pick an account sets the second reviewer
 // account (#3091).
-func reviewersFixHref(repo string) string { return "/r/" + repo + "/team?add#add" }
+func reviewersFixHref(repo string) string { return "/r/" + repo + "/agents?open=addagent" }
 
 // repoKeys are repo's working access keys (not its worker keys, which
 // list repositories), newest first.
@@ -1462,16 +1462,16 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote,
 			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/rules#mode", "Change who may merge")},
 		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked,
-			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents#team", "Pick who works here")},
+			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents?open=z_team", "Pick who works here")},
 		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent),
-			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?add#add", "Add an agent")},
+			Detail: "Copy one line and run it where your agents work.", Links: home("/agents?open=addagent", "Add an agent")},
 		{Title: "Write a first task", Done: (fr != nil && fr.Took) || d.Worked,
 			Detail: "Label an issue so an agent can take it.", Links: []setupLink{{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(repo)}}},
 		{Title: "Usage reports", Row: byKey[setupcheck.KeyUsageReport], Done: done(setupcheck.KeyUsageReport), Optional: true,
 			Detail: "See how much your agents use."},
 		{Title: "A second reviewer account", Row: byKey[setupcheck.KeyReviewers], Optional: true,
 			Done:   byKey[setupcheck.KeyReviewers] == nil || done(setupcheck.KeyReviewers),
-			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?add#add", "Pick another account")},
+			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?open=addagent", "Pick another account")},
 		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks),
 			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/rules#mode", "Change what Mergepace does")},
 	}

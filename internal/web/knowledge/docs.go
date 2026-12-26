@@ -87,9 +87,10 @@ func DocTitle(address string) string {
 	return address
 }
 
-// Docs is the panel of the documents and skills: the list, and the form that
+// Docs is the panel of the documents and skills: the list, how many from
+// above (unused) agents don't get here, and the form that
 // adds one. room is false when no more fit.
-func (d Desk) Docs(p *ui.Panel, docs []Doc, from []Source, room bool) {
+func (d Desk) Docs(p *ui.Panel, docs []Doc, unused int, from []Source, room bool) {
 	for _, x := range docs {
 		row := ui.Row{Title: x.Ref.Title, Line: x.Place, Value: x.value()}
 		if x.From != "" {
@@ -99,6 +100,9 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, from []Source, room bool) {
 			row.Action = &ui.Action{Label: "Open", Aria: "Open " + x.Ref.Title, Href: d.At.Open(x.ID), Get: d.At.Panel(x.ID), Target: "#panel"}
 		}
 		p.Rows = append(p.Rows, row)
+	}
+	if unused > 0 {
+		p.Rows = append(p.Rows, ui.Row{Title: wording.Count(unused, "document from above isn't", "documents from above aren't") + " for this repository", Line: "Agents don't get them here.", Value: "Not used"})
 	}
 	if !d.May {
 		return
@@ -142,7 +146,7 @@ func (d Desk) Docs(p *ui.Panel, docs []Doc, from []Source, room bool) {
 	p.Fields = append(p.Fields, ui.PanelField{Name: AddressField, Label: "Its address", Value: d.was(AddressField, ""), Placeholder: "https://docs.example.com/handbook",
 		Hint: "In a repository: acme/handbook:docs/rules.md, one you can read yourself.", Wrong: p.Problem != ""},
 		ui.PanelField{Name: WhenField, Label: "For a skill: when do agents use it?", Value: d.was(WhenField, ""), Placeholder: "Before fixing any failing test"})
-	p.Save = &ui.Action{Label: "Add it", Post: d.Base + toldPath, Fields: hidden("action", "add_doc", "v", d.Version)}
+	p.Save = &ui.Action{Label: "Add it", Post: d.Base + toldPath, Fields: hidden("action", "add_doc", "v", d.Told)}
 }
 
 func mustRead(name string, on bool) ui.Choices {
@@ -175,7 +179,7 @@ func (d Desk) Doc(p *ui.Panel, x Doc) {
 	if above == "" { // one set above has no control here
 		p.Groups = append(p.Groups, mustRead("ref_must"+at, d.was("ref_must"+at, onOff(must)) == "on"))
 	}
-	fields := hidden("action", "save", "v", d.Version)
+	fields := hidden("action", "save", "v", d.Told)
 	if x.Ref.MustRead && !x.Ref.IsSkill() {
 		g := readers("ref_role"+at, d.was("ref_role"+at, strings.Join(x.Ref.Roles, ",")))
 		g.Label = "Who must read it?"
@@ -184,7 +188,7 @@ func (d Desk) Doc(p *ui.Panel, x Doc) {
 	}
 	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: fields}
 	p.Second = &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + x.Ref.Title, Post: d.Base + toldPath, Target: "#panel",
-		Fields: hidden("action", "save", "v", d.Version, "ref_remove"+at, "1")}
+		Fields: hidden("action", "save", "v", d.Told, "ref_remove"+at, "1")}
 }
 
 func onOff(b bool) string {
@@ -196,7 +200,7 @@ func onOff(b bool) string {
 
 // AgainDoc is what puts a removed document or skill back as it was.
 func (d Desk) AgainDoc(r agentrules.Reference) []ui.Field {
-	return hidden("action", "again_doc", "v", d.Version, "source", r.Source, AddressField, r.Address, "title", r.Title, "kind", r.Kind, "name", r.Name, WhenField, r.When,
+	return hidden("action", "again_doc", "v", d.Told, "source", r.Source, AddressField, r.Address, "title", r.Title, "kind", r.Kind, "name", r.Name, WhenField, r.When,
 		RoleField, strings.Join(r.Roles, ","), MustField, onOff(r.MustRead), "version", r.Version, "files", strings.Join(r.Files, "\n"))
 }
 

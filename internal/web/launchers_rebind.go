@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // A launcher from the replaced repository (#56): a repository's own
@@ -136,7 +137,7 @@ func (s *Server) launcherRebindForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("launcher"))
@@ -273,7 +274,7 @@ func (s *Server) launcherRebindPage(w http.ResponseWriter, r *http.Request) {
 	if s.rowDone(w, r, repo, match, note, "") {
 		return
 	}
-	http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+	http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 }
 
 // replacedRows marks rows (launcherStatuses') of repo's own launchers in

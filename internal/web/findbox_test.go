@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // findSite is peopleSite with two workspaces: owner and ana open acme/app,
@@ -139,9 +143,16 @@ func asPeople(ps *peopleSite, login string) *http.Request {
 func TestFindNeverCallsTheHost(t *testing.T) {
 	t.Parallel()
 	ps, app := findSite(t)
-	ps.found("ana", "teapot", "") // the person's list is known now
+	mustHave(t, "before", ps.found("ana", "teapot", ""), "of app") // the person's list is known now
 	settleBackground(t, app)
 	var calls atomic.Int64
+	app.mu.Lock()
+	read := app.listReposFn
+	app.listReposFn = func(ctx context.Context, r *http.Request) ([]string, error) {
+		calls.Add(1)
+		return read(ctx, r)
+	}
+	app.mu.Unlock()
 	app.GitHub.HTTP.Transport = countingTransport{app.GitHub.HTTP.Transport, &calls}
 	app.App.HTTP.Transport = countingTransport{app.App.HTTP.Transport, &calls}
 	mustHave(t, "teapot", ps.found("ana", "teapot", "acme/app"), "of app")
@@ -149,6 +160,113 @@ func TestFindNeverCallsTheHost(t *testing.T) {
 	mustHave(t, "budget", ps.found("ana", "budget", "acme/app"), "open=budget")
 	if n := calls.Load(); n != 0 {
 		t.Errorf("searching made %d calls to the code host, want none", n)
+	}
+}
+
+// Somebody's access changed at acme: until this copy has read the lists with
+// its repositories again, a search finds features and names, no task and
+// nobody, says so, and doesn't wait for that read. A read that began before
+// the change confirms nothing.
+func TestFindWhileAccessIsUnsure(t *testing.T) {
+	t.Parallel()
+	for _, event := range []string{"member", "team"} {
+		ps, app := findSite(t)
+		mustHave(t, "before", ps.found("ana", "teapot", ""), "of app")
+		settleBackground(t, app)
+		began, goOn := make(chan struct{}, 8), make(chan struct{})
+		app.mu.Lock()
+		app.listReposFn = func(context.Context, *http.Request) ([]string, error) {
+			began <- struct{}{}
+			<-goOn
+			return []string{"acme/app"}, nil
+		}
+		app.mu.Unlock()
+		var p webhookPayload
+		if err := json.Unmarshal([]byte(`{"action":"removed","organization":{"login":"acme"}}`), &p); err != nil {
+			t.Fatal(err)
+		}
+		changed := func() { app.accessEvent(t.Context(), event, &p) }
+		changed()
+		const note = "Your repositories are still being read"
+		unsure := func(when string) {
+			t.Helper()
+			got := ps.found("ana", "teapot", "")
+			mustHave(t, when, got, note)
+			mustNot(t, when, got, "of app", "Nothing fits")
+			mustNot(t, when+", people", ps.found("ana", "bob", ""), "/people")
+			mustHave(t, when+", features", ps.found("ana", "budget", ""), "open=budget")
+		}
+		unsure(event + ", while the list is read") // each answered though the read is held
+		<-began
+		changed() // again, during that read
+		goOn <- struct{}{}
+		settleBackground(t, app)
+		unsure(event + ", after a read that began before the change")
+		close(goOn)
+		settleBackground(t, app)
+		mustHave(t, event+", read again", ps.found("ana", "teapot", ""), "of app")
+	}
+}
+
+// A session signed in only with a company is told why it finds nothing, and
+// isn't sent to the code host's sign-in for typing.
+func TestFindWithACompanySignIn(t *testing.T) {
+	t.Parallel()
+	site, _, _ := companySiteOn(t, fakeOAuth(t), nil, func(app *Server) { app.People = companyPeople{} })
+	c := noFollowT(t)
+	companySignInFlow(t, site, c, "fabrikam")
+	for _, hx := range []bool{true, false} {
+		r, _ := http.NewRequest(http.MethodGet, site.URL+"/find?q=budget", nil)
+		if hx {
+			r.Header.Set("HX-Request", "true")
+		}
+		resp, err := c.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := readAll(t, resp)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "" {
+			t.Fatalf("hx %v: %d %v", hx, resp.StatusCode, resp.Header)
+		}
+		mustHave(t, "company", body, "this sign-in is only your company")
+		mustNot(t, "company", body, "Nothing fits", "open=budget")
+	}
+}
+
+// One search looks through the work of 50 repositories and the people of 5
+// accounts, the page's own first.
+func TestFindLooksThroughSoMany(t *testing.T) {
+	t.Parallel()
+	ps, app := findSite(t)
+	var repos []string
+	for i := range findReposMax + 5 {
+		repo := fmt.Sprintf("org%02d/app", i)
+		repos = append(repos, repo)
+		seedCards(app, liveData{Repo: repo, Queue: []route.Queued{{Ref: "#1", Title: "Kettle"}}})
+	}
+	app.mu.Lock()
+	app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return repos, nil }
+	var asked atomic.Int64
+	app.levelsRepoOf = func(context.Context, string, repoIDRead) (store.Repository, error) {
+		asked.Add(1)
+		return store.Repository{}, errors.New("not known")
+	}
+	app.mu.Unlock()
+	last := repos[len(repos)-1]
+	c := newFindCall(t.Context(), app, asPeople(ps, "cat"), last)
+	if !c.sure || len(c.repos) != len(repos) || c.repos[0] != last {
+		t.Fatalf("sure %v, %d repositories, first %v", c.sure, len(c.repos), c.repos[:1])
+	}
+	work := c.work()
+	if len(work) != findReposMax || !strings.Contains(work[0].Href, last) {
+		t.Errorf("%d repositories' work, first %+v; want %d and %s first", len(work), work[:1], findReposMax, last)
+	}
+	asked.Store(0)
+	places := int64(len(c.accounts()))
+	own := asked.Swap(0) // what listing the accounts asks itself
+	c.people("bob")
+	if got := asked.Load() - own; places != headerOrgsMax || got != findPlacesMax {
+		t.Errorf("%d accounts, the people of %d asked; want %d and %d", places, got, headerOrgsMax, findPlacesMax)
 	}
 }
 

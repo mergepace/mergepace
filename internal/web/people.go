@@ -627,6 +627,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 	}
 	people := make([]personOut, 0, len(grants))
 	owns := s.ownsAt(ctx, p.db, lv)
+	groupNames := companyGroupNames{}
 	for _, g := range grants {
 		o := personOut{Role: g.Role, Why: "granted by " + g.By.Login, By: g.By.Login, At: g.At}
 		switch g.GranteeKind {
@@ -639,7 +640,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 			}
 		case store.GranteeGroup:
 			o.Group = g.Grantee
-			o.Name = groupNameOf(ctx, s, g)
+			o.Name = groupNames.nameOf(ctx, s, g)
 			o.Why += ", from a group of the workspace's sign-in"
 		}
 		people = append(people, o)
@@ -674,21 +675,30 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 	writeJSON(w, http.StatusOK, out)
 }
 
-// groupNameOf is the company's name for g's group, "" when it gave none.
-func groupNameOf(ctx context.Context, s *Server, g store.Grant) string {
+// companyGroupNames keeps the groups read for one page, by provider, so a
+// page with many roles reads each provider's groups once.
+type companyGroupNames map[string]map[string]string
+
+// nameOf is the company's name for g's group, "" when it gave none.
+func (c companyGroupNames) nameOf(ctx context.Context, s *Server, g store.Grant) string {
 	if s.CompanySetup == nil {
 		return ""
 	}
-	seen, err := s.CompanySetup.CompanyGroups(ctx, g.ProviderConfig)
-	if err != nil {
-		s.Log.Warn("people: couldn't read a group's name", "err", err)
-	}
-	for _, c := range seen {
-		if c.ID == g.Grantee && c.Name != "" {
-			return c.Name
+	names, ok := c[g.ProviderConfig]
+	if !ok {
+		names = map[string]string{}
+		seen, err := s.CompanySetup.CompanyGroups(ctx, g.ProviderConfig)
+		if err != nil {
+			s.Log.Warn("people: couldn't read a group's name", "err", err)
 		}
+		for _, cg := range seen {
+			if cg.Name != "" {
+				names[cg.ID] = cg.Name
+			}
+		}
+		c[g.ProviderConfig] = names
 	}
-	return ""
+	return names[g.Grantee]
 }
 
 // rolesMovedOut is what moving the workspace's project roles changed

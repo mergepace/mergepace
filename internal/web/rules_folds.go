@@ -33,42 +33,13 @@ func (f settingsForm) MoreValue(item string) string {
 			l = f.Base.Label
 		}
 		return "Task label: " + l
-	case "more-pace":
-		return "Aim to merge within " + plural(int(f.TargetMergeHours), "hour", "hours")
-	case "more-claims":
-		return "Taken back after " + plural(f.ClaimMinutes, "minute", "minutes") + " without news"
-	case "more-instructions":
-		if strings.TrimSpace(f.Instructions) == "" {
-			return "Mergepace's default words"
-		}
-		return "Your own words"
 	case "more-conflicts":
 		return onOff(f.TeamConflicts)
-	case "more-roles":
-		imp := f.Improver
-		if imp == "" || imp == "off" {
-			imp = "off"
-		}
-		qa := f.QA
-		if qa == "" {
-			qa = "off"
-		}
-		return "Docs tasks " + strings.ToLower(onOff(f.TeamDocsOn)) + " · improver " + strings.ReplaceAll(imp, "_", " ") + " · QA tester " + strings.ReplaceAll(qa, "_", " ")
 	case "more-train":
 		if f.Train != config.TrainAuto {
 			return "Off"
 		}
 		return "Automatic, up to " + plural(f.TrainSize, "pull request", "pull requests") + trainsAtOnceFold(f.TrainsAtOnce)
-	case "more-planner":
-		switch f.Planner {
-		case config.PlannerQuestions:
-			return "Answers questions"
-		case config.PlannerQuestionsAndPlans:
-			return "Questions and plans"
-		case config.PlannerAll:
-			return "Everything"
-		}
-		return "Off"
 	case "more-digest":
 		if f.Digest != nil && f.Digest.Connected {
 			return "Sent once a day"
