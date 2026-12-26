@@ -117,11 +117,19 @@ func looserItem(n noteRow) needslist.Item {
 // looserItemID is the ID of the item of a "Looser:" notice.
 func looserItemID(n notify.Item) string { return needslist.ID(notify.KindSettingsLooser, n.Key) }
 
-// rowItem is a Needs-you row of repo as an item.
+// rowItem is a Needs-you row of repo as an item: all it says and each of its
+// answers, but "Why", as the item's title leads to its page. A row answered
+// in a form of Today's own is answered where its other button leads.
 func rowItem(repo string, row uiRow) needslist.Item {
-	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href}
+	it := needslist.Item{Repo: repo, Title: row.Title, Why: row.Line, Href: row.Href, Pill: row.Pill, Details: row.Details, Looser: row.Loosens}
 	if it.Why == "" && len(row.Details) > 0 {
-		it.Why = row.Details[0]
+		it.Why, it.Details = row.Details[0], row.Details[1:]
+	}
+	if a := row.Action; a != nil && a.Form != "" {
+		it.Why, row.Action = "Answer in Setup, and Mergepace adds them.", nil
+		if len(row.Also) > 0 {
+			row.Action, row.Also = row.Also[0], row.Also[1:]
+		}
 	}
 	use := func(a *uiAction) *uiAction {
 		if a == nil {
@@ -132,14 +140,22 @@ func rowItem(repo string, row uiRow) needslist.Item {
 		return &c
 	}
 	it.Do = use(row.Action)
-	for _, a := range row.Also {
-		if a.Label != needWhy("").Label {
-			it.Else = use(a)
-			break
+	var also []*uiAction
+	if f := row.Fold; f != nil {
+		if f.Looser != nil {
+			also, it.Looser = append(also, use(f.Looser.Use)), f.Looser.Lines
+		}
+		if f.Extra != "" {
+			it.Fold = &uiFold{Summary: f.Summary, Extra: f.Extra}
 		}
 	}
-	if f := row.Fold; f != nil && f.Looser != nil {
-		it.Else, it.Looser = use(f.Looser.Use), f.Looser.Lines
+	for _, a := range row.Also {
+		if a.Label != needWhy("").Label {
+			also = append(also, use(a))
+		}
+	}
+	if len(also) > 0 {
+		it.Else, it.More = also[0], also[1:]
 	}
 	if it.Href == "" && it.Do != nil && it.Do.Post == "" {
 		it.Href = it.Do.Href

@@ -160,7 +160,7 @@ func TestDeleteOrgDataUnrecordedWithoutApp(t *testing.T) {
 	}
 	rec = httptest.NewRecorder()
 	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-	if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, said) || strings.Contains(page, `<p class="hint"><a href="/docs/how-to/uninstall">`) {
+	if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, said) || strings.Contains(page, `<p><a class="button" href="/docs/how-to/uninstall">`) {
 		t.Errorf("pressed: %d\n%s", rec.Code, page)
 	}
 	od.mu.Lock()

@@ -29,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 	"github.com/mergepace/mergepace/internal/web/yoursettings"
 )
 
@@ -285,8 +286,8 @@ func settingsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot
 		p.Body = body
 	case "data":
 		p.About = "Its numbers and its pull requests, as one file."
-		p.Save = &ui.Action{Label: "Download (JSON)", Href: repoPath(sp.repo) + "/report.json"}
-		p.Second = &ui.Action{Label: "Open the Report", Href: repoPath(sp.repo) + "/report"}
+		// The Report has the file once its numbers are read.
+		p.Save = &ui.Action{Label: "Download it on the Report", Href: weekrows.At(repoPath(sp.repo), 0, "download")}
 	case "leave":
 		if !given {
 			body = drawn(s, p, "stopusing", "stopblock", leavePage(ctx, s, r, sp.repo))
@@ -311,7 +312,11 @@ func deletePanel(s *Server, r *http.Request, at panels.Page, p *ui.Panel, goes t
 		p.Locked = "This server has no sign-in, so there is no account to delete."
 		return
 	}
-	v := s.newAccountView(r, who)
+	// What goes was read by the press that was refused: not again.
+	v := &accountView{Login: who.Login, CanDelete: s.accountStore() != nil}
+	if goes == "" || who.companyOnly() {
+		v = s.newAccountView(r, who)
+	}
 	s.methodsOn(r, who, v, false)
 	if !v.CanDelete || v.Login == "" {
 		p.Locked = "Deleting your account needs Mergepace's database, and this server has none, or it can't be read just now. Ask whoever runs it."

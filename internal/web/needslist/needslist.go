@@ -28,11 +28,18 @@ type Item struct {
 	// Shared: it isn't one repository's (the code host's limit, the
 	// server's settings), so it counts once for all of them.
 	Shared bool
-	// Looser is what gets looser by answering with Else. Whatever draws
-	// Else shows these lines first, under "Looser:".
+	// Looser is what gets looser by the answer that loosens. Whatever draws
+	// the buttons shows these lines first, under "Looser:".
 	Looser []string
-	// Do is the main button and Else the other answer; nil without one.
+	// Pill is its kind in a word; Details and Fold are the rest of what it
+	// says, folded.
+	Pill    *ui.Pill
+	Details []string
+	Fold    *ui.Fold
+	// Do is the main button and Else the other answer, nil without one;
+	// More are the answers besides them.
 	Do, Else *ui.Action
+	More     []*ui.Action
 
 	// repos are the repositories a Shared item is about, in lower case;
 	// none when it is about the server.
@@ -164,7 +171,7 @@ func (l List) Groups(repos []string) []Group {
 	return out
 }
 
-// Loosens is what gets looser by answering with Else, as the shared part
+// Loosens is what gets looser by answering, as the shared part
 // draws it, without buttons: they are the item's. nil when nothing does.
 func (it Item) Loosens() *ui.Looser {
 	if len(it.Looser) == 0 {

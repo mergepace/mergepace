@@ -410,8 +410,7 @@ var soonPages = map[string]bool{
 	"GET /r/{owner}/{name}/knowledge":       true,
 	"GET /r/{owner}/{name}/report":          true,
 	"GET /r/{owner}/{name}/security":        true,
-	"GET /r/{owner}/{name}/setup":           true,
-	"GET /r/{owner}/{name}/stop":            true,
+	"GET /settings":                         true,
 	"GET /w/{owner}":                        true,
 	"GET /w/{owner}/rules":                  true,
 	"GET /w/{owner}/projects":               true,
@@ -568,9 +567,12 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 // nothing from the code host.
 func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	if r.URL.Path == "/settings" {
+		repo = s.cleanRepo(r.URL.Query().Get("repo"))
+	}
 	d := s.page(r, pageData{Title: "Reading…", Repos: s.repoListOf(r, true).repos, Error: "reading"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
-	if r.PathValue("name") != "" && validRepo(repo) {
+	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
 	}
 	d.Checking = r.URL.RequestURI()

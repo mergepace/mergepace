@@ -1,17 +1,25 @@
 package web
 
 import (
+	"context"
 	"html"
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
+	"github.com/mergepace/mergepace/internal/notify"
+	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // panelOf is the side panel a page was drawn with; "" when it has none.
@@ -210,5 +218,194 @@ func TestNeedsAnsweredInPlace(t *testing.T) {
 	}
 	if body := press(false); strings.Contains(body, `id="notes"`) {
 		t.Error("Today got the other page's answer")
+	}
+}
+
+// needsItem draws row as an item of Needs you.
+func needsItem(t *testing.T, app *Server, repo string, row uiRow) string {
+	t.Helper()
+	out, err := app.partial("needs", "needs-item", map[string]any{"Item": rowItem(repo, row), "Primary": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return html.UnescapeString(string(out))
+}
+
+var (
+	formRefRe = regexp.MustCompile(` form="([^"]+)"`)
+	copyRefRe = regexp.MustCompile(` data-copy="([^"]+)"`)
+)
+
+// Every kind of item says on Needs you what it says on Today, and each of
+// its answers is there and works: no button for a form, or a text to copy,
+// that only Today has.
+func TestNeedsItemsAreWhole(t *testing.T) {
+	t.Parallel()
+	app := newWebTest(t).App
+	for name, d := range needRowsFixture() {
+		for _, row := range d.NeedRows() {
+			out := needsItem(t, app, d.Repo, row)
+			for _, m := range slices.Concat(formRefRe.FindAllStringSubmatch(out, -1), copyRefRe.FindAllStringSubmatch(out, -1)) {
+				if !strings.Contains(out, ` id="`+m[1]+`"`) {
+					t.Errorf("%s: a button for %q, which isn't on the page:\n%s", name, m[1], out)
+				}
+			}
+			want := []string{row.Pill.Text}
+			for _, l := range row.Details {
+				want = append(want, strings.TrimSpace(l))
+			}
+			if f := row.Fold; f != nil && f.Extra != "" {
+				want = append(want, f.Summary)
+			}
+			for _, a := range append(slices.Clone(row.Also), row.Action) {
+				if a != nil && a.Form == "" && a.Label != "Why" {
+					want = append(want, ">"+a.Label+"<")
+				}
+			}
+			for _, w := range want {
+				if !strings.Contains(out, w) {
+					t.Errorf("%s: %q isn't there:\n%s", name, w, out)
+				}
+			}
+		}
+	}
+	row := needRowsFixture()["repo ask"].NeedRows()[0]
+	if out := needsItem(t, app, "acme/app", row); !strings.Contains(out, `href="/settings?repo=acme/app&open=setup"`) || strings.Contains(out, "Pick below") {
+		t.Errorf("the required files don't lead to Setup:\n%s", out)
+	}
+	// Two repositories' texts to copy are two.
+	d := needRowsFixture()["stuck copy"]
+	one := copyRefRe.FindString(needsItem(t, app, d.Repo, d.NeedRows()[0]))
+	d.Repo = "acme/web"
+	if two := copyRefRe.FindString(needsItem(t, app, d.Repo, d.NeedRows()[0])); one == two {
+		t.Errorf("two repositories copy the same text: %s", one)
+	}
+}
+
+// An answer that loosens says so, and what it is about, before its button.
+func TestNeedsSaysLooserBeforeTheButton(t *testing.T) {
+	t.Parallel()
+	app := newWebTest(t).App
+	inOrder(t, needsItem(t, app, "acme/app", needRowsFixture()["test files"].NeedRows()[0]), `class="ui-looser"`, "Looser:", "**/*.spec.js", ">Accept<")
+	inOrder(t, needsItem(t, app, "acme/app", needRowsFixture()["waive"].NeedRows()[0]), `class="ui-looser"`, "Looser:", ">Let it merge<")
+	if out := needsItem(t, app, "acme/app", needRowsFixture()["test files reader"].NeedRows()[0]); strings.Contains(out, `class="ui-looser"`) {
+		t.Errorf("a reader, who can't accept, is asked:\n%s", out)
+	}
+}
+
+// asOneRepo answers for acme/web as for acme/app.
+type asOneRepo struct{ base http.RoundTripper }
+
+func (a asOneRepo) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.URL.Path = strings.Replace(r.URL.Path, "/repos/acme/web", "/repos/acme/app", 1)
+	return a.base.RoundTrip(r)
+}
+
+// Items of two repositories are answered in place, each in its own
+// repository: the list comes back one shorter, the other's still on it.
+func TestNeedsAnsweredForEachRepository(t *testing.T) {
+	t.Parallel()
+	srv, app, h, c := signedInMergeSite(t)
+	h.mu.Lock()
+	h.octo = "admin"
+	h.mu.Unlock()
+	app.GitHub.HTTP.Transport = asOneRepo{app.GitHub.HTTP.Transport}
+	forgetPerms(app)
+	app.Notify = notify.NewMemory()
+	repos := []string{"acme/app", "acme/web"}
+	app.mu.Lock()
+	app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return repos, nil }
+	app.mu.Unlock()
+	db := &memPatterns{rows: map[string]principles.Patterns{"acme/app": {Code: []string{"**/*.js"}, Tests: []string{"**/*.test.js"}, Waiting: []string{"**/*.spec.js"}}}}
+	app.KeepPrinciplePatterns(db)
+	for _, repo := range repos {
+		app.firstLabels.noteDone(repo)
+		get(t, c, srv.URL+"/r/"+repo+"/live")
+	}
+	settleBackground(t, app)
+	for _, repo := range repos {
+		seedCards(app, liveData{Repo: repo, Waiting: 1, Stuck: stuckLines(changeLinks{}, repo, []stuck.Item{{Kind: stuck.CINotStarted, Since: time.Now().Add(-time.Hour), Why: "CI has not started on 2 runs in a row."}})})
+		app.needLinesStale(repo)
+	}
+	blockReads(t, app)
+	_, page := get(t, c, srv.URL+"/needs")
+	press := func(path string, v url.Values) {
+		t.Helper()
+		if !strings.Contains(page, `action="`+path+`"`) {
+			t.Fatalf("no button for %s:\n%s", path, page)
+		}
+		was := strings.Count(page, `class="needs-item"`)
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+path, strings.NewReader(v.Encode()))
+		for k, v := range map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": srv.URL, "HX-Request": "true", "HX-Target": "live", "HX-Current-URL": srv.URL + "/needs"} {
+			req.Header.Set(k, v)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		page = string(b)
+		if n := strings.Count(page, `class="needs-item"`); resp.StatusCode != http.StatusOK || !strings.Contains(page, `id="notes"`) || n != was-1 || strings.Contains(page, `action="`+path+`"`) {
+			t.Fatalf("%s: %d, %d items after %d:\n%s", path, resp.StatusCode, n, was, page)
+		}
+	}
+	press("/r/acme/web/ci-fixed", nil)
+	press("/r/acme/app/test-files/accept", url.Values{"test": {"**/*.spec.js"}})
+	if p := db.row("acme/app"); len(p.Tests) != 2 {
+		t.Errorf("not accepted: %+v", p)
+	}
+	press("/r/acme/app/ci-fixed", nil)
+}
+
+// A slow code host never holds Settings: its frame answers at once, with the
+// repository's tabs, and then the page with its panel.
+func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
+	t.Parallel()
+	for _, panel := range []string{"setup", "leave"} {
+		t.Run(panel, func(t *testing.T) {
+			t.Parallel()
+			site, app, c := settingsPageSite(t, "admin", nil)
+			settleBackground(t, app)
+			forgetPerms(app)
+			now, gate := make(chan time.Time), make(chan struct{})
+			close(now)
+			free := sync.OnceFunc(func() { close(gate) })
+			t.Cleanup(free)
+			base := app.GitHub.HTTP.Transport
+			app.GitHub.HTTP.Transport = budgetRoundTrip(func(r *http.Request) (*http.Response, error) {
+				select {
+				case <-gate:
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				}
+				return base.RoundTrip(r)
+			})
+			app.rulesFlights.soons.late = func(asked bool) <-chan time.Time {
+				if asked {
+					return nil
+				}
+				return now
+			}
+			at := "/settings?repo=acme/app&open=" + panel
+			c.Timeout = 30 * time.Second
+			code, frame := get(t, c, site+at)
+			if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="`+html.EscapeString(at)+`"`) || !strings.Contains(frame, `href="/r/acme/app/rules"`) {
+				t.Fatalf("no frame: %d\n%s", code, frame)
+			}
+			free()
+			req, _ := http.NewRequest(http.MethodGet, site+at, nil)
+			req.Header.Set(soonHeader, "1")
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			b, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusOK || !strings.Contains(panelOf(string(b)), `data-panel="`+panel+`"`) {
+				t.Errorf("then %d, no panel:\n%s", resp.StatusCode, b)
+			}
+		})
 	}
 }

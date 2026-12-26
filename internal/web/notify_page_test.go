@@ -147,7 +147,7 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 	for _, want := range []string{
 		"2 need you", ">Needs you</span>", "✓ Resolved",
 		`data-needs="2"`, "tests are failing on main", "#4 Fix: waiting for you", "Still open",
-		`href="/r/acme/app/agents?open=atonce"`, ">Team › How much<", `href="/r/acme/app/agents?open=connections"`,
+		`href="/r/acme/app/agents?open=atonce"`, ">Agents at once<", `href="/r/acme/app/agents?open=connections"`,
 		`href="https://github.com/acme/app/pull/7"`, `/docs/how-to/get-told-on-github`, "Mark all read",
 	} {
 		if !strings.Contains(page, want) {
