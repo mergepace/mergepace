@@ -819,10 +819,12 @@ func (s *Server) retrySoon(key, repo string, pr int, now time.Time) bool {
 // agentPull says whether p is an agent's pull request: replay.IsAgent
 // (its branch, author or bot), or, for a pull request that isn't from a
 // fork, one whose task (its branch, the issues it closes or is part of, the
-// tasks it fixes) an agent claimed through Mergepace, whatever its branch is
-// called. It uses the same facts as the merge decision's "opened by"
-// (merge.go: taskClaimed), so a builder's pull request on a fix/... branch
-// gets a reviewer and counts as the agents' work. Without the saved claims
+// tasks it fixes, the refs of any source its description says it finishes,
+// such as a connected tracker's "Fixes LIN-482", #976) an agent claimed
+// through Mergepace, whatever its branch is called. It uses the same facts
+// as the merge decision's "opened by" (merge.go: taskClaimed), so a
+// builder's pull request on a fix/... branch gets a reviewer and counts as
+// the agents' work. Without the saved claims
 // the recent ones decide; any other read error counts as an agent's (fail
 // closed), as in merge.go. replay.IsAgent itself is unchanged.
 func (s *Server) agentPull(ctx context.Context, repo string, p codehost.Change, cfg config.Config) bool {
@@ -832,7 +834,7 @@ func (s *Server) agentPull(ctx context.Context, repo string, p codehost.Change, 
 	if p.FromFork {
 		return false
 	}
-	return s.claimedTasks(ctx, repo, pullRequestTasks(p.Head, p.Closes, p.PartOf, p.Fixes))
+	return s.claimedTasks(ctx, repo, append(pullRequestTasks(p.Head, p.Closes, p.PartOf, p.Fixes), p.ClosingRefs...))
 }
 
 // AgentPull is agentPull for the router's board (route.Router.AgentPull), so

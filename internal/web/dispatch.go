@@ -844,6 +844,15 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				if ans, ok := s.personWaitsForReview(ctx, repo, p, &decides); ok {
 					s.addPersonWaiting(ctx, repo, &f, p, ans, passed[p.Number], reads, fixMain[p.Number])
 				}
+				// A bot's that isn't an agent's (a dependency updater's)
+				// is named when it needs a builder none may own, as an
+				// agent bot's is below (#927, #976): it was skipped here
+				// before. The decision is the one just made (kept).
+				if strings.HasSuffix(strings.ToLower(p.AuthorLogin), "[bot]") && !s.builderMayOwnPull(ctx, repo, p, st.DefaultBranch, cfg) {
+					if ans, ok := s.prDecision(ctx, repo, p, &decides); ok && notOwnedBotPull(p, ans, s.appAuthoredPull(ctx, p)) {
+						f.NotOwnedBot = append(f.NotOwnedBot, p.Number)
+					}
+				}
 			}
 			continue
 		}
