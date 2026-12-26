@@ -358,6 +358,15 @@ type withRepo struct {
 	rulesPart
 }
 
+// assignedAnswer is next_task's and claim_task's answer with res: the
+// must-read references first, then the task and everything an agent is
+// told with it.
+func assignedAnswer(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withRepo {
+	return withRepo{mustReadPart: mustReaderOf(s).assigned(ctx, repo, res), Repo: repo, Result: res,
+		Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
+		SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(ctx, repo, res, rulesVersion)}
+}
+
 // ---- Tools ---------------------------------------------------------------
 
 func obj(props map[string]any, required ...string) map[string]any {
@@ -753,7 +762,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				s.noteTaskAsked(repo, agent, askedVia(res, "next_task"))
 				s.noteStartEmpty(hctx, repo, agent, res)
 				saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
-				return withRepo{Repo: repo, Result: res, Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res), SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(hctx, repo, res, a.RulesVersion), mustReadPart: mustReaderOf(s).assigned(hctx, repo, res)}, nil
+				return assignedAnswer(s, hctx, repo, res, a.RulesVersion), nil
 			},
 		},
 		{
@@ -824,7 +833,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				}
 				s.noteClaimAsked(repo, agent, res)
 				saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
-				return withRepo{Repo: repo, Result: res, Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res), SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(hctx, repo, res, a.RulesVersion), mustReadPart: mustReaderOf(s).assigned(hctx, repo, res)}, nil
+				return assignedAnswer(s, hctx, repo, res, a.RulesVersion), nil
 			},
 		},
 		{
