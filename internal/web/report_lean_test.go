@@ -6,11 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/replay"
@@ -99,6 +101,11 @@ func TestReportShowsItsFrameAtOnce(t *testing.T) {
 		t.Fatalf("the page: %d", code)
 	}
 	wantIn(t, "page", html.UnescapeString(page), "<h1>Report</h1>", `id="feature-rp1"`, `id="feature-rp7"`, "Reading the last 7 days", `data-panel="rp6"`)
+	host.mu.Lock()
+	defer host.mu.Unlock()
+	if host.asked > 0 {
+		t.Errorf("the page asked the code host %d times", host.asked)
+	}
 }
 
 // roleRunStore is a launcher store that also counts what each role did.
@@ -151,10 +158,9 @@ func TestRowSaysWhatItDid(t *testing.T) {
 	}
 }
 
-// TestReportAndCasesPassBrowser opens the Report with a week of numbers, each
-// of its panels, and Cases with its panels in a real browser, as
-// TestPhonePassBrowser does every page.
-func TestReportAndCasesPassBrowser(t *testing.T) {
+// TestReportPassBrowser opens the Report with a week of numbers and each of its
+// panels in a real browser, as TestPhonePassBrowser does every page.
+func TestReportPassBrowser(t *testing.T) {
 	if os.Getenv("MERGEPACE_E2E") != "1" {
 		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
 	}
@@ -167,7 +173,14 @@ func TestReportAndCasesPassBrowser(t *testing.T) {
 		pages = append(pages, phonePage{"Report " + id, "/r/acme/app/report?days=7&open=" + id, true})
 	}
 	browserPass(t, base, pages)
+}
 
+// The same for Cases and the panels over it.
+func TestCasesPassBrowser(t *testing.T) {
+	if os.Getenv("MERGEPACE_E2E") != "1" {
+		t.Skip("browser test: set MERGEPACE_E2E=1 (see e2e/README.md)")
+	}
+	t.Parallel()
 	app, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
 	now := time.Now()
 	app.Launch.Store = &fakePeopleDB{fakeOperatorDB{adminDB: app.Launch.Store.(adminDB), cases: []store.OperatorCase{
@@ -176,4 +189,38 @@ func TestReportAndCasesPassBrowser(t *testing.T) {
 	}}}
 	browserPass(t, site.URL, []phonePage{{"Cases", "/admin", false}, {"Cases case", "/admin/case/6", false}, {"Cases people", "/admin/people", false},
 		{"Cases person", "/admin/person/2", false}, {"Cases log", "/admin/log", false}, {"Cases server", "/admin/server", false}, {"Cases weak spots", "/admin/weak-spots", false}, {"Cases workspaces", "/admin/workspaces", false}})
+}
+
+// Every part the app links to, by weekrows.At or by a headline number, is in a
+// panel: no link leads to the Report with nothing open.
+func TestReportLinksNameAPart(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var used []string
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range regexp.MustCompile(`weekrows\.At\([^"\n]*"([a-z-]+)"\)`).FindAllStringSubmatch(string(b), -1) {
+			used = append(used, m[1])
+		}
+	}
+	if len(used) < 6 {
+		t.Fatalf("only %d links found: %q", len(used), used)
+	}
+	for _, key := range []string{digest.HeadlineMerged, digest.HeadlineReady, digest.HeadlineFirst, digest.HeadlineWasted, digest.HeadlineMain, digest.HeadlineWait} {
+		used = append(used, headlineAnchor(key))
+	}
+	for _, part := range used {
+		if weekrows.Of(part) == "" {
+			t.Errorf("a link opens #%s, which no panel holds", part)
+		}
+	}
 }
