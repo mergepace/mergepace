@@ -191,3 +191,21 @@ func TestFindFreshPhrases(t *testing.T) {
 		t.Errorf("%d of %d fresh phrases, want at least 21 of 30", n, len(list))
 	}
 }
+
+// What is found has this server's names in every text, and asking with other
+// names finds those.
+func TestFindPutsNamesIn(t *testing.T) {
+	t.Parallel()
+	for _, n := range []featurelist.Names{names, {Host: "Codehost", HostKey: "codehost", Trackers: "One or Two"}} {
+		got := n.Find("enforced on "+n.Host, person)
+		if len(got) == 0 || got[0].Name != "Enforced on "+n.Host {
+			t.Errorf("%s finds %v", n.Host, got)
+		}
+	}
+}
+
+func BenchmarkFind(b *testing.B) {
+	for b.Loop() {
+		names.Find("why is my pull request waiting", person)
+	}
+}

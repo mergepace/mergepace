@@ -12,6 +12,9 @@ import (
 // findMax is how many features Find answers with.
 const findMax = 5
 
+// wordsMax is how many words of a search count: nobody types more.
+const wordsMax = 12
+
 // What a word of the search is worth where it is found: whole, or as the
 // start of a longer word (which is how it is found while it is typed).
 const (
@@ -42,6 +45,7 @@ func Find(q string, may func(Feature) bool) []Feature { return Names{}.Find(q, m
 // and task tools are found by name too.
 func (n Names) Find(q string, may func(Feature) bool) []Feature {
 	asked := wordsOf(q)
+	asked = asked[:min(wordsMax, len(asked))]
 	if len(asked) == 0 {
 		return nil
 	}
@@ -87,38 +91,45 @@ func (n Names) Find(q string, may func(Feature) bool) []Feature {
 // entry is a feature with its texts as words.
 type entry struct {
 	f                       Feature
+	open                    bool // a text leaves a name to put in (Names)
 	name, words, line, asks []string
 }
 
 type index []entry
 
-// indexes keeps each Names' index: a server has one, and the list never
-// changes while it runs.
-var indexes sync.Map
-
-func indexed(n Names) index {
-	if kept, ok := indexes.Load(n); ok {
-		return kept.(index)
+// plain is the list as words with no names put in, made once: the list never
+// changes while the server runs.
+var plain = sync.OnceValue(func() index {
+	out := make(index, 0, len(all))
+	for _, f := range all {
+		out = append(out, entryOf(f, Names{}))
 	}
-	out := newIndex(n)
-	indexes.Store(n, out)
+	return out
+})
+
+// indexed is the list with n's names: only the few features that leave a name
+// open are read again.
+func indexed(n Names) index {
+	out := slices.Clone(plain())
+	for i, f := range all {
+		if out[i].open {
+			out[i] = entryOf(f, n)
+		}
+	}
 	return out
 }
 
-func newIndex(n Names) index {
-	out := make(index, 0, len(all))
-	for _, f := range all {
-		f = f.For(n)
-		var asks []string
-		for _, a := range f.Asks {
-			asks = append(asks, a.Text)
-			for _, c := range a.Choices {
-				asks = append(asks, c.Name)
-			}
+func entryOf(f Feature, n Names) entry {
+	var asks []string
+	open := strings.Contains(f.Name+f.Line+f.About+f.Cost+f.Needs+strings.Join(f.Words, ""), "{")
+	f = f.For(n)
+	for _, a := range f.Asks {
+		asks = append(asks, a.Text)
+		for _, c := range a.Choices {
+			asks = append(asks, c.Name)
 		}
-		out = append(out, entry{f: f, name: wordsOf(f.Name), words: wordsOf(strings.Join(f.Words, " ")), line: wordsOf(f.Line), asks: wordsOf(strings.Join(asks, " "))})
 	}
-	return out
+	return entry{f: f, open: open, name: wordsOf(f.Name), words: wordsOf(strings.Join(f.Words, " ")), line: wordsOf(f.Line), asks: wordsOf(strings.Join(asks, " "))}
 }
 
 // match is what the word w is worth in e, 0 when it isn't there.
