@@ -147,7 +147,7 @@
   {{if .Queue}}
   {{template "rows" .QueueRows}}
   {{else if .NoSource}}
-  <p class="muted">No task sources are on for this repository; turn one on in <a href="/r/{{.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.</p>
+  <p class="muted">No task sources are on for this repository; turn one on over the board on <a href="/r/{{.Repo}}/tasks">Work</a>.</p>
   {{else}}
   <p class="muted">No open issues are labelled <code>{{.Label}}</code>. Add that label to an issue to give it to the next agent. <a href="/docs/troubleshooting#no-labelled-tasks">More help</a></p>
   {{end}}

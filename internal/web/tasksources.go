@@ -34,13 +34,17 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/trackers"
+	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // The actions of the Where tasks come from rows, sent to the rules
@@ -150,6 +154,25 @@ type taskSourcesView struct {
 	Jumped bool
 	// Planner is the row "Who writes the planner's tasks".
 	Planner *plannerTasksView
+	// Only is the panel of Work it is drawn in ("trackers" or "webhook"), ""
+	// on Rules.
+	Only string
+}
+
+// Into is what an answer to a press takes the place of.
+func (v *taskSourcesView) Into() string {
+	if v.Only != "" {
+		return "#panel"
+	}
+	return "#rules-body"
+}
+
+// KeepSecret is the way back from Rotate's question.
+func (v *taskSourcesView) KeepSecret() *uiAction {
+	if v.Only == "" {
+		return &uiAction{Label: "Cancel", Href: repoPath(v.Repo) + "/rules#more-tasks"}
+	}
+	return &uiAction{Label: "Cancel", Href: repoPath(v.Repo) + "/tasks?open=" + v.Only, Get: repoPath(v.Repo) + "/panel/" + v.Only, Target: "#panel"}
 }
 
 // The states of the webhook's secret on the page.
@@ -202,13 +225,13 @@ func (v *taskSourcesView) HookWaits() bool { return v.Hook && !v.Builtin }
 
 // sourceSwitch is one row's On/Off.
 type sourceSwitch struct {
-	Repo, Name, Title, Version string
-	On, Disabled               bool
+	Repo, Name, Title, Version, Into string
+	On, Disabled                     bool
 }
 
 // Switch is the On/Off of the row of source name.
 func (v *taskSourcesView) Switch(name string) sourceSwitch {
-	sw := sourceSwitch{Repo: v.Repo, Name: name, Version: v.Version, Disabled: !v.CanEdit}
+	sw := sourceSwitch{Repo: v.Repo, Name: name, Version: v.Version, Into: v.Into(), Disabled: !v.CanEdit}
 	switch name {
 	case config.SourceGitHub:
 		sw.Title, sw.On = sourceNameGitHub, v.GitHub
@@ -283,6 +306,127 @@ func (s *Server) taskSourcesViewFor(ctx context.Context, repo string, cfg config
 	v.Trackers, v.TrackersNote = trackerRows(ctx, s, repo, nil)
 	v.Planner = plannerTasksViewFor(ctx, s, repo, cfg, canEdit)
 	return v
+}
+
+// The panels of Work (docs/design/lean): the trackers, your own tool and the
+// tasks moved to the top. Each posts to the address that saves it on Rules,
+// and is drawn again with what the press did.
+
+// workPress is what a press did to the panel's data.
+type workPress struct {
+	sources func(*taskSourcesView)
+	first   func(*firstView)
+}
+
+type workPressKey struct{}
+
+// inPanel says r asks for the side panel's content (app.js, htmx).
+func inPanel(r *http.Request) bool { return isHX(r) && r.Header.Get("HX-Target") == "panel" }
+
+// showPressed answers a press in repo's panel id with the panel as it is now.
+func showPressed(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, press workPress) {
+	f, _ := featurelist.ByID(id)
+	r = r.WithContext(context.WithValue(r.Context(), workPressKey{}, press))
+	p := buildPanel(s, r, panelSpot{repo: repo, base: repoPath(repo)}, f, panels.Result{})
+	p.Row.Swap = true // the page behind says it too
+	s.renderHX(w, r, "repo", "mp-panel", p)
+}
+
+// sourcesPanel draws the trackers, or your own tool's webhook, in panel p.
+func sourcesPanel(ctx context.Context, s *Server, r *http.Request, v *panelValues, p *ui.Panel) {
+	why := v.locked(ctx, r)
+	cfg, err := s.repoConfigSaved(ctx, v.sp.repo)
+	t := s.taskSourcesViewFor(ctx, v.sp.repo, cfg, err, why == "", why)
+	if t == nil {
+		p.Locked = why
+		return
+	}
+	t.Only = p.ID
+	if press, ok := r.Context().Value(workPressKey{}).(workPress); ok && press.sources != nil {
+		press.sources(t)
+	}
+	body, err := s.partial("work", "sources-panel", t)
+	if err != nil {
+		s.Log.Error("drawing where tasks come from", "repo", v.sp.repo, "err", err)
+		p.Problem = "Mergepace can't show this just now. Try again in a minute."
+		return
+	}
+	p.Body, p.Groups, p.Save, p.Second, p.Locked = body, nil, nil, nil, ""
+}
+
+// firstPanel lists the tasks moved to the top in panel p, with Remove and a
+// box to add one.
+func firstPanel(ctx context.Context, s *Server, r *http.Request, v *panelValues, p *ui.Panel) {
+	p.Fields, p.Groups, p.Save = nil, nil, nil
+	why := v.locked(ctx, r)
+	if p.Locked = why; v.problem != "" {
+		return
+	}
+	f := s.firstViewFor(v.sp.repo, why == "")
+	if press, ok := r.Context().Value(workPressKey{}).(workPress); ok && press.first != nil {
+		press.first(f)
+	}
+	if p.Problem, p.Note = f.Problem, f.Done; f.Unchanged {
+		p.Note = "Nothing changed."
+	}
+	p.Rows = f.Rows()
+	for _, row := range p.Rows {
+		if row.Action != nil {
+			row.Action.Target = "#panel"
+		}
+	}
+	if len(p.Rows) == 0 {
+		p.Now = "None: tasks go in the usual order."
+	}
+	if f.CanEdit && !f.Full() {
+		p.Fields = []ui.PanelField{{Name: firstRef, Label: "A task, like 12 or LIN-482"}}
+		p.Save = &ui.Action{Label: "Hand it out first", Post: repoPath(v.sp.repo) + "/settings", Fields: []ui.Field{{Name: "action", Value: firstAdd}}}
+	}
+}
+
+// workRow says in row, of a feature of Work, what its own setting doesn't:
+// that issues are on, which trackers are connected, the order in words.
+func workRow(v *panelValues, f featurelist.Feature, row *ui.Row) {
+	if v.sp.repo == "" {
+		return
+	}
+	switch f.ID {
+	case "issues":
+		row.Value = "Off"
+		if text := v.Value("sources." + config.SourceGitHub).Text; text == "on" && sourceElsewhere(v.s.Router, v.sp.repo) == nil {
+			row.Value = "On"
+		}
+	case "order":
+		row.Value = "The oldest first"
+		if labels := strings.TrimSpace(v.Value("focus").Text); labels != "" { // one a line
+			row.Value = wording.Clip(strings.ReplaceAll(labels, "\n", ", "), 60)
+		}
+	case "trackers":
+		rows, _ := trackerRows(v.ctx, v.s, v.sp.repo, nil)
+		row.Value = wording.AndList(trackers.On(rows))
+	}
+}
+
+// workSources are the buttons over the board: where tasks come from and
+// their order (featurelist).
+func workSources(ctx context.Context, s *Server, r *http.Request, repo string) *ui.Features {
+	sp := panelSpot{repo: repo, base: repoPath(repo)}
+	v := readPanelValues(ctx, s, r, sp)
+	for _, sec := range featurelist.Sections(featurelist.Work) {
+		if sec.Name != "Where tasks come from" {
+			continue
+		}
+		out := &ui.Features{Title: "Tasks come from"}
+		for _, f := range sec.Features {
+			if panelOffered(s, sp, f) {
+				row := panels.Row(f, v, sp.at(f))
+				workRow(v, f, &row)
+				out.Rows = append(out.Rows, row)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 // trackerSpecs are the task trackers this server has, in name order.
@@ -431,6 +575,14 @@ func (s *Server) saveTaskSources(w http.ResponseWriter, r *http.Request, repo, a
 	w.Header().Set("Cache-Control", "no-store")
 	// show answers with the page, edit saying what happened on the fold.
 	show := func(code int, edit func(v *taskSourcesView)) {
+		if inPanel(r) {
+			id := "trackers"
+			if action == secretAction || action == sourcesTestAction || action == sourcesAction {
+				id = "webhook"
+			}
+			showPressed(s, w, r, repo, id, workPress{sources: edit})
+			return
+		}
 		mf := s.newMergeForm(r, repo)
 		if mf.Tasks != nil {
 			edit(mf.Tasks)

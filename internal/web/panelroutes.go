@@ -55,10 +55,7 @@ var todaysPages = map[featurelist.Page]string{
 var todaysPlaces = map[string]struct{ at, label string }{
 	"away":        {"/today?" + awayOpenQuery, "Go away"},
 	"report":      {"/report", "See the Report"},
-	"task":        {"/tasks", "Open the task list"},
-	"trackers":    {"/rules?open=tasks", "Connect one"},
-	"webhook":     {"/rules?open=tasks", "Set it up"},
-	"z_first":     {"/tasks", "Open the task list"},
+	"task":        {"/tasks?add=1", "Add a task"},
 	"builders":    {"/team", "See each agent"},
 	"z_known":     {"/team", "See who waits"},
 	"connections": {"/team#how-agents-start", "See the connections"},
@@ -101,7 +98,11 @@ func (v *panelValues) Names() featurelist.Names {
 	if len(tools) == 0 {
 		tools = []string{"another tool"}
 	}
-	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools)}
+	few := wording.AndList(tools)
+	if len(tools) > 3 {
+		few = strings.Join(tools[:2], ", ") + " and more"
+	}
+	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools), FewTrackers: upperFirst(few)}
 }
 
 // panelRoutes adds the panels of repositories and the person;
@@ -247,6 +248,9 @@ type panelResultKey struct{}
 // who may not open the page never get here with its repository.
 func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 	id := r.URL.Query().Get("open")
+	if p := addressedTask(s, r, d, id); p != nil {
+		return p
+	}
 	f, ok := featurelist.ByID(id)
 	if !ok || r.Method != http.MethodGet || d.Error != "" || d.Checking != "" {
 		return nil
@@ -287,6 +291,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	}
 	p := panels.Build(f, look)
 	row := panels.Row(f, v, at)
+	workRow(v, f, &row)
 	p.Row = &row
 	if f.ID == "eng" { // every rare value of the app has its place here too
 		p.RareTitle = "Every rare value"
@@ -304,6 +309,13 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	switch {
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
+	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):
+		sourcesPanel(ctx, s, r, v, p)
+	case sp.repo != "" && f.ID == "z_first":
+		firstPanel(ctx, s, r, v, p)
+	case sp.repo != "" && f.ID == "errors":
+		// The tool that sends them, read behind the panel (errorToolPart).
+		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
 	case f.ID == "signin":
 		p.Second = &ui.Action{Label: "See your sign-ins", Href: "/account"}
 		p.Save = &ui.Action{Label: "Sign out everywhere", Post: signOutEverywherePath, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
@@ -662,8 +674,10 @@ func (v *panelValues) kept(key string) panels.Value {
 		was, _ := keptText(key, settings.From(v.sp.repo, v.base), v.base)
 		out.Changed = was != text
 		switch key {
-		case "first", "sources.webhook", "only_known_agents":
+		case "first", "only_known_agents":
 			out.Locked = "It shows here, and is changed with the button below."
+		case "sources.webhook": // its panel has its own switch: turning it on makes a secret, shown once
+			out.Locked = "It is changed in its own panel."
 		}
 		return out
 	}

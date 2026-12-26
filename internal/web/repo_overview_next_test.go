@@ -28,8 +28,8 @@ func TestUpNextShowsEverySource(t *testing.T) {
 		{Task: route.Task{Ref: "LIN-1", Title: "From the list", URL: "https://tracker.example/LIN-1", SourceName: "builtin", Paths: []string{"docs/**", "a.go"}}},
 		{Task: route.Task{Ref: "mp-aaaaaa", Title: "Pushed", URL: "javascript:alert(1)", SourceName: "hook"}},
 	}})
-	for _, w := range []string{`href="https://github.com/acme/app/issues/12"`, "#12 Fix &lt;b&gt;login&lt;/b&gt;", ">GitHub<", ">Mergepace&#39;s list<", ">Webhook<",
-		"Files: web/login.go", "Files: docs/**, a.go", `href="https://tracker.example/LIN-1"`, "mp-aaaaaa"} {
+	for _, w := range []string{`href="/r/acme/app/task/%2312">Fix &lt;b&gt;login&lt;/b&gt;</a>`, "#12 · Ready", ">GitHub<", ">Mergepace&#39;s list<", ">Webhook<",
+		"Files: web/login.go", "Files: docs/**, a.go", `href="/r/acme/app/task/LIN-1">From the list</a>`, "mp-aaaaaa"} {
 		if !strings.Contains(mixed, w) {
 			t.Errorf("Up next lacks %q:\n%s", w, mixed)
 		}
@@ -39,7 +39,7 @@ func TestUpNextShowsEverySource(t *testing.T) {
 	}
 	// No source on.
 	none := render(liveData{Repo: "acme/app", Label: "agent-ready", NoSource: true})
-	for _, w := range []string{"No task sources are on for this repository; turn one on in", `href="/r/acme/app/rules?open=tasks#more-tasks"`} {
+	for _, w := range []string{"No task sources are on for this repository; turn one on over the board on", `href="/r/acme/app/tasks"`} {
 		if !strings.Contains(none, w) {
 			t.Errorf("no-source Up next lacks %q:\n%s", w, none)
 		}
@@ -147,7 +147,7 @@ func TestNextForNoSource(t *testing.T) {
 	cfg.Tasks.Sources = []string{}
 	app.Router.Config = cfg
 	n := app.nextFor(context.Background(), "acme/app", route.Status{}, route.Queue{}, "agent-ready", false, time.Now())
-	if n == nil || strings.Contains(n.Text, "Label an issue") || !strings.Contains(n.Text, "task source") || n.LinkText != "Rules › Where tasks come from" {
+	if n == nil || strings.Contains(n.Text, "Label an issue") || !strings.Contains(n.Text, "task source") || n.LinkText != "Work" || n.Link != "/r/acme/app/tasks" {
 		t.Fatalf("next = %+v", n)
 	}
 }

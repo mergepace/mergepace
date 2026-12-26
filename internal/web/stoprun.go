@@ -380,7 +380,7 @@ func (s *Server) stopRunRoutes(mux *http.ServeMux) {
 }
 
 // stoppedNotice is the Agents page's note after "Stop this run".
-const stoppedNotice = "The run was stopped: Mergepace refuses its next call, and gave back its claims. Its connection can still start new runs; pause the agent to stop those."
+const stoppedNotice = "The run was stopped: Mergepace refuses its next call, and its task is back on the list. Its connection can still start new runs; pause the agent to stop those."
 
 // stopRunPage is POST /r/{owner}/{name}/agents/stop-run, with the form
 // field "start" (the run's start ID): people with write access to the
@@ -434,6 +434,10 @@ func (s *Server) stopRunPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.rowDone(w, r, repo, match, stoppedNotice, "stopped=1") {
+		return
+	}
+	if p, ok := taskBackPath(r, repo); ok { // pressed on the task's page
+		http.Redirect(w, r, p+"?stopped=1", http.StatusSeeOther)
 		return
 	}
 	http.Redirect(w, r, repoPath(repo)+"/agents?stopped=1", http.StatusSeeOther)

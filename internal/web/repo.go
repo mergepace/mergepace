@@ -44,6 +44,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/why"
 )
@@ -1783,12 +1784,10 @@ func startedRows(base changeLinks, repo string, running []route.RunningAgent, no
 		switch {
 		case a.PR > 0:
 			r.What += " #" + strconv.Itoa(a.PR)
-			r.URL = pullURL(base, repo, a.PR)
+			r.URL = whyPRPath(repo, a.PR)
 		case a.Task != "":
 			r.What += " " + a.Task
-			if n, err := strconv.Atoi(strings.TrimPrefix(a.Task, "#")); err == nil && strings.HasPrefix(a.Task, "#") && n > 0 {
-				r.URL = issueURL(base, repo, n)
-			}
+			r.URL = whyTaskPath(repo, a.Task)
 		}
 		r.What = strings.ToUpper(r.What[:1]) + r.What[1:]
 		r.When = r.words(now)
@@ -1860,7 +1859,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		return nil
 	}
 	if pr, outcome, ok := s.testsRunningOn(ctx, repo, st); ok {
-		n := &nextLine{Lead: "Next:", Link: pullURL(linksOf(s), repo, pr), LinkText: "#" + strconv.Itoa(pr), After: "."}
+		n := &nextLine{Lead: "Next:", Link: whyPRPath(repo, pr), LinkText: "#" + strconv.Itoa(pr), After: "."}
 		switch {
 		case outcome == mergerule.ReviewerAgent && dispatcherOn:
 			n.Text = "a reviewer starts when tests pass on"
@@ -1884,7 +1883,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 	if q.Ready == 0 {
 		if cfg, err := s.Router.ConfigOf(repo); err == nil && s.Router.NoSourceOn(ctx, repo, cfg) {
 			// The same words as Up next says for no source on.
-			return &nextLine{Lead: "Next:", Text: "nothing until you turn on a task source.", Link: "/r/" + repo + "/rules?open=tasks#more-tasks", LinkText: "Rules › Where tasks come from"}
+			return &nextLine{Lead: "Next:", Text: "nothing until you turn on a task source.", Link: "/r/" + repo + "/tasks", LinkText: "Work"}
 		}
 		return &nextLine{Lead: "Next:", Text: "nothing until you add a task. Label an issue " + label + " to give it to an agent."}
 	}
@@ -3376,6 +3375,9 @@ func handedOutCards(ref string) func(*liveData) {
 	return func(d *liveData) {
 		d.afterChange(func(d *liveData) {
 			d.Stuck = slices.DeleteFunc(slices.Clone(d.Stuck), func(l stuckLine) bool { return l.SetAside == ref })
+			d.Queue = goesOn(d.Queue, []string{ref}, func(q route.Queued) bool {
+				return q.WaitsFor == route.ReviewRoundsWaits || q.WaitsFor == route.GivenBackWaits
+			})
 		})
 	}
 }
@@ -3442,7 +3444,7 @@ func (d liveData) WorkingRows() []uiRow {
 		if len(w.Paths) > 0 {
 			detail += " · " + strings.Join(w.Paths, ", ")
 		}
-		out = append(out, uiRow{Title: strings.TrimSpace(w.Task + " " + w.Title), Href: w.URL, Line: line, Details: []string{detail}})
+		out = append(out, uiRow{Title: todayline.TaskTitle(w.Title, w.Task), Href: whyTaskPath(d.Repo, w.Task), Line: w.Task + " · " + line, Details: []string{detail}})
 	}
 	for _, s := range d.Started {
 		out = append(out, uiRow{Title: s.What, Href: s.URL, Line: s.When, Details: []string{s.Who}})
@@ -3452,7 +3454,7 @@ func (d liveData) WorkingRows() []uiRow {
 		if t.Label {
 			by = "the \"" + by + "\" label"
 		}
-		out = append(out, uiRow{Title: strings.TrimSpace(t.Task + " " + t.Title), Line: "Taken by " + by})
+		out = append(out, uiRow{Title: todayline.TaskTitle(t.Title, t.Task), Href: whyTaskPath(d.Repo, t.Task), Line: t.Task + " · taken by " + by})
 	}
 	return d.lookOnly(out)
 }
@@ -3466,7 +3468,7 @@ func (d liveData) PullRows() []uiRow {
 		if p.Next != "" {
 			line += ": " + p.Next
 		}
-		r := uiRow{Title: "#" + strconv.Itoa(p.Number) + " " + p.Title, Href: p.Link, Line: line}
+		r := uiRow{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(d.Repo, p.Number), Line: "#" + strconv.Itoa(p.Number) + " · " + line}
 		if t := d.BlocksText(p.Number); t != "" {
 			r.Pill = &uiPill{Text: t, Tone: toneWarn}
 		}
@@ -3492,7 +3494,7 @@ func (d liveData) QueueRows() []uiRow {
 		if d.OverLimit(i) {
 			line += " · " + strings.TrimSpace(d.LimitText(i))
 		}
-		r := uiRow{Title: strings.TrimSpace(t.Ref + " " + t.Title), Href: d.TaskLink(i), Line: line, Include: seenInclude}
+		r := uiRow{Title: todayline.TaskTitle(t.Title, t.Ref), Href: whyTaskPath(d.Repo, t.Ref), Line: t.Ref + " · " + line, Include: seenInclude}
 		if t.Urgent() {
 			r.Pill = &uiPill{Text: "Urgent", Tone: toneWarn}
 		}

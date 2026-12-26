@@ -49,7 +49,7 @@ func TestWatcherNotifies(t *testing.T) {
 		t.Fatal("the bell counts unread lines, not open items")
 	}
 	_, b := get(t, c, srv.URL+"/notifications")
-	if !strings.Contains(b, "Tests failed on #42 in acme/app.") || !strings.Contains(b, "Tests are failing on main in acme/app.") || !strings.Contains(b, ">New</span>") || !strings.Contains(b, "#42</a>") {
+	if !strings.Contains(b, "Tests failed on #42 in acme/app.") || !strings.Contains(b, "Tests are failing on main in acme/app.") || !strings.Contains(b, ">New</span>") || !strings.Contains(b, `href="/r/acme/app/pr/42">Pull request #42 in acme/app</a>`) {
 		t.Fatalf("page:\n%s", b)
 	}
 	// Opening the list doesn't mark it read: the page and the bell on every
