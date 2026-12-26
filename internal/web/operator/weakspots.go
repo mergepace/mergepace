@@ -99,7 +99,7 @@ func (h *handler) showWeak(ctx context.Context, w http.ResponseWriter, r *http.R
 func (h *handler) readWeak(ctx context.Context, db Store, who store.WeakWho) ([]weakspot.Day, []weakspot.Watch, error) {
 	now := h.Now()
 	today := weakspot.Today(now)
-	days, err := db.WeakDays(ctx, who, today.AddDate(0, 0, -weakBack-weakspot.Window), today, now)
+	days, err := db.WeakDays(ctx, who, today.AddDate(0, 0, -weakBack-weakspot.WindowDays), today, now)
 	if err != nil {
 		return nil, nil, err
 	}

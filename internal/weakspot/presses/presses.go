@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/slowpage"
 	"github.com/mergepace/mergepace/internal/weakspot"
 )
 
@@ -79,7 +80,7 @@ func (c *Counter) Handler(next http.Handler) http.Handler {
 		if r.Method != http.MethodGet && r.Body != nil {
 			r.Body = body
 		}
-		sw := &statusWriter{ResponseWriter: w}
+		sw := &slowpage.SizeWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
 		owner, name := r.PathValue("owner"), r.PathValue("name")
 		if owner == "" || name == "" || !page(r.Pattern) {
@@ -89,7 +90,7 @@ func (c *Counter) Handler(next http.Handler) http.Handler {
 		if cookies == "" {
 			return
 		}
-		c.answered(owner+"/"+name, r, cookies, body.sum.Sum64(), sw.code(), c.now().Sub(start))
+		c.answered(owner+"/"+name, r, cookies, body.sum.Sum64(), sw.Status(), c.now().Sub(start))
 	})
 }
 
@@ -260,34 +261,4 @@ func (h *hashed) Read(p []byte) (int, error) {
 	n, err := h.ReadCloser.Read(p)
 	h.sum.Write(p[:n])
 	return n, err
-}
-
-// statusWriter keeps the first status.
-type statusWriter struct {
-	http.ResponseWriter
-	status int
-}
-
-func (w *statusWriter) WriteHeader(code int) {
-	if w.status == 0 && code >= 200 {
-		w.status = code
-	}
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *statusWriter) code() int {
-	if w.status == 0 {
-		return http.StatusOK
-	}
-	return w.status
-}
-
-// Unwrap lets http.ResponseController reach the writer underneath.
-func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// Flush lets streams keep flushing through the wrapper.
-func (w *statusWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
 }

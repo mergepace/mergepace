@@ -35,6 +35,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
 	"github.com/mergepace/mergepace/internal/weakspot"
+	"github.com/mergepace/mergepace/internal/weakspot/keep"
 )
 
 const (
@@ -806,7 +807,7 @@ type startData struct {
 	WaitingFollowUps     []route.WaitingFollowUp `json:"waiting_follow_ups,omitempty"`
 	WaitingFollowUpsNote string                  `json:"waiting_follow_ups_note,omitempty"`
 	// WeakSpots is where this server gets in the way, for the first
-	// improver start of a week on the server's own repository (weakList).
+	// improver start of a week on the server's own repository (keep.ForImprover).
 	WeakSpots []weakspot.Item `json:"weak_spots,omitempty"`
 }
 
@@ -847,8 +848,15 @@ func (s *Server) startDataFor(ctx context.Context, st launcher.Start) *startData
 	}
 	from := improverSince(ctx, s.Launch.Store, st, s.Now())
 	rep := s.teamReportFor(ctx, st.Repo, from, true, st.ID)
-	problemsRepo, _ := ProblemsRepo(os.Getenv)
-	return &startData{Note: teamReportNote, TeamReport: &rep, WeakSpots: weakList(ctx, s, st, problemsRepo)}
+	d := &startData{Note: teamReportNote, TeamReport: &rep}
+	if db, ok := s.Launch.Store.(WeakDaysStore); ok {
+		ours, _ := ProblemsRepo(os.Getenv)
+		var err error
+		if d.WeakSpots, err = keep.ForImprover(ctx, db, s.Launch.Store, keep.Who(s.Config), st, ours); err != nil {
+			s.Log.Warn("improver: couldn't read the weak spots for its start", "err", err)
+		}
+	}
+	return d
 }
 
 // improverSince is when improver start st's report begins: the previous

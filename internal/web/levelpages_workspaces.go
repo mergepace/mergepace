@@ -22,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/improve"
 	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -716,7 +717,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 		lv.Docs = workspaceDocs(ctx, s, r, c, mo, role, lv.Post, res)
 	}
 	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
-	lv.Improve = improveRow(ctx, s, mo, role, lv.Post)
+	lv.Improve = improveSwitch(s, mo).Row(ctx, role >= access.Admin, lv.Post)
 	if s.Plans.Provider != nil {
 		// One plan per workspace, with its count, on Settings › Plan.
 		lv.Plan = []uiRow{{Title: "Plan", Line: "This workspace's plan and its merged agent pull requests this month.", Action: &uiAction{Label: "Open", Href: "/settings#plan"}}}
@@ -731,77 +732,10 @@ type WeakOffStore interface {
 	SetWeakOff(ctx context.Context, id string, off bool, now time.Time) error
 }
 
-// weakOffStoreOf is where the switch is kept, nil on a server that doesn't
-// count every workspace: there is nothing to turn off there.
-func weakOffStoreOf(s *Server) WeakOffStore {
-	if !s.Config.WeakSpots.Everyone {
-		return nil
-	}
+// improveSwitch is mo's "Help improve Mergepace" (internal/web/improve).
+func improveSwitch(s *Server, mo *levelWorkspace) improve.Switch {
 	db, _ := s.Launch.Store.(WeakOffStore)
-	return db
-}
-
-// What the switch says (docs/design/weakspots, "Privacy"). It never says
-// the counts can't lead to a workspace: in the database each belongs to a
-// repository.
-const (
-	improveTitle = "Help improve Mergepace"
-	improveOn    = "Mergepace counts where it gets in your way, so its team can fix it. The counts are numbers for each repository and day, kept 90 days."
-	improveOff   = "Off: nothing is counted for this workspace."
-)
-
-var improveCounted = []string{
-	"How often setup stops, a form is refused and a page is slow.",
-	"How often Mergepace gets stuck, starts an agent for nothing, or a person has to step in.",
-	"Which way settings were moved from this server's own, never their values.",
-	"The rough type of each repository: its size, main language, and whether it has tests.",
-	"Never kept: who did it, code, titles, comments, file or branch names, or what anyone typed.",
-	"If the same problem shows in 3 or more workspaces, it becomes a task for Mergepace that says nothing about whose it was.",
-}
-
-// improveRow is the switch, for an admin of the workspace to press.
-func improveRow(ctx context.Context, s *Server, mo *levelWorkspace, role access.Role, post string) []uiRow {
-	db := weakOffStoreOf(s)
-	if db == nil {
-		return nil
-	}
-	off, err := db.WeakOff(ctx, mo.org.ID)
-	if err != nil {
-		s.Log.Warn("workspace settings: couldn't read whether it helps improve Mergepace", "err", err)
-		return []uiRow{{Title: "Count where it gets in the way", Line: "Mergepace couldn't read this just now. Reload in a minute."}}
-	}
-	row := uiRow{Title: "Count where it gets in the way", Line: improveOn, Value: "On", Details: improveCounted}
-	label, act := "Turn it off", "improve-off"
-	if off {
-		row.Line, row.Value, label, act = improveOff, "Off", "Turn it on", "improve-on"
-	}
-	if role >= access.Admin {
-		row.Action = &uiAction{Label: label, Post: post, Plain: true, Aria: label + ": " + improveTitle, Fields: []uiField{{Name: "act", Value: act}}}
-	} else {
-		row.Line += " An admin of the workspace can change this."
-	}
-	return []uiRow{row}
-}
-
-// improvePost turns the switch off or on, for an admin read fresh. Off
-// deletes what was counted at once, and no server copy counts it again.
-func improvePost(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, who workspaces.Person, off bool) (int, orgResult) {
-	db := weakOffStoreOf(s)
-	if db == nil {
-		return http.StatusNotFound, orgResult{failed: "This server doesn't count where Mergepace gets in the way of workspaces, so there is nothing to change."}
-	}
-	if s.orgPageRole(ctx, r, c, mo, true) < access.Admin {
-		return http.StatusForbidden, orgResult{failed: "Only an admin of " + mo.org.Name + " can change this."}
-	}
-	if err := db.SetWeakOff(ctx, mo.org.ID, off, s.Now()); err != nil {
-		s.Log.Warn("workspace settings: couldn't change whether it helps improve Mergepace", "err", err)
-		return http.StatusServiceUnavailable, orgResult{failed: orgChangeFailedText}
-	}
-	s.Log.Info("workspace: help improve Mergepace changed", "org", mo.org.ID, "off", off, "by", who.Login)
-	if off {
-		return http.StatusOK, orgResult{done: improveTitle + " is off. What was counted for " + mo.org.Name + " is deleted."}
-	}
-	return http.StatusOK, orgResult{done: improveTitle + " is on. Counting starts again from today."}
+	return improve.Switch{Store: db, Everyone: s.Config.WeakSpots.Everyone, ID: mo.org.ID, Name: mo.org.Name, Log: s.Log}
 }
 
 // sourceRepoCounts is how each connected account's row counts its
@@ -1022,8 +956,9 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	a := workspaces.Account{Host: r.PostFormValue("host"), OwnerID: r.PostFormValue("owner_id")}
 	_, uid := s.userID(r)
 	switch act := r.PostFormValue("act"); act {
-	case "improve-off", "improve-on":
-		show(improvePost(ctx, s, r, c, mo, who, act == "improve-off"))
+	case improve.Off, improve.On:
+		code, done, failed := improveSwitch(s, mo).Press(ctx, s.orgPageRole(ctx, r, c, mo, true) >= access.Admin, act == improve.Off, who.Login, s.Now())
+		show(code, orgResult{done: done, failed: failed})
 	case "move":
 		moveSourcePost(ctx, s, w, r, c, mo, a, show)
 	case "link":

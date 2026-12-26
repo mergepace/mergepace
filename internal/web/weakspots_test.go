@@ -10,10 +10,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/weakspot"
 	"github.com/mergepace/mergepace/internal/weakspot/presses"
 )
@@ -55,51 +53,6 @@ func TestImproveSwitch(t *testing.T) {
 	wantIn(t, "off", page, "is off. What was counted for FABRIKAM is deleted.", "Turn it on")
 	if code, _ = o.post(at, form("act", "improve-on")); code != http.StatusOK || db.off[fabrikamID] {
 		t.Errorf("on again: %d, %v", code, db.off)
-	}
-}
-
-// weakDB is a launcher store that also has weak spots.
-type weakDB struct {
-	*startsDB
-	days []weakspot.Day
-}
-
-func (d *weakDB) WeakDays(context.Context, store.WeakWho, time.Time, time.Time, time.Time) ([]weakspot.Day, error) {
-	return d.days, nil
-}
-
-func TestWeakListForTheImprover(t *testing.T) {
-	t.Parallel()
-	_, app, starts, _ := startInfoApp(t)
-	wed := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
-	db := &weakDB{startsDB: starts, days: []weakspot.Day{{Workspace: "secret-ws", Repo: "secret/app", Date: weakspot.Today(wed).AddDate(0, 0, -1),
-		Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Count: 2, Chances: 9}}}
-	app.Launch.Store = db
-	start := launcher.Start{ID: "s-00000000e2", Repo: "acme/app", Role: launcher.RoleImprover, At: wed, Result: launcher.ResultSent}
-	list := func(repo string) []weakspot.Item { return weakList(context.Background(), app, start, repo) }
-	if got := list("acme/app"); got != nil {
-		t.Errorf("with nothing counted: %+v", got)
-	}
-	app.Config.WeakSpots = config.WeakSpots{Everyone: true}
-	for range 2 { // the same start may ask twice
-		if got := list("Acme/App"); len(got) != 1 || got[0].What != "idle_team" || got[0].Where != "one or two workspaces" {
-			t.Errorf("%+v", got)
-		}
-	}
-	for _, other := range []string{"", "acme/server"} {
-		if got := list(other); got != nil {
-			t.Errorf("a start on another repository than %q got %+v", other, got)
-		}
-	}
-	before := start
-	before.ID, before.At = "s-00000000e1", wed.AddDate(0, 0, -3) // Sunday
-	starts.starts = append(starts.starts, before)
-	if got := list("acme/app"); len(got) != 1 {
-		t.Errorf("last week's start took this week's: %+v", got)
-	}
-	starts.starts[len(starts.starts)-1].At = wed.AddDate(0, 0, -2) // Monday
-	if got := list("acme/app"); got != nil {
-		t.Errorf("a second start of the week got %+v", got)
 	}
 }
 

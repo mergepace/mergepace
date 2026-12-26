@@ -56,7 +56,7 @@ func savePresses(ctx context.Context, c *presses.Counter, who store.WeakWho, con
 // keepWeakSpots registers the daily job (keep.Keeper), until ctx ends. It
 // opens tasks only where the server's file asks for them.
 func keepWeakSpots(due *duework.Scheduler, app *web.Server, cfg config.Config, conn func() *store.DB, getenv func(string) string, log *slog.Logger) func(context.Context) {
-	k := &keep.Keeper{Who: web.WeakWho(cfg), Version: version, Log: log, Now: app.Now,
+	k := &keep.Keeper{Who: keep.Who(cfg), Version: version, Log: log, Now: app.Now,
 		Store: func() keep.Store {
 			if db := conn(); db != nil {
 				return db

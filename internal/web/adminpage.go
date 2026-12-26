@@ -6,23 +6,16 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/apperrors"
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/launcher"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/match"
-	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/notify"
 	opcase "github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/recovery"
-	"github.com/mergepace/mergepace/internal/repoprompt"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/weakspot"
@@ -254,7 +247,7 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 			return tasks
 		},
 		Weak: func() operator.Weak {
-			return operator.Weak{Who: WeakWho(s.Config), Tasks: s.Config.WeakSpots.Tasks, To: WeakTasks(s, os.Getenv)}
+			return operator.Weak{Who: keep.Who(s.Config), Tasks: s.Config.WeakSpots.Tasks, To: WeakTasks(s, os.Getenv)}
 		},
 		IsHX:   isHX,
 		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
@@ -319,97 +312,45 @@ func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
 	}
 }
 
-// WeakWho is whose work the server's file c says to count weak spots in
-// (docs/design/weakspots, "Settings").
-func WeakWho(c config.Config) store.WeakWho {
-	return store.WeakWho{Own: c.WeakSpots.Own, Everyone: c.WeakSpots.Everyone}
-}
-
 // WeakTasks is where the tasks of weak spots go: the repository of
 // operator.ProblemsRepoEnv, through the issue writer of the server's own
 // errors; nil when it isn't set or no GitHub App can write there.
 func WeakTasks(s *Server, getenv func(string) string) *keep.Tasks {
 	repo, _ := ProblemsRepo(getenv)
 	host, ok := s.StatusIssues.(apperrors.IssueHost)
-	if repo == "" || !ok {
+	if repo == "" || !ok || s.GitHub == nil {
 		return nil
 	}
-	t := &keep.Tasks{Repo: repo, Host: host, Label: s.Config.Tasks.Label}
-	if s.GitHub != nil {
-		t.Labels = s.GitHub
-	}
-	t.Approve = func(ctx context.Context, repo string, n int, body string) error {
-		if s.Router == nil || s.Router.TaskTexts == nil {
-			return errors.New("weak spots: there is nowhere to keep the issue's text")
-		}
-		return s.Router.TaskTexts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), route.OwnTaskText, s.Now(), time.Time{})
-	}
-	return t
+	return &keep.Tasks{Repo: repo, Host: host, Labels: s.GitHub, Label: s.Config.Tasks.Label,
+		Approve: func(ctx context.Context, repo string, n int, body string) error {
+			if s.Router == nil || s.Router.TaskTexts == nil {
+				return errors.New("weak spots: there is nowhere to keep the issue's text")
+			}
+			return s.Router.TaskTexts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), route.OwnTaskText, s.Now(), time.Time{})
+		}}
 }
 
-// WeakLook is one look at repo's settings and shape for weak spots, from
-// what this server keeps: it reads nothing more from the code host.
+// WeakLook gives keep what this server keeps about repo: nothing more is
+// read from the code host.
 func WeakLook(ctx context.Context, s *Server, repo string) (keep.Settings, error) {
-	var out keep.Settings
-	cfg, err := s.savedInForce(ctx, repo)
-	if err != nil {
-		return out, err
+	k := keep.Kept{Base: s.Config, Host: hostName}
+	var err error
+	if k.Cfg, err = s.savedInForce(ctx, repo); err != nil {
+		return keep.Settings{}, err
 	}
-	out.Shape = weakspot.Shape{Settings: true, Queue: cfg.Merge.Queue != "" && cfg.Merge.Queue != mergerule.QueueOff, Host: hostName}
 	if t, ok := s.trees().Cached(repo); ok && t != nil {
-		f := repoprompt.FactsOf(t.Files, nil)
-		out.Shape.Files, out.Shape.Tests = len(t.Files), f.Tests != "" || slices.ContainsFunc(t.Files, match.IsTestFile)
-		if len(f.Languages) > 0 {
-			out.Shape.Language = f.Languages[0].Name
-		}
+		k.Files = t.Files
 	}
 	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
-	if err != nil || lv == nil {
-		return out, err
+	if lv != nil {
+		k.Eff = &lv.eff
 	}
-	out.Moved = map[string]string{}
-	for name, way := range levels.Moves(s.Config, lv.eff) {
-		out.Moved[string(name)] = way
-	}
-	differ, compared := levels.NoEffect(lv.eff, cfg)
-	for _, name := range differ {
-		out.Differ = append(out.Differ, string(name))
-	}
-	for _, name := range compared {
-		out.Compared = append(out.Compared, string(name))
-	}
-	return out, nil
+	return k.Look(), err
 }
 
 // WeakDaysStore is where the counts of weak spots are read (store.DB).
 type WeakDaysStore interface {
 	WeakDays(ctx context.Context, who store.WeakWho, from, to, now time.Time) ([]weakspot.Day, error)
-}
-
-// weakList is the weak spots an improver start on the server's own
-// repository gets, once a week ("Problems no rule expects"): the first
-// improver start of a UTC week, however often it asks. Any other start,
-// and one on any other repository, gets none.
-func weakList(ctx context.Context, s *Server, st launcher.Start, problemsRepo string) []weakspot.Item {
-	who := WeakWho(s.Config)
-	db, _ := s.Launch.Store.(WeakDaysStore)
-	if who.None() || db == nil || problemsRepo == "" || !strings.EqualFold(st.Repo, problemsRepo) {
-		return nil
-	}
-	today := weakspot.Today(st.At)
-	monday := today.AddDate(0, 0, -(int(today.Weekday())+6)%7)
-	starts, err := s.Launch.Store.RecentStarts(ctx, st.Repo, monday)
-	if err != nil || slices.ContainsFunc(starts, func(x launcher.Start) bool {
-		return x.Role == launcher.RoleImprover && !strings.EqualFold(x.ID, st.ID) && x.At.Before(st.At)
-	}) {
-		return nil
-	}
-	days, err := db.WeakDays(ctx, who, today.AddDate(0, 0, -weakspot.Window), today, st.At)
-	if err != nil {
-		s.Log.Warn("improver: couldn't read the weak spots for its start", "err", err)
-		return nil
-	}
-	return weakspot.List(weakspot.Decide(days, st.At))
 }
 
 // reportAnswered tells the sender of the report on case caseID, in the

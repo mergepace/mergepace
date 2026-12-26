@@ -310,7 +310,7 @@ func (k *Keeper) write(ctx context.Context, owner, name string, issue int, do we
 	return err
 }
 
-// open opens a task for each spot that is due, at most weakspot.PerDay a day.
+// open opens a task for each spot that is due, at most weakspot.MaxNewPerDay a day.
 func (k *Keeper) open(ctx context.Context, db Store, watches []weakspot.Watch, days []weakspot.Day, vs []weakspot.Version, now time.Time) error {
 	today := weakspot.Today(now)
 	openNow, openedToday := 0, 0
@@ -338,7 +338,7 @@ func (k *Keeper) openOne(ctx context.Context, db Store, f weakspot.Found, days [
 	if f.Spot.Kind == weakspot.WorseRelease { // the versions of those days, not today's
 		versions = nil
 		for _, v := range vs {
-			if !v.First.Before(weakspot.Today(now).AddDate(0, 0, -weakspot.Window)) {
+			if !v.First.Before(weakspot.Today(now).AddDate(0, 0, -weakspot.WindowDays)) {
 				versions = append(versions, v.Commit)
 			}
 		}

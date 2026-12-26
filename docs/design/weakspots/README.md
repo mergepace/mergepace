@@ -43,7 +43,7 @@ Answers that say who may do something (401, 403, 404, 429) aren't counted: they 
 | --- | --- | --- |
 | `wrong_default` | Half or more of the workspaces that set a setting moved it the same way from the server's value, and at least 3 did | Workspaces that set it |
 | `needless_hold` | Merging was stopped after a bad merge, a person resumed it, and main stayed green for 7 days | Stops |
-| `no_effect` | The value saved for a setting isn't the one the engine's settings hold, looked at once a day | Settings compared |
+| `no_effect` | The value saved for a setting isn't the one the engine's settings hold, on two looks in a row | Settings compared |
 
 ### Agents
 
@@ -55,7 +55,7 @@ Answers that say who may do something (401, 403, 404, 429) aren't counted: they 
 
 ### After a deploy
 
-`worse_release`: on a day the server got a new version, a count above is at least 3 times higher than on the same weekday a week before, also as a share of its chances, with at least 10 cases, in repositories that were there on both days. Looked at once the day is over. The task names the versions of that day. It never says which change did it.
+`worse_release`: on a day the server got a new version, a count above is at least 3 times higher than on the same weekday a week before, with at least 10 cases, in repositories that were there on both days. Looked at once the day is over. The task names the versions of that day. It never says which change did it.
 
 ### What is never a weak spot
 
@@ -80,7 +80,7 @@ When a repository is added, and once a week after, Mergepace saves its rough typ
 3. **The task** says the kind, the what, in which types of repository, "3 or more workspaces" or "our own workspaces", the version, and how to tell it is fixed. An exact number of workspaces is written only from 10 on. A type of repository is named only when 3 or more of the workspaces share it.
 4. **Reproduce first.** For the engine, rules and agents, "Done when" asks for a case in the simulator (`internal/sim`) or a test that fails before the fix. An agent that can't make one gives the task back with what it tried.
 5. **Merge** under the repository's normal rules.
-6. **Check.** 14 whole days after a newer version started (at least 30 minutes after the task was closed; none within 7 days: it says so), against the 14 days before the task, as a share of the times it could have happened:
+6. **Check.** 14 days after the deploy that has the fix, against the 14 days before the task, as a share of the times it could have happened:
    - lower by half or more: "Fixed", and the task says by how much, in percent, never the counts;
    - otherwise the task opens again, once; the second time it goes to the operator;
    - fewer than 30 chances on either side: "Too little use to tell".
@@ -116,7 +116,7 @@ With all three at their default, nothing is counted.
 
 ## Privacy
 
-- **In the database a count belongs to a repository**, so that 3 different workspaces can be told apart and a workspace's part can be deleted. It isn't anonymous there, so no page or text may call it anonymous. A task holds nothing that leads to a workspace.
+- **In the database a count belongs to a repository**, so that 3 different workspaces can be told apart and a workspace's part can be deleted. It isn't anonymous there, and no page or text may say so. A task holds nothing that leads to a workspace.
 - Never kept: who did it, names of files, branches or people, titles, code, comments, what was typed, an address.
 - Counts and types of repository: 90 days, and deleted with the workspace's data. A task's own numbers hold no workspace and stay.
 - A task's text is made only from fixed words, checked like the server's own errors (`internal/problems`).

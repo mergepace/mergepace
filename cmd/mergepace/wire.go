@@ -31,6 +31,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot/keep"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -740,7 +741,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// database, so none without one.
 	if keeper != nil && cfg.WeakSpots.On() {
 		loops.keep(ctx, keepWeakSpots(due, app, cfg, keeper.conn.Load, in.Getenv, log))
-		loops.start(func() { savePresses(ctx, app.Launch.Presses, web.WeakWho(cfg), keeper.conn.Load, app.Now, log) })
+		loops.start(func() { savePresses(ctx, app.Launch.Presses, keep.Who(cfg), keeper.conn.Load, app.Now, log) })
 	}
 	// The fixes of an app's errors that time alone ends (quiet for two days,
 	// or never deployed), and the tasks that wait for one: saved rows only.
