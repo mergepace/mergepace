@@ -29,9 +29,10 @@ const (
 type flakyUnit struct {
 	name, job string
 	jobOnly   bool
-	first     time.Time
-	main, prs int
-	commits   map[string]bool
+	// first and last are its oldest and newest failure in FlakyWindow.
+	first, last time.Time
+	main, prs   int
+	commits     map[string]bool
 }
 
 // flakyTogether takes out of units the tests that only ever failed in the
@@ -83,7 +84,7 @@ func flakyGroupItem(g []*flakyUnit, tasks []FlakyTask) Item {
 		listed += fmt.Sprintf(" and %d more", more)
 	}
 	job := g[0].job
-	it := Item{Kind: FlakyTest, Ref: fmt.Sprintf("%d tests in %s", len(g), job), Refs: names, Since: g[0].first,
+	it := Item{Kind: FlakyTest, Ref: fmt.Sprintf("%d tests in %s", len(g), job), Refs: names, Since: lastFailed(g),
 		Why: fmt.Sprintf("%d tests failed together in %s, then passed on the same commit. They likely share one cause: %s.", len(g), job, listed)}
 	for _, t := range tasks[:min(len(tasks), maxFlakyTasks)] {
 		// The whole title: a job's name alone ("test") is in any other.

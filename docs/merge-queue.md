@@ -195,7 +195,10 @@ one: trains, bringing branches up to date one at a time, the checks after
 merging stops and starts again, and starting reviewers. First to last:
 
 1. the fix for a failing main branch;
-2. security fixes: the pull request's task has the `security` label;
+2. security fixes: the pull request's task has the `security` label, added by
+   someone with write access to the repository (a label added by someone with
+   triage or read access, by an app, or by someone whose access Mergepace can't
+   read doesn't count);
 3. pull requests that waited longer than the merge wait (`target_merge_hours`,
    60 minutes when unset), the longest first;
 4. the one that unblocks the most tasks: tasks waiting for its files or for
@@ -392,6 +395,20 @@ requests merge one by one as before, and the row says which is missing:
 
 A fact Mergepace couldn't read yet counts as "no": the row says it couldn't
 check and tries again by itself.
+
+## Who merges next on Work
+
+Work shows the merge line above its board, under "Who merges next": each
+running train with the minutes it has left, then the ready pull requests that
+wait outside a train, in the order they will merge. Each has its reason in a
+few words, the same words `repo_status` gives ("security fix", "waited 72 min,
+past the 60 min limit", "5 tasks wait for it").
+
+- It lists at most 10 waiting pull requests, then "and 7 more".
+- The minutes left are the typical run of the last trains that landed in the
+  last 14 days. With fewer than 3 landed trains the minutes are left out.
+- It is drawn from what Mergepace has saved, so the page never waits for the
+  code host. When nothing is ready and no train runs, the block isn't there.
 
 ## On GitHub
 

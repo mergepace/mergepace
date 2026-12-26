@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -261,6 +262,12 @@ type Config struct {
 		// whose new files don't make pull requests wait for each other
 		// (mergerule.WithoutStandalone). None by default; more is looser.
 		StandaloneFolders []string `yaml:"standalone_folders,omitempty"`
+		// LinkedFolders is merging.linked_folders (#920): groups of
+		// folders, a line each (`backend/migrations + backend/db`), where
+		// a change in one counts as a change in all of them for the
+		// fresh-base rule (mergerule.Linked). None by default; more is
+		// stricter. A list that can't be read links every folder.
+		LinkedFolders []string `yaml:"linked_folders,omitempty"`
 	} `yaml:"merging"`
 	// Launch tunes how Mergepace starts agents.
 	Launch struct {
@@ -483,6 +490,14 @@ type Config struct {
 	// it in the database. Only the server's own file counts; none by
 	// default.
 	AgentReferences []agentrules.Reference `yaml:"agent_references"`
+	// Kinds are kinds: the server's kinds of work (docs/design/kinds), each
+	// a name, the files and labels that call it, what its reviewer looks
+	// for and what builders are told. A level setting that adds up: every
+	// repository gets these and its levels' own (levels.Kinds). None by
+	// default, and an update never adds one. At most reviewkinds.MaxKinds,
+	// each checked by reviewkinds.ValidateList: anything else stops the
+	// server at start.
+	Kinds []reviewkinds.Kind `yaml:"kinds"`
 	// MustRead is must_read: what happens when an agent didn't read a
 	// reference marked must-read (docs/design/mustread/README.md; #1226).
 	MustRead struct {
@@ -870,6 +885,9 @@ func (c Config) Validate() error {
 	}
 	if err := agentrules.CheckPrincipleReferences("this server (agent_rules)", c.AgentRules, c.AgentReferences); err != nil {
 		return err
+	}
+	if err := reviewkinds.ValidateList(c.Kinds); err != nil {
+		return fmt.Errorf("kinds: %w", err)
 	}
 	return validateUsageWeights(c.Usage.Weights)
 }

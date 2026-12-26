@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 func good(repo string, at time.Time) Settings {
@@ -635,17 +636,7 @@ func TestStandaloneFoldersSetting(t *testing.T) {
 	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
 		t.Fatalf("not set: %q, want the server's", got)
 	}
-	for _, own := range [][]string{{}, {"notes"}} {
-		st.StandaloneFolders = &own
-		if got := in(); !slices.Equal(got, own) {
-			t.Errorf("own %q: %q", own, got)
-		}
-		b, _ := json.Marshal(st)
-		var back Settings
-		if err := json.Unmarshal(b, &back); err != nil || back.StandaloneFolders == nil || !slices.Equal(*back.StandaloneFolders, own) {
-			t.Errorf("own %q saved and read back: %+v %v", own, back.StandaloneFolders, err)
-		}
-	}
+	ownLists(t, &st, [][]string{{}, {"notes"}}, in, func(st *Settings) **[]string { return &st.StandaloneFolders })
 	bad := []string{"docs/**"}
 	st.StandaloneFolders = &bad
 	if got := in(); len(got) != 0 {
@@ -662,5 +653,90 @@ func TestStandaloneFoldersSetting(t *testing.T) {
 	base.Lock.Merge.Mode = config.LockLocked
 	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
 		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}
+
+// Folders that belong together (#920): not set is the server's, a list (an
+// empty one too) is the repository's own; a new list that can't be used is
+// refused, a saved one is kept, so it links every folder rather than none.
+func TestLinkedFoldersSetting(t *testing.T) {
+	t.Parallel()
+	base := config.Default()
+	base.Merging.LinkedFolders = []string{"backend/migrations + backend/db"}
+	st := From("acme/app", base)
+	in := func() []string { return st.Apply(base).Merging.LinkedFolders }
+	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
+		t.Fatalf("not set: %q, want the server's", got)
+	}
+	ownLists(t, &st, [][]string{{}, {"api + gen"}}, in, func(st *Settings) **[]string { return &st.LinkedFolders })
+	bad := []string{"backend/db"}
+	st.LinkedFolders = &bad
+	if got := in(); !slices.Equal(got, bad) || !mergerule.LinkedOf(got).Every() {
+		t.Errorf("saved, can't be read: %q, want it kept, linking every folder", got)
+	}
+	if err := st.Validate(); err == nil || !strings.Contains(err.Error(), "backend/db") {
+		t.Errorf("a new bad list: %v, want a refusal naming it", err)
+	}
+	list := []string{" api/ +gen "}
+	st.LinkedFolders = &list
+	if got := *st.Clean().LinkedFolders; !slices.Equal(got, []string{"api + gen"}) {
+		t.Errorf("cleaned: %q", got)
+	}
+	base.Lock.Merge.Mode = config.LockLocked
+	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
+		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}
+
+// ownLists sets each of owns as st's own list (field), and checks it is the
+// one in force (in) and that it is saved and read back as it is.
+func ownLists(t *testing.T, st *Settings, owns [][]string, in func() []string, field func(*Settings) **[]string) {
+	t.Helper()
+	for _, own := range owns {
+		*field(st) = &own
+		if got := in(); !slices.Equal(got, own) {
+			t.Errorf("own %q: %q", own, got)
+		}
+		b, _ := json.Marshal(st)
+		var back Settings
+		if err := json.Unmarshal(b, &back); err != nil || *field(&back) == nil || !slices.Equal(**field(&back), own) {
+			t.Errorf("own %q saved and read back: %+v %v", own, *field(&back), err)
+		}
+	}
+}
+
+// A repository's own kinds of work (#1232): both halves saved and read
+// back, a save over the limits or with a hidden character refused, and a
+// saved row that fails the checks kept rather than dropped.
+func TestKinds(t *testing.T) {
+	t.Parallel()
+	st := good("acme/app", time.Unix(0, 0))
+	st.Kinds = []reviewkinds.Kind{{Name: "Database", Files: []string{"**/*.sql"}, Text: "Locks.", Size: reviewkinds.SizeStrong,
+		Builders: &reviewkinds.Builders{On: true, Text: "Add first, remove later."}}}
+	if err := st.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Settings
+	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back.Kinds, st.Kinds) {
+		t.Fatalf("read back %+v, %v", back.Kinds, err)
+	}
+	for name, k := range map[string]reviewkinds.Kind{
+		"no text":        {Name: "Database", Files: []string{"a"}, Size: reviewkinds.SizeStrong},
+		"hidden name":    {Name: "Data\u200bbase", Files: []string{"a"}, Text: "x", Size: reviewkinds.SizeStrong},
+		"hidden text":    {Name: "Database", Files: []string{"a"}, Text: "x\u2028y", Size: reviewkinds.SizeStrong},
+		"hidden builder": {Name: "Database", Files: []string{"a"}, Text: "x", Size: reviewkinds.SizeStrong, Builders: &reviewkinds.Builders{On: true, Text: "\u200b"}},
+	} {
+		bad := st
+		bad.Kinds = []reviewkinds.Kind{k}
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%s: saved", name)
+		}
+		if err := bad.validSaved(); err != nil {
+			t.Errorf("%s: a saved row is refused: %v", name, err)
+		}
 	}
 }

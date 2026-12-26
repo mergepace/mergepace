@@ -26,18 +26,18 @@ const (
 // Kind is one way to review. It is not a role: it may do what a reviewer may
 // do and nothing else.
 type Kind struct {
-	Name   string   `json:"name"`
-	Files  []string `json:"files,omitempty"`  // patterns that call it
-	Labels []string `json:"labels,omitempty"` // pull request labels that call it
-	Text   string   `json:"text"`             // what it looks for
-	Size   string   `json:"size"`             // SizeStandard or SizeStrong
-	Advice bool     `json:"advice,omitempty"` // advice only; false means needed
+	Name   string   `json:"name" yaml:"name"`
+	Files  []string `json:"files,omitempty" yaml:"files,omitempty"`   // patterns that call it
+	Labels []string `json:"labels,omitempty" yaml:"labels,omitempty"` // pull request labels that call it
+	Text   string   `json:"text" yaml:"text"`                         // what it looks for
+	Size   string   `json:"size" yaml:"size"`                         // SizeStandard or SizeStrong
+	Advice bool     `json:"advice,omitempty" yaml:"advice,omitempty"` // advice only; false means needed
 	// NoReview leaves the reviewer half off: the kind says something to
 	// builders only (Bug fix, Clean-up). Then Text and Size may stay empty.
-	NoReview bool `json:"no_review,omitempty"`
+	NoReview bool `json:"no_review,omitempty" yaml:"no_review,omitempty"`
 	// Builders is what builders are told. nil reads as reviewers only, so a
 	// record saved before this half existed keeps working.
-	Builders *Builders `json:"builders,omitempty"`
+	Builders *Builders `json:"builders,omitempty" yaml:"builders,omitempty"`
 }
 
 // Needed reports whether the kind's approval is needed (the default). A kind

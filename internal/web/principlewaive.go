@@ -137,6 +137,9 @@ type waiveRow struct {
 
 // Looser is what the button asks first.
 func (w waiveRow) Looser() string {
+	if strings.HasPrefix(w.Principle, mustReadIDPrefix) {
+		return fmt.Sprintf("Looser: #%d can merge at commit %s although its agent didn't receive “%s”, which it must read. A newer commit is checked again. The mark itself doesn't change.", w.PR, w.Short, w.Title)
+	}
 	return fmt.Sprintf("Looser: #%d can merge at commit %s although “%s” fails on it. A newer commit is checked again. The principle itself doesn't change.", w.PR, w.Short, w.Title)
 }
 
@@ -190,6 +193,8 @@ func (s *Server) waivableRows(ctx context.Context, repo string, lines []stuckLin
 					continue // a builder is sent back for it: nothing for a person yet
 				}
 				row.SendBack, row.Text = true, why
+			case l.MustRead != nil:
+				row.Text = fmt.Sprintf("“%s” wasn't read for #%d.", l.Rule.Title, p.Number)
 			default:
 				row.Text = fmt.Sprintf("%s fails on #%d", l.Rule.Title, p.Number)
 				if l.Result.Reason != "" {
@@ -450,6 +455,11 @@ func (s *Server) letMerge(w http.ResponseWriter, r *http.Request) {
 			rule, found = x, true
 			break
 		}
+	}
+	if !found && strings.HasPrefix(id, mustReadIDPrefix) {
+		// A must-read that blocks on this head, as its latest check
+		// found it (keepMustRead): let merge as a principle is.
+		rule, found = keptMustReadRule(s, repo, pr, head, id)
 	}
 	if !found {
 		s.liveFail(w, r, repo, letMergeGone, http.StatusConflict)

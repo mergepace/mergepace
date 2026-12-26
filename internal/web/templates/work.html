@@ -21,7 +21,7 @@
 {{with .Err}}<p class="card warn" role="status">{{.}}</p>{{end}}
 {{if .Loading}}<p class="progress-line" role="status"><span class="spinner" aria-hidden="true"></span> Reading…</p>
 {{else if .Empty}}{{template "empty" .Empty}}
-{{else}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}
+{{else}}{{with .MergeLine}}<section class="mp-section work-mergeline" aria-labelledby="work-mergeline-title"><h2 id="work-mergeline-title">Who merges next</h2>{{template "rows" .}}</section>{{end}}<div class="mp-board" role="region" aria-label="Board" tabindex="0">{{range .Columns}}{{template "mp-column" .}}{{end}}</div>{{end}}
 </div>{{end}}
 
 {{/* taskfields is the add or edit form of a task (tasklist.go FormFor): each refusal sits next to its field, and the cursor starts in the refused one, else in the title. */}}

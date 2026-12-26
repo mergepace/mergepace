@@ -48,6 +48,9 @@ var LockSettings = []struct {
 	{"starts_paused", true},
 	{"agent_rules", false},
 	{"references", false},
+	// kinds: they add up, as rules for agents do, so a lock only stops a
+	// lower level adding or changing one (docs/design/kinds).
+	{"kinds", false},
 	{"mode", true},
 	{"routing.one_at_a_time", true},
 	{"routing.folders_first", true},
@@ -562,8 +565,8 @@ func NarrowTrustedStatuses(floor, own []TrustedStatus) []TrustedStatus {
 	return out
 }
 
-// validateMergeLists checks the pull request checklist and
-// merging.standalone_folders.
+// validateMergeLists checks the pull request checklist,
+// merging.standalone_folders and merging.linked_folders.
 func (c Config) validateMergeLists() error {
 	if err := c.PRChecklist.Problem(); err != nil {
 		return err
@@ -571,7 +574,22 @@ func (c Config) validateMergeLists() error {
 	if err := mergerule.StandaloneFoldersError(c.Merging.StandaloneFolders); err != nil {
 		return fmt.Errorf("merging.standalone_folders: %w", err)
 	}
+	if err := mergerule.LinkedFoldersError(c.Merging.LinkedFolders); err != nil {
+		return fmt.Errorf("merging.linked_folders: %w", err)
+	}
 	return nil
+}
+
+// LockedLinkedFolders is merging.linked_folders for a repository whose own
+// list is own, under the server's file c (#920), with the same locks as
+// merging.standalone_folders: own, or the server's while the server locks
+// the merge rules (lock.merge: locked). A list that can't be read is kept
+// as it is: it links every folder (mergerule.LinkedOf), never none.
+func (c Config) LockedLinkedFolders(own []string) []string {
+	if c.Lock.Mode("merge") == LockLocked {
+		own = c.Merging.LinkedFolders
+	}
+	return slices.Clone(own)
 }
 
 // LockedStandaloneFolders is merging.standalone_folders for a repository

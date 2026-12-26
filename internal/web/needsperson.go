@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/route"
@@ -107,7 +108,7 @@ func (d liveData) FirstNeed() *needLine {
 		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
 	case len(d.Stuck) > 0:
 		for _, it := range d.Stuck {
-			if it.Kind == stuck.MainRed || it.OnIt {
+			if it.Kind == stuck.MainRed || it.OnIt || it.NoRush() {
 				continue
 			}
 			href := it.URL
@@ -140,6 +141,9 @@ func (d liveData) FirstNeed() *needLine {
 		// The list shows it before the proposals (NeedRows): the banner
 		// names the connection and links to its sign-in form.
 		return &needLine{Text: d.Refused[0].Text(), Action: d.Refused[0].Action(), Href: d.Refused[0].Link}
+	case len(d.Unread) > 0:
+		r := mustReadUnreadRow(d.Unread[0], d.Repo)
+		return &needLine{Text: r.Title, Action: r.Action.Label, Href: r.Action.Href}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
 		return &needLine{Text: "Proposed: “" + d.Proposals.Rows[0].Title + "”", Action: "See it", Href: "#waiting"}
@@ -359,6 +363,9 @@ func strongWaits(l stuckLine) bool {
 func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	repo := repoPath(d.Repo)
 	r := uiRow{Href: l.URL, Pill: &uiPill{Text: stuckPill(l), Tone: toneWarn}, LineHTML: needSince(l.Since)}
+	if l.Kind == stuck.FlakyTest && !l.Since.IsZero() {
+		r.LineHTML = "Last failed " + when(l.Since)
+	}
 	switch {
 	case l.GivenBack:
 		r.Title = l.SetAside
@@ -394,7 +401,8 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		} else if l.Kind == stuck.Held {
 			r.Title = "New work is held" // no task named: the repository's new work
 		} else if l.Kind == stuck.FlakyTest && len(l.Refs) > 0 {
-			r.Title = strconv.Itoa(len(l.Refs)) + " tests failed together"
+			// Named by its first test: several groups can be in one job.
+			r.Title = strings.TrimSuffix(cutRunes(l.Refs[0], 80), ".") + " and " + plural(len(l.Refs)-1, "more test", "more tests") + " failed together"
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
@@ -615,6 +623,7 @@ func (d liveData) NeedRows() []uiRow {
 			strongRow = true
 		}
 		r := onItRow(d.stuckRow(i, l), l.OnIt)
+		r.NoRush = l.NoRush()
 		if l.OnIt && l.Kind == stuck.Held && !strings.Contains(l.Ref, "#") {
 			r.Title = "New work waits" // for something, not for a person
 		}
@@ -722,6 +731,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, n := range d.Refused {
 		add(n.row())
+	}
+	for _, u := range d.Unread {
+		add(mustReadUnreadRow(u, d.Repo))
 	}
 	for _, w := range d.Waive {
 		id := fmt.Sprintf("let-merge-%d-%s", w.PR, w.Principle)
@@ -918,6 +930,39 @@ func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo strin
 		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
 	}
 	return out
+}
+
+// mustReadUnreadNeedsFor are repo's must-read texts that can't be read
+// (docs/design/mustread, "A document that is down never stops a team"),
+// as the latest merge check found them (keepMustRead), for a viewer who may
+// change repo's rules; none for anyone else. Nothing waits for them
+// meanwhile. Read from memory: the page never waits on another service.
+func mustReadUnreadNeedsFor(ctx context.Context, s *Server, r *http.Request, repo string) []unreadRef {
+	unread := mustReadUnread(s, repo)
+	if len(unread) == 0 {
+		return nil
+	}
+	if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		return nil
+	}
+	return unread
+}
+
+// mustReadUnreadRow is one must-read text that can't be read, as a Needs
+// you row: Rules is where its source is fixed or the mark taken off.
+func mustReadUnreadRow(u unreadRef, repo string) uiRow {
+	where := "this repository"
+	switch u.From.Level {
+	case agentrules.LevelServer:
+		where = "the server"
+	case agentrules.LevelOrganization:
+		where = "the workspace"
+	case agentrules.LevelProject:
+		where = strings.TrimSpace("the project " + u.From.Name)
+	}
+	return uiRow{Title: "“" + u.Title + "” can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn},
+		Details: []string{"Set by " + where + ".", "Nothing waits for it meanwhile: pull requests merge without it. Once its source can be read again, agents get it."},
+		Action:  needLink("Open Rules", repoPath(repo)+"/rules")}
 }
 
 // Already done: close? (#64). A task a reviewer agreed is already done,

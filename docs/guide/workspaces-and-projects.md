@@ -247,8 +247,9 @@ decision to open it on its repository. See [Decisions](../decisions.md).
 
 - **Disconnect** under **Connected** in **Settings › Workspace** takes a
   code account's repositories out of the workspace's projects. The page
-  first lists what gets looser, and only the admins of the workspace or the
-  account's owners can finish it.
+  first lists what gets looser. It takes an owner of a connected account on
+  its code host, or whoever made the workspace: a role given in Mergepace
+  isn't enough, as for any change that makes rules looser.
 - **Delete this workspace** is at the bottom of **Settings › Workspace**.
   Only an Owner can do it: type the workspace's name and press **Delete
   workspace**. Its projects, settings and connections go with it, and its

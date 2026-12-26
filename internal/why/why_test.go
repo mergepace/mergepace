@@ -266,6 +266,7 @@ func TestHandedInAfterPullRequest(t *testing.T) {
 		{ev(0, events.ClaimReleased, 0, "#1", "b", ""), ev(90, events.PROpened, 5, "", "", "")},
 		{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.ClaimReleased, 0, "#1", "b", "takeover x")},
 		{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.ClaimReleased, 0, "#1", "b", "start_silent")},
+		{ev(0, events.ClaimReleased, 0, "#1", "b", "run_ended"), ev(30, events.PROpened, 5, "", "", "")},
 		{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.PRClosed, 5, "", "", ""), ev(2, events.ClaimReleased, 0, "#1", "b", "")},
 	} {
 		for _, l := range ForTaskAndPR(evs, "#1", 5) {
@@ -276,6 +277,16 @@ func TestHandedInAfterPullRequest(t *testing.T) {
 	}
 	if g := title([]events.Event{ev(0, events.ClaimReleased, 0, "#1", "b", "")}); g[0] != "Given back" {
 		t.Fatalf("plain: %v", g)
+	}
+	// A run that ended with no pull request open says so; with one open, handed in.
+	if g := title([]events.Event{ev(0, events.ClaimReleased, 0, "#1", "b", "run_ended")}); g[0] != "Run ended" {
+		t.Fatalf("run ended: %v", g)
+	}
+	if g := title([]events.Event{ev(0, events.ClaimReleased, 0, "#1", "b", "why: its run ended"), ev(30, events.PROpened, 5, "", "", "")}); g[0] != "Run ended" {
+		t.Fatalf("run ended as a give-back: %v", g)
+	}
+	if g := title([]events.Event{ev(0, events.PROpened, 5, "", "", ""), ev(1, events.ClaimReleased, 0, "#1", "b", "run_ended")}); g[1] != "Handed in" {
+		t.Fatalf("run ended, pull request open: %v", g)
 	}
 }
 

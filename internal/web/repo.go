@@ -490,7 +490,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		if d.RepoPage.Cards != nil {
 			d.RepoPage.Cards.Since = d.RepoPage.Since
 			if d.RepoPage.Since != nil {
-				d.RepoPage.Since.Stuck = len(d.RepoPage.Cards.Stuck)
+				d.RepoPage.Since.Stuck = len(holdingWork(d.RepoPage.Cards.Stuck))
 			}
 		}
 	}
@@ -879,6 +879,10 @@ type liveData struct {
 	// for a viewer who may change the repository's rules; never saved:
 	// liveForViewer adds them.
 	Refused []refusedNeed
+	// Unread are the must-read texts that can't be read
+	// (mustReadUnreadNeedsFor, #1228), for a viewer who may change the
+	// repository's rules; never saved: liveForViewer adds them.
+	Unread []unreadRef
 	// Proposals are the improvement proposals waiting for an admin
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
@@ -1412,6 +1416,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := refusedNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
 		d.Refused = n
+		d.Waiting += len(n)
+	}
+	if n := mustReadUnreadNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
+		d.Unread = n
 		d.Waiting += len(n)
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {
@@ -1964,6 +1972,8 @@ func (d liveData) AgentsLine() string {
 	switch {
 	case d.Status.TargetUnknown:
 		line += ", how many may take new tasks is unknown for now"
+	case d.idleNoTask():
+		return line + ": no task is ready to start."
 	case d.Status.Target > 0:
 		line += ", up to " + strconv.Itoa(d.Status.Target) + " at once on new tasks"
 		if r := d.Status.PaceReason; r != "" && !pace.Raises(r) {
@@ -1976,6 +1986,13 @@ func (d liveData) AgentsLine() string {
 		return line + ". " + strings.ToUpper(r[:1]) + strings.TrimSuffix(r[1:], ".") + "."
 	}
 	return line + "."
+}
+
+// idleNoTask says that no agent works because no task is ready: then the
+// reason for the limit on agents is not why nothing moves.
+func (d liveData) idleNoTask() bool {
+	return d.Status.Agents == 0 && d.Ready == 0 && !d.Status.MainRed && d.Status.Target > 0 &&
+		d.Status.PaceReason != "" && !pace.Raises(d.Status.PaceReason)
 }
 
 // runningWhat says what one running agent does, in a few words.
@@ -2889,7 +2906,7 @@ func (d liveData) stuckForYou() []stuckLine {
 	}
 	var out []stuckLine
 	for _, it := range d.Stuck {
-		if it.Kind == stuck.MainRed || it.OnIt || listed[strings.TrimPrefix(it.Ref, "PR ")] {
+		if it.Kind == stuck.MainRed || it.OnIt || it.NoRush() || listed[strings.TrimPrefix(it.Ref, "PR ")] {
 			continue
 		}
 		out = append(out, it)

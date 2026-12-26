@@ -1093,6 +1093,41 @@ the check lists each one that isn't Advise, one line each, under
 A principle checked both by a rule and by the reviewer fails if either
 fails.
 
+### Must read on the check
+
+When the pull request's task was claimed through Mergepace and its agents
+[must read](agent-rules.md#must-read-skills-and-documents) a skill or a
+document, the check lists each one its builder gets, under **Must read**:
+
+- ✓ **Read: Database guide 4f2a91c**: an agent working on the task got
+  that version's text. This is a receipt: it shows the text was received,
+  not that it was followed. Whether it was followed is the reviewer's work.
+- ✓ **Read: Database guide 4f2a91c (only its first 200 KB: the rest is
+  cut, so it wasn't read whole)**: the text is longer than Mergepace serves
+  in one answer. Reading that first part counts as received, since nothing
+  more can be read.
+- ✗ **Not received: Database guide (version 4f2a91c). Next: the agent
+  reads it and checks its change.** What happens next is the level's
+  choice for "When a must-read wasn't received", the same as for a
+  principle:
+  - **Send it back** (the default): Mergepace doesn't merge the commit and
+    sends a builder back to read it.
+  - **Block the merge**: Mergepace doesn't merge the commit until an admin
+    presses **Let it merge** under **Today › Needs you**.
+  - **Warn** (shown as ⚠): only the line shows. The merge goes ahead.
+
+  Reading the text with `get_reference` and asking `can_merge` again is
+  enough: no new commit is needed. `can_merge` lists each one under
+  `must_read_received`, with `received` true or false.
+- · **Database guide 4f2a91c: marked after this started, so nothing waits
+  for it**: the work started before the text was marked.
+
+Nothing is held for a pull request a person opened when no agent claimed
+its task. A must-read whose text Mergepace can't read (never read from its
+source, or its connection no longer serves the repository) holds nothing
+and isn't listed. Admins get a **Needs you** item for it on Today instead,
+with **Open Rules**.
+
 #### Which files count as code and tests
 
 "Code without tests" finds the repository's code and test files from its
@@ -1816,6 +1851,46 @@ repositories only make them stricter, a repository can't change its list:
 locked, the server's list applies; "only stricter", only the folders the
 server lists too. `lock.merge` with `mode: locked` holds it to the server's
 list as well; the server's minimum (`mode: stricter`) doesn't cover it.
+
+#### Folders that belong together
+
+Some folders depend on each other although they hold different files: a
+migration and the code generated from the schema, for example. Two pull
+requests that each pass alone, one in each, can break main when they merge
+one after the other, because the wait for a fresh base only compares
+folders. List such folders in **Folders that belong together**, under
+**Wait for a fresh base before merging**, one group on each line with its
+folders joined by `+`:
+
+```
+backend/migrations + backend/db
+api/*.proto + gen/**
+```
+
+or for every repository that doesn't set its own, as
+`merging.linked_folders` in the server's `.mergepace.yml`. Each folder is
+written from the repository's top; a glob works as in `Paths:` lines. The
+list is empty by default, which changes nothing.
+
+- A change in one folder of a group counts as a change in all of them, for
+  this rule only. So after a merge that changed `backend/migrations`, a pull
+  request that changes `backend/db` waits for tests on its updated branch,
+  and two open pull requests, one in each, don't merge on the same tests.
+- A file that changes no folder (a Markdown file or an image next to no
+  code, a new file in a folder whose new files stand alone) doesn't count
+  for its group either.
+- When Mergepace can't read the list, every folder counts as belonging
+  together: any change on main makes the next pull request wait.
+
+Adding a group is stricter and saves at once. Removing one is looser: the
+page lists the "Looser:" line before it saves. The same locks hold it as
+the folders whose new files stand alone: where an organization or project
+locks the merge rules, or `lock.merge` has `mode: locked`, the server's list
+applies; under "only stricter" a repository can add groups to the server's,
+never remove one.
+
+A merge train already tests its pull requests together, so this matters
+most for pull requests that merge one by one.
 
 ### Undo the merge by itself
 

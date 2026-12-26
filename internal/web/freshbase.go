@@ -49,7 +49,9 @@ import (
 // changing every folder. Markdown files and images count for none, unless a
 // folder they sit in holds another kind of file (docsFacts, #4055). A file
 // surely added directly in a folder the repository lists as one whose new
-// files stand alone counts for none either (standaloneFolders, #498).
+// files stand alone counts for none either (standaloneFolders, #498). A
+// change in one of the folders the repository lists as belonging together
+// counts as a change in all of them (linkedFolders, #920).
 // The fix for main isn't held (as for the rest of the brake). Nothing is
 // written to the repository: the answer says to update the branch. The
 // holds, and notes that a head was let through, are saved with the passes,
@@ -104,6 +106,9 @@ type baseMoved struct {
 	// docs says which Markdown files and images among files count as a
 	// change (docsFacts); nil when none of them is a doc.
 	docs *docsFacts
+	// linked are the folders that belong together (linkedFolders): a
+	// change in one counts for all of them.
+	linked mergerule.Linked
 }
 
 // freshVerdict is freshBase's answer.
@@ -139,6 +144,7 @@ func freshBase(head string, moved baseMoved, prDirs []string, prAll bool) freshV
 		return v
 	}
 	mDirs, mAll := changedDirsWith(moved.files, moved.docs)
+	mDirs, mAll = widenLinked(moved.linked, moved.files, mDirs, mAll)
 	v.dirs, v.all = overlapDirs(mDirs, mAll, prDirs, prAll)
 	v.wait = v.all || len(v.dirs) > 0
 	return v
@@ -278,6 +284,51 @@ func standaloneFolders(ctx context.Context, s *Server, repo string) []string {
 	return s.mergeHoldOf(ctx, repo).standalone(cfg.Merging.StandaloneFolders, serverStandalone(s))
 }
 
+// linkedFolders are the folders that belong together in repo now
+// (merging.linked_folders, #920), as the levels above allow
+// (mergeHold.linked): every folder when the settings or the levels can't be
+// read (fail closed). With none set here or on the server, nothing above is
+// read.
+func linkedFolders(ctx context.Context, s *Server, repo string) mergerule.Linked {
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if settingsStop(err) {
+		return mergerule.LinkedEvery()
+	}
+	server := serverLinked(s)
+	if len(cfg.Merging.LinkedFolders) == 0 && len(server) == 0 {
+		return mergerule.Linked{}
+	}
+	return s.mergeHoldOf(ctx, repo).linked(cfg.Merging.LinkedFolders, server)
+}
+
+// widenLinked is dirs, the folders files change (all: every folder), with
+// the folders of every group in linked that one of them changes: only a
+// file that counts for its folder (in dirs: not a doc that changes none,
+// nor a new file that stands alone) counts for its group.
+func widenLinked(linked mergerule.Linked, files, dirs []string, all bool) ([]string, bool) {
+	var counted []string
+	for _, f := range files {
+		if d, top := route.FileFolder(strings.TrimPrefix(f, "/")); !top && slices.Contains(dirs, d) {
+			counted = append(counted, f)
+		}
+	}
+	return linked.Widen(counted, dirs, all)
+}
+
+// freshMoved is what freshBase needs for ans, read now: what changed on its
+// base branch (with the folders that stand alone left out and those that
+// belong together joined), and ans's own folders worked out the same way.
+func freshMoved(ctx context.Context, s *Server, ans *mergeAnswer) baseMoved {
+	alone := standaloneFolders(ctx, s, ans.Repo)
+	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base, alone)
+	leaveOutStandalone(ctx, s, ans, alone)
+	moved.linked = linkedFolders(ctx, s, ans.Repo)
+	if ans.hasFacts {
+		ans.dirs, ans.dirsAll = widenLinked(moved.linked, ans.facts.Files, ans.dirs, ans.dirsAll)
+	}
+	return moved
+}
+
 // leaveOutStandalone works out ans's folders again without the files the
 // pull request surely adds in the folders alone. The code host is asked
 // which files are new only when one sits in such a folder; when that can't
@@ -350,9 +401,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 		s.noteFreshChecked(ans.Repo, ans.PR, ans.Head)
 		return false
 	}
-	alone := standaloneFolders(ctx, s, ans.Repo)
-	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base, alone)
-	leaveOutStandalone(ctx, s, ans, alone)
+	moved := freshMoved(ctx, s, ans)
 	cancel()
 	v := freshBase(ans.Head, moved, ans.dirs, ans.dirsAll)
 	if v.wait {
@@ -698,9 +747,7 @@ func (s *Server) freshMovedAgain(ans mergeAnswer) bool {
 		s.noteFreshChecked(ans.Repo, ans.PR, ans.Head)
 		return false
 	}
-	alone := standaloneFolders(ctx, s, ans.Repo)
-	moved := s.readBaseMoved(ctx, ans.Repo, ans.Head, ans.base, alone)
-	leaveOutStandalone(ctx, s, &ans, alone)
+	moved := freshMoved(ctx, s, &ans)
 	cancel()
 	if !moved.read {
 		return false // read again on the next run
