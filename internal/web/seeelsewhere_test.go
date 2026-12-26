@@ -186,6 +186,9 @@ func (changeRepo) Notes(context.Context, int) ([]codehost.Note, error)     { ret
 func (changeRepo) RoleOf(context.Context, string) (codehost.Role, error) {
 	return codehost.RoleMember, nil
 }
+func (changeRepo) Makers(context.Context, int) ([]string, error) {
+	return []string{"octo"}, codehost.ErrMakersUnknown
+}
 func (changeRepo) Writers(context.Context) ([]string, error) { return []string{"octo"}, nil }
 
 // Whether a change on another host may merge is decided from that host alone. A

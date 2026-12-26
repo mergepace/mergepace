@@ -88,9 +88,18 @@ func reads(w http.ResponseWriter, r *http.Request, p string) bool {
 		pageOf(w, r, diffs(12))
 	case "/projects/101/merge_requests/7/approvals":
 		write(map[string]any{"approved_by": []any{
-			map[string]any{"user": map[string]any{"id": 2, "username": "developer"}},
+			map[string]any{"user": map[string]any{"id": 2, "username": "developer"}, "approved_at": "2026-11-21T11:01:30Z"},
 			map[string]any{"user": map[string]any{"id": 0}},
+			map[string]any{"user": map[string]any{"id": 3, "username": "early"}, "approved_at": "2026-11-21T10:30:00Z"},
+			map[string]any{"user": map[string]any{"id": 5, "username": "before"}, "approved_at": "2026-11-20T10:30:00Z"},
+			map[string]any{"user": map[string]any{"id": 6, "username": "untold"}},
 		}})
+	case "/projects/101/merge_requests/7/versions":
+		pageOf(w, r, []any{ // newest first
+			map[string]any{"head_commit_sha": oldSHA, "created_at": "2026-11-21T11:02:00Z"},
+			map[string]any{"head_commit_sha": headSHA, "created_at": "2026-11-21T11:01:00Z"},
+			map[string]any{"head_commit_sha": manySHA, "created_at": "2026-11-21T10:00:00Z"},
+		})
 	case "/projects/101/merge_requests/7/notes":
 		pageOf(w, r, []any{
 			map[string]any{"body": "Review on " + headSHA + ": Approve", "system": false, "created_at": "2026-11-21T11:00:00Z", "updated_at": "2026-11-21T11:00:00Z", "author": map[string]any{"id": 2, "username": "developer"}},
@@ -293,14 +302,20 @@ func TestReviewsAndNotes(t *testing.T) {
 	a := newAdapter(t, srv)
 	ctx := context.Background()
 	rs, err := a.Reviews(ctx, "101", 7)
-	if err != nil || len(rs) != 1 || rs[0].AccountID != "2" || rs[0].Verdict != codehost.Approve || rs[0].SHA != "" {
-		t.Errorf("Reviews = %+v, %v; want one approval by 2, for no commit", rs, err)
+	if err != nil || len(rs) != 4 || rs[0].AccountID != "2" || rs[0].Verdict != codehost.Approve || rs[0].At.IsZero() {
+		t.Fatalf("Reviews = %+v, %v; want four approvals, the first by 2", rs, err)
+	}
+	// Each is for the newest commit there was when it was given.
+	for i, want := range []string{headSHA, manySHA, "", ""} {
+		if rs[i].SHA != want {
+			t.Errorf("%s's approval is for %q, want %q", rs[i].Login, rs[i].SHA, want)
+		}
 	}
 	ns, err := a.Notes(ctx, "101", 7)
 	if err != nil || len(ns) != 2 || ns[0].AccountID != "2" || !strings.HasPrefix(ns[0].Body, "Review on ") || ns[0].At.IsZero() || ns[1].AccountID != "3" {
 		t.Errorf("Notes = %+v, %v; want the two person notes across pages, none from GitLab itself", ns, err)
 	}
-	if len(rs) == 1 && rs[0].Login != "developer" || len(ns) == 2 && (ns[0].Login != "developer" || !ns[0].Unedited || ns[1].Unedited) {
+	if rs[0].Login != "developer" || len(ns) == 2 && (ns[0].Login != "developer" || !ns[0].Unedited || ns[1].Unedited) {
 		t.Errorf("who wrote it, and edited or not: %+v, %+v; want the second note edited", rs, ns)
 	}
 	short := newAdapter(t, srv)
