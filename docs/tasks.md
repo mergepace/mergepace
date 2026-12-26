@@ -43,13 +43,13 @@ links to **Rules › Where tasks come from**.
 
 ### Tasks Mergepace makes itself
 
-**Add them** on Setup's **Repository files** step makes one task on this list,
+**Have an agent add them** under **Knowledge › Files every repository should have** makes one task on this list,
 "Add missing repository files: …" (ref `repo-files`; a later one is
 `repo-files-2` and so on). It is handed out to agents even when Mergepace's list
 is off as a source for your own tasks, and only that task is: the rest of the
 list stays unread until you turn the list on. There is never a second open one:
 a second press makes none. Its pull request says "Fixes repo-files", so a merge
-ends the task. A pull request closed without merging ends it too, and Setup
+ends the task. A pull request closed without merging ends it too, and Knowledge
 then shows **Make again**; nothing is made until an admin presses it.
 
 ### On the Work tab

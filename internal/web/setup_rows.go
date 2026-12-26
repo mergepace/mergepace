@@ -65,9 +65,6 @@ func setupRows(web, repo, ciDocs string, rows []setupcheck.Row, can setupCan, pu
 			}
 		case setupcheck.KeyReferences:
 			sr.Detail = referencesWords(r)
-		case setupcheck.KeyRepoFiles:
-			sr.Detail, sr.Clean = can.RepoFiles.text(r)
-			sr.Detail = repoFilesWords(sr.Detail, can.RepoTask)
 		case setupcheck.KeyOutbound:
 			// No button, and the page shows a note only beside one: the
 			// row's text starts with what gets looser instead.
@@ -337,8 +334,6 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 			button(can.Edit, "Create the label", setupLabel)
 		}
 		page(codehost.PageIssues, "")
-	case setupcheck.KeyRepoFiles:
-		add(repoFilesLinks(repo, can.RepoTask, can.Edit)...)
 	case setupcheck.KeyRules:
 		if can.Rules != nil {
 			add(can.Rules.Links...)

@@ -407,7 +407,7 @@ var soonPages = map[string]bool{
 	"GET /r/{owner}/{name}/rules/customize": true,
 	"GET /r/{owner}/{name}/rules/merge":     true,
 	"GET /r/{owner}/{name}/rules/loaded":    true,
-	"GET /r/{owner}/{name}/decisions":       true,
+	"GET /r/{owner}/{name}/knowledge":       true,
 	"GET /r/{owner}/{name}/report":          true,
 	"GET /r/{owner}/{name}/security":        true,
 	"GET /r/{owner}/{name}/setup":           true,

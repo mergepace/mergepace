@@ -183,6 +183,9 @@ func (s *Server) notifyLinks() notify.Links {
 type bell struct {
 	Open   int
 	Unread int
+	// list is what Open counts, for the repository menu's own numbers; nil
+	// while the person's repositories aren't known for sure.
+	list *needslist.List
 }
 
 // counting is b with l's count, for a page that made the list itself: its
@@ -192,7 +195,7 @@ func (b *bell) counting(l *needslist.List) *bell {
 	if b == nil || l == nil {
 		return b
 	}
-	return &bell{Open: l.Count(), Unread: b.Unread}
+	return &bell{Open: l.Count(), Unread: b.Unread, list: l}
 }
 
 // bellFor is the bell for r, or nil when notifications are off or nobody is
@@ -220,7 +223,8 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		return b
 	}
 	repos := l.repos
-	b.Open = needsList(ctx, s, r, repos, nil).Count()
+	needs := needsList(ctx, s, r, repos, nil)
+	b.Open, b.list = needs.Count(), &needs
 	return b
 }
 
@@ -985,12 +989,12 @@ func noteUIRows(rows []noteRow) []uiRow {
 }
 
 // followUIRows makes the shared rows of the pull requests a person follows.
-func followUIRows(web changeLinks, fs []notify.Follow) []uiRow {
+func followUIRows(fs []notify.Follow) []uiRow {
 	out := make([]uiRow, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, uiRow{
-			Title: "#" + strconv.Itoa(f.PR), Href: pullURL(web, f.Repo, f.PR),
-			LineHTML: cells(cellText(f.Repo+" · until "), when(f.Ends), cellText(", or until it merges or closes")),
+			Title: "Pull request #" + strconv.Itoa(f.PR) + " in " + f.Repo, Href: whyPRPath(f.Repo, f.PR),
+			LineHTML: cells(cellText("Until "), when(f.Ends), cellText(", or until it merges or closes")),
 			Action: &uiAction{Label: "Unfollow", Post: "/r/" + f.Repo + "/unfollow", Target: "#notes",
 				Aria:   "Stop following #" + strconv.Itoa(f.PR) + " in " + f.Repo,
 				Fields: []uiField{{Name: "pr", Value: strconv.Itoa(f.PR)}, {Name: "from", Value: "notifications"}}},
@@ -1310,7 +1314,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		}
 		d.Notes.Follows, err = s.Notify.Follows(r.Context(), person, now)
 		d.Notes.NeedUI, d.Notes.FixedUI = noteUIRows(d.Notes.NeedRows), noteUIRows(d.Notes.FixedRows)
-		d.Notes.FollowUI = followUIRows(linksOf(s), d.Notes.Follows)
+		d.Notes.FollowUI = followUIRows(d.Notes.Follows)
 		d.Notes.Email = newEmailCard(r.Context(), s, person, nil)
 	}
 	if err != nil {

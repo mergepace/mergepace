@@ -153,7 +153,7 @@ merge), the ticked box just below that button adds two sets of rules,
 need the strong reviewer, and code without tests is sent back. It comes with
 **Require it** because that is when Mergepace's check starts to count, so it
 adds no step of its own. Untick it if you don't want them; you can add or
-remove each on the **Rules** page, under **Principles**, **Add from a pack**.
+remove each on the **Knowledge** page, under **House rules**.
 
 If the server's settings file lists workspaces (`orgs:`), whoever runs
 the server also sees **Waiting for GitHub to confirm** on Setup for each

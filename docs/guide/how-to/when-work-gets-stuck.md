@@ -183,7 +183,7 @@ runs.
   they can take a few minutes to show.
 - **Prompt suggestions**: once a week, up to 2 changes to what a role is told
   or to one of this repository's rules for agents. They show under
-  **Suggested edits** in **Rules** › **Rules for agents**, each with the text
+  **Suggested edits** on **Knowledge**, under **Add a house rule**, each with the text
   now, the new text and the numbers behind it. Only an admin can press
   **Apply** or **Skip**. A change to a text that is there already shows what
   gets looser first.

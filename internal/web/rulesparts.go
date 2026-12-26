@@ -15,7 +15,7 @@ import (
 
 // Folds that start closed on the Rules page fill when they are opened
 // (#6056), through the shared "lazyfold" (layout.html; Team's folds use it
-// too, teamparts.go). The page carries a placeholder; opening the fold asks
+// too, agentspage.go). The page carries a placeholder; opening the fold asks
 // GET /r/{owner}/{name}/rules/fold?part=<name> for the body, built from the
 // same page data and the same template block the page would have used, read
 // fresh. A save, or the address (?open=<name>), names a fold open and then
@@ -28,7 +28,6 @@ import (
 // To make another fold lazy, add its name here, put its body in a block of
 // its own ("rules-part-<name>" in rules.html) and wrap it in "lazyfold".
 var rulesFolds = map[string]string{
-	"agent-rules": "rules-part-agent-rules",
 	"no-tests":    "rules-part-no-tests",
 	"tasks":       "rules-part-tasks",
 	"ci-statuses": "rules-part-ci-statuses",
@@ -107,13 +106,12 @@ func isRulesMorePart(r *http.Request) bool {
 
 // The top of Rules (docs/design/app, Screens › Rules; mockup Rules.dc.html;
 // #195): one choice (Careful, Balanced, Fast), the gates each change passes
-// under the rules in force, what agents should know (decisions, the
-// "Decision:" comments waiting, house rules) and when work gets stuck. The
-// rest of the page folds under Customize. Nothing here saves on its own: a
-// pick posts the one pick every answer takes (saveAnswer), with its
-// "Looser:" confirmation; Confirm and Dismiss post to the Decisions page's
-// own handlers, which check who may. Everything shown comes from saved
-// settings and the database, never a new read of the code host.
+// under the rules in force, and when work gets stuck. What agents should know
+// is on Knowledge (knowledgepage.go). The rest of the page folds under
+// Customize. Nothing here saves on its own: a pick posts the one pick every
+// answer takes (saveAnswer), with its "Looser:" confirmation. Everything shown
+// comes from saved settings and the database, never a new read of the code
+// host.
 
 // rulesLevels are the three choices, each the ready-made rules it picks
 // (mergerule's presets). "Only people approve", stricter than Careful,
@@ -152,10 +150,6 @@ func levelNow(on string) string {
 	return "your own rules"
 }
 
-// rulesKnowShown is how many standing decisions the page shows; the rest are
-// on the Decisions page.
-const rulesKnowShown = 3
-
 // rulesTop is the top of the Rules page.
 type rulesTop struct {
 	Repo string
@@ -171,9 +165,6 @@ type rulesTop struct {
 	Chosen, Now    string // the level in force; what is in force when none is
 	Note           string // why the choice can't be picked, when it can't
 	Gates          ui.Gates
-	Decisions      []uiRow
-	Suggestions    []uiRow
-	KnowProblem    string
 	Stuck          []uiRow
 	Helper         string
 	StuckUnknown   bool
@@ -221,7 +212,6 @@ func (s *Server) rulesTopFor(ctx context.Context, repo string, f *mergeForm) *ru
 		t.Now = levelNow(on)
 	}
 	t.Gates = rulesGates(p, on, riskyReviewer)
-	s.addRulesKnow(ctx, repo, t, f.CanEdit && !f.Reading)
 	mode := ""
 	if known {
 		mode = cfg.RecoveryMode()
@@ -282,37 +272,6 @@ func rulesGates(p mergerule.Policy, on string, riskyReviewer bool) ui.Gates {
 	turn := ui.Gate{Title: "One at a time", Line: fmt.Sprintf("Merges wait their turn: at most %d an hour, and none while main is broken.", p.MergesPerHour())}
 	g.Items = []ui.Gate{tests, review, fresh, turn}
 	return g
-}
-
-// addRulesKnow fills What agents should know from the database: the newest
-// standing decisions and the "Decision:" comments waiting, with Confirm
-// and Dismiss for someone who may change the rules (the handlers check
-// again who may record).
-func (s *Server) addRulesKnow(ctx context.Context, repo string, t *rulesTop, canWrite bool) {
-	list, err := s.RepoDecisions(ctx, repo, decisionsShown)
-	if err != nil {
-		t.KnowProblem = sentenceOf(decisionProblem(err))
-		return
-	}
-	for _, d := range list {
-		if d.Struck != nil {
-			continue
-		}
-		row := decisionRow(repo, d, false)
-		row.LineHTML = cells(cellText("Decision · "), when(d.When))
-		t.Decisions = append(t.Decisions, row)
-		if len(t.Decisions) == rulesKnowShown {
-			break
-		}
-	}
-	v := &decisionsView{CanWrite: canWrite}
-	s.addSuggestions(ctx, repo, v)
-	for _, row := range v.Suggestions {
-		if row.Action != nil {
-			row.Action.Primary = false // the page's one filled button stays its own
-		}
-		t.Suggestions = append(t.Suggestions, row)
-	}
 }
 
 // CustomizeOpen says the Customize fold starts open: on anything but the

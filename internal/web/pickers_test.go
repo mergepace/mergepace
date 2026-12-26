@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -712,17 +713,23 @@ func TestRulesTrustedReviewersPicked(t *testing.T) {
 }
 
 // A repository the switcher labels counts the same things home counts as
-// "needs you": looser changes, conflicts and alerts too (#5674).
+// "needs you": looser changes, conflicts and alerts too (#5674), one by one
+// from the same list.
 func TestMenuStatusCountsWhatHomeCounts(t *testing.T) {
 	t.Parallel()
 
-	s, _, clock := pwServer(t)
-	s.orgLast.put("acme/busy", orgRow{hasData: true, needs: 2, looserN: 1, conflictN: 1, alertN: 3}, nil, clock.Now())
-	s.orgLast.put("acme/looser", orgRow{hasData: true, looserN: 1}, nil, clock.Now())
-	if got, want := s.menuStatus(nil, "acme/busy", 0), (menuLabel{"5 need you", toneAmber}); got != want {
-		t.Errorf("busy = %+v, want %+v", got, want)
+	srv, app, c := stuckNeedsSite(t, 1)
+	app.Setup = alertsSetup{"acme/app": conflictRows(3, false)}
+	seedStuck(app, 1)
+	get(t, c, srv.URL+"/")
+	needs := app.bellFor(asSignedIn(t, srv, c)).list
+	n := len(needs.In("acme/app"))
+	if n < 3 { // the stuck one, the looser change, the conflicts
+		t.Fatalf("%d things need the person: %+v", n, needs)
 	}
-	if got := s.menuStatus(nil, "acme/looser", 0); got.Text == "All good" {
-		t.Errorf("a repository with a looser change waiting is %+v", got)
+	if got, want := app.menuStatus("acme/app", needs), (menuLabel{strconv.Itoa(n) + " need you", toneAmber}); got != want {
+		t.Errorf("the menu says %+v, want %+v", got, want)
 	}
+	_, home := get(t, c, srv.URL+"/")
+	has(t, home, `<span class="menu-going amber">`+strconv.Itoa(n)+` need you</span>`, plural(n, "thing", "things")+".")
 }

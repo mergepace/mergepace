@@ -354,9 +354,6 @@ type setupRow struct {
 	// Plan: the row is "Require Mergepace's check" blocked by the host's
 	// plan. It is a note, never a tick (#3747).
 	Plan bool
-	// Clean: the Repository files step has nothing missing and could
-	// check everything.
-	Clean bool
 }
 
 // setupLink is a link or, with Action, a button on a card. Primary is the
@@ -421,11 +418,6 @@ type setupCan struct {
 	// Starter is what the tests row offers when no tests run
 	// (starterOfferFor).
 	Starter starterOffer
-	// RepoFiles is the repo_files setting in force, for the Repository
-	// files step's words; nil: the row says only that it is looking.
-	RepoFiles *repoFilesView
-	// RepoTask is what the step offers for its task; nil: nothing.
-	RepoTask *repoFilesTaskView
 	// Rules is what the Rules for agents row offers; nil: nothing.
 	Rules *setupRulesView
 	// Install is where the install's permissions are accepted for this
@@ -1216,15 +1208,6 @@ func (s *Server) setupRead(r *http.Request, repo string) (v setupLive) {
 				Labels: s.labelAskFor(r.Context(), repo, rows, sd.CanEdit), Billing: s.billing(repo),
 				Alerts: s.alertsShown(r, repo), Starter: s.starterOfferFor(r.Context(), repo, rows, sd.CanEdit),
 				Install: s.installPage(r.Context(), repo)}
-			if repoFilesRowIn(rows) {
-				v := s.repoFilesInForce(r.Context(), repo)
-				can.RepoFiles = &v
-				for _, fr := range rows {
-					if fr.Key == setupcheck.KeyRepoFiles {
-						can.RepoTask = s.repoFilesTaskFor(r.Context(), repo, fr, &v)
-					}
-				}
-			}
 			if row, ok := s.ciOfferRow(r.Context(), repo); ok {
 				rows = append(slices.Clone(rows), row)
 				if row.Problem == ciProblemPasses {
@@ -1439,7 +1422,8 @@ type setupStep struct {
 }
 
 // setupStepKeys are the checks that are a step; every other check stays
-// under "Other checks".
+// under "Other checks". The repository's files are neither: they are on
+// Knowledge, and here they only say whether it runs tests (noTestRun).
 var setupStepKeys = map[string]bool{
 	setupcheck.KeyInstalled: true, setupcheck.KeyTaskLabel: true, setupcheck.KeyRequired: true,
 	setupcheck.KeyAgent: true, setupcheck.KeyUsageReport: true, setupcheck.KeyReviewers: true,
@@ -1498,16 +1482,6 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		title := card.Title
 		card.Title = "" // the step's title is the heading
 		steps = slices.Insert(steps, 3, setupStep{Title: title, Row: &card})
-	}
-	// An optional step that shows only once the checker has looked: before
-	// the last one, which stays last.
-	if r := byKey[setupcheck.KeyRepoFiles]; r != nil {
-		// The step's title is the heading: the card doesn't repeat it.
-		card := *r
-		card.Title = ""
-		files := setupStep{Title: "Repository files", Row: &card, Optional: true, Done: r.Clean,
-			Detail: "The files agents and people rely on, like AGENTS.md and a README."}
-		steps = slices.Insert(steps, len(steps)-1, files)
 	}
 	n := 0
 	for i := range steps {

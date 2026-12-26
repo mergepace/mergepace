@@ -209,19 +209,15 @@ func TestAPINotificationsWorkerKey(t *testing.T) {
 	}
 }
 
-func TestFollowedPullLinksToTheCodeHost(t *testing.T) {
+func TestFollowedPullLinksToItsPage(t *testing.T) {
 	t.Parallel()
 
-	srv, app, c, _ := notifySite(t)
+	srv, _, c, _ := notifySite(t)
 	if code, _ := pressFollow(t, c, srv.URL, "follow", "42"); code != http.StatusSeeOther {
 		t.Fatalf("follow: %d", code)
 	}
-	web := app.webBase()
-	if web == defaultWebBase {
-		t.Fatalf("the test host's web address is %q, want another than github.com", web)
-	}
 	_, b := get(t, c, srv.URL+"/notifications")
-	if !strings.Contains(b, `<a href="`+web+`/acme/app/pull/42" rel="noopener noreferrer">#42</a>`) || strings.Contains(b, "https://github.com/acme/app/pull/42") {
-		t.Fatalf("followed link not on the code host %s:\n%s", web, b)
+	if !strings.Contains(b, `<a href="/r/acme/app/pr/42">Pull request #42 in acme/app</a>`) {
+		t.Fatalf("no link to the followed pull request's page:\n%s", b)
 	}
 }

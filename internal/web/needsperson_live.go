@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/dispatch"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // liveAnswer is what an Overview action answers an htmx post with
@@ -148,12 +150,25 @@ func allowedCards(refs ...string) func(*liveData) {
 	return func(d *liveData) {
 		d.afterChange(func(d *liveData) {
 			d.Held = slices.DeleteFunc(slices.Clone(d.Held), func(h heldRow) bool { return slices.Contains(refs, h.Ref) })
+			d.Queue = goesOn(d.Queue, refs, heldForPerson)
 			for _, ref := range refs {
 				d.Over.ForYou = clearAllowAsked(d.Over.ForYou, ref)
 				d.Over.Pulls = clearAllowAsked(d.Over.Pulls, ref)
 			}
 		})
 	}
+}
+
+// goesOn is queue with the tasks refs no longer waiting for what a person just
+// did (waited).
+func goesOn(queue []route.Queued, refs []string, waited func(route.Queued) bool) []route.Queued {
+	out := slices.Clone(queue)
+	for i, q := range out {
+		if slices.Contains(refs, q.Ref) && waited(q) {
+			out[i].WaitsFor = ""
+		}
+	}
+	return out
 }
 
 // clearAllowAsked returns pulls with the Allow for task ref taken off.
@@ -196,6 +211,10 @@ func (s *Server) liveRefreshed(ctx context.Context, r *http.Request, repo string
 // liveFail refuses an Overview action: as text with its status without
 // script, and above the live cards for an htmx post (liveHX).
 func (s *Server) liveFail(w http.ResponseWriter, r *http.Request, repo, msg string, code int) {
+	if id := knowledgePress(r); id != "" { // pressed in a panel: it says so there
+		answerKnowledge(s, w, r, repo, id, code, panels.Result{Problem: msg, Posted: r.PostForm})
+		return
+	}
 	if s.liveHX(w, r, repo, msg, false) {
 		return
 	}

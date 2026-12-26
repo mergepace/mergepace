@@ -410,6 +410,7 @@ var firstPaintTabs = map[string]string{
 	"GET /r/{owner}/{name}/tasks":     "tasks",
 	"GET /r/{owner}/{name}/agents":    tabAgents,
 	"GET /r/{owner}/{name}/rules":     tabRules,
+	"GET /r/{owner}/{name}/knowledge": tabKnowledge,
 	"GET /r/{owner}/{name}/report":    tabReport,
 	"GET /r/{owner}/{name}/task/{id}": tabToday,
 }

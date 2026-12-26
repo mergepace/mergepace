@@ -116,6 +116,7 @@
 <section class="card" id="new-org" aria-labelledby="new-org-title">
   <h2 id="new-org-title">{{.Answer}}</h2>
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
+  {{template "looser" .Ask}}
   {{if .CanMake}}<form method="post" action="{{.Post}}">
     <p><label for="new-org-name">Name</label> <input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
     <p class="hint">Its address comes from the name.</p>
@@ -356,6 +357,10 @@
   <h2 id="work-title">Work</h2>
   <p class="hint">{{.Work}}</p>
 </section>
+{{with .Improve}}<section class="card" id="improve" aria-labelledby="improve-title">
+  <h2 id="improve-title">Help improve Mergepace</h2>
+  {{template "rows" .}}
+</section>{{end}}
 {{with .Plan}}<section class="card" id="plan" aria-labelledby="plan-title">
   <h2 id="plan-title">Plan</h2>
   {{template "rows" .}}
@@ -405,7 +410,7 @@
 </details>
 {{end}}{{end}}
 
-{{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Decisions page, where it is recorded and struck. */}}
+{{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Knowledge page, where it is recorded and struck. */}}
 {{define "org-decisions"}}{{with .Decisions}}
 <section class="card" id="org-decisions" aria-labelledby="org-decisions-title">
   <h2 id="org-decisions-title">Recorded decisions</h2>
@@ -415,6 +420,6 @@
   {{if .More}}<p class="hint">Only the newest are shown.</p>{{end}}
   {{end}}
   {{with .CutAt}}<p class="hint">Showing the decisions of the first {{.}} repositories.</p>{{end}}
-  <p class="hint">To record or strike a decision, open it on its repository's Decisions page.</p>
+  <p class="hint">To record or strike a decision, open its repository's Knowledge page.</p>
 </section>
 {{end}}{{end}}

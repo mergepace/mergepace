@@ -118,7 +118,7 @@ func TestChecklistNeedLines(t *testing.T) {
 	d := liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{p}, ForYou: []overviewPull{p}}}
 	n := 0
 	for _, r := range d.NeedRows() {
-		if strings.HasPrefix(r.Title, "#7 ") {
+		if r.Title == "Fix it" && strings.HasPrefix(r.Line, "#7 · ") {
 			n++
 			if got := strings.Join(r.Details, "\n"); strings.Count(got, "Add a test.") != 1 {
 				t.Fatalf("details %q", got)

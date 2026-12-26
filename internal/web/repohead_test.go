@@ -17,11 +17,11 @@ func TestRepoHeadH1(t *testing.T) {
 		want string
 	}{
 		{"today", pageData{Tab: tabToday}, "Today"},
-		{"team", pageData{Tab: "agents"}, "Team"},
+		{"team", pageData{Tab: "agents"}, "Agents"},
 		{"rules", pageData{Tab: tabRules}, "Rules"},
 		{"setup", pageData{Tab: "setup"}, "Setup"},
 		{"report", pageData{Tab: "report"}, "Report"},
-		{"decisions", pageData{Tab: tabRules, Decisions: &decisionsView{}}, "Decisions"},
+		{"knowledge", pageData{Tab: tabKnowledge}, "Knowledge"},
 		{"security", pageData{Tab: tabRules, Security: &securityView{}}, "Security"},
 		{"customize", pageData{Tab: tabRules, Customize: &customizeView{}}, "Customize your rules"},
 		{"stop", pageData{Tab: tabRules, Leave: &leaveView{}}, "Stop using Mergepace"},

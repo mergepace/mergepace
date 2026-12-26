@@ -42,11 +42,11 @@ import (
 type panelSpot struct{ repo, owner, base string }
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Knowledge, Merging and Defaults aren't built yet: their
+// workspace. Merging and Defaults aren't built yet: their
 // panels open over the page that holds the feature today. Each entry changes
 // with the task that builds its page.
 var todaysPages = map[featurelist.Page]string{
-	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/rules", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/rules", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
@@ -54,38 +54,31 @@ var todaysPages = map[featurelist.Page]string{
 // is: a link after the repository's or the workspace's address (or a whole
 // address), and its label. The task that builds a panel takes its line out.
 var todaysPlaces = map[string]struct{ at, label string }{
-	"away":     {"/today?" + awayOpenQuery, "Go away"},
-	"report":   {"/report", "See the Report"},
-	"task":     {"/tasks", "Open the task list"},
-	"trackers": {"/rules?open=tasks", "Connect one"},
-	"webhook":  {"/rules?open=tasks", "Set it up"},
-	"z_first":  {"/tasks", "Open the task list"},
-	"addrule":  {"/rules?open=agent-rules", "Write a rule"},
-	"r1":       {"/rules?open=principles", "See the rules"},
-	"docs2":    {"/rules?open=agent-rules", "Add one"},
-	"dec":      {"/decisions", "See the decisions"},
-	"folders":  {"/rules/customize", "Change the folders"},
-	"notests":  {"/rules?open=no-tests", "Change the folders"},
-	"enforce":  {"/setup", "See if it is on"},
-	"eng":      {"/rules/loaded", "Open the settings file"},
-	"changes":  {"/rules?open=recent", "See the changes"},
-	"setup":    {"/setup", "Open Setup"},
-	"data":     {"/report.json", "Download"},
-	"leave":    {"/stop", "See what stops"},
-	"group":    {"/projects", "Group them"},
-	"people":   {"/people", "Invite someone"},
-	"sso":      {"/people", "Set it up"},
-	"ws1":      {"/settings", "Change them"},
-	"ws2":      {"/settings", "See the accounts"},
-	"ws4":      {"/settings", "Download"},
-	"ws5":      {"/settings", "See what goes"},
-	"d6":       {"/settings", "Connect one"},
-	"newws":    {newOrgPath, "New workspace"},
-	"plan":     {"/plans/upgrade", "See plans"},
-	"told":     {"/notifications", "Change it"},
-	"delme":    {"/account?open=delete", "See what goes"},
-	"down":     {"/docs", "Open the guides"},
-	"help":     {"/support", "Report a problem"},
+	"away":    {"/today?" + awayOpenQuery, "Go away"},
+	"report":  {"/report", "See the Report"},
+	"task":    {"/tasks?add=1", "Add a task"},
+	"folders": {"/rules/customize", "Change the folders"},
+	"notests": {"/rules?open=no-tests", "Change the folders"},
+	"enforce": {"/setup", "See if it is on"},
+	"eng":     {"/rules/loaded", "Open the settings file"},
+	"changes": {"/rules?open=recent", "See the changes"},
+	"setup":   {"/setup", "Open Setup"},
+	"data":    {"/report.json", "Download"},
+	"leave":   {"/stop", "See what stops"},
+	"group":   {"/projects", "Group them"},
+	"people":  {"/people", "Invite someone"},
+	"sso":     {"/people", "Set it up"},
+	"ws1":     {"/settings", "Change them"},
+	"ws2":     {"/settings", "See the accounts"},
+	"ws4":     {"/settings", "Download"},
+	"ws5":     {"/settings", "See what goes"},
+	"d6":      {"/settings", "Connect one"},
+	"newws":   {newOrgPath, "New workspace"},
+	"plan":    {"/plans/upgrade", "See plans"},
+	"told":    {"/notifications", "Change it"},
+	"delme":   {"/account?open=delete", "See what goes"},
+	"down":    {"/docs", "Open the guides"},
+	"help":    {"/support", "Report a problem"},
 }
 
 // panelNames are the names the feature list leaves to the adapters.
@@ -97,7 +90,11 @@ func (v *panelValues) Names() featurelist.Names {
 	if len(tools) == 0 {
 		tools = []string{"another tool"}
 	}
-	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools)}
+	few := wording.AndList(tools)
+	if len(tools) > 3 {
+		few = strings.Join(tools[:2], ", ") + " and more"
+	}
+	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools), FewTrackers: upperFirst(few)}
 }
 
 // panelRoutes adds the panels of repositories and the person;
@@ -142,7 +139,7 @@ func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
 // panels are its own pages' and, as its defaults, every feature that saves a
 // setting.
 func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
-	f, ok := featurelist.ByID(id)
+	f, ok := featureAt(id)
 	if !ok || !panelOffered(s, sp, f) {
 		return featurelist.Feature{}, false
 	}
@@ -224,7 +221,7 @@ func panelShow(s *Server) http.HandlerFunc {
 
 func renderPanel(s *Server, w http.ResponseWriter, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result) {
 	p := buildPanel(s, r, sp, f, res)
-	if res.Saved != "" {
+	if res.Saved != "" && p.Row != nil {
 		row := p.Row
 		row.Swap = true
 	} else {
@@ -243,7 +240,10 @@ type panelResultKey struct{}
 // who may not open the page never get here with its repository.
 func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 	id := r.URL.Query().Get("open")
-	f, ok := featurelist.ByID(id)
+	if p := addressedTask(s, r, d, id); p != nil {
+		return p
+	}
+	f, ok := featureAt(id)
 	if !ok || r.Method != http.MethodGet || d.Error != "" || d.Checking != "" {
 		return nil
 	}
@@ -286,6 +286,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	}
 	p := panels.Build(f, look)
 	row := panels.Row(f, v, at)
+	workRow(v, f, &row)
 	p.Row = &row
 	if f.ID == "eng" { // every rare value of the app has its place here too
 		p.RareTitle = "Every rare value"
@@ -310,11 +311,17 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	switch {
 	case f.Page == featurelist.Agents && sp.repo != "":
 		agentsPanel(ctx, s, r, sp, f, res, p)
-	case sp.repo != "" && f.ID == "errors":
-		// The tool that sends them, read behind the panel (errorToolPart).
-		p.Body, _ = s.partial("agents", "error-tool-loading", errorToolCard{Repo: sp.repo})
+	case f.Page == featurelist.Knowledge && sp.repo != "":
+		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
+	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):
+		sourcesPanel(ctx, s, r, v, p)
+	case sp.repo != "" && f.ID == "z_first":
+		firstPanel(ctx, s, r, v, p)
+	case sp.repo != "" && f.ID == "errors":
+		// The tool that sends them, read behind the panel (errorToolPart).
+		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
 	case f.ID == "signin":
 		p.Second = &ui.Action{Label: "See your sign-ins", Href: "/account"}
 		p.Save = &ui.Action{Label: "Sign out everywhere", Post: signOutEverywherePath, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
@@ -746,8 +753,10 @@ func (v *panelValues) kept(key string) panels.Value {
 		was, _ := keptText(key, settings.From(v.sp.repo, v.base), v.base)
 		out.Changed = was != text
 		switch key {
-		case "first", "sources.webhook", "only_known_agents":
+		case "first", "only_known_agents":
 			out.Locked = "It shows here, and is changed with the button below."
+		case "sources.webhook": // its panel has its own switch: turning it on makes a secret, shown once
+			out.Locked = "It is changed in its own panel."
 		}
 		return out
 	}

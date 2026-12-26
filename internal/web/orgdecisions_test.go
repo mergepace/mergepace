@@ -63,8 +63,8 @@ func TestOrgDecisionsPage(t *testing.T) {
 	page := mustGet(t, o, "/w/acme/decisions")
 	wantIn(t, "decisions", page, "Recorded decisions", "Use Postgres, not SQLite", "Docs changes need no second review",
 		"acme/app · alex · ", "answers #12", "replaced on 2026-12-03",
-		`href="/r/acme/app/decisions#decision-1"`, `href="/r/acme/app/decisions#decision-3"`,
-		"1 repository you can see here", "open it on its repository's Decisions page")
+		`href="/r/acme/app/knowledge?open=dec#decision-1"`, `href="/r/acme/app/knowledge?open=dec#decision-3"`,
+		"1 repository you can see here", "open its repository's Knowledge page")
 	wantNotIn(t, "decisions", page, "Private plan", "acme/secret", ">Strike<", "Record a decision")
 	if i, j := strings.Index(page, "Docs changes"), strings.Index(page, "Use Postgres"); i < 0 || j < i {
 		t.Errorf("not newest first")

@@ -751,7 +751,7 @@ func noTasksElsewhere(in overviewIn) overviewCard {
 	}
 	return overviewCard{Tone: "ok", Title: "No tasks yet",
 		Text: "No task source is on for this repository. Turn one on, and its tasks show up here within a minute.",
-		Link: "/r/" + in.Repo + "/rules?open=tasks#more-tasks", LinkText: "Turn on a task source"}
+		Link: "/r/" + in.Repo + "/tasks", LinkText: "Turn on a task source"}
 }
 
 // needsYouCard is the answer card while n things wait for a person.

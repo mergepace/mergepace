@@ -23,9 +23,9 @@ type setupRulesView struct {
 	Links []setupLink
 }
 
-// rulesPageHere is the repository's Rules page, open at Rules for agents.
+// rulesPageHere is where the repository's own rules for agents are added.
 func rulesPageHere(repo string) string {
-	return repoPath(repo) + "/rules?open=" + agentRulesJump + "#" + agentRulesJump
+	return knowledgeAt(repo, "addrule")
 }
 
 // setupRulesRows are the two rows for repo, and what the first offers the
@@ -120,7 +120,7 @@ func (s *Server) refLevelPage(ctx context.Context, repo string, lv refLevel) str
 	case store.RefLevelProject:
 		return s.orgPageKept(ctx, repo) + "/p/" + url.PathEscape(lv.from.ID) + "/rules"
 	}
-	return rulesPageHere(repo)
+	return knowledgeAt(repo, "docs2")
 }
 
 // refWhere says whose level lists a reference, in words.

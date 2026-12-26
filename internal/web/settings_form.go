@@ -91,12 +91,6 @@ type settingsForm struct {
 	// CIStatuses is Rules › Trusted CI statuses (rules_ci.go); nil until
 	// renderRules fills it.
 	CIStatuses *ciStatusesView
-	// Principles is Rules › Principles (rulesprinciples.go); nil until
-	// renderRules fills it.
-	Principles *principlesView
-	// AgentRules is Rules › Rules for agents (rulesagents.go); nil until
-	// renderRules fills it.
-	AgentRules *agentRulesView
 	// RerunNotAllowed is true while the code host last refused to re-run
 	// main's failed jobs and the setting is on: the row says the setting
 	// waits, with RerunGrantURL, where the permission is granted (#29).

@@ -90,7 +90,7 @@ func TestRepoLiveClaimsHeld(t *testing.T) {
 	app.Events.Add(events.Event{At: time.Now().Add(-10 * 24 * time.Hour), Repo: "acme/app", Kind: events.ClaimGranted, Agent: "old"})
 	app.Router.Next(context.Background(), "acme/app", "builder-1")
 	code, body := get(t, noFollow(), srv.URL+"/r/acme/app/live")
-	if code != http.StatusOK || !strings.Contains(body, "builder-1") || !strings.Contains(body, "https://github.com/acme/app/issues/") {
+	if code != http.StatusOK || !strings.Contains(body, "builder-1") || !strings.Contains(body, "/r/acme/app/task/%23") {
 		t.Fatalf("with a claim: %d\n%s", code, body)
 	}
 	for _, not := range []string{"No agent is working", "Add an agent", "Last asked for work"} {

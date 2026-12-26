@@ -12,9 +12,8 @@ import (
 
 // rulesPartInside is what each lazy fold holds once it is drawn.
 var rulesPartInside = map[string]string{
-	"agent-rules": `<section id="agent-rules"`,
-	"no-tests":    `id="no-tests-list"`,
-	"tasks":       `id="source-github"`,
+	"no-tests": `id="no-tests-list"`,
+	"tasks":    `id="source-github"`,
 }
 
 func rulesFoldGet(t *testing.T, site, part string, hx bool) (int, string, http.Header) {

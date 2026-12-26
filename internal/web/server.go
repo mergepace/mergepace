@@ -67,6 +67,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
+	"github.com/mergepace/mergepace/internal/web/find"
 	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/livepublic"
 	"github.com/mergepace/mergepace/internal/web/offsite"
@@ -1050,24 +1051,25 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html", "templates/worksources.html", "templates/integration_fields.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
 	"notifications":   nil,
+	"find":            nil,
 	"account":         nil,
 	"removed":         nil,
 	"stopusing":       nil,
 	"team_modelkey":   nil,
-	"decisions":       nil,
+	"knowledge":       nil,
 	"security":        nil,
 	"undomerge":       nil,
 	"report_maketask": nil,
 	"task":            nil,
-	"work":            nil,
+	"work":            {"templates/worksources.html", "templates/integration_fields.html"},
 	"admin":           nil,
 	"operator":        nil,
 	"settingspage":    nil,
 	"devparts":        nil,
 	"devmessages":     nil,
-	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
+	"rules":           {"templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"loaded":          nil,
 	"customize":       nil,
@@ -1286,8 +1288,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/rules/principles", s.settingsUI(s.savePrinciples))
 	// Rules › Rules for agents and references (rulesagents.go).
 	mux.Handle("POST /r/{owner}/{name}/rules/agent-rules", s.settingsUI(s.saveAgentRules))
-	mux.Handle("POST /r/{owner}/{name}/rules/about-code", s.settingsUI(saveAboutCode(s))) // aboutcode.go
-	s.agentCheckNotRunRoutes(mux)                                                         // "Mark as not run here" on an agent check (agentcheck_notrun.go)
+	s.agentCheckNotRunRoutes(mux) // "Mark as not run here" on an agent check (agentcheck_notrun.go)
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/folders", s.ui(s.pickerFolders))
 	mux.Handle("GET /r/{owner}/{name}/rules/pickers/labels", s.ui(s.pickerLabelList))
 	// The Team page (was the Agents tab): old /agents links land on the same
@@ -1368,7 +1369,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/settings/merge/require", s.settingsUI(s.requireCheck))
 	mux.Handle("POST /r/{owner}/{name}/mode", s.settingsUI(s.modePage))
 	// Stop using Mergepace (stopusing.go): admins, from the Rules tab.
-	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(s.decisionsPage))
+	mux.Handle("GET /r/{owner}/{name}/decisions", s.ui(decisionsMoved(s)))
+	mux.Handle("GET /r/{owner}/{name}/knowledge", s.ui(knowledgePage(s)))
 	mux.Handle("POST /r/{owner}/{name}/decisions", s.ui(s.recordDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/strike", s.ui(s.strikeDecisionPage))
 	mux.Handle("POST /r/{owner}/{name}/decisions/confirm", s.ui(s.confirmSuggestionPage))
@@ -1423,6 +1425,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.undoRoutes(mux) // "Undo this merge" (undomerge.go)
 	s.whyRoutes(mux)  // the "why" pages of a pull request and a task (why.go)
 	panelRoutes(s, mux)
+	mux.Handle("GET /find", findRoute(s)) // the box in the app bar (findbox.go)
 	if err := s.mcpRoutes(mux); err != nil {
 		return nil, err
 	}
@@ -1460,7 +1463,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// out gzipped when the browser asks, answers that can show a secret
 	// never (internal/web/compress). A press that leads to another site
 	// opens it (internal/web/offsite).
-	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(panelAnswers(s, mux), s.Now, s.Log))))))))), nil
+	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(s.Launch.Presses.Handler(panelAnswers(s, taskPanelAnswers(s, mux))), s.Now, s.Log))))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be
@@ -2043,8 +2046,8 @@ type pageData struct {
 	Notice  string
 	// Leave is the Stop using Mergepace page (stopusing.go).
 	Leave *leaveView
-	// Decisions is the Decisions page (decisions.go).
-	Decisions *decisionsView
+	// Knowledge is the Knowledge page (knowledgepage.go).
+	Knowledge *knowledgeView
 	// Security is the Security page (securitypage.go).
 	Security *securityView
 	// Undo is the Undo this merge page (undomerge.go).
@@ -2077,7 +2080,7 @@ type pageData struct {
 	// Usage is "How much can agents use?" on the Agents and Setup tabs.
 	Usage *usageView
 	// Lighter is Team › Your agents' "Small tasks could run on a lighter
-	// model" (teamparts.go, #21); nil when there is none.
+	// model" (agentspage.go, #21); nil when there is none.
 	Lighter *uiRow
 	// ReportPage is the repository's Report page.
 	ReportPage *reportData
@@ -2112,6 +2115,8 @@ type pageData struct {
 	Doc *docView
 	// HelpPage is a /support page's (helppage.go).
 	HelpPage *help.View
+	// Find is the answer to what was typed in the app bar's box.
+	Find *find.View
 	// Notes is the Notifications page.
 	Notes *notesPage
 	// Account is the person's own page (account.go).
@@ -2165,9 +2170,10 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 			d.Head.SettingsURL = l.URL
 		}
 	}
-	d.Head.Labels = s.menuLabels(r, d.Repos)
+	d.Head.Labels = s.menuLabels(d.Repos, menuNeeds(s, r, d))
 	d.Head.Report = s.reportURL(r)
 	d.Head.Panel = addressedPanel(s, r, d)
+	d.Head.TaskPanels = tasksOpenOn(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
 		st, known := s.frameSetupState(r.Context(), d.Repo)

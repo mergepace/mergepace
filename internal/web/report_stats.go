@@ -434,7 +434,7 @@ func (s *Server) slowestPulls(repo string, pulls []store.StatsPull, from, to tim
 		for i, g := range segs {
 			text[i] = g.name + " " + stats.Duration(secondsOf(g.secs))
 		}
-		out = append(out, slowPull{PR: "#" + strconv.Itoa(p.PR), URL: pullURL(linksOf(s), repo, p.PR), Agent: p.Agent,
+		out = append(out, slowPull{PR: "#" + strconv.Itoa(p.PR), URL: whyPRPath(repo, p.PR), Agent: p.Agent,
 			Total: stats.Duration(secondsOf(total)), Parts: strings.Join(text, " · "), secs: total, num: p.PR})
 	}
 	sort.SliceStable(out, func(i, j int) bool {

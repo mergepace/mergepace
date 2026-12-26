@@ -6,16 +6,16 @@ Use them for the things every change must respect: "Anything external goes throu
 
 ## Writing them on the Rules page
 
-On a repository's **Rules** page, open **More**, then **Rules for agents**. Under **From above** it shows the rules agents get before this repository's, read only, each marked with where it comes from: "from this server", "from workspace acme", and the server's documents. When nothing but the server's rules applies, it says "Only the starter rules apply here" with **Add rules here**. Under them are this repository's own:
+Open a repository's **Knowledge** tab. **House rules** is one list of everything the team wants from every change. Each line says whether agents are **told** it or it is **checked**, and where it comes from ("From the workspace", "From the server"). A line from above has no button here: it says who can change it.
 
-- **Add a rule**: give it a title and its text, then press **Save**. To change a rule, edit its title or text and press **Save**; tick **Remove this rule** to take one off. **Discard** puts the page back as saved.
-- **Add a document** (a reference, see below): pick where it is, paste its address and give it a title. Each saved document shows the version pinned and when it was last read well: a read that failed doesn't change that day. A document Mergepace couldn't read shows why under its name. A document in a repository (`git`) must be in this repository's workspace and one you can read yourself: Mergepace asks the code host when you save, and refuses one you can't read ("You can't read … yourself, so you can't add it here").
+- **Add a house rule**: write it as you would say it, and tick who reads it. Mergepace offers a ready-made check when one fits your words. To change a rule, open its line, edit it and press **Save**; **Remove** takes it off, and **Undo** puts it back.
+- **Documents and skills** (references, see below): pick where the document is, paste its address and give it a title. Each saved document shows the version pinned and when it was last read well: a read that failed doesn't change that day. A document Mergepace couldn't read shows why under its name. A document in a repository (`git`) must be in this repository's workspace and one you can read yourself: Mergepace asks the code host when you save, and refuses one you can't read ("You can't read … yourself, so you can't add it here").
 - A rule or document can't be longer or more than the limits below; a save over a limit is refused with what to shorten, and nothing is saved. A new document is refused when the workspace's references already hold 10 MB.
 - Taking a rule off, or changing the title or text of one, can let a pull request through that was held back before (the rule as it was is no longer sent), so it first lists what gets looser and saves only when you press **Use it**. It asks the same at a workspace. Adding a rule asks nothing.
 
 A workspace's admins can lock rules from its own **Rules** page: under **Rules for agents** (once rules are set there) they choose whether repositories may add their own; see [Set rules for a workspace](guide/how-to/set-rules-for-a-workspace.md#set-rules-for-agents-here).
 
-When the workspace above locked rules, the section says so ("acme locked rules: nothing new can be added here …"). This repository's rules set before the lock show as text, marked "Added before acme locked rules", with only **Remove this rule**.
+When the workspace above locked rules, the section says so ("acme locked rules: nothing new can be added here …"). This repository's rules set before the lock show as text, marked "Added before acme locked rules", with only **Remove**.
 
 Only the repository's admins can change them; everyone else sees the rules as text, with nothing to press. On a public repository, someone without write access sees "From workspace acme (not shown)" instead of the workspace's rules, as agents with read access get them. Documents show only to people who can push to the repository (and its admins); anyone else sees how many aren't shown, with no titles, addresses or versions. Never put secrets in rules: every agent reads them.
 
@@ -23,7 +23,7 @@ Only the repository's admins can change them; everyone else sees the rules as te
 
 A repository's **Setup** page has two optional warnings about rules. They never count against "Setup is done" and never hold back a task or a merge. They come from what Mergepace has saved, so they cost no extra calls to the code host.
 
-- **Only the starter rules apply here**: no workspace or repository sets rules. **Add rules here** opens this repository's Rules for agents. Admins of the workspace also get **Set rules for the workspace**. The row goes away once any level sets rules.
+- **Only the starter rules apply here**: no workspace or repository sets rules. **Add rules here** opens **Add a house rule** on this repository's Knowledge page. Admins of the workspace also get **Set rules for the workspace**. The row goes away once any level sets rules.
 - **A reference can't be read**: a document your rules point to failed its last read. The row lists each one with the reason and **Fix the reference**, which opens the page of the level that lists it. Agents keep getting the last text that was read, if there is one. The row goes away once every reference reads.
 
 ## Where rules come from, and how they add up
@@ -33,7 +33,7 @@ Rules are set at each level, and they **add up**. An agent gets all of them, in 
 1. **The server's rules**: `agent_rules` in the server's `.mergepace.yml`.
 2. **The workspace's rules**: set for every repository in the workspace ([Set rules for a workspace](guide/how-to/set-rules-for-a-workspace.md)).
 3. **The project's rules**, when the repository is in a project.
-4. **The repository's own rules**: saved with the repository's settings. Principles (a rule that is checked) are written on the repository's **Rules** page, under **Principles**: see below.
+4. **The repository's own rules**: saved with the repository's settings. Principles (a rule that is checked) are written on the repository's **Knowledge** page, under **House rules**: see below.
 
 A lower level can only add rules. It can never change, hide or remove a rule from above. If two rules disagree, the higher level wins: server, then workspace, then project, then repository.
 
@@ -47,7 +47,7 @@ A rule can name the roles it is for: `builder`, `reviewer`, `planner` or `improv
 
 - A start's `start_info` answer adds the rules for its role to the end of its `role_text`: the server's first, then the repository's. A rule for every role is in every role's text.
 - Task and merge answers (`next_task`, `claim_task`, `renew_claim`, `can_merge`, `approve_pr`) carry the rules for every role and those naming `builder` or `reviewer`, each with its `roles`. Rules only for `planner` or `improver` are in those roles' `role_text` only.
-- **On the Rules page.** Each rule under **Rules for agents** has a **For** choice, on **Add a rule** and on every rule you can edit: tick the roles it is for, or tick none (or all four) for every role. The list shows who each rule is for. Changing who a rule is for is a change like editing its text, so Mergepace asks you to confirm it first, the same way.
+- **On the Knowledge page.** Each house rule agents are told says who reads it, in **Add a house rule** and on every rule you can edit: tick the roles it is for, or tick none (or all four) for every role. The list shows who each rule is for. Changing who a rule is for is a change like editing its text, so Mergepace asks you to confirm it first, the same way.
 - A role name that isn't one of the four is refused when saved, and stops the server at start for the server's file, with a message listing the four. It never means "every role". The limits per rule and per level stay the same.
 
 ```yaml
@@ -70,21 +70,21 @@ The proposal's title, why and text are what the improver wrote: read them before
 
 ## Principles: rules that are checked
 
-A principle is a rule with a check. Besides its title and text, it says **how it's checked** and **what happens when it fails**. On a repository's **Rules** page, open **More**: **Principles** lists every principle in force, one line each: its title, how it's checked, when it fails and which level it comes from.
+A principle is a rule with a check. Besides its title and text, it says **how it's checked** and **what happens when it fails**. On a repository's **Knowledge** page, the lines of **House rules** marked **Checked** are the principles in force; open one for how it's checked, what happens when it fails and which level it comes from.
 
-**Write one.** Press **Write one**, then give it a title and a sentence of text, and pick:
+**Write one.** Press **Add a house rule**, write it in a sentence and say it should be checked. Its line then has:
 
 - **Checked by**: the reviewer, a rule, or both. A rule looks only at facts (changed files, lines and added text) and never asks an AI. Pick the rule from the list: code changed without tests, files changed without a change in the docs paths you name, a file outside the task's Paths changed, more lines or files than a number, a file in (or outside) some paths changed, or a line added that holds some text.
 - **When it fails**: **Warn** (shown on the merge rules check; the merge goes ahead), **Block merge** (no merge until a newer commit passes) or **Send back** (Block merge, and a builder is sent to fix it). It starts at Warn.
-- Under **More**: the folders it **applies to** (every file when none is ticked) and the folders it skips (**Except in**). Tick them from your repository's top folders; for any other path, open **Other folder** and type it, one per line. Ticking a folder saves the same as typing it (`internal/**` for `internal/`). When Mergepace can't read your folders just then, you type the paths instead.
+- Under **For engineers**: the folders it **applies to** (every file when none is ticked) and the folders it skips (**Except in**). Tick them from your repository's top folders; for any other path, open **Other folder** and type it, one per line. Ticking a folder saves the same as typing it (`internal/**` for `internal/`). When Mergepace can't read your folders just then, you type the paths instead.
 
-**Edit or remove.** **Edit** opens the same form; **Remove** takes it off. Every save shows what changed ("Saved: … → …") with **Undo**, and adds a line to Recent changes.
+**Edit or remove.** Press its line to change it; **Remove** takes it off. Every save shows what changed ("Saved: … → …") with **Undo**, and adds a line to Recent changes.
 
 **Looser changes ask first.** An edit that could let a pull request through that failed before (a move down from Send back, removing a check, a bigger number, removing a principle that isn't Advise) lists what gets looser under "Looser:" and saves only when you press **Use it**. It also becomes a Needs-you item for the repository's admins.
 
 **From above.** A principle from the server, your workspace shows in the list, read only, marked with where it comes from. On a public repository, the workspace's principles show only to people with write access, as in the API; everyone else sees the server's. Your repository can't edit or remove it, only **make it stricter here**: pick a stricter "when it fails" for this repository. Only stricter choices are offered: a principle already at Block merge offers Send back alone. Picking "As set by …" (the server, workspace or project that set it) again takes your override off, which is looser, so it asks first. The stricter "when it fails" is the one in force for this repository: agents get it with their rules and the merge rules check decides the principle with it.
 
-**Add from a pack.** Under the list, **Add from a pack** adds a set of principles in one click; change or remove each one after. Each pack line says what it checks and what happens:
+**Ready-made sets.** Under **Add a house rule**, **Ready-made sets** adds a set of principles in one click; change or remove each one after. Each pack line says what it checks and what happens:
 
 | Pack | What it adds |
 |---|---|
@@ -163,7 +163,7 @@ A reference with a source Mergepace doesn't know, an address its source can't us
 
 **Pinned.** Mergepace reads each reference soon after it's added and **pins** the version it read. A page is read again once a day, each reference at its own time of day. When a newer version turns up, it is **held**: the pinned version stays the one used until a person accepts the new one. An address that can't be read keeps its last pin, and Mergepace notes why ("can't read web:https://…: …").
 
-**Accepting a held version.** A reference with a held version shows "New version of … waiting" under **Rules for agents** on the repository's Rules page. **Show changes** lists the lines that are gone (`-`) and new (`+`); it is the document's own text, shown as it is, and never changes your rules. The repository's admins press **Accept** to make the new version the pinned one; each Accept goes in the repository's audit with the document, its old and new pin, and who accepted it. If a newer version came in while you were reading, Accept doesn't move the pin: the page shows the version that is waiting now. Only the repository's own references are accepted on its page; a workspace's are accepted on that workspace's or project's Rules page by the workspace's owners, and go in its audit.
+**Accepting a held version.** A reference with a held version shows "New version of … waiting" on the document's line, under **Documents and skills** on the repository's Knowledge page. **Show changes** lists the lines that are gone (`-`) and new (`+`); it is the document's own text, shown as it is, and never changes your rules. The repository's admins press **Accept** to make the new version the pinned one; each Accept goes in the repository's audit with the document, its old and new pin, and who accepted it. If a newer version came in while you were reading, Accept doesn't move the pin: the page shows the version that is waiting now. Only the repository's own references are accepted on its page; a workspace's are accepted on that workspace's or project's Rules page by the workspace's owners, and go in its audit.
 
 **Agents read them through Mergepace.** Answers that carry the rules list the references in force under `references`, never their text, and their pins count in `rules_version`, so a pin that moves shows as changed rules and a held version doesn't. An agent reads one with the `get_reference` tool or `GET /api/v1/references/{id}?repo=` ([agent tools and API](guide/reference/agent-tools-and-api.md#references)), so agents that can't reach the document themselves read it too, and a builder and its reviewer read the same pinned version. A reference that hasn't been read yet isn't listed.
 
@@ -202,7 +202,7 @@ agent_references:
 
 A skill is a folder in a repository (`git`), never a page. It counts in the level's 10 references, and it's pinned, held and checked like any other reference. Names are unique among the skills in force: when two levels list a skill of the same name, the higher level's is sent and the other one isn't.
 
-**Add a skill on the Rules page.** Open **Rules for agents** on a repository's, a workspace's Rules page and fill in **Add a skill**, beside **Add a document**: its name (leave it empty to use the folder's), when agents use it, who it's for (tick none for every role) and its folder, such as `acme/skills:systematic-debugging`. The folder must be in your workspace, where you can read it yourself, or in any public repository. Then press **Save**. Each skill shows its pin, who it's for and when to use it. A folder with anything beside `SKILL.md` and Markdown shows **Has scripts:** and those files, on the page and on a new version waiting for **Accept**, so you see code before it reaches an agent. Who may add one is the same as for documents: an admin on GitHub, signed in; a role given only in Mergepace isn't enough.
+**Add a skill on the Rules page.** Open **Documents and skills** on a repository's Knowledge page, or **Rules for agents** on a workspace's Rules page, and fill in **Add a skill**, beside **Add a document**: its name (leave it empty to use the folder's), when agents use it, who it's for (tick none for every role) and its folder, such as `acme/skills:systematic-debugging`. The folder must be in your workspace, where you can read it yourself, or in any public repository. Then press **Save**. Each skill shows its pin, who it's for and when to use it. A folder with anything beside `SKILL.md` and Markdown shows **Has scripts:** and those files, on the page and on a new version waiting for **Accept**, so you see code before it reaches an agent. Who may add one is the same as for documents: an admin on GitHub, signed in; a role given only in Mergepace isn't enough.
 
 **Every new skill waits for an admin.** Agents act on a skill's text, so adding a skill, changing its when or who it's for, or accepting a new version of one asks every admin of that level: "Skill systematic-debugging added for builders by octo", with **Keep** and **Remove**. A repository's show in Today's **Needs you** for its admins; a workspace's under **Skills waiting for you** in its **Rules for agents**. **Keep** closes the item. **Remove** first shows what gets looser (the skill is no longer sent), then takes it out. Both are in Recent changes.
 

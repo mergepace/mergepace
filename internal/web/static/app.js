@@ -87,29 +87,57 @@ document.addEventListener("click", function (e) {
       if (b.getAttribute("aria-expanded") === "true") { set(b, false); b.focus(); }
     });
   });
-  // "Find a repository" filters the list as you type. Listened for on the
-  // document: a page swapped in without a reload brings a new header.
+  // Find (findbox.go): the menu's own list filters as you type, and /find
+  // adds the features, tasks, pull requests and people under it. Listened for
+  // on the document: a page swapped in without a reload brings a new header.
+  function typed(find) { return find.value.trim().replace(/\s+/g, " "); }
+  function results() { return document.getElementById("find-results"); }
+  // answered says the results shown are for the text in the box now.
+  function answered(find) { var got = results() && results().firstElementChild; return !!got && got.getAttribute("data-q") === typed(find); }
+  // sum shows "nothing fits" only when neither list has anything, and tells a
+  // screen reader how many there are.
+  function sum(find) {
+    var n = matches().length, none = results().querySelector("[data-find-none]"), said = document.getElementById("find-said");
+    if (none) none.hidden = n > 0;
+    if (said) said.textContent = !typed(find) ? "" : n ? n + (n === 1 ? " result" : " results") : none ? none.textContent : "";
+  }
   document.addEventListener("input", function (e) {
     var find = e.target;
     if (!find || find.id !== "repo-find") return;
-    var q = find.value.trim().toLowerCase(), shown = 0;
+    var q = typed(find).toLowerCase();
     var ws = null; // the workspace the rows after it are in
-    document.querySelectorAll("#repo-menu li").forEach(function (li) {
+    document.querySelectorAll("#repo-menu li:not(#find-results li)").forEach(function (li) {
       var a = li.querySelector("a"), hit = !q || (a.getAttribute("data-name") || "").toLowerCase().indexOf(q) >= 0;
       if (li.classList.contains("menu-ws")) ws = li;
       li.hidden = !hit;
       // A match keeps its workspace above it, shown but not a match itself.
       li.toggleAttribute("data-kept", false);
       if (hit && ws && ws.hidden) { ws.hidden = false; ws.toggleAttribute("data-kept", true); }
-      if (hit) shown++;
     });
-    var none = document.getElementById("repo-none");
-    if (none) none.hidden = shown > 0;
+    document.querySelectorAll("#repo-menu [data-find-rest]").forEach(function (el) { el.hidden = !!q; });
+    document.getElementById("find-failed").hidden = true;
+    if (!q) { results().replaceChildren(); sum(find); }
     mark(null);
   });
-  // Down and Up move through the matches, Enter opens the highlighted one
-  // (or the only one). The input keeps focus; aria-activedescendant tells
-  // screen readers which match is highlighted.
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var find = document.getElementById("repo-find");
+    if (!find || !e.detail || e.detail.target !== results()) return;
+    if (!typed(find)) results().replaceChildren(); // emptied while it was on its way
+    mark(null);
+    sum(find);
+  });
+  ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) {
+    document.addEventListener(name, function (e) {
+      if (!e.detail || !e.detail.elt || e.detail.elt.id !== "repo-find") return;
+      results().replaceChildren();
+      document.getElementById("find-failed").hidden = false;
+      document.getElementById("find-said").textContent = document.getElementById("find-failed").textContent;
+    });
+  });
+  // Down and Up move through the matches, Enter opens the highlighted one, or
+  // the first; before the answer is in, it opens the page of results. The
+  // input keeps focus; aria-activedescendant tells screen readers which match
+  // is highlighted.
   function matches() {
     return Array.prototype.filter.call(document.querySelectorAll("#repo-menu li a"), function (a) { var li = a.closest("li"); return !li.hidden && !li.hasAttribute("data-kept"); });
   }
@@ -120,16 +148,18 @@ document.addEventListener("click", function (e) {
     if (find) find.setAttribute("aria-activedescendant", a ? a.id : "");
   }
   document.addEventListener("keydown", function (e) {
-    if (!e.target || e.target.id !== "repo-find") return;
+    if (!e.target || e.target.id !== "repo-find" || e.isComposing) return;
     var list = matches(), cur = list.indexOf(document.querySelector("#repo-menu a.active"));
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!list.length) return;
       e.preventDefault();
-      var n = e.key === "ArrowDown" ? cur + 1 : cur - 1;
+      var n = e.key === "ArrowDown" ? cur + 1 : cur < 0 ? list.length - 1 : cur - 1;
       mark(list[(n + list.length) % list.length]);
     } else if (e.key === "Enter") {
-      var pick = cur >= 0 ? list[cur] : (list.length === 1 ? list[0] : null);
-      if (pick) { e.preventDefault(); pick.click(); }
+      var first = typed(e.target) ? answered(e.target) : list.length === 1;
+      var pick = cur >= 0 ? list[cur] : first ? list[0] : null;
+      if (pick || !typed(e.target)) e.preventDefault();
+      if (pick) pick.click();
     }
   });
 })();
@@ -714,6 +744,15 @@ mpInit(function (root) { mpEach(root, "[data-page-soon]", function (el) {
   });
 })();
 
+// A whole page came instead (a question of its own): it is shown whatever
+// its code. Here, before the listener that copies the body's class.
+document.addEventListener("htmx:beforeSwap", function (e) {
+  var d = e.detail, x = d && d.xhr;
+  if (!x || d.boosted || x.status < 400 || x.getResponseHeader("HX-Retarget") !== "body") return;
+  d.shouldSwap = true;
+  d.isError = false;
+});
+
 // A page swapped in whole (boosted) brings its own look: the Sign in and
 // CLI pages are plain pages (<body class="plain">), the others aren't.
 // htmx swaps only what is inside <body>, so its class is copied over.
@@ -1212,6 +1251,7 @@ document.addEventListener("change", function (e) {
   var steps = 0;     // panel addresses this page added to the history
   var left = false;  // close went back over them itself
   var at = {};       // where each panel seen on this page is read from
+  var asked = null;  // the link whose task's panel is on its way
   function panel() { return document.getElementById("panel"); }
   function openID() { var p = panel(); return p && !p.hidden ? p.getAttribute("data-panel") : ""; }
   function address(id) {
@@ -1239,6 +1279,14 @@ document.addEventListener("change", function (e) {
     var h = p.querySelector("h2");
     if (h) h.focus({ preventScroll: true });
   }
+  // back is where the keyboard goes when it closes: what opened it, or the
+  // link to the same task when a refresh drew it again meanwhile.
+  function back() {
+    if (!opener) return null;
+    if (opener.isConnected) return opener;
+    var again = opener.id && document.getElementById(opener.id);
+    return again || document.querySelector('#main a[href="' + CSS.escape(opener.getAttribute("href") || "") + '"]');
+  }
   // shut takes the panel away and gives the keyboard back to its row.
   function shut() {
     var p = panel();
@@ -1249,7 +1297,7 @@ document.addEventListener("change", function (e) {
     empty.hidden = true;
     behind(false);
     p.replaceWith(empty);
-    var row = (opener && opener.id && document.getElementById(opener.id)) || (opener && opener.isConnected && opener);
+    var row = back();
     if (!row) { var main = document.getElementById("main"); if (main && !main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1"); row = main; }
     if (row) row.focus({ preventScroll: true });
     if (row && row !== document.getElementById("main")) mpShow(row);
@@ -1262,6 +1310,21 @@ document.addEventListener("change", function (e) {
     history.replaceState(history.state, "", address(""));
     shut();
   }
+  // A link to a task or a pull request opens its panel, on the pages that say
+  // so (tasksOpenOn): its own address answers htmx with the panel. A click
+  // that asks for a new tab, and a browser without script, get the page.
+  var task = /^\/r\/[^/]+\/[^/]+\/(pr\/\d+|task\/[^/]+)$/;
+  document.addEventListener("click", function (e) {
+    if (!window.htmx || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("hx-get") || a.origin !== window.location.origin || a.search || !task.test(a.pathname)) return;
+    if (!document.querySelector("main[data-task-panels]") || !a.closest("main, #panel")) return;
+    e.preventDefault();
+    e.stopPropagation(); // not htmx's boosted visit too
+    if (!openID()) opener = a;
+    asked = a;
+    window.htmx.ajax("GET", a.pathname, { target: "#panel", swap: "outerHTML" }).catch(function () {}); // failed says it
+  }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
     if (el && el.matches && el.matches(".mp-feature") && !openID()) opener = el;
@@ -1269,6 +1332,7 @@ document.addEventListener("change", function (e) {
   document.addEventListener("htmx:afterSwap", function (e) {
     var t = e.detail && e.detail.target;
     if (!t || t.id !== "panel") return;
+    asked = null;
     var id = openID();
     if (!id) return;
     if (new URL(window.location.href).searchParams.get("open") !== id) {
@@ -1313,26 +1377,25 @@ document.addEventListener("change", function (e) {
   // The request for a panel failed: the page with the panel in it says what is
   // wrong, or works.
   function failed(e) {
-    var el = e.detail && e.detail.elt;
+    var el = e.detail && e.detail.elt, t = e.detail && e.detail.target;
     if (el && el.matches && el.matches("a.mp-feature, #panel a[hx-get]")) window.location.assign(el.href);
+    else if (asked && t && t.id === "panel") window.location.assign(asked.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
-  // A whole page came instead (a question of its own): it is shown whatever
-  // its code, and nothing is behind a panel any more.
-  document.addEventListener("htmx:beforeSwap", function (e) {
-    var d = e.detail, x = d && d.xhr;
-    if (!x || d.boosted || x.status < 400 || x.getResponseHeader("HX-Retarget") !== "body") return;
-    d.shouldSwap = true;
-    d.isError = false;
-  });
+  // Nothing is behind a panel any more once a whole page came instead.
   document.addEventListener("htmx:afterSwap", function (e) {
     if (!e.detail || e.detail.target !== document.body) return;
     steps = 0; at = {}; opener = null;
     if (openID()) enter(); else behind(false);
   });
   // A page that opened with a panel in it.
-  if (openID()) enter();
+  // Its address is the panel's own name for it, as when a link opened it.
+  function drawn() {
+    if (new URL(window.location.href).searchParams.get("open") !== openID()) history.replaceState(history.state, "", address(openID()));
+    enter();
+  }
+  if (openID()) drawn();
   document.addEventListener("htmx:afterSettle", function (e) {
-    if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = null; if (openID()) enter(); else behind(false); }
+    if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = asked = null; if (openID()) drawn(); else behind(false); }
   });
 })();
