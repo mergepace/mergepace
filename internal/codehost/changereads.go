@@ -2,6 +2,7 @@ package codehost
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -44,4 +45,13 @@ type ChangeReader interface {
 	AheadOf(ctx context.Context, repoID, base, head string) (Ahead, error)
 	// Writers are the logins of the people with write access, bots left out.
 	Writers(ctx context.Context, repoID string) ([]string, error)
+	// Makers are the accounts that opened a change, pushed to it or made one of
+	// its commits. With ErrMakersUnknown they are only the ones it could tell.
+	Makers(ctx context.Context, repoID string, number int) ([]Account, error)
+	// AccountLogin is the name now of the account with this stable ID;
+	// ErrNotFound when there is none.
+	AccountLogin(ctx context.Context, accountID string) (string, error)
 }
+
+// ErrMakersUnknown is a change with a commit that no account can be told for.
+var ErrMakersUnknown = errors.New("not everyone who made this change's commits can be told")

@@ -6,6 +6,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/learn"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -123,5 +127,59 @@ func TestOrgDeleteForgetsMovesUnderKeyLock(t *testing.T) {
 	}
 	if err := <-done; err != nil {
 		t.Fatalf("the batch: %v", err)
+	}
+}
+
+// A renamed repository's Check lines follow it, so they are answered under
+// the new name; lines an earlier repository of the new name left go, and
+// an issue's line saved under two old names keeps the newest (#1093).
+func TestRenameRepoMovesCheckLines(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	if _, err := db.pool.Exec(ctx, `INSERT INTO repo_settings (repo, settings, updated_at, host, repo_id) VALUES
+		('acme/app', '{"repo":"acme/app","label":"app","min_agents":1,"max_agents":2,"target_merge_hours":1,"claim_minutes":30}', now(), 'github.com', '500')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []struct {
+		repo  string
+		issue int
+		c     learn.Check
+		at    time.Time
+	}{
+		{"acme/app", 7, learn.Check{Number: learn.NumberReviewerWait, Down: true}, checkMerged},
+		{"acme/old", 7, learn.Check{Number: learn.NumberMerged}, checkMerged.Add(-time.Hour)}, // older: the newest stays
+		{"acme/old", 8, learn.Check{Number: learn.NumberMerged}, checkMerged},
+		{"acme/renamed", 9, learn.Check{Number: learn.NumberMerged}, checkMerged}, // an earlier repository's
+	} {
+		if err := db.SaveCheckLine(ctx, l.repo, l.issue, l.c, l.at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.RenameRepoFrom(ctx, "github.com", "500", "Acme/Renamed", "Acme/Old"); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.pool.Query(ctx, `SELECT repo || ' #' || issue || ' ' || number FROM check_lines ORDER BY repo, issue`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"acme/renamed #7 " + learn.NumberReviewerWait, "acme/renamed #8 " + learn.NumberMerged}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("lines after the rename:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	// Answered under the new name.
+	if err := db.AddEvents(ctx, []events.Event{{At: checkMerged, Repo: "acme/renamed", Kind: events.PRMerged, PR: 70, Task: "#7"}}, checkMerged); err != nil {
+		t.Fatal(err)
+	}
+	checkDays(t, db, "acme/renamed", checkMerged, 100, 60)
+	due := learn.CheckDue(checkMerged)
+	answers, err := db.CheckAnswers(ctx, "acme/renamed", due.Add(-6*time.Hour), due.Add(time.Hour))
+	if err != nil || len(answers) != 1 || answers[0].Ref != "#7" || answers[0].Answer != learn.CheckBetter {
+		t.Fatalf("answers under the new name: %+v %v", answers, err)
 	}
 }

@@ -651,6 +651,15 @@ func TestLinkedAccounts(t *testing.T) {
 			t.Errorf("%d on %s: %q, %v; want %q", c.user, c.host, got, err, c.want)
 		}
 	}
+	for _, c := range []struct {
+		host     string
+		accounts []string
+		want     []int64
+	}{{"forge.example", []string{"77", "78"}, []int64{1}}, {"forge.example", []string{"1", "77"}, []int64{1, 77}}, {"other.example", []string{"77"}, nil}, {"forge.example", nil, nil}} {
+		if got, err := db.LinkedUsers(ctx, c.host, c.accounts); err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("who linked %q on %s: %v, %v; want %v", c.accounts, c.host, got, err, c.want)
+		}
+	}
 	github("1", "https://github.moved.example")
 	if got, err := db.LinkedAccounts(ctx, 1, "forge.example"); err == nil {
 		t.Errorf("a user on two accounts: %q", got)
