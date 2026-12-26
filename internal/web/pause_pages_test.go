@@ -79,6 +79,10 @@ func TestPauseEverythingPages(t *testing.T) {
 		if path == "" {
 			path = "/today"
 		}
+		if path == "/setup" {
+			_, b := get(t, c, srv.URL+setupAt("acme/app"))
+			return b
+		}
 		_, b := get(t, c, srv.URL+"/r/acme/app"+path)
 		return b
 	}

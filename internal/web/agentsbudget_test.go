@@ -221,7 +221,7 @@ func TestAgentsBudgetNone(t *testing.T) {
 			t.Errorf("no budget, but the block says %q", not)
 		}
 	}
-	if !strings.Contains(body, `<a href="/settings?repo=acme/app&open=setup#setup-usage_report">Not known: set up the usage report</a>`) {
+	if !strings.Contains(body, `<a href="/settings?repo=acme/app&amp;open=setup#setup-usage_report">Not known: set up the usage report</a>`) {
 		t.Error("the launcher row doesn't say its usage isn't known")
 	}
 	// One home: the budget is inside the How much card, not a card of its

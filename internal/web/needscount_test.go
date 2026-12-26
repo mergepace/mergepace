@@ -318,7 +318,7 @@ func TestNeedsYouCountSameBeforeCardsAreKept(t *testing.T) {
 		t.Fatalf("Today says %d, want the 3 stuck ones and the looser change", want)
 	}
 	for _, kept := range []bool{true, false} {
-		for _, path := range []string{"/r/acme/app/tasks", "/settings", "/", "/account"} {
+		for _, path := range []string{"/r/acme/app/tasks", "/settings", "/", "/settings?open=signin"} {
 			if !kept {
 				dropCards(app)
 			}

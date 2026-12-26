@@ -17,7 +17,7 @@ func TestStopUsingRemovesItsLabel(t *testing.T) {
 	srv, app, _, c, _, fl, _ := stopSite(t)
 	lf := &labelFake{found: true, desc: taskLabelDescription}
 	withLabel(t, app, lf)
-	_, body := get(t, c, srv+"/r/acme/app/stop")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
 	inOrder(t, body, "Closes the status issue", "Removes its task label", "Removes 1 connection", keptLabelLine)
 	if lf.deleted() != 0 {
 		t.Fatal("showing the page removed the label")

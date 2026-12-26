@@ -321,7 +321,7 @@ func TestPagesNameNoUTC(t *testing.T) {
 	h.octo = "admin"
 	h.mu.Unlock()
 	timeTag := regexp.MustCompile(`(?s)<time[ >].*?</time>`)
-	for _, path := range []string{"/", "/notifications", "/account", "/r/acme/app"} {
+	for _, path := range []string{"/", "/needs", "/settings?open=signin", "/r/acme/app"} {
 		_, page := get(t, c, srv.URL+path)
 		if text := timeTag.ReplaceAllString(page, ""); strings.Contains(text, "UTC") {
 			i := strings.Index(text, "UTC")

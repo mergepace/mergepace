@@ -177,7 +177,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, `Run your tests on pull requests</h3>`, `href="/settings?repo=acme/app&open=setup#setup-tests">Fix it</a>`)
+	has(t, needs, `Run your tests on pull requests</h3>`, `href="/settings?repo=acme/app&amp;open=setup#setup-tests">Fix it</a>`)
 	if strings.Contains(needs, "Finish setup") {
 		t.Errorf("setup is done, but Needs you says to finish it:\n%s", needs)
 	}

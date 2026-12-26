@@ -162,7 +162,7 @@ func TestSetupFlowPage(t *testing.T) {
 	body := setupBody(t, f, "admin")
 	parts := []string{`id="setup-flow"`}
 	for i, title := range flowStepTitles {
-		if i == 0 || i == 7 {
+		if i == 0 || i >= 7 {
 			continue // done, or not needed here: it left the list
 		}
 		parts = append(parts, `id="setup-step-`+string(rune('1'+i))+`"`, title)
