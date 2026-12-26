@@ -394,7 +394,7 @@ func (s *Server) withRunsAs(ctx context.Context, repo string, list []recentChang
 	tiers := map[string]string{}
 	if s.Launch.Store != nil {
 		if ls, err := s.Launch.Store.RepoLaunchers(ctx, repo); err == nil {
-			for _, l := range ls {
+			for _, l := range sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, ls) {
 				tiers[l.ID] = launcher.TierOf(l)
 			}
 		}

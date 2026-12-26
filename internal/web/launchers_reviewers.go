@@ -812,6 +812,7 @@ func (s *Server) reviewersRunAsMe(w http.ResponseWriter, r *http.Request) {
 		answer(http.StatusServiceUnavailable, msg)
 		return
 	}
+	ls = sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, ls)
 	held := s.heldReviewers(ctx, repo)
 	var changed, others []string
 	saveErr := false
