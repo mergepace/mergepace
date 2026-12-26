@@ -255,8 +255,8 @@ type Lister struct {
 }
 
 // Of is the workspace's saved list, and whether it is being read again: when it
-// was never read, was marked, or is older than MaxAge, a read starts behind the
-// page. It never waits for a code host.
+// was never read, was read from no repository, was marked, or is older than
+// MaxAge, a read starts behind the page. It never waits for a code host.
 func (l Lister) Of(ctx context.Context, workspace string, accounts []Account) (list List, reading bool, err error) {
 	list, err = l.Store.HostPeople(ctx, workspace)
 	if err != nil {
@@ -266,7 +266,7 @@ func (l Lister) Of(ctx context.Context, workspace string, accounts []Account) (l
 	if !slices.Equal(list.Accounts, accountsOf(accounts)) {
 		list = List{}
 	}
-	if !list.Read.IsZero() && !list.Stale && now.Sub(list.Read) < MaxAge {
+	if !list.Read.IsZero() && list.Of > 0 && !list.Stale && now.Sub(list.Read) < MaxAge {
 		return list, false, nil
 	}
 	mine, err := l.Store.ClaimHostPeople(ctx, workspace, now, now.Add(ClaimFor))

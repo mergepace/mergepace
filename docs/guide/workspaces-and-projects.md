@@ -46,15 +46,17 @@ one.
 ## Make a workspace
 
 Press **New workspace** in the header's switcher, or on the home page.
-Type its name, pick where its code is, and press **Make workspace**. Its page
-opens with that code account connected.
+Type its name and press **Make workspace**. No account is picked in advance:
+pick one to connect it right away, or leave **Skip for now**. Before an
+account is connected you see what that changes in its repositories, and
+nothing is made until you press **Make and connect**.
 
 You can pick a code account you own that no team uses in Mergepace yet.
 Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
 press **Install Mergepace on the account** first, then open the page again.
 
-**Skip for now** makes the workspace without code: its page opens on its
+**Skip for now**, picked at first, makes the workspace without code: its page opens on its
 settings, where you connect code later.
 
 ## Settings › Workspace
