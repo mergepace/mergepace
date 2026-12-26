@@ -133,7 +133,7 @@ await step("an agent takes it", async () => {
 });
 await step("its pull request opens", async () => {
   await happens("pull request");
-  await columnHas("Pull request", "#42");
+  await columnHas("Tests and review", "#42");
   await shows(env.E2E_BASE, "/r/acme/app/today", "#42");
 });
 await step("its tests pass", async () => {
