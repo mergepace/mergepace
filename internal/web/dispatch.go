@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -802,9 +803,11 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	// "Most reviews per run" in force: a reviewer start isn't sent for
 	// every waiting head when the running ones reach the rest (#5229). Not
 	// read: 0, one reviewer per head as before.
-	if lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo)); err == nil && lv != nil {
+	lv, lerr := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if lerr == nil && lv != nil {
 		f.RunReviews = lv.eff.Limits().RunReviews
 	}
+	f.Kinds = kindsInForce(lv, lerr, cfg.Kinds, own.Kinds)
 	f.ReviewEvents = s.Events.KeptLonger(repo)
 	// Tasks given back as already done wait for a reviewer of their own
 	// (#64): saved rows, no call to the git host.
@@ -1180,6 +1183,9 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 			list[i].SharesFiles = shares[list[i].PR]
 		}
 	}
+	if len(f.Kinds) > 0 {
+		kindChanges(f.WaitingReview, st.InFlight, open)
+	}
 	// A pull request whose task waits for an answer to a question gets no
 	// fixer (#895): the question label's tasks are read only when some pull
 	// request could get one.
@@ -1329,4 +1335,46 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		s.watchdogRun(ctx, repo, &f, watched, queue, stuckList.Full)
 	}
 	return f, nil
+}
+
+// kindsInForce are the kinds of reviewers in force for a repository
+// (docs/design/kinds/README.md): every level's added up (levels.Kinds) when
+// settings at levels are on (lv), else the server's (server) and the
+// repository's own (own) added up. Settings that can't be read (err) give
+// none, so no reviewer of a kind is started this run: until approvals carry
+// the kind its review is advice, so that waits for nothing and loosens no
+// rule.
+func kindsInForce(lv *levelsRead, err error, server, own []reviewkinds.Kind) []reviewkinds.Kind {
+	switch {
+	case err != nil:
+		return nil
+	case lv != nil:
+		return lv.eff.Kinds()
+	}
+	return reviewkinds.Add(server, own)
+}
+
+// kindChanges sets each waiting head's Changes (dispatch.PRHead), which
+// call the kinds of reviewers: the files the router read for the pull
+// request (route.InFlight, read for its head) and its labels, from the
+// reads already made, with no new call to the git host. A list the router
+// has none for, or one of dispatch.HostFileCap files or more (where a host
+// may stop listing), isn't whole, so it calls every needed kind (fail
+// closed).
+func kindChanges(waiting []dispatch.PRHead, inFlight []route.InFlight, open []codehost.Change) {
+	files := map[int][]string{}
+	read := map[int]bool{}
+	for _, in := range inFlight {
+		if in.PR > 0 && !read[in.PR] {
+			files[in.PR], read[in.PR] = in.Paths, true
+		}
+	}
+	labels := map[int][]string{}
+	for _, p := range open {
+		labels[p.Number] = p.Labels
+	}
+	for i := range waiting {
+		n := waiting[i].PR
+		waiting[i].Changes = &reviewkinds.Changes{Files: files[n], Labels: labels[n], Whole: read[n] && len(files[n]) < dispatch.HostFileCap}
+	}
 }

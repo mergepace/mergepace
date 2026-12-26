@@ -48,13 +48,17 @@ A rule can name the roles it is for: `builder`, `reviewer`, `planner` or `improv
 - A start's `start_info` answer adds the rules for its role to the end of its `role_text`: the server's first, then the repository's. A rule for every role is in every role's text.
 - Task and merge answers (`next_task`, `claim_task`, `renew_claim`, `can_merge`, `approve_pr`) carry the rules for every role and those naming `builder` or `reviewer`, each with its `roles`. Rules only for `planner` or `improver` are in those roles' `role_text` only.
 - **On the Rules page.** Each rule under **Rules for agents** has a **For** choice, on **Add a rule** and on every rule you can edit: tick the roles it is for, or tick none (or all four) for every role. The list shows who each rule is for. Changing who a rule is for is a change like editing its text, so Mergepace asks you to confirm it first, the same way.
-- A role name that isn't one of the four is refused when saved, and stops the server at start for the server's file, with a message listing the four. It never means "every role". The limits per rule and per level stay the same.
+- **One kind of reviewer.** Where [kinds of reviewers](design/kinds/README.md) are on, a rule (or a skill or document, below) can name one kind: `reviewer/<kind>`, such as `reviewer/database` (the kind's name in lower case). Only that kind's reviewer reads it. `reviewer` still means every reviewer, each kind's included, so a rule for `reviewer` reaches them all. Such a reviewer looks beside the general one and, for now, only comments: it can't approve, and nothing waits for it.
+- A role name that isn't one of the four, or `reviewer/<kind>`, is refused when saved, and stops the server at start for the server's file, with a message listing them. It never means "every role". The limits per rule and per level stay the same.
 
 ```yaml
 agent_rules:
   - title: Planner steps
     text: Write at most 5 tasks per issue.
     roles: [planner]
+  - title: Migrations
+    text: Check that the old version still runs beside each migration.
+    roles: [reviewer/database]
 ```
 
 ## Rules from improvement proposals
@@ -188,7 +192,7 @@ Repository files (`git`) are read through the code host Mergepace is connected t
 
 ## Skills: how-tos your agents follow
 
-A **skill** teaches an agent one kind of work, such as debugging or reviewing, in the open Agent Skills format: a folder with a `SKILL.md` at its top, and maybe other files. Most agent tools read skills. List one as a reference with `kind: skill`, the folder's `name`, one line saying `when` to use it, and the `roles` it's for (builder, reviewer, planner or improver; leave it out for every role):
+A **skill** teaches an agent one kind of work, such as debugging or reviewing, in the open Agent Skills format: a folder with a `SKILL.md` at its top, and maybe other files. Most agent tools read skills. List one as a reference with `kind: skill`, the folder's `name`, one line saying `when` to use it, and the `roles` it's for (builder, reviewer, planner or improver, or `reviewer/<kind>` for one kind of reviewer; leave it out for every role):
 
 ```yaml
 agent_references:

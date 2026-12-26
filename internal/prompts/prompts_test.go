@@ -362,6 +362,13 @@ func TestEveryStartReason(t *testing.T) {
 				t.Errorf("builder text has no line for reason %s saying %q:\n%s", r.Rule, want, builder)
 			}
 		case dispatch.RoleReviewer:
+			if r.Rule == dispatch.RuleReviewKind {
+				// A reviewer of one kind gets its own text (ReviewKind).
+				if text := ReviewKind("acme/app", Kind{Name: "Database", Text: "locks"}); !strings.Contains(text, "Review only the pull request Mergepace started you for (start_info's why.pr)") {
+					t.Errorf("the kind's text doesn't say which pull request to review:\n%s", text)
+				}
+				continue
+			}
 			want, ok := reviewerSays[r.Rule]
 			if !ok {
 				t.Errorf("rule %s starts reviewers, but this test doesn't say what the reviewer text must say for it: add it to reviewer.txt and here", r.Rule)
@@ -521,6 +528,10 @@ func TestOtherRepositoriesDontLeak(t *testing.T) {
 	}
 }
 
+// kindExample is the kind of reviewer docs/prompts.md shows the text for:
+// the design's own example (docs/design/kinds/README.md, "What a kind is").
+var kindExample = Kind{Name: "Database", Text: "Locks on large tables. Can the old version still run beside it? Is there a way back?", Files: []string{"**/migrations/**", "**/*.sql"}}
+
 // docs/prompts.md shows exactly what the package writes.
 func TestDocMatches(t *testing.T) {
 	b, err := os.ReadFile("../../docs/prompts.md")
@@ -529,7 +540,8 @@ func TestDocMatches(t *testing.T) {
 	}
 	doc := string(b)
 	for name, text := range map[string]string{"builder": Builder(docExample, ""), "builder in Hand out work": BuilderFor(docExample, "", true),
-		"reviewer": Reviewer(docExample), "planner": Planner(docExample, "", "", ""), "improver": Improver(docExample), "setup run": Setup(docExample), "qa": QA(docExample, qaExample), "security": Security(docExample), "triage": Triage(docExample), "setup line": SetupLine} {
+		"reviewer": Reviewer(docExample), "planner": Planner(docExample, "", "", ""), "improver": Improver(docExample), "setup run": Setup(docExample), "qa": QA(docExample, qaExample), "security": Security(docExample), "triage": Triage(docExample), "setup line": SetupLine,
+		"reviewer of one kind": ReviewKind(docExample, kindExample)} {
 		block := "```text\n" + text + "\n```"
 		if !strings.Contains(doc, block) {
 			t.Errorf("docs/prompts.md doesn't show the %s text as the package writes it. Put this block in it:\n\n%s", name, block)
@@ -1356,5 +1368,37 @@ func TestPlannerAnswerStepAddsNoLabelOrIssue(t *testing.T) {
 	want := "6. Add no label and open no task issue in this run"
 	if !strings.Contains(text, want) {
 		t.Errorf("the question steps don't say a question run adds no label or task issue:\n%s", text)
+	}
+}
+
+// A reviewer of one kind (docs/design/kinds, "Who reviews what") reads its
+// one pull request for its kind only, from its files, and answers with one
+// comment: it never approves, asks for changes or writes the general
+// reviewer's verdict line, and never takes tasks (#1233).
+func TestReviewKindText(t *testing.T) {
+	t.Parallel()
+	text := ReviewKind("acme/app", Kind{Name: "Database", Text: "  Locks on large tables. A way back?\n", Files: []string{"**/migrations/**", "**/*.sql"}})
+	for _, want := range []string{
+		"You are the Database reviewer agent for acme/app",
+		"What the Database reviewer looks for (set by an admin of acme/app):\nLocks on large tables. A way back?\n",
+		"Start from the changed files that match `**/migrations/**`, `**/*.sql`",
+		`"Database review on <the full SHA of why.head>: advice"`,
+		"Never call approve_pr (Mergepace refuses it for this run)",
+		`never write a line starting "Review on"`,
+		"don't call next_task or claim_task",
+		"why.rule is test",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("kind text doesn't say %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "{{") || strings.Contains(text, "<no value>") {
+		t.Errorf("kind text has a template left:\n%s", text)
+	}
+	if got := KindsAlsoLook(7, nil); got != "" {
+		t.Errorf("no kinds: %q", got)
+	}
+	if got := KindsAlsoLook(7, []string{"Database", "Security"}); !strings.Contains(got, "Reviewers of these kinds also look at #7, each with its own comment: Database, Security.") || !strings.Contains(got, "your verdict is still the one that counts") {
+		t.Errorf("also look: %q", got)
 	}
 }
