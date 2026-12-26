@@ -1959,6 +1959,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 			}
 		}
 		ans.Decision, ans.WaitsForCI = cd.Decision, cd.WaitsForCI
+		ans.Needs = inWordsOf(hostInfo(s.Router, repo), ans.Needs)
 		ans.reviewInOnceGreen = reviewInOnceGreen(chain, cd, f.CIState)
 		ans.noTests = f.CIState == github.ChecksNone && chainNoTests(chain)
 		ans.RulesFrom, ans.DecidedByFloor = decidedLevels(cd.Set, len(chain), who.sets, lv, s.serverFloorOn())

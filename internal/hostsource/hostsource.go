@@ -174,6 +174,16 @@ type Repo struct {
 	host, path string
 }
 
+// Info is what the repository's host calls itself and its things; false for one
+// this server doesn't list.
+func (r *Repo) Info() (codehost.Info, bool) {
+	h, ok := r.s.Hosts[r.host]
+	if !ok {
+		return codehost.Info{}, false
+	}
+	return h.Info(), true
+}
+
 // open is what a read needs: the adapter, the repository, and ctx with its
 // group. The group's access is checked first: an adapter says only that there
 // is no token, not why.
