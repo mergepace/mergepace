@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/duework"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/operator"
 	"github.com/mergepace/mergepace/internal/problems"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -221,5 +222,49 @@ func TestErrorTasksGoWhereTasksInSays(t *testing.T) {
 		if got := len(host.opened) == 1; got != c.issue || len(list.got) == 1 == c.issue {
 			t.Errorf("%s: issues %v, list %v; want an issue %v", c.name, host.opened, list.got, c.issue)
 		}
+	}
+}
+
+// noErrorCases is a database with no open error case.
+type noErrorCases struct{}
+
+func (noErrorCases) OpenErrorCases(context.Context) ([]operator.ErrorCase, error) { return nil, nil }
+func (noErrorCases) CloseErrorCase(context.Context, int64, string, time.Time) (bool, error) {
+	return false, nil
+}
+
+// highConns is connections at 90% for a while: the case opens on the
+// running version.
+type highConns struct{ opened []string }
+
+func (*highConns) ReadConnUse(context.Context) (operator.ConnUse, error) {
+	return operator.ConnUse{InUse: 9, Most: 10}, nil
+}
+func (*highConns) MarkConnOver(_ context.Context, now time.Time) (time.Time, error) {
+	return now.Add(-time.Hour), nil
+}
+func (*highConns) ClearConnOver(context.Context) error { return nil }
+func (h *highConns) OpenConnCase(_ context.Context, title string, _ time.Time) (int64, bool, error) {
+	h.opened = append(h.opened, title)
+	return 1, true, nil
+}
+func (*highConns) CloseConnCase(context.Context, string, time.Time) (bool, error) { return false, nil }
+
+// #1208: the server cases' job reads the connections on each look, and
+// with no error case open it still looks again at the connections' pace
+// instead of sleeping until a new case wakes it.
+func TestServerCasesPassWatchesConnections(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	h := &highConns{}
+	next, err := serverCasesPass(context.Background(), noErrorCases{}, h, "v2", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(h.opened) != 1 {
+		t.Fatalf("opened %v, want the case about connections", h.opened)
+	}
+	if !next.Equal(now.Add(operator.ConnLook)) {
+		t.Fatalf("next %v, want a look in %v", next, operator.ConnLook)
 	}
 }
