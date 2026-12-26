@@ -87,7 +87,10 @@ const maxInPlaceSkills = 50
 // worker couldn't put in place is never in the list. Nothing is saved for
 // another start: the run is the start of the key that reported, before its
 // agent started (workSkills) or when it ended (apiWorkEnd). A skill
-// reported both times is saved once (store.SaveReferenceReceipt).
+// reported both times is saved once (store.SaveReferenceReceipt). A start
+// made for a task saves it for that task too, which its pull request's
+// merge check reads (mustReadLines); a start that claims its task later
+// carries it over when it claims (mustReader.assigned).
 func noteSkillsInPlace(ctx context.Context, launch any, served func(context.Context, string) ([]servedRef, error), log *slog.Logger, now time.Time, repo, startID string, skills []inPlaceSkill) {
 	db, ok := launch.(ReferenceReceiptStore)
 	st, okStart := launch.(interface {
@@ -123,9 +126,16 @@ func noteSkillsInPlace(ctx context.Context, launch any, served func(context.Cont
 		if sk.Version != want {
 			continue
 		}
-		r := store.ReferenceReceipt{Repo: repo, Run: "start:" + startID, ReferenceID: sk.ID, Version: sk.Version, How: store.ReadInPlace, At: now}
-		if err := db.SaveReferenceReceipt(ctx, r); err != nil {
-			log.Warn("skills in place: couldn't save a skill put in place", "repo", repo, "reference", sk.ID, "err", err)
+		runs := []string{"start:" + startID}
+		if start.Task != "" {
+			runs = append(runs, mustReadUsedBy(start.Task)) // the task's pull request is checked by it (mustReadLines)
+		}
+		for _, run := range runs {
+			r := store.ReferenceReceipt{Repo: repo, Run: run, ReferenceID: sk.ID, Version: sk.Version, How: store.ReadInPlace, At: now}
+			if err := db.SaveReferenceReceipt(ctx, r); err != nil {
+				log.Warn("skills in place: couldn't save a skill put in place", "repo", repo, "reference", sk.ID, "err", err)
+				break
+			}
 		}
 	}
 }

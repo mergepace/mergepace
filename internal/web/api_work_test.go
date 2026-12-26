@@ -332,8 +332,10 @@ func TestSkillsInPlaceCountAsReceived(t *testing.T) {
 		t.Fatalf("receipts %v: the pin now isn't the version the task keeps", got)
 	}
 	inPlace(ctx, "acme/app", "s-00000000e2", []inPlaceSkill{{ID: 40, Version: "old"}})
-	if got := refs.receiptsOf(40); len(got) != 2 || got[1] != "start:s-00000000e2@old" {
-		t.Fatalf("receipts %v: want the kept version saved", got)
+	// The start was made for #6: it counts for #6 too, which #6's pull
+	// request's merge check reads (mustReadLines).
+	if got := refs.receiptsOf(40); len(got) != 3 || got[1] != "start:s-00000000e2@old" || got[2] != "task:#6@old" {
+		t.Fatalf("receipts %v: want the kept version saved, for the start and its task", got)
 	}
 }
 
