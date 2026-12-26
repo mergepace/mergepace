@@ -182,7 +182,7 @@ func (s *Server) waivableRows(ctx context.Context, repo string, lines []stuckLin
 			if l.Result.Outcome != principles.Fail || !blocks(l.Rule) || l.Rule.ID == "" {
 				continue
 			}
-			row := waiveRow{PR: p.Number, Link: pullURL(s.webBase(), repo, p.Number), Head: strings.ToLower(head), Short: short(head),
+			row := waiveRow{PR: p.Number, Link: pullURL(linksOf(s), repo, p.Number), Head: strings.ToLower(head), Short: short(head),
 				Principle: l.Rule.ID, Title: l.Rule.Title, rule: l.Rule}
 			switch why, sent := rounds[p.Number]; {
 			case agentrules.Strictness(l.Rule.WhenFails) >= agentrules.Strictness(agentrules.SendBack):

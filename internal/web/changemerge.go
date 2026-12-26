@@ -213,7 +213,7 @@ func (s *Server) changePRs(ctx context.Context, repo string, cur, next mergerule
 			l.Same++
 			continue
 		}
-		row := changePR{Number: p.Number, Title: p.Title, Link: pullURL(s.webBase(), repo, p.Number), Text: e.Text, Waits: e.Waits}
+		row := changePR{Number: p.Number, Title: p.Title, Link: pullURL(linksOf(s), repo, p.Number), Text: e.Text, Waits: e.Waits}
 		if wasOK {
 			row.Was = was.Text
 		}

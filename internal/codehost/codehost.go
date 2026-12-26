@@ -170,6 +170,17 @@ type Pages interface {
 	PageLink(p Page, repo string) (Link, bool)
 }
 
+// ChangeLinker is a Permissions (or a host's web pages) that links to one
+// change or one issue of a repository on the host's own pages.
+type ChangeLinker interface {
+	// ChangeLink is the address of change n (a pull request, a merge
+	// request) of repo ("owner/name"); false when the host has no such page.
+	ChangeLink(repo string, n int) (string, bool)
+	// IssueLink is the address of issue n of repo; false when the host has
+	// no such page.
+	IssueLink(repo string, n int) (string, bool)
+}
+
 // Editor is a Permissions (or a host's web pages) that links to editing one file
 // on one branch in the host's own editor.
 type Editor interface {

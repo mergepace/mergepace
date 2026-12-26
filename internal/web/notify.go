@@ -172,7 +172,7 @@ func (s *Server) notifyLinks() notify.Links {
 	if s.Auth != nil {
 		base = strings.TrimSuffix(s.Auth.PublicURL(), "/")
 	}
-	return notify.Links{PR: func(repo string, pr int) string { return pullURL(s.webBase(), repo, pr) }, Repo: func(repo string) string { return base + "/r/" + repo }}
+	return notify.Links{PR: func(repo string, pr int) string { return pullURL(fullLinksOf(s, base), repo, pr) }, Repo: func(repo string) string { return base + "/r/" + repo }}
 }
 
 // bell is the header's link to the person's notifications.
@@ -973,7 +973,7 @@ func noteUIRows(rows []noteRow) []uiRow {
 }
 
 // followUIRows makes the shared rows of the pull requests a person follows.
-func followUIRows(web string, fs []notify.Follow) []uiRow {
+func followUIRows(web changeLinks, fs []notify.Follow) []uiRow {
 	out := make([]uiRow, 0, len(fs))
 	for _, f := range fs {
 		out = append(out, uiRow{
@@ -1305,7 +1305,7 @@ func (s *Server) renderNotes(w http.ResponseWriter, r *http.Request, problem str
 		}
 		d.Notes.Follows, err = s.Notify.Follows(r.Context(), person, now)
 		d.Notes.NeedUI, d.Notes.FixedUI = noteUIRows(d.Notes.NeedRows), noteUIRows(d.Notes.FixedRows)
-		d.Notes.FollowUI = followUIRows(s.webBase(), d.Notes.Follows)
+		d.Notes.FollowUI = followUIRows(linksOf(s), d.Notes.Follows)
 		d.Notes.Email = newEmailCard(r.Context(), s, person, nil)
 	}
 	if err != nil {

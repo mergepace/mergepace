@@ -184,6 +184,24 @@ func (r *Repo) Info() (codehost.Info, bool) {
 	return h.Info(), true
 }
 
+// ChangeLink is change n's page on the repository's own host; false when the
+// host isn't listed or has no such page.
+func (r *Repo) ChangeLink(n int) (string, bool) {
+	if l, ok := r.s.Hosts[r.host].(codehost.ChangeLinker); ok {
+		return l.ChangeLink(r.path, n)
+	}
+	return "", false
+}
+
+// IssueLink is issue n's page on the repository's own host; false when the host
+// isn't listed or has no such page.
+func (r *Repo) IssueLink(n int) (string, bool) {
+	if l, ok := r.s.Hosts[r.host].(codehost.ChangeLinker); ok {
+		return l.IssueLink(r.path, n)
+	}
+	return "", false
+}
+
 // open is what a read needs: the adapter, the repository, and ctx with its
 // group. The group's access is checked first: an adapter says only that there
 // is no token, not why.

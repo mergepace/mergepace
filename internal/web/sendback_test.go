@@ -198,7 +198,7 @@ func TestSendBackRoundsInNeedsYou(t *testing.T) {
 	now := time.Now()
 	items := stuck.Find(stuck.Facts{Now: now, Repo: "acme/app",
 		Held: []stuck.HeldReason{{Why: why, Since: now.Add(-time.Hour), Code: string(dispatch.HeldSendBackRounds), PR: "#812"}}})
-	d := liveData{Repo: "acme/app", Stuck: stuckLines("https://github.com", "acme/app", items)}
+	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{Web: "https://github.com"}, "acme/app", items)}
 	d.Waiting = d.stuckNeedsYou()
 	if d.Waiting != 1 {
 		t.Fatalf("needs you counts %d, want 1", d.Waiting)

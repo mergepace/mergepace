@@ -298,7 +298,7 @@ func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
 			}
 			return s.RepoPublic(ctx, repo)
 		},
-		URL: func(n int) string { return issueURL(s.webBase(), repo, n) },
+		URL: func(n int) string { return issueURL(linksOf(s), repo, n) },
 		Go:  func(name string, f func()) { s.goBackground(name, f) },
 	}
 }

@@ -239,7 +239,7 @@ func (s *Server) proposalsNeedFor(ctx context.Context, r *http.Request, d *liveD
 		if row.Split != nil {
 			l := aside[p.Change.Task]
 			row.Split.TaskURL, row.Split.Rounds = l.URL, l.Rounds
-			row.Split.PRURL = pullURL(s.webBase(), repo, p.Change.ClosePR)
+			row.Split.PRURL = pullURL(linksOf(s), repo, p.Change.ClosePR)
 			shown[p.Change.Task] = true
 		}
 		n.Rows = append(n.Rows, row)
@@ -840,7 +840,7 @@ func (s *Server) applyIssue(ctx context.Context, r *http.Request, repo string, p
 		return &proposalNote{Problem: proposalIssueFailed}, http.StatusServiceUnavailable
 	}
 	s.decided(ctx, r, repo, p, nil, false)
-	return &proposalNote{Saved: "Opened the issue.", Link: issueURL(s.webBase(), repo, n), LinkText: "#" + strconv.Itoa(n)}, http.StatusOK
+	return &proposalNote{Saved: "Opened the issue.", Link: issueURL(linksOf(s), repo, n), LinkText: "#" + strconv.Itoa(n)}, http.StatusOK
 }
 
 // splitWriter is what Apply split writes on the code host with:

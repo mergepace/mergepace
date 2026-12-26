@@ -46,7 +46,7 @@ func TestStuckLinesFlakyTestLink(t *testing.T) {
 		{"", ""},
 	} {
 		items := []stuck.Item{{Kind: stuck.FlakyTest, Ref: "TestRace", Link: tc.link}}
-		got := stuckLines("", "acme/app", items)
+		got := stuckLines(changeLinks{}, "acme/app", items)
 		if len(got) != 1 || got[0].URL != tc.want {
 			t.Errorf("link %q: row = %+v, want URL %q", tc.link, got, tc.want)
 		}

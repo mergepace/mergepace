@@ -131,7 +131,7 @@ func TestNeedsYouShowsWatchdogLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := liveData{Repo: "acme/app", Stuck: stuckLines("", "acme/app", h.app.stuckNow(ctx, "acme/app", st, nil))}
+	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", h.app.stuckNow(ctx, "acme/app", st, nil))}
 	var whys []string
 	for _, it := range d.Stuck {
 		whys = append(whys, it.Why)

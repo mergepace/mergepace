@@ -704,6 +704,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.Facts = append(v.Facts, taskFact{"Merged under", undo.Rule})
 	}
 	host := s.hostTitle()
+	if other := hostInfo(s.Router, repo); other != nil {
+		host = other.Title // "Open on GitLab", never GitHub, for a repository there
+	}
 	switch {
 	case pr > 0:
 		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(func() string {
@@ -711,9 +714,9 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 				return place.Pull.Link
 			}
 			return ""
-		}(), pullURL(s.webBase(), repo, pr))}
+		}(), pullURL(linksOf(s), repo, pr))}
 	case issueOf(task) > 0:
-		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(place.Link, issueURL(s.webBase(), repo, issueOf(task)))}
+		v.HostLink = &ui.Action{Label: "Open on " + host, Href: cmpOr(place.Link, issueURL(linksOf(s), repo, issueOf(task)))}
 	case strings.HasPrefix(place.Link, "https://"):
 		v.HostLink = &ui.Action{Label: "Open its page", Href: place.Link}
 	}
@@ -740,7 +743,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		case undo.Revert != 0:
 			n := strconv.Itoa(undo.Revert)
 			return &taskAction{Title: "Undone", Line: "Undone: #" + n + " reverts it. Mergepace asked " + undo.Host + " to undo #" + strconv.Itoa(v.PR) + "; the revert goes through the merge rules like any change.",
-				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(s.webBase(), repo, undo.Revert)}}}
+				Buttons: []*ui.Action{{Label: "Open #" + n + " on " + undo.Host, Href: pullURL(linksOf(s), repo, undo.Revert)}}}
 		case undo.Refused == "":
 			if may, _, _ := s.pageAccess(r.Context(), r, repo, false); may {
 				if q.Get("undo") == "1" {
@@ -767,7 +770,7 @@ func (s *Server) taskActionFor(r *http.Request, d liveData, p taskPlace, v *whyV
 		if link := cmpOr(p.Ask.Link, p.Link); strings.HasPrefix(link, "https://") {
 			a.Own = &ui.Action{Label: taskOwnAnswer, Href: link}
 		} else if n := issueOf(v.Task); n > 0 {
-			a.Own = &ui.Action{Label: taskOwnAnswer, Href: issueURL(s.webBase(), repo, n)}
+			a.Own = &ui.Action{Label: taskOwnAnswer, Href: issueURL(linksOf(s), repo, n)}
 		}
 		switch {
 		case q.Get("answered") == "1":

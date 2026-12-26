@@ -918,7 +918,7 @@ func (s *Server) lastSeenPulls(d *liveData, st route.Status, lim integration.Lim
 	now := s.Now()
 	for _, fl := range st.InFlight {
 		if fl.PR > 0 {
-			d.Saved = append(d.Saved, lastSeenPull{Number: fl.PR, Link: pullURL(s.webBase(), d.Repo, fl.PR), Branch: fl.Branch})
+			d.Saved = append(d.Saved, lastSeenPull{Number: fl.PR, Link: pullURL(linksOf(s), d.Repo, fl.PR), Branch: fl.Branch})
 		}
 	}
 	slices.SortFunc(d.Saved, func(a, b lastSeenPull) int { return a.Number - b.Number })
@@ -1059,7 +1059,7 @@ type stuckLine struct {
 var setAsideWhy = regexp.MustCompile(`^(#\d+) had (\d+) review rounds \(the last on #\d+\), so it is set aside`)
 
 // stuckLines adds links to items.
-func stuckLines(web, repo string, items []stuck.Item) []stuckLine {
+func stuckLines(web changeLinks, repo string, items []stuck.Item) []stuckLine {
 	out := make([]stuckLine, 0, len(items))
 	for _, it := range items {
 		l := stuckLine{Item: it}
@@ -1069,7 +1069,7 @@ func stuckLines(web, repo string, items []stuck.Item) []stuckLine {
 			if ref != it.Ref {
 				l.URL = pullURL(web, repo, n)
 				if it.Kind == stuck.CIStopped {
-					l.URL += "/checks" // the one place to run it again
+					l.URL = web.Checks(repo, n) // the one place to run it again
 				}
 			}
 		}
@@ -1206,7 +1206,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 	d.Status = st
 	d.RunningLine = runningLine(st.Running)
 	if err == nil && !d.Limited {
-		d.Stuck = stuckLines(s.webBase(), repo, s.stuckNow(ctx, repo, st, &q))
+		d.Stuck = stuckLines(linksOf(s), repo, s.stuckNow(ctx, repo, st, &q))
 		s.questionOptions(ctx, repo, d.Stuck)
 	}
 	now := s.Now()
@@ -1216,7 +1216,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 			wk.Since = agoMark(l.Granted, now)
 		}
 		if n, err := strconv.Atoi(strings.TrimPrefix(l.Task, "#")); err == nil && strings.HasPrefix(l.Task, "#") && n > 0 {
-			wk.URL = issueURL(s.webBase(), repo, n)
+			wk.URL = issueURL(linksOf(s), repo, n)
 		}
 		d.Working = append(d.Working, wk)
 	}
@@ -1229,7 +1229,7 @@ func (s *Server) computeLive(ctx context.Context, repo string) (d liveData, unre
 			d.Connect = false
 		}
 	}
-	d.Started = startedRows(s.webBase(), repo, st.Running, now)
+	d.Started = startedRows(linksOf(s), repo, st.Running, now)
 	if err == nil && !d.Limited {
 		d.Next = s.nextFor(ctx, repo, st, q, d.Label, d.Connect, now)
 	}
@@ -1750,7 +1750,7 @@ func (r startedRow) words(now time.Time) string {
 // startedRows is the agents in running that hold no claim (a start whose
 // run has claimed nothing is named by its start ID, route.RunningAgents),
 // oldest first, as running lists them.
-func startedRows(base, repo string, running []route.RunningAgent, now time.Time) []startedRow {
+func startedRows(base changeLinks, repo string, running []route.RunningAgent, now time.Time) []startedRow {
 	var out []startedRow
 	for _, a := range running {
 		if a.StartID == "" || !strings.EqualFold(a.Name, a.StartID) {
@@ -1845,7 +1845,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		return nil
 	}
 	if pr, outcome, ok := s.testsRunningOn(ctx, repo, st); ok {
-		n := &nextLine{Lead: "Next:", Link: pullURL(s.webBase(), repo, pr), LinkText: "#" + strconv.Itoa(pr), After: "."}
+		n := &nextLine{Lead: "Next:", Link: pullURL(linksOf(s), repo, pr), LinkText: "#" + strconv.Itoa(pr), After: "."}
 		switch {
 		case outcome == mergerule.ReviewerAgent && dispatcherOn:
 			n.Text = "a reviewer starts when tests pass on"

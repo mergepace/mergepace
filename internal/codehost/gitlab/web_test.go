@@ -114,3 +114,22 @@ func TestNewIssueLink(t *testing.T) {
 		t.Error("without a repository: want false")
 	}
 }
+
+var _ codehost.ChangeLinker = (*Adapter)(nil)
+
+func TestChangeAndIssueLinks(t *testing.T) {
+	t.Parallel()
+	a := webAdapter(t, "https://git.example.com/gl")
+	if got, ok := a.ChangeLink("group/sub/proj", 7); !ok || got != "https://git.example.com/gl/group/sub/proj/-/merge_requests/7" {
+		t.Errorf("ChangeLink = %q, %v", got, ok)
+	}
+	if got, ok := a.IssueLink("group/proj", 3); !ok || got != "https://git.example.com/gl/group/proj/-/issues/3" {
+		t.Errorf("IssueLink = %q, %v", got, ok)
+	}
+	if _, ok := a.ChangeLink("", 7); ok {
+		t.Error("a link without a repository")
+	}
+	if _, ok := a.IssueLink("group/proj", 0); ok {
+		t.Error("a link without a number")
+	}
+}

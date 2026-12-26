@@ -2,6 +2,7 @@ package bitbucket
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -14,6 +15,9 @@ var (
 	_ codehost.NewFiler  = (*Adapter)(nil)
 	_ codehost.NewIssuer = (*Adapter)(nil)
 )
+
+// ChangeLinker is how links to one change or issue are made.
+var _ codehost.ChangeLinker = (*Adapter)(nil)
 
 // WebBase is the address of Bitbucket's web pages, without a closing slash.
 func (a *Adapter) WebBase() string { return a.web }
@@ -39,6 +43,25 @@ func (a *Adapter) PageLink(p codehost.Page, repo string) (codehost.Link, bool) {
 		return codehost.Link{Text: "Open the pipeline variables on Bitbucket", URL: base + "/admin/addon/admin/pipelines/repository-variables"}, true
 	}
 	return codehost.Link{}, false
+}
+
+// ChangeLink links to pull request n of repo; false without a repository or a
+// number.
+func (a *Adapter) ChangeLink(repo string, n int) (string, bool) {
+	return a.numbered(repo, "/pull-requests/", n)
+}
+
+// IssueLink links to issue n of repo; false without a repository or a number.
+func (a *Adapter) IssueLink(repo string, n int) (string, bool) {
+	return a.numbered(repo, "/issues/", n)
+}
+
+// numbered links to the page numbered n under kind in repo.
+func (a *Adapter) numbered(repo, kind string, n int) (string, bool) {
+	if repo == "" || n <= 0 {
+		return "", false
+	}
+	return a.web + "/" + escapePath(repo) + kind + strconv.Itoa(n), true
 }
 
 // EditLink links to the source view of file on branch of repo in edit mode;

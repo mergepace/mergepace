@@ -645,7 +645,7 @@ func TestStartedRows(t *testing.T) {
 		{Name: "s-dddddddddd", StartID: "s-dddddddddd", Role: route.RoleBuilder, Task: "#7", State: route.AgentWorking, Since: now.Add(-2 * time.Minute)},
 		{Name: "s-eeeeeeeeee", StartID: "s-eeeeeeeeee", Role: route.RoleBuilder, State: route.AgentStarting, Since: now},
 	}
-	got := startedRows("https://github.com", "acme/app", running, now)
+	got := startedRows(changeLinks{Web: "https://github.com"}, "acme/app", running, now)
 	want := []startedRow{
 		{Who: "Reviewer", What: "Reviewing #12", URL: "https://github.com/acme/app/pull/12", When: "started " + agoMark(now.Add(-5*time.Minute), now), StartID: "s-bbbbbbbbbb", Since: now.Add(-5 * time.Minute)},
 		{Who: "Fixer", What: "Fixing #13", URL: "https://github.com/acme/app/pull/13", When: "starting", StartID: "s-cccccccccc", Since: now, Starting: true},
@@ -754,7 +754,7 @@ func TestStartedRowsWordsFollowTheClock(t *testing.T) {
 		{Name: "s-bbbbbbbbbb", StartID: "s-bbbbbbbbbb", Role: route.RoleReviewer, PR: 12, State: route.AgentWorking, Since: read.Add(-5 * time.Minute)},
 		{Name: "s-cccccccccc", StartID: "s-cccccccccc", Role: route.RoleFixer, PR: 13, State: route.AgentStarting, Since: read},
 	}
-	d := liveData{Started: startedRows("https://github.com", "acme/app", running, read)}
+	d := liveData{Started: startedRows(changeLinks{Web: "https://github.com"}, "acme/app", running, read)}
 	d.agoWords(read.Add(20 * time.Minute))
 	if got := d.Started[0].When; got != "started "+agoMark(read.Add(-5*time.Minute), read.Add(20*time.Minute)) {
 		t.Errorf("working start says %q, want \"started 25 minutes ago\"", got)

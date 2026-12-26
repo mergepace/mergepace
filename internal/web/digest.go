@@ -365,7 +365,7 @@ type digestView struct {
 	Kept    bool
 	Loading map[string]bool
 	// web is the code host's web address, for IssueURL.
-	web string
+	web changeLinks
 }
 
 // IssueURL is issue n's page on the code host: the best ideas are issues,
@@ -375,7 +375,7 @@ func (v *digestView) IssueURL(repo string, n int) string { return issueURL(v.web
 // keptView is the digest of each of repos as last built, at once: a repository
 // with none built yet shows "Loading…". The newest loads from part.
 func (s *Server) keptView(repo string, repos []string, part string) *digestView {
-	v := &digestView{Repo: repo, Part: part, Kept: true, Repos: []digest.Digest{}, Loading: map[string]bool{}, web: s.webBase()}
+	v := &digestView{Repo: repo, Part: part, Kept: true, Repos: []digest.Digest{}, Loading: map[string]bool{}, web: linksOf(s)}
 	if len(repos) > digest.MaxAccountRepos {
 		v.Skipped = len(repos) - digest.MaxAccountRepos
 		repos = repos[:digest.MaxAccountRepos]
@@ -439,7 +439,7 @@ func (s *Server) accountDigestPart(w http.ResponseWriter, r *http.Request) {
 // the whole page otherwise.
 func (s *Server) digestPartShow(w http.ResponseWriter, r *http.Request, d pageData) {
 	w.Header().Set("Cache-Control", "no-store")
-	d.Digest.web = s.webBase()
+	d.Digest.web = linksOf(s)
 	if isHX(r) {
 		s.render(w, "digest", "digest-part", d.Digest)
 		return

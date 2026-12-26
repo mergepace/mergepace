@@ -833,7 +833,7 @@ func (s *Server) statusIssueSetup(ctx context.Context, repo string, canEdit bool
 	a := s.repoAlertsFor(ctx, repo, statusIssueFresh)
 	synced, _ := s.issueSync(repo)
 	f := setupcheck.StatusIssue{Host: hostName, On: a.On, IssuesOff: errors.Is(synced.Refused, route.ErrIssuesOff)}
-	view = &statusIssueView{Web: s.webBase(), Repo: repo, Branch: a.Branch, Exists: a.Exists, Number: synced.Number, CanEdit: canEdit}
+	view = &statusIssueView{Web: s.webBase(), Links: linksOf(s), Repo: repo, Branch: a.Branch, Exists: a.Exists, Number: synced.Number, CanEdit: canEdit}
 	// What the code host allows, read only when it changes the card: the
 	// issue is on, or the person may turn it on.
 	if host := s.codeHost(); host != nil && (a.On == setupcheck.Yes || canEdit) {
@@ -879,7 +879,9 @@ func (s *Server) statusIssueProblem(repo string) bool {
 // statusIssueView is what the status issue's Setup card offers.
 type statusIssueView struct {
 	// Web is the code host's web address, for its links.
-	Web          string
+	Web string
+	// Links makes the addresses of its issue on the repository's own host.
+	Links        changeLinks
 	Repo, Branch string
 	// Exists: the default branch has a .mergepace.yml, so the lines are
 	// added by hand (the host's new-file page can't add to a file).
@@ -958,10 +960,18 @@ func (v *statusIssueView) links(r setupcheck.Row) (out []setupLink, copyText, no
 	return out, copyText, note
 }
 
+// links are the view's change links: its Links, or the main host's at Web.
+func (v *statusIssueView) changeLinks() changeLinks {
+	if v.Links.Web == "" {
+		return changeLinks{Web: v.Web}
+	}
+	return v.Links
+}
+
 // doneLink is the done row's link: the issue once known, else the issues.
 func (v *statusIssueView) doneLink() (text, href string) {
 	if v.Number > 0 {
-		return "Open it ↗", issueURL(v.Web, v.Repo, v.Number)
+		return "Open it ↗", issueURL(v.changeLinks(), v.Repo, v.Number)
 	}
 	l, ok := hostWeb(v.Web).PageLink(codehost.PageIssues, v.Repo)
 	if !ok || l.URL == "" {

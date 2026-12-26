@@ -240,7 +240,7 @@ func cutFold(s, prefix string) (string, bool) {
 // taskHref is where a task is read: its issue, its link, or the own list.
 func (s *Server) taskHref(repo string, t route.Task) string {
 	if n := issueOf(t.Ref); n > 0 {
-		return issueURL(s.webBase(), repo, n)
+		return issueURL(linksOf(s), repo, n)
 	}
 	if strings.HasPrefix(t.URL, "https://") || strings.HasPrefix(t.URL, "http://") {
 		return t.URL
