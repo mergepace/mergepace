@@ -105,8 +105,8 @@ owner turns it on under **Members sign in with …**.
 - While it is on, groups come from your company's calls, not from sign-ins.
   Until it has sent a group, that group's role reaches nobody.
 - People are matched by that ID only, never by a name or an email.
-- It never makes anyone an Owner, and the only Owner given in Mergepace keeps
-  the role until an Owner removes it.
+- It never makes or removes an Owner: an Owner keeps the role until another
+  Owner removes it on People.
 - A group's role stays when the group is renamed, and goes when it is removed.
 - Mergepace keeps each person's ID, user name, shown name and groups, and
   whether they are on. Of someone removed it keeps the ID only. All of it goes

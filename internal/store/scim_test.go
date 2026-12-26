@@ -188,18 +188,19 @@ func TestSyncedGroups(t *testing.T) {
 func TestSyncedPersonLeaves(t *testing.T) {
 	t.Parallel()
 	s, ctx := newSyncSite(t), context.Background()
-	ana, bob := s.person("ana"), s.person("bob")
+	ana, bob, cy := s.person("ana"), s.person("bob"), s.person("cy")
 	s.group("Engineering", ana.ID, bob.ID)
 	if _, err := s.db.GrantGroup(ctx, s.ws, "Engineering", GrantMember, syncOwner, s.now); err != nil {
 		t.Fatal(err)
 	}
-	for _, who := range []string{"ana", "bob"} {
+	for _, who := range []string{"ana", "bob", "cy"} {
 		if err := s.signIn(who); err != nil {
 			t.Fatal(err)
 		}
 	}
 	s.give(s.account["ana"], GrantAdmin)
 	s.give(s.account["bob"], GrantOwner)
+	s.give(s.account["cy"], GrantOwner)
 	if _, err := s.db.pool.Exec(ctx, `INSERT INTO oauth_grants (id, user_id, gen, created, expires, account_id, identity_id)
 		SELECT 'app-' || subject, 0, 1, now(), now() + interval '1 day', account_id, id FROM identities WHERE provider_config = 'p1'`); err != nil {
 		t.Fatal(err)
@@ -215,7 +216,7 @@ func TestSyncedPersonLeaves(t *testing.T) {
 	if got := roleOf(t, s.db, s.account["ana"], s.ws); got != "" {
 		t.Errorf("ana still has %q", got)
 	}
-	if got := rolesRows(t, s.db, `SELECT id FROM oauth_grants WHERE NOT ended`); !slices.Equal(got, []string{"app-bob"}) {
+	if got := rolesRows(t, s.db, `SELECT id FROM oauth_grants WHERE NOT ended ORDER BY id`); !slices.Equal(got, []string{"app-bob", "app-cy"}) {
 		t.Errorf("agent apps still signed in: %v", got)
 	}
 	if err := s.signIn("ana"); !errors.Is(err, auth.ErrLeftCompany) {
@@ -235,12 +236,27 @@ func TestSyncedPersonLeaves(t *testing.T) {
 		t.Errorf("ana is back with groups %v and role %q", got, roleOf(t, s.db, s.account["ana"], s.ws))
 	}
 
-	// Removed: the only Owner given keeps the role, never the sign-in.
+	// Turned off while another Owner is given too: the company never removes
+	// an Owner, so both keep the role.
+	cy.Active = false
+	if _, err := s.db.SaveSyncPerson(ctx, s.ws, cy, s.now); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"bob", "cy"} {
+		if got := roleOf(t, s.db, s.account[who], s.ws); got != GrantOwner {
+			t.Errorf("Owner %s has %q after cy was turned off", who, got)
+		}
+	}
+	if n := s.audited("role kept"); n != 1 {
+		t.Errorf("%d role kept entries after cy was turned off, want 1", n)
+	}
+
+	// Removed: an Owner keeps the role, never the sign-in.
 	if err := s.db.RemoveSyncPerson(ctx, s.ws, bob.ID, s.now); err != nil {
 		t.Fatal(err)
 	}
-	if got := roleOf(t, s.db, s.account["bob"], s.ws); got != GrantOwner || s.audited("role kept") != 1 {
-		t.Errorf("the last Owner has %q", got)
+	if got := roleOf(t, s.db, s.account["bob"], s.ws); got != GrantOwner || s.audited("role kept") != 2 {
+		t.Errorf("the removed Owner has %q", got)
 	}
 	if _, err := s.db.SyncPerson(ctx, s.ws, bob.ID); !errors.Is(err, scim.ErrNotFound) {
 		t.Errorf("a removed person: %v", err)
@@ -254,8 +270,8 @@ func TestSyncedPersonLeaves(t *testing.T) {
 	if again := s.person("bob"); again.ID != bob.ID || !again.Active {
 		t.Errorf("bob comes back as %+v", again)
 	}
-	if n := s.audited("left the company"); n != 2 {
-		t.Errorf("%d left the company, want 2", n)
+	if n := s.audited("left the company"); n != 3 {
+		t.Errorf("%d left the company, want 3", n)
 	}
 }
 

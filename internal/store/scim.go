@@ -374,9 +374,9 @@ func (db *DB) RemoveSyncPerson(ctx context.Context, workspace, id string, now ti
 
 // companyPersonLeft ends, in tx, what p has through their company in o: each
 // sign-in through it, the agent apps signed in with it, and the roles given to
-// them there. The last Owner given in Mergepace keeps that role (the audit log
-// says so): a workspace is never left without one by a company's call. What
-// they have on a code host is never touched.
+// them there. An Owner given in Mergepace keeps that role (the audit log says
+// so) until another Owner removes it: a company's call never makes or removes
+// an Owner. What they have on a code host is never touched.
 func companyPersonLeft(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, p scim.Person, now time.Time) error {
 	rows, err := tx.Query(ctx, `SELECT i.id, i.account_id FROM identities i JOIN company_signins c ON c.provider_config = i.provider_config
 		WHERE c.org_id = $1 AND i.subject = $2`, o.ID, p.ExternalID)
@@ -413,7 +413,8 @@ func companyPersonLeft(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, p
 	return addAudit(ctx, tx, companySyncBy, orgLevelRef(o), "left the company", fmt.Sprintf("%s was turned off by the company: their sign-ins through it and the roles given to them here ended.", name))
 }
 
-// endGivenRole removes the role given to account at o, but the last Owner's.
+// endGivenRole removes the Viewer, Member or Admin role given to account at o.
+// An Owner role is kept, with a "role kept" audit entry.
 func endGivenRole(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, account int64, now time.Time) error {
 	keys, err := lockWorkspaceKeys(ctx, tx, levels.Org, o.ID, grantsLockKey)
 	if err != nil {
@@ -425,14 +426,9 @@ func endGivenRole(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, accoun
 		return err
 	}
 	if g.Role == GrantOwner {
-		var others bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM grants WHERE level = $1 AND level_id = ANY($2) AND role = $3 AND NOT (grantee_kind = $4 AND grantee = $5))`,
-			string(levels.Org), keys, GrantOwner, GranteeAccount, grantee).Scan(&others); err != nil {
-			return err
-		}
-		if !others {
-			return addAudit(ctx, tx, companySyncBy, orgLevelRef(o), "role kept", "Kept the Owner role of someone who left the company: nobody else was given it. An Owner can remove it on People.")
-		}
+		// The company never decides who is an Owner: only another Owner
+		// removes one.
+		return addAudit(ctx, tx, companySyncBy, orgLevelRef(o), "role kept", "Kept the Owner role of someone who left the company. Another Owner can remove it on People.")
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM grants WHERE level = $1 AND level_id = ANY($2) AND grantee_kind = $3 AND grantee = $4`,
 		string(levels.Org), keys, GranteeAccount, grantee); err != nil {

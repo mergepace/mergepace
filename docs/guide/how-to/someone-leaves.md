@@ -5,7 +5,8 @@ have access. Remove their access first; the rest follows.
 
 If your workspace [keeps people in sync](../../company-sign-in.md#keep-people-in-sync)
 with your company, turning someone off there signs them out here and removes
-the role given to them. Their access on GitHub or GitLab stays until you take
+the role given to them. An Owner keeps the role until another Owner removes
+it on **People**. Their access on GitHub or GitLab stays until you take
 it away there: the **People** tab says who still has it.
 
 1. **See what they own.** Open the **People** tab of the workspace
