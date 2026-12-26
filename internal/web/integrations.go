@@ -525,8 +525,11 @@ type connectionView struct {
 	// MayServe are the repositories that may receive what it reads.
 	MayServe []string     `json:"may_serve"`
 	Secrets  []secretView `json:"secrets"`
-	AddedBy  string       `json:"added_by,omitempty"`
-	AddedAt  *time.Time   `json:"added_at,omitempty"`
+	// Way is how it was connected ("button" or "key"), when the
+	// integration has more than one way.
+	Way     string     `json:"way,omitempty"`
+	AddedBy string     `json:"added_by,omitempty"`
+	AddedAt *time.Time `json:"added_at,omitempty"`
 	// InUse: a call made for it worked, so changing it needs admin access
 	// on the code host; LastUsed and LastUsedBy say when and by what.
 	InUse      bool       `json:"in_use"`
@@ -568,6 +571,7 @@ func viewConnection(spec integration.Spec, c *store.Connection) connectionView {
 		v.RevokedAt, v.RevokedBy = c.RevokedAt, c.RevokedBy
 	}
 	v.Secrets = secretViews(spec, c)
+	v.Way = connectionWay(spec, c)
 	return v
 }
 
@@ -1055,6 +1059,9 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 	var body struct {
 		Secrets map[string]string `json:"secrets"`
 		Make    []string          `json:"make"`
+		// Replace says yes to replacing the secrets of another way of
+		// connecting (the answer asked first).
+		Replace bool `json:"replace"`
 	}
 	if !readBody(w, r, &body) {
 		return
@@ -1112,6 +1119,14 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 			change = true
 		}
 	}
+	clash := waysClash(c.spec, conn, slices.Sorted(maps.Keys(fresh)))
+	if len(clash) > 0 {
+		if !body.Replace {
+			writeWayAsk(w, c.spec, conn)
+			return
+		}
+		change = true
+	}
 	if change && !c.may(w, access.ChangeConnection) {
 		return
 	}
@@ -1129,6 +1144,10 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 		kept = nil
 	} else {
 		maps.Copy(set, conn.SecretsSet)
+	}
+	for _, k := range clash {
+		delete(kept, k)
+		delete(set, k)
 	}
 	now := s.Now().UTC()
 	all := map[string]string{}
@@ -1722,6 +1741,9 @@ func docsSignInSave(s *Server, ctx context.Context, r *http.Request, p docsignin
 // signedInBody is what putSignedIn takes: never sent over the network, only
 // from docsSignInSave.
 type signedInBody struct {
+	// Replace is never set from the way back: it can't ask first, so a
+	// connection made with a key is refused (writeWayAsk).
+	Replace bool     `json:"replace"`
 	Entries []string `json:"entries"`
 	Tokens  string   `json:"tokens"`
 	Account string   `json:"account"`
@@ -1768,6 +1790,10 @@ func saveSignedIn(s *Server, w http.ResponseWriter, r *http.Request, c integrati
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if found && len(waysClash(c.spec, old, []string{si.Secret})) > 0 && !body.Replace {
+		writeWayAsk(w, c.spec, old)
+		return
+	}
 	conn := old
 	if !found {
 		conn = store.Connection{ID: newConnectionID(), Level: c.levelKind(), LevelID: c.levelID, Integration: c.spec.Name, Repo: c.repo,
@@ -1786,6 +1812,10 @@ func saveSignedIn(s *Server, w http.ResponseWriter, r *http.Request, c integrati
 			s.dbProblem(w, c, "open secrets", err)
 			return
 		}
+	}
+	for _, k := range waysClash(c.spec, old, []string{si.Secret}) {
+		delete(kept, k)
+		delete(set, k)
 	}
 	sealed, fresh, err := sealSecrets(ctx, c, conn.ID, map[string]string{si.Secret: tok.Encode()}, kept, now)
 	if err != nil {
@@ -1849,4 +1879,31 @@ func typedSecrets(spec integration.Spec) integration.Spec {
 		}
 	}
 	return out
+}
+
+// setKeys are the secrets conn has saved.
+func setKeys(conn *store.Connection) []string {
+	if conn == nil || conn.SealedSecret == nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(conn.SecretsSet))
+}
+
+// waysClash lists the secrets conn keeps that belong to another way of
+// connecting than fresh (integration.Spec.WaysClash), which saving fresh
+// would replace.
+func waysClash(spec integration.Spec, conn store.Connection, fresh []string) []string {
+	return spec.WaysClash(setKeys(&conn), fresh)
+}
+
+// connectionWay is the way c was connected with, "" when the integration
+// has only one.
+func connectionWay(spec integration.Spec, c *store.Connection) string {
+	return spec.WayOf(setKeys(c))
+}
+
+// writeWayAsk answers a save that would replace the other way of connecting:
+// nothing is changed, and sending it again with "replace": true says yes.
+func writeWayAsk(w http.ResponseWriter, spec integration.Spec, conn store.Connection) {
+	writeErr(w, http.StatusConflict, spec.WayAsk(connectionWay(spec, &conn)))
 }

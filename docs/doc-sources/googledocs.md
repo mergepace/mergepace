@@ -52,6 +52,10 @@ Without it, **Connect** asks for a service account's key instead (below).
 
 ## With a service account's key
 
+Use this on a server a team runs itself, where there is no sign-in with
+Google, or when the team prefers a key. The button comes first: a key needs a
+Google Cloud project, which most admins don't have.
+
 1. In Google Cloud, make a **service account** and turn on the Google Docs API
    for its project. Make a key for it (type JSON).
 2. **Share each document** with the service account's email address, as a
@@ -60,6 +64,16 @@ Without it, **Connect** asks for a service account's key instead (below).
    documents (see below).
 
 The key is kept sealed and is never shown again.
+
+### Changing from one way to the other
+
+A connection is made either with the button or with a key, and the page says
+which. Saving a key on a connection made with the button, or the other way
+round, replaces the first: Mergepace asks before it does and changes nothing
+until you say yes (through the API, send the secret again with
+`"replace": true`). **Connect with Google** on a connection made with a key
+can't ask in the middle of Google's sign-in, so it is refused and the key is
+kept: remove the connection and connect it again with the button.
 
 ## The narrowest permission
 

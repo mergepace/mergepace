@@ -71,6 +71,58 @@ type SecretSpec struct {
 	// (SignIn's Secret): never typed and never made, only kept from the
 	// sign-in.
 	SignedIn bool
+	// Way names the way of connecting this secret belongs to ("button",
+	// "key"), when an integration has more than one. Secrets of different
+	// ways don't mix: saving one replaces the other, after asking.
+	Way string
+}
+
+// WaysClash lists the keys among kept that belong to another way than the
+// secrets in fresh, so saving fresh would replace them. Secrets with no Way
+// never clash.
+func (s Spec) WaysClash(kept []string, fresh []string) []string {
+	way := map[string]string{}
+	for _, sec := range s.Secrets {
+		way[sec.Key] = sec.Way
+	}
+	freshWays := map[string]bool{}
+	for _, k := range fresh {
+		if way[k] != "" {
+			freshWays[way[k]] = true
+		}
+	}
+	var out []string
+	for _, k := range kept {
+		if w := way[k]; w != "" && len(freshWays) > 0 && !freshWays[w] {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// WayAsk is what to say when a save would replace the connection's way now
+// with the other one: nothing changes until the person says yes.
+func (s Spec) WayAsk(now string) string {
+	button := "the button"
+	if s.SignIn != nil {
+		button = s.SignIn.Label
+	}
+	cur, other := "a key", button
+	if now != "key" {
+		cur, other = button, "a key"
+	}
+	return s.Title + " is connected with " + cur + " now. Using " + other + " instead replaces it, and it reads nothing until you connect it again. Send it again with \"replace\": true to go on, or leave it as it is."
+}
+
+// WayOf is the way a connection with the secrets set was made with, "" when
+// none of them has one.
+func (s Spec) WayOf(set []string) string {
+	for _, sec := range s.Secrets {
+		if sec.Way != "" && slices.Contains(set, sec.Key) {
+			return sec.Way
+		}
+	}
+	return ""
 }
 
 // Spec describes an integration: what it is, where its docs page is, and
