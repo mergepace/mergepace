@@ -367,8 +367,8 @@ func TestSettingsAnswersWhileTheHostIsSlow(t *testing.T) {
 		t.Run(panel, func(t *testing.T) {
 			t.Parallel()
 			site, app, c := settingsPageSite(t, "admin", nil)
+			get(t, c, site+"/settings") // the header's own list is kept, as after any page
 			settleBackground(t, app)
-			forgetPerms(app)
 			now, gate := make(chan time.Time), make(chan struct{})
 			close(now)
 			free := sync.OnceFunc(func() { close(gate) })

@@ -563,17 +563,21 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // renderSoon draws the frame: the app bar, the repository's tabs when the
-// address has one (its name is all it says), and "Reading…". It reads
+// address names one (its name is all it says), and "Reading…". It reads
 // nothing from the code host.
 func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	repo := r.PathValue("owner") + "/" + r.PathValue("name")
-	if r.URL.Path == "/settings" {
+	settings := r.URL.Path == "/settings"
+	if settings {
 		repo = s.cleanRepo(r.URL.Query().Get("repo"))
 	}
 	d := s.page(r, pageData{Title: "Reading…", Repos: s.repoListOf(r, true).repos, Error: "reading"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
+	}
+	if settings { // the bar and the tabs as on Settings itself
+		d.SettingsView = &settingsView{}
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

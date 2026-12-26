@@ -38,10 +38,8 @@ func TestDeleteOrgDataRecordedUnread(t *testing.T) {
 	if v := app.orgDeleteFor(context.Background(), req(http.MethodGet, ""), "octo/app"); v == nil || v.Refused != ownerUncheckedText || v.Uninstall {
 		t.Fatalf("view: %+v", v)
 	}
-	rec := httptest.NewRecorder()
-	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "Mergepace couldn&#39;t check this account with GitHub. Try again in a minute.") {
-		t.Errorf("pressed: %d\n%s", rec.Code, rec.Body.String())
+	if code, page := pressOrgDelete(app, req); code != http.StatusServiceUnavailable || !strings.Contains(page, "Mergepace couldn&#39;t check this account with GitHub. Try again in a minute.") {
+		t.Errorf("pressed: %d\n%s", code, page)
 	}
 	if len(od.asked) != 0 {
 		t.Errorf("deleting was asked for: %+v", od.asked)
@@ -234,7 +232,7 @@ func TestDeleteOrgDataProgressWords(t *testing.T) {
 			t.Fatalf("%s: view %+v", tc.name, v)
 		}
 		rec := httptest.NewRecorder()
-		app.renderStop(rec, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, "")
+		renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, ""))
 		if page := rec.Body.String(); !strings.Contains(page, tc.want) || strings.Contains(page, tc.unwanted) {
 			t.Errorf("%s: want %q, not %q\n%s", tc.name, tc.want, tc.unwanted, page)
 		}
@@ -251,11 +249,9 @@ func TestDeleteOrgDataErrorNextToTheButton(t *testing.T) {
 	ownerHost(t, app, h, http.StatusOK, 1)
 	recordOwner(app, od, "1")
 	req := ownerRequest(srv, c)
-	rec := httptest.NewRecorder()
-	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-	page := rec.Body.String()
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("pressed: %d\n%s", rec.Code, page)
+	code, page := pressOrgDelete(app, req)
+	if code != http.StatusServiceUnavailable {
+		t.Fatalf("pressed: %d\n%s", code, page)
 	}
 	card := strings.Index(page, `id="org-delete-title"`)
 	msg := strings.Index(page, "Mergepace couldn&#39;t start deleting just now.")
@@ -301,7 +297,7 @@ func TestDeleteOrgDataRetryingWords(t *testing.T) {
 	page := func() string {
 		v := app.orgDeleteFor(context.Background(), req(http.MethodGet, ""), "octo/app")
 		rec := httptest.NewRecorder()
-		app.renderStop(rec, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, "")
+		renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, ""))
 		return rec.Body.String()
 	}
 	if p := page(); strings.Contains(p, hint) {
@@ -348,7 +344,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 		t.Fatalf("view: %+v", v)
 	}
 	rec := httptest.NewRecorder()
-	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
+	renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
 	p := rec.Body.String()
 	if strings.Contains(p, retry) || strings.Contains(p, "didn't go through") {
 		t.Errorf("says a batch failed:\n%s", p)
@@ -363,7 +359,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 		t.Fatalf("failed view: %+v", fv)
 	} else {
 		rec = httptest.NewRecorder()
-		app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: fv}, "")
+		renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: fv}, ""))
 		p = rec.Body.String()
 		inOrder(t, p, "Deleting…", "so its projects and its repositories' settings wait.",
 			"The last batch didn't go through. Mergepace tries again on its own.", `name="delete" value="org"`)
@@ -388,7 +384,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 	// runs it, with no button.
 	v.CanFillHost = false
 	rec = httptest.NewRecorder()
-	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
+	renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
 	if p := rec.Body.String(); strings.Contains(p, retry) || !strings.Contains(p, "ask whoever runs this server.") || strings.Contains(p, `name="delete" value="org"`) {
 		t.Errorf("can't fill the code host:\n%s", p)
 	}
@@ -398,7 +394,7 @@ func TestDeleteOrgDataWaitsForHostWords(t *testing.T) {
 	app.ServerAdmins = []string{"octo"}
 	v.CanFillHost, v.ServerAdmin = false, false
 	rec = httptest.NewRecorder()
-	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
+	renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
 	if p := rec.Body.String(); strings.Contains(p, "ask whoever runs this server") ||
 		!strings.Contains(p, "This server isn't connected to GitHub: they stay until it is, then press <strong>Delete this account's data</strong> again.") ||
 		strings.Contains(p, `name="delete" value="org"`) {
