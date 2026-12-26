@@ -861,7 +861,9 @@ func (s *Server) modeSaved(repo, who string, before, after settings.Settings) {
 
 // newRepoBy is who the mode change of a new repository is recorded as:
 // Mergepace itself. It has a space, so no account's login is the same.
-const newRepoBy = "Mergepace (new repository)"
+// The settings know it too: merge rules it saved follow the server's
+// (settings.Settings.FollowsMerge, #1359).
+const newRepoBy = settings.StartedBy
 
 // startWatching saves Watch only for repo, a repository the first run's
 // step 1 just saw installed, when it is new to Mergepace: no saved

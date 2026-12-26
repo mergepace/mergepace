@@ -31,7 +31,10 @@ const CopySummary = "Moved from this repository's saved settings."
 //   - A setting is copied only where its value differs from the server's,
 //     so equal values follow a project or organization once one sets them.
 //   - Merge rules saved on purpose (st.Merge not nil) are always copied, even
-//     when equal to the server's: someone chose them.
+//     when equal to the server's: someone chose them. Not those Mergepace
+//     started a new repository with (settings.Settings.FollowsMerge, #1359):
+//     only their approval carrying over is the repository's own, so the
+//     rest follows the level above.
 //   - Agent detection is copied as the repository's own additions only
 //     (settings.Settings.AgentBranchPrefixes and AgentAuthors less the
 //     server's lists), so the repository keeps following later changes to
@@ -74,7 +77,7 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 		// A repository's own re-run choice is kept even when it equals the
 		// server's: an organization above may turn it on, and the
 		// repository's own off must then hold.
-		always := d.Setting == Merge && st.Merge != nil || d.Setting == RerunFailedOnMain && st.RerunFailedOnMain != nil
+		always := d.Setting == Merge && st.Merge != nil && !st.FollowsMerge() || d.Setting == RerunFailedOnMain && st.RerunFailedOnMain != nil
 		if !always && sameValue(v, ok, sv, sok) {
 			continue
 		}
@@ -456,7 +459,7 @@ func Overlay(st settings.Settings, lvl Level, base config.Config) settings.Setti
 	if v, ok := val2[Detection](val(AgentDetection)); ok {
 		st.AgentBranchPrefixes, st.AgentAuthors = slices.Clone(v.BranchPrefixes), slices.Clone(v.Authors)
 	}
-	st.Merge = nil
+	st.Merge, st.MergeFollows = nil, nil
 	p, hasMerge := val2[mergerule.Policy](val(Merge))
 	risky, hasRisky := val2[[]string](val(RiskyFiles))
 	reviewers, hasReviewers := val2[[]string](val(Reviewers))
@@ -497,7 +500,10 @@ func Overlay(st settings.Settings, lvl Level, base config.Config) settings.Setti
 	if hasStop {
 		p.StopAfterBreak = stop
 	}
-	st.Merge = &p
+	// The merge rules in force, worked out here from lvl: never replaced
+	// with the server's again (settings.Settings.FollowBase).
+	no := false
+	st.Merge, st.MergeFollows = &p, &no
 	return st
 }
 
@@ -535,6 +541,6 @@ func KeepHeld(edited, kept settings.Settings) settings.Settings {
 	edited.TrustedStatuses = kept.TrustedStatuses
 	edited.RiskyFoundOff = kept.RiskyFoundOff
 	edited.AgentBranchPrefixes, edited.AgentAuthors = kept.AgentBranchPrefixes, kept.AgentAuthors
-	edited.Merge = kept.Merge
+	edited.Merge, edited.MergeFollows = kept.Merge, kept.MergeFollows
 	return edited
 }

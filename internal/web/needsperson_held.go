@@ -337,18 +337,24 @@ func (s *Server) personWith(w http.ResponseWriter, r *http.Request, repo string,
 // Mergepace wrote for a planner (#964). With no router, ideas at decide
 // fails closed: no allow can be read.
 func (s *Server) needsPersonFacts(ctx context.Context, repo string, cfg config.Config, f mergerule.Facts) (needs bool, files []string, noTask bool) {
-	if !f.ByAgent {
-		return false, nil, false
-	}
-	if s.Router == nil {
-		files = route.NeedsPersonChanged(f.Files)
-		if cfg.IdeasLevel() != config.IdeasDecide || (len(files) == 0 && !f.Partial) {
-			return false, nil, false
-		}
-		return true, files, f.Task == ""
-	}
-	h := s.Router.PullNeedsPerson(ctx, repo, cfg, f.Task, f.Files, f.Partial)
+	h := needsPersonHold(ctx, s.Router, repo, cfg, f)
 	return h.Needs, h.Files, h.NoTask
+}
+
+// needsPersonHold is needsPersonFacts as route's PullHold, which also says
+// when the hold is because the task's planner record can't be read.
+func needsPersonHold(ctx context.Context, router *route.Router, repo string, cfg config.Config, f mergerule.Facts) route.PullHold {
+	if !f.ByAgent {
+		return route.PullHold{}
+	}
+	if router == nil {
+		files := route.NeedsPersonChanged(f.Files)
+		if cfg.IdeasLevel() != config.IdeasDecide || (len(files) == 0 && !f.Partial) {
+			return route.PullHold{}
+		}
+		return route.PullHold{Needs: true, Files: files, NoTask: f.Task == ""}
+	}
+	return router.PullNeedsPerson(ctx, repo, cfg, f.Task, f.Files, f.Partial)
 }
 
 // heldForPerson says whether q waits for a person to allow it (or to correct its
