@@ -199,23 +199,12 @@ func preventedEvent(ago time.Duration, kind, task, detail string) stats.Event {
 	return stats.Event{Event: events.Event{Repo: "acme/app", Kind: kind, At: statsNow.Add(-ago), Task: task, Detail: detail}}
 }
 
-func preventedReport(t *testing.T, f *fakePrevented) string {
-	t.Helper()
-	j := readyJob(&replay.Report{DefaultBranch: "main"})
-	j.Days = 7
-	base, app := reportSite(t, j)
-	app.Now = func() time.Time { return statsNow }
-	app.Usage = f
-	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
-	return html.UnescapeString(body)
-}
-
 // The Usage section shows each count of what Mergepace prevented in the
 // period, as plain counts, and leaves out what is outside the period.
 func TestReportShowsWhatMergepacePrevented(t *testing.T) {
 	t.Parallel()
 	h := time.Hour
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
 		preventedEvent(h, events.StartHeld, "", "budget"),
 		preventedEvent(2*h, events.StartHeld, "", "budget"),
 		preventedEvent(3*h, events.StartHeld, "", "paused"),
@@ -240,7 +229,7 @@ func TestReportShowsWhatMergepacePrevented(t *testing.T) {
 func TestReportPreventedCountsThePeriodOnly(t *testing.T) {
 	t.Parallel()
 	f := &fakePrevented{fakeReportUsage: usageRows()}
-	preventedReport(t, f)
+	weekReport(t, f)
 	f.mu.Lock()
 	from, to := f.from, f.to
 	f.mu.Unlock()
@@ -256,7 +245,7 @@ func TestReportPreventedCountsThePeriodOnly(t *testing.T) {
 // Tasks set aside stays hidden until review_rounds is recorded: not a 0.
 func TestReportPreventedHidesTasksSetAside(t *testing.T) {
 	t.Parallel()
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
 		preventedEvent(time.Hour, events.TaskAsked, "", "files_in_use"),
 	}})
 	if !strings.Contains(body, "1 time an agent was sent to other work") || strings.Contains(body, "set aside") {
@@ -267,7 +256,7 @@ func TestReportPreventedHidesTasksSetAside(t *testing.T) {
 // With every count 0 there is one short line, not an empty list.
 func TestReportPreventedAllZero(t *testing.T) {
 	t.Parallel()
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows()})
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows()})
 	if !strings.Contains(body, "What Mergepace prevented") || !strings.Contains(body, "Nothing prevented this period.") {
 		t.Errorf("no short line:\n%s", body)
 	}
@@ -280,7 +269,7 @@ func TestReportPreventedAllZero(t *testing.T) {
 // the page and the rest of Usage still drawn.
 func TestReportPreventedReadError(t *testing.T) {
 	t.Parallel()
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows(), err: errors.New("db down")})
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), err: errors.New("db down")})
 	if strings.Contains(body, "What Mergepace prevented") || strings.Contains(body, "db down") || strings.Contains(body, "Nothing prevented") {
 		t.Errorf("the page shows the failed counts:\n%s", body)
 	}
@@ -292,7 +281,7 @@ func TestReportPreventedReadError(t *testing.T) {
 // Counts only: no token or dollar figure is in the section.
 func TestReportPreventedHasNoMoney(t *testing.T) {
 	t.Parallel()
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{preventedEvent(time.Hour, events.StartHeld, "", "budget")}})
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{preventedEvent(time.Hour, events.StartHeld, "", "budget")}})
 	i := strings.Index(body, "<h4>What Mergepace prevented")
 	if i < 0 {
 		t.Fatalf("no section:\n%s", body)
@@ -361,7 +350,7 @@ func TestReportShowsGitHubCalls(t *testing.T) {
 // even where the Usage section is hidden, and only those of the period.
 func TestReportWastedCountsEmptyStarts(t *testing.T) {
 	t.Parallel()
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
 		preventedEvent(time.Hour, events.StartEmpty, "", "light files,after"),
 		preventedEvent(2*time.Hour, events.StartEmpty, "", "- -"),
 		preventedEvent(30*24*time.Hour, events.StartEmpty, "", "light tier"), // outside the period

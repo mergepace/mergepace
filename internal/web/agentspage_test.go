@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/deploy"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -357,9 +356,7 @@ func TestFirstDayShowsOneThing(t *testing.T) {
 	}
 
 	// One agent that called in, or one connection, and every row is there.
-	if _, err := j.app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	agentSeen(t, j.app, "octo/builder")
 	_, page = get(t, j.c, j.srv.URL+"/r/acme/app/agents")
 	has(t, page, "Who does what", "How much", "Set up", `id="feature-builders"`, `id="feature-perfolder"`, `id="feature-connections"`, `id="feature-keys"`)
 	lacks(t, page, "Connect your first agent")
@@ -392,9 +389,7 @@ func TestOnlyKnownAgentsInItsPanel(t *testing.T) {
 	t.Parallel()
 	j := newJobSite(t)
 	note := func(name string) {
-		if _, err := j.app.SeenAgents.Store.NoteAgent(context.Background(), "acme/app", agents.Agent{Name: name, Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
-			t.Fatal(err)
-		}
+		agentSeen(t, j.app, name)
 		j.app.SeenAgents.Forget("acme/app")
 	}
 	note("octo/builder")
