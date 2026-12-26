@@ -36,12 +36,13 @@ func TestProjectsTabWithNoProject(t *testing.T) {
 		"Make a project", "Not in a project", "acme/app")
 }
 
-func TestProjectsTabNonAdminsSeeNoButtons(t *testing.T) {
+func TestProjectsTabNonMembersSeeNoButtons(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	o.role(acmeMember, http.StatusOK)
+	o.perm("read")
 	_, page := o.get("/w/acme/projects")
-	wantIn(t, "member", page, "Mobile app", "acme/app", "Only the admins")
+	wantIn(t, "member", page, "Mobile app", "acme/app", "Only members of this workspace")
 	wantNotIn(t, "member", page, "Make a project", "Rename", ">Delete<", ">Move<", "Move to", "Undo the delete")
 	for _, f := range []map[string]string{
 		{"act": "make", "name": "Sneaky"},

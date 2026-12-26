@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/invitemail"
@@ -57,6 +59,12 @@ type peopleView struct {
 	Problem string
 	// CodeHost is the roles the code host gives, with "Change on GitHub".
 	CodeHost *uiRow
+	// Hosts is each person whose access comes from a code host, HostsNote
+	// how much of it was read and when.
+	Hosts []uiRow
+	// Left says that people who left the company still have access there.
+	Left      *uiNotice
+	HostsNote string
 	// People is each role given here; Invites the open invite links.
 	People  []uiRow
 	Invites []uiRow
@@ -98,7 +106,9 @@ type peopleAnswer struct {
 	People   []personOut `json:"people"`
 	Invites  []inviteOut `json:"invites"`
 	Detail   string      `json:"detail"`
-	CanEmail bool        `json:"can_email"`
+	// FromCodeHosts is there for those who may give roles.
+	FromCodeHosts *hostPeopleOut `json:"from_code_hosts"`
+	CanEmail      bool           `json:"can_email"`
 	// RolesMoved is there once for each Owner (rolesMovedOut).
 	RolesMoved *rolesMovedOut `json:"roles_moved"`
 }
@@ -194,12 +204,16 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 		}
 		pv.CodeHost = &row
 	}
+	fillHostPeople(pv, a.FromCodeHosts, s.Now())
 	for _, p := range a.People {
 		who := p.Name
-		if who == "" {
-			who = "A group of the workspace's sign-in"
+		if p.Group != "" && who != "" {
+			who = "Group " + who
 		}
-		row := uiRow{Title: who, Line: p.Why, Pill: &uiPill{Text: roleName(p.Role)}}
+		if who == "" {
+			who = "Group " + p.Group
+		}
+		row := uiRow{Title: who, Line: p.Why, Pill: &uiPill{Text: roleName(cmp.Or(p.HostRole, p.Role))}}
 		if p.Account != "" && len(a.You.CanGive) > 0 {
 			row.Action = &uiAction{Label: "Remove", Aria: "Remove " + who, Post: pv.Post, Target: "#people", Swap: "outerHTML",
 				Fields: []uiField{{Name: "act", Value: "remove"}, {Name: "account", Value: p.Account}}}
@@ -234,6 +248,38 @@ func (s *Server) fillLevelPeople(r *http.Request, v *levelPage, sp levelSpot, re
 		}
 		pv.Company = s.companyViewOf(r, sp, pv.Post, ask)
 	}
+}
+
+// fillHostPeople shows who has access from the code hosts: once they are
+// listed, "The owners of acme" says nothing more.
+func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
+	if l == nil {
+		return
+	}
+	left := 0
+	for _, p := range l.People {
+		pv.Hosts = append(pv.Hosts, uiRow{Title: p.Name, Line: p.Why, Pill: &uiPill{Text: roleName(p.Role)}})
+		if p.Left {
+			left++
+		}
+	}
+	if left > 0 {
+		has := " have"
+		if left == 1 {
+			has = " has"
+		}
+		pv.Left = &uiNotice{Tone: toneWarn, Text: countText(left, "person who left the company still", "people who left the company still") + has + " access on the code host. Take it away there: Mergepace never does."}
+	}
+	switch {
+	case l.Read == nil:
+		pv.HostsNote = "Mergepace is reading who has access. Reload the page in a minute."
+		return
+	case l.Repos < l.Of:
+		pv.HostsNote = fmt.Sprintf("From %d of %d repositories, read %s.", l.Repos, l.Of, agoText(now.Sub(*l.Read)))
+	default:
+		pv.HostsNote = "Read " + agoText(now.Sub(*l.Read)) + "."
+	}
+	pv.HostsNote += " Change it on the code host: Mergepace follows."
 }
 
 // roleName is the role as people read it ("member" → "Member").

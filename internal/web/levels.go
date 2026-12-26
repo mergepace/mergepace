@@ -309,7 +309,6 @@ func notFoundProblem(detail string) *levelProblem {
 // readRepoLevel reads a repository's level (?repo=): one the caller can
 // see (an access key: its own).
 func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCall, repo string) error {
-	missing := notFoundProblem("Mergepace can't find " + repo + " among the repositories you can open. Check the name.")
 	if !validRepo(repo) {
 		return notFoundProblem("Type the repository as owner/name, for example acme/app.")
 	}
@@ -320,9 +319,29 @@ func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCal
 	} else if u := s.companyUser(r); u != nil {
 		return s.readCompanyRepoLevel(ctx, r, c, u, repo)
 	} else if len(s.levelRepos(r, []string{repo})) == 0 {
-		return missing
+		return readRepoLevelByRole(ctx, s, r, c, repo)
 	}
 	return s.loadRepoLevel(ctx, c, repo)
+}
+
+// readRepoLevelByRole is readRepoLevel for someone who can't open the
+// repository on its code host: shown only by their role in its workspace
+// (seenByGrant), as for a session signed in only with a company, and only for
+// a repository the GitHub App lists.
+func readRepoLevelByRole(ctx context.Context, s *Server, r *http.Request, c *levelCall, repo string) error {
+	missing := notFoundProblem("Mergepace can't find " + repo + " among the repositories you can open. Check the name.")
+	owner, _, _ := strings.Cut(repo, "/")
+	if !slices.ContainsFunc(s.appOwnerRepos(ctx, r, owner), func(x string) bool { return strings.EqualFold(x, repo) }) {
+		return missing
+	}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return err
+	}
+	if !s.seenByGrant(ctx, r, c) {
+		*c = levelCall{db: c.db}
+		return missing
+	}
+	return nil
 }
 
 // readCompanyRepoLevel reads a repository's level for a session signed in
@@ -453,7 +472,7 @@ func (s *Server) readOrgLevel(ctx context.Context, r *http.Request, c *levelCall
 	}
 	c.chain, c.own, c.ref = chain, chain.Org, chain.Org.Level.Ref
 	c.orgHost, c.orgOwnerID = sr.Host, sr.OwnerID
-	c.target = levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
+	c.target = levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
 	if byGrant && !s.seenByGrant(ctx, r, c) {
 		return missing
 	}
@@ -464,8 +483,7 @@ func (s *Server) readOrgLevel(ctx context.Context, r *http.Request, c *levelCall
 // only with a company reads: no repository to ask the code host through,
 // so nothing is changed through it (canEditLevel refuses).
 func companyTarget(kind levels.Kind, a workspaces.Account, projectID string) levelTarget {
-	id, _ := strconv.ParseInt(a.OwnerID, 10, 64)
-	return levelTarget{Kind: kind, Owner: a.Login, OwnerID: id, Host: a.Host, OwnerKey: a.OwnerID, ProjectID: projectID}
+	return levelTarget{Kind: kind, Owner: a.Login, Host: a.Host, OwnerKey: a.OwnerID, ProjectID: projectID}
 }
 
 // readCompanyOrgLevel reads an organization's level (?org=, a code
@@ -538,7 +556,13 @@ func (s *Server) readProjectLevel(ctx context.Context, r *http.Request, c *level
 	if u := s.companyUser(r); u != nil {
 		return s.readCompanyProjectLevel(ctx, r, c, u, chain, p)
 	}
-	accept := func(sr store.Repository) bool { return sr.Host == p.Host && sr.OwnerID == p.OwnerID }
+	// Read through any repository of its workspace the person can open: a
+	// project holds those of every connected account.
+	in, err := workspaceHolds(ctx, c.db, p.Host, p.OwnerID)
+	if err != nil {
+		return err
+	}
+	accept := func(sr store.Repository) bool { return in(sr.Host, sr.OwnerID) }
 	owner := chain.Org.Level.Ref.Name
 	repo, sr, ok := s.ownerRepo(ctx, r, owner, accept)
 	byGrant := false
@@ -556,7 +580,7 @@ func (s *Server) readProjectLevel(ctx context.Context, r *http.Request, c *level
 	}
 	c.chain, c.own, c.ref = chain, projectOwnLevel(p), p.Ref()
 	c.orgHost, c.orgOwnerID, c.project = p.Host, p.OwnerID, p
-	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: p.Host, OwnerKey: p.OwnerID, ProjectID: p.ID}
+	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID, ProjectID: p.ID}
 	if byGrant && !s.seenByGrant(ctx, r, c) {
 		return missing
 	}
@@ -577,9 +601,13 @@ func ownerStoreOf(db LevelsStore) (ownerLevelsStore, bool) {
 	return o, ok
 }
 
-// ownerIDOf is sr's owner ID as a number (0 when it isn't one: the edit
-// check then refuses).
-func ownerIDOf(sr store.Repository) int64 {
+// ownerIDOf is sr's owner ID as a number, for asking the main host about it:
+// 0, which every check refuses, when it isn't one and for an owner on
+// another host, whose IDs are other people's here.
+func ownerIDOf(s *Server, sr store.Repository) int64 {
+	if !onMainHost(s, sr.Host) {
+		return 0
+	}
 	id, err := strconv.ParseInt(sr.OwnerID, 10, 64)
 	if err != nil {
 		return 0

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
@@ -925,6 +926,7 @@ func shareSignIns(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 				db := followingDB(conn, errNoDB)
 				app.CompanySignIns = db
 				app.MoreSignIns.Company = kind
+				app.MoreSignIns.CompanySync = os.Getenv("MERGEPACE_COMPANY_SYNC") == "1"
 				// Set up on each organization's People tab (#5330).
 				app.CompanySetup = db
 			}

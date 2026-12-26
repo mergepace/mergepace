@@ -303,6 +303,9 @@ func linkKnownTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a works
 		a.Host, a.OwnerID, o.ID, fileWho.ID, fileWho.Login); err != nil {
 		return false, err
 	}
+	if err := dropLoosePeople(ctx, tx, o, a, fileWho); err != nil {
+		return false, err
+	}
 	if err := fillOrgIDs(ctx, tx, a.Host, a.OwnerID); err != nil {
 		return false, err
 	}

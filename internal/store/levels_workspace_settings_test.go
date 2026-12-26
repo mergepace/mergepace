@@ -188,6 +188,7 @@ func TestWorkspaceSettingsMigration(t *testing.T) {
 	if err := db.migrateFrom(ctx, migrationsBefore(workspaceSettingsMigration)); err != nil {
 		t.Fatal(err)
 	}
+	todaysPeople(t, db)
 	f := seedProjectSettings(t, db)
 	var pausedFrom time.Time
 	if err := db.pool.QueryRow(ctx, `SELECT from_at FROM level_pause_periods WHERE level_kind = 'project' AND to_at IS NULL`).Scan(&pausedFrom); err != nil {
@@ -331,6 +332,7 @@ func TestWorkspaceSettingsMigrationFails(t *testing.T) {
 	if err := db.migrateFrom(ctx, files); err != nil {
 		t.Fatal(err)
 	}
+	todaysPeople(t, db)
 	seedProjectSettings(t, db)
 	sql, err := fs.ReadFile(migrations, workspaceSettingsMigration)
 	if err != nil {

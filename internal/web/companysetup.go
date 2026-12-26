@@ -32,15 +32,18 @@ package web
 // logged or shown again.
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"encoding/json"
@@ -50,6 +53,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/scim"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -62,6 +66,12 @@ type CompanySetupStore interface {
 	SaveCompanySignIn(ctx context.Context, c store.CompanySignIn) (bool, error)
 	RemoveCompanySignIn(ctx context.Context, orgID string, by store.Who, at time.Time) (bool, error)
 	CompanyGroupGrants(ctx context.Context, provider string) ([]store.Grant, int, error)
+	CompanyGroups(ctx context.Context, provider string) ([]store.CompanyGroup, error)
+	GrantGroup(ctx context.Context, workspace, group, role string, by store.Who, at time.Time) (store.GrantChange, error)
+	RemoveGroupGrant(ctx context.Context, workspace, group string, by store.Who, at time.Time) (bool, error)
+	CompanySyncOf(ctx context.Context, workspace string) (store.CompanySync, bool, error)
+	StartCompanySync(ctx context.Context, workspace string, by store.Who, at time.Time) (string, error)
+	StopCompanySync(ctx context.Context, workspace string, by store.Who) (bool, error)
 }
 
 // companySetupPath is the company sign-in's API.
@@ -73,17 +83,18 @@ const companyEndsShown = 10
 
 // Sentences of the company sign-in's setup.
 const (
-	companyOrgOnlyText  = "A company sign-in is set on a workspace. Use ?org={owner}."
-	companyOffText      = "Company sign-in isn't available on this server: whoever runs it turns on sign-in with GitHub with a database and sets MERGEPACE_TOKEN_KEY (docs/company-sign-in.md)."
-	companyNoOrgText    = "A company sign-in belongs to a workspace in Mergepace, and %s isn't part of one yet. Whoever runs this server lists it under orgs: in the server's settings file (docs/guide/reference/settings-file.md#organizations)."
-	companyOwnerText    = "Only an owner of %s on %s, signed in with %s, can set up or change its company sign-in. Ask the owners of %s on %s."
-	companyGitHubText   = "Sign in with %s to change the company sign-in: only an owner of %s on %s can."
-	companySecretText   = "Paste the client secret of the app you made for Mergepace, then save again."
-	companyNothingText  = "%s has no company sign-in, so there is nothing to remove."
-	companyConfirmText  = "Nothing was changed yet. Check what this does, then confirm."
-	companyUnsealText   = "Mergepace can't open the saved client secret: paste it again, then save."
-	companySealText     = "Mergepace couldn't seal the client secret just now, so nothing was changed. Try again in a minute."
-	companyCantTestText = "Mergepace couldn't read your company's sign-in: %s"
+	companyOrgOnlyText   = "A company sign-in is set on a workspace. Use ?org={owner}."
+	companyOffText       = "Company sign-in isn't available on this server: whoever runs it turns on sign-in with GitHub with a database and sets MERGEPACE_TOKEN_KEY (docs/company-sign-in.md)."
+	companyNoOrgText     = "A company sign-in belongs to a workspace in Mergepace, and %s isn't part of one yet. Whoever runs this server lists it under orgs: in the server's settings file (docs/guide/reference/settings-file.md#organizations)."
+	companyOwnerText     = "Only an owner of %s on %s, signed in with %s, can set up or change its company sign-in. Ask the owners of %s on %s."
+	companyGitHubText    = "Sign in with %s to change the company sign-in: only an owner of %s on %s can."
+	companySecretText    = "Paste the client secret of the app you made for Mergepace, then save again."
+	companyNothingText   = "%s has no company sign-in, so there is nothing to remove."
+	companyGroupRoleText = "Pick a role for the group: viewer, member or admin. Owner is given to a person by name."
+	companyConfirmText   = "Nothing was changed yet. Check what this does, then confirm."
+	companyUnsealText    = "Mergepace can't open the saved client secret: paste it again, then save."
+	companySealText      = "Mergepace couldn't seal the client secret just now, so nothing was changed. Try again in a minute."
+	companyCantTestText  = "Mergepace couldn't read your company's sign-in: %s"
 )
 
 // companySetupRoutes adds the company sign-in's API.
@@ -93,6 +104,10 @@ func (s *Server) companySetupRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT "+companySetupPath, s.peopleAPI(s.apiCompanySave))
 	mux.Handle("DELETE "+companySetupPath, s.peopleAPI(s.apiCompanyRemove))
 	mux.Handle("POST "+companySetupPath+"/test", s.peopleAPI(s.apiCompanyTest))
+	mux.Handle("POST "+companySetupPath+"/sync", s.peopleAPI(apiCompanySyncStart(s)))
+	mux.Handle("DELETE "+companySetupPath+"/sync", s.peopleAPI(apiCompanySyncStop(s)))
+	mux.Handle("PUT "+companySetupPath+"/groups", s.peopleAPI(apiCompanyGroup(s)))
+	mux.Handle("DELETE "+companySetupPath+"/groups", s.peopleAPI(apiCompanyGroupRemove(s)))
 }
 
 // companySetupAvailable is whether organizations' sign-ins can be set up
@@ -242,6 +257,14 @@ type companyOut struct {
 	ReturnAddress string `json:"return_address"`
 	// GroupGrants is how many group grants came through it.
 	GroupGrants int `json:"group_grants"`
+	// Groups are the groups with a role; Seen the others the sign-in told
+	// of, for an Owner to pick (CanGroup).
+	Groups   []companyGroupOut `json:"groups,omitempty"`
+	Seen     []companyGroupOut `json:"groups_seen,omitempty"`
+	CanGroup bool              `json:"can_group,omitempty"`
+	// Sync is "Keep people in sync", for whoever may change the company
+	// sign-in; nil when this server doesn't offer it.
+	Sync *companySyncOut `json:"sync,omitempty"`
 	// CanChange is whether the caller may change it; WhoCan says who may
 	// when not.
 	CanChange bool   `json:"can_change"`
@@ -287,9 +310,229 @@ func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o
 		at := c.SetAt
 		out.SetAt = &at
 	}
-	_, n, err := s.CompanySetup.CompanyGroupGrants(r.Context(), c.Provider)
+	grants, n, err := s.CompanySetup.CompanyGroupGrants(r.Context(), c.Provider)
 	out.GroupGrants = n
+	if err != nil {
+		return out, err
+	}
+	if err := companyGroupsOf(s, r, p, lv, c, grants, &out); err != nil || !can {
+		return out, err
+	}
+	out.Sync, err = companySyncState(r.Context(), s, o.ID)
 	return out, err
+}
+
+// ---- Keep people in sync (internal/scim) ----
+
+// companySyncRoutes adds what a company's sign-in calls: answered only while
+// this server offers it, asked on each call since the database that it needs
+// may be connected after the routes are made.
+func companySyncRoutes(s *Server, mux *http.ServeMux) {
+	routes := sync.OnceValue(func() *http.ServeMux {
+		own := http.NewServeMux()
+		(&scim.Handler{Store: s.CompanySetup.(scim.Store), Now: s.Now, Log: s.Log, Base: s.Auth.PublicURL()}).Routes(own)
+		return own
+	})
+	mux.HandleFunc(scim.Path+"/", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := s.CompanySetup.(scim.Store); !ok || !s.MoreSignIns.CompanySync || !s.companySetupAvailable() {
+			writeProblem(w, http.StatusNotFound, companySyncOffText, nil)
+			return
+		}
+		routes().ServeHTTP(w, r)
+	})
+}
+
+// companySyncOffText answers what needs a server that offers company sync.
+const companySyncOffText = "This server doesn't keep people in sync with a company: whoever runs it turns that on (docs/company-sign-in.md)."
+
+// companySyncOut is a workspace's sync, never its key.
+type companySyncOut struct {
+	On bool `json:"on"`
+	// Address is what the company's sign-in calls.
+	Address string     `json:"address"`
+	People  int        `json:"people"`
+	Off     int        `json:"turned_off"`
+	Groups  int        `json:"groups"`
+	Used    *time.Time `json:"used,omitempty"`
+}
+
+// companySyncState is the workspace's sync; nil when it is off and this server
+// doesn't offer it. One left on can always be turned off.
+func companySyncState(ctx context.Context, s *Server, workspace string) (*companySyncOut, error) {
+	c, on, err := s.CompanySetup.CompanySyncOf(ctx, workspace)
+	if err != nil || !on && !s.MoreSignIns.CompanySync {
+		return nil, err
+	}
+	out := &companySyncOut{On: on, Address: s.Auth.PublicURL() + scim.Path, People: c.People, Off: c.Off, Groups: c.Groups}
+	if !c.UsedAt.IsZero() {
+		out.Used = &c.UsedAt
+	}
+	return out, nil
+}
+
+// apiCompanySyncStart is POST …/company-sign-in/sync?org=: turn it on, or
+// replace its key. The key is in this answer only.
+func apiCompanySyncStart(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		if !s.MoreSignIns.CompanySync {
+			writeProblem(w, http.StatusNotFound, companySyncOffText, nil)
+			return
+		}
+		o, ok := s.companyOrg(w, r, lv, false)
+		if !ok || !s.mayChangeCompany(w, r, p, lv) {
+			return
+		}
+		_, on, err := s.CompanySetup.CompanySyncOf(r.Context(), o.ID)
+		if err == nil && !on && planRefused(w, lv.org, plans.CompanySignIn, planIncludes(r.Context(), s.orgCaps(), s.Plans, lv.org, plans.CompanySignIn)) {
+			return
+		}
+		var key string
+		if err == nil {
+			key, err = s.CompanySetup.StartCompanySync(r.Context(), o.ID, p.by(), s.Now())
+		}
+		switch {
+		case errors.Is(err, store.ErrSyncNeedsSignIn), errors.Is(err, store.ErrSyncTenants):
+			writeProblem(w, http.StatusConflict, err.Error(), nil)
+		case err != nil:
+			s.peopleFailed(w, "company sync: turn on", err, peopleSaveText)
+		default:
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]any{"address": s.Auth.PublicURL() + scim.Path, "key": key,
+				"detail": "Copy the key now: it is shown only this once. Paste it with the address at your company's sign-in."})
+		}
+	}
+}
+
+// apiCompanySyncStop is DELETE …/company-sign-in/sync?org=.
+func apiCompanySyncStop(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		o, ok := s.companyOrg(w, r, lv, false)
+		if !ok || !s.mayChangeCompany(w, r, p, lv) {
+			return
+		}
+		stopped, err := s.CompanySetup.StopCompanySync(r.Context(), o.ID, p.by())
+		switch {
+		case err != nil:
+			s.peopleFailed(w, "company sync: turn off", err, peopleSaveText)
+		case !stopped:
+			writeProblem(w, http.StatusNotFound, "People aren't kept in sync here, so there is nothing to turn off.", nil)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"detail": "Turned off. Groups come from each sign-in again, and the company no longer signs anyone out here."})
+		}
+	}
+}
+
+// companyGroupOut is one group of the company: its ID as the sign-in sends
+// it, its name when the company gave one, and its role here.
+type companyGroupOut struct {
+	ID   string `json:"id"`
+	Name string `json:"name,omitempty"`
+	Role string `json:"role,omitempty"`
+}
+
+// shown is the group as people read it.
+func (g companyGroupOut) shown() string { return cmp.Or(g.Name, g.ID) }
+
+// companyGroupsOf fills out's groups. Which other groups the company has is
+// shown to an Owner only.
+func companyGroupsOf(s *Server, r *http.Request, p peopleCaller, lv *peopleLevel, c store.CompanySignIn, grants []store.Grant, out *companyOut) error {
+	seen, err := s.CompanySetup.CompanyGroups(r.Context(), c.Provider)
+	if err != nil {
+		return err
+	}
+	names := map[string]string{}
+	for _, g := range seen {
+		names[g.ID] = cmp.Or(names[g.ID], g.Name)
+	}
+	given := map[string]bool{}
+	for _, g := range grants {
+		given[g.Grantee] = true
+		out.Groups = append(out.Groups, companyGroupOut{ID: g.Grantee, Name: names[g.Grantee], Role: g.Role})
+	}
+	why := s.peopleWhy(r, p, lv, access.GrantAdmins, false)
+	out.CanGroup = why.Reason == access.Allowed
+	for _, g := range seen {
+		if out.CanGroup && !given[g.ID] {
+			given[g.ID] = true
+			out.Seen = append(out.Seen, companyGroupOut{ID: g.ID, Name: names[g.ID]})
+		}
+	}
+	return nil
+}
+
+// mayGiveGroups is the workspace whose groups the caller may give roles, read
+// fresh: an Owner's only. It answers the call itself (false) otherwise.
+func mayGiveGroups(s *Server, w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) (*workspaces.Workspace, bool) {
+	o, ok := s.companyOrg(w, r, lv, false)
+	if !ok {
+		return nil, false
+	}
+	mine, _, ok := s.peopleRole(w, r, p, lv, access.GrantAdmins, true)
+	if ok && !access.Allows(mine, access.GrantAdmins) {
+		writeProblem(w, http.StatusForbidden, s.askWho(r.Context(), p, lv, access.Owner), nil)
+		return nil, false
+	}
+	return o, ok
+}
+
+// apiCompanyGroup is PUT …/company-sign-in/groups?org=: give a group of the
+// company a role, or change it. {"group": "…", "role": "member"}.
+func apiCompanyGroup(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		var body struct{ Group, Role string }
+		if !readPeopleBody(w, r, &body, `{"group": "engineering", "role": "member"}`) {
+			return
+		}
+		role, ok := roleNamed(body.Role)
+		if !ok || role == access.Owner {
+			writeProblem(w, http.StatusUnprocessableEntity, companyGroupRoleText, nil)
+			return
+		}
+		if strings.TrimSpace(body.Group) == "" {
+			writeProblem(w, http.StatusUnprocessableEntity, "Pick a group.", nil)
+			return
+		}
+		o, ok := mayGiveGroups(s, w, r, p, lv)
+		if !ok {
+			return
+		}
+		change, err := s.CompanySetup.GrantGroup(r.Context(), o.ID, body.Group, grantRoleOf(role), p.by(), s.Now())
+		switch {
+		case errors.Is(err, store.ErrUnknownGroup):
+			writeProblem(w, http.StatusUnprocessableEntity, err.Error(), nil)
+		case errors.Is(err, store.ErrGrantsFull):
+			writeProblem(w, http.StatusConflict, err.Error(), nil)
+		case err != nil:
+			s.peopleFailed(w, "company sign-in: give a group a role", err, peopleSaveText)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"group": change.Grantee, "role": change.NewRole, "was": change.OldRole,
+				"detail": "Saved. People in the group have the " + roleName(change.NewRole) + " role when they sign in with the company."})
+		}
+	}
+}
+
+// apiCompanyGroupRemove is DELETE …/company-sign-in/groups?org=&group=.
+func apiCompanyGroupRemove(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		group := r.URL.Query().Get("group")
+		if group == "" {
+			writeProblem(w, http.StatusBadRequest, "Name the group: ?group={id}, as the list of groups gives it.", nil)
+			return
+		}
+		o, ok := mayGiveGroups(s, w, r, p, lv)
+		if !ok {
+			return
+		}
+		found, err := s.CompanySetup.RemoveGroupGrant(r.Context(), o.ID, group, p.by(), s.Now())
+		switch {
+		case err != nil:
+			s.peopleFailed(w, "company sign-in: remove a group's role", err, peopleSaveText)
+		case !found:
+			writeProblem(w, http.StatusNotFound, "This group has no role here, so there is nothing to remove.", nil)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"group": group, "detail": "Removed. People in the group keep any other role they have."})
+		}
+	}
 }
 
 // apiCompanyRead is GET …/company-sign-in?org=: anyone who can open the
@@ -612,14 +855,32 @@ type companyView struct {
 	// Require is "Require this sign-in"'s line; Required whether it is on.
 	Require  string
 	Required bool
+	// Groups are the groups with a role; Seen the ones to pick from and
+	// GroupRoles their roles, for an Owner (CanGroup).
+	Groups     []uiRow
+	Seen       []companyGroupOut
+	GroupRoles []peopleRole
+	CanGroup   bool
+	// Sync is "Keep people in sync"; nil shows nothing of it.
+	Sync *companySyncView
 	// Done and Failed are what the last change did; Ask what a change
 	// would end or loosen, to confirm first.
 	Done, Failed string
 	Ask          *uiLooser
 }
 
+// companySyncView is "Keep people in sync". Key is a key just made, shown once.
+type companySyncView struct {
+	companySyncOut
+	Key, Line string
+	Start     *uiAction
+	Stop      *uiAction
+}
+
 // companyAsk is what a change of the company sign-in did, for the tab.
 type companyAsk struct {
+	// key is a sync key just made.
+	key          string
 	done, failed string
 	// options and required are what was typed, to fill the form again;
 	// typed is whether a client secret was (never filled again).
@@ -643,7 +904,8 @@ func (s *Server) companyFormOptions(r *http.Request) map[string]string {
 }
 
 // companyPost handles the company sign-in's forms on the People tab
-// (act company-test, company-save, company-confirm, company-remove), each
+// (act company-test, company-save, company-confirm, company-remove, company-group,
+// company-group-remove, company-sync, company-sync-stop), each
 // one call of its API.
 func (s *Server) companyPost(r *http.Request, sp levelSpot, act string) (int, *peopleResult) {
 	h := s.peopleAPI
@@ -664,6 +926,20 @@ func (s *Server) companyPost(r *http.Request, sp levelSpot, act string) (int, *p
 		confirm := r.PostForm.Get("confirm") == "1"
 		code, raw = s.peopleViaAPI(r, h(s.apiCompanyRemove), http.MethodDelete, companySetupPath, q+"&confirm="+strconv.FormatBool(confirm), nil, "")
 		ask.options = nil // the form shows what is saved
+	case "company-sync":
+		code, raw = s.peopleViaAPI(r, h(apiCompanySyncStart(s)), http.MethodPost, companySetupPath+"/sync", q, nil, "")
+		ask.options = nil
+	case "company-sync-stop":
+		code, raw = s.peopleViaAPI(r, h(apiCompanySyncStop(s)), http.MethodDelete, companySetupPath+"/sync", q, nil, "")
+		ask.options = nil
+	case "company-group":
+		code, raw = s.peopleViaAPI(r, h(apiCompanyGroup(s)), http.MethodPut, companySetupPath+"/groups", q,
+			map[string]string{"group": r.PostForm.Get("group"), "role": r.PostForm.Get("role")}, "")
+		ask.options = nil
+	case "company-group-remove":
+		code, raw = s.peopleViaAPI(r, h(apiCompanyGroupRemove(s)), http.MethodDelete, companySetupPath+"/groups",
+			q+"&group="+url.QueryEscape(r.PostForm.Get("group")), nil, "")
+		ask.options = nil
 	default:
 		return http.StatusBadRequest, &peopleResult{failed: "Mergepace didn't know what to do with this form. Reload the page and try again."}
 	}
@@ -673,6 +949,7 @@ func (s *Server) companyPost(r *http.Request, sp levelSpot, act string) (int, *p
 		Ends      []string `json:"ends"`
 		EndsCount int      `json:"ends_count"`
 		Looser    []string `json:"looser"`
+		Key       string   `json:"key"`
 	}
 	_ = json.Unmarshal(raw, &a)
 	switch {
@@ -685,7 +962,7 @@ func (s *Server) companyPost(r *http.Request, sp levelSpot, act string) (int, *p
 			ask.failed = peopleSaveText
 		}
 	default:
-		ask.done = a.Detail
+		ask.done, ask.key = a.Detail, a.Key
 		if act != "company-test" {
 			// Saved or removed: the form shows what is saved now.
 			ask.options, ask.typed = nil, false
@@ -719,6 +996,57 @@ func companyConfirmView(ends []string, count int, looser []string, remove bool, 
 		v.Use = &uiAction{Label: "Save anyway", Primary: true, Form: "company-form", Name: "act", Value: "company-confirm"}
 	}
 	return v
+}
+
+// fillCompanySync shows "Keep people in sync": how it stands, a new key once,
+// and what turns it on or off.
+func fillCompanySync(v *companyView, out *companySyncOut, ask *companyAsk) {
+	if out == nil {
+		return
+	}
+	act := func(name, label string, danger bool) *uiAction {
+		return &uiAction{Label: label, Danger: danger, Post: v.Post, Target: "#people", Swap: "outerHTML", Fields: []uiField{{Name: "act", Value: name}}}
+	}
+	sv := &companySyncView{companySyncOut: *out}
+	v.Sync = sv
+	if !out.On {
+		sv.Line = "Your company can add people, change their groups and turn them off here by itself. Someone it turns off is signed out within a minute and loses the role given to them here. It never changes who has access on " + hostName + "."
+		sv.Start = act("company-sync", "Turn on", false)
+		return
+	}
+	sv.Line = "On. " + countText(out.People, "person", "people") + " and " + countText(out.Groups, "group", "groups") + " sent"
+	if out.Off > 0 {
+		sv.Line += ", " + strconv.Itoa(out.Off) + " turned off"
+	}
+	if out.Used == nil {
+		sv.Line += ". The company hasn't called yet: until it sends them, no role comes from a group."
+	} else {
+		sv.Line += ". The company last called " + whenText(*out.Used) + "."
+	}
+	sv.Start, sv.Stop = act("company-sync", "Replace the key", false), act("company-sync-stop", "Turn off", true)
+	if ask != nil {
+		sv.Key = ask.key
+	}
+}
+
+// fillCompanyGroups shows the company's groups: each with its role, and for an
+// Owner the ones to add.
+func fillCompanyGroups(v *companyView, out companyOut) {
+	v.CanGroup, v.Seen = out.CanGroup, out.Seen
+	for _, g := range out.Groups {
+		row := uiRow{Title: g.shown(), Pill: &uiPill{Text: roleName(g.Role)}}
+		if g.Name != "" && g.Name != g.ID {
+			row.Line = g.ID
+		}
+		if out.CanGroup {
+			row.Action = &uiAction{Label: "Remove", Aria: "Remove the role of group " + g.shown(), Post: v.Post, Target: "#people", Swap: "outerHTML",
+				Fields: []uiField{{Name: "act", Value: "company-group-remove"}, {Name: "group", Value: g.ID}}}
+		}
+		v.Groups = append(v.Groups, row)
+	}
+	if out.CanGroup {
+		v.GroupRoles = pickRoles([]string{store.GrantViewer, store.GrantMember, store.GrantAdmin}, store.GrantMember)
+	}
 }
 
 // companyViewOf builds "Members sign in with …" for the organization sp
@@ -766,6 +1094,8 @@ func (s *Server) companyViewOf(r *http.Request, sp levelSpot, post string, ask *
 		v.Remove = &uiAction{Label: "Remove the company sign-in", Danger: true, Post: post, Target: "#people", Swap: "outerHTML",
 			Fields: []uiField{{Name: "act", Value: "company-remove"}}}
 	}
+	fillCompanyGroups(v, out)
+	fillCompanySync(v, out.Sync, ask)
 	v.Require = fmt.Sprintf("Members of %s sign in with %s: a role given in Mergepace counts only with this sign-in. Roles from %s are unchanged.", out.Org, out.Method, hostName)
 	options := out.Options
 	if ask != nil {

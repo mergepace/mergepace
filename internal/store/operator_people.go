@@ -154,6 +154,7 @@ func (db *DB) operatorPersonWorkspaces(ctx context.Context, account int64, login
 			bool_or(g.role = 'owner' AND NOT EXISTS (SELECT 1 FROM grants o WHERE o.level = g.level AND o.level_id = g.level_id
 				AND o.role = 'owner' AND NOT (o.grantee_kind = 'account' AND o.grantee = $1::text)))
 		FROM grants g JOIN host_owners h ON g.level_id = h.host || ':' || h.owner_id
+			OR g.level_id = (SELECT s.org_id::text FROM workspace_sources s WHERE s.host = h.host AND s.owner_id = h.owner_id)
 		WHERE g.level = 'org' AND g.grantee_kind = 'account' AND g.grantee = $1::text AND h.owner_login <> ''
 		GROUP BY lower(h.owner_login) ORDER BY lower(h.owner_login) LIMIT $2`, strconv.FormatInt(account, 10), operatorWorkspacesMax)
 	if err != nil {
@@ -235,7 +236,8 @@ func (db *DB) OperatorWorkspacePeople(ctx context.Context, owner string, limit i
 	rows, err := db.pool.Query(ctx, `SELECT a.id, a.display_name, g.role FROM grants g
 		JOIN accounts a ON a.id::text = g.grantee
 		WHERE g.level = 'org' AND g.grantee_kind = 'account'
-		AND g.level_id IN (SELECT host || ':' || owner_id FROM host_owners WHERE lower(owner_login) = $1)
+		AND g.level_id IN (SELECT host || ':' || owner_id FROM host_owners WHERE lower(owner_login) = $1
+			UNION SELECT s.org_id::text FROM host_owners h JOIN workspace_sources s ON s.host = h.host AND s.owner_id = h.owner_id WHERE lower(h.owner_login) = $1)
 		ORDER BY CASE g.role WHEN 'owner' THEN 4 WHEN 'admin' THEN 3 WHEN 'member' THEN 2 ELSE 1 END DESC, a.id
 		LIMIT $2`, strings.ToLower(strings.TrimSpace(owner)), limit)
 	if err != nil {

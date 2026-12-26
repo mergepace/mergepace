@@ -116,7 +116,7 @@ const settingsWorkspacesMax = 20
 // (d.Head.Owners, from what is kept: the page never waits on the code
 // host), the one of the page they came from first, each leading to its
 // Settings › Workspace page; then New workspace, for someone signed in.
-// A code account in no workspace has no such page, so it is left out.
+// A code account in no workspace has no such page: its row says so.
 func (s *Server) settingsWorkspaces(r *http.Request, d pageData) []uiRow {
 	none, seen := map[string]bool{}, map[string]bool{}
 	for _, repo := range d.Repos {
@@ -138,12 +138,20 @@ func (s *Server) settingsWorkspaces(r *http.Request, d pageData) []uiRow {
 	}
 	var rows []uiRow
 	for _, w := range list {
-		if none[w.Link] || !strings.HasPrefix(w.Link, "/w/") {
+		if !strings.HasPrefix(w.Link, "/w/") {
 			continue
 		}
 		if len(rows) == settingsWorkspacesMax {
 			rows = append(rows, uiRow{Title: "More workspaces", Line: "Open the others from the switcher at the top."})
 			break
+		}
+		if none[w.Link] {
+			loose := uiRow{Title: w.Text, Line: "Not in a workspace yet. An owner of it can connect it from a workspace's settings, or start a new workspace with it."}
+			if d.Head.NewOrg != "" {
+				loose.Action = &uiAction{Label: "New workspace", Href: d.Head.NewOrg, Aria: "Make a new workspace for " + w.Text}
+			}
+			rows = append(rows, loose)
+			continue
 		}
 		rows = append(rows, uiRow{Title: w.Text, Line: "Name and address, connected accounts, plan, and deleting it.",
 			Action: &uiAction{Label: "Open", Href: w.Link + "/settings", Aria: "Open the settings of workspace " + w.Text}})
