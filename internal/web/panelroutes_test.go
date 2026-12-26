@@ -467,8 +467,9 @@ func TestEveryPanelOpens(t *testing.T) {
 	p := newPanelSite(t)
 	sp := panelSpot{repo: "acme/app", base: "/r/acme/app"}
 	n := 0
-	// These list what waits or was found; empty, they say that there is nothing.
-	waits := map[string]string{"z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet"}
+	// These list what waits or was found, or need something; they say so.
+	waits := map[string]string{"z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet",
+		"dec": "DATABASE_URL"} // nothing can be recorded without a database
 	for _, f := range featurelist.All() {
 		at := "/r/acme/app/panel/"
 		if _, ok := sp.feature(p.app, f.ID); !ok {

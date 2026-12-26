@@ -161,5 +161,5 @@ func TestReportAndCasesPassBrowser(t *testing.T) {
 		{ID: 6, Owner: "acme", Source: operator.Stuck, Cause: "changes_not_fixed", Opened: now.Add(-5 * time.Hour), Places: []store.OperatorPlace{{Repo: "acme/app", Ref: "#4", Since: now.Add(-4 * time.Hour)}}},
 	}}}
 	browserPass(t, site.URL, []phonePage{{"Cases", "/admin", false}, {"Cases case", "/admin/case/6", false}, {"Cases people", "/admin/people", false},
-		{"Cases person", "/admin/person/2", false}, {"Cases log", "/admin/log", false}, {"Cases server", "/admin/server", false}, {"Cases workspaces", "/admin/workspaces", false}})
+		{"Cases person", "/admin/person/2", false}, {"Cases log", "/admin/log", false}, {"Cases server", "/admin/server", false}, {"Cases weak spots", "/admin/weak-spots", false}, {"Cases workspaces", "/admin/workspaces", false}})
 }

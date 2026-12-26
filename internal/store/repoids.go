@@ -631,6 +631,8 @@ var movedHistory = []struct {
 	{"ci_events", []string{"host"}},
 	{"ci_pushes", []string{"host", "branch"}},
 	{"commit_facts", []string{"api", "kind", "key"}},
+	{"weak_days", []string{"day", "kind", "what"}},
+	{"weak_repos", nil},
 }
 
 // moveRepoHistory moves the rows movedHistory names from the old names
@@ -645,7 +647,7 @@ func moveRepoHistory(ctx context.Context, tx pgx.Tx, oldNames []string, newName 
 	var n int64
 	for _, t := range movedHistory {
 		same := func(a, b string) string {
-			var parts []string
+			parts := []string{"true"} // a table with one row for each repository has no more key
 			for _, k := range t.key {
 				parts = append(parts, a+"."+k+" = "+b+"."+k)
 			}

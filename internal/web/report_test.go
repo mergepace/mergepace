@@ -349,7 +349,7 @@ func TestReportStates(t *testing.T) {
 			t.Errorf("ready: the download isn't on:\n%s", body)
 		}
 		for _, no := range []string{"agents only", "hx-trigger", "Test runs stopped by a newer push", "No file was changed by several pull requests", "Usual time to merge", "Slowest 1 in 10"} {
-			if strings.Contains(body, no) {
+			if strings.Contains(mainOf(body), no) { // the bar's Find asks as a person types
 				t.Errorf("ready page says %q", no)
 			}
 		}

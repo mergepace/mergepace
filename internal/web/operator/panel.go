@@ -36,7 +36,7 @@ func panelID(address string) string {
 // panelAddress is the address of the panel id names, "" for none.
 func panelAddress(id string) string {
 	switch id {
-	case "workspaces", "people", "log", "server":
+	case "workspaces", "people", "log", "server", "weak-spots":
 		return CasesPath + "/" + id
 	}
 	kind, which, _ := strings.Cut(id, "-")
@@ -107,6 +107,8 @@ func (h *handler) sections(ctx context.Context, db Store, v *View) []ui.Features
 			case "o3":
 				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-log", Title: f.Name, Line: f.Line}, logAt))
 			case "o5":
+				s.Rows = append(s.Rows, opens(ui.Row{ID: "look-weak", Title: f.Name, Line: f.Line}, weakPath))
+			case "o6":
 				row := ui.Row{ID: "look-server", Title: f.Name, Line: f.Line}
 				if conns := h.connsRow(ctx, db); len(conns) > 0 { // how full the database is, at a glance
 					row.Value, row.Tone = conns[0].Pill.Text, conns[0].Pill.Tone

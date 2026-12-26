@@ -66,7 +66,7 @@ func TestRulesColdLoadIsFullFromSaved(t *testing.T) {
 			t.Errorf("cold load lacks %q", want)
 		}
 	}
-	if strings.Contains(b, "Updating the rest from") || strings.Contains(b, "Checking") || strings.Contains(b, "delay:") {
+	if b = mainOf(b); strings.Contains(b, "Updating the rest from") || strings.Contains(b, "Checking") || strings.Contains(b, "delay:") {
 		t.Errorf("cold load is the short page or still waits:\n%s", b)
 	}
 }

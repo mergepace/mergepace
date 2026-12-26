@@ -184,6 +184,9 @@ func (s *Server) notifyLinks() notify.Links {
 type bell struct {
 	Open   int
 	Unread int
+	// list is what Open counts, for the repository menu's own numbers; nil
+	// while the person's repositories aren't known for sure.
+	list *needslist.List
 }
 
 // counting is b with l's count, for a page that made the list itself: its
@@ -193,7 +196,7 @@ func (b *bell) counting(l *needslist.List) *bell {
 	if b == nil || l == nil {
 		return b
 	}
-	return &bell{Open: l.Count(), Unread: b.Unread}
+	return &bell{Open: l.Count(), Unread: b.Unread, list: l}
 }
 
 // bellFor is the bell for r, or nil when notifications are off or nobody is
@@ -221,7 +224,8 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		return b
 	}
 	repos := l.repos
-	b.Open = needsList(ctx, s, r, repos, nil).Count()
+	needs := needsList(ctx, s, r, repos, nil)
+	b.Open, b.list = needs.Count(), &needs
 	return b
 }
 

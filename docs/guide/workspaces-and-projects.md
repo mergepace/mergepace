@@ -46,15 +46,17 @@ one.
 ## Make a workspace
 
 Press **New workspace** in the header's switcher, or on the home page.
-Type its name, pick where its code is, and press **Make workspace**. Its page
-opens with that code account connected.
+Type its name and press **Make workspace**. No account is picked in advance:
+pick one to connect it right away, or leave **Skip for now**. Before an
+account is connected you see what that changes in its repositories, and
+nothing is made until you press **Make and connect**.
 
 You can pick a code account you own that no team uses in Mergepace yet.
 Mergepace gives every new code account a workspace of its own; while nobody
 has set that one up, it takes the new name. If your account isn't on the list,
 press **Install Mergepace on the account** first, then open the page again.
 
-**Skip for now** makes the workspace without code: its page opens on its
+**Skip for now**, picked at first, makes the workspace without code: its page opens on its
 settings, where you connect code later.
 
 ## Settings › Workspace
@@ -73,6 +75,8 @@ the one you came from first. Press **Open** next to one
   aren't in it yet.
 - **Plan**, on a server that sells plans: it leads to **Settings › Plan**.
 - **Delete this workspace**, for its owners, at the bottom.
+
+On a server that counts where Mergepace gets in the way of every workspace, there is also **Help improve Mergepace**. It lists what is counted (numbers for each repository and day) and what never is (who did it, code, titles, what anyone typed). An admin of the workspace can turn it off, which deletes what was counted at once. Your server doesn't show it? Then it doesn't count your workspace, unless whoever runs it listed that workspace as their own.
 
 ## Connect code and work
 

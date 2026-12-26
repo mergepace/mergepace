@@ -32,6 +32,59 @@ With `MERGEPACE_PROBLEMS_REPO` set and the GitHub App installed there, a report 
 - The operator log gets a line "Made it a Mergepace task", with the issue's number.
 - Only someone signed in on the page can do it: no access key, the API or an agent can.
 
+## Weak spots
+
+Most problems don't crash. A feature is on and never does anything, a setting saves and changes nothing, a team waits for a merge that should have happened. Mergepace can look for these in its own work, open a task for each, and check whether the fix helped. It is off until the server's settings file says whose work to count ([weak_spots](guide/reference/settings-file.md#weak_spots)). Nothing leaves your server, unless you name a repository for the tasks.
+
+### Turn it on
+
+1. List your own workspaces under `weak_spots.own` and restart Mergepace. The first run, within a day, counts the last 30 days.
+2. Open **Operator › Weak spots** (`/admin/weak-spots`). **Would have opened a task** lists what the last 30 days would have opened. Compare it with the bugs people filed.
+3. When the list is right, set `weak_spots.tasks: true`. It needs `MERGEPACE_PROBLEMS_REPO` and the GitHub App, as above.
+
+### What it looks for
+
+| Kind | Counted when |
+| --- | --- |
+| `setup_stopped` | A repository reached a setup step and not the next one for 3 days |
+| `press_failed` | A form on a repository's page was refused (400, 409 or 422), or one person sent the same one 3 times within a minute |
+| `slow_page` | A repository's page took over 2 seconds |
+| `promise_broken` | A no-stall check had to free something |
+| `stepped_in` | A person merged what Mergepace could have merged for 20 minutes or more, resumed merging, started a builder by hand, or undid a merge |
+| `never_acts` | Merge trains, reviewers, planners or recovery had work on 7 of 14 days, and did nothing |
+| `disagree` | The history and the Report count a day's merges or trains differently |
+| `wrong_default` | Half or more of the workspaces that moved a number or a switch moved it the same way, and at least 3 did |
+| `needless_hold` | Merging stopped after a bad merge, a person resumed it, and main stayed green for 7 days |
+| `no_effect` | A saved setting isn't the one the engine's settings hold |
+| `wasted_run` | A started agent found no task, by reason, or never called in |
+| `done_twice` | Two agents' pull requests for one task were open at once |
+| `back_and_forth` | Reviews asked for changes 3 times on one pull request |
+| `worse_release` | On a day with a new version, one of these was at least 3 times higher than on the same weekday a week before, also as a share, with at least 10 cases |
+
+A pause, a limit, a budget, quiet hours and a team's own failing tests are the team's choice or its own work, so they are never counted.
+
+### When a task opens
+
+Once a day, after the UTC day is over:
+
+- In 3 or more workspaces that are at least 7 days old, or 3 times in one of your own: a task, in the server's own repository.
+- In fewer: it stays on the page, with **Make it a Mergepace task**.
+- `wrong_default` and `needless_hold` open without the task label: changing a default or a rule is yours to decide.
+- At most 3 new tasks a day and 10 open, the most costly first. A problem whose task ended opens no other for 90 days.
+
+A task is written from fixed words only. It never names a workspace, a repository or a person, and gives an exact number of workspaces only from 10 on.
+
+### After the fix
+
+A newer version that started at least 30 minutes after the task was closed counts as having the fix. 14 whole days later, Mergepace compares how often it happened, out of how often it could have, with the 14 days before the task:
+
+- lower by half or more: a comment says by how many percent, and it moves to **Fixed**;
+- otherwise the task opens again, once. The second time it opens without the task label and needs you;
+- fewer than 30 chances on either side: "Too little use to tell";
+- no newer version within 7 days: it says so.
+
+An improver run on the server's own repository also gets the list, once a week, and may suggest new things to look for.
+
 ## What makes an issue
 
 | What happened | Issue |

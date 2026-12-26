@@ -11,7 +11,7 @@ import (
 func TestPanelAddresses(t *testing.T) {
 	t.Parallel()
 	for id, at := range map[string]string{"case-5": "/admin/case/5", "person-7": "/admin/person/7", "workspace-acme-co": "/admin/workspace/acme-co",
-		"people": "/admin/people", "log": "/admin/log", "server": "/admin/server", "workspaces": "/admin/workspaces"} {
+		"people": "/admin/people", "log": "/admin/log", "server": "/admin/server", "weak-spots": "/admin/weak-spots", "workspaces": "/admin/workspaces"} {
 		if got := panelAddress(id); got != at {
 			t.Errorf("%s opens %q, want %q", id, got, at)
 		}

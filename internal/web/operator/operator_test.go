@@ -48,6 +48,7 @@ type fake struct {
 	// of a case's log line.
 	once     map[string]bool
 	actsDown bool
+	weak     weakFake // weakspots_test.go
 }
 
 var errDown = errors.New("down")
@@ -152,6 +153,7 @@ func siteWith(t *testing.T, f *fake, admin bool, login string, tune func(*Deps))
 			}
 			return f
 		},
+		Weak:   func() Weak { return Weak{} },
 		IsHX:   func(r *http.Request) bool { return r.Header.Get("HX-Request") != "" },
 		Render: func(w http.ResponseWriter, _ *http.Request, v *View) { fmt.Fprint(w, text(v)) },
 		Wrap:   func(h http.HandlerFunc) http.Handler { return h },
@@ -207,6 +209,9 @@ func text(v *View) string {
 		if m != "" {
 			b.WriteString(m + "\n")
 		}
+	}
+	if v.Weak != nil {
+		b.WriteString(lists(v.Weak) + v.Weak.Since + "\n")
 	}
 	if v.Day != nil {
 		b.WriteString("day: " + v.Day.Label() + "\n")

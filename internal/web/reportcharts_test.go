@@ -272,7 +272,7 @@ func TestReportPageFollowsItsDesign(t *testing.T) {
 		`id="chart-merged"`, `role="img" aria-label="Changes merged per day: Sat 0`,
 		`id="chart-time"`, `Where a change spends its time`,
 		`id="chart-main"`, `role="img" aria-label="Was main green, hour by hour (UTC): Sat broken`, "Red is broken.",
-		`id="chart-agents"`, `data-fold="usage"`, `data-fold="what-to-change"`)
+		`id="chart-agents"`, `data-fold="what-to-change"`)
 	inBodyOrder(t, body, `id="chart-merged"`, `id="numbers"`, `id="download"`, `id="chart-time"`, `data-fold="where-the-time-went"`, `id="chart-main"`)
 	if strings.Contains(body, `id="pause-block"`) || strings.Contains(body, "Full report") {
 		t.Error("the Report still shows the old head")

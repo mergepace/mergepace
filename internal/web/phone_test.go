@@ -39,6 +39,7 @@ var phonePages = []phonePage{
 	{"Settings", "/settings", false},
 	{"Going away", "/r/acme/app/today?away=1", true},
 	{"Parts", "/dev/parts", false},
+	{"Find", "/find?q=budget&in=acme/app", false},
 	{"Panel with questions", "/r/acme/app/rules?open=broken", true},
 	{"Panel with rare values", "/r/acme/app/team?open=limits", true},
 	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},

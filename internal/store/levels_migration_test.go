@@ -30,9 +30,11 @@ func TestLevelsMigration(t *testing.T) {
 			// 0158 moves what the levels tables hold: it comes with them,
 			// and 0197 (which renames what 0158 makes) and 0212 and 0214 (whose rows
 			// hang on it) with it, 0218 (which checks what they hold)
-			// and 0228 (a trigger on the accounts' names).
+			// 0228 (a trigger on the accounts' names) and 0229 (whose
+			// off switch hangs on a workspace).
 			if strings.HasSuffix(n, "_levels.sql") || strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") || n == workspacesMigration ||
-				strings.Contains(n, "_host_connection") || n == dropProjectMigration || strings.Contains(n, "_account_rows_") {
+				strings.Contains(n, "_host_connection") || n == dropProjectMigration || strings.Contains(n, "_account_rows_") ||
+				strings.HasSuffix(n, "_weak_spots.sql") {
 				found = true
 				continue
 			}

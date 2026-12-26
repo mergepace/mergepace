@@ -604,6 +604,15 @@ live_page:
 - **It costs little.** A visit reads one saved answer, remade at most every 15 seconds, and never calls the code host. One address can ask 60 times a minute. The page needs the database.
 - Search engines are asked not to list it.
 
+### Counting every workspace's weak spots
+
+With `weak_spots.everyone: true`, Mergepace counts where it gets in the way in every workspace, so you can fix it ([weak spots](server-problems.md#weak-spots)). Before you turn it on, put this on your privacy page, and tell the people who already use your server:
+
+- what is counted: numbers for each repository and day, and the repository's rough type, never who did it, code, titles or what anyone typed;
+- that it belongs to a repository in your database, kept 90 days. Don't call it anonymous: it isn't, there;
+- that a problem seen in 3 or more workspaces can become a public task with no name in it;
+- how to turn it off: an admin of the workspace, in **Settings › Workspace › Help improve Mergepace**. That deletes what was counted at once.
+
 ### Find errors in the log
 
 By default the server writes plain text. To let a log service tell an error from a normal line, set `MERGEPACE_LOG=json` and restart. Each line is then one JSON object with `severity` (`DEBUG`, `INFO`, `WARNING` or `ERROR`), `message`, `time` and `version`, plus the line's own fields. A crash that Mergepace caught in background work is an `ERROR` line with `stack_trace`, which many log services group by.

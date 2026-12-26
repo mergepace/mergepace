@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/notify"
 	opcase "github.com/mergepace/mergepace/internal/operator"
@@ -17,6 +18,8 @@ import (
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot"
+	"github.com/mergepace/mergepace/internal/weakspot/keep"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/operator"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -169,6 +172,9 @@ type OperatorStore interface {
 	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
 	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
 	ForgetEventOnce(ctx context.Context, repo, key string) error
+	WeakDays(ctx context.Context, who store.WeakWho, from, to, now time.Time) ([]weakspot.Day, error)
+	WeakSpots(ctx context.Context, since time.Time) ([]weakspot.Watch, error)
+	OpenWeakSpot(ctx context.Context, w weakspot.Watch) (bool, error)
 }
 
 var _ operator.Store = OperatorStore(nil)
@@ -240,6 +246,9 @@ func registerOperator(s *Server, mux *http.ServeMux) operator.Deps {
 			}
 			return tasks
 		},
+		Weak: func() operator.Weak {
+			return operator.Weak{Who: keep.Who(s.Config), Tasks: s.Config.WeakSpots.Tasks, To: WeakTasks(s, os.Getenv)}
+		},
 		IsHX: isHX,
 		Wrap: s.ui,
 	}
@@ -304,6 +313,47 @@ func operatorTasks(s *Server, getenv func(string) string) *operator.Tasks {
 		URL: func(n int) string { return issueURL(linksOf(s), repo, n) },
 		Go:  func(name string, f func()) { s.goBackground(name, f) },
 	}
+}
+
+// WeakTasks is where the tasks of weak spots go: the repository of
+// operator.ProblemsRepoEnv, through the issue writer of the server's own
+// errors; nil when it isn't set or no GitHub App can write there.
+func WeakTasks(s *Server, getenv func(string) string) *keep.Tasks {
+	repo, _ := ProblemsRepo(getenv)
+	host, ok := s.StatusIssues.(apperrors.IssueHost)
+	if repo == "" || !ok || s.GitHub == nil {
+		return nil
+	}
+	return &keep.Tasks{Repo: repo, Host: host, Labels: s.GitHub, Label: s.Config.Tasks.Label,
+		Approve: func(ctx context.Context, repo string, n int, body string) error {
+			if s.Router == nil || s.Router.TaskTexts == nil {
+				return errors.New("weak spots: there is nowhere to keep the issue's text")
+			}
+			return s.Router.TaskTexts.ApproveTaskText(ctx, repo, "#"+strconv.Itoa(n), route.TextKey(body), route.OwnTaskText, s.Now(), time.Time{})
+		}}
+}
+
+// WeakLook gives keep what this server keeps about repo: nothing more is
+// read from the code host.
+func WeakLook(ctx context.Context, s *Server, repo string) (keep.Settings, error) {
+	k := keep.Kept{Base: s.Config, Host: hostName}
+	var err error
+	if k.Cfg, err = s.savedInForce(ctx, repo); err != nil {
+		return keep.Settings{}, err
+	}
+	if t, ok := s.trees().Cached(repo); ok && t != nil {
+		k.Files = t.Files
+	}
+	lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+	if lv != nil {
+		k.Eff = &lv.eff
+	}
+	return k.Look(), err
+}
+
+// WeakDaysStore is where the counts of weak spots are read (store.DB).
+type WeakDaysStore interface {
+	WeakDays(ctx context.Context, who store.WeakWho, from, to, now time.Time) ([]weakspot.Day, error)
 }
 
 // reportAnswered tells the sender of the report on case caseID, in the
