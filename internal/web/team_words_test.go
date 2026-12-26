@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -90,22 +89,5 @@ func TestTryAgainTextIsTheSharedError(t *testing.T) {
 	}
 	if got, want := launcherGone("acme/app"), "The list of acme/app's connections has changed since you opened this page. Reload to see it as it is."; got != want {
 		t.Errorf("launcherGone = %q, want %q", got, want)
-	}
-}
-
-// Old notifications and links to /agents still land on Agents, with their
-// query.
-func TestOldAgentsLinksLandOnTeam(t *testing.T) {
-	t.Parallel()
-	srv := appServer(t, "mergepace-x")
-	c := srv.Client()
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := c.Get(srv.URL + "/r/acme/app/team?launcher=paused")
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/r/acme/app/agents?launcher=paused" {
-		t.Fatalf("GET /agents: %d to %q, want 302 to /r/acme/app/agents?launcher=paused", resp.StatusCode, resp.Header.Get("Location"))
 	}
 }

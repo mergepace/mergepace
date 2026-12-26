@@ -41,6 +41,8 @@ type agentsPageView struct {
 	// Launchers are the connections in force, with their roles.
 	Launchers []launcher.Launcher
 	Facts     agentspage.Facts
+	// Parts is where each #part of the page as it was before leads, for app.js.
+	Parts string
 	// Posted: a form of the page as it was before, sent without script, is
 	// answered with the block it came from.
 	Posted bool
@@ -104,6 +106,7 @@ func drawAgents(s *Server, w http.ResponseWriter, r *http.Request, d pageData, o
 	v := look.AgentsPage
 	v.Head = ui.PageHead{Title: "Agents", Line: "Who works here, and how much may they do?"}
 	v.Posted = d.Usage != nil
+	v.Parts = agentspage.PartLinks(agentsPath(d.Repo), v.Launchers)
 	d.AgentsPage = v
 	d.Add.Made, _ = r.Context().Value(madeSecretKey{}).(*madeSecret)
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))

@@ -49,7 +49,7 @@ func TestReadyPullSaysWhoMergesIt(t *testing.T) {
 			continue
 		}
 		row := d.pullNeedRow(o.ForYou[0])
-		if row.Line != "Ready to merge. People merge here." || row.Action == nil || row.Action.Label != "Merge on GitHub ↗" || row.Action.Href != o.Pulls[0].Link {
+		if row.Line != "#12 · Ready to merge. People merge here." || row.Action == nil || row.Action.Label != "Merge on GitHub ↗" || row.Action.Href != o.Pulls[0].Link {
 			t.Errorf("Needs you row: %+v", row)
 		}
 	}

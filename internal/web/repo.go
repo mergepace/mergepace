@@ -544,9 +544,9 @@ func (p staleParts) notice() *replacedNotice {
 	base := settings.ErrReplaced.Error()
 	switch {
 	case p.Settings && p.Agents:
-		return &replacedNotice{Text: base + replacedBothNext, Link: tabAgents, LinkText: "Add an agent"}
+		return &replacedNotice{Text: base + replacedBothNext, Link: tabAgents + "?open=" + agentspage.Add, LinkText: "Add an agent"}
 	case p.Agents:
-		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents, LinkText: "Add an agent"}
+		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents + "?open=" + agentspage.Add, LinkText: "Add an agent"}
 	case p.Settings:
 		return &replacedNotice{Text: base + replacedRulesNext, Link: tabRules, LinkText: "Open Rules"}
 	}

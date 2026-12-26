@@ -57,7 +57,7 @@ func TestChosenEmails(t *testing.T) {
 		t.Fatalf("%d emails, want one", len(msgs))
 	}
 	m := msgs[0]
-	if !strings.Contains(m, "This is "+notify.KindMainRed+" in acme/app.") || !strings.Contains(m, "/notifications#email-me") {
+	if !strings.Contains(m, "This is "+notify.KindMainRed+" in acme/app.") || !strings.Contains(m, "/settings?open=told#email-me") {
 		t.Errorf("the email:\n%s", m)
 	}
 	if strings.Contains(m, "This is "+notify.KindMerged) || strings.Contains(m, "acme/gone") {
