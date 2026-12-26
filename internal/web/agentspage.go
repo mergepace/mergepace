@@ -245,6 +245,9 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		r, updated = withSavedTeam(s, r, sp.repo)
 		ctx = context.WithValue(ctx, teamFactsKey{}, teamFactsOf(r.Context()))
 	}
+	if f.ID == "docs" || f.ID == "helper" {
+		agentspage.Facts{}.Say(f.ID, p.Row) // its colour, as on the page
+	}
 	var d pageData
 	switch {
 	case job || f.ID == agentspage.Connections:
@@ -440,6 +443,11 @@ func jobPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f f
 			c.Line = "It does it already."
 		}
 		q.Items = append(q.Items, c)
+	}
+	for i, c := range q.Items { // two of the same name: their IDs tell them apart
+		if slices.ContainsFunc(q.Items, func(x ui.Choice) bool { return x.Title == c.Title && x.Value != c.Value }) {
+			q.Items[i].Line += " ID " + c.Value + "."
+		}
 	}
 	on := max(0, slices.IndexFunc(q.Items, func(c ui.Choice) bool { return c.Value == pick }))
 	q.Items[on].On = true

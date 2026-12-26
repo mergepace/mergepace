@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// teamWordFiles are the files of Team and its connections whose texts
+// teamWordFiles are the files of Agents and its connections whose texts
 // follow docs/design/messages (#371): pages, errors, answers to agents and
 // the terminal.
 var teamWordFiles = []string{
@@ -24,9 +24,9 @@ var teamWordFiles = []string{
 }
 
 // oldTeamWords are what no text for a person says any more: the old names
-// of Team, "just now" and "just then", and "This address is for the pages"
+// of Agents, "just now" and "just then", and "This address is for the pages"
 // (docs/design/messages, "Words" and "Error").
-var oldTeamWords = regexp.MustCompile(`(?i)\bagents (page|tab|screen)\b|\bjust (now|then)\b|address is for the pages`)
+var oldTeamWords = regexp.MustCompile(`\bTeam (page|tab|screen|›)|\bon Team\b|(?i)\bjust (now|then)\b|address is for the pages`)
 
 // teamTexts are the string literals of the Go files and the text outside
 // {{/* comments */}} of the templates, by where they are.
@@ -69,11 +69,11 @@ func teamTexts(t *testing.T) map[string]string {
 	return out
 }
 
-func TestTeamTextsSayTeamAndNoJustNow(t *testing.T) {
+func TestAgentsTextsSayAgentsAndNoJustNow(t *testing.T) {
 	t.Parallel()
 	for at, s := range teamTexts(t) {
 		if w := oldTeamWords.FindString(s); w != "" {
-			t.Errorf("%s says %q: write Team, drop the time word, give one plain instruction (docs/design/messages): %q", at, w, s)
+			t.Errorf("%s says %q: write Agents, drop the time word, give one plain instruction (docs/design/messages): %q", at, w, s)
 		}
 	}
 }

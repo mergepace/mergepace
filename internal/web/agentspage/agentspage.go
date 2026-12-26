@@ -127,10 +127,18 @@ type Facts struct {
 	Used string
 }
 
+// idle are the values of a job or connection that does nothing now.
+var idle = []string{"", "Off", "None", "None yet", "None, only the rules"}
+
 // Say puts on row, feature id's, what only the page knows: who is at work,
 // how many are connected, and that a job is on with nobody to do it.
 func (f Facts) Say(id string, row *ui.Row) {
 	role, job := Job(id)
+	defer func() {
+		if works := job || id == "docs" || id == "helper" || id == Connections; works && row.Pill == nil && !slices.Contains(idle, row.Value) {
+			row.Tone = ui.ToneOK
+		}
+	}()
 	switch {
 	case id == "budget" && f.Used != "":
 		row.Line = f.Used + " tokens used in the last 7 days."
