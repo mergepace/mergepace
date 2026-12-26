@@ -287,26 +287,30 @@ func TestBrakeRecheckWhileAnotherRunIsLooking(t *testing.T) {
 	}
 }
 
-// #5305: once the brake lifts, the held pull request that blocks the most
-// free tasks is checked first, then the next; ties go oldest held first,
-// and an unreadable queue (no blocks) keeps oldest held first.
+// #5305, #1166: once the brake lifts, the held pull requests are checked
+// again in the merge line's order: a security fix first, then one held past
+// the merge wait, then the one that unblocks the most tasks; ties go oldest
+// held first, and an unreadable queue (no facts) keeps oldest held first.
 func TestSortHeldRecheck(t *testing.T) {
 	t.Parallel()
 
 	t0 := time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)
+	now := t0.Add(10 * time.Minute)
 	held := map[int]time.Time{5: t0, 6: t0.Add(time.Minute), 7: t0.Add(2 * time.Minute), 8: t0.Add(2 * time.Minute)}
 	for _, c := range []struct {
-		name   string
-		blocks map[int]int
-		want   []int
+		name string
+		line lineFacts
+		wait time.Duration
+		want []int
 	}{
-		{"most blocking first", map[int]int{5: 1, 6: 4, 7: 2}, []int{6, 7, 5, 8}},
-		{"ties oldest held first, then lower number", map[int]int{7: 2, 8: 2, 5: 1, 6: 1}, []int{7, 8, 5, 6}},
-		{"queue unreadable", nil, []int{5, 6, 7, 8}},
-		{"nothing blocks", map[int]int{}, []int{5, 6, 7, 8}},
+		{"most blocking first", lineFacts{waiting: map[int]int{5: 1, 6: 4, 7: 2}}, time.Hour, []int{6, 7, 5, 8}},
+		{"ties oldest held first, then lower number", lineFacts{waiting: map[int]int{7: 2, 8: 2, 5: 1, 6: 1}}, time.Hour, []int{7, 8, 5, 6}},
+		{"a security fix first", lineFacts{waiting: map[int]int{6: 4}, security: map[int]bool{8: true}}, time.Hour, []int{8, 6, 5, 7}},
+		{"past the merge wait before more blocking", lineFacts{waiting: map[int]int{7: 4}}, 9 * time.Minute, []int{5, 7, 6, 8}},
+		{"queue unreadable", lineFacts{}, time.Hour, []int{5, 6, 7, 8}},
 	} {
 		prs := []int{8, 7, 6, 5}
-		sortHeldRecheck(prs, held, c.blocks)
+		lineSort(prs, func(pr int) mergequeue.Place { return c.line.place(pr, false, held[pr]) }, now, c.wait)
 		if !slices.Equal(prs, c.want) {
 			t.Errorf("%s: order %v, want %v", c.name, prs, c.want)
 		}

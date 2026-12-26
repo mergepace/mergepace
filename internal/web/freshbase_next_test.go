@@ -404,9 +404,10 @@ func TestCatchUpMovedSkipsUnreviewed(t *testing.T) {
 	}
 }
 
-// #5534: a pull request that has waited longer than the merge wait takes
-// the slot before any that hasn't, whatever the free tasks waiting for its
-// files; below the wait the order of #4632 holds.
+// #5534, #1166: the slot goes in the merge line's order (mergequeue.Before):
+// a pull request that has waited longer than the merge wait before any that
+// hasn't, whatever the tasks it unblocks; below the wait the one that
+// unblocks more first.
 func TestNextToMergeWaitedLongestWins(t *testing.T) {
 	t.Parallel()
 	t0 := time.Date(2026, 12, 1, 1, 0, 0, 0, time.UTC)
@@ -434,14 +435,23 @@ func TestNextToMergeWaitedLongestWins(t *testing.T) {
 	if got := pick(append(slices.Clone(fresh), young)...); got != 35 {
 		t.Errorf("waited 30 min of 1 h: #%d, want #35 (blocks first, then waiting longest)", got)
 	}
-	// Two past the wait: today's order inside the group.
+	// Two past the wait: the longest first, whatever they unblock (#1166).
 	older := catchUpPull{pr: 23, blocks: 1, since: t0.Add(-90 * time.Minute)}
-	if got := pick(old, older); got != 23 {
-		t.Errorf("both past the wait: #%d, want #23 (blocks first)", got)
+	if got := pick(old, older); got != 22 {
+		t.Errorf("both past the wait: #%d, want #22 (waited longest)", got)
 	}
-	// An unknown wait time never counts as past it.
-	if got := pick(catchUpPull{pr: 22}, catchUpPull{pr: 30, blocks: 3}); got != 30 {
-		t.Errorf("unknown since: #%d, want #30", got)
+	// An unknown wait time counts as longest (#1166): past the wait too.
+	if got := pick(catchUpPull{pr: 22}, catchUpPull{pr: 30, blocks: 3, since: t0}); got != 22 {
+		t.Errorf("unknown since: #%d, want #22", got)
+	}
+	// A security fix goes before one past the wait, and the fix for a red
+	// main before both.
+	sec := catchUpPull{pr: 40, since: t0, security: true}
+	if got := pick(old, sec); got != 40 {
+		t.Errorf("security fix: #%d, want #40", got)
+	}
+	if got := pick(old, sec, catchUpPull{pr: 41, since: t0, fixMain: true}); got != 41 {
+		t.Errorf("fix for main: #%d, want #41", got)
 	}
 	if !pastMergeWait(t0.Add(-2*time.Hour), t0, wait) || pastMergeWait(t0.Add(-time.Hour), t0, wait) || pastMergeWait(time.Time{}, t0, wait) || pastMergeWait(t0.Add(-time.Hour), t0, 0) {
 		t.Error("pastMergeWait: past means longer than the wait, with a known time and a wait")
