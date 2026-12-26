@@ -11,13 +11,30 @@ one `jira-docs`, so neither is ever used for the other.
 
 ## How to connect it
 
-For now the connection is made through the API (the page to do it on comes
-later): someone who may change the workspace's settings, signed in on
-Mergepace, sends the calls in [Integrations](../integrations.md#options-and-credentials)
+An admin of the workspace connects it on the workspace's settings:
+
+1. Open **Settings** in the app bar, then **Open** on the workspace.
+2. Under **Documents**, press **Connect** on Jira.
+3. When Confluence is already connected for the workspace on the same
+   Atlassian Cloud site, **Use the same account as Confluence** is picked
+   already: the site, email and token are taken over on the server and never
+   shown. Otherwise fill in the site, the account email and the token.
+4. Fill in the projects, tick the repositories that may use it (or **Select
+   all**), and press **Save**.
+
+Jira keeps its own sealed copy of a token taken over, so disconnecting
+Confluence leaves Jira working.
+
+The same is possible through the API: someone who may change the
+workspace's settings, signed in on Mergepace, sends the calls in
+[Integrations](../integrations.md#options-and-credentials)
 to `/api/v1/workspaces/{slug}/integrations/jira-docs`:
 
 1. `PUT` the site, the account email, the projects and the repositories:
    `{"options": {"url": "https://acme.atlassian.net", "email": "bot@example.com"}, "scope": {"projects": "MOB"}, "may_serve": ["acme/app"]}`.
+   With Confluence connected on the same site, send
+   `{"scope": {"projects": "MOB"}, "may_serve": ["acme/app"], "same_account_as": "confluence"}`
+   instead, and skip the next step.
 2. `PUT .../secret` the API token: `{"secrets": {"token": "..."}}`.
 3. `POST .../test`: Mergepace reads each project once (at most 10) and says
    which it read, or what to fix.

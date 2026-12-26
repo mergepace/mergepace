@@ -134,6 +134,11 @@ details.ask-first[open] > summary.button.danger { color: var(--accent); border-c
 #planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked) .planner-plans:not(.keep),
 #planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked, input[name=planner][value=questions_and_plans]:checked) .planner-all,
 #improver:has(input[name=improver][value=off]:checked) .improver-more { display: none; }
+/* Settings › Workspace › Documents (#1254): with "Use the same account as
+   …" picked, the account's own fields (every option and secret: a source
+   is offered it only when the other gives them all) hide, and "Can reach"
+   stays. A browser without :has() shows them; the server ignores them. */
+#documents-form:has(input[name=same_account_as]:not([value=""]):checked) .integration-fields > .field { display: none; }
 .error { color: var(--bad); margin: 0; font-size: .95rem; }
 .error-card { border-color: var(--bad); background: var(--bad-bg); }
 .muted { color: var(--muted); }

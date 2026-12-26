@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -397,5 +398,36 @@ func TestJiraThroughAWorkspaceNeverReachesAPublicRepository(t *testing.T) {
 	defer mu.Unlock()
 	if calls != 1 {
 		t.Errorf("%d calls to Jira, want 1: the public repository's read must ask nothing", calls)
+	}
+}
+
+// Jira for documents and Confluence share one Atlassian account on one
+// cloud site, both ways: the site in each one's own form, the email and
+// the token taken over. A Confluence on its own server, or one with a
+// port, shares no site.
+func TestJiraAndConfluenceShareAnAccount(t *testing.T) {
+	t.Parallel()
+	j, c := (&jira.Jira{}).Spec(), (&sources.Confluence{}).Spec()
+	options, secrets, ok := integration.SameAccount(c, map[string]string{"url": "https://Acme.atlassian.net/wiki/", "email": "bot@example.com"}, j)
+	if !ok || !reflect.DeepEqual(options, map[string]string{jira.OptURL: "https://acme.atlassian.net", jira.OptEmail: "bot@example.com"}) || !reflect.DeepEqual(secrets, []string{jira.SecretToken}) {
+		t.Fatalf("from Confluence: %v %v %v", options, secrets, ok)
+	}
+	if _, err := j.CheckOptions(options); err != nil {
+		t.Errorf("Jira refuses what it takes over: %v", err)
+	}
+	options, secrets, ok = integration.SameAccount(j, map[string]string{jira.OptURL: "https://acme.atlassian.net", jira.OptEmail: "bot@example.com"}, c)
+	if !ok || !reflect.DeepEqual(options, map[string]string{"url": "https://acme.atlassian.net/wiki", "email": "bot@example.com"}) || !reflect.DeepEqual(secrets, []string{"token"}) {
+		t.Fatalf("from Jira: %v %v %v", options, secrets, ok)
+	}
+	if _, err := c.CheckOptions(options); err != nil {
+		t.Errorf("Confluence refuses what it takes over: %v", err)
+	}
+	for _, url := range []string{"https://wiki.example.com", "https://wiki.example.com/confluence", "https://acme.atlassian.net:8443/wiki", "not an address"} {
+		if options, _, ok := integration.SameAccount(c, map[string]string{"url": url, "email": "bot@example.com"}, j); ok {
+			t.Errorf("%s: shared, as %v", url, options)
+		}
+	}
+	if _, _, ok := integration.SameAccount(c, map[string]string{"url": "https://acme.atlassian.net/wiki"}, j); ok {
+		t.Error("shared without an email")
 	}
 }

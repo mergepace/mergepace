@@ -640,12 +640,17 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request, c integr
 		Audience string            `json:"audience"`
 		// MayServe: nil keeps what is saved (none for a new one).
 		MayServe *[]string `json:"may_serve"`
+		// SameAccountAs names another integration connected here whose
+		// sign-in a new connection takes over (integration.Account):
+		// its site, account and token, read and sealed again on the
+		// server, never sent. "" for none.
+		SameAccountAs string `json:"same_account_as"`
 	}
 	if !readBody(w, r, &body) {
 		return
 	}
 	options, err := c.spec.CheckOptions(body.Options)
-	if err != nil {
+	if err != nil && body.SameAccountAs == "" {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
@@ -669,6 +674,15 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request, c integr
 	// making its secrets again after a revoke (docs/design/access).
 	if found && (old.InUse() || old.RevokedAt != nil) && !c.may(w, access.ChangeConnection) {
 		return
+	}
+	var taken map[string]string
+	if body.SameAccountAs != "" {
+		var from string
+		var ok bool
+		if options, taken, from, ok = takeAccount(s, w, r, c, body.SameAccountAs, body.Options, found); !ok {
+			return
+		}
+		body.SameAccountAs = from
 	}
 	var mayServe []string
 	switch {
@@ -724,9 +738,13 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request, c integr
 			made[sec.Key] = newMadeSecret()
 		}
 	}
-	if len(made) > 0 {
+	if len(made) > 0 || len(taken) > 0 {
+		// The account's secrets taken over are sealed again, bound to
+		// this connection: its own copy, kept when the other goes.
+		fresh := maps.Clone(made)
+		maps.Copy(fresh, taken)
 		var err error
-		if conn.SealedSecret, conn.SecretsSet, err = sealSecrets(ctx, c, conn.ID, made, nil, now); err != nil {
+		if conn.SealedSecret, conn.SecretsSet, err = sealSecrets(ctx, c, conn.ID, fresh, nil, now); err != nil {
 			s.dbProblem(w, c, "seal", err)
 			return
 		}
@@ -742,12 +760,84 @@ func (s *Server) putIntegration(w http.ResponseWriter, r *http.Request, c integr
 		s.dbProblem(w, c, "add", err)
 		return
 	}
-	s.integrationEvent(c, eventIntegrationAdded, "added; may serve "+servedWords(conn.MayServe))
+	detail := "added; may serve " + servedWords(conn.MayServe)
+	if len(taken) > 0 {
+		detail += "; the same account as " + body.SameAccountAs
+	}
+	s.integrationEvent(c, eventIntegrationAdded, detail)
 	v := viewConnection(c.spec, &conn)
 	if len(made) > 0 {
 		v.Made, v.Note = made, madeNote
 	}
 	writeJSON(w, http.StatusCreated, v)
+}
+
+// takeAccount is what a new connection of c's integration takes over from
+// the connection of from at c's level, a workspace's only ("Use the same
+// account"; integration.Account): the options typed, with those for that
+// connection's site and its account's in their place, checked against c's
+// Spec, and the account's secrets,
+// opened from that connection's own sealed copy, to seal again for the new
+// one. Nothing of it is ever answered. It answers the call itself and false
+// when it can't: c's integration is connected already (its account is
+// changed by pasting a token), from isn't connected here, shares no
+// account, or its secrets aren't saved or can't be opened. title is from's
+// title, for the event log.
+func takeAccount(s *Server, w http.ResponseWriter, r *http.Request, c integrationCall, from string, typed map[string]string, found bool) (options, secrets map[string]string, title string, ok bool) {
+	if c.levelKind() != string(levels.Org) {
+		writeErr(w, http.StatusUnprocessableEntity, "Use the same account works only for a workspace's documents. Give the account here instead.")
+		return nil, nil, "", false
+	}
+	if found {
+		writeErr(w, http.StatusConflict, c.spec.Title+" is connected already, so it keeps its own account. To change it, paste a new token.")
+		return nil, nil, "", false
+	}
+	other, known := s.connectables().Lookup(from)
+	if !known || !integration.ValidName(from) || !c.offers(other) {
+		writeErr(w, http.StatusUnprocessableEntity, "There's no integration named "+from+" here to take the account from. Give the account instead.")
+		return nil, nil, "", false
+	}
+	spec := other.Spec()
+	cantUse := spec.Title + "'s account can't be used for " + c.spec.Title + ": "
+	saved, have, err := c.db.LevelConnection(r.Context(), c.levelKind(), c.levelID, spec.Name)
+	if err != nil {
+		s.dbProblem(w, c, "read", err)
+		return nil, nil, "", false
+	}
+	if !have || saved.SealedSecret == nil || saved.RevokedAt != nil {
+		writeErr(w, http.StatusUnprocessableEntity, cantUse+spec.Title+" isn't connected here with a saved token. Give the account instead.")
+		return nil, nil, "", false
+	}
+	given, keys, shares := integration.SameAccount(spec, saved.Options, c.spec)
+	if !shares {
+		writeErr(w, http.StatusUnprocessableEntity, cantUse+"it isn't the same kind of account on a site both read. Give the account instead.")
+		return nil, nil, "", false
+	}
+	all := map[string]string{}
+	maps.Copy(all, typed)
+	maps.Copy(all, given)
+	if options, err = c.spec.CheckOptions(all); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, cantUse+"its saved settings don't suit "+c.spec.Title+". Give the account instead.")
+		return nil, nil, "", false
+	}
+	opened, err := openSecrets(r.Context(), c.sealer, saved)
+	switch {
+	case errors.Is(err, secret.ErrCantOpen):
+		writeErr(w, http.StatusUnprocessableEntity, cantUse+"its token can't be read. Paste it again on "+spec.Title+", or give the account here.")
+		return nil, nil, "", false
+	case err != nil:
+		s.dbProblem(w, c, "open secrets", err)
+		return nil, nil, "", false
+	}
+	secrets = map[string]string{}
+	for _, k := range keys {
+		if opened[k] == "" {
+			writeErr(w, http.StatusUnprocessableEntity, cantUse+"its token isn't saved. Paste it on "+spec.Title+", or give the account here.")
+			return nil, nil, "", false
+		}
+		secrets[k] = opened[k]
+	}
+	return options, secrets, spec.Title, true
 }
 
 // servedWords is a "may serve" list in words for the event log.

@@ -3,6 +3,7 @@ package integration
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -121,6 +122,10 @@ type Spec struct {
 	// a new Spec, not a new screen. Nil for an integration set up with
 	// the plain fields alone.
 	Steps []Step
+	// Account, when set, says which of its options and secrets are a
+	// sign-in other integrations of the same service can use too (see
+	// Account); nil for none.
+	Account *Account
 }
 
 // CopyKey names a text Mergepace fills in for a person to copy (an
@@ -257,6 +262,7 @@ func (s Spec) Check() error {
 	}
 	problems = append(problems, s.stepProblems()...)
 	problems = append(problems, s.fileProblems()...)
+	problems = append(problems, s.accountProblems()...)
 	if len(problems) > 0 {
 		return errors.New("integration " + s.Name + ": " + strings.Join(problems, "; "))
 	}
@@ -368,6 +374,98 @@ func (s Spec) stepProblems() []string {
 					problems = append(problems, fmt.Sprintf("%s tests with no %s text", name, txt.what))
 				}
 			}
+		}
+	}
+	return problems
+}
+
+// Account says that a connection's sign-in (a site, the account on it and
+// its token) also works for other integrations of the same service, so a
+// person who connected one types it once: the other's form offers "Use
+// the same account" (docs/design/docsources, "One Atlassian account, typed
+// once"). The adapter says which options and secrets are the account's;
+// nothing outside it names the service.
+type Account struct {
+	// Group names the shared account: integrations whose Account has the
+	// same Group can use each other's. A short lower-case name.
+	Group string
+	// Site is the site a connection's options sign in to, written the same
+	// way by every integration of the group (like "https://acme.example");
+	// "" when the options don't name one the group shares, and then
+	// nothing is offered.
+	Site func(options map[string]string) string
+	// SiteOptions are the options that put a new connection on site.
+	SiteOptions func(site string) map[string]string
+	// Options are the keys of the options taken over as they are (an
+	// account email). Each integration of the group names them alike.
+	Options []string
+	// Secrets are the keys of the secrets taken over (a token), named
+	// alike by each integration of the group; never one Mergepace makes.
+	Secrets []string
+}
+
+// SameAccount is what a new connection of to takes over from a saved
+// connection of from with the options saved: to's options for from's
+// site, with the account's own options copied, and the keys of the
+// secrets to copy. ok is false when the two don't share an account (not
+// the same group, the same integration, or a saved connection that names
+// no shared site, or lacks an option taken over). The caller still checks
+// the options against to (CheckOptions) and copies the secrets from the
+// saved connection's own sealed copy into a new one.
+func SameAccount(from Spec, saved map[string]string, to Spec) (options map[string]string, secrets []string, ok bool) {
+	a, b := from.Account, to.Account
+	if a == nil || b == nil || a.Group == "" || a.Group != b.Group || from.Name == to.Name || a.Site == nil || b.SiteOptions == nil || len(b.Secrets) == 0 {
+		return nil, nil, false
+	}
+	site := a.Site(saved)
+	if site == "" {
+		return nil, nil, false
+	}
+	options = map[string]string{}
+	for k, v := range b.SiteOptions(site) {
+		options[k] = v
+	}
+	for _, k := range b.Options {
+		v := strings.TrimSpace(saved[k])
+		if v == "" || !slices.Contains(a.Options, k) {
+			return nil, nil, false
+		}
+		options[k] = v
+	}
+	for _, k := range b.Secrets {
+		if !slices.Contains(a.Secrets, k) {
+			return nil, nil, false
+		}
+	}
+	return options, slices.Clone(b.Secrets), true
+}
+
+// accountProblems says what is wrong with s's Account: a group that
+// isn't a short name, no Site or SiteOptions, or a key that isn't one of
+// its options or of the secrets a person gives.
+func (s Spec) accountProblems() []string {
+	a := s.Account
+	if a == nil {
+		return nil
+	}
+	var problems []string
+	if !ValidName(a.Group) {
+		problems = append(problems, fmt.Sprintf("the account group %q isn't a short lower-case name", a.Group))
+	}
+	if a.Site == nil || a.SiteOptions == nil {
+		problems = append(problems, "its account has no Site or SiteOptions")
+	}
+	if len(a.Secrets) == 0 {
+		problems = append(problems, "its account takes over no secret")
+	}
+	for _, k := range a.Options {
+		if !slices.ContainsFunc(s.Options, func(o Option) bool { return o.Key == k }) {
+			problems = append(problems, fmt.Sprintf("its account takes over %q, which isn't one of its options", k))
+		}
+	}
+	for _, k := range a.Secrets {
+		if !slices.ContainsFunc(s.Secrets, func(sec SecretSpec) bool { return sec.Key == k && !sec.Made }) {
+			problems = append(problems, fmt.Sprintf("its account takes over %q, which isn't a secret a person gives it", k))
 		}
 	}
 	return problems

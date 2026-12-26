@@ -228,3 +228,77 @@ func TestSpecModelArea(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// accountSpec is a Spec that shares the "acct" account: its site is the
+// "site" option, the "who" option and the "key" secret are the account's.
+func accountSpec(name string) Spec {
+	return Spec{Name: name, Title: strings.ToUpper(name), Area: AreaDocSource, Docs: "docs/" + name + ".md",
+		Options: []Option{{Key: "site", Label: "Site", Kind: OptionURL}, {Key: "who", Label: "Who", Kind: OptionText}},
+		Secrets: []SecretSpec{{Key: "key", Label: "Key"}},
+		Account: &Account{Group: "acct", Options: []string{"who"}, Secrets: []string{"key"},
+			Site:        func(o map[string]string) string { return strings.ToLower(o["site"]) },
+			SiteOptions: func(site string) map[string]string { return map[string]string{"site": site + "/" + name} }}}
+}
+
+// Two integrations of one account: the new one gets its own options for
+// the saved one's site, the account's options and the keys of its secrets;
+// anything else (another group, the same integration, no site, no option
+// taken over, no Account) shares nothing.
+func TestSameAccount(t *testing.T) {
+	t.Parallel()
+	a, b := accountSpec("one"), accountSpec("two")
+	saved := map[string]string{"site": "HTTPS://S.EXAMPLE", "who": " me@example.com "}
+	options, secrets, ok := SameAccount(a, saved, b)
+	if !ok || !reflect.DeepEqual(options, map[string]string{"site": "https://s.example/two", "who": "me@example.com"}) || !reflect.DeepEqual(secrets, []string{"key"}) {
+		t.Fatalf("SameAccount = %v %v %v", options, secrets, ok)
+	}
+	other := accountSpec("three")
+	other.Account.Group = "else"
+	none := accountSpec("four")
+	none.Account = nil
+	for name, c := range map[string]struct {
+		from  Spec
+		saved map[string]string
+		to    Spec
+	}{
+		"another group":   {a, saved, other},
+		"itself":          {a, saved, a},
+		"no site":         {a, map[string]string{"who": "me@example.com"}, b},
+		"no account here": {a, map[string]string{"site": "https://s.example"}, b},
+		"no Account":      {none, saved, b},
+		"to no Account":   {a, saved, none},
+	} {
+		if options, _, ok := SameAccount(c.from, c.saved, c.to); ok {
+			t.Errorf("%s: shared, with %v", name, options)
+		}
+	}
+}
+
+// Check refuses an Account it can't use: a group that isn't a short
+// name, no Site, no secret, or keys the Spec doesn't have.
+func TestSpecCheckAccount(t *testing.T) {
+	t.Parallel()
+	if err := accountSpec("one").Check(); err != nil {
+		t.Fatal(err)
+	}
+	for want, change := range map[string]func(*Account){
+		"account group":                  func(a *Account) { a.Group = "Not A Name" },
+		"no Site or SiteOptions":         func(a *Account) { a.Site = nil },
+		"takes over no secret":           func(a *Account) { a.Secrets = nil },
+		`"nope", which isn't one of its`: func(a *Account) { a.Options = []string{"nope"} },
+		`"who", which isn't a secret`:    func(a *Account) { a.Secrets = []string{"who"} },
+	} {
+		s := accountSpec("one")
+		acc := *s.Account
+		change(&acc)
+		s.Account = &acc
+		if err := s.Check(); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	made := accountSpec("one")
+	made.Secrets[0].Made = true
+	if err := made.Check(); err == nil || !strings.Contains(err.Error(), "isn't a secret a person gives it") {
+		t.Errorf("a made secret taken over: %v", err)
+	}
+}
