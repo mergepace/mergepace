@@ -257,7 +257,9 @@ A run may take up to 2 hours 55 minutes, a little under a start key's 3 hours, s
 
 ## Skills the worker puts in place
 
-Before the agent starts, the worker writes the skills for its role into the agent's skills folder in the run's own checkout, and takes them away when the run ends. When a run ends, the worker tells Mergepace which skills it put in place and at which version, for that run only. That counts as the agent having received them, so it needn't fetch them.
+Before the agent starts, the worker writes the skills for its role into the agent's skills folder in the run's own checkout, and takes them away when the run ends. Right after writing them, before the agent starts, the worker tells Mergepace which skills it put in place and at which version, for that run only, and says it again when the run ends. That counts as the agent having received them, so it needn't fetch them, and `can_merge` sees it while the agent still works.
+
+- If telling Mergepace at the start fails (a server older than this answers that it doesn't know the call), the run goes on, and the report at the end counts the same. Reported both times, a skill is counted once.
 
 - A skill that couldn't be fetched isn't reported. The start line says "isn't counted as received", and the run goes on.
 - A skill already in the repository is used as it is. It counts only when its `SKILL.md` has exactly the same text as the one Mergepace serves; if it differs, the start line says so and the agent reads the served one.

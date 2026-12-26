@@ -285,9 +285,10 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 					return
 				}
 			}
-			// A start key may only end itself there (apiWorkEnd), or ask for
-			// its run's git access (apiWorkGit, #6510).
-			if strings.HasPrefix(r.URL.Path, "/api/v1/work/") && (c.Kind != agenttoken.KindStart || (r.URL.Path != "/api/v1/work/end" && r.URL.Path != "/api/v1/work/git")) {
+			// A start key may only end itself there (apiWorkEnd), ask for
+			// its run's git access (apiWorkGit, #6510), or report the
+			// skills its worker put in place (workSkills, #1365).
+			if strings.HasPrefix(r.URL.Path, "/api/v1/work/") && (c.Kind != agenttoken.KindStart || !startKeyWorkPath(r.URL.Path)) {
 				writeErr(w, http.StatusForbidden, msgOnlyComputerKey)
 				return
 			}
@@ -383,6 +384,16 @@ func ownsEnd(r *http.Request, e lease.End) bool {
 }
 
 type keyClaimsKey struct{}
+
+// startKeyWorkPath is whether a start key may call path, one of the
+// /api/v1/work/ routes: only those about its own run.
+func startKeyWorkPath(path string) bool {
+	switch path {
+	case "/api/v1/work/end", "/api/v1/work/git", "/api/v1/work/skills":
+		return true
+	}
+	return false
+}
 
 // keyClaims is the request's access key, worker key or start key, when it
 // came with one.

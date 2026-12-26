@@ -473,7 +473,11 @@ func (s *Server) apiWorkEnd(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.Issued.Cancel(sc.Nonce, "run ended", s.Now()); err != nil {
 		s.Log.Warn("could not end a run's key", "err", err)
 	}
-	noteSkillsInPlace(r.Context(), s.Launch.Store, func(ctx context.Context, repo string) ([]servedRef, error) { return s.servedRefs(ctx, repo, false) }, s.Log, s.Now(), sc.Repo, sc.Start, req.Skills)
+	// The skills in force are read as the start's own key, which this key
+	// proved it owns: a worker key itself reads no references
+	// (referenceWriter), so its end would count none (#1365).
+	asStart := context.WithValue(context.WithValue(r.Context(), keyClaimsKey{}, sc), scopeKey{}, sc.Repo)
+	skillsNote(s)(asStart, sc.Repo, sc.Start, req.Skills)
 	if req.Check {
 		// Before its claims are given back, so the dispatcher still sees
 		// the builder at work until its end is checked (api_work.go).
