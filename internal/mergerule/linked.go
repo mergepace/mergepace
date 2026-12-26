@@ -194,19 +194,11 @@ func (l Linked) Widen(files, dirs []string, all bool) ([]string, bool) {
 // LinkedChanges says what changes in the list from saved to now: a line
 // removed is looser, one added stricter.
 func LinkedChanges(saved, now []string) []Change {
-	less := func(from, in []string) (out []string) {
-		for _, l := range from {
-			if !slices.Contains(in, l) {
-				out = append(out, l)
-			}
-		}
-		return out
-	}
 	var out []Change
-	if removed := less(saved, now); len(removed) > 0 {
+	if removed := slices.DeleteFunc(slices.Clone(saved), func(l string) bool { return slices.Contains(now, l) }); len(removed) > 0 {
 		out = append(out, Change{ChangeLooser, "Looser: the folders in " + firstFew(removed) + " no longer count as one, so a pull request in one of them can merge on tests that never saw a change merged in another."})
 	}
-	if added := less(now, saved); len(added) > 0 {
+	if added := slices.DeleteFunc(slices.Clone(now), func(l string) bool { return slices.Contains(saved, l) }); len(added) > 0 {
 		out = append(out, Change{ChangeStricter, "Stricter: the folders in " + firstFew(added) + " count as one: a pull request in one of them waits for fresh tests after a merge in another."})
 	}
 	return out

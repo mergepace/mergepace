@@ -635,17 +635,7 @@ func TestStandaloneFoldersSetting(t *testing.T) {
 	if got := in(); !reflect.DeepEqual(got, []string{"docs/changes"}) {
 		t.Fatalf("not set: %q, want the server's", got)
 	}
-	for _, own := range [][]string{{}, {"notes"}} {
-		st.StandaloneFolders = &own
-		if got := in(); !slices.Equal(got, own) {
-			t.Errorf("own %q: %q", own, got)
-		}
-		b, _ := json.Marshal(st)
-		var back Settings
-		if err := json.Unmarshal(b, &back); err != nil || back.StandaloneFolders == nil || !slices.Equal(*back.StandaloneFolders, own) {
-			t.Errorf("own %q saved and read back: %+v %v", own, back.StandaloneFolders, err)
-		}
-	}
+	ownLists(t, &st, [][]string{{}, {"notes"}}, in, func(st *Settings) **[]string { return &st.StandaloneFolders })
 	bad := []string{"docs/**"}
 	st.StandaloneFolders = &bad
 	if got := in(); len(got) != 0 {
@@ -677,17 +667,7 @@ func TestLinkedFoldersSetting(t *testing.T) {
 	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
 		t.Fatalf("not set: %q, want the server's", got)
 	}
-	for _, own := range [][]string{{}, {"api + gen"}} {
-		st.LinkedFolders = &own
-		if got := in(); !slices.Equal(got, own) {
-			t.Errorf("own %q: %q", own, got)
-		}
-		b, _ := json.Marshal(st)
-		var back Settings
-		if err := json.Unmarshal(b, &back); err != nil || back.LinkedFolders == nil || !slices.Equal(*back.LinkedFolders, own) {
-			t.Errorf("own %q saved and read back: %+v %v", own, back.LinkedFolders, err)
-		}
-	}
+	ownLists(t, &st, [][]string{{}, {"api + gen"}}, in, func(st *Settings) **[]string { return &st.LinkedFolders })
 	bad := []string{"backend/db"}
 	st.LinkedFolders = &bad
 	if got := in(); !slices.Equal(got, bad) || !mergerule.LinkedOf(got).Every() {
@@ -704,5 +684,22 @@ func TestLinkedFoldersSetting(t *testing.T) {
 	base.Lock.Merge.Mode = config.LockLocked
 	if got := in(); !reflect.DeepEqual(got, base.Merging.LinkedFolders) {
 		t.Errorf("locked by the server: %q, want the server's", got)
+	}
+}
+
+// ownLists sets each of owns as st's own list (field), and checks it is the
+// one in force (in) and that it is saved and read back as it is.
+func ownLists(t *testing.T, st *Settings, owns [][]string, in func() []string, field func(*Settings) **[]string) {
+	t.Helper()
+	for _, own := range owns {
+		*field(st) = &own
+		if got := in(); !slices.Equal(got, own) {
+			t.Errorf("own %q: %q", own, got)
+		}
+		b, _ := json.Marshal(st)
+		var back Settings
+		if err := json.Unmarshal(b, &back); err != nil || *field(&back) == nil || !slices.Equal(**field(&back), own) {
+			t.Errorf("own %q saved and read back: %+v %v", own, *field(&back), err)
+		}
 	}
 }

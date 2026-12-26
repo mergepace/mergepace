@@ -525,20 +525,33 @@ type folderList struct {
 	clean            func([]string) []string
 	problem          func([]string) error
 	changes          func(saved, now []string) []mergerule.Change
-	inForce          func(config.Config) []string
-	own              func(*settings.Settings) **[]string
 }
 
 var (
-	standaloneList = folderList{name: "Folders whose new files stand alone", box: "standalone_folders", shown: "standalone_shown",
-		clean: mergerule.CleanStandaloneFolders, problem: mergerule.StandaloneFoldersError, changes: mergerule.StandaloneChanges,
-		inForce: func(c config.Config) []string { return c.Merging.StandaloneFolders },
-		own:     func(st *settings.Settings) **[]string { return &st.StandaloneFolders }}
-	linkedList = folderList{name: "Folders that belong together", box: "linked_folders", shown: "linked_shown",
-		clean: mergerule.CleanLinkedFolders, problem: mergerule.LinkedFoldersError, changes: mergerule.LinkedChanges,
-		inForce: func(c config.Config) []string { return c.Merging.LinkedFolders },
-		own:     func(st *settings.Settings) **[]string { return &st.LinkedFolders }}
+	standaloneList = folderList{"Folders whose new files stand alone", "standalone_folders", "standalone_shown",
+		mergerule.CleanStandaloneFolders, mergerule.StandaloneFoldersError, mergerule.StandaloneChanges}
+	linkedList = folderList{"Folders that belong together", "linked_folders", "linked_shown",
+		mergerule.CleanLinkedFolders, mergerule.LinkedFoldersError, mergerule.LinkedChanges}
 )
+
+// linked says whether l is the list of folders that belong together.
+func (l folderList) linked() bool { return l.box == linkedList.box }
+
+// inForce is the list in c.
+func (l folderList) inForce(c config.Config) []string {
+	if l.linked() {
+		return c.Merging.LinkedFolders
+	}
+	return c.Merging.StandaloneFolders
+}
+
+// own is the repository's own list in st (nil: the server's).
+func (l folderList) own(st *settings.Settings) **[]string {
+	if l.linked() {
+		return &st.LinkedFolders
+	}
+	return &st.StandaloneFolders
+}
 
 // folderView is a list on the page, an entry a line: Text in the box,
 // Shown the one in force, which the form sends back so a save knows whether
