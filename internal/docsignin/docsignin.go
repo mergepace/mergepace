@@ -102,8 +102,11 @@ var _ Sessions = (*auth.Sessions)(nil)
 // with. Its String never shows the tokens.
 type Picked struct {
 	Source, Workspace string
-	Entries           []string
-	Tokens            integration.SignedInTokens
+	// Replace is the person's yes, asked on the page before the sign-in,
+	// to replacing the key the connection has now.
+	Replace bool
+	Entries []string
+	Tokens  integration.SignedInTokens
 	// Account is the account at the service, in words (an email).
 	Account string
 }
@@ -153,6 +156,7 @@ type pending struct {
 	Person    int64  `json:"p"`
 	State     string `json:"st"`
 	Verifier  string `json:"v"`
+	Replace   bool   `json:"r,omitempty"`
 }
 
 const pendingKind = "docs-sign-in"
@@ -197,6 +201,13 @@ func (h *Handler) person(r *http.Request) int64 {
 // way back checks it again. An error is in plain words, and nothing was
 // sent: answer it on the page.
 func (h *Handler) Start(w http.ResponseWriter, r *http.Request, source, workspace string) error {
+	return h.StartReplacing(w, r, source, workspace, false)
+}
+
+// StartReplacing is Start for a person who said yes, on the page, to
+// replacing the key the connection has: the way back hands that yes to Save,
+// which replaces the key only once the new sign-in is saved.
+func (h *Handler) StartReplacing(w http.ResponseWriter, r *http.Request, source, workspace string, replace bool) error {
 	app, ok := h.App(source)
 	if !ok {
 		return errors.New("This server has no sign-in for that source. Reload the page.")
@@ -206,7 +217,7 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request, source, workspac
 		return errors.New("Sign in first, then try again.")
 	}
 	p := pending{Kind: pendingKind, Source: source, Workspace: workspace, Person: who,
-		State: oauthclient.NewState(), Verifier: oauthclient.NewVerifier()}
+		State: oauthclient.NewState(), Verifier: oauthclient.NewVerifier(), Replace: replace}
 	link, err := app.authURL(p.State, p.Verifier)
 	if err != nil {
 		return err
@@ -269,7 +280,7 @@ func (h *Handler) Back(w http.ResponseWriter, r *http.Request) {
 		h.Done(w, r, source, p.Workspace, Refused)
 		return
 	}
-	h.Done(w, r, source, p.Workspace, h.Save(ctx, r, Picked{Source: source, Workspace: p.Workspace, Entries: entries,
+	h.Done(w, r, source, p.Workspace, h.Save(ctx, r, Picked{Source: source, Workspace: p.Workspace, Entries: entries, Replace: p.Replace,
 		Tokens: integration.SignedInTokens{Access: tok.Access, Refresh: tok.Refresh, Expiry: tok.Expiry}, Account: account}))
 }
 

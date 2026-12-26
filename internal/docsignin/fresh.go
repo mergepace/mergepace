@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/oauthclient"
 	"github.com/mergepace/mergepace/internal/store"
@@ -51,6 +52,12 @@ type Keeper struct {
 	locks [turns]sync.Mutex
 }
 
+func (k *Keeper) warn(msg string, err error) {
+	if k.Log != nil {
+		k.Log("connect a doc source: "+msg, err)
+	}
+}
+
 func (k *Keeper) now() time.Time {
 	if k.Now != nil {
 		return k.Now()
@@ -85,7 +92,8 @@ func (k *Keeper) Fresh(ctx context.Context, c store.Connection, secrets map[stri
 	// Renewed while this one waited, here or by another copy: use that.
 	now, found, err := db.LevelConnection(ctx, c.Level, c.LevelID, c.Integration)
 	if err != nil {
-		return nil, errors.New("The connection can't be read just now. It is read again later.")
+		k.warn("read the connection", err)
+		return nil, docconnect.ErrTryLater
 	}
 	if !found || now.ID != c.ID {
 		return secrets, nil
@@ -108,7 +116,11 @@ func (k *Keeper) Fresh(ctx context.Context, c store.Connection, secrets map[stri
 		}
 		return secrets, nil
 	case err != nil:
-		return nil, err
+		// Not a refusal: the saved sign-in is fine and is tried again at
+		// the next read. The cause is logged; oauthclient's errors hold
+		// no token, code or secret.
+		k.warn("renew the sign-in", err)
+		return nil, docconnect.ErrTryLater
 	}
 	next := map[string]string{}
 	for name, v := range secrets {
@@ -117,7 +129,8 @@ func (k *Keeper) Fresh(ctx context.Context, c store.Connection, secrets map[stri
 	next[key] = integration.SignedInTokens{Access: got.Access, Refresh: got.Refresh, Expiry: got.Expiry}.Encode()
 	sealed, err := k.Seal(ctx, c, next)
 	if err != nil {
-		return nil, errors.New("Mergepace couldn't keep the renewed sign-in just now. It tries again at the next read.")
+		k.warn("seal the renewed sign-in", err)
+		return nil, docconnect.ErrTryLater
 	}
 	// Who changed the connection and when stay as they were: a renewal
 	// changes nothing a person set.

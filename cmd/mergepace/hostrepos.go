@@ -54,6 +54,7 @@ func readHostRepos(app *web.Server, conn func() *store.DB, log *slog.Logger) {
 			}
 			return nil
 		},
+		Closed: func(ctx context.Context, repo, body string) { web.HostClosed(ctx, app, repo, body) },
 		Record: func(ctx context.Context, repo string, number int, step codehost.Step) {
 			web.RecordHostStep(ctx, app, repo, number, step)
 		}}

@@ -1727,7 +1727,7 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 // one call of the workspace's integrations API, which checks again that the
 // person may change its connections.
 func docsSignInSave(s *Server, ctx context.Context, r *http.Request, p docsignin.Picked) docsignin.Outcome {
-	body := signedInBody{Entries: p.Entries, Tokens: p.Tokens.Encode(), Account: p.Account}
+	body := signedInBody{Replace: p.Replace, Entries: p.Entries, Tokens: p.Tokens.Encode(), Account: p.Account}
 	ans := callWorkspaceIntegration(s, r.WithContext(ctx), p.Workspace, p.Source, http.MethodPut+" /signed-in", body, access.Connect, putSignedIn(s))
 	switch {
 	case ans.Code < 300:
@@ -1741,8 +1741,9 @@ func docsSignInSave(s *Server, ctx context.Context, r *http.Request, p docsignin
 // signedInBody is what putSignedIn takes: never sent over the network, only
 // from docsSignInSave.
 type signedInBody struct {
-	// Replace is never set from the way back: it can't ask first, so a
-	// connection made with a key is refused (writeWayAsk).
+	// Replace is the person's yes to replacing a key, asked on the page
+	// before the sign-in (docsSignInAsk); without it a connection made
+	// with a key is refused (writeWayAsk).
 	Replace bool     `json:"replace"`
 	Entries []string `json:"entries"`
 	Tokens  string   `json:"tokens"`
