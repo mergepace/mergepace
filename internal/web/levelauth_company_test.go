@@ -361,7 +361,7 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		"/w/acme":                   "Workspace: FABRIKAM",
 		"/w/acme/defaults":          "How careful",
 		"/w/fabrikam/defaults":      "How careful",
-		"/w/acme/defaults?open=who":  "Who merges",
+		"/w/acme/defaults?open=who": "Who merges",
 		project:                     "Project: Mobile app",
 	} {
 		code, body := getStatus(t, c, site.URL+path)

@@ -260,6 +260,9 @@ func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
 	case l.Read == nil:
 		pv.HostsNote = "Mergepace is reading who has access. Reload the page in a minute."
 		return
+	case l.Of == 0:
+		pv.HostsNote = "Mergepace found no repository of this workspace to read who has access from. Install Mergepace on one, or reload the page in a minute."
+		return
 	case l.Repos < l.Of:
 		pv.HostsNote = fmt.Sprintf("From %d of %d repositories, read %s.", l.Repos, l.Of, agoText(now.Sub(*l.Read)))
 	default:

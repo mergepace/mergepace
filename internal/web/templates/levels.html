@@ -98,6 +98,7 @@
 {{/* new-org-form is its form, on the page and in Home's panel. No account is picked in advance. */}}
 {{define "new-org-form"}}{{with .NewOrg}}
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
+  {{template "looser" .Ask}}
   {{if .CanMake}}<form method="post" action="{{.Post}}" class="mp-panel-form">
     <label class="mp-panel-field"><span>Name</span><input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></label>
     <p class="hint">Its address comes from the name.</p>

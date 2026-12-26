@@ -536,11 +536,11 @@ func TestHomeYourWorkspaces(t *testing.T) {
 	all := orgView{Show: orgShowAll, Page: 1}
 
 	o := build([]string{"acme/app", "beta/api"}, all, owners)
-	o.Groups[0].Invite = "/w/beta/people#invite"
+	o.Groups[0].Invite = "/w/beta/people?open=people"
 	body := renderOrg(t, s, o)
 	wantIn(t, "several", body, "<h1>Your workspaces</h1>", "Find a workspace or repository", `<h2><a href="/w/acme">acme</a></h2>`,
 		"2 agents working", "1 needs you", `aria-label="Open Fresh"`, "No repositories yet. Open it to link your code.",
-		`href="/w/beta/people#invite">Invite people`, "This week's numbers")
+		`href="/w/beta/people?open=people">Invite people`, "This week's numbers")
 	wantNotIn(t, "several", body, "Projects and their limits", `id="org-show"`, `id="answer"`)
 	if strings.Index(body, `aria-label="beta"`) > strings.Index(body, `aria-label="acme"`) {
 		t.Error("the workspace that needs the person isn't first")

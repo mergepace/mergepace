@@ -91,17 +91,6 @@ func orgRowTitle(s levels.Setting) (title, hint string) {
 	return d.Name, ""
 }
 
-// modeHint is the sentence under "Agents take tasks".
-func modeHint(v any) string {
-	switch m, _ := v.(string); m {
-	case settings.ModeFull:
-		return "Agents take tasks and merge what the merge rules allow."
-	case settings.ModeHandOut:
-		return "Agents take tasks; people merge."
-	}
-	return "Mergepace only watches: it hands out no tasks and starts no agents."
-}
-
 // levelValueText is a value of setting s in words, and its lines when it
 // is a list of them (the merge rules).
 func levelValueText(s levels.Setting, v any) (string, []string) {

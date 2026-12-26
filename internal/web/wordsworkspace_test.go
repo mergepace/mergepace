@@ -36,7 +36,7 @@ func TestPagesSayWorkspace(t *testing.T) {
 		says(p, b)
 	}
 	o, _ := moveSite(t)
-	_, b := o.get(moveSettings+"?open=ws2")
+	_, b := o.get(moveSettings + "?open=ws2")
 	says("settings", b)
 	_, b = o.post(moveSettings, moveForm())
 	says("the move's question", b)

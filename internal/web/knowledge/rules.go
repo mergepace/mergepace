@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
@@ -175,11 +174,12 @@ func Above(rules []agentrules.Rule, own []agentrules.Override, from func(agentru
 
 // Find is the rule with that panel ID.
 func Find(rules []Rule, id string) (Rule, bool) {
-	i := slices.IndexFunc(rules, func(r Rule) bool { return r.ID == id })
-	if i < 0 {
-		return Rule{}, false
+	for _, r := range rules {
+		if r.ID == id {
+			return r, true
+		}
 	}
-	return rules[i], true
+	return Rule{}, false
 }
 
 // Title is a short name for a rule somebody wrote in their own words: its

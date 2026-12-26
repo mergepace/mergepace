@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/improve"
 	"github.com/mergepace/mergepace/internal/web/wspages"
 	"github.com/mergepace/mergepace/internal/wording"
 	"github.com/mergepace/mergepace/internal/workspaces"
@@ -569,6 +570,8 @@ type orgResult struct {
 	docsAsk *uiLooser
 	// deleting: failed is Delete's refusal.
 	deleting bool
+	// improve: the switch of "Help improve Mergepace" was pressed.
+	improve bool
 }
 
 // panel is the panel the change was made in.
@@ -580,6 +583,8 @@ func (o *orgResult) panel() string {
 		return "ws5"
 	case o.docs != nil || o.docsAsk != nil:
 		return "d6"
+	case o.improve:
+		return "improve"
 	}
 	return "ws2"
 }
@@ -714,6 +719,19 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	}
 	lv.Work = "Work sources (a Jira site, a Linear workspace) are connected on each repository for now; connecting them for the whole workspace comes later."
 	return lv
+}
+
+// WeakOffStore keeps which workspaces turned "Help improve Mergepace" off
+// (store.DB).
+type WeakOffStore interface {
+	WeakOff(ctx context.Context, id string) (bool, error)
+	SetWeakOff(ctx context.Context, id string, off bool, now time.Time) error
+}
+
+// improveSwitch is mo's "Help improve Mergepace" (internal/web/improve).
+func improveSwitch(s *Server, mo *levelWorkspace) improve.Switch {
+	db, _ := s.Launch.Store.(WeakOffStore)
+	return improve.Switch{Store: db, Everyone: s.Config.WeakSpots.Everyone, ID: mo.org.ID, Name: mo.org.Name, Log: s.Log}
 }
 
 // sourceRepoCounts is how each connected account's row counts its
@@ -935,7 +953,10 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	who := orgPerson(u)
 	a := workspaces.Account{Host: r.PostFormValue("host"), OwnerID: r.PostFormValue("owner_id")}
 	_, uid := s.userID(r)
-	switch r.PostFormValue("act") {
+	switch act := r.PostFormValue("act"); act {
+	case improve.Off, improve.On:
+		code, done, failed := improveSwitch(s, mo).Press(ctx, s.orgPageRole(ctx, r, c, mo, true) >= access.Admin, act == improve.Off, who.Login, s.Now())
+		show(code, orgResult{done: done, failed: failed, improve: true})
 	case "move":
 		moveSourcePost(ctx, s, w, r, c, mo, a, show)
 	case "link":
@@ -1270,6 +1291,9 @@ type newOrgView struct {
 	Code    *uiChoices
 	Install string
 	Partly  bool
+	// Ask is what connecting the account picked changes, asked before
+	// anything is made; the form is then left out.
+	Ask *uiLooser
 }
 
 // newOrgSkip is the choice of no code account yet.
@@ -1370,7 +1394,8 @@ func newOrgAccounts(ctx context.Context, s *Server, r *http.Request, fresh bool)
 }
 
 // newOrgForm is New workspace's form with name typed and picked (an
-// account's key; anything else picks none) on.
+// account's key; anything else is newOrgSkip) on: no account is picked in
+// advance.
 func newOrgForm(s *Server, r *http.Request, name, picked string) *newOrgView {
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(newOrgCodeWait))
 	defer cancel()
@@ -1470,6 +1495,18 @@ func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	svc := workspaces.Service{Store: ostore, Now: s.Now}
+	if from != nil && from.own.ID == "" {
+		ask, err := newOrgAsk(r.Context(), s, r, name, *from)
+		if err != nil {
+			s.Log.Warn("new workspace: couldn't preview connecting an account", "err", err)
+			refuse(http.StatusServiceUnavailable, linkUnknownText)
+			return
+		}
+		if ask != nil {
+			s.renderNewOrg(w, r, http.StatusOK, &newOrgView{Answer: "Nothing is made yet", Ask: ask})
+			return
+		}
+	}
 	var o workspaces.Workspace
 	var err error
 	if from != nil && from.own.ID != "" {
@@ -1506,6 +1543,27 @@ func (s *Server) newWorkspacePost(w http.ResponseWriter, r *http.Request) {
 		to += "/" + workspaceTabPath(orgTabLinked)
 	}
 	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// newOrgAsk is the question before a workspace named name is made and from,
+// an account in no workspace, connected to it: what that changes in its
+// repositories. nil: the person said yes to exactly that. The new workspace
+// has no rules or people of its own yet, so nothing else changes.
+func newOrgAsk(ctx context.Context, s *Server, r *http.Request, name string, from newOrgAccount) (*uiLooser, error) {
+	_, uid := s.userID(r)
+	account := accountWords(from.a, from.a.Host, uid)
+	pv, err := sourcePreviewOf(ctx, s, r, joinFrom{a: from.a, repo: from.repo, name: account},
+		joinTarget{mo: &levelWorkspace{org: workspaces.Workspace{Name: name}}}, levels.ConnectPreview)
+	if err != nil {
+		return nil, err
+	}
+	if r.PostFormValue("confirm") == "yes" && r.PostFormValue("seen") == joinMark(pv) {
+		return nil, nil
+	}
+	return &uiLooser{ID: "new-org-ask", Title: "Make workspace " + name + " and connect " + account + "?", Lines: pv.Lines,
+		Use: &uiAction{Label: "Make and connect", Post: newOrgPath, Plain: true, Primary: true,
+			Fields: []uiField{{Name: "name", Value: name}, {Name: "code", Value: from.key()}, {Name: "confirm", Value: "yes"}, {Name: "seen", Value: joinMark(pv)}}},
+		Keep: &uiAction{Label: "Not now", Href: newOrgPath}}, nil
 }
 
 // After installing (#756; docs/design/workspace, "One person, a big

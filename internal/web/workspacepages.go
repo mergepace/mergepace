@@ -164,7 +164,7 @@ func fillWorkspacePage(ctx context.Context, s *Server, r *http.Request, v *level
 
 // ownPanels are about the workspace itself: an account that is in none (one
 // that can't be read just now, too) has nothing to show in them.
-var ownPanels = []string{"ws1", "ws2", "ws5"}
+var ownPanels = []string{"ws1", "ws2", "improve", "ws5"}
 
 // workspaceRows are page p's rows, each with its value now.
 func workspaceRows(ctx context.Context, s *Server, r *http.Request, v *levelPage, p featurelist.Page) []ui.Features {
@@ -174,7 +174,7 @@ func workspaceRows(ctx context.Context, s *Server, r *http.Request, v *levelPage
 	for _, sec := range featurelist.Sections(p) {
 		sec.Features = slices.DeleteFunc(sec.Features, func(f featurelist.Feature) bool {
 			_, ok := sp.feature(s, f.ID)
-			return !ok || v.at.mo == nil && slices.Contains(ownPanels, f.ID)
+			return !ok || v.at.mo == nil && slices.Contains(ownPanels, f.ID) || f.ID == "improve" && len(improveRows(ctx, s, r, v)) == 0
 		})
 		if len(sec.Features) == 0 {
 			continue
@@ -186,6 +186,15 @@ func workspaceRows(ctx context.Context, s *Server, r *http.Request, v *levelPage
 		out = append(out, rows)
 	}
 	return out
+}
+
+// improveRows is the switch of "Help improve Mergepace", for the workspace on
+// v; none where the server counts nothing.
+func improveRows(ctx context.Context, s *Server, r *http.Request, v *levelPage) []ui.Row {
+	if v.at.mo == nil {
+		return nil
+	}
+	return improveSwitch(s, v.at.mo).Row(ctx, s.orgPageRole(ctx, r, v.at.c, v.at.mo, false) >= access.Admin, v.at.sp.base()+"/"+workspaceTabPath(orgTabLinked))
 }
 
 // workspaceRow puts what f is now in its row, for the rows of Home, People and
@@ -237,6 +246,10 @@ func workspaceRow(ctx context.Context, s *Server, r *http.Request, v *levelPage,
 		}
 	case "ws4":
 		row.Value = "Download"
+	case "improve":
+		if rows := improveRows(ctx, s, r, v); len(rows) > 0 {
+			row.Line, row.Value = rows[0].Line, rows[0].Value
+		}
 	case "ws5":
 		row.Value = "Delete"
 	}
@@ -503,6 +516,16 @@ func placePanel(ctx context.Context, s *Server, r *http.Request, v *levelPage, f
 		v.Recent = s.orgRecentChanges(ctx, r, c, v.at.repos, v.CanEdit)
 		v.Audit = s.levelAudit(ctx, r, c, auditPageAt(sp), v.CanEdit, v.Place)
 		draw("ws-history", v)
+	case "improve":
+		if p.Rows = improveRows(ctx, s, r, v); len(p.Rows) == 0 {
+			p.Now = "This server counts nothing, so there is nothing to change."
+		}
+		if res := v.at.own; res != nil {
+			p.Problem = res.failed
+			if res.done != "" {
+				p.Rows = append([]ui.Row{{Title: res.done}}, p.Rows...)
+			}
+		}
 	case "ws5":
 		lines, may := ownDelete(ctx, s, r, v)
 		if !may {

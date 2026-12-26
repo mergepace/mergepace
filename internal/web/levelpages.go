@@ -103,14 +103,8 @@ var trainsAtOnceChoices = []choice{
 
 // freshBaseOn is the value of the "On" choice of a yes-or-no rule ("Wait
 // for a fresh base before merging", "An approval counts after main is
-// merged in", "Undo the merge by itself"); freshBaseChoices are its
-// choices.
+// merged in", "Undo the merge by itself").
 const freshBaseOn = "on"
-
-var freshBaseChoices = []choice{
-	{freshBaseOn, "On"},
-	{"off", "Off"},
-}
 
 // levelMarker is one value's marker (levelmarker.html): where it comes
 // from, and what the levels below may do.

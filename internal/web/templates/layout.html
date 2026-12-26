@@ -14,31 +14,38 @@
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject .Head.Owners}}
   <div class="menu-wrap">
-    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}Change repository, now {{.Repo}}{{else}}Switch workspace, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Switch{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span>
+    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Find, or change repository{{else}}Find, or switch workspace, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Find{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span> {{if .Repo}}<span class="repo-find-word">Find</span>{{end}}
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
     <div id="repo-menu" class="menu" hidden>
-      <label class="find">Find a workspace, project or repository
-        <input type="search" id="repo-find" role="combobox" aria-expanded="true" aria-controls="repo-menu" aria-autocomplete="list" aria-activedescendant="" placeholder="Type a name, or owner/name" autocomplete="off"></label>
+      <form action="/find" method="get" role="search" hx-boost="false">
+      <label class="menu-find">Find anything
+        <input type="search" id="repo-find" role="combobox" name="q" aria-expanded="true" aria-controls="repo-menu" aria-autocomplete="list" aria-activedescendant="" placeholder="Feature, task, person or repository" autocomplete="off" maxlength="100" hx-get="/find" hx-trigger="input changed delay:150ms" hx-include="closest form" hx-target="#find-results" hx-sync="this:replace"></label>{{with .Repo}}<input type="hidden" name="in" value="{{.}}">{{end}}</form>
+      <p id="find-said" class="sr-only" role="status"></p>
+      <div class="menu-scroll">
       <ul role="menu" aria-label="Workspaces and their repositories">
         {{range $i, $g := .Head.Groups}}<li role="none" class="menu-ws"><a role="menuitem" id="repo-opt-{{$i}}" href="{{.Link}}" data-name="{{.Name}}">{{.Name}}</a></li>
         {{range $j, $p := .Projects}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-p{{$j}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}} <span class="hint">project</span></a></li>{{end}}
-        {{range $j, $r := .Repos}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-{{$j}}" href="/r/{{.}}" data-name="{{.}}" title="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{$g.Short .}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>{{end}}
+        {{range $j, $r := .Repos}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-{{$j}}" href="/r/{{.}}" data-name="{{.}}" title="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{$g.Short .}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>
+        {{- if eq . $.Repo}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-report" href="/r/{{.}}/report" data-name="report">Report <span class="hint">how the week went</span></a></li>{{end}}{{end}}
         {{end}}
       </ul>
-      <p class="hint" id="repo-none" hidden>Nothing matches.</p>
-      <div class="menu-links">
+      <div id="find-results"></div>
+      <p class="hint" id="find-failed" hidden>Couldn't look further just now. Try again in a minute, or pick from the list.</p>
+      </div>
+      <div class="menu-links" data-find-rest>
         {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New workspace</a>{{end}}
         {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New project</a>{{end}}
         {{if gt (len .Head.Groups) 1}}<a href="/">All workspaces</a>{{else if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
         {{if .Head.InstallURL}}<a href="{{.Head.InstallURL}}">+ Add a repository on GitHub ↗</a>{{end}}
       </div>
-      <p class="hint">Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
+      <p class="hint" data-find-rest>Not in the list? Mergepace isn't installed on it, or your GitHub account can't see it.</p>
     </div>
   </div>
   {{end}}
   {{if and .Repo .Tab}}{{template "repotabs" .}}{{else if .Level}}{{with .Level.Tabs}}<nav aria-label="Workspace">{{range .}}
   <a href="{{.Link}}"{{if .On}} aria-current="page"{{end}}>{{.Text}}</a>{{end}}
 </nav>{{end}}{{end}}
+  {{/* The menu needs script; without it Find is a page. */}}<noscript><a class="help-link" href="/find{{with .Repo}}?in={{.}}{{end}}">Find</a></noscript>
   <div class="spacer"></div>
   {{template "bell" .}}
   {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
@@ -84,11 +91,12 @@
 </html>
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
 {{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
-{{/* The tabs of the server admin area: Cases, Workspaces, People, Log. Current is "cases", "workspaces", "people" or "log". */}}
+{{/* The tabs of the server admin area: Cases, Workspaces, People, Weak spots, Log. Current is "cases", "workspaces", "people", "weak" or "log". */}}
 {{define "operatortabs"}}<div class="tabs"><nav aria-label="Operator">
   <a href="/admin"{{if eq .Current "cases"}} aria-current="page"{{end}}>Cases{{if .Open}} ({{.Open}}){{end}}</a>
   <a href="/admin/workspaces"{{if eq .Current "workspaces"}} aria-current="page"{{end}}>Workspaces</a>
   <a href="/admin/people"{{if eq .Current "people"}} aria-current="page"{{end}}>People</a>
+  <a href="/admin/weak-spots"{{if eq .Current "weak"}} aria-current="page"{{end}}>Weak spots</a>
   <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
 </nav></div>{{end}}
 {{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}

@@ -25,21 +25,6 @@ import (
 // other row on the organization's and a project's Rules tab. Nothing here
 // reads another service: the helper's choices come from saved connections.
 
-// recoveryRuleSettings are the rows of the group, in order: the question,
-// then the advanced ones.
-var recoveryRuleSettings = []levels.Setting{
-	levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks,
-}
-
-// recoveryNumberSetting reports whether s is one of the three numbers.
-func recoveryNumberSetting(s levels.Setting) bool {
-	switch s {
-	case levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
-		return true
-	}
-	return false
-}
-
 // recoveryLooserText is the question the design shows before Fix is
 // chosen, word for word.
 const recoveryLooserText = "Looser: Mergepace may hand out tasks again, pause a connection, update a branch, run checks again, end a dead claim and start one extra fixer without asking you."
@@ -49,13 +34,6 @@ var recoveryModeChoices = []choice{
 	{string(recovery.ModeTell), "Tell me"},
 	{string(recovery.ModeFix), "Fix what's safe, then tell me"},
 	{string(recovery.ModeOff), "Off"},
-}
-
-// recoveryModeTexts say what each mode does under its title.
-var recoveryModeTexts = map[string]string{
-	string(recovery.ModeTell): "Mergepace says what is stuck, why, and the one button. It does nothing for you.",
-	string(recovery.ModeFix):  "Mergepace does one safe thing, then tells you what it did and whether it helped.",
-	string(recovery.ModeOff):  "Rules only, as before: no extra checks.",
 }
 
 // recoveryModeTitle is a mode's title; an unknown value reads as Tell me,

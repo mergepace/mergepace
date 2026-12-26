@@ -994,7 +994,7 @@ func moveForm(more ...string) url.Values {
 func TestMoveAccount(t *testing.T) {
 	t.Parallel()
 	o, f := moveSite(t)
-	_, page := o.get(moveSettings+"?open=ws2")
+	_, page := o.get(moveSettings + "?open=ws2")
 	wantIn(t, "the row", mainOf(page), "Move to another workspace", `name="act" value="move"`)
 	code, page := o.post(moveSettings, moveForm())
 	if code != http.StatusOK || f.linkedTo("github.com", "70") != fabrikamAutoID {
@@ -1047,7 +1047,7 @@ func TestMoveAccountNeedsBoth(t *testing.T) {
 			t.Parallel()
 			o, f := moveSite(t)
 			set(o, f)
-			if _, page := o.get(moveSettings+"?open=ws2"); strings.Contains(page, "Move to another workspace") {
+			if _, page := o.get(moveSettings + "?open=ws2"); strings.Contains(page, "Move to another workspace") {
 				t.Error("offered")
 			}
 			for _, v := range []url.Values{moveForm(), moveForm("to", fabrikamID), moveForm("to", fabrikamID, "confirm", "yes", "seen", "0000000000000000")} {

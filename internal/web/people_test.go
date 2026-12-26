@@ -965,7 +965,7 @@ func TestInviteByEmailOff(t *testing.T) {
 	if code != http.StatusConflict || out["detail"] != invitemail.ErrOff.Error() {
 		t.Errorf("%d %v", code, out)
 	}
-	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	_, body := ps.page("owner", "GET", "/w/acme/people?open=people", nil)
 	mustHave(t, "tab", body, `id="invite"`, "Make an invite link")
 	mustNot(t, "tab", body, "invite-emails", "invite-email")
 }

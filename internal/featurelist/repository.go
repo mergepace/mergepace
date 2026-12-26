@@ -154,7 +154,7 @@ var workFeatures = []Feature{
 
 var agentsFeatures = []Feature{
 	{ID: "builders", Name: "Builders", Line: "Take tasks and open pull requests.", Page: Agents, Section: "Who does what",
-		Words:  w("idle agent run pause one stop kill quiet went working test connection upgrade worker"),
+		Words:  w("idle agent run pause one stop kill quiet went working test connection upgrade worker team who works here"),
 		About:  "Agents that take a task, write the code and open a pull request.",
 		Routes: r("agents/pause", "agents/resume", "agents/forget")},
 	{ID: "z_prompt", Of: "builders", Name: "What builders are told", Line: "Sent with each task. Empty: Mergepace's own text.",
@@ -229,7 +229,7 @@ var agentsFeatures = []Feature{
 		onOff("helper_uses.prompt_suggestions", "Better texts for agents?"), onOff("helper_uses.errors", "Notes on errors from your app?")),
 
 	{ID: "atonce", Name: "Agents at once", Line: "More agents finish more work, until they wait on each other.", Page: Agents, Section: "How much",
-		Words:    w("faster more speed up most fewest size low normal high parallel limit starts a day how many busy"),
+		Words:    w("faster more speed up most fewest size low normal high parallel limit starts a day how many busy fewer number one two five ten"),
 		Settings: one(levels.Agents), Routes: r("agents/usage"),
 		Asks: []Ask{number("agents", "How busy?", "agents", "2=Low, 2 | 8=Normal, 8 | 20=High, 20")}},
 	rare("atonce", "z_fewest", "Fewest agents at once", "It keeps at least this many working while there are tasks.", "fewest least agents",
@@ -282,7 +282,7 @@ var agentsFeatures = []Feature{
 		typed("biggest_task", Tokens, "Most tokens for one task", "like 5M. Empty: no limit"), onOff("biggest_task.hold", "Hold a bigger one?")),
 
 	{ID: "connections", Name: "Connections", Line: "How agents start: Claude Code, Codex, your CI, a webhook.", Page: Agents, Section: "Set up",
-		Words:  w("routine scheduled task claude code codex cursor copilot jules webhook worker connect add agent second how agents start computer container upgrade"),
+		Words:  w("routine scheduled task claude code codex cursor copilot jules webhook worker launcher connect add agent second how agents start computer container upgrade"),
 		About:  "Each line is one way an agent starts. Test checks that it answers.",
 		Keys:   []string{"launch.start_event"},
 		Routes: r("agents/ci-file", "agents/launcher-change", "agents/launcher-new", "agents/launcher-pause", "agents/launcher-pause-here", "agents/launcher-rebind", "agents/launcher-remove", "agents/launcher-resume", "agents/launcher-resume-here", "agents/routine", "agents/test")},
@@ -301,7 +301,7 @@ var knowledgeFeatures = []Feature{
 	{ID: "check", Each: true, Name: "How a rule is checked", Line: "What breaks it, and in which folders.", Page: Knowledge, Section: "House rules",
 		Words: w("pattern regular expression paths engineers")},
 	{ID: "r2", Name: "What comes with a change", Line: "Tests, docs and a note for people, as a list on each pull request.", Page: Knowledge, Section: "House rules",
-		Words: w("tests checklist principle rule for agents tests come with code"), Settings: one(levels.PRChecklist),
+		Words: w("tests checklist principle rule for agents tests come with code write missing"), Settings: one(levels.PRChecklist),
 		Keys:   []string{"pr_checklist.tests", "pr_checklist.docs", "pr_checklist.change_note"},
 		Routes: r("test-files/accept", "test-files/ignore"),
 		About:  "Each pull request says which of these it has. It only tells: nothing waits for it.",
