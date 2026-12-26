@@ -118,13 +118,13 @@ func (e errorCases) SawServerError(ctx context.Context, key, title, ver string, 
 // stayed away (operator.CloseQuietErrors) and keeps the case about the
 // database's connections in step with their use (operator.WatchConns,
 // #1208), until ctx ends. Without the scheduler it does nothing.
-func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, log *slog.Logger) func(context.Context) {
+func keepErrorCases(due *duework.Scheduler, conn func() *store.DB, told operatorTold, log *slog.Logger) func(context.Context) {
 	return keepJob(due, operator.ErrorJob, func(ctx context.Context, now time.Time) (time.Time, error) {
 		db := conn()
 		if db == nil {
 			return time.Time{}, web.ErrNoDatabase
 		}
-		return serverCasesPass(ctx, db, connCases{db}, version, now)
+		return serverCasesPass(ctx, db, connCases{DB: db, cases: errorCases{conn: conn, told: told, wake: func() {}}}, version, now)
 	}, log)
 }
 
@@ -143,11 +143,14 @@ func serverCasesPass(ctx context.Context, errs operator.ErrorStore, conns operat
 
 // connCases is the database for operator.WatchConns: the case about
 // connections is a server case, saved like a server error's on the running
-// version.
-type connCases struct{ *store.DB }
+// version, and the operators are told when it opens, like any new case.
+type connCases struct {
+	*store.DB
+	cases errorCases
+}
 
 func (c connCases) OpenConnCase(ctx context.Context, title string, now time.Time) (int64, bool, error) {
-	return c.SawServerError(ctx, operator.ConnCause, title, version, now)
+	return c.cases.SawServerError(ctx, operator.ConnCause, title, version, now)
 }
 
 // keepJob registers run as the server-wide job name on due, until ctx ends.

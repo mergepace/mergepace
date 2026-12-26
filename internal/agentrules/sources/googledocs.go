@@ -36,6 +36,11 @@ const (
 	// GoogleDocsSignIn keeps the tokens of "Connect with Google"
 	// (integration.SignedInTokens), never typed.
 	GoogleDocsSignIn = "google_sign_in"
+	// The two ways to connect, as the secrets' Way says: the button
+	// (Connect with Google) comes first, the key is for a server a team
+	// runs itself.
+	GoogleDocsWayButton = "button"
+	GoogleDocsWayKey    = "key"
 )
 
 // The addresses of Google's services. A key's own token address is never
@@ -176,10 +181,10 @@ func (g *GoogleDocs) Spec() integration.Spec {
 		}},
 		Reaches: googleReaches,
 		Secrets: []integration.SecretSpec{{
-			Key: GoogleDocsKey, Label: "Service account key",
+			Key: GoogleDocsKey, Label: "Service account key", Way: GoogleDocsWayKey,
 			Help: "The JSON key of a Google service account. Share each document with the account's email as a viewer; it needs no other access.",
 		}, {
-			Key: GoogleDocsSignIn, Label: "Sign-in with Google", SignedIn: true,
+			Key: GoogleDocsSignIn, Label: "Sign-in with Google", SignedIn: true, Way: GoogleDocsWayButton,
 			Help: "Kept from Connect with Google: never typed.",
 		}},
 		SignIn: &integration.SignIn{
