@@ -182,7 +182,7 @@ func TestGivenBackPlannerRows(t *testing.T) {
 // what to do next (#5300).
 func TestHeldTaskLinesGivenBack(t *testing.T) {
 	t.Parallel()
-	rows := heldRowsWith("https://github.com", "acme/app", []route.Queued{{
+	rows := heldRowsWith(changeLinks{Web: "https://github.com"}, "acme/app", []route.Queued{{
 		Task:     route.Task{Ref: "#55", Number: 55, Paths: []string{"a.go"}},
 		WaitsFor: route.GivenBackWaits,
 		Check:    taskcheck.Task{Body: "Done when:\n- [x] Found.\n- [ ] It passes.\n- [ ] Docs."},
@@ -193,7 +193,7 @@ func TestHeldTaskLinesGivenBack(t *testing.T) {
 		t.Fatalf("held lines: %q", got)
 	}
 	// The org page's held list is for allows only.
-	if r := heldRows("https://github.com", "acme/app", []route.Queued{{Task: route.Task{Ref: "#55"}, WaitsFor: route.GivenBackWaits}}); len(r) != 0 {
+	if r := heldRows(changeLinks{Web: "https://github.com"}, "acme/app", []route.Queued{{Task: route.Task{Ref: "#55"}, WaitsFor: route.GivenBackWaits}}); len(r) != 0 {
 		t.Fatalf("heldRows: %+v", r)
 	}
 }

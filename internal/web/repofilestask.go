@@ -216,7 +216,7 @@ func (s *Server) repoFilesPull(ctx context.Context, repo, ref string) string {
 	}
 	for _, f := range st.InFlight {
 		if f.PR > 0 && len(f.Paths) > 0 && !slices.ContainsFunc(f.Paths, func(p string) bool { return !slices.Contains(paths, p) }) {
-			return pullURL(s.webBase(), repo, f.PR)
+			return pullURL(linksOf(s), repo, f.PR)
 		}
 	}
 	return ""

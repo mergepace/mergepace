@@ -21,7 +21,7 @@ func TestStuckRowGroupedWaiting(t *testing.T) {
 	other := group
 	other.Ref, other.Refs, other.Why = "PR #30", []string{"PR #30", "PR #31"}, "2 approved pull requests wait behind #29 (oldest 1 h)."
 
-	lines := stuckLines("https://github.com", "acme/app", []stuck.Item{group, one, other})
+	lines := stuckLines(changeLinks{Web: "https://github.com"}, "acme/app", []stuck.Item{group, one, other})
 	rows := make([]uiRow, len(lines))
 	for i, l := range lines {
 		rows[i] = d.stuckRow(i, l)

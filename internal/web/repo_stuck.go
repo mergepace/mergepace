@@ -609,7 +609,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 					p.RerunDone = s.stoppedRerunDone(ctx, repo, ans.Head)
 				}
 				p.OtherApp = s.otherAppHead(repo, fl.PR, ans.Head)
-				p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
+				p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
 			}
 		}
 		if p.Tests == stuck.TestsNone && !ans.Draft {
@@ -628,7 +628,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			// (otherAppPendingHead): nothing is read here (#1733).
 			if apps, since := s.otherAppPendingHead(repo, fl.PR, ans.Head); apps != "" {
 				p.OtherApp, p.TestsSince = apps, since
-				p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
+				p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
 			}
 		}
 		if p.Tests == stuck.TestsStopped {
@@ -641,7 +641,7 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			if p.TestsSince.IsZero() {
 				p.TestsSince = ev.changed
 			}
-			p.ChecksURL = pullURL(s.webBase(), repo, fl.PR) + "/checks"
+			p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
 			// Already re-run once (saved, so every copy and restart
 			// agrees; unreadable counts as done): Stuck says "Run it
 			// again.", never that Mergepace will.

@@ -79,13 +79,13 @@ const maxHeldTodo = 5
 // heldRows are the tasks of the queue that are held for an allow (or a
 // corrected Paths line), in the queue's order (route.Queue lists at most
 // route.MaxQueue tasks).
-func heldRows(web, repo string, queue []route.Queued) []heldRow {
+func heldRows(web changeLinks, repo string, queue []route.Queued) []heldRow {
 	return heldForAllow(heldRowsWith(web, repo, queue, nil))
 }
 
 // heldRowsWith is heldRows with fileOf, when set, naming the file behind
 // each hold from the task's Paths (route.Router.HeldBy).
-func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []string) string) []heldRow {
+func heldRowsWith(web changeLinks, repo string, queue []route.Queued, fileOf func(paths []string) string) []heldRow {
 	var out []heldRow
 	for _, q := range queue {
 		row := heldRow{Ref: q.Ref, Title: q.Title, Link: q.URL, PR: q.PR}
@@ -122,7 +122,7 @@ func heldRowsWith(web, repo string, queue []route.Queued, fileOf func(paths []st
 // heldRowsFor is heldRows for repo with each hold's file named, read from
 // the router's cached tree.
 func (s *Server) heldRowsFor(ctx context.Context, repo string, queue []route.Queued) []heldRow {
-	rows := heldRowsWith(s.webBase(), repo, queue, func(paths []string) string {
+	rows := heldRowsWith(linksOf(s), repo, queue, func(paths []string) string {
 		if s.Router == nil {
 			return ""
 		}

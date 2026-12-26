@@ -38,7 +38,7 @@ func filledSite(t *testing.T) string {
 				WaitsFor: route.SkipFolderBusy + ": internal/web (2 open): it waits until a pull request there merges"},
 			{Task: route.Task{Ref: "#42", Title: "TestAnswersCarryEveryRuleAcrossEveryLevelOfTheWorkspace"}, WaitsFor: "#41"},
 		},
-		Stuck: stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.NoMerges, Ref: "acme/app", Since: now.Add(-26 * time.Hour), Why: "Nothing has merged for 26 hours while 3 pull requests are ready."},
+		Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.NoMerges, Ref: "acme/app", Since: now.Add(-26 * time.Hour), Why: "Nothing has merged for 26 hours while 3 pull requests are ready."},
 			{Kind: stuck.ChangesNotFixed, Ref: "PR #61", Since: now.Add(-4 * time.Hour), Why: "Changes were asked on PR #61 4 hours ago and nobody fixed them."},
 			{Kind: stuck.FlakyTest, Ref: "TestExportKeepsTheOrderOfEveryColumnTheCustomerPicked", Since: now.Add(-9 * time.Hour), Why: "It failed, then passed on the same commit."},
 			{Kind: stuck.FailingNotFixed, Ref: "PR #60", Since: now.Add(-5 * time.Hour), Why: "Tests fail on PR #60 and nobody fixes them."}}),

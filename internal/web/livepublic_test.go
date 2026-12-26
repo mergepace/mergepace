@@ -148,7 +148,7 @@ func TestLivePageHidesTasksKeptElsewhere(t *testing.T) {
 	d.Status.Taken = []route.TakenTask{{Task: "mergepace:x-1", Title: "Secret idea", HeldBy: "octo"}}
 	d.Status.Running = []route.RunningAgent{{Name: "s-1", StartID: "s-1", Role: route.RoleBuilder, Task: "ACME-9"}}
 	var got []string
-	for _, c := range d.publicFacts(lineNow.Add(time.Minute), "https://github.com").Changes {
+	for _, c := range d.publicFacts(lineNow.Add(time.Minute), changeLinks{Web: "https://github.com"}).Changes {
 		got = append(got, c.Title)
 	}
 	all := strings.Join(got, " | ")

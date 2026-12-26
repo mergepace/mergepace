@@ -33,7 +33,7 @@ func TestStuckNowNotItsOwn(t *testing.T) {
 			t.Fatalf("%q: %+v", why, items)
 		}
 		// Today shows it through stuckLines, linked to the pull request.
-		lines := stuckLines("", "acme/app", items)
+		lines := stuckLines(changeLinks{}, "acme/app", items)
 		if len(lines) != 1 || !strings.HasSuffix(lines[0].URL, "/pull/11") {
 			t.Fatalf("%q: today line %+v", why, lines)
 		}

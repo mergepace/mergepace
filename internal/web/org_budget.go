@@ -27,7 +27,7 @@ func (s *Server) heldNow(ctx context.Context, repo string, known bool) []heldRow
 		return nil
 	}
 	// Those given back twice stay in: they get their own wording (heldWaits).
-	return heldRowsWith(s.webBase(), repo, q.Tasks, nil)
+	return heldRowsWith(linksOf(s), repo, q.Tasks, nil)
 }
 
 // heldWaits is the end of a held task's line: what the person does next.

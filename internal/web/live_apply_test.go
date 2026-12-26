@@ -104,7 +104,7 @@ func TestHandOutAgainAnswersAtOnce(t *testing.T) {
 	srv, app, c, _ := roundsSite(t, "write")
 	why := "#50 had 3 review rounds (the last on #812), so it is set aside."
 	items := []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: why}}
-	seedCards(app, liveData{Repo: "acme/app", Waiting: 1, Stuck: stuckLines("", "acme/app", items)})
+	seedCards(app, liveData{Repo: "acme/app", Waiting: 1, Stuck: stuckLines(changeLinks{}, "acme/app", items)})
 	if _, err := app.Router.Queue(context.Background(), "acme/app"); err != nil {
 		t.Fatal(err)
 	}

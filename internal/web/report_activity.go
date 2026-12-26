@@ -165,7 +165,7 @@ func (s *Server) groupRows(repo string, evs []events.Event, show string, now tim
 			return e.Kind == events.SettingChanged && !strings.Contains(eventTextAt(e, now), securityDismissedName)
 		})
 		if newest.PR > 0 {
-			a.URL = pullURL(s.webBase(), repo, newest.PR)
+			a.URL = pullURL(linksOf(s), repo, newest.PR)
 		}
 		if len(g.events) > 1 {
 			var texts []string
