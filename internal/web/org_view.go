@@ -410,7 +410,7 @@ type workspaceCard struct {
 func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, repos []string, sp levelSpot) {
 	h := &workspaceHome{Part: sp.base()}
 	v.Home = h
-	if v.CanEdit && sp.project == "" {
+	if v.CanGroup && sp.project == "" {
 		v.MakeProject = sp.base() + "/projects#make"
 	}
 	if len(repos) == 0 {
@@ -495,10 +495,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 		grouped += len(in)
 		add(workspaceGroup{Name: p.Name, Count: p.Count, Href: sp.base() + "/p/" + p.ID}, func(k string) bool { return in[k] })
 	}
-	rest := workspaceGroup{Name: "Repositories", Count: plural(len(repos)-grouped, "repository", "repositories")}
-	if grouped > 0 {
-		rest.Name = projectsBack
-	}
+	rest := workspaceGroup{Name: otherRepos(grouped), Count: plural(len(repos)-grouped, "repository", "repositories")}
 	add(rest, func(string) bool { return true })
 	if projects.Problem == "" && projects.None && len(repos) >= workspaceNudgeFrom {
 		h.Nudge = v.MakeProject
@@ -508,7 +505,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 // projectNoSettingsText is what a project's page says about its rules.
 const projectNoSettingsText = "Projects group repositories. Their rules come from the workspace and each repository."
 
-// projectHead is what a project's page offers its workspace's admins
+// projectHead is what a project's page offers its workspace's members
 // (#656): Add repositories, a checklist of the workspace's repositories
 // not in it yet, and Rename and Delete. Every form posts to the Projects
 // tab's address, through its checks and previews (projects_page.go).
@@ -531,11 +528,11 @@ func fillProjectHome(ctx context.Context, s *Server, r *http.Request, v *levelPa
 		if _, total, _ := s.projectRepos(ctx, r, c); total > 0 {
 			// Repositories this person can't see aren't an empty project.
 			h.Answer = "This project's repositories aren't shown to you. Ask an admin of the workspace for access."
-		} else if v.CanEdit {
+		} else if v.CanGroup {
 			h.Answer += " Add repositories to it here."
 		}
 	}
-	if !v.CanEdit {
+	if !v.CanGroup {
 		return
 	}
 	pv := s.buildProjectsView(ctx, r, c, true, v.Owner, nil)

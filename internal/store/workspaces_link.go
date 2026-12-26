@@ -304,6 +304,18 @@ func (db *DB) WorkspaceByID(ctx context.Context, id string) (workspaces.Workspac
 	return o, err
 }
 
+// WorkspaceHasSettings says whether workspace id has a setting or a lock of
+// its own.
+func (db *DB) WorkspaceHasSettings(ctx context.Context, id string) (bool, error) {
+	if !isUUID(id) {
+		return false, workspaces.ErrNotFound
+	}
+	var has bool
+	err := db.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM level_settings
+		WHERE level_kind = 'org' AND level_key = lower($1) AND (value IS NOT NULL OR lock <> 'open'))`, id).Scan(&has)
+	return has, err
+}
+
 // WorkspaceBySlug is the organization at slug (workspaces.Store), or the one that had
 // it until a rename less than workspaces.OldSlugKeep before now (moved).
 func (db *DB) WorkspaceBySlug(ctx context.Context, slug string, now time.Time) (workspaces.Workspace, bool, error) {

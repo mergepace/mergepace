@@ -34,14 +34,14 @@ func (s *Server) apiDeleteProject(w http.ResponseWriter, r *http.Request, c *lev
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	if !s.mayEditCall(ctx, w, r, c) {
+	if !mayGroupCall(ctx, s, w, r, c) {
 		return
 	}
 	pdb, ok := s.projectsDB(w, c.db)
 	if !ok {
 		return
 	}
-	plan, p := s.planDelete(ctx, c)
+	plan, p := s.planDelete(ctx, r, c)
 	if p != nil {
 		writeLevelProblem(w, p)
 		return
@@ -52,7 +52,7 @@ func (s *Server) apiDeleteProject(w http.ResponseWriter, r *http.Request, c *lev
 	}
 	if err := s.commitDelete(ctx, r, pdb, c.ref.ID, plan); err != nil {
 		if errors.Is(err, store.ErrProjectsChanged) {
-			s.previewMoved(w, func() (movePlan, *levelProblem) { return s.planDelete(ctx, c) })
+			s.previewMoved(w, func() (movePlan, *levelProblem) { return s.planDelete(ctx, r, c) })
 			return
 		}
 		s.projectSaveErr(w, "delete", err)
@@ -97,7 +97,7 @@ type undoCall struct {
 }
 
 // readDeleted reads the deleted project id for an undo and checks, fresh,
-// that the person on r may bring it back: an admin of its organization,
+// that the person on r may bring it back: a member of its workspace (mayGroup),
 // one with a repository they can open (else it is answered as gone, as
 // one that doesn't exist).
 func (s *Server) readDeleted(ctx context.Context, r *http.Request, db LevelsStore, id string) (*undoCall, *levelProblem) {
@@ -121,17 +121,20 @@ func (s *Server) readDeleted(ctx context.Context, r *http.Request, db LevelsStor
 	if err != nil {
 		return nil, problemOf(s, err)
 	}
-	repo, sr, ok := s.ownerRepo(ctx, r, chain.Org.Level.Ref.Name, func(sr store.Repository) bool {
-		return sr.Host == d.Host && sr.OwnerID == d.OwnerID
-	})
+	in, err := workspaceHolds(ctx, db, d.Host, d.OwnerID)
+	if err != nil {
+		return nil, problemOf(s, err)
+	}
+	repo, sr, ok := s.ownerRepo(ctx, r, chain.Org.Level.Ref.Name, func(sr store.Repository) bool { return in(sr.Host, sr.OwnerID) })
 	if !ok {
 		return nil, missing
 	}
 	if chain.Org.Level.Ref.Name == "" {
 		chain.Org.Level.Ref.Name = sr.OwnerLogin
 	}
-	target := levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo}
-	if ed := s.mayEditLevel(ctx, r, target); !ed.OK {
+	c := &levelCall{db: db, orgHost: d.Host, orgOwnerID: d.OwnerID, ref: levels.Ref{Kind: levels.Org},
+		target: levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}}
+	if ed := mayGroup(ctx, s, r, c); !ed.OK {
 		p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
 		if ed.Failed {
 			p.code = http.StatusServiceUnavailable

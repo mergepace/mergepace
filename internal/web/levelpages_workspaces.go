@@ -503,8 +503,9 @@ type orgResult struct {
 	done, failed string
 	// unlink is the question Unlink asks first: what unlinking does.
 	unlink *orgUnlinkAsk
-	// move is Move to another workspace's question.
+	// move is Move to another workspace's question, and link Connect's.
 	move *moveAsk
+	link *uiLooser
 	// rename: failed is the rename's refusal, and name and slug what was
 	// typed, shown again.
 	rename     bool
@@ -686,6 +687,9 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	if res != nil && res.move != nil {
 		lv.Move, lv.Ask = res.move, res.move.Ask
 	}
+	if res != nil && res.link != nil {
+		lv.Ask = res.link
+	}
 	if res != nil && res.unlink != nil {
 		a := res.unlink.Account
 		fields := []uiField{{Name: "act", Value: "unlink"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID}, {Name: "confirm", Value: "yes"}}
@@ -697,7 +701,7 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	lv.LinkTitle = "Connect another account"
 	lv.Link = s.linkCandidates(ctx, r, mo, role, linked, orgServed(c, ""), uid, lv.Post)
 	if len(lv.Link) > 0 {
-		lv.LinkWhat = "Connecting puts an account's repositories in " + mo.org.Name + ": they join its projects and follow its rules, and the people who have access to " + mo.org.Name + " can see them. To undo it, press Disconnect above."
+		lv.LinkWhat = "Connecting puts an account's repositories in " + mo.org.Name + ": they follow its rules, and its people see them. You see what changes first."
 	}
 	lv.LinkNone = "Every account of your repositories here is connected already."
 	if len(mo.accounts) == 0 {
@@ -860,6 +864,7 @@ func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelW
 		case role < access.Admin:
 			row.Line = workspaces.ErrLinkNeedsAdmin.Error()
 		default:
+			row.Line = "Not in a workspace yet."
 			row.Action = &uiAction{Label: "Connect to " + mo.org.Name, Post: post, Plain: true, Primary: true,
 				Aria:   "Connect " + name + " to " + mo.org.Name,
 				Fields: []uiField{{Name: "act", Value: "link"}, {Name: "host", Value: lc.a.Host}, {Name: "owner_id", Value: lc.a.OwnerID}}}
@@ -908,7 +913,8 @@ func (s *Server) orgPost(w http.ResponseWriter, r *http.Request) (*levelCall, *l
 
 // workspaceSettingsPost is POST /w/{slug}/settings: Link to FABRIKAM (act=link) for an
 // owner of the code account on its host who is Admin of the
-// organization, both read fresh; Unlink (act=unlink) for either, asked
+// organization, both read fresh, asked first with what it changes and who
+// will see it; Unlink (act=unlink) for either, asked
 // first with what it does (confirm=yes then unlinks). The answer is the
 // Linked tab with what happened.
 func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
@@ -976,7 +982,23 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 			show(http.StatusForbidden, orgResult{failed: may.Error()})
 			return
 		}
-		err := mo.svc.Link(ctx, mo.org.ID, lc.a, who)
+		other, elsewhere, err := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
+		if err == nil && elsewhere && other.ID != mo.org.ID {
+			show(http.StatusConflict, orgResult{failed: workspaces.LinkedElsewhereText(other.Name, true)})
+			return
+		}
+		// Asked first, with what it changes and who will see it.
+		pv, err := linkPreviewOf(ctx, s, r, c, mo, *lc, name)
+		if err != nil {
+			s.Log.Warn("workspace settings: couldn't preview connecting an account", "org", mo.org.ID, "err", err)
+			show(http.StatusServiceUnavailable, orgResult{failed: linkUnknownText})
+			return
+		}
+		if r.PostFormValue("confirm") != "yes" || r.PostFormValue("seen") != joinMark(pv) {
+			show(http.StatusOK, orgResult{link: linkAsk(sp, mo, lc.a, name, pv)})
+			return
+		}
+		err = mo.svc.Link(ctx, mo.org.ID, lc.a, who)
 		switch {
 		case errors.Is(err, workspaces.ErrLinkedElsewhere):
 			other, _, _ := mo.svc.ForRepo(ctx, lc.a.Host, lc.a.OwnerID)
@@ -1047,6 +1069,60 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 	default:
 		show(http.StatusBadRequest, orgResult{failed: "Nothing was changed: press a button on one of the rows."})
 	}
+}
+
+// linkUnknownText refuses connecting an account whose changes can't be told.
+const linkUnknownText = "Mergepace can't tell what connecting it changes just now, so nothing was connected. Try again in 1 minute."
+
+// workspaceSettingsStore says whether a workspace has settings of its own
+// (store.DB), for one with no connected account to read them through.
+type workspaceSettingsStore interface {
+	WorkspaceHasSettings(ctx context.Context, id string) (bool, error)
+}
+
+var _ workspaceSettingsStore = (*store.DB)(nil)
+
+// linkPreviewOf is what connecting lc's account (name on screen) to mo
+// changes: how many repositories come in, their settings, "Looser:" lines
+// first, and who will see them.
+func linkPreviewOf(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, lc linkCandidate, name string) (levels.Preview, error) {
+	t := joinTarget{mo: mo, c: c}
+	from := joinFrom{a: lc.a, repo: lc.repo, name: name, svc: mo.svc}
+	pv, err := sourcePreviewOf(ctx, s, r, from, t, levels.ConnectPreview)
+	if err != nil {
+		return pv, err
+	}
+	last := len(pv.Lines) - 1
+	end := pv.Lines[last]
+	pv.Lines = pv.Lines[:last:last]
+	db := unkept(s.levelsStore())
+	if ws, ok := db.(workspaceSettingsStore); c == nil && ok {
+		has, err := ws.WorkspaceHasSettings(ctx, mo.org.ID)
+		if err != nil {
+			return pv, err
+		}
+		if has {
+			pv.Looser = true
+			pv.Lines = append(pv.Lines, "Looser, maybe: "+mo.org.Name+" has rules from before, which its repositories follow from then on. Mergepace can't compare them until an account is connected.")
+		}
+	}
+	people, _ := db.(PeopleStore)
+	sees, err := whoSees(ctx, people, t, "Sees them from now on: ")
+	if err != nil {
+		return pv, err
+	}
+	pv.Lines = append(pv.Lines, sees, end)
+	return pv, nil
+}
+
+// linkAsk is Connect's question.
+func linkAsk(sp levelSpot, mo *levelWorkspace, a workspaces.Account, name string, pv levels.Preview) *uiLooser {
+	page := sp.base() + "/" + workspaceTabPath(orgTabLinked)
+	return &uiLooser{ID: "link", Title: "Connect " + name + " to " + mo.org.Name + "?", Lines: pv.Lines,
+		Use: &uiAction{Label: "Connect", Post: page, Plain: true, Primary: true,
+			Fields: []uiField{{Name: "act", Value: "link"}, {Name: "host", Value: a.Host}, {Name: "owner_id", Value: a.OwnerID},
+				{Name: "confirm", Value: "yes"}, {Name: "seen", Value: joinMark(pv)}}},
+		Keep: &uiAction{Label: "Not now", Href: page}}
 }
 
 // workspaceNamePost is POST /w/{slug}/name: the organization's Owner changes
@@ -1861,7 +1937,8 @@ func movePreviewOf(ctx context.Context, s *Server, r *http.Request, db moveStore
 		pv.Looser = true
 		pv.Lines = append(pv.Lines, "Looser, maybe: it has repositories you can't see here, so Mergepace counts them as looser.")
 	}
-	gain, err := moveGains(ctx, db, t)
+	people, _ := db.(PeopleStore)
+	gain, err := whoSees(ctx, people, t, "Gains access: ")
 	if err != nil {
 		return pv, err
 	}
@@ -1872,25 +1949,29 @@ func movePreviewOf(ctx context.Context, s *Server, r *http.Request, db moveStore
 	return pv, nil
 }
 
-// moveGains says who sees the account's repositories once it is in t: the
-// people with a role given there by name, at most movePeopleShown, and the
-// owners of its accounts.
-func moveGains(ctx context.Context, db moveStore, t joinTarget) (string, error) {
+// whoSees says, after lead, who sees an account's repositories once it is in
+// t: the people with a role given there by name, at most movePeopleShown,
+// the company groups with one, and the owners of its accounts.
+func whoSees(ctx context.Context, people PeopleStore, t joinTarget, lead string) (string, error) {
 	name := t.mo.org.Name
-	people, ok := db.(PeopleStore)
-	if t.c == nil || !ok {
-		return "Gains access: everyone with a role in " + name + ".", nil
+	alone := lead + "you, and anyone you invite to " + name + "."
+	switch {
+	case people == nil && t.c == nil:
+		return alone, nil
+	case people == nil:
+		return lead + "everyone with a role in " + name + ".", nil
+	}
+	grants, err := people.LevelGrants(ctx, levels.Org, t.mo.org.ID)
+	if err != nil {
+		return "", err
 	}
 	var ids []int64
-	for _, a := range t.mo.accounts {
-		grants, err := people.LevelGrants(ctx, levels.Org, store.OrgKey(a.Host, a.OwnerID))
-		if err != nil {
-			return "", err
-		}
-		for _, g := range grants {
-			if id, err := strconv.ParseInt(g.Grantee, 10, 64); err == nil && g.GranteeKind == store.GranteeAccount && !slices.Contains(ids, id) {
-				ids = append(ids, id)
-			}
+	groups := 0
+	for _, g := range grants {
+		if g.GranteeKind == store.GranteeGroup {
+			groups++
+		} else if id, err := strconv.ParseInt(g.Grantee, 10, 64); err == nil {
+			ids = append(ids, id)
 		}
 	}
 	known, err := people.AccountNames(ctx, ids[:min(len(ids), movePeopleShown)])
@@ -1907,7 +1988,13 @@ func moveGains(ctx context.Context, db moveStore, t joinTarget) (string, error) 
 	if more := len(ids) - len(names); more > 0 {
 		names = append(names, wording.Count(more, "more person with a role in ", "more people with a role in ")+name)
 	}
-	return "Gains access: " + strings.Join(append(names, "the owners of the accounts in "+name), ", ") + ".", nil
+	if groups > 0 {
+		names = append(names, "everyone in "+wording.Count(groups, "company group", "company groups")+" with a role there")
+	}
+	if t.c == nil && len(names) == 0 {
+		return alone, nil
+	}
+	return lead + strings.Join(append(names, "the owners of the accounts in "+name), ", ") + ".", nil
 }
 
 // moveSourcePost is act=move on Settings › Workspace, for mo's connected

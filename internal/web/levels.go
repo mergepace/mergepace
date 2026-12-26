@@ -537,7 +537,13 @@ func (s *Server) readProjectLevel(ctx context.Context, r *http.Request, c *level
 	if u := s.companyUser(r); u != nil {
 		return s.readCompanyProjectLevel(ctx, r, c, u, chain, p)
 	}
-	accept := func(sr store.Repository) bool { return sr.Host == p.Host && sr.OwnerID == p.OwnerID }
+	// Read through any repository of its workspace the person can open: a
+	// project holds those of every connected account.
+	in, err := workspaceHolds(ctx, c.db, p.Host, p.OwnerID)
+	if err != nil {
+		return err
+	}
+	accept := func(sr store.Repository) bool { return in(sr.Host, sr.OwnerID) }
 	owner := chain.Org.Level.Ref.Name
 	repo, sr, ok := s.ownerRepo(ctx, r, owner, accept)
 	byGrant := false
@@ -555,7 +561,7 @@ func (s *Server) readProjectLevel(ctx context.Context, r *http.Request, c *level
 	}
 	c.chain, c.own, c.ref = chain, projectOwnLevel(p), p.Ref()
 	c.orgHost, c.orgOwnerID, c.project = p.Host, p.OwnerID, p
-	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: p.Host, OwnerKey: p.OwnerID, ProjectID: p.ID}
+	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID, ProjectID: p.ID}
 	if byGrant && !s.seenByGrant(ctx, r, c) {
 		return missing
 	}

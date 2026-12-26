@@ -162,6 +162,15 @@ func (s *Server) projectsPageRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /w/{owner}/projects", s.settingsUI(s.orgProjectsPost))
 }
 
+// otherRepos heads the repositories in none of a workspace's projects: with
+// no project there is nothing they are other than.
+func otherRepos(projects int) string {
+	if projects == 0 {
+		return "Repositories"
+	}
+	return "Other repositories"
+}
+
 // buildProjectsView fills v with the organization's projects and the
 // repositories the person can see, for the page (pr holds what a post
 // left).
@@ -277,7 +286,7 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 			v.Pick = append(v.Pick, pk)
 		}
 	}
-	out := projGroup{Name: projectsBack}
+	out := projGroup{Name: otherRepos(len(projects))}
 	for _, name := range names {
 		if placed[strings.ToLower(name)] {
 			continue
@@ -412,7 +421,7 @@ func (s *Server) orgProjectsPost(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "Nothing changed: "+state.Text)
 		return
 	}
-	if ed := s.mayEditLevel(ctx, r, c.target); !ed.OK {
+	if ed := mayGroup(ctx, s, r, c, r.PostForm["repo"]...); !ed.OK {
 		code := http.StatusForbidden
 		if ed.Failed {
 			code = http.StatusServiceUnavailable
@@ -486,10 +495,11 @@ func (p *projectsPost) versions() ([]moveVersion, bool) {
 	return vs, true
 }
 
-// inOrg reports whether a level of host and ownerID is this
-// organization's.
+// inOrg reports whether an account of host and ownerID is this
+// workspace's; one that can't be read isn't.
 func (p *projectsPost) inOrg(host, ownerID string) bool {
-	return host == p.c.orgHost && ownerID == p.c.orgOwnerID
+	in, err := workspaceHolds(p.ctx, p.c.db, p.c.orgHost, p.c.orgOwnerID)
+	return err == nil && in(host, ownerID)
 }
 
 // ask shows plan's preview with the button that makes it.
@@ -700,7 +710,7 @@ func (p *projectsPost) delete(confirmed bool) {
 	if !ok {
 		return
 	}
-	plan, lp := p.s.planDelete(p.ctx, pc)
+	plan, lp := p.s.planDelete(p.ctx, p.r, pc)
 	if lp != nil {
 		p.levelProblem(lp)
 		return
@@ -717,7 +727,7 @@ func (p *projectsPost) delete(confirmed bool) {
 	}
 	if err := p.s.commitDelete(p.ctx, p.r, p.pdb, pc.ref.ID, plan); err != nil {
 		if errors.Is(err, store.ErrProjectsChanged) {
-			if again, lp := p.s.planDelete(p.ctx, pc); lp == nil {
+			if again, lp := p.s.planDelete(p.ctx, p.r, pc); lp == nil {
 				p.ask(again, "Delete it", true, fields...)
 				return
 			}

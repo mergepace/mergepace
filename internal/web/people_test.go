@@ -42,7 +42,7 @@ var peopleUsers = map[string]int64{"owner": 1, "ana": 2, "bob": 3, "cat": 4, "da
 // each of peopleUsers (code "c-<login>"), their accounts, and who owns
 // acme. While noMembers is set, the code host refuses to say who owns
 // acme.
-func peopleHost(t *testing.T, noMembers *atomic.Bool) *httptest.Server {
+func peopleHost(t *testing.T, noMembers *atomic.Bool, noWrite *sync.Map) *httptest.Server {
 	t.Helper()
 	routes := githubtest.Routes{"/repos/acme/app/installation": `{"id":7,"account":{"login":"acme","id":50}}`,
 		// The app's list of repositories: acme/app.
@@ -64,6 +64,12 @@ func peopleHost(t *testing.T, noMembers *atomic.Bool) *httptest.Server {
 		if noMembers.Load() && strings.Contains(r.URL.Path, "/memberships/") {
 			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
 			return
+		}
+		if login, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/repos/acme/app/collaborators/"), "/permission"); ok {
+			if _, only := noWrite.Load(login); only {
+				fmt.Fprintf(w, `{"permission":"read","user":{"login":%q,"id":%d}}`, login, peopleUsers[login])
+				return
+			}
 		}
 		// Sign-in: the code names the person, and their token says who
 		// they are.
@@ -103,6 +109,8 @@ type peopleSite struct {
 	// blind is the logins who can open no repository on the code host
 	// (set with blind before their first call).
 	blind sync.Map
+	// noWrite is the logins who can only read acme/app on the code host.
+	noWrite sync.Map
 	// beforeMake, when set, runs as an invite link is being made: after
 	// the request's checks, before the database makes it.
 	beforeMake atomic.Pointer[func()]
@@ -146,7 +154,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 	t.Helper()
 	db := sharedDB(t)
 	ps := &peopleSite{t: t, db: db, browsers: map[string]*http.Client{}}
-	gh := peopleHost(t, &ps.noMembers)
+	gh := peopleHost(t, &ps.noMembers, &ps.noWrite)
 	client := &github.Client{BaseURL: gh.URL, HTTP: gh.Client()}
 	app, err := New(client, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {

@@ -326,7 +326,10 @@ type levelPage struct {
 	Answer  string
 	State   *levelState
 	CanEdit bool
-	Groups  []levelGroup
+	// CanGroup is whether the person may group the workspace's repositories
+	// (mayGroup): its members, not only those who may change its settings.
+	CanGroup bool
+	Groups   []levelGroup
 	// Always is the line "Nothing merges while tests fail".
 	Always *levelRow
 	Recent *recentChanges
@@ -509,6 +512,9 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 	case c != nil:
 		ed := s.canEditLevel(ctx, r, c.target, false)
 		v.CanEdit = ed.OK
+		if tab == orgTabHome || tab == orgTabProjects {
+			v.CanGroup = groupEdit(ctx, s, r, c, ed, false, nil).OK
+		}
 		if sp.project == "" && mayInvite(ctx, s, r, c, ed.OK) {
 			v.Invite = sp.base() + "/people#invite"
 		}
@@ -555,7 +561,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 				v.Try.Page = v.Page
 			}
 		case orgTabProjects:
-			v.Proj = s.buildProjectsView(ctx, r, c, ed.OK, v.Owner, pr)
+			v.Proj = s.buildProjectsView(ctx, r, c, v.CanGroup, v.Owner, pr)
 		case orgTabHowMuch:
 			s.fillLevelHowMuch(r, v, c, repos, open, orgPlace)
 			v.Recent = s.orgRecentChanges(ctx, r, c, repos, v.CanEdit)
