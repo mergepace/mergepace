@@ -1713,6 +1713,13 @@ Mergepace looks at what changed on its base branch (main) since then:
   flaky test, no re-run, no builder). It needs Actions: read and write on
   GitHub (`docs/github-app.md`); without it, or when the cancel fails, the
   run goes on and the next train starts as before.
+- While a train is tested, a second one can be tested on top of it
+  (`merge.trains_at_once`, `auto` by default: at most 2 trains). It holds
+  only pull requests the merge rules allow on their exact commits, merges
+  only after the first train merged in full and main holds exactly the files
+  the first one tested, and ends, with its CI stopped, whenever the first one
+  ends any other way. Its pull requests keep their place in line
+  (`docs/merge-queue.md`, "A second train on top of the first").
 - When merging starts again after a stop (the stop ended by itself, an
   admin pressed **Resume merging**, or main turned green), Mergepace checks
   the pull requests it held again first, one second apart, and builds one

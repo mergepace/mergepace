@@ -59,15 +59,16 @@ func trainAge(d time.Duration) string {
 	return "under a minute"
 }
 
-// trainViews is repo's running train for Today: none (nil) when trains are
-// off or none runs. It reads what this copy knows (trainKnownOf), never the
-// code host.
+// trainViews is repo's running trains for Today, the one on the base branch
+// first, then each on top of the one before (#1170): none (nil) when trains
+// are off or none runs. It reads what this copy knows (trainKnownOf), never
+// the code host.
 func (s *Server) trainViews(repo string) []trainView {
-	run, state, ok := s.trainShown(repo)
-	if !ok {
-		return nil
+	var out []trainView
+	for _, t := range trainsShown(s, repo) {
+		out = append(out, trainViewOf(t.run, t.state, s.webBase(), repo, s.Now()))
 	}
-	return []trainView{trainViewOf(run, state, s.webBase(), repo, s.Now())}
+	return out
 }
 
 // trainRows is a line for each running train, as shared rows (Today's
@@ -108,20 +109,40 @@ type trainOut struct {
 	PullRequests []int  `json:"pull_requests"`
 	// Minutes is how long it has run.
 	Minutes int `json:"minutes"`
+	// On is the train it is tested on top of (#1170); 0 for the one on
+	// the base branch.
+	On int `json:"on,omitempty"`
 }
 
 // trainsOut is repo's running trains for repo_status, from what this copy
 // knows (no read of the code host); nil when none runs.
 func (s *Server) trainsOut(repo string) []trainOut {
+	var out []trainOut
+	for _, k := range trainsShown(s, repo) {
+		t := trainOut{Number: k.run.Number, State: k.state, Branch: k.run.Branch, PullRequests: k.run.Numbers(), On: k.run.On}
+		if !k.run.Started.IsZero() {
+			t.Minutes = max(0, int(s.Now().Sub(k.run.Started).Minutes()))
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// trainsShown is repo's running trains as this copy knows them: the one on
+// the base branch (trainShown), then the ones on top of it that hold pull
+// requests.
+func trainsShown(s *Server, repo string) []trainStacked {
 	run, state, ok := s.trainShown(repo)
 	if !ok {
 		return nil
 	}
-	t := trainOut{Number: run.Number, State: state, Branch: run.Branch, PullRequests: run.Numbers()}
-	if !run.Started.IsZero() {
-		t.Minutes = max(0, int(s.Now().Sub(run.Started).Minutes()))
+	out := []trainStacked{{run: run, state: state}}
+	for _, a := range trainKnownAbove(s, repo) {
+		if len(a.run.Pulls) > 0 {
+			out = append(out, a)
+		}
 	}
-	return []trainOut{t}
+	return out
 }
 
 // trainShown is repo's running train and its saved state, as this copy

@@ -179,6 +179,11 @@ func (s *Server) levelRow(c *levelCall, eff levels.Effective, d levels.Def, canE
 		for _, ch := range trainChoices {
 			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
 		}
+	case levels.TrainsAtOnce:
+		cur, _ := res.Value.(string)
+		for _, ch := range trainsAtOnceChoices {
+			row.Choices = append(row.Choices, levelChoice{Value: ch.Value, Title: ch.Title, On: ch.Value == cur})
+		}
 	case levels.SuggestionsApply:
 		learnRowFill(&row, res.Value, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode:
@@ -262,6 +267,8 @@ func orgRowTitle(s levels.Setting) (title, hint string) {
 		return "Run main's failed jobs again once", "On: when a run on main fails, Mergepace runs its failed jobs again once before it calls main broken. Off by default: it starts runs in the repository's tests and needs the GitHub App's Actions: Read and write permission."
 	case levels.TrainSize:
 		return "Most pull requests in a train", "A bigger train saves more CI runs, and a red one takes longer to sort out."
+	case levels.TrainsAtOnce:
+		return "Trains at once", "While a train is tested, the next ready pull requests can be tested on top of it when test machines are free. More trains use more test machines; what may merge stays the same."
 	case levels.Reviewers:
 		return "Trusted reviewer accounts", "Accounts whose approvals count as a reviewer agent's."
 	case levels.RiskyFiles:
@@ -327,6 +334,13 @@ func levelValueText(s levels.Setting, v any) (string, []string) {
 			}
 		}
 		return "Off", nil // not readable: the strictest
+	case levels.TrainsAtOnce:
+		for _, ch := range trainsAtOnceChoices {
+			if ch.Value == v {
+				return ch.Title, nil
+			}
+		}
+		return trainsAtOnceChoices[1].Title, nil // not readable: 1, the strictest
 	case levels.FreshBase:
 		if on, ok := v.(bool); ok && !on {
 			return "Off", nil

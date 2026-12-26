@@ -71,6 +71,9 @@ var LockSettings = []struct {
 	// repository). merge.train_size has no stricter direction (#5914).
 	{"merge.train", true},
 	{"merge.train_size", false},
+	// merge.trains_at_once: fewer is stricter (more trains take more test
+	// machines; never more pull requests the rules allow).
+	{"merge.trains_at_once", true},
 	// recovery.mode: off is stricter, then tell, then fix (fix acts);
 	// recovery.helper and recovery.after_minutes have no stricter
 	// direction; fewer actions a day or checks a month is stricter.
@@ -582,7 +585,7 @@ func (c Config) LockedStandaloneFolders(own []string) []string {
 	return mergerule.StandaloneFoldersIn(own)
 }
 
-// LockedTrain is merge.train and merge.train_size a repository whose own
+// LockedTrain is merge.train, merge.train_size and merge.trains_at_once a repository whose own
 // values are own gets under the server's file c (#5914): own's while lock:
 // leaves each open; merge.train "stricter" lets own only turn the train
 // off; locked, the server's. A mode Mergepace can't read counts as off
@@ -600,6 +603,16 @@ func (c Config) LockedTrain(own Train) Train {
 	}
 	if c.Lock.Mode("merge.train_size") != LockOpen {
 		out.Size = c.Train.Size
+	}
+	switch c.Lock.Mode("merge.trains_at_once") {
+	case LockOpen:
+	case LockStricter:
+		// Only fewer trains than the server's: more is the server's.
+		if TrainsAtOnceOf(own.AtOnce) > c.TrainsAtOnce() {
+			out.AtOnce = c.Train.AtOnce
+		}
+	default:
+		out.AtOnce = c.Train.AtOnce
 	}
 	return out
 }

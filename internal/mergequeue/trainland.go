@@ -44,6 +44,9 @@ type Running struct {
 	Pulls []TrainPull
 	// Started is when the train was built.
 	Started time.Time
+	// On is the running train this one is built on (stack.go): its Base is
+	// that train's Head. 0 for a train built on the base branch's head.
+	On int
 
 	// A red train's split (trainsplit.go), all saved with the train.
 	// Halves are the parts still to test after this one, in order.
