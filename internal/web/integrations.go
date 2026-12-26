@@ -1823,7 +1823,9 @@ func saveSignedIn(s *Server, w http.ResponseWriter, r *http.Request, c integrati
 		s.dbProblem(w, c, "seal", err)
 		return
 	}
-	set[si.Secret] = store.SecretSet{At: fresh[si.Secret].At, By: docsignin.SignedBy(c.who, strings.TrimSpace(body.Account))}
+	// ByID says whose account it reads with (#1366): it stops when they
+	// have no role left in the workspace.
+	set[si.Secret] = store.SecretSet{At: fresh[si.Secret].At, By: docsignin.SignedBy(c.who, strings.TrimSpace(body.Account)), ByID: c.whoID}
 	if !found {
 		conn.SealedSecret, conn.SecretsSet = sealed, set
 		if err := c.db.AddConnection(ctx, conn); err != nil {

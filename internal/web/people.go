@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/auth"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/invitemail"
@@ -844,7 +846,114 @@ func (s *Server) apiPeopleRemove(w http.ResponseWriter, r *http.Request, p peopl
 		writeProblem(w, http.StatusNotFound, peopleNoGrantText, nil)
 		return
 	}
+	if uid, err := strconv.ParseInt(change.CodeHostUserID, 10, 64); err == nil {
+		signerMayHaveLeft(s, lv.codeHostOrgID(), lv.org, uid)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"level": levelRefOf(lv.ref), "account": change.Grantee, "removed": change.OldRole})
+}
+
+// A document connection made by signing in stops when the person who
+// signed in has no role left in its workspace (#1366; the logic is
+// docconnect.Leaver's). Here: its source of code host ownership, and the
+// events that say someone may have lost their role.
+
+// errOwnerUnread is the code host ownership check's "can't tell": nothing
+// is stopped on it.
+var errOwnerUnread = errors.New("web: whether they own the account on the code host can't be read")
+
+// DocLeaver is the check, with the server's connections, the grants kept
+// with them and the code host: nil without a store that keeps both.
+func DocLeaver(s *Server) *docconnect.Leaver {
+	st := s.connectionStore()
+	grants, ok := st.(docconnect.GrantStore)
+	left, ok2 := st.(docconnect.LeftStore)
+	if !ok || !ok2 || s.GitHub == nil {
+		return nil
+	}
+	return &docconnect.Leaver{Host: s.GitHub.Host(), Grants: grants, Store: left, Now: s.Now,
+		Owner: func(ctx context.Context, workspace, org string, sg docconnect.Signer, fresh bool) (bool, error) {
+			return signerOwns(ctx, s, workspace, org, sg, fresh)
+		}}
+}
+
+// signerOwns is whether sg owns the code account org (workspace its key)
+// on the code host (isOwnerAdmin, by account ID: the code host's answer
+// names the organization's ID, checked against the key's). It never
+// answers no when that can't be told: no GitHub App to ask with, no
+// repository of org to ask through, or a login saved with the sign-in
+// that is no longer sg's (renamed: the code host would find nobody under
+// it).
+func signerOwns(ctx context.Context, s *Server, workspace, org string, sg docconnect.Signer, fresh bool) (bool, error) {
+	_, idText, _ := strings.Cut(workspace, ":")
+	ownerID, err := strconv.ParseInt(idText, 10, 64)
+	if s.GitHub == nil || s.App == nil || err != nil || ownerID <= 0 || org == "" {
+		return false, errOwnerUnread
+	}
+	repo, err := s.orgRepoOf(ctx, org)
+	if err != nil {
+		return false, err
+	}
+	if repo == "" {
+		return false, errOwnerUnread
+	}
+	yes, err := s.isOwnerAdmin(ctx, sg.ID, sg.Login, ownerID, repo, fresh)
+	if err != nil || yes {
+		return yes, err
+	}
+	id, err := s.GitHub.UserID(ctx, sg.Login)
+	switch {
+	case err != nil:
+		return false, err
+	case id != sg.ID:
+		return false, errOwnerUnread
+	}
+	return false, nil
+}
+
+// signerMayHaveLeft checks, in the background, the document connections
+// of workspace (the key of the code account org) that the code host
+// account uid signed in for: they stop if uid has no role left there. A
+// check that fails leaves them as they are; the check before each read
+// tries again.
+func signerMayHaveLeft(s *Server, workspace, org string, uid int64) {
+	l := DocLeaver(s)
+	lister, ok := s.connectionStore().(docconnect.Lister)
+	if l == nil || !ok || workspace == "" || uid <= 0 {
+		return
+	}
+	s.goBackground("documents: a signer may have left", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		n, err := l.Account(ctx, lister, sources.Default.All(), workspace, org, uid)
+		if err != nil {
+			s.Log.Warn("documents: couldn't check whether a signer left; checked again before the next read", "workspace", workspace, "err", err)
+		}
+		if n > 0 {
+			s.Log.Info("documents: stopped connections whose signer left the workspace", "workspace", workspace, "connections", n)
+		}
+	})
+}
+
+// memberLeftEvent is the code host's word that someone was removed from
+// an organization (GitHub's organization member_removed, with the
+// membership's account): their document sign-ins there are checked.
+func memberLeftEvent(s *Server, event string, p *webhookPayload, body []byte) {
+	if event != "organization" || p.Action != "member_removed" || p.Organization == nil || p.Organization.ID <= 0 ||
+		!validOwner(p.Organization.Login) || s.GitHub == nil {
+		return
+	}
+	var v struct {
+		Membership *struct {
+			User *struct {
+				ID int64 `json:"id"`
+			} `json:"user"`
+		} `json:"membership"`
+	}
+	if json.Unmarshal(body, &v) != nil || v.Membership == nil || v.Membership.User == nil {
+		return
+	}
+	workspace := store.OrgKey(s.GitHub.Host(), strconv.FormatInt(p.Organization.ID, 10))
+	signerMayHaveLeft(s, workspace, strings.ToLower(p.Organization.Login), v.Membership.User.ID)
 }
 
 // apiPeopleInvite is POST /api/v1/levels/people/invites?…: make an invite

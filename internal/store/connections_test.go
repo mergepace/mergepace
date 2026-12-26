@@ -862,3 +862,70 @@ func TestConnectionSignInRefused(t *testing.T) {
 		t.Fatalf("revoked: refused %v", got.RefusedAt)
 	}
 }
+
+// A connection whose signer left loses its saved sign-in, says since when
+// and who (#1366); a sign-in saved meanwhile is kept; a new secret
+// (connecting again) or a revoke ends it.
+func TestMarkSignerLeft(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	now := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	sealer, err := secret.NewSealer("connections test key: thirty-two characters or more")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := testConnection("c-1", "github.com:41", now)
+	c.SealedSecret = sealer.Seal(c.ID, `{"token":"t0p"}`)
+	c.SecretsSet = map[string]SecretSet{"token": {At: now, By: "ana as ana@example.com", ByID: 77}}
+	if err := db.AddConnection(ctx, c); err != nil {
+		t.Fatal(err)
+	}
+	read := func() Connection {
+		t.Helper()
+		got, ok, err := db.LevelConnection(ctx, "repo", "github.com:41", "fake")
+		if err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		return got
+	}
+	if got := read(); got.Left() || got.SecretsSet["token"].ByID != 77 {
+		t.Fatalf("new: %+v", got)
+	}
+	// Another secret saved meanwhile: nothing changes.
+	if ok, err := db.MarkSignerLeft(ctx, c.ID, []byte("not the saved one"), "ana", now); err != nil || ok {
+		t.Fatalf("a changed secret: %v %v", ok, err)
+	}
+	if ok, err := db.MarkSignerLeft(ctx, c.ID, nil, "ana", now); err != nil || ok {
+		t.Fatalf("no secret: %v %v", ok, err)
+	}
+	if err := db.MarkConnectionRefused(ctx, c.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.MarkSignerLeft(ctx, c.ID, c.SealedSecret, "ana", now.Add(time.Minute)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	got := read()
+	if !got.Left() || got.SealedSecret != nil || len(got.SecretsSet) != 0 || got.SignerLeft != "ana" ||
+		!got.SignerLeftAt.Equal(now.Add(time.Minute)) || got.Refused() || got.RefusedAt != nil {
+		t.Fatalf("left: %+v", got)
+	}
+	// Connecting again ends it.
+	sealed := sealer.Seal(c.ID, `{"token":"n3w"}`)
+	if ok, err := db.SetConnectionSecret(ctx, c.ID, nil, sealed, nil, "bo", now.Add(time.Hour)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if got := read(); got.Left() || got.SignerLeftAt != nil || got.SignerLeft != "" {
+		t.Fatalf("connected again: %+v", got)
+	}
+	// So does a revoke: it is revoked, not left.
+	if ok, err := db.MarkSignerLeft(ctx, c.ID, sealed, "bo", now.Add(2*time.Hour)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if _, ok, err := db.RevokeConnectionSecret(ctx, c.ID, nil, "owner", now.Add(3*time.Hour)); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	if got := read(); got.Left() || got.SignerLeftAt != nil {
+		t.Fatalf("revoked: %+v", got)
+	}
+}

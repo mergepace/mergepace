@@ -518,6 +518,29 @@ func (db *DB) AccountGrants(ctx context.Context, account int64, refs []levels.Re
 	return out, rows.Err()
 }
 
+// CodeHostGrants is what the grants of the workspace whose code account's
+// key is key (store.OrgKey) say of the code host account userID on host
+// (#1366: does the person who signed in for a connection still have a
+// role there?): account is whether an account grant there was made to
+// it, of any role, and groups whether the workspace gives any role to a
+// group (a group's members aren't saved, so whether it reaches userID
+// can't be told). The workspace's grants are found under any of its keys,
+// as AccountGrants finds them.
+func (db *DB) CodeHostGrants(ctx context.Context, key, host string, userID int64) (account, groups bool, err error) {
+	if err := checkGrantLevel(levels.Org, key); err != nil {
+		return false, false, err
+	}
+	if host == "" || userID <= 0 {
+		return false, false, errors.New("Roles are read for a code host account by its ID.")
+	}
+	err = db.pool.QueryRow(ctx, `WITH `+grantLevelKeys+`
+		SELECT coalesce(bool_or(g.grantee_kind = 'account' AND g.code_host = $1 AND g.code_host_user_id = $4), false),
+			coalesce(bool_or(g.grantee_kind = 'group'), false)
+		FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key`,
+		host, []string{string(levels.Org)}, []string{key}, strconv.FormatInt(userID, 10)).Scan(&account, &groups)
+	return account, groups, err
+}
+
 // grantLevelKeys is the part of a query, after WITH, that names each level
 // asked ($2 its kinds and $3 its keys, as text arrays) by every key its
 // rows may be kept under: keys (kind, asked, key). An organization asked
