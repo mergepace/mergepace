@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/integration/plans/planstest"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 var capLineNow = time.Date(2027, 1, 20, 12, 0, 0, 0, time.UTC)
@@ -75,14 +76,14 @@ func TestNeedsYouNoProviderNoUpgrade(t *testing.T) {
 
 func TestPlanUpgradeRedirects(t *testing.T) {
 	t.Parallel()
-	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin}
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin, levelsRepoOf: ownedRepo}
 	if l := s.upgradeLink("acme/app"); l != "/plans/upgrade?repo=acme%2Fapp" {
 		t.Fatalf("upgrade link %q", l)
 	}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app", nil)
 	s.planUpgrade(w, r)
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://plans.example/checkout?org=acme&plan=" {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "https://plans.example/checkout?org=-id:github.com:7&plan=" {
 		t.Fatalf("status %d to %q", w.Code, w.Header().Get("Location"))
 	}
 }
@@ -90,7 +91,7 @@ func TestPlanUpgradeRedirects(t *testing.T) {
 // With no repository the address opens Settings › Plan, never a bare 404.
 func TestPlanUpgradeWithoutRepository(t *testing.T) {
 	t.Parallel()
-	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin}
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin, levelsRepoOf: ownedRepo}
 	w := httptest.NewRecorder()
 	s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade", nil))
 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings#plan" {
@@ -144,16 +145,36 @@ func TestOrgCapLinesOnPage(t *testing.T) {
 // Upgrade passes the plan the person picked to the provider.
 func TestPlanUpgradePassesPlan(t *testing.T) {
 	t.Parallel()
-	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin}
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin, levelsRepoOf: ownedRepo}
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app&plan=team_yearly", nil)
 	s.planUpgrade(w, r)
-	if got := w.Header().Get("Location"); got != "https://plans.example/checkout?org=acme&plan=team_yearly" {
+	if got := w.Header().Get("Location"); got != "https://plans.example/checkout?org=-id:github.com:7&plan=team_yearly" {
 		t.Fatalf("to %q", got)
 	}
 }
 
 func yesAdmin(*http.Request, string) bool { return true }
+
+// ownedRepo is any repository, its owner's ID 7 on the code host.
+func ownedRepo(_ context.Context, repo string, _ repoIDRead) (store.Repository, error) {
+	return store.Repository{Host: "github.com", OwnerID: "7", RepoID: "70", Name: repo}, nil
+}
+
+// The provider is given the owner's ID, never its name; when the ID can't
+// be read nothing opens.
+func TestPlanUpgradeOwnerUnknown(t *testing.T) {
+	t.Parallel()
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: noPlans{}}, planAdmin: yesAdmin,
+		levelsRepoOf: func(context.Context, string, repoIDRead) (store.Repository, error) {
+			return store.Repository{}, context.DeadlineExceeded
+		}}
+	w := httptest.NewRecorder()
+	s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app", nil))
+	if w.Code != http.StatusBadGateway || w.Header().Get("Location") != "" {
+		t.Fatalf("status %d to %q; want 502 and no redirect", w.Code, w.Header().Get("Location"))
+	}
+}
 
 // Only an admin of the repository's owner may start paying for it.
 func TestPlanUpgradeAdminsOnly(t *testing.T) {
@@ -178,15 +199,15 @@ func TestPlanUpgradeAdminsOnly(t *testing.T) {
 // one that pays for its own unused plan opens its own portal to cancel it.
 func TestPlanUpgradeWorkspace(t *testing.T) {
 	t.Parallel()
-	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: oneWorkspace()}, planAdmin: yesAdmin}
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: oneWorkspace()}, planAdmin: yesAdmin, levelsRepoOf: ownedRepo}
 	for _, c := range []struct {
 		repo string
 		code int
 		to   string
 	}{
 		{"beta/web", http.StatusConflict, ""},
-		{"gamma/api", http.StatusSeeOther, "https://plans.example/portal?org=gamma"},
-		{"acme/app", http.StatusSeeOther, "https://plans.example/portal?org=acme"},
+		{"gamma/api", http.StatusSeeOther, "https://plans.example/portal?org=-id:github.com:7"},
+		{"acme/app", http.StatusSeeOther, "https://plans.example/portal?org=-id:github.com:7"},
 	} {
 		w := httptest.NewRecorder()
 		s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo="+c.repo, nil))

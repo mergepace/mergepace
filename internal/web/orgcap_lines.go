@@ -2,13 +2,16 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/integration/plans"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // The monthly merge cap on All repositories (#90, #91): each organization
@@ -74,6 +77,19 @@ func (s *Server) upgradeLink(repo string) string {
 	return "/plans/upgrade?repo=" + url.QueryEscape(repo)
 }
 
+// payingAccount is what a plan provider knows sr's owner by: its code
+// host and stable ID (plans.AccountRef), never its name, which can change
+// and then be another account's. err is sr's own read error.
+func payingAccount(sr store.Repository, err error) (string, error) {
+	if err != nil {
+		return "", err
+	}
+	if sr.Host == "" || sr.OwnerID == "" {
+		return "", errors.New("the code host gave no ID for this repository's owner")
+	}
+	return plans.AccountRef(sr.Host, sr.OwnerID), nil
+}
+
 // mayPayFor says whether the signed-in person administers repo's owner, read
 // fresh (fail closed): only they may start or change its plan.
 func (s *Server) mayPayFor(r *http.Request, repo string) bool {
@@ -136,11 +152,13 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	// provider refuses one it doesn't know.
 	plan := strings.TrimSpace(r.URL.Query().Get("plan"))
 	var to string
+	account, err := payingAccount(s.levelsRepo(r.Context(), repo, s.readRepoID(r.Context(), repo)))
 	switch {
+	case err != nil:
 	case st.Own.Paid || st.Plan.Paid:
-		to, err = s.Plans.Provider.Portal(r.Context(), org)
+		to, err = s.Plans.Provider.Portal(r.Context(), account)
 	default:
-		to, err = s.Plans.Provider.Checkout(r.Context(), org, plan)
+		to, err = s.Plans.Provider.Checkout(r.Context(), account, plan)
 	}
 	if err != nil || !strings.HasPrefix(to, "https://") {
 		http.Error(w, "The plan page couldn't be opened just now. Try again in a minute.", http.StatusBadGateway)
