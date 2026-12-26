@@ -45,7 +45,14 @@ have access. Remove their access first; the rest follows.
    platform still runs, on their plan, until you delete or pause it there.
    Pause everything doesn't stop it either: see
    [How to pause everything](pause-everything.md).
-7. **Their own computer.** If they ran a worker on it, that key is theirs:
+7. **Connect documents again.** A document connection they made with
+   **Connect with Google** reads with their own Google account, so it
+   stops once they have no role left in the workspace (removed on the
+   People tab, or from the organization on GitHub). Today and
+   **Settings › Workspace › Documents** say so; an admin presses
+   **Choose documents in Google** on its row there. Until then agents get the text read
+   before ([details](../../doc-sources/googledocs.md)).
+8. **Their own computer.** If they ran a worker on it, that key is theirs:
    remove the access above, and ask them to run `mergepace logout` when
    they can.
 

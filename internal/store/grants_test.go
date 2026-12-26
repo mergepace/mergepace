@@ -482,3 +482,47 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 		t.Errorf("after unlinking the other code account: %+v, want its own Member grant", got)
 	}
 }
+
+// CodeHostGrants says whether a code host account has an account grant at
+// a workspace, of any role, and whether the workspace gives a role to a
+// group (#1366); a grant elsewhere, or to another account, doesn't count,
+// and a removed one no longer does.
+func TestCodeHostGrants(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	org, other := OrgKey("github.com", "100"), OrgKey("github.com", "200")
+	if _, err := db.AddGrant(ctx, testGrant(org, 7, "4242", GrantViewer, t0), GrantOwner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AddGrant(ctx, testGrant(other, 8, "5000", GrantAdmin, t0), GrantOwner); err != nil {
+		t.Fatal(err)
+	}
+	check := func(key string, uid int64, wantAccount, wantGroups bool) {
+		t.Helper()
+		account, groups, err := db.CodeHostGrants(ctx, key, "github.com", uid)
+		if err != nil || account != wantAccount || groups != wantGroups {
+			t.Errorf("%s %d: account %v groups %v (%v), want %v %v", key, uid, account, groups, err, wantAccount, wantGroups)
+		}
+	}
+	check(org, 4242, true, false)
+	check(org, 5000, false, false) // a grant at another workspace
+	check(other, 5000, true, false)
+	if a, _, err := db.CodeHostGrants(ctx, org, "gitlab.example", 4242); err != nil || a {
+		t.Errorf("another code host's account counted: %v %v", a, err)
+	}
+	group := Grant{Level: levels.Org, LevelID: org, GranteeKind: GranteeGroup, Grantee: "g-team",
+		ProviderConfig: "entra", Tenant: "t1", Role: GrantMember, By: Who{ID: "1", Login: "owner"}, At: t0}
+	if _, err := db.AddGrant(ctx, group, GrantOwner); err != nil {
+		t.Fatal(err)
+	}
+	check(org, 5000, false, true)
+	if _, ok, err := db.RemoveGrant(ctx, levels.Org, org, GranteeAccount, "7", Who{ID: "1", Login: "owner"}, t0, GrantOwner); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	check(org, 4242, false, true)
+	if _, _, err := db.CodeHostGrants(ctx, org, "github.com", 0); err == nil {
+		t.Error("no account ID: no error")
+	}
+}

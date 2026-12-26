@@ -130,6 +130,11 @@ type Reader struct {
 	Log func(conn store.Connection, org, forRepo string) func(context.Context, integration.Use)
 	// Now is the guard's clock; time.Now when nil.
 	Now func() time.Time
+	// Leaver, when set, checks before each read of a connection made by
+	// signing in that its signer still has a role in the workspace
+	// (#1366): one who left stops it, and one that can't be told now
+	// reads nothing new. nil: not checked.
+	Leaver *Leaver
 }
 
 // Read reads address from src for the reference listed at level and at
@@ -151,12 +156,25 @@ func (rd *Reader) Read(ctx context.Context, src sources.Through, level, at, addr
 		return stop(fmt.Errorf("%s isn't connected for this workspace. A workspace admin can connect it.", title))
 	case forRepo != "" && !conn.Serves(forRepo):
 		return stop(fmt.Errorf("%s for this workspace doesn't serve %s. A workspace admin can add it to the connection's repositories.", title, forRepo))
+	case conn.Left():
+		// Not a stop: the text read before is still served, marked.
+		return Read{Err: LeftError(title), Refused: true}
 	case conn.SealedSecret == nil:
 		return stop(fmt.Errorf("%s for this workspace has no secret: it was revoked or never set. A workspace admin can set it again.", title))
 	}
 	opts := integration.Connection{Options: conn.Options, Scope: conn.Scope}
 	if err := src.Within(opts, address); err != nil {
 		return stop(err)
+	}
+	org, _, _ := strings.Cut(at, "/")
+	org = strings.ToLower(strings.TrimSpace(org))
+	if rd.Leaver != nil {
+		switch left, err := rd.Leaver.Check(ctx, src.Spec(), conn, org, false); {
+		case err != nil:
+			return cantCheck(title)
+		case left:
+			return Read{Err: LeftError(title), Refused: true}
+		}
 	}
 	secrets, err := rd.Open(ctx, conn)
 	if err != nil {
@@ -174,8 +192,7 @@ func (rd *Reader) Read(ctx context.Context, src sources.Through, level, at, addr
 	}
 	var log func(context.Context, integration.Use)
 	if rd.Log != nil {
-		org, _, _ := strings.Cut(at, "/")
-		log = rd.Log(conn, strings.ToLower(strings.TrimSpace(org)), forRepo)
+		log = rd.Log(conn, org, forRepo)
 	}
 	// Each call's answer is seen here, so a refused sign-in is told apart
 	// from a page that failed whatever words the source put in its error.
@@ -248,13 +265,15 @@ type gateConn struct {
 // Serves says whether a page from src at address, read through workspace's
 // connection, may be served for repo now. It fails closed: no workspace,
 // a connection that can't be read, is gone, has no secret, doesn't serve
-// repo, or whose scope no longer holds the page.
+// repo, or whose scope no longer holds the page. One whose signer left
+// the workspace (store.Connection.Left) has no secret and still serves
+// what was read before, marked (ReadOn).
 func (g *Gate) Serves(ctx context.Context, src sources.Through, workspace, repo, address string) bool {
 	if g == nil || g.Store == nil || workspace == "" || repo == "" {
 		return false
 	}
 	c, err := g.conn(ctx, src, workspace)
-	if err != nil || c.SealedSecret == nil || !c.Serves(repo) {
+	if err != nil || (c.SealedSecret == nil && !c.Left()) || !c.Serves(repo) {
 		return false
 	}
 	return src.Within(integration.Connection{Options: c.Options, Scope: c.Scope}, address) == nil
