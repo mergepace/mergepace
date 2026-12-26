@@ -36,8 +36,9 @@ start-up:
   line, up to 60 characters). Settings › Plan then shows the first as the
   button, and the rest under **Other plans**, to a workspace that
   doesn't pay yet; without it, one **Upgrade** opens your default.
-- Use the account's name in lower case when you store it with your
-  provider: Mergepace keeps it that way.
+- `org` is the paying account's own reference: its code host and its ID
+  there, never its name, which can change. Store it with your provider
+  exactly as you get it, and give it back in `Verify`.
 
 Run the conformance kit in your adapter's tests: `planstest.Run(t, yourProvider)`.
 It checks your `Spec`, that `Checkout` and `Portal` give `https://`
