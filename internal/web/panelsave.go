@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -367,29 +368,17 @@ func (p *panelSave) reread() *levelCall {
 // forms use. A value nobody set counts as its default: the levels' own
 // comparison would call the first value anybody sets looser.
 func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change) []string {
-	own := p.c.own.Level.Settings[d.Setting].Value
-	for _, def := range slices.Concat(limitDefs, limitFormDefs, []limitDef{quietDef}) {
-		if def.Level == d.Setting || def.Key == limitMerges && d.Setting == levels.MaxPerHour {
-			ck.inForce = p.s.limitLooser(p.c, d, def, own, change)
-			return ck.allLooser()
-		}
+	if def, ok := limitOf(d.Setting); ok {
+		ck.inForce = p.s.limitLooser(p.c, d, def, p.c.own.Level.Settings[d.Setting].Value, change)
+		return ck.allLooser()
 	}
-	if !p.eff.Get(d.Setting).Set {
-		if v := panels.Default(d.Setting); v != nil {
-			server, _ := p.s.serverLevel()
-			at := levels.Level{Ref: server.Ref, Settings: map[levels.Setting]levels.Entry{d.Setting: {Value: v}}}
-			for k, e := range server.Settings {
-				if k != d.Setting {
-					at.Settings[k] = e
-				}
-			}
-			after, ok := chainWith(p.c, d, change)
-			lines, err := levels.SettingLooser(d.Setting, chainTo(p.c), after, at)
-			if !ok || err != nil {
-				lines = []string{inForceLooserText}
-			}
-			ck.inForce = lines
+	if server, ok := p.defaulted(d.Setting); ok {
+		after, known := chainWith(p.c, d, change)
+		lines, err := levels.SettingLooser(d.Setting, chainTo(p.c), after, server)
+		if !known || err != nil {
+			lines = []string{inForceLooserText}
 		}
+		ck.inForce = lines
 	}
 	lines := ck.allLooser()
 	switch d.Setting {
@@ -416,6 +405,30 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 		lines = addLines(lines, p.checklistLooser(change))
 	}
 	return lines
+}
+
+// limitOf is s as a limit whose "Looser:" lines are worked out from its
+// numbers (limitLooser).
+func limitOf(s levels.Setting) (limitDef, bool) {
+	for _, def := range slices.Concat(limitDefs, limitFormDefs, []limitDef{quietDef}) {
+		if def.Level == s || def.Key == limitMerges && s == levels.MaxPerHour {
+			return def, true
+		}
+	}
+	return limitDef{}, false
+}
+
+// defaulted is the server's level with s at its default, for a setting the
+// server leaves unset and that has one; ok is false for any other.
+func (p *panelSave) defaulted(s levels.Setting) (levels.Level, bool) {
+	server, _ := p.s.serverLevel()
+	v := panels.Default(s)
+	if v == nil || server.Settings[s].IsSet() {
+		return levels.Level{}, false
+	}
+	at := levels.Level{Ref: server.Ref, Settings: maps.Clone(server.Settings)}
+	at.Settings[s] = levels.Entry{Value: v}
+	return at, true
 }
 
 // checklistLooser are the lines of the pull request checklist a change turns
@@ -597,7 +610,7 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 			var ck *checkedChange
 			var l []string
 			if prob == nil {
-				ck, l, prob = p.s.undoLooser(p.ctx, p.c, d, change)
+				ck, l, prob = p.undoLines(d, change)
 			}
 			if prob == nil && p.c.grant {
 				prob = p.s.grantValueCheck(p.c, d, ck)
@@ -639,6 +652,21 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 		return res, code
 	}
 	return panels.Result{Saved: done}, http.StatusOK
+}
+
+// undoLines checks a change that puts an earlier value back, with its
+// "Looser:" lines: undoLooser's, but a setting that goes back to its default
+// is compared with that default and not with nothing.
+func (p *panelSave) undoLines(d levels.Def, change store.Change) (*checkedChange, []string, *levelProblem) {
+	_, limit := limitOf(d.Setting)
+	if _, known := p.defaulted(d.Setting); !limit && !known {
+		return p.s.undoLooser(p.ctx, p.c, d, change)
+	}
+	ck, prob := p.s.checkLevelChange(p.ctx, p.c, d, change)
+	if prob != nil {
+		return nil, nil, prob
+	}
+	return ck, p.looser(d, ck, change), nil
 }
 
 // saves reports whether the panel saves setting s, itself or with another of

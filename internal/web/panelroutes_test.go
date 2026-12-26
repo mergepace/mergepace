@@ -331,6 +331,29 @@ func panelText(body string) string {
 	return strings.Join(strings.Fields(pageMarkup.ReplaceAllString(body, " ")), " ")
 }
 
+// Undo of a first change goes back to the default: that is stricter than the
+// higher number it takes back, so nothing is asked, and looser than a lower
+// one, so that is.
+func TestPanelUndoToTheDefault(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		id, key, higher, lower string
+		s                      levels.Setting
+	}{{"limits", "review_rounds", "5", "2", levels.ReviewRounds}, {"z_rruns", "run_reviews", "10", "1", levels.RunReviews}, {"speed", "merge.max_per_hour", "60", "10", levels.MaxPerHour}} {
+		for value, asks := range map[string]bool{c.higher: false, c.lower: true} {
+			p := newPanelSite(t)
+			body := p.save(c.id, url.Values{c.key: {value}})
+			_, _, back := p.hx(http.MethodPost, "/r/acme/app/panel/"+c.id, url.Values{"undo": {panelUndoRe.FindStringSubmatch(body)[1]}})
+			if got := strings.Contains(back, `class="ui-looser"`); got != asks {
+				t.Errorf("undo of %s = %s asks: %v, want %v\n%s", c.key, value, got, asks, panelText(back))
+			}
+			if !asks && p.saved(c.s) != nil {
+				t.Errorf("undo of %s = %s leaves %v", c.key, value, p.saved(c.s))
+			}
+		}
+	}
+}
+
 // Everything that turns on turns off again in the same panel, and its row
 // says so.
 func TestTurnedOnCanBeTurnedOff(t *testing.T) {
