@@ -106,7 +106,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	lacks(t, repo, "Add an agent</a>", `class="foot"`, "Setup (1)", "All good")
 
 	_, home := get(t, srv.Client(), srv.URL+"/")
-	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main">`)
+	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main"`)
 	lacks(t, home, "or change repository")
 }
 

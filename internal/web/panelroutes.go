@@ -745,7 +745,7 @@ func (v *panelValues) Value(key string) panels.Value {
 		}
 		if out.Changed {
 			out.Above = "this server's value"
-			if v.c.ref.Kind == levels.Repo && v.c.chain.Org != nil && v.c.chain.Org.Level.Settings[set].IsSet() {
+			if v.c.ref.Kind == levels.Repo && (mine.Workspace != nil || v.c.chain.Org != nil && v.c.chain.Org.Level.Settings[set].IsSet()) {
 				out.Above = "the workspace's value"
 			}
 		}

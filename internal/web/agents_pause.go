@@ -230,6 +230,7 @@ func (s *Server) agentsNeedsPart(w http.ResponseWriter, r *http.Request) {
 	d := pageData{Repo: repo, Tab: tabAgents}
 	d.Add.planWait = agentsNeedsWait
 	s.agentsAdd(r, &d)
+	addMissingJobs(s, r, &d)
 	s.renderHX(w, r, "agents", "needs", d)
 }
 
