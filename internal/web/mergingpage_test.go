@@ -364,8 +364,21 @@ func TestUndoIsAskedOnMerging(t *testing.T) {
 	if m, _ := p.saved(levels.MaxPerHour).(int); m != 10 {
 		t.Errorf("a looser way back was saved without a yes: %v", p.saved(levels.MaxPerHour))
 	}
+	// With script the question and its answer come in place of the body.
+	inPlace := func() string {
+		t.Helper()
+		resp, b := hxBodyPost(t, p.c, p.srv.URL, "/r/acme/app/rules/undo", mergingBodyID, form)
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(strings.TrimSpace(b), `<div id="merging"`) {
+			t.Fatalf("Restore with script: %d\n%s", resp.StatusCode, b)
+		}
+		return b
+	}
+	has(t, inPlace(), `id="saved-line"`, "Looser:", `hx-post="/r/acme/app/rules/undo" hx-target="#merging"`)
 	form.Set("confirm", undoFields(page).Get("confirm"))
-	has(t, back(), "Saved:")
+	has(t, inPlace(), "Saved:")
+	if m := p.saved(levels.MaxPerHour); m == 10 {
+		t.Error("the way back wasn't saved")
+	}
 }
 
 // Only an admin may ask the code host to refuse a merge the rules don't

@@ -7,7 +7,7 @@
 {{define "rules-body"}}{{if and .Merge .Merge.Reading}}{{template "rules-reading" .}}{{else}}{{template "rules-full" .}}{{end}}{{end}}
 
 {{define "rules-reading"}}<div id="rules-body" role="status"{{with .Merge.RefreshHref}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML"{{end}}>
-{{template "merge-stop-card" .}}
+{{template "merge-stop-card" (dict "Merge" .Merge "Target" "#rules-body")}}
 {{template "rules-top" .}}
   {{/* #841: the same cards in the same places as rules-full; what isn't known yet is grey inside the fold, and the note comes in below what is on screen. */}}
   <details class="ui-fold rules-customize" id="customize-fold" aria-busy="true">
@@ -18,9 +18,9 @@
 </div>{{end}}
 
 {{define "rules-full"}}<div id="rules-body"{{with .Merge.RefreshHref}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML" data-skip-if-editing="rules-form"{{end}}>
-{{template "merge-stop-card" .}}
+{{template "merge-stop-card" (dict "Merge" .Merge "Target" "#rules-body")}}
 {{with .Form}}{{if and .GivenUp .CanEdit (not .Loading)}}<div id="settings-given-up">{{template "notice" (uiNotice "" .GivenUpNote nil)}}</div>{{end}}{{end}}
-{{with .Form}}{{template "saved-line" .Undo}}{{end}}
+{{with .Form}}{{template "saved-line" (dict "Line" .Undo "Target" "#rules-body")}}{{end}}
 {{template "rules-top" .}}
 <details class="ui-fold rules-customize" id="customize-fold"{{if .Merge.CustomizeOpen}} open{{end}}>
 <summary>Customize: per-folder rules, required checks, security, loaded rules</summary>

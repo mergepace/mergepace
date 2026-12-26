@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// #2982: "Resume merging" with script swaps only the Rules body: the answer
+// #2982: "Resume merging" with script swaps only Merging's body: the answer
 // is the body read after the save (no page around it, nothing redirected),
 // and the stop is ended; a press with nothing left to end answers the
 // same way.
@@ -21,13 +21,13 @@ func TestResumeMergingSwapsOnlyTheBody(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c := stoppedRulesSite(t, "admin", mergerule.StopUntilPerson)
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	if want := `<form method="post" action="/r/acme/app/settings/merge" hx-post="/r/acme/app/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging"`; !strings.Contains(page, want) {
+	_, page := get(t, c, srv.URL+"/r/acme/app/merging")
+	if want := `<form method="post" action="/r/acme/app/settings/merge" hx-post="/r/acme/app/settings/merge" hx-target="#merging" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging"`; !strings.Contains(page, want) {
 		t.Fatalf("Resume merging isn't swapped in place:\n%s", page)
 	}
 	for i := 0; i < 2; i++ {
-		resp, b := hxRulesPost(t, c, srv.URL, "/r/acme/app/settings/merge", url.Values{"action": {"resume_merging"}})
-		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || strings.Contains(b, "<html") || !strings.HasPrefix(strings.TrimSpace(b), `<div id="rules-body"`) {
+		resp, b := hxBodyPost(t, c, srv.URL, "/r/acme/app/settings/merge", mergingBodyID, url.Values{"action": {"resume_merging"}})
+		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || strings.Contains(b, "<html") || !strings.HasPrefix(strings.TrimSpace(b), `<div id="merging"`) {
 			t.Fatalf("press %d: %d\n%s", i+1, resp.StatusCode, b)
 		}
 		if i == 0 && (!strings.Contains(b, "Merging resumed.") || stopped(app)) {

@@ -124,7 +124,9 @@ func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string,
 	again := r.URL.Query().Get("refreshed") != ""
 	look := r
 	if !again {
-		if r.URL.Query().Get("open") != "" { // the panel isn't asked for again: at most a moment, while no role is kept
+		// At most a moment, while no role is kept: the panel isn't asked for
+		// again, and an admin isn't told that only admins can resume merging.
+		if stop := s.savedStop(repo); r.URL.Query().Get("open") != "" || stop != nil && stop.On() {
 			rulesRoleReady(s, r, repo)
 		}
 		look = r.WithContext(withKeptHost(r.Context()))
@@ -161,7 +163,7 @@ func drawMerging(s *Server, w http.ResponseWriter, r *http.Request, repo string,
 	}
 	d := pageData{Title: "Merging in " + repo, Repo: repo, Tab: tabRules, Merging: m}
 	w.Header().Set("Cache-Control", "no-store")
-	if again && s.renderHX(w, r, "merging", "merging-body", d) {
+	if (again || r.Header.Get("HX-Target") == mergingBodyID) && s.renderHX(w, r, "merging", "merging-body", d) {
 		return
 	}
 	if code != http.StatusOK {
@@ -328,7 +330,7 @@ func lineName(name string) string {
 func enforcePanel(s *Server, r *http.Request, repo string, now merging.Enforce, locked string, p *ui.Panel) {
 	p.Now, p.Locked = now.Value, locked
 	if p.Cost = now.Line; now.Value == "On" {
-		p.Cost = "Direct pushes to main are refused too. If Mergepace is down, merges wait, unless admins may merge by hand."
+		p.Cost = "Direct pushes to main are refused too. If Mergepace is down, merges wait, unless admins may merge by hand. To undo it, delete the ruleset \"" + CheckName + "\" there: Settings → Rules → Rulesets."
 	}
 	if r.URL.Query().Get("required") == "1" && now.Value == "On" {
 		p.Note = "Done. " + hostName + " now refuses any merge these rules don't allow."
@@ -340,11 +342,14 @@ func enforcePanel(s *Server, r *http.Request, repo string, now merging.Enforce, 
 	if !s.checksOn() {
 		return
 	}
+	if now.Value != "On" && now.Value != "Not offered" {
+		p.Texts = []ui.PanelText{{Title: "Or do it on " + hostName + " yourself", Folded: true, Text: merging.EnforceSteps(hostName, CheckName)}}
+	}
 	if p.Second = link; now.Value == "On" || now.Value == "Not offered" || s.Auth == nil || locked != "" {
 		return
 	}
 	line := setupcheck.AdminBypassLooser()
-	p.Fields = []ui.PanelField{{Name: "admin_bypass", Label: "If Mergepace is down", Multi: true, Hint: line, Options: []ui.PanelOption{{Value: "1", Text: "Let admins merge by hand"}}}}
+	p.Fields = []ui.PanelField{{Name: "admin_bypass", Label: "If Mergepace is down", Multi: true, Hint: line + " " + merging.BypassNarrows, Options: []ui.PanelOption{{Value: "1", Text: "Let admins merge by hand"}}}}
 	p.Save = &ui.Action{Label: "Require Mergepace's check", Post: repoPath(repo) + "/settings/merge/require", Fields: []ui.Field{{Name: "confirm", Value: looserKey([]string{line})}}}
 }
 
