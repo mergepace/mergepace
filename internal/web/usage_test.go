@@ -51,6 +51,19 @@ func (f *fakeUsage) AddUsageReport(_ context.Context, r usage.Report, m store.Us
 	return int64(len(f.got)), true, nil
 }
 
+// UsageReports is the saved reports received in [from, to), as the store's.
+func (f *fakeUsage) UsageReports(_ context.Context, repo string, from, to time.Time) ([]store.UsageReport, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []store.UsageReport
+	for i, r := range f.got {
+		if at := f.meta[i].ReceivedAt; strings.EqualFold(r.Repo, repo) && !at.Before(from) && at.Before(to) {
+			out = append(out, store.UsageReport{ID: int64(i + 1), Report: r, ReceivedAt: at, Login: f.meta[i].Login})
+		}
+	}
+	return out, nil
+}
+
 // #288: who may report what, and the answers.
 func TestUsageReports(t *testing.T) {
 	t.Parallel()
