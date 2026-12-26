@@ -823,6 +823,9 @@ type liveData struct {
 	// FlakyClose are the "Looks fixed: close?" items of flaky tests, for
 	// people who may press Close it (flakyclose_item.go, #332).
 	FlakyClose []flakyCloseItem
+	// DoneClose are the tasks a reviewer agreed are already done that a
+	// person closes (alreadydone.go, #64), for a viewer who may.
+	DoneClose []doneCloseItem
 	// APILimit is the Needs you item about the GitHub limit (#3763), for
 	// admins, from 70% of the hour's limit used until it resets.
 	APILimit *apiLimitNeed
@@ -1358,6 +1361,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if items := s.flakyCloseNeedFor(ctx, r, d.Repo); len(items) > 0 {
 		d.FlakyClose = items
+		d.Waiting += len(items)
+	}
+	if items := doneCloseNeedFor(ctx, s, r, d.Repo); len(items) > 0 {
+		d.DoneClose = items
 		d.Waiting += len(items)
 	}
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/codehost"
 
@@ -300,6 +301,11 @@ type Router struct {
 	// held and the task is handed out only to continue that branch. nil
 	// keeps none: release_claim refuses a pushed branch.
 	Handoffs HandoffStore
+	// AlreadyDone, when set, keeps the tasks builders gave back as already
+	// done in the database (*store.DB; alreadydone.go, #64): while one
+	// waits for its reviewer the task is held, and the give-back isn't
+	// counted. nil keeps none: release_claim refuses reason already_done.
+	AlreadyDone alreadydone.Store
 	// KeptPaths, when set, keeps the paths a person kept for a task with
 	// no Paths line in the database (*store.DB; Today's "Use these",
 	// #4123), so every server copy and a restart route the task with them
@@ -803,6 +809,9 @@ type Task struct {
 	// with no pull request, the newest at givenBackAt (taskholds.go).
 	givenBack   int
 	givenBackAt time.Time
+	// doneCheck: a builder said the task is already done, and that claim
+	// holds it (its state, alreadydone.go).
+	doneCheck alreadydone.State
 	// updated is when the task's source last changed it (a GitHub issue's
 	// updated_at: an edit, a comment, a label), zero when it doesn't say.
 	updated time.Time
@@ -1022,6 +1031,10 @@ type Result struct {
 	// (handoff.go): the agent finishes the work there and opens the pull
 	// request from it.
 	ContinueBranch string `json:"continue_branch,omitempty"`
+	// AlreadyDoneRefused, when a task is handed out, is what a reviewer
+	// said when it disagreed that the task was already done
+	// (alreadydone.go): outside text, quoted.
+	AlreadyDoneRefused string `json:"already_done_refused,omitempty"`
 }
 
 // OwnPull is an open pull request that already does the claimed task.

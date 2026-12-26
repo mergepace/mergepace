@@ -24,7 +24,7 @@ func (r *Router) Next(ctx context.Context, repo, agent string) (Result, error) {
 		return res, err
 	}
 	r.endReservation(ctx, repo, res)
-	return r.withEstimate(r.continueFor(ctx, repo, res)), nil
+	return r.withEstimate(r.doneRefusedFor(ctx, repo, r.continueFor(ctx, repo, res))), nil
 }
 
 // nextTask is Next without the estimate.

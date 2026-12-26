@@ -46,7 +46,7 @@ func TestAPIReleaseNoDocsNeeded(t *testing.T) {
 	if code, out := release(`{"lease_id":"x","why":"no reason"}`); code != http.StatusNotFound {
 		t.Fatalf("why alone: %d %v", code, out)
 	}
-	if code, out := release(`{"lease_id":"x","reason":"done"}`); code != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(out["error"]), "The only reason") {
+	if code, out := release(`{"lease_id":"x","reason":"done"}`); code != http.StatusUnprocessableEntity || !strings.Contains(fmt.Sprint(out["error"]), "The reasons are") {
 		t.Fatalf("unknown reason: %d %v", code, out)
 	}
 	_, out := post(t, srv.URL+"/api/v1/next", "secret", `{"repo":"acme/app","agent":"builder-1"}`)

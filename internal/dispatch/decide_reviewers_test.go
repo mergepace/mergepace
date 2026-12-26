@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // reviewersFor is Decide's start for waiting heads 1..n, with `running`
@@ -85,5 +88,65 @@ func TestDecideReviewersLineOrder(t *testing.T) {
 	}
 	if p := (PRHead{PR: 4, Blocks: 3, SharesFiles: true, FixMain: true, WaitingSince: since}).place(); p.Waiting != 0 || !p.FixMain || p.Number != 4 || !p.Since.Equal(since) {
 		t.Fatalf("place %+v: what it unblocks counts only as rank says", p)
+	}
+}
+
+// A task given back as already done gets one reviewer of its own (#64),
+// started with its reason; a reviewer already started for it since it
+// was given back covers it, until it stops running and CheckIdle passes;
+// after MaxChecks starts none is started and the hold says when the task
+// goes back to the queue by itself (nobody has to act).
+func TestDecideDoneChecks(t *testing.T) {
+	t.Parallel()
+	check := DoneCheck{Task: "#64", At: ago(3 * time.Hour), Reason: "check #64"}
+	decide := func(starts ...Start) Decision {
+		f := base()
+		f.DoneChecks = []DoneCheck{check}
+		f.Starts = starts
+		return Decide(f)
+	}
+	reviewers := func(d Decision) []StartRequest {
+		var out []StartRequest
+		for _, s := range d.Starts {
+			if s.Role == RoleReviewer {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	got := reviewers(decide())
+	if len(got) != 1 || got[0].Rule != RuleAlreadyDone || got[0].Task != "#64" || !strings.HasPrefix(got[0].Reason, "check #64") {
+		t.Fatalf("starts = %+v; want one already_done reviewer for #64", got)
+	}
+	running := Start{ID: "s-00000000c1", Role: RoleReviewer, Rule: RuleAlreadyDone, Task: "#64", At: ago(10 * time.Minute), CalledIn: true, LastSeen: ago(time.Minute)}
+	if got := reviewers(decide(running)); len(got) != 0 {
+		t.Fatalf("a reviewer is on it: starts = %+v", got)
+	}
+	before := running
+	before.At = ago(4 * time.Hour) // started before the task was given back
+	before.Ended = true
+	if got := reviewers(decide(before)); len(got) != 1 {
+		t.Fatalf("an older start doesn't cover it: starts = %+v", got)
+	}
+	stale := running
+	stale.At, stale.LastSeen, stale.Ended = ago(150*time.Minute), ago(140*time.Minute), true
+	if got := reviewers(decide(stale)); len(got) != 1 {
+		t.Fatalf("one stopped reviewer: starts = %+v; want another", got)
+	}
+	second := stale
+	second.ID, second.At = "s-00000000c2", ago(149*time.Minute)
+	d := decide(stale, second)
+	if got := reviewers(d); len(got) != 0 {
+		t.Fatalf("after %d tries: starts = %+v; want none", 2, got)
+	}
+	held := false
+	for _, h := range d.Held {
+		held = held || (h.Reason == HeldWaiting && h.Task == "#64" && strings.Contains(h.Why, "goes back to the queue at "+wording.ResetAt(check.At.Add(alreadydone.PendingWait), now)))
+		if h.Task == "#64" && (h.Reason == HeldNeedsPerson || strings.Contains(h.Why, "Today")) {
+			t.Fatalf("hold %+v names a person's step that doesn't exist", h)
+		}
+	}
+	if !held {
+		t.Fatalf("held = %+v; want #64 to wait until it goes back to the queue", d.Held)
 	}
 }

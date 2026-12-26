@@ -326,6 +326,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// The same runs say which workflow files run on pull requests, so a
 		// failing deploy alone starts no fixer (#304).
 		app.Router.PullWorkflows = pullWorkflowsDB{conn: keeper.conn.Load, host: hostID}
+		// Tasks given back as already done, and the reviewers' verdicts,
+		// are kept in the database, so every server copy and a restart
+		// hold the same tasks and start no second reviewer (#64).
+		app.Router.AlreadyDone = alreadyDoneDB{keeper.conn.Load}
 		// An alert webhook reaches one copy: the change is marked in the
 		// database, so every copy reads the open alerts again before its
 		// next merge decision instead of keeping "no alerts".
