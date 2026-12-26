@@ -319,7 +319,7 @@ func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCal
 	} else if u := s.companyUser(r); u != nil {
 		return s.readCompanyRepoLevel(ctx, r, c, u, repo)
 	} else if len(s.levelRepos(r, []string{repo})) == 0 {
-		return s.readRepoLevelByRole(ctx, r, c, repo)
+		return readRepoLevelByRole(ctx, s, r, c, repo)
 	}
 	return s.loadRepoLevel(ctx, c, repo)
 }
@@ -328,7 +328,7 @@ func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCal
 // repository on its code host: shown only by their role in its workspace
 // (seenByGrant), as for a session signed in only with a company, and only for
 // a repository the GitHub App lists.
-func (s *Server) readRepoLevelByRole(ctx context.Context, r *http.Request, c *levelCall, repo string) error {
+func readRepoLevelByRole(ctx context.Context, s *Server, r *http.Request, c *levelCall, repo string) error {
 	missing := notFoundProblem("Mergepace can't find " + repo + " among the repositories you can open. Check the name.")
 	owner, _, _ := strings.Cut(repo, "/")
 	if !slices.ContainsFunc(s.appOwnerRepos(ctx, r, owner), func(x string) bool { return strings.EqualFold(x, repo) }) {

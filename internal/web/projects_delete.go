@@ -135,14 +135,7 @@ func (s *Server) readDeleted(ctx context.Context, r *http.Request, db LevelsStor
 	c := &levelCall{db: db, orgHost: d.Host, orgOwnerID: d.OwnerID, ref: levels.Ref{Kind: levels.Org},
 		target: levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}}
 	if ed := mayGroup(ctx, s, r, c); !ed.OK {
-		p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
-		if ed.Failed {
-			p.code = http.StatusServiceUnavailable
-		}
-		if ed.URL != "" {
-			p.ext = map[string]any{"url": ed.URL}
-		}
-		return nil, p
+		return nil, ed.problem()
 	}
 	return &undoCall{d: d, org: chain.Org, orgLogin: sr.OwnerLogin}, nil
 }

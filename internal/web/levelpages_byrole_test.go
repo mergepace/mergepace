@@ -96,7 +96,8 @@ func TestByRoleShowsTaskTitles(t *testing.T) {
 	if len(h.ByRole) != 1 || len(h.ByRole[0].Tasks) != 0 {
 		t.Fatalf("before any read: %+v", h.ByRole)
 	}
-	if _, err := app.Router.Next(t.Context(), "acme/app", "builder"); err != nil {
+	if res, err := app.Router.Next(t.Context(), "acme/app", "builder"); true {
+		t.Logf("res: %+v", res)
 		t.Logf("next: %v", err) // only its read of the tasks counts here
 	}
 	kept := app.Router.CachedTasks("acme/app")

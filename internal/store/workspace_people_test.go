@@ -12,8 +12,8 @@ import (
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
-// peopleKeysMigration is migration 0228's file name.
-const peopleKeysMigration = "migrations/0228_people_on_the_workspace.sql"
+// peopleKeysMigration is migration 0229's file name.
+const peopleKeysMigration = "migrations/0229_people_on_the_workspace.sql"
 
 // peopleKeys is every key a role, invite or stop is kept under.
 func peopleKeys(t *testing.T, db *DB) []string {
@@ -201,7 +201,7 @@ func TestDisconnectedByHandStaysOut(t *testing.T) {
 	}
 }
 
-// Migration 0228: roles, invites and stops kept under an account's key move
+// Migration 0229: roles, invites and stops kept under an account's key move
 // to its workspace, the highest role and the newest stop kept, an emailed
 // address still opens, and an account in no workspace keeps its own. Running
 // it again changes nothing.
@@ -293,7 +293,7 @@ func todaysPeople(t *testing.T, db *DB) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"0139_grants", "0140_invites", "0219_grant_stops", "0228_people_on_the_workspace"} {
+	for _, name := range []string{"0139_grants", "0140_invites", "0219_grant_stops", "0229_people_on_the_workspace"} {
 		if name == "0219_grant_stops" {
 			exec(`ALTER TABLE invites ADD COLUMN IF NOT EXISTS address bytea; ALTER TABLE invites ADD COLUMN IF NOT EXISTS address_seal text NOT NULL DEFAULT ''`)
 		}

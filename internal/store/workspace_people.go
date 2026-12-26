@@ -5,7 +5,7 @@ package store
 // whichever of its accounts they were given through, so connecting, moving
 // or disconnecting an account changes nobody's role. Rows under an
 // account's key (OrgKey) are those of an account in no workspace, or
-// written by a server copy from before migration 0228: every read finds
+// written by a server copy from before migration 0229: every read finds
 // them (grantLevelKeys), and they move or go when the account's workspace
 // changes (keepPeople, dropLoosePeople).
 

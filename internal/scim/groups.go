@@ -1,10 +1,12 @@
 package scim
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 type memberBody struct {
@@ -198,6 +200,9 @@ func (m *Members) change(op string, ids []string) {
 	}
 }
 
-func (h *Handler) removeGroup(r *http.Request, workspace string) (int, any, error) {
-	return http.StatusNoContent, nil, h.Store.RemoveSyncGroup(r.Context(), workspace, r.PathValue("id"), h.Now())
+// remover answers a DELETE with what remove does.
+func (h *Handler) remover(remove func(ctx context.Context, workspace, id string, now time.Time) error) func(*http.Request, string) (int, any, error) {
+	return func(r *http.Request, workspace string) (int, any, error) {
+		return http.StatusNoContent, nil, remove(r.Context(), workspace, r.PathValue("id"), h.Now())
+	}
 }

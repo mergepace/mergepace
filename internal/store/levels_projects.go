@@ -1217,16 +1217,9 @@ func (db *DB) ProjectRepos(ctx context.Context, projectID string) ([]Repository,
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []Repository
-	for rows.Next() {
-		var r Repository
-		if err := rows.Scan(&r.Host, &r.OwnerID, &r.OwnerLogin, &r.RepoID, &r.Name); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (r Repository, err error) {
+		return r, row.Scan(&r.Host, &r.OwnerID, &r.OwnerLogin, &r.RepoID, &r.Name)
+	})
 }
 
 // isUUID reports whether s is a UUID written as 8-4-4-4-12 hex digits.

@@ -55,13 +55,13 @@ func (h *Handler) Routes(mux *http.ServeMux) {
 	on("GET /Users/{id}", h.user)
 	on("PUT /Users/{id}", h.putUser)
 	on("PATCH /Users/{id}", h.patchUser)
-	on("DELETE /Users/{id}", h.removeUser)
+	on("DELETE /Users/{id}", h.remover(h.Store.RemoveSyncPerson))
 	on("GET /Groups", h.groups)
 	on("POST /Groups", h.addGroup)
 	on("GET /Groups/{id}", h.group)
 	on("PUT /Groups/{id}", h.putGroup)
 	on("PATCH /Groups/{id}", h.patchGroup)
-	on("DELETE /Groups/{id}", h.removeGroup)
+	on("DELETE /Groups/{id}", h.remover(h.Store.RemoveSyncGroup))
 	mux.HandleFunc(Path+"/", func(w http.ResponseWriter, r *http.Request) {
 		h.serve(w, r, func(*http.Request, string) (int, any, error) {
 			return 0, nil, problem{http.StatusNotFound, "", "Mergepace keeps Users and Groups only."}

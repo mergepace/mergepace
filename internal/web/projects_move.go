@@ -161,14 +161,7 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	}
 	if !checked {
 		if ed := mayGroup(ctx, s, r, pc, rc.repo); !ed.OK {
-			p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
-			if ed.Failed {
-				p.code = http.StatusServiceUnavailable
-			}
-			if ed.URL != "" {
-				p.ext = map[string]any{"url": ed.URL}
-			}
-			return plan, p
+			return plan, ed.problem()
 		}
 	}
 	// A project holds no settings: the repository's chain stays as it is.
@@ -446,14 +439,7 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 	}
 	if !checked {
 		if ed := mayGroup(ctx, s, r, target, names[0]); !ed.OK {
-			p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
-			if ed.Failed {
-				p.code = http.StatusServiceUnavailable
-			}
-			if ed.URL != "" {
-				p.ext = map[string]any{"url": ed.URL}
-			}
-			return plan, p
+			return plan, ed.problem()
 		}
 	}
 	label := newName
@@ -751,4 +737,16 @@ func movedWords(plan movePlan, project string) string {
 		return "Made project " + project + " with " + n + "."
 	}
 	return "Moved " + n + " to project " + project + "."
+}
+
+// problem is the refusal of an edit that isn't OK.
+func (ed levelEdit) problem() *levelProblem {
+	p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
+	if ed.Failed {
+		p.code = http.StatusServiceUnavailable
+	}
+	if ed.URL != "" {
+		p.ext = map[string]any{"url": ed.URL}
+	}
+	return p
 }

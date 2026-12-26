@@ -104,10 +104,10 @@ func (s *Server) companySetupRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT "+companySetupPath, s.peopleAPI(s.apiCompanySave))
 	mux.Handle("DELETE "+companySetupPath, s.peopleAPI(s.apiCompanyRemove))
 	mux.Handle("POST "+companySetupPath+"/test", s.peopleAPI(s.apiCompanyTest))
-	mux.Handle("POST "+companySetupPath+"/sync", s.peopleAPI(s.apiCompanySyncStart))
-	mux.Handle("DELETE "+companySetupPath+"/sync", s.peopleAPI(s.apiCompanySyncStop))
-	mux.Handle("PUT "+companySetupPath+"/groups", s.peopleAPI(s.apiCompanyGroup))
-	mux.Handle("DELETE "+companySetupPath+"/groups", s.peopleAPI(s.apiCompanyGroupRemove))
+	mux.Handle("POST "+companySetupPath+"/sync", s.peopleAPI(apiCompanySyncStart(s)))
+	mux.Handle("DELETE "+companySetupPath+"/sync", s.peopleAPI(apiCompanySyncStop(s)))
+	mux.Handle("PUT "+companySetupPath+"/groups", s.peopleAPI(apiCompanyGroup(s)))
+	mux.Handle("DELETE "+companySetupPath+"/groups", s.peopleAPI(apiCompanyGroupRemove(s)))
 }
 
 // companySetupAvailable is whether organizations' sign-ins can be set up
@@ -315,7 +315,7 @@ func (s *Server) companyRead(r *http.Request, p peopleCaller, lv *peopleLevel, o
 	if err != nil {
 		return out, err
 	}
-	if err := s.companyGroupsOf(r, p, lv, c, grants, &out); err != nil || !can {
+	if err := companyGroupsOf(s, r, p, lv, c, grants, &out); err != nil || !can {
 		return out, err
 	}
 	out.Sync, err = companySyncState(r.Context(), s, o.ID)
@@ -372,49 +372,53 @@ func companySyncState(ctx context.Context, s *Server, workspace string) (*compan
 
 // apiCompanySyncStart is POST …/company-sign-in/sync?org=: turn it on, or
 // replace its key. The key is in this answer only.
-func (s *Server) apiCompanySyncStart(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
-	if !s.MoreSignIns.CompanySync {
-		writeProblem(w, http.StatusNotFound, companySyncOffText, nil)
-		return
-	}
-	o, ok := s.companyOrg(w, r, lv, false)
-	if !ok || !s.mayChangeCompany(w, r, p, lv) {
-		return
-	}
-	_, on, err := s.CompanySetup.CompanySyncOf(r.Context(), o.ID)
-	if err == nil && !on && planRefused(w, lv.org, plans.CompanySignIn, planIncludes(r.Context(), s.orgCaps(), s.Plans, lv.org, plans.CompanySignIn)) {
-		return
-	}
-	var key string
-	if err == nil {
-		key, err = s.CompanySetup.StartCompanySync(r.Context(), o.ID, p.by(), s.Now())
-	}
-	switch {
-	case errors.Is(err, store.ErrSyncNeedsSignIn), errors.Is(err, store.ErrSyncTenants):
-		writeProblem(w, http.StatusConflict, err.Error(), nil)
-	case err != nil:
-		s.peopleFailed(w, "company sync: turn on", err, peopleSaveText)
-	default:
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, map[string]any{"address": s.Auth.PublicURL() + scim.Path, "key": key,
-			"detail": "Copy the key now: it is shown only this once. Paste it with the address at your company's sign-in."})
+func apiCompanySyncStart(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		if !s.MoreSignIns.CompanySync {
+			writeProblem(w, http.StatusNotFound, companySyncOffText, nil)
+			return
+		}
+		o, ok := s.companyOrg(w, r, lv, false)
+		if !ok || !s.mayChangeCompany(w, r, p, lv) {
+			return
+		}
+		_, on, err := s.CompanySetup.CompanySyncOf(r.Context(), o.ID)
+		if err == nil && !on && planRefused(w, lv.org, plans.CompanySignIn, planIncludes(r.Context(), s.orgCaps(), s.Plans, lv.org, plans.CompanySignIn)) {
+			return
+		}
+		var key string
+		if err == nil {
+			key, err = s.CompanySetup.StartCompanySync(r.Context(), o.ID, p.by(), s.Now())
+		}
+		switch {
+		case errors.Is(err, store.ErrSyncNeedsSignIn), errors.Is(err, store.ErrSyncTenants):
+			writeProblem(w, http.StatusConflict, err.Error(), nil)
+		case err != nil:
+			s.peopleFailed(w, "company sync: turn on", err, peopleSaveText)
+		default:
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]any{"address": s.Auth.PublicURL() + scim.Path, "key": key,
+				"detail": "Copy the key now: it is shown only this once. Paste it with the address at your company's sign-in."})
+		}
 	}
 }
 
 // apiCompanySyncStop is DELETE …/company-sign-in/sync?org=.
-func (s *Server) apiCompanySyncStop(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
-	o, ok := s.companyOrg(w, r, lv, false)
-	if !ok || !s.mayChangeCompany(w, r, p, lv) {
-		return
-	}
-	stopped, err := s.CompanySetup.StopCompanySync(r.Context(), o.ID, p.by())
-	switch {
-	case err != nil:
-		s.peopleFailed(w, "company sync: turn off", err, peopleSaveText)
-	case !stopped:
-		writeProblem(w, http.StatusNotFound, "People aren't kept in sync here, so there is nothing to turn off.", nil)
-	default:
-		writeJSON(w, http.StatusOK, map[string]any{"detail": "Turned off. Groups come from each sign-in again, and the company no longer signs anyone out here."})
+func apiCompanySyncStop(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		o, ok := s.companyOrg(w, r, lv, false)
+		if !ok || !s.mayChangeCompany(w, r, p, lv) {
+			return
+		}
+		stopped, err := s.CompanySetup.StopCompanySync(r.Context(), o.ID, p.by())
+		switch {
+		case err != nil:
+			s.peopleFailed(w, "company sync: turn off", err, peopleSaveText)
+		case !stopped:
+			writeProblem(w, http.StatusNotFound, "People aren't kept in sync here, so there is nothing to turn off.", nil)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"detail": "Turned off. Groups come from each sign-in again, and the company no longer signs anyone out here."})
+		}
 	}
 }
 
@@ -431,7 +435,7 @@ func (g companyGroupOut) shown() string { return cmp.Or(g.Name, g.ID) }
 
 // companyGroupsOf fills out's groups. Which other groups the company has is
 // shown to an Owner only.
-func (s *Server) companyGroupsOf(r *http.Request, p peopleCaller, lv *peopleLevel, c store.CompanySignIn, grants []store.Grant, out *companyOut) error {
+func companyGroupsOf(s *Server, r *http.Request, p peopleCaller, lv *peopleLevel, c store.CompanySignIn, grants []store.Grant, out *companyOut) error {
 	seen, err := s.CompanySetup.CompanyGroups(r.Context(), c.Provider)
 	if err != nil {
 		return err
@@ -458,7 +462,7 @@ func (s *Server) companyGroupsOf(r *http.Request, p peopleCaller, lv *peopleLeve
 
 // mayGiveGroups is the workspace whose groups the caller may give roles, read
 // fresh: an Owner's only. It answers the call itself (false) otherwise.
-func (s *Server) mayGiveGroups(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) (*workspaces.Workspace, bool) {
+func mayGiveGroups(s *Server, w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) (*workspaces.Workspace, bool) {
 	o, ok := s.companyOrg(w, r, lv, false)
 	if !ok {
 		return nil, false
@@ -473,57 +477,61 @@ func (s *Server) mayGiveGroups(w http.ResponseWriter, r *http.Request, p peopleC
 
 // apiCompanyGroup is PUT …/company-sign-in/groups?org=: give a group of the
 // company a role, or change it. {"group": "…", "role": "member"}.
-func (s *Server) apiCompanyGroup(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
-	var body struct{ Group, Role string }
-	if !readPeopleBody(w, r, &body, `{"group": "engineering", "role": "member"}`) {
-		return
-	}
-	role, ok := roleNamed(body.Role)
-	if !ok || role == access.Owner {
-		writeProblem(w, http.StatusUnprocessableEntity, companyGroupRoleText, nil)
-		return
-	}
-	if strings.TrimSpace(body.Group) == "" {
-		writeProblem(w, http.StatusUnprocessableEntity, "Pick a group.", nil)
-		return
-	}
-	o, ok := s.mayGiveGroups(w, r, p, lv)
-	if !ok {
-		return
-	}
-	change, err := s.CompanySetup.GrantGroup(r.Context(), o.ID, body.Group, grantRoleOf(role), p.by(), s.Now())
-	switch {
-	case errors.Is(err, store.ErrUnknownGroup):
-		writeProblem(w, http.StatusUnprocessableEntity, err.Error(), nil)
-	case errors.Is(err, store.ErrGrantsFull):
-		writeProblem(w, http.StatusConflict, err.Error(), nil)
-	case err != nil:
-		s.peopleFailed(w, "company sign-in: give a group a role", err, peopleSaveText)
-	default:
-		writeJSON(w, http.StatusOK, map[string]any{"group": change.Grantee, "role": change.NewRole, "was": change.OldRole,
-			"detail": "Saved. People in the group have the " + roleName(change.NewRole) + " role when they sign in with the company."})
+func apiCompanyGroup(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		var body struct{ Group, Role string }
+		if !readPeopleBody(w, r, &body, `{"group": "engineering", "role": "member"}`) {
+			return
+		}
+		role, ok := roleNamed(body.Role)
+		if !ok || role == access.Owner {
+			writeProblem(w, http.StatusUnprocessableEntity, companyGroupRoleText, nil)
+			return
+		}
+		if strings.TrimSpace(body.Group) == "" {
+			writeProblem(w, http.StatusUnprocessableEntity, "Pick a group.", nil)
+			return
+		}
+		o, ok := mayGiveGroups(s, w, r, p, lv)
+		if !ok {
+			return
+		}
+		change, err := s.CompanySetup.GrantGroup(r.Context(), o.ID, body.Group, grantRoleOf(role), p.by(), s.Now())
+		switch {
+		case errors.Is(err, store.ErrUnknownGroup):
+			writeProblem(w, http.StatusUnprocessableEntity, err.Error(), nil)
+		case errors.Is(err, store.ErrGrantsFull):
+			writeProblem(w, http.StatusConflict, err.Error(), nil)
+		case err != nil:
+			s.peopleFailed(w, "company sign-in: give a group a role", err, peopleSaveText)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"group": change.Grantee, "role": change.NewRole, "was": change.OldRole,
+				"detail": "Saved. People in the group have the " + roleName(change.NewRole) + " role when they sign in with the company."})
+		}
 	}
 }
 
 // apiCompanyGroupRemove is DELETE …/company-sign-in/groups?org=&group=.
-func (s *Server) apiCompanyGroupRemove(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
-	group := r.URL.Query().Get("group")
-	if group == "" {
-		writeProblem(w, http.StatusBadRequest, "Name the group: ?group={id}, as the list of groups gives it.", nil)
-		return
-	}
-	o, ok := s.mayGiveGroups(w, r, p, lv)
-	if !ok {
-		return
-	}
-	found, err := s.CompanySetup.RemoveGroupGrant(r.Context(), o.ID, group, p.by(), s.Now())
-	switch {
-	case err != nil:
-		s.peopleFailed(w, "company sign-in: remove a group's role", err, peopleSaveText)
-	case !found:
-		writeProblem(w, http.StatusNotFound, "This group has no role here, so there is nothing to remove.", nil)
-	default:
-		writeJSON(w, http.StatusOK, map[string]any{"group": group, "detail": "Removed. People in the group keep any other role they have."})
+func apiCompanyGroupRemove(s *Server) func(http.ResponseWriter, *http.Request, peopleCaller, *peopleLevel) {
+	return func(w http.ResponseWriter, r *http.Request, p peopleCaller, lv *peopleLevel) {
+		group := r.URL.Query().Get("group")
+		if group == "" {
+			writeProblem(w, http.StatusBadRequest, "Name the group: ?group={id}, as the list of groups gives it.", nil)
+			return
+		}
+		o, ok := mayGiveGroups(s, w, r, p, lv)
+		if !ok {
+			return
+		}
+		found, err := s.CompanySetup.RemoveGroupGrant(r.Context(), o.ID, group, p.by(), s.Now())
+		switch {
+		case err != nil:
+			s.peopleFailed(w, "company sign-in: remove a group's role", err, peopleSaveText)
+		case !found:
+			writeProblem(w, http.StatusNotFound, "This group has no role here, so there is nothing to remove.", nil)
+		default:
+			writeJSON(w, http.StatusOK, map[string]any{"group": group, "detail": "Removed. People in the group keep any other role they have."})
+		}
 	}
 }
 
@@ -919,17 +927,17 @@ func (s *Server) companyPost(r *http.Request, sp levelSpot, act string) (int, *p
 		code, raw = s.peopleViaAPI(r, h(s.apiCompanyRemove), http.MethodDelete, companySetupPath, q+"&confirm="+strconv.FormatBool(confirm), nil, "")
 		ask.options = nil // the form shows what is saved
 	case "company-sync":
-		code, raw = s.peopleViaAPI(r, h(s.apiCompanySyncStart), http.MethodPost, companySetupPath+"/sync", q, nil, "")
+		code, raw = s.peopleViaAPI(r, h(apiCompanySyncStart(s)), http.MethodPost, companySetupPath+"/sync", q, nil, "")
 		ask.options = nil
 	case "company-sync-stop":
-		code, raw = s.peopleViaAPI(r, h(s.apiCompanySyncStop), http.MethodDelete, companySetupPath+"/sync", q, nil, "")
+		code, raw = s.peopleViaAPI(r, h(apiCompanySyncStop(s)), http.MethodDelete, companySetupPath+"/sync", q, nil, "")
 		ask.options = nil
 	case "company-group":
-		code, raw = s.peopleViaAPI(r, h(s.apiCompanyGroup), http.MethodPut, companySetupPath+"/groups", q,
+		code, raw = s.peopleViaAPI(r, h(apiCompanyGroup(s)), http.MethodPut, companySetupPath+"/groups", q,
 			map[string]string{"group": r.PostForm.Get("group"), "role": r.PostForm.Get("role")}, "")
 		ask.options = nil
 	case "company-group-remove":
-		code, raw = s.peopleViaAPI(r, h(s.apiCompanyGroupRemove), http.MethodDelete, companySetupPath+"/groups",
+		code, raw = s.peopleViaAPI(r, h(apiCompanyGroupRemove(s)), http.MethodDelete, companySetupPath+"/groups",
 			q+"&group="+url.QueryEscape(r.PostForm.Get("group")), nil, "")
 		ask.options = nil
 	default:

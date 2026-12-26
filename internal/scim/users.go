@@ -199,7 +199,3 @@ func (h *Handler) patchUser(r *http.Request, workspace string) (int, any, error)
 	}
 	return h.savePerson(r, workspace, p, http.StatusOK)
 }
-
-func (h *Handler) removeUser(r *http.Request, workspace string) (int, any, error) {
-	return http.StatusNoContent, nil, h.Store.RemoveSyncPerson(r.Context(), workspace, r.PathValue("id"), h.Now())
-}
