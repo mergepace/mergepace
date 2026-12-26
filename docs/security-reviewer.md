@@ -35,10 +35,10 @@ and posts nothing on your code host. The text it is given is in
 
 ## Where to see findings
 
-Open your repository's **Rules** page, then **Security** under the other
-settings at the end. Only the repository's admins see the link and the page:
-anyone else who opens it is told only admins can. With sign-in with GitHub
-off, the page follows the repository's other settings: whoever runs the
+Each open finding shows under **Needs you** for the repository's admins, with
+**Read it**. It opens the repository's Security page
+(`/r/owner/name/security`), which only they see. With sign-in with GitHub off,
+the page follows the repository's other settings: whoever runs the
 server can open it.
 
 The page lists the findings, newest first: how severe each one is (Low,
@@ -55,7 +55,7 @@ into a private report there.
 ## Dismiss a finding
 
 When a finding is handled, or isn't a problem, press **Dismiss**. It is gone
-for everyone, and Rules › Recent changes shows who dismissed it, with its
+for everyone, and Settings › What changed here shows who dismissed it, with its
 severity, never its text. A dismissed finding can't be brought back.
 
 ## When a finding comes

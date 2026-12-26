@@ -1,6 +1,6 @@
 # The setup line and the role texts
 
-Mergepace starts agents through connections (the "How agents start" part of the Team page; see [launchers/README.md](launchers/README.md)).
+Mergepace starts agents through connections (the "How agents start" part of the Agents page; see [launchers/README.md](launchers/README.md)).
 Every agent setup it starts (a scheduled task, the agent behind a webhook)
 holds the same one line, whatever its role, tier or vendor:
 

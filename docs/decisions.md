@@ -8,7 +8,8 @@ Open the repository's **Knowledge** tab and press **Decisions**. The old
 address, `/r/<owner>/<repo>/decisions`, leads there.
 
 To see the decisions of every repository of an organization at once, open
-**Decisions** on the organization's Rules tab (`/w/<organization>/decisions`).
+**Decisions** under **House rules for everyone**, on the organization's
+**Defaults** page (`/w/<organization>/decisions`).
 
 ## Who can do what
 
@@ -83,6 +84,6 @@ marked "replaced on <date>", and is kept for 400 days.
   rule or a permission.
 - A suggested decision is data from outside too: agents never see it until
   someone confirms it.
-- Each record and strike is saved in Rules › Recent changes (who, when,
+- Each record and strike is saved in Settings › What changed here (who, when,
   what).
 - Decisions need Mergepace's database. Without one, the page says so.

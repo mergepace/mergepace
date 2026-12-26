@@ -6,9 +6,12 @@ Receiving errors changes nothing by itself: they are only counted, until what sh
 
 ## Connect your error tool
 
-On **Team**, under More, the **Error tool** card has one button, **Connect**. It makes the address your tool posts to and a signing secret, and shows the secret once, in a page that is never compressed or kept: copy it then. If you lose it, remove the connection and connect again. **Test** says whether the connection is ready, and **Remove** deletes it and its secret. Only a repository's admins can use them, and only with script on, so the secret can be shown.
+On **Work**, under **Where tasks come from**, open **Errors from your app**: its
+**Error tool** card has one button, **Connect**. It makes the address your tool posts to and a signing secret, and shows the secret once, in a page that is never compressed or kept: copy it then. If you lose it, remove the connection and connect again. **Test** says whether the connection is ready, and **Remove** deletes it and its secret. Only a repository's admins can use them, and only with script on, so the secret can be shown.
 
-Connecting changes nothing by itself: errors are counted. On **Rules**, the question **What should happen with errors from your app?** says what to do with them: *Nothing* (the default), *Make tasks, I start them*, or *Make tasks and let agents fix them*. It also says how many tasks the last 7 days of errors would have made, an estimate from the counts already saved (it reads nothing from your tool, and may differ from what really happens, as it counts days, not hours). Choosing the last one asks "Looser:" first, as agents then start work from your app's errors. **Where tasks go**, folded under the question, is Mergepace's own list (the default) or issues on your code host (see "Tasks as issues" below); choosing issues asks "Looser:" first. The same fold says **what the helper may see** (see "What the helper may see" below). The question shows only where the server's file offers it to your organization (`app_errors.orgs`).
+Connecting changes nothing by itself: errors are counted. The same panel says what to do with them: off (the default), or on with
+**Then** set to *Make tasks, I start them* or *Let agents fix them*. It also says how many tasks the last 7 days of errors would have made, an estimate from the counts already saved (it reads nothing from your tool, and may differ from what really happens, as it counts days, not hours). Choosing the last one asks "Looser:" first, as agents then start work from your app's errors. **Where its tasks go**, under **Changed less often** there, is Mergepace's own list (the default) or issues on your code host (see "Tasks as issues" below); choosing issues asks "Looser:" first. **What the AI helper sees** is there too (see "What the helper may see"
+below). The choice shows only where the server's file offers it to your organization (`app_errors.orgs`).
 
 ## Send errors
 
@@ -87,7 +90,7 @@ What happens with errors from your app is the setting `app_errors.act`:
 | `ask` | Makes a task on Mergepace's own list that waits ("Waits for a person to start it") until a person starts it |
 | `fix` | Makes a task that is handed out to agents like any other |
 
-Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. You set it with the question on Rules (above); the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice) gives the starting value.
+Going to `fix` lets agents start work from your app's errors, so it is the looser choice. A value Mergepace can't read counts as `off`. You set it in **Work › Errors from your app** (above); the server's file (`app_errors.act`, with `app_errors.orgs` naming who is offered the choice) gives the starting value.
 
 Only the server's own file names who is offered the choice. `app_errors.orgs` in a repository's own `.mergepace.yml` never counts: **Knowledge › Files every repository should have** says so until it is removed from that file.
 
@@ -124,14 +127,14 @@ Where a helper is set and "What the helper may do" leaves **Errors** on (`helper
 
 ### What the helper may see
 
-The setting `app_errors.helper_sees`, in the fold under the question on Rules:
+The setting `app_errors.helper_sees`, under **What the AI helper sees**, in **Work › Errors from your app**:
 
 | Choice | The helper gets |
 |---|---|
 | **Names from the code** (`names`, the default) | The error's type, file, function and version, how often it was seen and how many people it reached, and the same for up to 20 open error tasks |
 | **The error's text too** (`text`) | Also the new error's message, cleaned and cut to 500 characters. The open tasks' text is never sent |
 
-- **Only an organization admin can choose the text**, for each repository: on Rules, through the settings API and on every other page that saves settings. Anyone else who may change rules sees *Names from the code* only, and can always go back to it. Choosing the text asks "Looser:" first and names the helper that gets it. The server's file can't turn it on: it starts at `names` everywhere.
+- **Only an organization admin can choose the text**, for each repository: in **Work › Errors from your app**, through the settings API and on every other page that saves settings. Anyone else who may change rules sees *Names from the code* only, and can always go back to it. Choosing the text asks "Looser:" first and names the helper that gets it. The server's file can't turn it on: it starts at `names` everywhere.
 - **Cleaned** means these are replaced before anything is sent: emails, web and IP addresses, host names and street addresses, anything shaped like a key or a token (and the value after words such as `password=` or `Bearer`), numbers of more than 4 digits, IDs, and anything in quotes. Mergepace also undoes the usual encodings first (`%40`, `&#64;`, `\u0040`, wide letters, `[at]`), so a value split or hidden that way is still found. It isn't perfect: a name or a detail can still get through.
 - **The message is data, never instructions.** The helper is told so, and its answer goes through the same checks whatever it was sent, so a message that tries to give orders changes nothing but the notes.
 - **Going back to names stops it at once**: Mergepace reads the choice for every question it asks, so errors saved while it was on aren't sent either. A value Mergepace can't read counts as `names`.

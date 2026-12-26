@@ -21,7 +21,7 @@ Mergepace says what to fix.
 ## Each person's own emails
 
 Once the mail server is set (above) and the server has its database, the
-**Notifications** page of everyone signed in with GitHub has a card, **Email
+**Needs you** page of everyone signed in with GitHub has a card, **Email
 me**, with three choices: **What needs me**, **A daily digest** and
 **Nothing**. Nothing is picked until a person chooses.
 
@@ -33,7 +33,7 @@ me**, with three choices: **What needs me**, **A daily digest** and
 - One person can ask for a link once a minute and 5 times a day, and one
   address gets links for at most 3 people a day.
 
-**What needs me** sends what the Notifications page lists under needs you:
+**What needs me** sends what the Needs you page lists under needs you:
 each thing once, a few minutes after it comes up, and several that come
 close together in one email. What is over by then isn't sent.
 

@@ -13,7 +13,7 @@ Tokens are reused until five minutes before they expire.
 - Without it, anyone with the web password (`MERGEPACE_UI_TOKEN`) can replay
   every repository the app is installed on, and make an access key for any
   of them; the pick lists show every installed repository.
-- **Access keys** (made on a repository's **Team** tab, with `MERGEPACE_TOKEN_KEY` set)
+- **Access keys** (made on a repository's **Agents** page, with `MERGEPACE_TOKEN_KEY` set)
   each work on one repository only. The optional shared
   `MERGEPACE_API_TOKEN` works on every installed repository; leave it unset
   when you use the app.
@@ -41,17 +41,16 @@ GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.
     [merge-rules.md](merge-rules.md), "Mergepace merges". With read only,
     nothing is merged and the board lists those pull requests as stuck.
     Write is also used when a repository admin presses a setup button
-    such as **Add the usage report** on the Set up page: Mergepace opens a
+    such as **Add the usage report** on **Setup**: Mergepace opens a
     pull request from a `mergepace/<change>` branch (for example
     `mergepace/usage-report`) for a person to merge,
     never pushes to the default branch and never merges it. Branches under
     `mergepace/` belong to Mergepace: when one has no open pull request,
     Mergepace moves it to a new change, so work kept on one can be lost.
     Without write,
-    the Set up page shows the steps to copy by hand instead)
+    **Setup** shows the steps to copy by hand instead)
   - Issues: read, or **read and write** (optional: write is used only to
-    create the task label when a repository admin presses **Create the
-    label** on the Set up page or the repository turns on
+    create the task label when a repository admin presses **Create the label** on **Setup** or the repository turns on
     `tasks.create_label` (below), and to keep the status issue in repositories
     that turn it on in their own `.mergepace.yml` (see
     [notifications.md](notifications.md), "The status issue on GitHub");
@@ -131,11 +130,11 @@ in the step that needs it:
 
 | What it allows | Permission on GitHub | Asked for |
 | --- | --- | --- |
-| Let Mergepace manage labels | Issues, read and write | when the task label is missing (Getting started's "Where's the work?", or the Set up page's "Give agents something to do") |
-| Let Mergepace keep a status issue | Issues, read and write | when a repository turns the status issue on (the Set up page's "Tell me on GitHub when something needs me") |
+| Let Mergepace manage labels | Issues, read and write | when the task label is missing (Getting started's "Where's the work?", or **Setup**'s "Give agents something to do") |
+| Let Mergepace keep a status issue | Issues, read and write | when a repository turns the status issue on (**Setup**'s "Tell me on GitHub when something needs me") |
 | Open a task for each flaky test | Issues, read and write | when a repository turns on `flaky.issues` (see [Flaky tests](stats.md#flaky-tests)) |
-| Let Mergepace start agents in CI | Actions, read and write | once the CI launcher is set up (Team › Add an agent › In my CI) |
-| Let Mergepace open a pull request with the workflow file | Workflows, read and write | on Team › Add an agent › In my CI, once the file is made: without it, the file opens in GitHub's editor instead |
+| Let Mergepace start agents in CI | Actions, read and write | once the CI launcher is set up (Agents › Add an agent › In my CI) |
+| Let Mergepace open a pull request with the workflow file | Workflows, read and write | on Agents › Add an agent › In my CI, once the file is made: without it, the file opens in GitHub's editor instead |
 | Let a GitHub organization's admins delete its data | Members: read (GitHub organization) | on a repository's **Stop using Mergepace** page: until it is accepted, an admin of the repository sees, where **Delete this organization's data** would be, a link to the installation's page on GitHub, where an owner of the GitHub organization accepts it |
 
 Members: read is how Mergepace tells a GitHub organization's admins apart: on
@@ -264,8 +263,7 @@ repository whose `.mergepace.yml` has `launch.start_event: true`, and only
 on the one workflow file a launcher names. The only other Actions write
 call: `POST /repos/{owner}/{repo}/actions/runs/{run_id}/rerun-failed-jobs`,
 once per run, only for a run of the default branch's newest commit, and only
-when `.mergepace.yml` has `ci.rerun_failed_on_main: true` or the Rules
-setting **Run main's failed jobs again once** is on (and no lock above holds
+when `.mergepace.yml` has `ci.rerun_failed_on_main: true` or **Merging › Tests fail at random** has **Run them again on main?** on (and no lock above holds
 it off). The same call,
 once per run, is also made for a cancelled or never-started run of an open
 pull request's newest commit, only when `.mergepace.yml` has
@@ -289,7 +287,7 @@ that need a reviewer, so a started workflow can't deploy on its own.
 ## Opening the workflow file as a pull request (optional)
 
 **Workflows: read and write** is used for one thing: the **Open the pull
-request** button on Team › Add an agent › In my CI, which commits the launcher's workflow
+request** button on Agents › Add an agent › In my CI, which commits the launcher's workflow
 file (`.github/workflows/mergepace-launcher.yml`) to a `mergepace/ci-workflow`
 branch and opens a pull request for a person to merge. GitHub lets an app
 write under `.github/workflows/` only with this permission. Mergepace never
@@ -388,11 +386,10 @@ With the client ID, client secret and public URL set, people sign in with
 GitHub instead of a shared web password (`MERGEPACE_UI_TOKEN` is then not
 used). Each person sees only repositories they can open on GitHub **and**
 the app is installed on: repository pages, replays and the
-**Team** tab are filtered per person.
+**Agents** page are filtered per person.
 
 - A session ends after 2 hours without use, and at most 12 hours after you
-  signed in (8 hours when GitHub's own token ends first). The **Account** page
-  lists where you're signed in and has **Sign out** (this browser), **Sign out** on
+  signed in (8 hours when GitHub's own token ends first). **Settings › How you sign in** lists where you're signed in and has **Sign out** (this browser), **Sign out** on
   another browser's row (just that one) and **Sign out
   everywhere** (browsers, connected agent apps, and sign-ins with GitHub
   still in progress). If you signed in more than 10 minutes ago, Sign out
@@ -426,7 +423,7 @@ the app is installed on: repository pages, replays and the
 
 ## Access keys
 
-On a repository's **Team** tab, under **Access keys**, type what the key is for (or keep the name shown) and press **Make the key**. The key is shown once; give it to the agent as `MERGEPACE_TOKEN`.
+On a repository's **Agents** page, under **Access keys**, type what the key is for (or keep the name shown) and press **Make the key**. The key is shown once; give it to the agent as `MERGEPACE_TOKEN`.
 
 - It works on that repository only: asking for work, claiming, renewing,
   releasing and listing claims elsewhere is refused.
@@ -436,21 +433,20 @@ On a repository's **Team** tab, under **Access keys**, type what the key is for 
   gets "Mergepace was removed from this repository on GitHub. Ask an admin to
   add it back."
 - **An access key follows its maker's access.** When the person who made it loses
-  the write access it needs on the repository, the key stops working; the
-  Team tab says "Stopped: … no longer has write access". A repository-owned
+  the write access it needs on the repository, the key stops working; the Agents page says "Stopped: … no longer has write access". A repository-owned
   access key (made by an admin) keeps working for 7 days after its maker loses
-  admin access, then stops; the Team tab shows the date before that.
+  admin access, then stops; the Agents page shows the date before that.
 - **Keys made before sign-in was turned on stop working.** A key made while
   GitHub sign-in was off names nobody, so no one's access stands behind it.
   Once sign-in is on, it is refused with "This access key was made before
   sign-in was turned on. Make a new one on the repository's Team tab.",
-  and the Team tab shows it as "Made before sign-in: make a new one".
+  and the Agents page shows it as "Made before sign-in: make a new one".
   Nothing is cancelled: turning sign-in off again lets it work as before.
 - **Cancel one access key** under **Access keys** on the same page: it lists
   the access keys of repositories you can see, and its maker or the repository's
   admins (whoever runs the server, without GitHub sign-in) can press
   **Cancel**, then **Cancel the key** to confirm. The agent is then told the key
-  was cancelled and to make a new one on the repository's **Team** tab. Other
+  was cancelled and to make a new one on the repository's **Agents** page. Other
   access keys keep working. Do this when someone leaves or a key may have leaked.
 - Access keys are signed, and the key itself is never stored. The server keeps
   only a list of the keys made (repository, who made it, when it expires)
@@ -460,7 +456,7 @@ On a repository's **Team** tab, under **Access keys**, type what the key is for 
   on it holds across restarts. While the server can't read that list after a
   restart, access keys are refused with "try again in a minute". A key the
   list doesn't have is refused: the agent is told Mergepace has no record of
-  it and to make a new one on the repository's **Team** tab. **Without a
+  it and to make a new one on the repository's **Agents** page. **Without a
   database, the list is kept only in memory: when the server restarts, every
   access key made before stops working, so set `DATABASE_URL` to keep them.**
 - A repository can make up to 200 access keys in 90 days. Cancelled keys count
@@ -480,19 +476,23 @@ with a link to the full report.
 
 Every repository page has four tabs in the top bar, beside the repository
 picker, and starts with its tab's name as its title. **Open on GitHub ↗** is
-in the account menu. The tabs, in this order: **Today** (`/r/owner/name`, above), **Team**
-(`/r/owner/name/team`: adding agents, who works here and its access keys),
-**Rules** (`/r/owner/name/rules`: the merge rules, then how work is handed out;
-admins change them) and **Set up** (`/r/owner/name/setup`: the steps still to do,
-each with its button; it moves into the menu on some pages). The full report is at `/r/owner/name/report`. `/` always lists
+in the account menu. The tabs, in this order: **Today** (`/r/owner/name`, above), **Work**, **Agents**
+(`/r/owner/name/agents`: who works here, how much they may do, connections and
+access keys), **Knowledge** (`/r/owner/name/knowledge`: house rules, documents,
+decisions and your code) and **Merging** (`/r/owner/name/merging`: how careful
+to be before a change joins main, and what happens when something goes wrong).
+**Report** opens from Today, and **Settings** in the app bar holds what reaches
+you, how you sign in, **Setup** and **What changed here**. The full report is at `/r/owner/name/report`. `/` always lists
 your repositories. Old addresses lead to the new ones: `/r/owner/name/history`
-to the report, `/r/owner/name/settings` and `/settings/merge` to Rules,
-`/connect?repo=owner/name` to Team, `/replay/<id>` to its repository's
-report, and, with `?repo=`, `/board` to Today, `/agents` to Team and
-`/settings` to Rules.
+to the report, `/r/owner/name/settings` and `/settings/merge` to Merging,
+`/r/owner/name/rules` to Merging, `/r/owner/name/team` to Agents,
+`/connect?repo=owner/name` to Agents, `/replay/<id>` to its repository's
+report, `/notifications` to **Needs you**, `/account` to **Settings**, and,
+with `?repo=`, `/board` to Today, `/agents` to Agents and `/settings` to
+Merging.
 
 On a **public** repository with the app installed, anyone who signs in can
-open it on GitHub, so they also see its Today and Team tab: agent names,
+open it on GitHub, so they also see its Today and Agents page: agent names,
 tasks and claimed paths. Install the app on public repositories only if
 that is fine.
 
@@ -501,8 +501,8 @@ that is fine.
 GitHub lets each installation of the app make about 5,000 API calls an
 hour. Mergepace answers what it can from its cache (GitHub doesn't count
 those), and keeps the rest for merge checks when the hour runs low. Admins
-see this hour's use for the repository's installation at the top of the
-**Rules** tab:
+see this hour's use for the repository's installation in the Report: open
+**Tokens**, then **GitHub calls**:
 
 > GitHub calls this hour: 1,240 of 5,000 (merge checks 610, pages 300,
 > dispatcher 200, report 130; 700 of them answered from the cache) ·
@@ -521,8 +521,7 @@ this server's own counts since it started.
 When you're signed in, a page's read of the repository uses your own
 GitHub sign-in, which has a limit of its own, so pages keep loading when
 the installation's hour runs low and its calls stay for merges, starting
-agents and merge checks. Those calls aren't in the line above: **Report ›
-GitHub calls** shows them on a line of their own (this server copy's).
+agents and merge checks. Those calls aren't in the line above: **Report › Tokens**, under **GitHub calls**, shows them on a line of their own (this server copy's).
 
 Each server also writes its counts to its log once an hour (`github: calls
 last hour`) and when it stops (`github: calls this hour (stopping)`).
@@ -536,8 +535,7 @@ once all four are done. With the database it stays hidden after a restart,
 with no time limit, once it was seen done. Without the database it comes
 back after a restart. After an uninstall and reinstall it comes back either
 way, since the saved row is dropped. Help › Setup (`/start`) opens it
-again at any time. Until it's done, a repository's Today and
-Team tabs say which step is next, and its Set up page shows that step with
+again at any time. Until it's done, a repository's **Today** and **Agents** pages say which step is next, and its **Setup** shows that step with
 the same button. It shows only with the GitHub App: with a
 `GITHUB_TOKEN` instead there is nothing to install, so there is no Get
 started.
@@ -571,7 +569,7 @@ started.
    every repository. Mergepace never deletes or renames labels. Once an
    agent has taken a task, this step counts as done whichever way the work
    was found.
-3. **Add an agent:** the Team tab's one line.
+3. **Add an agent:** the Agents page's one line.
 4. **Check it works:** the page waits for the agent to connect (its first
    call asking for work, even when there's no task yet), then offers
    **Write a first task** (GitHub's new-issue page, with the label and a
