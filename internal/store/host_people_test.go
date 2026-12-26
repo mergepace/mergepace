@@ -91,6 +91,37 @@ func TestWorkspaceRepoNames(t *testing.T) {
 	}
 }
 
+// A repository added before its account's login was known is its workspace's
+// too, and never another's.
+func TestWorkspaceRepoNamesLoginLater(t *testing.T) {
+	t.Parallel()
+	db := inviteDB(t)
+	ctx := context.Background()
+	twoAccounts(t, db)
+	ws := workspaceHolding(t, db, "100")
+	other, err := db.MakeWorkspace(ctx, "Other", "other", workspaces.Person{ID: "2", Login: "bo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.LinkWorkspaceSource(ctx, other.ID, workspaces.Account{Host: "github.com", OwnerID: "300"}, workspaces.Person{ID: "2", Login: "bo"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, repo := range []string{"Late/one", "Else/one"} {
+		if _, err := db.TakeOnRepoOwned(ctx, repo, 0, time.Now(), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.pool.Exec(ctx, `INSERT INTO host_owners (host, owner_id, owner_login) VALUES ('github.com', '100', 'Late'), ('github.com', '300', 'Else')
+		ON CONFLICT (host, owner_id) DO UPDATE SET owner_login = EXCLUDED.owner_login`); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]string{ws: "late/one", other.ID: "else/one"} {
+		if got, err := db.WorkspaceRepoNames(ctx, id); err != nil || len(got) != 1 || got[0] != want {
+			t.Errorf("names %v, %v, want %s alone", got, err, want)
+		}
+	}
+}
+
 // Deleting an account's data deletes the saved list of who has access in the
 // workspace it is connected to, also one it shares: the list names its people.
 // Another workspace's stays.

@@ -411,6 +411,9 @@ type Config struct {
 	// LivePage is the server file's live_page (docs/design/visitors, "The
 	// live page"; config_livepage.go).
 	LivePage LivePage `yaml:"live_page"`
+	// WeakSpots is the server file's weak_spots (docs/design/weakspots;
+	// config_weakspots.go).
+	WeakSpots WeakSpots `yaml:"weak_spots"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -810,6 +813,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := LivePageError(c.LivePage); err != nil {
+		return err
+	}
+	if err := WeakSpotsError(c.WeakSpots); err != nil {
 		return err
 	}
 	if err := PlannerTasksError(c.Tasks.PlannerTasks); err != nil {

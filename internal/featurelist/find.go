@@ -25,8 +25,8 @@ const (
 )
 
 const (
-	// rareWeight and defaultWeight put a value few people change a little
-	// under its feature, and a workspace's default under the repository's own.
+	// rareWeight and defaultWeight put a value few people change, and one of
+	// many things (a rule, a task), a little under the features, and a workspace's default under the repository's own.
 	rareWeight, defaultWeight = 0.72, 0.85
 	// nameBonus is for a name typed whole: "How you sign in" comes before
 	// "Sign in with your company" for sign-in.
@@ -71,7 +71,7 @@ func (n Names) Find(q string, may func(Feature) bool) []Feature {
 			score += worth[i] * e.match(w)
 		}
 		score *= 1 + nameBonus*e.named(asked)
-		if e.f.Of != "" {
+		if e.f.Of != "" || e.f.Each {
 			score *= rareWeight
 		} else if e.f.Page == Defaults {
 			score *= defaultWeight

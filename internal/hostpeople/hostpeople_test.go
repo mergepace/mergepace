@@ -159,6 +159,10 @@ func TestListerReadsBehind(t *testing.T) {
 	now = now.Add(MaxAge)
 	visit("old", 3, true, 1)
 
+	// Read from no repository: asked again, not kept for a day.
+	st.claimed, st.list = time.Time{}, List{Accounts: accountsOf([]Account{acme}), Read: now}
+	visit("read from nothing", 0, true, 1)
+
 	// Another account since: nobody of the old list shows.
 	st.claimed = time.Time{}
 	if list, again, err := l.Of(t.Context(), "w", []Account{beta}); err != nil || len(list.People) != 0 || !again {

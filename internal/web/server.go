@@ -1464,7 +1464,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// out gzipped when the browser asks, answers that can show a secret
 	// never (internal/web/compress). A press that leads to another site
 	// opens it (internal/web/offsite).
-	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(panelAnswers(s, taskPanelAnswers(s, mux)), s.Now, s.Log))))))))), nil
+	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(s.Launch.Presses.Handler(panelAnswers(s, taskPanelAnswers(s, mux))), s.Now, s.Log))))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be

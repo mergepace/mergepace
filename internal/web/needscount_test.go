@@ -222,8 +222,8 @@ func TestRepoFindingsRows(t *testing.T) {
 	if l := f.rows(nil)[1].Line; !strings.Contains(l, "Mergepace starts an agent") {
 		t.Errorf("with conflict fixes on, the line is %q", l)
 	}
-	// The cards know which: one is named and linked as other pull requests
-	// are, and says who fixes it; more are listed under the row.
+	// The cards know which: one is named and leads to its page as other pull
+	// requests do, and says who fixes it; more are listed under the row.
 	clash := []overviewPull{{Number: 7, Title: "Edit the README", Link: "https://github.com/acme/app/pull/7", State: "Conflicts with main", Base: "main"}, {Number: 9, Title: "Edit it again"}}
 	for _, c := range []struct {
 		fixing, byAgent bool
@@ -235,7 +235,7 @@ func TestRepoFindingsRows(t *testing.T) {
 		{true, true, "Conflicts with main. Mergepace starts an agent to fix it."},
 	} {
 		f.Fixing, clash[0].ByAgent = c.fixing, c.byAgent
-		if r := f.rows(clash[:1])[1]; r.Title != "#7 Edit the README" || r.Href != clash[0].Link || r.Action.Href != clash[0].Link || r.Line != c.line {
+		if r := f.rows(clash[:1])[1]; r.Title != "Edit the README" || !strings.HasSuffix(r.Href, "/pr/7") || r.Action.Href != clash[0].Link || r.Line != "#7 · "+c.line {
 			t.Errorf("one named, %+v: %+v", c, r)
 		}
 	}

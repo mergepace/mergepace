@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/find"
 )
 
@@ -251,10 +252,11 @@ func (c *findCall) work() []find.Thing {
 				return
 			}
 			seen[ref] = true
-			line := kind + " · " + repo
-			if title = cardTitle(title, ref); title != ref {
-				line = kind + " " + ref + " · " + repo
+			line := kind + " " + ref + " · " + repo
+			if todayline.Titled(title, ref) == "" {
+				line = kind + " · " + repo // the title says the number
 			}
+			title = todayline.TaskTitle(title, ref)
 			out = append(out, find.Thing{Title: title, Line: line, Ref: ref, Href: href})
 		}
 		task := func(ref, title string) { add("Task", ref, title, whyTaskPath(repo, ref)) }
