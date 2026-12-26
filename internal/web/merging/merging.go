@@ -59,8 +59,22 @@ func EnforceOf(state string, checks bool, host string) Enforce {
 		return Enforce{Value: "Not offered", Line: host + " offers this only for a public repository, or on a paid plan."}
 	case state == "":
 		return Enforce{Value: "Not known yet", Line: "Mergepace hasn't heard from " + host + " yet."}
+	case state == "other_app":
+		return Enforce{Value: "Needs fixing", Tone: ui.ToneWarn, Line: host + " wants this check from another app, so nothing can merge. Require it from Mergepace, then remove the other rule on " + host + "."}
 	}
-	return Enforce{Value: "Needs fixing", Tone: ui.ToneWarn, Line: "Another app can answer for Mergepace on " + host + "."}
+	return Enforce{Value: "Needs fixing", Tone: ui.ToneWarn, Line: "The check is not tied to the Mergepace app, so another app can answer for it. Require it from Mergepace, then remove the old rule on " + host + "."}
+}
+
+// BypassNarrows is what letting admins merge by hand does to a wider way
+// around the rule that they already have.
+const BypassNarrows = "If admins can already get around the rule for any change, this keeps them to merging pull requests: they can't push to the default branch directly any more."
+
+// EnforceSteps is how a person requires the check called check on host by
+// hand, for when Mergepace can't.
+func EnforceSteps(host, check string) string {
+	return "1. On " + host + ", open the repository's Settings → Rules → Rulesets, then New ruleset → New branch ruleset.\n" +
+		"2. Name it \"" + check + "\", set Enforcement to Active, and under Target branches add Include default branch.\n" +
+		"3. Tick Require status checks to pass, add the check \"" + check + "\", choose the Mergepace app as its source, then press Create."
 }
 
 // Show puts on row, of feature id, what the feature's own value doesn't say.
