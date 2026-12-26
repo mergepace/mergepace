@@ -142,7 +142,7 @@ func TestRepoMarker(t *testing.T) {
 func TestControlLink(t *testing.T) {
 	t.Parallel()
 	for _, set := range rulesSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/rules") || !strings.Contains(l, "#") {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && (!strings.HasPrefix(l, "/r/acme/app/rules") || !strings.ContainsAny(l, "#?")) {
 			t.Errorf("%s: %q", set, l)
 		}
 	}

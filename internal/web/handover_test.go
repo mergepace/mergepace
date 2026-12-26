@@ -69,7 +69,7 @@ func TestSetUpAgainRow(t *testing.T) {
 	_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents")
 	row := launcherRowOf(t, page, "l-old")
 	has(t, row, "Stopped: rando, who added it, no longer has write access to acme/app",
-		`href="/r/acme/app/agents?again=l-old#routine"`, ">Set up again</a>")
+		`href="/r/acme/app/agents?again=l-old"`, ">Set up again</a>")
 	if strings.Contains(row, ">Test</button>") {
 		t.Errorf("the stopped row still offers Test:\n%s", row)
 	}
@@ -115,7 +115,7 @@ func TestSetUpAgainSaves(t *testing.T) {
 
 	const token = "tok-NEW-5314"
 	code, loc, body := postRoutine(t, e.c, e.site, "", url.Values{"url": {old.URL}, "token": {token}, "tier": {"strong"}, "replaces": {"l-old"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=tested#yours" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=tested" {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	if _, ok := e.db.saved["l-old"]; ok || len(e.db.saved) != 2 {

@@ -117,7 +117,7 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	for _, id := range []string{"o-old", "p-old"} {
 		row := launcherRowOf(t, page, id)
 		has(t, row, "Stopped: rando, who added it, no longer has write access to acme/app",
-			`href="/r/acme/app/agents?again=`+id+`#routine"`, ">Set up again</a>")
+			`href="/r/acme/app/agents?again=`+id+`"`, ">Set up again</a>")
 	}
 	if strings.Contains(page, oldSecret) {
 		t.Fatal("the old secret is on the page")
@@ -145,7 +145,7 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	has(t, launcherRowOf(t, page, "p-old"), "Ask an admin of the workspace to set it up again.")
 	// The repository's own stopped launcher is still the repository
 	// admin's.
-	has(t, launcherRowOf(t, page, "l-old"), `href="/r/acme/app/agents?again=l-old#routine"`)
+	has(t, launcherRowOf(t, page, "l-old"), `href="/r/acme/app/agents?again=l-old"`)
 }
 
 // #6272: the organization's admin sets up again a launcher set at the
@@ -166,7 +166,7 @@ func TestSetUpAgainAtLevelSaves(t *testing.T) {
 
 	const token = "tok-NEW-6272"
 	code, loc, body := postRoutine(t, e.c, e.site, "", url.Values{"url": {old.URL}, "token": {token}, "tier": {"strong"}, "replaces": {"o-old"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=level#yours" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=level" {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	if _, ok := e.db.saved["o-old"]; ok || len(e.db.saved) != 4 {

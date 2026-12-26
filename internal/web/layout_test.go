@@ -92,7 +92,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	has(t, repo,
 		`<a class="skip" href="#main">Skip to content</a>`,
-		`<main id="main">`,
+		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
 		`aria-label="acme/app. Find, or change repository"`,
 		`aria-expanded="false"`,
@@ -106,7 +106,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	lacks(t, repo, "Add an agent</a>", `class="foot"`, "Setup (1)", "All good")
 
 	_, home := get(t, srv.Client(), srv.URL+"/")
-	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main">`)
+	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main"`)
 	lacks(t, home, "or change repository")
 }
 
@@ -229,7 +229,7 @@ func TestNoAccountButtonWithoutSignIn(t *testing.T) {
 	defer srv.Close()
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	lacks(t, body, "Account:", `action="/logout"`)
-	has(t, body, `<main id="main">`)
+	has(t, body, `<main id="main"`)
 }
 
 // The session-ended box is in the page and app.js listens for the error.

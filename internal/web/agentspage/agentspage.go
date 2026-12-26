@@ -74,10 +74,10 @@ func MayTake(ls []launcher.Launcher, repo string, role launcher.Role) []launcher
 		}
 		out = append(out, l)
 	}
-	slices.SortStableFunc(out, func(a, b launcher.Launcher) int {
+	slices.SortFunc(out, func(a, b launcher.Launcher) int {
 		switch x, y := a.ServesRole(role), b.ServesRole(role); {
 		case x == y:
-			return 0
+			return strings.Compare(a.ID, b.ID)
 		case x:
 			return -1
 		}
