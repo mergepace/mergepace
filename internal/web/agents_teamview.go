@@ -470,8 +470,7 @@ func teamPeopleAhead(s *Server, r *http.Request, repo string) func() *teamPeople
 		if login, id := s.userID(r); id > 0 {
 			ctx := r.Context()
 			if o, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo)); err == nil {
-				ownerID, _ := strconv.ParseInt(o.OwnerID, 10, 64)
-				_, _ = s.isOwnerAdmin(ctx, id, login, ownerID, repo, false) // kept for the list to use
+				_, _ = s.isOwnerAdmin(ctx, id, login, ownerIDOf(s, o), repo, false) // kept for the list to use
 			}
 		}
 		v = s.teamPeople(r, repo)

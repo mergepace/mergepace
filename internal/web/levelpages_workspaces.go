@@ -353,7 +353,7 @@ func (s *Server) sameOrg(ctx context.Context, c *levelCall, owner string) bool {
 // account and one repository of each other code account of mo.
 func (s *Server) orgHostRoles(ctx context.Context, r *http.Request, u *auth.User, c *levelCall, mo *levelWorkspace) webHostRoles {
 	target := workspaces.Account{Host: c.orgHost, OwnerID: c.orgOwnerID, Login: c.target.Owner}
-	h := webHostRoles{s: s, r: r, u: u, host: c.orgHost, via: map[workspaces.Account]string{}, known: map[workspaces.Account]bool{}}
+	h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{}, known: map[workspaces.Account]bool{}}
 	if validRepo(c.target.Repo) {
 		h.via[accountKey(target)] = c.target.Repo
 	}
@@ -844,7 +844,7 @@ func (s *Server) linkCandidates(ctx context.Context, r *http.Request, mo *levelW
 		row := uiRow{Title: name}
 		owner := noSignIn
 		if u != nil {
-			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+			h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
 			got, err := h.AccountRole(ctx, lc.a, workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
 			owner = err == nil && got == codehost.RoleOwner
 		}
@@ -969,7 +969,7 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 			// Nobody to ask the code host about: whoever may edit
 			// repository settings links any code account listed.
 		default:
-			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+			h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
 			may = workspaces.MayLink(ctx, lc.a, name, role, who, h)
 		}
 		if may != nil {
@@ -1249,7 +1249,7 @@ func newOrgAccounts(ctx context.Context, s *Server, r *http.Request, fresh bool)
 			if u == nil {
 				return nil, true
 			}
-			h := webHostRoles{s: s, r: r, u: u, host: lc.a.Host, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
+			h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{accountKey(lc.a): lc.repo}, known: map[workspaces.Account]bool{}}
 			got, err := h.AccountRole(ctx, lc.a, orgPerson(u), fresh)
 			if err != nil {
 				all = false
@@ -1712,7 +1712,7 @@ func installedJoinPost(s *Server, w http.ResponseWriter, r *http.Request) {
 		q.Looser = looser
 		renderJoin(w, r, s, code, q, joinTitle(from, targets))
 	}
-	h := webHostRoles{s: s, r: r, u: u, host: from.a.Host, via: map[workspaces.Account]string{accountKey(from.a): from.repo}, known: map[workspaces.Account]bool{}}
+	h := webHostRoles{s: s, r: r, u: u, via: map[workspaces.Account]string{accountKey(from.a): from.repo}, known: map[workspaces.Account]bool{}}
 	if got, err := h.AccountRole(ctx, from.a, who, true); err != nil || got != codehost.RoleOwner {
 		again(http.StatusForbidden, joinNotOwnerText, nil)
 		return

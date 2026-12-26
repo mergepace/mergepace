@@ -453,7 +453,7 @@ func (s *Server) readOrgLevel(ctx context.Context, r *http.Request, c *levelCall
 	}
 	c.chain, c.own, c.ref = chain, chain.Org, chain.Org.Level.Ref
 	c.orgHost, c.orgOwnerID = sr.Host, sr.OwnerID
-	c.target = levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
+	c.target = levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
 	if byGrant && !s.seenByGrant(ctx, r, c) {
 		return missing
 	}
@@ -464,8 +464,7 @@ func (s *Server) readOrgLevel(ctx context.Context, r *http.Request, c *levelCall
 // only with a company reads: no repository to ask the code host through,
 // so nothing is changed through it (canEditLevel refuses).
 func companyTarget(kind levels.Kind, a workspaces.Account, projectID string) levelTarget {
-	id, _ := strconv.ParseInt(a.OwnerID, 10, 64)
-	return levelTarget{Kind: kind, Owner: a.Login, OwnerID: id, Host: a.Host, OwnerKey: a.OwnerID, ProjectID: projectID}
+	return levelTarget{Kind: kind, Owner: a.Login, Host: a.Host, OwnerKey: a.OwnerID, ProjectID: projectID}
 }
 
 // readCompanyOrgLevel reads an organization's level (?org=, a code
@@ -556,7 +555,7 @@ func (s *Server) readProjectLevel(ctx context.Context, r *http.Request, c *level
 	}
 	c.chain, c.own, c.ref = chain, projectOwnLevel(p), p.Ref()
 	c.orgHost, c.orgOwnerID, c.project = p.Host, p.OwnerID, p
-	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: p.Host, OwnerKey: p.OwnerID, ProjectID: p.ID}
+	c.target = levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: p.Host, OwnerKey: p.OwnerID, ProjectID: p.ID}
 	if byGrant && !s.seenByGrant(ctx, r, c) {
 		return missing
 	}
@@ -577,9 +576,13 @@ func ownerStoreOf(db LevelsStore) (ownerLevelsStore, bool) {
 	return o, ok
 }
 
-// ownerIDOf is sr's owner ID as a number (0 when it isn't one: the edit
-// check then refuses).
-func ownerIDOf(sr store.Repository) int64 {
+// ownerIDOf is sr's owner ID as a number, for asking the main host about it:
+// 0, which every check refuses, when it isn't one and for an owner on
+// another host, whose IDs are other people's here.
+func ownerIDOf(s *Server, sr store.Repository) int64 {
+	if !onMainHost(s, sr.Host) {
+		return 0
+	}
 	id, err := strconv.ParseInt(sr.OwnerID, 10, 64)
 	if err != nil {
 		return 0

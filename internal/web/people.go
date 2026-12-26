@@ -884,9 +884,9 @@ func DocLeaver(s *Server) *docconnect.Leaver {
 // that is no longer sg's (renamed: the code host would find nobody under
 // it).
 func signerOwns(ctx context.Context, s *Server, workspace, org string, sg docconnect.Signer, fresh bool) (bool, error) {
-	_, idText, _ := strings.Cut(workspace, ":")
+	host, idText, _ := strings.Cut(workspace, ":")
 	ownerID, err := strconv.ParseInt(idText, 10, 64)
-	if s.GitHub == nil || s.App == nil || err != nil || ownerID <= 0 || org == "" {
+	if s.GitHub == nil || !onMainHost(s, host) || s.App == nil || err != nil || ownerID <= 0 || org == "" {
 		return false, errOwnerUnread
 	}
 	repo, err := s.orgRepoOf(ctx, org)

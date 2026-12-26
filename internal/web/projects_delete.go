@@ -130,7 +130,7 @@ func (s *Server) readDeleted(ctx context.Context, r *http.Request, db LevelsStor
 	if chain.Org.Level.Ref.Name == "" {
 		chain.Org.Level.Ref.Name = sr.OwnerLogin
 	}
-	target := levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo}
+	target := levelTarget{Kind: levels.Group, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo}
 	if ed := s.mayEditLevel(ctx, r, target); !ed.OK {
 		p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
 		if ed.Failed {
