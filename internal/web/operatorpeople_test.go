@@ -139,7 +139,7 @@ func TestOperatorPersonActionsInTheServer(t *testing.T) {
 	if strings.Contains(page, "more than 15 minutes ago") {
 		t.Errorf("a fresh sign-in is said to be old:\n%s", page)
 	}
-	if _, own := get(t, c, site.URL+"/admin/person/3"); !strings.Contains(own, `href="/account?open=delete"`) || strings.Contains(own, `action="/admin/person/3/delete"`) {
+	if _, own := get(t, c, site.URL+"/admin/person/3"); !strings.Contains(own, `href="/settings?open=delme"`) || strings.Contains(own, `action="/admin/person/3/delete"`) {
 		t.Errorf("own account:\n%s", own)
 	}
 
