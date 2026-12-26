@@ -29,7 +29,7 @@ func firstMergeReport(t *testing.T, f *fakeFirstMerge) string {
 	base, app := reportSite(t, j)
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = f
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	return html.UnescapeString(body)
 }
 

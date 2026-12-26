@@ -23,6 +23,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // settingsView is the Settings page.
@@ -240,7 +241,7 @@ func settingsRepository(repo string, admin bool) []uiRow {
 		stop.Line += " " + onlyAdmins
 	}
 	return []uiRow{
-		{Title: "Download its data", Line: "Its numbers and pull requests, as one file, from the Report.", Action: &uiAction{Label: "Open", Href: repoPath(repo) + "/report#download"}},
+		{Title: "Download its data", Line: "Its numbers and pull requests, as one file, from the Report.", Action: &uiAction{Label: "Open", Href: weekrows.At(repoPath(repo), 0, "download")}},
 		stop,
 	}
 }

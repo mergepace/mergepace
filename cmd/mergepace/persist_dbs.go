@@ -1004,6 +1004,10 @@ var _ web.OrgRepoStore = launcherDB{}
 // web.OrgUseReader type assertion fails and the lines never show.
 var _ web.OrgUseReader = launcherDB{}
 
+// launcherDB counts what each role did for the rows of Agents: without it
+// web's type assertion fails and no row says a count.
+var _ web.RoleRunStore = launcherDB{}
+
 // launcherDB lists the organizations using this server for its admin
 // page (#1907): without it the web.OrgListStore type assertion fails and
 // the page says the list needs the database.

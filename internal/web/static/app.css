@@ -861,6 +861,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-stack rect.done, .mp-swatch.done { fill: var(--state-go); background: var(--state-go); }
 .mp-stack rect.now, .mp-swatch.now { fill: color-mix(in srgb, var(--state-go) 50%, var(--card)); background: color-mix(in srgb, var(--state-go) 50%, var(--card)); }
 .mp-stack rect.hold, .mp-swatch.hold { fill: var(--state-hold); background: var(--state-hold); }
+.mp-stack rect.next, .mp-swatch.next { fill: color-mix(in srgb, var(--fg) 65%, var(--card)); background: color-mix(in srgb, var(--fg) 65%, var(--card)); }
 .mp-stack rect.stop, .mp-swatch.stop { fill: var(--state-stop); background: var(--state-stop); }
 .mp-legend { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
 .mp-swatch { display: inline-block; width: 12px; height: 12px; margin-right: var(--sp-1); border: 1px solid var(--line); }
@@ -946,14 +947,12 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .report-periods a[aria-current="true"] { background: var(--fg); color: var(--bg); font-weight: 600; }
 .report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
 .report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
-.report-suggestion p { margin: 0; flex: 1 1 420px; }
-.report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
-.report-charts .mp-section { margin-bottom: 0; }
-.report-charts [id="chart-agents"] { grid-column: 1 / -1; }
-.report-charts [id="chart-agents"] th[scope="row"] { width: 16rem; color: var(--fg); }
-.report-charts [id="chart-agents"] .bar { width: min(28rem, 55%); }
-.report-charts .mp-bars, .report-charts .mp-stack, .report-charts .mp-strip { max-width: none; }
-.report-charts .mp-bars svg { width: 100%; }
+.report-suggestion p { margin: 0; flex: 1 1 100%; }
+.report-panel :is(.mp-bars, .mp-stack, .mp-strip) { max-width: none; }
+.report-panel .mp-bars svg { width: 100%; }
+.report-panel .card > h3:first-child { margin-top: 0; }
+.report-panel :is(.tile .sub a, [data-flow] a) { display: inline-flex; align-items: center; min-height: 44px; }
+.report-panel .report-suggestion { padding: var(--sp-4); }
 /* Today (docs/design/app, "Today: needs you, then the line"; mockup
    Main.dc.html): the answer as the page's h1 with Pause everything and Going
    away as quiet links, beside what needs you; then the line, the lists and

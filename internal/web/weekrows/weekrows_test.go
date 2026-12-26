@@ -1,0 +1,62 @@
+package weekrows
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+func TestRowsSayTheWeek(t *testing.T) {
+	t.Parallel()
+	f := Facts{Days: 7, Counted: true, Merged: 525, LastWeek: 51, HasLastWeek: true, Total: 9*time.Hour + 16*time.Minute, Unit: "h",
+		Steps: []ui.Segment{{Label: "Writing", Value: 0.4}, {Label: "Waiting for an agent", Value: 8.3}},
+		Red:   time.Minute, Length: 7 * 24 * time.Hour, Breaks: 1, Agents: []Agent{{"b", 1}, {"a", 288}}, Others: 3,
+		Usage: "about 4M", Runs: 1443, Idle: 77, Trial: "Trying a new text.", TrialState: "Trying", Advice: "Review #278 first.", Advices: 2}
+	for id, want := range map[string][2]string{
+		Merged:     {"525 this week, from 51 last week.", "75 a day"},
+		Time:       {"9 h 16 min a change. 8 h 18 min of it: waiting for an agent.", "Waiting for an agent"},
+		Main:       {"99% of the time. It broke once.", "99%"},
+		Agents:     {"a merged 288. b merged 1.", "2 worked"},
+		Tokens:     {"About 4M in 7 days. 77 of 1443 runs did nothing.", "5% wasted"},
+		Learned:    {"Trying a new text.", "Trying"},
+		Suggestion: {"Review #278 first.", "2 to look at"},
+	} {
+		if line, value, _ := Say(id, f); line != want[0] || value != want[1] {
+			t.Errorf("%s says %q, %q; want %q, %q", id, line, value, want[0], want[1])
+		}
+	}
+}
+
+// With no numbers a row says none: its line stays the feature's own.
+func TestRowsWithoutNumbers(t *testing.T) {
+	t.Parallel()
+	for _, id := range IDs {
+		if line, value, _ := Say(id, Facts{Days: 7}); line != "" || value != "" {
+			t.Errorf("%s says %q, %q from nothing", id, line, value)
+		}
+		if _, value, _ := Say(id, Facts{Days: 7, Waiting: true}); strings.ContainsAny(value, "0123456789") {
+			t.Errorf("%s gives a number while it is read: %q", id, value)
+		}
+	}
+}
+
+func TestEachPartIsInOnePanel(t *testing.T) {
+	t.Parallel()
+	seen := map[string]string{}
+	for id, list := range parts {
+		for _, p := range list {
+			if seen[p] != "" {
+				t.Errorf("%s is in %s and %s", p, seen[p], id)
+			}
+			seen[p] = id
+		}
+	}
+	if got := At("/r/a/b", 7, "github-calls"); got != "/r/a/b/report?days=7&open=rp5#github-calls" {
+		t.Errorf("address %q", got)
+	}
+	if got := At("/r/a/b", 0, "suggestion-x"); got != "/r/a/b/report?open=rp7#suggestion-x" {
+		t.Errorf("address %q", got)
+	}
+}

@@ -188,11 +188,13 @@ func do(t *testing.T, method, url string, form url.Values) (int, string, string)
 	return resp.StatusCode, resp.Header.Get("Location"), string(b)
 }
 
-// text is what a person would read on the page, one line each, with a
-// filled button marked "[filled]".
+// text is what a person would read on the page, one line each.
 func text(v *View) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "page=%s\n%s\n%s\n", v.Page, v.Head.Title, v.Head.Line)
+	if v.Needs != "" {
+		b.WriteString(v.Needs + "\n")
+	}
 	for _, x := range []struct {
 		on  bool
 		say string
@@ -210,14 +212,18 @@ func text(v *View) string {
 		b.WriteString("day: " + v.Day.Label() + "\n")
 	}
 	for _, r := range v.Rows {
-		fmt.Fprintf(&b, "%s | %s | %s", r.Title, r.Line, r.Action.Label)
+		fmt.Fprintf(&b, "%s | %s | %s", r.Title, r.Line, r.Value)
 		if r.Pill != nil {
 			b.WriteString(" (" + r.Pill.Text + ")")
 		}
-		if r.Action.Primary {
-			b.WriteString(" [filled]")
-		}
 		b.WriteString("\n")
+	}
+	for _, s := range v.Sections {
+		for _, r := range s.Rows {
+			if strings.HasPrefix(r.ID, "look-") {
+				b.WriteString("look: " + r.Title + " | " + r.Value + "\n")
+			}
+		}
 	}
 	for _, r := range v.Conns {
 		fmt.Fprintf(&b, "conns: %s | %s (%s %s)\n", r.Title, r.Line, r.Pill.Text, r.Pill.Tone)
@@ -286,7 +292,7 @@ func TestEveryRouteIsNotFoundForAnyoneWhoDoesNotRunTheServer(t *testing.T) {
 	}
 }
 
-func TestListShowsTheOldestFirstWithOneFilledButton(t *testing.T) {
+func TestListShowsTheOldestFirst(t *testing.T) {
 	t.Parallel()
 	s := site(t, twoCases(), true, "me")
 	_, _, body := do(t, "GET", s.URL+"/admin", nil)
@@ -294,8 +300,8 @@ func TestListShowsTheOldestFirstWithOneFilledButton(t *testing.T) {
 	if a < 0 || b < 0 || a > b {
 		t.Fatalf("not the oldest first (%d, %d):\n%s", a, b, body)
 	}
-	if n := strings.Count(body, "[filled]"); n != 1 {
-		t.Errorf("%d filled buttons, want 1:\n%s", n, body)
+	if n := strings.Count(body, "| Look at it\n"); n != 2 {
+		t.Errorf("%d rows to look at, want 2:\n%s", n, body)
 	}
 	if !strings.Contains(body, "2 cases need you.") {
 		t.Errorf("no count:\n%s", body)
@@ -470,7 +476,7 @@ func TestListDrawsTheLast24HoursBySource(t *testing.T) {
 	f.cases = append(f.cases, store.OperatorCase{ID: 3, Source: op.Report, Opened: t0.Add(-2 * time.Hour), Closed: t0.Add(-time.Hour)},
 		store.OperatorCase{ID: 4, Source: op.Report, Opened: t0.Add(-30 * time.Hour), Closed: t0.Add(-29 * time.Hour)})
 	s := site(t, f, true, "")
-	code, _, body := do(t, "GET", s.URL+"/admin", nil)
+	code, _, body := do(t, "GET", s.URL+"/admin/server", nil)
 	if code != 200 || !strings.Contains(body, "Reports: 1. Stuck work: 1. Server errors: 1. Plan: 0.") {
 		t.Fatalf("%d %s", code, body)
 	}
@@ -506,11 +512,11 @@ type withConns struct {
 
 func (w withConns) ReadConnUse(context.Context) (op.ConnUse, error) { return w.use, w.err }
 
-// #1208: the Cases page shows the database's connections in use out of
+// #1208: This server shows the database's connections in use out of
 // the most allowed, read as it opens; a database that doesn't say its
-// most reads "not known", and one that can't be read says so. The cases
-// still show when the connections can't be read, and the other way round.
-func TestCasesShowTheDatabaseConnections(t *testing.T) {
+// most reads "not known", and one that can't be read says so. Its row on Cases
+// says how full it is, also while the cases themselves can't be read.
+func TestServerPanelShowsTheDatabaseConnections(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name string
@@ -531,17 +537,23 @@ func TestCasesShowTheDatabaseConnections(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			s := siteWith(t, nil, true, "me", func(d *Deps) { d.Store = func() Store { return c.st } })
-			_, _, body := do(t, "GET", s.URL+"/admin", nil)
+			_, _, body := do(t, "GET", s.URL+"/admin/server", nil)
 			if !strings.Contains(body, c.want) {
 				t.Errorf("want %q in:\n%s", c.want, body)
 			}
-			if c.st.fake.down != strings.Contains(body, "Unread\n") {
-				t.Errorf("the cases' own state changed:\n%s", body)
+			_, _, page := do(t, "GET", s.URL+"/admin", nil)
+			if c.st.fake.down != strings.Contains(page, "Unread\n") {
+				t.Errorf("the cases' own state changed:\n%s", page)
+			}
+			pill := c.want[strings.LastIndex(c.want, "(")+1:]
+			pill = strings.TrimSuffix(strings.TrimSpace(strings.NewReplacer(" ok)", "", " bad)", "", " warn)", "", ")", "").Replace(pill)), " ")
+			if !strings.Contains(page, "look: This server | "+pill) {
+				t.Errorf("its row doesn't say %q:\n%s", pill, page)
 			}
 		})
 	}
 	// A store that can't say shows no row.
-	if _, _, body := do(t, "GET", site(t, twoCases(), true, "me").URL+"/admin", nil); strings.Contains(body, "conns:") {
+	if _, _, body := do(t, "GET", site(t, twoCases(), true, "me").URL+"/admin/server", nil); strings.Contains(body, "conns:") {
 		t.Errorf("a row without a way to read them:\n%s", body)
 	}
 }

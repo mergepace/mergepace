@@ -32,6 +32,10 @@ var phonePages = []phonePage{
 	{"Knowledge", "/r/acme/app/knowledge", true},
 	{"Rules", "/r/acme/app/rules", true},
 	{"Report", "/r/acme/app/report", true},
+	{"Changes merged", "/r/acme/app/report?open=rp1", true},
+	{"Where time goes", "/r/acme/app/report?open=rp2", true},
+	{"Tokens", "/r/acme/app/report?open=rp5", true},
+	{"Suggestions", "/r/acme/app/report?open=rp7", true},
 	{"Settings", "/settings", false},
 	{"Going away", "/r/acme/app/today?away=1", true},
 	{"Parts", "/dev/parts", false},
@@ -173,7 +177,7 @@ func TestPhoneAppBarLinksHaveAMenuHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Operator`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
+	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Cases`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
 		if !strings.Contains(string(b), item) {
 			t.Errorf("layout.html lacks the phone-only account menu item %q", item)
 		}

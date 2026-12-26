@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/digest"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // reportStatsViewFor reads repo's stats for the period and builds the
@@ -66,7 +67,10 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	flow := reportFlowOf(a, mergedNumbersOf(rows.pulls, from, to), flowNowFor(ctx, s.Router, repo, now, s.usageNow))
 	v.Flow = flowStripFrom(flow)
 	endedFlow, endedN := endedFlowOf(rows.pulls, from, to)
-	v.timeStack, v.timeLine = timeStackOf(endedFlow, endedN)
+	v.timeStack, v.timeTotal = timeStackOf(endedFlow, endedN)
+	if v.timeStack != nil {
+		v.timeLine = "Average change: " + stats.Duration(v.timeTotal) + " from start to main."
+	}
 	if mostlyUnknown(a) {
 		v.timeStack, v.timeLine = nil, "Not known for most of the time: Mergepace's check didn't run on these pull requests."
 	}
@@ -95,7 +99,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	}
 	if h, ok := s.headlineOver(ctx, repo, days, now); ok {
 		v.HeadlineBefore = "the " + strconv.Itoa(days) + " days before"
-		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return "#" + headlineAnchor(key) })
+		tiles := headlineTilesFor(h, v.HeadlineBefore, func(key string) string { return weekrows.At(repoPath(repo), days, headlineAnchor(key)) })
 		for i, r := range digest.HeadlineRows(h) {
 			v.Headline = append(v.Headline, reportHeadline{weekTile: tiles[i], Key: r.Key})
 			if r.Key == digest.HeadlineReady && r.Sub != "" {
@@ -121,6 +125,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	}
 	v.time(a, rows, s, repo, from, to)
 	idle, runs := idleRunsIn(rows.agents)
+	v.runs, v.runsIdle = runs, idle
 	v.Wasted = reportWastedLines(a.Wasted, idle, runs)
 	if line := s.emptyStartsLine(ctx, repo, from, to); line != "" {
 		v.Wasted = append(v.Wasted, line)

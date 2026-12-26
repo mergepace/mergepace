@@ -121,9 +121,9 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 		{"/account", []string{"Sign out of this browser", `id="signins"`}},
 		{"/account?open=everywhere#everywhere", []string{`id="everywhere"`, "Sign out everywhere"}},
 		{"/account?open=delete#delete-account", []string{`id="delete-account"`, "Delete my account"}},
-		{"/r/acme/app/report#download", []string{`id="download"`}},
+		{"/r/acme/app/report?open=rp1#download", []string{`id="download"`}},
 		{"/r/acme/app/stop", []string{`action="/r/acme/app/stop"`}},
-		{"/admin/workspaces", []string{"Workspaces on this server"}},
+		{"/admin/workspaces", []string{`data-panel="workspaces"`}},
 		{"/docs", nil},
 		{"/docs/whats-new", nil},
 	} {
@@ -169,7 +169,7 @@ func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 	if !strings.Contains(b, "Only the repository&#39;s admins") {
 		t.Error("write access isn't told who can")
 	}
-	if !hasLink(links, "/account/digest") || !hasLink(links, "/r/acme/app/report#download") {
+	if !hasLink(links, "/account/digest") || !hasLink(links, "/r/acme/app/report?open=rp1#download") {
 		t.Error("write access loses what everyone may do")
 	}
 	_, b = get(t, c, site+"/settings?repo=other/secret")

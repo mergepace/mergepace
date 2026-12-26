@@ -110,7 +110,7 @@ func TestOverviewWhatHappened(t *testing.T) {
 	if len(all.Rows) != 10 {
 		t.Fatalf("rows: %d, want the last 10", len(all.Rows))
 	}
-	if all.AllHref != "/r/acme/app/report?days=7#all" {
+	if all.AllHref != "/r/acme/app/report?days=7&open=rp1#all" {
 		t.Errorf("Everything that happened links to %q", all.AllHref)
 	}
 	var labels, hrefs []string

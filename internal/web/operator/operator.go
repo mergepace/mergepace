@@ -117,6 +117,8 @@ const (
 	PageCases = "cases"
 	PageCase  = "case"
 	PageLog   = "log"
+	// PageServer is the database and the last 24 hours (panel.go).
+	PageServer = "server"
 	// PageWorkspace is one workspace (workspace.go).
 	PageWorkspace = "workspace"
 	// PagePeople and PagePerson are the People pages (people.go).
@@ -138,7 +140,13 @@ type Reason = admin.Reason
 // View is what the template draws.
 type View struct {
 	Page string
+	// At is the address of the panel it shows in (panel.go).
+	At   string
 	Head ui.PageHead
+	// Needs says how many cases need the operator, on the Cases page, and
+	// Sections are that page's rows.
+	Needs    string
+	Sections []ui.Features
 	// NoDB: this server has no database, so there are no cases.
 	NoDB bool
 	// Unread: the cases couldn't be read just now.
@@ -148,8 +156,8 @@ type View struct {
 	Rows  []ui.Row
 	// Day is the last 24 hours of cases by source; nil when not drawn.
 	Day *ui.DayLanes
-	// Conns is the row about the database's connections on the Cases
-	// page; nil when the store can't say.
+	// Conns is the row about the database's connections; nil when the
+	// store can't say.
 	Conns []ui.Row
 	// Case is the one case; Closed says it is closed already (a second
 	// press says so, it isn't an error).
@@ -207,6 +215,7 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("POST /admin/case/{id}/answer", d.Wrap(h.answer))
 	mux.Handle("POST /admin/case/{id}/task", d.Wrap(h.makeTask))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
+	mux.Handle("GET /admin/server", d.Wrap(h.server))
 	mux.Handle("GET /admin/people", d.Wrap(h.people))
 	mux.Handle("GET /admin/person/{id}", d.Wrap(h.person))
 	mux.Handle("POST /admin/person/{id}/sign-out", d.Wrap(h.signOut))
@@ -332,13 +341,17 @@ func (h *handler) cases(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/admin/workspaces?"+r.URL.RawQuery, http.StatusSeeOther)
 		return
 	}
+	if to := panelAddress(r.URL.Query().Get("open")); to != "" {
+		http.Redirect(w, r, to, http.StatusSeeOther)
+		return
+	}
 	h.show(w, r, http.StatusOK, h.casesView(r))
 }
 
 // casesView reads the open cases, the oldest first.
 func (h *handler) casesView(r *http.Request) *View {
 	v := &View{Page: PageCases}
-	v.Head = ui.PageHead{Title: "Cases", Line: "What needs you on this server."}
+	v.Head = ui.PageHead{Title: "Cases", Line: "Who needs help from us?"}
 	db := h.Store()
 	if db == nil {
 		v.NoDB = true
@@ -346,19 +359,17 @@ func (h *handler) casesView(r *http.Request) *View {
 	}
 	ctx, cancel := h.ctx(r)
 	defer cancel()
-	v.Conns = h.connsRow(ctx, db)
+	defer func() { v.Sections = h.sections(ctx, db, v) }() // what can be looked up shows in every state
 	cases, err := db.OperatorCases(ctx, true, 0, 100)
 	if err != nil {
 		h.Log.Warn("operator page: couldn't read the cases", "err", err)
 		v.Unread = true
 		return v
 	}
-	own := h.runs(ctx, db, r)
 	all := len(cases)
-	cases = leaveOut(cases, own)
-	v.Day = h.dayLanes(ctx, db, cases, own)
+	cases = leaveOut(cases, h.runs(ctx, db, r))
 	if len(cases) == 0 {
-		v.Head.Line = "Nothing needs you."
+		v.Needs = "Nothing needs you."
 		v.Empty = "No open cases. New ones show up here by themselves."
 		if all > 0 {
 			v.Empty += " Stuck work in a workspace you run is on its Today page."
@@ -376,28 +387,29 @@ func (h *handler) casesView(r *http.Request) *View {
 			Line:  sourceName(c.Source) + ", opened " + when(c.Opened, h.Now()),
 			ID:    "case-" + strconv.FormatInt(c.ID, 10),
 		}
-		row.Action = &ui.Action{Label: "Look at it", Href: "/admin/case/" + strconv.FormatInt(c.ID, 10)}
+		row = opens(row, caseLink(c.ID))
 		if t, ok := turns[c.ID]; ok {
 			row.Pill = turnPill(t)
 			if t == operator.TheirsTurn {
 				waiting = append(waiting, row)
 				continue
 			}
+		} else {
+			row.Value = "Look at it"
 		}
 		v.Rows = append(v.Rows, row)
 	}
 	// A report waiting for its sender doesn't need you.
-	v.Head.Line = countLine(len(v.Rows))
+	v.Needs = countLine(len(v.Rows))
 	if len(v.Rows) == 0 {
-		v.Head.Line = "Nothing needs you."
+		v.Needs = "Nothing needs you."
 	}
 	v.Rows = append(v.Rows, waiting...)
-	v.Rows[0].Action.Primary = true
 	return v
 }
 
 // ConnReader reads how many of the database's connections are in use
-// (store.DB): a Store that has it shows them on the Cases page.
+// (store.DB): a Store that has it shows them under This server.
 type ConnReader interface {
 	ReadConnUse(ctx context.Context) (operator.ConnUse, error)
 }
@@ -498,6 +510,9 @@ func when(t, now time.Time) string {
 	return fmt.Sprintf("%d days ago", int(d.Hours()/24))
 }
 
+// caseLink is where one case is.
+func caseLink(id int64) string { return "/admin/case/" + strconv.FormatInt(id, 10) }
+
 func caseID(r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	return id, err == nil && id > 0
@@ -506,7 +521,7 @@ func caseID(r *http.Request) (int64, bool) {
 // caseView reads case id and draws it; found is false for none.
 func (h *handler) caseView(ctx context.Context, db Store, id int64) (*View, bool) {
 	c, found, err := db.OperatorCaseOf(ctx, id)
-	v := &View{Page: PageCase}
+	v := &View{Page: PageCase, At: caseLink(id)}
 	switch {
 	case err != nil:
 		h.Log.Warn("operator page: couldn't read a case", "err", err)
@@ -697,7 +712,7 @@ func (h *handler) log(w http.ResponseWriter, r *http.Request) {
 	if h.notFound(w, r) {
 		return
 	}
-	v := &View{Page: PageLog}
+	v := &View{Page: PageLog, At: logAt}
 	v.Head = ui.PageHead{Title: "Log", Line: "What an operator did, newest first."}
 	db := h.Store()
 	if db == nil {

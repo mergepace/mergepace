@@ -498,7 +498,7 @@ func TestMakeTaskHX(t *testing.T) {
 	if resp, body := press(makeTaskForm("#50")); resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="make-task"`) || !strings.Contains(body, msgMakeTaskTooFew) || strings.Contains(body, "<html") {
 		t.Fatalf("refused press: %d %s", resp.StatusCode, body)
 	}
-	if resp, _ := press(makeTaskForm(renameRefs...)); resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/r/acme/app/report?made=1#made" {
+	if resp, _ := press(makeTaskForm(renameRefs...)); resp.StatusCode != http.StatusOK || resp.Header.Get("HX-Redirect") != "/r/acme/app/report?made=1&open=rp7#made" {
 		t.Fatalf("press: %d %q", resp.StatusCode, resp.Header.Get("HX-Redirect"))
 	}
 }

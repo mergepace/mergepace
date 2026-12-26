@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/operator"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // The server admin page, /admin/workspaces, lives in internal/web/admin (#6369): it
@@ -55,7 +56,7 @@ func (s *Server) orgListStore() OrgListStore {
 // registerAdmin adds /admin/workspaces and /admin/remove, and the
 // operator's routes (operatorpage.go).
 func (s *Server) registerAdmin(mux *http.ServeMux) {
-	registerOperator(s, mux)
+	deps := registerOperator(s, mux)
 	admin.Register(mux, admin.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
@@ -89,7 +90,7 @@ func (s *Server) registerAdmin(mux *http.ServeMux) {
 			return nil
 		},
 		IsHX:   isHX,
-		Render: s.renderAdmin,
+		Render: func(w http.ResponseWriter, r *http.Request, v *admin.View) { renderAdmin(s, deps, w, r, v) },
 		Wrap:   s.ui,
 	})
 }
@@ -133,13 +134,12 @@ func adminHost(s *Server) string {
 	return s.GitHub.Host()
 }
 
-func (s *Server) renderAdmin(w http.ResponseWriter, r *http.Request, v *admin.View) {
-	w.Header().Set("Cache-Control", "no-store")
-	d := s.page(r, pageData{Title: "Workspaces on this server", AdminPage: v})
-	if s.renderHX(w, r, "admin", "adminblock", d) {
-		return
-	}
-	s.render(w, "admin", "layout.html", d)
+// renderAdmin answers with the list of workspaces: a panel over Cases
+// (deps' own page).
+func renderAdmin(s *Server, deps operator.Deps, w http.ResponseWriter, r *http.Request, v *admin.View) {
+	p := operator.NewPanel(admin.ListLink(v), "Workspaces", "What each one uses, what is stuck, and its plan.")
+	p.Problem = v.Problem
+	renderOperatorPanel(s, deps, w, r, p, "admin", "adminblock", pageData{AdminPage: v})
 }
 
 // The operator's pages on the server admin area (/admin, /admin/case/{id},
@@ -200,10 +200,10 @@ func operatorOpen(ctx context.Context, db any, admin bool, person int64) int {
 	return n
 }
 
-// registerOperator adds the operator's routes.
-func registerOperator(s *Server, mux *http.ServeMux) {
+// registerOperator adds the operator's routes, and gives back what they take.
+func registerOperator(s *Server, mux *http.ServeMux) operator.Deps {
 	tasks := operatorTasks(s, os.Getenv)
-	operator.Register(mux, operator.Deps{
+	deps := operator.Deps{
 		IsAdmin: s.serverAdmin,
 		Login:   func(r *http.Request) string { l, _ := s.userID(r); return l },
 		Person:  func(r *http.Request) int64 { _, id := s.userID(r); return id },
@@ -240,10 +240,13 @@ func registerOperator(s *Server, mux *http.ServeMux) {
 			}
 			return tasks
 		},
-		IsHX:   isHX,
-		Render: func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, w, r, v) },
-		Wrap:   s.ui,
-	})
+		IsHX: isHX,
+		Wrap: s.ui,
+	}
+	over := deps // draws Cases behind a panel, and never renders itself
+	deps.Render = func(w http.ResponseWriter, r *http.Request, v *operator.View) { renderOperator(s, over, w, r, v) }
+	operator.Register(mux, deps)
+	return over
 }
 
 // operatorIssues opens an issue: the status issue writer does, once the
@@ -336,11 +339,35 @@ func operatorMode(ctx context.Context, s *Server, repo string, fresh bool) (reco
 	return recovery.ParseMode(cfg.RecoveryMode()), nil
 }
 
-func renderOperator(s *Server, w http.ResponseWriter, r *http.Request, v *operator.View) {
-	w.Header().Set("Cache-Control", "no-store")
-	d := s.page(r, pageData{Title: "Operator", OperatorPage: v})
-	if s.renderHX(w, r, "operator", "operatorblock", d) {
+// renderOperator draws Cases, or one of its panels.
+func renderOperator(s *Server, deps operator.Deps, w http.ResponseWriter, r *http.Request, v *operator.View) {
+	if p := v.Panel(); p != nil {
+		renderOperatorPanel(s, deps, w, r, p, "operator", "operatorpanel", v)
 		return
 	}
+	w.Header().Set("Cache-Control", "no-store")
+	if isHX(r) { // the last press closed the case its panel was about
+		admin.GoTo(w, r, true, operator.CasesPath)
+		return
+	}
+	s.render(w, "operator", "layout.html", s.page(r, pageData{Title: "Cases", OperatorPage: v}))
+}
+
+// renderOperatorPanel answers with p, its body drawn by block of page: alone
+// with script, else over Cases.
+func renderOperatorPanel(s *Server, deps operator.Deps, w http.ResponseWriter, r *http.Request, p *ui.Panel, page, block string, data any) {
+	w.Header().Set("Cache-Control", "no-store")
+	body, err := s.partial(page, block, data)
+	if err != nil {
+		s.Log.Error("render", "page", page, "block", block, "err", err)
+		http.Error(w, "Something went wrong on this page. Reload it.", http.StatusInternalServerError)
+		return
+	}
+	p.Body = body
+	if s.renderHX(w, r, "operator", "mp-panel", p) {
+		return
+	}
+	d := s.page(r, pageData{Title: p.Title, OperatorPage: operator.Cases(deps, r)})
+	d.Head.Panel = p
 	s.render(w, "operator", "layout.html", d)
 }

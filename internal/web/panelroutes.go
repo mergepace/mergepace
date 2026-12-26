@@ -12,12 +12,14 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/helperuse"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/roleruns"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -216,7 +218,11 @@ func panelShow(s *Server) http.HandlerFunc {
 			return
 		}
 		if !isHX(r) {
-			http.Redirect(w, r, sp.at(f).Open(f.ID), http.StatusSeeOther)
+			to := sp.at(f).Open(f.ID)
+			if f.Page == featurelist.Report {
+				to = reportPanelAt(sp, f, s.days(r, sp.repo)).Open(f.ID)
+			}
+			http.Redirect(w, r, to, http.StatusSeeOther)
 			return
 		}
 		res, _ := r.Context().Value(panelResultKey{}).(panels.Result)
@@ -292,6 +298,7 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	p := panels.Build(f, look)
 	row := panels.Row(f, v, at)
 	workRow(v, f, &row)
+	didRow(v, f, &row)
 	p.Row = &row
 	if f.ID == "eng" { // every rare value of the app has its place here too
 		p.RareTitle = "Every rare value"
@@ -316,6 +323,8 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	switch {
 	case f.Page == featurelist.Knowledge && sp.repo != "":
 		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
+	case f.Page == featurelist.Report && sp.repo != "":
+		reportPanel(s, r.WithContext(ctx), v, f, p)
 	case f.ID == "pause":
 		pausePanel(s, sp, p)
 	case sp.repo != "" && (f.ID == "trackers" || f.ID == "webhook"):
@@ -335,9 +344,6 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		}
 	}
 	to, ok := todaysPlaces[f.ID]
-	if f.Page == featurelist.Report { // each row's own numbers come with the Report's task
-		to, ok = todaysPlaces["report"], true
-	}
 	if ok && p.Looser == nil {
 		link := &ui.Action{Label: to.label, Href: to.at}
 		if sp.repo != "" || sp.owner != "" && to.at != newOrgPath && to.at != "/plans/upgrade" {
@@ -585,6 +591,35 @@ type panelValues struct {
 	base config.Config
 	// problem says why the values can't be read, or be changed here.
 	problem string
+	// runs are what each role did, read with the first row that says it.
+	runs     roleruns.Counts
+	runsRead bool
+}
+
+// RoleRunStore is the database that counts what each role did
+// (store.DB.RoleRuns); without one no row says a count.
+type RoleRunStore interface {
+	RoleRuns(ctx context.Context, repo string, since time.Time) (map[string]int, error)
+}
+
+// didRow adds to the row of a feature that is a role what it did in the last
+// days, from the saved starts. With nothing saved, or while it can't be read,
+// the row says nothing about it. Call it after panels.Row.
+func didRow(v *panelValues, f featurelist.Feature, row *ui.Row) {
+	if f.Page != featurelist.Agents || v.sp.repo == "" {
+		return
+	}
+	if !v.runsRead {
+		v.runsRead = true
+		if st, ok := v.s.Launch.Store.(RoleRunStore); ok {
+			got, err := roleruns.Read(v.ctx, st, v.sp.repo, v.s.Now())
+			if err != nil {
+				v.s.Log.Warn("what each role did", "repo", v.sp.repo, "err", err)
+			}
+			v.runs = got
+		}
+	}
+	row.Line = v.runs.Line(f.ID, row.Line)
 }
 
 func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSpot) *panelValues {

@@ -66,7 +66,7 @@ Mergepace reads and decides everything, and acts on nothing:
   "an agent merged it anyway" (and "… and main broke" when main broke too),
   "it merged after Watch only ended", "it was closed without merging" or
   "not merged yet". A pull request held more than once shows the last reason
-  before it merged, and one the rules allowed by then isn't listed as held. Pick 3, 7 or 14 days at the top of the Report.
+  before it merged, and one the rules allowed by then isn't listed as held. Pick 3, 7 or 14 days at the top of the Report, then **Changes merged**.
 - **Turn on, on Today.** While the repository is in Watch only, Today's
   **Needs you** has **Turn on** for admins. It asks on that page: it lists
   what gets looser ("Looser: …") and changes nothing until **Use it**. It

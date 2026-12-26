@@ -489,7 +489,7 @@ func TestEveryPanelOpens(t *testing.T) {
 		if regexp.MustCompile(`\{(host|hostkey|trackers)\}`).MatchString(body) {
 			t.Errorf("%s has a gap in its text", f.ID)
 		}
-		if !f.Each && f.ID != "r3" && len(f.Holds) == 0 && !strings.Contains(body, "mp-panel-ask") && !strings.Contains(body, "mp-panel-field") && !strings.Contains(body, `id="where-tasks"`) && !strings.Contains(body, "ui-act") && (waits[f.ID] == "" || !strings.Contains(body, waits[f.ID])) {
+		if !f.Each && f.ID != "r3" && len(f.Holds) == 0 && !strings.Contains(body, "mp-panel-ask") && !strings.Contains(body, "mp-panel-field") && !strings.Contains(body, `id="where-tasks"`) && !strings.Contains(body, `id="report-panel"`) && !strings.Contains(body, "ui-act") && (waits[f.ID] == "" || !strings.Contains(body, waits[f.ID])) {
 			t.Errorf("%s has nothing to do in it:\n%s", f.ID, panelText(body))
 		}
 		if strings.Contains(body, "Not set") {

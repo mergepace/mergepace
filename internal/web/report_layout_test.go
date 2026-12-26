@@ -1,6 +1,9 @@
 package web
 
 import (
+	"io"
+	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -8,20 +11,56 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
-// The Report follows its mockup's order (docs/design/app, "Screens ›
-// Report", #196): Back to Today, the head with the Period, the answer, the
-// charts, What to change, For engineers (folded, Numbers in it) and
-// Download. The tests look at element ids and
-// data-* keys, not at sentences (#3759).
+// getReport is get for the Report's page with the panels of its seven rows
+// after it, as one text: what the Report shows, wherever it is.
+func getReport(t *testing.T, c *http.Client, address string) (int, string) {
+	t.Helper()
+	code, page := get(t, c, address)
+	u, err := url.Parse(address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(u.Path, "/report") {
+		return code, page // a part of it
+	}
+	for _, id := range weekrows.IDs {
+		page += reportPanelOf(t, c, u, id)
+	}
+	return code, page
+}
+
+// reportPanelOf is row id's panel, as htmx gets it from the page at u.
+func reportPanelOf(t *testing.T, c *http.Client, u *url.URL, id string) string {
+	t.Helper()
+	p := *u
+	p.Path = strings.TrimSuffix(p.Path, "/report") + "/panel/" + id
+	req, err := http.NewRequest(http.MethodGet, p.String(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("HX-Request", "true")
+	resp, err := c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return string(b)
+}
+
+// The Report follows its design's order (docs/design/lean): Back to Today, its
+// question with the Period, the answer, the rows, then a panel for each. The
+// tests look at element ids and data-* keys, not at sentences (#3759).
 func TestReportLayoutOrder(t *testing.T) {
 	t.Parallel()
 
 	body := usageReport(t, usageRows())
 	inBodyOrder(t, body,
-		`class="back" href="/r/acme/app/today"`, `<h1>Your week</h1>`, `aria-label="Period"`, `id="report-line"`,
-		`class="report-charts"`, `id="change"`, `id="more"`, `id="numbers"`, `id="download"`)
+		`class="back" href="/r/acme/app/today"`, `<h1>Report</h1>`, `aria-label="Period"`, `id="report-line"`,
+		`id="feature-rp1"`, `id="feature-rp7"`, `id="numbers"`, `id="download"`, `id="change"`)
 	if n := strings.Count(body, `<h1`); n != 1 {
 		t.Errorf("%d titles, want 1", n)
 	}
@@ -52,26 +91,22 @@ func TestReportLayoutNumbersShowOnce(t *testing.T) {
 	}
 }
 
-// More is folded: every part is a closed <details> with its key, and a
-// browser without script can open each one.
-func TestReportLayoutMoreIsFolded(t *testing.T) {
+// Under its chart a panel is folded: every part is a closed <details> with its
+// key, and a browser without script can open each one.
+func TestReportLayoutPartsAreFolded(t *testing.T) {
 	t.Parallel()
 
 	body := usageReport(t, usageRows())
-	more := body[strings.Index(body, `id="more"`):]
-	if !regexp.MustCompile(`<details class="card fold" id="more" data-fold="for-engineers">\s*<summary>For engineers:`).MatchString(body) {
-		t.Error("For engineers isn't one closed fold")
-	}
-	more = more[strings.Index(more, "<summary>"):] // inside the For engineers fold
+	more := body[strings.Index(body, `id="report-panel"`):]
 	for _, key := range []string{"where-the-time-went", "wasted-work", "agents", "tests-on-main", "files-changed-together", "everything-that-happened", "github-calls"} {
 		m := regexp.MustCompile(`<details[^>]*data-fold="` + key + `"[^>]*>\s*<summary>`).FindString(more)
 		if m == "" {
-			t.Errorf("no closed fold %q after More", key)
+			t.Errorf("no closed fold %q in a panel", key)
 		} else if strings.Contains(m, " open") {
 			t.Errorf("fold %q starts open", key)
 		}
 	}
-	if n := strings.Count(more, "<details") - strings.Count(more, "</details>"); n != -1 { // the For engineers fold's own end
+	if n := strings.Count(more, "<details") - strings.Count(more, "</details>"); n != 0 {
 		t.Errorf("%d folds not closed", n)
 	}
 }
@@ -82,7 +117,7 @@ func TestReportLayoutDownload(t *testing.T) {
 	t.Parallel()
 
 	base, _ := reportSite(t, nil)
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=30")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=30")
 	for _, want := range []string{`id="download"`, `data-download="waiting"`, `id="report-download-why"`, `disabled aria-describedby="report-download-why"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("reading: no %s", want)
@@ -116,7 +151,7 @@ func TestReportLayoutPartCarriesLine(t *testing.T) {
 		t.Error("ready part: the line still says it waits")
 	}
 	// The full page draws the line itself, not out of band.
-	_, page := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, page := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	if strings.Count(page, `id="report-line"`) != 1 || strings.Contains(page, `id="report-line" hx-swap-oob`) {
 		t.Error("full page: the line is missing or out of band")
 	}

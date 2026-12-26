@@ -292,7 +292,7 @@ func TestReportStates(t *testing.T) {
 	t.Run("nothing read yet", func(t *testing.T) {
 		t.Parallel()
 		base, _ := reportSite(t, nil)
-		_, body := get(t, c, base+"/r/acme/app/report?days=14")
+		_, body := getReport(t, c, base+"/r/acme/app/report?days=14")
 		for _, want := range []string{`hx-trigger="load, every 5s"`, `report/part?days=14&amp;full=1`,
 			"Reading the last 14 days from GitHub: Starting. This takes about a minute the first time."} {
 			if !strings.Contains(body, want) {
@@ -303,7 +303,7 @@ func TestReportStates(t *testing.T) {
 	t.Run("reading", func(t *testing.T) {
 		t.Parallel()
 		base, _ := reportSite(t, &job{Started: time.Now(), Progress: "Reading CI runs"})
-		_, body := get(t, c, base+"/r/acme/app/report")
+		_, body := getReport(t, c, base+"/r/acme/app/report")
 		for _, want := range []string{"Reading the last 7 days from GitHub: Reading CI runs. This takes about a minute the first time.", `hx-trigger="every 2s"`} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
@@ -316,7 +316,7 @@ func TestReportStates(t *testing.T) {
 	t.Run("failed", func(t *testing.T) {
 		t.Parallel()
 		base, _ := reportSite(t, &job{Started: time.Now(), Done: true, Err: readfail.Text(context.Background(), errors.New("x"), "GitHub")})
-		_, body := get(t, c, base+"/r/acme/app/report")
+		_, body := getReport(t, c, base+"/r/acme/app/report")
 		for _, want := range []string{`role="alert"`, "The read stopped, and Mergepace", "Try again", "report/part?days=7&amp;full=1&amp;retry=1"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("no %q in:\n%s", want, body)
@@ -329,7 +329,7 @@ func TestReportStates(t *testing.T) {
 			DefaultBranch: "main", PullsOpened: 9, AgentPulls: 4, PullsMerged: 6, MergeHoursMedian: 2, MergeHoursP90: 7,
 			Runs: 10, RunsCancelled: 3, CancelledMinutes: 70.6, SameFileTimes: 5,
 		}))
-		_, body := get(t, noFollow(), base+"/r/acme/app/report")
+		_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 		// Without stored numbers, all cancelled runs keep their own label
 		// and nothing calls them stopped by a newer push (#3221).
 		for _, want := range []string{"Updated ", "Pull requests from agents: 4 of 9.",
@@ -378,12 +378,12 @@ func TestReportStates(t *testing.T) {
 			b, _ := io.ReadAll(res.Body)
 			return string(b)
 		}
-		_, page := get(t, noFollow(), base+"/r/acme/app/report")
+		_, page := getReport(t, noFollow(), base+"/r/acme/app/report")
 		if !strings.Contains(page, `hx-trigger="load"`) || !strings.Contains(page, "Pull requests from agents: 4 of 9.") {
 			t.Fatalf("an old read doesn't show at once and ask for a new one:\n%s", page)
 		}
 		for range 2 {
-			if part := body("/r/acme/app/report/part?days=7&full=1"); !strings.Contains(part, `hx-trigger="every 15s"`) || !strings.Contains(part, "4 of 9.") {
+			if part := body("/r/acme/app/report/part?days=7&full=1&panel=rp1"); !strings.Contains(part, `hx-trigger="every 15s"`) || !strings.Contains(part, "4 of 9.") {
 				t.Fatalf("while it is read again:\n%s", part)
 			}
 		}
@@ -396,7 +396,7 @@ func TestReportStates(t *testing.T) {
 	t.Run("changed files still loading", func(t *testing.T) {
 		t.Parallel()
 		base, _ := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", FilesPending: true}))
-		_, body := get(t, noFollow(), base+"/r/acme/app/report")
+		_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 		if !strings.Contains(body, "Reading the changed files of each pull request") || !strings.Contains(body, `hx-trigger="every 2s"`) {
 			t.Errorf("pending files:\n%s", body)
 		}
@@ -416,7 +416,7 @@ func TestReportPeriodSwitch(t *testing.T) {
 	base, _ := reportSite(t, nil)
 	label := map[int]string{7: "Week", 30: "Month"}
 	for _, days := range []int{3, 7, 14, 30} {
-		_, body := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
+		_, body := getReport(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
 		for _, n := range []int{7, 30} {
 			cur := ""
 			if n == days {
@@ -432,7 +432,7 @@ func TestReportPeriodSwitch(t *testing.T) {
 		if label[days] != "" {
 			pressed = 1
 		}
-		if got := strings.Count(body, `aria-current="true"`); got != pressed { // before the read, only the period
+		if got := strings.Count(body, `aria-current="true"`) - 1; got != pressed { // the period; one is the list's filter
 			t.Errorf("days=%d: %d pressed, want %d", days, got, pressed)
 		}
 		// Nothing read yet: the button is off and says why (#3062).
@@ -455,10 +455,10 @@ func TestReportSectionOrder(t *testing.T) {
 	t.Parallel()
 
 	base, _ := reportSite(t, readyJob(&replay.Report{DefaultBranch: "main", HotFiles: []replay.HotFile{{Path: "go.mod", Pulls: 4, AvgOverlap: 2, MaxOverlap: 2}}}))
-	_, body := get(t, noFollow(), base+"/r/acme/app/report")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report")
 	last := -1
-	for _, s := range []string{"Back to Today", "<h1>Your week</h1>", `aria-label="Period"`, `id="report-line"`, `id="chart-main"`,
-		`id="more"`, `id="numbers"`, "Updated ", `data-fold="tests-on-main"`, `data-fold="files-changed-together"`, "go.mod", "3 at once", `data-fold="everything-that-happened"`, `aria-label="Show"`, `id="download"`, "Download (JSON)"} {
+	for _, s := range []string{"Back to Today", "<h1>Report</h1>", `aria-label="Period"`, `id="report-line"`, `id="feature-rp1"`,
+		`id="numbers"`, "Updated ", `data-fold="everything-that-happened"`, `aria-label="Show"`, `id="download"`, "Download (JSON)", `data-fold="files-changed-together"`, "go.mod", "3 at once", `id="chart-main"`, `data-fold="tests-on-main"`} {
 		i := strings.Index(body, s)
 		if i < 0 || i < last {
 			t.Fatalf("%q at %d, after %d", s, i, last)
@@ -509,7 +509,7 @@ func TestReportFilters(t *testing.T) {
 		{"tasks", []string{"took #18"}, []string{"#11", "#12", "#16"}},
 	} {
 		for _, u := range []string{"/r/acme/app/report?days=7&show=" + tc.show, "/r/acme/app/report/activity?days=7&show=" + tc.show} {
-			_, body := get(t, noFollow(), base+u)
+			_, body := getReport(t, noFollow(), base+u)
 			i := strings.Index(body, `id="all-body"`)
 			if i < 0 {
 				t.Fatalf("%s: no list", u)
@@ -535,7 +535,7 @@ func TestReportFilters(t *testing.T) {
 	}
 	// The list alone has no page around it; the links work without script.
 	_, part := get(t, noFollow(), base+"/r/acme/app/report/activity?days=3&show=merged")
-	if strings.Contains(part, "<html") || !strings.Contains(part, `href="/r/acme/app/report?days=3&amp;show=reviews#all"`) ||
+	if strings.Contains(part, "<html") || !strings.Contains(part, `href="/r/acme/app/report?days=3&amp;show=reviews&amp;open=rp1#all"`) ||
 		!strings.Contains(part, `hx-get="/r/acme/app/report/activity?days=3&amp;show=reviews"`) {
 		t.Errorf("part:\n%s", part)
 	}
@@ -555,11 +555,11 @@ func TestReportShowOlder(t *testing.T) {
 		addEvents(app, events.Event{At: at.Add(time.Duration(i) * time.Second), Kind: events.PRMerged, PR: i})
 	}
 	count := func(u string) (int, string) {
-		_, body := get(t, noFollow(), base+u)
+		_, body := getReport(t, noFollow(), base+u)
 		return strings.Count(body, `<li><span class="when">`), body
 	}
 	n, body := count("/r/acme/app/report/activity?days=7")
-	if n != 50 || !strings.Contains(body, "Show older") || !strings.Contains(body, `href="/r/acme/app/report?days=7&amp;limit=100#all"`) ||
+	if n != 50 || !strings.Contains(body, "Show older") || !strings.Contains(body, `href="/r/acme/app/report?days=7&amp;limit=100&amp;open=rp1#all"`) ||
 		!strings.Contains(body, `hx-get="/r/acme/app/report/activity?days=7&amp;limit=100"`) {
 		t.Fatalf("first 50: %d\n%s", n, body)
 	}
@@ -627,7 +627,7 @@ func statsReport(t *testing.T, f *fakeStats, checkOn bool, days int) string {
 	if checkOn {
 		app.App = ghapp.New(1, testAppKey(t), "http://127.0.0.1:1")
 	}
-	_, body := get(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
+	_, body := getReport(t, noFollow(), fmt.Sprintf("%s/r/acme/app/report?days=%d", base, days))
 	return html.UnescapeString(body)
 }
 

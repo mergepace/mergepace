@@ -1,11 +1,15 @@
-{{define "content"}}{{template "operatorblock" .}}{{end}}
-
-{{define "operatorblock"}}{{with .OperatorPage}}
+{{define "content"}}{{with .OperatorPage}}
 <section id="operator">
-  {{if eq .Page "workspace"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" $.OperatorOpen)}}{{else if or (eq .Page "people") (eq .Page "person")}}{{template "operatortabs" (dict "Current" "people" "Open" $.OperatorOpen)}}{{else}}{{template "operatortabs" (dict "Current" (or (and (eq .Page "log") "log") "cases") "Open" $.OperatorOpen)}}{{end}}
   {{template "mp-head" .Head}}
-  {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
-  {{if .Notice}}<p role="status">{{.Notice}}</p>{{end}}
+  {{if .NoDB}}<p>Cases need Mergepace's database, and this server has none.</p>
+  {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read the cases just now. Reload in a minute.</p>
+  {{else}}<p class="hint" role="status">{{.Needs}}</p>{{end}}
+  {{range .Sections}}{{if or .Rows .Line}}{{template "mp-features" .}}{{end}}{{end}}
+</section>
+{{end}}{{end}}
+
+{{/* operatorpanel is the inside of a panel over Cases, by the view's Page. Data: operator.View. */}}
+{{define "operatorpanel"}}
   {{if .NoDB}}<p>Cases need Mergepace's database, and this server has none.</p>
   {{else if .Unread}}<p class="error" role="alert">Mergepace couldn't read this just now. Reload in a minute.</p>
   {{else if eq .Page "people"}}{{template "operatorpeople" .}}
@@ -14,13 +18,14 @@
   {{else if eq .Page "workspace"}}{{template "operatorworkspace" .}}
   {{else if .Empty}}<p class="muted" role="status">{{.Empty}}</p>
   {{else if eq .Page "log"}}{{template "mp-timeline" .Timeline}}
-  {{else}}{{with .Day}}<section class="card" aria-labelledby="day-title"><h2 id="day-title">Last 24 hours, by where cases come from</h2>{{template "mp-daylanes" .}}</section>{{end}}{{template "rows" .Rows}}{{end}}
-  {{with .Conns}}<section class="card" aria-labelledby="conns-title"><h2 id="conns-title">Database</h2>{{template "rows" .}}</section>{{end}}
-</section>
-{{end}}{{end}}
+  {{else if eq .Page "server"}}
+  {{with .Conns}}<section class="card" aria-labelledby="conns-title"><h3 id="conns-title">Database</h3>{{template "rows" .}}</section>{{end}}
+  {{with .Day}}<section class="card" aria-labelledby="day-title"><h3 id="day-title">Last 24 hours, by where cases come from</h3>{{template "mp-daylanes" .}}</section>{{end}}
+  {{end}}
+{{end}}
 
 {{define "operatorcase"}}{{with .Case}}
-<p><a href="/admin">All cases</a>{{with .Owner}} · <a href="/admin/workspace/{{.}}">The workspace {{.}}</a>{{end}}</p>
+{{with .Owner}}<p><a class="button" href="/admin/workspace/{{.}}" hx-get="/admin/workspace/{{.}}" hx-target="#panel" hx-swap="outerHTML">The workspace {{.}}</a></p>{{end}}
 <section class="card" aria-labelledby="case-facts"><h2 id="case-facts">What we know</h2>
   <ul>{{range .Facts}}<li>{{.}}</li>{{end}}</ul>
   {{if .Places}}<ul>{{range .Places}}<li>{{.Text}}{{with .Fix}}<div><strong>Safe fix:</strong> {{.}}</div>{{end}}</li>{{end}}</ul>{{end}}
@@ -29,7 +34,7 @@
 {{with $.Task}}{{template "operatortask" .}}{{end}}
 <section class="card" aria-labelledby="case-happened"><h2 id="case-happened">What happened</h2>{{template "mp-timeline" $.Timeline}}</section>
 {{if .Open}}
-<form method="post" action="/admin/case/{{.ID}}/close" hx-post="/admin/case/{{.ID}}/close" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="case-close">
+<form method="post" action="/admin/case/{{.ID}}/close" hx-post="/admin/case/{{.ID}}/close" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="case-close">
   <h2 id="case-close">Close this case</h2>
   <div class="choices" role="radiogroup" aria-label="Why it closes">
     {{range $i, $r := $.Reasons}}<label class="choice"><input type="radio" name="why" value="{{$r.Value}}"{{if eq $i 0}} checked{{end}}><span class="choice-title">{{$r.Text}}</span></label>{{end}}
@@ -53,7 +58,7 @@
   {{if .Messages}}{{range .Messages}}<article><p><strong>{{.Who}}</strong> <span class="muted">{{.When}}</span></p>{{range .Lines}}<p>{{.}}</p>{{end}}</article>{{end}}
   {{else}}<p class="muted">No answers yet.</p>{{end}}
 </section>
-<form method="post" action="/admin/case/{{.CaseID}}/answer" hx-post="/admin/case/{{.CaseID}}/answer" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="report-answer">
+<form method="post" action="/admin/case/{{.CaseID}}/answer" hx-post="/admin/case/{{.CaseID}}/answer" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" class="card" aria-labelledby="report-answer">
   <h2 id="report-answer">Answer</h2>
   {{if .SignedOut}}<p class="hint">Sending an answer needs you signed in on this page.</p>
   {{else}}
@@ -76,7 +81,7 @@
   {{with .Leaks}}<div class="error" role="alert"><p>Take these out: they come from the report.</p><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
   <details class="ask-first"{{if or .Title .Body}} open{{end}}>
     <summary class="button secondary"><span class="ask-go">Make it a Mergepace task</span><span class="ask-back">Not now</span></summary>
-    <form method="post" action="/admin/case/{{.CaseID}}/task" hx-post="/admin/case/{{.CaseID}}/task" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop">
+    <form method="post" action="/admin/case/{{.CaseID}}/task" hx-post="/admin/case/{{.CaseID}}/task" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
       <input type="hidden" name="shown" value="{{if .Public}}public{{else}}private{{end}}">
       <p class="hint">Write it in your own words. Their words, login, workspace and the names they sent aren't sent.</p>
       <p><label for="task-title">Title</label><br><input id="task-title" name="title" maxlength="200" required value="{{.Title}}"></p>
@@ -100,7 +105,6 @@
 
 {{/* One account: how they sign in, their roles, and how far each workspace got. */}}
 {{define "operatorperson"}}{{with .Person}}
-<p><a href="/admin/people">All people</a></p>
 <section class="card" aria-labelledby="person-in"><h2 id="person-in">How they sign in</h2><p>{{.SignIns}}</p></section>
 <section class="card" aria-labelledby="person-ws"><h2 id="person-ws">Workspaces</h2>
   {{if .Workspaces}}{{template "table" .Workspaces}}{{else}}<p class="muted">Mergepace gave them no role in a workspace.</p>{{end}}
@@ -118,7 +122,7 @@
   {{else}}
   {{if .SignOut}}<details class="ask-first">
     <summary class="button secondary"><span class="ask-go">Sign out everywhere</span><span class="ask-back">Keep them signed in</span></summary>
-    <form method="post" action="/admin/person/{{.ID}}/sign-out" hx-post="/admin/person/{{.ID}}/sign-out" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop">
+    <form method="post" action="/admin/person/{{.ID}}/sign-out" hx-post="/admin/person/{{.ID}}/sign-out" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
       <p>Sign them out everywhere? Every browser and agent app they're signed in with stops at once. Their account, roles, keys and history stay, and they can sign in again.</p>
       {{template "operator-why" $.Reasons}}
       <p><button type="submit" class="danger">Sign out everywhere</button></p>
@@ -126,7 +130,7 @@
   </details>{{end}}
   {{if .Delete}}<details class="ask-first">
     <summary class="button danger"><span class="ask-go">Delete account</span><span class="ask-back">Keep the account</span></summary>
-    <form method="post" action="/admin/person/{{.ID}}/delete" hx-post="/admin/person/{{.ID}}/delete" hx-target="#operator" hx-swap="outerHTML" hx-sync="this:drop">
+    <form method="post" action="/admin/person/{{.ID}}/delete" hx-post="/admin/person/{{.ID}}/delete" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop">
       {{if .OnlyOwner}}<p role="alert"><strong>They are the only Owner Mergepace gave in {{range $i, $w := .OnlyOwner}}{{if $i}}, {{end}}{{$w}}{{end}}.</strong> Once deleted, only Owners from {{hostName}} are left there.</p>{{end}}
       <p>Delete this account? As when they delete it themselves, this goes: their connections and their secrets (first), the access keys they made (they stop working at once), their sign-ins everywhere, their notifications and the roles given to them. The tasks they hold are given back. Their workspaces, repositories and approvals stay, and history shows "a deleted account" in place of their login.</p>
       <p>It can't be undone. Signing in again later starts a new account.{{if not .Fresh}} You signed in here more than 15 minutes ago, so this asks you to sign in again first, then comes back here.{{end}}</p>
@@ -140,7 +144,6 @@
 
 {{/* One workspace: stuck work, plan and limits, cases before, what operators did, Remove. A part that couldn't be read says so; the others still show. */}}
 {{define "operatorworkspace"}}{{with .Workspace}}
-<p><a href="/admin/workspaces">All workspaces</a></p>
 <section class="card" aria-labelledby="ws-stuck"><h2 id="ws-stuck">Stuck work</h2>
   {{if .StuckUnread}}<p class="error" role="alert">Mergepace couldn't read what is stuck just now. Reload in a minute.</p>
   {{else if .Stuck}}<p class="hint">{{with .FixLine}}{{.}} {{end}}Repositories read by number. Their names show only while an admin of the workspace lets you look.</p>{{template "table" .Stuck}}
@@ -177,7 +180,7 @@
 {{define "adminRemove"}}
 <details class="ask-first">
   <summary class="button danger"><span class="ask-go">Remove<span class="sr-only"> {{.Org}}</span></span><span class="ask-back">Keep {{.Org}}</span></summary>
-  <form method="post" action="/admin/remove" hx-post="/admin/remove" hx-target="#operator" hx-swap="outerHTML" hx-push-url="/admin/workspaces?removed={{.Org}}" hx-sync="this:drop">
+  <form method="post" action="/admin/remove" hx-post="/admin/remove" hx-target="#panel" hx-swap="outerHTML" hx-push-url="/admin/workspaces?removed={{.Org}}" hx-sync="this:drop">
     <input type="hidden" name="org" value="{{.Org}}">
     <p>Remove {{.Org}}? For every repository of {{.Org}}, this goes:</p>
     <ul>

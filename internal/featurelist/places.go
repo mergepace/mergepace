@@ -94,4 +94,6 @@ var placeFeatures = []Feature{
 		Words: w("operator people look up")},
 	{ID: "o3", Name: "Log", Line: "What operators did, and why.", Page: Cases, Section: "Look up",
 		Words: w("operator log audit")},
+	{ID: "o5", Name: "This server", Line: "How full its database is, and when cases came.", Page: Cases, Section: "Look up",
+		Words: w("operator server database connections last day")},
 }
