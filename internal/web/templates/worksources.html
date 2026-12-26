@@ -27,8 +27,17 @@
     {{if and .CanEdit (not .AskRotate) (not .Secret)}}<button type="submit" name="action" value="sources_key" class="secondary">{{if eq .Key "none"}}Make the secret{{else if eq .Key "needs_new"}}Make a new secret{{else}}Rotate{{end}}</button>{{end}}
     <button type="submit" name="action" value="sources_test" class="secondary">Test</button>
   </form>
-  {{if .Tested}}<p role="status" id="hook-test">{{localTimes .TestText}}</p>{{end}}
-  {{end}}</li>{{end}}
+  {{end}}
+  {{if .Tested}}<p role="status" id="hook-test">{{localTimes .TestText}}</p>{{end}}</li>{{end}}
+
+{{/* What a pick of who writes the planner's tasks did, made without the choice's own panel (on Agents). */}}
+{{define "source-planner"}}<li id="planner-tasks"><span><strong>Who writes the planner's tasks</strong> <span class="hint">{{.Title}}</span></span>
+  {{with .Problem}}{{template "notice" (uiNotice "bad" . nil)}}{{end}}
+  {{if .Unchanged}}{{template "notice" (uiNotice "" "Nothing changed." nil)}}{{end}}
+  {{with .Saved}}{{template "notice" (uiNotice "ok" . nil)}}{{end}}
+  {{template "looser" .LooserUI}}
+  {{if .Note}}<p class="hint">{{.Note}}</p>{{end}}
+  <a href="/r/{{.Repo}}/agents?open=z_ptasks">Change who writes them</a></li>{{end}}
 
 {{define "source-trackers"}}{{$t := .}}{{range .Trackers}}
 <li id="source-{{.Name}}"><span><strong>{{.Title}}</strong></span>
@@ -57,8 +66,8 @@
 {{with .Saved}}<p role="status" tabindex="-1" data-focus>{{.}}</p>{{end}}
 {{if .Unchanged}}<p role="status" tabindex="-1" data-focus>Nothing changed.</p>{{end}}
 {{with .Problem}}<p class="error" role="alert" tabindex="-1" data-focus>{{.}}</p>{{end}}
-{{if .Unreadable}}<p class="hint" role="status">Mergepace can't read this repository's settings just now. Reload the page in a minute.</p>
-{{else}}<ul class="rows">{{if eq .Only "webhook"}}{{template "source-hook" .}}{{else}}{{template "source-trackers" .}}{{end}}</ul>
+{{if .Unreadable}}<p class="hint" role="status">Mergepace can't read this repository's settings just now. Reload the page in a minute.</p>{{with .Planner.Problem}}{{template "notice" (uiNotice "bad" . nil)}}{{end}}
+{{else}}<ul class="rows">{{if eq .Only "webhook"}}{{template "source-hook" .}}{{else}}{{if .Planner.Pressed}}{{template "source-planner" .Planner}}{{end}}{{template "source-trackers" .}}{{end}}</ul>
 {{if ne .Only "webhook"}}{{with .TrackersNote}}<p class="hint">They can't be connected just now. {{.}}</p>{{end}}{{end}}
 {{if not .CanEdit}}<p class="hint">{{or .EditNote "Only the repository's admins can change where tasks come from."}}</p>{{end}}{{end}}
 </div>{{end}}

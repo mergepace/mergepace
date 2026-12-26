@@ -719,3 +719,28 @@ func TestTaskSourcesNoGitHubIssuesElsewhere(t *testing.T) {
 		t.Fatalf("the other rows are gone:\n%s", fold)
 	}
 }
+
+// Without script, every press answers with a page that says why it did
+// nothing.
+func TestTaskSourcesSayWhyWithoutScript(t *testing.T) {
+	t.Parallel()
+	st := sourcesSite(t)
+	st.setAccess("write")
+	for _, action := range []string{sourcesAction, secretAction, trackerConnectAction, trackerRemoveAction, plannerTasksAction} {
+		code, body := st.post(t, url.Values{"action": {action}, "source": {"builtin"}, "to": {"on"}, "v": {"0"}}, false)
+		if code != http.StatusForbidden || !strings.Contains(html.UnescapeString(body), msgSourcesNotAdmin) || strings.Contains(body, `id="rules-body"`) {
+			t.Errorf("%s: %d, without the reason:\n%s", action, code, body)
+		}
+	}
+	st.setAccess("admin")
+	for action, says := range map[string]string{sourcesAction: msgSourcesReload, trackerConnectAction: msgSourcesReload, trackerRemoveAction: msgSourcesReload} {
+		code, body := st.post(t, url.Values{"action": {action}, "source": {"unknown"}, "to": {"on"}, "v": {"0"}}, false)
+		if code != http.StatusUnprocessableEntity || !strings.Contains(html.UnescapeString(body), says) {
+			t.Errorf("%s: %d, without the reason:\n%s", action, code, body)
+		}
+	}
+	// Test, with the webhook off, still says what it found.
+	if _, body := st.post(t, url.Values{"action": {sourcesTestAction}}, false); !strings.Contains(body, `id="hook-test"`) {
+		t.Errorf("Test says nothing:\n%s", body)
+	}
+}

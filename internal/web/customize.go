@@ -643,3 +643,75 @@ func (v *customizeView) ChangeNotes() []*uiNotice {
 
 // PlainName is the line's name as the page says it.
 func (l customLine) PlainName() string { return lineName(l.Name) }
+
+// PullsNote says under which rules the open pull requests are shown, or that
+// they are still being read.
+func (v *customizeView) PullsNote() *uiNotice {
+	l := v.Pulls
+	switch {
+	case l == nil && v.Reading:
+		return &uiNotice{Text: "Reading them. They show here in a moment."}
+	case l == nil || l.Err:
+		return &uiNotice{Tone: toneWarn, Text: "Can't list your open pull requests right now. Reload in a minute."}
+	case len(l.Rows) == 0:
+		return nil
+	}
+	say := "Under the rules above."
+	if l.Problem {
+		say = "The rules above have a problem: fix it to see what they mean."
+	} else if v.Pending > 0 {
+		say = "Under the rules above, not saved yet."
+	}
+	if l.Unread > 0 {
+		say += " Pull requests Mergepace can't check right now never count as fine."
+	}
+	if l.Resorted && !l.Problem {
+		say += " Approvals count under the saved reviewer settings until you save."
+	}
+	if l.Reading {
+		say += " Still reading some pull requests: reload in a few seconds."
+	}
+	if l.More {
+		say += fmt.Sprintf(" Showing the newest %d of %d.", len(l.Rows), l.Total)
+	}
+	return &uiNotice{Text: say}
+}
+
+// PullsEmpty is said when no pull request is open.
+func (v *customizeView) PullsEmpty() *uiEmpty {
+	if v.Pulls == nil || v.Pulls.Err || len(v.Pulls.Rows) > 0 {
+		return nil
+	}
+	return &uiEmpty{Text: "No open pull requests right now."}
+}
+
+// PullRows are the open pull requests, each with what would happen to it.
+func (v *customizeView) PullRows() (rows []uiRow) {
+	if v.Pulls == nil {
+		return nil
+	}
+	for _, p := range v.Pulls.Rows {
+		row := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: fmt.Sprintf("%s/pr/%d", repoPath(v.Repo), p.Number), Line: strings.TrimSpace(p.Text + " " + p.Decided)}
+		if p.Unknown {
+			row.Line = "Can't check right now"
+		} else if p.Waits {
+			row.Pill = &uiPill{Text: "Waits", Tone: toneWarn}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// TryNote is the answer of "Try it on a pull request"; nil when none was asked.
+func (v *customizeView) TryNote() *uiNotice {
+	pr := fmt.Sprintf("Pull request #%d", v.TryPR)
+	switch {
+	case v.TryErr != "":
+		return &uiNotice{Tone: toneBad, Text: pr + ": " + v.TryErr}
+	case v.Try == nil:
+		return nil
+	case v.Try.Allowed:
+		return &uiNotice{Tone: toneOK, Text: strings.TrimSpace(pr + ": can be merged now. " + v.Try.Why + " " + v.Try.Needs)}
+	}
+	return &uiNotice{Tone: toneWarn, Text: strings.TrimSpace(pr + ": can't be merged yet. " + v.Try.Why + " " + v.Try.Needs)}
+}

@@ -23,6 +23,7 @@ package web
 // start (settingMoves says the same).
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"net/http"
@@ -188,7 +189,7 @@ const (
 // away (above all a secret shown once).
 func (v *taskSourcesView) Open() bool {
 	return slices.ContainsFunc(v.Trackers, func(t trackers.Row) bool { return t.Notice != "" }) || v.Secret != "" || v.KeptSecret || v.AskRotate || v.Tested || v.Saved != "" || v.Unchanged || v.Problem != "" ||
-		v.Planner.open()
+		v.Planner.Pressed()
 }
 
 // Summary is the fold's value: the sources that are on, in words.
@@ -338,12 +339,21 @@ func sourcesPanel(ctx context.Context, s *Server, r *http.Request, v *panelValue
 	why := v.locked(ctx, r)
 	cfg, err := s.repoConfigSaved(ctx, v.sp.repo)
 	t := s.taskSourcesViewFor(ctx, v.sp.repo, cfg, err, why == "", why)
-	if t == nil {
-		p.Locked = why
+	press, pressed := r.Context().Value(workPressKey{}).(workPress)
+	if pressed = pressed && press.sources != nil; t == nil {
+		if p.Locked = why; pressed {
+			said := &taskSourcesView{Planner: &plannerTasksView{}} // why a press did nothing is said all the same
+			press.sources(said)
+			p.Problem = cmp.Or(said.Problem, said.Planner.Problem)
+		}
 		return
 	}
 	t.Only = p.ID
-	if press, ok := r.Context().Value(workPressKey{}).(workPress); ok && press.sources != nil {
+	if t.Planner == nil {
+		t.Planner = &plannerTasksView{Repo: v.sp.repo}
+	}
+	t.Planner.InPanel = true
+	if pressed {
 		press.sources(t)
 	}
 	body, err := s.partial("work", "sources-panel", t)
@@ -877,10 +887,12 @@ type plannerTasksView struct {
 	Saved     string
 	Unchanged bool
 	Problem   string
+	// InPanel: the answer is drawn in Work's panel, not on Rules.
+	InPanel bool
 }
 
-// open says the fold is drawn open for the row's answer.
-func (v *plannerTasksView) open() bool {
+// Pressed reports whether the row has something to say about the last press.
+func (v *plannerTasksView) Pressed() bool {
 	return v != nil && (len(v.Looser) > 0 || v.Saved != "" || v.Unchanged || v.Problem != "")
 }
 
@@ -928,6 +940,11 @@ func (v *plannerTasksView) LooserUI() *uiLooser {
 	}
 	use := uiPostAction("Use it", "/r/"+v.Repo+"/settings/merge", "action", plannerTasksAction, "v", v.Version, "confirm", v.Confirm, plannerTasksAction, v.Ask)
 	use.Primary, use.Target = true, "#rules-body"
+	if v.InPanel {
+		use.Target = "#panel"
+		back := repoPath(v.Repo) + "/tasks?open=trackers"
+		return uiLooserAsk("planner-tasks-looser", use, &uiAction{Label: "Cancel", Href: back}, v.Looser...)
+	}
 	return uiLooserAsk("planner-tasks-looser", use, &uiAction{Label: "Cancel", Href: "/r/" + v.Repo + "/rules#more-tasks"}, v.Looser...)
 }
 
