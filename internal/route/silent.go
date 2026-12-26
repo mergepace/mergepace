@@ -82,6 +82,11 @@ func (r *Router) ReleaseSilentStarts(ctx context.Context, repo string, pushed fu
 // records it as claim_released with this detail.
 const RunEndedKind = "run_ended"
 
+// RunEndedWhy is the reason noted with a give-back of a claim whose run
+// ended while no pull request was open: the task page reads it as "Run
+// ended", not "Handed in" (internal/why).
+const RunEndedWhy = "its run ended"
+
 // ReleaseEndedStart releases the claims in repo made under startID, whose
 // run has just ended (#6499), and returns them. Only claims whose agent
 // carries exactly that start ID are touched: another agent's, and any
@@ -119,6 +124,7 @@ func (r *Router) ReleaseEndedStart(repo, startID string) []lease.Lease {
 			}
 			continue
 		}
+		r.NoteGiveBackWhy(repo, l.Task, RunEndedWhy)
 		if err := r.Leases.Release(l.ID); err != nil {
 			if !errors.Is(err, lease.ErrNotFound) {
 				r.logger().Warn("route: couldn't release the claim of a run that ended", "repo", repo, "task", l.Task, "err", err)

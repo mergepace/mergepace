@@ -12,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 func good(repo string, at time.Time) Settings {
@@ -700,6 +701,42 @@ func ownLists(t *testing.T, st *Settings, owns [][]string, in func() []string, f
 		var back Settings
 		if err := json.Unmarshal(b, &back); err != nil || *field(&back) == nil || !slices.Equal(**field(&back), own) {
 			t.Errorf("own %q saved and read back: %+v %v", own, *field(&back), err)
+		}
+	}
+}
+
+// A repository's own kinds of work (#1232): both halves saved and read
+// back, a save over the limits or with a hidden character refused, and a
+// saved row that fails the checks kept rather than dropped.
+func TestKinds(t *testing.T) {
+	t.Parallel()
+	st := good("acme/app", time.Unix(0, 0))
+	st.Kinds = []reviewkinds.Kind{{Name: "Database", Files: []string{"**/*.sql"}, Text: "Locks.", Size: reviewkinds.SizeStrong,
+		Builders: &reviewkinds.Builders{On: true, Text: "Add first, remove later."}}}
+	if err := st.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Settings
+	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back.Kinds, st.Kinds) {
+		t.Fatalf("read back %+v, %v", back.Kinds, err)
+	}
+	for name, k := range map[string]reviewkinds.Kind{
+		"no text":        {Name: "Database", Files: []string{"a"}, Size: reviewkinds.SizeStrong},
+		"hidden name":    {Name: "Data\u200bbase", Files: []string{"a"}, Text: "x", Size: reviewkinds.SizeStrong},
+		"hidden text":    {Name: "Database", Files: []string{"a"}, Text: "x\u2028y", Size: reviewkinds.SizeStrong},
+		"hidden builder": {Name: "Database", Files: []string{"a"}, Text: "x", Size: reviewkinds.SizeStrong, Builders: &reviewkinds.Builders{On: true, Text: "\u200b"}},
+	} {
+		bad := st
+		bad.Kinds = []reviewkinds.Kind{k}
+		if err := bad.Validate(); err == nil {
+			t.Errorf("%s: saved", name)
+		}
+		if err := bad.validSaved(); err != nil {
+			t.Errorf("%s: a saved row is refused: %v", name, err)
 		}
 	}
 }

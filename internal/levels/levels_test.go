@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/recovery"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -124,6 +125,7 @@ func server() Level {
 		PlannerTasks:        set(config.PlannerTasksPlanner),
 		AboutCode:           set(config.AboutCodeOn),
 		MustReadNotReceived: set(config.MustReadNotReceivedDefault),
+		Kinds:               set([]reviewkinds.Kind(nil)),
 	}}
 	for s, v := range usageSample {
 		l.Settings[s] = set(v)

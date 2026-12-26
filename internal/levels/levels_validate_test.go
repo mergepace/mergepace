@@ -51,7 +51,7 @@ func TestDefs(t *testing.T) {
 		UsageBudgets, RunMinutes, RunUsage, RunReviews, RunTasks, ReviewRounds, QuietHours, BiggestTask, PlanLimit, UseLeftover,
 		AgentRules, References,
 		RecoveryMode, RecoveryHelper, RecoveryAfter, RecoveryActions, RecoveryChecks,
-		AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, PlannerTasks, MustReadNotReceived)
+		AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, PlannerTasks, MustReadNotReceived, Kinds)
 	var got []Setting
 	for _, d := range Defs() {
 		got = append(got, d.Setting)
