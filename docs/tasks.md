@@ -645,9 +645,11 @@ builders, with the setting `planner`:
 
 - **Off**: no planner. Builders' questions wait for a person.
 - **Answer questions** (`questions`): it answers builders' questions from your
-  agent rules and designs, or says a person must decide.
+  agent rules and designs, or says a person must decide. It writes no tasks
+  and adds no task label.
 - **Questions and plans** (`questions_and_plans`): it also turns issues with
-  the plan label into tasks for builders.
+  the plan label into tasks for builders, and writes tasks and makes your
+  issues ready when free tasks run low.
 - **Everything** (`all`): it also files the follow-ups from reviews as issues
   after a merge.
 
@@ -851,7 +853,7 @@ broken):
   issue already covers, and marks each one filed or skipped with
   `mark_follow_ups`. When Mergepace can't read which follow-ups wait, it
   starts no planner for them and tries again at its next run.
-- **A low runway** (any choice but Off): fewer tasks are free than the
+- **A low runway** (Questions and plans or Everything; Answer questions starts none): fewer tasks are free than the
   agents Mergepace wants working now, and no other planner work waits. At
   most one such start an hour. The planner keeps the runway full from your
   existing issues first: it adds the task label to an issue opened by someone

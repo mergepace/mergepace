@@ -84,7 +84,7 @@
   {{if not .CanEdit}}
   <section class="card settings" id="planner" aria-labelledby="planner-ro-title">
     <h3 id="planner-ro-title">Planner agent</h3>
-    <p>{{if eq .Planner "off"}}Off: no planner agent. Builders' questions wait for a person.{{else if eq .Planner "questions"}}Answers questions: it answers builders' questions from your agent rules and designs, or says a person must decide.{{else if eq .Planner "questions_and_plans"}}Questions and plans: it also turns issues with the plan label into tasks for builders.{{else}}Everything: it also files the follow-ups from reviews as issues after a merge.{{end}}</p>
+    <p>{{if eq .Planner "off"}}Off: no planner agent. Builders' questions wait for a person.{{else if eq .Planner "questions"}}Answers questions: it answers builders' questions from your agent rules and designs, or says a person must decide.{{else if eq .Planner "questions_and_plans"}}Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.{{else}}Everything: it also files the follow-ups from reviews as issues after a merge.{{end}}</p>
     {{if and (ne .Planner "off") (ne .Planner "questions")}}<p>Plan label: <strong>{{or .PlanLabel "the server's label"}}</strong></p>{{end}}
     {{if eq .Planner "all"}}<p>Follow-ups as tasks: <strong>{{if .PlannerFollowUpTasks}}yes{{else}}no{{end}}</strong></p>{{end}}
     <p>Improvement ideas: <strong>{{if eq .Ideas "decide"}}agents decide{{else}}a person accepts them{{end}}</strong></p>
@@ -97,7 +97,7 @@
     <p class="hint">Mergepace can start a planner agent to help your builders. Pick what it may do.</p>
     <label class="inline"><input type="radio" name="planner" value="off"{{if eq .Planner "off"}} checked{{end}} form="rules-form"> Off: no planner agent. Builders' questions wait for a person.</label>
     <label class="inline"><input type="radio" name="planner" value="questions"{{if eq .Planner "questions"}} checked{{end}} form="rules-form"> Answer questions: it answers builders' questions from your agent rules and designs, or says a person must decide.</label>
-    <label class="inline"><input type="radio" name="planner" value="questions_and_plans"{{if eq .Planner "questions_and_plans"}} checked{{end}} form="rules-form"> Questions and plans: it also turns issues with the plan label into tasks for builders.</label>
+    <label class="inline"><input type="radio" name="planner" value="questions_and_plans"{{if eq .Planner "questions_and_plans"}} checked{{end}} form="rules-form"> Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.</label>
     <label class="inline"><input type="radio" name="planner" value="all"{{if eq .Planner "all"}} checked{{end}} form="rules-form"> Everything: it also files the follow-ups from reviews as issues after a merge.</label>
     <div class="planner-plans{{if .KeepPlanLabel}} keep{{end}}"{{if not .ShowPlanLabel}} hidden{{end}}>
       {{template "label-field" (.LabelField "plan_label" "Issue label for plans" .PlanLabel false "Use the server's label")}}
