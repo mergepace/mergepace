@@ -23,6 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
@@ -1076,6 +1077,9 @@ func (s *Server) putIntegrationSecret(w http.ResponseWriter, r *http.Request, c 
 		case sec.Made:
 			writeErr(w, http.StatusUnprocessableEntity, "Mergepace makes "+sec.Label+" itself: send \"make\": [\""+k+"\"] for a new one.")
 			return
+		case sec.SignedIn:
+			writeErr(w, http.StatusUnprocessableEntity, sec.Label+" comes only from signing in: press "+c.spec.SignIn.Label+" on Settings › Workspace › Documents.")
+			return
 		}
 		v := strings.TrimSpace(body.Secrets[k])
 		if msg := checkSecretValue(v); msg != "" {
@@ -1286,8 +1290,11 @@ func (s *Server) testIntegration(w http.ResponseWriter, r *http.Request, c integ
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "message": "The saved secrets can't be opened: MERGEPACE_TOKEN_KEY changed since they were saved, or they are damaged. Set them again, then test."})
 		return
 	}
+	signedIn := c.spec.SignIn != nil && secrets[c.spec.SignIn.Secret] != ""
 	for _, sec := range c.spec.Secrets {
-		if _, set := secrets[sec.Key]; !set {
+		// A connection made by signing in needs no typed secret, and
+		// one made with them no sign-in.
+		if _, set := secrets[sec.Key]; !set && !signedIn && !sec.SignedIn {
 			msg := "Set " + sec.Label + " first, then test."
 			if sec.Made {
 				msg = "Mergepace hasn't made " + sec.Label + " yet: save " + c.spec.Title + " so it makes one, then test."
@@ -1507,7 +1514,8 @@ type fieldView struct {
 // saved values (or the defaults when c is nil). Secrets show only when
 // and by whom they were set.
 func (s *Server) integrationFields(spec integration.Spec, c *store.Connection) integrationFieldsView {
-	v := integrationFieldsView{ID: "integration-" + spec.Name, Title: spec.Title, Secrets: secretViews(spec, c)}
+	// A sign-in's tokens are never typed: no field for them.
+	v := integrationFieldsView{ID: "integration-" + spec.Name, Title: spec.Title, Secrets: secretViews(typedSecrets(spec), c)}
 	if base := s.docsOutside(); base != "" {
 		v.DocsURL = base + "/" + strings.TrimPrefix(spec.Docs, "docs/")
 	}
@@ -1694,4 +1702,151 @@ func errorToolPress(s *Server, w http.ResponseWriter, r *http.Request) {
 	// 200 whatever the outcome, as htmx drops any other answer and the
 	// card says why.
 	s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, n))
+}
+
+// docsSignInSave saves what a way back brought (docsignin.Handler.Save):
+// one call of the workspace's integrations API, which checks again that the
+// person may change its connections.
+func docsSignInSave(s *Server, ctx context.Context, r *http.Request, p docsignin.Picked) docsignin.Outcome {
+	body := signedInBody{Entries: p.Entries, Tokens: p.Tokens.Encode(), Account: p.Account}
+	ans := callWorkspaceIntegration(s, r.WithContext(ctx), p.Workspace, p.Source, http.MethodPut+" /signed-in", body, access.Connect, putSignedIn(s))
+	switch {
+	case ans.Code < 300:
+		return docsignin.Saved
+	case ans.Code == http.StatusForbidden || ans.Code == http.StatusNotFound:
+		return docsignin.NotAllowed
+	}
+	return docsignin.Failed
+}
+
+// signedInBody is what putSignedIn takes: never sent over the network, only
+// from docsSignInSave.
+type signedInBody struct {
+	Entries []string `json:"entries"`
+	Tokens  string   `json:"tokens"`
+	Account string   `json:"account"`
+}
+
+// putSignedIn keeps a sign-in's way back in c's connection to its
+// integration: the entries picked added to its scope (each one checked;
+// nothing saved is taken away), and the sign-in's tokens sealed, recorded
+// as set by the person with the account they read with. It isn't routed:
+// only docsSignInSave calls it, through the workspace's integrations API.
+func putSignedIn(s *Server) func(w http.ResponseWriter, r *http.Request, c integrationCall) {
+	return func(w http.ResponseWriter, r *http.Request, c integrationCall) { saveSignedIn(s, w, r, c) }
+}
+
+func saveSignedIn(s *Server, w http.ResponseWriter, r *http.Request, c integrationCall) {
+	var body signedInBody
+	if !readBody(w, r, &body) {
+		return
+	}
+	si := c.spec.SignIn
+	tok, ok := integration.DecodeSignedIn(body.Tokens)
+	if si == nil || !ok || len(body.Entries) == 0 {
+		writeErr(w, http.StatusUnprocessableEntity, "Nothing to save.")
+		return
+	}
+	ctx := r.Context()
+	now := s.Now().UTC()
+	old, found, err := c.db.LevelConnection(ctx, c.levelKind(), c.levelID, c.spec.Name)
+	if err != nil {
+		s.dbProblem(w, c, "read", err)
+		return
+	}
+	// More to read widens it: for one in use, as any change of it does,
+	// that needs a code host role (docs/design/access).
+	if found && (old.InUse() || old.RevokedAt != nil) && !c.may(w, access.ChangeConnection) {
+		return
+	}
+	scope := map[string]string{}
+	if found {
+		maps.Copy(scope, old.Scope)
+	}
+	scope[si.ScopeKey] = docsignin.Merge(scope[si.ScopeKey], body.Entries)
+	if scope, err = c.spec.CheckScope(scope); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
+	conn := old
+	if !found {
+		conn = store.Connection{ID: newConnectionID(), Level: c.levelKind(), LevelID: c.levelID, Integration: c.spec.Name, Repo: c.repo,
+			Options: map[string]string{}, Audience: store.ConnectionAudienceAdmins, AddedBy: c.who, AddedByID: c.whoID, At: now}
+	}
+	conn.Scope, conn.ChangedBy, conn.Changed = scope, c.who, now
+	kept := map[string]string{}
+	set := map[string]store.SecretSet{}
+	if found {
+		got, err := openSecrets(ctx, c.sealer, old)
+		switch {
+		case err == nil:
+			kept = got
+			maps.Copy(set, old.SecretsSet)
+		case !errors.Is(err, secret.ErrCantOpen):
+			s.dbProblem(w, c, "open secrets", err)
+			return
+		}
+	}
+	sealed, fresh, err := sealSecrets(ctx, c, conn.ID, map[string]string{si.Secret: tok.Encode()}, kept, now)
+	if err != nil {
+		s.dbProblem(w, c, "seal", err)
+		return
+	}
+	set[si.Secret] = store.SecretSet{At: fresh[si.Secret].At, By: docsignin.SignedBy(c.who, strings.TrimSpace(body.Account))}
+	if !found {
+		conn.SealedSecret, conn.SecretsSet = sealed, set
+		if err := c.db.AddConnection(ctx, conn); err != nil {
+			connectionAddProblem(s, w, c, err)
+			return
+		}
+		s.integrationEvent(c, eventIntegrationAdded, "added by signing in; may serve "+servedWords(conn.MayServe))
+		writeJSON(w, http.StatusCreated, viewConnection(c.spec, &conn))
+		return
+	}
+	if ok, err := c.db.UpdateConnection(ctx, conn); err != nil || !ok {
+		connectionMoved(s, w, c, err)
+		return
+	}
+	if ok, err := c.setSecret(ctx, conn, sealed, set, now); err != nil || !ok {
+		connectionMoved(s, w, c, err)
+		return
+	}
+	conn.SealedSecret, conn.SecretsSet = sealed, set
+	s.integrationEvent(c, eventIntegrationChanged, "signed in again; more picked to read")
+	writeJSON(w, http.StatusOK, viewConnection(c.spec, &conn))
+}
+
+// connectionAddProblem answers an AddConnection that failed, as putIntegration does.
+func connectionAddProblem(s *Server, w http.ResponseWriter, c integrationCall, err error) {
+	switch {
+	case errors.Is(err, store.ErrConnectionTaken):
+		writeErr(w, http.StatusConflict, integrationsMoved)
+	case errors.Is(err, store.ErrConnectionsFull):
+		writeErr(w, http.StatusUnprocessableEntity, c.place()+" already has the most integrations it can have. Remove one first.")
+	default:
+		s.dbProblem(w, c, "add", err)
+	}
+}
+
+// connectionMoved answers a save that found the connection changed
+// meanwhile (err nil), or couldn't be made.
+func connectionMoved(s *Server, w http.ResponseWriter, c integrationCall, err error) {
+	if err != nil {
+		s.dbProblem(w, c, "update", err)
+		return
+	}
+	writeErr(w, http.StatusConflict, integrationsMoved)
+}
+
+// typedSecrets is spec without the secrets a sign-in keeps
+// (SecretSpec.SignedIn): those a page may show a field or a line for.
+func typedSecrets(spec integration.Spec) integration.Spec {
+	out := spec
+	out.Secrets = nil
+	for _, sec := range spec.Secrets {
+		if !sec.SignedIn {
+			out.Secrets = append(out.Secrets, sec)
+		}
+	}
+	return out
 }

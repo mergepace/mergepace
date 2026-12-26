@@ -68,6 +68,23 @@ A public repository is listed as "Public, so it never gets private pages"
 and can't be ticked. Someone who isn't an admin of the workspace sees the
 state and no button. See [Confluence](../../doc-sources/confluence.md).
 
+### Connect with Google
+
+Google Docs connects with a button, where whoever runs the server has set up
+its sign-in with Google (see
+[Google Docs](../../doc-sources/googledocs.md#for-whoever-runs-the-server)):
+
+1. Under **Documents**, press **Connect with Google** on Google Docs.
+2. Google asks you to sign in and shows its own file chooser. Pick the
+   documents Mergepace may read, then allow it.
+3. Back on Settings, tick the repositories that may use them and press
+   **Save**.
+
+The row says whose Google account it reads with, and who connected it.
+**Choose documents in Google** picks more; coming back with none changes
+nothing. Without the sign-in set up there is no button: **Connect** asks for
+a service account's key instead.
+
 ### Use the same account
 
 When Confluence or Jira is already connected for the workspace on an

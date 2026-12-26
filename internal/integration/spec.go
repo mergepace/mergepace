@@ -1,10 +1,14 @@
 package integration
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Area is the kind of work an integration does. It is an open string: a
@@ -63,6 +67,10 @@ type SecretSpec struct {
 	// Made is true when Mergepace makes the secret and shows it once (a
 	// signing secret), false when the person pastes it (a token).
 	Made bool
+	// SignedIn is true for the tokens a sign-in with the service gives
+	// (SignIn's Secret): never typed and never made, only kept from the
+	// sign-in.
+	SignedIn bool
 }
 
 // Spec describes an integration: what it is, where its docs page is, and
@@ -126,6 +134,44 @@ type Spec struct {
 	// sign-in other integrations of the same service can use too (see
 	// Account); nil for none.
 	Account *Account
+	// SignIn, when set, is a sign-in with the service a connection can be
+	// made with instead of typing a secret (a button such as "Connect with
+	// Google"); nil for none. It is offered only where whoever runs the
+	// server set up its app.
+	SignIn *SignIn
+}
+
+// SignIn is how a person connects an integration by signing in with the
+// service (OAuth with PKCE, internal/integration/oauthclient), picking
+// there what it may read (docs/design/docsources, "Google Docs: a button
+// first"). The adapter says the service's addresses and what it asks for;
+// the server's file gives the app's ID and secret. Nothing outside the
+// adapter names the service.
+type SignIn struct {
+	// Label is the button that starts it ("Connect with Google"), and More
+	// the one that picks more ("Choose documents in Google").
+	Label, More string
+	// AuthorizeURL is the service's sign-in page and TokenURL its token
+	// address, both https://.
+	AuthorizeURL, TokenURL string
+	// Scopes are the permissions asked for: the narrowest that reads what
+	// is picked.
+	Scopes []string
+	// Params are more query parameters for the sign-in page (one that
+	// shows the service's own chooser).
+	Params map[string]string
+	// Secret is the key of the SecretSpec (SignedIn) the tokens are kept
+	// under, sealed.
+	Secret string
+	// ScopeKey is the scope option what the person picked is added to.
+	ScopeKey string
+	// Picked is what the person picked, from the query of their way back:
+	// entries of ScopeKey, each checked by its Validate before it is kept.
+	Picked func(q url.Values) []string
+	// Who is the account the sign-in reads with, in words for the page
+	// (an email address), read with its access token through client: a
+	// read only.
+	Who func(ctx context.Context, client *Client, token string) (string, error)
 }
 
 // CopyKey names a text Mergepace fills in for a person to copy (an
@@ -263,10 +309,44 @@ func (s Spec) Check() error {
 	problems = append(problems, s.stepProblems()...)
 	problems = append(problems, s.fileProblems()...)
 	problems = append(problems, s.accountProblems()...)
+	problems = append(problems, s.signInProblems()...)
 	if len(problems) > 0 {
 		return errors.New("integration " + s.Name + ": " + strings.Join(problems, "; "))
 	}
 	return nil
+}
+
+// signInProblems says what is wrong with s's SignIn: an address that isn't
+// https://, a missing part, or a Secret or ScopeKey s doesn't have.
+func (s Spec) signInProblems() []string {
+	si := s.SignIn
+	if si == nil {
+		return nil
+	}
+	var problems []string
+	for _, a := range []string{si.AuthorizeURL, si.TokenURL} {
+		if u, err := url.Parse(a); err != nil || u.Scheme != "https" || u.Host == "" {
+			problems = append(problems, fmt.Sprintf("the sign-in address %q isn't https://", a))
+		}
+	}
+	if strings.TrimSpace(si.Label) == "" || strings.TrimSpace(si.More) == "" {
+		problems = append(problems, "the sign-in has no button labels")
+	}
+	if len(si.Scopes) == 0 || si.Picked == nil || si.Who == nil {
+		problems = append(problems, "the sign-in needs its scopes, Picked and Who")
+	}
+	if !slices.ContainsFunc(s.Secrets, func(sec SecretSpec) bool { return sec.Key == si.Secret && sec.SignedIn && !sec.Made }) {
+		problems = append(problems, fmt.Sprintf("the sign-in's secret %q isn't one of its secrets marked SignedIn", si.Secret))
+	}
+	if !slices.ContainsFunc(s.Scope, func(o Option) bool { return o.Key == si.ScopeKey && o.Kind == OptionList }) {
+		problems = append(problems, fmt.Sprintf("the sign-in's scope %q isn't one of its list scope options", si.ScopeKey))
+	}
+	for _, sec := range s.Secrets {
+		if sec.SignedIn && sec.Key != si.Secret {
+			problems = append(problems, fmt.Sprintf("the secret %q is marked SignedIn but isn't the sign-in's", sec.Key))
+		}
+	}
+	return problems
 }
 
 // fileProblems says what is wrong with s's HostFolder and
@@ -469,4 +549,44 @@ func (s Spec) accountProblems() []string {
 		}
 	}
 	return problems
+}
+
+// SignedInTokens are what a sign-in with a service (SignIn) keeps, sealed
+// under its Secret: the access token, the refresh token and when the access
+// token ends (zero when the service didn't say). Its String, GoString and
+// Format never show the tokens.
+type SignedInTokens struct {
+	Access, Refresh string
+	Expiry          time.Time
+}
+
+const hiddenTokens = "integration.SignedInTokens{hidden}"
+
+func (SignedInTokens) String() string               { return hiddenTokens }
+func (SignedInTokens) GoString() string             { return hiddenTokens }
+func (t SignedInTokens) Format(f fmt.State, _ rune) { fmt.Fprint(f, hiddenTokens) }
+
+// Encode is t as it is kept, to be sealed at once: never log or store it
+// unsealed.
+func (t SignedInTokens) Encode() string {
+	b, _ := json.Marshal(struct {
+		Access  string    `json:"a"`
+		Refresh string    `json:"r,omitempty"`
+		Expiry  time.Time `json:"e,omitzero"`
+	}{t.Access, t.Refresh, t.Expiry})
+	return string(b)
+}
+
+// DecodeSignedIn reads what Encode wrote; ok is false for anything else,
+// or one with no access token.
+func DecodeSignedIn(s string) (SignedInTokens, bool) {
+	var t struct {
+		Access  string    `json:"a"`
+		Refresh string    `json:"r,omitempty"`
+		Expiry  time.Time `json:"e,omitzero"`
+	}
+	if json.Unmarshal([]byte(s), &t) != nil || t.Access == "" {
+		return SignedInTokens{}, false
+	}
+	return SignedInTokens{t.Access, t.Refresh, t.Expiry}, true
 }

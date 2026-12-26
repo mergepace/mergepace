@@ -9,6 +9,8 @@ import (
 	"encoding/pem"
 	"errors"
 	"net/http"
+	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -99,7 +101,7 @@ func TestGoogleDocsRegistered(t *testing.T) {
 	if err := spec.Check(); err != nil {
 		t.Fatal(err)
 	}
-	if spec.Title != "Google Docs" || len(spec.Secrets) != 1 || len(spec.Scope) != 1 {
+	if spec.Title != "Google Docs" || len(spec.Secrets) != 2 || len(spec.Scope) != 1 || spec.SignIn == nil {
 		t.Errorf("spec %+v", spec)
 	}
 	if _, err := sources.Fetch(context.Background(), src, docA); err == nil || !strings.Contains(err.Error(), "connect") {
@@ -256,5 +258,174 @@ func TestGoogleDocsNotShared(t *testing.T) {
 	_, err := sources.Fetch(context.Background(), g, docA)
 	if err == nil || !strings.Contains(err.Error(), "Share it with reader@proj.iam.example") || strings.Contains(err.Error(), "GOOGLEBODY") {
 		t.Errorf("err %v", err)
+	}
+}
+
+// signedIn is a connection made with Connect with Google that lists docs.
+func signedIn(access string, docs ...string) sources.Opener {
+	return func(context.Context) (integration.Connection, error) {
+		return integration.Connection{Scope: map[string]string{sources.GoogleDocsScope: strings.Join(docs, "\n")},
+			Secrets: map[string]string{sources.GoogleDocsSignIn: integration.SignedInTokens{Access: access, Refresh: "REFRESHSECRET"}.Encode()}}, nil
+	}
+}
+
+// Through a connection made with Connect with Google, a listed document is
+// read with the sign-in's access token, and nothing is sent for one the
+// connection doesn't list.
+func TestGoogleDocsThroughSignIn(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.GoogleDocs{}).Spec())
+	var calls atomic.Int32
+	f.Serve(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/documents/"+docA || r.Header.Get("Authorization") != "Bearer ACCESS" {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		w.Write(googleAnswer("Handbook", "hello"))
+	})
+	reg := &sources.GoogleDocs{APIURL: f.URL}
+	if _, ok := sources.ThroughOf(reg); !ok {
+		t.Fatal("Google Docs doesn't read through a connection")
+	}
+	src := reg.Through(f.Client, signedIn("ACCESS", docA))
+	if !sources.Readable(src) {
+		t.Fatal("a source with a connection must be readable")
+	}
+	guard := &integration.Guard{Spec: reg.Spec(), Scope: map[string]string{sources.GoogleDocsScope: docA}, Test: true}
+	ctx := integration.WithGuard(context.Background(), guard)
+	doc, err := sources.Fetch(ctx, src, "https://docs.google.com/document/d/"+docA+"/edit")
+	if err != nil || doc.Title != "Handbook" || doc.Text != "hello" {
+		t.Fatalf("doc %+v, err %v", doc, err)
+	}
+	n := calls.Load()
+	if _, err := sources.Fetch(ctx, src, docB); err == nil || calls.Load() != n {
+		t.Errorf("a document the connection doesn't list: err %v, %d calls sent", err, calls.Load()-n)
+	}
+	if err := reg.Within(integration.Connection{Scope: map[string]string{sources.GoogleDocsScope: docA}}, docB); err == nil {
+		t.Error("Within took a document the connection doesn't list")
+	}
+	// A connection with neither a sign-in nor a key says to connect, and
+	// sends nothing.
+	empty := reg.Through(f.Client, func(context.Context) (integration.Connection, error) {
+		return integration.Connection{Scope: map[string]string{sources.GoogleDocsScope: docA}}, nil
+	})
+	n = calls.Load()
+	if _, err := sources.Fetch(ctx, empty, docA); err == nil || !strings.Contains(err.Error(), "Connect with Google") || calls.Load() != n {
+		t.Errorf("no sign-in: err %v, %d calls", err, calls.Load()-n)
+	}
+}
+
+// A document the signed-in account can't open says to choose it again, and
+// neither Google's answer nor a token is in the error.
+func TestGoogleDocsSignInNotPicked(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.GoogleDocs{}).Spec())
+	f.Serve(func(w http.ResponseWriter, r *http.Request) { http.Error(w, "GOOGLEBODY", http.StatusNotFound) })
+	src := (&sources.GoogleDocs{APIURL: f.URL}).Through(f.Client, signedIn("ACCESS", docA))
+	_, err := sources.Fetch(context.Background(), src, docA)
+	if err == nil || !strings.Contains(err.Error(), "Choose it in Google again") {
+		t.Fatalf("err %v", err)
+	}
+	for _, leak := range []string{"GOOGLEBODY", "ACCESS", "REFRESHSECRET"} {
+		if strings.Contains(err.Error(), leak) {
+			t.Errorf("the error holds %s: %v", leak, err)
+		}
+	}
+}
+
+// Every call that isn't a read is refused before it is sent: Reaches knows
+// only reads of a document (and a key's sign-in), whatever Google's
+// permission would allow.
+func TestGoogleDocsOnlyReads(t *testing.T) {
+	t.Parallel()
+	reaches := (&sources.GoogleDocs{}).Spec().Reaches
+	if _, ok := reaches(integration.Request{URL: "https://docs.googleapis.com/v1/documents/" + docA}); !ok {
+		t.Error("a read of a document is refused")
+	}
+	for _, r := range []integration.Request{
+		{Method: http.MethodPost, URL: "https://docs.googleapis.com/v1/documents/" + docA + ":batchUpdate"},
+		{Method: http.MethodPost, URL: "https://docs.googleapis.com/v1/documents"},
+		{Method: http.MethodPatch, URL: "https://www.googleapis.com/drive/v3/files/" + docA},
+		{Method: http.MethodDelete, URL: "https://www.googleapis.com/drive/v3/files/" + docA},
+		{Method: http.MethodPut, URL: "https://docs.googleapis.com/v1/documents/" + docA},
+		{URL: "https://www.googleapis.com/drive/v3/files?q=x"},
+	} {
+		if _, ok := reaches(r); ok {
+			t.Errorf("%s %s is allowed", r.Method, r.URL)
+		}
+	}
+	// And the guard refuses them unsent.
+	f := integrationtest.Start(t, (&sources.GoogleDocs{}).Spec())
+	var calls atomic.Int32
+	f.Serve(func(w http.ResponseWriter, r *http.Request) { calls.Add(1) })
+	guard := &integration.Guard{Spec: (&sources.GoogleDocs{}).Spec(), Scope: map[string]string{sources.GoogleDocsScope: docA}, Test: true}
+	ctx := integration.WithGuard(context.Background(), guard)
+	if _, err := f.Client.Do(ctx, integration.Request{Method: http.MethodPost, URL: f.URL + "/v1/documents/" + docA + ":batchUpdate", Body: []byte("{}")}); err == nil || calls.Load() != 0 {
+		t.Errorf("a write: err %v, %d sent", err, calls.Load())
+	}
+}
+
+// The sign-in asks only for the picked-files permission, with Google's own
+// chooser, and keeps only document IDs from the way back.
+func TestGoogleDocsSignInSpec(t *testing.T) {
+	t.Parallel()
+	si := (&sources.GoogleDocs{}).Spec().SignIn
+	if !slices.Equal(si.Scopes, []string{"https://www.googleapis.com/auth/drive.file"}) {
+		t.Errorf("scopes %v, want only the picked files", si.Scopes)
+	}
+	if si.Params["trigger_onepick"] != "true" || !strings.HasPrefix(si.AuthorizeURL, "https://accounts.google.com/") {
+		t.Errorf("the sign-in doesn't show Google's chooser: %s %v", si.AuthorizeURL, si.Params)
+	}
+	q := url.Values{"picked_file_ids": {docA + "," + docB + ",../x," + docA, "short"}}
+	if got := si.Picked(q); !slices.Equal(got, []string{docA, docB}) {
+		t.Errorf("picked %v", got)
+	}
+	if got := si.Picked(url.Values{}); len(got) != 0 {
+		t.Errorf("none picked: %v", got)
+	}
+}
+
+// Who reads the signed-in account's email with one read, and says plainly
+// when Google doesn't answer with one.
+func TestGoogleDocsWho(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.GoogleDocs{}).Spec())
+	f.Serve(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/drive/v3/about" || r.Header.Get("Authorization") != "Bearer ACCESS" {
+			http.Error(w, "GOOGLEBODY", http.StatusUnauthorized)
+			return
+		}
+		w.Write([]byte(`{"user":{"emailAddress":"ana@example.com"}}`))
+	})
+	who := (&sources.GoogleDocs{DriveURL: f.URL}).Spec().SignIn.Who
+	if got, err := who(context.Background(), f.Client, "ACCESS"); err != nil || got != "ana@example.com" {
+		t.Errorf("who = %q, %v", got, err)
+	}
+	if _, err := who(context.Background(), f.Client, "OTHER"); err == nil || strings.Contains(err.Error(), "GOOGLEBODY") || strings.Contains(err.Error(), "OTHER") {
+		t.Errorf("refused: %v", err)
+	}
+}
+
+// The connection's own test reads its documents with the sign-in, and says
+// when it lists none.
+func TestGoogleDocsTest(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.GoogleDocs{}).Spec())
+	f.Serve(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ACCESS" {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		w.Write(googleAnswer("T", "x"))
+	})
+	g := &sources.GoogleDocs{Client: f.Client, APIURL: f.URL}
+	conn, _ := signedIn("ACCESS", docA, docB)(context.Background())
+	if got, err := g.Test(context.Background(), conn); err != nil || got != "Read 2 of the connection's documents." {
+		t.Errorf("test: %q %v", got, err)
+	}
+	conn.Scope = nil
+	if _, err := g.Test(context.Background(), conn); err == nil || !strings.Contains(err.Error(), "lists no documents") {
+		t.Errorf("no documents: %v", err)
 	}
 }

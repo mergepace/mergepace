@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/auth"
@@ -244,6 +245,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	app.UIToken = uiToken
 	app.Auth = signIn
 	app.MoreSignIns.Hosts, app.MoreSignIns.Groups = hostSignIns(cfg, signIn, in.Getenv, log)
+	app.DocSignIns = docSignIns(cfg, signIn, &sources.Default, in.Getenv, log)
 	// Server settings show only to whoever runs the server (never on the
 	// hosted one): see web.Server.serverAdmin.
 	app.Hosted = hosted
@@ -431,6 +433,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// Pages of sources that read through a workspace's connection
 		// (Confluence) are read through it, checked on every read (#1015).
 		keeper.refs.readDocsThrough(app.Launch.Sealer, docSourceClient)
+		// Connections made by signing in (Connect with Google) renew
+		// their sign-in before a read, one at a time (#1256).
+		renewDocSignIns(keeper.refs, app.DocSignIns, app.Launch.Sealer, log)
 		later(func() { go safe.Restart(ctx, "references", keeper.refs.run) })
 		// The one-time copy of today's settings into levels, and the
 		// switch that reads them (#207), on with the pages (projects
