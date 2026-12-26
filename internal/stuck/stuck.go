@@ -377,6 +377,12 @@ type PR struct {
 	// #1733): it shows as ci_stopped after CIStoppedAfter, with
 	// otherAppPendingFix.
 	OtherApp string
+	// MissingChecks names the required checks that never reported on the
+	// head, when they are all its CI still waits for (the client's
+	// HeadSuite.Missing, from the last read: nothing new is read; #1358).
+	// Read only when Tests is TestsRunning: it shows as no_ci after
+	// NoCIAfter, from TestsSince.
+	MissingChecks []string
 }
 
 // Claim is a task an agent holds.

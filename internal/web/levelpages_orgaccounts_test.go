@@ -1058,3 +1058,40 @@ func TestMoveAccountPicksWorkspace(t *testing.T) {
 	_, page = o.post(moveSettings, moveForm("to", third))
 	wantIn(t, "picked", page, "Move GitHub organization fabrikam to Third?", "Move it")
 }
+
+// Disconnecting an account makes its repositories looser, so a role given in
+// Mergepace isn't enough, as for every other change that does: an invited
+// Admin or Owner isn't offered it and is refused, and an owner of the account
+// on its code host still may.
+func TestOrgPageUnlinkNotByAGivenRole(t *testing.T) {
+	t.Parallel()
+	f := newOrgPageStore()
+	acme := workspaces.Account{Host: "github.com", OwnerID: "50", Login: "acme"}
+	f.add(workspaces.Workspace{ID: fabrikamID, Name: "FABRIKAM", Slug: "fabrikam"}, acme)
+	ps := newPeopleSite(t, func(s *Server) {
+		db := &orgPageLevels{pageLevels: unkept(s.levelsStore()).(*projectPageLevels).pageLevels, orgPageStore: f}
+		s.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return db })
+	})
+	const page = "/w/fabrikam/settings"
+	unlink := form("act", "unlink", "host", acme.Host, "owner_id", acme.OwnerID, "confirm", "yes")
+	for _, role := range []string{store.GrantAdmin, store.GrantOwner} {
+		if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"`+role+`"}`); code != http.StatusOK {
+			t.Fatalf("give %s: %d %v", role, code, out)
+		}
+		code, body := ps.page("ana", http.MethodGet, page, nil)
+		if code != http.StatusOK || strings.Contains(body, `value="unlink"`) {
+			t.Errorf("given %s: %d, offered Disconnect: %v", role, code, strings.Contains(body, `value="unlink"`))
+		}
+		code, body = ps.page("ana", http.MethodPost, page, unlink)
+		if code != http.StatusForbidden || f.linkedTo(acme.Host, acme.OwnerID) != fabrikamID {
+			t.Errorf("given %s: %d, linked to %q", role, code, f.linkedTo(acme.Host, acme.OwnerID))
+		}
+		mustHave(t, "given "+role, body, html.EscapeString(workspaces.ErrUnlinkNeedsRole.Error()))
+	}
+	if _, body := ps.page("owner", http.MethodGet, page, nil); !strings.Contains(body, `value="unlink"`) {
+		t.Error("the account's owner isn't offered Disconnect")
+	}
+	if code, _ := ps.page("owner", http.MethodPost, page, unlink); code != http.StatusSeeOther || f.linkedTo(acme.Host, acme.OwnerID) != "" {
+		t.Errorf("the account's owner: %d, linked to %q", code, f.linkedTo(acme.Host, acme.OwnerID))
+	}
+}
