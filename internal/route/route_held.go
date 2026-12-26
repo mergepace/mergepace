@@ -410,6 +410,9 @@ func heldPhrase(h hold) string {
 		if h.skip.Kind == SkipGivenBack {
 			return GivenBackWaits
 		}
+		if h.skip.Kind == SkipAlreadyDone {
+			return AlreadyDoneWaits
+		}
 		return "a person (set aside)"
 	case heldPaths:
 		return "a planner to work out their files"

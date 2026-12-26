@@ -113,6 +113,10 @@ func (c Claim) Holds(now time.Time) bool {
 	return false
 }
 
+// GoesBackAt is when a confirmed claim nobody closed stops holding its
+// task, which then goes back to the queue by itself.
+func (c Claim) GoesBackAt() time.Time { return c.At.Add(Keep) }
+
 // BackAt is when a pending claim stops holding its task without a verdict.
 func (c Claim) BackAt() time.Time { return c.At.Add(PendingWait) }
 
