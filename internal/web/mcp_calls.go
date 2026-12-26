@@ -330,13 +330,16 @@ func (s *Server) mcpAddFiles(ctx context.Context, args json.RawMessage) (any, er
 		s.Events.Add(events.Event{Repo: l.Repo, Kind: events.ClaimPathsAdded, Agent: l.Agent, Task: l.Task,
 			Detail: why, Paths: events.ClaimPaths(res.Added)})
 	}
-	return addedView{Repo: l.Repo, AddResult: res}, nil
+	return addedView{Repo: l.Repo, AddResult: res, kindsPart: addedKinds(ctx, s, l, res.Added)}, nil
 }
 
 // addedView is add_files' answer: route.AddResult with its repository.
 type addedView struct {
 	Repo string `json:"repo"`
 	route.AddResult
+	// The kinds of work the added files bring that the claim wasn't given
+	// yet (claimKinds.added).
+	kindsPart
 }
 
 // mcpStartWriter is lookupStart's check for connector user u: only write

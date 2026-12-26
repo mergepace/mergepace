@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/attachments"
+	"github.com/mergepace/mergepace/internal/builderkinds"
 	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
@@ -49,6 +50,8 @@ type withInstructions struct {
 	// already holds: left out when that tree isn't cached or the answer
 	// hands out no task.
 	Brief string `json:"brief,omitempty"`
+	// The kinds of work the claim was given (claimKinds.assigned).
+	kindsPart
 	rulesPart
 }
 
@@ -486,7 +489,7 @@ func (s *Server) apiAddFiles(w http.ResponseWriter, r *http.Request) {
 		s.Events.Add(events.Event{Repo: held.Repo, Kind: events.ClaimPathsAdded, Agent: held.Agent, Task: held.Task,
 			Detail: why, Paths: events.ClaimPaths(res.Added)})
 	}
-	writeJSON(w, http.StatusOK, addedView{Repo: held.Repo, AddResult: res})
+	writeJSON(w, http.StatusOK, addedView{Repo: held.Repo, AddResult: res, kindsPart: addedKinds(r.Context(), s, held, res.Added)})
 }
 
 func (s *Server) apiRelease(w http.ResponseWriter, r *http.Request) {
@@ -702,11 +705,66 @@ type apiLease struct {
 	ID string `json:"id,omitempty"` // shadows Lease.ID
 }
 
+// kindsPart is the kinds of work an answer gives, each with what builders
+// are told (#1248; docs/design/kinds/builders.md): left out when none.
+type kindsPart struct {
+	Kinds []builderkinds.Given `json:"kinds,omitempty"`
+}
+
+// ClaimKindsStore is a LauncherStore that keeps the kinds of work each
+// claim was given (builderkinds.Store, store.DB.SaveClaimKinds). Without
+// one, the kinds are worked out again on each answer.
+type ClaimKindsStore interface {
+	SaveClaimKinds(ctx context.Context, repo, lease string, kinds []builderkinds.Given) error
+	ClaimKinds(ctx context.Context, repo, lease string) ([]builderkinds.Given, bool, error)
+}
+
+// claimKindsOf gives claims in repo their kinds of work: the kinds in
+// force from saved settings (kindReadsOf), kept in the launcher store when
+// it can keep them (the database).
+func claimKindsOf(ctx context.Context, s *Server, repo string) builderkinds.Claims {
+	c := builderkinds.Claims{InForce: kindReadsOf(ctx, s, repo).kinds, Log: s.Log}
+	if st, ok := s.Launch.Store.(ClaimKindsStore); ok {
+		c.Store = st
+	}
+	return c
+}
+
+// assignedKinds are the kinds res's claim is given: none when it hands
+// out no task.
+func assignedKinds(ctx context.Context, s *Server, repo string, res route.Result) []builderkinds.Given {
+	if res.Status != route.Assigned || res.Task == nil || res.Lease == nil {
+		return nil
+	}
+	c := builderkinds.Claim{Repo: repo, ID: res.Lease.ID, Paths: res.Lease.Paths}
+	return claimKindsOf(ctx, s, repo).Assigned(ctx, c, res.Task.Labels())
+}
+
+// addedKinds are the kinds the paths added to held bring.
+func addedKinds(ctx context.Context, s *Server, held lease.Lease, added []string) kindsPart {
+	c := builderkinds.Claim{Repo: held.Repo, ID: held.ID, Paths: held.Paths}
+	return kindsPart{claimKindsOf(ctx, s, held.Repo).Added(ctx, c, added)}
+}
+
+// withKinds ends instructions with what a builder is told about kinds
+// (prompts.BuilderKinds); none leaves them as they are.
+func withKinds(instructions string, kinds []builderkinds.Given) string {
+	line := prompts.BuilderKinds(builderkinds.Names(kinds))
+	switch {
+	case line == "":
+		return instructions
+	case instructions == "":
+		return line
+	}
+	return instructions + " " + line
+}
+
 // handout is res with everything an agent is told along with a handed-out
 // task: shared by next_task and claim_task.
 func handout(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
 	saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
-	return withInstructions{mustReaderOf(s).assigned(ctx, repo, res), res, s.handoutInstructions(repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), s.assignedRules(ctx, repo, res, rulesVersion)}
+	kinds := assignedKinds(ctx, s, repo, res)
+	return withInstructions{mustReaderOf(s).assigned(ctx, repo, res), res, withKinds(s.handoutInstructions(repo, res), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRules(ctx, repo, res, rulesVersion)}
 }
 
 // Tasks already done (#64; internal/alreadydone decides, route holds the

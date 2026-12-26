@@ -356,6 +356,8 @@ type withRepo struct {
 	// SettingsFrom is the level the instructions come from (locked: true
 	// when it locks them); not set until settings at levels are read.
 	SettingsFrom *levelOut `json:"settings_from,omitempty"`
+	// The kinds of work the claim was given (claimKinds.assigned).
+	kindsPart
 	// The rules for agents in force, with an assigned task (rulesFor).
 	rulesPart
 }
@@ -364,9 +366,10 @@ type withRepo struct {
 // must-read references first, then the task and everything an agent is
 // told with it.
 func assignedAnswer(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withRepo {
+	kinds := assignedKinds(ctx, s, repo, res)
 	return withRepo{mustReadPart: mustReaderOf(s).assigned(ctx, repo, res), Repo: repo, Result: res,
-		Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
-		SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(ctx, repo, res, rulesVersion)}
+		Instructions: withKinds(withRelease(res, s.handoutInstructions(repo, res)), kinds), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
+		SettingsFrom: s.instructionsFrom(repo, res), kindsPart: kindsPart{kinds}, rulesPart: s.assignedRules(ctx, repo, res, rulesVersion)}
 }
 
 // ---- Tools ---------------------------------------------------------------
