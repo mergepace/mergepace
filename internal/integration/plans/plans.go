@@ -80,8 +80,23 @@ func (f Feature) Words() string {
 	return strings.ReplaceAll(string(f), "_", " ")
 }
 
-// Change is one verified webhook event: organization Org is on Plan from
-// At. EventID is the provider's own event ID, so a replay changes nothing.
+// accountRefPrefix starts an AccountRef. No code host gives a name that
+// starts with "-", so a reference is never taken for one.
+const accountRefPrefix = "-id:"
+
+// AccountRef names a code account to a provider by its code host and its
+// stable ID there, in lower case: never by its name, which can change and
+// then be another account's. It is the same text as the database's
+// account_ref (migration 0228).
+func AccountRef(host, id string) string {
+	return accountRefPrefix + strings.ToLower(host+":"+id)
+}
+
+// IsAccountRef says whether org is an AccountRef rather than a name.
+func IsAccountRef(org string) bool { return strings.HasPrefix(org, accountRefPrefix) }
+
+// Change is one verified webhook event: organization Org (the reference
+// Checkout was given) is on Plan from At. EventID is the provider's own event ID, so a replay changes nothing.
 type Change struct {
 	EventID string
 	Org     string
@@ -101,7 +116,8 @@ type Provider interface {
 	Name() string
 	Spec() integration.Spec
 	// Checkout is the address where a person starts or changes org's plan
-	// (plan: the adapter's own plan key; "" for its default).
+	// (plan: the adapter's own plan key; "" for its default). org is the
+	// paying account's AccountRef: keep it with the plan as it is.
 	Checkout(ctx context.Context, org, plan string) (string, error)
 	// Portal is the address where org's paying person manages the plan.
 	Portal(ctx context.Context, org string) (string, error)

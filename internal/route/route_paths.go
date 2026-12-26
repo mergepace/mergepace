@@ -560,12 +560,13 @@ func pullChains(blocks map[int][]string, tasks []Task, open []InFlight) map[int]
 }
 
 // securityPulls marks the open pull requests, not a fork's, that say they
-// close a task carrying SecurityLabel. A fork's names nothing: anyone can
-// open one. nil when none.
+// close a task whose SecurityLabel someone with write access added
+// (Task.securityOK, #1381). A fork's names nothing: anyone can open one.
+// nil when none.
 func securityPulls(tasks []Task, open []InFlight) map[int]bool {
 	sec := map[int]bool{}
 	for _, t := range tasks {
-		if t.Number > 0 && slices.ContainsFunc(t.labels, func(l string) bool { return strings.EqualFold(strings.TrimSpace(l), SecurityLabel) }) {
+		if t.Number > 0 && t.securityOK {
 			sec[t.Number] = true
 		}
 	}
