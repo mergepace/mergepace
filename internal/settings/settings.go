@@ -343,6 +343,11 @@ type Settings struct {
 	// More folders is looser. A saved list Mergepace can't read counts as
 	// none.
 	StandaloneFolders *[]string `json:"standalone_folders,omitempty"`
+	// LinkedFolders is merging.linked_folders for this repository (#920):
+	// nil keeps the server's; a list, even an empty one, is its own. More
+	// groups is stricter. A saved list Mergepace can't read links every
+	// folder (mergerule.LinkedOf).
+	LinkedFolders *[]string `json:"linked_folders,omitempty"`
 	// AgentRules are the repository's own rules for agents
 	// (docs/design/projects, "Rules for agents add up"): sent with every
 	// task and merge answer after the server's (config.Config.AgentRules),
@@ -521,6 +526,11 @@ func (st Settings) Apply(base config.Config) config.Config {
 		standalone = *st.StandaloneFolders
 	}
 	c.Merging.StandaloneFolders = base.LockedStandaloneFolders(standalone)
+	linked := base.Merging.LinkedFolders
+	if st.LinkedFolders != nil {
+		linked = *st.LinkedFolders
+	}
+	c.Merging.LinkedFolders = base.LockedLinkedFolders(linked)
 	if v := strings.TrimSpace(st.Conflicts); v != "" {
 		c.Conflicts = v
 	}
@@ -726,6 +736,10 @@ func (st Settings) Clean() Settings {
 	if st.StandaloneFolders != nil {
 		l := mergerule.CleanStandaloneFolders(*st.StandaloneFolders)
 		st.StandaloneFolders = &l
+	}
+	if st.LinkedFolders != nil {
+		l := mergerule.CleanLinkedFolders(*st.LinkedFolders)
+		st.LinkedFolders = &l
 	}
 	st.AgentRules = agentrules.Clean(st.AgentRules)
 	st.AgentReferences = agentrules.CleanReferences(st.AgentReferences)
@@ -1091,6 +1105,12 @@ func (st Settings) validate(saved bool) error {
 	if st.StandaloneFolders != nil && !saved {
 		if err := mergerule.StandaloneFoldersError(*st.StandaloneFolders); err != nil {
 			return fmt.Errorf("Folders whose new files stand alone: %w", err)
+		}
+	}
+	// A saved list it can't read links every folder: kept as it is.
+	if st.LinkedFolders != nil && !saved {
+		if err := mergerule.LinkedFoldersError(*st.LinkedFolders); err != nil {
+			return fmt.Errorf("Folders that belong together: %w", err)
 		}
 	}
 	if err := validateAgentPauses(st.PausedAgents); err != nil {

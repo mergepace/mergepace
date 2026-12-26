@@ -11,7 +11,7 @@ import (
 )
 
 // The tasks made from weak spots (weak_spots, migration
-// 0228_weak_spots.sql): what is saved about each until its fix was checked.
+// 0229_weak_spots.sql): what is saved about each until its fix was checked.
 // No row names a workspace or a repository.
 
 // weakSpotsMax is the most tasks one list holds.

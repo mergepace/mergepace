@@ -42,11 +42,12 @@ func TestPullChains(t *testing.T) {
 	}
 }
 
-// Only the repository's own pull requests whose task carries the security
-// label are security fixes; a fork's names nothing.
+// Only the repository's own pull requests whose task's security label
+// someone with write access added are security fixes (#1381): the label
+// alone isn't. A fork's names nothing.
 func TestSecurityPulls(t *testing.T) {
 	t.Parallel()
-	tasks := []Task{{Ref: "#1", Number: 1, labels: []string{"agent-strong", "Security"}}, {Ref: "#2", Number: 2, labels: []string{"now"}}}
+	tasks := []Task{{Ref: "#1", Number: 1, labels: []string{"agent-strong", "Security"}, securityOK: true}, {Ref: "#2", Number: 2, labels: []string{"now", "security"}}}
 	open := []InFlight{{PR: 10, closes: []int{1}}, {PR: 11, closes: []int{2}}, {PR: 12, closes: []int{1}, fork: true}, {PR: 13, closes: []int{3, 1}}}
 	if got, want := securityPulls(tasks, open), map[int]bool{10: true, 13: true}; !maps.Equal(got, want) {
 		t.Fatalf("security %v, want %v", got, want)
@@ -57,12 +58,11 @@ func TestSecurityPulls(t *testing.T) {
 }
 
 // The queue counts whole chains from the same read: PR #7 holds #30, #20
-// waits for #30 and #22 for #20, so #7 unblocks two tasks. #30 carries the
-// security label, so #7 is a security fix.
+// waits for #30 and #22 for #20, so #7 unblocks two tasks. Who set a
+// security label is route_paths_security_test.go's.
 func TestQueuePullChains(t *testing.T) {
 	t.Parallel()
 	f := afterBlocksFake(map[int]string{20: "After: #30"})
-	f.issues[0].Labels = []github.Label{{Name: "security"}}
 	f.issues = append(f.issues, github.Issue{Number: 22, Title: "Fourth", Body: "Paths: d/**\nAfter: #20"})
 	sf := &stateFake{fake: f, states: map[int]string{30: "open"}, missing: map[int]bool{}}
 	r := newRouter(t, f)
@@ -73,8 +73,5 @@ func TestQueuePullChains(t *testing.T) {
 	}
 	if q.PullChains[7] != 2 {
 		t.Fatalf("chains %v, want #7: 2", q.PullChains)
-	}
-	if !q.Security[7] || len(q.Security) != 1 {
-		t.Fatalf("security %v, want #7", q.Security)
 	}
 }

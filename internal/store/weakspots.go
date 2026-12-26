@@ -13,7 +13,7 @@ import (
 )
 
 // Weak spots (docs/design/weakspots/README.md; migration
-// 0228_weak_spots.sql): the counts of each repository and day, read from
+// 0229_weak_spots.sql): the counts of each repository and day, read from
 // what is saved already, and which workspaces are counted. The rules are in
 // internal/weakspot; this file only reads and saves.
 

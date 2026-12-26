@@ -195,7 +195,10 @@ one: trains, bringing branches up to date one at a time, the checks after
 merging stops and starts again, and starting reviewers. First to last:
 
 1. the fix for a failing main branch;
-2. security fixes: the pull request's task has the `security` label;
+2. security fixes: the pull request's task has the `security` label, added by
+   someone with write access to the repository (a label added by someone with
+   triage or read access, by an app, or by someone whose access Mergepace can't
+   read doesn't count);
 3. pull requests that waited longer than the merge wait (`target_merge_hours`,
    60 minutes when unset), the longest first;
 4. the one that unblocks the most tasks: tasks waiting for its files or for
