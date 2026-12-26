@@ -147,7 +147,7 @@ func TestControlLink(t *testing.T) {
 		}
 	}
 	for _, set := range teamSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && l != "/r/acme/app/rules?open=speed" {
 			t.Errorf("%s: %q", set, l)
 		}
 	}

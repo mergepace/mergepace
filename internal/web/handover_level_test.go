@@ -125,12 +125,12 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	// A launcher at a level is saved without a Test from one repository, so
 	// its form's button says Save; a repository's own stopped launcher keeps
 	// Save and test.
-	_, form := getTeam(t, e.c, e.site+"/r/acme/app/agents?again=o-old#routine")
+	_, form := get(t, e.c, e.site+"/r/acme/app/agents?again=o-old")
 	has(t, form, "Setting up the stopped connection again", ">Save</button>")
 	if strings.Contains(form, ">Save and test</button>") {
 		t.Fatal("the form of a launcher at a level says Save and test")
 	}
-	_, form = getTeam(t, e.c, e.site+"/r/acme/app/agents?again=l-old#routine")
+	_, form = get(t, e.c, e.site+"/r/acme/app/agents?again=l-old")
 	has(t, form, "Setting up the stopped connection again", ">Save and test</button>")
 
 	m.set("member")

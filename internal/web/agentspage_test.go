@@ -421,6 +421,7 @@ func TestPanelUsesTheWorkspaceValueAgain(t *testing.T) {
 	t.Parallel()
 	j := newJobSite(t)
 	j.hl.setWorkspace(levels.ReviewRounds, levels.Entry{Value: 2})
+	j.app.LevelsChanged()
 	lacks(t, j.open("limits"), "Use the workspace&#39;s value")
 	j.save("limits", url.Values{"review_rounds": {"5"}})
 	panel := j.open("limits")

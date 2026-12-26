@@ -251,6 +251,7 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			d.Lighter = s.lighterSuggestion(ctx, sp.repo)
 			d.Add.planWait = 0
 			s.agentsAdd(r, &d)
+			addMissingJobs(s, r, &d)
 		}
 		if f.ID == agentspage.Connections && d.CanAdmin {
 			d.Workers = s.waitingWorkers(sp.repo)
@@ -329,6 +330,20 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		return
 	}
 	p.Body = html
+}
+
+// addMissingJobs adds the jobs that are on with no agent to what "Are there
+// enough?" lists, so it never says all is connected while one is missing.
+func addMissingJobs(s *Server, r *http.Request, d *pageData) {
+	cfg, _, _, ok := s.usageNowFrom(r.Context(), d.Repo)
+	ls, read := s.teamLaunchers(r.Context(), d.Repo)
+	if !ok || !read {
+		return
+	}
+	miss := slices.Concat(teamMissing(d.Repo, cfg, ls), s.qaMissing(r.Context(), d.Repo, cfg, ls), securityMissing(d.Repo, cfg, ls), triageMissing(d.Repo, cfg, ls))
+	if len(miss) > 0 {
+		d.Add.Plan, d.Add.Everything = append(d.Add.Plan, miss...), false
+	}
 }
 
 // helperPanel adds the way to the workspace's own model key, for its admins.
