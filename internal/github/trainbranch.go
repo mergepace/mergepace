@@ -113,6 +113,5 @@ func (c *Client) CreateCommit(ctx context.Context, owner, name, tree, message st
 // status 422) when sha doesn't build on the branch's head, so a branch
 // someone else moved is never overwritten.
 func (c *Client) MoveBranch(ctx context.Context, owner, name, branch, sha string) error {
-	body := map[string]any{"sha": sha, "force": false}
-	return c.send(ctx, http.MethodPatch, strings.Replace(refPath(owner, name, branch), "/git/ref/", "/git/refs/", 1), body, nil)
+	return c.updateRef(ctx, owner, name, branch, sha, false)
 }
