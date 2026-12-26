@@ -100,7 +100,7 @@
 </ul>
 {{template "looser" .Looser}}
 {{if or .Unsure .UnsureHidden .UnsureUnchecked .UnsureMore}}
-<p>Some connections were added under the login {{.Login}} before Mergepace kept who added them, and that login isn't your {{hostName}} account's now, so Mergepace can't tell they're yours and leaves them.{{if .Unsure}} If they're yours, remove them on Team first:{{end}}</p>
+<p>Some connections were added under the login {{.Login}} before Mergepace kept who added them, and that login isn't your {{hostName}} account's now, so Mergepace can't tell they're yours and leaves them.{{if .Unsure}} If they're yours, remove them on Agents first:{{end}}</p>
 {{if .Unsure}}<ul>
   {{range .Unsure}}<li><a href="/r/{{.Repo}}/team">{{.Repo}}</a>: {{.What}}</li>{{end}}
 </ul>{{end}}

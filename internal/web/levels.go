@@ -61,7 +61,7 @@ var (
 
 // Sentences of the settings API.
 const (
-	levelsOffText  = "Workspace and project settings aren't in use on this server yet. Change this repository's settings on its Rules page."
+	levelsOffText  = "Workspace and project settings aren't in use on this server yet. Change this repository's settings on its Merging page."
 	levelsNoDBText = "Workspace and project settings need a database. Whoever runs this server sets DATABASE_URL."
 	// levelsNoReposText: without sign-in with GitHub and without the GitHub
 	// App, Mergepace has no list of the repositories a person can open, so

@@ -105,7 +105,7 @@ func (s *Server) securityPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := &securityView{Repo: repo}
 	if r.URL.Query().Get("done") == "dismissed" {
-		v.Notice = &uiNotice{Tone: toneOK, Text: "Dismissed. It's gone for everyone, and Recent changes on Rules shows who dismissed it."}
+		v.Notice = &uiNotice{Tone: toneOK, Text: "Dismissed. It's gone for everyone, and What changed here, in Settings, shows who dismissed it."}
 	}
 	s.renderSecurity(w, r, v, http.StatusOK)
 }

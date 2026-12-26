@@ -999,7 +999,7 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		// lock (saveMergePolicy).
 		switch verb {
 		case "preset", "add", "delete", "up", "down":
-			fail(http.StatusUnprocessableEntity, "Nothing was saved: rule lines are changed in Customize. Open Customize from What's on now.")
+			fail(http.StatusUnprocessableEntity, "Nothing was saved: rule lines are changed under Folders with their own rule.")
 			return
 		}
 		p = keepLines(p, f.Policy)

@@ -84,7 +84,7 @@ func TestSettingsFormsRefuseTokens(t *testing.T) {
 // #3247: the refusal names the pages where an admin changes settings.
 func TestAgentsCantChangeSettingsNamesThePage(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(msgAgentsCantChangeSettings, "Rules page") || strings.Contains(msgAgentsCantChangeSettings, "Settings page") {
+	if !strings.Contains(msgAgentsCantChangeSettings, "Merging page") || strings.Contains(msgAgentsCantChangeSettings, "Settings page") {
 		t.Fatalf("message %q", msgAgentsCantChangeSettings)
 	}
 }

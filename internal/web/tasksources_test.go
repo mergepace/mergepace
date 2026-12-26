@@ -307,7 +307,7 @@ func TestTaskSourcesRows(t *testing.T) {
 	st.turn(t, "hook", "off")
 	code, body = st.turn(t, "github", "off")
 	fold = sourcesFold(t, body)
-	if code != http.StatusOK || !strings.Contains(fold, "No task sources are on for this repository; turn one on in Rules.") || !strings.Contains(fold, `<span class="hint">None</span>`) {
+	if code != http.StatusOK || !strings.Contains(fold, "No task sources are on for this repository; turn one on in Work.") || !strings.Contains(fold, `<span class="hint">None</span>`) {
 		t.Fatalf("all off: %d\n%s", code, fold)
 	}
 	if got := st.sources(); got.GitHub || got.Builtin || got.Hook {

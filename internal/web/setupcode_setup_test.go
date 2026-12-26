@@ -154,7 +154,7 @@ func TestSetupCodePlanner(t *testing.T) {
 		}
 	}
 	const box = `name="role" value="planner"`
-	const off = "The planner is off in acme/app. Turn it on in Rules"
+	const off = "The planner is off in acme/app. Turn it on in Agents › Planner"
 
 	// Off: not offered (here and on /cli/setup), and refused when sent anyway.
 	if _, page := get(t, c, srv.URL+"/cli/setup?repo=acme/app"); strings.Contains(page, box) {

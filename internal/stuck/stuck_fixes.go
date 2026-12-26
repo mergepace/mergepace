@@ -26,7 +26,7 @@ func OthersMergeFix(host string) string { return "Merge it on " + hostWords(host
 const ResumeFix = "Resume it: an admin presses Resume on the repository's Today page."
 
 // ResumeStartsFix is what to do while only starting agents is paused.
-const ResumeStartsFix = "Resume starts: an admin presses Resume starts on the repository's Rules page."
+const ResumeStartsFix = "Resume starts: an admin presses Resume starts on the repository's Merging page."
 
 // pauseLoadingFix is a paused hold's fix when the pause can't be read
 // (saved settings loading, or the repository's ID can't be checked).
@@ -344,7 +344,7 @@ func heldFix(h HeldReason, now time.Time) string {
 	case heldChangesAnswered:
 		return "It waits for a second review of the same commit: review " + cmp.Or(h.PR, "the pull request") + " yourself, or wait for a reviewer."
 	case heldWatchOnly:
-		return "An admin turns Mergepace on on the repository's Rules page."
+		return "An admin turns Mergepace on on the repository's Merging page."
 	case heldPaused:
 		// Which pause it is isn't in the hold: HeldFixPaused knows it.
 		return ResumeFix
@@ -876,5 +876,5 @@ func CIHoldWhy(it Item) string {
 // (Facts.NoReviewer), and NoReviewerFix what to do about it.
 const (
 	noReviewerHere = "No connection here starts reviewers."
-	NoReviewerFix  = "Add an agent that reviews on the Agents page, or start a reviewer yourself. Or pick Balanced or Fast on the Rules page, so fewer changes need one."
+	NoReviewerFix  = "Add an agent that reviews on the Agents page, or start a reviewer yourself. Or pick Balanced or Fast on the Merging page, so fewer changes need one."
 )

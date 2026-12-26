@@ -60,7 +60,7 @@ func TestWordsUnreadableFailsPlain(t *testing.T) {
 
 func TestWordsEmptySaysWhatToDo(t *testing.T) {
 	t.Parallel()
-	if s := learn.Empty("auto"); !strings.Contains(s, "Try changes and keep what helps") {
+	if s := learn.Empty("auto"); !strings.Contains(s, "Yes, and try others") {
 		t.Error(s)
 	}
 	if s := learn.Empty("try"); !strings.Contains(s, "Nothing learned yet") {

@@ -474,7 +474,7 @@ func (d *decider) improver() {
 
 // NoQAAddressWhy is the hold while the QA tester is on and the app has no
 // address: its one next action.
-const NoQAAddressWhy = "Add the app's address: the QA tester needs one to try the app. Team shows where."
+const NoQAAddressWhy = "Add the app's address: the QA tester needs one to try the app. Agents shows where."
 
 // NoQAWhy is the hold while the QA tester is on and no launcher serves it.
 const NoQAWhy = "No agent can try the app: turn on the QA tester role for a connection."

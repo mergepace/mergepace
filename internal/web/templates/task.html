@@ -15,7 +15,7 @@
 {{template "taskbody" .}}
 </div>{{end}}
 
-{{define "taskside"}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, in your Notifications.</span>{{end}}{{end}}</div>{{end}}{{end}}
+{{define "taskside"}}{{if or .Pill .Follow}}<div class="task-head-side">{{template "pill" .Pill}}{{with .Follow}}{{template "ui-action" .}}{{if eq .Label "Follow"}}<span class="hint">You are told on each change, under Needs you.</span>{{end}}{{end}}</div>{{end}}{{end}}
 
 {{/* taskbody is a task's steps, the one action needed, the code host's page and Stop this run, then what happened and the fold for engineers: the page's and the panel's. */}}
 {{define "taskbody"}}{{$why := .}}

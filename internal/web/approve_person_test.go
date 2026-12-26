@@ -32,7 +32,7 @@ func TestHandGuidedPersonOnMultiRoleConnector(t *testing.T) {
 	_, app, h := mergeSite(t)
 	withMultiRoleOcto(app)
 	octo := connectorCtx("octo", 1)
-	const next = "Ask someone with write access, or start a run from Team."
+	const next = "Ask someone with write access, or start a run from Agents."
 	type check struct {
 		name  string
 		ctx   context.Context

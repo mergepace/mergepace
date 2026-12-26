@@ -1598,7 +1598,7 @@ const joinWait = 2 * time.Second
 const (
 	joinGoneText     = "That workspace can't take it now: you're no longer an admin of it, or it was deleted. Pick again."
 	joinUnknownText  = "Mergepace can't tell what adding it changes just now, so nothing was moved. Try again in 1 minute."
-	joinSetUpText    = "Nothing was moved: the workspace Mergepace made for it was set up meanwhile. Open Settings › Workspace to see where it is."
+	joinSetUpText    = "Nothing was moved: the workspace Mergepace made for it was set up meanwhile. Open the workspace's Workspace page to see where it is."
 	joinNotOwnerText = "Only an owner of this account on the code host can pick its workspace. Ask one of them to install Mergepace on it again."
 )
 
@@ -2140,7 +2140,7 @@ func moveSourcePost(ctx context.Context, s *Server, w http.ResponseWriter, r *ht
 
 // Sentences of Documents.
 const (
-	docsWhat      = "Sources of pages that Rules can list, connected once for the whole workspace. Only the repositories you pick get what is read."
+	docsWhat      = "Sources of pages that house rules can list, connected once for the whole workspace. Only the repositories you pick get what is read."
 	docsOnlyAdmin = "Only an admin of this workspace can connect a source or change one. Ask one of them."
 	docsCantRead  = "The saved connections can't be read just now. Reload the page in a minute."
 	docsGone      = "Nothing was changed: that source can't be connected here. Reload the page and try again."
@@ -2457,7 +2457,7 @@ func docsSaved(ctx context.Context, s *Server, c *levelCall, name string) (store
 // stop being read (the workspace's own and those of each repository it
 // serves, read from the database), and the two buttons.
 func docsRemoveAsk(ctx context.Context, s *Server, c *levelCall, mo *levelWorkspace, spec integration.Spec, conn store.Connection, post string) *uiLooser {
-	line := "Mergepace can't count just now which documents on Rules read through it: any that do stop being read."
+	line := "Mergepace can't count just now which documents in house rules read through it: any that do stop being read."
 	if db := s.referenceStore(); db != nil {
 		lists := make([][]store.StoredReference, 0, len(conn.MayServe)+1)
 		own, err := db.References(ctx, store.RefLevelOrganization, store.RefAt(c.target.Owner, c.ref.ID))
@@ -2471,11 +2471,11 @@ func docsRemoveAsk(ctx context.Context, s *Server, c *levelCall, mo *levelWorksp
 		if ok {
 			switch n := docconnect.ReadThrough(spec.Name, lists...); n {
 			case 0:
-				line = "No document on Rules reads through it now."
+				line = "No document in house rules reads through it now."
 			case 1:
-				line = "1 document on Rules stops being read: agents no longer get it."
+				line = "1 document in house rules stops being read: agents no longer get it."
 			default:
-				line = plural(n, "document", "documents") + " on Rules stop being read: agents no longer get them."
+				line = plural(n, "document", "documents") + " in house rules stop being read: agents no longer get them."
 			}
 		}
 	}

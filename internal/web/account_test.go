@@ -127,7 +127,7 @@ func TestAccountPageUnchecked(t *testing.T) {
 				t.Errorf("%s: want %q\n%s", name, w, page)
 			}
 		}
-		if strings.Contains(page, "/team") || strings.Contains(page, "remove them on Team") || strings.Contains(page, "to see them") {
+		if strings.Contains(page, "/team") || strings.Contains(page, "remove them on Agents") || strings.Contains(page, "to see them") {
 			t.Errorf("%s: a repository named, or names promised\n%s", name, page)
 		}
 	}

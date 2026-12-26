@@ -1913,7 +1913,7 @@ func (st setupStep) Actions() []*uiAction {
 // ConflictsNotice is the line about conflict fixes, with where to turn
 // them off.
 func (d *setupData) ConflictsNotice() *uiNotice {
-	return &uiNotice{Text: d.ConflictsLine, Action: &uiAction{Label: "Turn it off on the Rules page", Href: d.ConflictsHref}}
+	return &uiNotice{Text: d.ConflictsLine, Action: &uiAction{Label: "Turn it off on the Merging page", Href: d.ConflictsHref}}
 }
 
 // bind gives every row its server, which draws the row's own content.

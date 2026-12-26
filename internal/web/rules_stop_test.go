@@ -36,7 +36,7 @@ func stopped(app *Server) bool {
 	return st.MergeStop.On()
 }
 
-// An admin sees the stop on the Rules tab and ends it with one click.
+// An admin sees the stop on the Merging page and ends it with one click.
 func TestResumeMergingAdmin(t *testing.T) {
 	t.Parallel()
 

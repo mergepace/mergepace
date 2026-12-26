@@ -220,7 +220,7 @@ func ciWorkflowChange(file string) repoChange {
 		Name:  "ci-workflow",
 		Title: "Add Mergepace's workflow to start agents in CI",
 		Body: "This adds `" + workflowPath + "`, which starts your agents in CI when Mergepace has work for them. " +
-			"It holds no secret: add the agent's key and the GitHub token as repository secrets, as Team says. " +
+			"It holds no secret: add the agent's key and the GitHub token as repository secrets, as the Agents page says. " +
 			"Merge it when you're ready. Mergepace never merges this pull request itself.\n",
 		Files: []changeFile{{Path: workflowPath, Edit: fileContent(file)}},
 	}

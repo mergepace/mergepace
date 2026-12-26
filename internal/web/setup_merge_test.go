@@ -363,7 +363,7 @@ func TestSetupLinksNameTheControlTheyFix(t *testing.T) {
 	if !strings.Contains(rules, `id="conflicts"`) {
 		t.Errorf("Rules has no merge-conflicts control for Setup to link to")
 	}
-	if !strings.Contains(setup, `href="/r/acme/app/rules/merge#merge-choices">Open the reviewer count on Rules<`) {
+	if !strings.Contains(setup, `href="/r/acme/app/rules/merge#merge-choices">Open the reviewer count on Merging<`) {
 		t.Errorf("the reviewers row doesn't land on the reviewer count\n%s", setup)
 	}
 }

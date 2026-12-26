@@ -527,7 +527,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 //   - both: the default rules apply, and connecting agents comes first
 //     (nothing works here without them; the defaults are a working start).
 const (
-	replacedRulesNext  = " The default rules apply. Change them on the Rules tab to give this repository its own."
+	replacedRulesNext  = " The default rules apply. Change them on the Merging page to give this repository its own."
 	replacedAgentsNext = " Connect its agents again to work here."
 	replacedBothNext   = " The default rules apply. Connect its agents again to work here."
 )
@@ -548,7 +548,7 @@ func (p staleParts) notice() *replacedNotice {
 	case p.Agents:
 		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents, LinkText: "Add an agent"}
 	case p.Settings:
-		return &replacedNotice{Text: base + replacedRulesNext, Link: tabRules, LinkText: "Open Rules"}
+		return &replacedNotice{Text: base + replacedRulesNext, Link: tabRules, LinkText: "Open Merging"}
 	}
 	return nil
 }

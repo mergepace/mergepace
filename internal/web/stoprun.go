@@ -474,7 +474,7 @@ func (s *Server) stopRun(ctx context.Context, repo, startID, login string, byID 
 		return &pauseErr{http.StatusServiceUnavailable, tryAgainText("Couldn't save the stop", "Nothing was stopped")}
 	}
 	if !found {
-		return &pauseErr{http.StatusNotFound, "Mergepace has no run with that start ID in " + repo + ". Reload Team and pick the run again."}
+		return &pauseErr{http.StatusNotFound, "Mergepace has no run with that start ID in " + repo + ". Reload Agents and pick the run again."}
 	}
 	s.stoppedMemo().add(repo, startID)
 	released := s.releaseRunClaims(repo, startID, now)

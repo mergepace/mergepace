@@ -252,7 +252,7 @@ The stalls it tells you about, one line each, for as long as they last:
   failed**);
 - tests aren't starting on pull requests (**See why**);
 - no agent can start: no connection fits the waiting work (none set up,
-  one broken or paused; **Fix it on Team**);
+  one broken or paused; **Fix it on Agents**);
 - a pull request the rules allow but GitHub refused to merge: "#42
   couldn't merge" (**See why**);
 - the limits holding work back that the repository's **Today** page shows at the top, one line per limit: the **Agent starts a day** (the last 24 hours)
@@ -371,7 +371,7 @@ agents' start keys are refused.
 admins: most or all of the agent starts a day (the last 24 hours) are used, or another limit has
 held waiting work for more than 30 minutes. Their **Open** link leads to
 **Agents**, under **How much**, where admins change the limits. The
-repository's **Today** page shows the same at the top, with **Change on Team** for
+repository's **Today** page shows the same at the top, with **Change it** for
 admins where the limit is a number that can still go higher ([what to do](guide/troubleshooting.md#a-limit-holds-work-back)).
 
 `ci_not_run` is sent for a followed pull request when no job of its CI got a

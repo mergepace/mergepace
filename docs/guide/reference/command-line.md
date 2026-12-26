@@ -145,7 +145,7 @@ to do next; `task`, `usage` and `status` print Mergepace's refusal as it is.
 For example:
 
 ```
-This access key works only on acme/old. This access key was made for acme/old: leave out --repo to use that, or make a new key for acme/new on the repository's Team tab.
+This access key works only on acme/old. This access key was made for acme/old: leave out --repo to use that, or make a new key for acme/new on the repository's Agents tab.
 ```
 
 `mergepace work` in CI reads the repository from the key in `MERGEPACE_TOKEN` the same way.

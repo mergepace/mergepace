@@ -801,7 +801,7 @@ func (v *panelValues) Value(key string) panels.Value {
 	}
 	switch key {
 	case "merge.needs_no_tests", "merge.queue":
-		out.Locked = "It shows here, and is changed on Rules."
+		out.Locked = "It shows here. It can be changed through the API today."
 	case "kinds":
 		out.Locked = "It shows here. It can be changed through the API today."
 	case "ci.rerun_failed_on_main":

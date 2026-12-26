@@ -77,7 +77,7 @@ func TestRepoLiveStuckNeedsTwoLinksRules(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, "Needs you", `href="/r/acme/app/rules">Open the Rules page</a>`,
+	inOrder(t, body, "Needs you", `href="/r/acme/app/rules">Open Merging</a>`,
 		html.EscapeString("PR #2 needs 2 reviewer agents, but Mergepace's own starts count as one"), html.EscapeString(stuck.StartsCountAsOneFix))
 	if strings.Contains(body, "Rules: /r/") {
 		t.Errorf("page shows the raw Rules address:\n%s", body)

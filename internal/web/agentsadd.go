@@ -803,8 +803,8 @@ type madeSecret struct {
 // Messages of the launcher forms.
 const (
 	routineNoStore = "This server can't keep launchers yet. Ask whoever runs Mergepace to set DATABASE_URL and MERGEPACE_TOKEN_KEY."
-	routineNoKind  = "This server has no routine to connect. Reload Team."
-	launcherNoKind = "This kind of agent can't be added on this page. Reload Team and pick one from Add an agent."
+	routineNoKind  = "This server has no routine to connect. Reload Agents."
+	launcherNoKind = "This kind of agent can't be added on this page. Reload Agents and pick one from Add an agent."
 	// savedTested and savedUntested are the "Saved." notices after a
 	// Save that added a launcher.
 	savedTested   = "Saved. Mergepace sent it a test run: its row under Your agents shows Testing…, then Connected or what to fix."

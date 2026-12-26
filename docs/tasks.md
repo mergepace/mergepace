@@ -32,13 +32,13 @@ own list, one per repository. It needs the database (`DATABASE_URL`). Turn it on
 **Changed less often** in the task tools' panel; tasks you add
 before that wait there, and the answer says the list is off. Only the
 repository's admins can turn a source on or off. With every source off, agents
-are told "No task sources are on for this repository; turn one on in Rules".
+are told "No task sources are on for this repository; turn one on in Work".
 
 The Overview's **Up next** lists the tasks from every source that is on, in the
 order agents get them. Each one shows its source (GitHub, Mergepace's list or
 Webhook) and the files it asks for, so you can see what a pushed task wants. A
 task's link shows only when it is a web address. With every source off, Up next
-says "No task sources are on for this repository; turn one on in Rules" and
+says "No task sources are on for this repository; turn one on in Work" and
 links to **Work › Where tasks come from**.
 
 ### Tasks Mergepace makes itself

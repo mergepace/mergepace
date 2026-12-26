@@ -14,7 +14,7 @@
     <input type="hidden" name="folder" value="{{.Folder}}">
     <input type="hidden" name="kind" value="{{.Kind}}">
     <h3>{{.Title}}</h3>
-    <p class="hint">{{if .AsIssue}}It opens as a GitHub issue with the label {{.Label}}, where the old tasks are.{{else}}It goes on Mergepace's own task list.{{if .OwnOff}} This repository doesn't hand out tasks from that list yet: turn it on in <a href="/r/{{.Repo}}/rules?open=tasks#more-tasks">Rules › Where tasks come from</a>.{{end}}{{end}}</p>
+    <p class="hint">{{if .AsIssue}}It opens as a GitHub issue with the label {{.Label}}, where the old tasks are.{{else}}It goes on Mergepace's own task list.{{if .OwnOff}} This repository doesn't hand out tasks from that list yet: turn it on in <a href="/r/{{.Repo}}/tasks?open=mylist">Work</a>.{{end}}{{end}}</p>
     <details class="working-details"><summary>Paths ({{len .Paths}})</summary>{{range .Paths}}<span class="path">{{.}}</span>{{end}}</details>
     {{with .DoneWhen}}<details><summary>Done when ({{len .}})</summary><ul>{{range .}}<li>{{.}}</li>{{end}}</ul></details>{{end}}
     <fieldset>

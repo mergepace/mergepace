@@ -751,7 +751,7 @@ func (s *Server) appliedWaiting(ctx context.Context, repo string, now time.Time)
 // Words of Undo.
 const (
 	msgUndoOnlyAdmins = "Only the repository's admins can undo this change. Ask one of them to press Undo on this Report."
-	msgUndoGone       = "There is nothing to undo here any more: the change was undone already, or its 7 days are over. To change the setting now, open Rules."
+	msgUndoGone       = "There is nothing to undo here any more: the change was undone already, or its 7 days are over. To change the setting now, open Merging or Agents."
 	msgUndoNoStore    = "Nothing was undone: the database isn't connected just now. Try again in a minute."
 	msgUndoFailed     = "Nothing was undone: Mergepace couldn't save just now. Try again in a minute."
 	msgUndone         = "Undone: the setting is back as it was, and Mergepace won't make this change here again for 30 days."

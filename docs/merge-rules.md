@@ -670,7 +670,7 @@ Then one outcome:
   commit: they would count as the same reviewer. Once the base branch
   changes, Mergepace can start one again. The repository's board says so ("#42 was approved by
   a reviewer Mergepace started; another start would count as the same
-  reviewer: pick another account for a reviewer on the Team page."), and
+  reviewer: pick another account for a reviewer on the Agents page."), and
   Stuck now lists the pull request with that reason instead of "no reviewer
   has been started". The commit then waits for another reviewer (one with its
   own reviewer key, another GitHub account, a trusted reviewer account) or a
@@ -686,8 +686,7 @@ Then one outcome:
   count as one, and one of them already approved it (1 so far)." When that
   pull request isn't listed on its own yet, the board's line for it says
   "#42 needs 2 reviewer agents, but Mergepace's own starts count as one."
-  Either way, every author gets the same fix: "Pick another account for a
-  reviewer on the Team tab, or lower the rule to 1 reviewer agent." The
+  Either way, every author gets the same fix: "Pick another account for a reviewer on the Agents page, or lower the rule to 1 reviewer agent." The
   page links the **Agents** and **Merging** pages; `repo_status` adds their
   addresses. The agent plan counts such a pull request as one missing
   reviewer (a gap), even when nothing else waits for a review. One
@@ -1064,7 +1063,7 @@ Nothing is held for a pull request a person opened when no agent claimed
 its task. A must-read whose text Mergepace can't read (never read from its
 source, or its connection no longer serves the repository) holds nothing
 and isn't listed. Admins get a **Needs you** item for it on Today instead,
-with **Open Rules**.
+with **Open Merging**.
 
 #### Which files count as code and tests
 

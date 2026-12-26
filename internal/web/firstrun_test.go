@@ -1145,7 +1145,7 @@ func TestFirstRunCarefulIsTheRulesChoice(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	u := site.URL + "/start?repo=acme/app&step=careful"
 	body := pageOK(t, browser, u)
-	inOrder(t, body, "How careful should it be?", "You can change this any time in Rules.",
+	inOrder(t, body, "How careful should it be?", "You can change this any time in Merging.",
 		`value="answer:only_docs" checked`, "Careful", "A reviewer reads every change, except docs.",
 		`value="answer:small_changes"`, "Balanced", "Big or risky changes get a reviewer.",
 		`value="answer:tests_pass"`, "Fast", "Green tests are enough, except for risky files.",
@@ -1256,7 +1256,7 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 	// there, with no first-run links.
 	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {changeMergePage}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) || strings.Contains(body, ">Keep Careful<") ||
-		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/rules">‹ Back to Rules</a>`) {
+		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/rules">‹ Back to Merging</a>`) {
 		t.Fatalf("Change who may merge: %d\n%s", resp.StatusCode, body)
 	}
 }

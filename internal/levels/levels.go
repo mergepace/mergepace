@@ -483,7 +483,7 @@ var defs = append([]Def{
 		allowed: "text without hidden characters",
 		strict:  func(v any) error { return viaSettings(func(st *settings.Settings) { st.Instructions = v.(string) }) }},
 	{Setting: Merge, Name: "Merge rules", Today: "Settings.Merge without Reviewers, the brake (MaxPerHour, StopAfterBreak, FreshBase), ApprovalCarriesOver and AutoRevert",
-		allowed:     "the merge rules, as saved on the Rules page",
+		allowed:     "the merge rules, as saved on the Merging page",
 		StricterWay: "decided with every stricter set above; the strictest decision wins", zero: mergerule.Policy{},
 		strict: func(v any) error { return v.(mergerule.Policy).Validate() }},
 	{Setting: RiskyFiles, Name: "Risky files", Today: "the risky files list (\"Which files?\") of the merge rules",

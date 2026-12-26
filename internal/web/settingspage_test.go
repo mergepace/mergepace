@@ -328,7 +328,7 @@ func TestWorkspaceDocumentsConnect(t *testing.T) {
 	if _, still := db.find("org", "github.com:50", "confluence"); code != http.StatusOK || !still {
 		t.Fatalf("disconnect, not confirmed: %d", code)
 	}
-	wantIn(t, "asked", page, "Disconnect Confluence from FABRIKAM?", "1 document on Rules stops being read", `name="confirm" value="yes"`, "Keep it connected")
+	wantIn(t, "asked", page, "Disconnect Confluence from FABRIKAM?", "1 document in house rules stops being read", `name="confirm" value="yes"`, "Keep it connected")
 	code, page = o.post("/w/fabrikam/settings", form("act", "docs-remove", "integration", "confluence", "confirm", "yes"))
 	if _, still := db.find("org", "github.com:50", "confluence"); code != http.StatusOK || still {
 		t.Fatalf("disconnect: %d", code)

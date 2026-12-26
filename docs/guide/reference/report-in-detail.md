@@ -94,8 +94,7 @@ What each part says:
   full open pull request limit) need numbers Mergepace doesn't save yet and
   don't show.
 - **What Mergepace learned**: drawn from
-  saved trials only (it never waits on GitHub). Where **Apply suggestions**
-  is set to *Try changes and keep what helps*, each trial is one sentence,
+  saved trials only (it never waits on GitHub). Where the AI helper is set to *Yes, and try others*, each trial is one sentence,
   newest first, 10 at first and **Show more** for the rest:
   - *Trying*: "Reviewers at once: 2 or 3. Day 5 of 14." with **Stop**, which
     ends the trial and keeps the saved value.

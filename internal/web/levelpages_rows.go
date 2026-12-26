@@ -17,7 +17,7 @@ import (
 // always the ones a repository below uses, and the page says so, in the
 // words of the repository's Rules page.
 const (
-	levelMergeOwnHint  = "A repository that saves its own rules uses those instead: its Rules page shows the rules it uses and where they come from."
+	levelMergeOwnHint  = "A repository that saves its own rules uses those instead: its Merging page shows the rules it uses and where they come from."
 	levelMergeSoloHint = "With these built-in rules, a repository where nobody else can approve gives risky files and open security alerts 1 reviewer agent instead of 1 person."
 )
 

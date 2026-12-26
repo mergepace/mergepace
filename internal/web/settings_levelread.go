@@ -1145,7 +1145,7 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 		cfg.CI.TrustedStatuses = config.TrustedStatusesIn(l)
 	}
 	if len(eff.MergeSets) == 0 {
-		return config.Config{}, nil, &levelsUnusableError{err: errors.New("no merge rules are in force. Set them on the Rules page.")}
+		return config.Config{}, nil, &levelsUnusableError{err: errors.New("no merge rules are in force. Set them on the Merging page.")}
 	}
 	cfg.Merge = setPolicy(eff.MergeSets[len(eff.MergeSets)-1])
 	if n, ok := eff.Get(levels.MaxPerHour).Value.(int); ok && eff.Get(levels.MaxPerHour).Set {

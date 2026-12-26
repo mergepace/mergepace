@@ -84,7 +84,7 @@ off what agents get under **Knowledge** › **Your code**, the helper doesn't ge
 
 Added text for builders that names a command to run, a path that isn't in the
 repository, or approving, merging, permissions or secrets is never tried by
-itself, even with "Try changes and keep what helps". It waits for you, and its
+itself, even where the AI helper is set to "Yes, and try others". It waits for you, and its
 row on **Knowledge** says why.
 
 ## Sign-in and access

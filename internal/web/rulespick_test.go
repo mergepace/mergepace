@@ -73,7 +73,7 @@ func TestRulesPickAsksUnderTheChoice(t *testing.T) {
 	asked(t, resp, ask)
 	inOrder(t, ask, "Fast instead of Careful?", "Everything merges once tests pass. Risky files wait for a person. Nothing is saved yet.",
 		"Looser:", ">Use it</button>", ">Keep Careful</a>", "Your open pull requests: 1 could merge, 0 would wait.")
-	lacks(t, ask, "Only you can approve", "Agents merge when", "Back to Rules")
+	lacks(t, ask, "Only you can approve", "Agents merge when", "Back to Merging")
 	if savedMerge(app) != nil {
 		t.Fatal("saved before Use it")
 	}

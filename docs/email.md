@@ -2,7 +2,7 @@
 
 Mergepace can email people what needs them. It is **off until whoever runs
 the server sets it up**. It sends the alert emails below to one address you
-choose, and each person can choose their own emails on Notifications. This
+choose, and each person can choose their own emails under **What reaches you** in Settings. This
 page is for whoever runs the server.
 
 ## What the server needs

@@ -212,9 +212,7 @@ later step; today every launcher you add belongs to one repository.
 
 An access key is held by an agent, not by a repository admin, so it can't
 change launchers. A refusal says: "The launcher API takes only the
-server-wide access key. Repository admins connect the routine, and test,
-pause and resume launchers, on the repository's Team page (Add an
-agent)."
+server-wide access key. Repository admins add, test, pause and resume connections on Agents."
 
 ### On the Team page
 
@@ -539,7 +537,7 @@ the number in "Agent starts a day" (Agents page, under **How much agents may do*
 fixes included. Once it is used up nothing starts until the oldest start
 is a day old. If agents seem idle while work waits, the `repo_status` tool's
 `held` list says why the last run started nothing more, e.g.
-"No more agent starts today: 24 of 24 used. Raise “Agent starts a day” on Team › How much agents may do." or "No reviewer can be started for o/r:
+"No more agent starts today: 24 of 24 used. Raise “Agent starts a day” on Agents › How much." or "No reviewer can be started for o/r:
 Reviewer (strong) is failing since 10:12 UTC; Reviewer is paused.": raise
 "Agent starts a day" (Agents page, **How much agents may do**), or resume or fix one of
 the launchers it names. It names each launcher that can't start (at most 5,
@@ -1069,8 +1067,7 @@ Change it as "Agent starts a day" under **How much agents may do** on the reposi
 Agents page (default 24, the server's `pace.daily_starts`; up to 100,000). The API can't change it: no access key
 changes settings, the server-wide key included, so
 `POST /api/v1/launchers/settings` is refused with 403 "Agents can't change
-settings. Ask an admin to change them on the repository's Rules page (or on
-its Team page, under How much)." and changes nothing. The budget fields above still show it.
+settings. Ask an admin to change them on the repository's Merging page (or on its Agents page, under How much)." and changes nothing. The budget fields above still show it.
 
 ### Pause and resume all starts
 
@@ -1108,8 +1105,7 @@ nothing.
 
 A launcher paused because an agent it started is paused on the Agents page
 can't be resumed here: the answer is `409` with "This launcher is paused
-because the agent builder-a is paused. Resume the agent on the Team
-page." Resuming the agent resumes its launcher too. While Mergepace can't
+because the agent builder-a is paused. Resume the agent on Agents." Resuming the agent resumes its launcher too. While Mergepace can't
 read the repository's paused agents, resuming answers `503`: try again in
 a minute.
 

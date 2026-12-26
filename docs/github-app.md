@@ -439,7 +439,7 @@ On a repository's **Agents** page, under **Access keys**, type what the key is f
 - **Keys made before sign-in was turned on stop working.** A key made while
   GitHub sign-in was off names nobody, so no one's access stands behind it.
   Once sign-in is on, it is refused with "This access key was made before
-  sign-in was turned on. Make a new one on the repository's Team tab.",
+  sign-in was turned on. Make a new one on the repository's Agents tab.",
   and the Agents page shows it as "Made before sign-in: make a new one".
   Nothing is cancelled: turning sign-in off again lets it work as before.
 - **Cancel one access key** under **Access keys** on the same page: it lists

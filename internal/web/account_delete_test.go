@@ -348,7 +348,7 @@ func TestDeleteMyAccountOldLaunchers(t *testing.T) {
 		slices.Sort(ids)
 		return ids
 	}
-	const unsure = "remove them on Team first"
+	const unsure = "remove them on Agents first"
 
 	// GitHub can't be read: nothing is deleted, and pressing again is
 	// the next step.
@@ -436,7 +436,7 @@ func TestDeleteMyAccountFailedKeepsList(t *testing.T) {
 	before := host.reads.Load()
 	st, page := postDelete(t, c, srv.URL)
 	if st != http.StatusServiceUnavailable || !strings.Contains(page, "couldn&#39;t delete your sign-ins") ||
-		!strings.Contains(page, "remove them on Team first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
+		!strings.Contains(page, "remove them on Agents first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
 		t.Fatalf("failed delete: %d, want 503 with the launcher listed\n%s", st, page)
 	}
 	// The list shown again comes from what the press read (#1994): the
@@ -476,7 +476,7 @@ func TestDeleteMyAccountLaunchersUnreadKeepsList(t *testing.T) {
 	armed.Store(true)
 	st, page := postDelete(t, c, srv.URL)
 	if st != http.StatusServiceUnavailable || !strings.Contains(page, "couldn&#39;t remove your connections just now") ||
-		!strings.Contains(page, "remove them on Team first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
+		!strings.Contains(page, "remove them on Agents first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
 		t.Fatalf("failed delete: %d, want 503 with the launcher listed\n%s", st, page)
 	}
 }

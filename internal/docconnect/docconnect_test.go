@@ -211,8 +211,8 @@ func TestReaderRefuses(t *testing.T) {
 		stop                     bool
 		want                     string
 	}{
-		{name: "a project's Rules", level: store.RefLevelProject, at: "acme/0f6e", address: "ENG:7", conn: &full, stop: true, want: "workspace's Rules or on a repository's"},
-		{name: "the server's", level: store.RefLevelServer, address: "ENG:7", conn: &full, stop: true, want: "workspace's Rules"},
+		{name: "a project's Rules", level: store.RefLevelProject, at: "acme/0f6e", address: "ENG:7", conn: &full, stop: true, want: "workspace's Defaults or on a repository's"},
+		{name: "the server's", level: store.RefLevelServer, address: "ENG:7", conn: &full, stop: true, want: "workspace's Defaults"},
 		{name: "not chosen", level: store.RefLevelRepository, at: "acme/other", address: "ENG:7", conn: &full, stop: true, want: "doesn't serve acme/other"},
 		{name: "another workspace", level: store.RefLevelRepository, at: "beta/app", address: "ENG:7", conn: &full, stop: true, want: "isn't connected"},
 		{name: "public", level: store.RefLevelRepository, at: "acme/open", address: "ENG:7", conn: &full, stop: true, want: "is public"},

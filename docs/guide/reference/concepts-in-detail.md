@@ -87,15 +87,11 @@ fixer for a broken main, the planner and the improver don't.
 
 ### How many agents at once
 
-The **Agents** page's **How many agents at once?** card starts with the sizes, then
-shows Most agents at once as one number with − and + (it saves at once; lowering it lowers Fewest with
-it), a picture of the lanes in use, and a line on what to expect: past three
-at once, more agents start waiting on each other's folders. **When do they
-work?** draws the hours agents may start new tasks (outside the quiet hours,
-on your own clock) as a bar per group of days, with **Change hours** under it,
-and **How much may agents use?** draws the usage budget used so far; the
-budget form is under it. **More limits** is a card of its own after them, in four
-groups that say their numbers while they are closed.
+On the **Agents** page, **How much** has one row for each: **Agents at once**,
+**Open changes per folder**, **Hours** (when agents may start new tasks),
+**Budget** (the most tokens they may use) and **Limits for one task**. Each row
+shows what is in force and opens a panel beside the page. Rare values are under
+**Changed less often**.
 
 A size sets several numbers at once, so a small plan doesn't run out halfway.
 Pick one:
@@ -115,9 +111,8 @@ repository also starts with "An approval counts after main is merged in" on
 (see [Merge rules](../../merge-rules.md)); repositories added before keep it
 off unless they turned it on.
 
-The fold **Fewest agents, reviewers and agent starts a day** has one row for each
-other number: **Fewest agents at once**, **Reviewers at once** and **Agent starts
-a day**. It is open when one of them is your own. Their − and + go
+**Fewest agents at once** and **Agent starts a day** are in **Agents at once**,
+under **Changed less often**; **Reviewers at once** is under **Reviewers**. Their − and + go
 from 1 to 50 for most and fewest agents (fewest never past most), 1 to 5 for
 reviewers and 1 to 1,000 for agent starts a day; a number already set above
 that stays in reach, and server admins get the full ranges.
@@ -125,8 +120,7 @@ Each has − and + and a box to type in (what you type saves when you leave the 
 shows the range it accepts and its default. A small label shows only where it
 matters: **Changed here** when this repository set the number, **Set by the
 workspace** when only workspace admins can change it, and **Fixed on this
-server** when only whoever runs Mergepace can. More limits and the usage budget
-use the same labels. Above the cards, one line names every workspace default
+server** when only whoever runs Mergepace can. The other limits and the usage budget use the same labels. Above the cards, one line names every workspace default
 this repository changes, each a link to its control.
 
 **Open pull requests limit new work.** Apart from how many agents work at once,

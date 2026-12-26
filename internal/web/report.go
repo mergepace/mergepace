@@ -1548,7 +1548,7 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 		return 0, ""
 	}
 	if t.State != "kept" || !t.Undone.IsZero() || !undoable(t.Trial) {
-		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
+		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Agents."
 	}
 	if runner.IsText(t.Trial) {
 		return undoText(ctx, s, log, repo, t, now)
@@ -1556,7 +1556,7 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 	old, errOld := strconv.Atoi(string(t.Old))
 	nv, errNew := strconv.Atoi(string(t.New))
 	if errOld != nil || errNew != nil {
-		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Rules."
+		return http.StatusConflict, "There is nothing to undo here any more. To change the setting now, open Agents."
 	}
 	tg := runner.Target{Setting: t.Setting}
 	_, eff, note, ok := s.repoLevelRead(keptIDsOnly(ctx), repo)
@@ -1564,14 +1564,14 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 		return http.StatusServiceUnavailable, "Nothing was undone. " + note
 	}
 	if cur, ok := trialLevelValue(eff, t.Setting); !ok || cur != nv {
-		return http.StatusConflict, "Nothing was undone: the setting was changed since. To change it now, open Rules."
+		return http.StatusConflict, "Nothing was undone: the setting was changed since. To change it now, open Agents."
 	}
 	because := "undone after a trial: " + strconv.Itoa(old) + " again"
 	if t.Setting == config.TrialReviewParallel {
 		because = "undone after a trial: " + strconv.Itoa(old) + " reviewers at once again"
 	}
 	if err := (learnSource{s}).SaveKept(ctx, repo, tg, old, because); err != nil {
-		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Rules."
+		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the setting yourself, open Agents."
 	}
 	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
 		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)
@@ -1585,14 +1585,14 @@ func endTrial(ctx context.Context, s *Server, log trialLog, repo string, t store
 func undoText(ctx context.Context, s *Server, log trialLog, repo string, t store.TrialResult, now time.Time) (int, string) {
 	var was, added string
 	if json.Unmarshal(t.Old, &was) != nil || json.Unmarshal(t.New, &added) != nil {
-		return http.StatusConflict, "There is nothing to undo here any more. To change the text now, open Rules."
+		return http.StatusConflict, "There is nothing to undo here any more. To change the text now, open Agents › Builders."
 	}
 	because := "undone after a trial: the text it added is taken out again"
 	if err := (learnSource{s}).UndoKeptText(ctx, repo, t.Role, was, added, because); err != nil {
 		if errors.Is(err, errTextChanged) {
-			return http.StatusConflict, "Nothing was undone: the text was changed since. To change it now, open Rules."
+			return http.StatusConflict, "Nothing was undone: the text was changed since. To change it now, open Agents › Builders."
 		}
-		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the text yourself, open Rules."
+		return http.StatusConflict, "Nothing was undone: " + err.Error() + ". To change the text yourself, open Agents › Builders."
 	}
 	if err := log.FinishTrial(ctx, t.ID, "undone", t.Why, now); err != nil {
 		s.Log.Warn("trial: couldn't save that a change was undone", "repo", repo, "err", err)

@@ -5,8 +5,7 @@ agent doubles the work only when there is enough free work. Add one
 agent, watch it for a day, then add another.
 
 1. Open **Agents** on the repository. If **Needs you** there says a role
-   has no agent (such as "No strong builder launcher: add one on the Team
-   page"), press the button next to it: it opens the steps for a scheduled
+   has no agent (such as "No strong builder launcher: add one on the Agents tab"), press the button next to it: it opens the steps for a scheduled
    routine, the recommended way.
 2. Or open **Connections**, then **Add an agent**, and pick how it starts from the four pictured
    choices: **A chat app**, **A scheduled routine** (the recommended way, a

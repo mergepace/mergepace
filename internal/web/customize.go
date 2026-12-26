@@ -421,7 +421,7 @@ func (s *Server) renderCustomize(w http.ResponseWriter, r *http.Request, repo st
 	if v != nil {
 		v.Held = s.heldShown(r.Context(), repo)
 	}
-	s.render(w, "customize", "layout.html", s.page(r, pageData{Title: "Customize your rules for " + repo, Repo: repo, Repos: s.myRepos(r),
+	s.render(w, "customize", "layout.html", s.page(r, pageData{Title: "Folders with their own rule in " + repo, Repo: repo, Repos: s.myRepos(r),
 		Tab: tabRules, Customize: v}))
 }
 

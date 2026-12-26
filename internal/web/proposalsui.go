@@ -67,12 +67,12 @@ const proposalFormMax = 64 << 10
 const (
 	proposalAdminOnly    = "An admin can apply this"
 	proposalRefusedText  = "Only the repository's admins can apply or skip a proposal. Ask one of them."
-	proposalLevelsOff    = "Mergepace can't apply a setting from here on this server yet: it doesn't keep settings at levels. Change %s on the Rules tab."
+	proposalLevelsOff    = "Mergepace can't apply a setting from here on this server yet: it doesn't keep settings at levels. Change %s on the Merging page."
 	proposalIssueOff     = "Mergepace can't open issues on this server: it needs the GitHub App. Whoever runs this server sets it up; until then, open the issue yourself."
 	proposalIssueFailed  = "Couldn't open the issue just now, so nothing was filed. Try again in a minute."
 	proposalReadFailed   = "Couldn't read the proposals just now, so nothing was changed. Try again in a minute."
 	proposalSkippedWords = "Not proposed again for 30 days."
-	proposalUndoStale    = "Nothing was undone: what %s are told changed since. Change it on the Rules tab."
+	proposalUndoStale    = "Nothing was undone: what %s are told changed since. Change it on the Merging page."
 )
 
 // proposalRow is one proposal in Needs you.
@@ -326,7 +326,7 @@ const (
 	proposalTrying   = "Trying it: half the builder starts get the added text. The Report shows how it goes under What Mergepace learned."
 	proposalTryOpen  = "Nothing was started: another trial is running in this repository. Try it again once that one ends, or apply it from the repository's page."
 	proposalTryAgain = "Nothing was started: the same text was tried in the last 90 days. Apply it from the repository's page if you want it anyway."
-	proposalTryOff   = "Nothing was started: Apply suggestions isn't set to try changes, or trying is paused here. Pick \"Try changes and keep what helps\" under Apply suggestions first."
+	proposalTryOff   = "Nothing was started: the AI helper isn't set to try changes, or trying is paused here. Pick \"Yes, and try others\" under Agents › AI helper first."
 	proposalTryNot   = "Nothing was started: this proposal doesn't only add text for builders, so it can only be applied. Apply or skip it from the repository's page."
 	proposalTryFail  = "Nothing was started: the trial couldn't be saved just now. Try again in a minute."
 )
@@ -770,7 +770,7 @@ func (s *Server) applyInstructions(ctx context.Context, w http.ResponseWriter, r
 	case err != nil:
 		return instructionsSaveProblem(w, err)
 	case len(looser) > 0:
-		return &proposalNote{Problem: "Nothing was saved: this would make a rule looser. Change it on the Rules tab, where you can see what gets looser."}, http.StatusConflict
+		return &proposalNote{Problem: "Nothing was saved: this would make a rule looser. Change it on the Merging page, where you can see what gets looser."}, http.StatusConflict
 	}
 	s.decided(ctx, r, repo, p, nil, false)
 	s.forgetMerge(repo)
@@ -818,7 +818,7 @@ func (s *Server) undoInstructions(w http.ResponseWriter, r *http.Request) {
 	case stale:
 		note, code = &proposalNote{Problem: strings.Replace(proposalUndoStale, "%s", roleTold(role), 1)}, http.StatusConflict
 	case len(looser) > 0:
-		note, code = &proposalNote{Problem: "Nothing was undone: this would make a rule looser. Change it on the Rules tab, where you can see what gets looser."}, http.StatusConflict
+		note, code = &proposalNote{Problem: "Nothing was undone: this would make a rule looser. Change it on the Merging page, where you can see what gets looser."}, http.StatusConflict
 	default:
 		s.Log.Info("instructions undone", "repo", repo, "by", s.user(r), "role", role)
 		s.forgetMerge(repo)

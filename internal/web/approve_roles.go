@@ -437,10 +437,10 @@ func (s *Server) handGuidedRefusal(ctx context.Context, repo, agent, login strin
 	ok, err := s.hasWrite(ctx, repo, login, accountID)
 	if err != nil {
 		s.Log.Warn("hand-guided session: access check", "repo", repo, "err", err)
-		return fmt.Sprintf("Mergepace couldn't check %s's access to %s with GitHub, so this chat can't work here as %s now. Try again in a minute, ask someone with write access, or start a run from Team.", login, repo, route.PersonAgent)
+		return fmt.Sprintf("Mergepace couldn't check %s's access to %s with GitHub, so this chat can't work here as %s now. Try again in a minute, ask someone with write access, or start a run from Agents.", login, repo, route.PersonAgent)
 	}
 	if !ok {
-		return fmt.Sprintf("%s has no write access to %s, so this chat can't work here as %s. Ask someone with write access, or start a run from Team.", login, repo, route.PersonAgent)
+		return fmt.Sprintf("%s has no write access to %s, so this chat can't work here as %s. Ask someone with write access, or start a run from Agents.", login, repo, route.PersonAgent)
 	}
 	return ""
 }
