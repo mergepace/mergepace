@@ -34,8 +34,14 @@ func pillOf(t *testing.T, page string) int {
 // addLooserChange gives person 1 one "Looser:" change on acme/app.
 func addLooserChange(t *testing.T, st *notify.Memory) {
 	t.Helper()
-	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/app", Kind: notify.KindSettingsLooser,
-		Text: "Looser: change 1", Key: "settings_looser:acme/app:s:1", At: time.Now().Add(-time.Minute)}}); err != nil {
+	addLooserChangeIn(t, st, "acme/app")
+}
+
+// addLooserChangeIn gives person 1 one "Looser:" change on repo.
+func addLooserChangeIn(t *testing.T, st *notify.Memory, repo string) {
+	t.Helper()
+	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: repo, Kind: notify.KindSettingsLooser,
+		Text: "Looser: change 1", Key: "settings_looser:" + repo + ":s:1", At: time.Now().Add(-time.Minute)}}); err != nil {
 		t.Fatal(err)
 	}
 }

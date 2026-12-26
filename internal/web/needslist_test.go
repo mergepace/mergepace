@@ -150,16 +150,13 @@ func TestNeedsLeaveOutUnlistedRepositories(t *testing.T) {
 	srv, app, c, st := notifySite(t)
 	withMyRepos(t, app)
 	app.orgLast.put("acme/app", orgBlankRow("acme/app"), nil, time.Now())
-	if _, err := st.AddItems(context.Background(), []notify.Item{{Person: 1, Repo: "acme/gone", Kind: notify.KindSettingsLooser,
-		Text: "Looser: elsewhere", Key: "settings_looser:acme/gone:x:1", At: time.Now().Add(-time.Minute)}}); err != nil {
-		t.Fatal(err)
-	}
+	addLooserChangeIn(t, st, "acme/gone")
 	_, page := get(t, c, srv.URL+"/notifications")
 	need, more, _ := strings.Cut(page, `id="notes-more"`)
-	if pillOf(t, page) != 0 || !strings.Contains(need, "Nothing needs you") || strings.Contains(need, "elsewhere") {
+	if pillOf(t, page) != 0 || !strings.Contains(need, "Nothing needs you") || strings.Contains(need, "change 1") {
 		t.Errorf("a repository not listed asks something:\n%s", between(page, `id="notes-title"`, `id="email-me"`))
 	}
-	if !strings.Contains(more, "elsewhere") || !strings.Contains(more, ">Keep it</button>") {
+	if !strings.Contains(more, "change 1") || !strings.Contains(more, ">Keep it</button>") {
 		t.Errorf("the change is lost:\n%s", more)
 	}
 }
