@@ -28,6 +28,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	tasksources "github.com/mergepace/mergepace/internal/route/sources"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -362,6 +363,10 @@ func readyIntegrationCall(s *Server, w http.ResponseWriter, r *http.Request, c *
 			return false
 		}
 		conn, ok := s.connectables().Lookup(name)
+		if ok && workspaceOnly(*c, conn) {
+			writeErr(w, http.StatusUnprocessableEntity, conn.Spec().Title+" is connected once for the whole workspace, not for one repository. A workspace admin can do it under Settings › Workspace › Documents.")
+			return false
+		}
 		if !ok || !c.offers(conn) {
 			writeErr(w, http.StatusNotFound, "There's no integration named "+name+". "+s.integrationNames(*c))
 			return false
@@ -376,7 +381,7 @@ func readyIntegrationCall(s *Server, w http.ResponseWriter, r *http.Request, c *
 // connection (docconnect reads with it).
 func (c integrationCall) offers(conn integration.Connectable) bool {
 	if c.levelKind() != string(levels.Org) {
-		return true
+		return !workspaceOnly(c, conn)
 	}
 	src, ok := sources.Default.Lookup(conn.Name())
 	if !ok {
@@ -384,6 +389,24 @@ func (c integrationCall) offers(conn integration.Connectable) bool {
 	}
 	_, through := sources.ThroughOf(src)
 	return through
+}
+
+// workspaceOnly is whether conn can only be connected for a workspace
+// (docconnect reads with it there), and c is a repository's call: a doc
+// source that reads only through a connection and is no task tracker. A
+// connection saved for one repository would do nothing.
+func workspaceOnly(c integrationCall, conn integration.Connectable) bool {
+	if c.levelKind() == string(levels.Org) {
+		return false
+	}
+	src, ok := sources.Default.Lookup(conn.Name())
+	if !ok {
+		return false
+	}
+	if _, through := sources.ThroughOf(src); !through {
+		return false
+	}
+	return !slices.ContainsFunc(connected.Kinds(&tasksources.Default), func(k tasksources.Source) bool { return k.Spec.Name == conn.Name() })
 }
 
 // repoLevelID is a repository's level key for its connections: its code

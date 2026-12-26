@@ -1364,3 +1364,28 @@ func TestFirstRunGuideLinkExists(t *testing.T) {
 		t.Fatal("the guide has no part 2, Connect your first agent")
 	}
 }
+
+// #1319: the Careful step says in one line that an approval counts after
+// main is merged in, and where to turn it off, only while it does.
+func TestFirstRunCarefulSaysCarryOver(t *testing.T) {
+	t.Parallel()
+
+	site, s, h, _, _ := firstApp(t)
+	h.installed.Store(true)
+	browser, _ := signIn(t, site, "good")
+	u := site.URL + "/start?repo=acme/app&step=careful"
+	if body := pageOK(t, browser, u); strings.Contains(body, firstCarryLine) {
+		t.Fatalf("said it while it is off\n%s", body)
+	}
+	if _, _, err := s.Settings.Update("acme/app", func(st *settings.Settings) {
+		m := s.Settings.Base.Merge
+		on := true
+		m.ApprovalCarriesOver = &on
+		st.Merge = &m
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if body := pageOK(t, browser, u); !strings.Contains(body, htmlText(firstCarryLine)) {
+		t.Fatalf("didn't say it while it is on\n%s", body)
+	}
+}
