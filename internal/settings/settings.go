@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -372,6 +373,14 @@ type Settings struct {
 	// principles from the levels above (agentrules.Override): they only
 	// tighten, so they are allowed even under a locked level.
 	PrincipleOverrides []agentrules.Override `json:"principle_overrides,omitempty"`
+	// Kinds are the repository's own kinds of work (docs/design/kinds):
+	// added to the server's and its workspace's (levels.Kinds), never in
+	// their place. nil and empty both mean none of its own; none is on by
+	// default. A save is refused over reviewkinds' limits or with hidden
+	// characters in a name or text (checkKinds); a saved row is kept as it
+	// is, and one that fails its checks counts as the strictest it can be
+	// read as (reviewkinds.Strictest), never as none.
+	Kinds []reviewkinds.Kind `json:"kinds,omitempty"`
 	// Merge are the merge rules; nil means the server's defaults.
 	Merge *mergerule.Policy `json:"merge,omitempty"`
 	// MergeFollows says Merge is only what Mergepace started a new
@@ -844,6 +853,34 @@ func (st Settings) checkAgentRules() error {
 	return agentrules.CheckOverrides(where, agentrules.LevelRepository, st.PrincipleOverrides)
 }
 
+// checkKinds refuses kinds of work over reviewkinds' limits, or with a
+// control or invisible character in a name, a pattern, a label or a text:
+// agents are told these texts.
+func checkKinds(ks []reviewkinds.Kind) error {
+	if err := reviewkinds.ValidateList(ks); err != nil {
+		return err
+	}
+	for _, k := range ks {
+		texts := append([]string{k.Name}, k.Files...)
+		texts = append(texts, k.Labels...)
+		for _, t := range texts {
+			if !plainText(t, false) {
+				return fmt.Errorf(hiddenMsg, fmt.Sprintf("The kind %q", clip(k.Name)))
+			}
+		}
+		long := []string{k.Text}
+		if k.Builders != nil {
+			long = append(long, k.Builders.Text, k.Builders.Connection)
+		}
+		for _, t := range long {
+			if !plainText(t, true) {
+				return fmt.Errorf(hiddenMsg, fmt.Sprintf("The text of the kind %q", clip(k.Name)))
+			}
+		}
+	}
+	return nil
+}
+
 // rulesChanged is whether a save changes the repository's rules for agents,
 // its stricter overrides or its references.
 func rulesChanged(a, b Settings) bool {
@@ -1082,6 +1119,9 @@ func (st Settings) validate(saved bool) error {
 	}
 	if !saved {
 		if err := st.checkAgentRules(); err != nil {
+			return err
+		}
+		if err := checkKinds(st.Kinds); err != nil {
 			return err
 		}
 		if err := st.validateTrain(); err != nil {

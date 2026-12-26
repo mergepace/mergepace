@@ -490,7 +490,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		if d.RepoPage.Cards != nil {
 			d.RepoPage.Cards.Since = d.RepoPage.Since
 			if d.RepoPage.Since != nil {
-				d.RepoPage.Since.Stuck = len(d.RepoPage.Cards.Stuck)
+				d.RepoPage.Since.Stuck = len(holdingWork(d.RepoPage.Cards.Stuck))
 			}
 		}
 	}
@@ -879,6 +879,10 @@ type liveData struct {
 	// for a viewer who may change the repository's rules; never saved:
 	// liveForViewer adds them.
 	Refused []refusedNeed
+	// Unread are the must-read texts that can't be read
+	// (mustReadUnreadNeedsFor, #1228), for a viewer who may change the
+	// repository's rules; never saved: liveForViewer adds them.
+	Unread []unreadRef
 	// Proposals are the improvement proposals waiting for an admin
 	// (proposalsui.go, #3409), for every viewer, with Apply and Skip for
 	// admins; nil when there are none.
@@ -1412,6 +1416,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if n := refusedNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
 		d.Refused = n
+		d.Waiting += len(n)
+	}
+	if n := mustReadUnreadNeedsFor(ctx, s, r, d.Repo); len(n) > 0 {
+		d.Unread = n
 		d.Waiting += len(n)
 	}
 	if n := s.joinedNeedsFor(ctx, r, d.Repo); len(n) > 0 {

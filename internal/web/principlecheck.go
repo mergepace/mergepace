@@ -7,18 +7,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/match"
+	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/mustread"
 	"github.com/mergepace/mergepace/internal/principles"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -107,6 +113,9 @@ type principleResult struct {
 	// WaivedBy: Result is waivedOutcome, and this is who let the head
 	// merge (applyWaivers).
 	WaivedBy string
+	// MustRead: the line is a must-read reference's (mustReadLines),
+	// not a principle's.
+	MustRead *mustReadLine
 }
 
 // principleReport is the rule-checked principles' results on a head.
@@ -197,6 +206,25 @@ func principlesKey(rules []agentrules.Rule) string {
 // posted and is tried again (nothing merges meanwhile), and can_merge
 // doesn't allow the merge.
 func (s *Server) checkPrinciples(ctx context.Context, ans mergeAnswer) (principleReport, error) {
+	rep, err := checkPrinciplesOnly(ctx, s, ans)
+	if err != nil || rep.Unread {
+		return rep, err
+	}
+	// The must-read lines (mustReadLines) join the principles' and go
+	// through the same code: what holds, Send back, Let it merge.
+	lines, unread, err := mustReadLines(ctx, s, ans)
+	if err != nil {
+		return principleReport{}, err
+	}
+	rep.Lines = append(rep.Lines, lines...)
+	s.applyWaivers(ctx, ans.Repo, ans.PR, ans.Head, &rep)
+	keepMustRead(s, ans.Repo, ans.PR, ans.Head, rep, unread)
+	return rep, nil
+}
+
+// checkPrinciplesOnly is checkPrinciples without the must-read lines and
+// the waivers.
+func checkPrinciplesOnly(ctx context.Context, s *Server, ans mergeAnswer) (principleReport, error) {
 	rp := s.allRulesFor(ctx, ans.Repo)
 	if rp.held() {
 		return principleReport{Unread: true}, nil
@@ -220,7 +248,6 @@ func (s *Server) checkPrinciples(ctx context.Context, ans mergeAnswer) (principl
 		res, reviewer := joinResults(r, byRule.Lines, byReviewer)
 		rep.Lines[i] = principleResult{Rule: r, Result: res, Reviewer: reviewer}
 	}
-	s.applyWaivers(ctx, ans.Repo, ans.PR, ans.Head, &rep)
 	return rep, nil
 }
 
@@ -536,11 +563,14 @@ func principleText(rep principleReport) string {
 	if rep.Unread {
 		return "**Rules for agents:** couldn't be read, so Mergepace doesn't merge this yet. It checks again soon."
 	}
-	lines := principleLines(rep)
-	if len(lines) == 0 {
-		return ""
+	var parts []string
+	if lines := principleLines(rep); len(lines) > 0 {
+		parts = append(parts, "**Principles:**\n- "+strings.Join(lines, "\n- "))
 	}
-	return "**Principles:**\n- " + strings.Join(lines, "\n- ")
+	if t := mustReadText(rep); t != "" {
+		parts = append(parts, t)
+	}
+	return strings.Join(parts, "\n\n")
 }
 
 // principleLines is principleText's lines, without the heading.
@@ -552,6 +582,9 @@ func principleLines(rep principleReport) []string {
 	counts := map[string]*count{}
 	var order []string // lines, and the keys of the counted levels in place
 	for _, l := range rep.Lines {
+		if l.MustRead != nil {
+			continue // mustReadText's
+		}
 		if rep.Public && countedOnly(l.Rule.From) {
 			key := "\x00" + l.Rule.From.Level + "\x00" + l.Rule.From.Name
 			c := counts[key]
@@ -646,14 +679,18 @@ func applyPrinciples(d *checkDraft, ans *mergeAnswer, rep principleReport) {
 	named := func(rs []principleResult) []string {
 		out := make([]string, len(rs))
 		for i, r := range rs {
-			if !(rep.Public && countedOnly(r.Rule.From)) {
-				out[i] = r.Rule.Title // the public check doesn't name a counted-only one
+			if r.MustRead != nil || !(rep.Public && countedOnly(r.Rule.From)) {
+				out[i] = r.Rule.Title // the public check doesn't name a counted-only principle
 			}
 		}
 		return out
 	}
 	p.Failing, p.Waiting = named(rep.blocking()), named(rep.waiting())
+	failed := d.Check.Conclusion == "failure"
 	checkmsg.ApplyPrinciples(&d.Check, p)
+	if !failed && p.Holds {
+		mustReadWords(&d.Check.Message, rep.blocking())
+	}
 }
 
 // principleSig is a short hash of rep's lines, for the check's signature:
@@ -1160,6 +1197,9 @@ type principleOut struct {
 type principlesPart struct {
 	Principles        []principleOut `json:"principles,omitempty"`
 	PrinciplesCounted []string       `json:"principles_counted,omitempty"`
+	// MustReadCheck is each must-read reference of the pull request's
+	// task and whether a run of it received it (mustReadLines).
+	MustReadCheck []mustReadCheckOut `json:"must_read_received,omitempty"`
 }
 
 // checkedByOut is how a principle is checked, as answers say it: a value
@@ -1185,10 +1225,15 @@ func (s *Server) canMergePrinciples(ctx context.Context, ans *mergeAnswer) princ
 	if ans.Head == "" {
 		return principlesPart{}
 	}
+	before := keptMustReadLines(s, ans.Repo, ans.PR, ans.Head)
 	rep, err := s.checkPrinciples(ctx, *ans)
 	if err != nil {
 		s.Log.Debug("can merge: couldn't read the changes or reviews for the principles", "repo", ans.Repo, "pr", ans.PR, "err", err)
 		rep = principleReport{Unread: true}
+	} else if mustReadMoved(before, rep) {
+		// A must-read read since the check was posted: the check says so
+		// too, with no new commit (mustReadLines).
+		s.queueCheck(ans.Repo, ans.PR)
 	}
 	part, rep, approveOnly := s.principlesFor(ctx, ans.Repo, rep)
 	if !rep.holds() {
@@ -1223,6 +1268,10 @@ func (s *Server) principlesFor(ctx context.Context, repo string, rep principleRe
 	}
 	var counted []principleResult
 	for _, l := range rep.Lines {
+		if l.MustRead != nil {
+			part.MustReadCheck = append(part.MustReadCheck, mustReadOutOf(l))
+			continue
+		}
 		if rep.Public && countedOnly(l.Rule.From) {
 			counted = append(counted, l)
 			continue
@@ -1278,7 +1327,19 @@ func principlesWhy(rep principleReport, approveOnly bool) string {
 		return plural(len(ls), "principle", "principles")
 	}
 	if b := rep.blocking(); len(b) > 0 {
-		return "It doesn't merge while " + name(b) + oneOr(len(b) == 1, " fails", " fail") + ": a newer commit that passes " + oneOr(len(b) == 1, "it", "them") + " can merge."
+		var prin, read []principleResult
+		for _, l := range b {
+			if l.MustRead != nil {
+				read = append(read, l)
+			} else {
+				prin = append(prin, l)
+			}
+		}
+		why := mustReadWhy(read)
+		if len(prin) > 0 {
+			why = strings.TrimSpace("It doesn't merge while " + name(prin) + oneOr(len(prin) == 1, " fails", " fail") + ": a newer commit that passes " + oneOr(len(prin) == 1, "it", "them") + " can merge. " + why)
+		}
+		return why
 	}
 	w := rep.waiting()
 	for _, l := range w {
@@ -1287,4 +1348,393 @@ func principlesWhy(rep principleReport, approveOnly bool) string {
 		}
 	}
 	return "It doesn't merge until a review answers " + name(w) + ": the reviewer answers it with approve_pr's principles, or adds a line \"Principle <id>: Pass\" or \"Principle <id>: Fail: <reason>\" next to its verdict line."
+}
+
+// Must-read on the merge check and can_merge (docs/design/mustread, "What
+// counts as received"; build order 4, #1228). For a pull request whose task
+// an agent claimed through Mergepace, each must-read reference its builder
+// gets (mustread.Select, at the version the task keeps) is one line: "✓
+// Read: Database guide 4f2a91c" once a run of the task received it, else
+// "Not received", which does what the level's choice
+// (must_read.not_received) does for a principle, through the same lines:
+// Warn shows it, Send it back holds the head and sends a builder back
+// (noteSendBack), Block the merge holds it until a newer commit or an
+// admin's Let it merge. A receipt counts for a task when its run held the
+// task's claim, or claimed it last (receiptTasks), so reading it and
+// asking can_merge again is enough: no new commit is needed.
+//
+// It holds nothing for a pull request no agent claimed, for one whose task
+// keeps no version of the reference (it was marked after the work started:
+// the line says so), and for a reference whose text can't be read (admins
+// get a Needs-you item instead: mustReadUnreadNeed). A line is a receipt of
+// the text, never proof that it was followed.
+
+// MustReadReceiptStore reads and saves what runs received (store.DB's
+// ReferenceReceipts and SaveReferenceReceipt), found on the launcher store
+// as ReferenceReceiptStore is. Without it, no must-read line is shown.
+type MustReadReceiptStore interface {
+	ReferenceReceiptStore
+	ReferenceReceipts(ctx context.Context, repo, run string) ([]store.ReferenceReceipt, error)
+}
+
+// mustReadIDPrefix starts a must-read line's id ("mustread:7"), which a
+// waiver saves as a principle's id.
+const mustReadIDPrefix = "mustread:"
+
+// mustReadLine is what a must-read line on the check says beyond its
+// result.
+type mustReadLine struct {
+	// Version is the version the task keeps.
+	Version string
+	// Part: its text is longer than one answer serves
+	// (sources.MaxDocBytes), so the agent got its first part only. That
+	// counts as received (nothing more can be), and the line says so.
+	Part bool
+	// After: the task keeps no version of it, so it was marked after the
+	// work started: it holds nothing.
+	After bool
+}
+
+// mustReadChoice is the level's "When a must-read wasn't received" in
+// force for repo: not set is Send it back, and a value that can't be read
+// counts as Block the merge (fail closed).
+func mustReadChoice(ctx context.Context, s *Server, repo string) string {
+	if s.levelsOn(ctx) {
+		lv, err := s.readLevels(ctx, repo, s.readRepoID(ctx, repo))
+		if err != nil || lv == nil {
+			return agentrules.BlockMerge
+		}
+		r := lv.eff.Get(levels.MustReadNotReceived)
+		if !r.Set {
+			return config.MustReadNotReceivedDefault
+		}
+		v, _ := r.Value.(string)
+		return config.CleanMustReadNotReceived(v)
+	}
+	if s.Settings == nil {
+		return config.MustReadNotReceivedDefault
+	}
+	cfg, err := s.repoConfigSaved(ctx, repo)
+	if err != nil {
+		return agentrules.BlockMerge
+	}
+	return cfg.MustReadNotReceivedIn()
+}
+
+// mustReadLines are the must-read lines of ans's head, and the must-read
+// references in force that can't be read (for Needs you). An error is a
+// saved fact that couldn't be read: nothing is decided from it (the check
+// tries again, can_merge doesn't allow the merge).
+func mustReadLines(ctx context.Context, s *Server, ans mergeAnswer) ([]principleResult, []unreadRef, error) {
+	kept, okKept := s.Launch.Store.(MustReadStore)
+	got, okGot := s.Launch.Store.(MustReadReceiptStore)
+	if !okKept || !okGot || len(ans.tasks) == 0 {
+		return nil, nil, nil
+	}
+	refs, unread := refsInForce(ctx, s, ans.Repo)
+	task := ""
+	for _, t := range ans.tasks {
+		used, err := kept.UsedReferenceVersions(ctx, ans.Repo, mustReadUsedBy(t))
+		if err != nil {
+			return nil, nil, err
+		}
+		if len(used) > 0 {
+			task = t
+			break
+		}
+	}
+	if task == "" {
+		// No version kept: a person's pull request, or work that started
+		// before anything was marked. Only claimed work says so.
+		if claimed, err := s.taskClaimed(ctx, ans.Repo, ans.tasks); err != nil || !claimed {
+			return nil, unread, nil
+		}
+	}
+	m := mustReader{served: func(context.Context, string) ([]servedRef, error) { return refs, nil }, db: kept, log: s.Log, now: s.Now}
+	usedBy := ""
+	if task != "" {
+		usedBy = mustReadUsedBy(task)
+	}
+	cands, ok := m.cands(ctx, ans.Repo, usedBy, refs)
+	if !ok {
+		return nil, nil, fmt.Errorf("the must-read versions of %s couldn't be read", task)
+	}
+	var have []mustread.Read
+	if usedBy != "" {
+		rs, err := got.ReferenceReceipts(ctx, ans.Repo, usedBy)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, r := range rs {
+			have = append(have, mustread.Read{ID: strconv.FormatInt(r.ReferenceID, 10), Version: r.Version})
+		}
+	}
+	return mustReadDecide(cands, refs, ans.files, have, mustReadChoice(ctx, s, ans.Repo)), unread, nil
+}
+
+// mustReadDecide is the lines for cands (the must-read references in
+// force, at the versions the task keeps) for a builder whose pull request
+// changes files, with the receipts have and the level's choice: one line
+// each, higher levels first, as mustread.Select lists them.
+func mustReadDecide(cands []mustReadCand, refs []servedRef, files []string, have []mustread.Read, choice string) []principleResult {
+	in := make([]mustread.Ref, len(cands))
+	byID := map[string]mustReadCand{}
+	for i, c := range cands {
+		in[i] = c.ref
+		byID[c.ref.ID] = c
+	}
+	from := map[int64]servedRef{}
+	for _, r := range refs {
+		from[r.out.ID] = r
+	}
+	kept := map[string]bool{}
+	for _, c := range cands {
+		kept[c.ref.ID] = c.kept
+	}
+	lines := mustread.Lines(mustread.Select(in, agentrules.RoleBuilder, files).List, kept, have)
+	out := make([]principleResult, 0, len(lines))
+	for _, l := range lines {
+		r, c := l.Ref, byID[l.Ref.ID]
+		sr := from[c.id]
+		line := &mustReadLine{Version: r.Version, After: l.After, Part: cutWhenRead(sr.ref.IsSkill(), c.text)}
+		rule := agentrules.Rule{Title: c.title, From: sr.out.From}
+		rule.ID, rule.WhenFails = mustReadIDPrefix+r.ID, choice
+		res := principles.Result{Outcome: principles.Pass}
+		if !l.Received && !l.After {
+			res = principles.Result{Outcome: principles.Fail, Reason: fmt.Sprintf("Not received: %s (version %s)", c.title, short(r.Version))}
+		}
+		out = append(out, principleResult{Rule: rule, Result: res, MustRead: line})
+	}
+	return out
+}
+
+// cutWhenRead is whether the part of text that counts as received (a
+// document, a folder's first document, a skill's SKILL.md: receivedWhole)
+// is cut to sources.MaxDocBytes when it is served.
+func cutWhenRead(skill bool, text string) bool {
+	if skill {
+		files, err := sources.DecodeSkill(text)
+		if err != nil {
+			return false
+		}
+		for _, f := range files {
+			if f.Path == agentrules.SkillFile {
+				return sources.CutText(f.Text) != f.Text
+			}
+		}
+		return false
+	}
+	if _, bodies, folder := referenceDocs(text); folder {
+		return len(bodies) > 0 && sources.CutText(bodies[0]) != bodies[0]
+	}
+	return sources.CutText(text) != text
+}
+
+// mustReadLineText is a must-read line on the check: "✓ Read: Database
+// guide 4f2a91c", or what is missing and what to do next. It never says
+// the text was followed.
+func mustReadLineText(l principleResult) string {
+	m, title := l.MustRead, l.Rule.Title
+	v := short(m.Version)
+	switch {
+	case m.After:
+		return "· " + title + " " + v + ": marked after this started, so nothing waits for it"
+	case l.Result.Outcome == waivedOutcome:
+		return "⚠ Not received: " + title + " (version " + v + "): let merge on this commit by " + cmpName(l.WaivedBy, "an admin") + " (a newer commit is checked again)"
+	case l.Result.Outcome == principles.Fail:
+		mark := "⚠"
+		if blocks(l.Rule) {
+			mark = "✗"
+		}
+		return mark + " Not received: " + title + " (version " + v + "). **Next:** the agent reads it and checks its change."
+	case m.Part:
+		return fmt.Sprintf("✓ Read: %s %s (only its first %d KB: the rest is cut, so it wasn't read whole)", title, v, sources.MaxDocBytes/1024)
+	}
+	return "✓ Read: " + title + " " + v
+}
+
+// mustReadText is the check's must-read part, under its own heading; ""
+// when there's none.
+func mustReadText(rep principleReport) string {
+	var lines []string
+	for _, l := range rep.Lines {
+		if l.MustRead != nil {
+			lines = append(lines, mustReadLineText(l))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "**Must read** (an agent of this task got the text; that doesn't show it was followed):\n- " + strings.Join(lines, "\n- ")
+}
+
+// keptMustRead is a head's must-read lines as its latest check decided
+// them, for what reads the saved results with no read of its own
+// (savedReport: a send back after a restart of the dispatcher's memory,
+// Let it merge).
+type keptMustRead struct {
+	head  string
+	lines []principleResult
+}
+
+// keepMustRead keeps rep's must-read lines for head, pull request pr's in
+// repo, and unread, the must-read references of repo that can't be read.
+// Both are worked out again by every check from saved facts (the kept
+// versions, the receipts and the references): nothing new is read.
+func keepMustRead(s *Server, repo string, pr int, head string, rep principleReport, unread []unreadRef) {
+	var lines []principleResult
+	for _, l := range rep.Lines {
+		if l.MustRead != nil {
+			lines = append(lines, l)
+		}
+	}
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	key := checkKey(repo, pr)
+	if len(lines) == 0 || head == "" {
+		delete(q.mustRead, key)
+	} else {
+		if _, ok := q.mustRead[key]; q.mustRead == nil || (!ok && len(q.mustRead) >= 10*checkQueued) {
+			q.mustRead = map[string]keptMustRead{} // bounded like answers
+		}
+		q.mustRead[key] = keptMustRead{head: strings.ToLower(head), lines: lines}
+	}
+	repo = strings.ToLower(repo)
+	if len(unread) == 0 {
+		delete(q.mustReadUnread, repo)
+		return
+	}
+	if _, ok := q.mustReadUnread[repo]; q.mustReadUnread == nil || (!ok && len(q.mustReadUnread) >= 10*checkQueued) {
+		q.mustReadUnread = map[string][]unreadRef{}
+	}
+	q.mustReadUnread[repo] = unread
+}
+
+// keptMustReadLines are the must-read lines kept for head of pull request
+// pr in repo (keepMustRead), with the waivers on head applied by the
+// caller; none for another head.
+func keptMustReadLines(s *Server, repo string, pr int, head string) []principleResult {
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	k, ok := q.mustRead[checkKey(repo, pr)]
+	if !ok || k.head != strings.ToLower(head) {
+		return nil
+	}
+	out := make([]principleResult, len(k.lines))
+	copy(out, k.lines)
+	return out
+}
+
+// keptMustReadRule is the rule of must-read line id on head of pull
+// request pr in repo, as its latest check kept it, for Let it merge: false
+// when none is kept or it doesn't block.
+func keptMustReadRule(s *Server, repo string, pr int, head, id string) (agentrules.Rule, bool) {
+	for _, l := range keptMustReadLines(s, repo, pr, head) {
+		if l.Rule.ID == id && blocks(l.Rule) && l.Result.Outcome == principles.Fail {
+			return l.Rule, true
+		}
+	}
+	return agentrules.Rule{}, false
+}
+
+// mustReadUnread is repo's must-read references that can't be read, as
+// its latest check found them (keepMustRead): read from memory, so a page
+// never waits on another service.
+func mustReadUnread(s *Server, repo string) []unreadRef {
+	q := s.queue()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return append([]unreadRef(nil), q.mustReadUnread[strings.ToLower(repo)]...)
+}
+
+// mustReadCheckOut is one must-read reference in a can_merge answer.
+type mustReadCheckOut struct {
+	// ID names it to get_reference, with Version.
+	ID      int64  `json:"id"`
+	Title   string `json:"title"`
+	Version string `json:"version"`
+	// Received: a run of the task got its text (not that it followed it).
+	Received bool `json:"received"`
+	// WhenMissing: warn, send_back or block_merge.
+	WhenMissing string `json:"when_missing"`
+	// Note says what else is true: only its first part was served, it was
+	// marked after the work started, or an admin let this commit merge.
+	Note string `json:"note,omitempty"`
+}
+
+// mustReadOutOf is must-read line l as can_merge lists it.
+func mustReadOutOf(l principleResult) mustReadCheckOut {
+	id, _ := strconv.ParseInt(strings.TrimPrefix(l.Rule.ID, mustReadIDPrefix), 10, 64)
+	out := mustReadCheckOut{ID: id, Title: l.Rule.Title, Version: l.MustRead.Version, WhenMissing: l.Rule.WhenFails,
+		Received: l.Result.Outcome == principles.Pass && !l.MustRead.After}
+	switch {
+	case l.MustRead.After:
+		out.Note = "Marked after this work started, so nothing waits for it."
+	case l.Result.Outcome == waivedOutcome:
+		out.Note = "Not received, but an admin let this commit merge."
+	case l.Result.Outcome == principles.Fail:
+		out.Note = "Not received. Read it with get_reference, its id and its version, then ask can_merge again: no new commit is needed."
+	case l.MustRead.Part:
+		out.Note = fmt.Sprintf("Only its first %d KB is served; the rest is cut.", sources.MaxDocBytes/1024)
+	}
+	return out
+}
+
+// mustReadWhy says why the must-read lines read keep a head from
+// merging, and what to do; "" for none.
+func mustReadWhy(read []principleResult) string {
+	switch len(read) {
+	case 0:
+		return ""
+	case 1:
+		return "It doesn't merge until the agent reads " + read[0].Rule.Title + " (version " + short(read[0].MustRead.Version) + ") with get_reference and asks can_merge again: no new commit is needed."
+	}
+	return fmt.Sprintf("It doesn't merge until the agent reads the %d texts must_read_received lists as not received, with get_reference, and asks can_merge again: no new commit is needed.", len(read))
+}
+
+// mustReadWords puts the check's words for a head held only by must-read
+// lines (blocking): what wasn't received and what the agent does next,
+// which needs no new commit. A head a principle holds too keeps the
+// principle's words.
+func mustReadWords(m *message.Message, blocking []principleResult) {
+	if len(blocking) == 0 {
+		return
+	}
+	for _, l := range blocking {
+		if l.MustRead == nil {
+			return
+		}
+	}
+	m.State = message.Blocked
+	if len(blocking) == 1 {
+		t := blocking[0].Rule.Title
+		m.What = checkmsg.FitTitle(message.Blocked, "“%s” wasn't read", t)
+		m.Why = "The agent that built it didn't receive “" + t + "”, which its agents must read."
+	} else {
+		m.What = fmt.Sprintf("%d must-read texts weren't read", len(blocking))
+		m.Why = fmt.Sprintf("The agent that built it didn't receive %d texts its agents must read.", len(blocking))
+	}
+	m.Next = "The agent reads them with get_reference and asks can_merge again. No new commit is needed."
+}
+
+// mustReadMoved is whether rep's must-read lines say other than before,
+// the lines kept for the same head: one received since, or newly missing.
+func mustReadMoved(before []principleResult, rep principleReport) bool {
+	was := map[string]principles.Outcome{}
+	for _, l := range before {
+		was[l.Rule.ID] = l.Result.Outcome
+	}
+	n := 0
+	for _, l := range rep.Lines {
+		if l.MustRead == nil {
+			continue
+		}
+		n++
+		if o, ok := was[l.Rule.ID]; !ok || o != l.Result.Outcome {
+			return true
+		}
+	}
+	return n != len(before)
 }

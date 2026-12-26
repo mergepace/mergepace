@@ -724,7 +724,7 @@ var defs = append([]Def{
 		ok:      func(v any) bool { return config.BranchTypesError(v.(map[string]string)) == nil },
 		why:     func(v any) error { return config.BranchTypesError(v.(map[string]string)) },
 		fix:     func(v any) any { return config.CleanBranchTypes(v.(map[string]string)) }},
-}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, append(plannerTasksDefs, mustReadDefs...)...)...)...)...)...)
+}, append(usageDefs, append(rulesDefs, append(recoveryDefs, append(appErrorsDefs, append(plannerTasksDefs, append(mustReadDefs, kindsDefs...)...)...)...)...)...)...)
 
 // aboutCodeDef is AboutCode's Def: on or off, off the stricter. A value of
 // another type is refused rather than dropped for a looser one from above.
@@ -908,6 +908,9 @@ func (c Chain) Validate(server Level) error {
 		if err := x.l.Validate(); err != nil {
 			return err
 		}
+	}
+	if err := checkKindsChain(c, server); err != nil {
+		return err
 	}
 	return checkRunUsageChain(c, server)
 }

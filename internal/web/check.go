@@ -109,6 +109,12 @@ type checkQueue struct {
 	// head ("repo#pr"; noteSendBack, #3471), as its latest check found
 	// them, for the dispatcher's rule 5. Bounded and swept like answers.
 	sendBack map[string]keptSendBack
+	// mustRead: each pull request's must-read lines on its head
+	// ("repo#pr"; keepMustRead, #1228), and mustReadUnread each
+	// repository's must-read references that can't be read, as the latest
+	// check found them. Bounded like answers.
+	mustRead       map[string]keptMustRead
+	mustReadUnread map[string][]unreadRef
 	// brake is the merge brake's memory (mergebrake.go): use brakeLocked.
 	brake brakeState
 	// lock, when set (LockChecks), keeps each pull request's check to one

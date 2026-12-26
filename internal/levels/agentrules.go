@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // The rules for agents and their references as level settings
@@ -207,7 +208,7 @@ func lockName(r Ref) string {
 // (agentrules.BelowLock). With no lock above it is nil: Level.Validate
 // checks the limits. A lock Mergepace doesn't know counts as locked, and a
 // value of the wrong type is refused (fail closed). It is only for these
-// two settings: any other is refused, as their locks stop every change
+// settings and kinds of work: any other is refused, as their locks stop every change
 // (Resolved.LockedBy).
 func BelowLock(chain Chain, server Level, at Ref, s Setting, was, now any) error {
 	d, ok := Lookup(s)
@@ -233,6 +234,10 @@ func BelowLock(chain Chain, server Level, at Ref, s Setting, was, now any) error
 		return fmt.Errorf("%s locked %s, and the %s to save can't be read. Set them again.", name, strings.ToLower(d.Name), strings.ToLower(d.Name))
 	}
 	switch s {
+	case Kinds:
+		w, _ := was.([]reviewkinds.Kind)
+		n, _ := now.([]reviewkinds.Kind)
+		return kindsBelowLock(name, w, n)
 	case AgentRules:
 		w, _ := was.([]agentrules.Block)
 		n, _ := now.([]agentrules.Block)

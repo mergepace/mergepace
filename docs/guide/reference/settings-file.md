@@ -649,7 +649,7 @@ open. Read [the merge rules](../../merge-rules.md) for what stricter means.
 |---|---|---|---|
 | `lock.merge.mode` | `open`, `locked` or `stricter` | `stricter` | Under `lock:`, the merge rules. `stricter` keeps the server's minimum: repositories' rules may only be stricter than it. `open` turns the minimum off. `locked` makes every repository use the server's own rules. |
 | `lock.merge.floor` | rules, `default`, `agent_checks` and `needs_no_tests` (not `queue`) | the minimum | Only with `stricter`: the server's minimum, the same rules as `merge.rules`. Leave it out to keep the default minimum: failing tests block every merge. Its `needs_no_tests` caps every repository's: a repository can use only those folders, or fewer. |
-| `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
+| `lock.<setting>.mode` | `open` or `locked` | `open` | Under each setting's name, such as `label`, `sources`, `aim_hours`, `claim_minutes`, `instructions`, `launchers`, `agent_rules`, `references`, `kinds`, `merge.train_size`, `recovery.helper` and `recovery.after_minutes`: `locked` stops repositories from changing it. |
 | `lock.<setting>.mode` (stricter allowed) | `open`, `locked` or `stricter` | `open` | The same for `agents`, `risky_files`, `reviewers`, `agent_detection`, `start_budget`, `starts_paused`, `mode`, `routing.one_at_a_time`, `routing.folders_first`, `skills_only`, `tasks.planner_tasks`, `prompts.about_code`, `ci.rerun_failed_on_main`, `ci.trusted_statuses`, `suggestions.apply`, `suggestions.ranges`, `merge.train`, `merge.trains_at_once`, `recovery.mode`, `recovery.actions_a_day` and `recovery.checks_a_month`, which can also be `stricter`: repositories may change them only in the stricter direction (for `routing.one_at_a_time`, only add files; for `routing.folders_first` and `skills_only`, only turn it on; for `tasks.planner_tasks`, only move towards `planner`; for `prompts.about_code`, only turn it `off`; for `ci.trusted_statuses`, only keep fewer of the server's pairs; for `suggestions.apply`, only move towards `ask`; for `suggestions.ranges`, only narrow each range; for `merge.train`, only turn it `off`; for `merge.trains_at_once`, only lower it; for `recovery.mode`, only move towards `off`; for the recovery numbers, only lower them). |
 
 A setting name that Mergepace doesn't know is refused, and it lists the names
@@ -860,6 +860,51 @@ agent_references:
     version: stay
     roles: [builder, reviewer]
     files: [internal/store/**]
+```
+
+### kinds
+
+Kinds of work: a reviewer of its own for some files (Database, Security,
+Design, …), and what builders are told before they change those files.
+None by default, and an update never turns one on. The list adds up: a
+repository gets the server's kinds, its workspace's and its own, at most 8
+in all. A lower level can add a kind, or make one stricter by listing it
+again under the same name (more files or labels, needed instead of advice
+only, a strong agent), but never take one away or change the text a level
+above wrote. In the server's file this is the list every repository starts
+from; a workspace or a repository sets its own with the
+[settings API](agent-tools-and-api.md) (`/api/v1/levels/settings/kinds`).
+`lock:` can lock it, as for `agent_rules`: the kinds a level below already
+has keep counting, and it can remove them but not add or change one.
+Turning a kind off, making it advice only, no longer reviewing, a smaller
+agent and taking files or labels away are looser: Mergepace lists a
+"Looser:" line first. A saved list that fails these checks counts as the
+strictest it can be read as: every kind kept and needed. Nothing acts on
+kinds yet: reviews and tasks are handed out as before.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `kinds.name` | text, up to 60 characters | none | The kind's name, like `Database`. Two kinds with the same name at one level stop the server at start. |
+| `kinds.files` | list of file patterns | none | The files that call it, like `**/migrations/**`. A kind needs files or labels. |
+| `kinds.labels` | list of labels | none | The pull request and task labels that call it. |
+| `kinds.text` | text, up to 1,500 characters | none | What its reviewer looks for. Needed unless `no_review` is `true`. |
+| `kinds.size` | `standard` or `strong` | none | The agent its review needs. Needed unless `no_review` is `true`. |
+| `kinds.advice` | `true` or `false` | `false` | `true` makes its review advice only: it writes what it found and holds nothing. `false`: its approval is needed, on top of what the merge rules ask. |
+| `kinds.no_review` | `true` or `false` | `false` | `true` for a kind that only tells builders, like Bug fix or Clean-up. |
+| `kinds.builders.on` | `true` or `false` | `false` | Tell builders this kind's text with tasks on its files. |
+| `kinds.builders.text` | text, up to 1,500 characters | none | What builders are told. Needed when `on` is `true`. |
+| `kinds.builders.size` | `standard` or `strong` | none | The least size of agent its tasks need; it can raise a task's size, never lower it. |
+| `kinds.builders.connection` | text, up to 100 characters | none | The team's connection to try first for its tasks. An order, not a condition. |
+
+```yaml
+kinds:
+  - name: Database
+    files: ["**/migrations/**", "**/*.sql"]
+    text: Locks on large tables. Can the old version still run beside it? Is there a way back?
+    size: strong
+    builders:
+      on: true
+      text: "The old version still runs beside a migration: add first, remove in a later one."
 ```
 
 ## Private networks

@@ -12,14 +12,14 @@ import (
 // the kind's files (docs/design/kinds/builders.md). Off for builders leaves
 // the reviewer half as it was.
 type Builders struct {
-	On   bool   `json:"on"`
-	Text string `json:"text"` // at most MaxTextLen characters
+	On   bool   `json:"on" yaml:"on"`
+	Text string `json:"text" yaml:"text"` // at most MaxTextLen characters
 	// Size may ask for at least a strong agent. It can raise a task's size,
 	// never lower it; empty asks for nothing.
-	Size string `json:"size,omitempty"`
+	Size string `json:"size,omitempty" yaml:"size,omitempty"`
 	// Connection is the team's connection to try first. An order, not a
 	// condition; empty means no preference.
-	Connection string `json:"connection,omitempty"`
+	Connection string `json:"connection,omitempty" yaml:"connection,omitempty"`
 }
 
 func (b *Builders) validate(name string) error {

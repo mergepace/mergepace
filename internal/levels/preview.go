@@ -403,6 +403,8 @@ func noun(s Setting) string {
 		return "who writes the planner's tasks"
 	case MustReadNotReceived:
 		return "when a must-read wasn't received"
+	case Kinds:
+		return "kinds of work"
 	case AboutCode:
 		return "what agents know about your code"
 	}
@@ -779,6 +781,7 @@ var ownLines = map[Setting]func(c *change, d Def, b, a Resolved){
 	PlannerTasks:        plannerTasksLines,
 	MustReadNotReceived: mustReadLines,
 	AboutCode:           aboutCodeLines,
+	Kinds:               kindsLines,
 }
 
 // aboutCodeLines adds the lines of a change of AboutCode, each side as
