@@ -91,6 +91,8 @@ func skillFilePath(p string) bool {
 
 // referenceDoc is the part of get_reference's answer the worker reads.
 type referenceDoc struct {
+	// Pin is the version served: what is reported as put in place.
+	Pin  string   `json:"pin"`
 	Doc  string   `json:"doc"`
 	Docs []string `json:"docs"`
 	Text string   `json:"text"`
@@ -136,20 +138,29 @@ func (w *workCmd) putSkills(ctx context.Context, dir, repo, token string, skills
 	}
 	root := filepath.Join(dir, filepath.FromSlash(folder))
 	var written []string
+	ew, _ := ctx.Value(endWordsKey{}).(*endWords)
 	for _, sk := range skills {
 		if !skillNameRE.MatchString(sk.Name) || len(sk.Name) > 64 || sk.ID <= 0 {
 			continue
 		}
 		target := filepath.Join(root, sk.Name)
 		if _, err := os.Lstat(target); err == nil {
-			fmt.Fprintf(out, "Skill %s: using the repository's copy\n", sk.Name)
+			pin, same := w.sameAsRepoCopy(ctx, target, repo, token, sk)
+			if same {
+				fmt.Fprintf(out, "Skill %s: using the repository's copy (its text is the same)\n", sk.Name)
+				ew.addInPlace(sk.ID, pin)
+			} else {
+				fmt.Fprintf(out, "Skill %s: using the repository's copy; its text differs, so it isn't counted as received\n", sk.Name)
+			}
 			continue
 		}
-		if err := w.writeSkill(ctx, target, repo, token, sk); err != nil {
+		pin, err := w.writeSkill(ctx, target, repo, token, sk)
+		if err != nil {
 			os.RemoveAll(target)
-			fmt.Fprintf(out, "Skill %s: couldn't be fetched (%v); the run goes on without it\n", sk.Name, err)
+			fmt.Fprintf(out, "Skill %s: couldn't be fetched (%v); the run goes on without it, and it isn't counted as received\n", sk.Name, err)
 			continue
 		}
+		ew.addInPlace(sk.ID, pin)
 		written = append(written, sk.Name)
 	}
 	if len(written) > 0 {
@@ -160,47 +171,79 @@ func (w *workCmd) putSkills(ctx context.Context, dir, repo, token string, skills
 
 // writeSkill reads a skill's SKILL.md and its other files and writes them
 // into target. Only text, at most 50 files and 2 MB, only paths inside it.
-func (w *workCmd) writeSkill(ctx context.Context, target, repo, token string, sk startSkill) error {
+// It returns the version served, which is what is reported as put in place.
+func (w *workCmd) writeSkill(ctx context.Context, target, repo, token string, sk startSkill) (string, error) {
+	pin, err := w.writeSkillFiles(ctx, target, repo, token, sk)
+	if err == nil && pin == "" {
+		err = fmt.Errorf("its version isn't known")
+	}
+	return pin, err
+}
+
+// sameAsRepoCopy is whether the repository's own copy of a skill (its
+// SKILL.md) has exactly the text Mergepace serves; only then does it count
+// as received. pin is the version served. A copy that can't be compared
+// doesn't count (fails closed).
+func (w *workCmd) sameAsRepoCopy(ctx context.Context, target, repo, token string, sk startSkill) (pin string, same bool) {
+	first, err := w.getReferenceDoc(ctx, repo, token, sk.ID, "")
+	if err != nil || first.Pin == "" || first.Text == "" {
+		return "", false
+	}
+	b, err := os.ReadFile(filepath.Join(target, "SKILL.md"))
+	if err != nil || first.Doc != "SKILL.md" && !slices.Contains(first.Docs, "SKILL.md") {
+		return "", false
+	}
+	if first.Doc != "SKILL.md" { // a folder's first document isn't its SKILL.md
+		d, err := w.getReferenceDoc(ctx, repo, token, sk.ID, "SKILL.md")
+		if err != nil || d.Text == "" {
+			return "", false
+		}
+		first.Text = d.Text
+	}
+	return first.Pin, string(b) == first.Text
+}
+
+func (w *workCmd) writeSkillFiles(ctx context.Context, target, repo, token string, sk startSkill) (string, error) {
 	first, err := w.getReferenceDoc(ctx, repo, token, sk.ID, "")
 	if err != nil {
-		return err
+		return "", err
 	}
 	files := first.Docs
 	if first.Doc != "" && !slices.Contains(files, first.Doc) {
 		files = append([]string{first.Doc}, files...)
 	}
 	if len(files) == 0 || len(files) > skillMaxFiles || !slices.Contains(files, "SKILL.md") {
-		return fmt.Errorf("it has no SKILL.md or too many files")
+		return "", fmt.Errorf("it has no SKILL.md or too many files")
 	}
 	total := 0
 	for _, f := range files {
 		if !skillFilePath(f) {
-			return fmt.Errorf("a file name isn't a plain path")
+			return "", fmt.Errorf("a file name isn't a plain path")
 		}
 		text := first.Text
 		if f != first.Doc {
 			d, err := w.getReferenceDoc(ctx, repo, token, sk.ID, f)
 			if err != nil {
-				return err
+				return "", err
 			}
 			text = d.Text
 		}
 		if total += len(text); total > skillMaxBytes {
-			return fmt.Errorf("it is over 2 MB")
+			return "", fmt.Errorf("it is over 2 MB")
 		}
 		p := filepath.Join(target, filepath.FromSlash(f))
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-			return err
+			return "", err
 		}
 		mode := os.FileMode(0o600)
 		if strings.HasPrefix(text, "#!") {
 			mode = 0o700 // scripts stay runnable
 		}
 		if err := os.WriteFile(p, []byte(text), mode); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return first.Pin, nil
 }
 
 // keepOutOfGit lists the written skills in .git/info/exclude and in the
