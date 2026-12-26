@@ -307,7 +307,7 @@ func TestPausedConflictAndFailingFixes(t *testing.T) {
 // Agents, not an API call.
 func TestResumeStartsFixNamesTheButton(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Agents page") || strings.Contains(ResumeStartsFix, "/api/") {
+	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Agents at once") || strings.Contains(ResumeStartsFix, "/api/") {
 		t.Fatalf("ResumeStartsFix %q: want the choice on Agents, no API call", ResumeStartsFix)
 	}
 }
