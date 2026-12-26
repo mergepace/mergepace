@@ -87,3 +87,59 @@ func TestDecideReviewersLineOrder(t *testing.T) {
 		t.Fatalf("place %+v: what it unblocks counts only as rank says", p)
 	}
 }
+
+// A task given back as already done gets one reviewer of its own (#64),
+// started with its reason; a reviewer already started for it since it
+// was given back covers it, until it stops running and CheckIdle passes;
+// after MaxChecks starts a person decides.
+func TestDecideDoneChecks(t *testing.T) {
+	t.Parallel()
+	check := DoneCheck{Task: "#64", At: ago(3 * time.Hour), Reason: "check #64"}
+	decide := func(starts ...Start) Decision {
+		f := base()
+		f.DoneChecks = []DoneCheck{check}
+		f.Starts = starts
+		return Decide(f)
+	}
+	reviewers := func(d Decision) []StartRequest {
+		var out []StartRequest
+		for _, s := range d.Starts {
+			if s.Role == RoleReviewer {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	got := reviewers(decide())
+	if len(got) != 1 || got[0].Rule != RuleAlreadyDone || got[0].Task != "#64" || !strings.HasPrefix(got[0].Reason, "check #64") {
+		t.Fatalf("starts = %+v; want one already_done reviewer for #64", got)
+	}
+	running := Start{ID: "s-00000000c1", Role: RoleReviewer, Rule: RuleAlreadyDone, Task: "#64", At: ago(10 * time.Minute), CalledIn: true, LastSeen: ago(time.Minute)}
+	if got := reviewers(decide(running)); len(got) != 0 {
+		t.Fatalf("a reviewer is on it: starts = %+v", got)
+	}
+	before := running
+	before.At = ago(4 * time.Hour) // started before the task was given back
+	before.Ended = true
+	if got := reviewers(decide(before)); len(got) != 1 {
+		t.Fatalf("an older start doesn't cover it: starts = %+v", got)
+	}
+	stale := running
+	stale.At, stale.LastSeen, stale.Ended = ago(150*time.Minute), ago(140*time.Minute), true
+	if got := reviewers(decide(stale)); len(got) != 1 {
+		t.Fatalf("one stopped reviewer: starts = %+v; want another", got)
+	}
+	second := stale
+	second.ID, second.At = "s-00000000c2", ago(149*time.Minute)
+	d := decide(stale, second)
+	if got := reviewers(d); len(got) != 0 {
+		t.Fatalf("after %d tries: starts = %+v; want none", 2, got)
+	}
+	held := false
+	for _, h := range d.Held {
+		held = held || (h.Reason == HeldNeedsPerson && h.Task == "#64" && strings.Contains(h.Why, "already done"))
+	}
+	if !held {
+		t.Fatalf("held = %+v; want a person to decide #64", d.Held)
+	}
+}

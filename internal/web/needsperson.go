@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -621,6 +623,9 @@ func (d liveData) NeedRows() []uiRow {
 	for _, it := range d.FlakyClose {
 		add(d.flakyCloseRow(it))
 	}
+	for _, it := range d.DoneClose {
+		add(d.doneCloseRow(it))
+	}
 	for _, p := range d.Over.ForYou {
 		row := d.pullNeedRow(p)
 		row.Details = append(row.Details, checklistNeedLines(p)...)
@@ -914,4 +919,113 @@ func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo strin
 		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
 	}
 	return out
+}
+
+// Already done: close? (#64). A task a reviewer agreed is already done,
+// where Mergepace may not close it (an issue with handoff.open_pull_request
+// off, or an end that failed), is a Needs you item with one button, Close
+// it. The page reads saved rows only, never the code host. The press is a
+// write a person asked for: write access, asked fresh, and the saved claim
+// read again, so an old page can't close a task no reviewer confirmed.
+
+const (
+	// doneClosePath is the button's route, under the repository's.
+	doneClosePath = "/already-done/close"
+	// doneCloseMax is the most such items Today lists.
+	doneCloseMax = 5
+)
+
+// doneCloseItem is one task a reviewer agreed is already done: the agents'
+// words, outside text shown as theirs.
+type doneCloseItem struct {
+	Task, Why, Verdict string
+}
+
+// doneCloseNeedFor is repo's items for a viewer who may press Close it; nil
+// when none.
+func doneCloseNeedFor(ctx context.Context, s *Server, r *http.Request, repo string) []doneCloseItem {
+	if s.Router == nil || s.Router.AlreadyDone == nil {
+		return nil
+	}
+	if _, may := s.writeShown(ctx, r, repo); !may {
+		return nil
+	}
+	c, cancel := context.WithTimeout(ctx, pageWait(doneReadWait))
+	defer cancel()
+	claims, err := s.Router.DoneToClose(c, repo, doneCloseMax)
+	if err != nil {
+		return nil
+	}
+	out := make([]doneCloseItem, 0, len(claims))
+	for _, cl := range claims {
+		out = append(out, doneCloseItem{Task: cl.Task, Why: cl.Why, Verdict: cl.Verdict})
+	}
+	return out
+}
+
+// doneCloseRow is the Needs-you row of one item.
+func (d liveData) doneCloseRow(it doneCloseItem) uiRow {
+	return uiRow{
+		Title: it.Task + " is already done",
+		Line:  "A reviewer agent agreed. Close it?",
+		Pill:  &uiPill{Text: "Needs you", Tone: toneWarn},
+		Details: []string{"The builder's words: “" + it.Why + "”", "The reviewer's words: “" + it.Verdict + "”",
+			"Closing ends the task where it lives; for an issue it writes a comment saying why."},
+		Action: d.needPost("Close it", doneClosePath, "task", it.Task),
+	}
+}
+
+// doneClosePress is POST /r/{owner}/{name}/already-done/close, Close it on
+// an already-done item (form field task). Only a person on the pages with
+// write access may press it: no access key or agent can.
+func doneClosePress(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Only a person on Mergepace's pages can close a task that is already done: access keys, the server-wide access key and the connector can't. Open the repository's Today page and press Close it.", http.StatusForbidden)
+			return
+		}
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		if err := r.ParseForm(); err != nil {
+			s.liveFail(w, r, repo, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		if _, ok := s.personWith(w, r, repo, personAct{doing: "Closing a task that is already done", do: "close a task that is already done"}); !ok {
+			return
+		}
+		task := strings.TrimSpace(r.PostFormValue("task"))
+		c, cancel := context.WithTimeout(r.Context(), doneReadWait*3)
+		claims, err := s.Router.DoneToClose(c, repo, alreadydone.MostKept)
+		cancel()
+		if err != nil {
+			s.liveFail(w, r, repo, "Couldn't read the tasks already done just now. Nothing changed: try again in a minute.", http.StatusServiceUnavailable)
+			return
+		}
+		cl, found := alreadydone.Find(claims, task)
+		if !found || task == "" {
+			s.liveFail(w, r, repo, "That task no longer waits to be closed. Nothing changed: reload the page to see it as it is.", http.StatusConflict)
+			return
+		}
+		// The person's press is the opt-in for this one write.
+		if err := s.Router.EndConfirmed(r.Context(), cl, doneIssueCloser(s, true)); err != nil {
+			if route.WriteRefusal(err) != nil {
+				s.liveFail(w, r, repo, "Mergepace may not change "+cl.Task+" (it needs Issues: write). Nothing changed: close it where it lives yourself.", http.StatusForbidden)
+				return
+			}
+			s.Log.Warn("already done: couldn't close the task for a person", "repo", repo, "task", cl.Task, "err", err)
+			s.liveFail(w, r, repo, "Couldn't reach the code host just now. Nothing changed: try again in a minute.", http.StatusBadGateway)
+			return
+		}
+		if s.liveApply(w, r, repo, func(d *liveData) {
+			before := len(d.DoneClose)
+			d.DoneClose = slices.DeleteFunc(slices.Clone(d.DoneClose), func(it doneCloseItem) bool { return it.Task == task })
+			d.Waiting = max(d.Waiting-(before-len(d.DoneClose)), 0)
+		}) {
+			return
+		}
+		http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	}
 }
