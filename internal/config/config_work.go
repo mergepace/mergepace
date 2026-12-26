@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -74,7 +75,7 @@ func (c Config) BranchUpdatesOn() bool {
 	return strings.EqualFold(strings.TrimSpace(c.BranchUpdates), "on")
 }
 
-// Train is merge.train and merge.train_size.
+// Train is merge.train, merge.train_size and merge.trains_at_once.
 type Train struct {
 	// Mode is TrainAuto (the default; "" is not set, the same) or
 	// TrainOff.
@@ -82,6 +83,10 @@ type Train struct {
 	// Size is the most pull requests in one train: MinTrainSize to
 	// MaxTrainSize; 0 is not set, DefaultTrainSize.
 	Size int
+	// AtOnce is merge.trains_at_once, how many trains may run at once,
+	// each built on the one under it (#1170): TrainsAtOnceAuto ("" is not
+	// set, the same) or "1" to "4" (MaxTrainsAtOnce).
+	AtOnce string
 }
 
 // merge.train's values and merge.train_size's range.
@@ -91,12 +96,17 @@ const (
 	DefaultTrainSize = 6
 	MinTrainSize     = 2
 	MaxTrainSize     = 20
+	// TrainsAtOnceAuto is merge.trains_at_once's default: at most
+	// AutoTrainsAtOnce trains at once.
+	TrainsAtOnceAuto = "auto"
+	AutoTrainsAtOnce = 2
+	MaxTrainsAtOnce  = 4
 )
 
 // TrainKeys are the settings readTrain reads from the file: not fields the
 // YAML decoder sees (Config.Train is yaml:"-"), so anything that lists the
 // file's settings (the settings page check) adds them by name.
-var TrainKeys = []string{"merge.train", "merge.train_size"}
+var TrainKeys = []string{"merge.train", "merge.train_size", "merge.trains_at_once"}
 
 // TrainOn reports whether merge.train lets Mergepace build trains (while
 // the code host's queue is off): it is auto, or not set, and
@@ -124,12 +134,47 @@ func TrainSizeError(n int) error {
 	return fmt.Errorf("merge.train_size must be from %d to %d, not %d: write a number in that range, or leave it out for %d", MinTrainSize, MaxTrainSize, n, DefaultTrainSize)
 }
 
+// TrainsAtOnce is merge.trains_at_once in force: AutoTrainsAtOnce when
+// auto or not set, else its number. A value that can't be read counts as 1
+// (one train at a time, as before #1170): more trains only use more test
+// machines, so the fewest is the safe reading.
+func (c Config) TrainsAtOnce() int {
+	return TrainsAtOnceOf(c.Train.AtOnce)
+}
+
+// TrainsAtOnceOf is merge.trains_at_once value v as a number of trains, as
+// Config.TrainsAtOnce reads it.
+func TrainsAtOnceOf(v string) int {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" || v == TrainsAtOnceAuto {
+		return AutoTrainsAtOnce
+	}
+	if n, err := strconv.Atoi(v); err == nil && n >= 1 && n <= MaxTrainsAtOnce {
+		return n
+	}
+	return 1
+}
+
+// TrainsAtOnceValues are merge.trains_at_once's values, fewest trains
+// first: auto stands for AutoTrainsAtOnce, and sits before that number.
+var TrainsAtOnceValues = []string{"1", TrainsAtOnceAuto, "2", "3", "4"}
+
+// TrainsAtOnceError says what to do with a merge.trains_at_once that isn't
+// one of TrainsAtOnceValues; nil for one of them or "" (not set).
+func TrainsAtOnceError(v string) error {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" || slices.Contains(TrainsAtOnceValues, v) {
+		return nil
+	}
+	return fmt.Errorf("merge.trains_at_once must be auto or a whole number from 1 to %d, not %q: write one of those, or leave it out for auto", MaxTrainsAtOnce, v)
+}
+
 // trainKeys are merge.train and merge.train_size as the file writes them,
 // and the "not found" errors the strict decode gives for them (they aren't
 // fields of mergerule.Policy), so those, and only those, are dropped.
 type trainKeys struct {
-	mode, size *yaml.Node
-	known      map[string]bool
+	mode, size, atOnce *yaml.Node
+	known              map[string]bool
 }
 
 // readTrain finds merge.train and merge.train_size in b. A file it can't
@@ -153,6 +198,8 @@ func readTrain(b []byte) trainKeys {
 				t.mode = m[j+1]
 			case "train_size":
 				t.size = m[j+1]
+			case "trains_at_once":
+				t.atOnce = m[j+1]
 			default:
 				continue
 			}
@@ -177,6 +224,12 @@ func (t trainKeys) apply(c *Config) error {
 			return fmt.Errorf("line %d: merge.train_size must be a whole number from %d to %d", t.size.Line, MinTrainSize, MaxTrainSize)
 		}
 		c.Train.Size = n
+	}
+	if t.atOnce != nil {
+		if t.atOnce.Kind != yaml.ScalarNode {
+			return fmt.Errorf("line %d: merge.trains_at_once must be auto or a whole number from 1 to %d", t.atOnce.Line, MaxTrainsAtOnce)
+		}
+		c.Train.AtOnce = strings.ToLower(strings.TrimSpace(t.atOnce.Value))
 	}
 	return nil
 }
@@ -270,6 +323,9 @@ func (c Config) validateTeamTasks() error {
 		return fmt.Errorf("merge.train must be auto or off, not %q", c.Train.Mode)
 	}
 	if err := TrainSizeError(c.Train.Size); err != nil {
+		return err
+	}
+	if err := TrainsAtOnceError(c.Train.AtOnce); err != nil {
 		return err
 	}
 	if why := badDocsPaths(c.Docs.Paths); why != "" {

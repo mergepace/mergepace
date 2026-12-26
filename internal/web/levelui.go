@@ -263,7 +263,7 @@ func controlLink(repo string, set levels.Setting) string {
 		return rules + "?open=approvers#row-approvers"
 	case levels.RiskyFiles, levels.RerunFailedOnMain, levels.SuggestionsApply:
 		return rules + "?open=" + moreJump + "#customize-fold"
-	case levels.Train, levels.TrainSize:
+	case levels.Train, levels.TrainSize, levels.TrainsAtOnce:
 		return rules + "?open=" + moreJump + "#more-train"
 	case levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
 		return rules + "#stuck-work"

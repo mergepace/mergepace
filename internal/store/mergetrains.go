@@ -12,8 +12,12 @@ import (
 )
 
 // Mergepace's own merge trains (#5870): one running train per repository at
-// most, saved with its pull requests' exact heads, so a restart or another
-// server copy lands or ends it without building it again.
+// most on the base branch, saved with its pull requests' exact heads, so a
+// restart or another server copy lands or ends it without building it
+// again. Each running train may have one running train on top of it (#1170:
+// MergeTrain.On), built on its head; such a train ends whenever the train
+// under it ends without landing in full (MergeTrainUnder), and takes its
+// place when it lands in full.
 
 // The states of a running train.
 const (
@@ -26,6 +30,10 @@ const (
 	// requests.
 	MergeTrainLanding = "landing"
 )
+
+// MergeTrainUnder is the ended why of a train built on another (On) that
+// ended because the train under it ended without landing in full.
+const MergeTrainUnder = "under"
 
 // MaxEndedMergeTrains is how many ended trains a repository keeps (for
 // their numbers: a new train never reuses a recent one's branch name).
@@ -84,6 +92,12 @@ type MergeTrain struct {
 	Pulls      []MergeTrainPull
 	Started    time.Time
 	Updated    time.Time
+	// On is the running train this one is built on (#1170): its Base is
+	// that train's Head, and it lands only after that one landed in full.
+	// 0 for a train built on the base branch's head. Set when the train
+	// starts (StartMergeTrainOn) and when the train under it lands
+	// (EndMergeTrain): never saved by SaveMergeTrain.
+	On int
 
 	// A red train's split (#5871): the halves still to test after this
 	// train, in order; the check that failed when this train's one pull
@@ -151,6 +165,9 @@ func (db *DB) StartMergeTrain(ctx context.Context, repo string, at, staleBefore 
 		WHERE repo = $1 AND ended_at IS NULL AND updated_at < $3`, key, at.UTC(), staleBefore.UTC()); err != nil {
 		return 0, false, err
 	}
+	if err := endTrainsAbove(ctx, tx, key, at); err != nil {
+		return 0, false, err
+	}
 	err = tx.QueryRow(ctx, `INSERT INTO merge_trains (repo, number, state, started_at, updated_at)
 		SELECT $1, COALESCE(MAX(number), 0) + 1, $2, $3, $3 FROM merge_trains WHERE repo = $1
 		ON CONFLICT DO NOTHING RETURNING number`, key, MergeTrainBuilding, at.UTC()).Scan(&n)
@@ -160,9 +177,63 @@ func (db *DB) StartMergeTrain(ctx context.Context, repo string, at, staleBefore 
 	if err != nil {
 		return 0, false, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM merge_trains WHERE repo = $1 AND ended_at IS NOT NULL AND number IN (
+	if err := dropOldTrains(ctx, tx, key); err != nil {
+		return 0, false, err
+	}
+	return n, true, tx.Commit(ctx)
+}
+
+// dropOldTrains drops repo's (repo's key) ended trains past the newest
+// MaxEndedMergeTrains.
+func dropOldTrains(ctx context.Context, q pgx.Tx, key string) error {
+	_, err := q.Exec(ctx, `DELETE FROM merge_trains WHERE repo = $1 AND ended_at IS NOT NULL AND number IN (
 		SELECT number FROM merge_trains WHERE repo = $1 AND ended_at IS NOT NULL ORDER BY number DESC OFFSET $2)`,
-		key, MaxEndedMergeTrains); err != nil {
+		key, MaxEndedMergeTrains)
+	return err
+}
+
+// endTrainsAbove ends, at at, every running train of repo (repo's key)
+// built on a train that isn't running any more, and those built on them,
+// with why MergeTrainUnder (#1170): what they test can't merge now. Every
+// end calls it in its own transaction, so no train is left on top of one
+// that ended.
+func endTrainsAbove(ctx context.Context, q pgx.Tx, key string, at time.Time) error {
+	_, err := q.Exec(ctx, `WITH RECURSIVE above(number) AS (
+			SELECT t.number FROM merge_trains t WHERE t.repo = $1 AND t.ended_at IS NULL AND t.on_train > 0
+				AND NOT EXISTS (SELECT 1 FROM merge_trains u WHERE u.repo = $1 AND u.number = t.on_train AND u.ended_at IS NULL)
+			UNION
+			SELECT t.number FROM merge_trains t JOIN above a ON t.on_train = a.number WHERE t.repo = $1 AND t.ended_at IS NULL)
+		UPDATE merge_trains SET ended_at = $2, ended_why = $3, updated_at = $2
+		WHERE repo = $1 AND ended_at IS NULL AND number IN (SELECT number FROM above)`, key, at.UTC(), MergeTrainUnder)
+	return err
+}
+
+// StartMergeTrainOn takes the next train number for repo, at at, for a
+// train built on running train on (#1170): ok is false when on isn't
+// running, or a train runs on it already. Ended trains past the newest
+// MaxEndedMergeTrains are dropped.
+func (db *DB) StartMergeTrainOn(ctx context.Context, repo string, on int, at time.Time) (n int, ok bool, err error) {
+	if repo == "" || on <= 0 {
+		return 0, false, errors.New("store: a merge train on another needs its repository and that train's number")
+	}
+	key := strings.ToLower(repo)
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	defer tx.Rollback(ctx)
+	// HAVING, not WHERE: the maximum of no rows is still a row.
+	err = tx.QueryRow(ctx, `INSERT INTO merge_trains (repo, number, state, started_at, updated_at, on_train)
+		SELECT $1, COALESCE(MAX(number), 0) + 1, $3, $4, $4, $2 FROM merge_trains WHERE repo = $1
+		HAVING EXISTS (SELECT 1 FROM merge_trains WHERE repo = $1 AND number = $2 AND ended_at IS NULL)
+		ON CONFLICT DO NOTHING RETURNING number`, key, on, MergeTrainBuilding, at.UTC()).Scan(&n)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if err := dropOldTrains(ctx, tx, key); err != nil {
 		return 0, false, err
 	}
 	return n, true, tx.Commit(ctx)
@@ -231,38 +302,102 @@ func trainNotSaved(ctx context.Context, q querier, key string, n int, g *MergeTr
 	return ErrMergeTrainEnded
 }
 
-// MergeTrainRunning is repo's running train, if one is, with when the first
-// train of its split started (SplitStarted) when it is a part of one.
-func (db *DB) MergeTrainRunning(ctx context.Context, repo string) (MergeTrain, bool, error) {
+// mergeTrainColumns are the columns scanTrain reads, of merge_trains t.
+const mergeTrainColumns = `number, state, branch, base_branch, base, head, pulls, started_at, updated_at,
+		halves, retry_check, blamed, split_of, retry_base, retry_head, ran_again, on_train,
+		(SELECT f.started_at FROM merge_trains f WHERE f.repo = t.repo AND f.number = t.split_of)`
+
+// scanTrain reads a running train's mergeTrainColumns from row.
+func scanTrain(row pgx.Row) (MergeTrain, error) {
 	var t MergeTrain
 	var pulls, halves, blamed []byte
 	var splitStarted *time.Time
-	err := db.pool.QueryRow(ctx, `SELECT number, state, branch, base_branch, base, head, pulls, started_at, updated_at,
-		halves, retry_check, blamed, split_of, retry_base, retry_head, ran_again,
-		(SELECT f.started_at FROM merge_trains f WHERE f.repo = t.repo AND f.number = t.split_of)
-		FROM merge_trains t WHERE repo = $1 AND ended_at IS NULL`, strings.ToLower(repo)).
-		Scan(&t.Number, &t.State, &t.Branch, &t.BaseBranch, &t.Base, &t.Head, &pulls, &t.Started, &t.Updated,
-			&halves, &t.RetryCheck, &blamed, &t.SplitOf, &t.RetryBase, &t.RetryHead, &t.RanAgain, &splitStarted)
+	if err := row.Scan(&t.Number, &t.State, &t.Branch, &t.BaseBranch, &t.Base, &t.Head, &pulls, &t.Started, &t.Updated,
+		&halves, &t.RetryCheck, &blamed, &t.SplitOf, &t.RetryBase, &t.RetryHead, &t.RanAgain, &t.On, &splitStarted); err != nil {
+		return MergeTrain{}, err
+	}
+	if err := json.Unmarshal(pulls, &t.Pulls); err != nil {
+		return MergeTrain{}, err
+	}
+	if err := json.Unmarshal(halves, &t.Halves); err != nil {
+		return MergeTrain{}, err
+	}
+	if err := json.Unmarshal(blamed, &t.Blamed); err != nil {
+		return MergeTrain{}, err
+	}
+	t.Started, t.Updated = t.Started.UTC(), t.Updated.UTC()
+	if splitStarted != nil {
+		t.SplitStarted = splitStarted.UTC()
+	}
+	return t, nil
+}
+
+// MergeTrainRunning is repo's running train on the base branch (On 0), if
+// one is, with when the first train of its split started (SplitStarted)
+// when it is a part of one. The trains on top of it: MergeTrainsOn.
+func (db *DB) MergeTrainRunning(ctx context.Context, repo string) (MergeTrain, bool, error) {
+	t, err := scanTrain(db.pool.QueryRow(ctx, `SELECT `+mergeTrainColumns+`
+		FROM merge_trains t WHERE repo = $1 AND ended_at IS NULL AND on_train = 0`, strings.ToLower(repo)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return MergeTrain{}, false, nil
 	}
 	if err != nil {
 		return MergeTrain{}, false, err
 	}
-	if err := json.Unmarshal(pulls, &t.Pulls); err != nil {
-		return MergeTrain{}, false, err
-	}
-	if err := json.Unmarshal(halves, &t.Halves); err != nil {
-		return MergeTrain{}, false, err
-	}
-	if err := json.Unmarshal(blamed, &t.Blamed); err != nil {
-		return MergeTrain{}, false, err
-	}
-	t.Started, t.Updated = t.Started.UTC(), t.Updated.UTC()
-	if splitStarted != nil {
-		t.SplitStarted = splitStarted.UTC()
-	}
 	return t, true, nil
+}
+
+// MergeTrainsOn is repo's running trains built on train n (#1170), the one
+// on n first, then the one on that, and so on: none when nothing runs on n.
+func (db *DB) MergeTrainsOn(ctx context.Context, repo string, n int) ([]MergeTrain, error) {
+	rows, err := db.pool.Query(ctx, `SELECT `+mergeTrainColumns+`
+		FROM merge_trains t WHERE repo = $1 AND ended_at IS NULL AND on_train > 0`, strings.ToLower(repo))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	on := map[int]MergeTrain{}
+	for rows.Next() {
+		t, err := scanTrain(rows)
+		if err != nil {
+			return nil, err
+		}
+		on[t.On] = t
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []MergeTrain
+	for t, ok := on[n]; ok && len(out) < len(on); t, ok = on[t.Number] {
+		out = append(out, t)
+	}
+	return out, nil
+}
+
+// MergeTrainsEndedOn is repo's trains built on train n that ended with it
+// (MergeTrainUnder), and those on them, the one on n first: for stopping
+// their CI once train n ended.
+func (db *DB) MergeTrainsEndedOn(ctx context.Context, repo string, n int) ([]MergeTrain, error) {
+	rows, err := db.pool.Query(ctx, `WITH RECURSIVE above(n, depth) AS (
+			SELECT number, 1 FROM merge_trains WHERE repo = $1 AND on_train = $2 AND ended_why = $3
+			UNION
+			SELECT u.number, a.depth + 1 FROM merge_trains u JOIN above a ON u.on_train = a.n
+				WHERE u.repo = $1 AND u.ended_why = $3 AND a.depth < $4)
+		SELECT `+mergeTrainColumns+` FROM merge_trains t JOIN above a ON t.number = a.n
+		WHERE t.repo = $1 ORDER BY a.depth`, strings.ToLower(repo), n, MergeTrainUnder, MaxEndedMergeTrains)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []MergeTrain
+	for rows.Next() {
+		t, err := scanTrain(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // NextMergeTrain ends repo's running train n at at, with why, and in the
@@ -302,6 +437,9 @@ func (db *DB) NextMergeTrain(ctx context.Context, repo string, n int, why string
 	if tag.RowsAffected() == 0 {
 		return 0, trainNotSaved(ctx, tx, key, n, next.If)
 	}
+	if err := endTrainsAbove(ctx, tx, key, at); err != nil {
+		return 0, err
+	}
 	var m int
 	if err := tx.QueryRow(ctx, `INSERT INTO merge_trains (repo, number, state, base_branch, started_at, updated_at, halves, retry_check, blamed, split_of, retry_base, retry_head)
 		SELECT $1, COALESCE(MAX(number), 0) + 1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10 FROM merge_trains WHERE repo = $1
@@ -309,9 +447,7 @@ func (db *DB) NextMergeTrain(ctx context.Context, repo string, n int, why string
 		next.RetryBase, next.RetryHead).Scan(&m); err != nil {
 		return 0, err
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM merge_trains WHERE repo = $1 AND ended_at IS NOT NULL AND number IN (
-		SELECT number FROM merge_trains WHERE repo = $1 AND ended_at IS NOT NULL ORDER BY number DESC OFFSET $2)`,
-		key, MaxEndedMergeTrains); err != nil {
+	if err := dropOldTrains(ctx, tx, key); err != nil {
 		return 0, err
 	}
 	return m, tx.Commit(ctx)
@@ -331,11 +467,37 @@ func (db *DB) MoveMergeTrain(ctx context.Context, repo string, n int, from, to s
 }
 
 // EndMergeTrain ends repo's train n at at, with why (a short word, e.g.
-// "landed"); a train already ended stays as it was.
+// "landed"); a train already ended stays as it was. In the same
+// transaction (#1170), a train that landed in full (MergeTrainLanded) hands
+// its place to the train built on it, which now waits on what n was built
+// on (the base branch for the first), and any other end ends the trains
+// built on n (MergeTrainUnder).
 func (db *DB) EndMergeTrain(ctx context.Context, repo string, n int, why string, at time.Time) error {
-	_, err := db.pool.Exec(ctx, `UPDATE merge_trains SET ended_at = $3, ended_why = $4, updated_at = $3
-		WHERE repo = $1 AND number = $2 AND ended_at IS NULL`, strings.ToLower(repo), n, at.UTC(), why)
-	return err
+	key := strings.ToLower(repo)
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	var on int
+	err = tx.QueryRow(ctx, `UPDATE merge_trains SET ended_at = $3, ended_why = $4, updated_at = $3
+		WHERE repo = $1 AND number = $2 AND ended_at IS NULL RETURNING on_train`, key, n, at.UTC(), why).Scan(&on)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // ended already: as it was
+	}
+	if err != nil {
+		return err
+	}
+	if why == MergeTrainLanded {
+		if _, err := tx.Exec(ctx, `UPDATE merge_trains SET on_train = $3, updated_at = $4
+			WHERE repo = $1 AND on_train = $2 AND ended_at IS NULL`, key, n, on, at.UTC()); err != nil {
+			return err
+		}
+	}
+	if err := endTrainsAbove(ctx, tx, key, at); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // MergeTrainFailed says whether one of repo's recent trains (the ones kept:

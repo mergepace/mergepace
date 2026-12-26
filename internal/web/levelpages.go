@@ -109,6 +109,7 @@ var orgRuleSettings = []struct {
 	{"safety", levels.Reviewers},
 	{"train", levels.Train},
 	{"train", levels.TrainSize},
+	{"train", levels.TrainsAtOnce},
 	{"stuck", levels.RecoveryMode},
 	{"stuck", levels.RecoveryHelper},
 	{"stuck", levels.RecoveryAfter},
@@ -142,6 +143,16 @@ var modeChoices = []choice{
 var trainChoices = []choice{
 	{config.TrainOff, "Off"},
 	{config.TrainAuto, "Automatic"},
+}
+
+// trainsAtOnceChoices are merge.trains_at_once's choices (#1170), the
+// default first.
+var trainsAtOnceChoices = []choice{
+	{config.TrainsAtOnceAuto, "Automatic: up to 2"},
+	{"1", "1: one train at a time"},
+	{"2", "2"},
+	{"3", "3"},
+	{"4", "4"},
 }
 
 // freshBaseOn is the value of the "On" choice of a yes-or-no rule ("Wait

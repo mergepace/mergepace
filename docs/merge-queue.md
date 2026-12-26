@@ -151,8 +151,9 @@ train batches them instead:
   once per pull request in the train, as before.
 - If fewer than 2 pull requests merge together, there is no train: the
   branch is deleted and pull requests merge one by one as before.
-- One train at a time per repository. A train's branch is deleted when its
-  train ends.
+- A train's branch is deleted when its train ends. One train is tested on
+  the default branch at a time; a second one can be tested on top of it
+  (see "A second train on top of the first" below).
 - It needs no new permission: Mergepace's app writes branches with the same
   Contents access it uses to update pull request branches. A code host
   Mergepace can't build trains on yet (today: any but GitHub) keeps the
@@ -321,12 +322,37 @@ Settings, in `.mergepace.yml` (or on the Rules page):
 
 ```yaml
 merge:
-  train: auto       # or off
-  train_size: 6     # from 2 to 20
+  train: auto          # or off
+  train_size: 6        # from 2 to 20
+  trains_at_once: auto # or 1 to 4
 ```
 
 `auto` is the default. A value Mergepace can't read counts as `off`, and a
 size outside 2 to 20 is refused with what to write instead.
+
+### A second train on top of the first
+
+While a train is tested, the next ready pull requests don't have to wait for
+it: Mergepace can test them in a second train, built on the first train's
+branch, so their tests run on what the default branch will be once the first
+train merges. It saves one whole test run of waiting.
+
+- A second train starts only when 2 or more ready pull requests wait, no test
+  job is waiting for a machine on your code host, and the first train isn't
+  being tested apart after a failure.
+- It merges only after the first train merged in full and the default branch
+  holds exactly the files the first train tested. Its own tests may pass
+  first: it then waits, and merges nothing until then.
+- When the first train fails, loses a pull request (a new push, changes
+  asked, closed) or merges only part of its pull requests, the second train
+  ends, its tests are stopped, and its pull requests keep their place in
+  line for the next train.
+- A pull request in the second train that gets a new push, changes asked or
+  is closed ends the second train only; the first goes on.
+- `merge.trains_at_once` sets how many trains may be tested at once: `auto`
+  (at most 2, the default), or 1 to 4, each on top of the one before. `1` is
+  one train at a time. More trains use more test machines; they never change
+  what may merge. A value Mergepace can't read counts as `1`.
 
 ## What a train needs
 

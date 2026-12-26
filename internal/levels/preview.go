@@ -335,6 +335,8 @@ func noun(s Setting) string {
 		return "merge train"
 	case TrainSize:
 		return "most pull requests in a train"
+	case TrainsAtOnce:
+		return "trains at once"
 	case TrustedStatuses:
 		return "trusted CI statuses"
 	case Planner:
@@ -444,7 +446,7 @@ func valueText(s Setting, v any) string {
 			return `"Full"`
 		case StopAfterBreak:
 			return fmt.Sprintf("%q", mergerule.StopTitle(x))
-		case Planner, Improver, Ideas, QA, Security, Triage, Train, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode:
+		case Planner, Improver, Ideas, QA, Security, Triage, Train, TrainsAtOnce, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, AboutCode:
 			return fmt.Sprintf("%q", strings.ReplaceAll(x, "_", " "))
 		case SuggestionsApply:
 			return fmt.Sprintf("%q", suggestionsTitle(x))
@@ -610,6 +612,8 @@ func rank(s Setting, v any) (r int, ok bool) {
 		return -slices.Index(config.SuggestionsLevels, config.CleanSuggestions(v.(string))), true
 	case Train:
 		return -slices.Index(trainLevels, v.(string)), true
+	case TrainsAtOnce:
+		return -slices.Index(config.TrainsAtOnceValues, v.(string)), true
 	case RunMinutes, RunReviews, RunTasks, ReviewRounds, ReviewParallel, StartBudget, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder:
 		return -v.(int), true // fewer is stricter
 	case StartsPaused, FreshBase, FoldersFirst, SkillsOnly:
@@ -1171,7 +1175,7 @@ func capLooser(s Setting, b, a Resolved) ([]string, bool) {
 // rank), without a value to rank.
 func orderedSetting(s Setting) bool {
 	switch s {
-	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, RunMinutes, RunReviews, RunTasks, ReviewRounds,
+	case Mode, MaxPerHour, StopAfterBreak, Planner, Improver, QA, Security, Triage, Ideas, Train, TrainsAtOnce, RunMinutes, RunReviews, RunTasks, ReviewRounds,
 		ReviewParallel, StartBudget, StartsPaused, FreshBase, FoldersFirst, SkillsOnly, ApprovalCarriesOver, AutoRevert, RerunFailedOnMain, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, PlannerSkipLimit,
 		RecoveryMode, RecoveryActions, RecoveryChecks, AppErrorsAct, AppErrorsHelperSees, AppErrorsTasksIn, SuggestionsApply, PlannerTasks, AboutCode, MustReadNotReceived:
 		return true

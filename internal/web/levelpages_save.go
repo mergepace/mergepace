@@ -215,6 +215,11 @@ func (s *Server) orgValueFrom(c *levelCall, d levels.Def, raw string) (any, stri
 			return nil, levelPickText
 		}
 		return raw, ""
+	case levels.TrainsAtOnce:
+		if !slices.ContainsFunc(trainsAtOnceChoices, func(ch choice) bool { return ch.Value == raw }) {
+			return nil, levelPickText
+		}
+		return raw, ""
 	case levels.SuggestionsApply:
 		return learnValueFrom(c.target.Owner, raw, s.Config.TryOffered(c.target.Owner))
 	case levels.RecoveryMode, levels.RecoveryHelper:
