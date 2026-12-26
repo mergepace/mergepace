@@ -108,10 +108,10 @@ type refRow struct {
 	SourceTitle string
 	Address     string
 	Title       string
-	Pin         string // what is pinned: "" while nothing has been read
-	PinShown    string // the pin as a short code
-	LastRead    time.Time
-	Problem     string // why the last read failed, or the cap's refusal
+	Pin         string    // what is pinned: "" while nothing has been read
+	PinShown    string    // the pin as a short code
+	LastRead    time.Time // its last good read (#1364); zero when not known
+	Problem     string    // why the last read failed, or the cap's refusal
 	Held        bool
 	HeldPin     string
 	HeldRead    time.Time
@@ -350,7 +350,7 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 			row.SourceTitle = r.Source
 		}
 		if st, ok := byKey[r.Key()]; ok {
-			row.ID, row.Pin, row.PinShown, row.LastRead = st.ID, st.Pin, shortPin(st.Pin), st.LastRead
+			row.ID, row.Pin, row.PinShown, row.LastRead = st.ID, st.Pin, shortPin(st.Pin), st.LastGood
 			row.NotRead = st.Pin == ""
 			row.Problem = st.Problem
 			if row.Skill {
@@ -782,6 +782,8 @@ func (r refRow) line() string {
 		out += " · " + r.Problem
 	case r.NotRead:
 		out += " · not read yet"
+	case r.LastRead.IsZero():
+		out += " · pinned " + r.PinShown
 	default:
 		out += " · pinned " + r.PinShown + ", last read " + whenText(r.LastRead)
 	}

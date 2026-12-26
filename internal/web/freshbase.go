@@ -1065,9 +1065,10 @@ func pastMergeWait(since, now time.Time, wait time.Duration) bool {
 
 // mayCatchUp says whether pr in repo may be brought up to date with its
 // base branch now, for the dispatcher: never while it is in the running
-// merge train, nor while it is one of two or more ready for the next one
-// (trainForming, #6452: they are tested together in one train, not updated
-// one by one). wants is every pull request of repo
+// merge train, nor while it is one of two or more ready for the next one,
+// or ready while the train after a stop is being gathered (trainForming,
+// #6452, #1043: they are tested together in one train, not updated one by
+// one). wants is every pull request of repo
 // that wants it now (catchUpPull), pr among them or not; the slot is worked
 // out from them and saved (nextToMerge). When pr may not, why says what it
 // waits for: "Next to merge after #N", or that the slot can't be read (it
