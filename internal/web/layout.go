@@ -215,7 +215,7 @@ func (s *Server) headerPlaces(r *http.Request, d pageData, h *header) {
 		place = workspaceKept(r.Context(), s, from)
 	}
 	org := place.Link
-	h.NewProject = org + "/projects"
+	h.NewProject = org + "?open=group"
 	onProject := r.PathValue("project")
 	if repo == "" && r.PathValue("owner") == "" {
 		// The home page: no place to name yet, and with several workspaces

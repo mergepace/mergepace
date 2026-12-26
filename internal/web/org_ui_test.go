@@ -339,7 +339,7 @@ func TestHomeWithOneRepositoryListsItWithNewProject(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("home: %d to %q, want the list", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	for _, want := range []string{`href="/r/acme/app"`, `class="button" href="/w/acme/projects">New project`, `+ New project`} {
+	for _, want := range []string{`href="/r/acme/app"`, `class="button" href="/w/acme?open=group">New project`, `+ New project`} {
 		if !strings.Contains(string(body), want) {
 			t.Errorf("home has no %q", want)
 		}
@@ -368,14 +368,14 @@ func TestHeaderPlacesOneRepositoryAndSeveralOwners(t *testing.T) {
 	if got := strings.Join(owners, ","); got != "acme,beta,zed" {
 		t.Errorf("owners = %q, want each once, sorted", got)
 	}
-	if h.NewProject != "/w/acme/projects" {
+	if h.NewProject != "/w/acme?open=group" {
 		t.Errorf("New project = %q", h.NewProject)
 	}
 
 	home := httptest.NewRequest("GET", "/", nil)
 	var hh header
 	s.headerPlaces(home, pageData{Repos: []string{"acme/app"}}, &hh)
-	if len(hh.Path) != 0 || hh.NewProject != "/w/acme/projects" {
+	if len(hh.Path) != 0 || hh.NewProject != "/w/acme?open=group" {
 		t.Errorf("home: path %v, New project %q; want no path and New project", hh.Path, hh.NewProject)
 	}
 }
