@@ -38,6 +38,18 @@ Update the branch from the default branch (merge it in). CI starts on the new
 commit. If it still doesn't start, add a workflow that covers the files the
 pull request changes.
 
+## Required checks that never started
+
+If Mergepace shows "required checks that never started" for a pull request,
+its other checks finished but the ones the branch requires never reported on
+its latest commit, so it can't merge. Mergepace names those checks.
+
+This usually happens when the commit message has words that skip CI, such as
+`[skip ci]` or `[ci skip]`: the code host then starts none of the workflows,
+while checks from other apps still run. Update the branch from the default
+branch, or push a new commit whose message doesn't have those words. The
+checks start on the new commit.
+
 ## Then tell Mergepace
 
 When CI runs again, press **CI is fixed** under **Needs you** on the
