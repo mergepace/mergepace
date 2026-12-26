@@ -393,7 +393,7 @@ func (s *Server) levelUsageOf(r *http.Request, repos []string) *levelUsage {
 		var reported bool
 		out.Text, reported = levelUsageText(shown, by, ok)
 		if !reported {
-			out.Fix = repoPath(shown[0]) + "/setup#setup-usage_report"
+			out.Fix = setupAt(shown[0]) + "#setup-usage_report"
 		}
 	}
 	v := s.budgetViewerFor(r, shown[0])

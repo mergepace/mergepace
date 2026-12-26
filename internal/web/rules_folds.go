@@ -40,11 +40,6 @@ func (f settingsForm) MoreValue(item string) string {
 			return "Off"
 		}
 		return "Automatic, up to " + plural(f.TrainSize, "pull request", "pull requests") + trainsAtOnceFold(f.TrainsAtOnce)
-	case "more-digest":
-		if f.Digest != nil && f.Digest.Connected {
-			return "Sent once a day"
-		}
-		return "Off"
 	case "more-stop":
 		return "Removes what Mergepace left here, and lists what it can't"
 	}

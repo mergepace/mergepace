@@ -62,7 +62,7 @@ func TestFollowOnPullRequestRows(t *testing.T) {
 	if !strings.Contains(b, `action="/r/acme/app/follow"`) || !strings.Contains(b, ">Follow</button>") {
 		t.Fatalf("no Follow on the rows:\n%s", b)
 	}
-	if !strings.Contains(b, `href="/notifications"`) {
+	if !strings.Contains(b, `href="/needs"`) {
 		t.Fatal("no bell in the header")
 	}
 	if code, _ := pressFollow(t, c, srv.URL, "follow", "42"); code != http.StatusSeeOther {
@@ -216,7 +216,7 @@ func TestFollowedPullLinksToItsPage(t *testing.T) {
 	if code, _ := pressFollow(t, c, srv.URL, "follow", "42"); code != http.StatusSeeOther {
 		t.Fatalf("follow: %d", code)
 	}
-	_, b := get(t, c, srv.URL+"/notifications")
+	_, b := get(t, c, srv.URL+"/needs")
 	if !strings.Contains(b, `<a href="/r/acme/app/pr/42">Pull request #42 in acme/app</a>`) {
 		t.Fatalf("no link to the followed pull request's page:\n%s", b)
 	}

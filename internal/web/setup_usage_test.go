@@ -35,7 +35,7 @@ func TestSetupUsageRowMissing(t *testing.T) {
 		t.Error("the Other agents tab still says other agents can't report")
 	}
 	for _, want := range []string{`id="setup-usage_report"`, `data-copy="copy-usage-hook"`, `data-copy="copy-usage-settings"`, `data-copy="copy-usage-codex"`,
-		"/r/acme/app/setup?usage-test=1#setup-usage_report", `data-copy="copy-usage-settings-b"`, "--repo acme/app",
+		"/settings?repo=acme/app&amp;open=setup&amp;usage-test=1#setup-usage_report", `data-copy="copy-usage-settings-b"`, "--repo acme/app",
 		">Copy the hook</button>", ">Copy the snippet</button>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -102,7 +102,7 @@ func TestSetupUsageStepsOnlyForRoutines(t *testing.T) {
 // Read-only: the steps show, with no copy buttons and no Test.
 func TestSetupUsageRowReadOnly(t *testing.T) {
 	t.Parallel()
-	body := usageSetupBody(t, "read", "?usage-test=1", 20, 12, 12)
+	body := usageSetupBody(t, "read", "&usage-test=1", 20, 12, 12)
 	if !strings.Contains(body, "how much 8 of 20 runs in the last 7 days used") || !strings.Contains(body, "Claude Code, option A") {
 		t.Fatal("a reader doesn't see the problem and its steps")
 	}
@@ -119,7 +119,7 @@ func TestSetupUsageRowReadOnly(t *testing.T) {
 // Test shows the last report stored for this repository, or says none yet.
 func TestSetupUsageTest(t *testing.T) {
 	t.Parallel()
-	body := usageSetupBody(t, "admin", "?usage-test=1", 20, 0, 0)
+	body := usageSetupBody(t, "admin", "&usage-test=1", 20, 0, 0)
 	if !strings.Contains(body, "No report yet.") {
 		t.Errorf("no report: %s", body)
 	}
@@ -127,7 +127,7 @@ func TestSetupUsageTest(t *testing.T) {
 	old, last := store.UsageReport{ReceivedAt: now.Add(-3 * time.Hour)}, store.UsageReport{ReceivedAt: now.Add(-4*time.Minute - 10*time.Second)}
 	old.Repo, old.Agent, old.StartID = "acme/app", "builder-old", "s-0000"
 	last.Repo, last.Agent, last.StartID, last.Report.Tokens.Read = "acme/app", "builder-a", "s-7f3c", ptr(int64(180000))
-	body = usageSetupBody(t, "admin", "?usage-test=1", 20, 0, 0, old, last)
+	body = usageSetupBody(t, "admin", "&usage-test=1", 20, 0, 0, old, last)
 	if !strings.Contains(body, "Last report: 4 minutes ago from builder-a, run s-7f3c, about 180k tokens.") {
 		t.Errorf("last report line missing:\n%s", body)
 	}
@@ -252,7 +252,7 @@ func TestSetupUsageTestNamesMissingStep(t *testing.T) {
 		}
 	}
 	// On the page: Test with no report names the missing hook.
-	_, body := usageSetupPage(t, "admin", "?usage-test=1", &mapFiles{head: "h", files: map[string]string{}}, 20, 0, 0)
+	_, body := usageSetupPage(t, "admin", "&usage-test=1", &mapFiles{head: "h", files: map[string]string{}}, 20, 0, 0)
 	if !strings.Contains(body, "The hook isn&#39;t on main yet") {
 		t.Errorf("Test doesn't name the missing step:\n%s", body)
 	}
@@ -368,7 +368,7 @@ func TestSetupAddUsageReport(t *testing.T) {
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 12, 12)
 	f := newFakeChanges(map[string]string{usageSettingsPath: `{"model":"opus"}`})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Set up the usage report", `action="/r/acme/app/setup/usage-report"`, ">Add the usage report</button>",
 		"each run sends its report to 127.0.0.1, which your runs already reach with an access key.",
 		"Other agents, or copy the files by hand", "Claude Code, option A")
@@ -392,7 +392,7 @@ func TestSetupAddUsageReport(t *testing.T) {
 	site, app, browser = usageSetupApp(t, "write", nil, "", 20, 12, 12)
 	f = newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body = get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, `<button type="button" disabled>Add the usage report</button> <span class="hint">Ask a repository admin.</span>`) ||
 		strings.Contains(body, `action="/r/acme/app/setup/usage-report"`) {
 		t.Fatalf("a writer's button:\n%s", body)
@@ -455,20 +455,20 @@ func TestSetupUsageDoneAfterMerge(t *testing.T) {
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 2, 0)
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	if _, body := get(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
+	if _, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
 		t.Fatalf("before the merge:\n%s", body)
 	}
 	f.mu.Lock()
 	f.merged = time.Now().Add(-7 * time.Hour)
 	f.mu.Unlock()
 	app.usageMerged = usageMergedCache{} // as after usageMergedFor
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, "2 of 2 runs since the usage report was added reported how much they used.") || strings.Contains(body, "how much 18 of 20") {
 		t.Fatalf("after the merge:\n%s", body)
 	}
 	// A run since the merge that didn't report keeps it a problem.
 	app.usageMerged.put("acme/app", time.Now().Add(-8*time.Hour), time.Now())
-	if _, body = get(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
+	if _, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
 		t.Fatalf("a run since didn't report:\n%s", body)
 	}
 }

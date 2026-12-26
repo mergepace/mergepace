@@ -136,7 +136,7 @@
 {{with .Form}}{{if .CanEdit}}
 <details class="card more-item" id="more-stop">
   <summary><strong>Stop using Mergepace here</strong> <span class="hint">{{.MoreValue "more-stop"}}</span></summary>
-  <p class="stop-link" id="stop-using"><a href="/r/{{$.Repo}}/stop">Stop using Mergepace</a> <span class="hint">Asks first and lists what stops, and what Mergepace can't remove on {{hostName}} for this repository.</span></p>
+  <p class="stop-link" id="stop-using"><a href="{{settingsAt $.Repo "leave"}}">Stop using Mergepace</a> <span class="hint">Asks first and lists what stops, and what Mergepace can't remove on {{hostName}} for this repository.</span></p>
 </details>
 {{end}}{{end}}
 {{end}}

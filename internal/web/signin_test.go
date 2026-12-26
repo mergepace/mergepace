@@ -298,7 +298,7 @@ func TestYourRepositoriesNeedNoTyping(t *testing.T) {
 	c, _ := signIn(t, site, "good")
 	// With only one repository the home page opens it (Set up while that
 	// isn't done), so nothing is typed or picked.
-	if code, body := get(t, c, site.URL+"/"); code != http.StatusFound || !strings.Contains(body, `<a href="/r/acme/app/setup">Found</a>`) {
+	if code, body := get(t, c, site.URL+"/"); code != http.StatusFound || !strings.Contains(body, `<a href="/settings?repo=acme/app&amp;open=setup">Found</a>`) {
 		t.Fatalf("home: %d\n%s", code, body)
 	}
 	code, body := get(t, c, site.URL+"/r/acme/app/today")

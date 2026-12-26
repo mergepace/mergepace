@@ -151,7 +151,7 @@ func TestAlertCountOnlyForWriters(t *testing.T) {
 		if strings.Contains(page, "security alerts open") {
 			t.Errorf("%s Overview: shows the security alerts number", c.perm)
 		}
-		code, page = get(t, browser, site.URL+"/r/acme/app/setup")
+		code, page = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 		if code != http.StatusOK || !strings.Contains(page, "Dependabot alerts are on.") {
 			t.Fatalf("%s Setup: %d, doesn't say alerts are on:\n%s", c.perm, code, page)
 		}

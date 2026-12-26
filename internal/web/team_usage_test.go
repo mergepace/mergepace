@@ -51,7 +51,7 @@ func TestTeamNoUsageReportWhenHookInstalled(t *testing.T) {
 			app.ChangeHost = newFakeChanges(map[string]string{})
 			files := &hookReads{mapFiles: &mapFiles{head: "h", files: c.files}}
 			app.RepoFiles = files
-			get(t, browser, site.URL+"/r/acme/app/setup")
+			get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 			_, b := getTeam(t, browser, site.URL+"/r/acme/app/agents?team=small_team")
 			if got := strings.Contains(b, ">Add the usage report</button>"); got != c.want {
 				t.Errorf("Add the usage report on Team: %v, want %v\n%s", got, c.want, b)

@@ -137,7 +137,7 @@
 {{define "operatoracts"}}{{with .Acts}}
 <section class="card" aria-labelledby="person-acts"><h2 id="person-acts">Their account</h2>
   {{if .SignedOut}}<p class="hint">Signing someone out or deleting an account needs you signed in on this page.</p>
-  {{else if .Self}}<p>This is the account you're signed in with. To sign out everywhere or delete it, go to <a href="/account?open=delete">Settings › Account</a>.</p>
+  {{else if .Self}}<p>This is the account you're signed in with. To sign out everywhere or delete it, go to <a href="/settings?open=delme">Settings</a>.</p>
   {{else}}
   {{if .SignOut}}<details class="ask-first">
     <summary class="button secondary"><span class="ask-go">Sign out everywhere</span><span class="ask-back">Keep them signed in</span></summary>

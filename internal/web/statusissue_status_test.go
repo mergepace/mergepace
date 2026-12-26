@@ -35,7 +35,7 @@ func TestStatusIssueLifecycle(t *testing.T) {
 		}
 	}
 	one := []waitingLine{{Text: "#4 needs 1 person."}}
-	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/r/acme/app/setup"})
+	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/settings?repo=acme/app&open=setup"})
 
 	step("nothing waits, no issue", nil)
 	step("something waits: opened", one, "POST 2")
@@ -326,17 +326,17 @@ func TestSetupStatusIssueRow(t *testing.T) {
 
 	t.Run("off: one button opens the pull request, no copy box", func(t *testing.T) {
 		body := statusIssueSetupBody(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil)
-		inOrder(t, body, "Tell me on GitHub when something needs me", `action="/r/acme/app/settings-change?change=status-issue&amp;back=%2Fr%2Facme%2Fapp%2Fsetup"`, "Open the pull request")
+		inOrder(t, body, "Tell me on GitHub when something needs me", `action="/r/acme/app/settings-change?change=status-issue&amp;back=%2Fsettings%3Frepo%3Dacme%2Fapp%26open%3Dsetup"`, "Open the pull request")
 		if strings.Contains(body, `data-copy="copy-status-issue"`) || strings.Contains(body, "Turn it on") {
 			t.Errorf("copy steps shown by default:\n%s", body)
 		}
 	})
 	t.Run("a press that opened nothing: why, then the copy steps", func(t *testing.T) {
-		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "?change=status-issue&why=set&now=false")
+		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "&change=status-issue&why=set&now=false")
 		inOrder(t, body, "Already set to false: alerts.issue in .mergepace.yml", "Add these lines to .mergepace.yml, then commit:", `data-copy="copy-status-issue"`)
 	})
 	t.Run("off, no file: pre-filled new file", func(t *testing.T) {
-		body := statusIssueSetupBodyAt(t, fakeRepoFiles{}, "admin", nil, "?change=status-issue&why=retry")
+		body := statusIssueSetupBodyAt(t, fakeRepoFiles{}, "admin", nil, "&change=status-issue&why=retry")
 		inOrder(t, body, "Optional", "Tell me on GitHub when something needs me", "It writes to the repository",
 			`href="https://github.com/acme/app/new/main?filename=.mergepace.yml&amp;value=alerts%3A%0A&#43;&#43;issue%3A&#43;true%0A"`, "Turn it on ↗")
 		if strings.Contains(body, `data-copy="copy-status-issue"`) {
@@ -344,7 +344,7 @@ func TestSetupStatusIssueRow(t *testing.T) {
 		}
 	})
 	t.Run("off, file exists: edit it with Copy", func(t *testing.T) {
-		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "?change=status-issue&why=retry")
+		body := statusIssueSetupBodyAt(t, fakeRepoFiles{file: "merge:\n  preset: careful\n", found: true}, "admin", nil, "&change=status-issue&why=retry")
 		inOrder(t, body, "Tell me on GitHub when something needs me", "Add these lines to .mergepace.yml, then commit:",
 			"alerts:\n  issue: true", `data-copy="copy-status-issue"`, `href="https://github.com/acme/app/edit/main/.mergepace.yml"`)
 	})

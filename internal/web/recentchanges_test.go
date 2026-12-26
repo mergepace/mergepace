@@ -459,7 +459,7 @@ func TestRunsAsNeedsYou(t *testing.T) {
 		t.Fatalf("item %+v", n)
 	}
 	// The old link only goes to Recent changes: it records nothing (#3786).
-	if code, loc := pressRunsAs(t, noFollow(), http.MethodGet, url+"/r/acme/app/today?"+runsAsSeenParam+"=1", url); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+	if code, loc := pressRunsAs(t, noFollow(), http.MethodGet, url+"/r/acme/app/today?"+runsAsSeenParam+"=1", url); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 		t.Fatalf("GET: %d %q", code, loc)
 	}
 	if app.runsAsNeedFor("acme/app") == nil {
@@ -467,7 +467,7 @@ func TestRunsAsNeedsYou(t *testing.T) {
 	}
 	// An admin presses it (no sign-in here, so everyone is one): it goes,
 	// and they land on Recent changes.
-	if code, loc := pressRunsAs(t, noFollow(), http.MethodPost, url+n.Action, url); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+	if code, loc := pressRunsAs(t, noFollow(), http.MethodPost, url+n.Action, url); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 		t.Fatalf("POST: %d %q", code, loc)
 	}
 	if n := app.runsAsNeedFor("acme/app"); n != nil {
@@ -502,7 +502,7 @@ func pressRunsAs(t *testing.T, c *http.Client, method, u, origin string) (int, s
 // Mergepace's own pages ends the item.
 func TestRunsAsSeenSignedIn(t *testing.T) {
 	t.Parallel()
-	const recent = "/r/acme/app/rules#recent-changes"
+	const recent = "/settings?repo=acme/app&open=changes"
 	for _, c := range []struct {
 		name, perm, method, origin, key string // key "hx": an htmx press
 		code                            int
@@ -684,7 +684,7 @@ func TestRolesChangeNeedsYou(t *testing.T) {
 		if n == nil || !strings.Contains(n.Text, want) {
 			t.Fatalf("item %+v, want %q", n, want)
 		}
-		if code, loc := pressRunsAs(t, browser, http.MethodPost, site+n.Action, site); code != http.StatusSeeOther || loc != "/r/acme/app/rules#recent-changes" {
+		if code, loc := pressRunsAs(t, browser, http.MethodPost, site+n.Action, site); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=changes" {
 			t.Fatalf("See the change: %d %q", code, loc)
 		}
 		if n := app.runsAsNeedFor("acme/app"); n != nil {

@@ -145,16 +145,16 @@ func pressDigest(t *testing.T, c *http.Client, srv *httptest.Server, origin stri
 	return resp.StatusCode, string(b)
 }
 
-// An admin turns the digest on from the Rules tab: the time zone is a
+// An admin turns the digest on under What reaches you: the time zone is a
 // choice the browser preselects, the signing secret is shown once, a test
 // goes out signed, and Stop sending removes it. Others are refused.
 func TestDigestSettings(t *testing.T) {
 	t.Parallel()
 	srv, app, db, c, h, recv := digestSite(t)
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	_, page := get(t, c, srv.URL+"/settings?repo=acme/app&open=told")
 	for _, want := range []string{`id="digest"`, `digest/settings" data-browser-zone>`, `name="option:time_zone"`, `<option selected>20:30</option>`, "Start sending"} {
 		if !strings.Contains(page, want) {
-			t.Fatalf("Rules tab lacks %s", want)
+			t.Fatalf("What reaches you lacks %s", want)
 		}
 	}
 	if !strings.Contains(timeScript, `form[data-browser-zone] select[name='option:time_zone']`) {
@@ -170,7 +170,7 @@ func TestDigestSettings(t *testing.T) {
 		t.Fatalf("private address: %d, %d saved", code, len(db.rows))
 	}
 	code, body = pressDigest(t, c, srv, srv.URL, url.Values{"action": {"save"}, "option:url": {recv.url}, "option:send_at": {"08:00"}, "option:time_zone": {"Europe/Paris"}})
-	if code != http.StatusOK || !strings.Contains(body, "Mergepace shows it only this once") || !strings.Contains(body, `id="digest-secret"`) || !strings.Contains(body, `id="more-digest" open`) {
+	if code != http.StatusOK || !strings.Contains(body, "Mergepace shows it only this once") || !strings.Contains(body, `id="digest-secret"`) {
 		t.Fatalf("save: %d %s", code, body)
 	}
 	conn := db.only(t)
@@ -187,7 +187,7 @@ func TestDigestSettings(t *testing.T) {
 	if len(signing) != 64 || !strings.Contains(body, signing) {
 		t.Fatalf("the signing secret isn't shown once")
 	}
-	if _, again := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); strings.Contains(again, signing) || strings.Contains(again, `digest/settings" data-browser-zone`) || !strings.Contains(again, "<option selected>Europe/Paris</option>") {
+	if _, again := get(t, c, srv.URL+"/settings?repo=acme/app&open=told"); strings.Contains(again, signing) || strings.Contains(again, `digest/settings" data-browser-zone`) || !strings.Contains(again, "<option selected>Europe/Paris</option>") {
 		t.Errorf("the secret shows again (%v), browser zone (%v), saved zone shown (%v)", strings.Contains(again, signing), strings.Contains(again, `digest/settings" data-browser-zone`), strings.Contains(again, "<option selected>Europe/Paris</option>"))
 	}
 	if code, body := pressDigest(t, c, srv, srv.URL, url.Values{"action": {"test"}}); code != http.StatusOK || !strings.Contains(body, "Sent a test message; the address answered 200.") {
@@ -257,7 +257,7 @@ func TestDigestPageAndAPI(t *testing.T) {
 	if code, page := get(t, c, srv.URL+"/r/acme/app/digest"); code != http.StatusOK || !strings.Contains(page, "Tasks ready: 3") || !strings.Contains(page, "Updated <time") || !strings.Contains(page, bestLink) || strings.Contains(page, "Loading…") {
 		t.Errorf("page from the kept digest: %d %s", code, page)
 	}
-	if code, page := get(t, c, srv.URL+"/account/digest"); code != http.StatusOK || !strings.Contains(page, "Your digest") || !strings.Contains(page, `hx-get="/account/digest/part"`) {
+	if code, page := get(t, c, srv.URL+"/settings?digest=1&open=told"); code != http.StatusOK || !strings.Contains(page, "Your digest") || !strings.Contains(page, `hx-get="/account/digest/part"`) {
 		t.Errorf("account page: %d", code)
 	}
 	if code, page := getHX(t, c, srv.URL+"/account/digest/part"); code != http.StatusOK || !strings.Contains(page, "Tasks ready: 3") {
@@ -351,7 +351,7 @@ func TestDigestPagesDontWait(t *testing.T) {
 		return digest.Facts{Repo: repo, Since: since, Until: until, TasksReady: n}
 	}
 	done := func() int { mu.Lock(); defer mu.Unlock(); return calls }
-	for _, path := range []string{"/r/acme/app/digest", "/account/digest"} {
+	for _, path := range []string{"/r/acme/app/digest", "/settings?digest=1&open=told"} {
 		code, page := get(t, c, srv.URL+path)
 		if code != http.StatusOK || !strings.Contains(page, "Loading…") || !strings.Contains(page, "acme/app") || strings.Contains(page, "Tasks ready") {
 			t.Errorf("%s while the code host stalls: %d %s", path, code, page)
@@ -371,7 +371,7 @@ func TestDigestPagesDontWait(t *testing.T) {
 	mu.Lock()
 	tasks = 2
 	mu.Unlock()
-	for _, path := range []string{"/r/acme/app/digest", "/account/digest"} {
+	for _, path := range []string{"/r/acme/app/digest", "/settings?digest=1&open=told"} {
 		before := done()
 		if code, page := get(t, c, srv.URL+path); code != http.StatusOK || !strings.Contains(page, "Tasks ready: 1") || !strings.Contains(page, "Updated") || strings.Contains(page, "Loading…") {
 			t.Errorf("%s from the kept digest: %d %s", path, code, page)
@@ -412,7 +412,7 @@ func TestDigestPartsAccess(t *testing.T) {
 		t.Errorf("the account part shows a repository the person can't see: %s", page)
 	}
 	stranger := noFollow()
-	for _, path := range []string{"/r/acme/app/digest/part", "/account/digest/part", "/account/digest"} {
+	for _, path := range []string{"/r/acme/app/digest/part", "/account/digest/part", "/settings?digest=1&open=told"} {
 		if code, page := getHX(t, stranger, srv.URL+path); code == http.StatusOK || strings.Contains(page, "Tasks ready") {
 			t.Errorf("%s signed out: %d %s", path, code, page)
 		}

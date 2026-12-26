@@ -337,7 +337,7 @@ func TestReviewersShortSameOnSetupRulesAndCustomize(t *testing.T) {
 			app.Issued.Add(k, now)
 		}
 		browser, _ := signIn(t, site, "good")
-		_, setup := get(t, browser, site.URL+"/r/acme/app/setup")
+		_, setup := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 		_, rules := get(t, browser, site.URL+"/r/acme/app/rules")
 		_, custom := get(t, browser, site.URL+"/r/acme/app/rules/customize")
 		got := []bool{strings.Contains(setup, setupTitle), strings.Contains(rules, flag), strings.Contains(custom, hint)}

@@ -256,7 +256,7 @@ func TestTopBarStaysOneRow(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/notifications")
+	_, body := get(t, c, site.URL+"/needs")
 	has(t, body,
 		`<li role="none" class="narrow-only"><a role="menuitem" href="/docs/how-to/get-told-on-github">Help</a></li>`,
 		`class="help-link wide-only"`)

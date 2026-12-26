@@ -43,13 +43,17 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 			return
 		}
 		f, ok := sp.feature(s, r.PathValue("id"))
-		if !ok || len(f.Asks) == 0 {
+		saves := f
+		if f.ID == "changes" && r.PostForm.Has(panels.UndoField) {
+			saves = changesUndo(f)
+		}
+		if !ok || len(saves.Asks) == 0 {
 			http.Error(w, "There's nothing to save by that name here. Open it again from its page.", http.StatusNotFound)
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 		defer cancel()
-		save := &panelSave{panelValues: readPanelValues(ctx, s, r, sp), f: f}
+		save := &panelSave{panelValues: readPanelValues(ctx, s, r, sp), f: saves}
 		res, code := save.run()
 		if code == http.StatusServiceUnavailable {
 			w.Header().Set("Retry-After", "60")
@@ -768,6 +772,11 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 				return panels.Result{Problem: "Nothing was undone: " + prob.detail}, prob.code
 			}
 			cks, lines = append(cks, ck), addLines(lines, l)
+			if p.f.ID == "changes" { // "Try changes" saved its ranges in the same save (#960)
+				if extra := undoCompanion(p.ctx, p.s, p.c, d.Setting, version); extra != nil {
+					cks = append(cks, extra)
+				}
+			}
 			continue
 		}
 		if id, ok := strings.CutPrefix(key, undoJob); ok {

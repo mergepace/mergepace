@@ -33,7 +33,7 @@ func TestOverviewNamesFailedJobAndLinksToSetup(t *testing.T) {
 	safe.Step(context.Background(), "overview test job", func() { panic("boom") })
 	bodies := tabBodies(t, f)
 	over := bodies[""]
-	if !strings.Contains(over, "overview test job") || !strings.Contains(over, `href="/r/acme/app/setup">See Setup</a>`) {
+	if !strings.Contains(over, "overview test job") || !strings.Contains(over, `href="/settings?repo=acme/app&amp;open=setup">See Setup</a>`) {
 		t.Fatalf("Overview has no notice naming the job with a link to Setup\n%s", over)
 	}
 	for _, tab := range []string{"/rules", "/agents", "/setup"} {

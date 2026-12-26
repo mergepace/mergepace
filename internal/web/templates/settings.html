@@ -93,10 +93,6 @@
   {{end}}
   {{if not .Kept}}<p class="hint">This server has no database, so saved settings last until it restarts.</p>{{end}}
 </div>
-{{$f := .}}{{with .Digest}}<details class="more-item" id="more-digest"{{if $f.MoreOpen}} open{{end}}>
-  <summary><strong>Daily digest</strong> <span class="hint">{{$f.MoreValue "more-digest"}}</span></summary>
-  {{template "digest-card" .}}
-</details>{{end}}
 {{end}}
 {{end}}
 

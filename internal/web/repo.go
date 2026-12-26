@@ -469,7 +469,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		// An old link to the item's button (#3786): a GET only goes to
 		// where the change is listed and records nothing, since a link
 		// from another site carries the sign-in cookie too.
-		http.Redirect(w, r, repoPath(repo)+"/rules#recent-changes", http.StatusSeeOther)
+		http.Redirect(w, r, changesAt(repo), http.StatusSeeOther)
 		return
 	}
 	d := s.page(r, pageData{Title: repo, Repo: repo, Repos: s.myRepos(r), Tab: tabToday})
@@ -3270,14 +3270,14 @@ func runsAsNeedText(c runsAsChange) (text, check string) {
 
 // openRunsAs is POST /r/{owner}/{name}/today/runs-as-seen, the Needs you
 // item's See the change: an admin's press ends the item for every admin,
-// then shows Rules › Recent changes. Anyone else is only sent there, and
+// then shows Settings › What changed here. Anyone else is only sent there, and
 // so is an access key: only a person on the pages counts as having looked.
 func (s *Server) openRunsAs(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
 	}
-	recent := repoPath(repo) + "/rules#recent-changes"
+	recent := changesAt(repo)
 	if r.Header.Get("Authorization") != "" {
 		goTo(w, r, recent)
 		return

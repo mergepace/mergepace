@@ -64,7 +64,7 @@ for (const colorScheme of ["light", "dark"]) for (const width of [390, 1280]) {
 
   // The same from Today, the Report and Needs you.
   for (const [path, link] of [["/today", repo + "/pr/7"], ["/report", ""], ["", ""]]) {
-    await go(path ? repo + path : "/notifications");
+    await go(path ? repo + path : "/needs");
     if (link) await page.locator(`main a[href="${link}"]`).first().click();
     else await page.evaluate((href) => { const a = document.createElement("a"); a.href = href; a.textContent = "A task"; document.querySelector("main").append(a); a.click(); }, repo + "/pr/7");
     await panel.waitFor();

@@ -110,10 +110,10 @@ func needRowsFixture() map[string]liveData {
 		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/agents"}}
 	})
 	with("repo ask", func(d *liveData) {
-		d.RepoAsk = &repoAskNeed{Rows: []reachedRow{{Text: "Which license?", Link: "/r/acme/app/setup"}}, Action: "/r/acme/app/setup/files", Form: `<form id="repo-ask" method="post" action="/r/acme/app/setup/files"></form>`}
+		d.RepoAsk = &repoAskNeed{Rows: []reachedRow{{Text: "Which license?", Link: "/settings?repo=acme/app&open=setup"}}, Action: "/r/acme/app/setup/files", Form: `<form id="repo-ask" method="post" action="/r/acme/app/setup/files"></form>`}
 	})
 	with("setup need", func(d *liveData) {
-		d.Over.SetupNeed = &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup#setup-tests"}
+		d.Over.SetupNeed = &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}
 	})
 	with("setup", func(d *liveData) { d.SetupTodo = 2 })
 	triage := func(can bool) *triageNeed {

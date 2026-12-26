@@ -31,6 +31,8 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/web/admin"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // leaveView is what the Stop using Mergepace page shows.
@@ -164,14 +166,18 @@ const leftTaskLabel = "task-label"
 // stopIssueBody is the status issue's body when Mergepace stops.
 const stopIssueBody = "**Mergepace was stopped on this repository.** This issue is closed and no longer kept up to date.\n\n**Next:** nothing to do. To get it again, start Mergepace on this repository."
 
-// stopPage is GET /r/{owner}/{name}/stop.
+// stopPage is GET /r/{owner}/{name}/stop, the old address of a panel of
+// Settings.
 func (s *Server) stopPage(w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.pathRepo(w, r)
-	if !ok {
-		return
+	if repo, ok := s.pathRepo(w, r); ok {
+		settingsMovedTo(w, r, settingsAt(repo, "leave"))
 	}
-	v := &leaveView{CanEdit: s.canEdit(r.Context(), r, repo), Left: s.stopLeft(repo), Org: s.orgDeleteFor(r.Context(), r, repo)}
-	s.renderStop(w, r, repo, v, "")
+}
+
+// leavePage is what that panel shows before anything is pressed.
+func leavePage(ctx context.Context, s *Server, r *http.Request, repo string) pageData {
+	v := &leaveView{CanEdit: s.canEdit(ctx, r, repo), Left: s.stopLeft(repo), Org: s.orgDeleteFor(ctx, r, repo)}
+	return stopData(ctx, s, r, repo, v, "")
 }
 
 // stopUsing is POST /r/{owner}/{name}/stop: the button. Admins only, asked
@@ -231,7 +237,18 @@ func (s *Server) stopUsing(w http.ResponseWriter, r *http.Request) {
 	s.renderStop(w, r, repo, v, "")
 }
 
+// renderStop answers a press: with script the part it was pressed in, else
+// Settings with the panel open.
 func (s *Server) renderStop(w http.ResponseWriter, r *http.Request, repo string, v *leaveView, problem string) {
+	d := stopData(r.Context(), s, r, repo, v, problem)
+	if s.renderHX(w, r, "stopusing", "stopblock", d) {
+		return
+	}
+	settingsAgain(s, w, r, repo, "leave", panels.Result{}, drawn(s, &ui.Panel{ID: "leave"}, "stopusing", "stopblock", d))
+}
+
+// stopData is v filled for the part's template.
+func stopData(ctx context.Context, s *Server, r *http.Request, repo string, v *leaveView, problem string) pageData {
 	v.Owner, _, _ = strings.Cut(repo, "/")
 	v.NoApp = s.App == nil
 	if o := v.Org; o != nil && o.NoHost && !o.CanFillHost {
@@ -244,22 +261,14 @@ func (s *Server) renderStop(w http.ResponseWriter, r *http.Request, repo string,
 			v.LeaveNext = next
 		}
 		if next == leaveAdmin {
-			v.AdminRemove = s.adminRemoveFor(r.Context(), db, v.Owner)
+			v.AdminRemove = s.adminRemoveFor(ctx, db, v.Owner)
 		}
 	}
 	if v.Done == nil && v.Plan == nil {
-		s.planStop(r.Context(), repo, v)
+		s.planStop(ctx, repo, v)
 	}
-	// Help is this page's own how-to, not the Rules tab's (#3054).
-	d := s.page(r, pageData{Title: "Stop using Mergepace in " + repo, Repo: repo, Tab: tabRules, Leave: v, Error: problem, Help: stopUsingHelp})
-	if s.renderHX(w, r, "stopusing", "stopblock", d) {
-		return
-	}
-	s.render(w, "stopusing", "layout.html", d)
+	return pageData{Repo: repo, Leave: v, Error: problem}
 }
-
-// stopUsingHelp is the header's Help link on the Stop using page.
-const stopUsingHelp = "/docs/how-to/stop-using"
 
 // planStop fills v.Plan: the steps that apply to repo, in the order they
 // run. A step whose state Mergepace can't read is kept (fail closed: it is
@@ -309,11 +318,11 @@ func (s *Server) planStop(ctx context.Context, repo string, v *leaveView) {
 func launchersPlan(n int, unread bool) string {
 	switch {
 	case unread:
-		return "Removes its launchers and their secrets."
+		return "Removes its connections and their secrets."
 	case n == 1:
-		return "Removes 1 launcher and its secret."
+		return "Removes 1 connection and its secret."
 	}
-	return fmt.Sprintf("Removes %d launchers and their secrets.", n)
+	return fmt.Sprintf("Removes %d connections and their secrets.", n)
 }
 
 // HasKeys is whether the press cancels keys, counted or not.
@@ -325,11 +334,11 @@ func (v *leaveView) ComeBack() string {
 	hasL := v.Launchers > 0 || v.LaunchersUnread
 	switch {
 	case v.HasKeys() && hasL:
-		return "new keys and launchers"
+		return "new keys and connections"
 	case v.HasKeys():
 		return "new keys"
 	case hasL:
-		return "new launchers"
+		return "new connections"
 	}
 	return ""
 }

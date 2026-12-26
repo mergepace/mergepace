@@ -435,7 +435,6 @@ func (s *Server) renderChecking(w http.ResponseWriter, r *http.Request, repo, ta
 	d := s.page(r, pageData{Title: repo, Repos: s.repoListOf(r, true).repos, Error: "checking"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	d.Repo, d.Tab, d.Checking = repo, tab, checkingPath(repo)
-	d.SetupInMenu = d.Head.Who != ""
 	s.render(w, "checking", "layout.html", d)
 }
 

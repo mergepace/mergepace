@@ -153,6 +153,10 @@ func ByID(id string) (Feature, bool) {
 	return all[i], true
 }
 
+// ThisRepository is the section of Settings about the repository the person
+// came from. The page shows the repository's name in its place.
+const ThisRepository = "This repository"
+
 // Sections are page p's sections in page order: its rows, without the rare
 // values (Rare) and without those its page draws one by one (Each).
 func Sections(p Page) []Section {

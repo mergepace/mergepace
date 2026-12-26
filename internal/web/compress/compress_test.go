@@ -306,6 +306,8 @@ func TestCompressNeverASecret(t *testing.T) {
 		{"GET", "/cli/setup/part", plain},
 		{"GET", "/invite?t=x", plain},
 		{"GET", "/account", plain},
+		{"GET", "/settings", plain},
+		{"GET", "/settings/panel/signin", plain},
 		{"GET", "/account/link", plain},
 		{"GET", "/auth/callback?code=x", plain},
 		{"GET", "/login", plain},

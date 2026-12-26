@@ -242,12 +242,12 @@ func (s *Server) mayUndo(r *http.Request, repo string) func() bool {
 // activityList is the list of "Everything that happened" for repo.
 // changeBack says whether the viewer may change the repository's rules:
 // then, in "Changes and actions", each setting change ends with "Change
-// back", a link to Rules › Recent changes, where Restore asks as it always
+// back", a link to Settings › What changed here, where Undo asks as it always
 // does. It is not a new way to change a setting.
 func (s *Server) activityList(ctx context.Context, db AuditReader, repo string, days int, show string, limit int, before string, changeBack bool) *activityView {
 	v := &activityView{Repo: repo, Days: days, Show: show, Limit: limit}
 	if changeBack && show == "changes" {
-		v.ChangeBack = repoPath(repo) + "/rules?open=recent#recent-changes"
+		v.ChangeBack = changesAt(repo)
 	}
 	now := s.Now()
 	if db != nil && show == "changes" && s.fillChanges(ctx, v, db, before, now) {

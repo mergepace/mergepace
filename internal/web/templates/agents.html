@@ -358,8 +358,8 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{if .TeamUpdated}}<p class="hint" role="status">{{.TeamUpdated}}</p>{{end}}
   {{if and (not .Add.PlanOK) .Add.PlanLoading}}<span class="sr-only" role="status">Loading</span><div class="skeleton" aria-hidden="true">{{range list 1 2}}<span class="skel skel-row"></span>{{end}}</div>
   {{else if not .Add.PlanOK}}<p class="hint">Couldn't work out what this repository needs. Reload the page in 1 minute.</p>
-  {{else}}{{if and .Add.Everything (not .Add.SetupReq)}}<p class="ok needs-none" role="status">Everything it needs is connected.{{with .Add.SetupOptional}} <span class="hint">Optional: <a href="/r/{{$.Repo}}/setup">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</span>{{end}}</p>
-  {{else if .Add.Everything}}<p class="needs-none" role="status">The agents it needs are connected. <a href="/r/{{.Repo}}/setup">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
+  {{else}}{{if and .Add.Everything (not .Add.SetupReq)}}<p class="ok needs-none" role="status">Everything it needs is connected.{{with .Add.SetupOptional}} <span class="hint">Optional: <a href="{{setupAt $.Repo}}">{{plural . "Setup step" "Setup steps"}}</a> you can do when you like.</span>{{end}}</p>
+  {{else if .Add.Everything}}<p class="needs-none" role="status">The agents it needs are connected. <a href="{{setupAt .Repo}}">{{plural .Add.SetupReq "Setup step" "Setup steps"}} left</a>.</p>
   {{else}}{{template "rows" .NeedsRows}}{{end}}{{end}}
 </section>
 {{end}}
@@ -545,7 +545,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{define "team-usage"}}<div class="agent-row" id="team-usage">
     <div class="agent-main"><div class="agent-name">Usage reports</div><div class="hint">{{.Add.Line}}</div>
     {{with .Add.Opened}}{{if .Same}}<p role="status">The usage hook is already on the default branch.</p>{{else}}<p role="status">{{if .Updated}}Updated{{else}}Opened{{end}} <a href="{{.URL}}" rel="noopener noreferrer">pull request #{{.Number}} ↗</a>. Merge it on GitHub.</p>{{end}}{{end}}
-    {{with .Problem}}<p role="alert" class="problem">{{.}} <a href="/r/{{$.Repo}}/setup#setup-usage_report">Open Setup</a></p>{{end}}</div>
+    {{with .Problem}}<p role="alert" class="problem">{{.}} <a href="{{setupAt $.Repo}}#setup-usage_report">Open Setup</a></p>{{end}}</div>
     {{if not .Add.Opened}}{{if .Edit}}<form method="post" action="{{.Add.Action}}" hx-post="{{.Add.Action}}" hx-vals='{"from":"team"}' hx-target="#team-usage" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Add the usage report</button></form>{{else}}<span><button type="button" disabled>Add the usage report</button> <span class="hint">Ask a repository admin.</span></span>{{end}}{{end}}
   </div>{{end}}
 

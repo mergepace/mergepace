@@ -43,7 +43,7 @@ const compressCacheMax = 512
 // routes need no compressing either.
 var plainPrefixes = []string{
 	"/api/", "/mcp", "/oauth/", "/.well-known/", "/cli/", "/auth/",
-	"/login", "/account", "/invite", "/internal/", "/debug/",
+	"/login", "/account", "/settings", "/invite", "/internal/", "/debug/",
 	"/webhooks/", "/hooks/", "/download/",
 }
 

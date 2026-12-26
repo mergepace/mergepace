@@ -254,7 +254,7 @@ func (s *Server) labelsRow(ctx context.Context, repo, task, question string, can
 	}
 	// The task label first: Setup creates it (its card says how when
 	// Mergepace can't); the question label's row comes back after.
-	row.Link, row.Href = "Create the task label on Setup", "/r/"+repo+"/setup#setup-"+setupcheck.KeyTaskLabel
+	row.Link, row.Href = "Create the task label on Setup", setupAt(repo)+"#setup-"+setupcheck.KeyTaskLabel
 	return row
 }
 
@@ -316,7 +316,7 @@ func (s *Server) labelsWaitFor() time.Duration {
 
 // testsRow is Setup's "Tests run on pull requests", in a line.
 func (s *Server) testsRow(repo string) setRow {
-	row := setRow{Name: "Tests", Text: "Not checked yet. Setup checks it within a few minutes.", Link: "Setup", Href: "/r/" + repo + "/setup"}
+	row := setRow{Name: "Tests", Text: "Not checked yet. Setup checks it within a few minutes.", Link: "Setup", Href: setupAt(repo)}
 	if s.Setup == nil {
 		return row
 	}

@@ -79,7 +79,7 @@ func TestSourcesSitAboveTheBoard(t *testing.T) {
 func TestTaskOpensInAPanel(t *testing.T) {
 	t.Parallel()
 	site, _, c := taskPanelSite(t)
-	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/tasks", "/r/acme/app/report", "/notifications"} {
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/tasks", "/r/acme/app/report", "/needs"} {
 		code, page := get(t, c, site+path)
 		if code != http.StatusOK || !strings.Contains(page, `<main id="main" data-task-panels>`) {
 			t.Errorf("%s: %d, links to tasks don't open a panel", path, code)
@@ -232,7 +232,7 @@ func TestSecurityFindingIsNeedsYou(t *testing.T) {
 		mem := withFindings(t, app)
 		seedCards(app, liveData{Repo: "acme/app"})
 		_, today := get(t, c, srv.URL+"/r/acme/app/today")
-		_, needs := get(t, c, srv.URL+"/notifications")
+		_, needs := get(t, c, srv.URL+"/needs")
 		noFindingText(t, "Today", today)
 		noFindingText(t, "Needs you", needs)
 		const title = "A security reviewer found something"
@@ -394,7 +394,7 @@ func TestNeedsYouPanelUsesTheListItRead(t *testing.T) {
 	app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return mine.Load().([]string), nil }
 	app.mu.Unlock()
 	opens := func() bool {
-		_, page := get(t, c, site+"/notifications?open=acme/app/pr/7")
+		_, page := get(t, c, site+"/needs?open=acme/app/pr/7")
 		return strings.Contains(page, `data-panel="acme/app/task/#41"`)
 	}
 	if !opens() {

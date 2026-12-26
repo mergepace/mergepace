@@ -118,7 +118,7 @@ func TestSetForYou(t *testing.T) {
 	if r := text(rows, "Instructions for agents"); !strings.Contains(r.Text, "AGENTS.md") {
 		t.Errorf("instructions: %+v", r)
 	}
-	if r := text(rows, "Tests"); !strings.HasPrefix(r.Text, "Not checked yet") || r.Href != "/r/acme/app/setup" {
+	if r := text(rows, "Tests"); !strings.HasPrefix(r.Text, "Not checked yet") || r.Href != "/settings?repo=acme/app&open=setup" {
 		t.Errorf("tests unknown: %+v", r)
 	}
 	for _, r := range rows {

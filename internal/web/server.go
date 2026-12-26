@@ -978,6 +978,9 @@ func (s *Server) templateFuncs() template.FuncMap {
 		"agentRowOf":     agentRowOf,
 		"launcherFormOf": launcherFormOf,
 		"hasPrefix":      strings.HasPrefix,
+		"primaryIf":      primaryIf,
+		"setupAt":        setupAt,
+		"settingsAt":     settingsAt,
 		"dict":           dict,
 		"unreadWords":    digest.UnreadWords,
 		// repoURL is the repository's page on the code host.
@@ -1052,7 +1055,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
 var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html", "templates/worksources.html", "templates/integration_fields.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
-	"notifications":   nil,
+	"needs":           nil,
 	"find":            nil,
 	"account":         nil,
 	"removed":         nil,
@@ -1338,7 +1341,8 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("POST /r/{owner}/{name}/setup-suggest", s.ui(s.setupSuggestPress))
 	mux.Handle("POST /r/{owner}/{name}/settings-change", s.ui(s.settingsChangePress))
 	// Notifications and following pull requests (notify.go).
-	mux.Handle("GET /notifications", s.ui(s.notificationsPage))
+	mux.Handle("GET "+needsPath, s.ui(s.needsPage))
+	mux.Handle("GET /notifications", s.ui(notificationsMoved))
 	mux.Handle("POST /notifications/read", s.ui(s.markReadPage))
 	mux.Handle("POST /notifications/keep", s.ui(s.keepLooserPage))
 	emailRoutes(mux, s) // "Email me" on Notifications (notify_email.go)
@@ -1409,7 +1413,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	mux.Handle("GET /r/{owner}/{name}/settings/merge", s.ui(s.mergeMoved))
 	mux.Handle("GET /connect", s.ui(s.connectMoved))
 	mux.Handle("GET /board", s.ui(s.legacy))
-	mux.Handle("GET /settings", s.ui(s.settingsPage)) // settingspage.go
+	mux.Handle("GET /settings", s.accountUI(s.settingsPage)) // settingspage.go
 	mux.Handle("GET /agents", s.ui(s.connectMoved))
 	s.apiRoutes(mux)
 	// Errors from a team's app, signed by its error tool (#569).
@@ -2084,19 +2088,11 @@ type pageData struct {
 	Lighter *uiRow
 	// ReportPage is the repository's Report page.
 	ReportPage *reportData
-	// SetupPage is the repository's Setup page; SetupTodo the number on
-	// its tab, and SetupPutOff true when a step is put off: the badge
-	// reads "N to do", else "1 put off", else nothing.
+	// SetupPage is what the repository's Setup panel holds; SetupTodo how many
+	// steps are left, and SetupPutOff true when one is put off.
 	SetupPage   *setupData
 	SetupTodo   int
 	SetupPutOff bool
-	// SetupInMenu: every required Setup step is done (setupStepsDone), so
-	// the tabs leave Setup out and the account menu has "Set up" for the
-	// repository (#3357). A page that can't tell yet, and a frame drawn
-	// before the person's access is known, do the same, so the tab never
-	// comes and goes. Only where there is an account menu: without one the
-	// tab stays, so Setup is never out of reach.
-	SetupInMenu bool
 	// Pause is "Pause everything" on the repository's pages: the banner
 	// while paused (every tab), the form on the Overview (pause.go). nil:
 	// nothing to show.
@@ -2176,9 +2172,8 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.Head.TaskPanels = tasksOpenOn(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
-		st, known := s.frameSetupState(r.Context(), d.Repo)
+		st, _ := s.frameSetupState(r.Context(), d.Repo)
 		d.SetupTodo, d.SetupPutOff = st.Todo, st.PutOff
-		d.SetupInMenu = (st.Done || !known) && d.Head.Who != ""
 		// The repository's read is made with the person's own token when
 		// they have one for it, so pages keep loading on their own limit.
 		d.Unreadable, d.HostSlow, d.HostLimit = s.hostNotice(s.asPerson(integration.WithCaller(r.Context(), "page"), r, d.Repo), d.Repo)

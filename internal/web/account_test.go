@@ -35,14 +35,14 @@ func TestAccountPageWithout(t *testing.T) {
 
 	site, _ := signinServer(t)
 	c, _ := signIn(t, site, "good")
-	if st, page := get(t, c, site.URL+"/account"); st != http.StatusOK || strings.Contains(page, `action="/account/delete"`) ||
+	if st, page := get(t, c, site.URL+"/settings?open=delme"); st != http.StatusOK || strings.Contains(page, `action="/account/delete"`) ||
 		!strings.Contains(page, html.EscapeString("needs Mergepace's database")) {
 		t.Fatalf("no database: %d\n%s", st, page)
 	}
 	if resp := pressDelete(t, c, site.URL, "/account/delete"); resp.StatusCode != http.StatusServiceUnavailable {
 		t.Fatalf("no database, delete: %d", resp.StatusCode)
 	}
-	if st, _ := get(t, c, site.URL+"/account"); st != http.StatusOK {
+	if st, _ := get(t, c, site.URL+"/settings?open=signin"); st != http.StatusOK {
 		t.Fatalf("still signed in: %d", st)
 	}
 
@@ -109,9 +109,11 @@ func TestAccountPageUnchecked(t *testing.T) {
 		"hidden":    {Login: "octo", CanDelete: true, UnsureHidden: 2},
 		"more":      {Login: "octo", CanDelete: true, UnsureUnchecked: true, UnsureMore: 3},
 	} {
-		w := httptest.NewRecorder()
-		app.renderAccount(w, httptest.NewRequest(http.MethodGet, "/account", nil), v, "")
-		page := w.Body.String()
+		body, err := app.partial("account", "deletegoes", v) // what the panel Delete your account lists
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(body)
 		want := map[string][]string{
 			// #1978: the reload checks again; it doesn't promise names.
 			"unchecked": {"Mergepace couldn't check which of these connections' repositories you can open, so it doesn't name them. Reload this page in a minute to check again."},
@@ -125,7 +127,7 @@ func TestAccountPageUnchecked(t *testing.T) {
 				t.Errorf("%s: want %q\n%s", name, w, page)
 			}
 		}
-		if strings.Contains(page, "/agents") || strings.Contains(page, "remove them on the Agents page") || strings.Contains(page, "to see them") {
+		if strings.Contains(page, "/team") || strings.Contains(page, "remove them on Team") || strings.Contains(page, "to see them") {
 			t.Errorf("%s: a repository named, or names promised\n%s", name, page)
 		}
 	}
@@ -183,7 +185,7 @@ func TestAccountPageUncheckedLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, _ := signIn(t, srv, "good")
-	st, page := get(t, c, srv.URL+"/account")
+	st, page := get(t, c, srv.URL+"/settings?open=delme")
 	if st != http.StatusOK || !strings.Contains(page, "Mergepace couldn't check which of these connections' repositories you can open") {
 		t.Fatalf("account page, GitHub down: %d\n%s", st, page)
 	}
@@ -293,7 +295,7 @@ func TestSignOutEverywhereSaysWhatHappened(t *testing.T) {
 	if _, page := get(t, c, srv.URL+auth.SignInAgainPath); !strings.Contains(page, why) {
 		t.Error("too old: the account page doesn't say why nothing happened")
 	}
-	if _, page := get(t, c, srv.URL+"/account"); strings.Contains(page, why) {
+	if _, page := get(t, c, srv.URL+"/settings?open=delme"); strings.Contains(page, why) {
 		t.Error("the account page says why without the button pressed")
 	}
 	ahead.Store(0)
@@ -371,12 +373,12 @@ func TestSignInsBlockAnswersHTMX(t *testing.T) {
 	chrome := signInAs(t, srv, "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36")
 	signedIn := func(c *http.Client) bool {
 		t.Helper()
-		st, _ := get(t, c, srv.URL+"/account")
+		st, _ := get(t, c, srv.URL+"/settings?open=signin")
 		return st == http.StatusOK
 	}
 	block := func(what string, resp *http.Response, b string, want ...string) {
 		t.Helper()
-		first, oob := `<section class="card" id="signins"`, `<template><details class="card" id="everywhere" hx-swap-oob="true"`
+		first, oob := `<section id="signins"`, `<template><details class="card" id="everywhere" hx-swap-oob="true"`
 		if strings.Contains(what, "everywhere") {
 			first, oob = `<details class="card" id="everywhere" open>`, `<template><section class="card" id="signins" aria-labelledby="signins-title" hx-swap-oob="true">`
 		}
@@ -390,10 +392,10 @@ func TestSignInsBlockAnswersHTMX(t *testing.T) {
 		}
 	}
 
-	_, page := get(t, firefox, srv.URL+"/account")
+	_, page := get(t, firefox, srv.URL+"/settings?open=signin")
 	for _, want := range []string{
-		`<section class="card" aria-labelledby="account-title" hx-boost="true">`,
-		`<section class="card" id="signins"`,
+		`<section aria-labelledby="account-title" hx-boost="true">`,
+		`<section id="signins"`,
 		`<form method="post" action="/account/sign-out-browser" hx-post="/account/sign-out-browser" hx-target="#signins" hx-swap="outerHTML"`,
 		`<form method="post" action="/account/sign-out-everywhere">`,
 		`hx-post="/account/sign-out-everywhere" hx-target="#everywhere" hx-swap="outerHTML"`,
@@ -500,7 +502,7 @@ func TestCompanyOnlySignsOutOtherBrowsers(t *testing.T) {
 	// so it can have an agent app; Ana's own browsers stay company-only.
 	_, start, _ := linkPost(t, linker, site.URL, linkGitHubPath, nil, site.URL)
 	comeBack(t, linker, site.URL, start, "/auth/callback", "good")
-	if code, to, _ := linkPost(t, linker, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusSeeOther || to != "/account?changed=linked" {
+	if code, to, _ := linkPost(t, linker, site.URL, auth.LinkPath, nil, site.URL); code != http.StatusSeeOther || to != "/settings?open=signin&changed=linked" {
 		t.Fatalf("link GitHub: %d %s", code, to)
 	}
 	idp.mu.Lock()
@@ -525,7 +527,7 @@ func TestCompanyOnlySignsOutOtherBrowsers(t *testing.T) {
 	}
 	grantID := func(id string) string { s := sha256.Sum256([]byte(id)); return hex.EncodeToString(s[:]) }
 
-	code, page := get(t, ana, site.URL+"/account")
+	code, page := get(t, ana, site.URL+"/settings?open=signin")
 	if code != http.StatusOK || !strings.Contains(page, `name="id" value="`+sessionOf(t, site, db, ana2).ID+`"><button type="submit" aria-label="Sign out of that browser">Sign out</button>`) ||
 		!strings.Contains(page, `name="app" value="`+grantID("grant-ana")+`"><button type="submit" aria-label="Disconnect Claude">Disconnect</button>`) {
 		t.Fatalf("company-only account page: want Sign out on the other browser and Disconnect on the app: %d\n%s", code, page)
@@ -546,12 +548,12 @@ func TestCompanyOnlySignsOutOtherBrowsers(t *testing.T) {
 		"a GitHub account's browser":        {"id": {sessionOf(t, site, db, two).ID}},
 		"a GitHub account's app":            {"app": {grantID("grant-two")}},
 	} {
-		if to := press(form); to != "/account?signed-out=gone" && to != "/account?signed-out=app-gone" {
+		if to := press(form); to != "/settings?open=signin&signed-out=gone" && to != "/settings?open=signin&signed-out=app-gone" {
 			t.Errorf("%s: went to %s, want nothing signed out", name, to)
 		}
 	}
 	for name, c := range map[string]*http.Client{"Bob": bob, "octo-two": two, "Ana's other browser": ana2} {
-		if code, _ := get(t, c, site.URL+"/account"); code != http.StatusOK {
+		if code, _ := get(t, c, site.URL+"/settings?open=signin"); code != http.StatusOK {
 			t.Fatalf("a refusal signed out %s: %d", name, code)
 		}
 	}
@@ -559,24 +561,24 @@ func TestCompanyOnlySignsOutOtherBrowsers(t *testing.T) {
 		t.Fatal("a refusal disconnected another account's app")
 	}
 
-	if to := press(url.Values{"id": {sessionOf(t, site, db, ana2).ID}}); to != "/account?signed-out=browser" {
+	if to := press(url.Values{"id": {sessionOf(t, site, db, ana2).ID}}); to != "/settings?open=signin&signed-out=browser" {
 		t.Fatalf("Sign out of the other browser: went to %s", to)
 	}
-	if code, _ := get(t, ana2, site.URL+"/account"); code == http.StatusOK {
+	if code, _ := get(t, ana2, site.URL+"/settings?open=signin"); code == http.StatusOK {
 		t.Fatal("the browser signed out still opens the account page")
 	}
-	if to := press(url.Values{"app": {grantID("grant-ana")}}); to != "/account?signed-out=app" {
+	if to := press(url.Values{"app": {grantID("grant-ana")}}); to != "/settings?open=signin&signed-out=app" {
 		t.Fatalf("Disconnect: went to %s", to)
 	}
 	if g, _, _ := db.Grant(ctx, "grant-ana", time.Now()); !g.Ended {
 		t.Fatal("the app is still connected")
 	}
-	if code, _ := get(t, ana, site.URL+"/account"); code != http.StatusOK {
+	if code, _ := get(t, ana, site.URL+"/settings?open=signin"); code != http.StatusOK {
 		t.Fatal("signing out another browser signed this one out")
 	}
 
 	resp, hb := hxPost(t, ana, site.URL, signOutBrowserPath, url.Values{"id": {sessionOf(t, site, db, bob).ID}})
-	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(hb, `<section class="card" id="signins"`) || !strings.Contains(hb, html.EscapeString(msgBrowserGone)) ||
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(hb, `<section id="signins"`) || !strings.Contains(hb, html.EscapeString(msgBrowserGone)) ||
 		!strings.Contains(hb, "Signing out everywhere needs a sign-in with GitHub") {
 		t.Fatalf("htmx: %d\n%s", resp.StatusCode, hb)
 	}

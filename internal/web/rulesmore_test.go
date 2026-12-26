@@ -72,8 +72,6 @@ func TestSettingsFormMoreValue(t *testing.T) {
 		{"label default", settingsForm{Base: base}, "more-labels", "Task label: agent-ready"},
 		{"conflicts on", settingsForm{TeamConflicts: true}, "more-conflicts", "On"},
 		{"conflicts off", settingsForm{}, "more-conflicts", "Off"},
-		{"digest on", settingsForm{Digest: &digestSettings{Connected: true}}, "more-digest", "Sent once a day"},
-		{"digest off", settingsForm{}, "more-digest", "Off"},
 		{"unknown", settingsForm{}, "more-nothing", ""},
 	}
 	for _, tc := range tests {

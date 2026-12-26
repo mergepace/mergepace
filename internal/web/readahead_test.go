@@ -149,7 +149,7 @@ func TestSetupReadsAhead(t *testing.T) {
 		}
 		code := make(chan int, 1)
 		go func() {
-			resp, err := c.Get(strings.TrimSuffix(url, "today") + "setup")
+			resp, err := c.Get(strings.TrimSuffix(url, "today") + "setup") // it leads to its panel
 			if err != nil {
 				code <- 0
 				return
@@ -164,7 +164,7 @@ func TestSetupReadsAhead(t *testing.T) {
 		close(answer)
 		want := http.StatusNotFound
 		if may {
-			want = http.StatusOK
+			want = http.StatusSeeOther
 			starts(t, "the read of the role", roles)
 		}
 		close(held.release)

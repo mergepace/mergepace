@@ -433,7 +433,7 @@ func (s *Server) waitingLines(ctx context.Context, repo string) (lines []waiting
 		lines = append(lines, waitingLine{Text: name + " " + heldWaits(h) + ".", Link: page})
 	}
 	lines = append(lines, s.appliedWaiting(ctx, repo, s.Now())...)
-	setup := s.mergepaceLink(repoPath(repo) + "/setup")
+	setup := s.mergepaceLink(setupAt(repo))
 	idStop := s.setupIDStop(ctx, repo) != nil
 	off := s.putOff(ctx, repo)
 	for _, r := range rows {
@@ -921,7 +921,7 @@ func (v *statusIssueView) links(r setupcheck.Row) (out []setupLink, copyText, no
 		allow()
 		// One button opens the pull request; the person merges it. The
 		// copy steps stay only for when it couldn't be opened.
-		out = append(out, setupLink{Text: "Open the pull request", Primary: true, Action: settingsChangeAction(v.Repo, "status-issue", repoPath(v.Repo)+"/setup"), Reload: true})
+		out = append(out, setupLink{Text: "Open the pull request", Primary: true, Action: settingsChangeAction(v.Repo, "status-issue", setupAt(v.Repo)), Reload: true})
 		if v.Why == "" {
 			break
 		}

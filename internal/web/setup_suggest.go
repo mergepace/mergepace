@@ -108,7 +108,7 @@ func (s *Server) setupSuggestPress(w http.ResponseWriter, r *http.Request) {
 	}
 	switch res.Status {
 	case dispatch.SetupStarted, dispatch.SetupIsWorking:
-		http.Redirect(w, r, repoPath(repo)+"/setup#setup-suggest", http.StatusSeeOther)
+		http.Redirect(w, r, setupAt(repo)+"#setup-suggest", http.StatusSeeOther)
 	case dispatch.SetupBudget:
 		msg := "Today's agent starts are used up, so nothing started."
 		if !res.Next.IsZero() {

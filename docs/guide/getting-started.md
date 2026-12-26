@@ -17,9 +17,8 @@ You need a GitHub repository you're an admin of, and one coding agent
 **Get started** walks you through it in four screens, with a bar that shows
 how far you are: the repository, your first agent, how careful Mergepace
 should be, and a tour of the app. Then you're on **Today**. The
-repository's **Setup** tab has the rest of the checks: each time, press the
-filled button. Once nothing waits there, Setup moves to the account menu
-(your picture, top right) as **Set up**. This guide has seven parts. Every detail is in
+repository's **Setup** in Settings has the rest of the checks: each time, press the
+filled button. Done steps leave the list. This guide has seven parts. Every detail is in
 [Setup in detail](reference/setup-in-detail.md).
 
 With several repositories, **All repositories** lists them 25 at a time,

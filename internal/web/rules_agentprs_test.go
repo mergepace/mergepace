@@ -516,9 +516,9 @@ func TestRulesPolishWording(t *testing.T) {
 	if strings.Contains(b, "<h3>Require Mergepace's check</h3>") {
 		t.Error("Require Mergepace's check is shown as a second heading")
 	}
-	stop := `<a href="/r/acme/app/stop">Stop using Mergepace</a>`
+	stop := `<a href="/settings?repo=acme/app&amp;open=leave">Stop using Mergepace</a>`
 	i, j := strings.Index(b, `id="save-bar"`), strings.Index(b, stop)
-	if j < 0 || i < 0 || j < i || strings.Contains(b, `class="button danger" href="/r/acme/app/stop"`) {
+	if j < 0 || i < 0 || j < i || strings.Contains(b, `class="button danger" href="/settings`) {
 		t.Errorf("Stop using Mergepace isn't a link after the Save bar (%d, %d)", i, j)
 	}
 }

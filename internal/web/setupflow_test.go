@@ -162,20 +162,23 @@ func TestSetupFlowPage(t *testing.T) {
 	body := setupBody(t, f, "admin")
 	parts := []string{`id="setup-flow"`}
 	for i, title := range flowStepTitles {
+		if i == 0 || i >= 7 {
+			continue // done, or not needed here: it left the list
+		}
 		parts = append(parts, `id="setup-step-`+string(rune('1'+i))+`"`, title)
 	}
 	// Two: the tests, and the warning that only the starter rules apply.
 	parts = append(parts, "Other checks · 2 to look at", "Run your tests on pull requests", starterRow)
 	inOrder(t, body, parts...)
-	if n := strings.Count(body, `class="ui-pill">Optional</span>`); n != 2 {
-		t.Errorf("%d steps say Optional, want 2", n)
+	if n := strings.Count(body, `class="ui-pill">Optional</span>`); n != 1 {
+		t.Errorf("%d steps say Optional, want 1", n)
 	}
-	// Step 1 is done; step 2's check couldn't be read, so it is to do.
-	one := between(body, `id="setup-step-1"`, `id="setup-step-2"`)
+	// Step 1 is done, so it is with what is done; step 2's check couldn't be
+	// read, so it is to do.
+	if strings.Contains(body, `id="setup-step-1"`) || !strings.Contains(between(body, `id="done"`, `</section>`), "Mergepace is installed") {
+		t.Error("the done step didn't leave the list for what is done")
+	}
 	two := between(body, `id="setup-step-2"`, `id="setup-step-3"`)
-	if !strings.Contains(one, "✓ Done") || strings.Contains(one, ">To do<") {
-		t.Errorf("step 1:\n%s", one)
-	}
 	if !strings.Contains(two, ">To do<") || strings.Contains(two, "✓ Done") {
 		t.Errorf("an unread check is shown as done:\n%s", two)
 	}
@@ -185,7 +188,7 @@ func TestSetupFlowPage(t *testing.T) {
 	if n := strings.Count(body, "button primary") + strings.Count(body, `class="primary"`); n > 1 {
 		t.Errorf("%d filled buttons", n)
 	}
-	if strings.Contains(one+two, "button primary") {
+	if strings.Contains(two, "button primary") {
 		t.Errorf("a done or unread step holds the filled button")
 	}
 	if !strings.Contains(body, " of 7 needed · 2 optional") { // one count: needed steps, then the optional ones (#5644)
@@ -226,7 +229,7 @@ func TestSetupFlowAddsNoCodeHostReads(t *testing.T) {
 		app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 		app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: rows}
 		browser, _ := signIn(t, site, "good")
-		if code, body := get(t, browser, site.URL+"/r/acme/app/setup"); code != http.StatusOK || !strings.Contains(body, `id="setup-flow"`) {
+		if code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); code != http.StatusOK || !strings.Contains(body, `id="setup-flow"`) {
 			t.Fatalf("%d\n%s", code, body)
 		}
 		mu.Lock()

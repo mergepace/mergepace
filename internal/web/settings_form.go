@@ -79,9 +79,6 @@ type settingsForm struct {
 	// changed).
 	BarProblem             string
 	BarSaved, BarUnchanged bool
-	// Digest is the "Daily digest" card (digest.go); nil when this server
-	// has no digest webhook.
-	Digest *digestSettings
 	// Undo is the Saved line after a save (or the question of an undo),
 	// shown at the top of the Rules page; nil when there is none.
 	Undo *undoLine

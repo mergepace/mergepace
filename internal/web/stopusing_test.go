@@ -1,7 +1,7 @@
 package web
 
 import (
-	"net/http"
+	"io"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -18,8 +18,7 @@ func TestStopUsingConfirmationListsOwnSettings(t *testing.T) {
 	const own = "<li>Its own settings and their history</li>"
 	render := func(leave *leaveView) string {
 		rec := httptest.NewRecorder()
-		app.render(rec, "stopusing", "layout.html", app.page(httptest.NewRequest(http.MethodGet, "/r/acme/app/stop", nil),
-			pageData{Repo: "acme/app", Leave: leave}))
+		renderStopPart(t, app, rec, pageData{Repo: "acme/app", Leave: leave})
 		return rec.Body.String()
 	}
 	if body := render(&leaveView{Org: &orgDeleteView{Owner: "acme"}}); !strings.Contains(body, "Delete acme's data? For every repository of acme, this goes:</p>\n    <ul>\n      "+own) {
@@ -31,4 +30,14 @@ func TestStopUsingConfirmationListsOwnSettings(t *testing.T) {
 			t.Errorf("Remove, %s: lists its own settings %v, want %v", projects, got, want)
 		}
 	}
+}
+
+// renderStopPart draws what the panel "Stop using Mergepace here" holds.
+func renderStopPart(t *testing.T, app *Server, w io.Writer, d pageData) {
+	t.Helper()
+	body, err := app.partial("stopusing", "stopblock", d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(w, string(body))
 }

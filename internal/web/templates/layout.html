@@ -42,7 +42,7 @@
     </div>
   </div>
   {{end}}
-  {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
+  {{if and .Repo (or .Tab .SettingsView)}}{{template "repotabs" .}}{{end}}
   {{/* The menu needs script; without it Find is a page. */}}<noscript><a class="help-link" href="/find{{with .Repo}}?in={{.}}{{end}}">Find</a></noscript>
   <div class="spacer"></div>
   {{template "bell" .}}
@@ -58,12 +58,10 @@
     <div id="account-menu" class="menu menu-right" hidden>
       <div class="who-box"><div class="who-name">{{.Head.Who}}</div><div class="hint">{{.Head.How}}</div></div>
       <ul role="menu" aria-label="Account">
-        {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
-        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
+        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/needs">Needs you{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
         {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Cases{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
-        {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
         <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
         {{with .Head.Report}}<li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
@@ -89,8 +87,8 @@
 </html>
 {{/* bell is the app bar's "N need you" pill: the one Needs-you set across the person's repositories (bellFor). At 0 it is hidden but keeps its place, so a live update (bellswap) can show it; notifications stay in the account menu. */}}
 {{define "bell"}}{{with .Head.Bell}}{{template "needs-pill" (dict "Open" .Open "OOB" false)}}{{end}}{{end}}
-{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
-{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/needs"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, needs.html): htmx puts it in the bar in place of the old one (#3106). */}}
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
 {{/* error is a page's Error; a single sign-on refusal links to GitHub (#378). */}}
@@ -130,7 +128,7 @@
 {{/* Shared components, part 2 (#4146). */}}
 {{define "notice"}}{{with .}}<div class="ui-notice{{with .Tone}} {{.}}{{end}}" role="{{if eq .Tone "bad"}}alert{{else}}status{{end}}"><p>{{localTimes .Text}}</p>{{with .Action}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{define "said-close"}}<button type="button" class="secondary" data-said-close>Close</button>{{end}}
-{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
+{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{if or .Use .Keep}}<div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div>{{end}}</div>{{end}}{{end}}
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{/* answer is what a press left (Answer): saved, refused, or asked first. */}}
 {{define "answer"}}{{with .}}{{template "saved" .Saved}}{{template "notice" .Notice}}{{template "looser" .Looser}}{{end}}{{end}}

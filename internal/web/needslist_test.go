@@ -47,7 +47,7 @@ func needsYouNumbers(t *testing.T, srv *httptest.Server, c *http.Client) map[str
 	t.Helper()
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
 	_, home := get(t, c, srv.URL+"/")
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	list := between(today, `id="waiting-title"`, `<div id="junction"`)
 	return map[string]int{
 		"Today":               strings.Count(list, `<li class="today-need"`) + strings.Count(list, `<li class="ui-row"`),
@@ -73,7 +73,7 @@ func TestPillAndNeedsYouPageAgree(t *testing.T) {
 	app.RotationLeft = func() string { return "MERGEPACE_TOKEN_KEY_OLD" }
 	addLooserChange(t, st)
 	app.orgLast.put("acme/app", orgBlankRow("acme/app"), []orgNeed{{Text: "acme/app #4 Fix: waiting for you", Link: "/r/acme/app"}}, time.Now())
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	for where, n := range map[string]int{"pill": pillOf(t, page), "heading": firstNumber(notesHeading, page), "groups": groupsSum(page)} {
 		if n != 3 {
 			t.Errorf("the %s says %d, want 3", where, n)
@@ -126,7 +126,7 @@ func TestOwnLooserChangeIsNotAnItem(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	need, more, _ := strings.Cut(page, `id="notes-more"`)
 	if strings.Contains(need, "Setting of octo") || !strings.Contains(need, "Setting of dev") {
 		t.Errorf("under Needs you, want dev's change and not the person's own:\n%s", between(page, `id="notes-title"`, `id="email-me"`))
@@ -151,7 +151,7 @@ func TestNeedsLeaveOutUnlistedRepositories(t *testing.T) {
 	withMyRepos(t, app)
 	app.orgLast.put("acme/app", orgBlankRow("acme/app"), nil, time.Now())
 	addLooserChangeIn(t, st, "acme/gone")
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	need, more, _ := strings.Cut(page, `id="notes-more"`)
 	if pillOf(t, page) != 0 || !strings.Contains(need, "Nothing needs you") || strings.Contains(need, "change 1") {
 		t.Errorf("a repository not listed asks something:\n%s", between(page, `id="notes-title"`, `id="email-me"`))
