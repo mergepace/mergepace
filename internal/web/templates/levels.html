@@ -116,6 +116,7 @@
 <section class="card" id="new-org" aria-labelledby="new-org-title">
   <h2 id="new-org-title">{{.Answer}}</h2>
   {{with .Failed}}{{template "notice" ($.Bad .)}}{{end}}
+  {{template "looser" .Ask}}
   {{if .CanMake}}<form method="post" action="{{.Post}}">
     <p><label for="new-org-name">Name</label> <input id="new-org-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
     <p class="hint">Its address comes from the name.</p>
