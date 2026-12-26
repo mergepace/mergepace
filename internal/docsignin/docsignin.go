@@ -1,5 +1,5 @@
-// Package docsignin is "Connect with Google" and its like
-// (docs/design/docsources, "Google Docs: a button first"): a workspace
+// Package docsignin is a "Connect with …" button for doc sources
+// (docs/design/docsources, the button that comes before the key): a workspace
 // admin connects a doc source by signing in with the service, picking there,
 // in the service's own chooser, the documents it may read. Nothing of the
 // service runs on Mergepace's pages: the chooser is the service's page,
@@ -128,7 +128,7 @@ const (
 func Words(o Outcome, title, more string) (text string, done bool) {
 	switch o {
 	case Saved:
-		return title + " can read the documents you picked now. Press Change to pick which repositories may use them.", true
+		return title + " can read the documents you picked now. Tick below which repositories may use them, then press Save.", true
 	case NonePicked:
 		return "Nothing changed: no document was picked. Press " + more + " to pick some.", false
 	case Cancelled:
@@ -184,7 +184,7 @@ func (h *Handler) App(name string) (App, bool) {
 	return h.Apps[i], true
 }
 
-// person is who r's session is: its GitHub account's ID, 0 for none.
+// person is who r's session is: its account's ID, 0 for none.
 func (h *Handler) person(r *http.Request) int64 {
 	if u := h.Sessions.Account(r); u != nil {
 		return u.ID

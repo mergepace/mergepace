@@ -406,3 +406,26 @@ func TestGoogleDocsWho(t *testing.T) {
 		t.Errorf("refused: %v", err)
 	}
 }
+
+// The connection's own test reads its documents with the sign-in, and says
+// when it lists none.
+func TestGoogleDocsTest(t *testing.T) {
+	t.Parallel()
+	f := integrationtest.Start(t, (&sources.GoogleDocs{}).Spec())
+	f.Serve(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer ACCESS" {
+			http.Error(w, "no", http.StatusUnauthorized)
+			return
+		}
+		w.Write(googleAnswer("T", "x"))
+	})
+	g := &sources.GoogleDocs{Client: f.Client, APIURL: f.URL}
+	conn, _ := signedIn("ACCESS", docA, docB)(context.Background())
+	if got, err := g.Test(context.Background(), conn); err != nil || got != "Read 2 of the connection's documents." {
+		t.Errorf("test: %q %v", got, err)
+	}
+	conn.Scope = nil
+	if _, err := g.Test(context.Background(), conn); err == nil || !strings.Contains(err.Error(), "lists no documents") {
+		t.Errorf("no documents: %v", err)
+	}
+}

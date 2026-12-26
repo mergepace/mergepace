@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
@@ -2327,4 +2329,90 @@ func docsRemoveAsk(ctx context.Context, s *Server, c *levelCall, mo *levelWorksp
 		Use: &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true,
 			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}, {Name: "confirm", Value: "yes"}}},
 		Keep: &uiAction{Label: "Keep it connected", Href: post + "#documents"}}
+}
+
+// Connect with Google and its like (#1256; internal/docsignin): the press
+// that sends an admin to the source's sign-in and chooser, the way back's
+// answer, and what the row says. Nothing here reads another service.
+
+// docsSignInAct is the press that starts a sign-in.
+const docsSignInAct = "docs-signin"
+
+// docsSignInRoutes is the way back from the sources' sign-ins, when the
+// server has any.
+func docsSignInRoutes(s *Server, mux *http.ServeMux) {
+	h := s.DocSignIns
+	if h == nil || s.Auth == nil {
+		return
+	}
+	h.Save = func(ctx context.Context, r *http.Request, p docsignin.Picked) docsignin.Outcome {
+		return docsSignInSave(s, ctx, r, p)
+	}
+	h.Done = func(w http.ResponseWriter, r *http.Request, source, workspace string, o docsignin.Outcome) {
+		if workspace == "" {
+			text, _ := docsignin.Words(o, "it", "the button")
+			http.Error(w, text, http.StatusBadRequest)
+			return
+		}
+		q := url.Values{"signin": {string(o)}, "source": {source}}
+		http.Redirect(w, r, orgPageOf(workspace, "")+"/"+workspaceTabPath(orgTabLinked)+"?"+q.Encode()+"#documents", http.StatusSeeOther)
+	}
+	mux.HandleFunc("GET "+docsignin.BackPath, h.Back)
+}
+
+// docsSignInStart is the press of Connect with Google (or Choose documents
+// in Google) for spec: for a person who may change the workspace's
+// settings, asked fresh (as its integrations API asks), it sends them to
+// the sign-in; anyone else is refused, and nothing is sent.
+func docsSignInStart(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, slug string, spec integration.Spec, show func(code int, res orgResult)) {
+	edit := s.mayEditLevel(r.Context(), r, c.target)
+	switch {
+	case edit.Failed:
+		show(http.StatusServiceUnavailable, orgResult{docs: &docsPosted{failed: edit.Why}})
+		return
+	case !edit.OK:
+		show(http.StatusForbidden, orgResult{docs: &docsPosted{failed: docsOnlyAdmin}})
+		return
+	}
+	if err := s.DocSignIns.Start(w, r, spec.Name, slug); err != nil {
+		show(http.StatusBadRequest, orgResult{docs: &docsPosted{failed: "Nothing was changed. " + err.Error()}})
+	}
+}
+
+// docsSignInRow makes row the row of a source this server signs in to:
+// whose account it reads with, and the button (Connect with Google, then
+// Choose documents in Google beside Change) for an admin.
+func docsSignInRow(row *uiRow, app docsignin.App, conn *store.Connection, post string, admin bool) {
+	spec, si := app.Spec, app.Spec.SignIn
+	if conn != nil {
+		row.Line = docconnect.State(spec, conn, whenText)
+		if set, ok := conn.SecretsSet[si.Secret]; ok && conn.SealedSecret != nil {
+			if who, account, ok := docsignin.AccountOf(set.By); ok {
+				row.Line += " Reads as " + account + ", connected by " + who + ", " + whenText(set.At) + "."
+			}
+		}
+	}
+	if !admin {
+		return
+	}
+	label := si.Label
+	if conn != nil {
+		label = si.More
+		row.Also = []*uiAction{{Label: "Change", Href: post + "?connect=" + spec.Name + "#documents", Aria: "Change " + spec.Title}}
+	}
+	row.Action = &uiAction{Label: label, Post: post,
+		Fields: []uiField{{Name: "act", Value: docsSignInAct}, {Name: "integration", Value: spec.Name}}}
+}
+
+// docsSignInSaid is what Documents says of the way back the page's address
+// names (?signin=…&source=…): only one of docsignin's fixed outcomes, for a
+// source this server signs in to; "" for anything else.
+func docsSignInSaid(s *Server, r *http.Request) (text string, done bool, source string) {
+	q := r.URL.Query()
+	app, ok := s.DocSignIns.App(q.Get("source"))
+	if !ok || r.Method != http.MethodGet {
+		return "", false, ""
+	}
+	text, done = docsignin.Words(docsignin.Outcome(q.Get("signin")), app.Spec.Title, app.Spec.SignIn.More)
+	return text, done, app.Spec.Name
 }

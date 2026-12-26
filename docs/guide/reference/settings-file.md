@@ -1025,6 +1025,27 @@ hosts:
     secret_env: GITLAB_OAUTH_SECRET
 ```
 
+## Sign-in for documents
+
+Only in a server's file, not a repository's. Not set, no document source
+connects with a button: Google Docs asks for a service account's key
+instead. Each entry is the OAuth app a source's **Connect with Google** (or
+its like) signs in with; how to make one is on the source's page
+([Google Docs](../../doc-sources/googledocs.md#for-whoever-runs-the-server)).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `doc_sign_in.source` | `googledocs` | none (needed) | The document source it signs in to. List each once. |
+| `doc_sign_in.app_id` | text | none (needed) | The OAuth app's client ID. |
+| `doc_sign_in.secret_env` | environment variable name | none (needed) | The *name* of the variable that holds the app's secret, never the secret itself. An entry whose variable isn't set is left out, saying so in the log. |
+
+```yaml
+doc_sign_in:
+  - source: googledocs
+    app_id: 1234567890-abc.apps.googleusercontent.com
+    secret_env: GOOGLE_DOCS_SECRET
+```
+
 ## Workspaces
 
 ### orgs

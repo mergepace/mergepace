@@ -1,25 +1,74 @@
 # Google Docs doc source
 
-> **Can't be connected yet.** This server has no way to connect Google Docs, so it isn't offered when you add a document, and a document already added from it says it isn't connected. It comes back by itself once it can be connected.
-
 The `googledocs` source reads Google Docs as text, so an agent can be given
-one as a reference. Mergepace reads only the documents you name. It never
+one as a reference. Mergepace reads only the documents you pick. It never
 searches your Google account or Drive.
 
-## What to connect
+## Connect with Google
+
+A workspace admin connects Google Docs once for the workspace, on
+**Settings › Workspace › Documents**:
+
+1. Press **Connect with Google**. Google asks you to sign in and shows its
+   own file chooser: pick the documents Mergepace may read (documents only:
+   picking a folder doesn't include the files in it).
+2. Back on Settings, tick the private repositories that may use them, and
+   press **Save**.
+
+Then add a document on Rules by its address. **Choose documents in Google**
+picks more; coming back with none changes nothing. The row says whose Google
+account Mergepace reads with. If Google refuses that sign-in later (the
+account was removed, or its access to Mergepace taken away in Google), the
+row says so and a workspace admin presses **Choose documents in Google** to
+sign in again.
+
+The chooser is Google's own page: none of Google's code runs on Mergepace's
+pages. The sign-in's tokens are sealed, renewed one at a time, and never
+shown.
+
+> **Not tried with a real Google account yet.** This way to connect is built
+> and tested against a stand-in for Google; it is tried on the hosted service
+> once its sign-in with Google is set up.
+
+### For whoever runs the server
+
+The button shows only once the server has a sign-in with Google:
+
+1. In Google Cloud, make an **OAuth client** of type *Web application*, and
+   add `https://<your Mergepace address>/auth/docs/googledocs` as its
+   redirect address. Turn on the Google Docs API and the Google Drive API
+   for its project.
+2. Put the client's secret in an environment variable, and list the client
+   in the server's file:
+
+   ```yaml
+   doc_sign_in:
+     - source: googledocs
+       app_id: 1234567890-abc.apps.googleusercontent.com
+       secret_env: GOOGLE_DOCS_SECRET
+   ```
+
+Without it, **Connect** asks for a service account's key instead (below).
+
+## With a service account's key
 
 1. In Google Cloud, make a **service account** and turn on the Google Docs API
    for its project. Make a key for it (type JSON).
 2. **Share each document** with the service account's email address, as a
    **viewer**. Nobody else needs to be given anything.
-3. In Mergepace, paste the key and list the documents (see below). An
-   organization connects once, and every repository under it can use it.
+3. In Mergepace, press **Connect** on Google Docs, paste the key and list the
+   documents (see below).
 
 The key is kept sealed and is never shown again.
 
 ## The narrowest permission
 
-Mergepace asks Google for one permission only:
+**Connect with Google** asks for Google's narrowest permission:
+`https://www.googleapis.com/auth/drive.file`, only the files you pick in its
+chooser. That permission would also allow changing a picked file, but
+Mergepace only reads: any other call is refused before it is sent.
+
+With a key, Mergepace asks for one permission only:
 `https://www.googleapis.com/auth/documents.readonly`. The service account has
 no access to anything you haven't shared with it, so a document stays
 private until you share it. Remove the share to take access away.
@@ -28,14 +77,15 @@ private until you share it. Remove the share to take access away.
 
 A reference is a document's address, like
 `https://docs.google.com/document/d/<ID>/edit`, or just its ID. The
-connection lists the documents it may read, one ID per line (the long part of
-the address between `/d/` and `/edit`). A document that isn't in that list is
+connection lists the documents it may read: those picked in Google, or, with
+a key, one ID per line (the long part of the address between `/d/` and
+`/edit`). A document that isn't in that list is
 refused before anything is sent to Google. Sheets and Slides can't be read yet.
 
 ## What Mergepace reads
 
-- One call to Google for each document, plus one sign-in that is reused until
-  it expires. Calls go through Mergepace's shared client for outside services.
+- One call to Google for each document, plus a sign-in that is reused until
+  it expires (with Connect with Google, renewed then, one at a time). Calls go through Mergepace's shared client for outside services.
 - The document becomes Markdown: headings, lists and tables are kept. Images,
   comments and formatting such as colours are dropped.
 - The text is data for the agent to read. It never changes a rule or a

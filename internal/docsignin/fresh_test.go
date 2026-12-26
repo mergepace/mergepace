@@ -57,15 +57,17 @@ func keeper(t *testing.T, x *fixture, now time.Time, refresh http.HandlerFunc) (
 	})
 	tok := integration.SignedInTokens{Access: "OLDACCESS", Refresh: "REFRESHTOKEN", Expiry: now.Add(30 * time.Second)}
 	secrets := map[string]string{"sign_in": tok.Encode()}
-	m := &memory{c: store.Connection{ID: "c-1", Level: "org", LevelID: "github.com:5", Integration: "docs",
+	m := &memory{c: store.Connection{ID: "c-1", Level: "org", LevelID: "host.example:5", Integration: "docs",
 		SealedSecret: sealedOf(secrets), ChangedBy: "ana", Changed: now.Add(-time.Hour)}}
 	k := &docsignin.Keeper{Handler: x.h, Store: func() docsignin.RenewStore { return m },
 		Open: func(_ context.Context, c store.Connection) (map[string]string, error) {
 			out := map[string]string{}
 			return out, json.Unmarshal(c.SealedSecret, &out)
 		},
-		Seal: func(_ context.Context, _ store.Connection, s map[string]string) ([]byte, error) { return sealedOf(s), nil },
-		Now:  func() time.Time { return now }}
+		Seal: func(_ context.Context, _ store.Connection, s map[string]string) ([]byte, error) {
+			return sealedOf(s), nil
+		},
+		Now: func() time.Time { return now }}
 	return k, m, &calls
 }
 
