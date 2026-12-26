@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/apperrors"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+	"github.com/mergepace/mergepace/internal/docsignin"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
@@ -1058,5 +1059,100 @@ func TestRepoIntegrationsRefuseWorkspaceOnly(t *testing.T) {
 	}
 	if len(db.rows) != 0 {
 		t.Errorf("saved %d rows", len(db.rows))
+	}
+}
+
+// twoWays is a Connectable with two ways to connect, each its own pasted
+// secret: saving one replaces the other, after asking.
+type twoWays struct{}
+
+func (twoWays) Name() string { return "twoways" }
+
+func (twoWays) Spec() integration.Spec {
+	return integration.Spec{Name: "twoways", Title: "Two ways", Area: integration.AreaTaskSource, Docs: "docs/twoways.md",
+		Secrets: []integration.SecretSpec{
+			{Key: "button", Label: "Button", Way: "button"},
+			{Key: "key", Label: "Key", Way: "key"},
+		}}
+}
+
+func (twoWays) Test(context.Context, integration.Connection) (string, error) { return "ok", nil }
+
+// A connection made one way is told from one made the other way, and saving
+// the other way changes nothing until the person says yes.
+func TestIntegrationsSecretWaysAskBeforeReplacing(t *testing.T) {
+	t.Parallel()
+	call, app, db, _, _, _ := integrationSite(t)
+	integration.RegisterConnectableIn(app.Connectables, twoWays{})
+	secrets := func() map[string]string {
+		c := db.only(t)
+		plain, err := app.Launch.Sealer.Open(c.ID, c.SealedSecret)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]string
+		_ = json.Unmarshal([]byte(plain), &m)
+		return m
+	}
+	if code, body := call("PUT", "/twoways", `{}`); code != http.StatusCreated {
+		t.Fatalf("add: %d %s", code, body)
+	}
+	if code, body := call("PUT", "/twoways/secret", `{"secrets":{"key":"KEYSECRET-1234"}}`); code != http.StatusOK || !strings.Contains(body, `"way": "key"`) {
+		t.Fatalf("the first way: %d %s", code, body)
+	}
+	// Another secret of the same way is no clash.
+	if code, body := call("PUT", "/twoways/secret", `{"secrets":{"key":"KEYSECRET-5678"}}`); code != http.StatusOK {
+		t.Fatalf("the same way again: %d %s", code, body)
+	}
+	// The other way asks first, and changes nothing.
+	code, body := call("PUT", "/twoways/secret", `{"secrets":{"button":"BUTTON-1234"}}`)
+	if code != http.StatusConflict || !strings.Contains(body, `replace\": true`) || strings.Contains(body, "KEYSECRET") || strings.Contains(body, "BUTTON-1234") {
+		t.Fatalf("the other way wasn't asked about: %d %s", code, body)
+	}
+	if m := secrets(); m["key"] != "KEYSECRET-5678" || m["button"] != "" {
+		t.Errorf("asking changed the secrets: %d kept", len(m))
+	}
+	// Yes replaces it: the key is gone and the connection is the other way.
+	code, body = call("PUT", "/twoways/secret", `{"secrets":{"button":"BUTTON-1234"},"replace":true}`)
+	if code != http.StatusOK || !strings.Contains(body, `"way": "button"`) {
+		t.Fatalf("replace: %d %s", code, body)
+	}
+	if m := secrets(); m["button"] != "BUTTON-1234" || m["key"] != "" {
+		t.Errorf("after replacing, kept %d secrets, want only the button's", len(m))
+	}
+}
+
+// "Connect with Google" on a connection made with a key can't ask first
+// (the way back is a redirect), so it is refused and the key is kept.
+func TestDocsSignInRefusedOverKey(t *testing.T) {
+	t.Parallel()
+	app, _, _, _, _, signedIn := orgsAPISite(t)
+	db := &fakeConnections{}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, &sources.GoogleDocs{})
+	app.Connections = db
+	sealer, err := secret.NewSealer("integrations test key: at least thirty-two characters")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Launch.Sealer = sealer
+	h := http.NewServeMux()
+	app.levelsRoutes(h)
+	app.integrationRoutes(h)
+	if code, out, _ := levelsCall(t, h, "PUT", "/api/v1/workspaces/fabrikam/integrations/googledocs", `{}`, signedIn); code != http.StatusCreated {
+		t.Fatalf("add: %d %v", code, out)
+	}
+	if code, out, _ := levelsCall(t, h, "PUT", "/api/v1/workspaces/fabrikam/integrations/googledocs/secret", `{"secrets":{"service_account":"{\"a\":\"b\"}"}}`, signedIn); code != http.StatusOK {
+		t.Fatalf("key: %d %v", code, out)
+	}
+	req := signedIn(httptest.NewRequest(http.MethodGet, "/auth/docs/googledocs", nil))
+	got := docsSignInSave(app, req.Context(), req, docsignin.Picked{Source: "googledocs", Workspace: "fabrikam",
+		Entries: []string{"abcdefghijklmnopqrstuvwxyz"}, Tokens: integration.SignedInTokens{Access: "ACCESS"}, Account: "a@example.com"})
+	if got != docsignin.Failed {
+		t.Errorf("sign-in over a key: %v, want failed", got)
+	}
+	c, _ := db.find("org", apiOrg.ID, "googledocs")
+	if _, ok := c.SecretsSet["service_account"]; !ok || len(c.SecretsSet) != 1 || c.Scope["documents"] != "" {
+		t.Errorf("the key connection changed: %+v", c.SecretsSet)
 	}
 }

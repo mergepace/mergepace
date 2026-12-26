@@ -429,3 +429,25 @@ func TestGoogleDocsTest(t *testing.T) {
 		t.Errorf("no documents: %v", err)
 	}
 }
+
+// The button and the key are two ways of connecting, told apart by the
+// secrets they keep; the key reads through a connection like the button.
+func TestGoogleDocsWays(t *testing.T) {
+	t.Parallel()
+	spec := (&sources.GoogleDocs{}).Spec()
+	if got := spec.WayOf([]string{sources.GoogleDocsSignIn}); got != sources.GoogleDocsWayButton {
+		t.Errorf("a sign-in is the %q way", got)
+	}
+	if got := spec.WayOf([]string{sources.GoogleDocsKey}); got != sources.GoogleDocsWayKey {
+		t.Errorf("a key is the %q way", got)
+	}
+	if got := spec.WaysClash([]string{sources.GoogleDocsSignIn}, []string{sources.GoogleDocsKey}); !slices.Equal(got, []string{sources.GoogleDocsSignIn}) {
+		t.Errorf("a key over a sign-in replaces %v", got)
+	}
+	if got := spec.WaysClash([]string{sources.GoogleDocsKey}, []string{sources.GoogleDocsKey}); len(got) != 0 {
+		t.Errorf("a new key over a key replaces %v", got)
+	}
+	if got := spec.WaysClash(nil, []string{sources.GoogleDocsKey}); len(got) != 0 {
+		t.Errorf("nothing saved, nothing replaced: %v", got)
+	}
+}
