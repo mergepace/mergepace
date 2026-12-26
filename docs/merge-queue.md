@@ -142,6 +142,13 @@ train batches them instead:
   with. The usual limits apply: one agent at a time per pull request, none
   while someone holds its task, and none when "Fix merge conflicts in agents'
   pull requests" is off on the Rules page.
+- A train starts your CI once, even when your CI runs on every branch.
+  Each commit Mergepace puts on the train's branch while it builds it says
+  `[skip ci]`, so it starts no run. Once every pull request was tried,
+  Mergepace adds one last commit with the same files that doesn't say it:
+  that commit is the one your CI tests. GitHub Actions and most other CI
+  services skip a commit that says `[skip ci]`; if yours doesn't, it runs
+  once per pull request in the train, as before.
 - If fewer than 2 pull requests merge together, there is no train: the
   branch is deleted and pull requests merge one by one as before.
 - One train at a time per repository. A train's branch is deleted when its
