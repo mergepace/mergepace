@@ -26,6 +26,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/pagewait"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -52,6 +53,10 @@ type Store interface {
 	OperatorCaseAct(ctx context.Context, caseID int64, what string) (store.OperatorAct, bool, error)
 	ClaimEventOnce(ctx context.Context, repo, key string, now time.Time) (bool, error)
 	ForgetEventOnce(ctx context.Context, repo, key string) error
+	// Weak spots (weakspots.go).
+	WeakDays(ctx context.Context, who store.WeakWho, from, to, now time.Time) ([]weakspot.Day, error)
+	WeakSpots(ctx context.Context, since time.Time) ([]weakspot.Watch, error)
+	OpenWeakSpot(ctx context.Context, w weakspot.Watch) (bool, error)
 }
 
 // Deps is all the pages take from the server.
@@ -107,6 +112,8 @@ type Deps struct {
 	// (tasks.go), the same every time; nil, or an answer of nil, without
 	// ProblemsRepoEnv or a way to open issues there: no button.
 	Tasks func() *Tasks
+	// Weak is what the server's file says about weak spots (weakspots.go).
+	Weak func() Weak
 }
 
 // Wait bounds the pages' reads.
@@ -162,8 +169,10 @@ type View struct {
 	Workspace *WorkspaceView
 	// People is the list of accounts (Page "people"), Person one of them
 	// (Page "person").
-	People   *PeopleView
-	Person   *PersonView
+	People *PeopleView
+	Person *PersonView
+	// Weak is the lists of weak spots (Page "weak").
+	Weak     *WeakView
 	Timeline ui.Timeline
 	Problem  string
 	Notice   string
@@ -207,6 +216,8 @@ func Register(mux *http.ServeMux, d Deps) {
 	mux.Handle("POST /admin/case/{id}/answer", d.Wrap(h.answer))
 	mux.Handle("POST /admin/case/{id}/task", d.Wrap(h.makeTask))
 	mux.Handle("GET /admin/log", d.Wrap(h.log))
+	mux.Handle("GET "+weakPath, d.Wrap(h.weak))
+	mux.Handle("POST "+weakPath+"/task", d.Wrap(h.makeWeakTask))
 	mux.Handle("GET /admin/people", d.Wrap(h.people))
 	mux.Handle("GET /admin/person/{id}", d.Wrap(h.person))
 	mux.Handle("POST /admin/person/{id}/sign-out", d.Wrap(h.signOut))

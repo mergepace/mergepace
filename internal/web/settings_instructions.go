@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/route"
@@ -25,34 +26,69 @@ import (
 // then: everything else still stops on settingsStop.
 //
 // Once this copy reads levels, the settings levels hold are the
-// repository's own values at its level (levels.Overlay: the server's where
-// it sets none), which is what a save changes; own is also true when the
+// repository's own values at its level (levels.Overlay), the workspace's or
+// the server's where it sets none, which is what a save starts from
+// (saveHeld); own is also true when the
 // level sets any.
 func (s *Server) editChecked(ctx context.Context, repo string) (st settings.Settings, own bool, err error) {
 	st, own, err = s.editSaved(ctx, repo)
 	if editStop(err) || !s.levelsOn(ctx) {
 		return st, own, err
 	}
-	db := s.levelsStore()
-	if db == nil {
-		return settings.Settings{}, false, route.ErrSettingsUnavailable
-	}
-	rctx, cancel := context.WithTimeout(ctx, pageWait(heldSaveWait))
-	defer cancel()
-	r, lerr := s.levelsRepo(rctx, repo, s.readRepoID(rctx, repo))
-	var chain store.StoredChain
-	if lerr == nil {
-		chain, lerr = db.ReadChain(rctx, r)
-	}
-	if lerr != nil {
-		s.Log.Warn("levels: couldn't read the repository's own settings for a form", "repo", repo, "err", lerr)
-		return settings.Settings{}, false, route.ErrSettingsUnavailable
+	chain, cerr := formChain(ctx, s, repo)
+	if cerr != nil {
+		return settings.Settings{}, false, cerr
 	}
 	var lvl levels.Level
 	if chain.Repo != nil {
 		lvl = chain.Repo.Level
 	}
-	return levels.Overlay(st, lvl, s.Settings.Base), own || setsOwn(lvl), err
+	server, _ := s.serverLevel()
+	followed, _ := levels.Followed(chain.Chain(), server) // none while the levels above can't be used: nothing is saved then
+	return levels.Overlay(st, levels.Over(lvl, followed), s.Settings.Base), own || setsOwn(lvl), err
+}
+
+// formChain is repo's levels as stored, for a form.
+func formChain(ctx context.Context, s *Server, repo string) (store.StoredChain, error) {
+	db := s.levelsStore()
+	if db == nil {
+		return store.StoredChain{}, route.ErrSettingsUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, pageWait(heldSaveWait))
+	defer cancel()
+	r, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
+	var chain store.StoredChain
+	if err == nil {
+		chain, err = db.ReadChain(ctx, r)
+	}
+	if err != nil {
+		s.Log.Warn("levels: couldn't read the repository's own settings for a form", "repo", repo, "err", err)
+		return store.StoredChain{}, route.ErrSettingsUnavailable
+	}
+	return chain, nil
+}
+
+// afterReset is the settings in force for repo once the reset takes its own
+// values away (resetHeld): the server's, with the workspace's over them.
+// The reset's "Looser:" lines compare with it.
+func afterReset(ctx context.Context, s *Server, repo string) (config.Config, error) {
+	base := s.Settings.Base
+	if !s.levelsOn(ctx) {
+		return base, nil
+	}
+	chain, err := formChain(ctx, s, repo)
+	if err != nil {
+		return config.Config{}, err
+	}
+	server, _ := s.serverLevel()
+	followed, err := levels.Followed(chain.Chain(), server)
+	if err != nil {
+		return config.Config{}, &levelsUnusableError{err: err}
+	}
+	if len(followed) == 0 {
+		return base, nil
+	}
+	return levels.Overlay(settings.From(repo, base), levels.Over(levels.Level{}, followed), base).Apply(base), nil
 }
 
 // editSaved is editChecked on the saved row alone.
