@@ -235,6 +235,7 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 	}
 	f.NoReviewer = nothingStartsReviewers(ctx, s, repo, now)
 	f.FlakyTasks = flakyTasksOf(s.Router, repo) // saved list, no host call (#67)
+	f.Merges = stuck.MergeTimes(s.Events.KeptLonger(repo))
 	if _, at := (setupcheck.LogEvents{Log: s.Events}).LastAgent(repo); !at.IsZero() {
 		f.LastAsked = at
 	}
