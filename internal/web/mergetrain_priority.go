@@ -51,6 +51,31 @@ func lineFactsOf(ctx context.Context, s *Server, repo string) lineFacts {
 	return lineFacts{waiting: q.PullChains, security: q.Security}
 }
 
+// lineSinceOf is since when pull request pr has waited in repo's merge
+// line: the earlier of since (the caller's hold, which a new push starts
+// again) and its saved mark's First, which a push, a restart or a train
+// that ends keeps. So the "next to merge" slot and the check after a stop
+// put first the one a train would (#1166). A zero since (unknown) counts
+// as longest and stays. With no mark (no train can run here, so none is
+// saved) or one that can't be read, since. A saved read, no code host call.
+func lineSinceOf(ctx context.Context, s *Server, repo string, pr int, since time.Time) time.Time {
+	if since.IsZero() {
+		return since
+	}
+	if possible, known := s.trainPossible(repo); known && !possible {
+		return since
+	}
+	m, ok, err := s.trainMarkOf(ctx, repo, pr)
+	if err != nil {
+		s.trainMarksWarn(repo, "merge line: couldn't read how long a pull request has waited; it goes by its hold's time", err)
+		return since
+	}
+	if ok && !m.First.IsZero() && m.First.Before(since) {
+		return m.First
+	}
+	return since
+}
+
 // trainFillLine sets Waiting and Security on ready from lineFactsOf.
 func (s *Server) trainFillLine(ctx context.Context, repo string, ready []mergequeue.Ready) {
 	l := lineFactsOf(ctx, s, repo)

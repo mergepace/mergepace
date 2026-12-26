@@ -291,6 +291,7 @@ func (s *Server) catchUpMoved(ctx context.Context, repo, owner, name string, pul
 			w = catchUpPull{pr: m.p.Number, head: m.p.HeadSHA, blocks: line.waiting[m.p.Number], fixMain: m.ans.fixMain}
 		}
 		w.security = line.security[m.p.Number]
+		w.since = lineSinceOf(ctx, s, repo, m.p.Number, w.since)
 		wants = append(wants, w)
 		eligible = append(eligible, m)
 	}

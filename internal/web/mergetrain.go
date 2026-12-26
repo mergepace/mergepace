@@ -53,6 +53,7 @@ import (
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -593,6 +594,9 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		}
 		if failed {
 			if _, _, err := s.trainMarkEdit(ctx, ans.Repo, ans.PR, func(store.TrainMark, bool) (store.TrainMark, store.TrainMarkEdit) {
+				// No First, on purpose: a train failed with this commit, so
+				// its own tests failed and its waiting time starts again
+				// (#1166), as trainRestartWait does.
 				return store.TrainMark{Head: ans.Head, Held: ans.brake, Left: true}, store.TrainMarkSave
 			}); err != nil {
 				s.trainMarksWarn(ans.Repo, "merge train: couldn't save that a pull request merges on its own", err)
@@ -954,6 +958,12 @@ func ownTestsFailed(conclusion string) bool {
 	return conclusion == "failure" || conclusion == "timed_out"
 }
 
+// fromApp says whether CI event ev comes from app (Mergepace's own), as
+// webhook_ci.go skips those.
+func fromApp(ev *checkEvent, app *ghapp.App) bool {
+	return ev.App != nil && app != nil && ev.App.ID == app.ID
+}
+
 // trainRestartWait forgets pull request pr's waiting time in the merge line
 // (the mark's First, #1166): changes were asked on it, or its own tests
 // failed. It is first ready again with its next join. The mark itself
@@ -1015,8 +1025,10 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 		}
 		if p.Action == "completed" && ev != nil && strings.HasPrefix(ev.HeadBranch, mergequeue.TrainPrefix) && mergequeue.FullSHA(ev.HeadSHA) {
 			s.trainCISoon(repo)
-		} else if p.Action == "completed" && ev != nil && ownTestsFailed(ev.Conclusion) {
-			// Its own tests failed: its waiting time starts again.
+		} else if p.Action == "completed" && ev != nil && ownTestsFailed(ev.Conclusion) && !fromApp(ev, s.App) {
+			// Its own tests failed: its waiting time starts again. Not
+			// Mergepace's own merge rules check: it is red whenever the
+			// rules hold the head, which mustn't cost a place in line.
 			for _, pr := range ev.prNumbers(repo) {
 				s.trainRestartWait(ctx, repo, pr)
 			}

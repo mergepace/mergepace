@@ -1607,7 +1607,11 @@ func (s *Server) brakeRecheckHeld(ctx context.Context, repo string, held map[int
 	// wait, then oldest held first.
 	now := s.Now()
 	line := lineFactsOf(ctx, s, repo)
-	lineSort(prs, func(pr int) mergequeue.Place { return line.place(pr, false, held[pr]) }, now, s.mergeWait(repo))
+	since := make(map[int]time.Time, len(prs))
+	for _, pr := range prs {
+		since[pr] = lineSinceOf(ctx, s, repo, pr, held[pr])
+	}
+	lineSort(prs, func(pr int) mergequeue.Place { return line.place(pr, false, since[pr]) }, now, s.mergeWait(repo))
 	// One train takes those that are ready once all were checked, not the
 	// first two checked (#932: trainGatherChecked).
 	trainGatherStart(ctx, s, repo, prs, now.Add(time.Duration(len(prs)-1)*time.Second))

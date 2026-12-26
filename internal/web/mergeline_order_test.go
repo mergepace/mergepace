@@ -3,10 +3,12 @@ package web
 import (
 	"context"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -127,8 +129,17 @@ func TestPlaceLostOnChangesAsked(t *testing.T) {
 			t.Fatalf("%s: waiting since %v, want it to start again at %v", name, got, *now)
 		}
 	}
-	// A review withdrawn takes it off the line for now but keeps its time.
+	// Mergepace's own merge rules check, red while the rules hold the
+	// head, keeps its time.
 	app, _, _ := lineSite(t, t0)
+	ready(app, 1)
+	trainEvent(t, app, "check_suite", `{"action":"completed","repository":{"full_name":"acme/app"},"check_suite":{"head_branch":"feature","head_sha":"`+
+		trainSHA("1")+`","conclusion":"failure","app":{"id":`+strconv.FormatInt(app.App.ID, 10)+`},"pull_requests":[{"number":1}]}}`)
+	if m := lineMark(t, app, 1); !m.First.Equal(t0) {
+		t.Fatalf("own check red: %+v, want First %v kept", m, t0)
+	}
+	// A review withdrawn takes it off the line for now but keeps its time.
+	app, _, _ = lineSite(t, t0)
 	ready(app, 1)
 	trainEvent(t, app, "pull_request_review", `{"action":"dismissed","review":{"state":"dismissed"},`+pull+`}`)
 	if m := lineMark(t, app, 1); !m.First.Equal(t0) {
@@ -200,4 +211,51 @@ func TestPlaceLostWhenBlamed(t *testing.T) {
 	if m := lineMark(t, app, run.Pulls[1].Number); !m.First.Equal(t0) {
 		t.Fatalf("the other one: %+v, want First %v kept", m, t0)
 	}
+}
+
+// A new push starts the pull request's hold again but keeps its saved
+// waiting time (the mark's First), so the "next to merge" slot and the
+// check after a stop put it first, as a train does (#1166).
+func TestPlaceKeptAfterPushForSlotAndRecheck(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
+	// #1 has waited since t0; its builder pushed at t0+30m, so its hold is
+	// newer than #2's (t0+10m).
+	setup := func(t *testing.T) (*Server, *time.Time) {
+		app, _, now := lineSite(t, t0)
+		ready(app, 1)
+		*now = t0.Add(10 * time.Minute)
+		app.noteFreshHeld(&mergeAnswer{Repo: "acme/app", PR: 2, Head: "h2"}, "Waiting: main moved", "why", "needs", true)
+		*now = t0.Add(30 * time.Minute)
+		app.noteFreshHeld(&mergeAnswer{Repo: "acme/app", PR: 1, Head: "h1b"}, "Waiting: main moved", "why", "needs", true)
+		*now = t0.Add(35 * time.Minute)
+		return app, now
+	}
+	t.Run("slot", func(t *testing.T) {
+		t.Parallel()
+		app, _ := setup(t)
+		mk := func(pr int, head string) movedPull {
+			a := mergeAnswer{Repo: "acme/app", PR: pr, Head: head, Allowed: true}
+			p := github.PullRequest{Number: pr}
+			p.Head.SHA = head
+			return movedPull{p: p.Neutral(), ans: a}
+		}
+		app.catchUpMoved(context.Background(), "acme/app", "acme", "app", []movedPull{mk(2, "h2"), mk(1, "h1b")}, nil, nil, nil)
+		if got := app.nextToMergeSeen("acme/app"); got != 1 {
+			t.Fatalf("next to merge #%d, want #1 (waiting since %v)", got, t0)
+		}
+	})
+	t.Run("recheck", func(t *testing.T) {
+		t.Parallel()
+		app, _ := setup(t)
+		held := map[int]time.Time{1: t0.Add(30 * time.Minute), 2: t0.Add(10 * time.Minute)}
+		app.brakeRecheckHeld(context.Background(), "acme/app", held)
+		q := app.queue()
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		at := func(pr int) time.Time { return q.due[checkKey("acme/app", pr)].at }
+		if !at(1).Before(at(2)) {
+			t.Fatalf("checks at #1 %v, #2 %v: want #1 first", at(1), at(2))
+		}
+	})
 }
