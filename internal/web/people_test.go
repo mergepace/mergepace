@@ -1135,3 +1135,36 @@ func (m *hostMarks) HostPeopleChanged(_ context.Context, host, ownerID string, _
 	m.got = host + " " + ownerID
 	return nil
 }
+
+// countingGroups counts reads of a company's groups.
+type countingGroups struct {
+	CompanySetupStore
+	reads atomic.Int32
+}
+
+func (c *countingGroups) CompanyGroups(context.Context, string) ([]store.CompanyGroup, error) {
+	c.reads.Add(1)
+	return []store.CompanyGroup{{ID: "g1", Name: "Engineering"}, {ID: "g2", Name: "Payroll"}}, nil
+}
+
+// A page with many group roles reads the company's groups once per provider.
+func TestPeopleReadsCompanyGroupsOncePerProvider(t *testing.T) {
+	t.Parallel()
+	cg := &countingGroups{}
+	s := &Server{CompanySetup: cg, Log: slog.New(slog.DiscardHandler)}
+	names := companyGroupNames{}
+	for _, g := range []store.Grant{
+		{Grantee: "g1", ProviderConfig: "p1"}, {Grantee: "g2", ProviderConfig: "p1"}, {Grantee: "g1", ProviderConfig: "p1"},
+	} {
+		if got := names.nameOf(t.Context(), s, g); got == "" {
+			t.Errorf("no name for %s", g.Grantee)
+		}
+	}
+	if n := cg.reads.Load(); n != 1 {
+		t.Errorf("%d reads for one provider, want 1", n)
+	}
+	names.nameOf(t.Context(), s, store.Grant{Grantee: "g1", ProviderConfig: "p2"})
+	if n := cg.reads.Load(); n != 2 {
+		t.Errorf("%d reads for two providers, want 2", n)
+	}
+}
