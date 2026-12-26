@@ -24,6 +24,10 @@ type trainView struct {
 	// Href is the train's branch on the code host.
 	Href string
 	PRs  []int
+	// State is its state in a word ("testing"), Started when it began
+	// (zero when unknown): the merge line's minutes left (mergeline).
+	State   string
+	Started time.Time
 }
 
 // trainStateWord is a saved train's state in words for a person.
@@ -39,7 +43,7 @@ func trainStateWord(state string) string {
 
 // trainViewOf is run as Today shows it at now.
 func trainViewOf(run mergequeue.Running, state, web, repo string, now time.Time) trainView {
-	v := trainView{Number: run.Number, PRs: run.Numbers()}
+	v := trainView{Number: run.Number, PRs: run.Numbers(), State: trainStateWord(state), Started: run.Started}
 	v.Line = fmt.Sprintf("Train: %s %s", trainRefs(v.PRs), trainStateWord(state))
 	if !run.Started.IsZero() && now.After(run.Started) {
 		v.Line += " (" + trainAge(now.Sub(run.Started)) + ")"

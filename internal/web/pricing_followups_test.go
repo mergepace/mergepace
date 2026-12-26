@@ -19,7 +19,7 @@ import (
 // before the first one's webhook has landed.
 func TestPlanUpgradePayingGoesToPortal(t *testing.T) {
 	t.Parallel()
-	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: checkPlans{plan: plans.Plan{Name: "Pro", Paid: true}, has: true}}, planAdmin: yesAdmin}
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: checkPlans{plan: plans.Plan{Name: "Pro", Paid: true}, has: true}}, planAdmin: yesAdmin, levelsRepoOf: ownedRepo}
 	for _, q := range []string{"", "&plan=team_yearly"} {
 		w := httptest.NewRecorder()
 		s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app"+q, nil))
@@ -32,7 +32,7 @@ func TestPlanUpgradePayingGoesToPortal(t *testing.T) {
 // A plan that can't be read opens nothing: it might be a paying one.
 func TestPlanUpgradeUnreadPlanRefuses(t *testing.T) {
 	t.Parallel()
-	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: checkPlans{err: context.DeadlineExceeded}}, planAdmin: yesAdmin}
+	s := &Server{Plans: Plans{Provider: planstest.NewFake("whsec"), Store: checkPlans{err: context.DeadlineExceeded}}, planAdmin: yesAdmin, levelsRepoOf: ownedRepo}
 	w := httptest.NewRecorder()
 	s.planUpgrade(w, httptest.NewRequest(http.MethodGet, "/plans/upgrade?repo=acme/app", nil))
 	if w.Code != http.StatusBadGateway || w.Header().Get("Location") != "" {

@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -82,7 +83,7 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 		if !always && sameValue(v, ok, sv, sok) {
 			continue
 		}
-		if d.Setting == AgentDetection && (!ok || emptyList(v)) {
+		if (d.Setting == AgentDetection || d.Setting == Kinds) && (!ok || emptyList(v)) {
 			continue // no additions of its own: the server's lists alone
 		}
 		if d.Setting == Mode && !ok {
@@ -106,9 +107,9 @@ func Copy(repo Ref, st settings.Settings, base config.Config) (Level, error) {
 // already run on servers that were using levels (#3687): Agent starts a
 // day and Reviewers at once (#3687), the merge train and its size
 // (#5892), the trains at once (#1170), the trusted CI statuses (#5914), and the most open tasks and
-// waiting workers (#6042). Starting agents paused isn't one: the saved row stays the
+// waiting workers (#6042), and the kinds of work (#1232). Starting agents paused isn't one: the saved row stays the
 // repository's own switch (Overlay).
-var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrainsAtOnce, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain, SkillsOnly}
+var Later = []Setting{StartBudget, ReviewParallel, Train, TrainSize, TrainsAtOnce, TrustedStatuses, MaxOpenTasks, MaxWaiting, MaxOpenPerFolder, FoldersFirst, RerunFailedOnMain, SkillsOnly, Kinds}
 
 // CopyLater is Copy for the settings in Later alone, for a repository whose
 // saved settings were moved to levels before those settings joined them
@@ -207,6 +208,12 @@ func values(c config.Config, st *settings.Settings) map[Setting]any {
 			v[SkillsOnly] = *st.SkillsOnly
 		}
 		v[StartsPaused] = st.StartsPaused
+		if len(st.Kinds) > 0 {
+			// The repository's own kinds: they add up with the server's.
+			v[Kinds] = slices.Clone(st.Kinds)
+		}
+	} else if len(c.Kinds) > 0 {
+		v[Kinds] = slices.Clone(c.Kinds)
 	}
 	if a := c.QAAddress(); a != "" {
 		v[QAURL] = a // empty: the deploy fact's address, not a value
@@ -356,6 +363,8 @@ func emptyList(v any) bool {
 		return len(x) == 0
 	case Detection:
 		return len(x.BranchPrefixes)+len(x.Authors) == 0
+	case []reviewkinds.Kind:
+		return len(x) == 0
 	}
 	return false
 }
@@ -436,6 +445,10 @@ func Overlay(st settings.Settings, lvl Level, base config.Config) settings.Setti
 		st.SkillsOnly = &v
 	}
 	st.Instructions = str(Instructions)
+	st.Kinds = nil // none of its own
+	if v, ok := val2[[]reviewkinds.Kind](val(Kinds)); ok && len(v) > 0 {
+		st.Kinds = slices.Clone(v)
+	}
 	st.AgentBranchName, st.AgentBranchTypes = str(BranchName), nil
 	if v, ok := val2[map[string]string](val(BranchTypes)); ok {
 		st.AgentBranchTypes = maps.Clone(v)
@@ -545,6 +558,7 @@ func KeepHeld(edited, kept settings.Settings) settings.Settings {
 	edited.RerunFailedOnMain = kept.RerunFailedOnMain
 	edited.SkillsOnly = kept.SkillsOnly
 	edited.Instructions = kept.Instructions
+	edited.Kinds = kept.Kinds
 	edited.AgentBranchName, edited.AgentBranchTypes = kept.AgentBranchName, kept.AgentBranchTypes
 	edited.Mode = kept.Mode
 	edited.Planner, edited.Improver, edited.Ideas = kept.Planner, kept.Improver, kept.Ideas
