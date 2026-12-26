@@ -12,6 +12,22 @@ import (
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
+// hostPeopleStage deletes the lists that name an account's people when its data
+// is deleted ("Delete this organization's data"): that of the workspace it is
+// in, also one it shares with other accounts, whose people are read again.
+var hostPeopleStage = orgDeleteStage{table: "workspace_host_people", key: "org_id::text", keys: orgWorkspaces}
+
+func init() { orgDeleteStages = append(orgDeleteStages, hostPeopleStage) }
+
+// orgWorkspaces is the ID of the workspace the organization is in.
+func orgWorkspaces(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, error) {
+	rows, err := tx.Query(ctx, `SELECT org_id::text FROM workspace_sources WHERE host = $1 AND owner_id = $2`, d.Host, d.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // HostPeople is the workspace's saved list of who has access from its code
 // hosts; the zero List when there is none.
 func (db *DB) HostPeople(ctx context.Context, workspace string) (hostpeople.List, error) {

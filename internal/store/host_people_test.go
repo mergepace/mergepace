@@ -90,3 +90,29 @@ func TestWorkspaceRepoNames(t *testing.T) {
 		t.Errorf("no workspace: %v", err)
 	}
 }
+
+// Deleting an account's data deletes the saved list of who has access in the
+// workspace it is connected to, also one it shares: the list names its people.
+// Another workspace's stays.
+func TestDeletedAccountsHostPeople(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx, now := context.Background(), time.Now().UTC()
+	shared := testLinkedOrg(t, db, "FABRIKAM", 1001, "acme", "beta")
+	other := testLinkedOrg(t, db, "Contoso", 2001, "gamma")
+	list := hostpeople.List{People: []hostpeople.Person{{Host: "github.com", ID: "1", Login: "ana"}}}
+	for _, id := range []string{shared.ID, other.ID} {
+		if ok, err := db.ClaimHostPeople(ctx, id, now, now.Add(time.Minute)); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		if err := db.SaveHostPeople(ctx, id, list, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	deleteAccountData(t, db, "acme")
+	for id, want := range map[string]int{shared.ID: 0, other.ID: 1} {
+		if l, err := db.HostPeople(ctx, id); err != nil || len(l.People) != want {
+			t.Errorf("workspace %s lists %d people, want %d (%v)", id, len(l.People), want, err)
+		}
+	}
+}
