@@ -58,6 +58,9 @@ func (db *DB) LinkWorkspaceSource(ctx context.Context, id string, a workspaces.A
 			}
 			return workspaces.ErrLinkedElsewhere
 		}
+		if err := dropLoosePeople(ctx, tx, o, a, whoOf(by)); err != nil {
+			return err
+		}
 		if err := fillOrgIDs(ctx, tx, a.Host, a.OwnerID); err != nil {
 			return err
 		}
@@ -100,7 +103,8 @@ func (db *DB) UnlinkWorkspaceSource(ctx context.Context, id string, a workspaces
 }
 
 // unlinkTx unlinks the code account a from organization o in tx
-// (UnlinkWorkspaceSource): workspaces.ErrNotLinked when it isn't linked to it. Its
+// (UnlinkWorkspaceSource): workspaces.ErrNotLinked when it isn't linked to it.
+// Everyone keeps their role in o (keepPeople). Its
 // repositories leave o's projects, the marks of its keys and places
 // follow, the settings version moves on, and the audit entry, by who,
 // says summary(how many repositories left their projects).
@@ -111,6 +115,9 @@ func unlinkTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, a workspac
 	}
 	if tag.RowsAffected() == 0 {
 		return workspaces.ErrNotLinked
+	}
+	if err := keepPeople(ctx, tx, o.ID, a); err != nil {
+		return err
 	}
 	// A repository belongs to the account whose login starts its name.
 	left, err := tx.Exec(ctx, `DELETE FROM project_repos r USING projects p, host_owners h
@@ -168,6 +175,9 @@ func (db *DB) UnlinkAccountGone(ctx context.Context, a workspaces.Account, name,
 		})
 		if errors.Is(err, workspaces.ErrNotLinked) {
 			return nil // unlinked meanwhile
+		}
+		if err == nil {
+			err = rememberGone(ctx, tx, o.ID, a)
 		}
 		unlinked = err == nil
 		return err
