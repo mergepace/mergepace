@@ -260,7 +260,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = w
 		}
 		if ph.Phase == stats.PhaseNoTests {
-			item.Next, item.NextHref, item.NextLinkText = noTestsNext(repo, ans.facts)
+			item.Next, item.NextHref, item.NextLinkText = noTestsNext(s, repo, ans.facts)
 		}
 		if solo && ph.LineKind == stats.LineRisky {
 			item.Next = soloRiskyNext
@@ -485,7 +485,7 @@ func overviewNext(phase string, ans mergeAnswer, held string) string {
 	case stateConflict:
 		return "It can't merge until " + baseName(ans.base) + " is merged into its branch and the conflict is fixed."
 	case stats.PhaseNoTests:
-		return setupcheck.NoTestsReason()
+		return setupcheck.NoTestsReason(false) // the caller says where to go (noTestsNext)
 	case stats.PhaseDraft:
 		return "It is still a draft."
 	case stats.PhaseHeld:
@@ -1048,11 +1048,14 @@ func noTestsRulesLink(repo string) string {
 // noTestsNext is the sentence under a pull request no check ran on, with
 // its link: before 15 minutes it says tests may still start, after that it
 // is setupcheck.NoTestsReason, the one wording every screen uses (#3920).
-func noTestsNext(repo string, f mergerule.Facts) (text, href, linkText string) {
+func noTestsNext(s *Server, repo string, f mergerule.Facts) (text, href, linkText string) {
 	if f.HeadAge > 0 && f.HeadAge < mergerule.NoTestsAfter {
 		return "No tests have started yet. Mergepace waits 15 minutes after a push before it says none ran.", "", ""
 	}
-	return setupcheck.NoTestsReason(), noTestsRulesLink(repo), setupcheck.NoTestsLinkText
+	if !noTestsOffered(s, panelSpot{repo: repo}) {
+		return setupcheck.NoTestsReason(false), "", ""
+	}
+	return setupcheck.NoTestsReason(true), noTestsRulesLink(repo), setupcheck.NoTestsLinkText
 }
 
 // noTestsHeld is the reason the merge rules check adds to a held pull
@@ -1063,5 +1066,5 @@ func (s *Server) noTestsHeld(repo string, p mergerule.Policy, f mergerule.Facts,
 	if f.CIState != github.ChecksNone || f.HeadAge < mergerule.NoTestsAfter || noTestsCovered(p, f) || s.testsSeen(repo, now) {
 		return ""
 	}
-	return setupcheck.NoTestsReason()
+	return setupcheck.NoTestsReason(noTestsOffered(s, panelSpot{repo: repo}))
 }

@@ -136,7 +136,11 @@ func (st *sourcesTest) page(t *testing.T) string {
 // sourcesFold is the Where tasks come from fold on page.
 func sourcesFold(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `id="more-tasks"`)
+	i := strings.Index(page, `data-panel="webhook"`)
+	if i >= 0 { // a press without script: Work, with the webhook's panel open
+		return page[i : i+strings.Index(page[i:], "</section></div>")]
+	}
+	i = strings.Index(page, `id="more-tasks"`)
 	if i < 0 {
 		t.Fatalf("no Where tasks come from fold:\n%s", page)
 	}
@@ -178,7 +182,7 @@ func (st *sourcesTest) post(t *testing.T, form url.Values, hx bool) (int, string
 
 func (st *sourcesTest) turn(t *testing.T, source, to string) (int, string) {
 	t.Helper()
-	return st.post(t, url.Values{"action": {sourcesAction}, "source": {source}, "to": {to}}, false)
+	return st.post(t, url.Values{"action": {sourcesAction}, "source": {source}, "to": {to}}, source != "hook")
 }
 
 // sources is acme/app's saved sources.

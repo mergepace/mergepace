@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/merging"
 )
 
 // What a post of a workspace's settings does (field act); a value is set in
@@ -370,7 +371,7 @@ func (s *Server) levelTry(ctx context.Context, r *http.Request, c *levelCall, re
 		t.Problem = "Pick one of the repositories here."
 		return t
 	}
-	t.Repo, t.Rules = found, "/r/"+found+"/rules#try-it"
+	t.Repo, t.Rules = found, repoPath(found)+merging.Editor+"#try-it"
 	rc := &levelCall{db: c.db}
 	if err := s.readRepoLevel(ctx, r, rc, found); err != nil {
 		var p *levelProblem

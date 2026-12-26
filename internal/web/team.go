@@ -92,10 +92,8 @@ type teamUsageStep struct {
 // risky pull requests wait for a person nobody here can give.
 type teamSoloRisky struct {
 	Repo, Text string
-	// Answer, Version and Held are what the Rules pick needs (answer:<name>
-	// with risky=reviewer); CanEdit shows its button.
-	Answer, Version, Held string
-	CanEdit               bool
+	// CanEdit shows the button that leads to Merging, Risky files.
+	CanEdit bool
 }
 
 // teamSoloRiskyText is the note: risky pull requests need a person other
@@ -378,7 +376,7 @@ func (s *Server) teamForm(r *http.Request, repo string, cfg config.Config, state
 	// The note stays for rules saved before #3066 (risky files still on
 	// a person); a save of Small team or Full team now fixes them too.
 	if solo && (now == team.SmallTeam || now == team.FullTeam) {
-		v.SoloRisky = s.teamSoloRisky(r.Context(), repo, cfg, v.CanEdit)
+		v.SoloRisky = s.teamSoloRisky(repo, cfg, v.CanEdit)
 	}
 	q := r.URL.Query().Get("team")
 	if a := r.URL.Query().Get("answer"); q == "" && team.Known(team.Answer(a)) {
@@ -454,7 +452,7 @@ func (s *Server) teamUsageAnswer(w http.ResponseWriter, r *http.Request, repo st
 // teamSoloRisky is the note for a solo owner whose rules in force keep
 // risky files on a person, nil when they don't (or aren't one of the four
 // answers, which the Rules pick can't start from).
-func (s *Server) teamSoloRisky(ctx context.Context, repo string, cfg config.Config, canEdit bool) *teamSoloRisky {
+func (s *Server) teamSoloRisky(repo string, cfg config.Config, canEdit bool) *teamSoloRisky {
 	got, _, ok := mergerule.ReadBack(cfg.Merge)
 	if !ok || got.Risky.Kind != mergerule.People {
 		return nil
@@ -463,9 +461,7 @@ func (s *Server) teamSoloRisky(ctx context.Context, repo string, cfg config.Conf
 	if name == "" || riskyReviewer {
 		return nil
 	}
-	own := s.Settings != nil && s.Settings.For(repo).Merge != nil
-	return &teamSoloRisky{Repo: repo, Text: teamSoloRiskyText, Answer: name, Version: rulesVersion(cfg.Merge, own),
-		Held: s.heldShown(ctx, repo), CanEdit: canEdit}
+	return &teamSoloRisky{Repo: repo, Text: teamSoloRiskyText, CanEdit: canEdit}
 }
 
 // teamRules is cfg (the settings in force for repo) with the merge rules

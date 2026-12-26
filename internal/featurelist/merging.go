@@ -24,7 +24,7 @@ var mergingFeatures = []Feature{
 		typed("risky_found_off", List, "Not risky, one a line, as Mergepace found it", "")),
 	{ID: "folders", Name: "Folders with their own rule", Line: "A folder can need more, or less, than the rest.", Page: Merging, Section: "Your choices",
 		Words: w("paths per-folder customize team owners billing legal directory area part except exception different backend frontend"), Routes: r("rules/customize")},
-	{ID: "notests", Name: "Folders that need no tests", Line: "Changes only there merge without waiting for tests.", Page: Merging, Section: "Your choices",
+	{ID: "notests", Name: "Folders that need no tests", Line: "Changes only there may merge when no tests ran on them.", Page: Merging, Section: "Your choices",
 		Words: w("no tests skip needs no tests"), Keys: []string{"merge.needs_no_tests"}, Asks: []Ask{typed("merge.needs_no_tests", List, "Folders, one a line", "docs/")}},
 	{ID: "approval", Name: "Whose approval counts", Line: "Any reviewer, or only somebody other than the writer.", Page: Merging, Section: "Your choices",
 		Words: w("trusted reviewer accounts other person self approve merge safety sign off signoff accept permission"), Keys: []string{"merge.other_person"},

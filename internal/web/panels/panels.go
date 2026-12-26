@@ -365,11 +365,32 @@ func (b *builder) turnOff() *ui.Action {
 // follows reports whether the value can be given up for the one above.
 func (v Value) follows() bool { return v.Above != "" && (v.Locked == "" || v.Kept) }
 
+// whole reports whether f asks for all of set: its own key, or every part of
+// it. Only such a panel may give the setting up. Any other holds a part of it,
+// and would drop what it doesn't show.
+func whole(f featurelist.Feature, set levels.Setting) bool {
+	asks := func(key string) bool {
+		return slices.ContainsFunc(f.Asks, func(a featurelist.Ask) bool { return a.Key == key })
+	}
+	if asks(string(set)) {
+		return true
+	}
+	for _, x := range featurelist.All() {
+		for _, a := range x.Asks {
+			if of, ok := SettingOf(a.Key); ok && of == set && !asks(a.Key) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // follow is the button that gives up the values set here, nil when none is.
 func (b *builder) follow() *ui.Action {
 	a := &ui.Action{Post: b.l.Page.Post, Target: "#panel", Fields: []ui.Field{{Name: TurnField, Value: follow}}}
 	for _, q := range b.f.Asks {
-		if v := b.l.Values.Value(q.Key); v.follows() {
+		set, isSetting := SettingOf(q.Key)
+		if v := b.l.Values.Value(q.Key); v.follows() && isSetting && whole(b.f, set) {
 			a.Label = "Use " + v.Above
 			a.Fields = append(a.Fields, ui.Field{Name: VersionField + q.Key, Value: v.Version})
 		}
@@ -509,7 +530,7 @@ func followed(f featurelist.Feature, v Values, form url.Values) (list []Change) 
 	for _, a := range f.Asks {
 		cur := v.Value(a.Key)
 		set, isSetting := SettingOf(a.Key)
-		if !isSetting || !cur.follows() || slices.ContainsFunc(list, func(c Change) bool { return c.Setting == set }) {
+		if !isSetting || !cur.follows() || !whole(f, set) || slices.ContainsFunc(list, func(c Change) bool { return c.Setting == set }) {
 			continue
 		}
 		list = append(list, Change{Key: a.Key, Setting: set, Value: Unset{}, Said: f.Name + ": now " + cur.Above, Stale: form.Get(VersionField+a.Key) != cur.Version})

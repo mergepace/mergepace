@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -379,7 +381,20 @@ func (s *Server) customizePage(w http.ResponseWriter, r *http.Request) {
 // the picker panel open ("2:touches", or "").
 func (s *Server) customizeShow(r *http.Request, repo string, f *mergeForm, lines []editLine, def mergerule.Outcome, open string) *customizeView {
 	canEdit := f.CanEdit && !f.Loading
+	pulls := customizePulls(s, r, repo, f.Policy, editedPolicy(lines, def, f.Policy))
 	v := s.customizeFor(r.Context(), repo, lines, def, f.Policy, canEdit)
+	wait := r.Context()
+	if customizeQuick(wait) {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithTimeout(wait, s.customizeWaitFor())
+		defer cancel()
+	}
+	if l, ok := takeRead(wait, pulls); ok {
+		v.Pulls = l
+	} else {
+		v.Reading = true
+	}
+	v.TryPR, v.Try, v.TryErr = tryPull(s, r, repo)
 	if r.Method == http.MethodPost {
 		// A refused count for "Everything else" is shown back as typed.
 		if _, p, ok := readOutcome(r, "default_then"); !ok && p.Bad {
@@ -414,6 +429,41 @@ func (s *Server) customizeShow(r *http.Request, repo string, f *mergeForm, lines
 		}
 	}
 	return v
+}
+
+// customizePulls reads, behind the page, what the rules shown (now, over the
+// saved cur) mean for the open pull requests, as the person's own reads.
+func customizePulls(s *Server, r *http.Request, repo string, cur, now mergerule.Policy) <-chan *rulesPRList {
+	changed := !reflect.DeepEqual(cur, now)
+	return startRead(s.asPerson(r.Context(), r, repo), func(ctx context.Context) *rulesPRList {
+		l := s.rulesPRs(ctx, repo, s.policyWithFound(ctx, repo, now), false, changed)
+		if l != nil && now.Validate() != nil {
+			l.uncheck()
+		}
+		return l
+	})
+}
+
+// tryPull is "Try it on a pull request" (?pr=): what the saved rules, and the
+// holds can_merge counts, say about it now. n is 0 when none is asked about.
+func tryPull(s *Server, r *http.Request, repo string) (n int, ans *mergeAnswer, problem string) {
+	n, err := strconv.Atoi(r.URL.Query().Get("pr"))
+	if err != nil || n <= 0 {
+		return 0, nil, ""
+	}
+	got, err := s.decideMerge(r.Context(), repo, n)
+	if err != nil {
+		return n, nil, mergeFail(err)
+	}
+	// A pause, the brake and changes asked hold it as in apiCanMerge: the page
+	// never says "can be merged now" while Mergepace wouldn't merge it.
+	rulesAllow := got.Allowed
+	paused := s.pauseMerge(&got)
+	s.holdChangesPaused(&got, paused)
+	if rulesAllow && !paused {
+		s.modeRulesWords(&got)
+	}
+	return n, &got, ""
 }
 
 // renderCustomize draws the page.

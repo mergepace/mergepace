@@ -337,12 +337,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   </form>
   {{with .Why}}<p class="hint">{{.}}</p>{{end}}
   {{with .SoloRisky}}<p class="hint" role="note">{{.Text}}</p>
-  {{if .CanEdit}}<form method="post" action="/r/{{.Repo}}/settings/merge" class="actions">
-    {{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
-    <input type="hidden" name="v" value="{{.Version}}">
-    <input type="hidden" name="risky" value="reviewer">
-    <button type="submit" name="action" value="answer:{{.Answer}}" class="primary">Use a reviewer agent for risky files</button>
-  </form>{{end}}{{end}}
+  {{if .CanEdit}}<p class="actions"><a class="button primary" href="/r/{{.Repo}}/merging?open=risky">Choose who reads risky files</a></p>{{end}}{{end}}
   {{if not .CanEdit}}<p role="note" class="note">Only the repository's admins can change this.</p>{{end}}
   {{end}}
 </section>{{end}}

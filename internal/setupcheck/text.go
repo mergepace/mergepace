@@ -308,7 +308,13 @@ func say(key string, vars ...string) string {
 // (trust design, section 8). The pull request list, the merge rules
 // check's held reason and the Setup tests row all use it, so the screen
 // and the check agree. It is words only: nothing gets looser.
-func NoTestsReason() string {
+//
+// offered is whether the server lets a folder go without tests at all; where
+// it doesn't, nobody is sent to that list.
+func NoTestsReason(offered bool) string {
+	if !offered {
+		return "No tests ran on this change. This server lets nothing merge without them: have your test system run on every pull request."
+	}
 	return "No tests ran on this change. If none should, add its folder to \"Folders that need no tests\" on Merging."
 }
 
