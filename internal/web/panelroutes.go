@@ -1,0 +1,780 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/hex"
+	"hash/fnv"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/helperuse"
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
+	"github.com/mergepace/mergepace/internal/wording"
+	"github.com/mergepace/mergepace/internal/workspaces"
+)
+
+// The side panels of the lean pages (docs/design/lean/README.md): their
+// addresses, the values they show and where each opens. What a panel says is
+// worked out in internal/web/panels from internal/featurelist; panelsave.go
+// saves it.
+//
+//	GET  /r/{owner}/{name}/panel/{id}   the panel (htmx), or its page with it
+//	POST /r/{owner}/{name}/panel/{id}   saves what it asks
+//	GET, POST /w/{owner}/panel/{id}     the same for a workspace
+//	GET  /settings/panel/{id}           a panel about the person
+//
+// A page opens with a panel at ?open={id} (addressedPanel).
+
+// panelSpot is what a panel is about: a repository, a workspace (its code
+// account's login, and the page's address), or with neither the person.
+type panelSpot struct{ repo, owner, base string }
+
+// todaysPages are the addresses of the pages under a repository or a
+// workspace. Knowledge, Merging, Agents and Defaults aren't built yet: their
+// panels open over the page that holds the feature today. Each entry changes
+// with the task that builds its page.
+var todaysPages = map[featurelist.Page]string{
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/team", featurelist.Knowledge: "/rules", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Home: "", featurelist.Defaults: "/rules", featurelist.People: "/people", featurelist.Workspace: "/settings",
+}
+
+// todaysPlaces are where a feature is done while its panel only says what it
+// is: a link after the repository's or the workspace's address (or a whole
+// address), and its label. The task that builds a panel takes its line out.
+var todaysPlaces = map[string]struct{ at, label string }{
+	"away":        {"/today?" + awayOpenQuery, "Go away"},
+	"report":      {"/report", "See the Report"},
+	"task":        {"/tasks", "Open the task list"},
+	"trackers":    {"/rules?open=tasks", "Connect one"},
+	"webhook":     {"/rules?open=tasks", "Set it up"},
+	"z_first":     {"/tasks", "Open the task list"},
+	"builders":    {"/team", "See each agent"},
+	"z_known":     {"/team", "See who waits"},
+	"connections": {"/team#how-agents-start", "See the connections"},
+	"z_team":      {"/team", "Pick a team"},
+	"keys":        {"/team#keys", "See the keys"},
+	"addrule":     {"/rules?open=agent-rules", "Write a rule"},
+	"r1":          {"/rules?open=principles", "See the rules"},
+	"docs2":       {"/rules?open=agent-rules", "Add one"},
+	"dec":         {"/decisions", "See the decisions"},
+	"folders":     {"/rules/customize", "Change the folders"},
+	"notests":     {"/rules?open=no-tests", "Change the folders"},
+	"enforce":     {"/setup", "See if it is on"},
+	"eng":         {"/rules/loaded", "Open the settings file"},
+	"changes":     {"/rules?open=recent", "See the changes"},
+	"setup":       {"/setup", "Open Setup"},
+	"data":        {"/report.json", "Download"},
+	"leave":       {"/stop", "See what stops"},
+	"group":       {"/projects", "Group them"},
+	"people":      {"/people", "Invite someone"},
+	"sso":         {"/people", "Set it up"},
+	"ws1":         {"/settings", "Change them"},
+	"ws2":         {"/settings", "See the accounts"},
+	"ws4":         {"/settings", "Download"},
+	"ws5":         {"/settings", "See what goes"},
+	"d6":          {"/settings", "Connect one"},
+	"newws":       {newOrgPath, "New workspace"},
+	"plan":        {"/plans/upgrade", "See plans"},
+	"told":        {"/notifications", "Change it"},
+	"delme":       {"/account?open=delete", "See what goes"},
+	"down":        {"/docs", "Open the guides"},
+	"help":        {"/support", "Report a problem"},
+}
+
+// panelNames are the names the feature list leaves to the adapters.
+func (v *panelValues) Names() featurelist.Names {
+	var tools []string
+	for _, spec := range trackerSpecs(v.s) {
+		tools = append(tools, spec.Title)
+	}
+	if len(tools) == 0 {
+		tools = []string{"another tool"}
+	}
+	return featurelist.Names{Host: hostName, HostKey: config.SourceGitHub, Trackers: wording.OrList(tools)}
+}
+
+// panelRoutes adds the panels of repositories and the person;
+// workspacePanelRoutes a workspace's, on the mux its addresses go through.
+func panelRoutes(s *Server, mux *http.ServeMux) {
+	mux.Handle("GET /r/{owner}/{name}/panel/{id}", s.ui(panelShow(s)))
+	mux.Handle("POST /r/{owner}/{name}/panel/{id}", s.settingsUI(panelPost(s, mux)))
+	mux.Handle("GET /settings/panel/{id}", s.ui(panelShow(s)))
+}
+
+func workspacePanelRoutes(s *Server, mux *http.ServeMux) {
+	mux.Handle("GET /w/{owner}/panel/{id}", s.orgUI(panelShow(s)))
+	mux.Handle("POST /w/{owner}/panel/{id}", s.settingsUI(panelPost(s, mux)))
+}
+
+// panelSpotOf is the spot of a panel's own address, having checked that the
+// person may open it; when not it has answered.
+func panelSpotOf(s *Server, w http.ResponseWriter, r *http.Request) (panelSpot, bool) {
+	switch {
+	case r.PathValue("name") != "":
+		repo, ok := s.pathRepo(w, r)
+		return panelSpot{repo: repo, base: repoPath(repo)}, ok
+	case r.PathValue("owner") != "":
+		sp, ok := workspaceSpot(s, r)
+		if !ok {
+			http.Error(w, "There's no workspace at this address that you can open.", http.StatusNotFound)
+		}
+		return sp, ok
+	}
+	return panelSpot{}, true
+}
+
+// workspaceSpot is the workspace r's address is about, at its own address;
+// ok is false for one the person can't see, or with no code account yet.
+func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
+	owner := s.ownerSeen(r, r.PathValue("owner"))
+	o, _ := r.Context().Value(workspaceAtKey{}).(workspaces.Workspace)
+	return panelSpot{owner: owner, base: orgPageOf(o.Slug, owner)}, owner != "" && noCodeOrgOf(r) == nil
+}
+
+// feature finds id among the features with a panel at sp. A workspace's
+// panels are its own pages' and, as its defaults, every feature that saves a
+// setting.
+func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
+	f, ok := featurelist.ByID(id)
+	if !ok || !panelOffered(s, sp, f) {
+		return featurelist.Feature{}, false
+	}
+	switch f.Page {
+	case featurelist.Home, featurelist.Defaults, featurelist.People, featurelist.Workspace:
+		return f, sp.owner != ""
+	case featurelist.Settings:
+		if f.Section == "This repository" {
+			return f, sp.repo != ""
+		}
+		return f, sp.owner == "" && sp.repo == ""
+	case featurelist.Cases, featurelist.Needs:
+		return f, false
+	}
+	return f, sp.repo != "" || sp.owner != "" && len(f.Settings) > 0
+}
+
+// panelOffered leaves out what this server doesn't offer here: errors from an
+// app (config.AppErrorsOffered).
+func panelOffered(s *Server, sp panelSpot, f featurelist.Feature) bool {
+	if f.ID == "errors" || f.Of == "errors" {
+		owner := sp.owner
+		if sp.repo != "" {
+			owner, _, _ = strings.Cut(sp.repo, "/")
+		}
+		return s.Config.AppErrorsOffered(owner)
+	}
+	return true
+}
+
+// page is the address of the page that holds f at sp, without a query.
+func (sp panelSpot) page(f featurelist.Feature) string {
+	switch {
+	case f.Page == featurelist.Settings:
+		return "/settings"
+	case sp.owner != "" && len(f.Settings) > 0:
+		return sp.base + todaysPages[featurelist.Defaults]
+	}
+	return sp.base + todaysPages[f.Page]
+}
+
+// at are the addresses of f's panel.
+func (sp panelSpot) at(f featurelist.Feature) panels.Page {
+	base := sp.base
+	if base == "" {
+		base = "/settings"
+	}
+	closed := sp.page(f)
+	open := closed + "?open="
+	if f.Page == featurelist.Settings && sp.repo != "" {
+		closed += "?repo=" + sp.repo
+		open = closed + "&open="
+	}
+	panel := func(id string) string { return base + "/panel/" + id }
+	return panels.Page{Post: panel(f.ID), Self: panel(f.ID), Close: closed, Panel: panel, Open: func(id string) string { return open + id }}
+}
+
+// panelShow is a panel's GET: the panel for htmx, else its page with the
+// panel open.
+func panelShow(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sp, ok := panelSpotOf(s, w, r)
+		if !ok {
+			return
+		}
+		f, ok := sp.feature(s, r.PathValue("id"))
+		if !ok {
+			http.Error(w, "There's nothing by that name here. Close it and open it again from its page.", http.StatusNotFound)
+			return
+		}
+		if !isHX(r) {
+			http.Redirect(w, r, sp.at(f).Open(f.ID), http.StatusSeeOther)
+			return
+		}
+		res, _ := r.Context().Value(panelResultKey{}).(panels.Result)
+		renderPanel(s, w, r, sp, f, res)
+	}
+}
+
+func renderPanel(s *Server, w http.ResponseWriter, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result) {
+	p := buildPanel(s, r, sp, f, res)
+	if res.Saved != "" {
+		row := p.Row
+		row.Swap = true
+	} else {
+		p.Row = nil
+	}
+	s.renderHX(w, r, "repo", "mp-panel", p)
+}
+
+// panelResultKey holds what a press left for the panel a page is drawn with
+// (a browser without script), or for the panel shown again after a press on
+// one of today's own addresses (panelAnswers).
+type panelResultKey struct{}
+
+// addressedPanel is the panel the address of a page names (?open=), for the
+// page d is drawn for; nil when it names none, or one of another page. Those
+// who may not open the page never get here with its repository.
+func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
+	id := r.URL.Query().Get("open")
+	f, ok := featurelist.ByID(id)
+	if !ok || r.Method != http.MethodGet || d.Error != "" || d.Checking != "" {
+		return nil
+	}
+	var sp panelSpot
+	here := r.URL.Path
+	switch {
+	case strings.HasPrefix(r.URL.Path, "/r/") && validRepo(d.Repo):
+		sp = panelSpot{repo: d.Repo, base: repoPath(d.Repo)}
+	case strings.HasPrefix(r.URL.Path, "/w/") && d.Level != nil:
+		if sp, ok = workspaceSpot(s, r); !ok {
+			return nil
+		}
+		here = sp.base + strings.TrimPrefix(here, "/w/"+r.PathValue("owner"))
+	case r.URL.Path == "/settings":
+		if repo := r.URL.Query().Get("repo"); f.Section == "This repository" && validRepo(repo) && s.canSee(r, repo) {
+			sp = panelSpot{repo: repo, base: repoPath(repo)}
+		}
+	}
+	if f, ok = sp.feature(s, id); !ok || !strings.EqualFold(sp.page(f), here) {
+		return nil
+	}
+	res, _ := r.Context().Value(panelResultKey{}).(panels.Result)
+	p := buildPanel(s, r, sp, f, res)
+	p.Row = nil
+	return p
+}
+
+// buildPanel is f's panel at sp for the person on r, after a press left res.
+func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result) *ui.Panel {
+	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	v := readPanelValues(ctx, s, r, sp)
+	at := sp.at(f)
+	look := panels.Look{Values: v, Page: at, Result: res}
+	if len(f.Asks) > 0 {
+		look.Locked = v.locked(ctx, r)
+	}
+	p := panels.Build(f, look)
+	row := panels.Row(f, v, at)
+	p.Row = &row
+	if f.ID == "eng" { // every rare value of the app has its place here too
+		p.RareTitle = "Every rare value"
+		for _, x := range featurelist.All() {
+			if x.Of != "" && x.Of != f.ID && panelOffered(s, sp, x) {
+				p.Rare = append(p.Rare, panels.Row(x, v, at))
+			}
+		}
+	}
+	for _, id := range f.Holds {
+		if held, ok := featurelist.ByID(id); ok {
+			p.Rows = append(p.Rows, linkRow(panels.Row(held, v, at)))
+		}
+	}
+	switch {
+	case f.ID == "pause":
+		pausePanel(s, sp, p)
+	case f.ID == "signin":
+		p.Second = &ui.Action{Label: "See your sign-ins", Href: "/account"}
+		p.Save = &ui.Action{Label: "Sign out everywhere", Post: signOutEverywherePath, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
+	case f.Confirm != "":
+		if name := confirmName(s, r, sp.owner, f); name != "" {
+			p.Fields = append(p.Fields, ui.PanelField{Name: confirmFields[f.Confirm].field, Label: "Type " + name + " to delete it"})
+			p.Save = &ui.Action{Label: "Delete it", Post: sp.base + confirmFields[f.Confirm].post, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
+		}
+	}
+	to, ok := todaysPlaces[f.ID]
+	if f.Page == featurelist.Report { // each row's own numbers come with the Report's task
+		to, ok = todaysPlaces["report"], true
+	}
+	if ok && p.Looser == nil {
+		link := &ui.Action{Label: to.label, Href: to.at}
+		if sp.repo != "" || sp.owner != "" && to.at != newOrgPath && to.at != "/plans/upgrade" {
+			link.Href = sp.base + to.at
+		}
+		if p.Save == nil {
+			link.Danger = f.Final
+			p.Save, p.Final = link, false
+		} else if p.Second == nil {
+			p.Second = link
+		}
+	}
+	return p
+}
+
+// linkRow is a feature's row as a line of a panel's list.
+func linkRow(row ui.Row) ui.Row {
+	return ui.Row{Title: row.Title, Line: row.Line, Value: row.Value, Action: &ui.Action{Label: "Open", Aria: "Open " + row.Title, Href: row.Href, Get: row.Panel, Target: "#panel"}}
+}
+
+// confirmFields are the delete forms that ask for a name (Feature.Confirm):
+// the address they post to, after the workspace's, and the field the name
+// goes in. The handlers check the name again.
+var confirmFields = map[string]struct{ post, field string }{
+	"account":   {"/account/delete", "confirm"},
+	"workspace": {"/delete", "name"},
+}
+
+// confirmName is the name to type before f deletes something: the person's
+// or the workspace's; "" when it can't be told, and nothing is offered then.
+func confirmName(s *Server, r *http.Request, owner string, f featurelist.Feature) string {
+	if f.Confirm == "account" {
+		who, ok := s.accountWho(r)
+		if !ok {
+			return ""
+		}
+		return who.Login
+	}
+	c, _, state, missing := s.readLevelPageCall(r.Context(), r, levelSpot{owner: owner})
+	if c == nil || state != nil || missing {
+		return ""
+	}
+	mo := s.levelWorkspaceOf(r.Context(), c)
+	if mo == nil {
+		return ""
+	}
+	return mo.org.Name
+}
+
+// pausePanel puts Pause everything, or Resume while it is on, in its panel.
+// Both post to today's addresses, which ask again who may.
+func pausePanel(s *Server, sp panelSpot, p *ui.Panel) {
+	at, known := s.pauseOf(sp.repo)
+	self := []ui.Field{{Name: panelField, Value: sp.base + "/panel/" + p.ID}}
+	switch {
+	case !known:
+		p.Problem = "Mergepace can't tell just now if it is paused. Try again in a minute."
+	case at.On(s.Now()):
+		p.Row.Value, p.Now = "Paused", "Paused"
+		p.Save = &ui.Action{Label: "Resume", Post: sp.base + "/resume", Fields: self}
+	default:
+		p.Row.Value = "Running"
+		p.Groups = []ui.Choices{{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "I resume it", On: true}, {Value: untilHour, Title: "In an hour"},
+			{Value: untilTonight, Title: "Tonight at 22:00"}, {Value: untilMorning, Title: "Tomorrow at 9:00"}}}}
+		p.Save = &ui.Action{Label: "Pause everything", Post: sp.base + "/pause", Fields: self}
+	}
+}
+
+// panelField is the hidden field that names the panel a form of a panel is
+// in, when it posts to an address of its own.
+const panelField = "panel"
+
+// panelAddress is a panel's own address.
+var panelAddress = regexp.MustCompile(`^(/r/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+|/w/[A-Za-z0-9._-]+|/settings)/panel/[a-z0-9_]+$`)
+
+// panelAnswers lets a panel post to the addresses that already save one thing
+// safely (pause, a decision, delete). The handler runs as it does for a
+// browser without script, with every check it makes; its answer then shows in
+// the panel: what it refused, in its words, or the panel as it is now. A whole
+// page (a question of its own) takes the place of the page, and a way on
+// elsewhere is followed.
+func panelAnswers(s *Server, mux http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || !isHX(r) || r.Header.Get("HX-Target") != "panel" || panelAddress.MatchString(r.URL.Path) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, levelPageForm)
+		if err := r.ParseForm(); err != nil {
+			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		self := r.PostFormValue(panelField)
+		if !panelAddress.MatchString(self) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		show := func(res panels.Result) {
+			again := r.Clone(context.WithValue(r.Context(), panelResultKey{}, res))
+			again.Method, again.Body, again.ContentLength = http.MethodGet, http.NoBody, 0
+			again.Form, again.PostForm = nil, nil
+			again.URL, again.RequestURI = &url.URL{Path: self}, self
+			mux.ServeHTTP(w, again)
+		}
+		base, id, _ := strings.Cut(self, "/panel/")
+		f, _ := featurelist.ByID(id)
+		if f.Confirm != "" && r.URL.Path == strings.TrimSuffix(base, "/settings")+confirmFields[f.Confirm].post {
+			// Asked for in the panel first; the handler checks it as well.
+			name := confirmName(s, r, s.ownerSeen(r, strings.TrimPrefix(base, "/w/")), f)
+			if typed := strings.TrimSpace(r.PostFormValue(confirmFields[f.Confirm].field)); name != "" && typed != name && (f.Confirm != "account" || !strings.EqualFold(typed, name)) {
+				show(panels.Result{Problem: "Type " + name + " to go on."})
+				return
+			}
+		}
+		plain := r.Clone(r.Context())
+		for name := range plain.Header {
+			if strings.HasPrefix(name, "Hx-") {
+				plain.Header.Del(name)
+			}
+		}
+		rec := &panelRecorder{header: http.Header{}}
+		mux.ServeHTTP(rec, plain)
+		for _, name := range []string{"Set-Cookie", "Retry-After"} {
+			for _, v := range rec.header.Values(name) {
+				w.Header().Add(name, v)
+			}
+		}
+		res := panels.Result{}
+		switch to := rec.header.Get("Location"); {
+		case rec.code >= 300 && rec.code < 400:
+			if u, err := url.Parse(to); err != nil || u.IsAbs() || base != "/settings" && !strings.HasPrefix(u.Path+"/", base+"/") {
+				w.Header().Set("HX-Redirect", to)
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			res.Saved = f.Name
+		case strings.HasPrefix(rec.header.Get("Content-Type"), "text/html"):
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("HX-Retarget", "body")
+			w.Header().Set("HX-Reswap", "innerHTML show:window:top")
+			_, _ = w.Write(rec.body.Bytes())
+			return
+		case rec.code >= 400:
+			res.Problem = strings.TrimSpace(rec.body.String())
+		}
+		show(res)
+	})
+}
+
+// panelRecorder keeps a handler's answer instead of sending it.
+type panelRecorder struct {
+	header http.Header
+	code   int
+	body   bytes.Buffer
+}
+
+func (k *panelRecorder) Header() http.Header { return k.header }
+func (k *panelRecorder) WriteHeader(code int) {
+	if k.code == 0 {
+		k.code = code
+	}
+}
+func (k *panelRecorder) Write(b []byte) (int, error) {
+	k.WriteHeader(http.StatusOK)
+	return k.body.Write(b)
+}
+
+// panelValues are the values in force at a spot (panels.Values). With
+// settings at levels on, c is the level read and eff what is in force there;
+// without, everything comes from the repository's saved settings st.
+type panelValues struct {
+	s    *Server
+	r    *http.Request
+	ctx  context.Context
+	sp   panelSpot
+	c    *levelCall
+	eff  levels.Effective
+	st   settings.Settings
+	base config.Config
+	// problem says why the values can't be read, or be changed here.
+	problem string
+}
+
+func readPanelValues(ctx context.Context, s *Server, r *http.Request, sp panelSpot) *panelValues {
+	v := &panelValues{s: s, r: r, ctx: ctx, sp: sp, base: s.Config}
+	switch {
+	case sp.repo == "" && sp.owner == "":
+		return v
+	case s.Settings != nil:
+		v.base = s.Settings.Base
+	}
+	if sp.repo != "" {
+		v.st = settings.From(sp.repo, v.base)
+		if s.Settings == nil {
+			v.problem = "This server keeps no repository settings, so nothing can be changed here. Whoever runs it sets up the database."
+		} else if !s.settingsReady() {
+			v.problem = "Saved settings are still loading. Try again in a minute."
+		} else if st, _, err := s.editChecked(ctx, sp.repo); editStop(err) {
+			v.problem = upperFirst(err.Error())
+		} else if err == nil {
+			v.st = st
+		}
+	}
+	if !s.levelsOn(ctx) {
+		if sp.owner != "" {
+			v.problem = levelsPageOffText
+		}
+		return v
+	}
+	if sp.repo != "" {
+		v.c = s.undoCall(ctx, r, sp.repo)
+	} else {
+		c, _, state, missing := s.readLevelPageCall(ctx, r, levelSpot{owner: sp.owner})
+		if !missing && state == nil {
+			v.c = c
+		}
+	}
+	const unread = "Mergepace can't read the settings here just now. Try again in a minute."
+	if v.c == nil {
+		v.problem = unread
+		return v
+	}
+	server, _ := s.serverLevel()
+	eff, err := levels.Resolve(chainTo(v.c), server)
+	if err != nil {
+		v.problem = unread
+		v.c = nil
+		return v
+	}
+	v.eff = eff
+	return v
+}
+
+// locked says why the person on r can't change anything here, "" when they
+// can. It may use an answer a few minutes old: every save asks again.
+func (v *panelValues) locked(ctx context.Context, r *http.Request) string {
+	if v.problem != "" {
+		return v.problem
+	}
+	target := levelTarget{Kind: levels.Repo, Repo: v.sp.repo}
+	if v.c != nil {
+		target = v.c.target
+	}
+	ed := v.s.canEditLevel(ctx, r, target, false)
+	switch {
+	case ed.OK || v.sp.owner != "" && v.c != nil && v.s.stricterByGrant(ctx, r, v.c):
+		return ""
+	case ed.Why != "":
+		return ed.Why
+	case v.sp.repo != "":
+		return "Only the repository's admins can change this. Ask one of them."
+	}
+	return levelWorkspaceNote
+}
+
+func (v *panelValues) Codec() panels.Codec {
+	return panels.Codec{Clock: clockOf(v.r, v.s.now()),
+		Answer: func(p mergerule.Policy) string { name, _ := answerOf(p); return name },
+		Careful: func(name string, p mergerule.Policy) mergerule.Policy {
+			if !slices.Contains(answerNames, name) {
+				return p
+			}
+			// A level says nothing about who reads risky files: that stays as
+			// it is. Rules of the repository's own say it in no one place, so
+			// there the level's own reader counts, as a pick on Rules does.
+			then, keep := panels.Risky(p)
+			agent := false
+			if !keep && v.sp.repo != "" && v.s.Settings != nil {
+				agent, _ = riskyReader(v.s, v.ctx, v.sp.repo, name, v.rulesBase())
+			}
+			next, _ := answerPolicy(name, p, nil, agent)
+			if _, plain := panels.Risky(next); keep && plain {
+				next = panels.WithRisky(next, then)
+			}
+			next.Queue = p.Queue
+			return next
+		}}
+}
+
+// rulesBase is the base the repository's own rules are over (Server.rulesBase),
+// or the server's when that can't be read.
+func (v *panelValues) rulesBase() config.Config {
+	if b, err := v.s.rulesBase(v.ctx, v.sp.repo); err == nil {
+		return b
+	}
+	return v.base
+}
+
+// Value is the value of a feature's key.
+func (v *panelValues) Value(key string) panels.Value {
+	set, isSetting := panels.SettingOf(key)
+	if !isSetting {
+		return v.kept(key)
+	}
+	out := panels.Value{}
+	d, _ := levels.Lookup(set)
+	switch {
+	case v.c != nil:
+		res := v.eff.Get(set)
+		mine := v.c.own.Level.Settings[set]
+		out.V, out.Changed = res.Value, mine.IsSet()
+		if set == levels.UsageBudgets { // budgets add up: a panel changes this level's own
+			out.V = mine.Value
+			if bs, _ := mine.Value.(settings.Budgets); len(bs) > 0 && !panels.SimpleBudget(bs[0]) {
+				out.Locked = budgetOwnText
+			}
+		}
+		out.Version = strconv.FormatInt(v.c.own.Version(set), 10)
+		if l := res.LockedBy; l != nil && l.Kind != v.c.ref.Kind {
+			out.Locked = heldLockedText(d, *l)
+		}
+	case v.sp.repo != "":
+		now, ok := levels.ValueNow(v.st, v.base, set)
+		if ok {
+			out.V = now
+		} else if server, _ := v.s.serverLevel(); server.Settings[set].IsSet() {
+			out.V = server.Settings[set].Value
+		}
+		out.Version = shortHash(v.Codec().Text(key, out.V))
+		if _, can := panels.SetSetting(v.st, v.base, set, out.V); !can {
+			out.Locked = d.Name + " needs settings saved at levels, which this server doesn't have on yet. Whoever runs it sets that up."
+		}
+	}
+	switch key {
+	case "merge.needs_no_tests", "merge.queue":
+		out.Locked = "It shows here, and is changed on Rules."
+	case "ci.rerun_failed_on_main":
+		if a, kept := v.s.statusIssue.getAlerts(v.sp.repo); kept && a.RerunFailedOnMain {
+			out.V, out.Locked = true, "The repository's settings file turns it on. Change it there."
+		}
+	}
+	return out
+}
+
+// kept is the value of a key that is no setting at levels.
+func (v *panelValues) kept(key string) panels.Value {
+	if v.sp.repo == "" {
+		return panels.Value{Locked: "Each repository has its own."}
+	}
+	if text, ok := panels.KeyText(key, v.st, v.base); ok {
+		out := panels.Value{Text: text, Version: shortHash(text)}
+		was, _ := panels.KeyText(key, settings.From(v.sp.repo, v.base), v.base)
+		out.Changed = was != text
+		switch key {
+		case "first", "sources.webhook", "only_known_agents":
+			out.Locked = "It shows here, and is changed with the button below."
+		}
+		return out
+	}
+	const inFile = "Only the settings file changes this now."
+	a, known := v.s.statusIssue.getAlerts(v.sp.repo)
+	cfg := v.st.Apply(v.base)
+	onOff := func(b bool) panels.Value { return panels.Value{Text: onOffValue(b), Locked: inFile} }
+	switch key {
+	case "ci.rerun_stopped_on_pulls":
+		return onOff(cfg.CI.RerunStoppedOnPulls || known && a.RerunStoppedOnPulls)
+	case "ci.rerun_reported_flaky_on_pulls":
+		return onOff(cfg.CI.RerunReportedFlakyOnPulls || known && a.RerunReportedFlakyOnPulls)
+	case "flaky.issues":
+		return onOff(known && a.FlakyIssues)
+	case "handoff.open_pull_request":
+		return onOff(a.Router.Apply(cfg).Handoff.OpenPullRequest)
+	case "agents.authors":
+		return panels.Value{Text: strings.Join(a.Router.Apply(cfg).Agents.Authors, "\n"), Locked: inFile}
+	case "ci.setup_steps":
+		return panels.Value{Text: strings.Join(cfg.CI.SetupSteps, "\n"), Locked: inFile}
+	case "ci.not_mine_other_prs":
+		n := int(cfg.CI.NotMineOtherPRs)
+		if known && a.NotMineOtherPRs > 0 {
+			n = a.NotMineOtherPRs
+		}
+		return panels.Value{Text: strconv.Itoa(n), Locked: inFile}
+	}
+	if use, ok := strings.CutPrefix(key, "helper_uses."); ok {
+		return onOff(v.s.asking().Default(cfg).HelperUse(helperuse.Use(use)))
+	}
+	return panels.Value{Locked: inFile}
+}
+
+func onOffValue(b bool) string {
+	if b {
+		return "on"
+	}
+	return "off"
+}
+
+// shortHash is the version of a value kept without one.
+func shortHash(text string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(text))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// Choices are the choices that depend on this server, the workspace or the
+// person.
+func (v *panelValues) Choices(key string) ([]featurelist.Choice, string, bool) {
+	f := askOf(key)
+	list := slices.Clone(f.Choices)
+	drop := func(value string) {
+		list = slices.DeleteFunc(list, func(c featurelist.Choice) bool { return c.Value == value })
+	}
+	owner := v.sp.owner
+	if v.sp.repo != "" {
+		owner, _, _ = strings.Cut(v.sp.repo, "/")
+	}
+	switch levels.Setting(key) {
+	case levels.SuggestionsApply:
+		if !v.s.Config.TryOffered(owner) {
+			drop(config.SuggestionsTry)
+		}
+	case levels.AppErrorsHelperSees:
+		if v.sp.repo == "" || !v.s.viewerOrgAdmin(v.ctx, v.r, v.sp.repo) {
+			drop(config.AppErrorsText)
+			return list, errorsSeesAdminOnly, true
+		}
+	case levels.PlannerTasks:
+		if v.sp.repo != "" && !v.st.Apply(v.base).SourceOn(config.SourceGitHub) {
+			drop("{hostkey}")
+		}
+		for i := range list {
+			if list[i].Value == "{hostkey}" {
+				list[i] = featurelist.Choice{Value: config.SourceGitHub, Name: "Mergepace, as " + hostName + " issues"}
+			}
+		}
+	case levels.RecoveryHelper:
+		if v.c == nil {
+			return nil, "", false
+		}
+		c := *v.c
+		if c.target.Owner == "" {
+			c.target.Owner = owner
+		}
+		list = nil
+		for _, ch := range v.s.recoveryHelperChoices(v.ctx, &c, "") {
+			for _, x := range f.Choices {
+				if x.Value == ch.Value {
+					ch.Title = x.Name
+				}
+			}
+			if len(list) < 4 {
+				list = append(list, featurelist.Choice{Value: ch.Value, Name: ch.Title, Line: ch.Text})
+			}
+		}
+	default:
+		return nil, "", false
+	}
+	return list, "", true
+}
+
+// askOf finds the question about key.
+func askOf(key string) featurelist.Ask {
+	for _, f := range featurelist.All() {
+		for _, a := range f.Asks {
+			if a.Key == key {
+				return a
+			}
+		}
+	}
+	return featurelist.Ask{}
+}

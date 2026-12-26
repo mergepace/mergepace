@@ -33,6 +33,8 @@ type devParts struct {
 	RowBars  *ui.Table
 	Section  ui.Section
 	Dialog   ui.Dialog
+	Features ui.Features
+	Panels   []*ui.Panel
 	Stepper  stepper
 	Hours    ui.RangeBar
 	Budget   ui.RangeBar
@@ -93,6 +95,11 @@ func exampleParts() *devParts {
 		Section: ui.Section{ID: "how-many", Title: "How many agents at once?", Line: "More agents finish more work, until they wait on each other's folders.",
 			Body: template.HTML(`<p>A section holds one question; its control goes under it.</p>`)},
 		Stepper: intStepper("agents", "Agents at once", 3, 1, 6),
+		Features: ui.Features{ID: "how-much", Title: "How much", Rows: []ui.Row{
+			{ID: "feature-atonce", Title: "Agents at once", Line: "More agents finish more work, until they wait on each other.", Value: "6", Href: "/dev/parts"},
+			{ID: "feature-hours", Title: "Hours", Line: "When agents may start new tasks.", Value: "Any time", Href: "/dev/parts", Pill: &ui.Pill{Text: "Set by the workspace"}},
+		}},
+		Panels: examplePanels(),
 		Dialog: ui.Dialog{ID: "away", Title: "Going away?", Text: "Only urgent alerts reach you. Rules and budgets stay as they are.",
 			Body:    template.HTML(`<p class="hint">A dialog may hold its own fields here, which Confirm sends.</p>`),
 			Confirm: &ui.Action{Label: "Start away mode", Href: "#", Primary: true}, Cancel: &ui.Action{Label: "Cancel", Href: "#"}},
@@ -125,6 +132,30 @@ func brokenHours(n, broken, back int) []bool {
 		out[i] = i < broken || i >= back
 	}
 	return out
+}
+
+// examplePanels are the side panel in its states: a question with a value
+// that is none of the choices, a looser choice asked first, one that can't be
+// changed, and one that can't be undone.
+func examplePanels() []*ui.Panel {
+	done := &ui.Action{Label: "Close", Href: "/dev/parts"}
+	busy := func(id string, off bool) ui.Choices {
+		return ui.Choices{Name: id, Label: "How busy?", Items: []ui.Choice{{Value: "2", Title: "Low, 2", Disabled: off}, {Value: "8", Title: "Normal, 8", Disabled: off},
+			{Value: "20", Title: "High, 20", Disabled: off}, {Value: "6", Title: "6 agents", Line: "What is in force now.", On: true, Disabled: off}},
+			Other: &ui.PanelField{Name: id + ".other", Label: "Another number", Unit: "agents", Number: true, Disabled: off}}
+	}
+	return []*ui.Panel{
+		{ID: "atonce", Example: true, Title: "Agents at once", About: "More agents finish more work, until they wait on each other.", Cost: "Each run uses your own agent plan.",
+			Groups: []ui.Choices{busy("example-busy", false)}, Saved: &ui.Saved{What: "Agents at once 8 → 6", Undo: &ui.Action{Label: "Undo", Href: "/dev/parts"}},
+			Save: &ui.Action{Label: "Save", Post: "/dev/parts"}, Close: done,
+			Rare: []ui.Row{{Title: "Agent starts a day", Line: "After this, none starts until tomorrow.", Value: "24", Href: "/dev/parts"}}},
+		{ID: "atonce-ask", Example: true, Title: "Agents at once", Close: done, Looser: &ui.Looser{ID: "example-looser", Lines: []string{"More agents may work at once: 20, instead of 6."},
+			Use: &ui.Action{Label: "Use it", Href: "/dev/parts", Primary: true}, Keep: &ui.Action{Label: "Keep it as it is", Href: "/dev/parts"}}},
+		{ID: "atonce-locked", Example: true, Title: "Agents at once", Close: done, Back: &ui.Action{Label: "Back", Href: "/dev/parts"},
+			Groups: []ui.Choices{busy("example-locked", true)}, Locked: "Only the repository's admins can change this."},
+		{ID: "ws5", Example: true, Title: "Delete this workspace", About: "Its rules, roles, numbers and connections go. Your code stays where it is.", Final: true, Close: done,
+			Fields: []ui.PanelField{{Name: "name", Label: "Type its name to delete it", Placeholder: "acme"}}, Problem: "Type acme to go on.", Save: &ui.Action{Label: "Delete it", Post: "/dev/parts"}},
+	}
 }
 
 // devPartsPage shows the parts gallery to server admins; everyone else gets

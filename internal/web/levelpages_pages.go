@@ -46,6 +46,7 @@ func (s *Server) levelPagesRoutes(top *http.ServeMux) {
 	s.orgDecisionsRoutes(mux)
 	s.peoplePageRoutes(mux)
 	s.projectsPageRoutes(mux)
+	workspacePanelRoutes(s, mux)
 }
 
 // orgUI protects a page of an organization or a project to read, as ui

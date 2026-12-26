@@ -1200,3 +1200,126 @@ document.addEventListener("change", function (e) {
     report(ownScript(e.filename || ""), e.lineno, types.indexOf(type) >= 0 ? type : "Error");
   }, true);
 })();
+
+// The side panel (parts.html, "mp-panel"; docs/design/lean). A row asks for
+// it with htmx and it takes the place of #panel. While it is open the page
+// behind is inert, so the keyboard and a screen reader stay in it; Escape,
+// Close and a press beside it close it, and the focus goes back to its row.
+// It has an address (?open=<id>): opening one adds a step Back closes. A row
+// whose panel can't be loaded opens the page with the panel in it instead.
+(function () {
+  var opener = null; // the row it opened from, by its ID (a save redraws it)
+  var steps = 0;     // panel addresses this page added to the history
+  var left = false;  // close went back over them itself
+  var at = {};       // where each panel seen on this page is read from
+  function panel() { return document.getElementById("panel"); }
+  function openID() { var p = panel(); return p && !p.hidden ? p.getAttribute("data-panel") : ""; }
+  function address(id) {
+    var u = new URL(window.location.href);
+    if (id) u.searchParams.set("open", id); else u.searchParams.delete("open");
+    return u.pathname + u.search + u.hash;
+  }
+  // behind makes everything beside the panel inert, or live again. What a
+  // press did (#said) stays live.
+  function behind(inert) {
+    var p = panel();
+    Array.prototype.forEach.call(document.body.children, function (el) {
+      if (el === p || el.id === "said" || el.tagName === "SCRIPT") return;
+      if (inert) { if (!el.inert) { el.inert = true; el.setAttribute("data-behind", ""); } }
+      else if (el.hasAttribute("data-behind")) { el.inert = false; el.removeAttribute("data-behind"); }
+    });
+    document.documentElement.classList.toggle("mp-panel-open", inert);
+  }
+  function enter() {
+    var p = panel();
+    at[openID()] = p.getAttribute("data-self");
+    behind(true);
+    if (p.querySelector("[data-focus]")) { mpAsk(p); return; }
+    if (p.contains(document.activeElement)) return;
+    var h = p.querySelector("h2");
+    if (h) h.focus({ preventScroll: true });
+  }
+  // shut takes the panel away and gives the keyboard back to its row.
+  function shut() {
+    var p = panel();
+    if (!p || p.hidden) return;
+    if (window.htmx) window.htmx.trigger(p, "htmx:abort");
+    var empty = document.createElement("div");
+    empty.id = "panel";
+    empty.hidden = true;
+    behind(false);
+    p.replaceWith(empty);
+    var row = (opener && opener.id && document.getElementById(opener.id)) || (opener && opener.isConnected && opener);
+    if (!row) { var main = document.getElementById("main"); if (main && !main.hasAttribute("tabindex")) main.setAttribute("tabindex", "-1"); row = main; }
+    if (row) row.focus({ preventScroll: true });
+    if (row && row !== document.getElementById("main")) mpShow(row);
+    opener = null;
+  }
+  // close is shut by the person: the address loses the panel too.
+  function close() {
+    if (!openID()) return;
+    if (steps > 0) { var n = steps; steps = 0; left = true; shut(); history.go(-n); return; }
+    history.replaceState(history.state, "", address(""));
+    shut();
+  }
+  document.addEventListener("htmx:beforeRequest", function (e) {
+    var el = e.detail && e.detail.elt;
+    if (el && el.matches && el.matches(".mp-feature") && !openID()) opener = el;
+  });
+  document.addEventListener("htmx:afterSwap", function (e) {
+    var t = e.detail && e.detail.target;
+    if (!t || t.id !== "panel") return;
+    var id = openID();
+    if (!id) return;
+    if (new URL(window.location.href).searchParams.get("open") !== id) {
+      history.pushState({ mpPanel: id }, "", address(id));
+      steps++;
+    }
+    enter();
+  });
+  // Back and Forward move between the page and its panel without a reload.
+  // Heard before htmx's own, which would load the page again.
+  window.addEventListener("popstate", function (e) {
+    if (left) { left = false; e.stopImmediatePropagation(); return; }
+    var id = new URL(window.location.href).searchParams.get("open") || "", open = openID();
+    if (id === open) { if (open) e.stopImmediatePropagation(); return; }
+    if (!open && !at[id]) return; // no panel's step: htmx's own
+    e.stopImmediatePropagation();
+    if (!id) { steps = 0; shut(); return; }
+    steps = Math.max(0, steps - 1);
+    if (at[id] && window.htmx) window.htmx.ajax("GET", at[id], { target: "#panel", swap: "outerHTML" });
+    else window.location.reload();
+  }, true);
+  document.addEventListener("click", function (e) {
+    var p = panel();
+    if (!p || p.hidden || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    var link = e.target.closest && e.target.closest("[data-panel-close]");
+    if (link && p.contains(link)) { e.preventDefault(); close(); return; }
+    if (e.target === p) close(); // beside the box
+  });
+  document.addEventListener("keydown", function (e) {
+    var p = panel();
+    if (!p || p.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); close(); return; }
+    if (e.key !== "Tab") return;
+    var stops = Array.prototype.filter.call(p.querySelectorAll("a[href], button, input:not([type=hidden]), textarea, select, summary"), function (el) {
+      return !el.disabled && el.checkVisibility() && (el.type !== "radio" || el.checked || !p.querySelector('input[name="' + CSS.escape(el.name) + '"]:checked'));
+    });
+    if (!stops.length) { e.preventDefault(); return; }
+    var first = stops[0], last = stops[stops.length - 1], now = document.activeElement;
+    if (e.shiftKey && (now === first || !stops.includes(now))) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && (now === last || !p.contains(now))) { e.preventDefault(); first.focus(); }
+  });
+  // The request for a panel failed: the page with the panel in it says what is
+  // wrong, or works.
+  function failed(e) {
+    var el = e.detail && e.detail.elt;
+    if (el && el.matches && el.matches("a.mp-feature, #panel a[hx-get]")) window.location.assign(el.href);
+  }
+  ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
+  // A page that opened with a panel in it.
+  if (openID()) enter();
+  document.addEventListener("htmx:afterSettle", function (e) {
+    if (e.detail && e.detail.boosted) { steps = 0; at = {}; opener = null; if (openID()) enter(); else behind(false); }
+  });
+})();
