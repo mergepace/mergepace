@@ -31,7 +31,7 @@ func TestLevelsMigration(t *testing.T) {
 			// and 0197 (which renames what 0158 makes) and 0212 and 0214 (whose rows
 			// hang on it) with it, and 0218 (which checks what they hold).
 			if strings.HasSuffix(n, "_levels.sql") || strings.HasSuffix(n, "_orgs_made_in_mergepace.sql") || n == workspacesMigration ||
-				strings.Contains(n, "_host_connection") || n == dropProjectMigration {
+				strings.Contains(n, "_host_connection") || n == dropProjectMigration || n == weakSpotsMigration {
 				found = true
 				continue
 			}

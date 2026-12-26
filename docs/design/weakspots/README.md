@@ -116,7 +116,7 @@ With all three at their default, nothing is counted.
 
 ## Privacy
 
-- **In the database a count belongs to a repository**, so that 3 different workspaces can be told apart and a workspace's part can be deleted. It isn't anonymous there, and no page or text may say so. A task holds nothing that leads to a workspace.
+- **In the database a count belongs to a repository**, so that 3 different workspaces can be told apart and a workspace's part can be deleted. It isn't anonymous there, so no page or text may call it anonymous. A task holds nothing that leads to a workspace.
 - Never kept: who did it, names of files, branches or people, titles, code, comments, what was typed, an address.
 - Counts and types of repository: 90 days, and deleted with the workspace's data. A task's own numbers hold no workspace and stay.
 - A task's text is made only from fixed words, checked like the server's own errors (`internal/problems`).

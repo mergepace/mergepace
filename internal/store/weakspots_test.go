@@ -12,6 +12,10 @@ import (
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
+// weakSpotsMigration names workspaces, which come with the levels tables
+// (TestLevelsMigration).
+const weakSpotsMigration = "migrations/0228_weak_spots.sql"
+
 var weakDay = time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
 
 func weakExec(t *testing.T, db *DB, sql string, args ...any) {
