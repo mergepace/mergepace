@@ -14,42 +14,48 @@ A crash becomes an issue by itself. Most problems don't crash: a feature is on a
 
 Fixed rules decide, never a model. A **spot** is a kind and a **what**: a fixed word from Mergepace's own source, such as a setup step, a route pattern, a hold's code or a setting's name.
 
+Every count has an **out of**: how often it could have happened. Without it nobody can tell a fix from a quiet week.
+
 ### People
 
-| Kind | Counted when |
-| --- | --- |
-| `setup_stopped` | A repository reached a setup step and not the next one for 3 days |
-| `press_failed` | A button answered with an error, or was pressed 3 times within a minute |
-| `slow_page` | A page took over 2 seconds |
+| Kind | Counted when | Out of |
+| --- | --- | --- |
+| `setup_stopped` | A repository reached a setup step and not the next one for 3 days, once for each step | Repositories that reached the step |
+| `press_failed` | A form was refused (400, 409 or 422), or one person sent the same one 3 times within a minute | Times it was sent |
+| `slow_page` | A page took over 2 seconds | Times it was opened |
+
+Answers that say who may do something (401, 403, 404, 429) aren't counted: they do their job.
 
 ### Engine
 
-| Kind | Counted when |
-| --- | --- |
-| `promise_broken` | One of the no-stall checks (`internal/watchdog`) fires |
-| `stepped_in` | A person merges what Mergepace held, resumes merging, or hands a task out again |
-| `never_acts` | A feature is on, had work for it, and did nothing for 14 days |
-| `disagree` | The same fact, read from two places, differs for over 10 minutes |
+| Kind | Counted when | Out of |
+| --- | --- | --- |
+| `promise_broken` | One of the no-stall checks (`internal/watchdog`) had to free something | Agent starts |
+| `stepped_in` | A person merges what Mergepace could have merged, resumes merging, starts a builder by hand, or undoes a merge | Merges |
+| `never_acts` | A feature is on, had work for it on 7 days or more, and did nothing for 14 days | Repositories with work for it |
+| `disagree` | The same fact about one day, kept in two places, differs once the day is over | Days compared |
+
+`disagree` compares what is saved for a whole day (merges, agent starts, merge trains) in the history and in the Report's own rows. Two pages open at the same moment can differ for a second and be right, so pages aren't compared.
 
 ### Rules and settings
 
-| Kind | Counted when |
-| --- | --- |
-| `wrong_default` | Half or more of the workspaces that changed a setting moved it the same way, and at least 3 did |
-| `needless_hold` | Mergepace held something, a person let it through, and nothing broke in 7 days |
-| `no_effect` | A setting was saved and the engine still uses the old value 10 minutes later |
+| Kind | Counted when | Out of |
+| --- | --- | --- |
+| `wrong_default` | Half or more of the workspaces that set a setting moved it the same way from the server's value, and at least 3 did | Workspaces that set it |
+| `needless_hold` | Merging was stopped after a bad merge, a person resumed it, and main stayed green for 7 days | Stops |
+| `no_effect` | The value saved for a setting isn't the one the engine's settings hold, on two looks in a row | Settings compared |
 
 ### Agents
 
-| Kind | Counted when |
-| --- | --- |
-| `wasted_run` | A start found no task, went silent, or gave its task back, by reason |
-| `done_twice` | Two pull requests for one task |
-| `back_and_forth` | 3 or more review rounds on one pull request |
+| Kind | Counted when | Out of |
+| --- | --- | --- |
+| `wasted_run` | A start found no task (by reason) or never called in | Agent starts |
+| `done_twice` | Two agents' pull requests for one task, open at the same time | Agents' pull requests |
+| `back_and_forth` | Changes asked 3 times or more on one pull request | Agents' pull requests |
 
 ### After a deploy
 
-`worse_release`: a count above is at least 3 times higher in the 24 hours after a deploy than in the same hours a week before, with at least 10 cases. The task names the versions in between. It never says which change did it.
+`worse_release`: on a day the server got a new version, a count above is at least 3 times higher than on the same weekday a week before, with at least 10 cases, in repositories that were there on both days. Looked at once the day is over. The task names the versions of that day. It never says which change did it.
 
 ### What is never a weak spot
 
@@ -62,19 +68,20 @@ When a repository is added, and once a week after, Mergepace saves its rough typ
 ## From a count to a fix
 
 1. **Count.** One saved number for each repository, day, kind, what and version. Counts that come from saved events are added up once a day, in the database. The two that aren't events (`press_failed`, `slow_page`) are added up in memory and saved every 5 minutes while there is something to save. Never a row for each thing that happened.
-2. **Decide**, once a day:
+2. **Decide**, once a day, on whole UTC days:
 
    | Seen in the last 7 days | What happens |
    | --- | --- |
-   | In 3 or more workspaces | A task in the server's own repository, for agents |
+   | In 3 or more workspaces that are at least 7 days old | A task in the server's own repository, for agents |
    | In a workspace the operator lists as their own | The same, from the first one, once it happened 3 times |
-   | In 1 or 2 others | It stays on the operator's page. **Make it a Mergepace task** is there, as for a report |
+   | In any other | It stays on the operator's page. **Make it a Mergepace task** is there, as for a report |
 
+   A workspace that is newer doesn't count towards the 3, so nobody can open tasks here by making three workspaces and pressing a button.
 3. **The task** says the kind, the what, in which types of repository, "3 or more workspaces" or "our own workspaces", the version, and how to tell it is fixed. An exact number of workspaces is written only from 10 on. A type of repository is named only when 3 or more of the workspaces share it.
 4. **Reproduce first.** For the engine, rules and agents, "Done when" asks for a case in the simulator (`internal/sim`) or a test that fails before the fix. An agent that can't make one gives the task back with what it tried.
 5. **Merge** under the repository's normal rules.
 6. **Check.** 14 days after the deploy that has the fix, against the 14 days before the task, as a share of the times it could have happened:
-   - lower by half or more: "Fixed", and the task says the two numbers;
+   - lower by half or more: "Fixed", and the task says by how much, in percent, never the counts;
    - otherwise the task opens again, once; the second time it goes to the operator;
    - fewer than 30 chances on either side: "Too little use to tell".
 
