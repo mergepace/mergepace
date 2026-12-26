@@ -258,23 +258,8 @@ func (db *DB) MakeEmailInvites(ctx context.Context, level levels.Kind, levelID, 
 	}
 	return db.makeInvites(ctx, level, levelID, role, by, now, sealed, func(tx pgx.Tx, now time.Time) error {
 		if check != nil {
-			rows, err := tx.Query(ctx, `SELECT `+inviteCols+` FROM invites
-				WHERE level = $1 AND level_id = $2 AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $3
-				ORDER BY created, id LIMIT $4`, string(level), levelID, now.UTC(), MaxOpenInvites)
+			open, err := openInvites(ctx, tx, level, levelID, now)
 			if err != nil {
-				return err
-			}
-			var open []Invite
-			for rows.Next() {
-				inv, err := scanInvite(rows)
-				if err != nil {
-					rows.Close()
-					return err
-				}
-				open = append(open, inv)
-			}
-			rows.Close()
-			if err := rows.Err(); err != nil {
 				return err
 			}
 			if err := check(open); err != nil {
@@ -343,18 +328,19 @@ func (db *DB) makeInvites(ctx context.Context, level levels.Kind, levelID, role 
 		if err := lockInviteMaker(ctx, tx, by); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", invitesLockKey(level, levelID)); err != nil {
+		keys, err := lockWorkspaceKeys(ctx, tx, level, levelID, invitesLockKey)
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `DELETE FROM invites WHERE level = $1 AND level_id = $2
+		if _, err := tx.Exec(ctx, `DELETE FROM invites WHERE level = $1 AND level_id = ANY($2)
 			AND (used_at < $3 OR withdrawn_at < $3 OR expires < $3)`,
-			string(level), levelID, now.Add(-inviteKeep)); err != nil {
+			string(level), keys, now.Add(-inviteKeep)); err != nil {
 			return err
 		}
 		var n int
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM invites WHERE level = $1 AND level_id = $2
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM invites WHERE level = $1 AND level_id = ANY($2)
 			AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $3`,
-			string(level), levelID, now).Scan(&n); err != nil {
+			string(level), keys, now).Scan(&n); err != nil {
 			return err
 		}
 		if n >= MaxOpenInvites {
@@ -436,11 +422,14 @@ func (db *DB) WithdrawInvite(ctx context.Context, level levels.Kind, levelID str
 	var inv Invite
 	found := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		var err error
+		keys, err := workspaceKeys(ctx, tx, level, levelID)
+		if err != nil {
+			return err
+		}
 		inv, err = scanInvite(tx.QueryRow(ctx, `UPDATE invites SET withdrawn_at = $4, address = NULL
-			WHERE id = $3 AND level = $1 AND level_id = $2
+			WHERE id = $3 AND level = $1 AND level_id = ANY($2)
 			AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $4
-			RETURNING `+inviteCols, string(level), levelID, id, now.UTC()))
+			RETURNING `+inviteCols, string(level), keys, id, now.UTC()))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -464,28 +453,34 @@ func inviteWithdrawnGone(role string) string {
 	return fmt.Sprintf("Withdrew an invite link for the %s role: whoever made it deleted their account.", roleTitle(role))
 }
 
-// OpenInvites returns the level's open invites at now (at most
-// MaxOpenInvites), oldest first. They never carry a token or its hash.
+// OpenInvites returns the level's open invites at now, oldest first: the
+// workspace's whole list, whichever of its keys is asked (grantLevelKeys).
+// They never carry a token or its hash.
 func (db *DB) OpenInvites(ctx context.Context, level levels.Kind, levelID string, now time.Time) ([]Invite, error) {
 	if err := checkGrantLevel(level, levelID); err != nil {
 		return nil, err
 	}
-	rows, err := db.pool.Query(ctx, `SELECT `+inviteCols+` FROM invites
-		WHERE level = $1 AND level_id = $2 AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $3
-		ORDER BY created, id LIMIT $4`, string(level), levelID, now.UTC(), MaxOpenInvites)
+	var out []Invite
+	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) (err error) {
+		out, err = openInvites(ctx, tx, level, levelID, now)
+		return err
+	})
+	return out, err
+}
+
+// openInvites is OpenInvites, in tx.
+func openInvites(ctx context.Context, tx pgx.Tx, level levels.Kind, levelID string, now time.Time) ([]Invite, error) {
+	keys, err := workspaceKeys(ctx, tx, level, levelID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []Invite
-	for rows.Next() {
-		inv, err := scanInvite(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, inv)
+	rows, err := tx.Query(ctx, `SELECT `+inviteCols+` FROM invites
+		WHERE level = $1 AND level_id = ANY($2) AND used_at IS NULL AND withdrawn_at IS NULL AND expires > $3
+		ORDER BY created, id`, string(level), keys, now.UTC())
+	if err != nil {
+		return nil, err
 	}
-	return out, rows.Err()
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Invite, error) { return scanInvite(row) })
 }
 
 // AcceptInvite accepts the invite whose token is token for who, and adds

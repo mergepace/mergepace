@@ -427,7 +427,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 		ask                          bool
 		invalid, planInvalid         error
 	)
-	pick, hold := standaloneSent(r), s.mergeHoldOf(r.Context(), repo)
+	pick, hold := foldersSent(r), s.mergeHoldOf(r.Context(), repo)
 	heldBefore := s.heldVersionsOf(r.Context(), repo)
 	before, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(cur *settings.Settings) {
 		staleRules, staleHandout, rulesChanged, handoutChanged, renamed = false, false, false, false, false
@@ -468,7 +468,7 @@ func (s *Server) saveAll(w http.ResponseWriter, r *http.Request, repo string, in
 			named.Preset = save.Preset
 			next.Merge, renamed = &named, true
 		}
-		// "Folders whose new files stand alone" (#498), beside the rules.
+		// The folder lists beside the fresh-base rule (#498, #920).
 		var folders []mergerule.Change
 		if folders, invalid = pick.apply(&next, rbase, hold); invalid != nil {
 			return

@@ -516,13 +516,13 @@ func TestRulesShowsNoLineFields(t *testing.T) {
 		t.Errorf("What's on now has no filled Change who may merge, or still says Change in Customize:\n%s", body)
 	}
 	got := rulesFormFields(t, body)
-	want := []string{"review_other_person", "reviewers", "approval_carries_over", "agent_checks", "max_per_hour", "stop_after_break", "auto_revert", "fresh_base", "standalone_folders"}
+	want := []string{"review_other_person", "reviewers", "approval_carries_over", "agent_checks", "max_per_hour", "stop_after_break", "auto_revert", "fresh_base", "standalone_folders", "linked_folders"}
 	if !slices.Equal(got, want) {
 		t.Errorf("fields on Rules %q, want %q", got, want)
 	}
 	// The grid had 13 fields a line (name, two pattern boxes, labels, two
 	// sizes, CI, security, author, outside, then, people, reviewer
-	// agents) and 3 for the last line: 8 fields are left of them all.
+	// agents) and 3 for the last line: 10 fields are left of them all.
 	if grid := len(p.Rules)*13 + 3; len(got) != len(want) || grid < 13 {
 		t.Errorf("%d fields left, want %d (the grid's %d gone)", len(got), len(want), grid)
 	}

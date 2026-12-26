@@ -235,6 +235,7 @@ func (s *Server) stuckNowAsked(ctx context.Context, repo string, st route.Status
 	}
 	f.NoReviewer = nothingStartsReviewers(ctx, s, repo, now)
 	f.FlakyTasks = flakyTasksOf(s.Router, repo) // saved list, no host call (#67)
+	f.Merges = stuck.MergeTimes(s.Events.KeptLonger(repo))
 	if _, at := (setupcheck.LogEvents{Log: s.Events}).LastAgent(repo); !at.IsZero() {
 		f.LastAsked = at
 	}
@@ -629,6 +630,12 @@ func (s *Server) stuckPRs(ctx context.Context, repo string, st route.Status, evs
 			if apps, since := s.otherAppPendingHead(repo, fl.PR, ans.Head); apps != "" {
 				p.OtherApp, p.TestsSince = apps, since
 				p.ChecksURL = linksOf(s).Checks(repo, fl.PR)
+			} else if p.MissingChecks = missingChecks(s.GitHub, repo, ans.Head); len(p.MissingChecks) > 0 {
+				// Only required checks that never reported are left (#1358):
+				// waiting since the merge check last changed its verdict.
+				if p.TestsSince = ev.changed; p.TestsSince.IsZero() {
+					p.TestsSince = updatedAt(fl.PR)
+				}
 			}
 		}
 		if p.Tests == stuck.TestsStopped {
@@ -1000,4 +1007,17 @@ func (t *redTracker) since(repo string, red bool, at time.Time) time.Time {
 	}
 	t.at.Put(k, at)
 	return at
+}
+
+// missingChecks names the required checks that never reported on head,
+// when they are all its CI waits for, from the last CI read of head
+// (HeadSuite.Missing): no other read is made. Nil when the head wasn't
+// read here lately.
+func missingChecks(gh *github.Client, repo, head string) []string {
+	if gh == nil || head == "" {
+		return nil
+	}
+	owner, name, _ := strings.Cut(repo, "/")
+	hs, _ := gh.HeadSuites(owner, name, head)
+	return hs.Missing
 }

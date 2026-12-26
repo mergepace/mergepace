@@ -147,6 +147,9 @@ type Row struct {
 	// OnIt: Mergepace is already dealing with it, so it doesn't count as
 	// something that needs a person.
 	OnIt bool
+	// NoRush: it only reports, so it folds with the suggestions and
+	// doesn't count as something that needs a person either.
+	NoRush bool
 	// ID and Data become the row's id and its data-* attributes, for links
 	// and scripts that find a row.
 	ID   string

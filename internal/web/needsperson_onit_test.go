@@ -109,3 +109,32 @@ func TestTodayShowsWhatMergepaceIsOn(t *testing.T) {
 		t.Error("Today lists something as needing a person")
 	}
 }
+
+// Tests that failed at random only report: they fold with the suggestions,
+// name themselves and when they last failed, and no count has them.
+func TestRandomFailuresAreNoRush(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 26, 13, 0, 0, 0, time.UTC)
+	d := liveData{Repo: "acme/app", Top: &overviewCard{Tone: "warn", Title: "2 things need you", Facts: factsNeeds}, Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{
+		{Kind: stuck.FlakyTest, Ref: "3 tests in test", Refs: []string{"TestA", "TestB", "TestC"}, Since: now.Add(-14 * time.Hour), Why: "Why.", Fix: "Copy this task.", Copy: "task"},
+		{Kind: stuck.FlakyTest, Ref: "TestRace", Since: now.Add(-14 * time.Hour), Why: "Why.", Fix: "Copy this task.", Copy: "task"},
+	})}
+	d.agoWords(now)
+	n := d.Needs()
+	if len(n.All) != 0 || len(n.OnIt) != 0 || len(n.Suggestions) != 2 {
+		t.Fatalf("needs %d, on it %d, suggestions %d; want 0, 0, 2", len(n.All), len(n.OnIt), len(n.Suggestions))
+	}
+	if got := n.Suggestions[0]; got.Title != "TestA and 2 more tests failed together" || !strings.HasPrefix(string(got.LineHTML), "Last failed ") || got.Action == nil || got.Action.Copy == "" {
+		t.Errorf("row %+v", got)
+	}
+	if a := d.Answer(); a.Title != "Nothing needs you" {
+		t.Errorf("answer = %q", a.Title)
+	}
+	tasks, pulls := workStuck(d.Stuck)
+	if n := len(needLinesOf(d)) + d.stuckNeedsYou() + len(tasks) + len(pulls); n != 0 {
+		t.Errorf("the pill, the digest and Work count %d", n)
+	}
+	if f := d.FirstNeed(); f != nil {
+		t.Errorf("the banner names %+v", f)
+	}
+}

@@ -1964,6 +1964,8 @@ func (d liveData) AgentsLine() string {
 	switch {
 	case d.Status.TargetUnknown:
 		line += ", how many may take new tasks is unknown for now"
+	case d.idleNoTask():
+		return line + ": no task is ready to start."
 	case d.Status.Target > 0:
 		line += ", up to " + strconv.Itoa(d.Status.Target) + " at once on new tasks"
 		if r := d.Status.PaceReason; r != "" && !pace.Raises(r) {
@@ -1976,6 +1978,13 @@ func (d liveData) AgentsLine() string {
 		return line + ". " + strings.ToUpper(r[:1]) + strings.TrimSuffix(r[1:], ".") + "."
 	}
 	return line + "."
+}
+
+// idleNoTask says that no agent works because no task is ready: then the
+// reason for the limit on agents is not why nothing moves.
+func (d liveData) idleNoTask() bool {
+	return d.Status.Agents == 0 && d.Ready == 0 && !d.Status.MainRed && d.Status.Target > 0 &&
+		d.Status.PaceReason != "" && !pace.Raises(d.Status.PaceReason)
 }
 
 // runningWhat says what one running agent does, in a few words.
@@ -2889,7 +2898,7 @@ func (d liveData) stuckForYou() []stuckLine {
 	}
 	var out []stuckLine
 	for _, it := range d.Stuck {
-		if it.Kind == stuck.MainRed || it.OnIt || listed[strings.TrimPrefix(it.Ref, "PR ")] {
+		if it.Kind == stuck.MainRed || it.OnIt || it.NoRush() || listed[strings.TrimPrefix(it.Ref, "PR ")] {
 			continue
 		}
 		out = append(out, it)

@@ -16,7 +16,8 @@ package workspaces
 //     from its host on every repository it applies to, read fresh, or the
 //     organization's Owner when it has no repository yet;
 //   - MayLink and MayUnlink: linking needs the code account's owner and
-//     the organization's Admin; unlinking either;
+//     the organization's Admin; unlinking either, but never a role given
+//     in Mergepace alone;
 //   - MayMove: moving a code account needs Admin on both workspaces, and its
 //     owner when it makes anything looser;
 //   - Holds: a project holds only repositories of its organization's
@@ -245,8 +246,9 @@ func (e *NeedsAccountOwnerError) Error() string {
 var ErrLinkNeedsAdmin = errors.New("Only an admin of this workspace can connect an account to it. Ask one of its admins or owners.")
 
 // ErrUnlinkNeedsRole is MayUnlink's refusal of someone who is neither an
-// owner of the code account nor Admin of the organization.
-var ErrUnlinkNeedsRole = errors.New("Only an owner of this account or an admin of the workspace can disconnect it.")
+// owner of the code account nor runs the workspace by more than a role given
+// to them.
+var ErrUnlinkNeedsRole = errors.New("Disconnecting it makes rules looser, so a role given in Mergepace isn't enough. Ask an owner of the account on its code host to disconnect it.")
 
 // MayLink says whether who may link the code account a (named name on
 // screen) to an organization where their role is role: they must be
@@ -266,13 +268,14 @@ func MayLink(ctx context.Context, a Account, name string, role access.Role, who 
 }
 
 // MayUnlink says whether who may unlink the code account a from an
-// organization where their role is role: an owner of a on its host
-// (read fresh) or an Admin of the organization.
-func MayUnlink(ctx context.Context, a Account, role access.Role, who Person, h HostRoles) error {
+// organization: an owner of a on its host (read fresh), or an Admin of the
+// organization by own, their role there without the ones given in Mergepace.
+// Unlinking makes a's repositories looser, which a given role never may.
+func MayUnlink(ctx context.Context, a Account, own access.Role, who Person, h HostRoles) error {
 	if err := a.check(); err != nil {
 		return err
 	}
-	if role >= access.Admin || ownsAccount(ctx, a, who, h) {
+	if own >= access.Admin || ownsAccount(ctx, a, who, h) {
 		return nil
 	}
 	return ErrUnlinkNeedsRole

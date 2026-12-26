@@ -1817,6 +1817,46 @@ locked, the server's list applies; "only stricter", only the folders the
 server lists too. `lock.merge` with `mode: locked` holds it to the server's
 list as well; the server's minimum (`mode: stricter`) doesn't cover it.
 
+#### Folders that belong together
+
+Some folders depend on each other although they hold different files: a
+migration and the code generated from the schema, for example. Two pull
+requests that each pass alone, one in each, can break main when they merge
+one after the other, because the wait for a fresh base only compares
+folders. List such folders in **Folders that belong together**, under
+**Wait for a fresh base before merging**, one group on each line with its
+folders joined by `+`:
+
+```
+backend/migrations + backend/db
+api/*.proto + gen/**
+```
+
+or for every repository that doesn't set its own, as
+`merging.linked_folders` in the server's `.mergepace.yml`. Each folder is
+written from the repository's top; a glob works as in `Paths:` lines. The
+list is empty by default, which changes nothing.
+
+- A change in one folder of a group counts as a change in all of them, for
+  this rule only. So after a merge that changed `backend/migrations`, a pull
+  request that changes `backend/db` waits for tests on its updated branch,
+  and two open pull requests, one in each, don't merge on the same tests.
+- A file that changes no folder (a Markdown file or an image next to no
+  code, a new file in a folder whose new files stand alone) doesn't count
+  for its group either.
+- When Mergepace can't read the list, every folder counts as belonging
+  together: any change on main makes the next pull request wait.
+
+Adding a group is stricter and saves at once. Removing one is looser: the
+page lists the "Looser:" line before it saves. The same locks hold it as
+the folders whose new files stand alone: where an organization or project
+locks the merge rules, or `lock.merge` has `mode: locked`, the server's list
+applies; under "only stricter" a repository can add groups to the server's,
+never remove one.
+
+A merge train already tests its pull requests together, so this matters
+most for pull requests that merge one by one.
+
 ### Undo the merge by itself
 
 `merge.auto_revert: true` (off by default) lets Mergepace undo a merge of

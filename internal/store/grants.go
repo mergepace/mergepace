@@ -337,14 +337,15 @@ func addGrantTx(ctx context.Context, tx pgx.Tx, g Grant, neverLower bool, mayCha
 	change := GrantChange{By: g.By, Level: g.Level, LevelID: g.LevelID, GranteeKind: g.GranteeKind, Grantee: g.Grantee,
 		CodeHost: g.CodeHost, CodeHostUserID: g.CodeHostUserID, ProviderConfig: g.ProviderConfig, Tenant: g.Tenant,
 		NewRole: g.Role, At: g.At}
-	if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", grantsLockKey(g.Level, g.LevelID)); err != nil {
+	keys, err := lockWorkspaceKeys(ctx, tx, g.Level, g.LevelID, grantsLockKey)
+	if err != nil {
 		return GrantChange{}, err
 	}
-	old, err := scanGrant(tx.QueryRow(ctx, `SELECT `+grantCols+` FROM grants
-		WHERE level = $1 AND level_id = $2 AND grantee_kind = $3 AND grantee = $4`,
-		string(g.Level), g.LevelID, g.GranteeKind, g.Grantee))
-	switch {
-	case err == nil:
+	old, held, err := grantHeld(ctx, tx, g.Level, keys, g.GranteeKind, g.Grantee)
+	if err != nil {
+		return GrantChange{}, err
+	}
+	if held {
 		change.OldRole = old.Role
 		// A role change keeps the row's identifiers: the change reports
 		// those stored, not those passed in.
@@ -359,19 +360,23 @@ func addGrantTx(ctx context.Context, tx pgx.Tx, g Grant, neverLower bool, mayCha
 		if grantRank(old.Role) > grantRank(mayChange) {
 			return GrantChange{}, ErrGrantAbove
 		}
-		_, err = tx.Exec(ctx, `UPDATE grants SET role = $5, by = $6, by_login = $7, at = $8
+		if _, err := tx.Exec(ctx, `UPDATE grants SET role = $5, by = $6, by_login = $7, at = $8
 			WHERE level = $1 AND level_id = $2 AND grantee_kind = $3 AND grantee = $4`,
-			string(g.Level), g.LevelID, g.GranteeKind, g.Grantee, g.Role, g.By.ID, g.By.Login, g.At)
-		if err != nil {
+			string(g.Level), old.LevelID, g.GranteeKind, g.Grantee, g.Role, g.By.ID, g.By.Login, g.At); err != nil {
+			return GrantChange{}, err
+		}
+		// One role for each grantee: a second one, kept under another of the
+		// workspace's accounts, would still count.
+		if _, err := tx.Exec(ctx, `DELETE FROM grants
+			WHERE level = $1 AND level_id = ANY($2) AND level_id <> $3 AND grantee_kind = $4 AND grantee = $5`,
+			string(g.Level), keys, old.LevelID, g.GranteeKind, g.Grantee); err != nil {
 			return GrantChange{}, err
 		}
 		return change, nil
-	case !errors.Is(err, pgx.ErrNoRows):
-		return GrantChange{}, err
 	}
 	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM grants WHERE level = $1 AND level_id = $2`,
-		string(g.Level), g.LevelID).Scan(&n); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(DISTINCT (grantee_kind, grantee)) FROM grants WHERE level = $1 AND level_id = ANY($2)`,
+		string(g.Level), keys).Scan(&n); err != nil {
 		return GrantChange{}, err
 	}
 	if n >= MaxLevelGrants {
@@ -386,7 +391,8 @@ func addGrantTx(ctx context.Context, tx pgx.Tx, g Grant, neverLower bool, mayCha
 	return change, nil
 }
 
-// RemoveGrant removes the grantee's grant at the level, by who at at,
+// RemoveGrant removes the grantee's grant at the level (under any of the
+// workspace's keys, grantLevelKeys), by who at at,
 // with its audit entry in the same transaction. ok is false when there
 // was none (nothing changed); otherwise the change says the role it had
 // (OldRole) and NewRole is "". mayChange is the highest role the writer
@@ -410,28 +416,24 @@ func (db *DB) RemoveGrant(ctx context.Context, level levels.Kind, levelID, grant
 	var change GrantChange
 	found := false
 	err := pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", grantsLockKey(level, levelID)); err != nil {
+		keys, err := lockWorkspaceKeys(ctx, tx, level, levelID, grantsLockKey)
+		if err != nil {
 			return err
 		}
-		g, err := scanGrant(tx.QueryRow(ctx, `SELECT `+grantCols+` FROM grants
-			WHERE level = $1 AND level_id = $2 AND grantee_kind = $3 AND grantee = $4`,
-			string(level), levelID, granteeKind, grantee))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		g, held, err := grantHeld(ctx, tx, level, keys, granteeKind, grantee)
+		if err != nil || !held {
 			return err
 		}
 		if grantRank(g.Role) > grantRank(mayChange) {
 			return ErrGrantAbove
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM grants
-			WHERE level = $1 AND level_id = $2 AND grantee_kind = $3 AND grantee = $4`,
-			string(level), levelID, granteeKind, grantee); err != nil {
+			WHERE level = $1 AND level_id = ANY($2) AND grantee_kind = $3 AND grantee = $4`,
+			string(level), keys, granteeKind, grantee); err != nil {
 			return err
 		}
 		found = true
-		change = GrantChange{By: by, Level: g.Level, LevelID: g.LevelID, GranteeKind: g.GranteeKind, Grantee: g.Grantee,
+		change = GrantChange{By: by, Level: g.Level, LevelID: levelID, GranteeKind: g.GranteeKind, Grantee: g.Grantee,
 			CodeHost: g.CodeHost, CodeHostUserID: g.CodeHostUserID, ProviderConfig: g.ProviderConfig, Tenant: g.Tenant,
 			OldRole: g.Role, At: at}
 		return auditGrant(ctx, tx, change)
@@ -442,19 +444,28 @@ func (db *DB) RemoveGrant(ctx context.Context, level levels.Kind, levelID, grant
 	return change, true, nil
 }
 
-// LevelGrants returns the level's grants (at most MaxLevelGrants), by
-// grantee kind and grantee.
+// LevelGrants returns the level's grants, by grantee kind and grantee: the
+// workspace's whole list, whichever of its keys is asked (grantLevelKeys),
+// each grantee once with the role the access check uses (AccountGrants),
+// under the key asked. A workspace takes at most MaxLevelGrants; one whose
+// accounts had more before they were connected still lists them all.
 func (db *DB) LevelGrants(ctx context.Context, level levels.Kind, levelID string) ([]Grant, error) {
 	if err := checkGrantLevel(level, levelID); err != nil {
 		return nil, err
 	}
-	rows, err := db.pool.Query(ctx, `SELECT `+grantCols+` FROM grants
-		WHERE level = $1 AND level_id = $2 ORDER BY grantee_kind, grantee LIMIT $3`,
-		string(level), levelID, MaxLevelGrants)
+	rows, err := db.pool.Query(ctx, `WITH `+grantLevelKeys+`
+		SELECT DISTINCT ON (g.grantee_kind, g.grantee) `+prefixed("g", grantCols)+`
+		FROM grants g JOIN keys k ON g.level = k.kind AND g.level_id = k.key
+		ORDER BY g.grantee_kind, g.grantee, array_position($1::text[], g.role) NULLS LAST, g.level_id`,
+		[]string{GrantOwner, GrantAdmin, GrantMember, GrantViewer}, []string{string(level)}, []string{levelID})
 	if err != nil {
 		return nil, err
 	}
-	return collectGrants(rows)
+	out, err := collectGrants(rows)
+	for i := range out {
+		out[i].LevelID = levelID
+	}
+	return out, err
 }
 
 // AccountGrants returns account's grants on any of refs (a repository's
@@ -555,6 +566,57 @@ const grantLevelKeys = `asked AS (SELECT * FROM unnest($2::text[], $3::text[]) A
 		keys AS (SELECT kind, id AS asked, id AS key FROM asked
 			UNION SELECT 'org', o.asked, l.host || ':' || l.owner_id FROM org_of o JOIN workspace_sources l ON l.org_id::text = o.org
 			UNION SELECT 'org', o.asked, o.org FROM org_of o WHERE o.org IS NOT NULL)`
+
+// workspaceKeys is every key the rows of the level kind/id may be kept under
+// (grantLevelKeys), in a fixed order.
+func workspaceKeys(ctx context.Context, tx pgx.Tx, level levels.Kind, id string) ([]string, error) {
+	rows, err := tx.Query(ctx, `WITH `+grantLevelKeys+` SELECT key FROM keys WHERE kind = $1 ORDER BY key`,
+		string(level), []string{string(level)}, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+// lockWorkspaceKeys locks, in tx and until it ends, every key of the level
+// kind/id (workspaceKeys, by lockKey), in their order so two changes never
+// wait on each other in a cycle, and returns them: a change of the
+// workspace's people through one of its accounts waits for one through
+// another.
+func lockWorkspaceKeys(ctx context.Context, tx pgx.Tx, level levels.Kind, id string, lockKey func(levels.Kind, string) int64) ([]string, error) {
+	keys, err := workspaceKeys(ctx, tx, level, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, key := range keys {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", lockKey(level, key)); err != nil {
+			return nil, err
+		}
+	}
+	return keys, nil
+}
+
+// grantHeld is the grantee's grant under keys, the one with the highest
+// role when there are several (a role Mergepace doesn't know ranks above
+// them all: grantRank); held is false when there is none.
+func grantHeld(ctx context.Context, tx pgx.Tx, level levels.Kind, keys []string, granteeKind, grantee string) (g Grant, held bool, err error) {
+	rows, err := tx.Query(ctx, `SELECT `+grantCols+` FROM grants
+		WHERE level = $1 AND level_id = ANY($2) AND grantee_kind = $3 AND grantee = $4 ORDER BY level_id`,
+		string(level), keys, granteeKind, grantee)
+	if err != nil {
+		return Grant{}, false, err
+	}
+	all, err := collectGrants(rows)
+	if err != nil {
+		return Grant{}, false, err
+	}
+	for _, x := range all {
+		if !held || grantRank(x.Role) > grantRank(g.Role) {
+			g, held = x, true
+		}
+	}
+	return g, held, nil
+}
 
 // knownRank is grantRank for a role Mergepace knows, 0 for any other
 // (it gives nothing, so a known role at the same level is kept over it).
