@@ -38,8 +38,12 @@ func TestConnectCloudSectionNeedsAPI(t *testing.T) {
 		if code != 200 {
 			t.Fatalf("api on=%v: status %d", on, code)
 		}
-		if got := strings.Contains(body, "Claude Code, in the cloud"); got != on {
-			t.Errorf("api on=%v: section shown = %v", on, got)
+		// In the cloud: one scheduled task Mergepace starts, or GitHub's
+		// events.
+		for _, way := range []string{"Make one scheduled task in Claude Code on claude.ai", "start it on GitHub events", `id="routine-line"`} {
+			if got := strings.Contains(body, way); got != on {
+				t.Errorf("api on=%v: %q shown = %v", on, way, got)
+			}
 		}
 		// The steps are on the page itself; no link to the project's
 		// private repository (#1881).

@@ -85,7 +85,10 @@ func TestUsageFoldOpensForItsOwnNumbers(t *testing.T) {
 	lacks(t, after(settings.UsageMost, "7"), open)
 	lacks(t, u.page(), open)
 	has(t, after(settings.UsageReviewers, "1"), open)
-	has(t, u.page(), open) // a number of its own shows on the next visit too
+	// A number of its own shows on the next visit too: in the fold, and picked
+	// in its panel.
+	has(t, after(settings.UsageMost, "6"), open)
+	has(t, getPanel(t, u.c, u.srv.URL, "reviewers"), `name="review_parallel" value="1" checked`)
 	// A size changes the numbers in the fold too: its question opens it.
 	_, _, body := u.post(url.Values{"preset": {settings.UsageLarge}, "v": {u.version()}, "back": {"agents"}})
 	has(t, body, "Looser:", open)

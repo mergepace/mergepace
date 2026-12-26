@@ -91,7 +91,7 @@ func TestConnectionChangeForm(t *testing.T) {
 	form := changeForm(t, browser, site, "l-r")
 	for _, w := range []string{
 		`<legend>It starts</legend>`, `type="checkbox" name="role" value="reviewer" checked`, `type="checkbox" name="role" value="builder">`,
-		`<legend>Tier</legend>`, `name="tier" value="standard" checked`, `name="tier" value="strong">`, "Security and sensitive code",
+		`<legend>Task size</legend>`, `name="tier" value="standard" checked`, `name="tier" value="strong">`, "Security and sensitive code",
 		`<option value="octo">octo (you)</option>`, `<option value="mallory" selected>mallory</option>`,
 		"Builders run as mallory, so a reviewer on another account makes 2-reviewer rules possible.",
 		`name="token" type="password"`, "never shown again", `id="change-ask-l-r"`, ">Save<",
