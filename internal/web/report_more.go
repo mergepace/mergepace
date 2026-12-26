@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
@@ -48,6 +49,27 @@ func (v *reportStatsView) moreOf(ctx context.Context, s *Server, repo string, ro
 	v.MoreLines = append(stats.More(in, from, end), mergeFlowLines(ctx, s.Log, s.statsStore(), eventReader, func(since time.Time) ([]store.EndedMergeTrain, bool, error) {
 		return s.trainHistoryFor(ctx, repo, since)
 	}, repo, from, end, s.Now())...)
+	if l, ok := attachedMoreLine(ctx, s.Launch.Store, s.Log, repo, s.Now()); ok {
+		v.MoreLines = append(v.MoreLines, l)
+	}
+}
+
+// attachedMoreLine is the line on files attached to the tasks handed out
+// in the last 30 days (attachments design, step 1), from the facts saved
+// at each hand-out: ok false without a database, when it can't be read
+// or when no task was handed out (left out, never shown as 0).
+func attachedMoreLine(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo string, now time.Time) (stats.MoreLine, bool) {
+	st, ok := launchers.(attachments.Store)
+	if !ok {
+		return stats.MoreLine{}, false
+	}
+	from := now.Add(-stats.AttachedWindow)
+	saved, err := st.AttachedSince(ctx, repo, from)
+	if err != nil {
+		log.Warn("report: the attached files", "repo", repo, "err", err)
+		return stats.MoreLine{}, false
+	}
+	return stats.AttachedLine(stats.CountAttached(saved, from, now.Add(time.Nanosecond)))
 }
 
 // revertsOf are the merged reverts in evs: a pull request opened as a revert

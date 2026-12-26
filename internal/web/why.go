@@ -94,6 +94,9 @@ type whyView struct {
 	// StartNow is Start now on a task that waits for another's fix
 	// (taskpage.go); nil when there is nothing to show.
 	StartNow *whyStart
+	// Attached is the one line naming the files attached to the task
+	// (attachedRow, taskpage.go); nil when none are saved.
+	Attached *uiRow
 }
 
 func (s *Server) whyRoutes(mux *http.ServeMux) {

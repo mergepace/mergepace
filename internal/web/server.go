@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"html/template"
 	"log/slog"
-	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/url"
@@ -810,29 +809,15 @@ func (s *Server) openTokens(id string, sealed []byte) ([]string, error) {
 	return strings.Split(plain, "\n"), nil
 }
 
-// SweepSignIns deletes the sign-ins that ended from the database about
-// every few minutes, at a random moment, until ctx ends, and cancels the
-// access keys of codes nobody collected. Run it on one copy at a time.
-func (s *Server) SweepSignIns(ctx context.Context) {
-	for {
-		wait := sweepSignInsEvery/2 + time.Duration(mathrand.Int64N(int64(sweepSignInsEvery)))
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(wait):
-		}
-		s.sweepSignInsOnce(ctx)
-	}
-}
-
-// SweepSignInsOnce is one pass of SweepSignIns, for a due-work job in
-// requests mode (#4905): the scheduler's lease keeps it to one copy.
+// SweepSignInsOnce deletes the sign-ins that ended from the database and
+// cancels the access keys of codes nobody collected: one pass, for the
+// due-work job (#4905, #1184), whose lease keeps it to one copy.
 func (s *Server) SweepSignInsOnce(ctx context.Context) { s.sweepSignInsOnce(ctx) }
 
 // SweepSignInsEvery is about how often a sweep of sign-ins is due.
 const SweepSignInsEvery = sweepSignInsEvery
 
-// sweepSignInsEvery is about how often SweepSignIns runs.
+// sweepSignInsEvery is about how often a sweep of sign-ins is due.
 const sweepSignInsEvery = 5 * time.Minute
 
 func (s *Server) sweepSignInsOnce(ctx context.Context) {

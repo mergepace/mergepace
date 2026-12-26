@@ -2020,8 +2020,11 @@ type docsView struct {
 type docsForm struct {
 	ID, Name, Title, Post, Back string
 	Fields                      integrationFieldsView
-	Repos                       []docconnect.RepoChoice
-	NoRepo                      string
+	// Account is "Use the same account as …" (docconnect.AccountOffers)
+	// and "Use another account", picked from; nil when nothing is offered.
+	Account *uiChoices
+	Repos   []docconnect.RepoChoice
+	NoRepo  string
 	// Remove is Disconnect, once it is connected.
 	Remove *uiAction
 }
@@ -2031,7 +2034,9 @@ type docsPosted struct {
 	name          string
 	options, scop map[string]string
 	repos         []string
-	done, failed  string
+	// account is the source whose account was picked, "" for another.
+	account      string
+	done, failed string
 }
 
 // docsSources are the sources a workspace connects, from the server's
@@ -2120,6 +2125,9 @@ func workspaceDocs(ctx context.Context, s *Server, r *http.Request, c *levelCall
 		v.Rows = append(v.Rows, row)
 		if admin && open == spec.Name {
 			v.Form = docsFormOf(s, r, c, spec, conn, post, posted)
+			if conn == nil {
+				v.Form.Account = docsAccountChoices(spec, docsSources(s), byName, posted)
+			}
 		}
 	}
 	return v
@@ -2153,6 +2161,31 @@ func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec,
 	return f
 }
 
+// docsAccount is the field of "Use the same account as …".
+const docsAccount = "same_account_as"
+
+// docsAccountChoices are the account choices of a new connection of spec:
+// the same account as each source saved that shares one (picked first,
+// so nothing is typed), and another account. nil when none is offered. A
+// refused post keeps what was picked.
+func docsAccountChoices(spec integration.Spec, specs []integration.Spec, saved map[string]*store.Connection, posted *docsPosted) *uiChoices {
+	offers := docconnect.AccountOffers(spec, specs, saved)
+	if len(offers) == 0 {
+		return nil
+	}
+	picked := offers[0].Name
+	if posted != nil && posted.name == spec.Name {
+		picked = posted.account
+	}
+	ch := &uiChoices{Name: docsAccount, Label: "Which account " + spec.Title + " reads with"}
+	for _, o := range offers {
+		ch.Items = append(ch.Items, uiChoice{Value: o.Name, Title: "Use the same account as " + o.Title,
+			Line: "Mergepace takes its sign-in over and never shows it. Nothing to type.", On: picked == o.Name})
+	}
+	ch.Items = append(ch.Items, uiChoice{Value: "", Title: "Use another account", Line: "Type its sign-in below.", On: picked == ""})
+	return ch
+}
+
 // workspaceDocsPost is Documents' presses on POST /w/{slug}/settings:
 // docs-save (Connect or Change: options, scope, the repositories that may
 // use it, then a new secret when one was typed) and docs-remove
@@ -2178,14 +2211,21 @@ func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *lev
 			kept = conn.MayServe
 		}
 		p.repos = docconnect.Picked(r.PostForm["repo"], r.PostFormValue("all") == "1", docsRepoChoices(s, r, c.target.Owner, kept))
-		ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut, map[string]any{"options": p.options, "scope": p.scop, "may_serve": p.repos}, access.Connect, s.putIntegration)
+		body := map[string]any{"options": p.options, "scope": p.scop, "may_serve": p.repos}
+		if p.account = strings.TrimSpace(r.PostFormValue(docsAccount)); p.account != "" {
+			// The account is taken over on the server: what was typed
+			// of it (a browser that shows the hidden fields) is dropped.
+			p.options = nil
+			body = map[string]any{"scope": p.scop, "may_serve": p.repos, docsAccount: p.account}
+		}
+		ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut, body, access.Connect, s.putIntegration)
 		if ans.Code >= 300 {
 			p.failed = "Nothing was saved. " + ans.Error
 			show(ans.Code, orgResult{docs: p})
 			return
 		}
 		secrets := docconnect.FormValues(r.PostFormValue, "secret", secretOptions(spec))
-		if len(secrets) > 0 {
+		if len(secrets) > 0 && p.account == "" {
 			if ans := callWorkspaceIntegration(s, r, mo.org.Slug, name, http.MethodPut+" /secret", map[string]any{"secrets": secrets}, access.Connect, s.putIntegrationSecret); ans.Code >= 300 {
 				p.failed = "The settings are saved, but the secret isn't. " + ans.Error
 				show(ans.Code, orgResult{docs: p})
