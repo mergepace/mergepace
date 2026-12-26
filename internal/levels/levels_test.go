@@ -122,6 +122,7 @@ func server() Level {
 		AppErrorsTasksIn:    set(config.AppErrorsList),
 		PlannerTasks:        set(config.PlannerTasksPlanner),
 		AboutCode:           set(config.AboutCodeOn),
+		MustReadNotReceived: set(config.MustReadNotReceivedDefault),
 	}}
 	for s, v := range usageSample {
 		l.Settings[s] = set(v)

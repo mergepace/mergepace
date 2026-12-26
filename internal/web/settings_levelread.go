@@ -929,6 +929,8 @@ func serverLevelOf(c config.Config) levels.Level {
 		levels.RerunFailedOnMain:   c.CI.RerunFailedOnMain,
 		levels.Planner:             c.PlannerLevel(),
 		levels.PlannerTasks:        config.CleanPlannerTasks(c.Tasks.PlannerTasks),
+		// must_read.not_received: send_back unless the file says otherwise.
+		levels.MustReadNotReceived: c.MustReadNotReceivedIn(),
 		levels.AboutCode:           config.CleanAboutCode(c.Prompts.AboutCode), // on unless the file turns it off
 		levels.Improver:            c.ImproverLevel(),
 		levels.QA:                  c.QALevel(),

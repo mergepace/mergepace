@@ -233,6 +233,8 @@ agent_references:
 
 **What counts as received.** Mergepace saves, once for each run and version, that the run got the whole text: a document read with `get_reference`, a skill's `SKILL.md`, or a folder's first document. A list of a folder's documents alone doesn't count. It says the agent got the text, not that it followed it: whether it was followed is the reviewer's work. The saved reads go with the repository's data when it is deleted.
 
+**When it wasn't received.** Each level picks what happens when a run didn't receive a must-read: **Send it back** (`send_back`, the default: the work goes back to the agent), **Block the merge** (`block_merge`: also held until an admin waives it) or **Warn** (`warn`: a line, nothing held). Set it as `must_read.not_received` in the server's `.mergepace.yml` or through the settings API. A level set as stricter above lets the levels below move only towards Block the merge. Moving towards Warn is looser, so Mergepace lists a "Looser:" line first.
+
 Agents aren't told about the mark yet, and nothing is held for it yet: the next steps list the must-read texts first in `start_info`, `next_task` and `claim_task`, and then let the merge check say what a run didn't receive.
 
 ## What agents receive
