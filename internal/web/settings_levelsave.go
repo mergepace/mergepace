@@ -269,11 +269,22 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 	ensureRepoLevel(&chain.Repo, r)
 	ref, lvl := chain.Repo.Level.Ref, chain.Repo.Level
 	base := s.Settings.Base
+	server, _ := s.serverLevel()
+	above := ""
+	if on {
+		above = modeAbove(chain, server)
+	}
 	// shown is the row as the save starts from it: with the settings
-	// levels hold taken from the level once this copy reads levels.
+	// levels hold taken from the level once this copy reads levels, and the
+	// mode in force when a level above sets it, so a pick is checked
+	// against the mode the page showed.
 	shown := func(st settings.Settings) settings.Settings {
-		if on {
-			return levels.Overlay(st, lvl, base)
+		if !on {
+			return st
+		}
+		st = levels.Overlay(st, lvl, base)
+		if above != "" {
+			st.Mode = above
 		}
 		return st
 	}
@@ -283,6 +294,14 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 	changes, was, err := heldChanges(ref, cur.Clean(), planned.Clean(), base, chain.Repo)
 	if err != nil {
 		return none, none, err
+	}
+	if on && modeSetOver(chain) && planned.ModeNow() != cur.ModeNow() {
+		changes = pickedMode(changes, planned.ModeNow())
+	}
+	if e, own := lvl.Settings[levels.Mode]; own && e.IsSet() {
+		was.Settings[levels.Mode] = e
+	} else if on {
+		delete(was.Settings, levels.Mode) // the level above's, never put back as its own
 	}
 	if len(changes) > 0 {
 		moving, err := s.levelsMoving(ctx, repo)
@@ -315,7 +334,6 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		for i := range changes {
 			changes[i].Version = versions[changes[i].Setting]
 		}
-		server, _ := s.serverLevel()
 		if err := heldAllowed(chain, server, changes); err != nil {
 			return none, none, err
 		}
@@ -452,6 +470,33 @@ func heldChanges(ref levels.Ref, cur, next settings.Settings, base config.Config
 		}
 	}
 	return out, was, nil
+}
+
+// modeSetOver reports whether the repository's workspace sets the mode.
+func modeSetOver(chain store.StoredChain) bool {
+	return chain.Org != nil && chain.Org.Level.Settings[levels.Mode].IsSet()
+}
+
+// modeAbove is the mode in force when it comes from the repository's
+// workspace, "" when it is the repository's own or the server's,
+// or can't be worked out (heldAllowed then refuses the save).
+func modeAbove(chain store.StoredChain, server levels.Level) string {
+	eff, err := levels.Resolve(chain.Chain(), server)
+	if err != nil || !modeSetAbove(eff) {
+		return ""
+	}
+	mode, _ := eff.Get(levels.Mode).Value.(string)
+	return mode
+}
+
+// pickedMode is changes with mode, just picked, saved as the repository's
+// own: under a level that sets another one, "use the level above's" (what
+// heldChanges gives for the server's own mode) would drop the pick.
+func pickedMode(changes []store.Change, mode string) []store.Change {
+	d, _ := levels.Lookup(levels.Mode)
+	out := slices.DeleteFunc(changes, func(c store.Change) bool { return c.Setting == levels.Mode })
+	return append(out, store.Change{Setting: levels.Mode, Op: store.SetValue, Value: mode,
+		Summary: d.Name + ": changed for this repository."})
 }
 
 // sameJSON reports whether a and b are saved the same (as levels compare

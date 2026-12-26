@@ -247,6 +247,71 @@ func TestLevelsOnModeFromLevels(t *testing.T) {
 	}
 }
 
+// A person's pick on the Rules page holds over the mode the workspace
+// sets, also when it is the server's own (Full): it is saved as the
+// repository's, never as "follow the workspace", which would put the
+// workspace's mode in force instead. A repository that follows the
+// workspace can pick too, and is never told that someone changed it.
+func TestSetModeOverTheWorkspaces(t *testing.T) {
+	t.Parallel()
+
+	by := heldBy{login: "octo", id: 7}
+	for _, tc := range []struct{ name, workspace, own, pick string }{
+		{"own mode to the server's", settings.ModeWatch, settings.ModeHandOut, settings.ModeFull},
+		{"following, to the server's", settings.ModeWatch, "", settings.ModeFull},
+		{"following, to another", settings.ModeWatch, "", settings.ModeHandOut},
+		{"following, stricter", settings.ModeHandOut, "", settings.ModeWatch},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, app, fl := levelsOnSite(t)
+			fl.set(&fl.org, levelsOrg, levels.Mode, levels.Entry{Value: tc.workspace})
+			was := tc.workspace
+			if tc.own != "" {
+				fl.set(&fl.repo, levelsRepo, levels.Mode, levels.Entry{Value: tc.own})
+				was = tc.own
+			}
+			app.LevelsChanged()
+			lines := settings.ModeLooser(was, tc.pick)
+			if changed, err := app.setMode(context.Background(), "acme/app", by, tc.pick, looserKey(lines)); err != nil || !changed {
+				t.Fatalf("pick %s: %v %v", tc.pick, changed, err)
+			}
+			if m, known := app.modeOf("acme/app"); m != tc.pick || !known {
+				t.Errorf("mode = %s (%v), want the one picked, %s", m, known, tc.pick)
+			}
+			if got := fl.repo.Level.Settings[levels.Mode].Value; got != tc.pick {
+				t.Errorf("the repository's level has mode %v, want %s", got, tc.pick)
+			}
+		})
+	}
+}
+
+// A workspace that locks the mode still refuses a pick, and a save of
+// another setting leaves a repository that follows the workspace's mode
+// following it.
+func TestModeStaysTheWorkspacesUnlessPicked(t *testing.T) {
+	t.Parallel()
+
+	by := heldBy{login: "octo", id: 7}
+	_, app, fl := levelsOnSite(t)
+	fl.set(&fl.org, levelsOrg, levels.Mode, levels.Entry{Value: settings.ModeWatch, Lock: levels.Locked})
+	app.LevelsChanged()
+	lines := settings.ModeLooser(settings.ModeWatch, settings.ModeFull)
+	var me *modeErr
+	if _, err := app.setMode(context.Background(), "acme/app", by, settings.ModeFull, looserKey(lines)); !errors.As(err, &me) || !strings.Contains(me.msg, "locked by the workspace") {
+		t.Errorf("a pick under the workspace's lock: %v, want it refused, naming the lock", err)
+	}
+	if _, _, err := app.updateHeld(context.Background(), by, "acme/app", func(st *settings.Settings) { st.ClaimMinutes = 90 }); err != nil {
+		t.Fatal(err)
+	}
+	if fl.repo.Level.Settings[levels.Mode].IsSet() {
+		t.Error("the repository has a mode of its own though nobody picked one")
+	}
+	if m, _ := app.modeOf("acme/app"); m != settings.ModeWatch {
+		t.Errorf("mode = %s, want the workspace's", m)
+	}
+}
+
 // A read that began before a change made on this copy (LevelsChanged)
 // isn't kept: it could bring back what the change replaced.
 // (levels.Cache's own tests cover the rest.)
