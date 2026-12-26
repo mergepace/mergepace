@@ -74,3 +74,20 @@ func TestHandoffPendingQuotesWhyAsData(t *testing.T) {
 		t.Errorf("builder line not quoted as-is: %q", items[0].Why)
 	}
 }
+
+// A branch of a run that stopped partway isn't called finished, and nobody
+// is told to open a pull request from it (#1453).
+func TestHandoffPendingUnfinished(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 26, 15, 0, 0, 0, time.UTC)
+	items := Find(Facts{Now: now, Repo: "acme/app", Handoffs: []PendingHandoff{
+		{Task: "#7", Branch: "feat/7-x", Why: "ours", Unfinished: true, Since: now.Add(-time.Hour)},
+	}})
+	if len(items) != 1 || items[0].Kind != HandoffPending {
+		t.Fatalf("items = %+v", items)
+	}
+	if it := items[0]; it.Why != "The agent on #7 stopped before it finished. The work it pushed is saved on feat/7-x." ||
+		it.Fix != "The next builder continues from that branch. You don't need to do anything." {
+		t.Errorf("why = %q, fix = %q", it.Why, it.Fix)
+	}
+}

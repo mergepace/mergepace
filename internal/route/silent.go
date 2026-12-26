@@ -78,7 +78,7 @@ func (r *Router) ReleaseSilentStarts(ctx context.Context, repo string, pushed fu
 }
 
 // RunEndedKind is the lease event kind of a claim released because its
-// start's run sent its final report (ReleaseEndedStart); the event log
+// start's run sent its final report (ReleaseEnded); the event log
 // records it as claim_released with this detail.
 const RunEndedKind = "run_ended"
 
@@ -87,10 +87,25 @@ const RunEndedKind = "run_ended"
 // ended", not "Handed in" (internal/why).
 const RunEndedWhy = "its run ended"
 
-// ReleaseEndedStart releases the claims in repo made under startID, whose
-// run has just ended (#6499), and returns them. Only claims whose agent
-// carries exactly that start ID are touched: another agent's, and any
-// claim made without a start ID, keep their expiry.
+// StartClaims is the claims repo has now that were made under startID.
+func (r *Router) StartClaims(repo, startID string) []lease.Lease {
+	startID = strings.ToLower(strings.TrimSpace(startID))
+	if startID == "" {
+		return nil
+	}
+	var out []lease.Lease
+	for _, l := range r.Leases.Active(repo, r.now()) {
+		if _, id, ok := launcher.StartIDFromAgent(l.Agent); ok && id == startID {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// ReleaseEnded releases claims, those of a run that has just ended (#6499;
+// StartClaims), and returns the ones it released. Only the claims given
+// are touched: another agent's, any made without a start ID, and one the
+// run's start made since, keep their expiry.
 //
 //   - A claim whose task has an open pull request of its own is released
 //     as ReleaseSilentStarts does: quietly, not counted as a give-back.
@@ -103,18 +118,11 @@ const RunEndedWhy = "its run ended"
 // report never waits on the git host. With none cached the claim is
 // released quietly: an open pull request can't be ruled out, and a
 // give-back it would wrongly count is the stricter error.
-func (r *Router) ReleaseEndedStart(repo, startID string) []lease.Lease {
-	startID = strings.ToLower(strings.TrimSpace(startID))
-	if startID == "" {
-		return nil
-	}
+func (r *Router) ReleaseEnded(repo string, claims []lease.Lease) []lease.Lease {
 	now := r.now()
 	snap := r.cachedSnapshot(repo)
 	var out []lease.Lease
-	for _, l := range r.Leases.Active(repo, now) {
-		if _, id, ok := launcher.StartIDFromAgent(l.Agent); !ok || id != startID {
-			continue
-		}
+	for _, l := range claims {
 		open := snap == nil || len(ownPulls(snap, l.Task, l.Agent)) > 0
 		if open {
 			if ok, err := r.Leases.ReleaseQuiet(l.ID, now, RunEndedKind); err != nil {

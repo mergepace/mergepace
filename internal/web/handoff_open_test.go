@@ -77,6 +77,8 @@ type pullHost struct {
 	// each with its head commit c2 made at committed.
 	branches  []string
 	committed time.Time
+	// merged is when each branch's pull request merged.
+	merged map[string]time.Time
 }
 
 func (p *pullHost) serve(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +105,9 @@ func (p *pullHost) serve(w http.ResponseWriter, r *http.Request) {
 			if c["head"] == head && r.URL.Query().Get("state") == "open" {
 				list = append(list, `{"number":`+strconv.Itoa(41+i)+`,"head":{"ref":"`+head+`","repo":{"full_name":"acme/app"}}}`)
 			}
+		}
+		if at, ok := p.merged[head]; ok && r.URL.Query().Get("state") == "closed" {
+			list = append(list, `{"number":9,"merged_at":"`+at.Format(time.RFC3339)+`","head":{"ref":"`+head+`","repo":{"full_name":"acme/app"}}}`)
 		}
 		io.WriteString(w, "["+strings.Join(list, ",")+"]")
 	case path == "/repos/acme/app/pulls":
