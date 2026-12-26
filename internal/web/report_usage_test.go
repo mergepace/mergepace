@@ -162,7 +162,7 @@ func TestReportUsageNoReports(t *testing.T) {
 	body := usageReport(t, f)
 	for _, want := range []string{
 		"No agent reports its usage here yet.",
-		`<a class="button ui-act" href="/settings?repo=acme/app&amp;open=setup#setup-usage_report">Set up usage reports</a>`,
+		`<a class="button ui-act" href="/settings?repo=acme/app&open=setup#setup-usage_report">Set up usage reports</a>`,
 		"<td>not known</td>",
 	} {
 		if !strings.Contains(body, want) {
