@@ -24,6 +24,9 @@ import (
 // withInstructions adds what to do with an assigned task, and the rules
 // for agents in force (rulesFor).
 type withInstructions struct {
+	// The must-read references, first, with an assigned task
+	// (mustReader.assigned).
+	mustReadPart
 	route.Result
 	Instructions string `json:"instructions,omitempty"`
 	// TaskText is the task's own text in a marked block (assignedTaskText).
@@ -686,5 +689,5 @@ type apiLease struct {
 // task: shared by next_task and claim_task.
 func handout(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
 	saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
-	return withInstructions{res, s.handoutInstructions(repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), s.assignedRules(ctx, repo, res, rulesVersion)}
+	return withInstructions{mustReaderOf(s).assigned(ctx, repo, res), res, s.handoutInstructions(repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), s.assignedRules(ctx, repo, res, rulesVersion)}
 }
