@@ -107,6 +107,19 @@ func (db *DB) weakRepos(ctx context.Context, named string, who WeakWho, now time
 	})
 }
 
+// WeakCounted is which of repos are counted for who.
+func (db *DB) WeakCounted(ctx context.Context, who WeakWho, repos []string, now time.Time) (map[string]bool, error) {
+	out := map[string]bool{}
+	if who.None() || len(repos) == 0 {
+		return out, nil
+	}
+	list, err := db.weakRepos(ctx, `SELECT DISTINCT lower(r) AS repo FROM unnest($4::text[]) r`, who, now, repos)
+	for _, r := range list {
+		out[r.Repo] = true
+	}
+	return out, err
+}
+
 // WeakDays are the saved counts of who from from up to (not including) to.
 func (db *DB) WeakDays(ctx context.Context, who WeakWho, from, to, now time.Time) ([]weakspot.Day, error) {
 	if who.None() {
@@ -143,7 +156,7 @@ func (db *DB) WeakDays(ctx context.Context, who WeakWho, from, to, now time.Time
 func (db *DB) SaveWeakCounts(ctx context.Context, repo string, day time.Time, version string, kinds []weakspot.Kind, counts []weakspot.Count) error {
 	repo, day = weakRepoName(repo), weakspot.Today(day)
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err := weakSeen(ctx, tx, repo, day); err != nil {
+		if on, err := weakSeen(ctx, tx, repo, day); err != nil || !on {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM weak_days WHERE repo = $1 AND day = $2 AND kind = ANY($3)`, repo, day, kinds); err != nil {
@@ -158,7 +171,7 @@ func (db *DB) SaveWeakCounts(ctx context.Context, repo string, day time.Time, ve
 func (db *DB) AddWeakCounts(ctx context.Context, repo string, day time.Time, version string, counts []weakspot.Count) error {
 	repo, day = weakRepoName(repo), weakspot.Today(day)
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
-		if err := weakSeen(ctx, tx, repo, day); err != nil {
+		if on, err := weakSeen(ctx, tx, repo, day); err != nil || !on {
 			return err
 		}
 		return addWeak(ctx, tx, repo, day, version, counts)
@@ -182,11 +195,15 @@ func only(kinds []weakspot.Kind, counts []weakspot.Count) []weakspot.Count {
 }
 
 // weakSeen notes that repo is counted, from day on, and holds its row until
-// the transaction ends, so two copies never add to one day at once.
-func weakSeen(ctx context.Context, tx pgx.Tx, repo string, day time.Time) error {
-	_, err := tx.Exec(ctx, `INSERT INTO weak_repos (repo, since, through) VALUES ($1, $2, $2::date - 1)
+// the transaction ends, so two copies never add to one day at once. on is
+// false when its workspace turned counting off: nothing is saved then,
+// whatever was read before.
+func weakSeen(ctx context.Context, tx pgx.Tx, repo string, day time.Time) (on bool, err error) {
+	tag, err := tx.Exec(ctx, `INSERT INTO weak_repos (repo, since, through) SELECT $1, $2, $2::date - 1
+		WHERE NOT EXISTS (SELECT 1 FROM weak_off f WHERE f.org_id = coalesce(
+			(SELECT org_id FROM org_repos WHERE repo = $1 AND org_id IS NOT NULL), org_id_of_login(split_part($1, '/', 1))))
 		ON CONFLICT (repo) DO UPDATE SET since = LEAST(weak_repos.since, excluded.since)`, repo, day)
-	return err
+	return tag.RowsAffected() > 0, err
 }
 
 func addWeak(ctx context.Context, tx pgx.Tx, repo string, day time.Time, version string, counts []weakspot.Count) error {

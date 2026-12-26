@@ -208,6 +208,17 @@ func TestWeakReposWho(t *testing.T) {
 	if err := db.pool.QueryRow(ctx, `SELECT count(*) FROM weak_repos`).Scan(&left); err != nil || left != 1 {
 		t.Errorf("%d repositories kept, want only young's (%v)", left, err)
 	}
+	// Another copy that read the list before saves nothing any more.
+	if err := db.SaveWeakCounts(ctx, "theirs-gh/app", now, "", weakspot.FromEvents(), []weakspot.Count{{
+		Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Tally: weakspot.Tally{Count: 1, Chances: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM weak_days) + (SELECT count(*) FROM weak_repos) - 1`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d rows were saved after it was turned off (%v)", left, err)
+	}
+	if got, err := db.WeakCounted(ctx, all, []string{"Theirs-gh/App", "ours-gh/app", "none/such"}, now); err != nil || got["theirs-gh/app"] || !got["ours-gh/app"] {
+		t.Errorf("counted: %v, %v", got, err)
+	}
 	if off, err := db.WeakOff(ctx, ws["theirs"]); err != nil || !off {
 		t.Errorf("off: %v, %v", off, err)
 	}
@@ -216,5 +227,76 @@ func TestWeakReposWho(t *testing.T) {
 	}
 	if got := list(all); len(got) != 3 {
 		t.Errorf("on again: %v", got)
+	}
+}
+
+func TestWeakSpotTasks(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	w := weakspot.Watch{Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Issue: 7, State: weakspot.Open,
+		Before: weakspot.Tally{Count: 4, Chances: 50}, Opened: weakDay}
+	for i, want := range []bool{true, false} { // the second is another server copy
+		if opened, err := db.OpenWeakSpot(ctx, w); err != nil || opened != want {
+			t.Fatalf("%d: opened %v, %v", i, opened, err)
+		}
+	}
+	list, err := db.WeakSpots(ctx, weakDay)
+	if err != nil || len(list) != 1 || list[0].Before != w.Before || !list[0].Opened.Equal(weakDay) || !list[0].Ended.IsZero() {
+		t.Fatalf("%+v, %v", list, err)
+	}
+	got := list[0]
+	got.State, got.Down, got.Closed, got.Ended = weakspot.Fixed, 60, weakDay, weakDay.AddDate(0, 0, 20)
+	for i, want := range []bool{true, false} {
+		if saved, err := db.SaveWeakSpot(ctx, got, weakspot.Open); err != nil || saved != want {
+			t.Fatalf("%d: saved %v, %v", i, saved, err)
+		}
+	}
+	if list, err = db.WeakSpots(ctx, weakDay); err != nil || len(list) != 1 || list[0].Down != 60 || list[0].State != weakspot.Fixed {
+		t.Errorf("%+v, %v", list, err)
+	}
+	if list, err = db.WeakSpots(ctx, weakDay.AddDate(0, 0, 21)); err != nil || len(list) != 0 {
+		t.Errorf("one that ended before still shows: %+v, %v", list, err)
+	}
+	if opened, err := db.OpenWeakSpot(ctx, w); err != nil || !opened {
+		t.Errorf("a new one after the first ended: %v, %v", opened, err)
+	}
+}
+
+func TestWeakVersions(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	v := func(repo, commit string, day int) events.Event {
+		return events.Event{Repo: repo, Kind: events.ServerVersionChanged, Detail: commit, At: weakDay.AddDate(0, 0, day)}
+	}
+	weakEvents(t, db, v("o/a", "old", -9), v("o/b", "old", 0), v("o/a", "new", 0), v("o/b", "new", 1), v("x/y", "other", 0))
+	got, err := db.WeakVersions(context.Background(), []string{"o/a", "o/b"}, weakDay)
+	if err != nil || len(got) != 1 || got[0].Commit != "new" || !got[0].First.Equal(weakDay) {
+		t.Errorf("%+v, %v: want only the version that is new", got, err)
+	}
+}
+
+func TestWeakRename(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	c := []weakspot.Count{{Spot: weakspot.Spot{Kind: weakspot.PromiseBroken, What: "idle_team"}, Tally: weakspot.Tally{Count: 1, Chances: 1}}}
+	for repo, day := range map[string]time.Time{"o/old": weakDay, "o/new": weakDay.AddDate(0, 0, 1)} {
+		if err := db.SaveWeakCounts(ctx, repo, day, "", weakspot.FromEvents(), c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := moveRepoHistory(ctx, tx, []string{"o/old"}, "O/New"); err != nil {
+		t.Fatal(err)
+	}
+	var days, repos, old int
+	if err := tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM weak_days WHERE repo = 'o/new'), (SELECT count(*) FROM weak_repos),
+		(SELECT count(*) FROM weak_days WHERE repo = 'o/old')`).Scan(&days, &repos, &old); err != nil || days != 2 || repos != 1 || old != 0 {
+		t.Errorf("%d days, %d repositories, %d under the old name, %v", days, repos, old, err)
 	}
 }
