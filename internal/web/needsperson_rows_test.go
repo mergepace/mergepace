@@ -141,7 +141,8 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 				if r.Title == "" || r.Pill == nil || r.Action == nil {
 					t.Errorf("row %q has no title, pill or button: %+v", r.Title, r)
 				}
-				if line := string(r.LineHTML); wordCount(r.Line)+wordCount(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(line, "")) > 12 {
+				// The number a line starts with is no word of its sentence.
+				if line := string(r.LineHTML); wordCount(regexp.MustCompile(`^#\d+ · `).ReplaceAllString(r.Line, ""))+wordCount(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(line, "")) > 12 {
 					t.Errorf("row %q: line %q%q is over 12 words", r.Title, r.Line, line)
 				}
 			}
