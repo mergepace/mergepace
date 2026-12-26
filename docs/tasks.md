@@ -814,7 +814,9 @@ One more sits under the choices whatever you pick:
   needs a person too, with **Allow** under **Needs you**. So does an agent's
   pull request that changes any of them and names no task Mergepace can find:
   there is nothing to allow, so a person with write access approves it on
-  GitHub (it shows under **Needs you**) or closes it. See "Agent rules,
+  GitHub (it shows under **Needs you**) or closes it. When Mergepace can't
+  read the planner's record of the task, the row says so, and **Allow** works
+  the same way. See "Agent rules,
   `.mergepace.yml` or CI from a task nobody allowed" in
   [merge rules](merge-rules.md).
 

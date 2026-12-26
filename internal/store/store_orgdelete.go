@@ -690,6 +690,8 @@ var orgDeleteStages = []orgDeleteStage{
 	{table: "task_waits", key: "repo"},
 	// So do the pushed branches waiting for their pull requests (#6256).
 	{table: "pending_handoffs", key: "repo"},
+	// And the tasks given back as already done (#64).
+	{table: "already_done", key: "repo"},
 	// So do the paths kept for tasks with no Paths line (#4123).
 	{table: "task_paths", key: "repo"},
 	// Review rounds per task and the "Hand it out again" marks, with the

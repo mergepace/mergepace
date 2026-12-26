@@ -15,6 +15,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/safehttp"
+	"github.com/mergepace/mergepace/internal/slowpage"
 )
 
 // How each call reaches GitHub (#3918): every request the client builds
@@ -99,7 +100,9 @@ func (c *Client) roundTrip(ctx context.Context, info callInfo, req *http.Request
 	cur := req.URL
 	for hop := 0; ; hop++ {
 		began := c.now()
+		endWait := slowpage.Begin(ctx, slowpage.CodeHost, req.Method+" "+endpointOf(info.path))
 		resp, err := ic.Do(ctx, integration.Request{Method: req.Method, URL: cur.String(), Header: req.Header, Body: body})
+		endWait()
 		c.noteHealth(ctx, cur.String(), began, resp, err)
 		if err == nil {
 			return &http.Response{

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
 func TestUsagePresetValues(t *testing.T) {
@@ -260,5 +261,80 @@ func TestStartNewCarryOver(t *testing.T) {
 	// Not set stays off.
 	if s.Config("acme/never").Merge.CarryOn() {
 		t.Error("a repository nothing happened to carries approvals over")
+	}
+}
+
+// #1359: a new repository's merge rules follow the server's, stricter or
+// looser, with only its approval carrying over its own; so do rows
+// Mergepace started before the marker. Once a person changes the merge
+// rules they are the repository's own: a later change on the server never
+// reaches them, so none gets looser.
+func TestStartNewMergeRulesFollowServer(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	preset := func(name string) mergerule.Policy { p, _ := mergerule.Preset(name); return p }
+	s := &Store{Base: config.Default()}
+	if done, err := s.StartNew("acme/new", StartedBy, at, WithCarryOver()); err != nil || !done {
+		t.Fatalf("start: %v, %v", done, err)
+	}
+	// Saved before the marker: the whole rules in force then, by Mergepace.
+	old := s.Base.Merge
+	old.ApprovalCarriesOver = boolPtr(true)
+	legacy := From("acme/legacy", s.Base)
+	legacy.MinAgents, legacy.MaxAgents, legacy.DailyStarts = 1, 2, 10
+	legacy.Merge, legacy.UpdatedBy, legacy.UpdatedAt = &old, StartedBy, at
+	person := legacy
+	person.Repo, person.UpdatedBy = "acme/person", "octo"
+	if n, _ := s.Restore([]Settings{legacy, person}); n != 2 {
+		t.Fatalf("restored %d rows, want 2", n)
+	}
+	was := s.Base.Merge.Preset
+	for _, name := range []string{"people_approve", "tests_pass"} { // stricter, then looser
+		s.Base.Merge = preset(name)
+		for _, repo := range []string{"acme/new", "acme/legacy"} {
+			got := s.Config(repo).Merge
+			if got.Preset != name || !got.CarryOn() {
+				t.Errorf("%s after %s on the server: preset %q, carry-over %v", repo, name, got.Preset, got.CarryOn())
+			}
+			if row, _ := s.Get(repo); row.Merge == nil || row.Merge.Preset != name {
+				t.Errorf("%s: the page would show other rules than those in force: %+v", repo, row.Merge)
+			}
+		}
+		if got := s.Config("acme/person").Merge.Preset; got != was {
+			t.Errorf("a person's merge rules changed with the server's to %q", got)
+		}
+	}
+	// A save of something else, or of the carry-over alone, keeps following.
+	if _, _, err := s.Update("acme/new", func(st *Settings) { st.MaxAgents, st.UpdatedBy = 1, "octo" }); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.Update("acme/legacy", func(st *Settings) {
+		m := *st.Merge
+		m.ApprovalCarriesOver = boolPtr(false)
+		st.Merge, st.UpdatedBy = &m, "octo"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Base.Merge = preset("people_approve")
+	if got := s.Config("acme/new").Merge; got.Preset != "people_approve" || !got.CarryOn() {
+		t.Errorf("after another save: preset %q, carry-over %v", got.Preset, got.CarryOn())
+	}
+	if got := s.Config("acme/legacy").Merge; got.Preset != "people_approve" || got.CarryOn() {
+		t.Errorf("after turning carry-over off: preset %q, carry-over %v", got.Preset, got.CarryOn())
+	}
+	// A person changes the merge rules: they are its own from then on.
+	if _, _, err := s.Update("acme/new", func(st *Settings) {
+		p := preset("small_changes")
+		p.ApprovalCarriesOver = st.Merge.ApprovalCarriesOver
+		st.Merge, st.UpdatedBy = &p, "octo"
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.Base.Merge = preset("tests_pass")
+	if got := s.Config("acme/new").Merge; got.Preset != "small_changes" || !got.CarryOn() {
+		t.Errorf("a person's merge rules: preset %q, carry-over %v", got.Preset, got.CarryOn())
+	}
+	if row, _ := s.Get("acme/new"); row.FollowsMerge() {
+		t.Error("still follows the server's after a person changed the rules")
 	}
 }

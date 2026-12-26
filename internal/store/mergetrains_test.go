@@ -369,3 +369,42 @@ func TestMergeTrainGuardedSave(t *testing.T) {
 		t.Fatalf("an ended train, guarded: %v", err)
 	}
 }
+
+// A train run again once (#1169) is saved with RanAgain, so a restart
+// splits it on a second failure instead of running it again; the next
+// half of its split starts without it.
+func TestMergeTrainRanAgainSaved(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
+	n, ok, err := db.StartMergeTrain(ctx, "acme/app", t0, t0.Add(-6*time.Hour))
+	if err != nil || !ok {
+		t.Fatalf("start: %d %v %v", n, ok, err)
+	}
+	tr := MergeTrain{Number: n, State: MergeTrainTesting, Branch: "mergepace/train/1", BaseBranch: "main", Base: "b1", Head: "h",
+		Pulls: []MergeTrainPull{{PR: 1, Head: "h1", After: "x"}, {PR: 2, Head: "h2", After: "h"}}}
+	if err := db.SaveMergeTrain(ctx, "acme/app", tr, t0); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, _ := db.MergeTrainRunning(ctx, "acme/app"); got.RanAgain {
+		t.Fatalf("a train not run again reads as run again: %+v", got)
+	}
+	tr.RanAgain = true
+	tr.If = &MergeTrainIf{State: MergeTrainTesting}
+	if err := db.SaveMergeTrain(ctx, "acme/app", tr, t0.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	got, ok, err := db.MergeTrainRunning(ctx, "acme/app")
+	if err != nil || !ok || !got.RanAgain || got.State != MergeTrainTesting {
+		t.Fatalf("run again, as saved: %+v %v %v", got, ok, err)
+	}
+	m, err := db.NextMergeTrain(ctx, "acme/app", n, "split", MergeTrain{BaseBranch: "main", SplitOf: n, RanAgain: true,
+		Halves: [][]MergeTrainPull{{{PR: 1, Head: "h1"}}, {{PR: 2, Head: "h2"}}}}, t0.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if half, _, _ := db.MergeTrainRunning(ctx, "acme/app"); half.Number != m || half.RanAgain {
+		t.Fatalf("the next half starts run again: %+v", half)
+	}
+}

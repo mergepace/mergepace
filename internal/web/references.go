@@ -54,9 +54,10 @@ type referenceOut struct {
 	Ref   string          `json:"ref"`
 	Pin   string          `json:"pin"`
 	From  agentrules.From `json:"from"`
-	// ReadOn is the day ("2026-12-24") the text was read, set only while
-	// the source of a page read through a connection refuses its sign-in
-	// (docconnect.Gate.ReadOn): the text may be out of date.
+	// ReadOn is the day ("2026-12-24") the text was last read well, set
+	// only while the source of a page read through a connection refuses
+	// its sign-in (docconnect.Gate.ReadOn), and only when that day is
+	// known: the text may be out of date, and the note says so either way.
 	ReadOn string `json:"read_on,omitempty"`
 }
 
@@ -503,7 +504,7 @@ func (s *Server) servedRefs(ctx context.Context, repo string, fresh bool) ([]ser
 			}
 			sr := servedRef{out: referenceOut{ID: st.ID, Title: r.Title, Ref: r.Ref(), Pin: st.Pin, From: from},
 				ref: r, text: st.PinnedText, public: public, level: li}
-			if stale, ok := through.readOn(ctx, l, r); ok {
+			if stale, ok := through.readOn(ctx, l, r, st.LastGood); ok {
 				sr.out.ReadOn, sr.stale = stale.ReadOn, stale.Note
 			}
 			out = append(out, sr)
@@ -566,9 +567,10 @@ func (t *throughServes) serves(ctx context.Context, l refLevel, r agentrules.Ref
 }
 
 // readOn is what an agent is told of r, listed at l and allowed by
-// serves, while its source refuses the connection's sign-in: ok is false
-// for a source that reads with no connection, and while it doesn't refuse.
-func (t *throughServes) readOn(ctx context.Context, l refLevel, r agentrules.Reference) (docconnect.Stale, bool) {
+// serves, while its source refuses the connection's sign-in, with
+// lastGood its own last good read (zero: not known): ok is false for a
+// source that reads with no connection, and while it doesn't refuse.
+func (t *throughServes) readOn(ctx context.Context, l refLevel, r agentrules.Reference, lastGood time.Time) (docconnect.Stale, bool) {
 	src, ok := sources.Default.Lookup(r.Source)
 	if !ok {
 		return docconnect.Stale{}, false
@@ -577,7 +579,7 @@ func (t *throughServes) readOn(ctx context.Context, l refLevel, r agentrules.Ref
 	if !ok {
 		return docconnect.Stale{}, false
 	}
-	return t.gate.ReadOn(ctx, th, t.workspaceOf(ctx, l))
+	return t.gate.ReadOn(ctx, th, t.workspaceOf(ctx, l), lastGood)
 }
 
 // workspaceOf is the workspace level ID whose connection reads a page
@@ -1344,4 +1346,62 @@ func (m mustReader) at(ctx context.Context, ref servedRef, version string) (serv
 	}
 	ref.text, ref.out.Pin = text, version
 	return ref, true, nil
+}
+
+// ReferenceUseEnder ends the must-read versions a task keeps when its work
+// is over (store.DB's NoteReferencePull, EndPullReferenceUses and
+// EndTaskReferenceUses, #1364): the launcher store has it, found by type
+// assertion as MustReadStore is. Without it, kept versions stay until
+// their reference keeps too many (store.MaxReferenceVersions).
+type ReferenceUseEnder interface {
+	NoteReferencePull(ctx context.Context, repo string, pr int, usedBy []string) error
+	EndPullReferenceUses(ctx context.Context, repo string, pr int, usedBy []string) error
+	EndTaskReferenceUses(ctx context.Context, repo, usedBy string) error
+}
+
+// referenceUsesAfter acts on a webhook delivery for the versions tasks keep
+// (#1364), from the delivery alone, with no read: an issue closed ends its
+// task's, unless an open pull request uses them; a same-repository pull
+// request opened, reopened, edited or pushed to is noted as using its
+// tasks' (its branch and the closing refs of its description: only those
+// are read of it), and merged or closed ends them. A pull request
+// reopened after that gets the versions pinned now. A fork's is left
+// alone: anyone can open one, naming any task. Safe to repeat.
+func referenceUsesAfter(ctx context.Context, st ReferenceUseEnder, event, repo string, p *webhookPayload) error {
+	if st == nil {
+		return nil
+	}
+	err := referenceUsesOf(ctx, st, event, repo, p)
+	if errors.Is(err, ErrNoDatabase) {
+		return nil // no database: nothing is kept
+	}
+	return err
+}
+
+// referenceUsesOf is referenceUsesAfter's work.
+func referenceUsesOf(ctx context.Context, st ReferenceUseEnder, event, repo string, p *webhookPayload) error {
+	switch event {
+	case "issues":
+		if p.Action == "closed" && p.Issue != nil && p.Issue.PullRequest == nil && p.Issue.Number > 0 {
+			return st.EndTaskReferenceUses(ctx, repo, mustReadUsedBy("#"+strconv.Itoa(p.Issue.Number)))
+		}
+	case "pull_request":
+		pr := p.PullRequest
+		if pr == nil || pr.Number <= 0 || pr.Head.Repo == nil || !strings.EqualFold(pr.Head.Repo.FullName, repo) {
+			return nil
+		}
+		var keys []string
+		for _, ref := range append([]string{pr.Head.Ref}, route.ClosingRefs(pr.Body)...) {
+			if ref != "" {
+				keys = append(keys, mustReadUsedBy(ref))
+			}
+		}
+		switch p.Action {
+		case "closed":
+			return st.EndPullReferenceUses(ctx, repo, pr.Number, keys)
+		case "opened", "reopened", "edited", "synchronize":
+			return st.NoteReferencePull(ctx, repo, pr.Number, keys)
+		}
+	}
+	return nil
 }

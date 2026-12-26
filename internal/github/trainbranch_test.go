@@ -99,3 +99,53 @@ func TestTrainBranchCalls(t *testing.T) {
 		t.Errorf("deleted %q, want the train branch with its slashes", deleted[0])
 	}
 }
+
+// The two calls that start a train's CI once (#1168): a commit made on no
+// branch, and the branch moved forward to it, never forced.
+func TestTrainCommitCalls(t *testing.T) {
+	t.Parallel()
+	var got []string
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = append(got, r.Method+" "+r.URL.Path+" "+string(b))
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/acme/app/git/commits":
+			w.WriteHeader(http.StatusCreated)
+			if strings.Contains(string(b), `"tree":"blank"`) {
+				io.WriteString(w, `{}`)
+				return
+			}
+			io.WriteString(w, `{"sha":"c2"}`)
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/acme/app/git/refs/heads/mergepace/train/3":
+			io.WriteString(w, `{"ref":"refs/heads/mergepace/train/3","object":{"sha":"c2"}}`)
+		case r.Method == http.MethodPatch:
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			io.WriteString(w, `{"message":"Update is not a fast forward"}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+	ctx := context.Background()
+
+	if sha, err := c.CreateCommit(ctx, "acme", "app", "t1", "Test it", []string{"p1"}); err != nil || sha != "c2" {
+		t.Fatalf("commit = %q, %v; want c2", sha, err)
+	}
+	if want := `POST /repos/acme/app/git/commits {"message":"Test it","tree":"t1","parents":["p1"]}`; got[0] != want {
+		t.Errorf("asked %s, want %s", got[0], want)
+	}
+	if _, err := c.CreateCommit(ctx, "acme", "app", "blank", "m", []string{"p1"}); err == nil {
+		t.Error("a commit without its SHA must be an error")
+	}
+	if err := c.MoveBranch(ctx, "acme", "app", "mergepace/train/3", "c2"); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	if want := `PATCH /repos/acme/app/git/refs/heads/mergepace/train/3 {"force":false,"sha":"c2"}`; got[2] != want {
+		t.Errorf("asked %s, want %s: never forced", got[2], want)
+	}
+	var ge *Error
+	if err := c.MoveBranch(ctx, "acme", "app", "moved", "c2"); !errors.As(err, &ge) || ge.Status != http.StatusUnprocessableEntity {
+		t.Errorf("a refused move = %v, want the 422", err)
+	}
+}

@@ -66,14 +66,22 @@ func Halve(pulls []TrainPull) (first, second []TrainPull) {
 }
 
 // Red is what follows r's red run, failing on check: two or more pull
-// requests split in halves, tested before the halves already waiting; a
-// single one is tested once more, alone; a single one red on its retry is
-// blamed, and the halves waiting go on.
-func (r Running) Red(check string) Next {
+// requests split, tested before the halves already waiting; a single one is
+// tested once more, alone; a single one red on its retry is blamed, and the
+// halves waiting go on. suspect is the likely culprit (Suspect; 0 for
+// none): when it is one of two or more pull requests, the others are
+// tested together first and it alone after them, else they split in
+// halves. The guess blames nobody: the suspect too is blamed only when it
+// fails alone, twice.
+func (r Running) Red(check string, suspect int) Next {
 	rest := cloneHalves(r.Halves)
 	switch {
 	case len(r.Pulls) >= 2:
 		first, second := Halve(r.Pulls)
+		if i := slices.IndexFunc(r.Pulls, func(p TrainPull) bool { return p.Number == suspect }); suspect > 0 && i >= 0 {
+			first = slices.Delete(slices.Clone(r.Pulls), i, i+1)
+			second = []TrainPull{r.Pulls[i]}
+		}
 		return Next{Halves: append([][]TrainPull{first, second}, rest...)}
 	case len(r.Pulls) == 1 && r.RetryCheck == "":
 		if check == "" {
@@ -156,7 +164,8 @@ func cloneHalves(hs [][]TrainPull) [][]TrainPull {
 // base branch's head, a full SHA) and merges into it, in their order, the
 // exact heads of pulls: a half of a red train, or a single pull request
 // tested alone. One that conflicts (the base branch moved since it was
-// tested) is left out and given to Fix. When none merged, the branch is
+// tested) is left out and given to Fix. CI starts once, after the last
+// merge, as for Build. When none merged, the branch is
 // deleted and Built.Branch is "". Any other host error deletes the branch
 // and is returned. The caller holds the repository's train lock.
 func (t Train) BuildHalf(ctx context.Context, repoID string, n int, base string, pulls []TrainPull) (Built, error) {
@@ -185,6 +194,10 @@ func (t Train) BuildHalf(ctx context.Context, repoID string, n int, base string,
 	if len(b.Pulls) == 0 {
 		t.drop(ctx, repoID, b.Branch)
 		b.Branch, b.Head = "", base
+		return b, nil
+	}
+	if err := t.startCI(ctx, repoID, &b); err != nil {
+		return Built{}, err
 	}
 	return b, nil
 }

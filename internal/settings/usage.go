@@ -2,9 +2,12 @@ package settings
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
 // A usage preset is one answer to "How much can agents use?" (launch
@@ -183,18 +186,78 @@ type StartOpt func(st *Settings, base config.Config)
 
 // WithCarryOver also turns "An approval counts after main is merged in"
 // (merge.approval_carries_over) on, as its own setting beside the preset
-// (#1319). The caller checks that no level above locks it off or allows
-// only stricter.
+// (#1319). Only that is the repository's own: its other merge rules keep
+// following the server's (MergeFollows, #1359). The caller checks that no
+// level above locks it off or allows only stricter.
 func WithCarryOver() StartOpt {
 	return func(st *Settings, base config.Config) {
-		m := base.Merge
-		if st.Merge != nil {
-			m = *st.Merge
+		if st.Merge != nil && !st.FollowsMerge() {
+			// Merge rules of its own: only the carry-over changes.
+			m := *st.Merge
+			m.ApprovalCarriesOver = boolPtr(true)
+			st.Merge = &m
+			return
 		}
-		on := true
-		m.ApprovalCarriesOver = &on
-		st.Merge = &m
+		m := followed(base, boolPtr(true))
+		st.Merge, st.MergeFollows = &m, boolPtr(true)
 	}
+}
+
+func boolPtr(b bool) *bool { return &b }
+
+// StartedBy is who StartNew records a new repository's settings as
+// changed by: Mergepace itself.
+const StartedBy = "Mergepace (new repository)"
+
+// FollowsMerge says st's merge rules follow the server's (#1359), the
+// approval carrying over aside: MergeFollows, or for a row saved before it
+// existed, merge rules StartNew saved (UpdatedBy StartedBy) that nobody
+// has changed since. Never without merge rules of its own.
+func (st Settings) FollowsMerge() bool {
+	if st.Merge == nil {
+		return false
+	}
+	if st.MergeFollows != nil {
+		return *st.MergeFollows
+	}
+	return st.UpdatedBy == StartedBy
+}
+
+// FollowBase is st with merge rules that follow the server's
+// (FollowsMerge) taken from base: base's rules with st's own approval
+// carrying over, marked MergeFollows. Anything else is st as it is, so
+// merge rules a person saved never change here.
+func (st Settings) FollowBase(base config.Config) Settings {
+	if !st.FollowsMerge() {
+		return st
+	}
+	m := followed(base, st.Merge.ApprovalCarriesOver)
+	st.Merge, st.MergeFollows = &m, boolPtr(true)
+	return st
+}
+
+// followed is base's merge rules (lists copied, so a change to them never
+// reaches base) with carry as the approval carrying over.
+func followed(base config.Config, carry *bool) mergerule.Policy {
+	m := base.Merge
+	m.Rules = slices.Clone(m.Rules)
+	m.Reviewers = slices.Clone(m.Reviewers)
+	m.NeedsNoTests = slices.Clone(m.NeedsNoTests)
+	m.Found = slices.Clone(m.Found)
+	m.ApprovalCarriesOver = carry
+	return m
+}
+
+// mergeChanged says whether after's merge rules differ from before's, a
+// row that follows the server's (FollowBase): the approval carrying over
+// aside, which stays the repository's own either way.
+func mergeChanged(before, after *mergerule.Policy) bool {
+	if before == nil || after == nil {
+		return before != after
+	}
+	b, a := *before, *after
+	b.ApprovalCarriesOver, a.ApprovalCarriesOver = nil, nil
+	return !reflect.DeepEqual(b, a)
 }
 
 // StartNew saves the NewRepoUsage preset as repo's settings (recorded as

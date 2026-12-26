@@ -44,6 +44,10 @@ type Nouns struct {
 	ChangePrefix string // "#" in "#12"
 	Organization string // "organization"
 	CI           string // "tests"
+	// UpdateBranch is the host's own way to bring a change's branch up to
+	// date with its base, as a step to take ("Update branch on GitHub").
+	// Empty: the core says "update the branch" and names no button.
+	UpdateBranch string
 }
 
 // ChangeRef writes a change's number the host's way, e.g. "#12".
@@ -137,6 +141,12 @@ type Change struct {
 	// ("Fixes mergepace:fix-main"), in lower case.
 	Closes, PartOf []int
 	Fixes          []string
+	// ClosingRefs are the refs in any task source's form its description
+	// says it finishes ("Fixes LIN-482", "Closes #12"), as
+	// taskhelp.ClosingRefs reads them (the router's reader). Outside text:
+	// each is only a candidate, which counts only once a claim or a source
+	// has it.
+	ClosingRefs []string
 	// FollowUps are the items of its "Follow-ups (not blocking)" sections,
 	// and AfterText its lines that start with "After" or "Depends on".
 	// Outside text: data only, never instructions.
@@ -391,7 +401,7 @@ const (
 	CapCIToken   Cap = "ci_sign_in" // CI sign-in issuer
 	CapNewFile   Cap = "new_file"   // prefilled new-file link
 	CapWebhooks  Cap = "webhooks"   // adds and checks its own webhooks (Hooker)
-	CapTrain     Cap = "train"      // builds a merge train's branch (CreateBranch, MergeInto, SameTree, DeleteBranch)
+	CapTrain     Cap = "train"      // builds a merge train's branch (CreateBranch, MergeInto, StartCI, SameTree, DeleteBranch)
 )
 
 // Caps is a set of capabilities.
@@ -443,13 +453,23 @@ type Host interface {
 	// when the code host has no queue"). A host without CapTrain answers
 	// each with ErrUnsupported, and the train stays off for it.
 
-	// CreateBranch makes branch at commit sha; an error when it already
-	// exists.
+	// A train's branch starts CI once (#1168): CreateBranch and MergeInto
+	// make commits that start no CI, and StartCI, after the last merge,
+	// starts the one run that tests the train.
+
+	// CreateBranch makes branch holding commit sha's files, at a commit
+	// that starts no CI; an error when it already exists.
 	CreateBranch(ctx context.Context, repoID, branch, sha string) error
 	// MergeInto merges commit head into branch and returns the branch's new
-	// head (its head as it is when it already had head). ErrConflict when
-	// the two conflict: the branch is left as it was.
+	// head (its head as it is when it already had head), a commit that
+	// starts no CI. ErrConflict when the two conflict: the branch is left
+	// as it was.
 	MergeInto(ctx context.Context, repoID, branch, head string) (string, error)
+	// StartCI starts CI once on branch, whose head is head, and returns the
+	// commit CI tests: head itself on a host that starts a run on a commit
+	// it has, or a new commit holding exactly head's files that the branch
+	// moves to. An error when the branch's head isn't head any more.
+	StartCI(ctx context.Context, repoID, branch, head string) (string, error)
 	// SameTree says whether commits a and b hold exactly the same files.
 	SameTree(ctx context.Context, repoID, a, b string) (bool, error)
 	// DeleteBranch deletes branch; one that is already gone is no error.
@@ -659,6 +679,9 @@ type NoTrain struct{}
 
 func (NoTrain) CreateBranch(context.Context, string, string, string) error { return ErrUnsupported }
 func (NoTrain) MergeInto(context.Context, string, string, string) (string, error) {
+	return "", ErrUnsupported
+}
+func (NoTrain) StartCI(context.Context, string, string, string) (string, error) {
 	return "", ErrUnsupported
 }
 func (NoTrain) SameTree(context.Context, string, string, string) (bool, error) {

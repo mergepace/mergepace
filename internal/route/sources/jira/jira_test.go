@@ -34,14 +34,15 @@ const (
 var goodAuth = "Basic bWVAZXhhbXBsZS5jb206dG9r" // me@example.com:tok
 
 type fakeIssue struct {
-	n        int
-	project  string
-	title    string
-	desc     string
-	labels   []string
-	priority string
-	done     bool
-	created  time.Time
+	n         int
+	project   string
+	title     string
+	desc      string
+	labels    []string
+	priority  string
+	done      bool
+	created   time.Time
+	blockedBy []string
 }
 
 // fakeJira plays Jira Cloud: the search, an issue lookup, its transitions.
@@ -94,6 +95,11 @@ func (f *fakeJira) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if is.priority != "" {
 				fields["priority"] = map[string]any{"name": is.priority}
 			}
+			links := []map[string]any{}
+			for _, b := range is.blockedBy {
+				links = append(links, map[string]any{"type": map[string]any{"name": "Blocks", "inward": "is blocked by"}, "inwardIssue": map[string]any{"key": b}})
+			}
+			fields["issuelinks"] = links
 			nodes = append(nodes, map[string]any{"key": key(is), "fields": fields})
 		}
 		resp := map[string]any{"issues": nodes, "isLast": hi >= len(open)}
@@ -204,7 +210,7 @@ func (f *fakeJira) seed(items []sourcetest.Item) []string {
 			pr = "Highest"
 		}
 		f.issues = append(f.issues, &fakeIssue{n: i + 1, project: project, title: it.Title, desc: body, labels: []string{DefaultLabel},
-			priority: pr, created: time.Date(2026, 11, 1, 0, 0, i, 0, time.UTC)})
+			priority: pr, blockedBy: it.BlockedBy, created: time.Date(2026, 11, 1, 0, 0, i, 0, time.UTC)})
 		refs = append(refs, project+"-"+strconv.Itoa(i+1))
 	}
 	return refs
@@ -226,7 +232,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
-			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
+			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsLinks: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "mob-12", "MOB-0", "MOB-", "MOB 12", "M-1"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(opts(), map[string]string{SecKey: k.Secret}, k.Client)

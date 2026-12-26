@@ -23,7 +23,7 @@ import (
 // later.
 //
 // The host calls go through the host adapter (codehost.Host: CreateBranch,
-// MergeInto, SameTree, DeleteBranch). A host without codehost.CapTrain
+// MergeInto, StartCI, SameTree, DeleteBranch). A host without codehost.CapTrain
 // can't build one, and the train stays off for it.
 
 // TrainName is the train kind's registered name.
@@ -48,22 +48,28 @@ type Ready struct {
 	// Head is the exact commit the decision is about (a full SHA): the
 	// train merges that commit, never the branch as it is later.
 	Head string
-	// Since is when it became ready.
+	// Since is when it was first ready (the saved waiting time: a train
+	// that ends, a new push or a restart keeps it); zero is unknown, which
+	// counts as waiting longest.
 	Since time.Time
 	// Files are the paths it changes, as saved; they only name which pull
 	// request in the train a conflicting one clashes with.
 	Files []string
 	// Waiting is how many other open pull requests or tasks wait for files
-	// this one holds. The caller fills it; 0 when unknown.
+	// this one holds, whole After: chains counted. The caller fills it; 0
+	// when unknown.
 	Waiting int
+	// Security: its claimed task carries the security label. The caller
+	// fills it.
+	Security bool
 }
 
 // Order ranks ready pull requests for a train, first first. It returns a
 // new slice and leaves its argument as it was.
 type Order func([]Ready) []Ready
 
-// OldestReady is the train's order until pull requests are ranked (#4632):
-// the one ready longest first, then the lower number.
+// OldestReady is the order with nothing else known: the one ready longest
+// first, then the lower number. Mergepace's own trains rank with LineOrder.
 func OldestReady(rs []Ready) []Ready {
 	out := slices.Clone(rs)
 	slices.SortStableFunc(out, func(a, b Ready) int {
@@ -133,9 +139,10 @@ func (Train) Spec() integration.Spec { return TrainSpec() }
 // Build makes train n's branch in repository repoID from base (the base
 // branch's head, a full SHA) and merges into it, in Order, up to size of
 // the ready pull requests' exact heads. One that conflicts with the train is
-// left out, given to Fix, and the next one is tried. When fewer than two end
-// up merged together, the branch is deleted and Built.Branch is "": a train
-// of one tests nothing a single merge wouldn't. Any other host error deletes
+// left out, given to Fix, and the next one is tried. The branch and its
+// merges start no CI; once all were tried, CI starts once, on Built.Head.
+// When fewer than two end up merged together, the branch is deleted and
+// Built.Branch is "": a train of one tests nothing a single merge wouldn't. Any other host error deletes
 // the branch and is returned. The caller holds the repository's train lock:
 // one train at a time per repository.
 func (t Train) Build(ctx context.Context, repoID string, n int, base string, size int, ready []Ready) (Built, error) {
@@ -176,8 +183,30 @@ func (t Train) Build(ctx context.Context, repoID string, n int, base string, siz
 	if len(b.Pulls) < 2 {
 		t.drop(ctx, repoID, b.Branch)
 		b.Branch, b.Head = "", base
+		return b, nil
+	}
+	if err := t.startCI(ctx, repoID, &b); err != nil {
+		return Built{}, err
 	}
 	return b, nil
+}
+
+// startCI starts the one CI run that tests b, once every pull request was
+// tried (#1168): the branch and its merges started none, and only now is
+// the commit CI tests known, as the last pull request in line may have
+// conflicted. b.Head becomes that commit; Steps stay the merges' own
+// commits, which hold the same files. An error deletes the branch.
+func (t Train) startCI(ctx context.Context, repoID string, b *Built) error {
+	head, err := t.Host.StartCI(ctx, repoID, b.Branch, b.Head)
+	if err == nil && head == "" {
+		err = errors.New("the code host didn't say which commit CI tests")
+	}
+	if err != nil {
+		t.drop(ctx, repoID, b.Branch)
+		return fmt.Errorf("starting CI on %s: %w", b.Branch, err)
+	}
+	b.Head = head
+	return nil
 }
 
 // mergeStep merges r's exact head into b's branch, as the next step of

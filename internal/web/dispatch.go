@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -805,6 +806,15 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		f.RunReviews = lv.eff.Limits().RunReviews
 	}
 	f.ReviewEvents = s.Events.KeptLonger(repo)
+	// Tasks given back as already done wait for a reviewer of their own
+	// (#64): saved rows, no call to the git host.
+	if checks, err := s.Router.PendingDoneChecks(ctx, repo); err != nil {
+		s.Log.Warn("dispatch: couldn't read the tasks already done; no reviewer is started for them", "repo", repo, "err", err)
+	} else {
+		for _, c := range checks {
+			f.DoneChecks = append(f.DoneChecks, dispatch.DoneCheck{Task: c.Task, At: c.At, Reason: alreadydone.StartReason(c)})
+		}
+	}
 	// As for can_merge, only reviews the merge rules would count (from
 	// accounts with write access) end a hand-out, so a drive-by review
 	// doesn't free a head its reviewer still works on.
@@ -843,6 +853,15 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 				peopleLooked++
 				if ans, ok := s.personWaitsForReview(ctx, repo, p, &decides); ok {
 					s.addPersonWaiting(ctx, repo, &f, p, ans, passed[p.Number], reads, fixMain[p.Number])
+				}
+				// A bot's that isn't an agent's (a dependency updater's)
+				// is named when it needs a builder none may own, as an
+				// agent bot's is below (#927, #976): it was skipped here
+				// before. The decision is the one just made (kept).
+				if strings.HasSuffix(strings.ToLower(p.AuthorLogin), "[bot]") && !s.builderMayOwnPull(ctx, repo, p, st.DefaultBranch, cfg) {
+					if ans, ok := s.prDecision(ctx, repo, p, &decides); ok && notOwnedBotPull(p, ans, s.appAuthoredPull(ctx, p)) {
+						f.NotOwnedBot = append(f.NotOwnedBot, p.Number)
+					}
 				}
 			}
 			continue

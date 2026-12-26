@@ -39,6 +39,8 @@ type API interface {
 	CreateBranch(ctx context.Context, owner, name, branch, sha string) error
 	MergeIntoBranch(ctx context.Context, owner, name, branch, head, message string) (string, error)
 	CommitTree(ctx context.Context, owner, name, sha string) (string, error)
+	CreateCommit(ctx context.Context, owner, name, tree, message string, parents []string) (string, error)
+	MoveBranch(ctx context.Context, owner, name, branch, sha string) error
 	DeleteBranch(ctx context.Context, owner, name, branch string) error
 }
 
@@ -110,7 +112,7 @@ func (a *Adapter) Info() codehost.Info {
 	return codehost.Info{
 		ID: a.id, Kind: "github", BaseURL: a.base, Title: "GitHub",
 		BillingHint: "on GitHub-hosted runners check Settings → Billing (payments and the spending limit)",
-		Nouns:       codehost.Nouns{Change: "pull request", ChangeShort: "PR", ChangePrefix: "#", Organization: "organization", CI: "tests"},
+		Nouns:       codehost.Nouns{Change: "pull request", ChangeShort: "PR", ChangePrefix: "#", Organization: "organization", CI: "tests", UpdateBranch: "Update branch on GitHub"},
 	}
 }
 

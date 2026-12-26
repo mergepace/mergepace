@@ -168,6 +168,7 @@ func TestConnectorWriteToolsNeedAFreshAnswer(t *testing.T) {
 	reads := map[string]bool{"my_repos": true, "repo_status": true, "can_merge": true, "follow_pr": true, "get_reference": true}
 	writes := map[string]string{
 		"mark_follow_ups":   `{"start_id":"s-00000000b1","ids":[1],"state":"filed"}`,
+		"check_done":        `{"start_id":"s-00000000b1","agent":"r1"}`,
 		"next_task":         `{"repo":"acme/app","agent":"b2"}`,
 		"claim_task":        `{"repo":"acme/app","agent":"b2","task":"#7","paths":["web/**"]}`,
 		"renew_claim":       `{"lease_id":"` + l.ID + `"}`,

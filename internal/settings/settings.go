@@ -363,9 +363,17 @@ type Settings struct {
 	// tighten, so they are allowed even under a locked level.
 	PrincipleOverrides []agentrules.Override `json:"principle_overrides,omitempty"`
 	// Merge are the merge rules; nil means the server's defaults.
-	Merge     *mergerule.Policy `json:"merge,omitempty"`
-	UpdatedBy string            `json:"updated_by,omitempty"`
-	UpdatedAt time.Time         `json:"updated_at"`
+	Merge *mergerule.Policy `json:"merge,omitempty"`
+	// MergeFollows says Merge is only what Mergepace started a new
+	// repository with (#1359): its approval carrying over (WithCarryOver)
+	// is its own, and every other merge rule follows the server's, so a
+	// later change there reaches it. False once someone changes the merge
+	// rules (Store.update); nil is a row saved before it existed, which
+	// follows only when Mergepace saved it and nobody since
+	// (FollowsMerge).
+	MergeFollows *bool     `json:"merge_follows,omitempty"`
+	UpdatedBy    string    `json:"updated_by,omitempty"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 // Sources says which task sources are on. GitHub issues are on by default,
@@ -423,6 +431,7 @@ func From(repo string, base config.Config) Settings {
 
 // Apply puts st over base.
 func (st Settings) Apply(base config.Config) config.Config {
+	st = st.FollowBase(base)
 	c := base
 	if st.Merge != nil {
 		c.Merge = *st.Merge

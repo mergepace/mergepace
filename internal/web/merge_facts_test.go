@@ -77,7 +77,10 @@ func TestFactsChangesAsked(t *testing.T) {
 		{"two words before review don't", `[]`, list(comment("rev", "A second review on abc123: Request changes", false)), false},
 		{"a second review on an older commit doesn't", `[]`, list(comment("rev", "Second review on old999: Request changes", false)), false},
 		{"a later Second review Approve doesn't clear a request", `[]`, list(comment("rev", "Review on abc123: Request changes", false), commentAt("2026-11-01T10:30:00Z", "octo", "Second review on abc123: Approve", false)), true},
-		{"a later Approve line wins", `[]`, list(comment("rev", "Review on abc123: Request changes", false), comment("octo", "Review on abc123: Approve", false)), false},
+		{"a later Approve line by someone else doesn't lift it (#37)", `[]`, list(comment("rev", "Review on abc123: Request changes", false), comment("octo", "Review on abc123: Approve", false)), true},
+		{"a later Approve line by the same person lifts it", `[]`, list(comment("rev", "Review on abc123: Request changes", false), commentAt("2026-11-01T10:30:00Z", "rev", "Review on abc123: Approve", false)), false},
+		{"a later edited verdict by the same person lifts it", `[]`, list(comment("rev", "Review on abc123: Request changes", false), commentAt("2026-11-01T10:30:00Z", "rev", "Review on abc123: Approve", true)), false},
+		{"asked again after approving", `[]`, list(comment("rev", "Review on abc123: Request changes", false), commentAt("2026-11-01T10:30:00Z", "rev", "Review on abc123: Approve", false), commentAt("2026-11-01T10:40:00Z", "rev", "Second review on abc123: Request changes", false)), true},
 		{"a later Approve line from someone without access doesn't", `[]`, list(comment("rev", "Review on abc123: Request changes", false), comment("rando", "Review on abc123: Approve", false)), true},
 		{"a later Approve comment by the same person clears their review", list(asksHead), list(approveAt("2026-11-01T10:30:00Z", "rev", false)), false},
 		{"an Approve comment written before the review doesn't", list(asksHead), list(approveAt("2026-11-01T09:30:00Z", "rev", false)), true},
@@ -283,7 +286,7 @@ func TestFactsChangesAskedGoesPastAFailedLookup(t *testing.T) {
 	latest := map[string]codehost.Review{"a": asks("a"), "b": asks("b")}
 	writer := func(login string) (bool, bool) { return login == "b", login == "b" }
 	none := func() ([]codehost.Note, bool) { return nil, true }
-	if ok, _ := changesAsked(nil, []string{"a", "b"}, latest, nil, "abc123", nil, writer, none); !ok {
+	if ok, _, _ := changesAsked(nil, []string{"a", "b"}, latest, nil, "abc123", nil, writer, none); !ok {
 		t.Error("changesAsked stopped at the first unchecked person")
 	}
 }
@@ -627,7 +630,7 @@ func TestChangesAskedOutsiderAfterOwnApproval(t *testing.T) {
 	latest := map[string]codehost.Review{"ghost": r}
 	comments := func() ([]codehost.Note, bool) { return []codehost.Note{c}, true }
 	writer := func(login string) (bool, bool) { return login == "ghost", true }
-	ok, when := changesAsked(nil, []string{"ghost"}, latest, nil, "abc123", nil, writer, comments)
+	ok, when, _ := changesAsked(nil, []string{"ghost"}, latest, nil, "abc123", nil, writer, comments)
 	if !ok || !when.Equal(at) {
 		t.Fatalf("changesAsked = %v at %v, want the outsider's request at %v", ok, when, at)
 	}

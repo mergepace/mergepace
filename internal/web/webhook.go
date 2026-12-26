@@ -239,6 +239,7 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	s.setupWakeStopped(repoName(p.Repository))
 	s.setupEvent(event, &p)
 	s.accessEvent(r.Context(), event, &p)
+	memberLeftEvent(s, event, &p, body)
 	if repos := s.rerunAllowedRepos(event, &p); len(repos) > 0 {
 		s.rerunAllowed(r.Context(), repos, arrived)
 	}
@@ -472,6 +473,15 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
 			return
 		}
+		// The must-read versions a task keeps end with its work (#1364).
+		// Not saved: the delivery asks to be sent again (safe to repeat).
+		ender, _ := s.Launch.Store.(ReferenceUseEnder)
+		if err := referenceUsesAfter(r.Context(), ender, event, repo, &p); err != nil {
+			s.Log.Warn("webhook: couldn't end the must-read versions a task kept", "repo", repo, "err", err)
+			w.Header().Set("Retry-After", "60")
+			http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		// Only what the delivery changes is read again, once per burst
 		// (#3501); the dispatcher runs once that burst settles.
 		if c := snapshotChange(event, &p, body); c != (route.Change{}) {
@@ -687,6 +697,7 @@ func payloadPull(body []byte) *codehost.Change {
 	pr.Closes = github.ClosedBy(v.PullRequest.Body)
 	pr.Fixes = github.FixedTasks(v.PullRequest.Body)
 	pr.PartOf = github.PartOf(v.PullRequest.Body)
+	pr.ClosingRefs = route.ClosingRefs(v.PullRequest.Body)
 	pr.FollowUps = github.FollowUps(v.PullRequest.Body)
 	change := pr.Neutral()
 	return &change

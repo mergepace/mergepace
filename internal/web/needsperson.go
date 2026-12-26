@@ -12,7 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/docconnect"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
@@ -134,6 +136,10 @@ func (d liveData) FirstNeed() *needLine {
 		return &needLine{Text: d.APILimit.Text, Action: "See GitHub calls", Href: d.APILimit.Href}
 	case d.Rotation != "":
 		return &needLine{Text: rotationTitle, Action: rotationAction, Href: rotationLink}
+	case len(d.Refused) > 0:
+		// The list shows it before the proposals (NeedRows): the banner
+		// names the connection and links to its sign-in form.
+		return &needLine{Text: d.Refused[0].Text(), Action: d.Refused[0].Action(), Href: d.Refused[0].Link}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
 		return &needLine{Text: "Proposed: “" + d.Proposals.Rows[0].Title + "”", Action: "See it", Href: "#waiting"}
@@ -491,6 +497,10 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 	case p.AllowTask != "":
 		r.Line = "It changes agent rules or CI: allow it or close it."
 		r.Details = append(r.Details, "Allow "+p.AllowTask+" for the files it changes, and the merge rules decide it as usual. If it shouldn't change them, close it on GitHub.")
+		if p.PlannerUnread {
+			r.Line = "Its task's planner record couldn't be read: allow it or close it."
+			r.Details[len(r.Details)-1] = "Mergepace couldn't read the planner's record of " + p.AllowTask + ", so it can't tell who wrote the task. Allow " + p.AllowTask + " and the merge rules decide it as usual. If it shouldn't merge, close it on GitHub."
+		}
 		if d.CanAllow {
 			r.Action = d.needPost("Allow", "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))
 			r.Also = []*uiAction{open}
@@ -612,6 +622,9 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, it := range d.FlakyClose {
 		add(d.flakyCloseRow(it))
+	}
+	for _, it := range d.DoneClose {
+		add(d.doneCloseRow(it))
 	}
 	for _, p := range d.Over.ForYou {
 		row := d.pullNeedRow(p)
@@ -861,8 +874,9 @@ func checklistNeedLines(p overviewPull) []string {
 
 // refusedNeed is the Needs you item of one workspace document connection
 // whose source refuses Mergepace's sign-in (#1260; docs/design/docsources,
-// "When a source says no"): one for the connection, never one for each
-// document. Link opens the connection's form on Settings › Workspace ›
+// "When a source says no"), or that stopped as the person who signed in
+// for it left the workspace (#1366): one for the connection, never one for
+// each document. Link opens the connection's form on Settings › Workspace ›
 // Documents.
 type refusedNeed struct {
 	docconnect.Refused
@@ -872,8 +886,8 @@ type refusedNeed struct {
 // row is the item as a Needs you row.
 func (n refusedNeed) row() uiRow {
 	return uiRow{Title: n.Text(), Line: n.Line(), Pill: &uiPill{Text: "Sign-in", Tone: toneWarn},
-		Details: []string{docconnect.RefusedLine(whenText(n.Since))},
-		Action:  needLink("Sign in again", n.Link)}
+		Details: []string{n.Detail(whenText)},
+		Action:  needLink(n.Action(), n.Link)}
 }
 
 // refusedNeedsFor are repo's workspace's refused document connections, for
@@ -906,4 +920,121 @@ func refusedNeedsFor(ctx context.Context, s *Server, r *http.Request, repo strin
 		out = append(out, refusedNeed{Refused: f, Link: ws.Link + "/settings?connect=" + url.QueryEscape(f.Name) + "#documents"})
 	}
 	return out
+}
+
+// Already done: close? (#64). A task a reviewer agreed is already done,
+// where Mergepace may not close it (an issue with handoff.open_pull_request
+// off, or an end that failed), is a Needs you item with one button, Close
+// it. The page reads saved rows only, never the code host. The press is a
+// write a person asked for: write access, asked fresh, and the saved claim
+// read again, so an old page can't close a task no reviewer confirmed.
+
+const (
+	// doneClosePath is the button's route, under the repository's.
+	doneClosePath = "/already-done/close"
+	// doneCloseMax is the most such items Today lists.
+	doneCloseMax = 5
+)
+
+// doneCloseItem is one task a reviewer agreed is already done: the agents'
+// words, outside text shown as theirs.
+type doneCloseItem struct {
+	Task, Why, Verdict string
+	// BackAt is when the task goes back to the queue if nobody closes it.
+	BackAt time.Time
+}
+
+// doneCloseNeedFor is repo's items for a viewer who may press Close it; nil
+// when none.
+func doneCloseNeedFor(ctx context.Context, s *Server, r *http.Request, repo string) []doneCloseItem {
+	if s.Router == nil || s.Router.AlreadyDone == nil {
+		return nil
+	}
+	if _, may := s.writeShown(ctx, r, repo); !may {
+		return nil
+	}
+	c, cancel := context.WithTimeout(ctx, pageWait(doneReadWait))
+	defer cancel()
+	claims, err := s.Router.DoneToClose(c, repo, doneCloseMax)
+	if err != nil {
+		return nil
+	}
+	out := make([]doneCloseItem, 0, len(claims))
+	for _, cl := range claims {
+		out = append(out, doneCloseItem{Task: cl.Task, Why: cl.Why, Verdict: cl.Verdict, BackAt: cl.GoesBackAt()})
+	}
+	return out
+}
+
+// doneCloseRow is the Needs-you row of one item.
+func (d liveData) doneCloseRow(it doneCloseItem) uiRow {
+	return uiRow{
+		Title: it.Task + " is already done",
+		Line:  "A reviewer agent agreed. Close it?",
+		Pill:  &uiPill{Text: "Needs you", Tone: toneWarn},
+		Details: []string{"The builder's words: “" + it.Why + "”", "The reviewer's words: “" + it.Verdict + "”",
+			"Closing ends the task where it lives; for an issue it writes a comment saying why.",
+			"If nobody closes it, it goes back to the queue on " + it.BackAt.UTC().Format("2 January 2006") + "."},
+		Action: d.needPost("Close it", doneClosePath, "task", it.Task),
+	}
+}
+
+// doneClosePress is POST /r/{owner}/{name}/already-done/close, Close it on
+// an already-done item (form field task). Only a person on the pages with
+// write access may press it: no access key or agent can.
+func doneClosePress(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			http.Error(w, "Only a person on Mergepace's pages can close a task that is already done: access keys, the server-wide access key and the connector can't. Open the repository's Today page and press Close it.", http.StatusForbidden)
+			return
+		}
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		if err := r.ParseForm(); err != nil {
+			s.liveFail(w, r, repo, formTooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		if _, ok := s.personWith(w, r, repo, personAct{doing: "Closing a task that is already done", do: "close a task that is already done"}); !ok {
+			return
+		}
+		task := strings.TrimSpace(r.PostFormValue("task"))
+		c, cancel := context.WithTimeout(r.Context(), doneReadWait*3)
+		claims, err := s.Router.DoneToClose(c, repo, alreadydone.MostKept)
+		cancel()
+		if err != nil {
+			s.liveFail(w, r, repo, "Couldn't read the tasks already done just now. Nothing changed: try again in a minute.", http.StatusServiceUnavailable)
+			return
+		}
+		cl, found := alreadydone.Find(claims, task)
+		if !found || task == "" {
+			s.liveFail(w, r, repo, "That task no longer waits to be closed. Nothing changed: reload the page to see it as it is.", http.StatusConflict)
+			return
+		}
+		// The person's press is the opt-in for this one write.
+		if err := s.Router.EndConfirmed(r.Context(), cl, doneIssueCloser(s, true)); err != nil {
+			if route.WriteRefusal(err) != nil {
+				s.liveFail(w, r, repo, "Mergepace may not change "+cl.Task+" (it needs Issues: write). Nothing changed: close it where it lives yourself.", http.StatusForbidden)
+				return
+			}
+			s.Log.Warn("already done: couldn't close the task for a person", "repo", repo, "task", cl.Task, "err", err)
+			s.liveFail(w, r, repo, "Couldn't reach the code host just now. Nothing changed: try again in a minute.", http.StatusBadGateway)
+			return
+		}
+		if s.liveApply(w, r, repo, func(d *liveData) {
+			var kept []doneCloseItem
+			for _, it := range d.DoneClose {
+				if it.Task != task {
+					kept = append(kept, it)
+				}
+			}
+			d.Waiting = max(d.Waiting-len(d.DoneClose)+len(kept), 0)
+			d.DoneClose = kept
+		}) {
+			return
+		}
+		http.Redirect(w, r, "/r/"+repo, http.StatusSeeOther)
+	}
 }

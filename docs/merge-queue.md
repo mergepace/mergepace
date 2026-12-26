@@ -131,7 +131,7 @@ train batches them instead:
   exact commits, their own CI passed, and they are approved as the rules ask.
 - Mergepace makes a branch `mergepace/train/<n>` from the default branch's
   latest commit and merges into it up to `merge.train_size` ready pull
-  requests, the one ready longest first. It merges the exact commit each
+  requests, in the merge line's order (see "Who goes first"). It merges the exact commit each
   decision is about, never a newer one.
 - A pull request that conflicts with the train is left out. Its line says
   "Left out of the merge train: it conflicts with #12 in the train." No agent
@@ -142,6 +142,13 @@ train batches them instead:
   with. The usual limits apply: one agent at a time per pull request, none
   while someone holds its task, and none when "Fix merge conflicts in agents'
   pull requests" is off on the Rules page.
+- A train starts your CI once, even when your CI runs on every branch.
+  Each commit Mergepace puts on the train's branch while it builds it says
+  `[skip ci]`, so it starts no run. Once every pull request was tried,
+  Mergepace adds one last commit with the same files that doesn't say it:
+  that commit is the one your CI tests. GitHub Actions and most other CI
+  services skip a commit that says `[skip ci]`; if yours doesn't, it runs
+  once per pull request in the train, as before.
 - If fewer than 2 pull requests merge together, there is no train: the
   branch is deleted and pull requests merge one by one as before.
 - One train at a time per repository. A train's branch is deleted when its
@@ -182,10 +189,32 @@ date: the train's CI tests it on the default branch's latest commit.
 
 ### Who goes first
 
-Pull requests join a train oldest ready first. A pull request that holds
-files other open pull requests or tasks are waiting for can go first: the one
-that unblocks the most goes ahead of older ones that unblock nothing. Pull
-requests that unblock the same number keep the oldest-first order.
+Mergepace puts pull requests in one order, the merge line, wherever it picks
+one: trains, bringing branches up to date one at a time, the checks after
+merging stops and starts again, and starting reviewers. First to last:
+
+1. the fix for a failing main branch;
+2. security fixes: the pull request's task has the `security` label;
+3. pull requests that waited longer than the merge wait (`target_merge_hours`,
+   60 minutes when unset), the longest first;
+4. the one that unblocks the most tasks: tasks waiting for its files or for
+   its task, and every task that waits for those through `After:` lines,
+   each task counted once;
+5. the one that has waited longest;
+6. the lowest number.
+
+The waiting time counts from when the pull request was first ready, and is
+saved. A train that ends, a restart, an update with main or a new push
+doesn't reset it, so a pull request never loses its place in line, and newer
+ones that unblock more tasks can't keep it waiting past the merge wait.
+Changes asked on it, or its own tests failing, start it again.
+
+The place in line never skips a check: a security fix still needs every
+approval and test the merge rules ask for. The train's line says who goes
+first and why, for example "#12 goes first: security fix." or "#12 goes
+first: 3 tasks wait for it.". Reviewers keep one rule of their own: pull
+requests that share files, or have changes asked, are reviewed oldest first,
+whatever they unblock.
 
 ### When the train's CI finishes
 
@@ -202,11 +231,28 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
   Mergepace checks that the default branch holds exactly the files the train
   tested. If something else merged in between, it stops, and the pull
   requests left go into a new train.
-- **Failed:** nothing merges from it. Mergepace splits it in halves to find
-  the pull request that breaks it: each half is tested as its own train
-  (a new `mergepace/train/<n>` branch, made from the default branch's head at
-  the time), one after another. A half that passes merges as above; one that
-  fails is split again, down to single pull requests.
+- **Failed:** nothing merges from it.
+  - When everything that failed is a test known to be flaky (it failed and
+    then passed on one commit of the default branch in the last 7 days) or a
+    job whose machine was lost, Mergepace first runs the failed jobs again,
+    once, on the same commit. If they pass, the train merges as above and
+    the test counts as flaky. If anything fails again, or your CI can't run
+    jobs again (on GitHub the app needs Actions: read and write), Mergepace
+    goes on as below. This needs no setting in `.mergepace.yml`, unlike
+    `ci.rerun_failed_on_main`: it only runs jobs again on Mergepace's own
+    train branch.
+  - When exactly one pull request in the train changes the file of a failed
+    test (or, when none does, a file in that test's folder), it is the likely
+    culprit: the others are tested together first, and it alone after them.
+    A guess never blames anyone: that pull request too leaves only if it
+    fails alone, twice.
+  - Otherwise Mergepace splits the train in halves to find the pull request
+    that breaks it.
+
+  Each part is tested as its own train (a new `mergepace/train/<n>` branch,
+  made from the default branch's head at the time), one after another. A
+  part that passes merges as above; one that fails is split again, down to
+  single pull requests.
   - A pull request that fails alone is tested once more, alone. If it passes
     then, the check was flaky, not its fault: it merges, and Mergepace counts
     the check as flaky.
@@ -240,8 +286,8 @@ While a red train is being split, the same things take a pull request out of
 the split instead, and the split goes on without it.
 
 Mergepace saves the running train (its number, its pull requests and their
-commits, and while it splits, the halves still to test and the pull requests
-that failed alone) and why each pull request left a train, so a restart, a deploy or another Mergepace server picks
+commits, whether its failed jobs already ran again, and while it splits, the
+parts still to test and the pull requests that failed alone) and why each pull request left a train, so a restart, a deploy or another Mergepace server picks
 it up where it was, and only one of them merges it. A train nobody heard from for 6
 hours (its CI never reported) ends when the next one starts. One that a server
 was still building or merging when it stopped (a deploy, say) ends after 10

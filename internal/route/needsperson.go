@@ -502,6 +502,9 @@ type PullHold struct {
 	Needs  bool
 	Files  []string
 	NoTask bool
+	// PlannerUnread: it needs a person because the task's planner record
+	// couldn't be read, not (only) because of the files it changes.
+	PlannerUnread bool
 }
 
 // PullNeedsPerson is the merge side of the needs_person hold, for an
@@ -540,7 +543,7 @@ func (r *Router) PullNeedsPerson(ctx context.Context, repo string, cfg config.Co
 	if a.PlannerUnread && !a.Allowed {
 		r.logger().Warn("route: the task's planner record can't be read; its pull request needs a person", "repo", repo, "task", task)
 	}
-	return PullHold{Needs: !a.Allowed, Files: files, NoTask: !a.Found}
+	return PullHold{Needs: !a.Allowed, Files: files, NoTask: !a.Found, PlannerUnread: a.PlannerUnread && !a.Allowed}
 }
 
 // NeedsPersonChanged are the files of changed (a pull request's) that are

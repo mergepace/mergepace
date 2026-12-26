@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
@@ -31,11 +32,11 @@ import (
 func releaseProblem(reason, why, branch string) string {
 	switch {
 	case branch != "" && reason != "":
-		return "Send pushed_branch or a reason (" + route.NoDocsNeeded + "), not both."
+		return "Send pushed_branch or a reason (" + route.NoDocsNeeded + " or " + alreadydone.Reason + "), not both."
 	case branch != "" && pushedBranchProblem(branch) != "":
 		return pushedBranchProblem(branch)
-	case reason != "" && reason != route.NoDocsNeeded:
-		return fmt.Sprintf("The only reason is %q, for a docs task whose docs need no change. Leave reason out otherwise.", route.NoDocsNeeded)
+	case reason != "" && reason != route.NoDocsNeeded && reason != alreadydone.Reason:
+		return fmt.Sprintf("The reasons are %q, for a docs task whose docs need no change, and %q, for a task whose Done when already holds (with why and proof). Leave reason out otherwise.", route.NoDocsNeeded, alreadydone.Reason)
 	case whyProblem(why):
 		return fmt.Sprintf("Send why as one line of plain text, at most %d characters, or leave it out.", route.MaxCloseWhy)
 	}

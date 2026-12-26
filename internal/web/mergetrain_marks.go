@@ -68,7 +68,8 @@ func (s *Server) trainMarksWarn(repo, msg string, err error) {
 }
 
 // readyMarks is repo's pull requests ready for a train at now: joined on
-// their head in the last trainReadyFor, and not left out on it. A pull
+// their head in the last trainReadyFor, and not left out on it, each with
+// its waiting time (First) as Since. A pull
 // request whose latest decision on this copy, made after it joined, is about
 // another head moved on since: it joins again with that head's check. A
 // decision older than the mark (another copy marked it later) says nothing.
@@ -87,7 +88,11 @@ func (s *Server) readyMarks(ctx context.Context, repo string, now time.Time) ([]
 		if ans, at, ok := s.keptDecision(repo, m.PR); ok && ans.Head != m.Head && at.After(m.Ready) {
 			continue
 		}
-		out = append(out, mergequeue.Ready{Number: m.PR, Head: m.Head, Since: m.Ready})
+		since := m.First // its waiting time; a mark saved without one, since it joined
+		if since.IsZero() || since.After(m.Ready) {
+			since = m.Ready
+		}
+		out = append(out, mergequeue.Ready{Number: m.PR, Head: m.Head, Since: since})
 	}
 	slices.SortFunc(out, func(a, b mergequeue.Ready) int {
 		if c := a.Since.Compare(b.Since); c != 0 {
@@ -99,10 +104,13 @@ func (s *Server) readyMarks(ctx context.Context, repo string, now time.Time) ([]
 }
 
 // trainForming is repo's pull requests ready for a train while a train
-// forms or runs (trainOn, and two or more ready): none of them is brought up
-// to date on its own (mayCatchUp), so they go into one train instead of
-// being updated and tested one by one. nil when trains are off or the marks
-// can't be read: branch updates go on as without trains.
+// forms or runs (trainOn, and two or more ready, or any while the train
+// after a stop is being gathered: trainGathering, #1043): none of them is
+// brought up to date on its own (mayCatchUp), so they go into one train
+// instead of being updated and tested one by one. nil when trains are off or
+// the marks can't be read: branch updates go on as without trains. Once the
+// gather ends with one ready, it is brought up to date at the next dispatch,
+// as without trains.
 func (s *Server) trainForming(repo string) map[int]bool {
 	if s.trainStore() == nil {
 		return nil
@@ -116,7 +124,7 @@ func (s *Server) trainForming(repo string) map[int]bool {
 		s.trainMarksWarn(repo, "merge train: couldn't read which pull requests are ready; branch updates go on as without trains", err)
 		return nil
 	}
-	if len(ready) < 2 {
+	if len(ready) == 0 || len(ready) < 2 && !trainGathering(&s.train().gathers, repo, s.Now()) {
 		return nil
 	}
 	out := make(map[int]bool, len(ready))
@@ -124,6 +132,16 @@ func (s *Server) trainForming(repo string) map[int]bool {
 		out[r.Number] = true
 	}
 	return out
+}
+
+// trainGathering says whether repo's first train after a stop is still
+// being gathered at now in gs, this copy's gathers (mergequeue.Gather.On):
+// more pull requests may join it, so one ready so far waits for them
+// instead of being brought up to date and tested on its own, then again in
+// the train.
+func trainGathering(gs *mergequeue.Gathers, repo string, now time.Time) bool {
+	g, ok := gs.Get(repo)
+	return ok && g.On(now)
 }
 
 // trainFormingWhy is why a pull request ready for a train isn't brought up
@@ -191,10 +209,10 @@ func (t trainMark) saved(pr int) store.TrainMark {
 	if t.head == "" {
 		return store.TrainMark{}
 	}
-	return store.TrainMark{PR: pr, Head: t.head, Held: t.held, Ready: t.ready, Left: t.left}
+	return store.TrainMark{PR: pr, Head: t.head, Held: t.held, Ready: t.ready, First: t.first, Left: t.left}
 }
 
 // trainMarkOf is a saved mark as this copy's memory keeps it.
 func trainMarkOf(m store.TrainMark) trainMark {
-	return trainMark{head: m.Head, held: m.Held, ready: m.Ready, left: m.Left}
+	return trainMark{head: m.Head, held: m.Held, ready: m.Ready, first: m.First, left: m.Left}
 }

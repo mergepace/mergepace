@@ -1,13 +1,14 @@
 package dispatch
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -94,6 +95,8 @@ func StartApprovedWhy(pr int, _ bool) string {
 // longest), after the fix-main pull request (#693). Main being broken
 // changes nothing here: reviews go on (#3939).
 func (d *decider) reviewer() {
+	// After the pull requests' reviews, whichever way they end.
+	defer d.doneChecks()
 	f := d.f
 	for _, u := range f.UnreadTask {
 		d.holdReason(HeldFactsUnread, u.PR, "", fmt.Sprintf("#%d waits for a review, but its task couldn't be read; Mergepace reads it again next run.", u.PR))
@@ -185,23 +188,12 @@ func (d *decider) reviewer() {
 			busy++
 		}
 	}
+	// The merge line's order (mergequeue.Before, #1166), after the
+	// reviewers' own rule: rank keeps pull requests that share files, or
+	// with changes asked, oldest first. The facts carry no merge wait yet,
+	// so no pull request counts as past it here.
 	slices.SortStableFunc(waiting, func(a, b PRHead) int {
-		switch {
-		case a.FixMain != b.FixMain:
-			if a.FixMain {
-				return -1
-			}
-			return 1
-		case a.rank() != b.rank():
-			return cmp.Compare(b.rank(), a.rank()) // blocking more tasks first (#4632)
-		case a.WaitingSince.IsZero() && b.WaitingSince.IsZero():
-			return 0
-		case a.WaitingSince.IsZero():
-			return -1
-		case b.WaitingSince.IsZero():
-			return 1
-		}
-		return a.WaitingSince.Compare(b.WaitingSince)
+		return mergequeue.Before(a.place(), b.place(), d.f.Now, 0)
 	})
 	// classify says what rule 3 does about head w: reviewSkip (nothing to
 	// start, holds added as before), reviewCovered (a reviewer already has
@@ -476,3 +468,66 @@ const (
 	reviewCovered        // a reviewer already has it
 	reviewStart          // it needs a reviewer
 )
+
+// place is h's place in the merge line for a reviewer start: what it
+// unblocks counts only as rank says.
+func (h PRHead) place() mergequeue.Place {
+	return mergequeue.Place{Number: h.PR, FixMain: h.FixMain, Waiting: h.rank(), Since: h.WaitingSince}
+}
+
+// RuleAlreadyDone starts a reviewer to check a task a builder gave back as
+// already done (internal/alreadydone, #64): Task is the task's ref.
+const RuleAlreadyDone Rule = "already_done"
+
+// DoneCheck is one task a builder gave back as already done that waits for
+// a reviewer's verdict: since At (when it was given back), with Reason the
+// reviewer's start text.
+type DoneCheck struct {
+	Task   string
+	At     time.Time
+	Reason string
+}
+
+// doneChecks starts one reviewer for the oldest task in DoneChecks that no
+// reviewer start covers: none was started for it since it was given back,
+// or the last one is no longer running and is older than
+// alreadydone.CheckIdle. After alreadydone.MaxChecks starts none is
+// started again: the claim waits out alreadydone.PendingWait and its task
+// goes back to the queue by itself (HeldWaiting says when), and the "Reviewers at once" limit
+// holds as for reviews. At most one start per run.
+func (d *decider) doneChecks() {
+	if len(d.f.DoneChecks) == 0 {
+		return
+	}
+	busy := 0
+	for _, s := range d.f.Starts {
+		if s.Role == RoleReviewer && d.running(s) && !idle(s, d.f.Now) {
+			busy++
+		}
+	}
+	for _, c := range d.f.DoneChecks {
+		tries, covered := 0, false
+		for _, s := range d.f.Starts {
+			if s.Role != RoleReviewer || s.Rule != RuleAlreadyDone || !strings.EqualFold(s.Task, c.Task) || s.At.Before(c.At) {
+				continue
+			}
+			tries++
+			covered = covered || d.running(s) || d.f.Now.Sub(s.At) < alreadydone.CheckIdle
+		}
+		if covered {
+			continue
+		}
+		if tries >= alreadydone.MaxChecks {
+			d.holdReason(HeldWaiting, 0, c.Task, fmt.Sprintf("%d reviewers were started to check that task %s is already done and none answered: it goes back to the queue at %s, and a builder does it as usual.",
+				tries, c.Task, wording.ResetAt(c.At.Add(alreadydone.PendingWait), d.f.Now)))
+			continue
+		}
+		if limit := ReviewParallel(d.f.ReviewParallel); busy >= limit {
+			d.holdCode(HoldReviewParallel, Hold{Why: fmt.Sprintf("%s already has %d %s at work (at most %d at once, the “Reviewers at once” setting): the check that task %s is already done waits for one of them.",
+				d.f.Repo, busy, wording.Plural(busy, "reviewer", "reviewers"), limit, c.Task), Role: RoleReviewer, Task: c.Task})
+			return
+		}
+		d.start(StartRequest{Role: RoleReviewer, Rule: RuleAlreadyDone, Task: c.Task, Reason: c.Reason})
+		return
+	}
+}

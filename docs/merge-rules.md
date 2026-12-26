@@ -938,6 +938,18 @@ pull request the same way, and Mergepace starts a builder to fix it.
 Only a request for changes is read that way: an approval is only ever the
 exact `Review on <commit SHA>: Approve` line.
 
+Each person's own verdict counts, as for reviews. A request for changes
+holds its commit until the account that asked writes
+`Review on <commit SHA>: Approve` on that commit, or a new commit is
+pushed. Someone else's approval, by comment or by review, doesn't lift it.
+All the agents an account runs post as that account, so they count as one:
+a reviewer agent's second look lifts its own first one. An edited verdict
+comment asks for nothing, so it only lifts its own author's request. While a
+request holds, the answer names who asked and what lifts it, for example
+"rev asked for changes on 1a2b3c4d5e6f: the builder pushes a fix first."
+and "A new commit that fixes what was asked, or "Review on <commit SHA>:
+Approve" from rev."
+
 Outside **Full**, the answer always stays "can't be merged yet". When the
 rules alone would allow the pull request (and it isn't paused), it says that first: "Mergepace is
 watching: the rules would allow this." in Watch only, "The rules would allow
@@ -1532,12 +1544,13 @@ nor counted.
 
 When merging can start again (main is green again, merging resumes after a
 stop, or the hour has room), Mergepace checks the pull requests it held
-again with the one that blocks the most tasks first: the pull request whose
-files the most free tasks wait for. Ones that block the same number (or none)
-go oldest held first, as before. With the merge queue on, that pull request
-is the first one added to it. If Mergepace can't tell which pull requests
-block tasks just then, every one goes oldest held first. Every pull request
-still passes every check, and the hour's limit still applies.
+again in the merge line's order (`docs/merge-queue.md`, "Who goes first"):
+security fixes, then the ones past the merge wait, then the one that
+unblocks the most tasks, then the one held longest. With the merge queue on,
+the first one is the first added to it. If Mergepace can't tell which pull
+requests unblock tasks just then, they go by the merge wait, then oldest held
+first. Every pull request still passes every check, and the hour's limit
+still applies.
 
 A merge counts as a person's only when Mergepace knew it was one when it
 happened. A merge it couldn't tell (the repository's settings couldn't be
@@ -1670,9 +1683,11 @@ Mergepace looks at what changed on its base branch (main) since then:
   the head, even if main has moved since. A real merge conflict is fixed
   right away, review or not.
 - Approved pull requests that are behind main are brought up to date one at
-  a time, in the order they were approved. An approved pull request that has
-  waited longer than the merge wait (`target_merge_hours`, 60 minutes when unset)
-  goes before any that hasn't, whatever blocks says. The first one is updated
+  a time, in the merge line's order (`docs/merge-queue.md`, "Who goes
+  first"): the fix for a failing main, security fixes, then the ones that
+  waited longer than the merge wait (`target_merge_hours`, 60 minutes when
+  unset), longest first, then the one that unblocks the most tasks, then the
+  one waiting longest. The first one is updated
   and its tests run again; the others say "Next to merge after #N" (the pull
   request ahead of them) and wait, so each one is tested on main as it is when
   its turn comes, and main doesn't move under several at once. Nothing about what

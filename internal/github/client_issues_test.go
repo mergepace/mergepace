@@ -407,3 +407,26 @@ func TestClosedByIgnoresQuotes(t *testing.T) {
 		t.Errorf("FixedTasks = %v, want only the unquoted one", got)
 	}
 }
+
+// #976: the open list keeps the refs of any source a description says it
+// finishes, read as the router reads them (taskhelp.ClosingRefs), and the
+// neutral change carries them; the description itself isn't kept.
+func TestOpenPullsClosingRefs(t *testing.T) {
+	t.Parallel()
+	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `[{"number":3,"user":{"login":"octo"},"head":{"ref":"octo/login","repo":{"full_name":"o/r"}},"base":{"repo":{"full_name":"o/r"}},"body":"Fixes LIN-482: the login. Closes #12. Fixes LIN-482."},`+
+			`{"number":4,"user":{"login":"octo"},"head":{"ref":"x","repo":{"full_name":"o/r"}},"base":{"repo":{"full_name":"o/r"}},"body":null}]`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)}
+	changes, err := c.OpenChanges(context.Background(), "o", "r")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changes) != 2 {
+		t.Fatalf("changes = %+v", changes)
+	}
+	if want := []string{"LIN-482", "#12"}; !reflect.DeepEqual(changes[0].ClosingRefs, want) || len(changes[1].ClosingRefs) != 0 {
+		t.Fatalf("closing refs = %q, %q; want %q, none", changes[0].ClosingRefs, changes[1].ClosingRefs, want)
+	}
+}

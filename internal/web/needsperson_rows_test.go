@@ -222,3 +222,24 @@ func TestNeedRowsPostsAnswerInLivePart(t *testing.T) {
 }
 
 // memHidden is a NeedsHiddenStore in memory; fail makes every call fail.
+
+// A pull request held because its task's planner record can't be read says
+// so and what Allow does; one that changes agent rules or CI keeps the usual
+// words.
+func TestNeedsPersonRowPlannerUnread(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", CanAllow: true}
+	p := overviewPull{Number: 7, Title: "Fix", Link: "https://example.test/7", AllowTask: "#54", Facts: "f"}
+	usual := d.pullRow(p)
+	if usual.Line != "It changes agent rules or CI: allow it or close it." {
+		t.Fatalf("usual line %q", usual.Line)
+	}
+	p.PlannerUnread = true
+	r := d.pullRow(p)
+	if !strings.Contains(r.Line, "planner record couldn't be read") || strings.Contains(r.Line, "agent rules or CI") {
+		t.Fatalf("line %q", r.Line)
+	}
+	if r.Action == nil || r.Action.Label != "Allow" || len(r.Details) < 2 || !strings.Contains(r.Details[len(r.Details)-1], "Allow #54") {
+		t.Fatalf("row %+v", r)
+	}
+}

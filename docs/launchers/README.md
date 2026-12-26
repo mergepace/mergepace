@@ -293,7 +293,20 @@ changes** show who changed the address and its new host, never the whole
 address.
 
 Each row is named by every role its connection starts and its tier, in the
-same words as the form ("Builder, reviewer · standard").
+same words as the form ("Builder, reviewer · standard"). The tier is the size
+its tasks go by: for a connection nobody picked a tier for, the one read from
+the model its runs report, as Mergepace uses it to hand out work.
+
+The form's first tier is **Automatic**, chosen for a connection nobody picked
+a tier for: Mergepace reads its size from the model in its runs' usage
+reports, and it counts as standard until one reports. The hint beside it says
+the size it gives now ("Read from the model its runs report: Strong now").
+Saving the form with Automatic still chosen keeps it automatic. Picking
+Light, Standard or Strong keeps that size whatever the runs report; picking
+**Automatic** again lets the runs decide once more. When the size read is
+larger than the one picked, that counts as a higher tier and is listed under
+"Before you save". If Mergepace can't read whether a tier was picked, the form
+leaves Automatic out, so nothing is changed by mistake.
 
 **Save** saves it all at once, or nothing. A change that lets less through
 saves straight away and the row says what changed ("Saved: tier Strong →

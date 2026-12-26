@@ -112,6 +112,9 @@ type overviewPull struct {
 	// Mergepace can find (#4823), so there is nothing to allow: a person
 	// approves it on GitHub or closes it.
 	NoTask bool
+	// PlannerUnread: AllowTask's hold is because the task's planner record
+	// couldn't be read, not because of the files.
+	PlannerUnread bool
 	// Checklist is what the pull request checklist finds missing, in
 	// words with the next step (#6112), each line once; the agent that
 	// opened it is the one to act. Empty once it is fixed or says why.
@@ -277,7 +280,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 					item.NoTask = true
 					item.Facts = strings.TrimSpace(needsPersonNoTaskFact + needsPersonFilesText(ans.facts.NeedsPersonFiles) + " " + item.Facts)
 				} else {
-					item.AllowTask = ans.facts.Task
+					item.AllowTask, item.PlannerUnread = ans.facts.Task, ans.plannerUnread
 					item.Facts = strings.TrimSpace(needsPersonFact + needsPersonFilesText(ans.facts.NeedsPersonFiles) + " " + item.Facts)
 				}
 			}
@@ -647,6 +650,11 @@ type overviewIn struct {
 	// Overview shows it once, in "Last N days", from the Report's numbers
 	// for that period (#3223).
 	NoTasks bool
+	// Host is the repository's own host when it isn't the main one, and
+	// BuiltinOn that Mergepace's own task list is on: with no tasks, the
+	// card says how to add one there, never on the main host.
+	Host      *codehost.Info
+	BuiltinOn bool
 	// Change is the link to where the agents' limits are set.
 	Change string
 	Repo   string
@@ -722,12 +730,28 @@ func overviewStatus(in overviewIn) overviewCard {
 	if in.Waiting > 0 {
 		return needsYouCard(in.Waiting, in.Change)
 	}
+	if in.NoTasks && in.Host != nil {
+		return noTasksElsewhere(in)
+	}
 	if in.NoTasks {
 		return overviewCard{Tone: "ok", Title: "No tasks yet",
 			Text: "Agents get work from open issues with the task label. Add the label to an issue on GitHub, and it shows up here within a minute.",
 			Link: in.Web + "/" + in.Repo + "/issues", LinkText: "Open issues on GitHub ↗"}
 	}
 	return overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: in.Change}
+}
+
+// noTasksElsewhere is the empty Today for a repository on another host: its
+// issues aren't read there, so it says how to add a task where they are read.
+func noTasksElsewhere(in overviewIn) overviewCard {
+	if in.BuiltinOn {
+		return overviewCard{Tone: "ok", Title: "No tasks yet",
+			Text: "Agents get work from Mergepace's own list. Add a task there, and it shows up here within a minute.",
+			Link: "/r/" + in.Repo + "/tasks", LinkText: "Add a task"}
+	}
+	return overviewCard{Tone: "ok", Title: "No tasks yet",
+		Text: "No task source is on for this repository. Turn one on, and its tasks show up here within a minute.",
+		Link: "/r/" + in.Repo + "/rules?open=tasks#more-tasks", LinkText: "Turn on a task source"}
 }
 
 // needsYouCard is the answer card while n things wait for a person.

@@ -32,6 +32,7 @@ In ClickUp, open **Settings**, then **Apps**, and under **API Token** press **Ge
 - Say what finished looks like after `Done when:`. Mergepace shows it to the agent.
 - **Priority:** use ClickUp's own. Urgent goes first, then High, then Normal. Low and no priority count the same.
 - To make it wait for other work, add a line that starts with `After:` and the refs: `After: CU-86abc12, #40`. It waits for another ClickUp task, a GitHub issue or a task from another tracker, and is handed out once they are done. Write the colon: a ref of another tracker only counts after `After:`. If a ref can't be found, or the tracker that has it can't be read, the task keeps waiting and Up next says which and why. Two tasks that wait for each other say so.
+- ClickUp's own **Waiting on** and **Blocking** links count too: a task waits for the tasks it names there as well as for those on its `After:` line, and Up next says "(blocked-by link)" beside a task only the link holds. Mergepace reads the links from the list it already reads, so this adds no call. A linked task that can't be found or read holds it, as for `After:`. Mergepace never writes the link: set it in ClickUp.
 
 ## Ending a task
 

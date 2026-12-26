@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -273,12 +275,12 @@ func TestSilentEndCommentSaysWhatComesNext(t *testing.T) {
 	}
 }
 
-// A worker's end reports the skills it put in place; each counts as
-// received, for its own start only, and only at the version the start's
-// task keeps (else the pin now). Anything else saves nothing (fails closed).
-func TestSkillsInPlaceCountAsReceived(t *testing.T) {
-	t.Parallel()
-	_, app, db, _ := startInfoApp(t)
+// skillsInPlaceApp is a server with two builder starts on acme/app
+// (s-00000000e1 for no task, s-00000000e2 for #6) and one skill in force,
+// reference 40 pinned at p1, saving receipts in refs.
+func skillsInPlaceApp(t *testing.T) (*httptest.Server, *Server, *refsDB, *keptVersions) {
+	t.Helper()
+	site, app, db, _ := startInfoApp(t)
 	db.starts = append(db.starts,
 		launcher.Start{ID: "s-00000000e1", Repo: "acme/app", Role: launcher.RoleBuilder, Rule: "new_work", At: time.Now().Add(-time.Minute), Result: launcher.ResultPending},
 		launcher.Start{ID: "s-00000000e2", Repo: "acme/app", Role: launcher.RoleBuilder, Rule: "new_work", Task: "#6", At: time.Now().Add(-time.Minute), Result: launcher.ResultPending})
@@ -294,6 +296,15 @@ func TestSkillsInPlaceCountAsReceived(t *testing.T) {
 	kept := newKeptVersions()
 	app.Launch.Store = mustReadDB{skillStartsDB{db, refs}, kept}
 	app.keepRepoFacts("acme/app", true, 7)
+	return site, app, refs, kept
+}
+
+// A worker's end reports the skills it put in place; each counts as
+// received, for its own start only, and only at the version the start's
+// task keeps (else the pin now). Anything else saves nothing (fails closed).
+func TestSkillsInPlaceCountAsReceived(t *testing.T) {
+	t.Parallel()
+	_, app, refs, kept := skillsInPlaceApp(t)
 	ctx := connectorCtx("octo", 1)
 	inPlace := func(ctx context.Context, repo, start string, sk []inPlaceSkill) {
 		noteSkillsInPlace(ctx, app.Launch.Store, func(ctx context.Context, repo string) ([]servedRef, error) { return app.servedRefs(ctx, repo, false) }, app.Log, app.Now(), repo, start, sk)
@@ -323,5 +334,86 @@ func TestSkillsInPlaceCountAsReceived(t *testing.T) {
 	inPlace(ctx, "acme/app", "s-00000000e2", []inPlaceSkill{{ID: 40, Version: "old"}})
 	if got := refs.receiptsOf(40); len(got) != 2 || got[1] != "start:s-00000000e2@old" {
 		t.Fatalf("receipts %v: want the kept version saved", got)
+	}
+}
+
+// #1365: a worker reports the skills it put in place before its agent
+// starts, with that start's own key, so the receipt is saved while the
+// run goes on (can_merge reads receipts). The same checks hold as at the
+// end; a worker key, a malformed report and an ended start's key save
+// nothing; the end's report of the same skill keeps the same receipt.
+func TestWorkSkillsReportedAtStart(t *testing.T) {
+	t.Parallel()
+	site, app, refs, _ := skillsInPlaceApp(t)
+	if app.Tokens == nil {
+		app.Tokens, _ = agenttoken.NewSigner(testKey)
+	}
+	worker, wc, err := app.Tokens.MakeWorker([]string{"acme/app"}, agenttoken.RoleBuilder, "octo", 1, app.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Issued.Add(wc, app.Now())
+	start, sc, err := app.Tokens.MakeStart(wc, "acme/app", "s-00000000e1", app.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Issued.Add(sc, app.Now())
+
+	report := `{"skills_in_place":[{"id":40,"version":"p1"},{"id":40,"version":"old"},{"id":99,"version":"p1"}]}`
+	if code, out := post(t, site.URL+"/api/v1/work/skills", start, report); code != http.StatusOK || out["status"] != "noted" {
+		t.Fatalf("report at start: %d %v", code, out)
+	}
+	if got := refs.receiptsOf(40); len(got) != 1 || got[0] != "start:s-00000000e1@p1" {
+		t.Fatalf("receipts while the run goes on %v: want the start's own, at the served version", got)
+	}
+	if refs.receipts[0].How != store.ReadInPlace {
+		t.Fatalf("saved as %q, want in place", refs.receipts[0].How)
+	}
+	for name, tc := range map[string]struct{ key, body string }{
+		"worker key":  {worker, report},
+		"no skills":   {start, `{"skills_in_place":[]}`},
+		"not JSON":    {start, `skills`},
+		"no such key": {"nope", report},
+	} {
+		if code, _ := post(t, site.URL+"/api/v1/work/skills", tc.key, tc.body); code == http.StatusOK {
+			t.Errorf("%s: answered 200", name)
+		}
+	}
+	if got := refs.receiptsOf(40); len(got) != 1 {
+		t.Fatalf("receipts %v: a refused report saved one", got)
+	}
+
+	// The end reports the same skill again, with the worker key: the same
+	// receipt (one row in the store, whose key is repository, run,
+	// reference and version; this fake keeps both writes).
+	end := `{"token":"` + start + `","skills_in_place":[{"id":40,"version":"p1"}]}`
+	if code, out := post(t, site.URL+"/api/v1/work/end", worker, end); code != http.StatusOK {
+		t.Fatalf("end: %d %v", code, out)
+	}
+	keys := map[string]bool{}
+	for _, r := range refs.receipts {
+		keys[r.Repo+"|"+r.Run+"|"+r.Version+"|"+strconv.FormatInt(r.ReferenceID, 10)] = true
+	}
+	if len(keys) != 1 || len(refs.receipts) != 2 {
+		t.Fatalf("receipts %v: want the end's report (sent with the worker key) saved, as the same receipt as the start's", refs.receipts)
+	}
+
+	// The start ended: its key reports nothing more.
+	n := len(refs.receipts)
+	if code, _ := post(t, site.URL+"/api/v1/work/skills", start, report); code == http.StatusOK || len(refs.receipts) != n {
+		t.Fatalf("an ended start's key: %d, receipts %v", code, refs.receipts)
+	}
+
+	// An older worker reports only at the end, which counts as before.
+	old, oc, err := app.Tokens.MakeStart(wc, "acme/app", "s-00000000e2", app.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Issued.Add(oc, app.Now())
+	if code, out := post(t, site.URL+"/api/v1/work/end", worker, `{"token":"`+old+`","skills_in_place":[{"id":40,"version":"p1"}]}`); code != http.StatusOK {
+		t.Fatalf("older worker's end: %d %v", code, out)
+	}
+	if got := refs.receiptsOf(40); !slices.Contains(got, "start:s-00000000e2@p1") {
+		t.Fatalf("receipts %v: the end alone counts", got)
 	}
 }

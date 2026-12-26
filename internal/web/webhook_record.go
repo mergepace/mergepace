@@ -42,7 +42,16 @@ func RecordHostStep(ctx context.Context, s *Server, repo string, number int, ste
 	case codehost.StepPushed:
 		key, action = key+":"+step.HeadSHA, "synchronize"
 	case codehost.StepReopened, codehost.StepClosed: // can happen again
-		key += ":" + step.At.Format(time.RFC3339)
+		// With no readable time every close would share one key and only
+		// the first would be recorded. Then the minute it arrived in tells
+		// two closes apart, and a delivery sent again by the host's retry
+		// (seconds later) still counts once.
+		at := step.At
+		if at.IsZero() {
+			at = s.Now().Truncate(time.Minute)
+			key += ":unread"
+		}
+		key += ":" + at.Format(time.RFC3339)
 	}
 	if !s.firstEventOnce(repo, key) {
 		return
@@ -56,6 +65,12 @@ func RecordHostStep(ctx context.Context, s *Server, repo string, number int, ste
 	if pr.Merged {
 		s.saveMerged(repo, number, step.HeadSHA, s.Now())
 	}
+}
+
+// HostClosed finishes the repository files task a change closed without
+// merging names, as GitHub's webhook does (repoFilesClosed). Safe to repeat.
+func HostClosed(ctx context.Context, s *Server, repo, body string) {
+	s.repoFilesClosed(ctx, repo, body)
 }
 
 // recordEventsIn is recordEvents for a delivery's ctx (addHookWork).

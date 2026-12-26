@@ -1,10 +1,10 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"maps"
 	"path"
 	"slices"
@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
@@ -355,7 +356,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 	cancel()
 	v := freshBase(ans.Head, moved, ans.dirs, ans.dirsAll)
 	if v.wait {
-		title, why, needs := freshWords(v, ans.base)
+		title, why, needs := freshWords(v, ans.base, hostInfo(s.Router, ans.Repo))
 		ans.hold = checkmsg.FreshBase(v.unknown, ans.base, foldersText(v.dirs, v.all), len(v.dirs) == 0 && v.all)
 		moved := !v.unknown
 		if moved {
@@ -709,7 +710,7 @@ func (s *Server) freshMovedAgain(ans mergeAnswer) bool {
 		s.noteFreshChecked(ans.Repo, ans.PR, ans.Head)
 		return false
 	}
-	title, why, needs := freshWords(v, ans.base)
+	title, why, needs := freshWords(v, ans.base, hostInfo(s.Router, ans.Repo))
 	s.noteFreshHeld(&ans, title, why, needs, true)
 	// The check posts the hold's words again, as this copy now has them.
 	s.recheckHold(ans.Repo, ans.PR)
@@ -718,7 +719,7 @@ func (s *Server) freshMovedAgain(ans mergeAnswer) bool {
 
 // freshWords is what a hold by freshBase says: the check's title, why and
 // what it needs.
-func freshWords(v freshVerdict, branch string) (title, why, needs string) {
+func freshWords(v freshVerdict, branch string, host *codehost.Info) (title, why, needs string) {
 	branch = branchName(branch)
 	if v.unknown {
 		return "Waiting: can't tell yet whether " + branch + " moved under this pull request",
@@ -731,7 +732,17 @@ func freshWords(v freshVerdict, branch string) (title, why, needs string) {
 		what = "may change any folder"
 	}
 	why = fmt.Sprintf("%s moved since this pull request's tests ran: %s %s, so its tests haven't run with them.", upperFirst(branch), commitsText(v.commits, v.ahead), what)
-	needs = "Update this branch with " + branch + " (Update branch on GitHub, or merge " + branch + " into it and push), so CI runs on the merged result. It can merge once that passes."
+	how := "Update branch on GitHub"
+	if host != nil {
+		how = host.Nouns.UpdateBranch
+	}
+	if how != "" {
+		how += ", or "
+	}
+	needs = "Update this branch with " + branch + " (" + how + "merge " + branch + " into it and push), so CI runs on the merged result. It can merge once that passes."
+	if host != nil {
+		needs = inWordsOf(host, needs)
+	}
 	return title, why, needs
 }
 
@@ -935,12 +946,20 @@ type nextSlot = store.NextToMerge
 type catchUpPull struct {
 	pr   int
 	head string
-	// blocks is how many free tasks wait for its files (Queue.PullBlocks,
-	// #4632): more goes first.
+	// blocks is how many tasks it unblocks, After: chains counted
+	// (Queue.PullChains, #1166): more goes first.
 	blocks int
 	// since is since when it has waited, approved and behind (its moved
 	// hold's since); zero when unknown, which counts as longest.
 	since time.Time
+	// fixMain: the fix for a red main; security: its task carries the
+	// security label. Both go first (mergequeue.Before).
+	fixMain, security bool
+}
+
+// place is w's place in the merge line.
+func (w catchUpPull) place() mergequeue.Place {
+	return mergequeue.Place{Number: w.pr, FixMain: w.fixMain, Security: w.security, Waiting: w.blocks, Since: w.since}
 }
 
 // catchUpOf is ans's pull request as one that wants bringing up to date
@@ -956,7 +975,7 @@ func catchUpOf(ans mergeAnswer, r freshHeldRec, ok bool, blocks int) (catchUpPul
 	if !ok || r.checked || !r.moved || r.head != ans.Head {
 		return catchUpPull{}, false
 	}
-	return catchUpPull{pr: ans.PR, head: ans.Head, blocks: blocks, since: r.since}, true
+	return catchUpPull{pr: ans.PR, head: ans.Head, blocks: blocks, since: r.since, fixMain: ans.fixMain}, true
 }
 
 // mergeNotByMergepace says whether ans's pull request is one Mergepace
@@ -1036,20 +1055,17 @@ func (s *Server) nextHolderWaits(repo string, holder int) string {
 	return "its review"
 }
 
-// defaultMergeWait is the merge wait of a repository that sets none.
-const defaultMergeWait = time.Hour
-
 // mergeWait is repo's merge wait (its target_merge_hours, saved
-// settings; defaultMergeWait when unset or unreadable): a pull request
-// that waited longer takes the "next to merge" slot before any that
-// hasn't (catchUpFirst).
+// settings; mergequeue.DefaultMergeWait when unset or unreadable): a pull
+// request that waited longer goes before any that hasn't, in trains and
+// for the "next to merge" slot (mergequeue.Before).
 func (s *Server) mergeWait(repo string) time.Duration {
 	ctx, cancel := context.WithTimeout(context.Background(), freshSavedFor)
 	defer cancel()
 	if cfg, err := s.repoConfigSaved(ctx, repo); err == nil && cfg.Pace.TargetMergeHours > 0 {
 		return time.Duration(cfg.Pace.TargetMergeHours * float64(time.Hour))
 	}
-	return defaultMergeWait
+	return mergequeue.DefaultMergeWait
 }
 
 // pastMergeWait says whether a pull request waiting since (zero: unknown,
@@ -1060,9 +1076,10 @@ func pastMergeWait(since, now time.Time, wait time.Duration) bool {
 
 // mayCatchUp says whether pr in repo may be brought up to date with its
 // base branch now, for the dispatcher: never while it is in the running
-// merge train, nor while it is one of two or more ready for the next one
-// (trainForming, #6452: they are tested together in one train, not updated
-// one by one). wants is every pull request of repo
+// merge train, nor while it is one of two or more ready for the next one,
+// or ready while the train after a stop is being gathered (trainForming,
+// #6452, #1043: they are tested together in one train, not updated one by
+// one). wants is every pull request of repo
 // that wants it now (catchUpPull), pr among them or not; the slot is worked
 // out from them and saved (nextToMerge). When pr may not, why says what it
 // waits for: "Next to merge after #N", or that the slot can't be read (it
@@ -1235,7 +1252,8 @@ func (h nextFacts) since(cur nextSlot) (ended, pushed bool, progress time.Time) 
 // pickNext is the slot after cur (held false: nobody held it) at now, given
 // wants (catchUpPull) and what happened since (h); keep false when nobody
 // wants it. The holder keeps it while its turn lasts (with its progress
-// moved on); else the first of wants (catchUpFirst) takes it at now, a
+// moved on); else the first of wants in the merge line (mergequeue.Before)
+// takes it at now, a
 // holder whose turn ended only when nobody else wants it.
 func pickNext(cur nextSlot, held bool, wants []catchUpPull, now time.Time, h nextFacts) (nextSlot, bool) {
 	lapsed := 0 // a holder whose turn ended goes after the others
@@ -1271,7 +1289,7 @@ func pickNext(cur nextSlot, held bool, wants []catchUpPull, now time.Time, h nex
 		if w.pr <= 0 || w.pr == lapsed {
 			continue
 		}
-		if first == nil || catchUpFirst(*w, *first, now, h.wait) < 0 {
+		if first == nil || mergequeue.Before(w.place(), first.place(), now, h.wait) < 0 {
 			first = w
 		}
 	}
@@ -1284,32 +1302,4 @@ func pickNext(cur nextSlot, held bool, wants []catchUpPull, now time.Time, h nex
 		return nextSlot{}, false
 	}
 	return nextSlot{PR: first.pr, Head: first.head, Since: now, Progress: now}, true
-}
-
-// catchUpFirst orders pull requests for the slot at now: one that has
-// waited longer than wait (the merge wait, pastMergeWait) before any that
-// hasn't (#5534: else newer ones that block more tasks keep it waiting
-// without end); inside each group more free tasks waiting for its files
-// first (#4632), then waiting longest (unknown counts as longest), then
-// the lowest number.
-func catchUpFirst(a, b catchUpPull, now time.Time, wait time.Duration) int {
-	if la, lb := pastMergeWait(a.since, now, wait), pastMergeWait(b.since, now, wait); la != lb {
-		if la {
-			return -1
-		}
-		return 1
-	}
-	if a.blocks != b.blocks {
-		return cmp.Compare(b.blocks, a.blocks)
-	}
-	switch {
-	case a.since.IsZero() && !b.since.IsZero():
-		return -1
-	case b.since.IsZero() && !a.since.IsZero():
-		return 1
-	}
-	if c := a.since.Compare(b.since); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.pr, b.pr)
 }

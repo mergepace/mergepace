@@ -89,8 +89,8 @@ func TestPauseComesBeforeChangesAsked(t *testing.T) {
 	if _, err := app.setPause("acme/app", "octo", time.Time{}, mayPause); err != nil {
 		t.Fatal(err)
 	}
-	pauseComesFirst(t, srv.URL, "tok", app, connector, "Changes were asked on abc123", func(needs string) bool {
-		return strings.HasSuffix(needs, "Then: A new commit that fixes what was asked.")
+	pauseComesFirst(t, srv.URL, "tok", app, connector, "lead asked for changes on abc123", func(needs string) bool {
+		return strings.HasSuffix(needs, `Then: A new commit that fixes what was asked, or "Review on abc123: Approve" from lead.`)
 	})
 }
 

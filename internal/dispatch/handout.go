@@ -441,13 +441,27 @@ func (l *repoLocks) size() int {
 // fixRules are the rules whose starts fix an existing pull request.
 var fixRules = map[Rule]bool{RuleChanges: true, RuleCIFailing: true, RuleConflict: true, RuleChecks: true}
 
+// recordFixerEvents adds what FixerEvents finds missing to log, only as far
+// back as the kept events surely reach (events.KeepLongerFor) and each under
+// its own key: older ones leave a busy repository's list, and looking
+// further back recorded them again on every run.
+func recordFixerEvents(log *events.Log, repo string, now time.Time, starts []Start) {
+	for _, e := range FixerEvents(repo, now.Add(-events.KeepLongerFor), starts, log.KeptLonger(repo)) {
+		log.AddOnce(e, e.Kind+" "+e.Detail, e.At)
+	}
+}
+
 // FixerEvents are the history events that starts of fixers still lack in
 // evs (the repository's kept events): fixer_started for each fixer start of
 // a pull request, and fixer_ended for each whose run ended with no commit
-// pushed to the pull request after it started. Starts before since (older
-// work, from before this was recorded) get none. Recorded once per start: a
+// pushed to the pull request after it started. Recorded once per start: a
 // start with an event of that kind already gets no second one. It reads
 // only what is saved, so it makes no call to the code host.
+//
+// An event from before since is never returned: evs may not reach that far
+// back, so a missing one there may be recorded already. The caller passes a
+// since that evs covers (events.KeepLongerFor), each event measured by its
+// own time, not its start's.
 func FixerEvents(repo string, since time.Time, starts []Start, evs []events.Event) []events.Event {
 	have := map[string]bool{}
 	pushed := map[int][]time.Time{}
@@ -462,14 +476,14 @@ func FixerEvents(repo string, since time.Time, starts []Start, evs []events.Even
 	}
 	var out []events.Event
 	for _, s := range starts {
-		if s.Role != RoleBuilder || !fixRules[s.Rule] || s.PR <= 0 || s.ID == "" || s.At.Before(since) {
+		if s.Role != RoleBuilder || !fixRules[s.Rule] || s.PR <= 0 || s.ID == "" {
 			continue
 		}
 		detail := events.FixerDetail(s.ID, string(s.Rule))
-		if !have[events.FixerStarted+" "+s.ID] {
+		if !s.At.Before(since) && !have[events.FixerStarted+" "+s.ID] {
 			out = append(out, events.Event{At: s.At, Repo: repo, Kind: events.FixerStarted, Agent: "Mergepace", PR: s.PR, Task: s.Task, Detail: detail})
 		}
-		if !s.Ended || s.EndedAt.IsZero() || have[events.FixerEnded+" "+s.ID] {
+		if !s.Ended || s.EndedAt.Before(since) || have[events.FixerEnded+" "+s.ID] {
 			continue
 		}
 		if slices.ContainsFunc(pushed[s.PR], func(t time.Time) bool { return t.After(s.At) && !t.After(s.EndedAt) }) {

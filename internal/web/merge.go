@@ -278,6 +278,9 @@ type prWho struct {
 	// noTask: Facts.NeedsPerson holds and the pull request names no task
 	// Mergepace can find, so there is no task to allow (needsPersonFacts).
 	noTask bool
+	// plannerUnread: it needs a person (Facts.NeedsPerson) because its
+	// task's planner record couldn't be read. Kept in memory only.
+	plannerUnread bool
 	// conflict: GitHub says the head has a merge conflict with base (the
 	// base branch). Unknown counts as no conflict.
 	conflict bool
@@ -320,6 +323,9 @@ type prWho struct {
 	// no review it leaves out asks for changes. Only then may its "nothing
 	// asked" lift the dispatcher's older hold on the head (changesHeld).
 	changesKnown bool
+	// changesAskedBy: who asked for the changes the stats reading found
+	// (changesAsked), so the hold names them.
+	changesAskedBy string
 	// approvalsUnchecked: approvals made through Mergepace may have been
 	// left out only because something they need couldn't be read just
 	// now (mergepaceApprovals' unchecked, #1750). They don't count (fail
@@ -645,7 +651,8 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	f.FromError, f.FromErrorUnread = apperrors.FixesError(ctx, marks, repo, slices.Concat(who.tasks, route.ClosingRefs(pr.Body), []string{f.Task}), s.Config.AppErrorsOffered(owner))
 	// A task no person allowed that reaches agent rules, .mergepace.yml or
 	// CI needs a person to merge (#4630; needsPersonFacts).
-	f.NeedsPerson, f.NeedsPersonFiles, who.noTask = s.needsPersonFacts(ctx, repo, cfg, f)
+	hold := needsPersonHold(ctx, s.Router, repo, cfg, f)
+	f.NeedsPerson, f.NeedsPersonFiles, who.noTask, who.plannerUnread = hold.Needs, hold.Files, hold.NoTask, hold.PlannerUnread
 	f.NeedsPersonNoTask = who.noTask
 	// Who can't approve this commit, nor make its CI green with a status
 	// (#1632): the pull request's author, whoever wrote or committed its
@@ -1163,7 +1170,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	}
 	asks = kept
 	var askedAt time.Time
-	f.ChangesAsked, askedAt = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
+	f.ChangesAsked, askedAt, who.changesAskedBy = changesAsked(asks, people, latest, lateAsks, pr.Head.SHA, own, statsWriter, func() ([]codehost.Note, bool) {
 		if !read {
 			read = true
 			var rerr error
@@ -1326,6 +1333,7 @@ type mergeAnswer struct {
 	changesAsked      bool
 	changesAskedAt    time.Time
 	changesKnown      bool
+	changesAskedBy    string // who asked (changesAsked's by)
 	// risky: the head touches a risky path (Policy.Risky), so its review
 	// and any fix need a strong agent (#82). alerts: the repository has
 	// open security alerts, or they couldn't be read (the alert line
@@ -1355,6 +1363,9 @@ type mergeAnswer struct {
 	// Mergepace can find, so Today offers no Allow (prWho.noTask). Kept in
 	// memory only.
 	noTask bool
+	// plannerUnread: it needs a person (Facts.NeedsPerson) because its
+	// task's planner record couldn't be read. Kept in memory only.
+	plannerUnread bool
 	// conflict: GitHub says Head has a merge conflict with base (the base
 	// branch), seen on this head since conflictAt, so the dispatcher starts
 	// a builder to fix it and Stuck now lists it. base also tells the
@@ -2002,8 +2013,8 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		ans.facts, ans.cut = keptFacts(f)
 		ans.hasFacts, ans.sortedBy = true, sortedBy
 		ans.risky, ans.alerts = policy.Risky(f), f.Alerts != 0
-		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask = f.Draft, who.listed, who.tasks, who.closes, who.noTask
-		ans.changesAsked, ans.changesAskedAt, ans.changesKnown = f.ChangesAsked, askedAt, who.changesKnown
+		ans.Draft, ans.byAgent, ans.tasks, ans.closes, ans.noTask, ans.plannerUnread = f.Draft, who.listed, who.tasks, who.closes, who.noTask, who.plannerUnread
+		ans.changesAsked, ans.changesAskedAt, ans.changesKnown, ans.changesAskedBy = f.ChangesAsked, askedAt, who.changesKnown, who.changesAskedBy
 		ans.noteConflict(&who, f)
 		ans.carryOn = who.carryOn
 		if who.carriedFrom != "" {

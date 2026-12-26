@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergecount"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -1601,16 +1602,16 @@ func (s *Server) brakeRecheckHeld(ctx context.Context, repo string, held map[int
 		b.held.Delete(k)
 	}
 	q.mu.Unlock()
-	var blocks map[int]int
-	if s.Router != nil {
-		// The router's kept view: no new read of the code host. When it
-		// can't be read the order stays oldest held first.
-		if qu, err := s.Router.Queue(ctx, repo); err == nil {
-			blocks = pullBlockCounts(qu.PullBlocks)
-		}
-	}
-	sortHeldRecheck(prs, held, blocks)
+	// The merge line's order (#1166), from the router's kept view: no new
+	// read of the code host. When it can't be read the order is the merge
+	// wait, then oldest held first.
 	now := s.Now()
+	line := lineFactsOf(ctx, s, repo)
+	since := make(map[int]time.Time, len(prs))
+	for _, pr := range prs {
+		since[pr] = lineSinceOf(ctx, s, repo, pr, held[pr])
+	}
+	lineSort(prs, func(pr int) mergequeue.Place { return line.place(pr, false, since[pr]) }, now, s.mergeWait(repo))
 	// One train takes those that are ready once all were checked, not the
 	// first two checked (#932: trainGatherChecked).
 	trainGatherStart(ctx, s, repo, prs, now.Add(time.Duration(len(prs)-1)*time.Second))
@@ -1618,21 +1619,6 @@ func (s *Server) brakeRecheckHeld(ctx context.Context, repo string, held map[int
 		s.forgetPR(repo, pr)
 		s.schedule(checkJob{repo: repo, pr: pr, at: now.Add(time.Duration(i) * time.Second)})
 	}
-}
-
-// sortHeldRecheck orders prs for checking again once the brake lifts: the
-// pull request that blocks the most free tasks (blocks, from the queue's
-// PullBlocks) first, so it takes the hour's free places and joins the merge
-// queue first (#4632). Ties, and a nil blocks, keep oldest held first, then
-// the lower number.
-func sortHeldRecheck(prs []int, held map[int]time.Time, blocks map[int]int) {
-	sort.Slice(prs, func(i, j int) bool {
-		if bi, bj := blocks[prs[i]], blocks[prs[j]]; bi != bj {
-			return bi > bj
-		}
-		a, c := held[prs[i]], held[prs[j]]
-		return a.Before(c) || a.Equal(c) && prs[i] < prs[j]
-	})
 }
 
 // brakeHolds says whether repo's brake holds every merge now: main red or

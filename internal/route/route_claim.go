@@ -38,7 +38,7 @@ func (r *Router) Claim(ctx context.Context, repo, agent, task string, paths []st
 	}
 	r.endReservation(ctx, repo, res)
 	r.noteStartClaim(ctx, repo, agent, task, res)
-	return r.withEstimate(r.continueFor(ctx, repo, res)), nil
+	return r.withEstimate(r.doneRefusedFor(ctx, repo, r.continueFor(ctx, repo, res))), nil
 }
 
 // claimTask is Claim without the estimate.
@@ -188,6 +188,11 @@ func (r *Router) claim(ctx context.Context, repo, agent, task string, paths []st
 		// request (taskholds.go): not even the agent that gave it back
 		// claims it again.
 		if res, held := r.givenBackClaim(ctx, repo, task, paths, snap); held {
+			return res, nil
+		}
+		// Held while a reviewer checks that it is already done
+		// (alreadydone.go): not even its builder claims it again.
+		if res, held := r.doneCheckClaim(ctx, repo, task, paths); held {
 			return res, nil
 		}
 		released, err := r.heldAfterRelease(repo, snap, r.taken(repo, snap, nil), now)

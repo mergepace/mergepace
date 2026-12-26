@@ -6,6 +6,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -15,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/tierread"
 )
 
 // Change a connection (#3310; ui design, "Layout (amendment, 2026-11-20)"
@@ -224,6 +226,85 @@ func connTierHint(tier string) string {
 	return ""
 }
 
+// TierStater reads whether each launcher's size was picked, and the size
+// read from its runs (store.DB.TierStates, #1362): with it, the Change
+// form offers Automatic.
+type TierStater interface {
+	TierStates(ctx context.Context, ids []string) (map[string]store.TierState, error)
+}
+
+// connTierAuto is the Change form's "tier" for Automatic: nobody picks the
+// size, it is read from the connection's runs (tierread).
+const connTierAuto = "auto"
+
+// connSize is a connection's size as the Change form shows and saves it.
+// Known is false when whether its size was picked can't be read: then it
+// counts as picked and Automatic isn't offered, so a Save never clears a
+// pick nobody saw (fail closed).
+type connSize struct {
+	Known bool
+	// Auto: nobody picked its size, so it is read from its runs.
+	Auto bool
+	// Read is the size read from its runs: "" while none is, or for a
+	// model no adapter knows.
+	Read string
+}
+
+// connSizeOf is l's connSize, read from the launcher store ls when it is
+// a TierStater; a failure goes to log.
+func connSizeOf(ctx context.Context, ls LauncherStore, log *slog.Logger, l launcher.Launcher) connSize {
+	st, ok := ls.(TierStater)
+	if !ok {
+		return connSize{}
+	}
+	got, err := st.TierStates(ctx, []string{l.ID})
+	if err != nil {
+		log.Warn("launchers: couldn't read whether a connection's size was picked; Automatic isn't offered", "repo", l.Repo, "launcher", l.ID, "err", err)
+		return connSize{}
+	}
+	x, found := got[l.ID]
+	if !found {
+		return connSize{}
+	}
+	return connSize{Known: true, Auto: !x.Picked, Read: x.Read}
+}
+
+// readTier is the size Automatic gives: the one read from its runs,
+// standard while none is (tierread.Read).
+func (c connSize) readTier() string {
+	if connTierRank(c.Read) < len(connTierWords) {
+		return c.Read
+	}
+	return tierread.Standard
+}
+
+// tierOf is l's size as the dispatcher uses it: read from its runs while
+// it is Automatic (tierread.Apply), its own tier otherwise.
+func (c connSize) tierOf(l launcher.Launcher) string {
+	if !c.Auto {
+		return launcher.TierOf(l)
+	}
+	return launcher.TierOf(tierread.Apply([]launcher.Launcher{l}, map[string]string{l.ID: c.Read})[0])
+}
+
+// autoHint is what Automatic means for this connection, with the size it
+// gives now.
+func (c connSize) autoHint() string {
+	if connTierRank(c.Read) < len(connTierWords) {
+		return "Read from the model its runs report: " + connTierWord(c.Read) + " now"
+	}
+	return "Read from the model its runs report: Standard until one reports"
+}
+
+// connTierChoice is a tier as the Change form's choices name it:
+// "Automatic (Strong)" for one read from its runs, else the tier's word.
+func connTierChoice(auto bool, tier string) string {
+	if auto {
+		return "Automatic (" + connTierWord(tier) + ")"
+	}
+	return connTierWord(tier)
+}
+
 // connName is a connection's name on the page: its roles and tier
 // ("Reviewer · standard", "Builder, reviewer · strong"), never its ID.
 func connName(l launcher.Launcher) string {
@@ -238,14 +319,19 @@ func connRoles(l launcher.Launcher) string {
 
 // connVersion is l as the Change form shows it: what it starts, its tier,
 // its account, its address and its secret (hashed). A Save whose version
-// isn't the launcher's now is refused (connChangedMeanwhile).
-func connVersion(l launcher.Launcher) string {
+// isn't the launcher's now is refused (connChangedMeanwhile). auto is
+// whether its size is Automatic (connSize), so a form made before someone
+// picked a size can't clear it.
+func connVersion(l launcher.Launcher, auto bool) string {
 	h := fnv.New64a()
 	for _, r := range l.Serves() {
 		_, _ = io.WriteString(h, string(r)+",")
 	}
 	_, _ = io.WriteString(h, "\x00"+launcher.TierOf(l)+"\x00"+strings.ToLower(strings.TrimSpace(l.RunsAs))+"\x00"+l.URL+"\x00")
 	_, _ = h.Write(l.Sealed)
+	if auto {
+		_, _ = io.WriteString(h, "\x00"+connTierAuto)
+	}
 	return strconv.FormatUint(h.Sum64(), 16)
 }
 
@@ -402,15 +488,16 @@ func connNowCounting(before, after []launcher.Launcher) []launcher.Launcher {
 }
 
 // connChanges are what changed from was to now, in words, for "Saved:".
-// A new address is said by its host alone: the whole address can hold a
-// key.
-func connChanges(was, now launcher.Launcher, token bool) []string {
+// Their tiers are the sizes tasks go by; wasAuto and nowAuto say whether
+// each is Automatic. A new address is said by its host alone: the whole
+// address can hold a key.
+func connChanges(was, now launcher.Launcher, wasAuto, nowAuto, token bool) []string {
 	var out []string
 	if !slices.Equal(was.Serves(), now.Serves()) {
 		out = append(out, "it starts "+connStartsWords(was)+" → "+connStartsWords(now))
 	}
-	if b, a := launcher.TierOf(was), launcher.TierOf(now); a != b {
-		out = append(out, "tier "+connTierWord(b)+" → "+connTierWord(a))
+	if b, a := connTierChoice(wasAuto, launcher.TierOf(was)), connTierChoice(nowAuto, launcher.TierOf(now)); a != b {
+		out = append(out, "tier "+b+" → "+a)
 	}
 	if b, a := strings.TrimSpace(was.RunsAs), strings.TrimSpace(now.RunsAs); !strings.EqualFold(a, b) {
 		out = append(out, "runs as "+cmp.Or(b, runsAsNobody)+" → "+cmp.Or(a, runsAsNobody))
@@ -459,23 +546,25 @@ func connStops(l launcher.Launcher, all []launcher.Launcher) []string {
 	return append(out, "Runs already going finish.")
 }
 
-// connChangeOf is the Change form of l, one of all, for whoever is signed
-// in as login ("" when no one is). picked, when not nil, is what the last
-// Save asked for, shown again instead of l's values.
-func (s *Server) connChangeOf(repo string, l launcher.Launcher, all []launcher.Launcher, login string, picked *launcher.Launcher) connChange {
+// connChangeOf is the Change form of l, one of all (with the sizes their
+// tasks go by, sizedLaunchers), for whoever is signed in as login (""
+// when no one is). size is l's (connSizeOf): Automatic is offered when it
+// is known, and checked when nobody picked a size.
+func (s *Server) connChangeOf(repo string, l launcher.Launcher, all []launcher.Launcher, login string, size connSize) connChange {
 	show := l
-	if picked != nil {
-		show = *picked
-	}
-	c := connChange{Repo: repo, ID: l.ID, Name: connName(l), Version: connVersion(l), OneRole: launcher.SingleRoleKind(l.Kind)}
+	show.Tier = size.tierOf(l)
+	c := connChange{Repo: repo, ID: l.ID, Name: connName(show), Version: connVersion(l, size.Auto), OneRole: launcher.SingleRoleKind(l.Kind)}
 	for _, w := range connRoleWords {
-		c.Roles = append(c.Roles, connChoice{Value: string(w.Role), Word: w.Word, Checked: show.ServesRole(w.Role)})
+		c.Roles = append(c.Roles, connChoice{Value: string(w.Role), Word: w.Word, Checked: l.ServesRole(w.Role)})
+	}
+	if size.Known {
+		c.Tiers = append(c.Tiers, connChoice{Value: connTierAuto, Word: "Automatic", Hint: size.autoHint(), Checked: size.Auto})
 	}
 	for _, w := range connTierWords {
-		c.Tiers = append(c.Tiers, connChoice{Value: w.Tier, Word: w.Word, Hint: w.Hint, Checked: launcher.TierOf(show) == w.Tier})
+		c.Tiers = append(c.Tiers, connChoice{Value: w.Tier, Word: w.Word, Hint: w.Hint, Checked: !size.Auto && launcher.TierOf(l) == w.Tier})
 	}
 	if accounts := connAccounts(l, all, login); accounts != nil {
-		cur := strings.TrimSpace(show.RunsAs)
+		cur := strings.TrimSpace(l.RunsAs)
 		for _, a := range accounts {
 			a.Checked = strings.EqualFold(a.Value, cur)
 			c.Accounts = append(c.Accounts, a)
@@ -577,7 +666,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login, _ := s.userID(r)
-	s.renderHX(w, r, "agents", "connchange", s.connChangeOf(repo, all[i], all, login, nil))
+	s.renderHX(w, r, "agents", "connchange", s.connChangeOf(repo, all[i], sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, all), login, connSizeOf(ctx, s.Launch.Store, s.Log, all[i])))
 }
 
 // launcherChangePage is POST /r/{owner}/{name}/agents/launcher-change, the
@@ -674,11 +763,13 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	}
 	was := all[i]
 	login, uid := s.userID(r)
-	if r.PostFormValue("v") != connVersion(was) {
+	size := connSizeOf(ctx, s.Launch.Store, s.Log, was)
+	sized := sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, all)
+	if r.PostFormValue("v") != connVersion(was, size.Auto) {
 		// Someone changed it since the form was made: the form again, as
 		// it is now, so nothing is saved over their change.
 		if isHX(r) {
-			c := s.connChangeOf(repo, was, all, login, nil)
+			c := s.connChangeOf(repo, was, sized, login, size)
 			c.Ask = &connAsk{Repo: repo, ID: id, Problem: connChangedMeanwhile}
 			w.Header().Set("HX-Retarget", "#change-body-"+id)
 			w.Header().Set("HX-Reswap", "innerHTML")
@@ -689,6 +780,10 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now, problem := s.connPicked(r, was, all, login)
+	auto := false
+	if problem == "" {
+		now, auto, problem = connPickedTier(r, now, size)
+	}
 	if failed(http.StatusUnprocessableEntity, problem, nil) {
 		return
 	}
@@ -697,7 +792,14 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	if token = ""; failed(status, problem, err) {
 		return
 	}
-	changes := connChanges(was, now, sec.token)
+	// The sizes tasks go by, before and after (Automatic: read from its
+	// runs), for "Saved:", "Looser:" and What happened.
+	wasSized, nowSized := was, now
+	wasSized.Tier = size.tierOf(was)
+	if auto {
+		nowSized.Tier = size.readTier()
+	}
+	changes := connChanges(wasSized, nowSized, size.Auto, auto, sec.token)
 	if sec.made != "" {
 		changes = append(changes, "new "+sec.addr.MadeLabel) // its own words: "new signing secret"
 	}
@@ -708,16 +810,16 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
 		return
 	}
-	if looser := connLooser(was, now, all); len(looser) > 0 && r.PostFormValue("confirm") != connConfirm(looser) {
+	if looser := connLooser(wasSized, nowSized, sized); len(looser) > 0 && r.PostFormValue("confirm") != connConfirm(looser) {
 		ask(http.StatusOK, connAsk{Looser: looser, Confirm: connConfirm(looser)})
 		return
 	}
-	to := store.LauncherChange{Roles: now.Serves(), Tier: launcher.TierOf(now), RunsAs: strings.TrimSpace(now.RunsAs), URL: now.URL,
-		By: pagePauseBy(login), ByID: uid, At: s.Now().UTC(), Sealed: sec.sealed}
+	to := store.LauncherChange{Roles: now.Serves(), Tier: launcher.TierOf(now), Automatic: auto, PickTier: size.Auto && !auto,
+		RunsAs: strings.TrimSpace(now.RunsAs), URL: now.URL, By: pagePauseBy(login), ByID: uid, At: s.Now().UTC(), Sealed: sec.sealed}
 	if failed(connSave(ctx, changer, s.runsAsID, was, to)) {
 		return
 	}
-	s.recordConnChange(was, now, all, pagePauseBy(login), sec.sealed != nil)
+	s.recordConnChange(wasSized, nowSized, all, pagePauseBy(login), sec.sealed != nil, size.Auto, auto)
 	s.forgetSameAccount(repo) // roles, tier and account can each clear or make a reviewer hold
 	s.Launch.kick(repo)
 	note := "Saved: " + strings.Join(changes, "; ") + "."
@@ -847,9 +949,30 @@ func launcherRow(id string) func(agentRow) bool {
 	return func(a agentRow) bool { return a.Name == id && a.IsLauncher }
 }
 
-// connPicked is was with what the Change form asks for (r's "role",
-// "tier" and "runs_as"), or what to fix. Only the choices the form offers
-// are taken: anything else is refused, never taken for another choice.
+// connPickedTier is now with the tier the Change form asks for (r's
+// "tier"), and whether it is Automatic (saved as standard), or what to
+// fix. Only the choices the form offers are taken: anything else is
+// refused, never taken for another choice, and Automatic only when size is
+// known (connChangeOf offers it then).
+func connPickedTier(r *http.Request, now launcher.Launcher, size connSize) (launcher.Launcher, bool, string) {
+	auto := false
+	switch tier := strings.TrimSpace(r.PostFormValue("tier")); {
+	case tier == connTierAuto && size.Known:
+		now.Tier, auto = tierread.Standard, true
+	case connTierRank(tier) < len(connTierWords):
+		now.Tier = tier
+	case size.Known:
+		return now, false, "Pick the tier again: Automatic, Light, Standard or Strong."
+	default:
+		return now, false, "Pick the tier again: Light, Standard or Strong."
+	}
+	return now, auto, ""
+}
+
+// connPicked is was with what the Change form asks for in r's "role" and
+// "runs_as" (connPickedTier reads its "tier"), or what to fix. Only the
+// choices the form offers are taken: anything else is refused, never
+// taken for another choice.
 func (s *Server) connPicked(r *http.Request, was launcher.Launcher, all []launcher.Launcher, login string) (launcher.Launcher, string) {
 	now := was
 	var roles []launcher.Role
@@ -874,11 +997,6 @@ func (s *Server) connPicked(r *http.Request, was launcher.Launcher, all []launch
 	if len(roles) > 1 {
 		now.Roles = roles
 	}
-	tier := strings.TrimSpace(r.PostFormValue("tier"))
-	if connTierRank(tier) >= len(connTierWords) {
-		return was, "Pick the tier again: Light, Standard or Strong."
-	}
-	now.Tier = tier
 	if _, sent := r.PostForm["runs_as"]; sent {
 		v := strings.TrimSpace(r.PostFormValue("runs_as"))
 		accounts := connAccounts(was, all, login)
@@ -906,14 +1024,15 @@ const addressWas = ": was at "
 // launcher API and Setup record them. A new token is logged without the
 // token.
 // A roles change is judged against all, the repository's launchers before
-// it (rolesDetail).
-func (s *Server) recordConnChange(was, now launcher.Launcher, all []launcher.Launcher, who string, token bool) {
+// it (rolesDetail). The tiers of was and now are the sizes tasks go by,
+// and wasAuto and nowAuto whether each is Automatic.
+func (s *Server) recordConnChange(was, now launcher.Launcher, all []launcher.Launcher, who string, token, wasAuto, nowAuto bool) {
 	repo := was.Repo
 	if !slices.Equal(was.Serves(), now.Serves()) {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherRolesChanged, Agent: who, Launcher: now.ID, Detail: rolesDetail(was, now, all, all != nil)})
 	}
-	if b, a := launcher.TierOf(was), launcher.TierOf(now); a != b {
-		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherTierChanged, Agent: who, Launcher: now.ID, Detail: describe(now) + ": now " + a})
+	if b, a := connTierChoice(wasAuto, launcher.TierOf(was)), connTierChoice(nowAuto, launcher.TierOf(now)); a != b {
+		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherTierChanged, Agent: who, Launcher: now.ID, Detail: describe(now) + ": now " + strings.ToLower(a)})
 	}
 	if b, a := strings.TrimSpace(was.RunsAs), strings.TrimSpace(now.RunsAs); !strings.EqualFold(a, b) {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherRunsAsChanged, Agent: who, Launcher: now.ID,

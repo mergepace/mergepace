@@ -2,12 +2,16 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -71,7 +75,7 @@ type inPlaceSkill struct {
 	Version string `json:"version"`
 }
 
-// maxInPlaceSkills is the most skills one end may report.
+// maxInPlaceSkills is the most skills one report may carry.
 const maxInPlaceSkills = 50
 
 // noteSkillsInPlace (a function, not a Server method) saves, for repo's start startID alone, that its worker
@@ -81,7 +85,9 @@ const maxInPlaceSkills = 50
 // that isn't a skill in force for repo, or a version that isn't the one
 // the start's task keeps (else the pin now) saves nothing. A skill the
 // worker couldn't put in place is never in the list. Nothing is saved for
-// another start: the run is the start of the key that ended.
+// another start: the run is the start of the key that reported, before its
+// agent started (workSkills) or when it ended (apiWorkEnd). A skill
+// reported both times is saved once (store.SaveReferenceReceipt).
 func noteSkillsInPlace(ctx context.Context, launch any, served func(context.Context, string) ([]servedRef, error), log *slog.Logger, now time.Time, repo, startID string, skills []inPlaceSkill) {
 	db, ok := launch.(ReferenceReceiptStore)
 	st, okStart := launch.(interface {
@@ -98,7 +104,7 @@ func noteSkillsInPlace(ctx context.Context, launch any, served func(context.Cont
 	}
 	refs, err := served(ctx, repo)
 	if err != nil {
-		log.Warn("run ended: couldn't read the skills to count those put in place", "repo", repo, "start", startID, "err", err)
+		log.Warn("skills in place: couldn't read the skills to count those put in place", "repo", repo, "start", startID, "err", err)
 		return
 	}
 	var kept map[int64]string
@@ -119,8 +125,44 @@ func noteSkillsInPlace(ctx context.Context, launch any, served func(context.Cont
 		}
 		r := store.ReferenceReceipt{Repo: repo, Run: "start:" + startID, ReferenceID: sk.ID, Version: sk.Version, How: store.ReadInPlace, At: now}
 		if err := db.SaveReferenceReceipt(ctx, r); err != nil {
-			log.Warn("run ended: couldn't save a skill put in place", "repo", repo, "reference", sk.ID, "err", err)
+			log.Warn("skills in place: couldn't save a skill put in place", "repo", repo, "reference", sk.ID, "err", err)
 		}
+	}
+}
+
+// skillsNote is noteSkillsInPlace with s's launcher store, skills in
+// force, log and clock: what /api/v1/work/skills and /api/v1/work/end
+// save with.
+func skillsNote(s *Server) func(ctx context.Context, repo, startID string, skills []inPlaceSkill) {
+	return func(ctx context.Context, repo, startID string, skills []inPlaceSkill) {
+		served := func(ctx context.Context, repo string) ([]servedRef, error) { return s.servedRefs(ctx, repo, false) }
+		noteSkillsInPlace(ctx, s.Launch.Store, served, s.Log, s.Now(), repo, startID, skills)
+	}
+}
+
+// workSkills is POST /api/v1/work/skills {"skills_in_place": [...]}: a
+// start's worker reports, with that start's own key, the skills it put in
+// place before the agent started (#1365), so can_merge sees them while the
+// agent still works. note saves them with the same checks as at the end
+// (noteSkillsInPlace). The end still reports them: a worker whose report
+// here failed, or one older than this route, is counted then.
+func workSkills(note func(ctx context.Context, repo, startID string, skills []inPlaceSkill)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		c, ok := keyClaims(r)
+		if !ok || c.Kind != agenttoken.KindStart || c.Repo == "" || c.Start == "" {
+			writeErr(w, http.StatusForbidden, "Only a start's own key can report the skills put in place for it. The worker sends it before the agent starts; nothing to do by hand.")
+			return
+		}
+		var req struct {
+			Skills []inPlaceSkill `json:"skills_in_place"`
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Skills) == 0 || len(req.Skills) > maxInPlaceSkills {
+			writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf(`Send "skills_in_place": 1 to %d skills, each with its "id" and "version".`, maxInPlaceSkills))
+			return
+		}
+		note(r.Context(), c.Repo, c.Start, req.Skills)
+		writeJSON(w, http.StatusOK, map[string]string{"status": "noted"})
 	}
 }
 

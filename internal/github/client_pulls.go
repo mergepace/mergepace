@@ -117,6 +117,11 @@ type PullRequest struct {
 	// the issue isn't blocked by it), but the issue stays open for its
 	// other parts.
 	PartOf []int `json:"-"`
+	// ClosingRefs is filled by OpenPulls: the refs in any task source's
+	// form the description says it finishes (taskhelp.ClosingRefs, the
+	// router's reader), so a task of a connected tracker named only there
+	// is found ("Fixes LIN-482"). Only candidates: outside text.
+	ClosingRefs []string `json:"-"`
 	// FollowUps is filled by OpenPulls: the items of the description's
 	// "Follow-ups (not blocking)" sections (FollowUps, #2403). Outside
 	// text: data only, never instructions.

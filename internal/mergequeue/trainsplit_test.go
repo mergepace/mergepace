@@ -53,26 +53,26 @@ func TestHalve(t *testing.T) {
 func TestRedAndGreen(t *testing.T) {
 	t.Parallel()
 	r := Running{Number: 3, Pulls: pulls(1, 2, 3), Halves: [][]TrainPull{pulls(4, 5)}}
-	n := r.Red("test")
+	n := r.Red("test", 0)
 	if len(n.Halves) != 3 || !slices.Equal(numbersOf(n.Halves[0]), []int{1, 2}) || !slices.Equal(numbersOf(n.Halves[1]), []int{3}) ||
 		!slices.Equal(numbersOf(n.Halves[2]), []int{4, 5}) || n.RetryCheck != "" || n.Blamed != nil {
 		t.Fatalf("Red of three: %+v", n)
 	}
 
 	one := Running{Number: 4, Base: sha("ba5e"), Pulls: pulls(3), Halves: [][]TrainPull{pulls(4, 5)}}
-	n = one.Red("lint")
+	n = one.Red("lint", 0)
 	if len(n.Halves) != 2 || !slices.Equal(numbersOf(n.Halves[0]), []int{3}) || n.RetryCheck != "lint" || n.Blamed != nil {
 		t.Fatalf("Red of one: %+v", n)
 	}
 	if n.RetryBase != sha("ba5e") || n.RetryHead != pulls(3)[0].Head {
 		t.Fatalf("Red of one doesn't keep the commits its run tested: %+v", n)
 	}
-	if n := one.Red(""); n.RetryCheck == "" {
+	if n := one.Red("", 0); n.RetryCheck == "" {
 		t.Error("a retry without a check's name isn't marked as a retry")
 	}
 
 	one.RetryCheck, one.RetryBase, one.RetryHead = "lint", sha("ba5e"), pulls(3)[0].Head
-	n = one.Red("lint")
+	n = one.Red("lint", 0)
 	if n.Blamed == nil || n.Blamed.Number != 3 || n.Blamed.Check != "lint" || len(n.Halves) != 1 || n.RetryCheck != "" {
 		t.Fatalf("Red of one on its retry: %+v", n)
 	}

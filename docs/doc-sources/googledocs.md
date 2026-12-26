@@ -22,6 +22,21 @@ account was removed, or its access to Mergepace taken away in Google), the
 row says so and a workspace admin presses **Choose documents in Google** to
 sign in again.
 
+The connection reads with the account of the person who signed in, so it
+stops when that person has no role left in the workspace: their role was
+removed on the People tab, or they were removed from the organization on
+GitHub (and they don't own it). Mergepace deletes their saved sign-in and
+reads nothing more with it. Agents keep the text read before, marked with
+the day it was read. The Documents row and Today tell the workspace's
+admins, once for the connection, that this person left; an admin presses
+**Choose documents in Google** on the row to connect it again with their
+own account, which ends it. Someone whose
+role only changed keeps the connection, and one made with a key never
+stops this way. When Mergepace can't check the person's role just now, it
+deletes nothing and reads nothing new until it can. A role given to a group
+of your company sign-in can't be checked for one person, so a workspace
+that gives roles to groups keeps such connections as they are.
+
 The chooser is Google's own page: none of Google's code runs on Mergepace's
 pages. The sign-in's tokens are sealed, renewed one at a time, and never
 shown.
@@ -72,8 +87,17 @@ which. Saving a key on a connection made with the button, or the other way
 round, replaces the first: Mergepace asks before it does and changes nothing
 until you say yes (through the API, send the secret again with
 `"replace": true`). **Connect with Google** on a connection made with a key
-can't ask in the middle of Google's sign-in, so it is refused and the key is
-kept: remove the connection and connect it again with the button.
+asks on the page before it goes to Google, and says what it replaces. After
+you say yes, the key is deleted only once the new sign-in is saved: if you
+stop on Google's page, the key stays and nothing changes.
+
+## When a read says the sign-in couldn't be renewed
+
+If Google is down when Mergepace renews its sign-in, the read says the
+sign-in couldn't be renewed just now. Nothing needs setting again: the saved
+sign-in is fine, and Mergepace tries again at the next read. Only "can't be
+opened" means the saved secret itself is lost; an admin then connects it again.
+If Google refuses the renewal, the connection says it was refused, as above.
 
 ## The narrowest permission
 

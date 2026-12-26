@@ -89,6 +89,10 @@ func (r *Router) markTaskHolds(ctx context.Context, repo string, snap *snapshot,
 	if err != nil {
 		return tasks, err
 	}
+	// Held while a reviewer checks that it is already done (alreadydone.go).
+	if tasks, err = r.markDoneChecks(ctx, repo, tasks); err != nil {
+		return tasks, err
+	}
 	if r.Holds == nil || len(tasks) == 0 {
 		return tasks, nil
 	}
@@ -150,6 +154,8 @@ func (r *Router) markTaskHolds(ctx context.Context, repo string, snap *snapshot,
 // handed out (ok true): a set-aside first.
 func taskHoldSkip(t Task) (Skip, bool) {
 	switch {
+	case t.doneCheck != "":
+		return doneCheckSkip(t), true
 	case t.rounds > 0:
 		return Skip{Task: t.Ref, Kind: SkipReviewRounds, heldKey: strconv.Itoa(t.rounds),
 			With: fmt.Sprintf("set aside after %d review rounds: a person splits it or hands it out again", t.rounds)}, true
@@ -167,6 +173,8 @@ func taskHoldSkip(t Task) (Skip, bool) {
 // when none holds it.
 func taskHoldWaits(t Task) string {
 	switch {
+	case t.doneCheck != "":
+		return AlreadyDoneWaits
 	case t.rounds > 0:
 		return ReviewRoundsWaits
 	case t.givenBack > 0:
@@ -349,7 +357,8 @@ func markAside(list []InFlight, aside map[int]bool) []InFlight {
 // open pull request that holds a file (#6496).
 //
 // A claim given back with its pushed branch (a hand-off, handoff.go) isn't
-// saved either: its work was handed in.
+// saved either: its work was handed in. Nor is one given back as already
+// done (alreadydone.go): a reviewer checks it.
 
 // GiveBacksMost is how many claims given back in a row with no pull
 // request set a task aside.
@@ -420,6 +429,11 @@ func (r *Router) NoteGiveBack(repo, task string, at time.Time) {
 	// Nor is one given back with its pushed branch (handoff.go, #6256):
 	// the work was handed in, only its pull request couldn't be opened.
 	if _, ok := r.savedHandoff(context.Background(), repo, task); ok {
+		return
+	}
+	// Nor is one given back as already done (alreadydone.go, #64): a
+	// reviewer checks it, and nothing was given up on.
+	if r.savedDoneClaim(repo, task) {
 		return
 	}
 	// Nor is one Mergepace's own answer asked for: add_files found a file

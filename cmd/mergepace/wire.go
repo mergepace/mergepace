@@ -326,6 +326,10 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// The same runs say which workflow files run on pull requests, so a
 		// failing deploy alone starts no fixer (#304).
 		app.Router.PullWorkflows = pullWorkflowsDB{conn: keeper.conn.Load, host: hostID}
+		// Tasks given back as already done, and the reviewers' verdicts,
+		// are kept in the database, so every server copy and a restart
+		// hold the same tasks and start no second reviewer (#64).
+		app.Router.AlreadyDone = alreadyDoneDB{keeper.conn.Load}
 		// An alert webhook reaches one copy: the change is marked in the
 		// database, so every copy reads the open alerts again before its
 		// next merge decision instead of keeping "no alerts".
@@ -436,6 +440,9 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 		// Connections made by signing in (Connect with Google) renew
 		// their sign-in before a read, one at a time (#1256).
 		renewDocSignIns(keeper.refs, app.DocSignIns, app.Launch.Sealer, log)
+		// They stop when the person who signed in has no role left in the
+		// workspace, checked before each read (#1366).
+		keeper.refs.stopWhenSignerLeaves(web.DocLeaver(app))
 		later(func() { go safe.Restart(ctx, "references", keeper.refs.run) })
 		// The one-time copy of today's settings into levels, and the
 		// switch that reads them (#207), on with the pages (projects
