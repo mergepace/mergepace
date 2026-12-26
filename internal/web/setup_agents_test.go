@@ -110,7 +110,7 @@ func TestSetupAgentsTakeTasksCard(t *testing.T) {
 	if len(looser) != 1 {
 		t.Fatalf("looser lines %q", looser)
 	}
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "One thing left", `<div class="card" id="agents-take-tasks"`, "<h4>Agents take tasks</h4>",
 		"Mergepace is only watching: your tasks wait", html.EscapeString(looser[0]),
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm" value="`+html.EscapeString(looserKey(looser))+`"`, `class="primary">Let agents take tasks now</button>`,
@@ -125,7 +125,7 @@ func TestSetupAgentsTakeTasksCard(t *testing.T) {
 	f.mu.Lock()
 	f.rows = append(f.rows, tests, setupcheck.Row{Key: setupcheck.KeyEvents, State: setupcheck.Unknown, Title: "GitHub reaches Mergepace", Detail: "Couldn't be read."})
 	f.mu.Unlock()
-	_, body = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="agents-take-tasks"`, "Let agents take tasks now", "Run your tests on pull requests", "GitHub reaches Mergepace")
 }
 
@@ -138,7 +138,7 @@ func TestSetupAgentsTakeTasksNotAdmin(t *testing.T) {
 	h.prHost.mu.Lock()
 	h.octo = "write"
 	h.prHost.mu.Unlock()
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="agents-take-tasks"`, "Agents take tasks", "Only the repository&#39;s admins can turn it on.")
 	if strings.Contains(body, "/setup/agents-take-tasks") || strings.Contains(body, "/setup/watch-first") {
 		t.Fatalf("a writer sees the buttons\n%s", body)
@@ -172,7 +172,7 @@ func TestSetupAgentsTakeTasksNow(t *testing.T) {
 		t.Fatalf("not confirmed: %d %s\n%s", code, mode(), body)
 	}
 	code, loc, body := pressForm(t, c, srv.URL, "agents-take-tasks", confirm, "")
-	if code != http.StatusSeeOther || loc != "/r/acme/app/setup?saved=mode#agents-take-tasks" || mode() != settings.ModeHandOut {
+	if code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=setup&saved=mode#agents-take-tasks" || mode() != settings.ModeHandOut {
 		t.Fatalf("take tasks: %d %q %s\n%s", code, loc, mode(), body)
 	}
 	if f.count() != 0 {
@@ -182,13 +182,13 @@ func TestSetupAgentsTakeTasksNow(t *testing.T) {
 	if len(evs) != 1 || evs[0].Detail != "watch_only hand_out_work" || evs[0].Agent != "octo" {
 		t.Fatalf("events %+v", evs)
 	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/rules#mode"`)
 	if strings.Contains(body, "Let agents take tasks now") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step still offers its buttons or counts\n%s", body)
 	}
 	setModeForTest(t, app, "acme/app", settings.ModeFull)
-	if _, body = get(t, c, srv.URL+"/r/acme/app/setup"); !strings.Contains(body, "Agents take tasks and merge what the merge rules allow.") {
+	if _, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "Agents take tasks and merge what the merge rules allow.") {
 		t.Fatalf("Full isn't named\n%s", body)
 	}
 }
@@ -200,13 +200,13 @@ func TestSetupAgentsTakeTasksWatchFirst(t *testing.T) {
 
 	srv, app, _, c, _ := takeTasksSite(t)
 	code, loc, body := pressForm(t, c, srv.URL, "watch-first", nil, "")
-	if code != http.StatusSeeOther || loc != "/r/acme/app/setup?saved=mode#agents-take-tasks" {
+	if code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=setup&saved=mode#agents-take-tasks" {
 		t.Fatalf("watch first: %d %q\n%s", code, loc, body)
 	}
 	if st := app.Settings.For("acme/app"); st.ModeNow() != settings.ModeWatch || !slices.Equal(st.PutOff, []string{keyAgentsTakeTasks}) || st.UpdatedBy != "octo" {
 		t.Fatalf("watch first saved %s %q by %q", st.ModeNow(), st.PutOff, st.UpdatedBy)
 	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "You chose to watch first",
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm"`, "Let agents take tasks now")
 	if strings.Contains(body, "Just watch first") || strings.Contains(body, "Setup (") {
@@ -230,7 +230,7 @@ func TestSetupAgentsTakeTasksUnreadableMode(t *testing.T) {
 	srv, app, _, c, _ := takeTasksSite(t)
 	setModeForTest(t, app, "acme/app", settings.ModeFull)
 	app.SettingsReady = func() bool { return false }
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="agents-take-tasks"`, "Mergepace can&#39;t read what it may do here just now")
 	if strings.Contains(body, "/setup/agents-take-tasks") || strings.Contains(body, "Agents take tasks and merge") || !strings.Contains(body, "Setup (1)") {
 		t.Fatalf("an unreadable mode isn't counted as Watch only\n%s", body)
@@ -271,7 +271,7 @@ func TestSetupOffersStarterPacks(t *testing.T) {
 	rows := []setupcheck.Row{requireRow("ready"), row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}
 	f := &refreshingSetup{fakeSetup: fakeSetup{ok: true, checked: setupChecked, rows: rows}}
 	srv, app, _, c := setupSite(t, f)
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Require it", `name="starter" value="yes" checked`, "Security basics + Tests with code")
 	// The design's check pages don't reach this row, so check its words
 	// here (#290).
@@ -305,7 +305,7 @@ func TestSetupOffersStarterPacks(t *testing.T) {
 	if len(st.AgentRules) != 4 {
 		t.Fatalf("blocks: %d, want Security basics (3) and Tests with code (1)", len(st.AgentRules))
 	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `name="starter"`) {
 		t.Error("the offer shows again once both packs are on")
 	}

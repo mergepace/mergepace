@@ -20,7 +20,7 @@ func TestStopPage(t *testing.T) {
 	}
 	_, body = get(t, c, srv+"/r/acme/app/stop")
 	inOrder(t, body, "Stop using Mergepace", "Pauses everything", "Stops requiring Mergepace", "Closes the status issue",
-		"Removes 1 launcher", "Cancels 1 access key", "To come back: new keys and launchers", `class="ask-first"`, `action="/r/acme/app/stop"`,
+		"Removes 1 connection", "Cancels 1 access key", "To come back: new keys and connections", `class="ask-first"`, `action="/r/acme/app/stop"`,
 		"What Mergepace can't remove", "task label", "Workflow files", "Secrets", "Scheduled tasks", "mergepace logout")
 	if len(h.written()) != 0 || len(issue.edits) != 0 {
 		t.Fatalf("showing the page changed something: %q %q", h.written(), issue.edits)
@@ -49,7 +49,7 @@ func TestStopPageListsWhatExists(t *testing.T) {
 
 	srv, app, h, c, issue, fl, _ := stopSite(t)
 	_, body := get(t, c, srv+"/r/acme/app/stop")
-	for _, want := range []string{"Removes 1 launcher and its secret.", "Cancels 1 access key for this repository.", "To come back: new keys and launchers."} {
+	for _, want := range []string{"Removes 1 connection and its secret.", "Cancels 1 access key for this repository.", "To come back: new keys and connections."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}
@@ -69,7 +69,7 @@ func TestStopPageListsWhatExists(t *testing.T) {
 	delete(fl.saved, "web")
 	fl.mu.Unlock()
 	_, body = get(t, c, srv+"/r/acme/app/stop")
-	for _, gone := range []string{"Stops requiring Mergepace", "Closes the status issue", "Removes 1 launcher", "To come back: new keys and launchers"} {
+	for _, gone := range []string{"Stops requiring Mergepace", "Closes the status issue", "Removes 1 connection", "To come back: new keys and connections"} {
 		if strings.Contains(body, gone) {
 			t.Fatalf("%q listed though it doesn't exist here\n%s", gone, body)
 		}
@@ -126,7 +126,7 @@ func TestStopPageKeepsKeysNotReadYet(t *testing.T) {
 }
 
 // When the launchers can't be read, the step is listed without a count and
-// "To come back" still names launchers (#3195).
+// "To come back" still names connections (#3195).
 func TestStopPageKeepsLaunchersItCantRead(t *testing.T) {
 	t.Parallel()
 
@@ -135,7 +135,7 @@ func TestStopPageKeepsLaunchersItCantRead(t *testing.T) {
 	fl.down = true
 	fl.mu.Unlock()
 	_, body := get(t, c, srv+"/r/acme/app/stop")
-	for _, want := range []string{"Removes its launchers and their secrets.", "To come back: new keys and launchers."} {
+	for _, want := range []string{"Removes its connections and their secrets.", "To come back: new keys and connections."} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("missing %q\n%s", want, body)
 		}

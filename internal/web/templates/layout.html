@@ -36,7 +36,7 @@
     </div>
   </div>
   {{end}}
-  {{if and .Repo .Tab}}{{template "repotabs" .}}{{end}}
+  {{if and .Repo (or .Tab .SettingsView)}}{{template "repotabs" .}}{{end}}
   <div class="spacer"></div>
   {{template "bell" .}}
   {{if and .Admin .Head.Orgs}}<a class="help-link org-link" href="/admin"{{if or .AdminPage .OperatorPage}} aria-current="page"{{end}}>Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a>{{end}}
@@ -51,12 +51,10 @@
     <div id="account-menu" class="menu menu-right" hidden>
       <div class="who-box"><div class="who-name">{{.Head.Who}}</div><div class="hint">{{.Head.How}}</div></div>
       <ul role="menu" aria-label="Account">
-        {{if and .SetupInMenu .Repo}}<li role="none"><a role="menuitem" href="/r/{{.Repo}}/setup"{{if eq .Tab "setup"}} aria-current="page"{{end}}>Set up</a></li>{{end}}
         {{if and .Repo .Tab}}<li role="none"><a role="menuitem" href="{{repoURL .Repo}}" rel="noopener noreferrer">Open on {{hostName}} ↗</a></li>{{end}}
-        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/notifications">Notifications{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
+        {{if .Head.Bell}}<li role="none"><a role="menuitem" href="/needs">Needs you{{with .Head.Bell.Unread}} ({{.}} new){{end}}</a></li>{{end}}
         {{if and .Admin .Head.Orgs}}<li role="none" class="phone-only"><a role="menuitem" href="/admin">Operator{{if .OperatorOpen}} ({{.OperatorOpen}}){{end}}</a></li>{{end}}
         <li role="none" class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings</a></li>
-        {{if .User}}<li role="none"><a role="menuitem" href="/account">Account</a></li>{{end}}
         <li role="none"><a role="menuitem" href="{{.Head.SettingsURL}}">GitHub app settings ↗</a></li>
         <li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.Help}}">Help</a></li>
         {{with .Head.Report}}<li role="none"{{if not $inMenu}} class="narrow-only"{{end}}><a role="menuitem" href="{{.}}" rel="noopener noreferrer">Report a problem</a></li>{{end}}
@@ -89,8 +87,8 @@
   <a href="/admin/people"{{if eq .Current "people"}} aria-current="page"{{end}}>People</a>
   <a href="/admin/log"{{if eq .Current "log"}} aria-current="page"{{end}}>Log</a>
 </nav></div>{{end}}
-{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/notifications"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
-{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, notifications.html): htmx puts it in the bar in place of the old one (#3106). */}}
+{{define "needs-pill"}}<a id="bell"{{if .OOB}} hx-swap-oob="true"{{end}} class="needs-pill" href="/needs"{{if .Open}} aria-label="{{.Open}} {{if eq .Open 1}}thing needs{{else}}things need{{end}} you in all your repositories: open the list" title="In all your repositories">{{.Open}} need{{if eq .Open 1}}s{{end}} you</a>{{else}} hidden></a>{{end}}{{end}}
+{{/* bellswap is the pill for an htmx answer that changes the count (Mark all read, needs.html): htmx puts it in the bar in place of the old one (#3106). */}}
 {{define "bellswap"}}{{with .Head.Bell}}<template>{{template "needs-pill" (dict "Open" .Open "OOB" true)}}</template>{{end}}{{end}}
 {{define "repolist"}}{{if .Repos}}<datalist id="my-repos">{{range .Repos}}<option value="{{.}}">{{end}}</datalist>{{end}}{{end}}
 {{/* error is a page's Error; a single sign-on refusal links to GitHub (#378). */}}

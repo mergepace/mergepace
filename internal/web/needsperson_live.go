@@ -68,6 +68,9 @@ func (s *Server) liveHXWith(w http.ResponseWriter, r *http.Request, repo, proble
 	// The card stays as it was on the page (templates/repo.html sends seen_open
 	// while it is unfolded).
 	a.SeenCard.Open = r.PostFormValue("seen_open") == "1"
+	if onNeedsPage(r) {
+		return needsAnswer(s, w, r, a)
+	}
 	return s.renderHX(w, r, "repo", "liveanswer", a)
 }
 

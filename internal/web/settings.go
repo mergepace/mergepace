@@ -192,7 +192,7 @@ func (s *Server) formFor(r *http.Request, repo string) *settingsForm {
 	st.RerunFailedOnMain = &src.On
 	grant := ""
 	if notAllowed {
-		grant = "/r/" + repo + "/setup" // its row holds the link that grants it
+		grant = setupAt(repo) // its row holds the link that grants it
 	}
 	return &settingsForm{RerunSource: src, RerunNotAllowed: notAllowed, RerunGrantURL: grant, Settings: st, Custom: custom, CanEdit: canEdit, Kept: s.SettingsKept, Loading: !s.settingsReady(),
 		Moving: moving || given, GivenUp: given, Problem: strings.TrimSpace(problem), Version: version, OneAtATime: s.oneAtATimeViewFor(r.Context(), repo, canEdit), First: s.firstViewFor(repo, canEdit)}
@@ -338,10 +338,6 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 		s.fillTeam(r.Context(), repo, sf)
 		if sf.CanEdit {
 			sf.APIUse = s.apiUseLine(repo)
-		}
-		sf.Digest = s.digestCard(r, repo, sf.CanEdit)
-		if d := sf.Digest; d != nil && (d.Notice != "" || d.Problem != "" || d.Made != "") {
-			sf.Open = true // the outcome of a press, and a secret shown once, are never folded away
 		}
 	}
 	if rulesPartBlock(r) == "" && !isRulesMorePart(r) {

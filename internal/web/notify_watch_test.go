@@ -48,13 +48,13 @@ func TestWatcherNotifies(t *testing.T) {
 	if _, b := get(t, c, srv.URL+"/r/acme/app/today"); strings.Contains(b, `Notifications: `) {
 		t.Fatal("the bell counts unread lines, not open items")
 	}
-	_, b := get(t, c, srv.URL+"/notifications")
+	_, b := get(t, c, srv.URL+"/needs")
 	if !strings.Contains(b, "Tests failed on #42 in acme/app.") || !strings.Contains(b, "Tests are failing on main in acme/app.") || !strings.Contains(b, ">New</span>") || !strings.Contains(b, `href="/r/acme/app/pr/42">Pull request #42 in acme/app</a>`) {
 		t.Fatalf("page:\n%s", b)
 	}
 	// Opening the list doesn't mark it read: the page and the bell on every
 	// page keep the same count until "Mark all read" is pressed.
-	if _, b := get(t, c, srv.URL+"/notifications"); !strings.Contains(b, ">New</span>") || !strings.Contains(b, "Mark all read") {
+	if _, b := get(t, c, srv.URL+"/needs"); !strings.Contains(b, ">New</span>") || !strings.Contains(b, "Mark all read") {
 		t.Fatal("opening the list changed what is unread")
 	}
 	clockAdvances()
@@ -65,7 +65,7 @@ func TestWatcherNotifies(t *testing.T) {
 	if resp, err := cc.Do(req); err != nil || resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("mark all read: %v %v", resp, err)
 	}
-	if _, b := get(t, c, srv.URL+"/notifications"); strings.Contains(b, ">New</span>") || strings.Contains(b, "Mark all read") || strings.Contains(b, "Notifications: ") {
+	if _, b := get(t, c, srv.URL+"/needs"); strings.Contains(b, ">New</span>") || strings.Contains(b, "Mark all read") || strings.Contains(b, "Notifications: ") {
 		t.Fatal("still unread after Mark all read")
 	}
 	clockAdvances()

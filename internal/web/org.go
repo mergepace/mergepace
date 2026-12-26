@@ -919,7 +919,7 @@ func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 		}
 		// Set up opens first while it isn't done (#5091).
 		if len(d.Repos) == 1 && d.First == nil && !s.setupStepsDone(ctx, d.Repos[0]) {
-			http.Redirect(w, r, repoPath(d.Repos[0])+"/setup", http.StatusFound)
+			http.Redirect(w, r, setupAt(d.Repos[0]), http.StatusFound)
 			return
 		}
 		o := s.homeOrg(ctx, r, list)

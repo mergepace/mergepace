@@ -28,6 +28,8 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -726,8 +728,11 @@ type setupData struct {
 	From                             time.Time
 	// Flow is the 9 steps (setupFlow), in order; empty until a check has
 	// finished. Other counts the checks that aren't one of them.
-	Flow  []setupStep
-	Other int
+	Flow []setupStep
+	// Behind is Setup's row on the page behind the panel, as it is now, for
+	// the answer to a press with script.
+	Behind *ui.Row
+	Other  int
 	// MergeSaved: the repository saved who may merge on Rules, so step 3 is
 	// done even when the host doesn't require Mergepace's check (#3660).
 	MergeSaved bool
@@ -960,7 +965,9 @@ func setupLeft(rows []setupcheck.Row, putOff []string) (n int) {
 	return n
 }
 
-// setupPage is the repository's Setup tab.
+// setupPage is GET /r/{owner}/{name}/setup. Setup is a panel of Settings
+// (settingsPanel), so a page's request goes there with its query; the panel
+// asks here for its part again while it is still reading (setup.html).
 func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 	// Who may open the repository is always checked live here. The person's
 	// list and role are read beside it, as on the other pages
@@ -978,7 +985,11 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request) {
 		s.goBackground("settings ahead of Setup", func() { _, _ = s.Router.ConfigOf(repo) })
 	}
 	s.rememberRepo(w, r, repo)
-	s.renderSetupPage(w, r, repo, setupProblem{})
+	if isHX(r) {
+		s.renderHX(w, r, "setup", "setuppart", s.setupView(r, repo, setupProblem{}))
+		return
+	}
+	settingsMovedTo(w, r, setupAt(repo))
 }
 
 // setupProblem is what went wrong when a Setup button was just pressed:
@@ -996,13 +1007,12 @@ type setupProblem struct {
 	Opened *changeOpened
 }
 
-// renderSetupPage shows the Setup tab, with p when a button just failed.
-// A plain view answers at once from what Mergepace last knew (setupAtOnce)
-// and refreshes the part still reading by itself; a view right after a
-// button, a save or a usage test waits for its reads, as it always did.
+// renderSetupPage shows repo's setup in Settings, with p when a button just
+// failed. A plain view answers at once from what Mergepace last knew
+// (setupAtOnce) and refreshes the part still reading by itself; a view right
+// after a button, a save or a usage test waits for its reads, as it always did.
 func (s *Server) renderSetupPage(w http.ResponseWriter, r *http.Request, repo string, p setupProblem) {
-	d := s.setupView(r, repo, p)
-	s.render(w, "setup", "layout.html", d)
+	settingsAgain(s, w, r, repo, "setup", panels.Result{}, drawn(s, &ui.Panel{ID: "setup"}, "setup", "setuppart", s.setupView(r, repo, p)))
 }
 
 // setupView is the Setup tab's page data, with p when a button just failed.
@@ -1095,6 +1105,15 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 		sd.MergeSaved = s.mergeSaved(r.Context(), repo)
 		sd.Worked, sd.Team = s.setupActivity(r.Context(), repo)
 		sd.setFlow(d.First, true) // the first run's screen here is outlined (Quiet)
+	}
+	if isHX(r) { // the row behind the panel says what is left now
+		if f, ok := featureAt("setup"); ok {
+			sp := panelSpot{repo: repo, base: repoPath(repo)}
+			pv := &panelValues{s: s, r: r, ctx: r.Context(), sp: sp, base: s.Config}
+			row := panels.Row(f, pv, sp.at(f))
+			settingsRow(r.Context(), s, r, sp, f, &row)
+			row.Swap, sd.Behind = true, &row
+		}
 	}
 	d.SetupPage = &sd
 	return d
@@ -1783,7 +1802,7 @@ func (d *setupData) NotReadyCard() *uiStatus {
 // action: Today.
 func (d *setupData) DoneCard() *uiStatus {
 	return &uiStatus{Tone: toneOK, Title: "✓ Setup is done",
-		Text:   "Every needed step is done (" + d.StepsLine() + "). Setup leaves the tabs; if something breaks later, it shows in Today › Needs you. You can open the checklist again from the account menu.",
+		Text:   "Every needed step is done (" + d.StepsLine() + "). If something breaks later, it shows on Needs you and here.",
 		Action: &uiAction{Label: "Open Today", Href: d.TodayHref(), Primary: true}}
 }
 
@@ -1801,7 +1820,46 @@ func (d *setupData) OrgLimitRows() []uiRow {
 func (r *setupRow) UIOne(list string) []uiRow { return []uiRow{r.UI(list)} }
 
 // DoneRows and OptionalRows are the two lists as shared rows.
-func (d *setupData) DoneRows() []uiRow { return setupUIRows(d.Done, "done") }
+func (d *setupData) DoneRows() []uiRow { return setupUIRows(d.doneList(), "done") }
+
+// doneList is every check that is done: a done step's leaves the steps for
+// this list.
+func (d *setupData) doneList() []setupRow {
+	var out []setupRow
+	for _, st := range d.Flow {
+		if st.Done && st.Row != nil && st.Row.State == setupcheck.Done {
+			out = append(out, *st.Row)
+		}
+	}
+	return append(out, d.Done...)
+}
+
+// DoneCount is how many they are, with the done steps that have no check.
+func (d *setupData) DoneCount() int {
+	n := len(d.doneList())
+	for _, st := range d.Flow {
+		if st.Done && (st.Row == nil || st.Row.State != setupcheck.Done) {
+			n++
+		}
+	}
+	return n
+}
+
+// DoneTitles are the done steps that have no check of their own.
+func (d *setupData) DoneTitles() []uiRow {
+	var out []uiRow
+	for _, st := range d.Flow {
+		if st.Done && (st.Row == nil || st.Row.State != setupcheck.Done) {
+			out = append(out, uiRow{Title: st.Title})
+		}
+	}
+	return out
+}
+
+// StepsToDo are the steps that aren't done.
+func (d *setupData) StepsToDo() []setupStep {
+	return slices.DeleteFunc(slices.Clone(d.Flow), func(st setupStep) bool { return st.Done })
+}
 
 // OptionalRows: see DoneRows.
 func (d *setupData) OptionalRows() []uiRow { return setupUIRows(d.Optional, "optional") }

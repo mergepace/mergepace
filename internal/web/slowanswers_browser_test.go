@@ -36,7 +36,7 @@ func slowSetup(t *testing.T, width string) {
 		site.hold()
 		site.later()
 		site.clock(waitedAlready)
-		runAnswers(t, site.srv, site.browser, "/r/acme/app/setup", width, site.release)
+		runAnswers(t, site.srv, site.browser, "/settings?repo=acme/app&open=setup", width, site.release)
 	}
 }
 

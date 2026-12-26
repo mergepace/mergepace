@@ -34,7 +34,7 @@ func TestStopUsing(t *testing.T) {
 	inOrder(t, body, "Pause everything:", "Paused until someone resumes",
 		"required check:", "Pull requests no longer wait",
 		"status issue:", "Closed",
-		"Launchers and their secrets:", "Removed 1 launcher",
+		"Connections and their secrets:", "Removed 1 launcher",
 		"Access keys:", "1 access key", "1 claim on files was given back", "Done.")
 	if held, err := app.Router.Leases.ReadActive("acme/app", app.Now()); err != nil || len(held) != 0 {
 		t.Fatalf("claims after Stop using: %+v %v, want none", held, err)

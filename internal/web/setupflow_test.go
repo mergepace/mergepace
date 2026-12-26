@@ -226,7 +226,7 @@ func TestSetupFlowAddsNoCodeHostReads(t *testing.T) {
 		app.GitHub = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
 		app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: rows}
 		browser, _ := signIn(t, site, "good")
-		if code, body := get(t, browser, site.URL+"/r/acme/app/setup"); code != http.StatusOK || !strings.Contains(body, `id="setup-flow"`) {
+		if code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); code != http.StatusOK || !strings.Contains(body, `id="setup-flow"`) {
 			t.Fatalf("%d\n%s", code, body)
 		}
 		mu.Lock()

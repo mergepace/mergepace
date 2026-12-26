@@ -69,11 +69,6 @@ func (f settingsForm) MoreValue(item string) string {
 			return "Everything"
 		}
 		return "Off"
-	case "more-digest":
-		if f.Digest != nil && f.Digest.Connected {
-			return "Sent once a day"
-		}
-		return "Off"
 	case "more-stop":
 		return "Removes what Mergepace left here, and lists what it can't"
 	}

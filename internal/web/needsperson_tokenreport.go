@@ -156,7 +156,7 @@ func (d liveData) silentRows(n tokenNeed) []uiRow {
 		out = append(out, uiRow{ID: "token-silent-" + sc.Connection, Title: "Token reports stopped",
 			Line:   "Connection " + sc.Connection + " has sent no report for its last " + strconv.Itoa(sc.Runs) + " runs, since " + sc.Since.UTC().Format("2 Jan") + ". The next report closes this.",
 			Pill:   &uiPill{Text: "Check", Tone: toneWarn},
-			Action: needLink("Open setup", repoPath(d.Repo)+"/setup#setup-"+setupcheck.KeyUsageReport)})
+			Action: needLink("Open setup", setupAt(d.Repo)+"#setup-"+setupcheck.KeyUsageReport)})
 	}
 	if n.Empty != nil {
 		out = append(out, d.emptyRunsRow(*n.Empty))

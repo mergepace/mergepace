@@ -289,7 +289,7 @@ func TestSetupShowsDoneCard(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			browser, site, _ := doneApp(t, "admin", c.rows, true, true)
-			code, body := get(t, browser, site+"/r/acme/app/setup")
+			code, body := get(t, browser, site+"/settings?repo=acme/app&open=setup")
 			if code != http.StatusOK {
 				t.Fatalf("%d\n%s", code, body)
 			}

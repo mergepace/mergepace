@@ -15,7 +15,7 @@ func pressSettings(t *testing.T, browser *http.Client, site, change string) (int
 	t.Helper()
 	c := *browser
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	u := site + "/r/acme/app/settings-change?change=" + change + "&back=" + url.QueryEscape("/r/acme/app/setup")
+	u := site + "/r/acme/app/settings-change?change=" + change + "&back=" + url.QueryEscape("/settings?repo=acme/app&open=setup")
 	req, _ := http.NewRequest(http.MethodPost, u, nil)
 	req.Header.Set("Origin", site)
 	resp, err := c.Do(req)
@@ -68,7 +68,7 @@ func TestSettingsChangeNoFileAndAlreadyOn(t *testing.T) {
 	f = newFakeChanges(map[string]string{config.FileName: "alerts:\n  issue: true\n"})
 	app.ChangeHost = f
 	code, to := pressSettings(t, browser, site.URL, "status-issue")
-	if code != http.StatusSeeOther || to != "/r/acme/app/setup" || len(f.written()) != 0 {
+	if code != http.StatusSeeOther || to != "/settings?repo=acme/app&open=setup" || len(f.written()) != 0 {
 		t.Fatalf("already on: %d %q %q", code, to, f.written())
 	}
 }
@@ -91,7 +91,7 @@ func TestSettingsChangeFallsBack(t *testing.T) {
 		app.ChangeHost = f
 		code, to := pressSettings(t, browser, site.URL, "start-event")
 		u, _ := url.Parse(to)
-		if code != http.StatusSeeOther || u.Path != "/r/acme/app/setup" || !strings.Contains(u.RawQuery, "change=start-event") || !strings.Contains(u.RawQuery, tc.why) {
+		if code != http.StatusSeeOther || u.Path != "/settings" || u.Query().Get("open") != "setup" || !strings.Contains(u.RawQuery, "change=start-event") || !strings.Contains(u.RawQuery, tc.why) {
 			t.Errorf("%s: %d %q", name, code, to)
 		}
 		if f.file("main", config.FileName) != tc.file {
@@ -115,12 +115,12 @@ func TestSettingsChangeAdminsOnlyAndBack(t *testing.T) {
 		t.Fatalf("a writer pressed: %d %q", code, f.written())
 	}
 	for back, want := range map[string]string{
-		"/":                         "/",
-		"/r/acme/app/agents?x=1":    "/r/acme/app/agents?x=1",
-		"https://evil.example/":     "/r/acme/app/setup",
-		"//evil.example":            "/r/acme/app/setup",
-		"/r/acme/app//evil.example": "/r/acme/app/setup",
-		"/r/other/app/setup":        "/r/acme/app/setup",
+		"/":                                   "/",
+		"/r/acme/app/agents?x=1":              "/r/acme/app/agents?x=1",
+		"https://evil.example/":               "/settings?repo=acme/app&open=setup",
+		"//evil.example":                      "/settings?repo=acme/app&open=setup",
+		"/r/acme/app//evil.example":           "/settings?repo=acme/app&open=setup",
+		"/settings?repo=other/app&open=setup": "/settings?repo=acme/app&open=setup",
 	} {
 		if got := settingsBack("acme/app", back); got != want {
 			t.Errorf("back %q: %q, want %q", back, got, want)
@@ -137,7 +137,7 @@ func TestSettingsChangeHTMXPressRedirects(t *testing.T) {
 	t.Parallel()
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 12, 12)
 	app.ChangeHost = newFakeChanges(map[string]string{config.FileName: "merge:\n  preset: careful\n"})
-	u := site.URL + "/r/acme/app/settings-change?change=start-event&back=" + url.QueryEscape("/r/acme/app/setup")
+	u := site.URL + "/r/acme/app/settings-change?change=start-event&back=" + url.QueryEscape("/settings?repo=acme/app&open=setup")
 	req, _ := http.NewRequest(http.MethodPost, u, nil)
 	req.Header.Set("Origin", site.URL)
 	req.Header.Set("HX-Request", "true")

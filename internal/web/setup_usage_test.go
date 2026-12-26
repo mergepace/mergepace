@@ -368,7 +368,7 @@ func TestSetupAddUsageReport(t *testing.T) {
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 12, 12)
 	f := newFakeChanges(map[string]string{usageSettingsPath: `{"model":"opus"}`})
 	app.ChangeHost = f
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Set up the usage report", `action="/r/acme/app/setup/usage-report"`, ">Add the usage report</button>",
 		"each run sends its report to 127.0.0.1, which your runs already reach with an access key.",
 		"Other agents, or copy the files by hand", "Claude Code, option A")
@@ -392,7 +392,7 @@ func TestSetupAddUsageReport(t *testing.T) {
 	site, app, browser = usageSetupApp(t, "write", nil, "", 20, 12, 12)
 	f = newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	_, body = get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, `<button type="button" disabled>Add the usage report</button> <span class="hint">Ask a repository admin.</span>`) ||
 		strings.Contains(body, `action="/r/acme/app/setup/usage-report"`) {
 		t.Fatalf("a writer's button:\n%s", body)
@@ -455,20 +455,20 @@ func TestSetupUsageDoneAfterMerge(t *testing.T) {
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 2, 0)
 	f := newFakeChanges(map[string]string{})
 	app.ChangeHost = f
-	if _, body := get(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
+	if _, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
 		t.Fatalf("before the merge:\n%s", body)
 	}
 	f.mu.Lock()
 	f.merged = time.Now().Add(-7 * time.Hour)
 	f.mu.Unlock()
 	app.usageMerged = usageMergedCache{} // as after usageMergedFor
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, "2 of 2 runs since the usage report was added reported how much they used.") || strings.Contains(body, "how much 18 of 20") {
 		t.Fatalf("after the merge:\n%s", body)
 	}
 	// A run since the merge that didn't report keeps it a problem.
 	app.usageMerged.put("acme/app", time.Now().Add(-8*time.Hour), time.Now())
-	if _, body = get(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
+	if _, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "how much 18 of 20 runs in the last 7 days used") {
 		t.Fatalf("a run since didn't report:\n%s", body)
 	}
 }

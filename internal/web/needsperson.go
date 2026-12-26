@@ -69,7 +69,7 @@ func (s *Server) repoAskNeedFor(ctx context.Context, r *http.Request, repo strin
 	}
 	n := &repoAskNeed{}
 	for _, q := range asks {
-		n.Rows = append(n.Rows, reachedRow{Text: q.Ask + " " + repoFileLabelOf(q.Kind) + " is required here.", Link: repoPath(repo) + "/setup"})
+		n.Rows = append(n.Rows, reachedRow{Text: q.Ask + " " + repoFileLabelOf(q.Kind) + " is required here.", Link: setupAt(repo)})
 		n.Fields = append(n.Fields, s.repoFilesField(ctx, repo, q))
 	}
 	n.Action = repoPath(repo) + "/setup/" + setupRepoFilesTask
@@ -160,7 +160,7 @@ func (d liveData) FirstNeed() *needLine {
 		return &needLine{Text: n.Text, Action: n.Action, Href: n.Href}
 	}
 	if d.SetupReq() > 0 {
-		return &needLine{Text: "Finish setup: " + plural(d.SetupReq(), "step", "steps") + " left", Action: "Open setup", Href: repo + "/setup"}
+		return &needLine{Text: "Finish setup: " + plural(d.SetupReq(), "step", "steps") + " left", Action: "Open setup", Href: setupAt(d.Repo)}
 	}
 	return nil
 }
@@ -776,7 +776,7 @@ func (d liveData) NeedRows() []uiRow {
 	case n != nil:
 		add(uiRow{Title: n.Text, Line: "Until then, some work may wait.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink(n.Action, n.Href)})
 	case d.SetupReq() > 0:
-		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", repo+"/setup")})
+		add(uiRow{Title: "Finish setup", Line: plural(d.SetupReq(), "step", "steps") + " left.", Pill: &uiPill{Text: "Setup", Tone: toneWarn}, Action: needLink("Open setup", setupAt(d.Repo))})
 	}
 	for i := range out {
 		if a := out[i].Action; a != nil && !quiet[i] {

@@ -159,7 +159,7 @@ func TestSetupNeedAfterSetupIsDone(t *testing.T) {
 func TestSetupNeedDoesNotSayAllStops(t *testing.T) {
 	t.Parallel()
 
-	d := liveData{Repo: "acme/app", Over: overview{SetupNeed: &setupNeed{Text: "GitHub can't reach Mergepace", Action: "Fix it", Href: "/r/acme/app/setup#setup-events"}}}
+	d := liveData{Repo: "acme/app", Over: overview{SetupNeed: &setupNeed{Text: "GitHub can't reach Mergepace", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-events"}}}
 	for _, r := range d.NeedRows() {
 		if strings.Contains(fmt.Sprint(r.Line), "can't go on") {
 			t.Errorf("%q says everything stops: %q", r.Title, r.Line)

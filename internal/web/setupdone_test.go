@@ -5,20 +5,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
-)
-
-// setupTabLink is the Setup tab in the repository's tabs; setupMenuItem is
-// "Set up" in the account menu (#3357).
-const (
-	setupTabLink  = `<a href="/r/acme/app/setup" `
-	setupMenuItem = `<a role="menuitem" href="/r/acme/app/setup"`
 )
 
 // requiredDone are the checks of the required steps, all done (the other
@@ -50,11 +41,9 @@ func doneApp(t *testing.T, perm string, rows []setupcheck.Row, firstDone, hand b
 	return browser, site.URL, app
 }
 
-// With every required step done the Setup tab leaves the tabs and the
-// account menu has "Set up"; with any one of them not done (or not known)
-// the tab stays and the menu has no "Set up". Read-only viewers see the
-// same tabs.
-func TestSetupLeavesTabsWhenDone(t *testing.T) {
+// Settings' row says Done once every required step is, and not before (or
+// while one isn't known). Setup is in neither the tabs nor the account menu.
+func TestSetupRowSaysDone(t *testing.T) {
 	t.Parallel()
 
 	without := func(key string, st setupcheck.State) []setupcheck.Row {
@@ -89,76 +78,39 @@ func TestSetupLeavesTabsWhenDone(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			browser, site, _ := doneApp(t, c.perm, c.rows, c.firstDone, c.hand)
-			for _, path := range []string{"/r/acme/app/rules", "/r/acme/app/setup"} {
-				code, body := get(t, browser, site+path)
-				if code != http.StatusOK {
-					t.Fatalf("%s: %d\n%s", path, code, body)
-				}
-				tabs := between(body, `<nav aria-label="Repository">`, `</nav>`)
-				if tabs == "" {
-					t.Fatalf("%s: no tabs\n%s", path, body)
-				}
-				menu := between(body, `id="account-menu"`, `</ul>`)
-				if c.gone {
-					if strings.Contains(tabs, setupTabLink) {
-						t.Errorf("%s: the Setup tab shows once setup is done:\n%s", path, tabs)
-					}
-					if !strings.Contains(menu, setupMenuItem) || !strings.Contains(menu, ">Set up</a>") {
-						t.Errorf(`%s: the account menu has no "Set up":`+"\n%s", path, menu)
-					}
-				} else {
-					if !strings.Contains(tabs, setupTabLink) {
-						t.Errorf("%s: the Setup tab is gone while a step is to do:\n%s", path, tabs)
-					}
-					if strings.Contains(menu, setupMenuItem) {
-						t.Errorf(`%s: the account menu has "Set up" while the tab shows:`+"\n%s", path, menu)
-					}
-				}
+			_, body := get(t, browser, site+"/settings?repo=acme/app")
+			if at := between(body, `id="feature-setup"`, `</a>`); strings.Contains(at, ">Done<") != c.gone {
+				t.Errorf("the row says done %v, want %v:\n%s", !c.gone, c.gone, at)
+			}
+			tabs, menu := setupPlaces(t, body)
+			if strings.Contains(tabs, "Setup") || strings.Contains(menu, "Set up") {
+				t.Errorf("Setup is still in the tabs or the account menu:\n%s\n%s", tabs, menu)
 			}
 		})
 	}
 }
 
-// The Setup tab shows only when a step is known to be left. While a page
-// can't tell yet (its first read after a restart runs on), only the account
-// menu has Setup, so the tab never comes and goes once setup is done.
-func TestSetupTabOnlyWhenAStepIsKnownLeft(t *testing.T) {
+// Settings' row says what is known: that it is still checking after a restart,
+// and else what was last read, without waiting for the read that runs.
+func TestSetupRowSaysWhatIsKnown(t *testing.T) {
 	t.Parallel()
 
 	reading := make(chan struct{}) // a read that never ends
-	for name, c := range map[string]struct {
-		kept frameSetup
-		tab  string // "" for none
-	}{
-		"not known yet":         {frameSetup{reading: reading}, ""},
-		"done when last read":   {frameSetup{reading: reading, known: true, st: setupState{Done: true}}, ""},
-		"3 left when last read": {frameSetup{reading: reading, known: true, st: setupState{Todo: 3}}, "Setup (3)"},
+	for want, kept := range map[string]*frameSetup{
+		">Checking<": {reading: reading},
+		">Done<":     {reading: reading, known: true, st: setupState{Done: true}},
+		">3 left<":   {reading: reading, known: true, st: setupState{Todo: 3, Req: 3}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
-			var late atomic.Bool
-			app.frameAfterFn = func(d time.Duration) <-chan time.Time {
-				if late.Load() {
-					return firedAfter(d)
-				}
-				return nil
-			}
-			get(t, browser, site+"/r/acme/app/team") // from here on their access is known
-			late.Store(true)
-			app.mu.Lock()
-			app.frameSetups = map[string]*frameSetup{"acme/app": &c.kept}
-			app.mu.Unlock()
-
-			_, page := get(t, browser, site+"/r/acme/app/rules")
-			tabs, menu := setupPlaces(t, page)
-			if c.tab == "" && (strings.Contains(tabs, setupTabLink) || !strings.Contains(menu, setupMenuItem)) {
-				t.Errorf("the Setup tab shows, or no Set up in the menu:\n%s", tabs)
-			}
-			if c.tab != "" && (!strings.Contains(tabs, c.tab) || strings.Contains(menu, setupMenuItem)) {
-				t.Errorf("no tab %q:\n%s", c.tab, tabs)
-			}
-		})
+		browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
+		get(t, browser, site+"/r/acme/app/team") // from here on their access is known
+		app.frameAfterFn = firedAfter
+		app.mu.Lock()
+		app.frameSetups = map[string]*frameSetup{"acme/app": kept}
+		app.mu.Unlock()
+		_, page := get(t, browser, site+"/settings?repo=acme/app")
+		if row := between(page, `id="feature-setup"`, `</a>`); !strings.Contains(row, want) {
+			t.Errorf("want %s:\n%s", want, row)
+		}
 	}
 }
 
@@ -173,8 +125,7 @@ func setupPlaces(t *testing.T, page string) (tabs, menu string) {
 }
 
 // A page's frame is drawn before the person's access is known, so it tells
-// nothing about the repository's setup: no tab and no number, only the
-// menu's "Set up".
+// nothing about the repository's setup.
 func TestPageFrameTellsNothingAboutSetup(t *testing.T) {
 	t.Parallel()
 
@@ -196,30 +147,9 @@ func TestPageFrameTellsNothingAboutSetup(t *testing.T) {
 		w := httptest.NewRecorder()
 		draw(w)
 		tabs, menu := setupPlaces(t, w.Body.String())
-		if strings.Contains(tabs, "Setup") || !strings.Contains(menu, setupMenuItem) {
-			t.Errorf("%s: the Setup tab shows, or no Set up in the menu:\n%s", name, tabs)
+		if strings.Contains(tabs+menu, "Setup") {
+			t.Errorf("%s: the frame says Setup:\n%s", name, tabs)
 		}
-	}
-}
-
-// Without an account menu (no sign-in), the Setup tab stays even when
-// setup is done: it is the only way to Setup then.
-func TestSetupTabStaysWithoutAccountMenu(t *testing.T) {
-	t.Parallel()
-
-	_, app := connectorApp(t, "admin")
-	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: requiredDone()}
-	app.firstLabels.noteDone("acme/app")
-	setModeForTest(t, app, "acme/app", settings.ModeHandOut)
-	if st := app.setupStateFor(context.Background(), "acme/app"); !st.Done {
-		t.Fatalf("setup isn't done: %+v", st)
-	}
-	d := app.page(httptest.NewRequest(http.MethodGet, "/r/acme/app/rules", nil), pageData{Repo: "acme/app", Tab: tabRules})
-	if d.Head.Who != "" {
-		t.Fatalf("signed in without a session: %q", d.Head.Who)
-	}
-	if d.SetupInMenu {
-		t.Error("the tab leaves although there is no account menu to reach Setup from")
 	}
 }
 
@@ -237,7 +167,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 	if !st.Done || st.Todo != 1 || st.Need == nil {
 		t.Fatalf("state %+v, want done with one need", st)
 	}
-	want := setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup#setup-tests"}
+	want := setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}
 	if *st.Need != want {
 		t.Errorf("need %+v, want %+v", *st.Need, want)
 	}
@@ -247,7 +177,7 @@ func TestSetupBreaksLaterIsNeedsYou(t *testing.T) {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	needs := between(body, `id="waiting"`, `</section>`)
-	has(t, needs, `Run your tests on pull requests</h3>`, `href="/r/acme/app/setup#setup-tests">Fix it</a>`)
+	has(t, needs, `Run your tests on pull requests</h3>`, `href="/settings?repo=acme/app&open=setup#setup-tests">Fix it</a>`)
 	if strings.Contains(needs, "Finish setup") {
 		t.Errorf("setup is done, but Needs you says to finish it:\n%s", needs)
 	}
@@ -279,7 +209,7 @@ func TestSetupNotDoneWithNoTests(t *testing.T) {
 	if st := app.setupStateFor(context.Background(), "acme/app"); st.Done || st.Todo == 0 {
 		t.Fatalf("state %+v, want not done", st)
 	}
-	code, body := get(t, browser, site+"/r/acme/app/setup")
+	code, body := get(t, browser, site+"/settings?repo=acme/app&open=setup")
 	if code != http.StatusOK {
 		t.Fatalf("%d", code)
 	}
@@ -307,10 +237,10 @@ func TestSetupNeedOf(t *testing.T) {
 		want     *setupNeed
 	}{
 		{"nothing", nil, 0, nil},
-		{"one", []setupcheck.Row{tests}, 1, &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup#setup-tests"}},
-		{"two", []setupcheck.Row{tests, alerts}, 2, &setupNeed{Text: "2 Setup checks need you", Action: "Open Set up", Href: "/r/acme/app/setup"}},
+		{"one", []setupcheck.Row{tests}, 1, &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}},
+		{"two", []setupcheck.Row{tests, alerts}, 2, &setupNeed{Text: "2 Setup checks need you", Action: "Open Set up", Href: "/settings?repo=acme/app&open=setup"}},
 		// Counted without a card of its own (the status issue, say).
-		{"one without a card", nil, 1, &setupNeed{Text: "1 Setup check needs you", Action: "Open Set up", Href: "/r/acme/app/setup"}},
+		{"one without a card", nil, 1, &setupNeed{Text: "1 Setup check needs you", Action: "Open Set up", Href: "/settings?repo=acme/app&open=setup"}},
 	}
 	for _, c := range cases {
 		got := setupNeedOf("acme/app", c.problems, c.todo)
@@ -380,9 +310,9 @@ func TestBannerNamesFirstNeed(t *testing.T) {
 	t.Parallel()
 
 	d := liveData{Repo: "acme/app", Waiting: 1, Top: &overviewCard{Facts: factsNeeds},
-		SetupTodo: 1, Over: overview{SetupReq: 1, SetupNeed: &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/r/acme/app/setup#setup-tests"}}}
+		SetupTodo: 1, Over: overview{SetupReq: 1, SetupNeed: &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}}}
 	n := d.FirstNeed()
-	if n == nil || n.Text != "Run your tests on pull requests" || n.Action != "Fix it" || n.Href != "/r/acme/app/setup#setup-tests" {
+	if n == nil || n.Text != "Run your tests on pull requests" || n.Action != "Fix it" || n.Href != "/settings?repo=acme/app&open=setup#setup-tests" {
 		t.Fatalf("first need %+v", n)
 	}
 	if d.NeedsMore() != 0 {
@@ -415,7 +345,7 @@ func TestSetupUsageHookInstalled(t *testing.T) {
 	site, app, browser := usageSetupApp(t, "admin", nil, "", 20, 3, 0)
 	app.ChangeHost = newFakeChanges(map[string]string{usageSettingsPath: `{}`})
 	app.RepoFiles = hookFiles()
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, "Installed: 3 of 3 runs since ") || !strings.Contains(body, "reported how much they used. Last run reported: yes") {
 		t.Errorf("the row isn't done since the first report:\n%s", body)
 	}
@@ -428,7 +358,7 @@ func TestSetupUsageHookInstalled(t *testing.T) {
 	site, app, browser = usageSetupApp(t, "admin", nil, "", 20, 3, 0)
 	app.ChangeHost = newFakeChanges(map[string]string{usageSettingsPath: `{}`})
 	app.RepoFiles = &mapFiles{head: "c1", files: map[string]string{}}
-	_, body = get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, "how much 17 of 20 runs in the last 7 days used") || !strings.Contains(body, ">Add the usage report</button>") {
 		t.Errorf("without the hook the row isn't a problem with the button:\n%s", body)
 	}
@@ -439,7 +369,7 @@ func TestSetupUsageHookInstalled(t *testing.T) {
 	app.RepoFiles = hookFiles()
 	db := app.Usage.(*usageSetupDB)
 	db.reports = []store.UsageReport{db.reports[0], db.reports[2]} // the middle run didn't report
-	_, body = get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body = get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, "how much 1 of 3 runs since ") || strings.Contains(body, ">Add the usage report</button>") {
 		t.Errorf("a run since the first report that didn't report isn't counted, or the button shows:\n%s", body)
 	}

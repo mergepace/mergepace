@@ -333,11 +333,10 @@ func TestNeedsYouCountSameBeforeCardsAreKept(t *testing.T) {
 	}
 }
 
-// noteCount is how many things /notifications says need the person in repo,
-// 0 when it doesn't list it.
+// noteCount is how many things Needs you lists in repo, 0 when none.
 func noteCount(t *testing.T, page, repo string) int {
 	t.Helper()
-	m := regexp.MustCompile(regexp.QuoteMeta(repo) + `</[^>]+>\s*<[^>]*>(\d+) things? needs? you<`).FindStringSubmatch(page)
+	m := regexp.MustCompile(`data-needs="(\d+)"><h2 id="[^"]*" title="` + regexp.QuoteMeta(repo) + `">`).FindStringSubmatch(page)
 	if m == nil {
 		return 0
 	}
@@ -359,16 +358,16 @@ func TestNotificationsCountIsNow(t *testing.T) {
 	t.Parallel()
 	srv, app, c := stuckNeedsSite(t, 3)
 	settleBackground(t, app)
-	_, kept := get(t, c, srv.URL+"/notifications")
+	_, kept := get(t, c, srv.URL+"/needs")
 	was := noteCount(t, kept, "acme/app")
 	if was < 3 {
 		t.Fatalf("with cards just read the page says %d, want the 3 stuck ones:\n%s", was, kept)
 	}
 	// An hour later nothing is stuck any more, and no event said so.
 	ageCards(app, "acme/app")
-	get(t, c, srv.URL+"/notifications") // answers at once and starts the read
+	get(t, c, srv.URL+"/needs") // answers at once and starts the read
 	settleBackground(t, app)
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	get(t, c, srv.URL+"/r/acme/app/today")
 	settleBackground(t, app) // Today shows old cards at once, and new ones as they come in
 	_, today := get(t, c, srv.URL+"/r/acme/app/today")
@@ -385,14 +384,14 @@ func TestNotificationsCountDoesNotHang(t *testing.T) {
 	t.Parallel()
 	srv, app, c := stuckNeedsSite(t, 3)
 	settleBackground(t, app)
-	_, kept := get(t, c, srv.URL+"/notifications")
+	_, kept := get(t, c, srv.URL+"/needs")
 	ageCards(app, "acme/app")
 	never := make(chan struct{}) // a read that never ends
 	app.live.Mu.Lock()
 	app.live.SlotLocked("acme/app").Loading = never
 	app.live.Mu.Unlock()
 	t.Cleanup(func() { close(never) })
-	_, page := get(t, c, srv.URL+"/notifications")
+	_, page := get(t, c, srv.URL+"/needs")
 	if n, was := noteCount(t, page, "acme/app"), noteCount(t, kept, "acme/app"); n != was || n == 0 {
 		t.Errorf("while the read runs the page says %d things, want the last count %d", n, was)
 	}

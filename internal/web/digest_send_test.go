@@ -80,10 +80,10 @@ func TestSendDigest(t *testing.T) {
 	if n := send(); n != 1 {
 		t.Errorf("sent again after a restart: %d", n)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "Nothing happened") && !strings.Contains(page, "Last sent") {
-		t.Error("the Rules tab doesn't say how the last send went")
+	if _, page := get(t, c, srv.URL+"/settings?repo=acme/app&open=told"); !strings.Contains(page, "Nothing happened") && !strings.Contains(page, "Last sent") {
+		t.Error("What reaches you doesn't say how the last send went")
 	}
-	// The next day is quiet: nothing sent, and the Rules tab says why.
+	// The next day is quiet: nothing sent, and What reaches you says why.
 	mu.Lock()
 	quiet = true
 	mu.Unlock()
@@ -91,8 +91,8 @@ func TestSendDigest(t *testing.T) {
 	if n := send(); n != 1 {
 		t.Errorf("sent on a quiet day: %d", n)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "Nothing happened and nothing was stuck on 2026-11-18") {
-		t.Error("the Rules tab doesn't say the quiet day was skipped")
+	if _, page := get(t, c, srv.URL+"/settings?repo=acme/app&open=told"); !strings.Contains(page, "Nothing happened and nothing was stuck on 2026-11-18") {
+		t.Error("What reaches you doesn't say the quiet day was skipped")
 	}
 	// The database can't answer: nothing sent, tried again next round.
 	mu.Lock()

@@ -366,9 +366,9 @@ func TestSetupShowsTheTemplateRow(t *testing.T) {
 	s.RepoFiles = tplFiles{firstFiles: files, gh: &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}}
 	browser, _ := signIn(t, site, "good")
 	before, _ := s.setupTab(context.Background(), "acme/app")
-	pageOK(t, browser, site.URL+"/r/acme/app/setup")
+	pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	waitTemplates(t, s, "acme/app")
-	body := pageOK(t, browser, site.URL+"/r/acme/app/setup")
+	body := pageOK(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, "Your issue template &#34;Bug report&#34; adds the agent-ready label") ||
 		!strings.Contains(body, "Remove the label from the template.") ||
 		!strings.Contains(body, `/acme/app/edit/main/.github/ISSUE_TEMPLATE/bug.md"`) || !strings.Contains(body, "Edit the template ↗") ||

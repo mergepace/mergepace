@@ -26,7 +26,7 @@ func TestSetupStarterNamesOnlyMissingSet(t *testing.T) {
 	}); err != nil || len(tests.Lines) == 0 {
 		t.Fatalf("setup: %v", err)
 	}
-	_, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	i := strings.Index(body, `name="starter"`)
 	if i < 0 {
 		t.Fatalf("no offer while Security basics is missing:\n%s", body)

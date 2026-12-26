@@ -181,30 +181,30 @@ func TestServerSettingsOnlyForServerAdmin(t *testing.T) {
 	const setting = "DATABASE_URL"
 	t.Run("admin sees", func(t *testing.T) {
 		site, _, c, _ := adminSite(t, `{"login":"octo","id":1,"type":"User"}`)
-		_, body := get(t, c, site.URL+"/notifications")
+		_, body := get(t, c, site.URL+"/needs")
 		has(t, body, setting)
 	})
 	t.Run("someone else doesn't", func(t *testing.T) {
 		site, _, c, _ := adminSite(t, `{"login":"other","id":2,"type":"User"}`)
-		_, body := get(t, c, site.URL+"/notifications")
+		_, body := get(t, c, site.URL+"/needs")
 		has(t, body, "Ask whoever runs this server to turn them on.")
 		lacks(t, body, setting)
 	})
 	t.Run("hosted hides from those not listed", func(t *testing.T) {
 		site, app, c, _ := adminSite(t, `{"login":"octo","id":1,"type":"User"}`)
 		app.Hosted, app.ServerAdmins = true, []string{"someone"}
-		_, body := get(t, c, site.URL+"/notifications")
+		_, body := get(t, c, site.URL+"/needs")
 		lacks(t, body, setting)
 	})
 	t.Run("hosted shows the listed", func(t *testing.T) {
 		site, app, c, _ := adminSite(t, "")
 		app.Hosted, app.ServerAdmins = true, []string{"octo"}
-		_, body := get(t, c, site.URL+"/notifications")
+		_, body := get(t, c, site.URL+"/needs")
 		has(t, body, setting)
 	})
 	t.Run("nothing known hides", func(t *testing.T) {
 		site, _, c, _ := adminSite(t, "")
-		_, body := get(t, c, site.URL+"/notifications")
+		_, body := get(t, c, site.URL+"/needs")
 		lacks(t, body, setting)
 	})
 }

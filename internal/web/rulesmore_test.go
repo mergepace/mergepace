@@ -86,8 +86,6 @@ func TestSettingsFormMoreValue(t *testing.T) {
 		{"roles with QA", settingsForm{Settings: settings.Settings{QA: "daily"}}, "more-roles", "Docs tasks off · improver off · QA tester daily"},
 		{"planner", settingsForm{Settings: settings.Settings{Planner: config.PlannerAll}}, "more-planner", "Everything"},
 		{"planner off", settingsForm{}, "more-planner", "Off"},
-		{"digest on", settingsForm{Digest: &digestSettings{Connected: true}}, "more-digest", "Sent once a day"},
-		{"digest off", settingsForm{}, "more-digest", "Off"},
 		{"unknown", settingsForm{}, "more-nothing", ""},
 	}
 	for _, tc := range tests {

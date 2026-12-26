@@ -35,7 +35,7 @@ func TestStatusIssueLifecycle(t *testing.T) {
 		}
 	}
 	one := []waitingLine{{Text: "#4 needs 1 person."}}
-	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/r/acme/app/setup"})
+	two := append(one, waitingLine{Text: "Setup: Run your tests on pull requests.", Link: "https://mergepace.example/settings?repo=acme/app&open=setup"})
 
 	step("nothing waits, no issue", nil)
 	step("something waits: opened", one, "POST 2")

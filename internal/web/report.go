@@ -257,7 +257,7 @@ type activityView struct {
 	Show    string
 	Filters []activityFilter
 	Rows    []activityRow
-	// ChangeBack is where "Change back" leads (Rules › Recent changes),
+	// ChangeBack is where "Change back" leads (Settings › What changed here),
 	// set only in the filter "Changes and actions" for someone who may
 	// change the repository's rules; "" shows no link.
 	ChangeBack string

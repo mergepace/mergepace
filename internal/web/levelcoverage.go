@@ -101,7 +101,7 @@ func (s *Server) levelCoverage(ctx context.Context, r *http.Request, v *levelPag
 		if files, ok := s.requiredMissing(ctx, repo, rows); !ok {
 			miss.skip(repo)
 		} else if len(files) > 0 {
-			miss.add(uiRow{Title: repo, Href: repoPath(repo) + "/setup", Line: "Missing: " + strings.Join(files, ", ")})
+			miss.add(uiRow{Title: repo, Href: setupAt(repo), Line: "Missing: " + strings.Join(files, ", ")})
 		} else {
 			miss.total++
 		}
@@ -153,7 +153,7 @@ func (n *levelCoverageCount) sentence(many, one string) string {
 func (n *levelCoverageCount) unchecked() []uiRow {
 	rows := make([]uiRow, 0, len(n.left))
 	for _, repo := range n.left {
-		rows = append(rows, uiRow{Title: repo, Href: repoPath(repo) + "/setup", Line: "Not checked yet"})
+		rows = append(rows, uiRow{Title: repo, Href: setupAt(repo), Line: "Not checked yet"})
 	}
 	return rows
 }

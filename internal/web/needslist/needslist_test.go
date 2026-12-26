@@ -2,6 +2,7 @@ package needslist
 
 import (
 	"maps"
+	"slices"
 	"testing"
 )
 
@@ -54,5 +55,27 @@ func TestNeedsID(t *testing.T) {
 	t.Parallel()
 	if got := ID("a", "b"); got != "59b271ae1bbcb1d3" || got == ID("ab") {
 		t.Errorf("ID = %q: it changed, or runs its parts together", got)
+	}
+}
+
+func TestGroupsAddUpToTheCount(t *testing.T) {
+	t.Parallel()
+	l := New([]Item{{ID: "1", Repo: "acme/web"}, {ID: "2", Repo: "acme/app"}, {ID: "3", Repo: "acme/api"}, {ID: "4", Repo: "acme/api"},
+		{ID: "5", Shared: true}, {ID: "5", Shared: true, Repo: "acme/app"}})
+	var got []string
+	n := 0
+	for _, g := range l.Groups([]string{"acme/app", "acme/web", "acme/api"}) {
+		got = append(got, g.Name)
+		n += len(g.Items)
+	}
+	if want := []string{"api", "app", "web", "All your repositories"}; !slices.Equal(got, want) || n != l.Count() {
+		t.Errorf("groups %v with %d items, want %v with %d", got, n, want, l.Count())
+	}
+	two := New([]Item{{ID: "1", Repo: "acme/web"}, {ID: "2", Repo: "octo/web"}})
+	if g := two.Groups(nil); g[0].Name != "acme/web" || g[1].Name != "octo/web" {
+		t.Errorf("two owners: %+v", g)
+	}
+	if got := (Item{Looser: []string{"Looser: it merges."}}).Loosens(); got[0] != "it merges." {
+		t.Errorf("loosens %v", got)
 	}
 }

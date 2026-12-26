@@ -127,7 +127,7 @@ func (s *heldSetupSite) readsDone() {
 
 func (s *heldSetupSite) page(t *testing.T, query string) string {
 	t.Helper()
-	code, b := get(t, s.browser, s.srv.URL+"/r/acme/app/setup"+query)
+	code, b := get(t, s.browser, s.srv.URL+"/settings?repo=acme/app&open=setup"+query)
 	if code != http.StatusOK {
 		t.Fatalf("setup%s: %d\n%s", query, code, b)
 	}

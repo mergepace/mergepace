@@ -137,7 +137,7 @@ func TestSetupAddLauncherKeepsAccountID(t *testing.T) {
 	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = other.Launch.Store, other.Launch.Sealer, other.Launch.Kinds
 	o.Login, o.AccountID, o.Failed = "hubot", 2, ciWhyUnchecked
 	db.put(o)
-	if code, loc, body := press(t, c, srv.URL, setupAddLauncher); code != http.StatusSeeOther || loc != "/r/acme/app/setup" {
+	if code, loc, body := press(t, c, srv.URL, setupAddLauncher); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=setup" {
 		t.Fatalf("press: %d %q\n%s", code, loc, body)
 	}
 	if db.count() != 1 {

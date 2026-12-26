@@ -57,7 +57,8 @@
 {{end}}
 
 {{/* liveanswer is an Overview action's answer to an htmx post (needsperson.go liveHX): what the press did or why it didn't, out of band in the layout's #said, so it is on screen and no refresh takes it away; the live cards, which replace the live part's content; the agents-seen card is swapped out of band, as it sits outside the live part. */}}
-{{define "liveanswer"}}<div id="said" hx-swap-oob="innerHTML">{{with .Problem}}<p class="error card error-card" role="alert">{{.}} {{template "said-close"}}</p>{{end}}{{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}</div>{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
+{{define "livesaid"}}<div id="said" hx-swap-oob="innerHTML">{{with .Problem}}<p class="error card error-card" role="alert">{{.}} {{template "said-close"}}</p>{{end}}{{with .Proposals}}{{with .Note}}{{template "proposalnote" .}}{{end}}{{end}}</div>{{end}}
+{{define "liveanswer"}}{{template "livesaid" .}}{{template "live" .}}{{with .SeenCard}}{{template "agentsseen" .}}{{end}}{{end}}
 
 {{/* statuscard is Today's answer card: the one sentence as the page's h1 (Answer: its count is Needs you's), what follows it, and a state card that stands in for it (TopShown), or under it with an h2. */}}
 {{define "statuscard"}}{{if .TopShown}}{{with $.Answer}}
@@ -108,7 +109,7 @@
   {{with $n.OnIt}}<details class="ui-fold" id="needs-on-it"><summary>Mergepace is on it: {{plural (len .) "thing" "things"}}</summary>{{template "rows" .}}</details>{{end}}
   {{with .SuggestionCount}}<details class="ui-fold" id="needs-suggestions"><summary>{{plural . "suggestion" "suggestions"}}, no rush</summary>
   {{template "rows" $n.Suggestions}}
-  {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="/r/{{$.Repo}}/setup">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
+  {{if and (not $.SetupReq) $.SetupTodo}}<p class="muted suggestion">Optional: <a href="{{setupAt $.Repo}}">{{plural $.SetupTodo "Setup step" "Setup steps"}}</a> you can do when you like.</p>{{end}}
   </details>{{end}}
 </section>
 {{end}}

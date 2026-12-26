@@ -37,7 +37,7 @@ func TestAppBarTabsInOrder(t *testing.T) {
 func TestNeedsPill(t *testing.T) {
 	t.Parallel()
 	two := renderPart(t, "bell", pageData{Head: header{Bell: &bell{Open: 2, Unread: 5}}})
-	wantAll(t, two, `<a id="bell" class="needs-pill" href="/notifications" aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
+	wantAll(t, two, `<a id="bell" class="needs-pill" href="/needs" aria-label="2 things need you in all your repositories: open the list" title="In all your repositories">2 need you</a>`)
 	none := renderPart(t, "bell", pageData{Head: header{Bell: &bell{Open: 0, Unread: 3}}})
 	if strings.Contains(none, "need you") || strings.Contains(none, "needs you") || !strings.Contains(none, `id="bell"`) || !strings.Contains(none, "hidden") {
 		t.Errorf("at 0 the pill hides but keeps its place for live updates: %q", none)
@@ -46,8 +46,8 @@ func TestNeedsPill(t *testing.T) {
 		t.Error("the app bar uses no emoji")
 	}
 	b := renderPart(t, "layout.html", pageData{Title: "x", User: "octo", Head: header{Who: "octo", Bell: &bell{}}})
-	if !strings.Contains(between(b, `id="account-menu"`, `</ul>`), `href="/notifications"`) {
-		t.Error("the account menu has no Notifications link")
+	if !strings.Contains(between(b, `id="account-menu"`, `</ul>`), `href="/needs"`) {
+		t.Error("the account menu has no Needs you link")
 	}
 }
 
@@ -99,7 +99,7 @@ func TestNeedsPillDoesNotWaitOnHost(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Home = %d\n%.800s", code, body)
 	}
-	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`)
+	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/needs" hidden></a>`)
 
 	// The read confirms the list: the next page counts from it.
 	answer()
@@ -120,5 +120,5 @@ func TestNeedsPillWithNoSavedListDoesNotWait(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("Home = %d\n%.800s", code, body)
 	}
-	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`)
+	wantAll(t, body, `<header class="top appbar"`, `<a id="bell" class="needs-pill" href="/needs" hidden></a>`)
 }

@@ -38,7 +38,7 @@ func TestOneFilledButtonPerPage(t *testing.T) {
 	app.permMu.Unlock()
 
 	for _, tab := range []string{"/today", "/rules", "/team", "/setup"} {
-		_, page := get(t, c, srv.URL+"/r/acme/app"+tab)
+		_, page := get(t, c, srv.URL+tabAt(tab))
 		got := filled(page)
 		if len(got) > 1 {
 			t.Errorf("%q has %d filled buttons, want at most 1: %q", tab, len(got), got)

@@ -54,7 +54,7 @@ func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, 
 	a := sumStats(repos, days, now, rows, s.statsFactsOf(ctx, repos, facts))
 	v.NoData = a.State == statsNoDataYet
 	if a.State == statsNoCheck {
-		v.NoCheck, v.SetupAt = msgStatsNoCheck, repoPath(repo)+"/setup"
+		v.NoCheck, v.SetupAt = msgStatsNoCheck, setupAt(repo)
 	}
 	v.Lost = reportLostLines(a.MayBeIncomplete)
 	v.Dropped = reportDroppedLine(s.Events.DroppedTotal())

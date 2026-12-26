@@ -555,7 +555,7 @@ func (s *Server) firstScreen(ctx context.Context, r *http.Request, fr *firstRun,
 			fr.Line = "Your first task is already Up next."
 		case !f.labelOK:
 			fr.Line = "Agents take issues with the label " + f.label + ". Create the label on Setup, then label an issue."
-			fr.TourLink = &setupLink{Text: "Create the label", Href: repoPath(fr.Repo) + "/setup#setup-" + setupcheck.KeyTaskLabel}
+			fr.TourLink = &setupLink{Text: "Create the label", Href: setupAt(fr.Repo) + "#setup-" + setupcheck.KeyTaskLabel}
 		default:
 			fr.Line = "Label an issue " + f.label + " and an agent takes it."
 			fr.TourLink = &setupLink{Text: "Write a first task ↗", Href: "/start/task?repo=" + url.QueryEscape(fr.Repo)}
@@ -996,7 +996,7 @@ func (s *Server) startPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if step == "" {
-		http.Redirect(w, r, repoPath(repo)+"/setup", http.StatusSeeOther)
+		http.Redirect(w, r, setupAt(repo), http.StatusSeeOther)
 		return
 	}
 	renderStart(s, w, r, mine, repo, nil)

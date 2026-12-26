@@ -399,6 +399,7 @@ func TestTurnedOnCanBeTurnedOff(t *testing.T) {
 func TestFinalActionHasNoUndoAndAsksForTheName(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
+	p.app.Launch.Store = &fakeAccounts{} // a database, so an account can be deleted
 	for _, f := range featurelist.All() {
 		if !f.Final {
 			continue
@@ -412,6 +413,9 @@ func TestFinalActionHasNoUndoAndAsksForTheName(t *testing.T) {
 		}
 		if f.Each {
 			continue // drawn with the task it is about
+		}
+		if f.ID == "signin" {
+			continue // TestSignInPanelOrder, on a server that keeps sign-ins
 		}
 		code, _, body := p.hx(http.MethodGet, at+f.ID, nil)
 		if code != http.StatusOK || !strings.Contains(body, "danger") || strings.Contains(body, "Undo") {
@@ -467,8 +471,9 @@ func TestEveryPanelOpens(t *testing.T) {
 	p := newPanelSite(t)
 	sp := panelSpot{repo: "acme/app", base: "/r/acme/app"}
 	n := 0
-	// These list what waits or was found; empty, they say that there is nothing.
-	waits := map[string]string{"z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet"}
+	// These list what waits or was found; empty, they say that there is nothing,
+	// or have a form of their own.
+	waits := map[string]string{"told": "Email isn't set up on this server.", "delme": "can't be read just now", "changes": "No changes yet", "setup": "Setup", "leave": "Stop using Mergepace", "z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet"}
 	for _, f := range featurelist.All() {
 		at := "/r/acme/app/panel/"
 		if _, ok := sp.feature(p.app, f.ID); !ok {

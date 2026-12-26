@@ -163,14 +163,14 @@ func TestScreensLinkTheirHelp(t *testing.T) {
 
 	srv := appServer(t, "")
 	for path, want := range map[string]string{
-		"/":                    "/docs/getting-started",
-		"/r/acme/app":          "/docs/concepts#tasks",
-		"/r/acme/app/rules":    "/docs/how-to/set-merge-rules-solo",
-		"/r/acme/app/agents":   "/docs/how-to/add-a-second-agent",
-		"/r/acme/app/setup":    "/docs/reference/setup-in-detail",
-		"/notifications":       "/docs/how-to/get-told-on-github",
-		"/r/acme/app/report":   "/docs/how-to/read-the-report",
-		"/somewhere/not/there": "/docs/getting-started",
+		"/":                                  "/docs/getting-started",
+		"/r/acme/app":                        "/docs/concepts#tasks",
+		"/r/acme/app/rules":                  "/docs/how-to/set-merge-rules-solo",
+		"/r/acme/app/agents":                 "/docs/how-to/add-a-second-agent",
+		"/settings?repo=acme/app&open=setup": "/docs/reference/setup-in-detail",
+		"/needs":                             "/docs/how-to/get-told-on-github",
+		"/r/acme/app/report":                 "/docs/how-to/read-the-report",
+		"/somewhere/not/there":               "/docs/getting-started",
 	} {
 		_, body := get(t, srv.Client(), srv.URL+path)
 		has(t, body, `class="help-link" href="`+want+`"`)

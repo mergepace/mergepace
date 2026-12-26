@@ -7,6 +7,7 @@
 package needslist
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
@@ -110,4 +111,65 @@ func (l List) ByRepo() map[string]int {
 func ID(parts ...string) string {
 	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
 	return hex.EncodeToString(sum[:8])
+}
+
+// Group is what needs the person in one repository, or, with no Repo, what
+// isn't one repository's.
+type Group struct {
+	// Repo is "owner/name" as the item says it, and Name how the page names
+	// it: without its owner where all have one owner.
+	Repo, Name string
+	Items      []Item
+}
+
+// Groups are the items by repository, the one with the most first (then as
+// repos lists them), and the Shared ones last. Their items add up to Count.
+func (l List) Groups(repos []string) []Group {
+	var out []Group
+	var shared []Item
+	at, owners := map[string]int{}, map[string]bool{}
+	for _, it := range l.Items {
+		key := strings.ToLower(it.Repo)
+		if key == "" {
+			shared = append(shared, it)
+			continue
+		}
+		i, seen := at[key]
+		if !seen {
+			i = len(out)
+			at[key] = i
+			out = append(out, Group{Repo: it.Repo, Name: it.Repo})
+			owner, _, _ := strings.Cut(key, "/")
+			owners[owner] = true
+		}
+		out[i].Items = append(out[i].Items, it)
+	}
+	place := func(repo string) int {
+		if i := slices.IndexFunc(repos, func(r string) bool { return strings.EqualFold(r, repo) }); i >= 0 {
+			return i
+		}
+		return len(repos)
+	}
+	slices.SortStableFunc(out, func(a, b Group) int {
+		return cmp.Or(len(b.Items)-len(a.Items), place(a.Repo)-place(b.Repo))
+	})
+	if len(owners) == 1 {
+		for i := range out {
+			_, out[i].Name, _ = strings.Cut(out[i].Repo, "/")
+		}
+	}
+	if len(shared) > 0 {
+		out = append(out, Group{Name: "All your repositories", Items: shared})
+	}
+	return out
+}
+
+// Loosens is what gets looser by answering with Else, without the word the
+// page says first.
+func (it Item) Loosens() []string {
+	out := make([]string, len(it.Looser))
+	for i, line := range it.Looser {
+		out[i] = strings.TrimPrefix(line, "Looser: ")
+	}
+	return out
 }

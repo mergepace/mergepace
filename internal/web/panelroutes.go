@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -39,7 +40,14 @@ import (
 
 // panelSpot is what a panel is about: a repository, a workspace (its code
 // account's login, and the page's address), or with neither the person.
-type panelSpot struct{ repo, owner, base string }
+// from is the repository Settings was opened from, for a panel about the
+// person: its page stays that one's.
+type panelSpot struct {
+	repo, owner, base, from string
+	// company: the session signed in only through a company, so it opens
+	// its account's panels and nothing else.
+	company bool
+}
 
 // todaysPages are the addresses of the pages under a repository or a
 // workspace. Merging, Agents and Defaults aren't built yet: their
@@ -64,12 +72,8 @@ var todaysPlaces = map[string]struct{ at, label string }{
 	"keys":        {"/team#keys", "See the keys"},
 	"folders":     {"/rules/customize", "Change the folders"},
 	"notests":     {"/rules?open=no-tests", "Change the folders"},
-	"enforce":     {"/setup", "See if it is on"},
+	"enforce":     {"/panel/setup", "See if it is on"},
 	"eng":         {"/rules/loaded", "Open the settings file"},
-	"changes":     {"/rules?open=recent", "See the changes"},
-	"setup":       {"/setup", "Open Setup"},
-	"data":        {"/report.json", "Download"},
-	"leave":       {"/stop", "See what stops"},
 	"group":       {"/projects", "Group them"},
 	"people":      {"/people", "Invite someone"},
 	"sso":         {"/people", "Set it up"},
@@ -80,10 +84,6 @@ var todaysPlaces = map[string]struct{ at, label string }{
 	"d6":          {"/settings", "Connect one"},
 	"newws":       {newOrgPath, "New workspace"},
 	"plan":        {"/plans/upgrade", "See plans"},
-	"told":        {"/notifications", "Change it"},
-	"delme":       {"/account?open=delete", "See what goes"},
-	"down":        {"/docs", "Open the guides"},
-	"help":        {"/support", "Report a problem"},
 }
 
 // panelNames are the names the feature list leaves to the adapters.
@@ -107,7 +107,7 @@ func (v *panelValues) Names() featurelist.Names {
 func panelRoutes(s *Server, mux *http.ServeMux) {
 	mux.Handle("GET /r/{owner}/{name}/panel/{id}", s.ui(panelShow(s)))
 	mux.Handle("POST /r/{owner}/{name}/panel/{id}", s.settingsUI(panelPost(s, mux)))
-	mux.Handle("GET /settings/panel/{id}", s.ui(panelShow(s)))
+	mux.Handle("GET /settings/panel/{id}", s.accountUI(panelShow(s)))
 }
 
 func workspacePanelRoutes(s *Server, mux *http.ServeMux) {
@@ -129,7 +129,7 @@ func panelSpotOf(s *Server, w http.ResponseWriter, r *http.Request) (panelSpot, 
 		}
 		return sp, ok
 	}
-	return panelSpot{}, true
+	return panelSpot{from: s.settingsRepo(r), company: s.companyOnly(r)}, true
 }
 
 // workspaceSpot is the workspace r's address is about, at its own address;
@@ -152,8 +152,11 @@ func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
 	case featurelist.Home, featurelist.Defaults, featurelist.People, featurelist.Workspace:
 		return f, sp.owner != ""
 	case featurelist.Settings:
-		if f.Section == "This repository" {
+		switch {
+		case f.Section == featurelist.ThisRepository:
 			return f, sp.repo != ""
+		case sp.company && f.ID == "told":
+			return f, false
 		}
 		return f, sp.owner == "" && sp.repo == ""
 	case featurelist.Cases, featurelist.Needs:
@@ -194,8 +197,8 @@ func (sp panelSpot) at(f featurelist.Feature) panels.Page {
 	}
 	closed := sp.page(f)
 	open := closed + "?open="
-	if f.Page == featurelist.Settings && sp.repo != "" {
-		closed += "?repo=" + sp.repo
+	if repo := cmp.Or(sp.repo, sp.from); f.Page == featurelist.Settings && repo != "" {
+		closed += "?repo=" + repo
 		open = closed + "&open="
 	}
 	panel := func(id string) string { return base + "/panel/" + id }
@@ -263,8 +266,9 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 		}
 		here = sp.base + strings.TrimPrefix(here, "/w/"+r.PathValue("owner"))
 	case r.URL.Path == "/settings":
-		if repo := r.URL.Query().Get("repo"); f.Section == "This repository" && validRepo(repo) && s.canSee(r, repo) {
-			sp = panelSpot{repo: repo, base: repoPath(repo)}
+		sp = panelSpot{from: d.Repo, company: s.companyOnly(r)} // the page asked who may see it
+		if f.Section == featurelist.ThisRepository && validRepo(d.Repo) {
+			sp = panelSpot{repo: d.Repo, base: repoPath(d.Repo)}
 		}
 	}
 	if f, ok = sp.feature(s, id); !ok || !strings.EqualFold(sp.page(f), here) {
@@ -325,9 +329,8 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	case sp.repo != "" && f.ID == "errors":
 		// The tool that sends them, read behind the panel (errorToolPart).
 		p.Body, _ = s.partial("work", "error-tool-loading", errorToolCard{Repo: sp.repo})
-	case f.ID == "signin":
-		p.Second = &ui.Action{Label: "See your sign-ins", Href: "/account"}
-		p.Save = &ui.Action{Label: "Sign out everywhere", Post: signOutEverywherePath, Fields: []ui.Field{{Name: panelField, Value: at.Self}}}
+	case f.Page == featurelist.Settings:
+		settingsPanel(ctx, s, r, sp, f, at, p)
 	case f.Confirm != "":
 		if name := confirmName(s, r, sp.owner, f); name != "" {
 			p.Fields = append(p.Fields, ui.PanelField{Name: confirmFields[f.Confirm].field, Label: "Type " + name + " to delete it"})
@@ -373,6 +376,11 @@ func confirmName(s *Server, r *http.Request, owner string, f featurelist.Feature
 		who, ok := s.accountWho(r)
 		if !ok {
 			return ""
+		}
+		if who.companyOnly() { // named by its sign-in
+			v := &accountView{}
+			s.methodsOn(r, who, v, false)
+			return v.Login
 		}
 		return who.Login
 	}
@@ -452,7 +460,7 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 				return
 			}
 		}
-		plain := r.Clone(r.Context())
+		plain := r.Clone(context.WithValue(r.Context(), panelPressKey{}, true))
 		for name := range plain.Header {
 			if strings.HasPrefix(name, "Hx-") {
 				plain.Header.Del(name)
@@ -483,6 +491,12 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 		show(res)
 	})
 }
+
+// panelPressKey marks the run of a handler whose answer shows in the panel
+// (panelAnswers): what it refuses is a line of text, not a page of its own.
+type panelPressKey struct{}
+
+func pressedInPanel(r *http.Request) bool { return r.Context().Value(panelPressKey{}) != nil }
 
 // panelDoneAt are the redirects that say a press of a panel did what it
 // says: the action, after the repository's or the workspace's address, and

@@ -314,7 +314,7 @@ func (s *Server) orgGroupGaps(ctx context.Context, repos []string) *orgGaps {
 			continue
 		}
 		if files, ok := s.requiredMissing(ctx, repo, saved); ok && len(files) > 0 {
-			rows = append(rows, uiRow{Title: repo, Href: repoPath(repo) + "/setup", Line: "Missing: " + strings.Join(files, ", ")})
+			rows = append(rows, uiRow{Title: repo, Href: setupAt(repo), Line: "Missing: " + strings.Join(files, ", ")})
 		}
 	}
 	if len(rows) == 0 {

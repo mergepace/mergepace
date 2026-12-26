@@ -221,7 +221,7 @@ func TestSecurityFindingIsNeedsYou(t *testing.T) {
 		mem := withFindings(t, app)
 		seedCards(app, liveData{Repo: "acme/app"})
 		_, today := get(t, c, srv.URL+"/r/acme/app/today")
-		_, needs := get(t, c, srv.URL+"/notifications")
+		_, needs := get(t, c, srv.URL+"/needs")
 		noFindingText(t, "Today", today)
 		noFindingText(t, "Needs you", needs)
 		const title = "A security reviewer found something"

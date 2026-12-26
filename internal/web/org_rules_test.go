@@ -99,7 +99,7 @@ func TestOrgRulesColumnAndMissingFilesLine(t *testing.T) {
 	o := app.orgFor(keptIDsOnly(context.Background()), r, []string{"acme/app", "acme/web"})
 	body := renderOrg(t, app, o)
 	for _, want := range []string{`<th scope="col">Rules</th>`, `<td data-label="Rules">Basic rules only</td>`,
-		"2 repositories miss required files", "Missing: AGENTS.md", "/r/acme/app/setup"} {
+		"2 repositories miss required files", "Missing: AGENTS.md", "/settings?repo=acme/app&amp;open=setup"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q\n%s", want, body)
 		}
@@ -189,7 +189,7 @@ func TestOrgCountsLooserChangesAsToday(t *testing.T) {
 	if got := row(o, "acme/web").Needs; got != goingNone {
 		t.Errorf("acme/web's Needs you: %q, want %q", got, goingNone)
 	}
-	if o.Needs != 1 || len(o.NeedsYou) != 1 || o.NeedsYou[0].Text != "acme/app: Looser: reviewers now 1" || o.NeedsYou[0].Link != "/r/acme/app/rules#recent-changes" {
+	if o.Needs != 1 || len(o.NeedsYou) != 1 || o.NeedsYou[0].Text != "acme/app: Looser: reviewers now 1" || o.NeedsYou[0].Link != "/settings?repo=acme/app&open=changes" {
 		t.Errorf("Waiting for you %d, lines %+v; want the one Looser change", o.Needs, o.NeedsYou)
 	}
 	// Today lists the same one for acme/app (looserNeedRows).

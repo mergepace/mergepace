@@ -22,7 +22,7 @@ func setupRulesPage(t *testing.T, c *http.Client, srv *httptest.Server, app *Ser
 	t.Helper()
 	app.Setup = &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{
 		row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
-	code, body := get(t, c, srv.URL+"/r/acme/app/setup")
+	code, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	if code != http.StatusOK {
 		t.Fatalf("setup: %d\n%s", code, body)
 	}

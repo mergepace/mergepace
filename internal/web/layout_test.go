@@ -228,7 +228,7 @@ func TestNoAccountButtonWithoutSignIn(t *testing.T) {
 	defer srv.Close()
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	lacks(t, body, "Account:", `action="/logout"`)
-	has(t, body, `<main id="main">`)
+	has(t, body, `<main id="main"`)
 }
 
 // The session-ended box is in the page and app.js listens for the error.

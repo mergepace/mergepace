@@ -164,7 +164,7 @@ func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {
 
 // tasksOpenOn says whether links to tasks open a panel on the page at path.
 func tasksOpenOn(path string) bool {
-	if path == "/notifications" {
+	if path == needsPath {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, "/r/")

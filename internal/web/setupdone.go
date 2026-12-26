@@ -163,7 +163,7 @@ func setupNeedOf(repo string, problems []setupcheck.Row, todo int) *setupNeed {
 		if r.Key == keyAgentsTakeTasks {
 			anchor = agentsTakeTasksAnchor
 		}
-		return &setupNeed{Text: r.Title, Action: "Fix it", Href: repoPath(repo) + "/setup#" + anchor}
+		return &setupNeed{Text: r.Title, Action: "Fix it", Href: setupAt(repo) + "#" + anchor}
 	}
-	return &setupNeed{Text: plural(todo, "Setup check needs you", "Setup checks need you"), Action: "Open Set up", Href: repoPath(repo) + "/setup"}
+	return &setupNeed{Text: plural(todo, "Setup check needs you", "Setup checks need you"), Action: "Open Set up", Href: setupAt(repo)}
 }

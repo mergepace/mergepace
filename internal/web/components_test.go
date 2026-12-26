@@ -178,7 +178,7 @@ func TestRowExtras(t *testing.T) {
 func TestSetupAccountNotificationsUseSharedComponents(t *testing.T) {
 	t.Parallel()
 	hand := regexp.MustCompile(`<p[^>]*class="[^"]*\b(?:card|problem|ok|error|error-card|empty)\b[^"]*"|<p[^>]*role="(?:alert|status|note)"|<div class="card empty|<ul class="rows|<ul class="card|<table|type="radio"|class="hint">(?:Nothing|Listing|Signing out everywhere needs|Deleting your)|<li><span class="what"|>Undo</button>|>Looser:|<div class="actions"><form`)
-	for _, f := range []string{"setup", "account", "notifications"} {
+	for _, f := range []string{"setup", "account", "needs"} {
 		b, err := templateFS.ReadFile("templates/" + f + ".html")
 		if err != nil {
 			t.Fatal(err)
