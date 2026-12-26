@@ -365,7 +365,11 @@ func TestWorkspaceOwnBudgetKeepsItsButtons(t *testing.T) {
 	o.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: own})
 	page := mustGet(t, o, panel)
 	wantIn(t, "a rolling budget", page, "Can repositories change it?", `name="lock"`, "Use this server's value")
-	_, body := o.post("/w/fabrikam/panel/budget", form("turn", "follow", "v.usage_budgets", "1"), asPanel)
+	up := form("turn", "follow", "v.usage_budgets", "1")
+	_, body := o.post("/w/fabrikam/panel/budget", up, asPanel)
+	wantIn(t, "it asks first", body, "Looser: the usage budget of 7,000,000 tokens over the last 5 hours (from workspace acme) is removed.")
+	up.Set("confirm", confirmOf(t, body))
+	_, body = o.post("/w/fabrikam/panel/budget", up, asPanel)
 	if saves := o.fl.savesMade(); len(saves) != 1 || saves[0].changes[0].Setting != levels.UsageBudgets || saves[0].changes[0].Value != nil {
 		t.Errorf("give it up: %+v\n%s", saves, body)
 	}
