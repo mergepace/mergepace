@@ -180,11 +180,11 @@ func (f *orgPageStore) JoinWorkspace(ctx context.Context, a workspaces.Account, 
 type joinLevels struct{ *orgPageLevels }
 
 func (j joinLevels) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
-	if r.OwnerID == "70" {
+	if r.OwnerID != "50" {
 		empty := func(ref levels.Ref) *store.StoredLevel {
 			return &store.StoredLevel{Level: levels.Level{Ref: ref, Settings: map[levels.Setting]levels.Entry{}}, Versions: map[levels.Setting]int64{}}
 		}
-		return store.StoredChain{Org: empty(levels.Ref{Kind: levels.Org, ID: "github.com:70", Name: "fabrikam"}),
+		return store.StoredChain{Org: empty(levels.Ref{Kind: levels.Org, ID: store.OrgKey(r.Host, r.OwnerID), Name: r.OwnerLogin}),
 			Repo: empty(levels.Ref{Kind: levels.Repo, ID: r.RepoID, Name: r.Name})}, nil
 	}
 	return j.orgPageLevels.ReadChain(ctx, r)

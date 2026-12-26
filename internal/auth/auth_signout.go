@@ -82,6 +82,10 @@ const MsgCantSignIn = "Couldn't finish signing in: Mergepace can't reach its dat
 // its account signed out everywhere at the same moment (ErrSignedOutSince).
 const MsgSignedOutSince = "You were signed out everywhere while this sign-in was in progress, so it was stopped. Sign in again in a minute."
 
+// MsgLeftCompany is said to someone whose company turned their sign-in off
+// (ErrLeftCompany).
+const MsgLeftCompany = "Your company turned off your sign-in to Mergepace. Ask whoever runs your company's sign-in, or sign in another way."
+
 // msgCantEnd is the answer when a session kept in the database can't be
 // ended there now.
 const msgCantEnd = "Couldn't sign you out. Try again in a moment."

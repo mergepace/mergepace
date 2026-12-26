@@ -447,8 +447,11 @@ func (s *Server) teamPeople(r *http.Request, repo string) *teamPeopleView {
 		v.Given += len(a.People)
 		for _, p := range a.People {
 			who := p.Name
+			if p.Group != "" && who != "" {
+				who = "Group " + who
+			}
 			if who == "" {
-				who = "A group of the workspace's sign-in"
+				who = "Group " + p.Group
 			}
 			v.Rows = append(v.Rows, uiRow{Title: who, Line: p.Why + ", in " + names[i], Pill: &uiPill{Text: roleName(p.Role)}})
 		}
@@ -470,8 +473,7 @@ func teamPeopleAhead(s *Server, r *http.Request, repo string) func() *teamPeople
 		if login, id := s.userID(r); id > 0 {
 			ctx := r.Context()
 			if o, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo)); err == nil {
-				ownerID, _ := strconv.ParseInt(o.OwnerID, 10, 64)
-				_, _ = s.isOwnerAdmin(ctx, id, login, ownerID, repo, false) // kept for the list to use
+				_, _ = s.isOwnerAdmin(ctx, id, login, ownerIDOf(s, o), repo, false) // kept for the list to use
 			}
 		}
 		v = s.teamPeople(r, repo)

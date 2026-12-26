@@ -2,13 +2,11 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -19,9 +17,8 @@ import (
 //   - its sealing key and its places go with it (fillOrgIDs), and so do its
 //     launchers and this period's counts, which are kept under the account;
 //   - its repositories keep their own changes and leave from's projects;
-//   - roles, invites and stops of group roles that from kept under the
-//     account's key stay with from (keepRoles): they were given on from, and
-//     left under that key they would count on everything in to;
+//   - roles, invites and stops of group roles stay with from: they belong to
+//     it, not to its accounts (workspace_people.go);
 //   - the settings version moves on, so its repositories take to's rules at
 //     once, and each workspace's history says what happened, neither naming
 //     the other: its readers may not know of it.
@@ -83,9 +80,6 @@ func (db *DB) MoveWorkspaceSource(ctx context.Context, from, to string, a worksp
 		}); err != nil {
 			return err
 		}
-		if err := keepRoles(ctx, tx, was.ID, a); err != nil {
-			return err
-		}
 		if _, err := tx.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id, linked_by_id, linked_by_login) VALUES ($1, $2, $3, $4, $5)`,
 			a.Host, a.OwnerID, o.ID, by.ID, by.Login); err != nil {
 			return err
@@ -110,46 +104,4 @@ func (db *DB) MoveWorkspaceSource(ctx context.Context, from, to string, a worksp
 		return workspaces.Workspace{}, err
 	}
 	return joined, nil
-}
-
-// keepRoles keeps, in tx, what workspace id gave people under the key of the
-// code account a, which has just left it: the roles, open invite links and
-// stops of group roles go under the key of another of its accounts (its
-// People lists them there), or under its own ID when it has none left.
-// Someone with a role under both keys keeps the higher one, and a stop is
-// never lost. An emailed invite's address stays sealed as it was
-// (Invite.AddressSealID).
-func keepRoles(ctx context.Context, tx pgx.Tx, id string, a workspaces.Account) error {
-	gone, key := OrgKey(a.Host, a.OwnerID), id
-	err := tx.QueryRow(ctx, `SELECT host || ':' || owner_id FROM workspace_sources WHERE org_id = $1 ORDER BY host, owner_id LIMIT 1`, id).Scan(&key)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return err
-	}
-	const rank = `coalesce(array_position(ARRAY['viewer', 'member', 'admin', 'owner'], %s.role), 0)`
-	for _, q := range []string{
-		`INSERT INTO grants (level, level_id, grantee_kind, grantee, code_host, code_host_user_id, provider_config, tenant, role, by, by_login, at)
-			SELECT level, $2, grantee_kind, grantee, code_host, code_host_user_id, provider_config, tenant, role, by, by_login, at
-			FROM grants WHERE level = 'org' AND level_id = $1
-			ON CONFLICT (level, level_id, grantee_kind, grantee) DO UPDATE SET role = EXCLUDED.role, by = EXCLUDED.by, by_login = EXCLUDED.by_login, at = EXCLUDED.at
-			WHERE ` + fmt.Sprintf(rank, "grants") + ` < ` + fmt.Sprintf(rank, "EXCLUDED"),
-		`INSERT INTO grant_stops (level, level_id, account_id, by, by_login, at)
-			SELECT level, $2, account_id, by, by_login, at FROM grant_stops WHERE level = 'org' AND level_id = $1
-			ON CONFLICT (level, level_id, account_id) DO UPDATE SET by = EXCLUDED.by, by_login = EXCLUDED.by_login, at = EXCLUDED.at
-			WHERE grant_stops.at < EXCLUDED.at`,
-	} {
-		if _, err := tx.Exec(ctx, q, gone, key); err != nil {
-			return err
-		}
-	}
-	if _, err := tx.Exec(ctx, `UPDATE invites SET level_id = $2,
-			address_seal = CASE WHEN address IS NOT NULL AND address_seal = '' THEN $3 ELSE address_seal END
-		WHERE level = 'org' AND level_id = $1`, gone, key, InviteAddressSealID(levels.Org, gone)); err != nil {
-		return err
-	}
-	for _, table := range []string{"grants", "grant_stops"} {
-		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE level = 'org' AND level_id = $1`, gone); err != nil {
-			return err
-		}
-	}
-	return nil
 }

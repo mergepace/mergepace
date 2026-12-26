@@ -219,7 +219,7 @@
 </details>
 {{end}}{{end}}
 
-{{/* The organization page's Projects tab (projects.go): each project with its repositories, "Make a project", Rename, Delete, and per repository "Move to" with "Move". Every button posts a form (with hx-post, answered with this block alone) that shows its preview first; nothing changes until "Move it", "Delete it" or "Undo the delete". Only admins get the buttons (.CanEdit). */}}
+{{/* The organization page's Projects tab (projects.go): each project with its repositories, "Make a project", Rename, Delete, and per repository "Move to" with "Move". Every button posts a form (with hx-post, answered with this block alone) that shows its preview first; nothing changes until "Move it", "Delete it" or "Undo the delete". Only the workspace's members get the buttons (.CanEdit). */}}
 {{define "projects"}}{{$owner := .Owner}}{{with .Proj}}{{$p := .}}
 <section class="card" id="projects" aria-labelledby="projects-title">
   <div class="page-head">
@@ -249,7 +249,7 @@
     </form>
   </div>
   {{end}}
-  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only the admins of this workspace can make one.")}}{{end}}
+  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only members of this workspace can make one.")}}{{end}}
   {{else}}<p class="hint">A project groups repositories, so their numbers add up. Their rules come from the workspace and each repository. A repository is in one project at most.</p>{{end}}
   {{range .Groups}}
   <div class="project" {{if .ID}}id="project-{{.ID}}"{{end}}>
@@ -276,7 +276,7 @@
   <h3 id="deleted-title">Deleted in the last 30 days</h3>
   <ul class="ui-rows" aria-labelledby="deleted-title">{{range .Deleted}}{{template "row" (.Row $p.Post)}}{{end}}</ul>
   {{end}}
-  {{if not .CanEdit}}<p class="hint">Only the admins of this workspace can change projects.</p>{{end}}
+  {{if not .CanEdit}}<p class="hint">Only members of this workspace can change projects.</p>{{end}}
 </section>
 {{end}}{{end}}
 
