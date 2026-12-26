@@ -56,6 +56,11 @@ func TestEachPartIsInOnePanel(t *testing.T) {
 	if got := At("/r/a/b", 7, "github-calls"); got != "/r/a/b/report?days=7&open=rp5#github-calls" {
 		t.Errorf("address %q", got)
 	}
+	for days, want := range map[int]string{0: "/r/a/b/report", 30: "/r/a/b/report?days=30"} {
+		if got := At("/r/a/b", days, "no-such-part"); got != want {
+			t.Errorf("a part that is none: %q, want %q", got, want)
+		}
+	}
 	if got := At("/r/a/b", 0, "suggestion-x"); got != "/r/a/b/report?open=rp7#suggestion-x" {
 		t.Errorf("address %q", got)
 	}

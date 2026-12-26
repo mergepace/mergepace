@@ -9,7 +9,7 @@ import (
 
 var _ roleruns.Store = (*DB)(nil)
 
-// maxRoleRuns bounds the starts one count reads.
+// maxRoleRuns bounds the starts, and the docs tasks, one count takes in.
 const maxRoleRuns = 20000
 
 // RoleRuns counts repo's starts since since that called Mergepace, by the role
@@ -23,8 +23,11 @@ func (db *DB) RoleRuns(ctx context.Context, repo string, since time.Time) (map[s
 			ORDER BY at DESC LIMIT $3
 		) s GROUP BY role
 		UNION ALL
-		SELECT $4, count(*) FROM stats_tasks
-		WHERE lower(repo) = lower($1) AND taken >= $2 AND (starts_with(task, $5) OR task = $6)`,
+		SELECT $4, count(*) FROM (
+			SELECT 1 FROM stats_tasks
+			WHERE lower(repo) = lower($1) AND taken >= $2 AND (starts_with(task, $5) OR task = $6)
+			LIMIT $3
+		) d`,
 		repo, since.UTC(), maxRoleRuns, roleruns.Docs, roleruns.DocsTask, roleruns.NotesTask)
 	if err != nil {
 		return nil, err

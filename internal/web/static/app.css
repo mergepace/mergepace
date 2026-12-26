@@ -951,7 +951,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .report-panel :is(.mp-bars, .mp-stack, .mp-strip) { max-width: none; }
 .report-panel .mp-bars svg { width: 100%; }
 .report-panel .card > h3:first-child { margin-top: 0; }
-.report-panel :is(.tile .sub a, [data-flow] a) { display: inline-flex; align-items: center; min-height: 44px; }
+.report-panel :is(.tile .sub a, [data-flow] a) { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .report-panel .report-suggestion { padding: var(--sp-4); }
 /* Today (docs/design/app, "Today: needs you, then the line"; mockup
    Main.dc.html): the answer as the page's h1 with Pause everything and Going

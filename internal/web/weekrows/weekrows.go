@@ -59,13 +59,21 @@ func Of(part string) string {
 }
 
 // At is the Report over days (0: as it was last looked at) with the panel
-// that holds part open, after the repository's address base.
+// that holds part open, after the repository's address base. A part no panel
+// holds leads to the page itself.
 func At(base string, days int, part string) string {
-	q := "?"
+	var q []string
 	if days > 0 {
-		q += "days=" + strconv.Itoa(days) + "&"
+		q = append(q, "days="+strconv.Itoa(days))
 	}
-	return base + "/report" + q + "open=" + Of(part) + "#" + part
+	id, hash := Of(part), ""
+	if id != "" {
+		q, hash = append(q, "open="+id), "#"+part
+	}
+	if len(q) == 0 {
+		return base + "/report"
+	}
+	return base + "/report?" + strings.Join(q, "&") + hash
 }
 
 // Facts are the numbers of one period, as the Report's panels show them.
