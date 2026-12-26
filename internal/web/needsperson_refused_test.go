@@ -61,3 +61,18 @@ func TestRefusedConnectionIsOneNeedsYouItem(t *testing.T) {
 		t.Errorf("working again: %+v", got)
 	}
 }
+
+// The banner names a refused connection when it is the first item shown, and
+// its order is the list's order.
+func TestFirstNeedNamesRefusedConnection(t *testing.T) {
+	t.Parallel()
+	d := liveData{Repo: "acme/app", Refused: []refusedNeed{{Refused: docconnect.Refused{Name: "confluence"}, Link: "/w/acme/settings?connect=confluence#documents"}}}
+	n := d.FirstNeed()
+	if n == nil || n.Href != d.Refused[0].Link || n.Action != "Sign in again" {
+		t.Fatalf("first %+v", n)
+	}
+	rows := d.NeedRows()
+	if len(rows) == 0 || rows[0].Title != n.Text {
+		t.Fatalf("banner %q, list %+v", n.Text, rows)
+	}
+}

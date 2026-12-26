@@ -134,6 +134,10 @@ func (d liveData) FirstNeed() *needLine {
 		return &needLine{Text: d.APILimit.Text, Action: "See GitHub calls", Href: d.APILimit.Href}
 	case d.Rotation != "":
 		return &needLine{Text: rotationTitle, Action: rotationAction, Href: rotationLink}
+	case len(d.Refused) > 0:
+		// The list shows it before the proposals (NeedRows): the banner
+		// names the connection and links to its sign-in form.
+		return &needLine{Text: d.Refused[0].Text(), Action: "Sign in again", Href: d.Refused[0].Link}
 	case d.Proposals != nil && len(d.Proposals.Rows) > 0:
 		// Apply and Skip post, so the banner goes to the item.
 		return &needLine{Text: "Proposed: “" + d.Proposals.Rows[0].Title + "”", Action: "See it", Href: "#waiting"}
@@ -491,6 +495,10 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 	case p.AllowTask != "":
 		r.Line = "It changes agent rules or CI: allow it or close it."
 		r.Details = append(r.Details, "Allow "+p.AllowTask+" for the files it changes, and the merge rules decide it as usual. If it shouldn't change them, close it on GitHub.")
+		if p.PlannerUnread {
+			r.Line = "Its task's planner record couldn't be read: allow it or close it."
+			r.Details[len(r.Details)-1] = "Mergepace couldn't read the planner's record of " + p.AllowTask + ", so it can't tell who wrote the task. Allow " + p.AllowTask + " and the merge rules decide it as usual. If it shouldn't merge, close it on GitHub."
+		}
 		if d.CanAllow {
 			r.Action = d.needPost("Allow", "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))
 			r.Also = []*uiAction{open}
