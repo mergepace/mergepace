@@ -13,7 +13,6 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/store"
-	"github.com/mergepace/mergepace/internal/testdb"
 )
 
 // A second merge train on top of the first (#1170), against PostgreSQL:
@@ -110,24 +109,6 @@ func (h stackHost) stops() []string {
 	return slices.Clone(*h.stopped)
 }
 
-// stackDB is a fresh database for trains.
-func stackDB(t *testing.T) *store.DB {
-	t.Helper()
-	url := testdb.Fresh(t, store.SchemaKey(), func(ctx context.Context, url string) error {
-		db, err := store.Open(ctx, url)
-		if err == nil {
-			db.Close()
-		}
-		return err
-	})
-	db, err := store.Open(context.Background(), url)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(db.Close)
-	return db
-}
-
 // stackSite is trainSplitSite with 6 open pull requests, its trains saved in
 // db, on a host that stops runs; atOnce is merge.trains_at_once.
 func stackSite(t *testing.T, db *store.DB, atOnce string) (*Server, *stackOps, stackHost) {
@@ -206,7 +187,7 @@ func endedWhys(t *testing.T, db *store.DB) []string {
 // after the first merged in full: main then holds the second's files.
 func TestSecondTrainLandsAfterFirst(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	app, ops, h := stackSite(t, db, "auto")
 	first, second := twoTrains(t, app, db)
 	ops.passOn(second.Head)
@@ -231,7 +212,7 @@ func TestSecondTrainLandsAfterFirst(t *testing.T) {
 // the second waits for the first.
 func TestSecondGreenFirstWaits(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	app, ops, _ := stackSite(t, db, "auto")
 	_, second := twoTrains(t, app, db)
 	ops.passOn(second.Head)
@@ -281,7 +262,7 @@ func secondEnded(t *testing.T, app *Server, db *store.DB, h stackHost, firsts ma
 // requests keep their place.
 func TestSecondEndsWhenFirstIsRed(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	app, ops, h := stackSite(t, db, "auto")
 	twoTrains(t, app, db)
 	clear(app.queue().due)
@@ -299,7 +280,7 @@ func TestSecondEndsWhenFirstIsRed(t *testing.T) {
 // after #1) ends the second.
 func TestSecondEndsWhenFirstLandsInPart(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	app, ops, h := stackSite(t, db, "auto")
 	first, second := twoTrains(t, app, db)
 	clear(app.queue().due)
@@ -318,7 +299,7 @@ func TestSecondEndsWhenFirstLandsInPart(t *testing.T) {
 // A pull request leaving the first train (a new push) ends the second too.
 func TestSecondEndsWhenFirstLosesAPull(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	app, _, h := stackSite(t, db, "auto")
 	twoTrains(t, app, db)
 	clear(app.queue().due)
@@ -333,7 +314,7 @@ func TestSecondEndsWhenFirstLosesAPull(t *testing.T) {
 // copy's events merge nothing more.
 func TestStackAfterRestart(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	a, ops, h := stackSite(t, db, "auto")
 	first, second := twoTrains(t, a, db)
 	b := copyOf(t, db, ops, h)
@@ -355,7 +336,7 @@ func TestStackAfterRestart(t *testing.T) {
 // next train: none starts on top.
 func TestOneTrainWhenSetTo1(t *testing.T) {
 	t.Parallel()
-	db := stackDB(t)
+	db := sharedDB(t)
 	app, _, _ := stackSite(t, db, "1")
 	ready(app, 1, 2)
 	ready(app, 3, 4)
