@@ -80,6 +80,7 @@ func (s *Server) trainRed(ctx context.Context, repo string, run mergequeue.Runni
 // its own again, as before trains (checked again now).
 func (s *Server) trainBlame(ctx context.Context, repo string, run mergequeue.Running, b mergequeue.Blamed) {
 	s.trainFix(repo, []mergequeue.TrainPull{b.TrainPull}, b.Check).Blame(ctx, b)
+	s.trainRestartWait(ctx, repo, b.Number) // its own tests failed
 	s.Log.Info("merge train: a pull request failed alone, so it leaves the train", "repo", repo, "train", run.Number, "pr", b.Number, "check", b.Check)
 	s.queueCheck(repo, b.Number)
 }

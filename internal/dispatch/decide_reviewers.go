@@ -1,13 +1,13 @@
 package dispatch
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/mergequeue"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -185,23 +185,12 @@ func (d *decider) reviewer() {
 			busy++
 		}
 	}
+	// The merge line's order (mergequeue.Before, #1166), after the
+	// reviewers' own rule: rank keeps pull requests that share files, or
+	// with changes asked, oldest first. The facts carry no merge wait yet,
+	// so no pull request counts as past it here.
 	slices.SortStableFunc(waiting, func(a, b PRHead) int {
-		switch {
-		case a.FixMain != b.FixMain:
-			if a.FixMain {
-				return -1
-			}
-			return 1
-		case a.rank() != b.rank():
-			return cmp.Compare(b.rank(), a.rank()) // blocking more tasks first (#4632)
-		case a.WaitingSince.IsZero() && b.WaitingSince.IsZero():
-			return 0
-		case a.WaitingSince.IsZero():
-			return -1
-		case b.WaitingSince.IsZero():
-			return 1
-		}
-		return a.WaitingSince.Compare(b.WaitingSince)
+		return mergequeue.Before(a.place(), b.place(), d.f.Now, 0)
 	})
 	// classify says what rule 3 does about head w: reviewSkip (nothing to
 	// start, holds added as before), reviewCovered (a reviewer already has
@@ -476,3 +465,9 @@ const (
 	reviewCovered        // a reviewer already has it
 	reviewStart          // it needs a reviewer
 )
+
+// place is h's place in the merge line for a reviewer start: what it
+// unblocks counts only as rank says.
+func (h PRHead) place() mergequeue.Place {
+	return mergequeue.Place{Number: h.PR, FixMain: h.FixMain, Waiting: h.rank(), Since: h.WaitingSince}
+}

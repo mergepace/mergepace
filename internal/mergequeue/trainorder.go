@@ -1,18 +1,21 @@
 package mergequeue
 
 import (
-	"cmp"
 	"slices"
+	"time"
 )
 
-// HoldersFirst is an Order (#6442): a pull request that holds files others
-// wait for goes first, the one that unblocks most before the one that
-// unblocks fewer. Equal Waiting keeps OldestReady's order. It returns a new
-// slice and never changes its argument.
-func HoldersFirst(rs []Ready) []Ready {
-	out := OldestReady(rs)
-	slices.SortStableFunc(out, func(a, b Ready) int {
-		return cmp.Compare(b.Waiting, a.Waiting)
-	})
-	return out
+// LineOrder is the train's Order at now (Before): Ready's FixMain is never
+// set, as the fix for a red main never joins a train.
+func LineOrder(now time.Time, wait time.Duration) Order {
+	return func(rs []Ready) []Ready {
+		out := slices.Clone(rs)
+		slices.SortStableFunc(out, func(a, b Ready) int { return Before(a.Place(), b.Place(), now, wait) })
+		return out
+	}
+}
+
+// Place is r's place in the merge line.
+func (r Ready) Place() Place {
+	return Place{Number: r.Number, Security: r.Security, Waiting: r.Waiting, Since: r.Since}
 }

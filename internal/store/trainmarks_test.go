@@ -117,3 +117,30 @@ func TestTrainMarksBounded(t *testing.T) {
 		t.Fatal("the new mark went")
 	}
 }
+
+// A mark's waiting time (First, #1166) is saved apart from Ready, so a
+// mark no longer ready keeps it; zero is saved as none.
+func TestTrainMarkFirst(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	t0 := time.Date(2026, 12, 12, 10, 0, 0, 0, time.FixedZone("x", 3600))
+	if _, _, err := db.EditTrainMark(ctx, "acme/app", 1, t0, func(TrainMark, bool) (TrainMark, TrainMarkEdit) {
+		return TrainMark{Head: "h1", First: t0}, TrainMarkSave
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m, ok, err := db.TrainMarkOf(ctx, "acme/app", 1)
+	if err != nil || !ok || !m.First.Equal(t0) || m.First.Location() != time.UTC || !m.Ready.IsZero() {
+		t.Fatalf("saved %+v %v %v, want First %v in UTC and no Ready", m, ok, err, t0)
+	}
+	if _, _, err := db.EditTrainMark(ctx, "acme/app", 1, t0, func(cur TrainMark, _ bool) (TrainMark, TrainMarkEdit) {
+		cur.First = time.Time{}
+		return cur, TrainMarkSave
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m, _, _ := db.TrainMarkOf(ctx, "acme/app", 1); !m.First.IsZero() {
+		t.Fatalf("First cleared: %+v", m)
+	}
+}

@@ -53,6 +53,7 @@ import (
 	"github.com/mergepace/mergepace/internal/checkmsg"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/listcache"
@@ -125,6 +126,9 @@ type trainMark struct {
 	// left: a train left it out, or its train failed, on this head: it
 	// merges on its own, as before trains, and doesn't join again.
 	left bool
+	// first is when it was first ready, on any head (store.TrainMark's
+	// First).
+	first time.Time
 }
 
 // trainKnown is a repository's running train as this copy last read it.
@@ -175,7 +179,7 @@ type trainState struct {
 	store     MergeTrainStore
 	markStore TrainMarkStore
 	host      codehost.Host
-	waiting   func(ctx context.Context, repo string) map[int]int // pull request → tasks waiting for its files (mergetrain_priority.go)
+	line      func(ctx context.Context, repo string) lineFacts // the merge line's facts (mergetrain_priority.go)
 }
 
 func (s *Server) train() *trainState {
@@ -318,7 +322,7 @@ func (s *Server) trainNoteHeld(repo string, pr int, head, title string) {
 			if title == "" {
 				return m, store.TrainMarkSame
 			}
-			m = store.TrainMark{Head: head}
+			m = store.TrainMark{Head: head, First: m.First} // a new head keeps its place in line
 		} else if m.Held == title {
 			return m, store.TrainMarkSame
 		}
@@ -590,6 +594,9 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 		}
 		if failed {
 			if _, _, err := s.trainMarkEdit(ctx, ans.Repo, ans.PR, func(store.TrainMark, bool) (store.TrainMark, store.TrainMarkEdit) {
+				// No First, on purpose: a train failed with this commit, so
+				// its own tests failed and its waiting time starts again
+				// (#1166), as trainRestartWait does.
 				return store.TrainMark{Head: ans.Head, Held: ans.brake, Left: true}, store.TrainMarkSave
 			}); err != nil {
 				s.trainMarksWarn(ans.Repo, "merge train: couldn't save that a pull request merges on its own", err)
@@ -602,11 +609,17 @@ func (s *Server) trainJoin(ctx context.Context, ans mergeAnswer) {
 	// once two or more are ready.
 	if _, _, err := s.trainMarkEdit(ctx, ans.Repo, ans.PR, func(m store.TrainMark, ok bool) (store.TrainMark, store.TrainMarkEdit) {
 		if !ok || m.Head != ans.Head {
-			m = store.TrainMark{Head: ans.Head, Held: ans.brake}
+			// A new head keeps its place in line (First).
+			m = store.TrainMark{Head: ans.Head, Held: ans.brake, First: m.First}
+		}
+		save := !ok || m.First.IsZero()
+		if m.First.IsZero() {
+			m.First = now // first ready: its waiting time starts
 		}
 		if m.Ready.IsZero() || now.Sub(m.Ready) >= trainReadyFor {
-			m.Ready = now
-		} else if ok {
+			m.Ready, save = now, true
+		}
+		if !save {
 			return m, store.TrainMarkSame
 		}
 		return m, store.TrainMarkSave
@@ -796,9 +809,9 @@ func (s *Server) trainBuild(ctx context.Context, repo, baseBranch string) bool {
 		return end("unread")
 	}
 	s.trainFillFiles(ctx, h, repo, info.ID, ready)
-	s.trainFillWaiting(ctx, repo, ready)
+	s.trainFillLine(ctx, repo, ready)
 	t := s.trainFix(repo, readyPulls(ready), "")
-	t.Order = mergequeue.HoldersFirst
+	t.Order = mergequeue.LineOrder(now, s.mergeWait(repo))
 	built, err := t.Build(ctx, info.ID, n, base, ops.size(repo), ready)
 	if err != nil || built.Branch == "" {
 		if err != nil {
@@ -853,7 +866,7 @@ func (s *Server) trainLeftOut(ctx context.Context, repo string, pr int, head, ch
 		case head == "" && ok:
 			marked = m.Head
 		case head != "" && (!ok || m.Head != head):
-			m, ok = store.TrainMark{Head: head}, true
+			m, ok = store.TrainMark{Head: head, First: m.First}, true
 		}
 		if !ok {
 			return m, store.TrainMarkSame
@@ -939,6 +952,40 @@ func (s *Server) trainUnreadyUnless(repo string, pr int, head string) {
 	}
 }
 
+// ownTestsFailed says whether a finished CI run's conclusion is a failure
+// of the tests themselves.
+func ownTestsFailed(conclusion string) bool {
+	return conclusion == "failure" || conclusion == "timed_out"
+}
+
+// fromApp says whether CI event ev comes from app (Mergepace's own), as
+// webhook_ci.go skips those.
+func fromApp(ev *checkEvent, app *ghapp.App) bool {
+	return ev.App != nil && app != nil && ev.App.ID == app.ID
+}
+
+// trainRestartWait forgets pull request pr's waiting time in the merge line
+// (the mark's First, #1166): changes were asked on it, or its own tests
+// failed. It is first ready again with its next join. The mark itself
+// stays.
+func (s *Server) trainRestartWait(ctx context.Context, repo string, pr int) {
+	if pr <= 0 || s.trainStore() == nil {
+		return
+	}
+	if possible, known := s.trainPossible(repo); known && !possible {
+		return // no train runs here: nothing is marked
+	}
+	if _, _, err := s.trainMarkEdit(ctx, repo, pr, func(m store.TrainMark, ok bool) (store.TrainMark, store.TrainMarkEdit) {
+		if !ok || m.First.IsZero() {
+			return m, store.TrainMarkSame
+		}
+		m.First = time.Time{}
+		return m, store.TrainMarkSave
+	}); err != nil {
+		s.trainMarksWarn(repo, "merge train: couldn't save that a pull request's waiting time starts again", err)
+	}
+}
+
 // trainNotWaiting takes pull request pr off the ones ready for a train, on
 // any copy, whether it is in the running train or waits for the next one
 // (#426: a merged pull request went into the next train). One that is still
@@ -978,6 +1025,13 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 		}
 		if p.Action == "completed" && ev != nil && strings.HasPrefix(ev.HeadBranch, mergequeue.TrainPrefix) && mergequeue.FullSHA(ev.HeadSHA) {
 			s.trainCISoon(repo)
+		} else if p.Action == "completed" && ev != nil && ownTestsFailed(ev.Conclusion) && !fromApp(ev, s.App) {
+			// Its own tests failed: its waiting time starts again. Not
+			// Mergepace's own merge rules check: it is red whenever the
+			// rules hold the head, which mustn't cost a place in line.
+			for _, pr := range ev.prNumbers(repo) {
+				s.trainRestartWait(ctx, repo, pr)
+			}
 		}
 	case "pull_request":
 		pr := p.PullRequest
@@ -1009,7 +1063,11 @@ func (s *Server) noteTrainEvent(ctx context.Context, event string, p *webhookPay
 		if pr == nil || rv == nil {
 			return
 		}
-		if (p.Action == "submitted" && strings.EqualFold(rv.State, "changes_requested")) || p.Action == "dismissed" {
+		asked := p.Action == "submitted" && strings.EqualFold(rv.State, "changes_requested")
+		if asked {
+			s.trainRestartWait(ctx, repo, pr.Number) // changes asked: its waiting time starts again
+		}
+		if asked || p.Action == "dismissed" {
 			s.trainNotWaiting(ctx, repo, pr.Number, false)
 			if run, ok := s.trainKnownOf(repo); ok {
 				if _, in := trainHas(run, pr.Number); in {

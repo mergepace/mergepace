@@ -31,8 +31,14 @@ type TrainMark struct {
 	Head string
 	// Held is the fresh-base hold's title on Head; "" when none.
 	Held string
-	// Ready is when it joined on Head; zero when it hasn't.
+	// Ready is when it joined on Head; zero when it hasn't. It says the
+	// last check is fresh, so a train takes it only for 30 minutes.
 	Ready time.Time
+	// First is when it was first ready, its waiting time in the merge
+	// line: kept across heads, a train that ends and a restart; zero when
+	// it hasn't been ready, or its waiting time started again (changes
+	// asked, its own tests failed).
+	First time.Time
 	// Left: a train left it out, or failed with it, on Head.
 	Left bool
 	// Updated is when the mark was last saved.
@@ -66,7 +72,7 @@ func (db *DB) EditTrainMark(ctx context.Context, repo string, pr int, at time.Ti
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, trainMarksLock, repoLockKey(key)); err != nil {
 			return err
 		}
-		cur, found, err := trainMarkRow(tx.QueryRow(ctx, `SELECT pr, head, held, ready_at, left_out, updated_at FROM train_marks
+		cur, found, err := trainMarkRow(tx.QueryRow(ctx, `SELECT pr, head, held, ready_at, first_at, left_out, updated_at FROM train_marks
 			WHERE repo = $1 AND pr = $2`, key, pr))
 		if err != nil {
 			return err
@@ -89,16 +95,12 @@ func (db *DB) EditTrainMark(ctx context.Context, repo string, pr int, at time.Ti
 			return errors.New("store: a train mark needs a head")
 		}
 		next.PR, next.Updated = pr, at.UTC()
-		var ready *time.Time
-		if !next.Ready.IsZero() {
-			r := next.Ready.UTC()
-			ready, next.Ready = &r, r
-		}
-		if _, err := tx.Exec(ctx, `INSERT INTO train_marks (repo, pr, head, held, ready_at, left_out, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ready, first := utcOrNull(&next.Ready), utcOrNull(&next.First)
+		if _, err := tx.Exec(ctx, `INSERT INTO train_marks (repo, pr, head, held, ready_at, first_at, left_out, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 			ON CONFLICT (repo, pr) DO UPDATE SET head = EXCLUDED.head, held = EXCLUDED.held,
-				ready_at = EXCLUDED.ready_at, left_out = EXCLUDED.left_out, updated_at = EXCLUDED.updated_at`,
-			key, pr, next.Head, next.Held, ready, next.Left, next.Updated); err != nil {
+				ready_at = EXCLUDED.ready_at, first_at = EXCLUDED.first_at, left_out = EXCLUDED.left_out, updated_at = EXCLUDED.updated_at`,
+			key, pr, next.Head, next.Held, ready, first, next.Left, next.Updated); err != nil {
 			return err
 		}
 		// Bounded: marks nobody touched for TrainMarkKeepFor go, and only
@@ -120,14 +122,14 @@ func (db *DB) EditTrainMark(ctx context.Context, repo string, pr int, at time.Ti
 // TrainMarkOf is pull request pr's mark in repo; found is false when it
 // has none.
 func (db *DB) TrainMarkOf(ctx context.Context, repo string, pr int) (TrainMark, bool, error) {
-	return trainMarkRow(db.pool.QueryRow(ctx, `SELECT pr, head, held, ready_at, left_out, updated_at FROM train_marks
+	return trainMarkRow(db.pool.QueryRow(ctx, `SELECT pr, head, held, ready_at, first_at, left_out, updated_at FROM train_marks
 		WHERE repo = $1 AND pr = $2`, strings.ToLower(repo), pr))
 }
 
 // ReadyTrainMarks is repo's marks that joined at readySince or later and
 // weren't left out, oldest first (at most MaxTrainMarks).
 func (db *DB) ReadyTrainMarks(ctx context.Context, repo string, readySince time.Time) ([]TrainMark, error) {
-	rows, err := db.pool.Query(ctx, `SELECT pr, head, held, ready_at, left_out, updated_at FROM train_marks
+	rows, err := db.pool.Query(ctx, `SELECT pr, head, held, ready_at, first_at, left_out, updated_at FROM train_marks
 		WHERE repo = $1 AND ready_at >= $2 AND NOT left_out ORDER BY ready_at, pr LIMIT $3`,
 		strings.ToLower(repo), readySince.UTC(), MaxTrainMarks)
 	if err != nil {
@@ -164,11 +166,22 @@ func (db *DB) dropRepoPRs(ctx context.Context, table, repo string, prs []int) er
 	return err
 }
 
+// utcOrNull is *t in UTC (t becomes it too) for a column that may be null:
+// nil when t is zero.
+func utcOrNull(t *time.Time) *time.Time {
+	if t.IsZero() {
+		return nil
+	}
+	u := t.UTC()
+	*t = u
+	return &u
+}
+
 // trainMarkRow scans one mark; found is false for no row.
 func trainMarkRow(row pgx.Row) (TrainMark, bool, error) {
 	var m TrainMark
-	var ready *time.Time
-	err := row.Scan(&m.PR, &m.Head, &m.Held, &ready, &m.Left, &m.Updated)
+	var ready, first *time.Time
+	err := row.Scan(&m.PR, &m.Head, &m.Held, &ready, &first, &m.Left, &m.Updated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TrainMark{}, false, nil
 	}
@@ -177,6 +190,9 @@ func trainMarkRow(row pgx.Row) (TrainMark, bool, error) {
 	}
 	if ready != nil {
 		m.Ready = ready.UTC()
+	}
+	if first != nil {
+		m.First = first.UTC()
 	}
 	m.Updated = m.Updated.UTC()
 	return m, true, nil
