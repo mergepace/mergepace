@@ -96,6 +96,7 @@ type startRole struct {
 	made     time.Time       // launcher.Start.At
 	pr       int             // launcher.Start.PR: the pull request it was started for, 0 when none
 	result   launcher.Result // launcher.Start.Result
+	kind     string          // launcher.Start.Kind: the kind of reviewer it was made for, "" for the general one
 	at       time.Time       // when it was read
 }
 
@@ -238,7 +239,7 @@ func (s *Server) startOf(ctx context.Context, repo, id string) (startRole, error
 	if err != nil {
 		return startRole{}, err
 	}
-	got = startRole{found: found, role: st.Role, launcher: st.LauncherID, made: st.At, pr: st.PR, result: st.Result, at: now}
+	got = startRole{found: found, role: st.Role, launcher: st.LauncherID, made: st.At, pr: st.PR, result: st.Result, kind: st.Kind, at: now}
 	cache.Put(k, got)
 	return got, nil
 }
@@ -384,6 +385,10 @@ func (s *Server) roleRefusal(ctx context.Context, repo, agent, startID, login st
 				return fmt.Sprintf("This run was started as %s (start %s), so it can't take tasks: only builder runs do. Do the work its start asked for, or stop.", aRole(st.role), id), nil
 			case use == useApprove && st.role != launcher.RoleReviewer:
 				return fmt.Sprintf("This run was started as %s (start %s), so it can't approve pull requests: only reviewer runs do. Stop; Mergepace starts a reviewer.", aRole(st.role), id), nil
+			case use == useApprove && st.kind != "":
+				// One kind of reviewer (#1233): until approvals carry the
+				// kind, its review is advice and nothing waits for it.
+				return KindCantApprove(st.kind, id), nil
 			}
 			return s.multiRoleStartRefusal(ctx, repo, id, login, accountID, st, use)
 		}
@@ -595,4 +600,10 @@ func (s *Server) mcpRoleCheck(ctx context.Context, repo, agent string, use roleU
 		return &mcp.UserError{Msg: msg}
 	}
 	return nil
+}
+
+// KindCantApprove is approve_pr's refusal to a reviewer started for one
+// kind (docs/design/kinds/README.md): its answer is a comment.
+func KindCantApprove(kind, startID string) string {
+	return fmt.Sprintf("This run reviews for %s only (start %s), and that review is advice for now: it can't approve. Post your findings as one comment on the pull request, then stop; the general reviewer approves.", kind, startID)
 }

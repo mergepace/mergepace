@@ -82,6 +82,9 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 type panelSave struct {
 	*panelValues
 	f featurelist.Feature
+	// job is the connection that gets the panel's job, or loses it again, in
+	// this save; nil for none (agentspage.go).
+	job *jobChange
 }
 
 func refusedPanel(code int, problem string) (panels.Result, int) {
@@ -130,7 +133,14 @@ func (p *panelSave) run() (panels.Result, int) {
 		res, code := refusedPanel(http.StatusUnprocessableEntity, problem)
 		res.Posted, res.Wrong = form, wrong
 		return res, code
-	case len(changes) == 0:
+	}
+	job, why, code := p.jobFor(form, changes)
+	if code != 0 {
+		res, code := refusedPanel(code, why)
+		res.Posted = form
+		return res, code
+	}
+	if p.job = job; len(changes) == 0 && job == nil {
 		return panels.Result{Note: levelUnchanged}, http.StatusOK
 	}
 	for _, ch := range changes {
@@ -149,11 +159,23 @@ func (p *panelSave) run() (panels.Result, int) {
 			changes[i].Value = rules
 		}
 	}
-	said := changes[0].Said
-	if len(changes) > 1 {
+	said := ""
+	switch len(changes) {
+	case 0:
+		said = p.f.Name
+	case 1:
+		said = changes[0].Said
+	default:
 		said = strconv.Itoa(len(changes)) + " changes"
 	}
-	return p.save(changes, said)
+	if job != nil {
+		said += ". " + connName(job.was) + " runs it"
+	}
+	res, code := p.save(changes, said)
+	if res.Saved != "" && form.Get(panels.TurnField) == "off" {
+		res.Note = p.jobStays()
+	}
+	return res, code
 }
 
 // save saves changes: at the level read those it holds, and in the
@@ -187,6 +209,10 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		}
 		lines = addLines(lines, p.rowLooser(p.st, next, kept))
 	}
+	if p.job != nil {
+		lines = addLines(lines, p.job.lines())
+		asked = append(asked, whoField+"="+p.job.was.ID+" "+connVersion(p.job.was, false))
+	}
 	if len(lines) > 0 {
 		key := undoKey(append(slices.Clone(lines), asked...))
 		if p.r.PostFormValue(panels.ConfirmField) != key {
@@ -194,8 +220,16 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		}
 	}
 	undo := url.Values{}
+	if p.job != nil {
+		if res, code := p.setJob(p.job); code != 0 {
+			return res, code
+		}
+	}
 	if len(cks) > 0 {
 		if res, code := p.commitLevel(cks, lines); code != 0 {
+			if p.job != nil {
+				p.dropJob(p.job, &res)
+			}
 			return res, code
 		}
 		if again := p.reread(); again != nil && !p.c.grant {
@@ -209,6 +243,8 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		if res, code := p.inRow(kept, lines); code != 0 {
 			if len(cks) > 0 {
 				res.Problem = "Only a part was saved. " + res.Problem
+			} else if p.job != nil {
+				p.dropJob(p.job, &res)
 			}
 			return res, code
 		}
@@ -216,8 +252,16 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 			undo["k."+ch.Key] = []string{p.textIn(was, ch.Key), p.textIn(p.st, ch.Key)}
 		}
 	}
+	if p.job != nil {
+		p.keepJob(p.job)
+		undo.Set(undoJob+p.job.was.ID, "1")
+	}
 	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
 }
+
+// undoJob goes before a connection's ID in an Undo's token: the save gave it
+// the panel's job.
+const undoJob = "j."
 
 // ownQueue is the merge queue this level's own rules name.
 func (p *panelSave) ownQueue() string {
@@ -701,6 +745,7 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 	var cks []*checkedChange
 	var lines []string
 	var kept []panels.Change
+	jobs := false
 	for _, key := range sortedNames(back) {
 		if set, ok := strings.CutPrefix(key, "s."); ok {
 			version, err := strconv.ParseInt(back.Get(key), 10, 64)
@@ -734,6 +779,14 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 			}
 			continue
 		}
+		if id, ok := strings.CutPrefix(key, undoJob); ok {
+			job, why, code := p.jobBack(id)
+			if code != 0 {
+				return refusedPanel(code, why)
+			}
+			p.job, jobs = job, true
+			continue
+		}
 		name, ok := strings.CutPrefix(key, "k.")
 		two := back[key]
 		if !ok || len(two) != 2 || !slices.ContainsFunc(p.f.For(p.Names()).Asks, func(a featurelist.Ask) bool { return a.Key == name }) || p.textIn(p.st, name) != two[1] || p.Value(name).Locked != "" {
@@ -752,7 +805,7 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 		}
 		kept = append(kept, ch)
 	}
-	if len(cks) == 0 && len(kept) == 0 {
+	if len(cks) == 0 && len(kept) == 0 && (!jobs || p.job == nil) {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)
 	}
 	if why := p.refused(kept); why != "" {

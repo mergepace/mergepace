@@ -107,7 +107,7 @@ func needRowsFixture() map[string]liveData {
 		d.Proposals = &proposalsNeed{Rows: []proposalRow{{ID: 3, Title: "Tighter prompt", What: "Changes it."}}}
 	})
 	with("reached", func(d *liveData) {
-		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/team"}}
+		d.Reached = []reachedRow{{Text: "The day's budget is full for octo-login.", Link: "/r/acme/app/agents"}}
 	})
 	with("repo ask", func(d *liveData) {
 		d.RepoAsk = &repoAskNeed{Rows: []reachedRow{{Text: "Which license?", Link: "/settings?repo=acme/app&open=setup"}}, Action: "/r/acme/app/setup/files", Form: `<form id="repo-ask" method="post" action="/r/acme/app/setup/files"></form>`}
@@ -141,7 +141,8 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 				if r.Title == "" || r.Pill == nil || r.Action == nil {
 					t.Errorf("row %q has no title, pill or button: %+v", r.Title, r)
 				}
-				if line := string(r.LineHTML); wordCount(r.Line)+wordCount(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(line, "")) > 12 {
+				// The number a line starts with is no word of its sentence.
+				if line := string(r.LineHTML); wordCount(regexp.MustCompile(`^#\d+ · `).ReplaceAllString(r.Line, ""))+wordCount(regexp.MustCompile(`<[^>]*>`).ReplaceAllString(line, "")) > 12 {
 					t.Errorf("row %q: line %q%q is over 12 words", r.Title, r.Line, line)
 				}
 			}
@@ -166,7 +167,7 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 func TestNeedRowNoReviewer(t *testing.T) {
 	t.Parallel()
 	rows := needRowsFixture()["stuck no reviewer"].NeedRows()
-	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?add#add" ||
+	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?open=addagent" ||
 		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open the Rules page" || rows[0].Also[0].Href != "/r/acme/app/rules" {
 		t.Fatalf("rows %+v", rows)
 	}
@@ -176,7 +177,7 @@ func TestNeedRowNoReviewer(t *testing.T) {
 	// One held back by a launcher that is broken or paused is fixed on Team.
 	d := needRowsFixture()["stuck no reviewer"]
 	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Team page."
-	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Team" {
+	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Agents" {
 		t.Fatalf("a broken connection: %+v", r)
 	}
 }

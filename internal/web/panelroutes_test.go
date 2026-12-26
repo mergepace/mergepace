@@ -275,7 +275,7 @@ func TestPanelFollowsSavedValue(t *testing.T) {
 			continue
 		}
 		for _, a := range f.For(featurelist.Names{Host: hostName, HostKey: config.SourceGitHub}).Asks {
-			if len(a.Choices) == 0 || slices.Contains([]string{"quiet_hours", "recovery.helper", "docs_tasks", "usage_budgets.each", "usage_budgets.reached", "biggest_task.hold", "sources.builtin", "sources.webhook", "app_errors.helper_sees"}, a.Key) || f.ID == "r2" {
+			if len(a.Choices) == 0 || slices.Contains([]string{"quiet_hours", "recovery.helper", "docs_tasks", "usage_budgets.each", "usage_budgets.reached", "biggest_task.hold", "sources.builtin", "sources.webhook", "app_errors.helper_sees", "only_known_agents"}, a.Key) || f.ID == "r2" {
 				continue // these need more than a pick: they have tests of their own
 			}
 			before := p.open(f.ID)
@@ -361,6 +361,12 @@ func TestPanelUndoToTheDefault(t *testing.T) {
 	}
 }
 
+// offForm is the Turn off form of a panel, up to its button.
+func offForm(panel string) string {
+	before, _, _ := strings.Cut(panel, ">Turn off<")
+	return before[strings.LastIndex(before, `name="turn"`):]
+}
+
 // Everything that turns on turns off again in the same panel, and its row
 // says so.
 func TestTurnedOnCanBeTurnedOff(t *testing.T) {
@@ -381,7 +387,7 @@ func TestTurnedOnCanBeTurnedOff(t *testing.T) {
 			continue
 		}
 		off := url.Values{"turn": {"off"}}
-		for _, m := range panelInputRe.FindAllStringSubmatch(on[strings.LastIndex(on, `name="turn"`):strings.Index(on, ">Turn off<")], -1) {
+		for _, m := range panelInputRe.FindAllStringSubmatch(offForm(on), -1) {
 			off.Set(m[2], m[3])
 		}
 		_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/"+f.ID, off)
@@ -473,7 +479,7 @@ func TestEveryPanelOpens(t *testing.T) {
 	n := 0
 	// These list what waits or was found; empty, they say that there is nothing,
 	// or have a form of their own.
-	waits := map[string]string{"told": "Email isn't set up on this server.", "delme": "can't be read just now", "changes": "No changes yet", "setup": "Setup", "leave": "Stop using Mergepace", "z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet"}
+	waits := map[string]string{"dec": "DATABASE_URL", "told": "Email isn't set up on this server.", "delme": "can't be read just now", "changes": "No changes yet", "setup": "Setup", "leave": "Stop using Mergepace", "z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet"}
 	for _, f := range featurelist.All() {
 		at := "/r/acme/app/panel/"
 		if _, ok := sp.feature(p.app, f.ID); !ok {
@@ -494,7 +500,7 @@ func TestEveryPanelOpens(t *testing.T) {
 		if regexp.MustCompile(`\{(host|hostkey|trackers)\}`).MatchString(body) {
 			t.Errorf("%s has a gap in its text", f.ID)
 		}
-		if !f.Each && f.ID != "r3" && len(f.Holds) == 0 && !strings.Contains(body, "mp-panel-ask") && !strings.Contains(body, "mp-panel-field") && !strings.Contains(body, `id="where-tasks"`) && !strings.Contains(body, "ui-act") && (waits[f.ID] == "" || !strings.Contains(body, waits[f.ID])) {
+		if !f.Each && f.ID != "r3" && f.ID != "keys" /* this server has one shared key */ && len(f.Holds) == 0 && !strings.Contains(body, `<button type="submit"`) && !strings.Contains(body, "mp-panel-ask") && !strings.Contains(body, "mp-panel-field") && !strings.Contains(body, `id="where-tasks"`) && !strings.Contains(body, `id="add-steps"`) && !strings.Contains(body, "ui-act") && (waits[f.ID] == "" || !strings.Contains(body, waits[f.ID])) {
 			t.Errorf("%s has nothing to do in it:\n%s", f.ID, panelText(body))
 		}
 		if strings.Contains(body, "Not set") {

@@ -185,6 +185,9 @@ func (s *Server) notifyLinks() notify.Links {
 type bell struct {
 	Open   int
 	Unread int
+	// list is what Open counts, for the repository menu's own numbers; nil
+	// while the person's repositories aren't known for sure.
+	list *needslist.List
 }
 
 // counting is b with l's count, for a page that made the list itself: its
@@ -194,7 +197,7 @@ func (b *bell) counting(l *needslist.List) *bell {
 	if b == nil || l == nil {
 		return b
 	}
-	return &bell{Open: l.Count(), Unread: b.Unread}
+	return &bell{Open: l.Count(), Unread: b.Unread, list: l}
 }
 
 // bellFor is the bell for r, or nil when notifications are off or nobody is
@@ -222,7 +225,8 @@ func (s *Server) bellFor(r *http.Request) *bell {
 		return b
 	}
 	repos := l.repos
-	b.Open = needsList(ctx, s, r, repos, nil).Count()
+	needs := needsList(ctx, s, r, repos, nil)
+	b.Open, b.list = needs.Count(), &needs
 	return b
 }
 
@@ -905,6 +909,9 @@ func (s *Server) followedIn(r *http.Request, repo string) map[int]bool {
 
 // notesPage is the Needs you page.
 type notesPage struct {
+	// Mine are the person's repositories as this page read them just now, never
+	// the last known list: a task's panel opens only in one of them.
+	Mine  []string
 	Items []notify.Item
 	Rows  []noteRow
 	// NeedRows are the rows that need the person, FixedRows the rest (news
@@ -1084,14 +1091,11 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 			// page (away.go); nothing loosens until "Use it".
 			r.Home, r.Label = repo+"#away-back", "See what gets looser"
 		case notify.KindBudgetNear, notify.KindBudgetUsedUp, notify.KindLimitHeld:
-			r.Home, r.Label = repo+"/team#how-much", "Team › How much"
+			r.Home, r.Label = repo+"/agents?open=atonce", "Agents at once"
 		case notify.KindModelChecksUsedUp:
 			r.Home, r.Label = repo+"/rules", "Rules"
 		case notify.KindLauncherBroken, notify.KindLauncherFixed:
-			r.Home, r.Label = repo+"/team#how-agents-start", "Team"
-			if _, row, ok := strings.Cut(it.Link, "#launcher-"); ok {
-				r.Home = repo + "/team#launcher-" + row // that launcher's row
-			}
+			r.Home, r.Label = repo+"/agents?open=connections", "Connections"
 		default:
 			if it.PR > 0 && it.Link != "" {
 				r.Home, r.Label = it.Link, "Pull request"
@@ -1332,6 +1336,7 @@ func (s *Server) renderNotesSaid(w http.ResponseWriter, r *http.Request, problem
 	if err == nil {
 		d.Notes.Items = items
 		mine := s.myReposNow(r)
+		d.Notes.Mine = mine
 		needs := needsList(r.Context(), s, r, mine, nil)
 		list = &needs
 		needy := needyRepos(needs, items)

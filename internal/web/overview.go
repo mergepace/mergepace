@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -265,7 +266,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = soloRiskyNext
 		}
 		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
-			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, repoPath(repo)+"/agents", "Add an agent"
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, agentsAt(repo, agentspage.Add), "Add an agent"
 		}
 		if modeKnown {
 			item.mergedIn(mode, held)

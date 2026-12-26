@@ -128,7 +128,7 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 	now := time.Now()
 	_, _ = st.AddItems(context.Background(), []notify.Item{
 		{Person: 1, Repo: "acme/app", Kind: notify.KindBudgetUsedUp, Text: "Today's starts were used up.", Key: "b", At: now.Add(-time.Minute)},
-		{Person: 1, Repo: "acme/app", Kind: notify.KindLauncherBroken, Link: "/r/acme/app/team#launcher-l1", Text: "A launcher stopped.", Key: "l", At: now.Add(-3 * time.Minute)},
+		{Person: 1, Repo: "acme/app", Kind: notify.KindLauncherBroken, Link: "/r/acme/app/agents?open=connections", Text: "A launcher stopped.", Key: "l", At: now.Add(-3 * time.Minute)},
 		{Person: 1, Repo: "acme/app", Kind: notify.KindMerged, PR: 7, Link: "https://github.com/acme/app/pull/7", Text: "Merged.", Key: "m", At: now.Add(-2 * time.Minute)},
 	})
 	// Nothing in Needs you: the same lines say Resolved and the answer is
@@ -147,7 +147,7 @@ func TestNotificationsOpenWithAnAnswer(t *testing.T) {
 	for _, want := range []string{
 		"2 need you", ">Needs you</span>", "✓ Resolved",
 		`data-needs="2"`, "tests are failing on main", "#4 Fix: waiting for you", "Still open",
-		`href="/r/acme/app/team#how-much"`, ">Team › How much<", `href="/r/acme/app/team#launcher-l1"`,
+		`href="/r/acme/app/agents?open=atonce"`, ">Team › How much<", `href="/r/acme/app/agents?open=connections"`,
 		`href="https://github.com/acme/app/pull/7"`, `/docs/how-to/get-told-on-github`, "Mark all read",
 	} {
 		if !strings.Contains(page, want) {

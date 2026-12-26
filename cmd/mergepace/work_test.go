@@ -959,7 +959,7 @@ func endedByRenewal(t *testing.T, renewAnswer, said string) {
 // run_limit, so the worker ends the agent once, says so once, renews no
 // more and gives the task back, so it goes back to the queue now.
 func TestWorkEndsTheAgentAtItsRunLimit(t *testing.T) {
-	endedByRenewal(t, `{"id":"L1","repo":"acme/app","renewed":false,"why":"run_limit","reason":"This run reached its limit (180 min). Push nothing half-done, give the task back with release_claim, and stop."}`,
+	endedByRenewal(t, `{"id":"L1","repo":"acme/app","renewed":false,"why":"run_limit","reason":"This run reached its limit (180 min). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop."}`,
 		"reached its limit, so Mergepace ended the agent: the task goes back to the queue.")
 }
 

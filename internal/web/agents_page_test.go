@@ -25,7 +25,7 @@ func TestAgentsPageStates(t *testing.T) {
 	const repo = "acme/app"
 	page := func() string {
 		t.Helper()
-		code, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+		code, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 		if code != http.StatusOK {
 			t.Fatalf("agents page: %d", code)
 		}
@@ -50,11 +50,9 @@ func TestAgentsPageStates(t *testing.T) {
 
 	// Nothing yet: the header with its current tab, the empty states, no old page.
 	b := page()
-	has(b, `<a href="/r/acme/app/team" aria-current="page">Team</a>`, "Agents by role",
-		"No agent has asked for work yet. Add one below; it shows up here after its first request.",
-		"Pause stops new tasks:", "Add an agent", "Access keys",
+	has(b, `<a href="/r/acme/app/agents" aria-current="page">Agents</a>`, "Connect your first agent", "Nothing is connected yet.", "Add an agent", "Access keys",
 		"No keys yet. Agents that sign in (Claude Code, Cursor, Codex) don't need one.", `value="laptop-1"`, "What is it for?", "Make the key")
-	lacks(b, "A key leaked?", "You can see agents and keys here", "New key", `href="#new-key"`)
+	lacks(b, "A key leaked?", "Pausing agents needs write access", "New key", `href="#new-key"`)
 
 	// Agents: a working one with Pause, a paused one with Resume.
 	now := time.Now()
@@ -67,10 +65,10 @@ func TestAgentsPageStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Paused agents fill when their fold opens (#6055): ask for it open.
-	_, b = get(t, http.DefaultClient, site+"/r/acme/app/team?open=paused-agents")
+	_, b = getTeam(t, http.DefaultClient, site+"/r/acme/app/agents?open=paused-agents")
 	has(b, `aria-label="Pause octo/builder"`, `aria-label="Resume octo/paused"`, `action="/r/acme/app/agents/pause"`, `action="/r/acme/app/agents/resume"`,
 		"Waiting for work", ">Paused<")
-	lacks(b, "No agent has asked for work yet")
+	lacks(b, "None has asked for work yet", "Connect your first agent")
 
 	// Making a key: the answer shows it once; a reload neither shows it nor makes another.
 	req, _ := http.NewRequest(http.MethodPost, site+"/connect/tokens", strings.NewReader(url.Values{"repo": {repo}, "name": {"GitHub Actions launcher"}}.Encode()))
@@ -83,7 +81,7 @@ func TestAgentsPageStates(t *testing.T) {
 	}
 	made, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.Request.URL.Path != "/r/acme/app/team" || strings.Contains(resp.Request.URL.String(), agenttoken.Prefix) {
+	if resp.Request.URL.Path != "/r/acme/app/agents" || strings.Contains(resp.Request.URL.String(), agenttoken.Prefix) {
 		t.Fatalf("the answer isn't the Agents page, or its address holds the key: %s", resp.Request.URL)
 	}
 	has(string(made), "Shown once: copy it now. It works on acme/app for 90 days.", agenttoken.Prefix, `aria-label="Copy the new key"`,
@@ -91,7 +89,7 @@ func TestAgentsPageStates(t *testing.T) {
 		"Cancel every key for acme/app? Agents using them stop until you make new ones.", `value="laptop-1"`)
 	lacks(string(made), "No keys yet")
 	for i := 0; i < 2; i++ {
-		_, again := get(t, c, site+"/r/acme/app/team")
+		_, again := getTeam(t, c, site+"/r/acme/app/agents")
 		lacks(again, agenttoken.Prefix, "Shown once")
 		has(again, "GitHub Actions launcher", "Made ")
 	}
@@ -123,7 +121,7 @@ func TestAgentsPageCancelAll(t *testing.T) {
 			t.Fatalf("make: %d", code)
 		}
 	}
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	i := strings.Index(body, `action="/r/acme/app/agents/keys/cancel-all"`)
 	if i < 0 || !strings.Contains(body[i:], "Cancel every key for acme/app? Agents using them stop until you make new ones.") ||
 		!strings.Contains(body[:i], `<details class="ask-first">`) {
@@ -147,14 +145,16 @@ func TestAgentsPageReadOnly(t *testing.T) {
 
 	app, _, _ := launcherServer(t)
 	var out strings.Builder
-	d := pageData{Repo: "acme/app", Tab: tabAgents, APIOn: true, TokensOn: true, KeyDefault: "laptop-1",
+	d := pageData{Repo: "acme/app", Tab: tabAgents, AgentsPage: &agentsPageView{Of: "builders"}, APIOn: true, TokensOn: true, KeyDefault: "laptop-1",
 		AgentRows: []agentRow{{Name: "octo/builder", Status: "Working", Class: "ok", Detail: "working on #12"}},
 		TokenList: []tokenRow{{Nonce: "n1", Repo: "acme/app", Name: "laptop-1", By: "octo", Made: time.Now(), Expires: time.Now().Add(time.Hour), CanCancel: false}}}
-	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "content", d); err != nil {
-		t.Fatal(err)
+	for _, block := range []string{"yours", "add-steps", "keys"} {
+		if err := app.pageTemplates("agents").ExecuteTemplate(&out, block, d); err != nil {
+			t.Fatal(err)
+		}
 	}
 	body := out.String()
-	for _, want := range []string{"You can see agents and keys here. Pausing agents and making keys needs write access to the repository.", `aria-label="Pause octo/builder"`, " disabled>Pause<"} {
+	for _, want := range []string{"Pausing agents needs write access to the repository.", `aria-label="Pause octo/builder"`, " disabled>Pause<"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("read-only page lacks %q", want)
 		}
@@ -173,7 +173,7 @@ func TestAgentsPageSharedKey(t *testing.T) {
 	app, u, _ := launcherServer(t)
 	app.Tokens = nil
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	for _, want := range []string{"only agents that run commands can connect, using the server's shared key.", "This server uses one shared key for every repository, set by whoever runs it. Ask them for it."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("shared-key page lacks %q", want)
@@ -234,23 +234,25 @@ func TestAgentsPageRowsFollowUps(t *testing.T) {
 
 	app, _, _ := launcherServer(t)
 	var out strings.Builder
-	d := pageData{Repo: "acme/app", Tab: tabAgents, APIOn: true, TokensOn: true, CanWrite: true, ConnectorURL: "https://mp.example/mcp", Add: addAgentsData{Open: true},
+	d := pageData{Repo: "acme/app", Tab: tabAgents, AgentsPage: &agentsPageView{Of: "builders"}, APIOn: true, TokensOn: true, CanWrite: true, ConnectorURL: "https://mp.example/mcp", Add: addAgentsData{Open: true},
 		AgentRows: []agentRow{
 			{Name: "octo/gone", Status: statusKeyCancelled, Class: "bad", Detail: "Its access key was cancelled"},
 			{Name: "octo/ok", Status: "Working", Class: "ok", Detail: "working on #12"},
 			{Name: "l-1a2b", IsLauncher: true, Status: "Connected", Class: "ok"},
 		}}
-	if err := app.pageTemplates("agents").ExecuteTemplate(&out, "content", d); err != nil {
-		t.Fatal(err)
+	for _, block := range []string{"yours", "add-steps", "keys"} {
+		if err := app.pageTemplates("agents").ExecuteTemplate(&out, block, d); err != nil {
+			t.Fatal(err)
+		}
 	}
 	body := out.String()
-	for _, want := range []string{`aria-label="Pause octo/ok"`, `id="launcher-l-1a2b"`, "Paused agents are under Advanced.",
+	for _, want := range []string{`aria-label="Pause octo/ok"`, "A paused agent finishes or gives back the task it has.",
 		`id="tell-agent"`, `data-copy="tell-agent"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	if !strings.Contains(body, `href="#keys">Make a new key</a>`) {
+	if !strings.Contains(body, `hx-get="/r/acme/app/panel/keys" hx-target="#panel" hx-swap="outerHTML">Make a new key</a>`) {
 		t.Errorf("an agent with no key doesn't link to Access keys")
 	}
 	if strings.Contains(body, `aria-label="Pause octo/gone"`) {

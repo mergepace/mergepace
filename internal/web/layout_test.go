@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -91,11 +92,11 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	has(t, repo,
 		`<a class="skip" href="#main">Skip to content</a>`,
-		`<main id="main">`,
+		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
-		`aria-label="Change repository, now acme/app"`,
+		`aria-label="acme/app. Find, or change repository"`,
 		`aria-expanded="false"`,
-		`Find a workspace, project or repository`,
+		`Find anything`,
 		`href="/r/acme/other"`,
 		`aria-current="page"><span class="menu-name">✓ app</span></a>`,
 		`<a href="/">All repositories</a>`,
@@ -106,7 +107,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 
 	_, home := get(t, srv.Client(), srv.URL+"/")
 	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main">`)
-	lacks(t, home, "Change repository, now")
+	lacks(t, home, "or change repository")
 }
 
 // #1037: on GitHub Enterprise Server the install link and the App's
@@ -190,7 +191,7 @@ func TestRepositoryMenuWithPassword(t *testing.T) {
 	c := noFollow()
 	typePassword(t, c, srv, "pw", "")
 	_, body := get(t, c, srv.URL+"/r/acme/app/today")
-	has(t, body, `aria-label="Change repository, now acme/app"`, `Find a workspace, project or repository`)
+	has(t, body, `aria-label="acme/app. Find, or change repository"`, `Find anything`)
 }
 
 // Pages ask GitHub for the app's name once, not on every visit.
@@ -411,19 +412,26 @@ func TestMenuStatusLabels(t *testing.T) {
 	s, _, clock := pwServer(t)
 	at := clock.Now()
 	s.orgLast.put("acme/red", orgRow{hasData: true, red: true, needs: 3}, nil, at)
-	s.orgLast.put("acme/todo", orgRow{hasData: true, needs: 2}, nil, at)
+	s.orgLast.put("acme/todo", orgRow{hasData: true, needs: 9}, nil, at) // the row's own sum isn't used
+	s.orgLast.put("acme/one", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/ok", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/blank", orgRow{}, nil, at)
+	needs := needslist.New([]needslist.Item{{ID: "a", Repo: "acme/todo"}, {ID: "b", Repo: "Acme/Todo"}, {ID: "c", Repo: "acme/one"},
+		{ID: "server", Shared: true}}) // about the server, so no repository's
 	for repo, want := range map[string]menuLabel{
 		"acme/red":     {"Tests failing", toneRed},
+		"acme/one":     {"1 needs you", toneAmber},
 		"acme/todo":    {"2 need you", toneAmber},
 		"acme/ok":      {"All good", toneGreen},
 		"acme/blank":   {},
 		"acme/unknown": {},
 	} {
-		if got := s.menuStatus(nil, repo, 0); got != want {
+		if got := s.menuStatus(repo, &needs); got != want {
 			t.Errorf("menuStatus(%q) = %+v, want %+v", repo, got, want)
 		}
+	}
+	if got := s.menuStatus("acme/ok", nil); got != (menuLabel{}) {
+		t.Errorf("while what needs the person isn't known: %+v, want no label", got)
 	}
 }
 
@@ -605,15 +613,15 @@ func TestHeaderTabsInTopBar(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/r/acme/app/team")
+	_, body := get(t, c, site.URL+"/r/acme/app/agents")
 	top := body[:strings.Index(body, "</header>")]
 	has(t, top,
 		`<nav aria-label="Repository">`,
-		`<a href="/r/acme/app/team" aria-current="page">Team</a>`,
+		`<a href="/r/acme/app/agents" aria-current="page">Agents</a>`,
 		`<a href="/r/acme/app/today" >Today</a>`,
 		`<a role="menuitem" href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`)
 	lacks(t, top, `class="help-link wide-only"`)
-	has(t, body[strings.Index(body, "</header>"):], `<h1>Team</h1>`)
+	has(t, body[strings.Index(body, "</header>"):], `<h1>Agents</h1>`)
 	lacks(t, body[strings.Index(body, "</header>"):], `<h1>acme/app</h1>`)
 }
 

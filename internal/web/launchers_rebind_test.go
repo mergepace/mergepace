@@ -71,7 +71,7 @@ func TestLauncherRebind(t *testing.T) {
 		}
 	}
 
-	_, body := get(t, browser, site+"/r/acme/app/team")
+	_, body := getTeam(t, browser, site+"/r/acme/app/agents")
 	body = html.UnescapeString(body)
 	if strings.Count(body, statusReplaced) != 1 || !strings.Contains(body, replacedDetail) ||
 		!strings.Contains(body, `hx-get="`+path+`?launcher=l-b"`) || strings.Contains(body, `hx-get="`+path+`?launcher=l-r"`) {
@@ -104,7 +104,7 @@ func TestLauncherRebind(t *testing.T) {
 		t.Fatalf("write access: %d", code)
 	}
 	unmoved("write access")
-	_, body = get(t, browser, site+"/r/acme/app/team")
+	_, body = getTeam(t, browser, site+"/r/acme/app/agents")
 	if strings.Contains(body, path) || !strings.Contains(html.UnescapeString(body), "Ask an admin of acme/app to press Use for this repository.") {
 		t.Error("a person without admin access sees Use for this repository, or no one to ask")
 	}

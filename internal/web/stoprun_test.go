@@ -557,11 +557,11 @@ func TestStopRunButton(t *testing.T) {
 	render := func(canWrite bool) string {
 		t.Helper()
 		var out strings.Builder
-		d := pageData{Repo: "acme/app", Tab: tabAgents, CanWrite: canWrite, AgentRows: []agentRow{
+		d := pageData{Repo: "acme/app", Tab: tabAgents, AgentsPage: &agentsPageView{Of: "builders"}, CanWrite: canWrite, AgentRows: []agentRow{
 			{Name: "octo/builder", Status: statusWorking, Class: "ok", Detail: "working on #12", StopStart: "s-00000000a1"},
 			{Name: "octo/own", Status: statusWorking, Class: "ok", Detail: "working on #13"},
 		}}
-		if err := app.pageTemplates("agents").ExecuteTemplate(&out, "content", d); err != nil {
+		if err := app.pageTemplates("agents").ExecuteTemplate(&out, "yours", d); err != nil {
 			t.Fatal(err)
 		}
 		return out.String()

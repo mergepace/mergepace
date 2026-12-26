@@ -145,7 +145,7 @@ func TestCompressNeverTheNewKey(t *testing.T) {
 	if ck == nil {
 		t.Fatal("no cookie for the new key")
 	}
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/r/acme/app/team", nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/r/acme/app/agents", nil)
 	req.Header.Set("Accept-Encoding", "gzip")
 	req.AddCookie(&http.Cookie{Name: ck.Name, Value: ck.Value})
 	page, err := c.Do(req)

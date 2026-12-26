@@ -376,9 +376,9 @@ func insertStart(ctx context.Context, db startExecer, s launcher.Start) error {
 		c := s.CalledIn
 		calledIn = &c
 	}
-	_, err := db.Exec(ctx, `INSERT INTO launcher_starts (repo, id, launcher_id, role, rule, reason, task, pr, head, review_id, at, called_in, result, work_tier)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-		s.Repo, s.ID, s.LauncherID, string(s.Role), s.Rule, s.Reason, s.Task, s.PR, s.Head, s.ReviewID, s.At, calledIn, string(s.Result), s.WorkTier)
+	_, err := db.Exec(ctx, `INSERT INTO launcher_starts (repo, id, launcher_id, role, rule, reason, task, pr, head, review_id, at, called_in, result, work_tier, kind)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+		s.Repo, s.ID, s.LauncherID, string(s.Role), s.Rule, s.Reason, s.Task, s.PR, s.Head, s.ReviewID, s.At, calledIn, string(s.Result), s.WorkTier, s.Kind)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
 		return ErrStartIDTaken
@@ -562,7 +562,7 @@ func (db *DB) StatsStarts(ctx context.Context, repo string, since time.Time) ([]
 }
 
 // startColumns are what scanStart reads, in its order.
-const startColumns = "repo, id, launcher_id, role, rule, reason, task, pr, head, review_id, at, called_in, result, mcp_login, mcp_id, ended, holder, bound_to, held_by, held_file, held_main, claim_granted, refused, work_tier, held_claim, held_person, retry_until, silent_end, last_words, held_pace"
+const startColumns = "repo, id, launcher_id, role, rule, reason, task, pr, head, review_id, at, called_in, result, mcp_login, mcp_id, ended, holder, bound_to, held_by, held_file, held_main, claim_granted, refused, work_tier, held_claim, held_person, retry_until, silent_end, last_words, held_pace, kind"
 
 // scanStart reads a start row (startColumns): with its end, the worker
 // key it was answered to (holder), who took it through start_info
@@ -572,13 +572,14 @@ const startColumns = "repo, id, launcher_id, role, rule, reason, task, pr, head,
 // for (work_tier, #4089), and until when its launcher waits after a 429
 // (retry_until, #5014), and whether its run ended without a fix or an
 // answer (silent_end, last_words, #6617), and whether its claim was
-// refused for the pace target (held_pace, #816), so every read of a start
+// refused for the pace target (held_pace, #816), and the kind of reviewer
+// it was made for (kind, #1233), so every read of a start
 // carries them (#2055).
 func scanStart(row pgx.CollectableRow) (launcher.Start, error) {
 	var s launcher.Start
 	var role, result, refused string
 	var calledIn, ended, retryUntil, silentEnd *time.Time
-	err := row.Scan(&s.Repo, &s.ID, &s.LauncherID, &role, &s.Rule, &s.Reason, &s.Task, &s.PR, &s.Head, &s.ReviewID, &s.At, &calledIn, &result, &s.MCPLogin, &s.MCPID, &ended, &s.Holder, &s.BoundTo, &s.HeldBy, &s.HeldFile, &s.HeldMain, &s.ClaimGranted, &refused, &s.WorkTier, &s.HeldClaim, &s.HeldPerson, &retryUntil, &silentEnd, &s.LastWords, &s.HeldPace)
+	err := row.Scan(&s.Repo, &s.ID, &s.LauncherID, &role, &s.Rule, &s.Reason, &s.Task, &s.PR, &s.Head, &s.ReviewID, &s.At, &calledIn, &result, &s.MCPLogin, &s.MCPID, &ended, &s.Holder, &s.BoundTo, &s.HeldBy, &s.HeldFile, &s.HeldMain, &s.ClaimGranted, &refused, &s.WorkTier, &s.HeldClaim, &s.HeldPerson, &retryUntil, &silentEnd, &s.LastWords, &s.HeldPace, &s.Kind)
 	s.Role, s.Result, s.Refused = launcher.Role(role), launcher.Result(result), launcher.Refusal(refused)
 	if calledIn != nil {
 		s.CalledIn = *calledIn

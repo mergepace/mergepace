@@ -141,6 +141,23 @@ live_page:
   repositories: [acme/app]
 ```
 
+### weak_spots
+
+Only in the server's file: whether this server looks for its own weak spots, places where Mergepace itself gets in the way. With all three at their default, nothing is counted. See [weak spots](../../server-problems.md#weak-spots).
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `weak_spots.own` | list | empty | Your own workspaces, by name or address, or your accounts on the code host. Their work is counted, and a problem seen there 3 times in a week is enough for a task. Up to 100. |
+| `weak_spots.everyone` | true or false | `false` | Count every workspace that didn't turn it off in Settings › Workspace. Say so on your privacy page first: see [counting every workspace](../../hosting.md#counting-every-workspaces-weak-spots). |
+| `weak_spots.tasks` | true or false | `false` | Open a task for each problem in `MERGEPACE_PROBLEMS_REPO`. Off, Operator › Weak spots only lists them. |
+
+```yaml
+weak_spots:
+  own: [acme]
+  everyone: false
+  tasks: false
+```
+
 ### generated
 
 | Key | Type | Default | What it does |

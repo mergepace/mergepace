@@ -18,6 +18,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/invitemail"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // The People tab (#4365, part 4e of #981; docs/design/access/README.md,
@@ -37,8 +38,8 @@ const orgTabPeople = "people"
 
 // peopleRoleChoices are the four roles in the words of the People tab.
 var peopleRoleChoices = []peopleRole{
-	{Key: "viewer", Name: "Viewer", Line: "Sees this level's pages, settings, stats and task titles"},
-	{Key: "member", Name: "Member", Line: "Also pauses agents"},
+	{Key: "viewer", Name: "Viewer", Line: "Sees every repository's name, numbers, settings and task titles, never code"},
+	{Key: "member", Name: "Member", Line: "Also pauses agents and groups repositories into projects"},
 	{Key: "admin", Name: "Admin", Line: "Also makes rules stricter and gives Member and Viewer"},
 	{Key: "owner", Name: "Owner", Line: "Also gives every role"},
 }
@@ -273,6 +274,9 @@ func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
 	switch {
 	case l.Read == nil:
 		pv.HostsNote = "Mergepace is reading who has access. Reload the page in a minute."
+		return
+	case l.Of == 0:
+		pv.HostsNote = "Mergepace found no repository of this workspace to read who has access from. Install Mergepace on one, or reload the page in a minute."
 		return
 	case l.Repos < l.Of:
 		pv.HostsNote = fmt.Sprintf("From %d of %d repositories, read %s.", l.Repos, l.Of, agoText(now.Sub(*l.Read)))
@@ -517,7 +521,7 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 		for _, l := range o.Launchers {
 			href := sp.base() + "/rules"
 			if l.Repo != "" {
-				href = teamPath(l.Repo) + "#starts"
+				href = agentsAt(l.Repo, agentspage.Connections)
 			}
 			b.WriteString("<li>" + e(l.Kind+" for "+strings.Join(l.Roles, ", ")+" in "+l.Where) + " · " + link(href, "How agents start") + "</li>")
 		}
@@ -534,7 +538,7 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 			if k.RepoOwned {
 				kind = "repository-owned access key"
 			}
-			b.WriteString("<li>" + e(name+", "+kind+" in "+k.Repo) + " · " + link(teamPath(k.Repo)+"#keys", "Working access keys") + "</li>")
+			b.WriteString("<li>" + e(name+", "+kind+" in "+k.Repo) + " · " + link(agentsAt(k.Repo, agentspage.Keys), "Working access keys") + "</li>")
 		}
 		b.WriteString(more(o.KeysMore) + "</ul>")
 	}

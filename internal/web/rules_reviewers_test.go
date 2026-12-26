@@ -35,7 +35,7 @@ func TestRulesRiskyReviewersOneOrTwoAccounts(t *testing.T) {
 		}
 		_, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=more")
 		b = html.UnescapeString(b)
-		if got := strings.Contains(b, one) && strings.Contains(b, `href="/r/acme/app/team?add#add">Add a reviewer account`); got == second {
+		if got := strings.Contains(b, one) && strings.Contains(b, `href="/r/acme/app/agents?open=addagent">Add a reviewer account`); got == second {
 			t.Errorf("second account %v: one-account note shown %v\n%s", second, got, b)
 		}
 		if got := strings.Contains(b, two) && strings.Contains(b, button) && strings.Contains(b, "Use 2 reviewer agents for risky files"); got != second {

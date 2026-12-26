@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/todayline"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // repoAskNeed is the Needs-you item for a required file that waits for an
@@ -98,7 +99,7 @@ func (d liveData) FirstNeed() *needLine {
 	repo := repoPath(d.Repo)
 	switch {
 	case len(d.Seen.Waiting) > 0:
-		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Team", Href: repo + "/team"}
+		return &needLine{Text: "An agent isn't accepted yet", Action: "Open Agents", Href: repo + "/agents?open=" + agentspage.Known}
 	case d.Recovery != nil && d.Recovery.NoCheck && len(d.Recovery.Apart) > 0:
 		// Its buttons post, so the banner goes to the item; the
 		// operator's reason stays in the item.
@@ -151,7 +152,7 @@ func (d liveData) FirstNeed() *needLine {
 	case len(d.Looser) > 0:
 		return &needLine{Text: d.Looser[0].Text, Action: d.Looser[0].Label, Href: d.Looser[0].Home}
 	case len(d.Reached) > 0:
-		return &needLine{Text: d.Reached[0].Text, Action: "Open Team", Href: d.Reached[0].Link}
+		return &needLine{Text: d.Reached[0].Text, Action: "Open Agents", Href: d.Reached[0].Link}
 	case d.RepoAsk != nil && len(d.RepoAsk.Rows) > 0:
 		// The pick is in the item (a form), so the banner goes to it.
 		return &needLine{Text: d.RepoAsk.Rows[0].Text, Action: "Answer it", Href: "#waiting"}
@@ -307,7 +308,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		}
 		r.Title = plural(n, "strong task waits", "strong tasks wait")
 		r.Details = []string{l.Why, "Strong tasks never run on a lighter model. Add a connection that runs a strong model: Mergepace reads its size from its first run."}
-		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?add&role=builder&tier=strong#add")
+		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?open=addagent&role=builder&tier=strong")
 		r.Also = nil
 	}
 	switch ref := strings.TrimSpace(l.Ref); {
@@ -456,14 +457,14 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		r.Fold = &uiFold{Summary: "Task to copy", Extra: template.HTML(`<textarea readonly rows="3" id="` + id + `" aria-label="Task to copy">` + template.HTMLEscapeString(l.Copy) + `</textarea>`)}
 		r.Action = &uiAction{Label: "Copy", Copy: id}
 	case l.Fix == stuck.NoReviewerFix:
-		r.Action = needLink("Add an agent", repo+"/agents?add#add")
+		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
 		r.Also = []*uiAction{needLink("Open the Rules page", repo+"/rules")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.
 		var pages []*uiAction
 		if p := l.AgentsPage(); p != "" {
-			pages = append(pages, needLink("Open Team", p))
+			pages = append(pages, needLink("Open Agents", p))
 		}
 		if p := l.RulesPage(); p != "" {
 			pages = append(pages, needLink("Open the Rules page", p))
@@ -472,7 +473,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.URL != "":
 		r.Action = needLink("Open it", l.URL)
 	default:
-		r.Action = needLink("Open Team", repo+"/team")
+		r.Action = needLink("Open Agents", repo+"/agents")
 	}
 	d.startBuilderRow(&r, l)
 	d.runAgainRow(&r, l)
@@ -593,7 +594,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, a := range d.Seen.Waiting {
 		r := uiRow{Title: "Agent not accepted yet", LineHTML: "It gets no work until an admin accepts it", Pill: &uiPill{Text: "New agent", Tone: toneWarn},
-			Details: []string{a.Line}, Action: needLink("Open Team", repo+"/team")}
+			Details: []string{a.Line}, Action: needLink("Open Agents", repo+"/agents?open="+agentspage.Known)}
 		if d.Seen.Admin {
 			r.Action = d.needPost("Accept", "/agents/accept", "agent", a.Name)
 		}
@@ -766,7 +767,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	for _, rc := range d.Reached {
 		add(uiRow{Title: "A usage budget is full", Line: "Agents wait until it starts over.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
-			Details: []string{rc.Text}, Action: needLink("Open Team", rc.Link)})
+			Details: []string{rc.Text}, Action: needLink("Open Agents", rc.Link)})
 	}
 	if a := d.RepoAsk; a != nil && len(a.Rows) > 0 {
 		add(uiRow{ID: "repo-ask-row", Title: "Required files need your answer", Line: "Pick below and Mergepace adds them.", Pill: &uiPill{Text: "Setup", Tone: toneWarn},

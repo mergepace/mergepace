@@ -1662,7 +1662,7 @@ func errorToolPart(s *Server, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo), http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo), http.StatusSeeOther)
 		return
 	}
 	s.renderHX(w, r, "agents", "error-tool-card", errorToolView(s, r, repo, nil))

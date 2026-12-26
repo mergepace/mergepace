@@ -181,7 +181,7 @@ func keyHXPost(t *testing.T, c *http.Client, u, origin string, v url.Values) (*h
 func keysBlock(t *testing.T, resp *http.Response, body string) {
 	t.Helper()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
-		!strings.HasPrefix(body, `<section class="card" id="keys-card"`) || strings.Contains(body, "<html") || strings.Contains(body, `id="yours-card"`) {
+		!strings.HasPrefix(body, `<section id="keys-card"`) || strings.Contains(body, "<html") || strings.Contains(body, `id="yours-card"`) {
 		t.Fatalf("not the keys block alone: %d no-store=%q %.300s", resp.StatusCode, resp.Header.Get("Cache-Control"), body)
 	}
 }

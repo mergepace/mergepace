@@ -306,7 +306,7 @@ func TestReviewersLinkNamesHowMuchAgentsMayDo(t *testing.T) {
 
 	site, _ := settingsSite(t)
 	_, body := get(t, noFollow(), site.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `<a href="/r/acme/app/team#how-much">How much agents may do</a>`) ||
+	if !strings.Contains(body, `<a href="/r/acme/app/agents?open=atonce">How much agents may do</a>`) ||
 		strings.Contains(body, "How much can agents use?") || strings.Contains(body, "tasks a day") {
 		t.Errorf("the reviewers link is wrong:\n%s", body)
 	}

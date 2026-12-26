@@ -121,7 +121,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		if d.Link != "" {
 			d.Link += "/agents"
 			if id := launcherID(which); id != "" {
-				d.Link += "#launcher-" + id // that launcher's row
+				d.Link += "?open=connections#launcher-" + id // that launcher's row
 			}
 		}
 		d.Key = KindLauncherBroken + ":" + strings.ToLower(cmp.Or(e.Launcher, launcherID(which), e.Agent)) + ":" + e.At.UTC().Format(time.RFC3339Nano)
@@ -473,7 +473,7 @@ func FromHeld(repo string, h Held, now time.Time, l Links) (Draft, bool) {
 	d := Draft{To: Admins, Item: Item{Repo: repo, Link: l.repo(repo)}}
 	// The limits have one home (#3135): these alerts open it.
 	if d.Link != "" {
-		d.Link += "/team#how-much"
+		d.Link += "/agents?open=atonce"
 	}
 	day := now.UTC().Format("2006-01-02")
 	switch h.Code {

@@ -158,13 +158,18 @@ const maxWorkspaceRepos = 500
 
 // WorkspaceRepoNames is the repositories workspace id uses, by name (in
 // lower case) and at most maxWorkspaceRepos: those of its accounts on the
-// main host, and those of its connected groups on the others. It reads only
-// the database, so it says which there are, never what a person may open.
+// main host, and those of its connected groups on the others. A row's org_id
+// is empty when its account's login wasn't known as it was added, so the
+// account is looked up by its login too. It reads only the database, so it
+// says which there are, never what a person may open.
 func (db *DB) WorkspaceRepoNames(ctx context.Context, id string) ([]string, error) {
 	if !isUUID(id) {
 		return nil, workspaces.ErrNotFound
 	}
 	rows, err := db.pool.Query(ctx, `SELECT '', repo FROM org_repos WHERE org_id = $1 AND freed IS NULL
+		UNION SELECT '', r.repo FROM workspace_sources l JOIN host_owners h ON h.host = l.host AND h.owner_id = l.owner_id
+			JOIN org_repos r ON r.org = lower(h.owner_login) AND r.org_id IS NULL AND r.freed IS NULL
+			WHERE l.org_id = $1 AND h.owner_login <> '' AND org_id_of_login(r.org) = $1
 		UNION SELECT r.host, r.repo_path FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
 			JOIN workspace_sources s ON s.host = c.host AND s.owner_id = c.owner_id WHERE s.org_id = $1
 		ORDER BY 1, 2 LIMIT $2`, id, maxWorkspaceRepos)

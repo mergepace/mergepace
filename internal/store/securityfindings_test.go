@@ -67,6 +67,11 @@ func TestSecurityFindings(t *testing.T) {
 	if err := db.SaveSecurityFinding(ctx, good); err != nil {
 		t.Fatal(err)
 	}
+	for repo, want := range map[string]int{"ACME/app": 1, "acme/other": 0} {
+		if n, err := other.CountSecurityFindings(ctx, repo); err != nil || n != want {
+			t.Fatalf("%s: counted %d, want %d (%v)", repo, n, want, err)
+		}
+	}
 	got, err := other.SecurityFindings(ctx, "ACME/app")
 	if err != nil || len(got) != 1 {
 		t.Fatalf("read by another copy: %+v %v", got, err)

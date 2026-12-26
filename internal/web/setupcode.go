@@ -40,6 +40,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 const (
@@ -825,7 +826,7 @@ func setupBack(back string) string {
 // from, else /cli/setup.
 func setupBackOr(back string) string {
 	if b := setupBack(back); b != "" {
-		return b + "#add"
+		return b + "?open=" + agentspage.Add + "&where=" + whereComputer
 	}
 	return "/cli/setup"
 }

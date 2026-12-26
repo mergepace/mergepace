@@ -102,7 +102,7 @@ func TestSetupRowSaysWhatIsKnown(t *testing.T) {
 		">3 left<":   {reading: reading, known: true, st: setupState{Todo: 3, Req: 3}},
 	} {
 		browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
-		get(t, browser, site+"/r/acme/app/team") // from here on their access is known
+		get(t, browser, site+"/r/acme/app/agents") // from here on their access is known
 		app.frameAfterFn = firedAfter
 		app.mu.Lock()
 		app.frameSetups = map[string]*frameSetup{"acme/app": kept}

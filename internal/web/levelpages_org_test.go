@@ -6,7 +6,9 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -363,7 +365,7 @@ func TestOrgPageChangedIn(t *testing.T) {
 	wantIn(t, "rule", rowOf(t, page, "row-merge-stop_after_break"), "<summary>Changed in 1 repository</summary>", `<a href="/r/acme/app/rules?open=approvers#row-merge-brake">acme/app</a>`)
 	wantNotIn(t, "another rule", rowOf(t, page, "row-mode"), "Changed in")
 	_, page = o.get("/w/acme/team")
-	wantIn(t, "limit", rowOf(t, page, "row-review_rounds"), "Changed in 1 repository", `href="/r/acme/app/team?limit=review_rounds#more-limits"`)
+	wantIn(t, "limit", rowOf(t, page, "row-review_rounds"), "Changed in 1 repository", `href="/r/acme/app/agents?open=limits"`)
 	// Budgets add up: a repository's own changes nothing here.
 	wantNotIn(t, "budget", rowOf(t, page, "row-usage_budgets"), "Changed in")
 
@@ -387,21 +389,25 @@ func TestRepoDiffers(t *testing.T) {
 		line, _, _ := strings.Cut(rest, "</p>")
 		return line
 	}
+	agentsPage := func(u usageSite) string { _, b := get(t, u.c, u.srv.URL+"/r/acme/app/agents"); return b }
 	u, fl := limitsLevelsSite(t)
+	if _, err := u.app.SeenAgents.Store.NoteAgent(t.Context(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
-	if got := line(u.page(), "team-differs"); got != "" {
+	if got := line(agentsPage(u), "team-differs"); got != "" {
 		t.Errorf("Team with nothing changed: %q", got)
 	}
 	fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
 	fl.put(apiRepo, levels.ClaimMinutes, levels.Entry{Value: 60})
 	u.app.LevelsChanged()
-	if got := line(u.page(), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a> · <a href="/r/acme/app/team?limit=review_rounds#more-limits">Review rounds</a>` {
+	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/agents?open=limits">How long a task is held</a> · <a href="/r/acme/app/agents?open=limits">Review rounds</a>` {
 		t.Errorf("Team: %q", got)
 	}
 	// Held by the workspace: its own value doesn't apply, so it changes nothing.
 	fl.put(apiOrg, levels.ReviewRounds, levels.Entry{Value: 3, Lock: levels.Locked})
 	u.app.LevelsChanged()
-	if got := line(u.page(), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a>` {
+	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/agents?open=limits">How long a task is held</a>` {
 		t.Errorf("Team, one held: %q", got)
 	}
 

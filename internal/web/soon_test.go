@@ -32,7 +32,7 @@ func soonServer(t *testing.T, askedLate bool, h http.HandlerFunc) (*Server, *htt
 		return nil
 	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /r/{owner}/{name}/team", w.App.soon(h))
+	mux.HandleFunc("GET /r/{owner}/{name}/agents", w.App.soon(h))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return w.App, srv
@@ -42,7 +42,7 @@ func soonServer(t *testing.T, askedLate bool, h http.HandlerFunc) (*Server, *htt
 // false), with cookie.
 func askSoon(t *testing.T, srv *httptest.Server, cookie string, asked bool) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/r/acme/app/team", nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/r/acme/app/agents", nil)
 	req.Header.Set("Cookie", cookie)
 	if asked {
 		req.Header.Set(soonHeader, "1")
@@ -82,7 +82,7 @@ func TestSlowPageShowsItsFrame(t *testing.T) {
 	})
 	code, frame := askSoon(t, srv, "me", false)
 	t.Cleanup(free) // a failed check must not leave the build waiting
-	if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="/r/acme/app/team"`) || !strings.Contains(frame, "Reading…") || strings.Contains(frame, "the page for") {
+	if code != http.StatusOK || !strings.Contains(frame, `data-page-soon="/r/acme/app/agents"`) || !strings.Contains(frame, "Reading…") || strings.Contains(frame, "the page for") {
 		t.Fatalf("no frame: %d\n%s", code, frame)
 	}
 	if _, again := askSoon(t, srv, "me", false); !strings.Contains(again, "data-page-soon") {
@@ -126,12 +126,12 @@ func TestSoonLeavesPartsAlone(t *testing.T) {
 	t.Parallel()
 	app, _ := soonServer(t, false, nil)
 	for _, r := range []*http.Request{
-		httptest.NewRequest(http.MethodPost, "/r/acme/app/team", nil),
+		httptest.NewRequest(http.MethodPost, "/r/acme/app/agents", nil),
 		httptest.NewRequest(http.MethodGet, "/r/acme/app/live", nil),
 		func() *http.Request {
-			r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+			r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
 			r.Header.Set("HX-Request", "true")
-			r.Pattern = "GET /r/{owner}/{name}/team"
+			r.Pattern = "GET /r/{owner}/{name}/agents"
 			return r
 		}(),
 	} {

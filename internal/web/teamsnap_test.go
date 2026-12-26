@@ -26,7 +26,7 @@ func getTeamWarm(t *testing.T, c *http.Client, app *Server, url string) (int, st
 	t.Helper()
 	get(t, c, url)
 	app.WaitTeamReads()
-	return get(t, c, url)
+	return getTeam(t, c, url)
 }
 
 func teamSnapSite(t *testing.T, st PageSnapStore, read func(ctx context.Context, repo string) (teamPageFacts, bool)) (string, *Server, *http.Client) {
@@ -67,7 +67,7 @@ func TestTeamShowsSavedFactsWhileTheGitHostIsSlow(t *testing.T) {
 		return teamPageFacts{}, false
 	})
 	savedTeam(t, st, saved, time.Now().Add(-15*time.Minute))
-	_, body := get(t, c, base+"/r/acme/app/team")
+	_, body := getTeam(t, c, base+"/r/acme/app/agents")
 	if !strings.Contains(body, "What it needs is from 15 minutes ago · updating") {
 		t.Errorf("Team doesn't say how old the saved facts are:\n%s", body)
 	}

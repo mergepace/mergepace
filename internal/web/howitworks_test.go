@@ -14,7 +14,7 @@ func TestHowItWorksShowsForNewAccountAndHidesAfterAgentMerge(t *testing.T) {
 	h.installed.Store(true)
 	setup.set(labelThereRow)
 	browser, _ := signIn(t, site, "good")
-	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/team"} {
+	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/agents"} {
 		if body := pageOK(t, browser, site.URL+path); !strings.Contains(body, "How it works") {
 			t.Fatalf("%s: no strip for a new account\n%s", path, body)
 		}
@@ -25,7 +25,7 @@ func TestHowItWorksShowsForNewAccountAndHidesAfterAgentMerge(t *testing.T) {
 		t.Fatal("strip hidden by a person's merge")
 	}
 	s.Events.Add(events.Event{Repo: "acme/app", Kind: events.PRMerged, PR: 2, Detail: "agent fix-2"})
-	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/team"} {
+	for _, path := range []string{"/", "/r/acme/app/live", "/r/acme/app/agents"} {
 		if body := pageOK(t, browser, site.URL+path); strings.Contains(body, "How it works") {
 			t.Fatalf("%s: strip still shown after an agent pull request merged", path)
 		}

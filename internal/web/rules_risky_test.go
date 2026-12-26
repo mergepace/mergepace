@@ -390,7 +390,7 @@ func TestSetForYouShowsReviewersAtOnce(t *testing.T) {
 	c := noFollow()
 	code, body := get(t, c, site.URL+"/r/acme/app/rules")
 	if code != http.StatusOK || !strings.Contains(body, " · 2 reviewers · ") ||
-		!strings.Contains(body, `href="/r/acme/app/team#how-much"`) {
+		!strings.Contains(body, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("rules page (%d) doesn't show the default reviewers at once:\n%s", code, body)
 	}
 	cfg, rev, ok := app.usageNow(context.Background(), "acme/app")

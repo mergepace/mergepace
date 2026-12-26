@@ -18,7 +18,7 @@ func TestAppBarTabsInOrder(t *testing.T) {
 	site, _ := settingsSite(t)
 	_, body := get(t, noFollow(), site.URL+"/r/acme/app/tasks")
 	nav := between(body, `<nav aria-label="Repository">`, `</nav>`)
-	order := []string{`href="/r/acme/app/today"`, `href="/r/acme/app/tasks" aria-current="page">Work</a>`, `href="/r/acme/app/team"`, `href="/r/acme/app/rules"`}
+	order := []string{`href="/r/acme/app/today"`, `href="/r/acme/app/tasks" aria-current="page">Work</a>`, `href="/r/acme/app/agents"`, `href="/r/acme/app/rules"`}
 	at := 0
 	for _, w := range order {
 		i := strings.Index(nav[at:], w)

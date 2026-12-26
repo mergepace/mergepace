@@ -252,7 +252,7 @@ func (s *Server) budgetReachedRows(ctx context.Context, repo string) []reachedRo
 	if used, limit, ok := s.startsUsedUp(ctx, repo); ok {
 		// No agent starts until the oldest start is a day old: the one
 		// fix is on Team › How much agents may do (#3700, #4045).
-		out = append(out, reachedRow{Text: startsUsedUpText(used, limit), Link: repoPath(repo) + "/team#how-much"})
+		out = append(out, reachedRow{Text: startsUsedUpText(used, limit), Link: repoPath(repo) + "/agents?open=atonce"})
 	}
 	rd, ok := s.Usage.(budgetReader)
 	if !ok {
@@ -275,7 +275,7 @@ func (s *Server) budgetReachedRows(ctx context.Context, repo string) []reachedRo
 		if st.Visible { // the repository's own budget, as the store sets it
 			text = fmt.Sprintf(reachedOwn, st.Name)
 		}
-		out = append(out, reachedRow{Text: text, Link: repoPath(repo) + "/team"})
+		out = append(out, reachedRow{Text: text, Link: repoPath(repo) + "/agents"})
 	}
 	return out
 }

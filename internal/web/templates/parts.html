@@ -75,7 +75,7 @@
 {{range .Fields}}{{if .First}}{{template "mp-panel-field" .}}{{end}}{{end}}{{range .Groups}}<div class="mp-panel-ask"><p class="mp-panel-q">{{.Label}}</p>{{if .Items}}{{template "choices" .}}{{end}}{{with .Other}}{{template "mp-panel-field" .}}{{end}}</div>{{end}}{{range .Fields}}{{if not .First}}{{template "mp-panel-field" .}}{{end}}{{end}}
 {{if and .Form (not .Looser)}}<div class="mp-panel-actions"><button type="submit" class="{{if .Final}}danger{{else}}primary{{end}}">{{.Save.Label}}</button></div>{{end}}</form>{{end}}
 {{if not .BodyFirst}}{{.Body}}{{end}}
-{{if not .Looser}}{{if or .Second (and .Save (not .Form))}}<div class="mp-panel-actions">{{if not .Form}}{{with .Save}}{{template "ui-action" .}}{{end}}{{end}}{{with .Second}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
+{{if not .Looser}}{{if or .Second (and .Save (not .Form))}}<div class="mp-panel-actions">{{if not .Form}}{{with .Save}}{{template "ui-action" .}}{{end}}{{end}}{{with .Second}}{{template "ui-action" .}}{{end}}</div>{{end}}{{with .Follow}}<div class="mp-panel-actions">{{template "ui-action" .}}</div>{{end}}{{end}}
 {{if and .Rows .RowsLast}}{{template "rows" .Rows}}{{end}}
 {{if .Rare}}<section class="mp-panel-rare" aria-labelledby="{{.ID}}-rare-title"><h3 id="{{.ID}}-rare-title">{{.RareHeading}}</h3><ul>{{range .Rare}}<li>{{template "mp-feature" .}}</li>{{end}}</ul></section>{{end}}
 </section></div>{{with .Row}}<template>{{template "mp-feature" .}}</template>{{end}}{{range .Sections}}<template>{{template "mp-features" .}}</template>{{end}}{{else}}<div id="panel" hidden></div>{{end}}{{end}}

@@ -39,7 +39,7 @@ func (s *Server) pendingHandoffs(ctx context.Context, repo string, now time.Time
 		if now.Sub(h.SavedAt) >= handoffShowFor {
 			continue
 		}
-		out = append(out, stuck.PendingHandoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Since: h.SavedAt})
+		out = append(out, stuck.PendingHandoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Unfinished: h.Unfinished(), Since: h.SavedAt})
 	}
 	return out
 }

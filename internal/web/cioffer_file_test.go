@@ -285,7 +285,7 @@ func TestCIFileOpenOverHTMX(t *testing.T) {
 	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = db, sealer, kinds
 
 	// The page's button posts over htmx into its card.
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
 	if !strings.Contains(b, `hx-post="/r/acme/app/agents/ci-file" hx-target="#ci-card"`) || !strings.Contains(b, `<div id="ci-card">`) {
 		t.Fatal("the Open the file button doesn't post over htmx into its card")
 	}

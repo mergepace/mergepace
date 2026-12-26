@@ -345,9 +345,15 @@ from the branch the line names; the item goes away once it is open. The
 builder's own one-line reason is shown in quotes, as plain text. A saved
 branch nobody finishes ends by itself after a week.
 
+**"The agent on #40 stopped before it finished. The work it pushed is saved on …."**
+The agent ended partway (it ran out of credits, crashed or reached a time
+limit) after pushing some of its work. The next builder continues from that
+branch, so there is nothing to do. Mergepace never opens a pull request from
+such a branch itself, because the work may be half-done.
+
 With `handoff.open_pull_request: true` in the settings file
-([reference](reference/settings-file.md#handoff)), Mergepace opens that pull
-request itself, at once, and tries again after the repository's next events
+([reference](reference/settings-file.md#handoff)), Mergepace opens a finished
+branch's pull request itself, at once, and tries again after the repository's next events
 or every 10 minutes, 5 times in all. If the line stays after that, GitHub kept
 refusing it: check that the GitHub App may write pull requests, and that the
 branch has commits the default branch doesn't, then open the pull request

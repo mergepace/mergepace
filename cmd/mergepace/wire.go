@@ -31,6 +31,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/weakspot/keep"
 	"github.com/mergepace/mergepace/internal/web"
 )
 
@@ -125,6 +126,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	}
 	app.App = ghApp
 	app.Now = in.Now
+	app.Launch.Presses = pressesFor(cfg, in.Now)
 	app.SettingsFile = file
 	if ghApp != nil {
 		// The status issue, where a repository's own .mergepace.yml turns
@@ -734,6 +736,13 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	if keeper != nil {
 		loops.keep(ctx, keepErrorCases(due, keeper.conn.Load, toldFor(app, keeper.conn.Load, log), log))
 	}
+	// Weak spots (docs/design/weakspots): one daily job for all copies, and
+	// the counts each copy keeps in memory; the counts live in the
+	// database, so none without one.
+	if keeper != nil && cfg.WeakSpots.On() {
+		loops.keep(ctx, keepWeakSpots(due, app, cfg, keeper.conn.Load, in.Getenv, log))
+		loops.start(func() { savePresses(ctx, app.Launch.Presses, keep.Who(cfg), keeper.conn.Load, app.Now, log) })
+	}
 	// The fixes of an app's errors that time alone ends (quiet for two days,
 	// or never deployed), and the tasks that wait for one: saved rows only.
 	if d, ok := app.TaskHooks.(errorTasksDB); ok && keeper != nil {
@@ -1000,3 +1009,9 @@ func (l launcherDB) AttachedSince(ctx context.Context, repo string, since time.T
 	})
 	return out, err
 }
+
+// launcherDB lists the kinds of reviewers started for a commit
+// (store.DB.KindsOnHead, #1233), so start_info tells the general reviewer
+// which kinds also look: without it, web's type assertion fails and it is
+// never told.
+var _ web.KindsOnHeadReader = launcherDB{}

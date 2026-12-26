@@ -186,7 +186,7 @@ func TestSignInsAcrossCopies(t *testing.T) {
 		}
 	}
 	take := func(app *Server) (bool, bool) {
-		r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+		r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
 		r.AddCookie(cookie)
 		k, ok, gone, _ := app.takeNewKey(httptest.NewRecorder(), r, "acme/app")
 		return ok && k.Token == tok, gone
@@ -834,8 +834,8 @@ func TestAgentsTabSaysNewKeyUnreadable(t *testing.T) {
 	c, _ := signIn(t, site, "good")
 	app.Launch.Sealer, _ = secret.NewSealer(testKey)
 	app.SignIns = func() SignInStore { return &newKeyStore{err: errors.New("down")} }
-	u, _ := url.Parse(site.URL + "/r/acme/app/team")
-	c.Jar.SetCookies(u, []*http.Cookie{{Name: newKeyCookie, Value: "waiting", Path: "/r/acme/app/team"}})
+	u, _ := url.Parse(site.URL + "/r/acme/app/agents")
+	c.Jar.SetCookies(u, []*http.Cookie{{Name: newKeyCookie, Value: "waiting", Path: "/r/acme/app/agents"}})
 	_, page := get(t, c, u.String())
 	if !strings.Contains(page, "Couldn&#39;t read the key you just made. Reload in a minute.") {
 		t.Fatalf("database down: the Agents tab doesn't say the key couldn't be read:\n%s", page)

@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // TryBrokenLaunchers gives each of repo's broken launchers whose trial is
@@ -214,7 +215,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 		if s.rowDone(w, r, repo, match, testedWorkingNotice, "") {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	if s.rowDone(w, r, repo, match, testedNotice, "tested=1") {

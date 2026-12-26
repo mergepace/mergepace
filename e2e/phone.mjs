@@ -197,7 +197,7 @@ async function checkPage(page, p, width, scheme) {
     const say = (sel, words) => document.querySelectorAll(sel).forEach((el) => { el.textContent = words; });
     say(".appbar .crumbs a", "long-workspace");
     say(".appbar .repo-name", "long-repository-name");
-    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "Change repository, now long-repository-name");
+    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "long-repository-name. Find, or change repository");
     const pill = document.querySelector(".appbar .needs-pill");
     if (pill) { pill.hidden = false; pill.textContent = "14 need you"; }
   });

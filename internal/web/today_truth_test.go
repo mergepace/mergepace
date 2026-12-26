@@ -125,7 +125,7 @@ func TestReviewWithNoReviewerSaysSo(t *testing.T) {
 		t.Errorf("not known yet: %q (%s)", p.Next, p.NextHref)
 	}
 	s.plans.Note(overviewRepo, agentplan.Make(agentplan.Facts{RulesAskReviewer: true, Waiting: []agentplan.Review{{Reviewers: 1}}}), overviewNow)
-	if p := next(); p.Next != "No reviewer is connected, so nobody reviews it yet." || p.NextHref != "/r/acme/app/agents" || p.NextLinkText != "Add an agent" {
+	if p := next(); p.Next != "No reviewer is connected, so nobody reviews it yet." || p.NextHref != "/r/acme/app/agents?open=addagent" || p.NextLinkText != "Add an agent" {
 		t.Errorf("none connected: %q (%s %s)", p.Next, p.NextLinkText, p.NextHref)
 	}
 }
@@ -149,7 +149,7 @@ func TestSetupNeedAfterSetupIsDone(t *testing.T) {
 	app.plans.Note("acme/app", p, now.Add(-agentplan.GapFor-time.Minute))
 	app.plans.Note("acme/app", p, now)
 	st := app.setupStateFor(context.Background(), "acme/app")
-	want := setupNeed{Text: "The repository needs a builder and none is connected", Action: "Add an agent", Href: "/r/acme/app/agents"}
+	want := setupNeed{Text: "The repository needs a builder and none is connected", Action: "Add an agent", Href: "/r/acme/app/agents?open=addagent"}
 	if st.Req != 1 || st.Need == nil || *st.Need != want {
 		t.Errorf("no builder: %+v, need %+v, want %+v", st, st.Need, want)
 	}

@@ -228,7 +228,7 @@ func TestDigestPageAndAPI(t *testing.T) {
 		return digest.Facts{Repo: repo, Since: since, Until: until, TasksReady: 3,
 			Merged: []digest.Pull{{Number: 7, Title: "fix <b>login</b>", MergedAt: until.Add(-time.Hour)}}, Stuck: []digest.Line{{Text: "PR #8: review not started"}},
 			QuestionsWaiting: 2, Deploy: &digest.Deploy{Minutes: 130},
-			NewAgents: []string{"octo/<b>b1</b>"}, WaitingAgents: 1, AgentsLink: "https://mp.example/r/acme/app/team",
+			NewAgents: []string{"octo/<b>b1</b>"}, WaitingAgents: 1, AgentsLink: "https://mp.example/r/acme/app/agents",
 			Improvements: &digest.Improvements{Ideas: 4, Accepted: 2, NotTaken: 1, Best: []digest.Idea{{Number: 31, Title: "faster <i>starts</i>"}}}}
 	}
 	// The first load shows the frame at once; the part fills it in.
@@ -242,7 +242,7 @@ func TestDigestPageAndAPI(t *testing.T) {
 	if strings.Contains(page, "hx-get") || strings.Contains(page, "<html") || strings.Contains(page, "Updated") {
 		t.Errorf("the part should be the newest digest alone: %s", page)
 	}
-	for _, want := range []string{"Questions waiting: 2", "New agents: 1 new agent: octo/&lt;b&gt;b1&lt;/b&gt;; 1 waits to be accepted", `<a href="https://mp.example/r/acme/app/team">Accept them on the Team tab</a>`, "Deploy: not deployed for 2 h", "Improvements: 4 ideas, 2 accepted, 1 not taken", bestLink, "faster &lt;i&gt;starts&lt;/i&gt;"} {
+	for _, want := range []string{"Questions waiting: 2", "New agents: 1 new agent: octo/&lt;b&gt;b1&lt;/b&gt;; 1 waits to be accepted", `<a href="https://mp.example/r/acme/app/agents">Accept them on the Team tab</a>`, "Deploy: not deployed for 2 h", "Improvements: 4 ideas, 2 accepted, 1 not taken", bestLink, "faster &lt;i&gt;starts&lt;/i&gt;"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q: %s", want, page)
 		}
