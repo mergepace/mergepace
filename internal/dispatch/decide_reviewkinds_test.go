@@ -7,6 +7,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // kindsFacts is base with three kinds in force (Database strong, Security
@@ -204,5 +205,37 @@ func TestRunReviewKindStart(t *testing.T) {
 	live := LiveHandouts(h.runner.Events.Recent("acme/app", events.KeepPerRepo), h.clock.Now())
 	if len(live) != 1 || live[0].StartID != made[0].ID {
 		t.Fatalf("hand-outs: %+v, want only the general reviewer's (%s)", live, made[0].ID)
+	}
+}
+
+// A kind's start counts against the usage budgets as any start does: a
+// fully used budget holds it with the budget's code, and the runner
+// reserves its estimate as a review (docs/design/kinds/README.md).
+func TestReviewKindUsageBudget(t *testing.T) {
+	t.Parallel()
+	est := ruleEstimates(nil, now)
+	if est[RuleReviewKind] <= 0 || est[RuleReviewKind] != est[RuleReview] {
+		t.Fatalf("a kind's estimate %d, want the reviewer's %d", est[RuleReviewKind], est[RuleReview])
+	}
+	f := kindsFacts("db/migrations/0001.sql")
+	f.Usage = UsageFacts{Estimate: est, Budgets: []BudgetState{{Amount: 1000, Counted: 1000, PaceRoom: -1}}}
+	d := Decide(f)
+	if len(d.Starts) != 0 {
+		t.Fatalf("started with the budget used up: %v", kindsOf(d))
+	}
+	held := 0
+	for _, h := range d.Held {
+		if h.Code == HoldUsageBudget && h.Role == RoleReviewer {
+			held++
+		}
+	}
+	if held != 2 {
+		t.Fatalf("held %+v, want the general reviewer and Database held for the budget", d.Held)
+	}
+
+	u := &usageRun{est: est}
+	it := u.reservation(StartRequest{Rule: RuleReviewKind, PR: 7, Tier: TierStrong}, launcher.Launcher{})
+	if it.HighEnd != est[RuleReviewKind] || it.Kind != usage.ReserveReview || !it.Finishing || it.PR != 7 {
+		t.Errorf("reservation %+v, want %d reserved as a review", it, est[RuleReviewKind])
 	}
 }
