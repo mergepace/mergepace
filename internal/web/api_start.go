@@ -727,11 +727,7 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	case launcher.RoleReviewer:
 		text = s.reviewerText(ctx, st.Repo)
 		if st.Kind != "" {
-			t, err := kindText(st, kindReads{
-				levels: func() (*levelsRead, error) { return s.readLevels(ctx, st.Repo, s.readRepoID(ctx, st.Repo)) },
-				router: s.Router, settings: s.Settings != nil,
-				own: func() (settings.Settings, error) { own, _, err := s.settingsChecked(ctx, st.Repo); return own, err },
-			}, s.Log)
+			t, err := kindText(st, kindReadsOf(ctx, s, st.Repo), s.Log)
 			if err != nil {
 				return startInfoAnswer{}, err
 			}
@@ -1558,6 +1554,15 @@ func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (string, err
 		}
 	}
 	return "", &startInfoErr{http.StatusConflict, fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s. Stop: there is nothing to review.", st.Kind, st.Repo)}
+}
+
+// kindReadsOf reads repo's kinds in force through s's saved settings.
+func kindReadsOf(ctx context.Context, s *Server, repo string) kindReads {
+	return kindReads{
+		levels: func() (*levelsRead, error) { return s.readLevels(ctx, repo, s.readRepoID(ctx, repo)) },
+		router: s.Router, settings: s.Settings != nil,
+		own: func() (settings.Settings, error) { own, _, err := s.settingsChecked(ctx, repo); return own, err },
+	}
 }
 
 // kindReads reads the kinds of reviewers in force for a repository from

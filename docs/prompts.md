@@ -291,6 +291,26 @@ If you were started for a test of your connection (start_info's why.rule is test
 Never take tasks: don't call next_task or claim_task. A run that has taken a task can't approve. Never push to the default branch, and never edit the pull request's code yourself: ask for changes instead.
 ```
 
+## What a builder is told about kinds of work
+
+Where a kind of work tells builders something ([kinds of
+builders](design/kinds/builders.md)), `next_task` and `claim_task` give the
+kinds the claim's files and the task's labels call, at most 3, under
+`kinds` (`{name, text}`), and end the `instructions` with one sentence
+(`prompts.BuilderKinds`):
+
+```text
+This task is Database and Design work: before you start, read what builders are told for it in kinds, and do it. It is what its reviewers will look for.
+```
+
+The kinds are chosen from files and labels only (`internal/builderkinds`),
+never by a model or from the task's text, and saved with the claim, so a
+later change to a kind doesn't change work under way. `add_files` gives
+the kinds the new files bring, in its own `kinds`. A fixer's claim holds
+the pull request's files, so it gets every kind they call. No kind on for
+builders, or none matching: no `kinds`, and the instructions are as before.
+The start's own text doesn't change.
+
 ## Reviewer of one kind
 
 Where kinds of reviewers are on ([kinds](design/kinds/README.md)), a pull
