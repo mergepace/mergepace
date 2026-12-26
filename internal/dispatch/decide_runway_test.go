@@ -11,6 +11,7 @@ import (
 func runwayBase() Facts {
 	f := plannerBase()
 	f.Questions = nil
+	f.PlannerLevel = "questions_and_plans"
 	f.PaceTarget = 3
 	f.FreeTasks = 1
 	return f
@@ -28,6 +29,8 @@ func TestDecideRunway(t *testing.T) {
 		{name: "low free tasks start a planner", edit: func(f *Facts) {}, start: true},
 		{name: "free tasks at the pace target start none", edit: func(f *Facts) { f.FreeTasks = 3 }},
 		{name: "no pace target starts none", edit: func(f *Facts) { f.PaceTarget = 0 }},
+		{name: "answer questions starts none: it only answers", edit: func(f *Facts) { f.PlannerLevel = "questions" }},
+		{name: "everything starts one", edit: func(f *Facts) { f.PlannerLevel = "all" }, start: true},
 		{name: "planner off starts none", edit: func(f *Facts) { f.PlannerLevel = "off" }},
 		{name: "no planner connection starts none", edit: func(f *Facts) { f.Launchers[RolePlanner] = 0 }},
 		{name: "a runway start 59 minutes ago waits", edit: func(f *Facts) {

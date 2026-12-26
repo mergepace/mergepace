@@ -1344,3 +1344,14 @@ func TestPlannerWritesTasks(t *testing.T) {
 		t.Error("the add_task paragraph isn't right after the task format")
 	}
 }
+
+// A planner started to answer a question adds no label and opens no task
+// issue: answering is all the work (#1320).
+func TestPlannerAnswerStepAddsNoLabelOrIssue(t *testing.T) {
+	t.Parallel()
+	text := Planner("acme/app", "needs-answer", "agent-ready", "plan")
+	want := "6. Add no label and open no task issue in this run"
+	if !strings.Contains(text, want) {
+		t.Errorf("the question steps don't say a question run adds no label or task issue:\n%s", text)
+	}
+}

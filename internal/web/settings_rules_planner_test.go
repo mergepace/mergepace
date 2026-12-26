@@ -74,11 +74,11 @@ func TestRulesPlannerSetting(t *testing.T) {
 			t.Fatalf("to %s: saved %q", to, got)
 		}
 	}
-	raise(config.PlannerQuestions, []string{"Looser: Agents may answer builders' questions, write task issues, make existing issues ready and set tier labels."}, "create task issues")
+	raise(config.PlannerQuestions, []string{"Looser: Agents may answer builders' questions."}, "write task issues")
 	if !strings.Contains(logs.String(), "Agents may answer builders") || !strings.Contains(logs.String(), "msg=\"planner change\"") {
 		t.Errorf("raising the planner isn't logged:\n%s", logs.String())
 	}
-	raise(config.PlannerAll, []string{"Looser: Agents may create task issues that builders take."}, "")
+	raise(config.PlannerAll, []string{"Looser: Agents may write task issues, make existing issues ready and set tier labels, so builders take work you didn't approve one by one."}, "")
 	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, `value="all" checked`) {
 		t.Error("the page doesn't show the saved choice")
 	}
@@ -200,8 +200,8 @@ func TestRulesPlannerDefaultsLooser(t *testing.T) {
 	resp, body := sendForm(t, c, site.URL, v)
 	confirm, action, ok := confirmIn(body)
 	if resp.StatusCode != http.StatusOK || !ok || action != "reset" ||
-		!strings.Contains(confirm, "Looser: Agents may answer builders' questions, write task issues, make existing issues ready and set tier labels.") ||
-		!strings.Contains(confirm, "Looser: Agents may create task issues that builders take.") {
+		!strings.Contains(confirm, "Looser: Agents may answer builders' questions.") ||
+		!strings.Contains(confirm, "Looser: Agents may write task issues, make existing issues ready and set tier labels, so builders take work you didn't approve one by one.") {
 		t.Fatalf("no planner Looser: lines: %d %q\n%s", resp.StatusCode, confirm, body)
 	}
 	if got := app.Settings.For("acme/app").Apply(app.Settings.Base).PlannerLevel(); got != config.PlannerOff {
@@ -421,7 +421,7 @@ func TestRulesPlannerLooserWithSavedOutOfRange(t *testing.T) {
 	if resp.StatusCode != http.StatusConflict || !ok {
 		t.Fatalf("raised without Looser: %d\n%s", resp.StatusCode, body)
 	}
-	for _, want := range []string{"Looser: Agents may answer builders' questions, write task issues, make existing issues ready and set tier labels.", "Looser: Agents may create task issues that builders take.",
+	for _, want := range []string{"Looser: Agents may answer builders' questions.", "Looser: Agents may write task issues, make existing issues ready and set tier labels, so builders take work you didn't approve one by one.",
 		"Looser: follow-up issues from reviews go to builders without a person."} {
 		if !strings.Contains(confirm, want) {
 			t.Errorf("Looser: %q, missing %q", confirm, want)

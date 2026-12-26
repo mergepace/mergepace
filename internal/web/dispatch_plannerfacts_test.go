@@ -19,7 +19,7 @@ func runwayStarts(t *testing.T, kinds ...string) bool {
 	now := h.clock()
 	h.app.Router.ConfigFor = func(string) (config.Config, error) {
 		c := config.Default()
-		c.Planner = config.PlannerQuestions
+		c.Planner = config.PlannerQuestionsAndPlans
 		return c, nil
 	}
 	for i, k := range kinds {

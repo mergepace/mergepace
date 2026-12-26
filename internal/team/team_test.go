@@ -13,8 +13,8 @@ import (
 
 // The "Looser:" lines the tests expect.
 const (
-	plannerQs    = "Looser: Agents may answer builders' questions, write task issues, make existing issues ready and set tier labels."
-	plannerTasks = "Looser: Agents may create task issues that builders take."
+	plannerQs    = "Looser: Agents may answer builders' questions."
+	plannerTasks = "Looser: Agents may write task issues, make existing issues ready and set tier labels, so builders take work you didn't approve one by one."
 	improverOn   = "Looser: An agent may open bug and idea issues about how the team works."
 )
 

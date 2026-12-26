@@ -201,7 +201,7 @@ const RunwayEvery = 60 * time.Minute
 // day's planner starts and holds when they are used up.
 func (d *decider) runway() {
 	f := d.f
-	if config.PlannerRank(f.PlannerLevel) < config.PlannerRank(config.PlannerQuestions) || f.PaceTarget <= 0 || f.FreeTasks >= f.PaceTarget {
+	if config.PlannerRank(f.PlannerLevel) < config.PlannerRank(config.PlannerQuestionsAndPlans) || f.PaceTarget <= 0 || f.FreeTasks >= f.PaceTarget {
 		return
 	}
 	if f.Launchers[RolePlanner] <= 0 {
