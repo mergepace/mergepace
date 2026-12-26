@@ -95,7 +95,7 @@ func TestErrorsAreCountedWithoutARepository(t *testing.T) {
 	if _, _, err := e.SawServerError(context.Background(), "k", "t", "v", time.Now()); err == nil || woke {
 		t.Fatalf("no database: err %v, woke %v", err, woke)
 	}
-	keepErrorCases(nil, e.conn, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
+	keepErrorCases(nil, e.conn, operatorTold{}, slog.New(slog.DiscardHandler))(context.Background()) // returns at once
 }
 
 // The git host's issue writer is what the tasks from a team's errors go to
@@ -166,7 +166,7 @@ func TestKeptJobsRunInAlwaysMode(t *testing.T) {
 	log := slog.New(slog.DiscardHandler)
 	for name, keep := range map[string]func(due *duework.Scheduler, ran func()) func(context.Context){
 		"error cases": func(due *duework.Scheduler, ran func()) func(context.Context) {
-			return keepErrorCases(due, func() *store.DB { ran(); return nil }, log)
+			return keepErrorCases(due, func() *store.DB { ran(); return nil }, operatorTold{}, log)
 		},
 		"error fixes": func(due *duework.Scheduler, ran func()) func(context.Context) {
 			return keepJob(due, jobErrorFixes, func(context.Context, time.Time) (time.Time, error) { ran(); return time.Time{}, nil }, log)

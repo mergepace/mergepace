@@ -725,7 +725,7 @@ func buildServer(ctx context.Context, in serverInputs) (*serverParts, error) {
 	// The cases of server errors that stayed away close by themselves
 	// (#736): a job on the due-work scheduler, woken when a case opens.
 	if keeper != nil {
-		loops.keep(ctx, keepErrorCases(due, keeper.conn.Load, log))
+		loops.keep(ctx, keepErrorCases(due, keeper.conn.Load, toldFor(app, keeper.conn.Load, log), log))
 	}
 	// The fixes of an app's errors that time alone ends (quiet for two days,
 	// or never deployed), and the tasks that wait for one: saved rows only.
