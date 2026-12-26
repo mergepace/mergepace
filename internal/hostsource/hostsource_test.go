@@ -248,3 +248,38 @@ func TestRefusals(t *testing.T) {
 		t.Errorf("no database: %v", err)
 	}
 }
+
+// linkForge is the made-up host with pages for changes and issues.
+type linkForge struct{ *forge }
+
+func (linkForge) ChangeLink(repo string, n int) (string, bool) {
+	return fmt.Sprintf("https://forge.example/%s/changes/%d", repo, n), n > 0
+}
+
+func (linkForge) IssueLink(repo string, n int) (string, bool) {
+	return fmt.Sprintf("https://forge.example/%s/tickets/%d", repo, n), n > 0
+}
+
+func TestChangeAndIssueLinks(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newForge(t)
+	s.Hosts["linked.example"] = linkForge{f}
+	r := s.Of("linked.example:acme/web")
+	if got, ok := r.ChangeLink(7); !ok || got != "https://forge.example/acme/web/changes/7" {
+		t.Errorf("ChangeLink = %q, %v", got, ok)
+	}
+	if got, ok := r.IssueLink(3); !ok || got != "https://forge.example/acme/web/tickets/3" {
+		t.Errorf("IssueLink = %q, %v", got, ok)
+	}
+	// A host that isn't listed, and one whose adapter has no such pages, give
+	// false, so the link goes to Mergepace's own page.
+	for _, repo := range []string{"other.example:acme/web", "forge.example:acme/apps/web"} {
+		o := s.Of(repo)
+		if got, ok := o.ChangeLink(7); ok {
+			t.Errorf("%s ChangeLink = %q, want none", repo, got)
+		}
+		if got, ok := o.IssueLink(3); ok {
+			t.Errorf("%s IssueLink = %q, want none", repo, got)
+		}
+	}
+}

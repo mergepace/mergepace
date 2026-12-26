@@ -163,7 +163,7 @@ func TestWorkHandOutAgainFromTheBoard(t *testing.T) {
 	d, _ := app.computeLive(context.Background(), "acme/app")
 	// Today's Stuck now names it, as a read with its last round does.
 	why := "#50 had 3 review rounds (the last on #812), so it is set aside."
-	d.Stuck = stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: why}})
+	d.Stuck = stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: why}})
 	seedCards(app, d)
 	_, b := get(t, c, srv.URL+"/r/acme/app/tasks")
 	at := strings.Index(b, `<form method="post" action="/r/acme/app/tasks/hand-out-again" class="ui-act"><input type="hidden" name="task" value="#50">`)

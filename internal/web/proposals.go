@@ -514,7 +514,7 @@ func (s *Server) plannerSplits(ctx context.Context, st launcher.Start) ([]setAsi
 		if len(apply) == setAsideStartMax {
 			continue
 		}
-		r := applySplitRow{Task: c.Task, ClosePR: c.ClosePR, PRURL: pullURL(s.webBase(), st.Repo, c.ClosePR),
+		r := applySplitRow{Task: c.Task, ClosePR: c.ClosePR, PRURL: pullURL(linksOf(s), st.Repo, c.ClosePR),
 			NewTasks: c.NewTasks, AgreedAt: p.AgreedAt}
 		r.Label, _ = s.plannerLabels(st.Repo)
 		if len(apply) == 0 {
@@ -528,7 +528,7 @@ func (s *Server) plannerSplits(ctx context.Context, st launcher.Start) ([]setAsi
 	for i, t := range list {
 		r := setAsideRow{Task: t.Task, PR: t.PR, Rounds: t.Rounds, Reviews: t.ReviewIDs}
 		if t.PR > 0 {
-			r.PRURL = pullURL(s.webBase(), st.Repo, t.PR)
+			r.PRURL = pullURL(linksOf(s), st.Repo, t.PR)
 		}
 		if i == 0 {
 			r.Note = setAsideNote

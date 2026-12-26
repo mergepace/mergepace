@@ -22,7 +22,7 @@ func TestWaitTextReasonShownOnce(t *testing.T) {
 func TestFlakyRowTitleKindWordsAndCut(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", 200)
-	d := liveData{Repo: "acme/app", Stuck: stuckLines("", "acme/app", []stuck.Item{
+	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{
 		{Kind: stuck.FlakyTest, Ref: "TestX", Why: "why", Copy: "task"},
 		{Kind: stuck.FlakyTest, Ref: long, Why: "why", Copy: "task"},
 	})}
@@ -38,7 +38,7 @@ func TestFlakyRowTitleKindWordsAndCut(t *testing.T) {
 // Tests that failed in one run are one row, titled by how many (#479).
 func TestFlakyTogetherRowTitle(t *testing.T) {
 	t.Parallel()
-	d := liveData{Repo: "acme/app", Stuck: stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.FlakyTest, Ref: "3 tests in test", Refs: []string{"TestA", "TestB", "TestC"}}})}
+	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.FlakyTest, Ref: "3 tests in test", Refs: []string{"TestA", "TestB", "TestC"}}})}
 	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "3 tests failed together" {
 		t.Fatalf("title %q", got)
 	}

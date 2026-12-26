@@ -415,7 +415,7 @@ func TestStatusIssueLinksUseTheHostsAddress(t *testing.T) {
 	if _, href := v.doneLink(); href != "https://ghe.example.com/acme/app/issues/7" {
 		t.Fatalf("done link: %s", href)
 	}
-	if got := pullURL("https://ghe.example.com", "acme/app", 3); got != "https://ghe.example.com/acme/app/pull/3" {
+	if got := pullURL(changeLinks{Web: "https://ghe.example.com"}, "acme/app", 3); got != "https://ghe.example.com/acme/app/pull/3" {
 		t.Fatalf("pull link: %s", got)
 	}
 }

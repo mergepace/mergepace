@@ -647,11 +647,11 @@ func TestNeedsYouSetAsideTask(t *testing.T) {
 	app, _ := boardServer(t)
 	why := dispatch.ReviewRoundsWhy("#40", 3, 812)
 	items := []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: why, Fix: "Read the reviews on #812. Then fix it yourself, split #40 into smaller tasks, or hand it out again so agents try once more."}}
-	lines := stuckLines("https://github.com", "acme/app", items)
+	lines := stuckLines(changeLinks{Web: "https://github.com"}, "acme/app", items)
 	if len(lines) != 1 || lines[0].SetAside != "#40" || lines[0].Rounds != 3 {
 		t.Fatalf("set-aside item not read: %+v", lines)
 	}
-	if other := stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Why: "Paused."}}); other[0].SetAside != "" {
+	if other := stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.Held, Why: "Paused."}}); other[0].SetAside != "" {
 		t.Fatalf("another hold read as a set-aside task: %+v", other)
 	}
 	for _, can := range []bool{true, false} {

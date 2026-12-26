@@ -62,7 +62,7 @@ func seedStuck(app *Server, n int) {
 	for i := range n {
 		items = append(items, stuck.Item{Kind: stuck.FlakyTest, Ref: "#" + strconv.Itoa(70+i), Since: time.Now().Add(-time.Hour), Why: "A test fails at random."})
 	}
-	d.Stuck = stuckLines("", "acme/app", items)
+	d.Stuck = stuckLines(changeLinks{}, "acme/app", items)
 	seedCards(app, d)
 	app.needLinesStale("acme/app")
 }

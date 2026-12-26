@@ -2,6 +2,7 @@ package gitlab
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -14,6 +15,9 @@ var (
 	_ codehost.NewFiler  = (*Adapter)(nil)
 	_ codehost.NewIssuer = (*Adapter)(nil)
 )
+
+// ChangeLinker is how links to one change or issue are made.
+var _ codehost.ChangeLinker = (*Adapter)(nil)
 
 // WebBase is the configured server's web address, without a closing slash.
 func (a *Adapter) WebBase() string { return a.base }
@@ -55,6 +59,23 @@ func (a *Adapter) PageLink(p codehost.Page, repo string) (codehost.Link, bool) {
 		return codehost.Link{Text: "See what GitLab sent", URL: gl + "/-/hooks"}, true
 	}
 	return codehost.Link{Text: "Open the CI/CD variables on GitLab", URL: gl + "/-/settings/ci_cd"}, true
+}
+
+// ChangeLink links to merge request n of repo; false without a repository or
+// a number.
+func (a *Adapter) ChangeLink(repo string, n int) (string, bool) {
+	if repo == "" || n <= 0 {
+		return "", false
+	}
+	return a.project(repo) + "/-/merge_requests/" + strconv.Itoa(n), true
+}
+
+// IssueLink links to issue n of repo; false without a repository or a number.
+func (a *Adapter) IssueLink(repo string, n int) (string, bool) {
+	if repo == "" || n <= 0 {
+		return "", false
+	}
+	return a.project(repo) + "/-/issues/" + strconv.Itoa(n), true
 }
 
 // EditLink links to GitLab's editor for file on branch of repo; false

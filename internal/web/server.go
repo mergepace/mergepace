@@ -982,7 +982,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 		// repoURL is the repository's page on the code host.
 		"repoURL": s.repoURL,
 		// pullURL is a pull request's page on the code host.
-		"pullURL":   func(repo string, pr int) string { return pullURL(s.webBase(), repo, pr) },
+		"pullURL":   func(repo string, pr int) string { return pullURL(linksOf(s), repo, pr) },
 		"hours":     replay.FormatHours,
 		"minutes":   replay.FormatMinutes,
 		"cancelled": replay.CancelledLine,

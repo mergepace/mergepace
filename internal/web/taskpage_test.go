@@ -158,7 +158,7 @@ func TestTaskPageAllowAndHandOutComeBack(t *testing.T) {
 		t.Fatalf("next_task: %+v %v", res, err)
 	}
 	d, _ := app.computeLive(context.Background(), "acme/app")
-	d.Stuck = stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: "#50 had 3 review rounds (the last on #812), so it is set aside."}})
+	d.Stuck = stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.Held, Ref: "acme/app", Since: time.Now().Add(-time.Hour), Why: "#50 had 3 review rounds (the last on #812), so it is set aside."}})
 	seedCards(app, d)
 	_, body = get(t, c, srv.URL+"/r/acme/app/task/%2350")
 	at = strings.Index(body, `<form method="post" action="/r/acme/app/tasks/hand-out-again" class="ui-act"><input type="hidden" name="task" value="#50">`)

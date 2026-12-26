@@ -268,7 +268,7 @@ func TestHeldRows(t *testing.T) {
 		{Task: route.Task{Ref: "#5", Number: 5, Paths: []string{"z.go"}}},
 		{Task: route.Task{Ref: "LIN-7", Title: "d", URL: "https://tracker.example/LIN-7"}, WaitsFor: route.NeedsPersonWaits},
 	}
-	got := heldRows("https://github.com", "acme/app", q)
+	got := heldRows(changeLinks{Web: "https://github.com"}, "acme/app", q)
 	want := []heldRow{
 		{Ref: "#1", Title: "a", Link: "https://github.com/acme/app/issues/1", Why: heldWhyFiles},
 		{Ref: "#2", Title: "b", Link: "https://github.com/acme/app/issues/2", Why: heldWhyNoPaths},
@@ -380,7 +380,7 @@ func TestHandOutAgainNotShownWithoutSignIn(t *testing.T) {
 	t.Parallel()
 
 	app := overviewServer(t)
-	d := liveData{Repo: "acme/app", Stuck: stuckLines("", "acme/app", []stuck.Item{{Kind: stuck.Held, Why: dispatch.ReviewRoundsWhy("#40", 3, 812)}})}
+	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.Held, Why: dispatch.ReviewRoundsWhy("#40", 3, 812)}})}
 	app.liveForViewer(context.Background(), httptest.NewRequest(http.MethodGet, "/r/acme/app/live", nil), &d)
 	if d.CanHandOut {
 		t.Fatal("hand it out again offered without sign-in")

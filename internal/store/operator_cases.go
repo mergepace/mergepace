@@ -260,9 +260,10 @@ func (db *DB) SawServerError(ctx context.Context, key, title, version string, no
 		if _, err := tx.Exec(ctx, operatorCasesLock, ""); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `UPDATE operator_cases SET last_seen = GREATEST(last_seen, $3), version = $4
+		err := tx.QueryRow(ctx, `UPDATE operator_cases SET last_seen = GREATEST(last_seen, $3), version = $4,
+			title = CASE WHEN cause = $5 THEN $6 ELSE title END
 			WHERE owner = '' AND source = $1 AND cause = $2 AND closed IS NULL RETURNING id`,
-			string(operator.Error), key, now, version).Scan(&id)
+			string(operator.Error), key, now, version, operator.ConnCause, title).Scan(&id)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -472,7 +473,7 @@ func (db *DB) cleanOperatorSome(ctx context.Context, now time.Time) error {
 // operatorErrorsMax come back; the rest are met at the next look.
 func (db *DB) OpenErrorCases(ctx context.Context) ([]operator.ErrorCase, error) {
 	rows, err := db.pool.Query(ctx, `SELECT id, last_seen, version FROM operator_cases
-		WHERE owner = '' AND source = $1 AND closed IS NULL ORDER BY last_seen LIMIT $2`, string(operator.Error), operatorErrorsMax)
+		WHERE owner = '' AND source = $1 AND cause <> $3 AND closed IS NULL ORDER BY last_seen LIMIT $2`, string(operator.Error), operatorErrorsMax, operator.ConnCause)
 	if err != nil {
 		return nil, err
 	}

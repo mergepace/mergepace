@@ -426,7 +426,7 @@ page: these routes need a signed-in session, not a key.
 | `GET /api/v1/repos/{owner}/{name}/integrations` | Every integration the repository can connect, and its state. |
 | `PUT /api/v1/repos/{owner}/{name}/integrations/{integration}` | Connects it, or changes its options. |
 | `DELETE /api/v1/repos/{owner}/{name}/integrations/{integration}` | Disconnects it. |
-| `PUT /api/v1/repos/{owner}/{name}/integrations/{integration}/secret` | Saves its secret, sealed. Nothing ever shows it again. |
+| `PUT /api/v1/repos/{owner}/{name}/integrations/{integration}/secret` | Saves its secret, sealed. Nothing ever shows it again. Where an integration has two ways to connect (Google Docs: the button or a key), saving a secret of the other way answers 409 and changes nothing; send it again with `"replace": true` to replace the first. The connection view says which way it is made with (`way`). |
 | `DELETE /api/v1/repos/{owner}/{name}/integrations/{integration}/secret` | Revokes its secret. |
 | `POST /api/v1/repos/{owner}/{name}/integrations/{integration}/test` | Checks the connection. |
 

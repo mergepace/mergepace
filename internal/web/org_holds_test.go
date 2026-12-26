@@ -179,7 +179,7 @@ func TestOrgCountsHeldTasks(t *testing.T) {
 // for you to allow it".
 func TestOrgHeldLineGivenBack(t *testing.T) {
 	t.Parallel()
-	rows := heldRowsWith("https://example.test", "acme/app", []route.Queued{
+	rows := heldRowsWith(changeLinks{Web: "https://example.test"}, "acme/app", []route.Queued{
 		{Ref: "#60", Title: "Tidy", Number: 60, WaitsFor: route.GivenBackWaits},
 		{Ref: "#61", Title: "CI tweak", Number: 61, WaitsFor: route.NeedsPersonWaits, Paths: []string{"a/x.go"}},
 	}, nil)

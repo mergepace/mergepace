@@ -672,7 +672,9 @@ database from step 4b: the copies share their claims through it):
    page (`/admin`) shows how many connections are in use, by all copies and
    anything else connected, out of the most the database allows ("not
    known" when it doesn't say). At 80% or more for 5 minutes it opens a
-   case, which closes by itself once use falls under 70%.
+   case and tells the operators like any new case. The case stays open
+   while use is between 70% and 80%, its title shows the latest percentage,
+   and it closes by itself once use falls under 70%.
 4. Set `MERGEPACE_PUBLIC_URL` to the service's URL, and point the GitHub
    webhook at `<service URL>/webhooks/github`.
 5. Set `MERGEPACE_CLIENT_IP_HEADER` to `X-Forwarded-For`, so each visitor

@@ -1314,7 +1314,7 @@ func stopEnds(stop *settings.MergeStop, policy mergerule.Policy) time.Time {
 // stopLine is Today's line about stop: what is true now, then how it ends.
 // Once main is green again it says until when, never that tests fail.
 func (s *Server) stopLine(repo string, stop *settings.MergeStop, policy mergerule.Policy) *brakeLine {
-	l := &brakeLine{PR: stop.PR, URL: pullURL(s.webBase(), repo, stop.PR), Rules: true}
+	l := &brakeLine{PR: stop.PR, URL: pullURL(linksOf(s), repo, stop.PR), Rules: true}
 	now := s.Now()
 	if ends := stopEnds(stop, policy); !ends.IsZero() {
 		if !ends.After(now) {

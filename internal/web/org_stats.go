@@ -459,9 +459,9 @@ func (s *Server) orgSuggestionOf(repo string, a statsAnswer, sg statsAdvice) org
 		if n, err := strconv.Atoi(strings.TrimPrefix(sg.HostRef, "#")); err == nil && n > 0 {
 			switch sg.HostPage {
 			case stats.HostTask:
-				o.Href = issueURL(s.webBase(), repo, n)
+				o.Href = issueURL(linksOf(s), repo, n)
 			case stats.HostPull:
-				o.Href = pullURL(s.webBase(), repo, n)
+				o.Href = pullURL(linksOf(s), repo, n)
 			}
 			o.Link, o.External = "Open "+sg.HostRef+" ↗", true
 		}

@@ -84,7 +84,7 @@ func everyStuck(now time.Time) []stuckLine {
 		}
 		items = append(items, it)
 	}
-	lines := stuckLines("https://github.com", "acme/app", items)
+	lines := stuckLines(changeLinks{Web: "https://github.com"}, "acme/app", items)
 	lines = append(lines, stuckLine{Item: stuck.Item{Kind: stuck.Held, Ref: "#95", Since: now, Why: "#95 is set aside after 3 review rounds"}, SetAside: "#95", Rounds: 3})
 	return lines
 }
