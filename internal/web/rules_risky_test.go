@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -391,7 +390,7 @@ func TestSetForYouShowsReviewersAtOnce(t *testing.T) {
 	c := noFollow()
 	code, body := get(t, c, site.URL+"/r/acme/app/rules")
 	if code != http.StatusOK || !strings.Contains(body, " · 2 reviewers · ") ||
-		!strings.Contains(body, `href="/r/acme/app/team#how-much"`) {
+		!strings.Contains(body, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("rules page (%d) doesn't show the default reviewers at once:\n%s", code, body)
 	}
 	cfg, rev, ok := app.usageNow(context.Background(), "acme/app")
@@ -524,65 +523,20 @@ func TestRulesPageOpensMoreSettingsOnNews(t *testing.T) {
 	}
 }
 
-// Every link the Overview makes into the Rules tab lands on an element that
-// exists, with the fold it sits in drawn open (#3034). The server can't see
-// #anchors, so each link also names the part in ?open=.
-func TestOverviewRulesLinksLandOpen(t *testing.T) {
+// Today's "And N more under What changed here" lands on that panel (#3783),
+// which lists them.
+func TestChangesLinkFromToday(t *testing.T) {
 	t.Parallel()
-
-	src, err := os.ReadFile("sincelast.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	links := regexp.MustCompile(`/rules(\?open=([a-z]+))?#([a-z-]+)`).FindAllStringSubmatch(string(src), -1)
-	if len(links) == 0 {
-		t.Fatal("the Overview links to no part of Rules")
-	}
-	srv, _, _, c := signedInMergeSite(t)
-	for _, l := range links {
-		anchor, jump := l[3], l[2]
-		if anchor == "merge-stop" {
-			continue // a card that shows only while merging is stopped, never folded
-		}
-		if jump == "" {
-			t.Errorf("#%s link names no ?open= part: its fold would stay closed", anchor)
-			continue
-		}
-		_, page := get(t, c, srv.URL+"/r/acme/app/rules?open="+jump)
-		if anchor == "recent-changes" {
-			continue // drawn only when the server keeps history: TestRulesRecentLinkFromToday
-		}
-		if !strings.Contains(page, `id="`+anchor+`"`) {
-			t.Errorf("Rules has no element #%s", anchor)
-		}
-		if !strings.Contains(moreOpenTag(page), "open") {
-			t.Errorf("?open=%s leaves More settings closed", jump)
-		}
-	}
-}
-
-// Today's "And N more on Rules › Recent changes" lands on Recent changes
-// (#3783): the link names the part, and Rules draws it with that part open.
-func TestRulesRecentLinkFromToday(t *testing.T) {
-	t.Parallel()
-	if !rulesJumps["recent"] {
-		t.Fatal(`rulesJumps has no "recent"`)
-	}
-	src, err := os.ReadFile("sincelast.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(src), `/rules?open=recent#recent-changes"`) {
-		t.Error("Today's \"more\" link doesn't land on Recent changes")
+	v := &sinceLastView{Repo: "acme/app", More: 2}
+	rows := v.Rows()
+	if at := rows[len(rows)-1].Href; at != changesAt("acme/app") {
+		t.Errorf("more leads to %q", at)
 	}
 	rl := &recentLevels{list: []store.RecentChange{{Setting: levels.Label, By: store.ServerWho, At: time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC), After: "ready"}}}
 	url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
-	_, page := get(t, noFollow(), url+"/r/acme/app/rules?open=recent")
-	if !strings.Contains(page, `id="recent-changes"`) {
-		t.Error("Rules has no Recent changes")
-	}
-	if !strings.Contains(moreOpenTag(page), "open") {
-		t.Error("?open=recent leaves More settings closed")
+	_, page := get(t, noFollow(), url+changesAt("acme/app"))
+	if !strings.Contains(panelOf(page), "Task label: not set") {
+		t.Errorf("the panel doesn't list the change:\n%s", panelOf(page))
 	}
 }
 

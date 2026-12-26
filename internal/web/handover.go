@@ -413,11 +413,10 @@ func (s *Server) setUpAgainHref(repo string, l launcher.Launcher) string {
 	if !ok {
 		return ""
 	}
-	fk, ok := formKindOf(k)
-	if !ok {
+	if _, ok := formKindOf(k); !ok {
 		return ""
 	}
-	return teamPath(repo) + "?" + setUpAgainQuery + "=" + url.QueryEscape(l.ID) + "#" + formID(fk)
+	return agentsPath(repo) + "?" + setUpAgainQuery + "=" + url.QueryEscape(l.ID)
 }
 
 // keptOldKey (on the answer that shows a made secret) and keptOldQuery

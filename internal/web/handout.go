@@ -851,8 +851,9 @@ func (s *Server) reviewerStartName(ctx context.Context, repo, agent string) bool
 }
 
 // reviewerStart is repo's reviewer start with ID id, made less than
-// startRunLimit ago; false when there is none, or the starts can't be read
-// (no database, a lookup that fails).
+// startRunLimit ago; false when there is none, it was made for one kind of
+// reviewer, or the starts can't be read (no database, a lookup that
+// fails).
 func (s *Server) reviewerStart(ctx context.Context, repo, id string) (launcher.Start, bool) {
 	if s.Launch.Store == nil {
 		return launcher.Start{}, false
@@ -864,7 +865,9 @@ func (s *Server) reviewerStart(ctx context.Context, repo, id string) (launcher.S
 	}
 	for _, c := range starts {
 		if strings.EqualFold(c.ID, id) {
-			return c, c.Role == launcher.RoleReviewer
+			// A reviewer of one kind (#1233) looks beside the general
+			// reviewer and can't approve yet: it is never handed a head.
+			return c, c.Role == launcher.RoleReviewer && c.Kind == ""
 		}
 	}
 	return launcher.Start{}, false

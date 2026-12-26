@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"maps"
-	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -46,8 +45,7 @@ func TestAdminRemoveForProjects(t *testing.T) {
 		{projectsMaybe, "you can delete what Mergepace keeps about acme here, but its projects and its repositories' settings may stay (", "everything Mergepace keeps"},
 	} {
 		rec := httptest.NewRecorder()
-		app.render(rec, "stopusing", "layout.html", app.page(httptest.NewRequest(http.MethodGet, "/r/acme/app/stop", nil),
-			pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: &adminRemoveView{Owner: "acme", Projects: tc.projects}}}))
+		renderStopPart(t, app, rec, pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: &adminRemoveView{Owner: "acme", Projects: tc.projects}}})
 		if body := rec.Body.String(); !strings.Contains(body, tc.has) || strings.Contains(body, tc.not) {
 			t.Errorf("card, %s:\n%s", tc.projects, body)
 		}
@@ -58,8 +56,7 @@ func TestAdminRemoveForProjects(t *testing.T) {
 		{projectsMaybe, "go only if an earlier removal recorded acme's GitHub account", "<li>Settings of its repositories</li>"},
 	} {
 		rec := httptest.NewRecorder()
-		app.render(rec, "stopusing", "layout.html", app.page(httptest.NewRequest(http.MethodGet, "/r/acme/app/stop", nil),
-			pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: &adminRemoveView{Owner: "acme", Projects: tc.projects}}}))
+		renderStopPart(t, app, rec, pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: &adminRemoveView{Owner: "acme", Projects: tc.projects}}})
 		if body := rec.Body.String(); !strings.Contains(body, tc.has) || strings.Contains(body, tc.not) {
 			t.Errorf("%s:\n%s", tc.projects, body)
 		}
@@ -78,8 +75,7 @@ func TestAdminRemoveForUnderWayOrFinished(t *testing.T) {
 	now := app.Now()
 	render := func(v *adminRemoveView) string {
 		rec := httptest.NewRecorder()
-		app.render(rec, "stopusing", "layout.html", app.page(httptest.NewRequest(http.MethodGet, "/r/acme/app/stop", nil),
-			pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: v}}))
+		renderStopPart(t, app, rec, pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: v}})
 		return rec.Body.String()
 	}
 	const button = `action="/admin/remove"`

@@ -177,7 +177,7 @@ func Reads(access string) bool {
 }
 
 // ErrTooManyFollows: the person already follows MaxFollows pull requests.
-var ErrTooManyFollows = fmt.Errorf("You already follow %d pull requests, the most at once. Unfollow one on the Notifications page, then try again.", MaxFollows)
+var ErrTooManyFollows = fmt.Errorf("You already follow %d pull requests, the most at once. Unfollow one on Needs you, then try again.", MaxFollows)
 
 // Store keeps notifications, follows and who saw which repository.
 // Repository names compare in any case.
@@ -345,11 +345,11 @@ func SecurityFinding(repo, id string, at time.Time, l Links) (Draft, bool) {
 
 // SettingsLooser is the settings_looser notice for repo's admins: who made
 // what looser (name: before → after) at at. It reads "octo-owner made this
-// looser in acme/app: Agent starts a day: 200 → 1,000." and leads to Rules ›
-// Recent changes, where Undo restores the old value (asking first). A
+// looser in acme/app: Agent starts a day: 200 → 1,000." and leads to Settings ›
+// What changed here, where Undo restores the old value (asking first). A
 // change that isn't a saved setting leads to where it is undone instead:
 // undoAt is that page's path under the repository ("/setup#...", "" for
-// Recent changes). The
+// What changed here). The
 // key holds the setting and who changed it, so several changes by one person
 // to one setting before anyone looks show as one notice, the newest
 // (HideKept), and "Keep it" covers all of them; another person's change to
@@ -361,14 +361,20 @@ func SettingsLooser(repo, who, setting, change string, at time.Time, l Links) (D
 
 // SettingsLooserAt is SettingsLooser for a change that is undone on
 // another page: undoAt is its path under the repository ("/setup#...").
-// "" leads to Rules › Recent changes.
+// "" leads to Settings › What changed here.
 func SettingsLooserAt(repo, who, setting, change, undoAt string, at time.Time, l Links) (Draft, bool) {
-	link := l.repo(repo)
+	link := strings.TrimRight(l.repo(repo), "/")
 	if link != "" {
-		if !strings.HasPrefix(undoAt, "/") {
-			undoAt = "/rules#recent-changes"
+		// What changed here and Setup are panels of Settings, not pages of
+		// the repository's own.
+		settings := strings.TrimSuffix(link, "/r/"+repo) + "/settings?repo=" + repo + "&open="
+		if row, ok := strings.CutPrefix(undoAt, "/setup"); ok {
+			link = settings + "setup" + row
+		} else if strings.HasPrefix(undoAt, "/") {
+			link += undoAt
+		} else {
+			link = settings + "changes"
 		}
-		link = strings.TrimRight(link, "/") + undoAt
 	}
 	return settingsLooser(repo, who, setting, change, link, at)
 }
@@ -376,7 +382,7 @@ func SettingsLooserAt(repo, who, setting, change, undoAt string, at time.Time, l
 // SettingsLooserTo is SettingsLooser for a change that is undone on a page
 // outside Mergepace (the code host's): link is that page's absolute address,
 // which the caller built itself. Anything but an http(s) address leads to
-// Rules › Recent changes instead.
+// Settings › What changed here instead.
 func SettingsLooserTo(repo, who, setting, change, link string, at time.Time, l Links) (Draft, bool) {
 	if !strings.HasPrefix(link, "https://") && !strings.HasPrefix(link, "http://") {
 		return SettingsLooserAt(repo, who, setting, change, "", at, l)

@@ -30,6 +30,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/team"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -349,7 +350,7 @@ func (s *Server) teamForm(r *http.Request, repo string, cfg config.Config, state
 	n, known := s.teamApprovers(r.Context(), repo, cfg.Merge.Reviewers)
 	solo := known && n == 0
 	rec, why := recommendTeam(cfg, ls, s.givesApprovalKey, solo)
-	base := teamPath(repo) + "?team="
+	base := agentsPath(repo) + "?team="
 	v := &teamView{Repo: repo, Now: now.Title(), Custom: now == team.Custom, Recommended: rec.Title(), Why: why,
 		CanEdit: s.canEdit(r.Context(), r, repo) && s.settingsReady()}
 	held := ""
@@ -518,9 +519,9 @@ func teamMissing(repo string, cfg config.Config, ls []launcher.Launcher) []planL
 		if slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(r) }) {
 			continue
 		}
-		add := teamPath(repo) + "#add"
+		add := agentsAt(repo, agentspage.Add)
 		if p, err := team.Apply(cfg, ls, a); err == nil && slices.ContainsFunc(p.Launchers, func(l launcher.Launcher) bool { return l.ServesRole(r) }) {
-			add = teamPath(repo) + "?team=" + string(a) + "#team"
+			add = agentsPath(repo) + "?team=" + string(a) + "#team"
 		}
 		out = append(out, planLine{Text: teamRoleText(r), Gap: true, Add: add})
 	}
@@ -537,14 +538,14 @@ func (s *Server) qaMissing(ctx context.Context, repo string, cfg config.Config, 
 	}
 	var out []planLine
 	if addr, _, err := s.qaAddressOf(ctx, repo, cfg); err == nil && addr == "" {
-		add := teamPath(repo) + "#team"
+		add := agentsAt(repo, agentspage.ReadyMade)
 		if u := s.ciDocsURL(); u != "" {
 			add = strings.TrimSuffix(u, "ci.md") + "guide/reference/settings-file.md#qa"
 		}
 		out = append(out, planLine{Text: "Add the app's address: the QA tester needs one to try the app", Gap: true, Add: add})
 	}
 	if !slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return !l.Paused && l.ServesRole(launcher.RoleQA) }) {
-		out = append(out, planLine{Text: "QA tester: it is turned on, and no agent starts it", Gap: true, Add: teamPath(repo) + "#add"})
+		out = append(out, planLine{Text: "QA tester: it is turned on, and no agent starts it", Gap: true, Add: agentsAt(repo, agentspage.Add)})
 	}
 	return out
 }
@@ -556,7 +557,7 @@ func roleMissing(repo string, on bool, ls []launcher.Launcher, starts func(launc
 	if !on || slices.ContainsFunc(ls, func(l launcher.Launcher) bool { return !l.Paused && starts(l) }) {
 		return nil
 	}
-	return []planLine{{Text: text, Gap: true, Add: teamPath(repo) + "#add"}}
+	return []planLine{{Text: text, Gap: true, Add: agentsAt(repo, agentspage.Add)}}
 }
 
 // securityMissing is roleMissing for the security reviewer.
@@ -588,7 +589,6 @@ func teamRoleText(r launcher.Role) string {
 // teamRoutes adds "Your team"'s Save.
 func (s *Server) teamRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /r/{owner}/{name}/agents/team", s.settingsUI(s.saveTeam))
-	mux.Handle("GET /r/{owner}/{name}/team/fold", s.ui(s.teamFoldPart)) // teamparts.go
 }
 
 // teamBack renders the Agents screen with state.
@@ -764,7 +764,7 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request) {
 	savedReq := r.Clone(r.Context())
 	wasQ := "team=" + teamSaved + "&was=" + string(team.InForce(before.Apply(base)))
 	savedReq.URL.RawQuery = wasQ
-	to := teamPath(repo) + "?" + wasQ + "#team"
+	to := agentsPath(repo) + "?" + wasQ + "#team"
 	if fresh, ok := s.teamLaunchers(r.Context(), repo); ok {
 		if miss := teamMissing(repo, after.Apply(base), fresh); len(miss) > 0 {
 			if u, err := url.Parse(miss[0].Add); err == nil {

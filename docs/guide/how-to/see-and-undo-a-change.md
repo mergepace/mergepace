@@ -26,5 +26,5 @@ holds the raw log.
 
 ## Changes older than the last five
 
-Open **Report › For engineers › Everything that happened** and pick
+Open **Report › Changes merged › Everything that happened** and pick
 **Changes and actions**: every change from the last 400 days.

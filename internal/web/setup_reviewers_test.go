@@ -31,11 +31,11 @@ func TestSetupReviewersNoKey(t *testing.T) {
 	app.Launch.Store = db
 	keepHold(app, "acme/app", map[string]dispatch.CantApprove{"l-aa01": dispatch.CantApproveNoKey})
 	browser, _ := signIn(t, site, "good")
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if !strings.Contains(body, `id="setup-`+keyReviewerNoKey+`"`) || !strings.Contains(body, "last two runs got no approval key") || strings.Contains(body, "Make a reviewer key") || !strings.Contains(body, "use a second reviewer account") {
 		t.Fatalf("want the no-key card only\n%s", body)
 	}
-	if strings.Count(body, `href="/r/acme/app/team#keys"`) != 1 || !strings.Contains(body, "Setup (1)") {
+	if strings.Count(body, `href="/r/acme/app/agents?open=keys"`) != 1 || !strings.Contains(body, ">1 left<") {
 		t.Fatalf("want one link to Team and one problem counted\n%s", body)
 	}
 }
@@ -65,23 +65,23 @@ func TestSetupReviewersOnBuildersAccount(t *testing.T) {
 		}
 		app.Launch.Store = db
 		browser, _ := signIn(t, site, "good")
-		_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+		_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 		if !refused {
 			if strings.Contains(body, "setup-"+keyReviewerAccount) {
 				t.Fatalf("the card shows while the reviewers approve with a key\n%s", body)
 			}
 			continue
 		}
-		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?add#add"`) != 2 /* the card, and step 5 */ {
+		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?open=addagent"`) != 3 /* the card, step 5 and "Other ways" */ {
 			t.Fatalf("want the message and the note once with one link to Add an agent\n%s", body)
 		}
-		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer launchers", "Open Team"} {
+		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer launchers", "Open Agents"} {
 			if strings.Contains(body, old) {
 				t.Fatalf("the card still says %q\n%s", old, body)
 			}
 		}
 		inOrder(t, body, "Waiting for you", `id="setup-`+keyReviewerAccount+`"`, "Make reviewer approvals count", msg, "Pick an account")
-		if !strings.Contains(body, "Setup (1)") {
+		if !strings.Contains(body, ">1 left<") {
 			t.Fatalf("the badge doesn't count it\n%s", body)
 		}
 	}
@@ -144,7 +144,7 @@ func TestSetupReviewersStartsCountAsOne(t *testing.T) {
 			app.Issued.Add(k, now)
 		}
 		browser, _ := signIn(t, site, "good")
-		_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+		_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 		switch c.want {
 		case "none":
 			if strings.Contains(body, `id="setup-`+setupcheck.KeyReviewers+`"`) {
@@ -152,7 +152,7 @@ func TestSetupReviewersStartsCountAsOne(t *testing.T) {
 			}
 		case "problem":
 			inOrder(t, body, `id="setup-`+setupcheck.KeyReviewers+`"`, title,
-				`href="/r/acme/app/team?add#add"`, `href="/r/acme/app/rules/merge#merge-choices"`)
+				`href="/r/acme/app/agents?open=addagent"`, `href="/r/acme/app/rules/merge#merge-choices"`)
 		case "done":
 			// The done row names what counted (#2122).
 			counted := "a second reviewer account"
@@ -187,11 +187,11 @@ func TestSetupReviewersReadsRulesInForce(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 
 	h.set("acme/app", "42")
-	if _, body := get(t, browser, site.URL+"/r/acme/app/setup"); strings.Contains(body, `id="setup-`+setupcheck.KeyReviewers+`"`) {
+	if _, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); strings.Contains(body, `id="setup-`+setupcheck.KeyReviewers+`"`) {
 		t.Errorf("own rules need 1: the row shows\n%s", body)
 	}
 	h.set("acme/app", "43")
-	if _, body := get(t, browser, site.URL+"/r/acme/app/setup"); !strings.Contains(body, title) {
+	if _, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, title) {
 		t.Errorf("replaced, the server's rules need 2: no row\n%s", body)
 	}
 	if r := app.setupReviewers(context.Background(), "acme/app"); !r.Read || r.Most != 2 || r.Other || r.By != "" {
@@ -302,7 +302,7 @@ func TestSetupReviewersOnBuildersAccountOnlyHeld(t *testing.T) {
 		}
 		app.Launch.Store = ks
 		browser, _ := signIn(t, site, "good")
-		_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+		_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 		if got := strings.Contains(body, msg); got != withWebhook {
 			t.Fatalf("with a held webhook %v: row shown %v\n%s", withWebhook, got, body)
 		}
@@ -322,9 +322,9 @@ func TestSetupUseMyAccountForReviewers(t *testing.T) {
 	app.Launch.Kick = func(repo string) { kicked = append(kicked, repo) }
 	const action = `action="/r/acme/app/setup/reviewers-run-as-me"`
 
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Waiting for you", `id="setup-`+keyReviewerNoKey+`"`, "doesn&#39;t say which GitHub account its runs sign in as",
-		action, "Use my account for the reviewer launchers", "Open Team")
+		action, "Use my account for the reviewer launchers", "Open Agents")
 	// Its handler answers a whole page, so the button stays a plain post
 	// (no hx-post, #2981): the form in front of it has none.
 	_, form, _ := strings.Cut(body, `id="setup-`+keyReviewerNoKey+`"`)
@@ -445,7 +445,7 @@ func TestSetupReviewersWithoutRunsAs(t *testing.T) {
 	}
 	app.Events.Add(events.Event{At: time.Now(), Repo: "acme/app", Kind: events.Approved, PR: 42, Agent: "octo/reviewer-s-00000000a1"})
 	app.forgetSameAccount("acme/app")
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, `id="setup-`+keyReviewerNoKey+`"`) || strings.Contains(body, "reviewers-run-as-me") {
 		t.Fatalf("the card shows after an approval counted\n%s", body)
 	}
@@ -506,7 +506,7 @@ func TestSetupHoldsReviewersWithoutRunsAs(t *testing.T) {
 		t.Fatalf("after two refused runs: %v, want l-1 held", held)
 	}
 	app.forgetSameAccount("acme/app")
-	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="setup-`+keyReviewerNoKey+`"`, "doesn&#39;t say which GitHub account its runs sign in as",
 		`action="/r/acme/app/setup/reviewers-run-as-me"`, "Use my account for the reviewer launchers")
 	if strings.Contains(body, `id="setup-`+keyReviewerAccount+`"`) {
@@ -517,7 +517,7 @@ func TestSetupHoldsReviewersWithoutRunsAs(t *testing.T) {
 	// still one card with one fix, not this one and "A merge rule needs 2".
 	settleBackground(t, app)
 	app.Settings.Base.Merge = mergerule.Policy{Default: mergerule.Outcome{Kind: mergerule.ReviewerAgent, Reviewers: 2}}
-	_, both := get(t, browser, site.URL+"/r/acme/app/setup")
+	_, both := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 	if strings.Count(both, `id="setup-`+keyReviewerNoKey+`"`) != 1 || strings.Contains(both, `id="setup-`+setupcheck.KeyReviewers+`"`) {
 		t.Fatalf("want the one runs-as card, not two\n%s", both)
 	}

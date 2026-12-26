@@ -301,7 +301,7 @@ func (*answersView) NoApproversText() string {
 // AddReviewerUI is the link beside the one-person warning, and beside a
 // level's question where nobody else can approve.
 func (v *changeMergeView) AddReviewerUI() *uiAction {
-	return &uiAction{Label: "Add a reviewer account", Href: "/r/" + v.Repo + "/agents"}
+	return &uiAction{Label: "Add a reviewer account", Href: reviewersFixHref(v.Repo)}
 }
 
 // PickLooser is what a pick that lets more through shows first: the

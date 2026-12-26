@@ -36,7 +36,7 @@ func slowSetup(t *testing.T, width string) {
 		site.hold()
 		site.later()
 		site.clock(waitedAlready)
-		runAnswers(t, site.srv, site.browser, "/r/acme/app/setup", width, site.release)
+		runAnswers(t, site.srv, site.browser, "/settings?repo=acme/app&open=setup", width, site.release)
 	}
 }
 
@@ -53,7 +53,7 @@ func slowRules(t *testing.T, width string) {
 		}
 		host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
 		app.GitHub.HTTP.Transport = host
-		get(t, c, srv.URL+"/r/acme/app/team")
+		get(t, c, srv.URL+"/r/acme/app/agents")
 		app.WaitTeamReads()
 		app.forgetRequire("acme/app")
 		forgetKeptAccess(app)

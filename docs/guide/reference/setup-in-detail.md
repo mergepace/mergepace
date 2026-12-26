@@ -20,7 +20,7 @@ where's the code, where's the work, add an agent, check it works. Each links
 to where it is set up. They go away by themselves once an agent's pull
 request has merged.
 
-The repository's **Setup** tab is one flow of 9 steps: connect a
+The repository's **Setup** in Settings is one flow of 9 steps: connect a
 repository, turn tasks on, who may merge, who works here, connect your
 agents, write a first task, usage reports, a second reviewer account, and
 what Mergepace does. Each shows ✓ Done or ! To do and one action; the next
@@ -66,20 +66,18 @@ you have saved who may merge on the Rules tab. Its card still shows the
 advice to make the check required. Open it any time from Setup.
 
 Once every step that isn't optional is done, Setup shows **✓ Setup is done**
-with **Open Today**, and **Setup leaves the tabs**:
-open it again from the account menu (the round button with your initial,
-top right) › **Set up**. If a check breaks after that, it shows in
-Today's **Needs you**, saying what broke, with **Fix it** to open it on
-Setup (**Open Set up** when several broke), and the bell counts it. If one of the steps is to do again, the Setup tab
-comes back until it is done. On a server with no sign-in there is no
-account menu, so the tab always stays.
+with **Open Today**. Done steps leave the list and fold together, and
+**Setup** in Settings says **Done**: open it again there any time. If a check
+breaks after that, it shows in Today's **Needs you**, saying what broke, with
+**Fix it** to open it on Setup (**Open Set up** when several broke), and the
+bell counts it.
 
 ## 1. Sign in
 
 Open Mergepace and choose **Sign in with GitHub**. The page is titled
 "Sign in or sign up": the first time, signing in creates your account. It
 uses your GitHub account, reads which repositories you can see and changes
-nothing. **How it works** (above) shows on the repository's Setup tab until
+nothing. **How it works** (above) shows on the repository's Setup until
 the first steps are done. You land on the
 front page, which lists your repositories, grouped by project, with
 problems first. It opens with one answer to "Is everything OK?": "2
@@ -116,7 +114,7 @@ Where's the code? Mergepace reads your repository and posts its results
 through an app you install on your code host (today, a GitHub App).
 
 1. Click the install button on **Get started**, or the one on the
-   repository's **Setup** tab.
+   repository's **Setup** in Settings.
 2. Choose the organization or account, then pick the repositories.
 3. GitHub brings you back to Mergepace. The repository you just installed
    is picked for you, and the next step opens.
@@ -135,7 +133,7 @@ step with the filled button next. If a row says no
 tests were seen, add your CI and open a pull request to try it. Mergepace
 merges nothing until tests run on pull requests.
 
-The Setup tab links to **How much agents may do** (Low, Normal or High),
+Setup links to **How much agents may do** (Low, Normal or High),
 which you set on the **Team** tab. A repository you add starts on **Low** (2 agents at once, 10
 starts a day, 1 reviewer at once), so a small plan doesn't run out. If your
 plan allows more, pick Normal or High there. You
@@ -198,7 +196,7 @@ Next: add an agent.
 
 The short way, for an admin of the repository:
 
-1. On the **Setup** tab, press **Pick who works here** (step 4; it opens **Who works here** on **Team**).
+1. In Settings, on **Setup**, press **Pick who works here** (step 4; it opens **Who works here** on **Team**).
 2. Press **Pick** on the answer that fits your team. Mergepace suggests one.
 3. Press **Save**.
 4. Press **Add an agent**.
@@ -210,7 +208,7 @@ The short way, for an admin of the repository:
 
 
 If you're an admin of the repository, open **Who works here** on **Team**
-(the **Setup** tab links to it). Mergepace suggests the answer that fits
+(**Setup** in Settings links to it). Mergepace suggests the answer that fits
 what is connected and shows one short list before it saves: what turns on, what it costs (agent starts a day for each role;
 usage is measured after the first week), and anything that gets looser,
 listed first as "Looser:" lines. Press **Save**, or **Change** to pick

@@ -28,6 +28,8 @@ type ownsAnswer struct {
 type owned struct {
 	once sync.Once
 	kept *listcache.LRU[ownsKey, ownsAnswer]
+	mu   sync.Mutex
+	busy map[ownsKey]bool // reads under way: one for many visits
 }
 
 func (o *owned) answers() *listcache.LRU[ownsKey, ownsAnswer] {
@@ -71,4 +73,49 @@ func (h *Handler) Owns(ctx context.Context, session, host, group string, fresh b
 		return yes, nil
 	}
 	return false, nil
+}
+
+// Kept is the answer Owns last got for this question, for a page that must
+// not wait for the host: known is false when none is kept, stale when it is
+// older than a page uses (ownsFor). It never asks the host.
+func (h *Handler) Kept(session, host, group string) (yes, known, stale bool) {
+	if h == nil || session == "" || group == "" {
+		return false, false, false
+	}
+	a, ok := h.owned.answers().Get(ownsKey{session, host, group})
+	if !ok {
+		return false, false, false
+	}
+	return a.yes, true, h.now().Sub(a.at) >= ownsFor
+}
+
+// Refresh reads the answer again for run (the caller's background starter,
+// e.g. Server.goBackground), without waiting: a read already under way for
+// the same question is not started twice, so many visits make one read.
+// wait bounds the read.
+func (h *Handler) Refresh(run func(name string, fn func()), session, host, group string, wait time.Duration) {
+	if h == nil || session == "" || group == "" {
+		return
+	}
+	key := ownsKey{session, host, group}
+	h.owned.mu.Lock()
+	if h.owned.busy[key] {
+		h.owned.mu.Unlock()
+		return
+	}
+	if h.owned.busy == nil {
+		h.owned.busy = map[ownsKey]bool{}
+	}
+	h.owned.busy[key] = true
+	h.owned.mu.Unlock()
+	run("groupconnect: read who owns an account", func() {
+		defer func() {
+			h.owned.mu.Lock()
+			delete(h.owned.busy, key)
+			h.owned.mu.Unlock()
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		defer cancel()
+		_, _ = h.Owns(ctx, session, host, group, true)
+	})
 }

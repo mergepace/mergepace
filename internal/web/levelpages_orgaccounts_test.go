@@ -901,74 +901,16 @@ func TestOrgPageMergeRowSaysWhichRules(t *testing.T) {
 	wantNotIn(t, "set here", row, levelMergeSoloHint)
 }
 
-// Settings › Workspace (#235): /settings lists each of the person's
-// workspaces, each leading to its own settings page (name, connected
-// accounts, plan, delete); a code account in no workspace (beta, gamma)
-// has no such page and isn't listed; New workspace ends the list. The
-// workspace's tabs no longer hold them.
-func TestSettingsWorkspaceSection(t *testing.T) {
+// The workspace's own settings are its page's, and none of its tabs holds
+// them (#235). Settings is about the person: the switcher leads to workspaces.
+func TestWorkspaceSettingsHaveOneHome(t *testing.T) {
 	t.Parallel()
 	o, _ := newOrgPageSite(t, "1", []string{"beta/web", "gamma/api"}, map[string]string{"beta": "60", "gamma": "70"})
-	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/settings", nil))
-	r.Host = "localhost"
-	w := httptest.NewRecorder()
-	o.app.settingsPage(w, r)
-	page := html.UnescapeString(w.Body.String())
-	i := strings.Index(page, `id="workspace-title"`)
-	if w.Code != http.StatusOK || i < 0 {
-		t.Fatalf("/settings: %d, no Workspace section:\n%s", w.Code, page)
-	}
-	wantIn(t, "nav", page, `href="#workspace"`)
-	section := page[i:]
-	section = section[:strings.Index(section, "</section>")]
-	inOrder(t, section, "FABRIKAM", `href="/w/fabrikam/settings"`, "New workspace", `href="`+newOrgPath+`"`)
-	wantIn(t, "accounts in no workspace", section, "beta", "gamma", "Not in a workspace yet.")
-	wantNotIn(t, "workspace section", section, "/w/beta", "/w/gamma")
-	inOrder(t, page, `id="account-title"`, `id="workspace-title"`, `id="repository-title"`)
+	_, page := o.get("/settings")
+	wantNotIn(t, "Settings", page, `id="workspace-title"`)
 	// No other page of the workspace holds them.
 	for _, tab := range []string{"", "/defaults", "/people"} {
 		wantNotIn(t, "tab "+tab, mustGet(t, o, "/w/fabrikam"+tab), ">Linked<", `action="/w/fabrikam/name"`, `action="/w/fabrikam/delete"`)
-	}
-}
-
-// The Workspace rows: the workspace of the page the person came from
-// first, then the others as the switcher orders them; an account in no
-// workspace and anything not a workspace's page left out; at most
-// settingsWorkspacesMax, then one line saying where the rest are; none
-// says so; New workspace only for someone signed in.
-func TestSettingsWorkspaceRows(t *testing.T) {
-	t.Parallel()
-	s := &Server{}
-	r := httptest.NewRequest(http.MethodGet, "/settings", nil)
-	titles := func(rows []uiRow) (out []string) {
-		for _, row := range rows {
-			out = append(out, row.Title)
-		}
-		return out
-	}
-	var d pageData
-	d.Head.Owners = []crumb{{"Alpha", "/w/alpha"}, {"Beta", "/w/beta"}, {"Gamma", "/w/gamma"}, {"Old", "/o/old"}}
-	d.Head.Path = []crumb{{"Gamma", "/w/gamma"}}
-	d.Head.NewOrg = newOrgPath
-	rows := s.settingsWorkspaces(r, d)
-	if got := strings.Join(titles(rows), ", "); got != "Gamma, Alpha, Beta, New workspace" {
-		t.Errorf("rows: %s", got)
-	}
-	if rows[0].Action == nil || rows[0].Action.Href != "/w/gamma/settings" {
-		t.Errorf("Gamma's row leads to %+v", rows[0].Action)
-	}
-	d.Head.Path, d.Head.NewOrg = nil, ""
-	d.Head.Owners = nil
-	for i := range settingsWorkspacesMax + 3 {
-		d.Head.Owners = append(d.Head.Owners, crumb{fmt.Sprintf("W%02d", i), fmt.Sprintf("/w/w%02d", i)})
-	}
-	rows = s.settingsWorkspaces(r, d)
-	if len(rows) != settingsWorkspacesMax+1 || rows[settingsWorkspacesMax].Title != "More workspaces" || rows[settingsWorkspacesMax].Action != nil {
-		t.Errorf("past the most: %v", titles(rows))
-	}
-	d.Head.Owners = nil
-	if got := strings.Join(titles(s.settingsWorkspaces(r, d)), ", "); got != "No workspace yet" {
-		t.Errorf("none: %s", got)
 	}
 }
 

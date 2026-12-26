@@ -92,7 +92,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	has(t, repo,
 		`<a class="skip" href="#main">Skip to content</a>`,
-		`<main id="main">`,
+		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
 		`aria-label="acme/app. Find, or change repository"`,
 		`aria-expanded="false"`,
@@ -106,7 +106,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	lacks(t, repo, "Add an agent</a>", `class="foot"`, "Setup (1)", "All good")
 
 	_, home := get(t, srv.Client(), srv.URL+"/")
-	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main">`)
+	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main"`)
 	lacks(t, home, "or change repository")
 }
 
@@ -229,7 +229,7 @@ func TestNoAccountButtonWithoutSignIn(t *testing.T) {
 	defer srv.Close()
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	lacks(t, body, "Account:", `action="/logout"`)
-	has(t, body, `<main id="main">`)
+	has(t, body, `<main id="main"`)
 }
 
 // The session-ended box is in the page and app.js listens for the error.
@@ -256,7 +256,7 @@ func TestTopBarStaysOneRow(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/notifications")
+	_, body := get(t, c, site.URL+"/needs")
 	has(t, body,
 		`<li role="none" class="narrow-only"><a role="menuitem" href="/docs/how-to/get-told-on-github">Help</a></li>`,
 		`class="help-link wide-only"`)
@@ -613,15 +613,15 @@ func TestHeaderTabsInTopBar(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/r/acme/app/team")
+	_, body := get(t, c, site.URL+"/r/acme/app/agents")
 	top := body[:strings.Index(body, "</header>")]
 	has(t, top,
 		`<nav aria-label="Repository">`,
-		`<a href="/r/acme/app/team" aria-current="page">Team</a>`,
+		`<a href="/r/acme/app/agents" aria-current="page">Agents</a>`,
 		`<a href="/r/acme/app/today" >Today</a>`,
 		`<a role="menuitem" href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`)
 	lacks(t, top, `class="help-link wide-only"`)
-	has(t, body[strings.Index(body, "</header>"):], `<h1>Team</h1>`)
+	has(t, body[strings.Index(body, "</header>"):], `<h1>Agents</h1>`)
 	lacks(t, body[strings.Index(body, "</header>"):], `<h1>acme/app</h1>`)
 }
 

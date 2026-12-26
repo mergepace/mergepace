@@ -92,7 +92,7 @@ func TestOrgHowMuchUsage(t *testing.T) {
 		*fakeOrgUsage
 	}{&fakeUsage{}, &fakeOrgUsage{}}
 	_, page := o.get("/w/acme/defaults?open=d4")
-	wantIn(t, "no usage", page, "Used, last 7 days", "No agent has reported usage in the last 7 days.", "/r/acme/app/setup#setup-usage_report")
+	wantIn(t, "no usage", page, "Used, last 7 days", "No agent has reported usage in the last 7 days.", "/settings?repo=acme/app&open=setup#setup-usage_report")
 
 	day := o.app.Now().UTC().Truncate(24 * time.Hour)
 	o.app.Usage = struct {

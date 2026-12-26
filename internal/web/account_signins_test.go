@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/auth"
-	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -85,7 +84,7 @@ func TestAccountPageSignIns(t *testing.T) {
 		}
 	}
 
-	st, page := get(t, firefox, srv.URL+"/account")
+	st, page := get(t, firefox, srv.URL+"/settings?open=signin")
 	if st != http.StatusOK {
 		t.Fatalf("account page: %d", st)
 	}
@@ -118,13 +117,13 @@ func TestAccountPageSignIns(t *testing.T) {
 		t.Errorf("one browser should be marked as this one:\n%s", page)
 	}
 	// Chrome sees its own browser marked.
-	if _, page := get(t, chrome, srv.URL+"/account"); !strings.Contains(page, `<span class="ui-row-title">This browser (Chrome on Windows)</span>`) || !strings.Contains(page, `<span class="ui-row-title">Firefox on Linux</span>`) {
+	if _, page := get(t, chrome, srv.URL+"/settings?open=signin"); !strings.Contains(page, `<span class="ui-row-title">This browser (Chrome on Windows)</span>`) || !strings.Contains(page, `<span class="ui-row-title">Firefox on Linux</span>`) {
 		t.Errorf("Chrome's page doesn't mark Chrome as this browser")
 	}
 
 	// The list can't be read: the hint, and the button still there.
 	flaky.fail.Store(true)
-	_, page = get(t, firefox, srv.URL+"/account")
+	_, page = get(t, firefox, srv.URL+"/settings?open=signin")
 	if !strings.Contains(page, "Mergepace couldn&#39;t read where you&#39;re signed in just now") || strings.Contains(page, "Chrome on Windows") {
 		t.Errorf("list unread: no hint, or a list shown")
 	}
@@ -136,7 +135,7 @@ func TestAccountPageSignIns(t *testing.T) {
 	// FreshSignIn later: the same button, saying it asks for a sign-in
 	// first, and no separate "Sign in again" step.
 	ahead.Store(int64(auth.FreshSignIn + time.Minute))
-	_, page = get(t, firefox, srv.URL+"/account")
+	_, page = get(t, firefox, srv.URL+"/settings?open=signin")
 	if !strings.Contains(page, "Sign out everywhere</button>") || !strings.Contains(page, "GitHub asks you to sign in first, so no one using a browser you left signed in can do it.") {
 		t.Errorf("older sign-in: no button, or no sentence on why it asks to sign in")
 	}
@@ -177,7 +176,7 @@ func TestAccountPageSignInsWithoutDatabase(t *testing.T) {
 
 	site, _ := signinServer(t)
 	c, _ := signIn(t, site, "good")
-	st, page := get(t, c, site.URL+"/account")
+	st, page := get(t, c, site.URL+"/settings?open=signin")
 	if st != http.StatusOK {
 		t.Fatalf("account page: %d", st)
 	}
@@ -246,7 +245,7 @@ func TestSignOutEverywhereInOneStep(t *testing.T) {
 	}
 	signedIn := func(c *http.Client) bool {
 		t.Helper()
-		st, _ := get(t, c, srv.URL+"/account")
+		st, _ := get(t, c, srv.URL+"/settings?open=signin")
 		return st == http.StatusOK
 	}
 	// signInAgain walks GitHub's sign-in from loc and returns where it
@@ -269,7 +268,7 @@ func TestSignOutEverywhereInOneStep(t *testing.T) {
 	}
 
 	// Coming back without the button pressed in this browser: nothing.
-	if resp := do(firefox, http.MethodGet, signOutEverywherePath); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/account" {
+	if resp := do(firefox, http.MethodGet, signOutEverywherePath); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/settings?open=signin" {
 		t.Fatalf("finish without pressing: %d %s, want /account", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if !signedIn(chrome) {
@@ -289,7 +288,7 @@ func TestSignOutEverywhereInOneStep(t *testing.T) {
 	// Another account's mark isn't this one's.
 	u, _ := url.Parse(srv.URL + signOutEverywherePath)
 	firefox.Jar.SetCookies(u, []*http.Cookie{{Name: everywhereCookie, Value: "999", Path: signOutEverywherePath}})
-	if resp := do(firefox, http.MethodGet, signOutEverywherePath); resp.Header.Get("Location") != "/account" || !signedIn(chrome) {
+	if resp := do(firefox, http.MethodGet, signOutEverywherePath); resp.Header.Get("Location") != "/settings?open=signin" || !signedIn(chrome) {
 		t.Fatalf("another account's mark: %s, or signed out", resp.Header.Get("Location"))
 	}
 	// Back without a fresh sign-in (it didn't finish): nothing, and the
@@ -356,7 +355,7 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 
 	signedIn := func(c *http.Client) bool {
 		t.Helper()
-		st, _ := get(t, c, srv.URL+"/account")
+		st, _ := get(t, c, srv.URL+"/settings?open=signin")
 		return st == http.StatusOK
 	}
 	press := func(c *http.Client, id string) (int, string) {
@@ -374,8 +373,8 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 		// what happened. The status returned is the press's own.
 		if resp.StatusCode == http.StatusSeeOther {
 			loc := resp.Header.Get("Location")
-			if !strings.HasPrefix(loc, "/account?signed-out=") {
-				t.Fatalf("redirected to %q, want /account?signed-out=…", loc)
+			if !strings.HasPrefix(loc, "/settings?open=signin&signed-out=") {
+				t.Fatalf("redirected to %q, want its panel with signed-out=…", loc)
 			}
 			_, page := get(t, c, srv.URL+loc)
 			return resp.StatusCode, page
@@ -397,7 +396,7 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 	for _, s := range list {
 		ids[s.Where] = s.ID
 	}
-	_, page := get(t, firefox, srv.URL+"/account")
+	_, page := get(t, firefox, srv.URL+"/settings?open=signin")
 	for _, want := range []string{
 		`<input type="hidden" name="id" value="` + ids["Chrome on Mac"] + `"><button type="submit" aria-label="Sign out of Chrome on Mac">Sign out</button>`,
 		`<input type="hidden" name="id" value="` + ids["Safari on iPhone"] + `"><button type="submit" aria-label="Sign out of Safari on iPhone">Sign out</button>`,
@@ -425,7 +424,7 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 		t.Fatal("a refused press signed a browser out")
 	}
 	// This browser's own row: refused, pointing at the page's Sign out.
-	if st, page := press(firefox, ids["Firefox on Linux"]); st != http.StatusSeeOther || !strings.Contains(page, "top of the page to sign out here") || !signedIn(firefox) {
+	if st, page := press(firefox, ids["Firefox on Linux"]); st != http.StatusSeeOther || !strings.Contains(page, "above to sign out here") || !signedIn(firefox) {
 		t.Errorf("this browser's row: %d, or signed out", st)
 	}
 
@@ -460,100 +459,41 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 	}
 }
 
-// #3324: the page in the design's order: the answer card with Sign out of
-// this browser (the page's only filled button), Where you're signed in,
-// Messages from Mergepace, then More, whose folds start closed and say in
-// their summary what they hold, with Sign out everywhere and Delete my
-// account inside them.
-func TestAccountPageOrderAndMore(t *testing.T) {
+// The panel "How you sign in" in its order: who, with Sign out of this browser
+// (its only filled button), where they are signed in, then Sign out
+// everywhere, a closed fold that says how many places it ends.
+func TestSignInPanelOrder(t *testing.T) {
 	t.Parallel()
 
 	db := sharedDB(t)
 	srv, _ := sharedCopy(t, db, time.Now)
 	firefox := signInAs(t, srv, "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")
 	signInAs(t, srv, "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36")
-	_, page := get(t, firefox, srv.URL+"/account")
-
-	at := -1
-	for _, want := range []string{
-		`<h1>Account</h1>`,
-		`<h2 id="account-title">Signed in as octo</h2>`,
+	_, page := get(t, firefox, srv.URL+"/settings?open=signin")
+	inOrder(t, panelOf(page),
+		`How you sign in</h2>`,
+		`<h3 id="account-title">Signed in as octo</h3>`,
 		`<button type="submit" class="primary">Sign out of this browser</button>`,
-		`<h2 id="signins-title">Where you're signed in</h2>`,
-		`<h2 id="messages-title">Messages from Mergepace</h2>`,
-		`<h2 id="more-title">More</h2>`,
-		`<details class="card" id="everywhere">`,
+		`<h3 id="signins-title">Where you're signed in</h3>`,
+		`<details class="ui-fold" id="everywhere">`,
 		`<summary><strong>Sign out everywhere</strong> · <span class="hint">2 places</span></summary>`,
-		`Sign out everywhere</button>`,
-		`<details class="card ask-first" id="delete-account">`,
-		`<summary><span class="ask-go"><strong>Delete my account</strong> · <span class="hint">Asks first and lists what goes</span></span><span class="ask-back"><strong>Keep my account</strong></span></summary>`,
-		`<form method="post" action="/account/delete"`,
-	} {
-		i := strings.Index(page, want)
-		if i < 0 {
-			t.Fatalf("account page lacks %q\n%s", want, page)
-		}
-		if i < at {
-			t.Fatalf("account page has %q out of order\n%s", want, page)
-		}
-		at = i
-	}
+		`Sign out everywhere</button>`)
 	if n := strings.Count(page, `class="primary"`); n != 1 {
 		t.Errorf("%d filled buttons, want only Sign out of this browser", n)
 	}
-	// Both actions are inside More, not before it.
-	more := strings.Index(page, `<h2 id="more-title">More</h2>`)
-	for _, a := range []string{`action="/account/sign-out-everywhere"`, `action="/account/delete"`} {
-		if i := strings.Index(page, a); i < more {
-			t.Errorf("%s isn't inside More", a)
+	if row := between(page, `id="feature-signin"`, `</a>`); !strings.Contains(row, "2 places") || !strings.Contains(row, "Signed in as octo.") {
+		t.Errorf("the row: %s", row)
+	}
+	if _, page = get(t, firefox, srv.URL+"/settings?everywhere=1&open=signin"); !strings.Contains(page, `id="everywhere" open`) {
+		t.Error("?everywhere=1 (from /account?open=everywhere) doesn't open Sign out everywhere")
+	}
+	// Each is in one panel, and in no other.
+	for id, form := range map[string]string{"signin": `action="/account/sign-out-everywhere"`, "delme": `action="/account/delete"`} {
+		for _, open := range []string{"signin", "delme", "told", "help", "down"} {
+			_, page := get(t, firefox, srv.URL+"/settings?open="+open)
+			if n := strings.Count(page, form); n > 1 || (n == 1) != (open == id) {
+				t.Errorf("open=%s has %d of %s", open, n, form)
+			}
 		}
-	}
-	if strings.Contains(page, `id="everywhere" open`) || strings.Contains(page, `id="delete-account" open`) {
-		t.Error("a fold in More opens by itself")
-	}
-}
-
-// #3324: Messages from Mergepace counts new notifications (the bell counts
-// open items instead, #3629), and Open goes to Notifications; without notifications on this
-// server, the row says so and still opens the page that explains it.
-// Account counts what needs the person, as the bell does: lines nobody
-// needs to act on (here, main is not red now) are not counted (#3245).
-func TestAccountMessagesCount(t *testing.T) {
-	t.Parallel()
-
-	srv, _, c, st := notifySite(t)
-	row := func(says string) string {
-		return `<span class="ui-row-title">Notifications</span><span class="ui-row-line">` + says + `</span></div><div class="ui-row-side"><a class="button ui-act" href="/notifications">Open</a>`
-	}
-	add := func(keys ...string) {
-		t.Helper()
-		var items []notify.Item
-		for _, k := range keys {
-			items = append(items, notify.Item{Person: 1, Repo: "acme/app-" + k, Kind: notify.KindMainRed, Text: "Tests fail on main", Key: "main-red", At: time.Now()})
-		}
-		if _, err := st.AddItems(context.Background(), items); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tc := range []struct {
-		add  []string
-		says string
-		bell string
-	}{
-		{nil, "Nothing needs you", `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`},
-		{[]string{"a"}, "Nothing needs you", `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`},
-		{[]string{"b", "c", "d"}, "Nothing needs you", `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`},
-	} {
-		add(tc.add...)
-		_, page := get(t, c, srv.URL+"/account")
-		if !strings.Contains(page, row(tc.says)) || !strings.Contains(page, tc.bell) {
-			t.Errorf("%q: the row or the bell is wrong\n%s", tc.says, page)
-		}
-	}
-
-	site, _ := signinServer(t)
-	other, _ := signIn(t, site, "good")
-	if _, page := get(t, other, site.URL+"/account"); !strings.Contains(page, row("Off on this server")) {
-		t.Errorf("notifications off: the row doesn't say so\n%s", page)
 	}
 }

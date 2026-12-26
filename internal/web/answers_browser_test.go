@@ -35,8 +35,6 @@ func TestAnswersOnScreenBrowser(t *testing.T) {
 	first, _, h, _, _ := firstApp(t)
 	h.installed.Store(true)
 	person, _ := signIn(t, first, "good")
-	hours, _ := limitsLevelsSite(t)
 	runE2E(t, "answers.mjs", "E2E_BASE="+tp.srv.URL, "E2E_COOKIE="+cookieLine(tp.srv.URL, tp.c),
-		"E2E_FIRST_BASE="+first.URL, "E2E_FIRST_COOKIE="+cookieLine(first.URL, person),
-		"E2E_HOURS_BASE="+hours.srv.URL, "E2E_HOURS_COOKIE="+cookieLine(hours.srv.URL, hours.c))
+		"E2E_FIRST_BASE="+first.URL, "E2E_FIRST_COOKIE="+cookieLine(first.URL, person))
 }

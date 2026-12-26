@@ -138,7 +138,7 @@ func (s *Server) ciFile(ctx context.Context, repo string, q url.Values, a *addAg
 	file := s.repoAlertsFor(ctx, repo, statusIssueFresh)
 	v.CanOffer = s.ciOffers() != nil && file.Branch != ""
 	v.Offer, v.OfferRoles = s.ciOfferState(ctx, repo, file.Head, file.StartEvent)
-	v.SetupLink = repoPath(repo) + "/setup"
+	v.SetupLink = setupAt(repo)
 	if a.Builder {
 		v.Roles = append(v.Roles, string(launcher.RoleBuilder))
 	}

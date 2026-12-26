@@ -92,7 +92,7 @@ func TestSinceLastList(t *testing.T) {
 	for i := 12; i >= 3; i-- {
 		want = append(want, fmt.Sprintf("Merges per hour: %d → %d", i, i+1), "alice · ")
 	}
-	want = append(want, `<a href="/r/acme/app/rules?open=recent#recent-changes">And 2 more on Rules › Recent changes</a>`)
+	want = append(want, `<a href="/settings?repo=acme/app&amp;open=changes">And 2 more under What changed here</a>`)
 	inOrder(t, sec, want...)
 	if strings.Contains(sec, "Merges per hour: 2 → 3") || strings.Contains(sec, "bob") {
 		t.Errorf("listed more than 10, or a change from before the visit:\n%s", sec)

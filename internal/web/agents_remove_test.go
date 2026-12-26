@@ -30,7 +30,7 @@ func TestAgentsLauncherRemove(t *testing.T) {
 	const path = "/r/acme/app/agents/launcher-remove"
 
 	// The row has Change, not Remove; Remove is in the form Change loads.
-	_, body := get(t, browser, site.URL+"/r/acme/app/team")
+	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	// Change loads on a toggle, a click on its summary, or when it is
 	// already open at load, so it never stays on Loading (#61); Remove is
 	// also on the row itself, a plain form that needs no panel.
@@ -72,7 +72,7 @@ func TestAgentsLauncherRemove(t *testing.T) {
 	if code, _ := postPage(t, browser, site.URL, path, url.Values{"launcher": {"l-1"}}); code != http.StatusForbidden || !exists("l-1") {
 		t.Fatalf("write access: %d, exists %v", code, exists("l-1"))
 	}
-	_, body = get(t, browser, site.URL+"/r/acme/app/team")
+	_, body = getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	if strings.Contains(body, path) || strings.Contains(body, "/agents/launcher-change") {
 		t.Error("a person without admin access sees Remove or Change")
 	}

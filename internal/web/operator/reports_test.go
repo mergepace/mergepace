@@ -105,14 +105,14 @@ func TestCasesListPutsWhatNeedsYouFirst(t *testing.T) {
 	f := withReports()
 	_, _, body := do(t, "GET", site(t, f, true, "me").URL+"/admin", nil)
 	rows := strings.Split(body[strings.Index(body, "acme: work is stuck"):], "\n")
-	want := []string{"acme: work is stuck", "Mergepace: A page failed", "acme sent a report. | Reports, opened 3 hours ago | Look at it (Needs you)", "acme sent a report. | Reports, opened 9 hours ago | Look at it (Waiting for them)"}
+	want := []string{"acme: work is stuck", "Mergepace: A page failed", "acme sent a report. | Reports, opened 3 hours ago |  (Needs you)", "acme sent a report. | Reports, opened 9 hours ago |  (Waiting for them)"}
 	for i, w := range want {
 		if !strings.HasPrefix(rows[i], w) {
 			t.Errorf("row %d: %q, want %q\n%s", i, rows[i], w, body)
 		}
 	}
-	if !strings.Contains(rows[0], "[filled]") || strings.Count(body, "[filled]") != 1 || !strings.Contains(body, "\n3 cases need you.\n") {
-		t.Errorf("one filled button, on the first row:\n%s", body)
+	if !strings.Contains(body, "\n3 cases need you.\n") {
+		t.Errorf("no count of what needs them:\n%s", body)
 	}
 	// Whose turn can't be read: every report is listed as needing you.
 	f.turnsDown = true
@@ -217,7 +217,7 @@ func TestSendAnswer(t *testing.T) {
 	}
 	// It moves to the end of the Cases list.
 	_, _, body = do(t, "GET", s.URL+"/admin", nil)
-	if !strings.Contains(body, "opened 3 hours ago | Look at it (Waiting for them)") {
+	if !strings.Contains(body, "opened 3 hours ago |  (Waiting for them)") {
 		t.Errorf("list:\n%s", body)
 	}
 }

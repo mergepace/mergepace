@@ -66,10 +66,10 @@ func TestSetUpAgainRow(t *testing.T) {
 	t.Parallel()
 
 	e, _ := handoverSite(t)
-	_, page := get(t, e.c, e.site+"/r/acme/app/team")
+	_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents")
 	row := launcherRowOf(t, page, "l-old")
 	has(t, row, "Stopped: rando, who added it, no longer has write access to acme/app",
-		`href="/r/acme/app/team?again=l-old#routine"`, ">Set up again</a>")
+		`href="/r/acme/app/agents?again=l-old"`, ">Set up again</a>")
 	if strings.Contains(row, ">Test</button>") {
 		t.Errorf("the stopped row still offers Test:\n%s", row)
 	}
@@ -86,7 +86,7 @@ func TestSetUpAgainRow(t *testing.T) {
 		e.host.octo = perm
 		e.host.mu.Unlock()
 		forgetPerms(e.app)
-		_, page := get(t, e.c, e.site+"/r/acme/app/team")
+		_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents")
 		if strings.Contains(page, "again=l-old") || strings.Contains(page, ">Set up again</a>") {
 			t.Errorf("%s access sees Set up again", perm)
 		}
@@ -106,7 +106,7 @@ func TestSetUpAgainSaves(t *testing.T) {
 	t.Parallel()
 
 	e, old := handoverSite(t)
-	_, page := get(t, e.c, e.site+"/r/acme/app/team?again=l-old")
+	_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents?again=l-old")
 	has(t, page, `name="replaces" value="l-old"`, `id="routine-again"`, `value="`+old.URL+`"`,
 		`<option value="strong" selected>`, `name="token" type="password"`, "Starts: reviewers")
 	if strings.Contains(page, oldSecret) {
@@ -115,7 +115,7 @@ func TestSetUpAgainSaves(t *testing.T) {
 
 	const token = "tok-NEW-5314"
 	code, loc, body := postRoutine(t, e.c, e.site, "", url.Values{"url": {old.URL}, "token": {token}, "tier": {"strong"}, "replaces": {"l-old"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=tested#yours" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=tested" {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	if _, ok := e.db.saved["l-old"]; ok || len(e.db.saved) != 2 {
@@ -162,7 +162,7 @@ func TestSetUpAgainRefusals(t *testing.T) {
 	// The form for a working launcher, or one that isn't there: the
 	// page says why, with no form filled in.
 	for _, id := range []string{"l-ok", "l-none"} {
-		_, page := get(t, e.c, e.site+"/r/acme/app/team?again="+id)
+		_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents?again="+id)
 		if strings.Contains(page, `name="replaces"`) {
 			t.Errorf("%s: the form is filled in", id)
 		}
@@ -190,7 +190,7 @@ func TestSetUpAgainRefusals(t *testing.T) {
 	e.host.octo = "write"
 	e.host.mu.Unlock()
 	forgetPerms(e.app)
-	if _, page := get(t, e.c, e.site+"/r/acme/app/team?again=l-old"); strings.Contains(page, `name="replaces"`) {
+	if _, page := getTeam(t, e.c, e.site+"/r/acme/app/agents?again=l-old"); strings.Contains(page, `name="replaces"`) {
 		t.Error("a writer gets the form")
 	}
 	if code, _, _ := postRoutine(t, e.c, e.site, "", v("l-old")); code != http.StatusForbidden {

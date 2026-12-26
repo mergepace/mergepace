@@ -389,28 +389,6 @@ func defaultMoreOf(ctx context.Context, s *Server, v *levelPage, vals *panelValu
 	return out
 }
 
-// followRows offer to take a value set here back to what it follows: the
-// workspace's in a repository, Mergepace's own in a workspace. None for a
-// value held from above, or under this level's own lock, which needs one.
-func followRows(v *panelValues, f featurelist.Feature, post string) (out []uiRow) {
-	if v.c == nil {
-		return nil
-	}
-	words := useWorkspaceValue
-	if v.sp.repo == "" {
-		words = useMergepaceValue
-	}
-	for _, set := range f.Settings {
-		e := v.c.own.Level.Settings[set]
-		if slices.Contains(addsUp, set) || !e.IsSet() || ownLock(v.c, set) != levels.Open || v.Value(string(set)).Locked != "" {
-			continue
-		}
-		out = append(out, uiRow{Title: orgRowName(set), Line: levelChangedHere + ".", Action: &uiAction{Label: words, Aria: words + ": " + orgRowName(set), Post: post, Target: "#panel",
-			Fields: []uiField{{Name: "follow", Value: string(set)}, {Name: "v", Value: strconv.FormatInt(v.c.own.Version(set), 10)}}}})
-	}
-	return out
-}
-
 // workspacePanel fills p, feature f's panel in the workspace at sp, with what
 // isn't one of its questions.
 func workspacePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, vals *panelValues, at panels.Page, p *ui.Panel) {

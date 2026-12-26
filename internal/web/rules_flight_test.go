@@ -141,7 +141,7 @@ func TestRulesReadingAsksAtOnce(t *testing.T) {
 			t.Fatalf("refresh %d waits a fixed delay:\n%s", n, b)
 		}
 		if n == rulesRefreshMax {
-			if strings.Contains(b, "hx-trigger") || !strings.Contains(b, "Reload this page") {
+			if strings.Contains(mainOf(b), "hx-trigger") || !strings.Contains(b, "Reload this page") {
 				t.Fatalf("last refresh:\n%s", b)
 			}
 			break

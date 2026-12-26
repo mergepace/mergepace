@@ -151,7 +151,7 @@ func TestRepoLiveConnectWithRunningStart(t *testing.T) {
 	app, srv := boardServer(t)
 	db := &fakeLaunchers{saved: map[string]launcher.Launcher{}}
 	app.Launch.Store = db
-	connect := `href="/r/acme/app/agents"`
+	connect := `href="/r/acme/app/agents?open=addagent"`
 	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/live")
 	if !strings.Contains(body, connect) {
 		t.Fatalf("no run: want the connect link\n%s", body)
@@ -579,7 +579,7 @@ func TestNextForIdle(t *testing.T) {
 		"main red":                  {ready: 2, mainRed: true, want: "the next agent fixes main first; new tasks wait until main's tests pass."},
 		"tests running, reviewer":   {ready: 2, dispatcher: true, pending: true, want: "a reviewer starts when tests pass on", link: "/r/acme/app/pr/2"},
 		"tests running, no starter": {ready: 2, pending: true, want: "Mergepace checks the merge rules again when tests finish on", link: "/r/acme/app/pr/2"},
-		"builder missing":           {ready: 2, gap: true, want: "nothing starts until you add an agent: the repository needs a builder and none is connected.", link: "/r/acme/app/agents"},
+		"builder missing":           {ready: 2, gap: true, want: "nothing starts until you add an agent: the repository needs a builder and none is connected.", link: "/r/acme/app/agents?open=addagent"},
 		"builder missing, connect":  {ready: 2, gap: true, connect: true, want: "nothing starts until you add an agent: the repository needs a builder and none is connected."},
 	} {
 		app, _ := boardServer(t)

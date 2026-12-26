@@ -151,9 +151,9 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	ctx := context.Background()
 
 	// The step says Mergepace adds the launcher, and the button posts.
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
 	for _, w := range []string{`action="/r/acme/app/agents/ci-file"`, `name="ci_role" value="builder"`, `name="ci_role" value="reviewer"`,
-		"Mergepace adds the launcher for you (builder and reviewer)", "Open the file on GitHub ↗"} {
+		"Mergepace adds the connection for you (builder and reviewer)", "Open the file on GitHub ↗"} {
 		if !strings.Contains(b, w) {
 			t.Errorf("agents page lacks %q", w)
 		}
@@ -197,7 +197,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 		!slices.Equal(o.Roles, []string{"builder", "reviewer"}) || !slices.Equal(o.Tiers, []string{"strong"}) || o.Failed != "" {
 		t.Fatalf("offer %+v", o)
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci"); !strings.Contains(b, "Mergepace adds the launcher for you") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"); !strings.Contains(b, "Mergepace adds the connection for you") {
 		t.Error("waiting offer not shown")
 	}
 
@@ -256,13 +256,13 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	if o, _ := db.offer(); !strings.Contains(o.Failed, "isn't the file Mergepace made") || db.count() != 0 {
 		t.Fatalf("changed file: %+v, %d launchers", o, db.count())
 	}
-	_, b = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, b = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	for _, w := range []string{"Add the launcher", "isn&#39;t the file Mergepace made", "/r/acme/app/setup/add-launcher", "Don&#39;t add it"} {
 		if !strings.Contains(b, w) {
 			t.Errorf("setup lacks %q", w)
 		}
 	}
-	if _, b = get(t, c, srv.URL+"/r/acme/app/team?where=ci"); !strings.Contains(b, "couldn't add the launcher by itself") {
+	if _, b = getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci"); !strings.Contains(b, "couldn't add the connection by itself") {
 		t.Error("failed offer not shown on Agents")
 	}
 	// The admin checked it: Add the launcher adds it, by them.
@@ -328,7 +328,7 @@ func TestCILauncherAddedOnMerge(t *testing.T) {
 	if o, _ := db.offer(); !strings.Contains(o.Failed, "was replaced by another") || db.count() != 0 {
 		t.Fatalf("replaced repository: %+v, %d launchers", o, db.count())
 	}
-	_, b = get(t, c, srv.URL+"/r/acme/app/setup")
+	_, b = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	for _, w := range []string{"Add the launcher", "was replaced by another"} {
 		if !strings.Contains(b, w) {
 			t.Errorf("setup lacks %q", w)

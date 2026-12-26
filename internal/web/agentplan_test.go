@@ -310,7 +310,7 @@ func TestAgentPlanSetupRow(t *testing.T) {
 		t.Fatalf("tab count %d, want 1", n)
 	}
 	links := cardLinks("https://github.com", "acme/app", "", r)
-	if len(links) != 1 || links[0].Href != "/r/acme/app/agents?add#add" {
+	if len(links) != 1 || links[0].Href != "/r/acme/app/agents?open=addagent" {
 		t.Fatalf("links: %+v", links)
 	}
 	// Closed: gone at once.

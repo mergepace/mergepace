@@ -1,11 +1,8 @@
-{{define "content"}}{{template "operatortabs" (dict "Current" "workspaces" "Open" .OperatorOpen)}}{{template "adminblock" .}}{{end}}
-
+{{/* adminblock is the inside of the panel Workspaces on Cases (adminpage.go). */}}
 {{define "adminblock"}}
 {{with .AdminPage}}
-<section class="card" id="admin" aria-labelledby="admin-title">
-  <h1 id="admin-title">Workspaces on this server</h1>
+<section id="admin">
   {{if .Off}}<div class="hint" role="status"><p>Off on this server:</p><ul>{{range .Off}}<li>{{.Name}}: {{.Why}}</li>{{end}}</ul></div>{{end}}
-  {{if .Problem}}<p class="error" role="alert">{{.Problem}}</p>{{end}}
   {{with .Removing}}
   {{if .Deleting}}<p role="status">Removing {{.Org}}…{{if and (not .Counting) .Total}} ({{.Done}} of {{.Total}}).{{end}} Mergepace deletes in small batches so nothing slows down. Reload this page to see how far it got.</p>
   {{if $.AdminPage.RemovingNoHost}}<p class="hint">Mergepace started removing {{.Org}} without knowing its {{hostName}} server, so its projects and its repositories' settings stay. {{if $.AdminPage.CanFillHost}}Open <a href="/admin/workspace/{{.Org}}">{{.Org}}</a> and press Remove again to remove them too.{{else}}This server isn't connected to {{hostName}}: they stay until it is, then press Remove for {{.Org}} again.{{end}}</p>

@@ -114,7 +114,7 @@ func TestSettingsChangeWhatAgentsGet(t *testing.T) {
 	if resp, _ := sendSet(t, c, site.URL, app, setBudget, "daily_starts", "70", true); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=set#set-for-you" {
 		t.Fatalf("budget, Use it: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, "70 agent starts a day") || !strings.Contains(body, `href="/r/acme/app/team#how-much"`) {
+	if _, body := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(body, "70 agent starts a day") || !strings.Contains(body, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("starts a day not shown as saved:\n%s", body)
 	}
 	if got := routerCfg(t, app.Router, "acme/app").Pace.DailyStarts; got != 70 {

@@ -1187,14 +1187,13 @@ func (s *Server) docsOutside() string {
 // screenHelp is the guide page for each screen, for the header's Help
 // link: by the repository tab it shows, else by the page template's name.
 var screenHelp = map[string]string{
-	tabToday:        "/docs/concepts#tasks",
-	tabRules:        "/docs/how-to/set-merge-rules-solo",
-	tabAgents:       "/docs/how-to/add-a-second-agent",
-	tabSetup:        "/docs/reference/setup-in-detail",
-	tabReport:       "/docs/how-to/read-the-report",
-	"people":        "/docs/how-to/people",
-	"notifications": "/docs/how-to/get-told-on-github",
-	"home":          "/docs/getting-started",
+	tabToday:  "/docs/concepts#tasks",
+	tabRules:  "/docs/how-to/set-merge-rules-solo",
+	tabAgents: "/docs/how-to/add-a-second-agent",
+	tabReport: "/docs/how-to/read-the-report",
+	"people":  "/docs/how-to/people",
+	"needs":   "/docs/how-to/get-told-on-github",
+	"home":    "/docs/getting-started",
 }
 
 // helpFor is the Help link of a screen: its guide page, or the guide's index.

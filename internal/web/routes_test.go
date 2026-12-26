@@ -71,13 +71,12 @@ func TestRepositoryTabs(t *testing.T) {
 
 	site, _ := settingsSite(t)
 	c := noFollow()
-	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Team", "/r/acme/app/team"}, {"Rules", "/r/acme/app/rules"}, {"Setup", "/r/acme/app/setup"}}
+	tabs := []struct{ name, href string }{{"Today", "/r/acme/app/today"}, {"Work", "/r/acme/app/tasks"}, {"Agents", "/r/acme/app/agents"}, {"Rules", "/r/acme/app/rules"}}
 	for _, tc := range []struct{ path, current, h1 string }{
 		{"/r/acme/app/today", "Today", ""},
 		{"/r/acme/app/rules", "Rules", "Rules"},
-		{"/r/acme/app/team", "Team", "Team"},
-		{"/r/acme/app/setup", "Setup", "Setup"},
-		{"/r/acme/app/report", "", "Your week"}, // the Report mockup's head (#196)
+		{"/r/acme/app/agents", "Agents", "Agents"},
+		{"/r/acme/app/report", "", "Report"},
 	} {
 		code, body := get(t, c, site.URL+tc.path)
 		if code != http.StatusOK {
@@ -114,7 +113,7 @@ func TestRepositoryTabs(t *testing.T) {
 	}
 	// Each page links to the new addresses only (the shared header, in
 	// layout.html, changed in #32).
-	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/team", "/r/acme/app/report"} {
+	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/agents", "/r/acme/app/report"} {
 		_, body := get(t, c, site.URL+path)
 		body = mainOf(body)
 		for _, old := range []string{`href="/r/acme/app/settings`, `/history`, `href="/connect`, `action="/r/acme/app/settings/merge"` + ` method="get"`} {
@@ -140,7 +139,7 @@ func TestRepositoryTabs(t *testing.T) {
 	if _, body := get(t, c, site.URL+"/r/acme/app/today"); !strings.Contains(body, `href="/r/acme/app/report?days=7"`) || strings.Contains(body, "report/part") {
 		t.Error("Overview doesn't link to the Report, or loads a summary of it")
 	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/report?days=3"); !strings.Contains(body, `hx-get="/r/acme/app/report/part?days=3&amp;full=1"`) {
+	if _, body := getReport(t, c, site.URL+"/r/acme/app/report?days=3"); !strings.Contains(body, `hx-get="/r/acme/app/report/part?days=3&amp;full=1"`) {
 		t.Error("Report doesn't load the full report for 3 days")
 	}
 }
@@ -158,7 +157,7 @@ func TestReportPart(t *testing.T) {
 		t.Errorf("summary part:\n%s", summary)
 	}
 	_, full := get(t, c, site.URL+"/r/acme/app/report/part?days=7&full=1")
-	if !strings.Contains(full, `id="report-body"`) || !strings.Contains(full, "Everything that happened") || strings.Contains(full, "Full report") {
+	if !strings.Contains(full, `id="report-body"`) || !strings.Contains(full, `id="feature-rp1"`) || strings.Contains(full, "Full report") {
 		t.Errorf("full part:\n%s", full)
 	}
 }
@@ -291,7 +290,7 @@ func TestReportDays(t *testing.T) {
 	app.mu.Unlock()
 	c := noFollow()
 	for q, want := range map[string]int{"5": 5, "3": 3, "14": 14, "30": 30, "1": 7, "10": 7, "0": 7, "31": 7, "x": 7, "-3": 7, "": 7} {
-		_, report := get(t, c, site.URL+"/r/acme/app/report?days="+q)
+		_, report := getReport(t, c, site.URL+"/r/acme/app/report?days="+q)
 		if !strings.Contains(report, fmt.Sprintf(`hx-get="/r/acme/app/report/part?days=%d&amp;full=1`, want)) {
 			t.Errorf("report?days=%s: want the last %d days", q, want)
 		}

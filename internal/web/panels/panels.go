@@ -25,6 +25,9 @@ type Value struct {
 	Text string
 	// Changed: this repository or workspace set it itself.
 	Changed bool
+	// Above names the value that counts once this one's own is gone ("the
+	// workspace's value"); "" when it has none of its own to give up.
+	Above string
 	// Version is what a save sends back, so it never overwrites a value
 	// somebody changed meanwhile.
 	Version string
@@ -53,6 +56,9 @@ const (
 	otherField   = ".other"
 	// TurnField is sent by the Turn off button.
 	TurnField = "turn"
+	// follow is TurnField's value for giving up the values set here, so what
+	// is above them counts again.
+	follow = "follow"
 	// UndoField holds what a saved panel's Undo puts back.
 	UndoField = "undo"
 	// ConfirmField confirms the "Looser:" lines that were shown.
@@ -162,6 +168,9 @@ func Build(f featurelist.Feature, l Look) *ui.Panel {
 		if f.Switch != "" && !isOff {
 			p.Second = b.turnOff()
 		}
+	}
+	if l.Locked == "" {
+		p.Follow = b.follow()
 	}
 	if len(l.Result.Ask) > 0 {
 		p.Looser = b.ask()
@@ -345,6 +354,21 @@ func (b *builder) turnOff() *ui.Action {
 		{Name: WasField + b.f.Switch, Value: b.text(b.f.Switch, v)}, {Name: VersionField + b.f.Switch, Value: v.Version}}}
 }
 
+// follow is the button that gives up the values set here, nil when none is.
+func (b *builder) follow() *ui.Action {
+	a := &ui.Action{Post: b.l.Page.Post, Target: "#panel", Fields: []ui.Field{{Name: TurnField, Value: follow}}}
+	for _, q := range b.f.Asks {
+		if v := b.l.Values.Value(q.Key); v.Above != "" && v.Locked == "" {
+			a.Label = "Use " + v.Above
+			a.Fields = append(a.Fields, ui.Field{Name: VersionField + q.Key, Value: v.Version})
+		}
+	}
+	if a.Label == "" {
+		return nil
+	}
+	return a
+}
+
 // ask is the "Looser:" question: Use it sends the same form again with the
 // key of the lines shown, so lines that changed meanwhile are asked again.
 func (b *builder) ask() *ui.Looser {
@@ -398,6 +422,9 @@ type Change struct {
 func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, problem, wrong string) {
 	f = f.For(v.Names())
 	b := builder{f: f, l: Look{Values: v}, codec: v.Codec()}
+	if form.Get(TurnField) == follow {
+		return followed(f, v, form), "", ""
+	}
 	hours := false
 	for _, a := range f.Asks {
 		cur := v.Value(a.Key)
@@ -464,6 +491,19 @@ func Changes(f featurelist.Feature, v Values, form url.Values) (list []Change, p
 		list = append(list, ch)
 	}
 	return list, "", ""
+}
+
+// followed are the changes that give up f's values set here.
+func followed(f featurelist.Feature, v Values, form url.Values) (list []Change) {
+	for _, a := range f.Asks {
+		cur := v.Value(a.Key)
+		set, isSetting := SettingOf(a.Key)
+		if !isSetting || cur.Above == "" || cur.Locked != "" || slices.ContainsFunc(list, func(c Change) bool { return c.Setting == set }) {
+			continue
+		}
+		list = append(list, Change{Key: a.Key, Setting: set, Value: Unset{}, Said: f.Name + ": now " + cur.Above, Stale: form.Get(VersionField+a.Key) != cur.Version})
+	}
+	return list
 }
 
 func sameText(a, b string) bool {

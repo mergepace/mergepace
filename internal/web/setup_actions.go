@@ -255,7 +255,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 			refuse(status, problem)
 			return
 		}
-		done(repoPath(repo) + "/setup?saved=mode#" + agentsTakeTasksAnchor)
+		done(setupAt(repo) + "&saved=mode#" + agentsTakeTasksAnchor)
 		return
 	}
 	if action == setupLabel || action == setupCheck || action == setupCheckPost {
@@ -317,10 +317,10 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	if action == setupLabel {
 		// Say what happened where the step was, as the other saves do.
 		p.Text, p.Done = s.labelCreatedText(r.Context(), repo), true
-		done(repoPath(repo) + "/setup?saved=" + savedLabel)
+		done(setupAt(repo) + "&saved=" + savedLabel)
 		return
 	}
-	done(repoPath(repo) + "/setup")
+	done(setupAt(repo))
 }
 
 // savedLabel is ?saved= on Setup after "Create the label".
@@ -487,7 +487,7 @@ func (s *Server) unrequireMergeCheck(ctx context.Context, repo, who string) (sta
 // uninstallWarning is on Setup's "Mergepace is installed" row: what to do
 // first, and that the data goes 30 days after the last uninstall
 // (DeleteOrgsDue).
-const uninstallWarning = "Before uninstalling, press Stop using Mergepace on Rules. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
+const uninstallWarning = "Before uninstalling, press Stop using Mergepace in Settings. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
 
 // Task label look, when Mergepace creates it.
 const (

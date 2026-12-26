@@ -149,7 +149,7 @@ func TestReportMainRedNeverWaitsOnTheHost(t *testing.T) {
 		e.Repo = "acme/app"
 		app.Events.Add(e)
 	}
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	if !strings.Contains(html.UnescapeString(body), "Fixed by a pull request") {
 		t.Errorf("no episodes with a host that never answers:\n%s", body)
 	}

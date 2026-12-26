@@ -214,17 +214,22 @@ func TestReportReadSharedAcrossCopies(t *testing.T) {
 	startsOf := func(s *Server) []*job { mu.Lock(); defer mu.Unlock(); return slices.Clone(starts[s]) }
 	baseA, a := copyOf()
 	baseB, b := copyOf()
+	// The rows, then the panel with the download, as both poll.
 	part := func(base string) string {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodGet, base+"/r/acme/app/report/part?days=14&full=1", nil)
-		req.Header.Set("HX-Request", "true")
-		resp, err := noFollow().Do(req)
-		if err != nil {
-			t.Fatal(err)
+		all := ""
+		for _, panel := range []string{"", "&panel=rp1", "&panel=rp2"} {
+			req, _ := http.NewRequest(http.MethodGet, base+"/r/acme/app/report/part?days=14&full=1"+panel, nil)
+			req.Header.Set("HX-Request", "true")
+			resp, err := noFollow().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			all += string(body)
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(resp.Body)
-		return string(body)
+		return all
 	}
 	download := func(base string) (int, string) {
 		t.Helper()
@@ -391,7 +396,7 @@ func TestReportPeriodSwitchStaysInPlace(t *testing.T) {
 	t.Parallel()
 
 	_, srv := boardServer(t)
-	_, body := get(t, noFollow(), srv.URL+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), srv.URL+"/r/acme/app/report?days=7")
 	if !strings.Contains(body, `aria-label="Period" hx-boost="true" hx-swap="innerHTML show:none"`) || !strings.Contains(body, `href="?days=30"`) {
 		t.Errorf("period switch isn't in-place links:\n%s", body)
 	}

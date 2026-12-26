@@ -129,7 +129,7 @@ func TestDigestNewAgents(t *testing.T) {
 		t.Fatal(err)
 	}
 	d = digest.Build(facts())
-	if n := d.NewAgents; n == nil || n.Count != 4 || n.Waiting != 5 || !strings.HasSuffix(n.Link, "/r/acme/app/team") {
+	if n := d.NewAgents; n == nil || n.Count != 4 || n.Waiting != 5 || !strings.HasSuffix(n.Link, "/r/acme/app/agents") {
 		t.Fatalf("setting on: %+v", n)
 	}
 	if !strings.Contains(d.Text(), "New agents: 4, 5 waiting to be accepted (accept them: ") {

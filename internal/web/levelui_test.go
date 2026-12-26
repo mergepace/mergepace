@@ -4,7 +4,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -120,19 +122,19 @@ func TestRepoMarker(t *testing.T) {
 func TestControlLink(t *testing.T) {
 	t.Parallel()
 	for _, set := range rulesSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/rules") || !strings.Contains(l, "#") {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && (!strings.HasPrefix(l, "/r/acme/app/rules") || !strings.ContainsAny(l, "#?")) {
 			t.Errorf("%s: %q", set, l)
 		}
 	}
 	for _, set := range teamSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/team") || !strings.Contains(l, "#") {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && l != "/r/acme/app/rules?open=speed" {
 			t.Errorf("%s: %q", set, l)
 		}
 	}
 	if l := controlLink("acme/app", levels.Merge); l != "/r/acme/app/rules?open=answers#answers" {
 		t.Error(l)
 	}
-	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/team?limit=review_rounds#more-limits" {
+	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/agents?open=limits" {
 		t.Error(l)
 	}
 }
@@ -147,21 +149,25 @@ func TestRepoDiffers(t *testing.T) {
 		line, _, _ := strings.Cut(rest, "</p>")
 		return line
 	}
+	agentsPage := func(u usageSite) string { _, b := get(t, u.c, u.srv.URL+"/r/acme/app/agents"); return b }
 	u, fl := limitsLevelsSite(t)
+	if _, err := u.app.SeenAgents.Store.NoteAgent(t.Context(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
-	if got := line(u.page(), "team-differs"); got != "" {
+	if got := line(agentsPage(u), "team-differs"); got != "" {
 		t.Errorf("Team with nothing changed: %q", got)
 	}
 	fl.put(apiRepo, levels.ReviewRounds, levels.Entry{Value: 2})
 	fl.put(apiRepo, levels.ClaimMinutes, levels.Entry{Value: 60})
 	u.app.LevelsChanged()
-	if got := line(u.page(), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a> · <a href="/r/acme/app/team?limit=review_rounds#more-limits">Review rounds</a>` {
+	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 2 workspace defaults: <a href="/r/acme/app/agents?open=limits">How long a task is held</a> · <a href="/r/acme/app/agents?open=limits">Review rounds</a>` {
 		t.Errorf("Team: %q", got)
 	}
 	// Held by the workspace: its own value doesn't apply, so it changes nothing.
 	fl.put(apiOrg, levels.ReviewRounds, levels.Entry{Value: 3, Lock: levels.Locked})
 	u.app.LevelsChanged()
-	if got := line(u.page(), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/team?limit=claim_minutes#more-limits">How long a task is held</a>` {
+	if got := line(agentsPage(u), "team-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/agents?open=limits">How long a task is held</a>` {
 		t.Errorf("Team, one held: %q", got)
 	}
 

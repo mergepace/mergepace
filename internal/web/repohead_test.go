@@ -17,7 +17,7 @@ func TestRepoHeadH1(t *testing.T) {
 		want string
 	}{
 		{"today", pageData{Tab: tabToday}, "Today"},
-		{"team", pageData{Tab: "agents"}, "Team"},
+		{"team", pageData{Tab: "agents"}, "Agents"},
 		{"rules", pageData{Tab: tabRules}, "Rules"},
 		{"setup", pageData{Tab: "setup"}, "Setup"},
 		{"report", pageData{Tab: "report"}, "Report"},

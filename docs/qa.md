@@ -6,12 +6,19 @@ a repository's own `docs/qa.md` can tell it.
 
 ## Turn it on
 
-Open your repository's **Rules**, then **More roles › QA tester**, and pick
-how often it may start. An admin turns it on, and Mergepace lists what gets
-looser before it saves. Under the choices Mergepace shows the address it will
-use: the one your deploys report. If it has none, or you want another, type
-the app's `https://` address there. You can also set `qa` and `qa_url` in
+Open your repository's **Agents**, then **QA tester**. Pick when it runs and
+**who runs it**: one of your connected agents that may take the job. An admin
+presses **Turn on**, and Mergepace lists what gets looser before it saves. One
+save turns it on and gives that agent the job, beside the work it has; if one
+of the two can't be saved, neither is. With no agent that may take it, the
+panel offers **Add an agent** instead. It shows the address it will use: the
+one your deploys report. If it has none, or you want another, type the app's
+`https://` address there. You can also set `qa` and `qa_url` in
 `.mergepace.yml` (see the [settings file guide](guide/reference/settings-file.md#qa)).
+
+**Turn off** stops new starts at once. The agent keeps the job for when you
+turn it on again; take it away under **Agents › Connections**. **Undo** of the
+save that turned it on takes the job away too.
 
 ## When it starts
 
@@ -25,8 +32,8 @@ The choices:
 It starts only when all of these hold:
 
 - the app has an address: `qa_url`, else the address of your deploys when
-  Mergepace knows one. With none, Team says "Add the app's address" and
-  Rules › More roles › QA tester has the box for it;
+  Mergepace knows one. With none, the QA tester's panel says it needs one,
+  and has the box for it;
 - an agent connection serves the QA tester role;
 - no other QA tester of the repository is still working (one at a time);
 - starting agents isn't paused, the repository isn't in Watch only, and

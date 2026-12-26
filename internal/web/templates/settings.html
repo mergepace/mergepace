@@ -34,26 +34,18 @@
     <p id="task-tiers" class="hint">Task tiers decide which agent starts on a task. <strong>Strong</strong> (for big or risky tasks): the issue has the <code>{{.StrongLabel}}</code> label, or its Paths touch a risky file from the merge rules. <strong>Light</strong> (for small, low-risk tasks): the issue has the <code>{{.LightLabel}}</code> label, or its Paths are only docs. <strong>Standard</strong> (for most tasks): everything else. A review is strong when the pull request touches a risky file or the repository has open security alerts (or they can't be read). Work never goes to an agent of a lower tier.</p>
   </fieldset>
 </details>
-  <details class="more-item" id="more-pace"{{if .MoreOpen}} open{{end}}>
-  <summary><strong>Pace</strong> <span class="hint">{{.MoreValue "more-pace"}}</span></summary>
-  <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
-    <legend>Pace</legend>
-    <div class="row">
-      <div><label for="target_merge_hours">Aim to merge within (hours)</label>
-      {{template "stepper" (.Stepper "target_merge_hours")}}</div>
-    </div>
-    <p class="hint">Mergepace hands out fewer tasks when pull requests wait longer than this, or when the main branch is broken. Server default: {{.Base.TargetMergeHours}} hours. The fewest and most agents at once and the agent starts a day are on Team › How much agents may do.</p>
-  </fieldset>
-</details>
-  <details class="more-item" id="more-claims"{{if .MoreOpen}} open{{end}}>
-  <summary><strong>How long a task is held</strong> <span class="hint">{{.MoreValue "more-claims"}}</span></summary>
-  <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
-    <legend>Claims</legend>
-    <label for="claim_minutes">Take a task back after (minutes without news)</label>
-    {{template "stepper" (.Stepper "claim_minutes")}}
-    <p class="hint">Any call from an agent that names it counts as news (asking for work, renewing, asking whether it may merge, reading the board with its name), so an agent that goes quiet for this long loses its task and another agent can take it. Server default: {{.Base.ClaimMinutes}} minutes.</p>
-  </fieldset>
-</details>
+  {{/* Who does what, how much and what agents are told are on Agents (agentspage.go). This form still saves them all together, so it carries what is saved; one left out would read as off. */}}
+  <p class="hint" id="on-agents">Who does what, how much agents may do and what they are told: <a href="/r/{{.Repo}}/agents">Agents</a>.</p>
+  {{if not .Loading}}<div hidden>
+    <input type="hidden" name="target_merge_hours" value="{{(.Stepper "target_merge_hours").Value}}" form="rules-form">
+    <input type="hidden" name="claim_minutes" value="{{(.Stepper "claim_minutes").Value}}" form="rules-form">
+    <input type="hidden" name="instructions" value="{{.Instructions}}" form="rules-form">
+    {{if .TeamDocsOn}}<input type="hidden" name="docs_tasks" value="on" form="rules-form">{{end}}
+    {{range .TeamWatch}}<input type="hidden" name="docs_watch" value="{{.}}" form="rules-form">{{end}}
+    <input type="hidden" name="docs_paths" value="{{.TeamDocsPaths}}" form="rules-form">
+    <input type="hidden" name="release_notes" value="{{.TeamNotes}}" form="rules-form">
+    <input type="hidden" name="release_notes_path" value="{{.TeamNotesPath}}" form="rules-form">
+  </div>{{end}}
   {{with .OneAtATime}}{{template "one-at-a-time" .}}{{end}}
   <details class="more-item" id="more-folders-first"{{if .MoreOpen}} open{{end}}>
   <summary><strong>Folders with nothing open first</strong> <span class="hint">{{if .FoldersFirstOn}}On{{else}}Off{{end}}</span></summary>
@@ -86,15 +78,6 @@
   </fieldset>
 </details>
   {{with .First}}{{template "first-tasks" .}}{{end}}
-  <details class="more-item" id="more-instructions"{{if .MoreOpen}} open{{end}}>
-  <summary><strong>Instructions for agents</strong> <span class="hint">{{.MoreValue "more-instructions"}}</span></summary>
-  <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
-    <legend>What agents are told to do</legend>
-    <label for="instructions">Instructions sent with each task</label>
-    <textarea id="instructions" name="instructions" rows="5" maxlength="{{.Limits.MaxInstructions}}" placeholder="{{.Default}}" form="rules-form">{{.Instructions}}</textarea>
-    <p class="hint"><code>{task}</code> becomes the issue (#12) and <code>{repo}</code> the repository. Left empty, agents are told: “{{.Default}}”</p>
-  </fieldset>
-</details>
   <details class="more-item" id="more-conflicts"{{if .MoreOpen}} open{{end}}>
   <summary><strong>Fix merge conflicts</strong> <span class="hint">{{.MoreValue "more-conflicts"}}</span></summary>
   <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
@@ -105,65 +88,11 @@
     <p class="hint">Off: Mergepace starts a builder for this. On: Mergepace pushes the merge commit to the agent's pull request branch itself, once per commit, and the tests run on the result. If GitHub refuses, a builder is started. Needs the Mergepace GitHub App to have write access to contents.</p>
   </fieldset>
 </details>
-  <details id="more-roles" {{if or .TeamDocsOn .Looser (ne .Improver "off") (ne .QA "off")}}open{{end}}>
-    <summary><strong>More roles</strong> <span class="hint">{{.MoreValue "more-roles"}}</span></summary>
-    <fieldset {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
-      <legend>Docs and release notes</legend>
-      <label class="inline"><input type="checkbox" id="docs_tasks" name="docs_tasks" value="on" {{if .TeamDocsOn}}checked{{end}} form="rules-form"> Ask an agent to update the docs after a merge that changes the folders below</label>
-      <p class="hint">Nothing happens until you pick at least one folder. After a merge that changed a picked folder and none of the docs, Mergepace makes one task, “Docs for #N”, for a light agent. At most 10 a day.</p>
-      {{if .TeamFolders}}<p class="hint" id="docs-folders">Folders whose changes need docs:</p>
-      {{range .TeamFolders}}<label class="inline"><input type="checkbox" name="docs_watch" value="{{.Value}}" {{if .Checked}}checked{{end}} form="rules-form"> {{.Name}}</label>
-      {{end}}{{end}}
-      {{with .TeamFolderErr}}<p class="hint">{{.}}</p>{{end}}
-      <label for="release_notes">Release notes</label>
-      <select id="release_notes" name="release_notes" form="rules-form">{{range .TeamNotes}}<option value="{{.Value}}"{{if .Picked}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-      <p class="hint">Mergepace makes a task “Release notes since …” for a light agent, who writes them in a pull request. Publishing a release stays your step.</p>
-      <details>
-        <summary>Which files</summary>
-        <label for="docs_paths">Your docs</label>
-        <input id="docs_paths" name="docs_paths" value="{{.TeamDocsPaths}}" form="rules-form">
-        <label for="release_notes_path">Release notes file</label>
-        <input id="release_notes_path" name="release_notes_path" value="{{.TeamNotesPath}}" form="rules-form">
-      </details>
-    </fieldset>
-    <fieldset id="improver" {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
-      <legend>Improver agent</legend>
-      <p class="hint">Mergepace can start an improver agent that looks at how your agents work together and opens bug and idea issues about it. It never changes code. It starts only when something merged or got stuck since its last look.</p>
-      <label class="inline"><input type="radio" name="improver" value="off"{{if eq .Improver "off"}} checked{{end}} form="rules-form"> Off: no improver agent.</label>
-      <label class="inline"><input type="radio" name="improver" value="daily"{{if eq .Improver "daily"}} checked{{end}} form="rules-form"> Once a day: it looks at most once a day.</label>
-      <label class="inline"><input type="radio" name="improver" value="every_6h"{{if eq .Improver "every_6h"}} checked{{end}} form="rules-form"> Every 6 hours: it looks at most every 6 hours.</label>
-      <details id="improver-more" class="improver-more"{{if eq .Improver "off"}} hidden{{end}}>
-        <summary>Improver starts a day</summary>
-        <label for="improver_daily">Most improver starts a day</label>
-        {{template "stepper" (.Stepper "improver_daily")}}
-        <p class="hint">Counted inside the agent starts a day (server default {{.BaseImproverDaily}}).</p>
-      </details>
-    </fieldset>
-    <fieldset id="qa" {{if or (not .CanEdit) .Loading .Moving}}disabled{{end}}>
-      <legend>QA tester</legend>
-      <p class="hint">Mergepace can start an agent that uses your running app like a person would and opens bug issues about what it finds. It never changes code. It starts at most once a day.</p>
-      <label class="inline"><input type="radio" name="qa" value="off"{{if eq .QA "off"}} checked{{end}} form="rules-form"> Off: no QA tester.</label>
-      <label class="inline"><input type="radio" name="qa" value="after_deploy"{{if eq .QA "after_deploy"}} checked{{end}} form="rules-form"> After each deploy: it tries the app once your default branch is deployed.</label>
-      <label class="inline"><input type="radio" name="qa" value="daily"{{if eq .QA "daily"}} checked{{end}} form="rules-form"> Once a day: it tries the app once a day.</label>
-      {{if and .QAAddr (not .QAURL)}}<p class="hint" id="qa-address">Uses your deploys' address: {{.QAAddr}}</p>
-      {{else if .QAURL}}<p class="hint" id="qa-address">Uses the address you gave: {{.QAURL}}</p>{{end}}
-      <details id="qa-more"{{if not .QAAddr}} open{{end}}>
-        <summary>{{if .QAAddr}}Use another address{{else}}Add the app's address: the QA tester needs one{{end}}</summary>
-        <label for="qa_url">The app's address (https://…)</label>
-        <input id="qa_url" name="qa_url" type="url" value="{{.QAURL}}" placeholder="https://staging.example.com/" form="rules-form">
-        <p class="hint">Mergepace never opens it: only the QA tester does.</p>
-      </details>
-    </fieldset>
-  </details>
   {{if and .CanEdit (not .Loading) (not .Moving) .Custom (not .Looser)}}
   <p><button type="submit" form="rules-form" formaction="/r/{{.Repo}}/settings" name="action" hx-post="/r/{{.Repo}}/settings" hx-include="#rules-form" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop" value="reset" class="secondary" formnovalidate>Use the defaults</button> <span class="hint">Puts back only these settings. Changes not saved yet under Advanced (reviewer accounts, merge safety…) stay on the page: Save keeps them.</span></p>
   {{end}}
   {{if not .Kept}}<p class="hint">This server has no database, so saved settings last until it restarts.</p>{{end}}
 </div>
-{{$f := .}}{{with .Digest}}<details class="more-item" id="more-digest"{{if $f.MoreOpen}} open{{end}}>
-  <summary><strong>Daily digest</strong> <span class="hint">{{$f.MoreValue "more-digest"}}</span></summary>
-  {{template "digest-card" .}}
-</details>{{end}}
 {{end}}
 {{end}}
 

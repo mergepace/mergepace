@@ -43,8 +43,8 @@ one it made. If the repository already had a different
 `mergepace-launcher.yml`, Mergepace waits until your new file replaces it.
 If the file was changed before it was merged, the person is no longer an
 admin, or the changes haven't both landed within 30 days, nothing is added
-and the **Setup** tab shows **Add the connection** with the reason (it also
-counts in the Setup tab's number and the status issue): an admin checks
+and **Setup** in Settings shows **Add the connection** with the reason (it also
+counts in the number on Setup in Settings and the status issue): an admin checks
 the file, then presses **Add the connection** (or **Don't add it**). After
 30 days, the row's one button is **Open the file again**, which goes back
 to **Team › In my CI** (or **Don't add it**). If Mergepace only couldn't

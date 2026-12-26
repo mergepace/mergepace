@@ -224,7 +224,7 @@ func needsList(ctx context.Context, s *Server, r *http.Request, repos []string, 
 		if b.needs, ok = s.needLines(ctx, r, repo); !ok {
 			b = s.orgRowSafe(ctx, repo, h.build)
 		}
-		return withItems(s, r, repo, b)
+		return withItems(s, r.WithContext(ctx), repo, b)
 	}), person)
 }
 

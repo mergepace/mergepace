@@ -57,7 +57,7 @@ func TestRows(t *testing.T) {
 	got := renderPart(t, "rows", []uiRow{
 		{Title: "PR #3021 can't merge: it needs 2 reviewer agents", Href: "/pr/3021",
 			Line: "Both reviewers run as one account.", Pill: &uiPill{Text: "Needs you", Tone: toneWarn},
-			Action: &uiAction{Label: "Pick an account", Href: "/r/acme/app/team#reviewers"}},
+			Action: &uiAction{Label: "Pick an account", Href: "/r/acme/app/agents#reviewers"}},
 		{Title: "Agent starts a day 200 → 1,000", Line: "Team › How much · Thu, 3:02 PM",
 			Action: &uiAction{Label: "Undo", Post: "/r/acme/app/settings-change", Fields: []uiField{{Name: "id", Value: "7"}}, Aria: "Undo: agent starts a day 200 → 1,000"}},
 		{Title: "Nothing else"},
@@ -67,7 +67,7 @@ func TestRows(t *testing.T) {
 		`<span class="ui-row-title"><a href="/pr/3021">PR #3021 can&#39;t merge: it needs 2 reviewer agents</a></span>`,
 		`<span class="ui-row-line">Both reviewers run as one account.</span>`,
 		`<span class="ui-pill warn">Needs you</span>`,
-		`<a class="button ui-act" href="/r/acme/app/team#reviewers">Pick an account</a>`,
+		`<a class="button ui-act" href="/r/acme/app/agents#reviewers">Pick an account</a>`,
 		`<form method="post" action="/r/acme/app/settings-change" hx-post="/r/acme/app/settings-change" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop" class="ui-act"><input type="hidden" name="id" value="7"><button type="submit" aria-label="Undo: agent starts a day 200 → 1,000">Undo</button></form>`,
 		`<li class="ui-row"><div class="ui-row-main"><span class="ui-row-title">Nothing else</span></div></li>`)
 	if strings.Count(got, `class="ui-row-side"`) != 2 {
@@ -114,8 +114,8 @@ func TestPartTwoComponents(t *testing.T) {
 		`<input type="hidden" name="confirm" value="1"><button type="submit" class="primary">Use it</button>`, `>Keep it as it is</a>`)
 	wantAll(t, renderPart(t, "saved", &uiSaved{What: "Agent starts a day 200 → 1,000", Undo: &uiAction{Label: "Undo", Post: "/undo"}}),
 		`<div class="ui-saved" role="status"><span>Saved: Agent starts a day 200 → 1,000</span><form method="post" action="/undo"`)
-	wantAll(t, renderPart(t, "empty", &uiEmpty{Text: "No agents yet.", Action: &uiAction{Label: "Add an agent", Href: "/team#add", Primary: true}}),
-		`<div class="ui-empty"><p>No agents yet.</p><p><a class="button primary ui-act" href="/team#add">Add an agent</a></p></div>`)
+	wantAll(t, renderPart(t, "empty", &uiEmpty{Text: "No agents yet.", Action: &uiAction{Label: "Add an agent", Href: "/agents?open=addagent", Primary: true}}),
+		`<div class="ui-empty"><p>No agents yet.</p><p><a class="button primary ui-act" href="/agents?open=addagent">Add an agent</a></p></div>`)
 	wantAll(t, renderPart(t, "skeleton", nil), `<ul class="ui-skeleton" aria-busy="true" aria-label="Loading">`)
 	got := renderPart(t, "table", &uiTable{Caption: "This week", Head: []string{"Agent", "Merged"}, Rows: textRows([][]string{{"builder-a", "12"}}), Num: []int{1}})
 	wantAll(t, got, `<caption>This week</caption>`, `<th scope="col">Agent</th><th scope="col" class="num">Merged</th>`, `<td>builder-a</td><td class="num">12</td>`)
@@ -178,7 +178,7 @@ func TestRowExtras(t *testing.T) {
 func TestSetupAccountNotificationsUseSharedComponents(t *testing.T) {
 	t.Parallel()
 	hand := regexp.MustCompile(`<p[^>]*class="[^"]*\b(?:card|problem|ok|error|error-card|empty)\b[^"]*"|<p[^>]*role="(?:alert|status|note)"|<div class="card empty|<ul class="rows|<ul class="card|<table|type="radio"|class="hint">(?:Nothing|Listing|Signing out everywhere needs|Deleting your)|<li><span class="what"|>Undo</button>|>Looser:|<div class="actions"><form`)
-	for _, f := range []string{"setup", "account", "notifications"} {
+	for _, f := range []string{"setup", "account", "needs"} {
 		b, err := templateFS.ReadFile("templates/" + f + ".html")
 		if err != nil {
 			t.Fatal(err)

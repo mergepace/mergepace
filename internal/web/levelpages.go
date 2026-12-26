@@ -48,7 +48,6 @@ const (
 	levelLockedServer   = "Fixed on this server"
 	levelServerNote     = "Whoever runs Mergepace can change it."
 	useWorkspaceValue   = "Use the workspace value"
-	useMergepaceValue   = "Use Mergepace's own value"
 
 	// What repositories may do with a workspace's value.
 	belowAnything = "Repositories may change this"

@@ -135,9 +135,9 @@ var stopWaitForCICheck = 20 * time.Second
 
 // stopLaunchers removes the repository's launchers and their secrets.
 func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) leaveStep {
-	st := leaveStep{Title: "Launchers and their secrets"}
+	st := leaveStep{Title: "Connections and their secrets"}
 	if s.Launch.Store == nil {
-		st.OK, st.Text = true, "This server keeps no launchers."
+		st.OK, st.Text = true, "This server keeps no connections."
 		return st
 	}
 	// A CI launcher asked for on Agents isn't added once it lands.
@@ -149,7 +149,7 @@ func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) l
 		}
 		if err != nil {
 			s.Log.Warn("stop using: dropping the CI launcher asked for", "repo", repo, "err", err)
-			st.Text = "Couldn't read the launchers. Try again in a minute."
+			st.Text = "Couldn't read the connections. Try again in a minute."
 			return st
 		}
 		s.ciChecks.setFailed(repo, false)
@@ -162,7 +162,7 @@ func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) l
 		// with its file).
 		if !s.ciChecks.wait(ctx, repo, stopWaitForCICheck) {
 			s.Log.Warn("stop using: a CI launcher was still being added", "repo", repo)
-			st.Text = "A CI launcher was being added just then, so it may still be there. Try again in a minute."
+			st.Text = "A connection for your tests' system was being added just then, so it may still be there. Try again in a minute."
 			return st
 		}
 		var m, more int
@@ -173,20 +173,20 @@ func (s *Server) stopLaunchers(ctx context.Context, repo, who string, _ int64) l
 	}
 	if err != nil {
 		if total == 0 {
-			st.Text = "Couldn't read the launchers. Try again in a minute."
+			st.Text = "Couldn't read the connections. Try again in a minute."
 		} else {
-			st.Text = fmt.Sprintf("Removed %d of %d launchers; couldn't remove the rest. Try again in a minute.", n, total)
+			st.Text = fmt.Sprintf("Removed %d of %d connections; couldn't remove the rest. Try again in a minute.", n, total)
 		}
 		return st
 	}
 	st.OK = true
 	switch n {
 	case 0:
-		st.Text = "No launchers."
+		st.Text = "No connections."
 	case 1:
-		st.Text = "Removed 1 launcher and its secret."
+		st.Text = "Removed 1 connection and its secret."
 	default:
-		st.Text = fmt.Sprintf("Removed %d launchers and their secrets.", n)
+		st.Text = fmt.Sprintf("Removed %d connections and their secrets.", n)
 	}
 	return st
 }
@@ -346,7 +346,7 @@ func (s *Server) stopLeft(repo string) []leaveLeft {
 	}
 	left := []leaveLeft{
 		label,
-		{What: "Workflow files you added for Mergepace (a launcher, the step that runs mergepace ci)", Link: "How to remove them", Href: guide},
+		{What: "Workflow files you added for Mergepace (one that starts agents, the step that runs mergepace ci)", Link: "How to remove them", Href: guide},
 		{What: "Secrets you saved for its agents in your CI", Link: "How to remove them", Href: guide},
 		{What: "Scheduled tasks or triggers you made on an agent's own platform", Link: "How to remove them", Href: guide},
 		{What: "Computers running mergepace work: stop it and run mergepace logout", Link: "How to stop using Mergepace", Href: "/docs/how-to/stop-using"},

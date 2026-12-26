@@ -1,12 +1,8 @@
-{{define "content"}}
-{{template "repohead" .}}
-{{template "stopblock" .}}
-{{end}}
-
+{{/* What the panel "Stop using Mergepace here" of Settings holds (stopusing.go, settingspage.go). */}}
 {{define "stopblock"}}<div id="stop">
 {{with .Leave}}
-<section class="card" aria-labelledby="stop-title">
-  <h2 id="stop-title">Stop using Mergepace</h2>
+<section aria-labelledby="stop-title">
+  <h3 id="stop-title">What stops</h3>
   {{if $.Error}}<p class="error" role="alert">{{$.Error}}</p>{{end}}
   {{if .Done}}
   <ol class="stop-steps" aria-label="What Mergepace did">
@@ -43,15 +39,16 @@
   </details>
   {{end}}
 </section>
-<section class="card" aria-labelledby="left-title">
-  <h2 id="left-title">What Mergepace can't remove</h2>
+<section aria-labelledby="left-title">
+  <h3 id="left-title">What Mergepace can't remove</h3>
   <ul>
     {{range .Left}}<li>{{.What}}. <a href="{{.Href}}"{{if not (hasPrefix .Href "/")}} rel="noopener noreferrer"{{end}}>{{.Link}}</a></li>{{end}}
   </ul>
+  <p><a href="/docs/how-to/uninstall">How to uninstall</a></p>
 </section>
 {{with .Org}}
-<section class="card" aria-labelledby="org-delete-title">
-  <h2 id="org-delete-title">Delete this account's data</h2>
+<section aria-labelledby="org-delete-title">
+  <h3 id="org-delete-title">Delete this account's data</h3>
   {{if .MembersURL}}
   <p class="hint">{{.Refused}} <a href="{{.MembersURL}}" rel="noopener noreferrer">How ↗</a></p>
   {{else if .Refused}}
@@ -76,8 +73,8 @@
 </section>
 {{end}}
 {{with .AdminRemove}}
-<section class="card" aria-labelledby="admin-remove-title">
-  <h2 id="admin-remove-title">Remove {{.Owner}} from this server</h2>
+<section aria-labelledby="admin-remove-title">
+  <h3 id="admin-remove-title">Remove {{.Owner}} from this server</h3>
   {{if .Removing}}
   <p role="status">Removing {{.Owner}}…{{if .HasTotal}} ({{.Done}} of {{.Total}}){{end}} Mergepace deletes in small batches so nothing slows down. Reload this page to see how far it got.</p>
   {{if .NoHost}}<p class="hint">Mergepace started removing {{.Owner}} without knowing its {{hostName}} server, so its projects and its repositories' settings stay. {{if .CanFillHost}}Press <strong>Remove {{.Owner}}</strong> below to remove them too.{{else}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Remove {{.Owner}}</strong> here again.{{end}}</p>
@@ -104,9 +101,9 @@
       <li>Its own settings and their history</li>
       <li>Settings of its projects and repositories</li>
       <li>Projects</li>
-      <li>Launchers and their secrets (first)</li>
+      <li>Connections and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
-      <li>Claims</li>
+      <li>Which agent holds which task</li>
       <li>Usage</li>
       <li>Stats and history</li>
     </ul>
@@ -127,9 +124,9 @@
       {{if eq .Projects "go"}}<li>Its own settings and their history</li>
       <li>Settings of its repositories</li>
       <li>Its projects and their settings. They stay if Mergepace hasn't recorded which {{hostName}} account owns {{.Owner}}: when some of its repositories were added before Mergepace began recording owners, or they name different accounts.</li>{{end}}
-      <li>Launchers and their secrets (first)</li>
+      <li>Connections and their secrets (first)</li>
       <li>Access keys, including those that also work for another account's repositories (they stop working at once)</li>
-      <li>Claims</li>
+      <li>Which agent holds which task</li>
       <li>Usage</li>
       <li>Stats and history</li>
     </ul>

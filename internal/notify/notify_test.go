@@ -177,7 +177,7 @@ func TestLauncherBrokenPlainWords(t *testing.T) {
 		Detail: "l-ac8512e1fad4 (claude_code_task reviewer, api.anthropic.com): Its last 3 starts never called Mergepace."}
 	d, ok := FromEvent(e, "", links)
 	want := "The reviewer agent stopped starting in acme/app."
-	if !ok || d.Text != want || d.Link != "/r/acme/app/agents#launcher-l-ac8512e1fad4" {
+	if !ok || d.Text != want || d.Link != "/r/acme/app/agents?open=connections#launcher-l-ac8512e1fad4" {
 		t.Fatalf("got %q (%q), want %q", d.Text, d.Link, want)
 	}
 	for _, bad := range []string{"l-ac85", "claude_code", "anthropic.com"} {
@@ -382,7 +382,7 @@ func TestSettingsLooserEveryAdminKeepClearsOne(t *testing.T) {
 		return items
 	}
 	got := list(1)
-	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/r/acme/app/rules#recent-changes" ||
+	if len(got) != 1 || got[0].Kind != KindSettingsLooser || got[0].Link != "/settings?repo=acme/app&open=changes" ||
 		got[0].Text != "maker made this looser in acme/app: Agent starts a day: 200 → 1,000." {
 		t.Fatalf("maker's list: %+v", got)
 	}
@@ -430,9 +430,9 @@ func TestSettingsLooserAtLeadsToWhereItIsUndone(t *testing.T) {
 	l := Links{Repo: func(r string) string { return "/r/" + r }}
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct{ undoAt, want string }{
-		{"", "/r/acme/app/rules#recent-changes"},
-		{"/setup#setup-admin_bypass", "/r/acme/app/setup#setup-admin_bypass"},
-		{"https://evil.example/", "/r/acme/app/rules#recent-changes"}, // only a path on this page
+		{"", "/settings?repo=acme/app&open=changes"},
+		{"/setup#setup-admin_bypass", "/settings?repo=acme/app&open=setup#setup-admin_bypass"},
+		{"https://evil.example/", "/settings?repo=acme/app&open=changes"}, // only a path on this page
 	} {
 		d, ok := SettingsLooserAt("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.undoAt, at, l)
 		if !ok || d.Item.Link != c.want {
@@ -447,8 +447,8 @@ func TestSettingsLooserToTakesOnlyAbsoluteLinks(t *testing.T) {
 	at := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
 	for _, c := range []struct{ link, want string }{
 		{"https://code.example/acme/app/settings/rules", "https://code.example/acme/app/settings/rules"},
-		{"javascript:alert(1)", "/r/acme/app/rules#recent-changes"},
-		{"/setup", "/r/acme/app/rules#recent-changes"},
+		{"javascript:alert(1)", "/settings?repo=acme/app&open=changes"},
+		{"/setup", "/settings?repo=acme/app&open=changes"},
 	} {
 		d, ok := SettingsLooserTo("acme/app", "maker", "Admins can merge", "Admins can merge: no → yes", c.link, at, l)
 		if !ok || d.Item.Link != c.want {

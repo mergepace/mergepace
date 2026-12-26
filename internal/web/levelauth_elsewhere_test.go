@@ -2,9 +2,11 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost"
@@ -69,5 +71,55 @@ func TestAccountOwnerOnItsOwnHost(t *testing.T) {
 	}
 	if e := app.canEditLevel(t.Context(), r, target, true); e.OK || strings.TrimSpace(e.Why) == "" {
 		t.Errorf("a host this server no longer lists: %+v", e)
+	}
+}
+
+// A page never waits for another code host: with nothing kept the person
+// counts as no owner and the page says it is still checking; the host is
+// read behind it, once for many visits, and a later visit is right. A
+// change still asks the host right then and is refused when it can't answer.
+func TestOwnsElsewherePageNeverWaits(t *testing.T) {
+	t.Parallel()
+	app, _, signedIn := levelSite(t)
+	release := make(chan struct{})
+	var reads atomic.Int32
+	app.MoreSignIns.Groups = &groupconnect.Handler{Tokens: everySession{}, Now: app.Now, Hosts: []groupconnect.Host{{ID: "gitlab.example",
+		Owns: func(ctx context.Context, _, _ string) (bool, error) {
+			reads.Add(1)
+			select {
+			case <-release:
+				return true, nil
+			case <-ctx.Done():
+				return false, ctx.Err()
+			}
+		}}}}
+	r := signedIn(httptest.NewRequest(http.MethodGet, "/", nil))
+	target := levelTarget{Kind: levels.Org, Owner: "acme", Repo: "acme/app", Host: "gitlab.example", OwnerKey: "1"}
+	for range 3 {
+		e := app.canEditLevel(t.Context(), r, target, false)
+		if e.OK || e.Failed || !strings.Contains(e.Why, "Still checking") {
+			t.Fatalf("a page with nothing kept: %+v", e)
+		}
+	}
+	close(release)
+	app.waitBackground()
+	if n := reads.Load(); n != 1 {
+		t.Errorf("host read %d times for 3 visits, want 1", n)
+	}
+	if yes, checking, err := ownsElsewhereKnown(t.Context(), app, r, "gitlab.example", "1", false); !yes || checking || err != nil {
+		t.Errorf("a later visit: yes=%v checking=%v err=%v", yes, checking, err)
+	}
+}
+
+// A change with a host that never answers is refused, after the wait.
+func TestOwnsElsewhereChangeRefusedWhenHostSilent(t *testing.T) {
+	t.Parallel()
+	app, _, signedIn := levelSite(t)
+	app.MoreSignIns.Groups = &groupconnect.Handler{Tokens: everySession{}, Now: app.Now, Hosts: []groupconnect.Host{{ID: "gitlab.example",
+		Owns: func(context.Context, string, string) (bool, error) { return false, errors.New("host down") }}}}
+	r := signedIn(httptest.NewRequest(http.MethodGet, "/", nil))
+	target := levelTarget{Kind: levels.Org, Owner: "acme", Repo: "acme/app", Host: "gitlab.example", OwnerKey: "1"}
+	if e := app.canEditLevel(t.Context(), r, target, true); e.OK || !e.Failed {
+		t.Errorf("a change with a host that can't answer: %+v", e)
 	}
 }

@@ -135,17 +135,6 @@ details.ask-first[open] > summary.button.danger { color: var(--accent); border-c
 /* The admin bypass's "Looser:" line hides only while its box is unticked:
    a browser without :has() keeps showing it, as confirm is always sent. */
 .admin-bypass:has(input[name=admin_bypass]:not(:checked)) .looser { display: none; }
-/* Rules › "How work is handed out" (#2407): the planner's and the
-   improver's own fields show live for the choice picked, so turning on
-   "Everything" with follow-ups takes one save. The page draws them for
-   the choice saved, which a browser without :has() keeps; .keep is a
-   field the last save was refused over, never hidden. */
-#planner:has(input[name=planner][value=questions_and_plans]:checked, input[name=planner][value=all]:checked) .planner-plans,
-#planner:has(input[name=planner][value=all]:checked) .planner-all,
-#improver:has(input[name=improver][value=daily]:checked, input[name=improver][value=every_6h]:checked) .improver-more { display: block; }
-#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked) .planner-plans:not(.keep),
-#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked, input[name=planner][value=questions_and_plans]:checked) .planner-all,
-#improver:has(input[name=improver][value=off]:checked) .improver-more { display: none; }
 /* Settings › Workspace › Documents (#1254): with "Use the same account as
    …" picked, the account's own fields (every option and secret: a source
    is offered it only when the other gives them all) hide, and "Can reach"
@@ -508,8 +497,6 @@ progress { accent-color: var(--accent); }
 .status.bad { background: var(--bad-bg); color: var(--bad); }
 .status.warn { background: var(--warn-bg); color: var(--warn); }
 .status.ok { background: var(--ok-bg); color: var(--ok); }
-.keys-head { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; justify-content: space-between; }
-.keys-head h2 { margin: 0; }
 .just-made { padding: .9rem; border: 2px solid var(--highlight); border-radius: 10px; margin: .75rem 0; }
 .note { padding: .75rem .9rem; border-radius: 10px; background: var(--neutral-bg); }
 
@@ -873,6 +860,7 @@ fieldset:has(> .pick-list), .rows fieldset { min-width: 0; }
 .mp-stack rect.done, .mp-swatch.done { fill: var(--state-go); background: var(--state-go); }
 .mp-stack rect.now, .mp-swatch.now { fill: color-mix(in srgb, var(--state-go) 50%, var(--card)); background: color-mix(in srgb, var(--state-go) 50%, var(--card)); }
 .mp-stack rect.hold, .mp-swatch.hold { fill: var(--state-hold); background: var(--state-hold); }
+.mp-stack rect.next, .mp-swatch.next { fill: color-mix(in srgb, var(--fg) 65%, var(--card)); background: color-mix(in srgb, var(--fg) 65%, var(--card)); }
 .mp-stack rect.stop, .mp-swatch.stop { fill: var(--state-stop); background: var(--state-stop); }
 .mp-legend { list-style: none; padding: 0; margin: var(--sp-2) 0 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
 .mp-swatch { display: inline-block; width: 12px; height: 12px; margin-right: var(--sp-1); border: 1px solid var(--line); }
@@ -912,7 +900,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
    own colours. */
 .appbar { background: var(--pine); color: var(--on-pine); border-bottom: 0; }
 .appbar .brand, .appbar .crumbs a, .appbar > .help-link, .appbar noscript a { color: var(--on-pine); }
-.appbar noscript a { display: inline-flex; align-items: center; min-height: 44px; }
+.appbar noscript a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .appbar .brand { font-family: var(--display); font-size: var(--fs-lg); }
 .appbar .crumbs li + li::before, .appbar .crumbs + .menu-wrap::before { color: var(--on-pine-muted); }
 .appbar .menu-button { background: transparent; color: var(--on-pine); border-color: var(--on-pine-muted); }
@@ -959,14 +947,12 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .report-periods a[aria-current="true"] { background: var(--fg); color: var(--bg); font-weight: 600; }
 .report-answer .status-card h2 { font-size: var(--fs-lg); font-weight: 500; }
 .report-suggestion { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-4) var(--sp-5); margin-bottom: var(--sp-4); }
-.report-suggestion p { margin: 0; flex: 1 1 420px; }
-.report-charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--sp-4); margin-bottom: var(--sp-4); }
-.report-charts .mp-section { margin-bottom: 0; }
-.report-charts [id="chart-agents"] { grid-column: 1 / -1; }
-.report-charts [id="chart-agents"] th[scope="row"] { width: 16rem; color: var(--fg); }
-.report-charts [id="chart-agents"] .bar { width: min(28rem, 55%); }
-.report-charts .mp-bars, .report-charts .mp-stack, .report-charts .mp-strip { max-width: none; }
-.report-charts .mp-bars svg { width: 100%; }
+.report-suggestion p { margin: 0; flex: 1 1 100%; }
+.report-panel :is(.mp-bars, .mp-stack, .mp-strip) { max-width: none; }
+.report-panel .mp-bars svg { width: 100%; }
+.report-panel .card > h3:first-child { margin-top: 0; }
+.report-panel :is(.tile .sub a, [data-flow] a) { display: inline-flex; align-items: center; min-height: 44px; }
+.report-panel .report-suggestion { padding: var(--sp-4); }
 /* Today (docs/design/app, "Today: needs you, then the line"; mockup
    Main.dc.html): the answer as the page's h1 with Pause everything and Going
    away as quiet links, beside what needs you; then the line, the lists and
@@ -1093,15 +1079,12 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .team-howmany { display: flex; align-items: center; gap: var(--sp-5); flex-wrap: wrap; margin: var(--sp-3) 0; }
 .team-howmany > p { flex: 1 1 260px; margin: 0; }
 .usage-more > .ui-rows { font-size: var(--fs-md); color: var(--fg); }
-.team-advanced { margin-top: var(--sp-5); }
 /* A section that is one fold (Add an agent), and folds that say their values
    while closed (More limits): the arrow, the name, then what is in it. */
-.section-fold > summary, .limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
-.section-fold > summary { min-height: 0; padding: 0; }
-.section-fold > summary h2 { margin: 0; }
-.section-fold > summary::-webkit-details-marker, .limit-group > summary::-webkit-details-marker { display: none; }
-.section-fold > summary::before, .limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
-.section-fold[open] > summary::before, .limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
+.limit-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-3); list-style: none; cursor: pointer; }
+.limit-group > summary::-webkit-details-marker { display: none; }
+.limit-group > summary::before { content: "▸"; content: "▸" / ""; color: var(--muted); }
+.limit-group[open] > summary::before { content: "▾"; content: "▾" / ""; }
 .limit-group { border-top: 1px solid var(--line); padding: var(--sp-1) 0; }
 .limit-group > summary > .hint { flex: 1 1 20rem; }
 .limit-group[open] > summary > .hint { display: none; }
@@ -1163,20 +1146,18 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .mp-junction circle.now { fill: var(--go-bright); }
 .mp-junction circle.hold { fill: var(--hold); }
 .mp-junction path.main { stroke: var(--go-bright); stroke-width: 6; }
-/* Settings (docs/design/app, "Screens › Settings"; #198): the list of
-   sections beside their cards, stacked on phones; the "Going away?" link
-   and the form inside its dialog. */
-.settings-page { display: flex; gap: var(--sp-5); flex-wrap: wrap; align-items: flex-start; }
-.settings-nav { flex: 1 1 200px; position: sticky; top: var(--sp-4); }
-.settings-nav .mp-head { margin-bottom: var(--sp-3); }
-.settings-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); }
-.settings-nav a { display: block; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-sm); font-weight: 600; color: var(--fg); text-decoration: none; }
-.settings-nav a:hover, .settings-nav a:focus-visible { background: var(--neutral-bg); }
-.settings-sections { flex: 999 1 520px; min-width: 0; }
-.settings-sections .mp-section { scroll-margin-top: var(--sp-4); }
-.settings-sections .ui-rows { border: 0; background: none; }
-.settings-sections .ui-rows > .ui-row { padding-inline: 0; }
-@media (max-width: 599px) { .settings-nav { position: static; } }
+/* Needs you (needs.html): one thing that waits a row, its answers beside it. */
+.needs-group ul { list-style: none; margin: 0; padding: 0; }
+.needs-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3) var(--sp-5); padding: var(--sp-3) 0; }
+.needs-item + .needs-item { border-top: 1px solid var(--line); }
+.needs-item-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.needs-item-text h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+.needs-item-text p { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.needs-item-side { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.needs-item-side :is(button, .button) { min-height: 44px; }
+#notes-more > details { padding: var(--sp-2) 0; }
+#notes-more > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+/* The "Going away?" link, and the form inside its dialog. */
 .away-open { margin: 0; }
 .away-open a { font-weight: 600; }
 .away-form { display: grid; gap: var(--sp-3); }

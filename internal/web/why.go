@@ -164,7 +164,7 @@ func (s *Server) whyTask(w http.ResponseWriter, r *http.Request) {
 
 // tasksOpenOn says whether links to tasks open a panel on the page at path.
 func tasksOpenOn(path string) bool {
-	if path == "/notifications" {
+	if path == needsPath {
 		return true
 	}
 	rest, ok := strings.CutPrefix(path, "/r/")
@@ -194,7 +194,7 @@ func taskAt(path string) (repo, task string, pr int, ok bool) {
 
 // addressedTask is the panel of the task or pull request that ?open= names,
 // on a page whose links open them; nil for anything else, or for a repository
-// that isn't the page's or that the person can't see.
+// that isn't the page's, or isn't in the list the page read (Needs you).
 func addressedTask(s *Server, r *http.Request, d pageData, open string) *ui.Panel {
 	if r.Method != http.MethodGet || d.Error != "" || d.Checking != "" || !tasksOpenOn(r.URL.Path) || strings.Count(open, "/") < 3 {
 		return nil
@@ -202,7 +202,7 @@ func addressedTask(s *Server, r *http.Request, d pageData, open string) *ui.Pane
 	parts := strings.SplitN(open, "/", 4)
 	self := "/r/" + strings.Join(parts[:3], "/") + "/" + url.PathEscape(parts[3])
 	repo, task, pr, ok := taskAt(self)
-	if !ok || (d.Repo != "" && !strings.EqualFold(repo, d.Repo)) || (d.Repo == "" && !s.canSee(r, repo)) {
+	if !ok || (d.Repo != "" && !strings.EqualFold(repo, d.Repo)) || (d.Repo == "" && (d.Notes == nil || !containsFold(d.Notes.Mine, repo))) {
 		return nil
 	}
 	at := r.Clone(r.Context())
@@ -286,7 +286,7 @@ type taskPressKey struct{}
 // taskPanelAnswers answers a press in a task's panel (its back field names
 // the task). The handler runs as for a browser without script, with every
 // check it makes; what it refused, or the task as it is now, then shows in
-// the panel.
+// the panel. A whole page it answers with takes the page's place.
 func taskPanelAnswers(s *Server, mux http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost || !inPanel(r) {
@@ -306,8 +306,11 @@ func taskPanelAnswers(s *Server, mux http.Handler) http.Handler {
 		}
 		plain := r.Clone(context.WithValue(r.Context(), taskPressKey{}, taskPress{}))
 		plain.Header.Del("HX-Request")
-		rec := &panelRecorder{header: http.Header{}}
+		rec := &panelRecorder{page: w, header: http.Header{}}
 		mux.ServeHTTP(rec, plain)
+		if rec.through {
+			return // a page of its own took the page's place
+		}
 		for _, name := range []string{"Set-Cookie", "Retry-After"} {
 			for _, x := range rec.header.Values(name) {
 				w.Header().Add(name, x)
@@ -319,7 +322,7 @@ func taskPanelAnswers(s *Server, mux http.Handler) http.Handler {
 			problem = strings.TrimSpace(rec.body.String())
 		case rec.code < 300 || rec.code >= 400 || err != nil:
 			problem = "That didn't work, and Mergepace can't say why here. Open the task's own page and try again."
-		case !strings.HasPrefix(to.Path+"/", repoPath(repo)+"/"): // a way on, such as signing in
+		case to.Host != "" || !strings.HasPrefix(to.Path+"/", repoPath(repo)+"/"): // a way on, such as signing in
 			w.Header().Set("HX-Redirect", to.String())
 			w.WriteHeader(http.StatusOK)
 			return

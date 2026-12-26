@@ -214,7 +214,7 @@ func TestReportWouldHaveSection(t *testing.T) {
 	}
 	page := func() string {
 		t.Helper()
-		_, b := get(t, c, srv.URL+"/r/acme/app/report")
+		_, b := getReport(t, c, srv.URL+"/r/acme/app/report")
 		return b
 	}
 	setPerm("admin")

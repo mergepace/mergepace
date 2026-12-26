@@ -20,7 +20,7 @@ func TestAgentsScreenGitHubEvents(t *testing.T) {
 	h.perm = "write"
 	h.mu.Unlock()
 	forgetPerms(app)
-	code, b := get(t, c, srv.URL+"/r/acme/app/team")
+	code, b := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if code != http.StatusOK {
 		t.Fatalf("agents page: %d", code)
 	}
@@ -28,7 +28,7 @@ func TestAgentsScreenGitHubEvents(t *testing.T) {
 		t.Error("the card still points at the one-line scheduled task")
 	}
 	i := strings.Index(b, `<summary id="other">Other ways</summary>`)
-	j := strings.Index(b, "Start it on GitHub events</summary>")
+	j := strings.Index(b, "For engineers: start it on GitHub events</summary>")
 	if i < 0 || j < i {
 		t.Fatalf("the card isn't under Other ways (other %d, card %d)", i, j)
 	}

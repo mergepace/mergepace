@@ -80,10 +80,10 @@ func TestSendDigest(t *testing.T) {
 	if n := send(); n != 1 {
 		t.Errorf("sent again after a restart: %d", n)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "Nothing happened") && !strings.Contains(page, "Last sent") {
-		t.Error("the Rules tab doesn't say how the last send went")
+	if _, page := get(t, c, srv.URL+"/settings?repo=acme/app&open=told"); !strings.Contains(page, "Nothing happened") && !strings.Contains(page, "Last sent") {
+		t.Error("What reaches you doesn't say how the last send went")
 	}
-	// The next day is quiet: nothing sent, and the Rules tab says why.
+	// The next day is quiet: nothing sent, and What reaches you says why.
 	mu.Lock()
 	quiet = true
 	mu.Unlock()
@@ -91,8 +91,8 @@ func TestSendDigest(t *testing.T) {
 	if n := send(); n != 1 {
 		t.Errorf("sent on a quiet day: %d", n)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "Nothing happened and nothing was stuck on 2026-11-18") {
-		t.Error("the Rules tab doesn't say the quiet day was skipped")
+	if _, page := get(t, c, srv.URL+"/settings?repo=acme/app&open=told"); !strings.Contains(page, "Nothing happened and nothing was stuck on 2026-11-18") {
+		t.Error("What reaches you doesn't say the quiet day was skipped")
 	}
 	// The database can't answer: nothing sent, tried again next round.
 	mu.Lock()
@@ -317,7 +317,7 @@ func TestDigestPartFailureSaysWhatToDo(t *testing.T) {
 	const keptFailed = `<p class="error" role="alert" data-load-failed hidden>Couldn't load the newest digest, so this is the last one kept. Reload in a minute.</p>`
 	part := `hx-request='{"timeout":60000}' data-load-part`
 	// Nothing kept yet: "Loading…" can give way to the message.
-	for _, path := range []string{"/r/acme/app/digest", "/account/digest"} {
+	for _, path := range []string{"/r/acme/app/digest", "/settings?digest=1&open=told"} {
 		_, page := get(t, c, srv.URL+path)
 		has(t, page, part, `data-loading>Loading…</p>`, loadingFailed)
 		if strings.Contains(page, keptFailed) {
@@ -326,7 +326,7 @@ func TestDigestPartFailureSaysWhatToDo(t *testing.T) {
 	}
 	// A digest kept: it stays, with the message above it.
 	app.digestNow(context.Background(), "acme/app")
-	for _, path := range []string{"/r/acme/app/digest", "/account/digest"} {
+	for _, path := range []string{"/r/acme/app/digest", "/settings?digest=1&open=told"} {
 		_, page := get(t, c, srv.URL+path)
 		has(t, page, part, keptFailed, "Tasks ready: 7")
 		if strings.Contains(page, "Loading…") || strings.Contains(page, loadingFailed) {

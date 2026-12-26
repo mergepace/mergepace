@@ -1,9 +1,5 @@
-{{define "content"}}
-{{template "repohead" .}}
-{{template "setuppart" .}}
-{{end}}
-
-{{/* No reloads (#2981): a Setup button posts with hx-post and swaps only its own card (setuptodo, setupdone, setupopt), with the steps-left count out of band (setuptabswap). When the card moves to another list, or the button isn't on a card, the answer is the whole part (setuppartanswer) instead. */}}
+{{/* What the panel Setup of Settings holds (settingspage.go settingsPanel; docs/design/lean): what is left, each with its button, and what is done, folded. */}}
+{{/* No reloads (#2981): a Setup button posts with hx-post and swaps only its own card (setuptodo, setupdone, setupopt), with the row behind the panel out of band (setuprowbehind). When the card moves to another list, or the button isn't on a card, the answer is the whole part (setuppartanswer) instead. */}}
 {{define "setuppart"}}<div id="setup-part">
 {{if .First}}{{if not .First.Done}}{{with howStrip .Repo}}{{/* Setup's own cards are where each step is set up, so the steps carry no links here. */}}<section class="card how-it-works" aria-labelledby="how-title">
   <h2 id="how-title">How it works</h2>
@@ -17,7 +13,7 @@
   <h2 id="org-limits-title">Workspaces near this server's limits</h2>
   {{template "rows" .OrgLimitRows}}
 </section>{{end}}
-{{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/team#how-much">Team</a>.</p>{{end}}
+{{with $.Usage}}<p class="hint">How much agents may use is set on <a href="/r/{{.Repo}}/agents?open=atonce">Agents</a>.</p>{{end}}
 {{if .NoApp}}
 {{template "statuscard" .NoAppCard}}
 {{else if not .Ready}}
@@ -31,9 +27,9 @@
 {{with .Error}}{{template "notice" ($.Bad .)}}{{end}}
 
 {{with setupSuggest $.Repo .CanEdit}}{{template "statuscard" .}}{{end}}
-<ol class="setup-flow" id="setup-flow" aria-label="The {{len .Flow}} steps ({{.StepsLine}})">
-{{range .Flow}}{{template "setupstep" .}}{{end}}
-</ol>
+{{with .StepsToDo}}<ol class="setup-flow" id="setup-flow" aria-label="{{plural (len .) "step" "steps"}} left">
+{{range .}}{{template "setupstep" .}}{{end}}
+</ol>{{end}}
 
 <details class="card" id="setup-other"{{if .Other}} open{{end}}>
   <summary><strong>Other checks{{if .Other}} · {{.Other}} to look at{{else}} · nothing to look at{{end}}</strong></summary>
@@ -50,8 +46,8 @@
 
 <section aria-labelledby="done">
   <details class="card"{{if .DoneOpen}} open{{end}}>
-    <summary><strong id="done">{{plural (len .Done) "thing already done" "things already done"}}</strong></summary>
-    {{template "rows" .DoneRows}}
+    <summary><strong id="done">{{plural .DoneCount "thing already done" "things already done"}}</strong></summary>
+    {{template "rows" .DoneRows}}{{template "rows" .DoneTitles}}
   </details>
 </section>
 
@@ -71,13 +67,13 @@
 </div>{{end}}
 
 {{define "setupstep"}}<li class="setup-step" id="setup-step-{{.N}}">
-  <p class="step-head"><strong>{{.N}}. {{.Title}}</strong>{{if .Optional}} {{template "pill" .OptionalPill}}{{end}} {{template "pill" .StatePill}}</p>
+  <p class="step-head"><strong>{{.Title}}</strong>{{if .Optional}} {{template "pill" .OptionalPill}}{{end}} {{template "pill" .StatePill}}</p>
   {{if .Row}}{{if eq .Row.State "done"}}{{template "rows" (.Row.UIOne "done")}}{{else if eq .Row.State "optional"}}{{template "rows" (.Row.UIOne "optional")}}{{else}}{{template "setuptodo" .Row}}{{end}}
   {{else if not .Done}}{{template "empty" ($.Empty .Detail)}}{{end}}
   {{range .Actions}}{{template "ui-action" .}} {{end}}
 </li>{{end}}
 
-{{define "setuppartanswer"}}{{template "setuppart" .}}{{template "setuptabswap" .}}{{end}}
+{{define "setuppartanswer"}}{{template "setuppart" .}}{{template "setuprowbehind" .}}{{end}}
 
 {{define "setuptodo"}}<div class="card" id="{{with .Anchor}}{{.}}{{else}}setup-{{.Key}}{{end}}" data-row hx-vals='{"in":"todo"}'>
     {{with .Title}}<h4>{{.}}</h4>
@@ -101,11 +97,11 @@
 {{/* What a done or optional row holds under its line: text to copy, the usage card, and the picks a button asks first (setup.go setupUIRow). */}}
 {{define "setuprowextra"}}{{with .Copy}}{{template "copyline" (dict "Rows" 2 "ID" "copy-status-issue" "Label" "Lines to add" "Text" .)}}{{end}}{{$list := .List}}{{range .Links}}{{if and .Action .Fields}}<form {{if not .Reload}}hx-post="{{.Action}}" hx-target="closest [data-row]" hx-swap="outerHTML" hx-sync="this:drop" {{end}}method="post" action="{{.Action}}">{{with .Confirm}}<input type="hidden" name="confirm" value="{{.}}">{{end}}<input type="hidden" name="in" value="{{$list}}">{{template "setupfields" .Fields}}<button type="submit" class="{{if .Primary}}primary{{else}}secondary{{end}}">{{.Text}}</button></form>{{end}}{{end}}{{with .Usage}}{{template "usage-card" .}}{{end}}{{end}}
 
-{{define "setuptabswap"}}<template><a hx-swap-oob="outerHTML:.tabs a[href='/r/{{.Repo}}/setup']" href="/r/{{.Repo}}/setup" {{if eq .Tab "setup"}}aria-current="page"{{end}}>Setup{{if .SetupTodo}} ({{.SetupTodo}})<span class="sr-only"> waiting for you</span>{{else if .SetupPutOff}} <span class="pill">1 put off</span>{{end}}</a></template>{{end}}
+{{define "setuprowbehind"}}{{with .SetupPage}}{{with .Behind}}<template>{{template "mp-feature" .}}</template>{{end}}{{end}}{{end}}
 
-{{define "setuptodoanswer"}}{{template "setuptodo" .Row}}{{template "setuptabswap" .Page}}{{end}}
-{{define "setupdoneanswer"}}{{template "setupdone" .Row}}{{template "setuptabswap" .Page}}{{end}}
-{{define "setupoptanswer"}}{{template "setupopt" .Row}}{{template "setuptabswap" .Page}}{{end}}
+{{define "setuptodoanswer"}}{{template "setuptodo" .Row}}{{template "setuprowbehind" .Page}}{{end}}
+{{define "setupdoneanswer"}}{{template "setupdone" .Row}}{{template "setuprowbehind" .Page}}{{end}}
+{{define "setupoptanswer"}}{{template "setupopt" .Row}}{{template "setuprowbehind" .Page}}{{end}}
 
 {{define "setup-manual"}}
 <details>
@@ -143,6 +139,6 @@
 </div>
 {{if .Add}}</details>{{end}}
 {{end}}
-{{if .Edit}}<p class="actions"><a class="button secondary" href="/r/{{.Repo}}/setup?usage-test=1#setup-usage_report">Test</a></p>{{end}}
+{{if .Edit}}<p class="actions"><a class="button secondary" href="{{setupAt .Repo}}&amp;usage-test=1#setup-usage_report">Test</a></p>{{end}}
 {{with .Test}}{{template "notice" ($.Notice .)}}{{end}}
 {{end}}

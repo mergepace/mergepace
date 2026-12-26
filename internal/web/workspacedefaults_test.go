@@ -114,7 +114,7 @@ func TestWorkspaceDefaultsRefused(t *testing.T) {
 	posts := map[string]url.Values{
 		"who":    form("mode", settings.ModeWatch, "v.mode", "0"),
 		"atonce": form("lock_of", "agents", "lock", "locked", "v", "0"),
-		"speed":  form("follow", "merge.max_per_hour", "v", "0"),
+		"limits": form("claim_minutes", "60", "v.claim_minutes", "0"),
 	}
 	refused := func(name string, want int, prep ...func(*http.Request) *http.Request) {
 		t.Helper()

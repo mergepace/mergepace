@@ -69,11 +69,11 @@ func TestCIStepByHandWithoutOffers(t *testing.T) {
 			}
 			app.Launch.Store, app.Launch.Sealer = db, sealer
 
-			_, b := get(t, c, srv.URL+"/r/acme/app/team?where=ci&ci_agent=claude")
-			if strings.Contains(b, "Mergepace adds the launcher for you") {
+			_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?where=ci&ci_agent=claude")
+			if strings.Contains(b, "Mergepace adds the connection for you") {
 				t.Error("says Mergepace adds the launcher, but it can't here")
 			}
-			if !strings.Contains(b, "add the launcher with the file&#39;s name") && !strings.Contains(b, "add the launcher with the file's name") {
+			if !strings.Contains(b, "add the connection with the file&#39;s name") && !strings.Contains(b, "add the connection with the file's name") {
 				t.Error("no way to add the launcher by hand")
 			}
 
@@ -137,7 +137,7 @@ func TestSetupAddLauncherKeepsAccountID(t *testing.T) {
 	app.Launch.Store, app.Launch.Sealer, app.Launch.Kinds = other.Launch.Store, other.Launch.Sealer, other.Launch.Kinds
 	o.Login, o.AccountID, o.Failed = "hubot", 2, ciWhyUnchecked
 	db.put(o)
-	if code, loc, body := press(t, c, srv.URL, setupAddLauncher); code != http.StatusSeeOther || loc != "/r/acme/app/setup" {
+	if code, loc, body := press(t, c, srv.URL, setupAddLauncher); code != http.StatusSeeOther || loc != "/settings?repo=acme/app&open=setup" {
 		t.Fatalf("press: %d %q\n%s", code, loc, body)
 	}
 	if db.count() != 1 {

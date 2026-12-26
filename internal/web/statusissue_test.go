@@ -208,7 +208,7 @@ func statusIssueSetupBodyAt(t *testing.T, files fakeRepoFiles, perm string, sync
 		app.statusIssue.putSync("acme/app", *synced)
 	}
 	browser, _ := signIn(t, site, "good")
-	code, body := get(t, browser, site.URL+"/r/acme/app/setup"+query)
+	code, body := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup"+query)
 	if code != http.StatusOK {
 		t.Fatalf("got %d\n%s", code, body)
 	}

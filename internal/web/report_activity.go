@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // reportQuery is the query of a Report link: the period, the filter and
@@ -241,12 +242,12 @@ func (s *Server) mayUndo(r *http.Request, repo string) func() bool {
 // activityList is the list of "Everything that happened" for repo.
 // changeBack says whether the viewer may change the repository's rules:
 // then, in "Changes and actions", each setting change ends with "Change
-// back", a link to Rules › Recent changes, where Restore asks as it always
+// back", a link to Settings › What changed here, where Undo asks as it always
 // does. It is not a new way to change a setting.
 func (s *Server) activityList(ctx context.Context, db AuditReader, repo string, days int, show string, limit int, before string, changeBack bool) *activityView {
 	v := &activityView{Repo: repo, Days: days, Show: show, Limit: limit}
 	if changeBack && show == "changes" {
-		v.ChangeBack = repoPath(repo) + "/rules?open=recent#recent-changes"
+		v.ChangeBack = changesAt(repo)
 	}
 	now := s.Now()
 	if db != nil && show == "changes" && s.fillChanges(ctx, v, db, before, now) {
@@ -262,7 +263,7 @@ func (s *Server) activityList(ctx context.Context, db AuditReader, repo string, 
 		}
 		if held > limit {
 			q := reportQuery(days, show, limit+activityStep)
-			v.MoreHref = repoPath(repo) + "/report?" + q + "#all"
+			v.MoreHref = repoPath(repo) + "/report?" + q + "&open=" + weekrows.Merged + "#all"
 			v.MorePart = repoPath(repo) + "/report/activity?" + q
 		}
 	}
@@ -270,7 +271,7 @@ func (s *Server) activityList(ctx context.Context, db AuditReader, repo string, 
 		q := reportQuery(days, f.Key, 0)
 		v.Filters = append(v.Filters, activityFilter{
 			Label: f.Label, On: f.Key == show,
-			Href: repoPath(repo) + "/report?" + q + "#all",
+			Href: repoPath(repo) + "/report?" + q + "&open=" + weekrows.Merged + "#all",
 			Part: repoPath(repo) + "/report/activity?" + q,
 		})
 	}
@@ -345,7 +346,7 @@ func (s *Server) fillChanges(ctx context.Context, v *activityView, db AuditReade
 	v.Rows = s.groupRows(v.Repo, evs, "changes", now)
 	if next != "" {
 		q := reportQuery(v.Days, v.Show, 0, string(next))
-		v.MoreHref = repoPath(v.Repo) + "/report?" + q + "#all"
+		v.MoreHref = repoPath(v.Repo) + "/report?" + q + "&open=" + weekrows.Merged + "#all"
 		v.MorePart = repoPath(v.Repo) + "/report/activity?" + q
 	}
 	return true
@@ -371,7 +372,7 @@ const happenedRows = 10
 func (s *Server) happenedFor(repo, show string) *activityView {
 	v := s.activityList(context.Background(), nil, repo, 7, show, happenedRows, "", false)
 	v.MoreHref, v.MorePart = "", ""
-	v.AllHref = repoPath(repo) + "/report?" + reportQuery(7, show, 0) + "#all"
+	v.AllHref = repoPath(repo) + "/report?" + reportQuery(7, show, 0) + "&open=" + weekrows.Merged + "#all"
 	for i, f := range activityFilters {
 		href := repoPath(repo)
 		if f.Key != "" {

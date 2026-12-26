@@ -1,0 +1,33 @@
+# 30 phrases written after the list's words were widened, before they were run
+# once, and never used to change the list.
+# phrase<TAB>features, any of which is a right answer in the first 3
+my boss wants a weekly summary	report,told,rp1
+the robot has been silent for an hour	builders,stuck,limits
+where did my change go	t1,rp1,stuck,undo,cantopen,task,conflict
+only I should be able to merge	who,approval,level
+send a message to my slack channel	told
+start over with a clean list of tasks	t3,mylist,task,leave,z_mot
+I pressed the wrong button	changes,undo
+connect my mac	connections
+how many tokens did claude use	rp5,budget
+a customer found a bug	errors,task,qa,sorter
+which files should agents avoid	risky,folders,z_one,addrule
+please slow down the merging	speed
+stop working on this task	t0,t3,builders
+is my code sent to anyone	code,z_sees,data,helper,help
+give my accountant the invoice	plan
+make the agents ask before big decisions	dec,planner,addrule,answer
+block merging on friday	hours,pause,who
+I want fewer reviews	level,reviewers,limits,z_rruns
+someone stole my laptop	signin,keys
+the website looks broken after an update	broken,qa,errors
+rank tasks by importance	order,z_first
+hire a tester	qa
+agents don't know how our app is built	code,docs2,addrule
+turn everything off for christmas	pause,away
+tidy up my repositories into folders	group
+let a freelancer look but not change anything	people,p2
+the queue is empty	task,planner,trackers,issues
+fix typos without waiting for me	level,folders,who,z_uses
+too many emails	told
+what is new in this version	help

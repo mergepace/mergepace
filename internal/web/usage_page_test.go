@@ -168,7 +168,7 @@ func TestRunLimitMinutes(t *testing.T) {
 	// 180 minutes after its start.
 	*now = now.Add(170 * time.Minute)
 	code, out := post(t, srv.URL+"/api/v1/next", "tok", `{"repo":"acme/app","agent":"`+runBuilder+`"}`)
-	want := "This run reached its limit (180 min). Push nothing half-done, give the task back with release_claim, and stop."
+	want := "This run reached its limit (180 min). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop."
 	if code != http.StatusOK || out["status"] != "wait" || out["why"] != route.RunLimit || out["reason"] != want {
 		t.Fatalf("next_task: %d %v", code, out)
 	}
@@ -269,7 +269,7 @@ func TestRunLimitUsage(t *testing.T) {
 	// A budget: twice what it reserved (200k), and it used 300k.
 	fl.set(&fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: settings.Budgets{{Amount: 5_000_000, Window: settings.WindowRolling, Hours: 5}}})
 	app.LevelsChanged()
-	want := "This run reached its limit (180 min / about 200k tokens). Push nothing half-done, give the task back with release_claim, and stop."
+	want := "This run reached its limit (180 min / about 200k tokens). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop."
 	if out := report("u2", "snapshot"); out["why"] != route.RunLimit || out["reason"] != want {
 		t.Fatalf("over twice reserved: %v", out)
 	}
@@ -535,7 +535,7 @@ func TestRunLimitUsageMedianWithoutBudget(t *testing.T) {
 	}
 	// 10: 5 × 50k = 250k, and it used 300k.
 	mu.runs = 10
-	want := "This run reached its limit (180 min / about 250k tokens). Push nothing half-done, give the task back with release_claim, and stop."
+	want := "This run reached its limit (180 min / about 250k tokens). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop."
 	if res, h := held(); !h || res.Why != route.RunLimit || res.Reason != want {
 		t.Fatalf("10 runs: %+v", res)
 	}

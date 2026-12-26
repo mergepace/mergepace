@@ -266,16 +266,16 @@ func TestRemovedPageWithoutSignIn(t *testing.T) {
 	app.App = removedAppHost(t, &installed)
 	srv := serveApp(t, app)
 
-	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/team")
+	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/agents")
 	lacks(t, body, removedCard) // not known as removed: nothing changes
 
 	app.markRemoved("acme/app")
-	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/team")
-	has(t, body, removedCard, `href="/r/acme/app/team"`)
+	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/agents")
+	has(t, body, removedCard, `href="/r/acme/app/agents"`)
 
 	installed.Store(true)
 	app.App.ForgetRepo("acme", "app")
-	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/team")
+	_, body = get(t, srv.Client(), srv.URL+"/r/acme/app/agents")
 	lacks(t, body, removedCard)
 	if _, ok := app.removedAt("acme/app"); ok {
 		t.Fatal("still remembered after the app answered for it")

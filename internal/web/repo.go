@@ -46,6 +46,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/usage"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/why"
 )
 
@@ -468,7 +469,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		// An old link to the item's button (#3786): a GET only goes to
 		// where the change is listed and records nothing, since a link
 		// from another site carries the sign-in cookie too.
-		http.Redirect(w, r, repoPath(repo)+"/rules#recent-changes", http.StatusSeeOther)
+		http.Redirect(w, r, changesAt(repo), http.StatusSeeOther)
 		return
 	}
 	d := s.page(r, pageData{Title: repo, Repo: repo, Repos: s.myRepos(r), Tab: tabToday})
@@ -1286,7 +1287,7 @@ func (d *liveData) needsMore(n int) {
 	}
 	d.Waiting += n
 	if d.Top != nil && (d.Top.Facts == factsNeeds || d.Top.Tone == "ok") {
-		top := needsYouCard(d.Waiting, "/r/"+d.Repo+"/team#how-much")
+		top := needsYouCard(d.Waiting, "/r/"+d.Repo+"/agents?open=atonce")
 		d.Top = &top
 	}
 }
@@ -1355,7 +1356,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if d.Brake == nil && d.Top != nil && d.Top.Brake {
 		// The stop ended just now: the cached card still says it.
-		d.Top = &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: "/r/" + d.Repo + "/team#how-much"}
+		d.Top = &overviewCard{Tone: "ok", Title: "Nothing needs you", Facts: factsYes, Change: "/r/" + d.Repo + "/agents?open=atonce"}
 	}
 	d.Resumed = (d.Brake == nil || !d.Brake.Rules) && resumedAsked(r)
 	if n := s.runsAsNeedFor(d.Repo); n != nil {
@@ -1872,7 +1873,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		if why := strings.TrimPrefix(p.Sentence(roles...), "Agents: "); why != "" {
 			n := &nextLine{Lead: "Next:", Text: "nothing starts until you add an agent: " + why + "."}
 			if !connect {
-				n.Link, n.LinkText = "/r/"+repo+"/agents", "Add an agent"
+				n.Link, n.LinkText = agentsAt(repo, agentspage.Add), "Add an agent"
 			}
 			return n
 		}
@@ -2222,18 +2223,8 @@ func (s *Server) connectMoved(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-// agentsPage is the repository's Agents tab: how to add an agent to
-// it, and the access tokens.
-func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.pathRepo(w, r)
-	if !ok {
-		return
-	}
-	s.renderAgents(w, r, repo, nil)
-}
-
-// renderAgents shows the Agents tab, with state when "How much can agents
-// use?" was just posted (agents.go).
+// renderAgents shows the Agents page, with state when a form of the page as it
+// was before answers (usageForm).
 func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo string, state *usageState) {
 	s.rememberRepo(w, r, repo)
 	w.Header().Set("Cache-Control", "no-store")
@@ -2284,9 +2275,17 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 		}
 	}
 	d.FirstNext = s.firstNextFor(r, repo)
-	d.Lighter = s.lighterSuggestion(r.Context(), repo)
-	d.Usage = s.usageForm(r, repo, usageBackAgents, usageStateOf(r, state))
-	s.render(w, "agents", "layout.html", s.withTokens(r, s.connectPage(r, d)))
+	open := agentsOpen(r)
+	switch {
+	case d.NewToken != "" || d.KeyGone:
+		open = agentspage.Keys
+	case state != nil:
+		d.Usage = s.usageForm(r, repo, usageBackAgents, usageStateOf(r, state))
+		if state.Team != nil {
+			open = agentspage.ReadyMade
+		}
+	}
+	drawAgents(s, w, r, d, open)
 }
 
 // agentsData fills the Agents page's own parts: the agents with their
@@ -2295,15 +2294,6 @@ func (s *Server) renderAgents(w http.ResponseWriter, r *http.Request, repo strin
 // agentsIdleDays is the period of the "Runs that did nothing" count on the
 // Agents page: the Report's default, so the two agree.
 const agentsIdleDays = 7
-
-func (s *Server) agentsData(r *http.Request, d *pageData) {
-	s.agentsListData(r, d, true)
-	if id := r.URL.Query().Get("open"); teamFolds[id].block != "" {
-		d.FoldOpen = id
-	}
-	d.RepoPage.Budget = s.agentsBudget(r, d.Repo, d.CanWrite) // the Budget block (pageData.Budget)
-	s.agentsAdd(r, d)
-}
 
 // agentsListData fills what "Your agents" shows (the list part,
 // agentsListPart, is only that card): the rows, the counts above them and
@@ -2501,7 +2491,8 @@ func (s *Server) connectPage(r *http.Request, d pageData) pageData {
 	}
 	d.Repos = s.myRepos(r)
 	if d.Tab == tabAgents && d.Repo != "" {
-		s.agentsData(r, &d)
+		d.CanWrite, _, _ = s.pageAccess(r.Context(), r, d.Repo, false)
+		d.CanAdmin = s.canEdit(r.Context(), r, d.Repo)
 	}
 	if d.Repo == "" && d.NewToken == "" {
 		if q := s.cleanRepo(r.URL.Query().Get("repo")); validRepo(q) {
@@ -2510,7 +2501,7 @@ func (s *Server) connectPage(r *http.Request, d pageData) pageData {
 			d.Repo = s.lastRepo(r, d.Repos)
 		}
 	}
-	if d.NewToken == "" && d.Repo != "" && s.canEdit(r.Context(), r, d.Repo) {
+	if d.Tab == "" && d.Repo != "" && s.canEdit(r.Context(), r, d.Repo) {
 		d.Workers = s.waitingWorkers(d.Repo)
 	}
 	return s.page(r, d)
@@ -2833,7 +2824,7 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	}
 	top := overviewStatus(overviewIn{Over: d.Over, Waiting: d.Waiting,
 		NoTasks: len(d.Queue) == 0 && len(d.Working) == 0 && len(d.Started) == 0,
-		Change:  "/r/" + repo + "/team#how-much",
+		Change:  "/r/" + repo + "/agents?open=atonce",
 		Repo:    repo, Web: s.webBase(), Host: host, BuiltinOn: d.BuiltinOn,
 		// The database is away only where one is set up (DatabaseReady
 		// set); agents get no tasks without access keys or the shared key.
@@ -3135,7 +3126,7 @@ func todayState(in todayIn) *overviewCard {
 	if in.Tasks > 0 {
 		wait = " " + plural(in.Tasks, "task waits.", "tasks wait.")
 	}
-	change := repoPath(in.Repo) + "/team#how-much"
+	change := repoPath(in.Repo) + "/agents?open=atonce"
 	switch {
 	case in.Watch:
 		text := "Mergepace's check holds nothing."
@@ -3145,7 +3136,7 @@ func todayState(in todayIn) *overviewCard {
 		return &overviewCard{Tone: "warn", Title: "Watching only: agents get no tasks", Text: text}
 	case in.NoAgent:
 		return &overviewCard{Tone: "warn", Title: "No agent has connected yet", Text: "Tasks wait for an agent." + wait,
-			Action: "Add an agent", ActionHref: repoPath(in.Repo) + "/agents"}
+			Action: "Add an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
 	case in.Reached:
 		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",
 			Text:   "Running agents finish; nothing new starts until the budget has room again." + wait,
@@ -3279,14 +3270,14 @@ func runsAsNeedText(c runsAsChange) (text, check string) {
 
 // openRunsAs is POST /r/{owner}/{name}/today/runs-as-seen, the Needs you
 // item's See the change: an admin's press ends the item for every admin,
-// then shows Rules › Recent changes. Anyone else is only sent there, and
+// then shows Settings › What changed here. Anyone else is only sent there, and
 // so is an access key: only a person on the pages counts as having looked.
 func (s *Server) openRunsAs(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
 	}
-	recent := repoPath(repo) + "/rules#recent-changes"
+	recent := changesAt(repo)
 	if r.Header.Get("Authorization") != "" {
 		goTo(w, r, recent)
 		return

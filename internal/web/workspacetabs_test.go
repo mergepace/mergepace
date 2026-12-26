@@ -146,12 +146,20 @@ func TestDefaultListsWhoDiffers(t *testing.T) {
 func TestDefaultGoesBack(t *testing.T) {
 	t.Parallel()
 	o, _ := twoRepoWorkspace(t)
-	wantNotIn(t, "nothing set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), useMergepaceValue)
+	wantNotIn(t, "nothing set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value")
 	o.fl.put(apiOrg, levels.MaxPerHour, levels.Entry{Value: 60})
-	wantIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), useMergepaceValue)
-	_, body := o.post("/w/fabrikam/panel/speed", form("follow", "merge.max_per_hour", "v", "1"), asPanel)
+	wantIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value")
+	_, body := o.post("/w/fabrikam/panel/speed", form("turn", "follow", "v.merge.max_per_hour", "1"), asPanel)
 	if saves := o.fl.savesMade(); len(saves) != 1 || saves[0].changes[0].Value != nil {
 		t.Fatalf("saves %+v\n%s", saves, body)
+	}
+	// One the workspace holds for its repositories needs a value to hold.
+	o, _ = twoRepoWorkspace(t)
+	o.fl.put(apiOrg, levels.MaxPerHour, levels.Entry{Value: 60, Lock: levels.Locked})
+	wantNotIn(t, "locked", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value")
+	o.post("/w/fabrikam/panel/speed", form("turn", "follow", "v.merge.max_per_hour", "1"), asPanel)
+	if saves := o.fl.savesMade(); len(saves) != 0 {
+		t.Errorf("locked: saves %+v", saves)
 	}
 }
 

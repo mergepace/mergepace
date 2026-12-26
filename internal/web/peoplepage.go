@@ -18,6 +18,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/invitemail"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/wspages"
 )
 
@@ -512,7 +513,7 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 		for _, l := range o.Launchers {
 			href := sp.base() + "/defaults"
 			if l.Repo != "" {
-				href = teamPath(l.Repo) + "#starts"
+				href = agentsAt(l.Repo, agentspage.Connections)
 			}
 			b.WriteString("<li>" + e(l.Kind+" for "+strings.Join(l.Roles, ", ")+" in "+l.Where) + " · " + link(href, "How agents start") + "</li>")
 		}
@@ -529,7 +530,7 @@ func ownsHTML(p personOut, sp levelSpot) template.HTML {
 			if k.RepoOwned {
 				kind = "repository-owned access key"
 			}
-			b.WriteString("<li>" + e(name+", "+kind+" in "+k.Repo) + " · " + link(teamPath(k.Repo)+"#keys", "Working access keys") + "</li>")
+			b.WriteString("<li>" + e(name+", "+kind+" in "+k.Repo) + " · " + link(agentsAt(k.Repo, agentspage.Keys), "Working access keys") + "</li>")
 		}
 		b.WriteString(more(o.KeysMore) + "</ul>")
 	}

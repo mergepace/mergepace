@@ -1075,7 +1075,7 @@ func TestForgetOlderAgent(t *testing.T) {
 	const button = `action="/r/acme/app/agents/forget"`
 
 	set("write")
-	if _, body := get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(body, "Older agents (1)") || strings.Contains(body, button) {
+	if _, body := getTeam(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(body, "Not seen for a while") || strings.Contains(body, button) {
 		t.Fatalf("write access: Older row missing, or Forget offered:\n%s", body)
 	}
 	code, _, body := postHX(t, c, srv.URL, "/r/acme/app/agents/forget", url.Values{"agent": {"builder-old"}})
@@ -1091,7 +1091,7 @@ func TestForgetOlderAgent(t *testing.T) {
 
 	set("admin")
 	// The Older fold fills when opened (#6055): its row comes with the part.
-	if _, body := getHX(t, c, srv.URL+"/r/acme/app/team/fold?part=older-agents"); !strings.Contains(body, button) {
+	if _, body := getHX(t, c, srv.URL+"/r/acme/app/panel/builders"); !strings.Contains(body, button) {
 		t.Fatalf("admin: no Forget on the Older row:\n%s", body)
 	}
 	code, _, body = postHX(t, c, srv.URL, "/r/acme/app/agents/forget", url.Values{"agent": {"builder-old"}})
@@ -1104,7 +1104,7 @@ func TestForgetOlderAgent(t *testing.T) {
 	if got := kindEvents(app, events.AgentForgotten); len(got) != 1 || got[0].Agent != "octo" || got[0].Detail != "builder-old" {
 		t.Fatalf("forget events: %+v", got)
 	}
-	if _, body := get(t, c, srv.URL+"/r/acme/app/team"); strings.Contains(body, "builder-old") {
+	if _, body := getTeam(t, c, srv.URL+"/r/acme/app/agents"); strings.Contains(body, "builder-old") {
 		t.Fatalf("still listed:\n%s", body)
 	}
 

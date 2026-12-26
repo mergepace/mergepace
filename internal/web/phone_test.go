@@ -20,24 +20,38 @@ type phonePage struct {
 	Tabs bool   `json:"tabs"`
 }
 
-// phonePages are every app page: Today, Work, a task page, First run, Team,
+// phonePages are every app page: Today, Work, a task page, First run, Agents,
 // Knowledge, Rules, Report, Settings, the Going away dialog, the parts page and a few
 // side panels over their page.
 var phonePages = []phonePage{
 	{"Today", "/r/acme/app/today", true},
 	{"Work", "/r/acme/app/tasks", true},
 	{"Task page", "/r/acme/app/task/%2341", true},
-	{"First run", "/r/acme/app/setup", false},
-	{"Team", "/r/acme/app/team", true},
+	{"First run", "/settings?repo=acme/app&open=setup", true},
+	{"Agents", "/r/acme/app/agents", true},
+	{"Panel with agents", "/r/acme/app/agents?open=builders", true},
+	{"Panel with connections", "/r/acme/app/agents?open=connections", true},
+	{"Panel that adds an agent", "/r/acme/app/agents?open=addagent", true},
+	{"Panel that turns a job on", "/r/acme/app/agents?open=qa", true},
+	{"Panel with keys", "/r/acme/app/agents?open=keys", true},
 	{"Knowledge", "/r/acme/app/knowledge", true},
 	{"Rules", "/r/acme/app/rules", true},
 	{"Report", "/r/acme/app/report", true},
+	{"Changes merged", "/r/acme/app/report?open=rp1", true},
+	{"Where time goes", "/r/acme/app/report?open=rp2", true},
+	{"Tokens", "/r/acme/app/report?open=rp5", true},
+	{"Suggestions", "/r/acme/app/report?open=rp7", true},
 	{"Settings", "/settings", false},
+	{"Settings from a repository", "/settings?repo=acme/app", true},
+	{"What reaches you", "/settings?repo=acme/app&open=told", true},
+	{"What changed here", "/settings?repo=acme/app&open=changes", true},
+	{"Stop using", "/settings?repo=acme/app&open=leave", true},
+	{"Needs you", "/needs", false},
 	{"Going away", "/r/acme/app/today?away=1", true},
 	{"Parts", "/dev/parts", false},
 	{"Find", "/find?q=budget&in=acme/app", false},
 	{"Panel with questions", "/r/acme/app/rules?open=broken", true},
-	{"Panel with rare values", "/r/acme/app/team?open=limits", true},
+	{"Panel with rare values", "/r/acme/app/agents?open=limits", true},
 	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},
 	{"Task in a panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
 	{"Task tools in a panel", "/r/acme/app/tasks?open=trackers", true},
@@ -179,7 +193,7 @@ func TestPhoneAppBarLinksHaveAMenuHome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Operator`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
+	for _, item := range []string{`class="phone-only"><a role="menuitem" href="/admin">Cases`, `class="phone-only"><a role="menuitem" href="{{settingsHref .Repo}}">Settings`} {
 		if !strings.Contains(string(b), item) {
 			t.Errorf("layout.html lacks the phone-only account menu item %q", item)
 		}

@@ -103,11 +103,14 @@ restart doesn't lose it, and while it is kept:
   it, and the instructions start with "Finish the work on branch <branch>
   and open the pull request from it; don't build it again."
 
-A run that ends still holding its claim without sending `pushed_branch`
-(its worker ends the start) is handled the same way: if the branch Mergepace
-named for the task, or a numbered one after it, is on the code host with no
-pull request open from it and a head committed after the claim was granted, Mergepace saves it as the task's hand-off before
-the claim ends, rather than forgetting the work.
+A run that stops still holding its claim without sending `pushed_branch`
+(its worker ends the start, it sent its final report, it stopped calling in,
+or its claim ran out) doesn't lose what it pushed: if the branch Mergepace
+named for the task, or a numbered one after it, is on the code host with a
+head committed after the claim was granted and no pull request open or
+merged from it since, Mergepace saves it with the task as unfinished work.
+The next builder continues it as above. Mergepace never opens a pull request
+from it itself, even with `handoff.open_pull_request` on.
 
 It ends by itself when a pull request opens from that branch, or when the
 task's issue is closed, and at the latest after a week.

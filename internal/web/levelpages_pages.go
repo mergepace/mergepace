@@ -403,7 +403,7 @@ var soonPages = map[string]bool{
 	"GET /r/{owner}/{name}/tasks":           true,
 	"GET /r/{owner}/{name}/task/{id}":       true,
 	"GET /r/{owner}/{name}/pr/{n}":          true,
-	"GET /r/{owner}/{name}/team":            true,
+	"GET /r/{owner}/{name}/agents":          true,
 	"GET /r/{owner}/{name}/rules":           true,
 	"GET /r/{owner}/{name}/rules/customize": true,
 	"GET /r/{owner}/{name}/rules/merge":     true,
@@ -571,7 +571,6 @@ func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	d.Error, d.SSO, d.SSOURL = "", false, ""
 	if r.PathValue("name") != "" && validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
-		d.SetupInMenu = d.Head.Who != ""
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

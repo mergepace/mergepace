@@ -251,7 +251,7 @@ func TestPeopleTabShowsWhatEachOwns(t *testing.T) {
 	})
 	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
 	mustHave(t, "owns", body, "Added 2 launchers, made 205 access keys, 1 connection",
-		`href="/r/acme/app/team#starts"`, `href="/w/acme/defaults"`, `href="/r/acme/app/team#keys"`,
+		`href="/r/acme/app/agents?open=connections"`, `href="/w/acme/defaults"`, `href="/r/acme/app/agents?open=keys"`,
 		"webhook for builder in acme/app", "claudecode for reviewer in the workspace", "linear in the workspace", "and 202 more")
 	mustNot(t, "owns", body, "sealed-secret")
 	if n := strings.Count(body, `class="owns"`); n != 1 {

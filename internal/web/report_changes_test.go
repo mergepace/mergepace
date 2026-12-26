@@ -61,7 +61,7 @@ func TestChangesFilterPage(t *testing.T) {
 		addEvents(app, events.Event{At: at.Add(time.Duration(i) * time.Second), Kind: events.PRMerged, PR: i})
 	}
 	for _, u := range []string{"/r/acme/app/report?days=7&show=changes", "/r/acme/app/report/activity?days=7&show=changes"} {
-		_, body := get(t, noFollow(), base+u)
+		_, body := getReport(t, noFollow(), base+u)
 		if strings.Contains(body, "took #18") || !strings.Contains(body, "Pull request #60 merged") {
 			t.Errorf("%s: wrong list", u)
 		}
@@ -121,7 +121,7 @@ func TestChangeBackOnlyForAdmins(t *testing.T) {
 		if got := strings.Count(page, ">Change back</a>"); got != btoi(c.want) {
 			t.Errorf("%s: %d Change back links, want %v\n%s", c.perm, got, c.want, page)
 		}
-		if c.want && !strings.Contains(page, `href="/r/acme/app/rules?open=recent#recent-changes"`) {
+		if c.want && !strings.Contains(page, `href="/settings?repo=acme/app&amp;open=changes"`) {
 			t.Errorf("%s: link doesn't lead to Recent changes", c.perm)
 		}
 		_, page = get(t, browser, site.URL+"/r/acme/app/report/activity?days=7")

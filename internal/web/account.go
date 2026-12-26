@@ -1,14 +1,11 @@
 package web
 
-// The person's own page, /account (#1905; docs/design/trust, section 13,
-// "Delete my account"): who is signed in, where they are signed in, "Sign
-// out everywhere" (#978; docs/design/access, "Screens" and "Sessions"),
-// and "Delete my account". Shown only with sign-in with GitHub. In the
-// order of docs/design/ui, "Layout (amendment, 2026-11-20)", Account
-// (#3324): the card "Signed in as <login>" with Sign out of this browser,
-// Where you're signed in, Messages from Mergepace (the bell's count of new
-// notifications, and the digest), and More, folds holding Sign out
-// everywhere and Delete my account.
+// The person's own account (#1905; docs/design/trust, section 13, "Delete my
+// account"): who is signed in, where they are signed in, "Sign out
+// everywhere" (#978; docs/design/access, "Screens" and "Sessions"), and
+// "Delete my account". Shown only with sign-in with GitHub, in two panels of
+// Settings (settingspage.go; docs/design/lean): "How you sign in" and "Delete
+// your account". The page after deleting is a page of its own.
 //
 // "Sign out of this browser" posts to /logout and ends this browser's session only. "Sign
 // out everywhere" posts to signOutEverywherePath, which internal/auth ends
@@ -57,6 +54,8 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/operator"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // AccountStore deletes what Mergepace keeps about one person; store.DB is
@@ -71,10 +70,6 @@ type AccountStore interface {
 // accountView is what the account page shows.
 type accountView struct {
 	uiMsg
-	// PlanRows is Settings › Plan: each organization's plan and how much
-	// of its cap it used (settings_plan.go); nil when the server sells no
-	// plans.
-	PlanRows []uiRow
 	// Login is the signed-in person ("" once deleted).
 	Login string
 	// CanDelete: this server keeps a database, so the account can be
@@ -133,9 +128,6 @@ type accountView struct {
 	// EverywhereOpen keeps the "Sign out everywhere" fold open: it was
 	// just pressed (#3324).
 	EverywhereOpen bool
-	// DeleteOpen opens the "Delete my account" fold: Settings › Account
-	// leads here with ?open=delete (?open=everywhere opens the other).
-	DeleteOpen bool
 	// Sign-in methods (#5331, accountlink.go). MethodsOn: the database
 	// keeps them, so the card shows; Methods the account's, oldest first;
 	// MethodsUnread when they couldn't be read just now.
@@ -195,27 +187,26 @@ func (s *Server) accountStore() AccountStore {
 	return nil
 }
 
-// accountPage is GET /account: also for a session signed in only
-// through a company (its sign-in methods, Link GitHub, Delete).
+// accountPage is GET /account, the old address of what Settings holds now
+// (settingspage.go), also for a session signed in only through a company:
+// its panel "How you sign in", or, with ?open=delete, "Delete your account".
 func (s *Server) accountPage(w http.ResponseWriter, r *http.Request) {
-	who, ok := s.accountWho(r)
-	if !ok {
+	if _, ok := s.accountWho(r); !ok {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	v := s.newAccountView(r, who)
-	if n, ok := signedOutNotes[r.URL.Query().Get("signed-out")]; ok {
-		v.SignedOut, v.SignOutFailed = n.line, n.failed
-	}
-	switch r.URL.Query().Get("open") {
+	q := r.URL.Query()
+	switch q.Get("open") {
 	case "delete":
-		v.DeleteOpen = true
+		q.Set("open", "delme")
 	case "everywhere":
-		v.EverywhereOpen = true
+		q.Set("open", "signin")
+		q.Set("everywhere", "1")
+	default:
+		q.Set("open", "signin")
 	}
-	s.methodsOn(r, who, v, true)
-	s.renderAccount(w, r, v, "")
+	http.Redirect(w, r, "/settings?"+q.Encode(), http.StatusSeeOther)
 }
 
 // newAccountView is the account page of who, without its sign-in
@@ -230,7 +221,6 @@ func (s *Server) newAccountView(r *http.Request, who accountWho) *accountView {
 		s.unsureLaunchers(r, db, store.Account{ID: who.UserID, Login: who.Login}, v)
 	}
 	s.signInsOn(r, v)
-	s.planRowsOn(r, v)
 	return v
 }
 
@@ -447,23 +437,29 @@ func (s *Server) accountDeleted(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	released, _ := strconv.Atoi(r.URL.Query().Get("claims"))
-	s.renderAccount(w, r, &accountView{Deleted: true, Released: min(max(released, 0), 1000)}, "")
+	s.renderAccount(w, r, &accountView{Deleted: true, Released: min(max(released, 0), 1000)})
 }
 
-func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, v *accountView, problem string) {
-	s.render(w, "account", "layout.html", s.page(r, pageData{Title: "Account", Account: v, Error: problem, Help: "/docs/what-mergepace-keeps"}))
+// renderAccount shows v: the page after deleting, the confirmation of a link,
+// or else Settings with "How you sign in" open as v says it.
+func (s *Server) renderAccount(w http.ResponseWriter, r *http.Request, v *accountView) {
+	if v.Deleted || v.Confirm != nil {
+		s.render(w, "account", "layout.html", s.page(r, pageData{Title: "Account", Account: v, Help: "/docs/what-mergepace-keeps"}))
+		return
+	}
+	settingsAgain(s, w, r, "", "signin", panels.Result{}, drawn(s, &ui.Panel{ID: "signin"}, "account", "signinpanel", v))
 }
 
-// answerAccount answers a press on the account page that went wrong:
-// an htmx press (Delete my account) gets the block only, with the problem
-// said inside it and 200 (htmx drops other answers); anything else the
-// whole page with code, as without script.
+// answerAccount answers a delete that didn't happen with why, in its panel:
+// the words alone when it was pressed there (panelAnswers), else Settings
+// with the panel open and what goes as v lists it.
 func (s *Server) answerAccount(w http.ResponseWriter, r *http.Request, code int, v *accountView, problem string) {
-	if s.renderHX(w, r, "account", "deleteaccount", s.page(r, pageData{Title: "Account", Account: v, Error: problem})) {
+	if pressedInPanel(r) {
+		http.Error(w, problem, code)
 		return
 	}
 	w.WriteHeader(code)
-	s.renderAccount(w, r, v, problem)
+	settingsAgain(s, w, r, "", "delme", panels.Result{Problem: problem}, drawn(s, &ui.Panel{ID: "delme"}, "account", "deletegoes", v))
 }
 
 // msgDeleteAgain ends every message of a step that failed.
@@ -485,7 +481,7 @@ func (s *Server) deleteAccount(w http.ResponseWriter, r *http.Request) {
 	}
 	// Nothing is deleted without a fresh sign-in: the press goes to one,
 	// and the person presses again (mayChange).
-	if ok, again := s.mayChange(r, who, false); !ok {
+	if ok, again := s.mayChange(r, who, false, settingsAt("", "delme")); !ok {
 		goTo(w, r, again)
 		return
 	}
@@ -548,7 +544,7 @@ func (s *Server) deleteCompanyAccount(w http.ResponseWriter, r *http.Request, wh
 		s.answerAccount(w, r, http.StatusServiceUnavailable, v, "Deleting your account needs Mergepace's database, and this server has none. Ask whoever runs it.")
 		return
 	}
-	if ok, again := s.mayChange(r, who, true); !ok {
+	if ok, again := s.mayChange(r, who, true, settingsAt("", "delme")); !ok {
 		goTo(w, r, again)
 		return
 	}
@@ -751,7 +747,7 @@ const signOutBrowserPath = "/account/sign-out-browser"
 // Lines of Sign out on one browser's row.
 const (
 	msgBrowserGone      = "That browser isn't signed in any more, so there was nothing to sign out. The list shows where you're signed in now."
-	msgBrowserIsThis    = "That's this browser: use Sign out of this browser at the top of the page to sign out here."
+	msgBrowserIsThis    = "That's this browser: use Sign out of this browser above to sign out here."
 	msgBrowserNeedsDB   = "Signing out of one browser needs Mergepace's database, and this server has none. Ask whoever runs it."
 	msgBrowserCantReach = "Couldn't sign that browser out: Mergepace can't reach its database right now. Nothing was ended. Try again in a minute."
 )
@@ -837,7 +833,7 @@ func (s *Server) signOutBrowser(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, auth.ErrThisBrowser):
 		key, code, v.SignedOut = "this", http.StatusBadRequest, msgBrowserIsThis
 	case errors.Is(err, auth.ErrNotSignedIn):
-		goTo(w, r, "/login?next=%2Faccount")
+		goTo(w, r, "/login?next="+url.QueryEscape(settingsAt("", "signin")))
 		return
 	case errors.Is(err, auth.ErrNoDatabase) && !s.Auth.CanSignOutEverywhere():
 		key, code, v.SignedOut = prefix+"needs-db", http.StatusServiceUnavailable, needsDB
@@ -858,14 +854,14 @@ func (s *Server) signOutBrowser(w http.ResponseWriter, r *http.Request) {
 	// signedOutNotes by key, not from the address).
 	if _, known := signedOutNotes[key]; known {
 		w.Header().Del("Retry-After")
-		http.Redirect(w, r, "/account?signed-out="+key, http.StatusSeeOther)
+		http.Redirect(w, r, settingsAt("", "signin")+"&signed-out="+key, http.StatusSeeOther)
 		return
 	}
 	page := s.newAccountView(r, who)
 	page.SignedOut, page.SignOutFailed = v.SignedOut, v.SignOutFailed
 	s.methodsOn(r, who, page, false)
 	w.WriteHeader(code)
-	s.renderAccount(w, r, page, "")
+	s.renderAccount(w, r, page)
 }
 
 // No reloads (#3106): Sign out on a browser's row answers an htmx press
@@ -1019,7 +1015,7 @@ func (s *Server) finishSignOutEverywhere(w http.ResponseWriter, r *http.Request)
 	}
 	c, err := r.Cookie(everywhereCookie)
 	if err != nil || c.Value != strconv.FormatInt(id, 10) {
-		http.Redirect(w, r, "/account", http.StatusSeeOther)
+		http.Redirect(w, r, settingsAt("", "signin"), http.StatusSeeOther)
 		return
 	}
 	// Single use, whatever happens next.
@@ -1114,22 +1110,6 @@ func (v *accountView) SignedNotice() *uiNotice {
 		return v.Bad(v.SignedOut)
 	}
 	return v.Notice(v.SignedOut)
-}
-
-// MessageRows are the two kinds of message Mergepace keeps for the person:
-// the bell's notifications (the count says what needs them) and the digest.
-func (p pageData) MessageRows() []uiRow {
-	line := "Off on this server"
-	if b := p.Head.Bell; b != nil {
-		line = "Nothing needs you"
-		if b.Open > 0 {
-			line = strconv.Itoa(b.Open) + " need you"
-		}
-	}
-	return []uiRow{
-		{Title: "Notifications", Line: line, Action: &uiAction{Label: "Open", Href: "/notifications"}},
-		{Title: "Your digest", Line: "What happened in your repositories since the last daily digest", Action: &uiAction{Label: "Open", Href: "/account/digest"}},
-	}
 }
 
 // Deleting one account's data, steps 1 to 3 of "Delete my account"

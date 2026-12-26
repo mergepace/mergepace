@@ -37,8 +37,8 @@ func TestOneFilledButtonPerPage(t *testing.T) {
 	app.perms = nil
 	app.permMu.Unlock()
 
-	for _, tab := range []string{"/today", "/rules", "/team", "/setup"} {
-		_, page := get(t, c, srv.URL+"/r/acme/app"+tab)
+	for _, tab := range []string{"/today", "/rules", "/agents", "/setup"} {
+		_, page := get(t, c, srv.URL+tabAt(tab))
 		got := filled(page)
 		if len(got) > 1 {
 			t.Errorf("%q has %d filled buttons, want at most 1: %q", tab, len(got), got)
@@ -135,7 +135,7 @@ func TestCancelAccessKeyAsksFirst(t *testing.T) {
 	if code, _ := tokenForm(t, c, site.URL+"/connect/tokens", site.URL, url.Values{"repo": {"acme/app"}}); code != http.StatusOK {
 		t.Fatalf("make: %d", code)
 	}
-	_, page := get(t, c, site.URL+"/r/acme/app/team")
+	_, page := getTeam(t, c, site.URL+"/r/acme/app/agents")
 	i := strings.Index(page, `action="/connect/tokens/cancel"`)
 	if i < 0 {
 		t.Fatalf("no Cancel for the key:\n%s", page)
