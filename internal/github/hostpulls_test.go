@@ -51,6 +51,13 @@ func (a *away) RoleOf(context.Context, string) (codehost.Role, error) {
 }
 func (a *away) Writers(context.Context) ([]string, error) { return []string{"ana", "Ben"}, nil }
 
+func (a *away) Makers(_ context.Context, n int) ([]string, error) {
+	if n != a.detail.Number {
+		return []string{"ana"}, codehost.ErrMakersUnknown
+	}
+	return []string{"ana", "ben"}, nil
+}
+
 func (a *away) AheadOf(_ context.Context, base, head string) (codehost.Ahead, error) {
 	if base == head {
 		return codehost.Ahead{Complete: true}, nil
@@ -90,8 +97,14 @@ func TestPullsOfAnotherHost(t *testing.T) {
 	}
 
 	// What it can't tell.
-	if _, err := h.PullCommitPeople(ctx, "", "", 7); !errors.Is(err, ErrTooManyCommits) {
-		t.Errorf("who made its commits: %v", err)
+	if who, err := h.PullCommitPeople(ctx, "", "", 7); err != nil || !slices.Equal(who, []CommitPerson{{Login: "ana"}, {Login: "ben"}}) {
+		t.Errorf("who made it: %v, %v", who, err)
+	}
+	if who, err := h.PullCommitPeople(ctx, "", "", 8); !errors.Is(err, ErrTooManyCommits) || len(who) != 1 {
+		t.Errorf("who made one that not everyone is told of: %v, %v", who, err)
+	}
+	if _, err := NewHostPulls("no reader").PullCommitPeople(ctx, "", "", 7); err == nil || errors.Is(err, ErrTooManyCommits) {
+		t.Errorf("a reader that can't read it answers: %v", err)
 	}
 	if _, err := h.OpenSecurityAlerts(ctx, "", ""); !errors.Is(err, ErrNoAccess) {
 		t.Errorf("its alerts: %v", err)

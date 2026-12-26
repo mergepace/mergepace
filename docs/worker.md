@@ -255,6 +255,14 @@ A run may take up to 2 hours 55 minutes, a little under a start key's 3 hours, s
 
 **Run the worker in a separate VM or container** with no access to your other files, like a CI runner. The agent runs as the same user as the worker, so on a shared machine it could read the access key file; in its own VM or container there is nothing else for it to read. The ready-made container ([worker-container.md](worker-container.md)) does this for you.
 
+## Skills the worker puts in place
+
+Before the agent starts, the worker writes the skills for its role into the agent's skills folder in the run's own checkout, and takes them away when the run ends. When a run ends, the worker tells Mergepace which skills it put in place and at which version, for that run only. That counts as the agent having received them, so it needn't fetch them.
+
+- A skill that couldn't be fetched isn't reported. The start line says "isn't counted as received", and the run goes on.
+- A skill already in the repository is used as it is. It counts only when its `SKILL.md` has exactly the same text as the one Mergepace serves; if it differs, the start line says so and the agent reads the served one.
+- It shows that the agent got the text, not that it followed it.
+
 ## In CI
 
 A CI job has no `mergepace login`. With `--once` and no access key saved on the machine, `mergepace work` signs in from the job instead and runs the one start that started the job:

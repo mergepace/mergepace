@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"errors"
+	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/message"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // A builder started to fix a pull request (a review's requested changes,
@@ -56,6 +59,69 @@ type silentEndHost interface {
 type workEndWords struct {
 	Check bool   `json:"check_silent"`
 	Words string `json:"last_words"`
+	// Skills are the skills the worker put in place before the agent
+	// started, with the version of each (noteSkillsInPlace).
+	Skills []inPlaceSkill `json:"skills_in_place"`
+}
+
+// inPlaceSkill is one skill a worker put in place: the reference's ID and
+// the version it wrote.
+type inPlaceSkill struct {
+	ID      int64  `json:"id"`
+	Version string `json:"version"`
+}
+
+// maxInPlaceSkills is the most skills one end may report.
+const maxInPlaceSkills = 50
+
+// noteSkillsInPlace (a function, not a Server method) saves, for repo's start startID alone, that its worker
+// put each skill in place (store.ReadInPlace): that counts as received
+// (docs/design/mustread, "How an agent gets it" and "What counts as
+// received"). It fails closed: a start Mergepace doesn't know, a reference
+// that isn't a skill in force for repo, or a version that isn't the one
+// the start's task keeps (else the pin now) saves nothing. A skill the
+// worker couldn't put in place is never in the list. Nothing is saved for
+// another start: the run is the start of the key that ended.
+func noteSkillsInPlace(ctx context.Context, launch any, served func(context.Context, string) ([]servedRef, error), log *slog.Logger, now time.Time, repo, startID string, skills []inPlaceSkill) {
+	db, ok := launch.(ReferenceReceiptStore)
+	st, okStart := launch.(interface {
+		Start(ctx context.Context, repo, startID string) (launcher.Start, bool, error)
+	})
+	if len(skills) == 0 || len(skills) > maxInPlaceSkills || !ok || !okStart || repo == "" || startID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), changeTimeout)
+	defer cancel()
+	start, found, err := st.Start(ctx, repo, startID)
+	if err != nil || !found {
+		return
+	}
+	refs, err := served(ctx, repo)
+	if err != nil {
+		log.Warn("run ended: couldn't read the skills to count those put in place", "repo", repo, "start", startID, "err", err)
+		return
+	}
+	var kept map[int64]string
+	if mr, ok := launch.(MustReadStore); ok && start.Task != "" {
+		kept, _ = mr.UsedReferenceVersions(ctx, repo, mustReadUsedBy(start.Task))
+	}
+	for _, sk := range skills {
+		i := slices.IndexFunc(refs, func(r servedRef) bool { return r.out.ID == sk.ID && r.ref.IsSkill() })
+		if i < 0 || sk.Version == "" || len(sk.Version) > maxRefVersion || notPlain(sk.Version) {
+			continue
+		}
+		want := refs[i].out.Pin
+		if v, ok := kept[sk.ID]; ok {
+			want = v
+		}
+		if sk.Version != want {
+			continue
+		}
+		r := store.ReferenceReceipt{Repo: repo, Run: "start:" + startID, ReferenceID: sk.ID, Version: sk.Version, How: store.ReadInPlace, At: now}
+		if err := db.SaveReferenceReceipt(ctx, r); err != nil {
+			log.Warn("run ended: couldn't save a skill put in place", "repo", repo, "reference", sk.ID, "err", err)
+		}
+	}
 }
 
 // silentEndRule reports whether a start of rule is checked for a silent

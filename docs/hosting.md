@@ -956,6 +956,16 @@ hears of each merge request: a merge into the default branch ends the tasks its
 description says it finishes ("Fixes mp-7f3c1a"), whoever merged it, and one from
 a fork ends nothing.
 
+A person's approval on GitLab counts for the commit that was the newest when they
+gave it; after a push, they take it back and approve again. It doesn't count
+from whoever opened the merge request, pushed to it or made one of its commits,
+nor from a bot or a service account. When GitLab can't match a commit's email
+address to an account, nobody's approval there counts: commit with an address
+confirmed on the GitLab account. With **Only another person** on, people are
+matched by the GitLab account they linked on their Account page, never by name.
+While someone who claimed the work has linked none, no approval given on GitLab
+counts.
+
 ## Going back to an older version
 
 The database only moves forward: a version adds its changes at its first

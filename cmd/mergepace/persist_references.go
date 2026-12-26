@@ -384,6 +384,35 @@ func (l launcherDB) SaveReferenceReceipt(ctx context.Context, r store.ReferenceR
 	return db.SaveReferenceReceipt(ctx, r)
 }
 
+// launcherDB keeps the must-read versions a task uses (web.MustReadStore,
+// #1227): without it, the type assertion fails and the version pinned now
+// is listed and served.
+var _ web.MustReadStore = launcherDB{}
+
+func (l launcherDB) KeepReferenceVersions(ctx context.Context, repo, usedBy string, uses []store.VersionUse, now time.Time) ([]store.VersionMove, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, web.ErrNoDatabase
+	}
+	return db.KeepReferenceVersions(ctx, repo, usedBy, uses, now)
+}
+
+func (l launcherDB) UsedReferenceVersions(ctx context.Context, repo, usedBy string) (map[int64]string, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return nil, web.ErrNoDatabase
+	}
+	return db.UsedReferenceVersions(ctx, repo, usedBy)
+}
+
+func (l launcherDB) ReferenceVersionText(ctx context.Context, id int64, version string) (string, bool, error) {
+	db := l.conn.Load()
+	if db == nil {
+		return "", false, web.ErrNoDatabase
+	}
+	return db.ReferenceVersionText(ctx, id, version)
+}
+
 // gitDocs is the GitHub client as the git doc source's reader: branches,
 // trees and files, and repositories by their ID (sources.GitRepos). Its
 // calls count as "references" in Report › GitHub calls.

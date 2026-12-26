@@ -287,6 +287,11 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		}
 		o.Pulls = append(o.Pulls, item)
 	}
+	if host := hostInfo(s.Router, repo); host != nil {
+		for i := range o.Pulls {
+			o.Pulls[i].elsewhere(host, open[i].WebURL)
+		}
+	}
 	sort.SliceStable(o.Pulls, func(i, j int) bool {
 		a, b := o.Pulls[i], o.Pulls[j]
 		if overviewOrder[a.Phase] != overviewOrder[b.Phase] {
@@ -315,6 +320,12 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 		o.MainRed = m
 	}
 	return o
+}
+
+// elsewhere makes p's own sentences host's, and its link the change's page there.
+func (p *overviewPull) elsewhere(host *codehost.Info, link string) {
+	p.Link = link
+	p.Next, p.Facts = inWordsOf(host, p.Next), inWordsOf(host, p.Facts)
 }
 
 // soloRiskyNext is the sentence under a pull request whose risky files

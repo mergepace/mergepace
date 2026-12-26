@@ -83,6 +83,20 @@ func (k *kept) LinkedAccounts(_ context.Context, user int64, host string) ([]str
 	return k.linked[fmt.Sprintf("%d on %s", user, host)], nil
 }
 
+func (k *kept) LinkedUsers(_ context.Context, host string, accounts []string) (users []int64, err error) {
+	for who, linked := range k.linked {
+		var user int64
+		var at string
+		if _, err := fmt.Sscanf(who, "%d on %s", &user, &at); err != nil {
+			return nil, err
+		}
+		if at == host && slices.ContainsFunc(linked, func(a string) bool { return slices.Contains(accounts, a) }) {
+			users = append(users, user)
+		}
+	}
+	return users, nil
+}
+
 func (k *kept) ConnectedPaths(_ context.Context, host string, ids []string) (paths []string, err error) {
 	for name, f := range k.repos {
 		if at, path, _ := strings.Cut(name, ":"); at == host && slices.Contains(ids, f.RepoID) {
@@ -97,6 +111,18 @@ func (k *kept) Token(_ context.Context, group, host string) (string, error) {
 		return "", oauthclient.ErrSignInAgain
 	}
 	return "token of " + group + " on " + host, nil
+}
+
+// Info is what the host calls itself; one this server doesn't list has none.
+func TestInfo(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newForge(t)
+	if got, ok := s.Of("forge.example:acme/web").Info(); !ok || got.Title != f.Info().Title || got.Title == "" {
+		t.Errorf("a listed host: %+v, %v", got, ok)
+	}
+	if got, ok := s.Of("other.example:acme/web").Info(); ok {
+		t.Errorf("one that isn't listed: %+v", got)
+	}
 }
 
 func newForge(t *testing.T) (*Sources, *forge, *kept) {

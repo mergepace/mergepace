@@ -11,12 +11,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agenttoken"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // silentStarts is a LauncherStore with one start to check (silentEndStore),
@@ -267,5 +270,58 @@ func TestSilentEndCommentSaysWhatComesNext(t *testing.T) {
 		if strings.Contains(body, tc.not) {
 			t.Errorf("%s: comment %q: must not say %q", tc.name, body, tc.not)
 		}
+	}
+}
+
+// A worker's end reports the skills it put in place; each counts as
+// received, for its own start only, and only at the version the start's
+// task keeps (else the pin now). Anything else saves nothing (fails closed).
+func TestSkillsInPlaceCountAsReceived(t *testing.T) {
+	t.Parallel()
+	_, app, db, _ := startInfoApp(t)
+	db.starts = append(db.starts,
+		launcher.Start{ID: "s-00000000e1", Repo: "acme/app", Role: launcher.RoleBuilder, Rule: "new_work", At: time.Now().Add(-time.Minute), Result: launcher.ResultPending},
+		launcher.Start{ID: "s-00000000e2", Repo: "acme/app", Role: launcher.RoleBuilder, Rule: "new_work", Task: "#6", At: time.Now().Add(-time.Minute), Result: launcher.ResultPending})
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.AgentReferences = []agentrules.Reference{skillBuild}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	refs := &refsDB{repo: []store.StoredReference{
+		{ID: 40, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: skillBuild,
+			Pinned: agentrules.Pinned{Pin: "p1", PinnedText: skillText("debugging"), State: agentrules.StatePinned}},
+	}}
+	kept := newKeptVersions()
+	app.Launch.Store = mustReadDB{skillStartsDB{db, refs}, kept}
+	app.keepRepoFacts("acme/app", true, 7)
+	ctx := connectorCtx("octo", 1)
+	inPlace := func(ctx context.Context, repo, start string, sk []inPlaceSkill) {
+		noteSkillsInPlace(ctx, app.Launch.Store, func(ctx context.Context, repo string) ([]servedRef, error) { return app.servedRefs(ctx, repo, false) }, app.Log, app.Now(), repo, start, sk)
+	}
+
+	inPlace(ctx, "acme/app", "s-00000000e1", []inPlaceSkill{
+		{ID: 40, Version: "p1"},  // saved
+		{ID: 40, Version: "old"}, // not the version served
+		{ID: 99, Version: "p1"},  // no such skill
+	})
+	inPlace(ctx, "acme/app", "s-00000000ff", []inPlaceSkill{{ID: 40, Version: "p1"}}) // unknown start
+	if got := refs.receiptsOf(40); len(got) != 1 || got[0] != "start:s-00000000e1@p1" {
+		t.Fatalf("receipts %v: want only the first start's own, at the served version", got)
+	}
+	if refs.receipts[0].How != store.ReadInPlace {
+		t.Fatalf("saved as %q, want in place", refs.receipts[0].How)
+	}
+
+	// A task that keeps an older version counts that one, not the pin now.
+	if _, err := kept.KeepReferenceVersions(ctx, "acme/app", mustReadUsedBy("#6"), []store.VersionUse{{ReferenceID: 40, Version: "old", Text: "x"}}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	inPlace(ctx, "acme/app", "s-00000000e2", []inPlaceSkill{{ID: 40, Version: "p1"}})
+	if got := refs.receiptsOf(40); len(got) != 1 {
+		t.Fatalf("receipts %v: the pin now isn't the version the task keeps", got)
+	}
+	inPlace(ctx, "acme/app", "s-00000000e2", []inPlaceSkill{{ID: 40, Version: "old"}})
+	if got := refs.receiptsOf(40); len(got) != 2 || got[1] != "start:s-00000000e2@old" {
+		t.Fatalf("receipts %v: want the kept version saved", got)
 	}
 }

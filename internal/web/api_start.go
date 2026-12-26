@@ -473,6 +473,7 @@ func (s *Server) apiWorkEnd(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.Issued.Cancel(sc.Nonce, "run ended", s.Now()); err != nil {
 		s.Log.Warn("could not end a run's key", "err", err)
 	}
+	noteSkillsInPlace(r.Context(), s.Launch.Store, func(ctx context.Context, repo string) ([]servedRef, error) { return s.servedRefs(ctx, repo, false) }, s.Log, s.Now(), sc.Repo, sc.Start, req.Skills)
 	if req.Check {
 		// Before its claims are given back, so the dispatcher still sees
 		// the builder at work until its end is checked (api_work.go).
@@ -534,6 +535,9 @@ func (s *Server) releaseHeldBy(ctx context.Context, repo, holder string) {
 // startInfoAnswer is what start_info and GET /api/v1/starts/{start_id}
 // answer.
 type startInfoAnswer struct {
+	// The must-read references for the start's role, first
+	// (mustReader.start).
+	mustReadPart
 	StartID string   `json:"start_id"`
 	Repo    string   `json:"repo"`
 	Role    string   `json:"role"`
@@ -801,7 +805,8 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 	text = joinStartText(text, about, blocks, added, prompts.SkillsText(promptSkills(skills)))
 	sum := sha256.Sum256([]byte(text))
 	ans := startInfoAnswer{StartID: st.ID, Repo: st.Repo, Role: string(st.Role), Tier: tier, Why: why,
-		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo)}
+		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo),
+		mustReadPart: mustReaderOf(s).start(ctx, st, why)}
 	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
 	if login != "" && st.Role == launcher.RoleReviewer {
 		// Through the connector only: a run through the API already

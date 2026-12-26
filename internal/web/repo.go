@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/safe"
 	"html/template"
 	"io"
@@ -674,6 +675,9 @@ type liveData struct {
 	// pill is the app bar's pill as Today counts it (todayPill), for the
 	// person who looks; never saved.
 	pill *bell
+	// host is what the repository's own code host calls things, nil on the
+	// main one (hostInfo); never saved.
+	host *codehost.Info
 	Err  string
 	// Updated is "Updated 30 minutes ago · updating": the cards shown are
 	// older and a read is running behind them (#4692).
@@ -1297,6 +1301,7 @@ func (s *Server) liveForViewer(ctx context.Context, r *http.Request, d *liveData
 // counts as Needs you matters (needLines): the improvement proposals, which
 // are suggestions, aren't read.
 func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveData, count bool) {
+	d.host = hostInfo(s.Router, d.Repo)
 	d.agoWords(s.Now())
 	// Agents not accepted yet and Watching only are Needs you items that
 	// depend on the viewer, so the count, the answer card and the state card

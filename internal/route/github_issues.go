@@ -269,14 +269,15 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 	tasks := make([]Task, 0, len(issues))
 	for _, is := range issues {
 		isUrgent := urgent[is.Number]
-		plannerOnly := false
+		plannerOnly, plannerUnread := false, false
 		if trust != nil {
 			ok, urgentOK, planner := tc.check(ctx, is, label, g.urgentLabel(repo))
 			if !ok {
 				continue
 			}
 			isUrgent = isUrgent && urgentOK
-			plannerOnly = planner
+			plannerOnly = planner != plannerNone
+			plannerUnread = planner == plannerUnreadRow
 		}
 		t := Task{
 			Ref:        "#" + strconv.Itoa(is.Number),
@@ -289,7 +290,8 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 			afterMany:  tooManyAfterRefs(is.Body),
 			// Counts only as a task Mergepace wrote for a planner: held
 			// for a person on a risky Paths line, whatever ideas says.
-			plannerOnly: plannerOnly,
+			plannerOnly:   plannerOnly,
+			plannerUnread: plannerUnread,
 		}
 		form := taskform.Read(is.Body)
 		t.Paths, t.PathsUnread = form.PathNames(), PathsUnread(form.PathsUnread)
@@ -337,16 +339,19 @@ type trustCheck struct {
 // app's account added counts too when a writer approved the issue's text
 // as it is now (appApproved; its urgent label never counts that way), and
 // so does one on a task Mergepace wrote for a planner start while it still
-// counts that way (plannerApproved; planner true: only that way, so it is
-// held for a person on a risky Paths line). Any read that fails counts as
-// no.
-func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent string) (ok, urgentOK, planner bool) {
+// counts that way (plannerApproved; planner plannerWritten: only that way,
+// so it is held for a person on a risky Paths line). Any read that fails
+// counts as no, except the planner row: a task Mergepace's own account
+// opened and labelled whose row can't be read counts as plannerUnreadRow,
+// held for a person whatever its Paths line says, so its pull request is
+// held at merge too rather than read as no task at all (fail closed).
+func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent string) (ok, urgentOK bool, planner plannerHow) {
 	// The owner, organization members and collaborators write (Listed);
 	// an association the host didn't send, or one not known, is asked
 	// about (the lookup decides).
 	st := match.StandingOf(is.AuthorAssociation)
 	if st == match.Listed {
-		return true, true, false
+		return true, true, plannerNone
 	}
 	if st == match.Unknown && is.User.Login != "" {
 		// The host didn't say: ask about the author. A lookup not
@@ -355,31 +360,32 @@ func (c *trustCheck) check(ctx context.Context, is github.Issue, label, urgent s
 		// one read ask without end (#2326).
 		if !c.knows(is.User.Login) {
 			if c.reads >= maxTrustReads {
-				return false, false, false
+				return false, false, plannerNone
 			}
 			c.reads++
 		}
 		if c.isWriter(ctx, is.User.Login) {
-			return true, true, false
+			return true, true, plannerNone
 		}
 	}
 	if c.reads >= maxTrustReads {
-		return false, false, false
+		return false, false, plannerNone
 	}
 	c.reads++
 	adders, err := c.src.LabelAdders(ctx, c.owner, c.name, is.Number)
 	if err != nil {
-		return false, false, false
+		return false, false, plannerNone
 	}
 	labelAdders := adders[strings.ToLower(strings.TrimSpace(label))]
 	if !c.anyWriter(ctx, labelAdders) && !c.appApproved(ctx, is, labelAdders) {
-		if !c.plannerApproved(ctx, is, labelAdders) {
-			return false, false, false
+		how := c.plannerApproved(ctx, is, labelAdders)
+		if how == plannerNone {
+			return false, false, plannerNone
 		}
 		// Its urgent label never counts this way.
-		return true, false, true
+		return true, false, how
 	}
-	return true, urgent != "" && c.anyWriter(ctx, adders[strings.ToLower(urgent)]), false
+	return true, urgent != "" && c.anyWriter(ctx, adders[strings.ToLower(urgent)]), plannerNone
 }
 
 // appApproved is true when an app's account ("…[bot]") is one of adders
