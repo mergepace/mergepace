@@ -1115,6 +1115,8 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .task-words { font-size: var(--fs-lg); margin: var(--sp-2) 0; }
 .task-buttons { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
 .task-do { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-2); margin: var(--sp-4) 0; }
+.task-do .ui-act, .task-do > details, .task-do summary { margin: 0; }
+.task-panel .mp-step-label { font-size: var(--fs-xs); }
 .task-do > details[open] { flex: 1 1 100%; }
 .task-panel .task-head-side { margin: var(--sp-2) 0 var(--sp-3); }
 .task-panel .task-head-side form, .task-page .task-head-side form { margin: 0; }

@@ -216,21 +216,6 @@ document.addEventListener("htmx:responseError", function (e) {
   function close() {
     if (source) { source.close(); source = null; sourceURL = null; }
   }
-  // A link to a task or a pull request opens its panel, on the pages that say
-  // so (tasksOpenOn): its own address answers htmx with the panel. A click
-  // that asks for a new tab, and a browser without script, get the page.
-  var task = /^\/r\/[^/]+\/[^/]+\/(pr\/\d+|task\/[^/]+)$/;
-  document.addEventListener("click", function (e) {
-    if (!window.htmx || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    var a = e.target.closest && e.target.closest("a[href]");
-    if (!a || a.target || a.hasAttribute("hx-get") || a.origin !== window.location.origin || a.search || !task.test(a.pathname)) return;
-    if (!document.querySelector("main[data-task-panels]") || !a.closest("main, #panel")) return;
-    e.preventDefault();
-    e.stopPropagation(); // not htmx's boosted visit too
-    if (!openID()) opener = a;
-    asked = a;
-    window.htmx.ajax("GET", a.pathname, { target: "#panel", swap: "outerHTML" });
-  }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
     if (!el || !stopped()) return;
@@ -1286,6 +1271,21 @@ document.addEventListener("change", function (e) {
     history.replaceState(history.state, "", address(""));
     shut();
   }
+  // A link to a task or a pull request opens its panel, on the pages that say
+  // so (tasksOpenOn): its own address answers htmx with the panel. A click
+  // that asks for a new tab, and a browser without script, get the page.
+  var task = /^\/r\/[^/]+\/[^/]+\/(pr\/\d+|task\/[^/]+)$/;
+  document.addEventListener("click", function (e) {
+    if (!window.htmx || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || a.target || a.hasAttribute("hx-get") || a.origin !== window.location.origin || a.search || !task.test(a.pathname)) return;
+    if (!document.querySelector("main[data-task-panels]") || !a.closest("main, #panel")) return;
+    e.preventDefault();
+    e.stopPropagation(); // not htmx's boosted visit too
+    if (!openID()) opener = a;
+    asked = a;
+    window.htmx.ajax("GET", a.pathname, { target: "#panel", swap: "outerHTML" }).catch(function () {}); // failed says it
+  }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
     if (el && el.matches && el.matches(".mp-feature") && !openID()) opener = el;
