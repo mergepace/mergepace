@@ -142,7 +142,7 @@ func TestStuckNowCopyBox(t *testing.T) {
 	for _, want := range []string{
 		"Copy this task and give it to an agent:",
 		`<textarea readonly rows="3" id="copy-stuck-0" aria-label="Task to copy">` + task + `</textarea>`,
-		`<button type="button" class="ui-act primary" data-copy="copy-stuck-0">Copy</button>`,
+		`<button type="button" class="ui-act" data-copy="copy-stuck-0">Copy</button>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("no %q on the page:\n%s", want, page)

@@ -82,7 +82,8 @@ func isAre(n int) string { return wording.Plural(n, "is", "are") }
 // flakyItems lists a flaky_test item for each test that failed and then
 // passed on one commit in the last FlakyWindow, or for each job when the
 // code host named no tests ("matched by job only"), the most often first.
-// The fix is a task to copy. Tests that only ever failed together are one
+// One that FlakyQuietMerges pull requests merged after is left out. The fix
+// is a task to copy. Tests that only ever failed together are one
 // item (flakyTogether).
 func flakyItems(f Facts) []Item {
 	by := map[string]*flakyUnit{}
@@ -110,6 +111,9 @@ func flakyItems(f Facts) []Item {
 			if u.first.IsZero() || e.At.Before(u.first) {
 				u.first = e.At
 			}
+			if e.At.After(u.last) {
+				u.last = e.At
+			}
 			if !u.commits[commit] {
 				u.commits[commit] = true
 				if e.PR > 0 {
@@ -122,7 +126,9 @@ func flakyItems(f Facts) []Item {
 	}
 	units := make([]*flakyUnit, 0, len(order))
 	for _, k := range order {
-		units = append(units, by[k])
+		if u := by[k]; !quietSince(f.Merges, u.last) {
+			units = append(units, u)
+		}
 	}
 	slices.SortStableFunc(units, func(a, b *flakyUnit) int {
 		if d := len(b.commits) - len(a.commits); d != 0 {
@@ -151,10 +157,10 @@ func flakyItems(f Facts) []Item {
 		}
 		if t, ok := taskFor(f.FlakyTasks, u.name); ok {
 			// An open task already names it: link to that, no copy (#67).
-			out = append(out, Item{Kind: FlakyTest, Ref: u.name, Since: u.first, Why: why, Fix: beingFixedFix + t.Ref, Link: t.URL})
+			out = append(out, Item{Kind: FlakyTest, Ref: u.name, Since: u.last, Why: why, Fix: beingFixedFix + t.Ref, Link: t.URL})
 			continue
 		}
-		out = append(out, Item{Kind: FlakyTest, Ref: u.name, Since: u.first, Why: why, Fix: copyTaskFix + "\"" + task + "\"", Copy: task})
+		out = append(out, Item{Kind: FlakyTest, Ref: u.name, Since: u.last, Why: why, Fix: copyTaskFix + "\"" + task + "\"", Copy: task})
 	}
 	return out
 }

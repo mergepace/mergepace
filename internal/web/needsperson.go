@@ -107,7 +107,7 @@ func (d liveData) FirstNeed() *needLine {
 		return &needLine{Text: "Work is stuck", Action: "See why", Href: "#waiting"}
 	case len(d.Stuck) > 0:
 		for _, it := range d.Stuck {
-			if it.Kind == stuck.MainRed || it.OnIt {
+			if it.Kind == stuck.MainRed || it.OnIt || it.NoRush() {
 				continue
 			}
 			href := it.URL
@@ -359,6 +359,9 @@ func strongWaits(l stuckLine) bool {
 func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	repo := repoPath(d.Repo)
 	r := uiRow{Href: l.URL, Pill: &uiPill{Text: stuckPill(l), Tone: toneWarn}, LineHTML: needSince(l.Since)}
+	if l.Kind == stuck.FlakyTest && !l.Since.IsZero() {
+		r.LineHTML = "Last failed " + when(l.Since)
+	}
 	switch {
 	case l.GivenBack:
 		r.Title = l.SetAside
@@ -394,7 +397,8 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		} else if l.Kind == stuck.Held {
 			r.Title = "New work is held" // no task named: the repository's new work
 		} else if l.Kind == stuck.FlakyTest && len(l.Refs) > 0 {
-			r.Title = strconv.Itoa(len(l.Refs)) + " tests failed together"
+			// Named by its first test: several groups can be in one job.
+			r.Title = strings.TrimSuffix(cutRunes(l.Refs[0], 80), ".") + " and " + plural(len(l.Refs)-1, "more test", "more tests") + " failed together"
 		} else if ref := strings.TrimSpace(l.Ref); l.Kind == stuck.FlakyTest && ref != "" {
 			// Which test, as its issue's title says it: several of these
 			// rows would otherwise read the same.
@@ -615,6 +619,7 @@ func (d liveData) NeedRows() []uiRow {
 			strongRow = true
 		}
 		r := onItRow(d.stuckRow(i, l), l.OnIt)
+		r.NoRush = l.NoRush()
 		if l.OnIt && l.Kind == stuck.Held && !strings.Contains(l.Ref, "#") {
 			r.Title = "New work waits" // for something, not for a person
 		}
