@@ -67,6 +67,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/admin"
 	"github.com/mergepace/mergepace/internal/web/compress"
+	"github.com/mergepace/mergepace/internal/web/find"
 	"github.com/mergepace/mergepace/internal/web/help"
 	"github.com/mergepace/mergepace/internal/web/livepublic"
 	"github.com/mergepace/mergepace/internal/web/offsite"
@@ -1053,6 +1054,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // two forms it shows.
 var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html", "templates/worksources.html", "templates/integration_fields.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
 	"notifications":   nil,
+	"find":            nil,
 	"account":         nil,
 	"removed":         nil,
 	"stopusing":       nil,
@@ -1424,6 +1426,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	s.undoRoutes(mux) // "Undo this merge" (undomerge.go)
 	s.whyRoutes(mux)  // the "why" pages of a pull request and a task (why.go)
 	panelRoutes(s, mux)
+	mux.Handle("GET /find", findRoute(s)) // the box in the app bar (findbox.go)
 	if err := s.mcpRoutes(mux); err != nil {
 		return nil, err
 	}
@@ -2114,6 +2117,8 @@ type pageData struct {
 	Doc *docView
 	// HelpPage is a /support page's (helppage.go).
 	HelpPage *help.View
+	// Find is the answer to what was typed in the app bar's box.
+	Find *find.View
 	// Notes is the Notifications page.
 	Notes *notesPage
 	// Account is the person's own page (account.go).
@@ -2167,7 +2172,7 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 			d.Head.SettingsURL = l.URL
 		}
 	}
-	d.Head.Labels = s.menuLabels(r, d.Repos)
+	d.Head.Labels = s.menuLabels(d.Repos, menuNeeds(s, r, d))
 	d.Head.Report = s.reportURL(r)
 	d.Head.Panel = addressedPanel(s, r, d)
 	d.Head.TaskPanels = tasksOpenOn(r.URL.Path)
