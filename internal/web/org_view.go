@@ -378,6 +378,11 @@ type workspaceHome struct {
 	// Needs are the first workspaceNeedsMax lines, More the others.
 	Needs, More []uiRow
 	Groups      []workspaceGroup
+	// ByRole are the repositories the person sees only through their role
+	// here, ByRoleMore how many more there are and ByRoleWhat what that shows.
+	ByRole     []byRoleRepo
+	ByRoleMore int
+	ByRoleWhat string
 	// Nudge leads to Make a project while there is none.
 	Nudge string
 	// Note is a project page's line under its answer.
@@ -405,16 +410,96 @@ type workspaceCard struct {
 	Spark  ui.Spark
 }
 
+// byRoleRepo is a repository someone sees only through their role in the
+// workspace (reposByRole): its name, its numbers and the titles of its tasks,
+// with no link and nothing of its code.
+type byRoleRepo struct {
+	Name, Line string
+	Tasks      []string
+	More       int // tasks not listed
+}
+
+const (
+	roleReposShown = 60
+	roleTasksShown = 5
+	roleReposWhat  = "Your role here shows their names, numbers and task titles, never their code. To open one, ask its admin on its code host for access."
+)
+
+// fillByRole adds to h the repositories only the person's role shows (names),
+// from what is saved: no read of a code host.
+func fillByRole(ctx context.Context, s *Server, h *workspaceHome, names []string) {
+	if len(names) == 0 {
+		return
+	}
+	h.ByRoleWhat, h.ByRoleMore = roleReposWhat, max(len(names)-roleReposShown, 0)
+	names = names[:min(len(names), roleReposShown)]
+	week := workspaceWeekOf(ctx, s, names)
+	now := s.Now()
+	for _, name := range names {
+		x := byRoleRepo{Name: name}
+		var line []string
+		if m, ok := week.repos[strings.ToLower(name)]; ok {
+			line = append(line, strconv.Itoa(m.merged)+" merged this week")
+		}
+		if k, ok := s.orgLast.get(name, now); ok && k.row.agents > 0 {
+			line = append(line, plural(k.row.agents, "agent", "agents")+" working")
+		}
+		if s.Router != nil {
+			tasks := s.Router.CachedTasks(name)
+			if len(tasks) > 0 {
+				line = append(line, plural(len(tasks), "task", "tasks")+" ready")
+			}
+			for _, t := range tasks[:min(len(tasks), roleTasksShown)] {
+				x.Tasks = append(x.Tasks, strings.TrimSpace(t.Ref+" "+t.Title))
+			}
+			x.More = len(tasks) - len(x.Tasks)
+		}
+		x.Line = "No numbers yet."
+		if len(line) > 0 {
+			x.Line = strings.Join(line, " · ")
+		}
+		h.ByRole = append(h.ByRole, x)
+	}
+}
+
+// byRoleAt is reposByRole for the page at sp: a project's own ones on its
+// page.
+func byRoleAt(ctx context.Context, s *Server, r *http.Request, c *levelCall, repos []string, sp levelSpot) []string {
+	names := reposByRole(ctx, s, r, c, repos)
+	if sp.project == "" || len(names) == 0 {
+		return names
+	}
+	pdb, ok := projectsStoreOf(c.db)
+	if !ok {
+		return nil
+	}
+	list, err := pdb.ProjectRepos(ctx, c.ref.ID)
+	if err != nil {
+		s.Log.Warn("project page: couldn't read the project's repositories", "project", c.ref.ID, "err", err)
+		return nil
+	}
+	in := map[string]bool{}
+	for _, sr := range list {
+		in[strings.ToLower(sr.Name)] = true
+	}
+	return slices.DeleteFunc(names, func(name string) bool { return !in[strings.ToLower(name)] })
+}
+
 // fillWorkspaceHome fills v's Home for c's workspace at sp, of repos (those
 // the person can see).
 func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, repos []string, sp levelSpot) {
 	h := &workspaceHome{Part: sp.base()}
 	v.Home = h
-	if v.CanEdit && sp.project == "" {
+	if v.CanGroup && sp.project == "" {
 		v.MakeProject = sp.base() + "/projects#make"
 	}
+	byRole := byRoleAt(ctx, s, r, c, repos, sp)
+	fillByRole(ctx, s, h, byRole)
 	if len(repos) == 0 {
 		h.Answer = "No repositories here yet."
+		if len(byRole) > 0 {
+			h.Answer = plural(len(byRole), "repository", "repositories") + ". You see them through your role here."
+		}
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, pageWait(8*time.Second))
@@ -495,10 +580,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 		grouped += len(in)
 		add(workspaceGroup{Name: p.Name, Count: p.Count, Href: sp.base() + "/p/" + p.ID}, func(k string) bool { return in[k] })
 	}
-	rest := workspaceGroup{Name: "Repositories", Count: plural(len(repos)-grouped, "repository", "repositories")}
-	if grouped > 0 {
-		rest.Name = projectsBack
-	}
+	rest := workspaceGroup{Name: otherRepos(grouped), Count: plural(len(repos)-grouped, "repository", "repositories")}
 	add(rest, func(string) bool { return true })
 	if projects.Problem == "" && projects.None && len(repos) >= workspaceNudgeFrom {
 		h.Nudge = v.MakeProject
@@ -508,7 +590,7 @@ func fillWorkspaceHome(ctx context.Context, s *Server, r *http.Request, v *level
 // projectNoSettingsText is what a project's page says about its rules.
 const projectNoSettingsText = "Projects group repositories. Their rules come from the workspace and each repository."
 
-// projectHead is what a project's page offers its workspace's admins
+// projectHead is what a project's page offers its workspace's members
 // (#656): Add repositories, a checklist of the workspace's repositories
 // not in it yet, and Rename and Delete. Every form posts to the Projects
 // tab's address, through its checks and previews (projects_page.go).
@@ -526,16 +608,16 @@ type projectHead struct {
 func fillProjectHome(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, repos []string) {
 	h := v.Home
 	h.Note = projectNoSettingsText
-	if len(repos) == 0 {
+	if len(repos) == 0 && len(h.ByRole) == 0 {
 		h.Answer = "No repository is in " + c.project.Name + " yet."
 		if _, total, _ := s.projectRepos(ctx, r, c); total > 0 {
 			// Repositories this person can't see aren't an empty project.
 			h.Answer = "This project's repositories aren't shown to you. Ask an admin of the workspace for access."
-		} else if v.CanEdit {
+		} else if v.CanGroup {
 			h.Answer += " Add repositories to it here."
 		}
 	}
-	if !v.CanEdit {
+	if !v.CanGroup {
 		return
 	}
 	pv := s.buildProjectsView(ctx, r, c, true, v.Owner, nil)

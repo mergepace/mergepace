@@ -173,8 +173,8 @@ A **project** groups some of a workspace's repositories, so you see them
 together and their numbers add up. It holds no settings. A repository is in one project at most.
 Open the workspace's page (`/w/<workspace>`) and its **Projects** tab:
 each project is listed with its repositories, and the repositories that are in
-no project are under **Not in a project**. Everyone who can see a repository
-sees it in the list; only the workspace's admins get the buttons.
+no project are under **Other repositories**. Everyone who can see a repository
+sees it in the list; the workspace's Members, Admins and Owners get the buttons.
 
 - **Make a project** asks for a name and, if you like, which repositories go
   in it: a checklist of the workspace's repositories, each with where it is
@@ -192,7 +192,7 @@ sees it in the list; only the workspace's admins get the buttons.
   values the repository keeps. Nothing changes until you press **Move it**;
   **Cancel** leaves things as they are.
 - **Delete** shows the same kind of preview ("Deleting project X moves its
-  repositories to "Not in a project""). **Delete it** deletes the project. It is
+  repositories to "Other repositories""). **Delete it** deletes the project. It is
   kept for 30 days: under **Deleted in the last 30 days**, **Undo the delete**
   shows what comes back and asks first, too.
 

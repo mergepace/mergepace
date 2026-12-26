@@ -585,6 +585,10 @@ Alert emails (main failing for over an hour, nothing merged for two hours, stuck
 
 On the hosted server (`MERGEPACE_HOSTED=1`), these three are required. While one is off, `/readyz` answers 503 with the reason, so a deploy that lost one never takes traffic. Fix the setting and deploy again.
 
+### Companies that keep their people in sync
+
+`MERGEPACE_COMPANY_SYNC=1` lets a workspace's owners turn on **Keep people in sync** ([Company sign-in](company-sign-in.md#keep-people-in-sync)): their company's sign-in then sends Mergepace its people and groups. It is off unless you set it, because it keeps names your server didn't have before: say so in your privacy notice first. Unset it and no company's call is answered; owners can still turn theirs off.
+
 ### A live page anyone can open
 
 A public repository can have a page that shows its work without signing in: `/live/<owner>/<name>`. There is none until you list a repository in the server's own `.mergepace.yml`, then restart:

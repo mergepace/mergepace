@@ -107,7 +107,7 @@ func (s *Server) mayPayFor(r *http.Request, repo string) bool {
 	if err != nil {
 		return false
 	}
-	yes, err := s.isOwnerAdmin(r.Context(), u.ID, u.Login, ownerIDOf(sr), repo, true)
+	yes, err := s.isOwnerAdmin(r.Context(), u.ID, u.Login, ownerIDOf(s, sr), repo, true)
 	return err == nil && yes
 }
 

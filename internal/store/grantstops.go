@@ -31,7 +31,7 @@ var ErrStopsFull = fmt.Errorf("This already has %d people stopped, and none can 
 
 // grantStopsStage takes an organization's stops when its data is deleted
 // ("Delete this organization's data"), keyed as its grants are.
-var grantStopsStage = orgDeleteStage{table: "grant_stops", only: `level = 'org'`, key: "level_id", keys: orgGrantKeys}
+var grantStopsStage = orgDeleteStage{table: "grant_stops", only: `level = 'org'`, key: "level_id", keys: orgPeopleKeys}
 
 func init() { orgDeleteStages = append(orgDeleteStages, grantStopsStage) }
 
@@ -85,11 +85,16 @@ func (db *DB) StopGrants(ctx context.Context, s GrantStop) error {
 		return err
 	}
 	return pgx.BeginFunc(ctx, db.pool, func(tx pgx.Tx) error {
+		asked := s
+		var err error
+		if s.LevelID, err = peopleKey(ctx, tx, s.Level, s.LevelID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock($1)", grantStopsLockKey(s.Level, s.LevelID)); err != nil {
 			return err
 		}
 		var kept time.Time
-		err := tx.QueryRow(ctx, `SELECT at FROM grant_stops WHERE level = $1 AND level_id = $2 AND account_id = $3`,
+		err = tx.QueryRow(ctx, `SELECT at FROM grant_stops WHERE level = $1 AND level_id = $2 AND account_id = $3`,
 			string(s.Level), s.LevelID, s.Account).Scan(&kept)
 		switch {
 		case err == nil && !s.At.After(kept):
@@ -112,7 +117,7 @@ func (db *DB) StopGrants(ctx context.Context, s GrantStop) error {
 		default:
 			return err
 		}
-		return auditGrantStop(ctx, tx, s)
+		return auditGrantStop(ctx, tx, asked)
 	})
 }
 

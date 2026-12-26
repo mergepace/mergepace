@@ -2,7 +2,9 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -20,6 +22,7 @@ import (
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/orglimits"
+	"github.com/mergepace/mergepace/internal/scim"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -577,5 +580,182 @@ func TestCompanySignInStillSignsInOnPlanWithout(t *testing.T) {
 	resp := companySignInFlow(t, site, noFollowT(t), "fabrikam")
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/connect" {
 		t.Fatalf("sign-in on a plan without it: %d to %q", resp.StatusCode, resp.Header.Get("Location"))
+	}
+}
+
+// An Owner gives a group of the company a role on the People tab: one the
+// sign-in told of, Admin at most. Others see which groups have one, never which
+// other groups there are (#1432).
+func TestCompanyGroupsOnPeopleTab(t *testing.T) {
+	t.Parallel()
+	ps, orgID := companySetupSite(t, false)
+	ctx := context.Background()
+	if code, body := ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam", "secret:client_secret", "s3cret-client")); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	_, body := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "no groups yet", body, "No group has a role yet.", "Groups to pick from show here once")
+	c, _, err := ps.db.CompanySignInOf(ctx, orgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Someone in both groups signs in with the company.
+	now := time.Now().UTC()
+	if _, err := ps.db.SaveSignIn(ctx, auth.SavedSession{ID: "kim-session", Created: now, Expires: now.Add(time.Hour),
+		Identity: auth.Identity{Provider: c.Provider, Issuer: "https://login.example.com/fabrikam", Subject: "kim", Display: "Kim"},
+		SignIns: []access.SignIn{{Provider: c.Provider, Org: access.Org(orgID, "FABRIKAM"), Tenant: "https://login.example.com/fabrikam", At: now,
+			Groups: []string{"Engineering", "Payroll"}}}}, 20); err != nil {
+		t.Fatal(err)
+	}
+
+	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "owner", body, `<option value="Engineering">`, `<option value="Payroll">`)
+	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
+	mustNot(t, "someone else", body, "Payroll", `id="company-group"`)
+
+	give := func(login, group, role string) (int, string) {
+		t.Helper()
+		return ps.page(login, "POST", "/w/acme/people", url.Values{"act": {"company-group"}, "group": {group}, "role": {role}})
+	}
+	if code, _ := give("bob", "Engineering", "admin"); code != http.StatusForbidden {
+		t.Errorf("someone who isn't an Owner: %d", code)
+	}
+	ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"admin"}`)
+	if code, _ := give("ana", "Engineering", "viewer"); code != http.StatusForbidden {
+		t.Errorf("an Admin: %d", code)
+	}
+	if code, body := give("owner", "Engineering", "owner"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "Owner is given to a person by name") {
+		t.Errorf("a group as Owner: %d", code)
+	}
+	if code, body := give("owner", "Made up", "viewer"); code != http.StatusUnprocessableEntity || !strings.Contains(body, "seen this group yet") {
+		t.Errorf("a group never seen: %d", code)
+	}
+	code, body := give("owner", "Engineering", "member")
+	if code != 200 {
+		t.Fatalf("give: %d %s", code, body)
+	}
+	mustHave(t, "given", body, "People in the group have the Member role", "Group Engineering", "Remove the role of group Engineering")
+	mustNot(t, "given", body, `<option value="Engineering">`)
+	_, body = ps.page("bob", "GET", "/w/acme/people", nil)
+	mustHave(t, "someone else", body, "Group Engineering")
+	mustNot(t, "someone else", body, "Payroll", "Remove the role of group")
+
+	if code, body = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"company-group-remove"}, "group": {"Engineering"}}); code != 200 {
+		t.Fatalf("remove: %d %s", code, body)
+	}
+	mustHave(t, "removed", body, "Removed. People in the group keep any other role", "No group has a role yet.")
+	if code, _ = ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"company-group-remove"}, "group": {"Engineering"}}); code != http.StatusNotFound {
+		t.Errorf("remove again: %d", code)
+	}
+}
+
+// "Keep people in sync": an owner turns it on and gets the key once; the
+// company calls with it, and the people it turns off are signed out. Nothing
+// of it shows, and no call is answered, on a server that doesn't offer it
+// (#1432).
+func TestCompanySyncOnPeopleTab(t *testing.T) {
+	t.Parallel()
+	ps, orgID := companySetupSite(t, false, func(s *Server) { s.MoreSignIns.CompanySync = true })
+	ctx := context.Background()
+	if code, body := ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam", "secret:client_secret", "s3cret-client")); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	act := func(login, act string) (int, string) {
+		t.Helper()
+		return ps.page(login, "POST", "/w/acme/people", url.Values{"act": {act}})
+	}
+	if code, _ := act("bob", "company-sync"); code != http.StatusForbidden {
+		t.Errorf("someone who isn't an owner: %d", code)
+	}
+	_, body := ps.page("bob", "GET", "/w/acme/people", nil)
+	mustNot(t, "someone else", body, "Keep people in sync")
+	code, body := act("owner", "company-sync")
+	if code != 200 {
+		t.Fatalf("turn on: %d %s", code, body)
+	}
+	mustHave(t, "on", body, "Keep people in sync", "it is shown only this once", ps.site.URL+scim.Path, "The company hasn&#39;t called yet", "Replace the key")
+	_, key, _ := strings.Cut(body, `id="sync-key" value="`)
+	key, _, _ = strings.Cut(key, `"`)
+	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
+	mustNot(t, "the page again", body, key, `id="sync-key"`)
+
+	call := func(key, method, path, send string) (int, string) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, method, ps.site.URL+scim.Path+path, strings.NewReader(send))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+key)
+		req.Header.Set("Content-Type", "application/scim+json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, string(b)
+	}
+	if code, _ := call("mpc_wrong", "GET", "/Users", ""); code != http.StatusUnauthorized {
+		t.Errorf("a wrong key: %d", code)
+	}
+	code, out := call(key, "POST", "/Users", `{"userName":"kim@example.com","externalId":"kim","displayName":"Kim","active":true}`)
+	var kim struct{ ID string }
+	if err := json.Unmarshal([]byte(out), &kim); err != nil || code != http.StatusCreated {
+		t.Fatalf("add kim: %d %s", code, out)
+	}
+	if code, out := call(key, "POST", "/Groups", `{"displayName":"Engineering","members":[{"value":"`+kim.ID+`"}]}`); code != http.StatusCreated {
+		t.Fatalf("add a group: %d %s", code, out)
+	}
+	c, _, err := ps.db.CompanySignInOf(ctx, orgID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	saved := auth.SavedSession{ID: "kim-session", Created: now, Expires: now.Add(time.Hour),
+		Identity: auth.Identity{Provider: c.Provider, Issuer: "https://login.example.com/fabrikam", Subject: "kim", Display: "Kim"},
+		SignIns:  []access.SignIn{{Provider: c.Provider, Org: access.Org(orgID, "FABRIKAM"), Tenant: "https://login.example.com/fabrikam", At: now}}}
+	if _, err := ps.db.SaveSignIn(ctx, saved, 20); err != nil {
+		t.Fatal(err)
+	}
+	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "sent", body, "1 person and 1 group sent", `<option value="Engineering">`, "The company last called")
+	if code, out := call(key, "PATCH", "/Users/"+kim.ID, `{"Operations":[{"op":"replace","value":{"active":false}}]}`); code != 200 {
+		t.Fatalf("turn kim off: %d %s", code, out)
+	}
+	if _, in, err := ps.db.LoadSignIn(ctx, "kim-session", now); err != nil || in {
+		t.Errorf("kim is still signed in: %v, %v", in, err)
+	}
+
+	if code, body = act("owner", "company-sync-stop"); code != 200 {
+		t.Fatalf("turn off: %d %s", code, body)
+	}
+	mustHave(t, "off", body, "Turned off.", "Turn on")
+	if code, _ := call(key, "GET", "/Users", ""); code != http.StatusUnauthorized {
+		t.Errorf("the key after: %d", code)
+	}
+}
+
+func TestCompanySyncNotOffered(t *testing.T) {
+	t.Parallel()
+	ps, _ := companySetupSite(t, false)
+	if code, body := ps.page("owner", "POST", "/w/acme/people", companyForm("company-save", "https://login.example.com/fabrikam", "secret:client_secret", "s3cret-client")); code != 200 {
+		t.Fatalf("save: %d %s", code, body)
+	}
+	if code, body := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"company-sync"}}); code != http.StatusNotFound || strings.Contains(body, "Keep people in sync") {
+		t.Errorf("turn on: %d", code)
+	}
+	if code, _ := ps.call("owner", "POST", companySetupPath+"/sync?"+peopleOrg, ""); code != http.StatusNotFound {
+		t.Errorf("turn on by the API: %d", code)
+	}
+	resp, err := http.Get(ps.site.URL + scim.Path + "/Users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || strings.Contains(resp.Header.Get("Content-Type"), "scim") {
+		t.Errorf("a company's call: %d", resp.StatusCode)
 	}
 }

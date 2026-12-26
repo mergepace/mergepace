@@ -147,7 +147,7 @@ func (s *Server) setUpAgainLevel(ctx context.Context, r *http.Request, repo stri
 		s.Log.Warn("set up again: couldn't read the repository's owner; refused", "repo", repo, "err", err)
 		return levelEdit{Why: accessCheckFailed, Failed: true}
 	}
-	t := levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
+	t := levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
 	if !launcherLevelOfRepoOrg(l, sr) {
 		return levelEdit{Why: levelUnknownText}
 	}

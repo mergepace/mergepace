@@ -152,6 +152,8 @@ type Handler struct {
 	Wait time.Duration
 	// Show answers with the page, or with View.Part only the part.
 	Show func(w http.ResponseWriter, r *http.Request, code int, v View)
+
+	owned owned // see owns.go
 }
 
 // View is the page.
