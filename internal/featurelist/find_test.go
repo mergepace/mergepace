@@ -11,8 +11,16 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 )
 
-// names are a server's, as internal/web fills them in.
-var names = featurelist.Names{Host: "GitHub", HostKey: "github", Trackers: "Linear, Jira, GitLab or ClickUp"}
+// names are a server's, as internal/web fills them in; the package itself
+// names no code host or task tool, so they are test data.
+var names = func() featurelist.Names {
+	data, err := os.ReadFile("testdata/names.tsv")
+	if err != nil {
+		panic(err)
+	}
+	n := strings.Split(strings.TrimSpace(string(data)), "\t")
+	return featurelist.Names{Host: n[0], HostKey: n[1], Trackers: n[2]}
+}()
 
 // person may open every page but the operator's.
 func person(f featurelist.Feature) bool { return f.Page != featurelist.Cases }
