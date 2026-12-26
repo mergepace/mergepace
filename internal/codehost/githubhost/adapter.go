@@ -112,7 +112,7 @@ func (a *Adapter) Info() codehost.Info {
 	return codehost.Info{
 		ID: a.id, Kind: "github", BaseURL: a.base, Title: "GitHub",
 		BillingHint: "on GitHub-hosted runners check Settings → Billing (payments and the spending limit)",
-		Nouns:       codehost.Nouns{Change: "pull request", ChangeShort: "PR", ChangePrefix: "#", Organization: "organization", CI: "tests"},
+		Nouns:       codehost.Nouns{Change: "pull request", ChangeShort: "PR", ChangePrefix: "#", Organization: "organization", CI: "tests", UpdateBranch: "Update branch on GitHub"},
 	}
 }
 
