@@ -38,7 +38,7 @@ func TestSetupRulesRowWhenOnlyStarterRules(t *testing.T) {
 	t.Parallel()
 	srv, app, _, _, c := undoSite(t)
 	body := setupRulesPage(t, c, srv, app)
-	for _, want := range []string{starterRow, "Add rules here", "/r/acme/app/rules?open=agent-rules#agent-rules"} {
+	for _, want := range []string{starterRow, "Add rules here", "/r/acme/app/knowledge?open=addrule"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup lacks %q\n%s", want, body)
 		}
@@ -123,7 +123,7 @@ func TestSetupReferencesRow(t *testing.T) {
 	}
 	app.Launch.Store = saved
 	body := setupRulesPage(t, c, srv, app)
-	for _, want := range []string{"A reference can&#39;t be read", "Can&#39;t read web:https://docs.example.com/a: it answered 404 (this repository)", "Fix the reference", "/r/acme/app/rules?open=agent-rules#agent-rules"} {
+	for _, want := range []string{"A reference can&#39;t be read", "Can&#39;t read web:https://docs.example.com/a: it answered 404 (this repository)", "Fix the reference", "/r/acme/app/knowledge?open=docs2"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("setup lacks %q\n%s", want, body)
 		}

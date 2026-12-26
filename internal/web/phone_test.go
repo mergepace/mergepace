@@ -21,7 +21,7 @@ type phonePage struct {
 }
 
 // phonePages are every app page: Today, Work, a task page, First run, Team,
-// Rules, Report, Settings, the Going away dialog, the parts page and a few
+// Knowledge, Rules, Report, Settings, the Going away dialog, the parts page and a few
 // side panels over their page.
 var phonePages = []phonePage{
 	{"Today", "/r/acme/app/today", true},
@@ -29,6 +29,7 @@ var phonePages = []phonePage{
 	{"Task page", "/r/acme/app/task/%2341", true},
 	{"First run", "/r/acme/app/setup", false},
 	{"Team", "/r/acme/app/team", true},
+	{"Knowledge", "/r/acme/app/knowledge", true},
 	{"Rules", "/r/acme/app/rules", true},
 	{"Report", "/r/acme/app/report", true},
 	{"Settings", "/settings", false},
@@ -37,6 +38,8 @@ var phonePages = []phonePage{
 	{"Panel with questions", "/r/acme/app/rules?open=broken", true},
 	{"Panel with rare values", "/r/acme/app/team?open=limits", true},
 	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},
+	{"Panel that adds a document", "/r/acme/app/knowledge?open=docs2", true},
+	{"Panel with a longer text", "/r/acme/app/knowledge?open=r3", true},
 }
 
 // TestPhonePagesAnswer checks every page the browser pass opens answers 200

@@ -13,6 +13,9 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // Decisions (#4937; docs/design/launch/README.md, "A ready-made team"
@@ -121,8 +124,10 @@ const (
 	decisionStruckName   = "Decision struck"
 )
 
-// decisionsPath is the repository's Decisions page.
+// decisionsPath is where decisions are recorded and struck; decisionsAt is
+// where they are read: their panel on Knowledge.
 func decisionsPath(repo string) string { return repoPath(repo) + "/decisions" }
+func decisionsAt(repo string) string   { return knowledgeAt(repo, "dec") }
 
 // decisionQuestion is one open question issue a decision may answer.
 type decisionQuestion struct {
@@ -130,49 +135,35 @@ type decisionQuestion struct {
 	Line   string
 }
 
-// decisionsView is the Decisions page's data.
-type decisionsView struct {
-	Repo string
-	Rows []uiRow
-	// More: only the newest decisionsShown are listed.
-	More bool
-	// CanWrite shows the form and the Strike buttons; otherwise Who says,
-	// in words, who can record.
-	CanWrite  bool
-	Who       string
-	Text      string
-	Selected  int
-	Questions []decisionQuestion
-	// Suggestions are the "Decision:" comments waiting for Confirm
-	// (decisionsuggest.go), with their buttons only when CanWrite.
-	Suggestions []uiRow
-	Notice      *uiNotice
-	Empty       *uiEmpty
-	// Problem is why the list can't be shown, when it can't.
-	Problem string
+// decisionsMoved is GET /r/{owner}/{name}/decisions, the page there was: its
+// panel on Knowledge, with the rest of the address.
+func decisionsMoved(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		repo, ok := s.pathRepo(w, r)
+		if !ok {
+			return
+		}
+		q := r.URL.Query()
+		q.Set("open", "dec")
+		http.Redirect(w, r, knowledgePath(repo)+"?"+q.Encode(), http.StatusSeeOther)
+	}
 }
 
-// decisionsPage is GET /r/{owner}/{name}/decisions.
-func (s *Server) decisionsPage(w http.ResponseWriter, r *http.Request) {
-	repo, ok := s.pathRepo(w, r)
-	if !ok {
+// answerDecision answers a press on the decisions: with script the panel as it
+// is now, else its address, or the page with what was wrong.
+func answerDecision(s *Server, w http.ResponseWriter, r *http.Request, repo string, code int, done, saved, problem string) {
+	if problem == "" && !isHX(r) {
+		http.Redirect(w, r, decisionsAt(repo)+"&done="+done, http.StatusSeeOther)
 		return
 	}
-	v := &decisionsView{Repo: repo}
-	switch r.URL.Query().Get("done") {
-	case "recorded":
-		v.Notice = &uiNotice{Tone: toneOK, Text: "Decision recorded. Agents read it the next time they start."}
-	case "struck":
-		v.Notice = &uiNotice{Tone: toneOK, Text: "Decision replaced. It stays in the list, marked as replaced."}
-	case "dismissed":
-		v.Notice = &uiNotice{Tone: toneOK, Text: "Suggestion dismissed. Nothing was recorded."}
-	case "answer":
-		v.Notice = s.answerDoneNotice(repo, r.URL.Query())
+	res := panels.Result{Saved: saved, Problem: sentenceOf(problem)}
+	if problem != "" {
+		res.Posted = r.PostForm
 	}
-	s.renderDecisions(w, r, repo, v, "", http.StatusOK)
+	answerKnowledge(s, w, r, repo, "dec", code, res)
 }
 
-// recordDecisionPage is POST /r/{owner}/{name}/decisions: "Record".
+// recordDecisionPage is POST /r/{owner}/{name}/decisions: "Record it".
 func (s *Server) recordDecisionPage(w http.ResponseWriter, r *http.Request) {
 	repo, who, ok := s.decisionPerson(w, r, "Recording a decision", "record a decision")
 	if !ok {
@@ -180,20 +171,19 @@ func (s *Server) recordDecisionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	text := r.PostFormValue("text")
 	issue, _ := strconv.Atoi(strings.TrimSpace(r.PostFormValue("issue")))
-	v := &decisionsView{Repo: repo, Text: text, Selected: issue}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if issue < 0 || (issue > 0 && !s.decisionIssueOpen(ctx, repo, issue)) {
-		s.renderDecisions(w, r, repo, v, "That issue isn't waiting for an answer any more. Pick another, or none.", http.StatusUnprocessableEntity)
+		answerDecision(s, w, r, repo, http.StatusUnprocessableEntity, "", "", "That issue isn't waiting for an answer any more. Pick another, or none.")
 		return
 	}
 	d, err := s.RecordDecision(ctx, repo, issue, text, who.Login)
 	if err != nil {
-		s.renderDecisions(w, r, repo, v, decisionProblem(err), decisionCode(err))
+		answerDecision(s, w, r, repo, decisionCode(err), "", "", decisionProblem(err))
 		return
 	}
 	s.decisionEvent(repo, who.Login, decisionRecordedName+": "+decisionWords(d))
-	http.Redirect(w, r, decisionsPath(repo)+"?done=recorded", http.StatusSeeOther)
+	answerDecision(s, w, r, repo, http.StatusOK, "recorded", "the decision. Agents read it the next time they start", "")
 }
 
 // strikeDecisionPage is POST /r/{owner}/{name}/decisions/strike: "Strike".
@@ -204,17 +194,17 @@ func (s *Server) strikeDecisionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := strconv.ParseInt(strings.TrimSpace(r.PostFormValue("id")), 10, 64)
 	if err != nil || id <= 0 {
-		s.renderDecisions(w, r, repo, &decisionsView{Repo: repo}, "Mergepace didn't know which decision to strike. Reload the page and press Strike on it again.", http.StatusBadRequest)
+		answerDecision(s, w, r, repo, http.StatusBadRequest, "", "", "Mergepace didn't know which decision to strike. Reload the page and press Strike on it again.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 	if err := s.StrikeDecision(ctx, repo, id, who.Login); err != nil {
-		s.renderDecisions(w, r, repo, &decisionsView{Repo: repo}, decisionProblem(err), decisionCode(err))
+		answerDecision(s, w, r, repo, decisionCode(err), "", "", decisionProblem(err))
 		return
 	}
 	s.decisionEvent(repo, who.Login, decisionStruckName+": decision "+strconv.FormatInt(id, 10))
-	http.Redirect(w, r, decisionsPath(repo)+"?done=struck", http.StatusSeeOther)
+	answerDecision(s, w, r, repo, http.StatusOK, "struck", "the decision is replaced. It stays in the list, marked as replaced", "")
 }
 
 // decisionPerson is the person who may record or strike on r: signed in
@@ -222,7 +212,7 @@ func (s *Server) strikeDecisionPage(w http.ResponseWriter, r *http.Request) {
 // access key). When there is none it has answered, and ok is false.
 func (s *Server) decisionPerson(w http.ResponseWriter, r *http.Request, doing, do string) (repo string, who access.Who, ok bool) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Only a person on Mergepace's pages can record or strike a decision: access keys, the server-wide access key and the connector can't. Open the repository's Decisions page and use it there.", http.StatusForbidden)
+		http.Error(w, "Only a person on Mergepace's pages can record or strike a decision: access keys, the server-wide access key and the connector can't. Open the repository's Knowledge page and use it there.", http.StatusForbidden)
 		return "", access.Who{}, false
 	}
 	repo, ok = s.pathRepo(w, r)
@@ -321,38 +311,49 @@ func (s *Server) decisionsWho(r *http.Request, repo string, signedIn bool) strin
 	return "Only people with write access to " + repo + " can record or strike a decision."
 }
 
-func (s *Server) renderDecisions(w http.ResponseWriter, r *http.Request, repo string, v *decisionsView, problem string, code int) {
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-	defer cancel()
+// decisionsPanel fills the decisions' panel: the form for someone with write
+// access, the comments waiting to be confirmed, and what was recorded.
+func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string, d knowledge.Desk, p *ui.Panel) {
 	who, signedIn := s.allowWho(r)
+	d.May = false
 	if signedIn {
-		v.CanWrite, _ = s.accessCheck().Shown(ctx, who, access.Work, access.Repo(repo))
+		d.May, _ = s.accessCheck().Shown(ctx, who, access.Work, access.Repo(repo))
 	}
-	if !v.CanWrite {
-		v.Who = s.decisionsWho(r, repo, signedIn)
-		v.Text, v.Selected = "", 0
-	} else {
-		v.Questions = s.decisionQuestions(ctx, repo)
+	p.Locked = ""
+	if !d.May {
+		p.Locked = s.decisionsWho(r, repo, signedIn)
 	}
-	s.addSuggestions(ctx, repo, v)
-	list, err := s.RepoDecisions(ctx, repo, decisionsShown)
-	switch {
-	case err != nil:
-		v.Problem = decisionProblem(err)
-	case len(list) == 0:
-		v.Empty = &uiEmpty{Text: "No decisions recorded yet. When people answer a question or settle a choice, record it here so agents don't ask again."}
-	default:
-		v.More = len(list) >= decisionsShown
-		for _, d := range list {
-			v.Rows = append(v.Rows, decisionRow(repo, d, v.CanWrite))
+	switch q := r.URL.Query(); q.Get("done") {
+	case "recorded":
+		p.Note = "Decision recorded. Agents read it the next time they start."
+	case "struck":
+		p.Note = "Decision replaced. It stays in the list, marked as replaced."
+	case "dismissed":
+		p.Note = "Suggestion dismissed. Nothing was recorded."
+	case "answer":
+		p.Note = s.answerDoneNotice(repo, q).Text
+	}
+	var ask []knowledge.Question
+	open := map[int]bool{}
+	if d.May {
+		qctx, cancel := context.WithTimeout(ctx, pageWait(knowledgeAskWait))
+		for _, q := range s.decisionQuestions(qctx, repo) {
+			ask, open[q.Number] = append(ask, knowledge.Question{Number: q.Number, Text: q.Line}), true
 		}
+		cancel()
 	}
-	d := s.page(r, pageData{Title: "Decisions in " + repo, Repo: repo, Tab: tabRules, Decisions: v, Error: problem})
-	w.Header().Set("Cache-Control", "no-store")
-	if code != http.StatusOK {
-		w.WriteHeader(code)
+	var recorded []uiRow
+	list, err := s.RepoDecisions(ctx, repo, decisionsShown)
+	if err != nil && p.Problem == "" {
+		p.Problem = sentenceOf(decisionProblem(err))
 	}
-	s.render(w, "decisions", "layout.html", d)
+	for _, x := range list {
+		recorded = append(recorded, decisionRow(repo, x, d.May))
+	}
+	d.Decisions(p, decisionSuggestionRows(ctx, s, repo, d.May, open), recorded, ask, len(list) >= decisionsShown)
+	if err != nil {
+		p.Cost = ""
+	}
 }
 
 // shownDecision is a decision's text as pages show it: rows are plain text,
@@ -378,7 +379,7 @@ func decisionRow(repo string, d decisions.Decision, canWrite bool) uiRow {
 		return row
 	}
 	if canWrite {
-		row.Action = &uiAction{Label: "Strike", Post: repoPath(repo) + "/decisions/strike", Plain: true,
+		row.Action = &uiAction{Label: "Strike", Post: repoPath(repo) + "/decisions/strike", Danger: true, Target: "#panel",
 			Fields: []uiField{{Name: "id", Value: strconv.FormatInt(d.ID, 10)}}, Aria: "Strike this decision"}
 	}
 	return row

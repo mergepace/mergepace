@@ -315,7 +315,7 @@ func TestTodaySkillReview(t *testing.T) {
 		st, _ := app.Settings.Get("acme/app")
 		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/rules/agent-rules", form("action", "save", "v", agentRulesVersion(st),
 			"new_skill_name", name, "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", address))
-		if code != http.StatusOK || !strings.Contains(body, "Saved.") {
+		if code != http.StatusOK || !strings.Contains(body, "Saved: ") {
 			t.Fatalf("add %s: %d\n%s", name, code, body)
 		}
 	}
@@ -441,7 +441,7 @@ func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
 		code, _, body := postHX(t, c, srv.URL, "/r/acme/app/rules/agent-rules", form(append([]string{"action", "save", "v", agentRulesVersion(st)}, v...)...))
 		return code, body
 	}
-	if code, body := save("new_skill_name", "debugging", "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", "other/skills:debugging"); code != http.StatusOK || !strings.Contains(body, "Saved.") {
+	if code, body := save("new_skill_name", "debugging", "new_skill_when", "When it fits", "new_skill_role", "builder", "new_skill_address", "other/skills:debugging"); code != http.StatusOK || !strings.Contains(body, "Saved: ") {
 		t.Fatalf("add: %d\n%s", code, body)
 	}
 	if got, err := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); err != nil || len(got) != 1 {
@@ -456,7 +456,7 @@ func TestRepositorySkillRemovedByTheFormClosesItsItem(t *testing.T) {
 	}
 	rm.Set("confirm", html.UnescapeString(confirm[1]))
 	rm.Set("v", v[1])
-	if sec = agentRulesPost(t, c, srv.URL, rm); !strings.Contains(sec, "Saved.") {
+	if sec = agentRulesPost(t, c, srv.URL, rm); !strings.Contains(sec, "Saved: ") {
 		t.Fatalf("remove: %s", sec)
 	}
 	if got, _ := db.SkillReviews(ctx, store.RefLevelRepository, "acme/app"); len(got) != 0 {

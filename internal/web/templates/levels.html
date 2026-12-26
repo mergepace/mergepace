@@ -405,7 +405,7 @@
 </details>
 {{end}}{{end}}
 
-{{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Decisions page, where it is recorded and struck. */}}
+{{/* org-decisions is the organization's Decisions page (orgdecisions.go, #859): the decisions of its repositories the person can read, newest first, each leading to its repository's Knowledge page, where it is recorded and struck. */}}
 {{define "org-decisions"}}{{with .Decisions}}
 <section class="card" id="org-decisions" aria-labelledby="org-decisions-title">
   <h2 id="org-decisions-title">Recorded decisions</h2>
@@ -415,6 +415,6 @@
   {{if .More}}<p class="hint">Only the newest are shown.</p>{{end}}
   {{end}}
   {{with .CutAt}}<p class="hint">Showing the decisions of the first {{.}} repositories.</p>{{end}}
-  <p class="hint">To record or strike a decision, open it on its repository's Decisions page.</p>
+  <p class="hint">To record or strike a decision, open its repository's Knowledge page.</p>
 </section>
 {{end}}{{end}}

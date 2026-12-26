@@ -105,7 +105,7 @@ func (s *Server) orgDecisions(ctx context.Context, repos []string) *orgDecisions
 		s.Log.Warn("organization's decisions: couldn't read them", "err", err)
 		v.Problem = orgDecisionsUnread
 	case len(list) == 0:
-		v.Empty = &uiEmpty{Text: "No decisions recorded yet in the repositories you can see here. Record one on a repository's Decisions page, under its Rules."}
+		v.Empty = &uiEmpty{Text: "No decisions recorded yet in the repositories you can see here. Record one on a repository's Knowledge page, under Decisions."}
 	default:
 		v.More = len(list) >= orgDecisionsShown
 		for _, d := range list {
@@ -128,7 +128,7 @@ func orgDecisionRow(repo string, d decisions.Decision) uiRow {
 	if d.Issue > 0 {
 		line += cellText(fmt.Sprintf(" · answers #%d", d.Issue))
 	}
-	row := uiRow{Title: d.Text, Href: decisionsPath(repo) + "#decision-" + id, LineHTML: template.HTML(line), ID: "org-decision-" + id}
+	row := uiRow{Title: d.Text, Href: decisionsAt(repo) + "#decision-" + id, LineHTML: template.HTML(line), ID: "org-decision-" + id}
 	if d.Struck != nil {
 		row.Pill = &uiPill{Text: d.Label()}
 	}

@@ -425,7 +425,7 @@ func (l learnSource) fillProposalTries(ctx context.Context, v *agentRulesView, b
 			row.Details = append(row.Details, why)
 		}
 		if v.CanEdit {
-			row.Action = &uiAction{Label: "Try it", Post: repoPath(v.Repo) + "/proposals/" + id + "/try", Primary: true, Aria: "Try it: " + p.Title}
+			row.Action = &uiAction{Label: "Try it", Post: repoPath(v.Repo) + "/proposals/" + id + "/try", Target: "#panel", Aria: "Try it: " + p.Title}
 		}
 		v.Suggested = append(v.Suggested, row)
 	}

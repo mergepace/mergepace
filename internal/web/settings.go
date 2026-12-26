@@ -331,12 +331,6 @@ func (s *Server) renderRules(w http.ResponseWriter, r *http.Request, repo string
 	if sf != nil && sf.CIStatuses == nil {
 		sf.CIStatuses = s.ciStatusesViewFor(r, repo, nil)
 	}
-	if sf != nil && sf.Principles == nil {
-		sf.Principles = s.principlesViewFor(r, repo, sf)
-	}
-	if sf != nil && sf.AgentRules == nil {
-		sf.AgentRules = s.agentRulesViewFor(r, repo, sf)
-	}
 	if sf != nil {
 		sf.Default, sf.Limits = settings.DefaultInstructions, limits
 		sf.Base, sf.BaseImproverDaily = settings.From(repo, s.Config), s.Config.ImproverDailyStarts()

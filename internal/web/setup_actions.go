@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // missingStarterPacks are the packs of Security basics + Tests with code
@@ -59,7 +60,7 @@ func starterHints(missing []packLine) string {
 	if len(out) == 0 {
 		return ""
 	}
-	return strings.ToUpper(out[0][:1]) + strings.Join(out, ", ")[1:] + ". You can change each on the Rules page."
+	return strings.ToUpper(out[0][:1]) + strings.Join(out, ", ")[1:] + ". You can change each on Knowledge."
 }
 
 // addStarter adds the starter packs still missing for the merge step's ticked choice:
@@ -98,7 +99,7 @@ func (s *Server) addStarter(r *http.Request, repo string) (status int, problem s
 	if addErr == nil {
 		addErr = err
 	}
-	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but " + starterRefused(missing) + ": " + addErr.Error() + " Add them on the Rules page, under Principles."
+	return http.StatusUnprocessableEntity, "Mergepace's check is required now, but " + starterRefused(missing) + ": " + addErr.Error() + " Add them on Knowledge, under Ready-made sets."
 }
 
 // setupAction is one of the Setup page's buttons (POST
@@ -147,6 +148,10 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	}
 	refuse := func(status int, problem string) {
 		p.Text = problem
+		if action == setupRepoFilesTask && r.PostFormValue("back") != "today" { // pressed on Knowledge
+			answerKnowledge(s, w, r, repo, "z_addfiles", status, panels.Result{Problem: problem})
+			return
+		}
 		if action == setupUsageReport && s.teamUsageAnswer(w, r, repo, nil, problem) {
 			return
 		}
@@ -192,7 +197,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 			done("/r/" + repo + "/today")
 			return
 		}
-		done("/r/" + repo + "/setup")
+		answerKnowledge(s, w, r, repo, "z_addfiles", http.StatusOK, panels.Result{Saved: "a task for the files. An agent adds them, and a person merges it"})
 		return
 	}
 	if action == setupUsageReport {

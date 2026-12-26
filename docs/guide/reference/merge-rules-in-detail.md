@@ -256,8 +256,8 @@ nothing. To change which files count, or to turn a line or the whole
 checklist off, see `pr_checklist` in the [settings file](settings-file.md#pr_checklist).
 Workspaces can set it for their repositories and lock it.
 
-You can also set it on the **Rules** tab: open **Customize › More**, then
-**Pull request checklist**. Tick the lines you want, and open **Which files count** to edit
+You can also set it on the **Knowledge** tab: its lines are among the **House
+rules**. Open one, tick the lines you want, and open **For engineers** to edit
 the four lists (code, test, docs and change-note files), one pattern per line.
 What you leave as it is keeps following the level above, so a later change
 there still reaches this repository. **Save** applies the change at once.

@@ -137,8 +137,10 @@ type Row struct {
 	Answer *Answer
 	// Value is the row's value in bold, on the right before its pill (a
 	// setting's value); Stepper puts a − value + box there, each press saving
-	// at once.
+	// at once. Tone colours the value of a row that opens a panel (ToneOK,
+	// ToneWarn); the value says the same in words.
 	Value   string
+	Tone    string
 	Stepper any
 	// Times shows the UTC times in Title in the viewer's zone (localTimes).
 	Times bool

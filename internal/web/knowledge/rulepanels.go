@@ -1,0 +1,473 @@
+package knowledge
+
+import (
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/principles"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// Desk is where a panel's forms go and what they send along.
+type Desk struct {
+	// At are the panel's addresses; Base is the repository's.
+	At   panels.Page
+	Base string
+	// May: the person may change it. A panel without that shows what is
+	// saved, and p.Locked says why.
+	May bool
+	// Version is the version of what the form changes, as it was read.
+	Version string
+	// Posted is a form that asked something or was refused, shown again as
+	// it was filled in; nil shows what is saved.
+	Posted url.Values
+}
+
+// The addresses the house rules save at, under the repository's.
+const (
+	toldPath    = "/rules/agent-rules"
+	checkedPath = "/rules/principles"
+)
+
+// Not a form field of today's handlers: the words, who reads it and whether
+// it is checked, as "Add a house rule" asks them.
+const (
+	WordsField = "words"
+	RoleField  = "role"
+	CheckField = "check"
+	// RolesSent says the form asked who reads a checked rule: one that
+	// didn't ask keeps what is saved.
+	RolesSent = "roles_sent"
+	// FromCheck says a checked rule was saved from its engineers' panel.
+	FromCheck = "from_check"
+)
+
+func (d Desk) was(name, saved string) string {
+	if d.Posted.Has(name) {
+		return strings.ReplaceAll(d.Posted.Get(name), "\r\n", "\n")
+	}
+	return saved
+}
+
+func hidden(pairs ...string) []ui.Field {
+	var out []ui.Field
+	for i := 0; i+1 < len(pairs); i += 2 {
+		out = append(out, ui.Field{Name: pairs[i], Value: pairs[i+1]})
+	}
+	return out
+}
+
+// readers is "Who reads it?". Roles it can't offer are a choice of their own.
+func readers(name, now string) ui.Choices {
+	g := ui.Choices{Name: name, Label: "Who reads it?", Items: []ui.Choice{{Value: "", Title: "Everyone"},
+		{Value: agentrules.RoleBuilder, Title: "Builders"}, {Value: agentrules.RoleReviewer, Title: "Reviewers"}}}
+	return picked(g, now, func() string { return Upper(RolesText(strings.Split(now, ","))) })
+}
+
+// picked marks the choice now; a value none offers is a card of its own, so
+// it is seen and stays as it is.
+func picked(g ui.Choices, now string, say func() string) ui.Choices {
+	for i := range g.Items {
+		if g.Items[i].Value == now {
+			g.Items[i].On = true
+			return g
+		}
+	}
+	g.Items = append(g.Items, ui.Choice{Value: now, Title: say(), Line: "What is in force now.", On: true})
+	return g
+}
+
+// Upper is s with its first letter in upper case.
+func Upper(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// failing is "When the check fails", each choice with what it really does.
+func failing(now string) ui.Choices {
+	g := ui.Choices{Name: "when_fails", Label: "When the check fails", Items: []ui.Choice{
+		{Value: agentrules.BlockMerge, Title: FailsName(agentrules.BlockMerge), Line: "It waits until a newer version passes."},
+		{Value: agentrules.SendBack, Title: FailsName(agentrules.SendBack), Line: "It waits, and a builder is sent to fix it."},
+		{Value: agentrules.Warn, Title: FailsName(agentrules.Warn), Line: "It says so on the change. The merge goes on."}}}
+	return picked(g, now, func() string { return FailsName(now) })
+}
+
+// Add is "Add a house rule": the words, who reads it, and whether it is
+// checked. With a check, the second step says which one fits and asks what
+// happens when it fails.
+func (d Desk) Add(p *ui.Panel) {
+	if !d.May {
+		return
+	}
+	words, role, check := d.was(WordsField, ""), d.was(RoleField, ""), d.was(CheckField, "yes")
+	if d.Posted.Has(WordsField) && check == "yes" && strings.TrimSpace(words) != "" && p.Looser == nil {
+		d.addChecked(p, words, role)
+		return
+	}
+	p.Fields = []ui.PanelField{{Name: WordsField, Label: "Say it in your own words", Value: words, Placeholder: "Every change to code comes with a test.",
+		Hint: agentrulesSecret, Area: true, First: true, Wrong: p.Problem != ""}}
+	p.Groups = []ui.Choices{readers(RoleField, role), {Name: CheckField, Label: "Should Mergepace check it?", Items: []ui.Choice{
+		{Value: "yes", Title: "Yes", Line: "Next, you pick what happens when a change breaks it.", On: check == "yes"},
+		{Value: "no", Title: "No, only tell them", On: check != "yes"}}}}
+	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + toldPath, Fields: hidden("action", "add", "v", d.Version)}
+}
+
+const agentrulesSecret = "Never put a password or a key in a rule: every agent reads it."
+
+// addChecked is the second step of Add: the check that fits the words.
+func (d Desk) addChecked(p *ui.Panel, words, role string) {
+	offer, ok := Match(words)
+	c, fails := offer.Check, offer.Fails
+	fields := hidden("action", "save", "v", d.Version, WordsField, words, RoleField, role, CheckField, "yes", RolesSent, "1", "title", Title(words), "text", strings.TrimSpace(words))
+	if ok {
+		p.About = "“" + strings.TrimSpace(words) + "” Mergepace can check this by itself. A change breaks it when " + CheckWords(c) + "."
+		fields = append(fields, checkFields(agentrules.Principle{CheckedBy: agentrules.ByRule, Check: c, AppliesTo: offer.AppliesTo})...)
+	} else {
+		fails = agentrules.Warn
+		p.About = "“" + strings.TrimSpace(words) + "” No ready-made check fits these words, so a reviewer checks it when it reads a change."
+		fields = append(fields, checkFields(agentrules.Principle{CheckedBy: agentrules.ByReviewer})...)
+	}
+	p.Groups = []ui.Choices{failing(d.was("when_fails", fails))}
+	p.Save = &ui.Action{Label: "Add the rule", Post: d.Base + checkedPath, Fields: fields}
+	p.Second = &ui.Action{Label: "Only tell agents", Post: d.Base + toldPath, Target: "#panel",
+		Fields: hidden("action", "add", "v", d.Version, WordsField, words, RoleField, role, CheckField, "no")}
+}
+
+// checkFields are how a rule is checked, as today's form sends it: a panel
+// that doesn't ask it sends it back unchanged.
+func checkFields(b agentrules.Principle) []ui.Field {
+	out := hidden("checked_by", b.CheckedBy)
+	if c := b.Check; c != nil {
+		out = append(out, hidden("kind", string(c.Kind), "paths", strings.Join(c.Paths, "\n"), "pattern", c.Pattern)...)
+		if c.Max > 0 {
+			out = append(out, hidden("number", strconv.Itoa(c.Max))...)
+		}
+		if c.Regexp {
+			out = append(out, hidden("regexp", "yes")...)
+		}
+	}
+	return append(out, hidden("applies_to", strings.Join(b.AppliesTo, "\n"), "except_in", strings.Join(b.ExceptIn, "\n"))...)
+}
+
+// Show is the panel of one rule.
+func (d Desk) Show(p *ui.Panel, r Rule) {
+	p.ID, p.Title = r.ID, r.Title
+	p.About = r.Text
+	if r.Hidden {
+		p.Title, p.About = "Rules from "+r.From, "Only people who can push to this repository see them."
+		p.Locked = ""
+		return
+	}
+	if r.From != "" {
+		p.Needs = ""
+		p.Cost = "From " + r.From + ". A rule from above can't be changed or hidden here."
+	}
+	switch {
+	case !r.IsPrinciple():
+		d.told(p, r)
+	case r.From != "":
+		d.inherited(p, r)
+	default:
+		d.checked(p, r)
+	}
+}
+
+func (d Desk) told(p *ui.Panel, r Rule) {
+	p.Now = Told + ". Nothing checks it, and " + RolesText(r.Roles) + " read it."
+	if len(r.Roles) == 0 {
+		p.Now = Told + ". Nothing checks it, and every agent reads it."
+	}
+	if r.From != "" {
+		p.Locked = ""
+		return
+	}
+	at := "." + strconv.Itoa(r.At)
+	remove := &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + toldPath, Target: "#panel",
+		Fields: hidden("action", "save", "v", d.Version, "rule_remove"+at, "1")}
+	switch {
+	case !d.May:
+		return
+	case r.BeforeLock != "":
+		p.Locked = r.BeforeLock + ": you can remove it, not change it."
+		p.Second = remove
+		return
+	}
+	p.About = "Every agent it is for reads it before each task."
+	p.Fields = []ui.PanelField{{Name: "rule_title" + at, Label: "Short name", Value: d.was("rule_title"+at, r.Title), First: true},
+		{Name: "rule_text" + at, Label: "What it says", Value: d.was("rule_text"+at, r.Text), Area: true, First: true}}
+	p.Groups = []ui.Choices{readers("rule_role"+at, d.was("rule_role"+at, strings.Join(r.Roles, ",")))}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + toldPath, Fields: hidden("action", "save", "v", d.Version, "rule_roles"+at, "1")}
+	p.Second = remove
+}
+
+func (d Desk) checked(p *ui.Panel, r Rule) {
+	p.Now = howChecked(r)
+	engineers := ui.Row{ID: "feature-" + Of(CheckID, r.Key), Title: "For engineers", Line: "How it is checked, and in which folders.", Href: d.At.Open(Of(CheckID, r.Key)), Panel: d.At.Panel(Of(CheckID, r.Key))}
+	p.Rare = append(p.Rare, engineers)
+	if !d.May {
+		return
+	}
+	p.About = ""
+	p.Fields = []ui.PanelField{{Name: "title", Label: "Short name", Value: d.was("title", r.Title), First: true},
+		{Name: "text", Label: "What it says", Value: d.was("text", r.Text), Area: true, First: true}}
+	p.Groups = []ui.Choices{readers(RoleField, d.was(RoleField, strings.Join(r.Roles, ","))), failing(d.was("when_fails", r.Fails()))}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath,
+		Fields: append(hidden("action", "save", "v", d.Version, "id", r.Key, RolesSent, "1"), checkFields(r.Principle)...)}
+	p.Second = &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + checkedPath, Target: "#panel",
+		Fields: hidden("action", "remove", "v", d.Version, "id", r.Key)}
+}
+
+// howChecked says who checks a rule, when a change breaks it, and what
+// happens then.
+func howChecked(r Rule) string {
+	if !r.Checked() {
+		return "Only told to agents. Its check is off."
+	}
+	out := r.CheckedBy()
+	if r.RuleChecked() {
+		out += " A change breaks it when " + CheckWords(r.Check) + "."
+	}
+	return out + " Then: " + strings.ToLower(FailsName(r.Fails())) + "."
+}
+
+// inherited is a checked rule from above: here it can only be made stricter.
+func (d Desk) inherited(p *ui.Panel, r Rule) {
+	p.Now = howChecked(r)
+	base := r.Fails()
+	if r.Above != "" {
+		base = r.Above
+	}
+	g := ui.Choices{Name: "when_fails", Label: "When the check fails here", Items: []ui.Choice{
+		{Value: "", Title: FailsName(base), Line: "As set by " + r.From + ".", On: r.Above == ""}}}
+	for _, v := range []string{agentrules.Warn, agentrules.BlockMerge, agentrules.SendBack} {
+		if agentrules.Strictness(v) > agentrules.Strictness(base) {
+			g.Items = append(g.Items, ui.Choice{Value: v, Title: FailsName(v), On: r.Above != "" && r.Fails() == v})
+		}
+	}
+	if len(g.Items) == 1 || !d.May {
+		return
+	}
+	p.Groups = []ui.Choices{g}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath, Fields: hidden("action", "stricter", "v", d.Version, "id", r.Key)}
+}
+
+// Folder is one of the repository's top folders a check can be about.
+type Folder struct{ Name, Value string }
+
+// kinds are the checks a person can pick, in plain words, with the field
+// each takes.
+var kinds = []struct {
+	Kind principles.Kind
+	Text string
+}{
+	{principles.CodeWithoutTests, "Code changes and no test does"},
+	{principles.CodeWithoutDocs, "Files change and nothing in the paths below does"},
+	{principles.OutsidePaths, "A file outside its task changes"},
+	{principles.MaxLines, "More lines change than the number below"},
+	{principles.MaxFiles, "More files change than the number below"},
+	{principles.Touches, "A file in the paths below changes"},
+	{principles.OnlyIn, "A file outside the paths below changes"},
+	{principles.AddsPattern, "A line with the text below is added"},
+}
+
+// Check is the engineers' panel of a checked rule: who checks it, what breaks
+// it, and in which folders.
+func (d Desk) Check(p *ui.Panel, r Rule, folders []Folder) {
+	p.ID, p.Title = Of(CheckID, r.Key), "For engineers"
+	p.About = "How “" + r.Title + "” is checked."
+	p.Back = &ui.Action{Label: "Back", Href: d.At.Open(r.ID), Get: d.At.Panel(r.ID)}
+	c := r.Check
+	if c == nil {
+		c = &principles.Check{}
+	}
+	by := picked(ui.Choices{Name: "checked_by", Label: "Who checks it?", Items: []ui.Choice{{Value: agentrules.ByRule, Title: "Mergepace"},
+		{Value: agentrules.ByReviewer, Title: "A reviewer"}, {Value: agentrules.ByBoth, Title: "Both"}}}, d.was("checked_by", r.Block.CheckedBy), func() string { return "Both" })
+	number := ""
+	if c.Max > 0 {
+		number = strconv.Itoa(c.Max)
+	}
+	what := ui.PanelField{Name: "kind", Label: "A change breaks it when"}
+	now := d.was("kind", string(c.Kind))
+	if now == "" {
+		what.Options = append(what.Options, ui.PanelOption{Text: "Pick one", On: true})
+	}
+	for _, k := range kinds {
+		what.Options = append(what.Options, ui.PanelOption{Value: string(k.Kind), Text: k.Text, On: string(k.Kind) == now})
+	}
+	regexpOn := c.Regexp
+	if d.Posted != nil {
+		regexpOn = d.Posted.Get("regexp") == "yes"
+	}
+	p.Groups = []ui.Choices{by}
+	p.Fields = []ui.PanelField{what,
+		{Name: "number", Label: "Number", Value: d.was("number", number), Number: true, Min: "1"},
+		{Name: "paths", Label: "Paths, one a line", Value: d.was("paths", strings.Join(c.Paths, "\n")), Area: true},
+		{Name: "pattern", Label: "Text to look for", Value: d.was("pattern", c.Pattern)},
+		{Name: "regexp", Label: "How to read that text", Multi: true, Options: []ui.PanelOption{{Value: "yes", Text: "It is a regular expression", On: regexpOn}}},
+	}
+	p.Fields = append(p.Fields, d.folders("applies_to", "Looks only in these folders", "None means every file.", r.AppliesTo, folders)...)
+	p.Fields = append(p.Fields, d.folders("except_in", "Never looks in these folders", "", r.ExceptIn, folders)...)
+	if !d.May {
+		for i := range p.Fields {
+			p.Fields[i].Disabled = true
+		}
+		for i := range p.Groups[0].Items {
+			p.Groups[0].Items[i].Disabled = true
+		}
+		return
+	}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + checkedPath,
+		Fields: hidden("action", "save", "v", d.Version, "id", r.Key, "title", r.Title, "text", r.Text, "when_fails", r.Fails(), FromCheck, "1")}
+}
+
+// folders are the fields of a list of paths: the repository's top folders to
+// tick, and the rest typed.
+func (d Desk) folders(name, label, hint string, saved []string, offered []Folder) []ui.PanelField {
+	now := slices.Clone(saved)
+	if d.Posted != nil {
+		now = append(slices.Clone(d.Posted[name+"_pick"]), strings.Fields(d.Posted.Get(name))...)
+	}
+	pick := ui.PanelField{Name: name + "_pick", Label: label, Hint: hint, Multi: true}
+	var typed []string
+	for _, f := range offered {
+		pick.Options = append(pick.Options, ui.PanelOption{Value: f.Value, Text: f.Name, On: slices.Contains(now, f.Value)})
+	}
+	for _, v := range now {
+		if !slices.ContainsFunc(offered, func(f Folder) bool { return f.Value == v }) {
+			typed = append(typed, v)
+		}
+	}
+	rest := ui.PanelField{Name: name, Label: label + ", one a line", Hint: hint, Value: strings.Join(typed, "\n"), Area: true}
+	if len(offered) == 0 {
+		return []ui.PanelField{rest}
+	}
+	rest.Label, rest.Hint = "Another path, one a line", ""
+	return []ui.PanelField{pick, rest}
+}
+
+// plainBasics are the starter rules in plain words, in agentrules.Starter's
+// order; what agents get, word for word, is under For engineers.
+var plainBasics = []string{
+	"Change only the files of its own task",
+	"Never push to the main branch",
+	"Never put secrets in code, logs or messages",
+	"Read the repository's instructions before building",
+	"Ask when something is unclear",
+}
+
+// Basics is the panel of the server's own rules.
+func Basics(p *ui.Panel, blocks []agentrules.Block, starter bool) {
+	p.Now = "Always on"
+	var exact []string
+	for i, b := range blocks {
+		exact = append(exact, b.Title+": "+b.Text)
+		if starter && len(blocks) == len(plainBasics) {
+			p.Rows = append(p.Rows, ui.Row{Title: plainBasics[i]})
+			continue
+		}
+		p.Rows = append(p.Rows, ui.Row{Title: b.Title, Line: b.Text})
+	}
+	if starter && len(exact) > 0 {
+		p.Texts = []ui.PanelText{{Title: "The words agents get:", Text: strings.Join(exact, "\n"), Folded: true}}
+	}
+	if len(blocks) == 0 {
+		p.Now, p.About = "None", "This server gives agents no rules of its own."
+	}
+}
+
+// Packs is the panel of the ready-made sets, each added in one press.
+func (d Desk) Packs(p *ui.Panel, blocks []agentrules.Block) {
+	for _, pk := range agentrules.Packs() {
+		var names []string
+		all := true
+		for _, l := range pk.Lines {
+			what := strings.ToLower(FailsName(l.Block.Fails()))
+			switch {
+			case l.OffUntilPicked:
+				what = "off until you pick its folder"
+			case !l.Block.IsPrinciple():
+				what = "only told, and the merge rule for risky files goes on"
+			}
+			names = append(names, l.Block.Title+": "+what)
+			all = all && slices.ContainsFunc(blocks, func(b agentrules.Block) bool { return b.Title == l.Block.Title })
+		}
+		row := ui.Row{Title: pk.Title, Line: strings.Join(names, ". ") + "."}
+		switch {
+		case all:
+			row.Pill = &ui.Pill{Text: "Added", Tone: ui.ToneOK}
+		case d.May:
+			row.Action = &ui.Action{Label: "Add", Aria: "Add " + pk.Title, Post: d.Base + checkedPath, Target: "#panel",
+				Fields: hidden("action", "pack", "v", d.Version, "pack", pk.ID)}
+		}
+		p.Rows = append(p.Rows, row)
+	}
+}
+
+// The checklist's panels save where they always did, with every field of its
+// form: a line or a list left as it is in force stays inherited.
+const checklistPath = "/settings/merge"
+
+// Checklist is what the checklist's form holds: the lines, and the files that
+// count as what, one a line.
+type Checklist struct {
+	Tests, Docs, Note          bool
+	Code, TestFiles, DocsFiles string
+	NoteFiles, Held            string
+	Own                        bool
+}
+
+func (c Checklist) fields(version string) []ui.Field {
+	out := hidden("action", "checklist_save", "v", version)
+	if c.Held != "" {
+		out = append(out, hidden("lv", c.Held)...)
+	}
+	return out
+}
+
+func oneZero(b bool) string {
+	if b {
+		return "1"
+	}
+	return "0"
+}
+
+// Lines asks which lines of the checklist are on.
+func (d Desk) Lines(p *ui.Panel, c Checklist) {
+	p.Groups, p.Fields, p.Save, p.Second = nil, nil, nil, nil
+	for _, l := range []struct {
+		name, ask string
+		on        bool
+	}{{"tests", "Say if tests are missing?", c.Tests}, {"docs", "Say if docs are missing?", c.Docs}, {"change_note", "Say if a change note is missing?", c.Note}} {
+		on := d.was(l.name, oneZero(l.on)) == "1"
+		p.Groups = append(p.Groups, ui.Choices{Name: l.name, Label: l.ask, Items: []ui.Choice{{Value: "1", Title: "Yes", On: on, Disabled: !d.May}, {Value: "0", Title: "No", On: !on, Disabled: !d.May}}})
+	}
+	if !d.May {
+		return
+	}
+	p.Save = &ui.Action{Label: "Save", Post: d.Base + checklistPath, Fields: append(c.fields(d.Version),
+		hidden("code_files", c.Code, "test_files", c.TestFiles, "docs_files", c.DocsFiles, "change_note_files", c.NoteFiles)...)}
+	if c.Own {
+		f := c.fields(d.Version)
+		f[0].Value = "checklist_reset"
+		p.Second = &ui.Action{Label: "Use what is set above", Post: d.Base + checklistPath, Target: "#panel", Fields: f}
+	}
+}
+
+// Files asks which files count as what.
+func (d Desk) Files(p *ui.Panel, c Checklist) {
+	p.Groups, p.Fields, p.Save, p.Second = nil, nil, nil, nil
+	for _, l := range []struct{ name, label, saved string }{{"code_files", "Code, one a line", c.Code}, {"test_files", "Tests, one a line", c.TestFiles},
+		{"docs_files", "Docs, one a line", c.DocsFiles}, {"change_note_files", "Change notes, one a line", c.NoteFiles}} {
+		p.Fields = append(p.Fields, ui.PanelField{Name: l.name, Label: l.label, Value: d.was(l.name, l.saved), Area: true, Disabled: !d.May})
+	}
+	if d.May {
+		p.Save = &ui.Action{Label: "Save", Post: d.Base + checklistPath, Fields: append(c.fields(d.Version),
+			hidden("tests", oneZero(c.Tests), "docs", oneZero(c.Docs), "change_note", oneZero(c.Note), "from_files", "1")...)}
+	}
+}

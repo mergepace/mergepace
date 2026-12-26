@@ -223,11 +223,11 @@ func (s *Server) answerQuestion(w http.ResponseWriter, r *http.Request) {
 	if s.liveHXWith(w, r, repo, "", false, answerNote(ref, note)) {
 		return
 	}
-	back := decisionsPath(repo)
+	back := decisionsAt(repo) + "&"
 	if p, ok := taskBackPath(r, repo); ok { // pressed on the task page (#192)
-		back = p
+		back = p + "?"
 	}
-	http.Redirect(w, r, back+"?done=answer&issue="+strconv.Itoa(issue), http.StatusSeeOther)
+	http.Redirect(w, r, back+"done=answer&issue="+strconv.Itoa(issue), http.StatusSeeOther)
 }
 
 // errNoPersonAnswer: the server can't post as the person at all (no

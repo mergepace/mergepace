@@ -1,0 +1,879 @@
+package web
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/featurelist"
+	"github.com/mergepace/mergepace/internal/prchecks"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/setupcheck"
+	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/knowledge"
+	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+// Knowledge (docs/design/lean/README.md, "Pages"): what agents read before
+// every task. This file reads the saved facts and draws the page and its
+// panels; what they show is worked out in internal/web/knowledge. Saves go
+// through the handlers they always had (rulesagents.go, rulesprinciples.go,
+// prchecklist, decisions.go), which answer in the panel (answerKnowledge).
+
+const tabKnowledge = "knowledge"
+
+// knowledgeAskWait bounds what a panel asks the code host for a pick it can do
+// without: the questions a decision answers, who can own the code.
+const knowledgeAskWait = 2 * time.Second
+
+func knowledgePath(repo string) string { return repoPath(repo) + "/knowledge" }
+
+// knowledgeAt is Knowledge with panel id open.
+func knowledgeAt(repo, id string) string {
+	return knowledgePath(repo) + "?open=" + url.QueryEscape(id)
+}
+
+// knowledgeView is the page.
+type knowledgeView struct {
+	Head     ui.PageHead
+	Sections []ui.Features
+	// Refresh is asked for once by the page itself, while something it shows
+	// waits for the code host's answer.
+	Refresh string
+}
+
+// movedToKnowledge are the parts of Rules (?open=) that are on Knowledge now,
+// with the panel each is in.
+var movedToKnowledge = map[string]string{"agent-rules": "addrule", "principles": "", "checklist": "r2"}
+
+// knowledgeMoved is where a link to Rules that names one of those parts leads,
+// "" for any other. The rest of its query is kept.
+func knowledgeMoved(r *http.Request, repo string) string {
+	q := r.URL.Query()
+	id, moved := movedToKnowledge[q.Get("open")]
+	if !moved {
+		return ""
+	}
+	switch edit := q.Get("edit"); {
+	case q.Get("changes") != "":
+		id = "docs2"
+	case edit == "new":
+		id = "addrule"
+	case edit != "":
+		id = knowledge.Of(knowledge.CheckedID, edit)
+	}
+	q.Del("open")
+	q.Del("edit")
+	if id != "" {
+		q.Set("open", id)
+	}
+	if len(q) == 0 {
+		return knowledgePath(repo)
+	}
+	return knowledgePath(repo) + "?" + q.Encode()
+}
+
+// knowledgePage is GET /r/{owner}/{name}/knowledge.
+func knowledgePage(s *Server) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if repo, ok := s.pathRepo(w, r); ok {
+			s.rememberRepo(w, r, repo)
+			drawKnowledge(s, w, r, repo, http.StatusOK)
+		}
+	}
+}
+
+// drawKnowledge draws the page from what is saved, with the answers about the
+// person's access Mergepace already has. Only its one refresh (?refreshed=1)
+// may wait a moment for the code host.
+func drawKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo string, code int) {
+	again := r.URL.Query().Get("refreshed") != ""
+	look := r
+	if !again {
+		rulesRoleReady(s, r, repo) // at most a moment, and only while no role is kept
+		look = r.WithContext(withKeptHost(r.Context()))
+	}
+	ctx, cancel := context.WithTimeout(look.Context(), pageWait(heldSaveWait))
+	defer cancel()
+	k := readKnowledge(ctx, s, look, repo)
+	v := &knowledgeView{Head: ui.PageHead{Title: "Knowledge", Line: "What do agents read before every task?"},
+		Sections: knowledge.Sections(k.facts(ctx), (&panelValues{s: s}).Names(), knowledgeSpot(repo).at(featurelist.Feature{Page: featurelist.Knowledge}))}
+	if !again && s.Auth != nil && (!s.keptAccessKnown(r, repo) || k.view != nil && len(k.view.HiddenAbove) > 0) {
+		v.Refresh = knowledgePath(repo) + "?refreshed=1"
+	}
+	d := pageData{Title: "Knowledge of " + repo, Repo: repo, Tab: tabKnowledge, Knowledge: v}
+	w.Header().Set("Cache-Control", "no-store")
+	if again && s.renderHX(w, r, "knowledge", "knowledge-body", d) {
+		return
+	}
+	if code != http.StatusOK {
+		w.WriteHeader(code)
+	}
+	s.render(w, "knowledge", "layout.html", s.page(look, d))
+}
+
+func knowledgeSpot(repo string) panelSpot { return panelSpot{repo: repo, base: repoPath(repo)} }
+
+// settingsNow are repo's saved settings, or the server's while they can't be
+// read.
+func settingsNow(ctx context.Context, s *Server, repo string) settings.Settings {
+	st, _, err := s.editChecked(ctx, repo)
+	if settingsStop(err) {
+		return settings.From(repo, s.Settings.Base)
+	}
+	return st
+}
+
+// answerKnowledge answers a press on Knowledge with panel id as it is now and
+// what the press left: the panel alone with script, else the page with it.
+func answerKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo, id string, code int, res panels.Result) {
+	sp := knowledgeSpot(repo)
+	f, ok := sp.feature(s, id)
+	if !ok {
+		http.Error(w, "There's nothing by that name here. Open it again from its page.", http.StatusNotFound)
+		return
+	}
+	if code == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "60")
+	}
+	page := r.Clone(context.WithValue(r.Context(), panelResultKey{}, res))
+	page.Method, page.Body, page.ContentLength = http.MethodGet, http.NoBody, 0
+	page.Form, page.PostForm = nil, nil
+	page.URL, _ = url.Parse(knowledgeAt(repo, id))
+	page.RequestURI = page.URL.RequestURI()
+	if isHX(r) {
+		renderPanel(s, w, page, sp, f, res)
+		return
+	}
+	drawKnowledge(s, w, page, repo, code)
+}
+
+// knowledgePress is the panel a refused press with script was made in, by its
+// address, "" for a press anywhere else.
+func knowledgePress(r *http.Request) string {
+	if !isHX(r) || r.Header.Get("HX-Target") != "panel" || r.PathValue("name") == "" {
+		return ""
+	}
+	path := strings.TrimPrefix(r.URL.Path, repoPath(r.PathValue("owner")+"/"+r.PathValue("name")))
+	switch {
+	case strings.HasPrefix(path, "/decisions"):
+		return "dec"
+	case strings.HasPrefix(path, "/proposals/"):
+		return knowledge.SuggestedID
+	}
+	return ""
+}
+
+// knowledgeRead is what is saved about a repository's knowledge, as the
+// person on r may see it.
+type knowledgeRead struct {
+	s    *Server
+	r    *http.Request
+	repo string
+	st   settings.Settings
+	// view are the told rules and the documents; nil on a server that keeps
+	// no settings. above are the checked rules of the levels above.
+	view  *agentRulesView
+	above []agentrules.Rule
+	note  string
+}
+
+func readKnowledge(ctx context.Context, s *Server, r *http.Request, repo string) *knowledgeRead {
+	k := &knowledgeRead{s: s, r: r.WithContext(ctx), repo: repo}
+	if s.Settings == nil {
+		k.note = "This server keeps no repository settings, so nothing can be changed here. Whoever runs it sets up the database."
+		return k
+	}
+	st, _, err := s.editChecked(ctx, repo)
+	switch {
+	case !s.settingsReady():
+		k.note = "Saved settings are still loading, so your own rules don't show yet. Reload in a minute."
+	case settingsStop(err):
+		k.note = "The saved rules can't be read just now, so your own don't show. Reload in a minute."
+	}
+	if settingsStop(err) {
+		st = settings.From(repo, s.Settings.Base)
+		st.AgentRules, st.AgentReferences = nil, nil
+	}
+	st.Repo = repo
+	moving, _ := s.levelsMoving(ctx, repo)
+	given := !moving && s.levelsGivenUp(ctx, repo)
+	k.st = st
+	form := &settingsForm{Settings: st, CanEdit: s.canEdit(ctx, k.r, repo), Loading: k.note != "", Moving: moving || given, GivenUp: given}
+	k.view = s.agentRulesViewFor(k.r, repo, form)
+	k.above = s.principlesAbove(k.r, repo, form.CanEdit)
+	return k
+}
+
+// rules are the house rules in the order agents get them; the server's own
+// told ones are the basics (knowledge.Facts.Basics).
+func (k *knowledgeRead) rules() []knowledge.Rule {
+	if k.view == nil {
+		return nil
+	}
+	var out []knowledge.Rule
+	for _, from := range k.view.HiddenAbove {
+		out = append(out, knowledge.Rule{ID: knowledge.Of(knowledge.ToldID, "hidden-"+knowledge.Print(from)), From: from, Hidden: true,
+			Block: agentrules.Block{Title: "Rules from " + from, Text: "Only people who can push to this repository see them."}})
+	}
+	told := slices.DeleteFunc(slices.Clone(k.view.AboveRules), func(r agentrules.Rule) bool { return r.From.Level == agentrules.LevelServer })
+	out = append(out, knowledge.Above(told, nil, ruleLevelWords)...)
+	out = append(out, knowledge.Above(k.above, k.st.PrincipleOverrides, ruleLevelWords)...)
+	return append(out, knowledge.Own(k.st.AgentRules, agentrules.From{AddedBeforeLock: k.view.LockedBy}.BeforeLockText())...)
+}
+
+// basics are the server's told rules, and whether they are the ones Mergepace
+// comes with.
+func (k *knowledgeRead) basics() (out []agentrules.Block, starter bool) {
+	starter = true
+	for _, r := range agentrules.Stack(agentrules.Server(k.s.serverAgentRules())) {
+		if !r.IsPrinciple() {
+			out = append(out, agentrules.Block{Title: r.Title, Text: r.Text, Roles: r.Roles})
+		}
+		starter = starter && r.From.Label == agentrules.StarterLabel
+	}
+	return out, starter
+}
+
+// checklist is the pull request checklist in force; ok is false while it
+// can't be read.
+func (k *knowledgeRead) checklist(ctx context.Context) (c knowledge.Checklist, version string, ok bool) {
+	if k.s.Settings == nil {
+		return c, "", false
+	}
+	cfg, err := k.s.repoConfigSaved(ctx, k.repo)
+	if settingsStop(err) {
+		return c, "", false
+	}
+	o := cfg.PRChecklistInForce()
+	return knowledge.Checklist{Tests: o.Tests, Docs: o.Docs, Note: o.ChangeNote, Code: checklistLines(o.CodeFiles), TestFiles: checklistLines(o.TestFiles),
+		DocsFiles: checklistLines(o.DocsFiles), NoteFiles: checklistLines(o.NoteFiles), Own: k.st.PRChecklist != nil && !k.st.PRChecklist.IsZero(),
+		Held: k.s.heldShown(ctx, k.repo)}, checklistVersion(k.st.PRChecklist), true
+}
+
+func (k *knowledgeRead) facts(ctx context.Context) knowledge.Facts {
+	f := knowledge.Facts{Rules: k.rules(), Note: k.note}
+	f.Basics, f.Starter = k.basics()
+	if c, _, ok := k.checklist(ctx); ok {
+		f.Lines = knowledge.Lines(c.Tests, c.Docs, c.Note)
+	}
+	if v := k.view; v != nil {
+		f.Suggested = len(v.Suggested)
+		if f.Note == "" {
+			f.Note = strings.TrimSpace(v.Note + " " + v.LockNote)
+		}
+		if !v.RefsShown {
+			f.Docs.Hidden = 1
+		}
+		for _, d := range k.docs(ctx) {
+			f.Docs.Total++
+			if d.Waiting {
+				f.Docs.Waiting++
+			}
+		}
+	}
+	list, err := k.s.RepoDecisions(ctx, k.repo, decisionsShown)
+	if err != nil {
+		f.Dec.Problem = decisionProblem(err)
+	}
+	f.Dec.More = len(list) >= decisionsShown
+	for _, d := range list {
+		if d.Struck == nil {
+			f.Dec.Standing++
+		}
+	}
+	if ds, ok := k.s.Launch.Store.(DecisionSuggestStore); ok {
+		if waiting, err := ds.DecisionSuggestions(ctx, k.repo, store.MaxOpenSuggestions); err == nil {
+			f.Dec.Waiting = len(waiting)
+		}
+	}
+	f.Code.On, f.Code.Text, _ = aboutCodeNow(ctx, k.s, k.repo)
+	f.Files = filesNow(ctx, k.s, k.repo).facts()
+	return f
+}
+
+// docs are the documents and skills the person may see: the levels' above,
+// then the repository's own.
+func (k *knowledgeRead) docs(ctx context.Context) []knowledge.Doc {
+	v := k.view
+	if v == nil || !v.RefsShown {
+		return nil
+	}
+	must := map[string]string{} // who above says a document must be read
+	var out []knowledge.Doc
+	private, known := false, false
+	for i, l := range k.aboveDocs(ctx) {
+		from := ruleLevelWords(l.from)
+		for _, ref := range agentrules.CleanReferences(l.listed) {
+			if i > 0 && !referencePublic(ref) {
+				if !known {
+					private, known = k.s.repoPrivate(ctx, k.repo)
+				}
+				if !private {
+					continue // agents don't get it here either (servedAt)
+				}
+			}
+			if ref.MustRead && must[ref.Key()] == "" {
+				must[ref.Key()] = from
+			}
+			out = append(out, knowledge.Doc{Ref: ref, From: from, Place: docPlace(ref)})
+		}
+	}
+	for i, ref := range k.st.AgentReferences {
+		d := knowledge.Doc{ID: knowledge.DocKey(ref), At: i, Ref: ref, Place: docPlace(ref), MustFrom: must[agentrules.CleanReferences([]agentrules.Reference{ref})[0].Key()]}
+		if i < len(v.Refs) {
+			row := v.Refs[i]
+			d.Waiting, d.Problem = row.Held && v.CanEdit, row.Problem
+			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit)
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+// aboveDocs are the references of the levels above, the server's first, as
+// the person may see them.
+func (k *knowledgeRead) aboveDocs(ctx context.Context) []refLevel {
+	server := refLevel{from: agentrules.Server(nil).From, listed: k.view.ServerRefs}
+	return append([]refLevel{server}, k.s.aboveReferences(ctx, k.repo, k.s.repoOwnerOnce(ctx, k.repo))...)
+}
+
+func docPlace(ref agentrules.Reference) string {
+	title := ref.Source
+	if src, ok := sources.Default.Lookup(ref.Source); ok {
+		title = src.Spec().Title
+	}
+	return title + ": " + ref.Address
+}
+
+// docVersions are the version agents get of a document, a newer one that
+// waits with Accept, and what it changes when that was asked for.
+func docVersions(repo, id string, row refRow, mayEdit bool) (rows []ui.Row, texts []ui.PanelText) {
+	now := ui.Row{Title: "The version agents get", Line: "Not read yet. Mergepace reads it soon."}
+	if !row.NotRead {
+		now.Line = "Pinned version " + row.PinShown + "."
+		if !row.LastRead.IsZero() {
+			now.Line, now.LineHTML = "", cells(cellText("Pinned version "+row.PinShown+", last read "), when(row.LastRead))
+		}
+	}
+	if len(row.Scripts) > 0 {
+		now.Details = []string{"Has scripts: " + strings.Join(row.Scripts, ", ")}
+	}
+	if row.Problem != "" {
+		now.Note = &uiNotice{Tone: toneWarn, Text: row.Problem}
+	}
+	rows = append(rows, now)
+	if !row.Held || !mayEdit {
+		return rows, nil
+	}
+	changes := "changes=" + strconv.FormatInt(row.ID, 10)
+	held := ui.Row{Title: "New version of " + row.Title + " waiting", LineHTML: cells(cellText("Agents keep the pinned one until you accept it. Read "), when(row.HeldRead)),
+		Also: []*uiAction{{Label: "Show changes", Href: knowledgeAt(repo, id) + "&" + changes, Get: repoPath(repo) + "/panel/" + id + "?" + changes, Target: "#panel"}},
+		Action: &uiAction{Label: "Accept", Aria: "Accept the new version of " + row.Title, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel",
+			Fields: []uiField{{Name: "accept", Value: strconv.FormatInt(row.ID, 10) + ":" + row.HeldPin}, {Name: "doc_at", Value: strconv.Itoa(row.At)}}}}
+	if len(row.HeldScripts) > 0 {
+		held.Details = []string{"Has scripts: " + strings.Join(row.HeldScripts, ", ")}
+	}
+	if row.ShowChanges {
+		var b strings.Builder
+		for _, l := range row.Changes {
+			b.WriteString(l.Mark + " " + l.Text + "\n")
+		}
+		if row.ChangesNote != "" || len(row.Changes) == 0 {
+			note := row.ChangesNote
+			if note == "" {
+				note = "No lines changed."
+			}
+			b.WriteString(note)
+		}
+		texts = append(texts, ui.PanelText{Title: "What it changes, shown as it is", Text: b.String()})
+	}
+	return append(rows, held), texts
+}
+
+// filesRead is what the last check of the files found, over the setting in
+// force.
+type filesRead struct {
+	row  *setupcheck.Row
+	view repoFilesView
+}
+
+func filesNow(ctx context.Context, s *Server, repo string) (f filesRead) {
+	if s.Setup == nil || s.Settings == nil {
+		return f
+	}
+	rows, _, _ := s.Setup.Latest(repo)
+	i := slices.IndexFunc(rows, func(r setupcheck.Row) bool { return r.Key == setupcheck.KeyRepoFiles && r.Files != nil })
+	if i < 0 {
+		return f
+	}
+	f.row, f.view = &rows[i], s.repoFilesInForce(ctx, repo)
+	return f
+}
+
+func (f filesRead) facts() knowledge.FileFacts {
+	if f.row == nil {
+		return knowledge.FileFacts{}
+	}
+	out := knowledge.FileFacts{Known: true, Unread: f.view.Unread != ""}
+	for _, x := range f.row.Files.Kinds {
+		level := f.view.level(x.Kind)
+		if level == config.RepoFileOff {
+			continue
+		}
+		out.Looked++
+		if x.Status == setupcheck.FileMissing {
+			out.Missing++
+		}
+	}
+	return out
+}
+
+// knowledgePanel makes f's panel the one Knowledge shows: what it lists, and
+// the form of the handler that saves it. at is where its forms ask again.
+func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, v *panelValues, at panels.Page, res panels.Result, p *ui.Panel) {
+	r = r.WithContext(ctx)
+	k := readKnowledge(ctx, s, r, sp.repo)
+	base, _, _ := strings.Cut(f.ID, ".")
+	if len(f.Asks) == 0 && base != "dec" && base != "r3" && p.Locked == "" {
+		p.Locked = v.locked(ctx, r)
+	}
+	d := knowledge.Desk{At: at, Base: sp.base, Posted: res.Posted, May: p.Locked == "" && k.view != nil && k.view.CanEdit}
+	if p.Locked == "" && k.view != nil {
+		p.Locked = k.view.Note
+	}
+	switch base {
+	case "addrule":
+		d.Version = agentRulesVersion(k.st)
+		if posted := res.Posted; posted.Get(knowledge.CheckField) == "yes" {
+			d.Version = principlesVersion(k.st)
+		}
+		if k.view != nil && k.view.LockNote != "" {
+			d.May, p.Locked = false, k.view.LockNote
+		} else if d.May && !k.view.RoomRule {
+			d.May, p.Cost = false, strconv.Itoa(agentrules.MaxBlocks)+" rules is the most. Remove one to add another."
+		}
+		d.Add(p)
+	case knowledge.ToldID, knowledge.CheckedID, knowledge.CheckID:
+		id := f.ID
+		if base == knowledge.CheckID {
+			id = knowledge.CheckedID + strings.TrimPrefix(f.ID, base)
+		}
+		rule, ok := knowledge.Find(k.rules(), id)
+		if !ok {
+			p.Locked, p.About, p.Note = "", "", "This rule isn't here any more. Close this to see the list as it is now."
+			break
+		}
+		if d.Version = principlesVersion(k.st); base == knowledge.ToldID {
+			d.Version = agentRulesVersion(k.st)
+		}
+		if base == knowledge.CheckID {
+			var folders []knowledge.Folder
+			for _, x := range keptFolders(s, sp.repo) {
+				folders = append(folders, knowledge.Folder{Name: x.Name + "/", Value: x.Value})
+			}
+			d.Check(p, rule, folders)
+			break
+		}
+		d.Show(p, rule)
+	case "r3":
+		blocks, starter := k.basics()
+		knowledge.Basics(p, blocks, starter)
+	case knowledge.PacksID:
+		d.Version = principlesVersion(k.st)
+		d.Packs(p, k.st.AgentRules)
+	case knowledge.SuggestedID:
+		if k.view != nil {
+			p.Rows = k.view.Suggested
+		}
+		if len(p.Rows) == 0 {
+			p.Cost = "None wait now."
+		} else if k.view.SuggestedBy != "" {
+			p.Cost = "Suggested by " + k.view.SuggestedBy + ", once a week."
+		}
+	case "r2", "z_listfiles":
+		c, version, ok := k.checklist(ctx)
+		if !ok {
+			break // the feature's own questions, closed
+		}
+		if d.Version = version; base == "r2" {
+			d.Lines(p, c)
+		} else {
+			d.Files(p, c)
+		}
+	case "docs2":
+		d.Version = agentRulesVersion(k.st)
+		docsPanel(ctx, k, d, p)
+	case knowledge.DocID:
+		d.Version = agentRulesVersion(k.st)
+		docs := k.docs(ctx)
+		i := slices.IndexFunc(docs, func(x knowledge.Doc) bool { return x.ID == f.ID })
+		if i < 0 {
+			p.Locked, p.About, p.Note = "", "", "This document isn't here any more, or you can't see it. Close this to see the page as it is now."
+			break
+		}
+		d.Doc(p, docs[i])
+	case "dec":
+		decisionsPanel(ctx, s, r, sp.repo, d, p)
+	case "code":
+		_, text, why := aboutCodeNow(ctx, s, sp.repo)
+		knowledge.Code(p, text, why)
+	case "files", "z_addfiles":
+		filesPanel(ctx, s, r, sp, at, base == "files", p)
+	}
+	if res.Saved != "" {
+		p.Row = nil
+		for _, c := range knowledge.Sections(readKnowledge(ctx, s, r, sp.repo).facts(ctx), v.Names(), at) {
+			if c.Title == f.Section {
+				c.Swap = true
+				p.Sections = append(p.Sections, c)
+			}
+		}
+	}
+}
+
+func docsPanel(ctx context.Context, k *knowledgeRead, d knowledge.Desk, p *ui.Panel) {
+	v := k.view
+	if v == nil {
+		return
+	}
+	if !v.RefsShown {
+		p.Locked = "Only people who can push to this repository see its documents."
+		return
+	}
+	if d.May && v.NoSignIn {
+		d.May, p.Cost = false, "Adding a document needs people to sign in. Until then, whoever runs Mergepace lists it in the server's settings file."
+	}
+	var from []knowledge.Source
+	for _, c := range v.Sources {
+		from = append(from, knowledge.Source{Name: c.Name, Title: c.Title})
+	}
+	d.Docs(p, k.docs(ctx), from, v.RoomRef)
+	for _, n := range v.NotConnected {
+		row := ui.Row{Title: n.Text}
+		if n.Href != "" {
+			row.Action = &uiAction{Label: "Connect it", Href: n.Href}
+		} else {
+			row.Line = n.Ask
+		}
+		p.Rows = append(p.Rows, row)
+	}
+}
+
+// filesPanel lists what the last check found; the panel under it asks what
+// Mergepace can't find out itself and has an agent add them.
+func filesPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, at panels.Page, list bool, p *ui.Panel) {
+	f := filesNow(ctx, s, sp.repo)
+	if f.row == nil {
+		p.Cost = "Mergepace hasn't checked the files yet. It does so by itself within a few minutes."
+		return
+	}
+	if list {
+		for _, x := range f.row.Files.Kinds {
+			row := ui.Row{Title: knowledge.Upper(repoFileLabelOf(x.Kind)), Value: "There"}
+			switch x.Status {
+			case setupcheck.FileMissing:
+				row.Value = "Missing"
+			case setupcheck.FilePresent:
+			default:
+				row.Value, row.Line = "Can't check", x.Why
+			}
+			if by := f.view.By[x.Kind]; by != "" {
+				row.Line = strings.TrimSpace("Required by " + by + ". " + row.Line)
+			}
+			if f.view.level(x.Kind) == config.RepoFileOff {
+				row.Value = "Not looked for"
+			}
+			p.Rows = append(p.Rows, row)
+		}
+		for _, x := range f.view.Refused {
+			p.Rows = append(p.Rows, ui.Row{Title: x})
+		}
+		return
+	}
+	tctx, cancel := context.WithTimeout(ctx, pageWait(knowledgeAskWait)) // who can own the code; typed without it
+	defer cancel()
+	task := s.repoFilesTaskFor(tctx, sp.repo, *f.row, &f.view)
+	detail, _ := f.view.text(*f.row)
+	p.Cost = repoFilesWords(detail, task)
+	if task == nil || task.Nothing || p.Locked != "" {
+		return
+	}
+	if task.State == repoTaskOpen {
+		p.Save = &uiAction{Label: "See the task", Href: task.Href}
+		if task.PR != "" {
+			p.Second = &uiAction{Label: "See the pull request ↗", Href: task.PR}
+		}
+		return
+	}
+	for _, q := range task.Fields {
+		x := ui.PanelField{Name: q.Name, Label: q.Label, Hint: q.Hint, Placeholder: q.Placeholder, Multi: q.Multi}
+		for _, o := range q.Options {
+			x.Options = append(x.Options, ui.PanelOption{Value: o.Value, Text: o.Text})
+		}
+		p.Fields = append(p.Fields, x)
+	}
+	label := "Add them"
+	if task.State == repoTaskClosed {
+		label = "Make again"
+	}
+	p.Save = &uiAction{Label: label, Post: sp.base + "/setup/" + setupRepoFilesTask}
+}
+
+// keptFolders are repo's top folders in the file list Mergepace keeps; none
+// while it keeps none.
+func keptFolders(s *Server, repo string) []pickerFolder {
+	t, ok := s.trees().Cached(repo)
+	if !ok {
+		return nil
+	}
+	out := (&pickerTree{t.CutFolders(maxPickerFolders)}).under("", 1)
+	return out[:min(len(out), maxFolderChoices)]
+}
+
+// featureAt is the feature of a panel's ID, where one of many things has the
+// feature's ID, a dot and which one ("r1.p3"): f.ID is then the whole ID.
+func featureAt(id string) (featurelist.Feature, bool) {
+	if f, ok := featurelist.ByID(id); ok {
+		return f, true
+	}
+	of, which, ok := strings.Cut(id, ".")
+	f, known := featurelist.ByID(of)
+	if !ok || !known || !f.Each || f.Page != featurelist.Knowledge || which == "" || len(which) > 100 {
+		return featurelist.Feature{}, false
+	}
+	f.ID = id
+	return f, true
+}
+
+// ---- The pull request checklist -------------------------------------------
+
+// The actions of the checklist's two panels ("What comes with a change",
+// "Which files count as what"), at settings/merge as always.
+const (
+	checklistSave  = "checklist_save"
+	checklistReset = "checklist_reset"
+	// checklistFiles says the form is the second panel's.
+	checklistFiles = "from_files"
+)
+
+// checklistView is what the form says: the lines, and the four pattern lists,
+// one pattern a line.
+type checklistView struct {
+	Tests, Docs, ChangeNote           bool
+	Code, TestFiles, DocsFiles, Notes string
+}
+
+// checklistVersion is the version of a repository's own checklist settings.
+func checklistVersion(c *prchecks.Settings) string {
+	b, _ := json.Marshal(c)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:12])
+}
+
+// checklistLines is a pattern list as the field shows it: one per line.
+func checklistLines(list []string) string { return strings.Join(list, "\n") }
+
+// checklistParse reads a field: one pattern per line, blanks skipped, each
+// once.
+func checklistParse(text string) []string {
+	out := []string{}
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if line = strings.TrimSpace(line); line != "" && !slices.Contains(out, line) {
+			out = append(out, line)
+		}
+	}
+	return out
+}
+
+// checklistLooser is the "Looser:" lines of going from the lines in force
+// before to those after: each line turned off.
+func checklistLooser(before, after prchecks.Options) []string {
+	var out []string
+	for _, l := range []struct {
+		name, what string
+		was, now   bool
+	}{
+		{"tests", "a pull request that changes code but no test file", before.Tests, after.Tests},
+		{"docs", "a pull request that changes code but no docs file", before.Docs, after.Docs},
+		{"change note", "a pull request that adds no change note", before.ChangeNote, after.ChangeNote},
+	} {
+		if l.was && !l.now {
+			out = append(out, "Looser: the pull request checklist no longer reminds about "+l.what+" ("+l.name+" line off). It never held a merge, so merges are decided as before.")
+		}
+	}
+	return out
+}
+
+// saveChecklist saves the checklist (action checklist_save, with tests, docs,
+// change_note and the four lists; or checklist_reset, which goes back to what
+// the levels above give), for an admin asked fresh. Each field is inherited
+// from the level above until this repository sets it, and fields equal to what
+// is in force keep what is saved. The checklist only reports, so the only
+// looser change is turning a line off: it lists "Looser:" first and saves only
+// once those exact lines come back confirmed.
+func saveChecklist(s *Server, w http.ResponseWriter, r *http.Request, repo, action string) {
+	id := "r2"
+	if r.PostFormValue(checklistFiles) != "" {
+		id = "z_listfiles"
+	}
+	post := repoPath(repo) + "/settings/merge"
+	answer := func(code int, res panels.Result) {
+		res.Post = post
+		answerKnowledge(s, w, r, repo, id, code, res)
+	}
+	if ok, problem := s.mayEdit(r.Context(), r, repo); !ok {
+		code := http.StatusServiceUnavailable
+		if problem == "" {
+			code, problem = http.StatusForbidden, "Nothing was saved: only the repository's admins can change this."
+		}
+		answer(code, panels.Result{Problem: problem})
+		return
+	}
+	reset := action == checklistReset
+	// The form as sent, kept in the answer whatever happens.
+	sent := checklistView{Tests: r.PostFormValue("tests") == "1", Docs: r.PostFormValue("docs") == "1", ChangeNote: r.PostFormValue("change_note") == "1",
+		Code: r.PostFormValue("code_files"), TestFiles: r.PostFormValue("test_files"), DocsFiles: r.PostFormValue("docs_files"), Notes: r.PostFormValue("change_note_files")}
+	if !s.settingsReady() {
+		answer(http.StatusServiceUnavailable, panels.Result{Problem: "Nothing was saved: saved settings are still loading. Try again in a minute."})
+		return
+	}
+	base := s.Settings.Base
+	version, confirm, by, at := r.PostFormValue("v"), postedConfirm(r), s.user(r), s.Now().UTC()
+	var (
+		stale, unchanged bool
+		looser           []string
+		problem          error
+		undo             []uiField
+	)
+	_, after, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, func(st *settings.Settings) {
+		stale, unchanged, looser, problem = false, false, nil, nil
+		if version != checklistVersion(st.PRChecklist) {
+			stale = true
+			return
+		}
+		was := st.Apply(base).PRChecklistInForce()
+		next := ownChecklist(st.PRChecklist)
+		if reset {
+			if st.PRChecklist == nil {
+				unchanged = true
+				return
+			}
+			next = nil
+		} else {
+			next = applyChecklistForm(next, was, sent)
+			if next != nil {
+				if problem = next.Problem(); problem != nil {
+					return
+				}
+			}
+		}
+		trial := *st
+		trial.PRChecklist = next
+		now := trial.Apply(base).PRChecklistInForce()
+		if checklistVersion(next) == checklistVersion(st.PRChecklist) {
+			unchanged = true
+			return
+		}
+		if looser = checklistLooser(was, now); len(looser) > 0 && confirm != looserKey(looser) {
+			return // never looser without "Looser:" first
+		}
+		looser = nil
+		undo = checklistUndo(st.PRChecklist, was)
+		st.PRChecklist, st.UpdatedBy, st.UpdatedAt = next, by, at
+	})
+	if err == nil && problem != nil {
+		err = problem
+	}
+	switch {
+	case err != nil:
+		code, msg, held := heldRefused(err, http.StatusUnprocessableEntity)
+		if !held {
+			msg = "Nothing was saved. " + msg
+		}
+		answer(code, panels.Result{Problem: msg, Posted: r.PostForm})
+		return
+	case stale:
+		answer(http.StatusConflict, panels.Result{Problem: panelStale})
+		return
+	case len(looser) > 0:
+		answer(http.StatusConflict, panels.Result{Ask: looser, Confirm: looserKey(looser), Posted: r.PostForm})
+		return
+	case unchanged:
+		answer(http.StatusOK, panels.Result{Note: levelUnchanged})
+		return
+	}
+	s.Log.Info("settings saved", "repo", repo, "by", by, "setting", "pr_checklist")
+	s.afterSettings(repo)
+	s.forgetMerge(repo)
+	s.queueRepoChecks(repo)
+	undo = append(undo, uiField{Name: "v", Value: checklistVersion(after.PRChecklist)})
+	if id != "r2" {
+		undo = append(undo, uiField{Name: checklistFiles, Value: "1"})
+	}
+	answer(http.StatusOK, panels.Result{Saved: "what comes with a change", UndoBy: &uiAction{Post: post, Fields: undo}})
+}
+
+// checklistUndo is the form that puts the checklist back: what the levels
+// above give when the repository had set nothing, else the fields as they
+// were in force.
+func checklistUndo(own *prchecks.Settings, was prchecks.Options) []uiField {
+	if own == nil {
+		return []uiField{{Name: "action", Value: checklistReset}}
+	}
+	on := func(b bool) string {
+		if b {
+			return "1"
+		}
+		return "0"
+	}
+	return []uiField{{Name: "action", Value: checklistSave}, {Name: "tests", Value: on(was.Tests)}, {Name: "docs", Value: on(was.Docs)}, {Name: "change_note", Value: on(was.ChangeNote)},
+		{Name: "code_files", Value: checklistLines(was.CodeFiles)}, {Name: "test_files", Value: checklistLines(was.TestFiles)},
+		{Name: "docs_files", Value: checklistLines(was.DocsFiles)}, {Name: "change_note_files", Value: checklistLines(was.NoteFiles)}}
+}
+
+// ownChecklist is a copy of the repository's own checklist settings to
+// change (empty when it has none).
+func ownChecklist(c *prchecks.Settings) *prchecks.Settings {
+	if c == nil {
+		return &prchecks.Settings{}
+	}
+	out := c.Clone()
+	return &out
+}
+
+// applyChecklistForm puts the form's fields on own (the repository's own
+// checklist settings, never nil here), where they differ from was, the
+// checklist in force. nil when nothing is left set.
+func applyChecklistForm(own *prchecks.Settings, was prchecks.Options, form checklistView) *prchecks.Settings {
+	if form.Tests != was.Tests || form.Docs != was.Docs || form.ChangeNote != was.ChangeNote {
+		// Each line explicitly, so one inherited "off" can't hide a line
+		// turned on here.
+		on := form.Tests || form.Docs || form.ChangeNote
+		own.Enabled, own.Tests, own.Docs, own.ChangeNote = &on, &form.Tests, &form.Docs, &form.ChangeNote
+	}
+	for _, l := range []struct {
+		text string
+		was  []string
+		to   *[]string
+	}{{form.Code, was.CodeFiles, &own.CodeFiles}, {form.TestFiles, was.TestFiles, &own.TestFiles}, {form.DocsFiles, was.DocsFiles, &own.DocsFiles}, {form.Notes, was.NoteFiles, &own.ChangeNoteFiles}} {
+		if list := checklistParse(l.text); !slices.Equal(list, l.was) {
+			*l.to = list
+		}
+	}
+	if own.IsZero() {
+		return nil
+	}
+	return own
+}
