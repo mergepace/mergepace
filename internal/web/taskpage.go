@@ -33,6 +33,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -450,6 +451,30 @@ func failedRuns(ctx context.Context, launchers LauncherStore, log *slog.Logger, 
 	return runs
 }
 
+// attachedRow is the task page's one line naming the files attached to
+// task (attachments design, "What a person sees"), from the facts saved
+// when it was handed out: nil when there are none, nothing is saved, or
+// the read fails. Nothing is read from the code host and no file is
+// opened.
+func attachedRow(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo, task string) *uiRow {
+	st, ok := launchers.(attachments.Store)
+	if !ok || task == "" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, whyReadWait)
+	defer cancel()
+	saved, found, err := st.Attached(ctx, repo, task)
+	if err != nil {
+		log.Warn("task page: reading the attached files", "repo", repo, "task", task, "err", err)
+		return nil
+	}
+	line := attachments.PageLine(saved.Files, saved.More)
+	if !found || line == "" {
+		return nil
+	}
+	return &uiRow{Title: line, Line: attachments.PageNote}
+}
+
 // taskPageFor builds the task page of task and/or pull request pr for the
 // viewer on r. Only saved data is read.
 func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task string, pr int) *whyView {
@@ -698,6 +723,7 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 	v.TaskHref = whyTaskPath(repo, task)
 	v.Errors = taskErrorsFor(ctx, s.TaskHooks, s.Log, s.ownList(), repo, task, s.Now())
 	v.StartNow = startNowFor(s, ctx, r, repo, task, v.Errors)
+	v.Attached = attachedRow(ctx, s.Launch.Store, s.Log, repo, task)
 	return v
 }
 

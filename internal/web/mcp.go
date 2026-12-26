@@ -749,6 +749,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 				s.noteTaskHeld(repo, res)
 				s.noteTaskAsked(repo, agent, askedVia(res, "next_task"))
 				s.noteStartEmpty(hctx, repo, agent, res)
+				saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
 				return withRepo{Repo: repo, Result: res, Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res), SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(hctx, repo, res, a.RulesVersion)}, nil
 			},
 		},
@@ -819,6 +820,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 					return nil, &mcp.UserError{Msg: msg}
 				}
 				s.noteClaimAsked(repo, agent, res)
+				saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
 				return withRepo{Repo: repo, Result: res, Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res), SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(hctx, repo, res, a.RulesVersion)}, nil
 			},
 		},

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
+	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/match"
@@ -293,6 +295,9 @@ func (g GitHubIssues) Tasks(ctx context.Context, repo string) ([]Task, error) {
 		t.Paths, t.PathsUnread = form.PathNames(), PathsUnread(form.PathsUnread)
 		t.text = suggestText(is.Body, t.Paths, t.PathsUnread)
 		t.CheckText = CutCheckText(is.Body)
+		// The files in its text, from the text alone: nothing is opened.
+		t.Attached = githubhost.FindAttachments(is.Body, is.HTMLURL)
+		t.AttachedBy = tc.authorOf(is)
 		// The whole text, hashed: an edit after it was labelled is told
 		// from it (editedafterlabel.go).
 		t.textKey = TextKey(is.Body)
@@ -466,6 +471,26 @@ func (c *trustCheck) isWriter(ctx context.Context, login string) bool {
 		c.cache.put(ck, w)
 	}
 	return w
+}
+
+// authorOf is whether the author of issue's text can write to the
+// repository: from the association GitHub sent with it, or else from the
+// answer this read already had about the author (nothing more is asked).
+// Unknown when neither says.
+func (c *trustCheck) authorOf(is github.Issue) attachments.Author {
+	switch match.StandingOf(is.AuthorAssociation) {
+	case match.Listed:
+		return attachments.Writer
+	case match.Contributor, match.Outsider:
+		return attachments.NotWriter
+	}
+	if w, seen := c.writer[strings.ToLower(strings.TrimSpace(is.User.Login))]; seen && is.User.Login != "" {
+		if w {
+			return attachments.Writer
+		}
+		return attachments.NotWriter
+	}
+	return attachments.Unknown
 }
 
 // heldBy is who has issue on the git host: its first assignee's login, or

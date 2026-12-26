@@ -693,7 +693,14 @@ the task has it:
 - `Not in this task:` what a builder could wrongly add;
 - `Design:` the design sections or references it follows;
 - `Also in the task:` text of the task that fits no field, word for word;
-- `Also:` each line the repository's agent rules ask for (`Home: …`).
+- `Also:` each line the repository's agent rules ask for (`Home: …`);
+- `Also: Attached files:` the files people attached to the task's text, by
+  name and type (picture, text, Word file, PDF or other file), at most 10
+  with "and N more" for the rest, then "Mergepace can't show these yet".
+  Only a GitHub issue's own file links count (`/user-attachments/…` on the
+  issue's host); no other link does, and Mergepace opens none of them. The
+  names are outside text, like the rest of the block: cut to 100
+  characters, with line breaks and hidden characters taken out.
 
 A field's later lines are indented, so no text can start a line of its own.
 Past 10,000 characters the block is cut and says so; the rest is at the
