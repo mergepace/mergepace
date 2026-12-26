@@ -345,6 +345,10 @@ type RepoFacts struct {
 	// them for reviewer starts without an open hand-out: a start that was
 	// handed a head, or gave a verdict on it, no longer holds that head.
 	ReviewEvents []events.Event
+	// DoneChecks are the tasks builders gave back as already done that wait
+	// for a reviewer's verdict (internal/alreadydone, #64), oldest first:
+	// each gets a reviewer start of its own (doneChecks).
+	DoneChecks []DoneCheck
 	// ReviewCounts says which reviews in ReviewEvents count as a verdict
 	// (the accounts the merge rules count). nil counts every review. The cap
 	// on reviewer starts per head reads it (#3102).

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/codehost"
 	"maps"
 	"path"
 	"slices"
@@ -355,7 +356,7 @@ func (s *Server) freshHold(ans *mergeAnswer, paused bool) (held bool) {
 	cancel()
 	v := freshBase(ans.Head, moved, ans.dirs, ans.dirsAll)
 	if v.wait {
-		title, why, needs := freshWords(v, ans.base)
+		title, why, needs := freshWords(v, ans.base, hostInfo(s.Router, ans.Repo))
 		ans.hold = checkmsg.FreshBase(v.unknown, ans.base, foldersText(v.dirs, v.all), len(v.dirs) == 0 && v.all)
 		moved := !v.unknown
 		if moved {
@@ -709,7 +710,7 @@ func (s *Server) freshMovedAgain(ans mergeAnswer) bool {
 		s.noteFreshChecked(ans.Repo, ans.PR, ans.Head)
 		return false
 	}
-	title, why, needs := freshWords(v, ans.base)
+	title, why, needs := freshWords(v, ans.base, hostInfo(s.Router, ans.Repo))
 	s.noteFreshHeld(&ans, title, why, needs, true)
 	// The check posts the hold's words again, as this copy now has them.
 	s.recheckHold(ans.Repo, ans.PR)
@@ -718,7 +719,7 @@ func (s *Server) freshMovedAgain(ans mergeAnswer) bool {
 
 // freshWords is what a hold by freshBase says: the check's title, why and
 // what it needs.
-func freshWords(v freshVerdict, branch string) (title, why, needs string) {
+func freshWords(v freshVerdict, branch string, host *codehost.Info) (title, why, needs string) {
 	branch = branchName(branch)
 	if v.unknown {
 		return "Waiting: can't tell yet whether " + branch + " moved under this pull request",
@@ -731,7 +732,17 @@ func freshWords(v freshVerdict, branch string) (title, why, needs string) {
 		what = "may change any folder"
 	}
 	why = fmt.Sprintf("%s moved since this pull request's tests ran: %s %s, so its tests haven't run with them.", upperFirst(branch), commitsText(v.commits, v.ahead), what)
-	needs = "Update this branch with " + branch + " (Update branch on GitHub, or merge " + branch + " into it and push), so CI runs on the merged result. It can merge once that passes."
+	how := "Update branch on GitHub"
+	if host != nil {
+		how = host.Nouns.UpdateBranch
+	}
+	if how != "" {
+		how += ", or "
+	}
+	needs = "Update this branch with " + branch + " (" + how + "merge " + branch + " into it and push), so CI runs on the merged result. It can merge once that passes."
+	if host != nil {
+		needs = inWordsOf(host, needs)
+	}
 	return title, why, needs
 }
 

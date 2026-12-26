@@ -344,7 +344,7 @@ func TestFreshWords(t *testing.T) {
 	if got := foldersText([]string{"a", "b"}, false); got != "folders a and b" {
 		t.Errorf("folders: %q", got)
 	}
-	_, why, _ := freshWords(freshVerdict{wait: true, commits: []string{"c1"}, ahead: 1, all: true}, "main")
+	_, why, _ := freshWords(freshVerdict{wait: true, commits: []string{"c1"}, ahead: 1, all: true}, "main", nil)
 	if !strings.Contains(why, "commit c1 may change any folder") {
 		t.Errorf("all: %q", why)
 	}

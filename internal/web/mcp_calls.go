@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
@@ -84,18 +85,19 @@ func (s *Server) approveConnector(ctx context.Context, repo string, pr int, agen
 // missing, so IDs can't be probed.
 func (s *Server) mcpLeaseOp(ctx context.Context, args json.RawMessage, release bool) (any, error) {
 	var a struct {
-		LeaseID      string `json:"lease_id"`
-		Reason       string `json:"reason"`
-		Why          string `json:"why"`
-		PushedBranch string `json:"pushed_branch"`
-		Question     string `json:"question"`
-		After        string `json:"after"`
+		LeaseID      string   `json:"lease_id"`
+		Reason       string   `json:"reason"`
+		Why          string   `json:"why"`
+		Proof        []string `json:"proof"`
+		PushedBranch string   `json:"pushed_branch"`
+		Question     string   `json:"question"`
+		After        string   `json:"after"`
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
 	}
 	branch := strings.TrimSpace(a.PushedBranch)
-	if !release && (a.Reason != "" || a.Why != "" || branch != "" || a.Question != "" || a.After != "") {
+	if !release && (a.Reason != "" || a.Why != "" || len(a.Proof) > 0 || branch != "" || a.Question != "" || a.After != "") {
 		return nil, &mcp.UserError{Msg: "Send only lease_id to renew a claim."}
 	}
 	if msg := releaseProblem(a.Reason, a.Why, branch); msg != "" {
@@ -155,6 +157,14 @@ func (s *Server) mcpLeaseOp(ctx context.Context, args json.RawMessage, release b
 				return nil, &mcp.UserError{Msg: err.Error()}
 			}
 		}
+		if a.Reason == alreadydone.Reason {
+			// Saved before the claim ends, so no one is handed the task
+			// while a reviewer checks it; a refusal keeps the claim (#64).
+			if err := s.Router.SaveDoneClaim(ctx, l, a.Why, a.Proof); err != nil {
+				_, msg := doneRefusal(err)
+				return nil, &mcp.UserError{Msg: msg}
+			}
+		}
 		if branch != "" {
 			// Saved before the claim ends, so no other task is handed its
 			// files in between; a refusal keeps the claim.
@@ -171,6 +181,9 @@ func (s *Server) mcpLeaseOp(ctx context.Context, args json.RawMessage, release b
 			return nil, routeFail(err)
 		}
 		s.afterRelease(l.Repo)
+		if a.Reason == alreadydone.Reason {
+			return doneReleased(l.Task), nil
+		}
 		return releasedAnswer(l.Task, a.Reason == route.NoDocsNeeded, branch, a.Question != "" || a.After != ""), nil
 	}
 	// A run started for another role than builder can't keep a claim.

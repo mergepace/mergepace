@@ -823,6 +823,9 @@ type liveData struct {
 	// FlakyClose are the "Looks fixed: close?" items of flaky tests, for
 	// people who may press Close it (flakyclose_item.go, #332).
 	FlakyClose []flakyCloseItem
+	// DoneClose are the tasks a reviewer agreed are already done that a
+	// person closes (alreadydone.go, #64), for a viewer who may.
+	DoneClose []doneCloseItem
 	// APILimit is the Needs you item about the GitHub limit (#3763), for
 	// admins, from 70% of the hour's limit used until it resets.
 	APILimit *apiLimitNeed
@@ -1358,6 +1361,10 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 	}
 	if items := s.flakyCloseNeedFor(ctx, r, d.Repo); len(items) > 0 {
 		d.FlakyClose = items
+		d.Waiting += len(items)
+	}
+	if items := doneCloseNeedFor(ctx, s, r, d.Repo); len(items) > 0 {
+		d.DoneClose = items
 		d.Waiting += len(items)
 	}
 	if n := s.repoAskNeedFor(ctx, r, d.Repo); n != nil {
@@ -2801,14 +2808,17 @@ func (s *Server) fillOverview(ctx context.Context, d *liveData, st route.Status,
 	if !st.At.IsZero() {
 		d.MainAgo = agoMark(st.At, s.Now())
 	}
-	d.IssuesURL = s.webBase() + "/" + repo + "/issues"
-	if d.Label != "" {
-		d.IssuesURL += "?q=" + url.QueryEscape("is:open label:"+d.Label)
+	host := hostInfo(s.Router, repo)
+	if host == nil { // the main host's issues; another host's aren't read
+		d.IssuesURL = s.webBase() + "/" + repo + "/issues"
+		if d.Label != "" {
+			d.IssuesURL += "?q=" + url.QueryEscape("is:open label:"+d.Label)
+		}
 	}
 	top := overviewStatus(overviewIn{Over: d.Over, Waiting: d.Waiting,
 		NoTasks: len(d.Queue) == 0 && len(d.Working) == 0 && len(d.Started) == 0,
 		Change:  "/r/" + repo + "/team#how-much",
-		Repo:    repo, Web: s.webBase(),
+		Repo:    repo, Web: s.webBase(), Host: host, BuiltinOn: d.BuiltinOn,
 		// The database is away only where one is set up (DatabaseReady
 		// set); agents get no tasks without access keys or the shared key.
 		NoDatabase: s.DatabaseReady != nil && !s.DatabaseReady(),

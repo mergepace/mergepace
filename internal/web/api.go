@@ -155,6 +155,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 	// "Close it" on a "Looks fixed: close?" item in Today › Needs you: a
 	// page form, for people with write access only (flakyclose_item.go, #332).
 	mux.Handle("POST /r/{owner}/{name}"+flakyClosePath, s.ui(s.flakyClosePress))
+	mux.Handle("POST /r/{owner}/{name}"+doneClosePath, s.ui(doneClosePress(s)))
 	// "Pause everything" and "Resume" on the pages (pause.go).
 	mux.Handle("POST /r/{owner}/{name}/pause", s.ui(s.pausePage))
 	mux.Handle("POST /r/{owner}/{name}/resume", s.ui(s.resumePage))
@@ -324,6 +325,10 @@ type apiRequest struct {
 	// one-line why close a docs task, as the connector's release_claim.
 	Reason string `json:"reason"`
 	Why    string `json:"why"`
+	// Proof is for release with reason already_done only (#64): the
+	// tests, files or pull requests that show the task's Done when
+	// already holds.
+	Proof []string `json:"proof"`
 	// PushedBranch is for release only: the branch the work was pushed
 	// to when its pull request couldn't be opened (#6256).
 	PushedBranch string `json:"pushed_branch"`
