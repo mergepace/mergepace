@@ -52,7 +52,7 @@ func TestNeedsPill(t *testing.T) {
 }
 
 // The app bar is pine in both themes, and on phones the tabs sit in a bar at
-// the bottom.
+// the bottom: a repository's and a workspace's alike (docs/design/lean).
 func TestAppBarStyles(t *testing.T) {
 	t.Parallel()
 	b, err := os.ReadFile("static/app.css")
@@ -65,11 +65,11 @@ func TestAppBarStyles(t *testing.T) {
 	}
 	for _, want := range []string{
 		`.appbar { background: var(--pine); color: var(--on-pine);`,
-		`.appbar nav[aria-label="Repository"] a[aria-current="page"] { background: var(--paper); color: var(--pine);`,
-		`@media (max-width: 599px) { .appbar > nav[aria-label="Repository"] { position: fixed; bottom: 0;`,
+		`.appbar nav:is([aria-label="Repository"], [aria-label="Workspace"]) a[aria-current="page"] { background: var(--paper); color: var(--pine);`,
+		`@media (max-width: 599px) { .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) { position: fixed; bottom: 0;`,
 		// Menus that open from the bar keep the page's colours and focus ring.
 		`.appbar .menu { color: var(--fg); }`,
-		`.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav[aria-label="Repository"] a:focus-visible { outline-color: var(--go-bright); }`,
+		`.appbar > :focus-visible, .appbar > .crumbs a:focus-visible, .appbar > .menu-wrap > .menu-button:focus-visible, .appbar > nav:is([aria-label="Repository"], [aria-label="Workspace"]) a:focus-visible { outline-color: var(--go-bright); }`,
 		`.needs-pill { display: inline-flex; align-items: center; min-height: 44px;`,
 	} {
 		if !strings.Contains(css, want) {
