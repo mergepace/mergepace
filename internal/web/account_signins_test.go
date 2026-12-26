@@ -424,7 +424,7 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 		t.Fatal("a refused press signed a browser out")
 	}
 	// This browser's own row: refused, pointing at the page's Sign out.
-	if st, page := press(firefox, ids["Firefox on Linux"]); st != http.StatusSeeOther || !strings.Contains(page, "top of the page to sign out here") || !signedIn(firefox) {
+	if st, page := press(firefox, ids["Firefox on Linux"]); st != http.StatusSeeOther || !strings.Contains(page, "above to sign out here") || !signedIn(firefox) {
 		t.Errorf("this browser's row: %d, or signed out", st)
 	}
 
@@ -483,6 +483,9 @@ func TestSignInPanelOrder(t *testing.T) {
 	}
 	if row := between(page, `id="feature-signin"`, `</a>`); !strings.Contains(row, "2 places") || !strings.Contains(row, "Signed in as octo.") {
 		t.Errorf("the row: %s", row)
+	}
+	if _, page = get(t, firefox, srv.URL+"/settings?everywhere=1&open=signin"); !strings.Contains(page, `id="everywhere" open`) {
+		t.Error("?everywhere=1 (from /account?open=everywhere) doesn't open Sign out everywhere")
 	}
 	// Each is in one panel, and in no other.
 	for id, form := range map[string]string{"signin": `action="/account/sign-out-everywhere"`, "delme": `action="/account/delete"`} {

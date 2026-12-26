@@ -164,12 +164,11 @@ func (l List) Groups(repos []string) []Group {
 	return out
 }
 
-// Loosens is what gets looser by answering with Else, without the word the
-// page says first.
-func (it Item) Loosens() []string {
-	out := make([]string, len(it.Looser))
-	for i, line := range it.Looser {
-		out[i] = strings.TrimPrefix(line, "Looser: ")
+// Loosens is what gets looser by answering with Else, as the shared part
+// draws it, without buttons: they are the item's. nil when nothing does.
+func (it Item) Loosens() *ui.Looser {
+	if len(it.Looser) == 0 {
+		return nil
 	}
-	return out
+	return &ui.Looser{ID: "looser-" + it.ID, Lines: it.Looser}
 }

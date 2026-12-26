@@ -25,7 +25,7 @@ func TestStopUsingRemovesLateCILauncher(t *testing.T) {
 	db.saved["l-1"] = launcher.Launcher{ID: "l-1", Repo: "acme/app", Kind: "webhook"}
 	app.Launch.Store = &addingLaunchers{offerLaunchers: db}
 	st := app.stopLaunchers(ctx, "acme/app", "octo", 0)
-	if !st.OK || db.count() != 0 || st.Text != "Removed 2 launchers and their secrets." {
+	if !st.OK || db.count() != 0 || st.Text != "Removed 2 connections and their secrets." {
 		t.Fatalf("stop: %+v, %d launchers left", st, db.count())
 	}
 }
@@ -164,7 +164,7 @@ func TestStopUsingWaitsForTheOfferCheck(t *testing.T) {
 	}()
 	app.Launch.Store = &releasing{offerLaunchers: db, release: release}
 	st := app.stopLaunchers(ctx, "acme/app", "octo", 0)
-	if !st.OK || db.count() != 0 || st.Text != "Removed 2 launchers and their secrets." {
+	if !st.OK || db.count() != 0 || st.Text != "Removed 2 connections and their secrets." {
 		t.Fatalf("stop: %+v, %d launchers left", st, db.count())
 	}
 

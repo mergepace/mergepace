@@ -50,7 +50,7 @@
 </div>{{end}}
 
 {{/* needs-item is one thing that waits (needslist.Item): why, what gets looser before the answer that loosens, and its buttons; the first item's main button is the page's filled one. */}}
-{{define "needs-item"}}{{$p := .Primary}}{{with .Item}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3>{{with .Why}}<p>{{localTimes .}}</p>{{end}}{{range .Loosens}}<p><strong>Looser:</strong> {{.}}</p>{{end}}</div>
+{{define "needs-item"}}{{$p := .Primary}}{{with .Item}}<li class="needs-item"><div class="needs-item-text"><h3>{{if .Href}}<a href="{{.Href}}"{{if hasPrefix .Href "https://"}} rel="noopener noreferrer"{{end}}>{{localTimes .Title}}</a>{{else}}{{localTimes .Title}}{{end}}</h3>{{with .Why}}<p>{{localTimes .}}</p>{{end}}{{template "looser" .Loosens}}</div>
 <div class="needs-item-side">{{with .Else}}{{template "ui-action" .}}{{end}}{{with .Do}}{{template "ui-action" (primaryIf . $p)}}{{else}}{{if and .Href (not .Else)}}<a class="button ui-act" href="{{.Href}}" aria-label="Open: {{.Title}}">Open</a>{{end}}{{end}}</div></li>{{end}}{{end}}
 
 {{/* "Email me" (#45, notify_email.go), in the panel "What reaches you" of Settings: Save and Send again swap only this card. */}}

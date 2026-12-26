@@ -115,7 +115,7 @@ func TestRepositoryTabs(t *testing.T) {
 	// layout.html, changed in #32).
 	for _, path := range []string{"/r/acme/app/today", "/r/acme/app/rules", "/r/acme/app/team", "/r/acme/app/report"} {
 		_, body := get(t, c, site.URL+path)
-		body = body[strings.Index(body, "<main id=\"main\">"):strings.Index(body, "</main>")]
+		body = body[strings.Index(body, "<main id=\"main\""):strings.Index(body, "</main>")]
 		for _, old := range []string{`href="/r/acme/app/settings`, `/history`, `href="/connect`, `action="/r/acme/app/settings/merge"` + ` method="get"`} {
 			if strings.Contains(body, old) {
 				t.Errorf("%s still links to %s", path, old)

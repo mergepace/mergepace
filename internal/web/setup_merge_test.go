@@ -32,10 +32,10 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 		row(setupcheck.KeyAlerts, setupcheck.Optional, "Tell me on GitHub"),
 	}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, `aria-current="page"`, "Setup", "Two things left", "checks this again when something here changes",
-		"1. Connect a repository", "Mergepace is installed", "Before uninstalling, press Stop using Mergepace on Rules. Once it&#39;s uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again.",
-		"3. Who may merge", "Require Mergepace&#39;s check", "Allow it first", "Review on GitHub ↗",
+	inOrder(t, body, "Setup", "Two things left", "checks this again when something here changes",
+		"Who may merge", "Require Mergepace&#39;s check", "Allow it first", "Review on GitHub ↗",
 		"Other checks", "Waiting for you", "Run your tests on pull requests", "GitHub reaches Mergepace", "Try again in a minute.",
+		"already done", "Mergepace is installed", "Before uninstalling, press Stop using Mergepace in Settings. Once it&#39;s uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again.",
 		"Optional", "Tell me on GitHub")
 	// Unknown rows are never shown as done: "to do" holds them, the done list doesn't.
 	if i := strings.Index(body, "already done"); strings.Contains(body[i:], "GitHub reaches Mergepace") {
@@ -53,9 +53,9 @@ func TestSetupSectionsAndOrder(t *testing.T) {
 	if n := strings.Count(body, "button primary") + strings.Count(body, `<button type="submit" class="primary">`); n != 1 {
 		t.Fatalf("%d filled buttons, want 1", n)
 	}
-	// The tab carries the count of problems.
-	if !strings.Contains(body, "Setup (2)") {
-		t.Fatal("no badge")
+	// The row behind carries the count of problems.
+	if !strings.Contains(between(body, `id="feature-setup"`, `</a>`), ">2 left<") {
+		t.Fatal("no count")
 	}
 }
 
@@ -375,8 +375,8 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 	_, over := get(t, browser, site.URL+"/r/acme/app/today")
 	_, agents := get(t, browser, site.URL+"/r/acme/app/team")
 	for name, w := range map[string][2]string{
-		"Setup page": {setup, "One thing left"}, "tab": {setup, "Setup (1)"},
-		"Overview": {over, "Setup (1)"}, "Agents tab": {agents, "Setup (1)"},
+		"Setup page": {setup, "One thing left"}, "Settings' row": {setup, ">1 left<"},
+		"Today": {over, "Finish setup"},
 	} {
 		if !strings.Contains(w[0], w[1]) {
 			t.Errorf("%s doesn't show %q", name, w[1])

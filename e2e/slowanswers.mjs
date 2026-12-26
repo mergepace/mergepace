@@ -11,7 +11,7 @@
 import * as playwright from "playwright";
 
 const base = process.env.E2E_BASE;
-const pages = JSON.parse(process.env.E2E_PAGES || '["/r/acme/app/setup","/r/acme/app/rules"]');
+const pages = JSON.parse(process.env.E2E_PAGES || '["/settings?repo=acme/app&open=setup","/r/acme/app/rules"]');
 const release = process.env.E2E_RELEASE;
 const delay = Number(process.env.E2E_DELAY || 2500);
 const most = 8; // px

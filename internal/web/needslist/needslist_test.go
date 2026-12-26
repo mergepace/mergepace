@@ -75,7 +75,7 @@ func TestGroupsAddUpToTheCount(t *testing.T) {
 	if g := two.Groups(nil); g[0].Name != "acme/web" || g[1].Name != "octo/web" {
 		t.Errorf("two owners: %+v", g)
 	}
-	if got := (Item{Looser: []string{"Looser: it merges."}}).Loosens(); got[0] != "it merges." {
+	if got := (Item{Looser: []string{"Looser: it merges."}}).Loosens(); got.Lines[0] != "Looser: it merges." || (Item{}).Loosens() != nil {
 		t.Errorf("loosens %v", got)
 	}
 }

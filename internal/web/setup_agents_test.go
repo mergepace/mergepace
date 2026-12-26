@@ -115,7 +115,7 @@ func TestSetupAgentsTakeTasksCard(t *testing.T) {
 		"Mergepace is only watching: your tasks wait", html.EscapeString(looser[0]),
 		`action="/r/acme/app/setup/agents-take-tasks"`, `name="confirm" value="`+html.EscapeString(looserKey(looser))+`"`, `class="primary">Let agents take tasks now</button>`,
 		`action="/r/acme/app/setup/watch-first"`, `class="secondary">Just watch first</button>`)
-	if !strings.Contains(body, "Setup (1)") {
+	if !strings.Contains(body, ">1 left<") {
 		t.Fatalf("the step isn't counted on the tab\n%s", body)
 	}
 
@@ -232,7 +232,7 @@ func TestSetupAgentsTakeTasksUnreadableMode(t *testing.T) {
 	app.SettingsReady = func() bool { return false }
 	_, body := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, `id="agents-take-tasks"`, "Mergepace can&#39;t read what it may do here just now")
-	if strings.Contains(body, "/setup/agents-take-tasks") || strings.Contains(body, "Agents take tasks and merge") || !strings.Contains(body, "Setup (1)") {
+	if strings.Contains(body, "/setup/agents-take-tasks") || strings.Contains(body, "Agents take tasks and merge") || !strings.Contains(body, ">1 left<") {
 		t.Fatalf("an unreadable mode isn't counted as Watch only\n%s", body)
 	}
 	confirm := url.Values{"confirm": {looserKey(settings.ModeLooser(settings.ModeWatch, settings.ModeHandOut))}}

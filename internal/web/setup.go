@@ -1838,7 +1838,7 @@ func (d *setupData) doneList() []setupRow {
 func (d *setupData) DoneCount() int {
 	n := len(d.doneList())
 	for _, st := range d.Flow {
-		if st.Done && (st.Row == nil || st.Row.State != setupcheck.Done) {
+		if st.Done && !st.Optional && (st.Row == nil || st.Row.State != setupcheck.Done) {
 			n++
 		}
 	}
@@ -1849,7 +1849,7 @@ func (d *setupData) DoneCount() int {
 func (d *setupData) DoneTitles() []uiRow {
 	var out []uiRow
 	for _, st := range d.Flow {
-		if st.Done && (st.Row == nil || st.Row.State != setupcheck.Done) {
+		if st.Done && !st.Optional && (st.Row == nil || st.Row.State != setupcheck.Done) {
 			out = append(out, uiRow{Title: st.Title})
 		}
 	}

@@ -180,7 +180,7 @@ func TestLinkSecondGitHub(t *testing.T) {
 	if resp.Header.Get("Location") != "/account?next=%2Fconnect" {
 		t.Fatalf("next sign-in goes to %q", resp.Header.Get("Location"))
 	}
-	_, page = get(t, c2, site.URL+resp.Header.Get("Location"))
+	_, page = get(t, c2, site.URL+"/settings?next=%2Fconnect&open=signin") // where /account leads
 	if !strings.Contains(page, "GitHub octo-two was linked on") || !strings.Contains(page, "Not you? Unlink it and sign out everywhere.") ||
 		!strings.Contains(page, `href="/connect"`) {
 		t.Fatalf("no notice on the next sign-in:\n%s", page)
@@ -292,7 +292,7 @@ func TestAccountChangesNeedFreshSignIn(t *testing.T) {
 	if !strings.Contains(page, "Changing them asks you to sign in with GitHub first") {
 		t.Error("the account page doesn't say a new sign-in comes first")
 	}
-	again := "/login/github?next=%2Faccount"
+	again := "/login/github?next=%2Fsettings%3Fopen%3Dsignin"
 	for _, f := range []struct {
 		path string
 		v    url.Values
@@ -303,7 +303,11 @@ func TestAccountChangesNeedFreshSignIn(t *testing.T) {
 		{auth.LinkPath, nil},
 		{"/account/delete", url.Values{"confirm": {"octo"}}},
 	} {
-		if code, to, _ := linkPost(t, c, site.URL, f.path, f.v, site.URL); code != http.StatusSeeOther || to != again {
+		want := again
+		if f.path == "/account/delete" {
+			want = "/login/github?next=%2Fsettings%3Fopen%3Ddelme"
+		}
+		if code, to, _ := linkPost(t, c, site.URL, f.path, f.v, site.URL); code != http.StatusSeeOther || to != want {
 			t.Errorf("%s with an old sign-in: %d %s; want a new sign-in first", f.path, code, to)
 		}
 	}
@@ -339,7 +343,7 @@ func TestCompanyOnlyAccount(t *testing.T) {
 		t.Errorf("company-only account page: where it's signed in isn't listed")
 	}
 	// Nothing but GitHub through the company alone.
-	if code, to, _ := linkPost(t, ana, site.URL, linkCompanyPath, url.Values{"org": {"fabrikam"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Faccount" {
+	if code, to, _ := linkPost(t, ana, site.URL, linkCompanyPath, url.Values{"org": {"fabrikam"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Fsettings%3Fopen%3Dsignin" {
 		t.Fatalf("linking a company through the company: %d %s", code, to)
 	}
 	code, start, _ := linkPost(t, ana, site.URL, linkGitHubPath, nil, site.URL)
@@ -363,7 +367,7 @@ func TestCompanyOnlyAccount(t *testing.T) {
 		t.Fatalf("a second GitHub account through the company: %d", code)
 	}
 	// Unlinking is never through the company alone.
-	if code, to, _ := linkPost(t, ana, site.URL, unlinkPath, url.Values{"id": {"1"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Faccount" {
+	if code, to, _ := linkPost(t, ana, site.URL, unlinkPath, url.Values{"id": {"1"}}, site.URL); code != http.StatusSeeOther || to != "/login/github?next=%2Fsettings%3Fopen%3Dsignin" {
 		t.Fatalf("unlink through the company: %d %s", code, to)
 	}
 
@@ -393,7 +397,7 @@ func TestCompanyOnlyDelete(t *testing.T) {
 		t.Fatalf("wrong name: %d", code)
 	}
 	ahead.Store(int64(auth.FreshSignIn + time.Minute))
-	if code, to, _ := linkPost(t, ana, site.URL, "/account/delete", url.Values{"confirm": {"Ana Lima"}}, site.URL); code != http.StatusSeeOther || to != "/login?next=%2Faccount" {
+	if code, to, _ := linkPost(t, ana, site.URL, "/account/delete", url.Values{"confirm": {"Ana Lima"}}, site.URL); code != http.StatusSeeOther || to != "/login?next=%2Fsettings%3Fopen%3Ddelme" {
 		t.Fatalf("old sign-in: %d %s", code, to)
 	}
 	ahead.Store(0)

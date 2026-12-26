@@ -128,7 +128,7 @@
 {{/* Shared components, part 2 (#4146). */}}
 {{define "notice"}}{{with .}}<div class="ui-notice{{with .Tone}} {{.}}{{end}}" role="{{if eq .Tone "bad"}}alert{{else}}status{{end}}"><p>{{localTimes .Text}}</p>{{with .Action}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{define "said-close"}}<button type="button" class="secondary" data-said-close>Close</button>{{end}}
-{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul><div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div></div>{{end}}{{end}}
+{{define "looser"}}{{with .}}<div class="ui-looser" role="group" aria-labelledby="{{.ID}}-title"{{if .Keep}} tabindex="-1" data-focus{{end}}>{{if .Heading}}<p class="ui-looser-title" id="{{.ID}}-title">{{.Heading}}</p><ul>{{else}}<ul id="{{.ID}}-title">{{end}}{{range .Lines}}<li>{{.}}</li>{{end}}</ul>{{if or .Use .Keep}}<div class="ui-looser-actions">{{with .Use}}{{template "ui-action" .}}{{end}}{{with .Keep}}{{template "ui-action" .}}{{end}}</div>{{end}}</div>{{end}}{{end}}
 {{define "saved"}}{{with .}}<div class="ui-saved" role="status"><span>Saved: {{.What}}</span>{{with .Undo}}{{template "ui-action" .}}{{end}}</div>{{end}}{{end}}
 {{/* answer is what a press left (Answer): saved, refused, or asked first. */}}
 {{define "answer"}}{{with .}}{{template "saved" .Saved}}{{template "notice" .Notice}}{{template "looser" .Looser}}{{end}}{{end}}

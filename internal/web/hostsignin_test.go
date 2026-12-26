@@ -349,7 +349,7 @@ func TestLinkAnotherHost(t *testing.T) {
 			form, changed = url.Values{"move": {"1"}}, "moved"
 		}
 		code, to, _ := linkPost(t, c, site.URL, auth.LinkPath, form, site.URL)
-		if want := "/login/host/forge.example?next=" + url.QueryEscape("/account?changed="+changed); code != http.StatusSeeOther || to != want {
+		if want := "/login/host/forge.example?next=" + url.QueryEscape("/settings?open=signin&changed="+changed); code != http.StatusSeeOther || to != want {
 			t.Fatalf("confirmed: %d %s, want %s", code, to, want)
 		}
 		// Which signs in with the host too, keeping this session.

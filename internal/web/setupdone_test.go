@@ -216,7 +216,7 @@ func TestSetupNotDoneWithNoTests(t *testing.T) {
 	if strings.Contains(body, "Setup is done") {
 		t.Error("the page says Setup is done")
 	}
-	inOrder(t, body, `id="setup-step-4"`, "4. Run your tests on pull requests", ">To do<", `id="setup-tests"`, `id="setup-step-5"`, `id="setup-other"`)
+	inOrder(t, body, `id="setup-step-4"`, "Run your tests on pull requests", ">To do<", `id="setup-tests"`, `id="setup-other"`)
 	if n := strings.Count(body, `id="setup-tests"`); n != 1 {
 		t.Errorf("the tests' card is on the page %d times", n)
 	}

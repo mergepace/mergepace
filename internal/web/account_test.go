@@ -378,7 +378,7 @@ func TestSignInsBlockAnswersHTMX(t *testing.T) {
 	}
 	block := func(what string, resp *http.Response, b string, want ...string) {
 		t.Helper()
-		first, oob := `<section class="card" id="signins"`, `<template><details class="card" id="everywhere" hx-swap-oob="true"`
+		first, oob := `<section id="signins"`, `<template><details class="card" id="everywhere" hx-swap-oob="true"`
 		if strings.Contains(what, "everywhere") {
 			first, oob = `<details class="card" id="everywhere" open>`, `<template><section class="card" id="signins" aria-labelledby="signins-title" hx-swap-oob="true">`
 		}
@@ -394,8 +394,8 @@ func TestSignInsBlockAnswersHTMX(t *testing.T) {
 
 	_, page := get(t, firefox, srv.URL+"/settings?open=signin")
 	for _, want := range []string{
-		`<section class="card" aria-labelledby="account-title" hx-boost="true">`,
-		`<section class="card" id="signins"`,
+		`<section aria-labelledby="account-title" hx-boost="true">`,
+		`<section id="signins"`,
 		`<form method="post" action="/account/sign-out-browser" hx-post="/account/sign-out-browser" hx-target="#signins" hx-swap="outerHTML"`,
 		`<form method="post" action="/account/sign-out-everywhere">`,
 		`hx-post="/account/sign-out-everywhere" hx-target="#everywhere" hx-swap="outerHTML"`,
@@ -578,7 +578,7 @@ func TestCompanyOnlySignsOutOtherBrowsers(t *testing.T) {
 	}
 
 	resp, hb := hxPost(t, ana, site.URL, signOutBrowserPath, url.Values{"id": {sessionOf(t, site, db, bob).ID}})
-	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(hb, `<section class="card" id="signins"`) || !strings.Contains(hb, html.EscapeString(msgBrowserGone)) ||
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(hb, `<section id="signins"`) || !strings.Contains(hb, html.EscapeString(msgBrowserGone)) ||
 		!strings.Contains(hb, "Signing out everywhere needs a sign-in with GitHub") {
 		t.Fatalf("htmx: %d\n%s", resp.StatusCode, hb)
 	}

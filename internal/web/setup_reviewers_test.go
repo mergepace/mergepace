@@ -35,7 +35,7 @@ func TestSetupReviewersNoKey(t *testing.T) {
 	if !strings.Contains(body, `id="setup-`+keyReviewerNoKey+`"`) || !strings.Contains(body, "last two runs got no approval key") || strings.Contains(body, "Make a reviewer key") || !strings.Contains(body, "use a second reviewer account") {
 		t.Fatalf("want the no-key card only\n%s", body)
 	}
-	if strings.Count(body, `href="/r/acme/app/team#keys"`) != 1 || !strings.Contains(body, "Setup (1)") {
+	if strings.Count(body, `href="/r/acme/app/team#keys"`) != 1 || !strings.Contains(body, ">1 left<") {
 		t.Fatalf("want one link to Team and one problem counted\n%s", body)
 	}
 }
@@ -81,7 +81,7 @@ func TestSetupReviewersOnBuildersAccount(t *testing.T) {
 			}
 		}
 		inOrder(t, body, "Waiting for you", `id="setup-`+keyReviewerAccount+`"`, "Make reviewer approvals count", msg, "Pick an account")
-		if !strings.Contains(body, "Setup (1)") {
+		if !strings.Contains(body, ">1 left<") {
 			t.Fatalf("the badge doesn't count it\n%s", body)
 		}
 	}

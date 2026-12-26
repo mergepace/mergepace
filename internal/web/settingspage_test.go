@@ -104,9 +104,8 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 		integration.RegisterConnectableIn(s.Connectables, &digest.Webhook{})
 	})
 	for id, want := range map[string][]string{
-		"told":   {`id="email-me"`, `action="/r/acme/app/digest/settings"`, `href="/r/acme/app/today?away=1#away-block"`, `hx-get="/account/digest/part"`},
-		"signin": {"Sign out of this browser", `id="signins"`, `id="everywhere"`, `action="/account/sign-out-everywhere"`},
-		"delme":  {`action="/account/delete"`, "This deletes, for good:", `name="confirm"`, `class="danger"`},
+		"told":   {`id="email-me"`, `id="digest-title"`, `href="/r/acme/app/today?away=1#away-block"`, `hx-get="/account/digest/part"`},
+		"signin": {"Sign out of this browser", `id="signins"`, `id="everywhere"`}, // the rest: TestSignInPanelOrder
 		"setup":  {`id="setup-part"`},
 		"data":   {`href="/r/acme/app/report.json"`, `href="/r/acme/app/report"`},
 		"leave":  {`action="/r/acme/app/stop"`, `class="danger"`, `href="/docs/how-to/uninstall"`},
@@ -132,12 +131,8 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 			}
 		}
 	}
-	_, page := get(t, c, site+"/account?open=everywhere")
-	if !regexp.MustCompile(`id="everywhere"[^>]* open`).MatchString(page) {
-		t.Error("/account?open=everywhere doesn't open Sign out everywhere")
-	}
 	// Closing a panel about the person keeps the repository's rows.
-	_, page = get(t, c, site+"/settings?repo=acme/app&open=told")
+	_, page := get(t, c, site+"/settings?repo=acme/app&open=told")
 	if !strings.Contains(panelOf(page), `href="/settings?repo=acme/app" data-panel-close`) {
 		t.Error("Close loses the repository")
 	}
@@ -155,7 +150,7 @@ func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 		}
 	}
 	_, b := get(t, c, site+"/settings?repo=acme/app&open=leave")
-	if !strings.Contains(b, "Only the repository&#39;s admins") {
+	if !strings.Contains(html.UnescapeString(b), "Only the repository's admins") {
 		t.Error("write access isn't told who can")
 	}
 	for _, at := range []string{"/settings?repo=other/secret", "/settings?repo=other/secret&open=setup", "/settings?repo=other/secret&open=told"} {

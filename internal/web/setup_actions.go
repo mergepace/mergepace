@@ -487,7 +487,7 @@ func (s *Server) unrequireMergeCheck(ctx context.Context, repo, who string) (sta
 // uninstallWarning is on Setup's "Mergepace is installed" row: what to do
 // first, and that the data goes 30 days after the last uninstall
 // (DeleteOrgsDue).
-const uninstallWarning = "Before uninstalling, press Stop using Mergepace on Rules. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
+const uninstallWarning = "Before uninstalling, press Stop using Mergepace in Settings. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless you install it again."
 
 // Task label look, when Mergepace creates it.
 const (
