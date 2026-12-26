@@ -6,10 +6,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/lease"
@@ -90,7 +92,30 @@ func assignedTaskFields(t *route.Task) prompts.TaskFields {
 			extra = append(extra, e)
 		}
 	}
+	// The files attached to its text, by name: outside text, inside the
+	// task's block like the rest of it.
+	if l := attachments.AgentLine(t.Attached, 0); l != "" {
+		extra = append(extra, l)
+	}
 	return prompts.TaskFields{What: f.What, DoneWhen: f.DoneWhen, HowToCheck: f.HowToCheck, NotInTask: f.NotInTask, Design: f.Design, Unplaced: f.Unplaced, Extra: extra}
+}
+
+// saveAttached keeps the files attached to the task res hands out
+// (attachments design, step 1), so the task page and Stats show them
+// from saved facts: only a new hand-out of a task whose source finds its
+// files (AttachedBy set), not a renewal, and only with a database
+// (attachments.Store). A failed write is logged: the hand-out goes on.
+func saveAttached(ctx context.Context, launchers LauncherStore, log *slog.Logger, repo string, res route.Result, now time.Time) {
+	st, ok := launchers.(attachments.Store)
+	if !ok || res.Status != route.Assigned || res.Task == nil || res.Lease == nil || !res.Lease.Renewed.IsZero() || res.Task.AttachedBy == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	t := res.Task
+	if err := st.SaveAttached(ctx, repo, attachments.Saved{Task: t.Ref, At: now, Author: t.AttachedBy, Files: t.Attached}); err != nil {
+		log.Warn("saving the attached files", "repo", repo, "task", t.Ref, "err", err)
+	}
 }
 
 // briefOf is the brief of the task res hands out (taskbrief), made from the
@@ -660,5 +685,6 @@ type apiLease struct {
 // handout is res with everything an agent is told along with a handed-out
 // task: shared by next_task and claim_task.
 func handout(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
+	saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
 	return withInstructions{res, s.handoutInstructions(repo, res), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), s.assignedRules(ctx, repo, res, rulesVersion)}
 }

@@ -222,3 +222,56 @@ func FormValues(get func(field string) string, prefix string, opts []integration
 	}
 	return out
 }
+
+// AccountOffer is one "Use the same account as …" choice on a source's
+// Connect form: a saved connection of another source whose sign-in the new
+// one can take over (integration.Account). Name is that source's
+// registered name, Title what the page shows. Nothing of the account (its
+// site, email or token) is in it: the server takes them over.
+type AccountOffer struct {
+	Name, Title string
+}
+
+// AccountOffers are the choices for a new connection of spec in one
+// workspace: each source in specs connected there (saved, by name) with a
+// token saved and not revoked, on a site spec shares (integration.SameAccount),
+// whose options spec takes all of from it and accepts (so the form has
+// nothing of the account left to type). In specs' order; none when spec
+// shares no account.
+func AccountOffers(spec integration.Spec, specs []integration.Spec, saved map[string]*store.Connection) []AccountOffer {
+	var out []AccountOffer
+	for _, from := range specs {
+		c := saved[from.Name]
+		if c == nil || c.SealedSecret == nil || c.RevokedAt != nil {
+			continue
+		}
+		options, secrets, ok := integration.SameAccount(from, c.Options, spec)
+		if !ok || !takesAll(spec, options, secrets) {
+			continue
+		}
+		if slices.ContainsFunc(secrets, func(k string) bool { _, set := c.SecretsSet[k]; return !set }) {
+			continue
+		}
+		if _, err := spec.CheckOptions(options); err != nil {
+			continue
+		}
+		out = append(out, AccountOffer{Name: from.Name, Title: from.Title})
+	}
+	return out
+}
+
+// takesAll is whether options and secrets cover every option of spec and
+// every secret a person gives it.
+func takesAll(spec integration.Spec, options map[string]string, secrets []string) bool {
+	for _, o := range spec.Options {
+		if _, ok := options[o.Key]; !ok {
+			return false
+		}
+	}
+	for _, sec := range spec.Secrets {
+		if !sec.Made && !slices.Contains(secrets, sec.Key) {
+			return false
+		}
+	}
+	return true
+}

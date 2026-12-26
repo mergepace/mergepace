@@ -67,3 +67,15 @@ or whose token you revoke, sends agents nothing.
 A public repository is listed as "Public, so it never gets private pages"
 and can't be ticked. Someone who isn't an admin of the workspace sees the
 state and no button. See [Confluence](../../doc-sources/confluence.md).
+
+### Use the same account
+
+When Confluence or Jira is already connected for the workspace on an
+Atlassian Cloud site, the other one's **Connect** form offers **Use the same
+account as Confluence** (or Jira), picked already. Then there is nothing to
+type but the spaces or projects and the repositories: Mergepace takes the
+site, the account email and the token over from the one connected, and never
+shows them. Each keeps its own sealed copy of the token, so disconnecting
+one leaves the other working. To use another account, pick **Use another
+account** and fill the fields in. A Confluence you run on your own server
+shares no site with Jira, so it isn't offered there.

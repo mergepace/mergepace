@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stats"
@@ -455,5 +456,45 @@ func TestTaskPageNamesFailedTests(t *testing.T) {
 	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
 	if strings.Contains(body, "Tests failed:") || !strings.Contains(body, "Tests failed") {
 		t.Error("without the saved names, a failure doesn't read as before")
+	}
+}
+
+// The task page has one line naming the files attached to the task, from
+// what was saved when it was handed out, as text only; nothing when none
+// were saved or they can't be read (#1261).
+func TestTaskPageNamesAttachedFiles(t *testing.T) {
+	t.Parallel()
+	srv, app, _, browser := signedInMergeSite(t)
+	at := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
+	st := newMemAttached(attachments.Saved{Task: "#41", At: at, Author: attachments.Writer,
+		Files: []attachments.File{{Name: "login.png", Kind: attachments.Picture}, {Name: "<b>spec</b>.docx", Kind: attachments.Word}}})
+	settleBackground(t, app)
+	app.Why = fakeWhy{evs: []events.Event{
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#41", PR: 7},
+		{At: at, Repo: "acme/app", Kind: events.PROpened, Task: "#42", PR: 8},
+	}}
+	app.Launch.Store = st
+	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
+	if code != http.StatusOK {
+		t.Fatalf("%d", code)
+	}
+	inOrder(t, body, "Where it is", "2 files: login.png, <b>spec</b>.docx", attachments.PageNote, "What happened")
+	resp, err := browser.Get(srv.URL + "/r/acme/app/task/%2341")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(raw), "<b>spec</b>") {
+		t.Error("a file's name is shown as HTML, not as text")
+	}
+	if _, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2342"); strings.Contains(body, attachments.PageNote) {
+		t.Error("a task with nothing saved shows a files line")
+	}
+	st.mu.Lock()
+	st.fail = true
+	st.mu.Unlock()
+	if code, body := whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341"); code != http.StatusOK || strings.Contains(body, "login.png") {
+		t.Errorf("with the saved files unreadable: %d, line shown: %v", code, strings.Contains(body, "login.png"))
 	}
 }

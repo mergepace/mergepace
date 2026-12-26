@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/apperrors"
+	"github.com/mergepace/mergepace/internal/attachments"
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/codehost/githubhost"
 	"github.com/mergepace/mergepace/internal/config"
@@ -961,4 +962,29 @@ func (d onceKeysDB) ClaimEventOnce(ctx context.Context, repo, key string, now ti
 func (d onceKeysDB) ForgetEventOnce(ctx context.Context, repo, key string) error {
 	_, err := onDB(func() (*store.DB, error) { return connectedDB(d.conn) }, func(db *store.DB) (struct{}, error) { return struct{}{}, db.ForgetEventOnce(ctx, repo, key) })
 	return err
+}
+
+// launcherDB keeps the files attached to handed-out tasks (#1261), by name
+// only, so a task's page and Stats show them: without these, the
+// attachments.Store type assertion in internal/web fails and neither does.
+var _ attachments.Store = launcherDB{}
+
+func (l launcherDB) SaveAttached(ctx context.Context, repo string, s attachments.Saved) error {
+	return dbDo(l, func(db *store.DB) error { return db.SaveAttached(ctx, repo, s) })
+}
+
+func (l launcherDB) Attached(ctx context.Context, repo, task string) (s attachments.Saved, ok bool, err error) {
+	err = dbDo(l, func(db *store.DB) error {
+		s, ok, err = db.Attached(ctx, repo, task)
+		return err
+	})
+	return s, ok, err
+}
+
+func (l launcherDB) AttachedSince(ctx context.Context, repo string, since time.Time) (out []attachments.Saved, err error) {
+	err = dbDo(l, func(db *store.DB) error {
+		out, err = db.AttachedSince(ctx, repo, since)
+		return err
+	})
+	return out, err
 }
