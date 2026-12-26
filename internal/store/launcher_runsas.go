@@ -74,14 +74,23 @@ func (db *DB) SetLauncherAdderID(ctx context.Context, id, login string, accountI
 // Sealed, so the secret it had is never sent to another address. Check it
 // with its kind (launcher.Kind.CheckURL) first: the store only checks it
 // is a plain https:// address.
+//
+// Automatic (Team › Change › Tier › Automatic, #1362) saves the tier as
+// standard and marks it as nobody's pick, so its size is read from its
+// runs again; Tier must then be standard. PickTier marks Tier as a
+// person's pick even when it is the tier saved now (Standard picked over
+// Automatic). With neither, a change of the tier counts as picked and
+// saving the same tier keeps the mark as it is (migration 0222).
 type LauncherChange struct {
-	Roles    []launcher.Role
-	Tier     string
-	RunsAs   string
-	RunsAsID int64
-	URL      string
-	By       string
-	ByID     int64
+	Roles     []launcher.Role
+	Tier      string
+	Automatic bool
+	PickTier  bool
+	RunsAs    string
+	RunsAsID  int64
+	URL       string
+	By        string
+	ByID      int64
 	// Sealed is the new secret, sealed under the launcher's ID; nil keeps
 	// the one it has.
 	Sealed []byte
@@ -106,6 +115,9 @@ func (db *DB) ChangeLauncher(ctx context.Context, repo, id string, from launcher
 	}
 	if to.Tier == "" || !launcher.ValidTier(to.Tier) {
 		return false, fmt.Errorf("the tier must be \"light\", \"standard\" or \"strong\"")
+	}
+	if to.Automatic && (to.Tier != "standard" || to.PickTier) {
+		return false, fmt.Errorf("an automatic tier is saved as \"standard\" and is nobody's pick")
 	}
 	to.RunsAs = strings.TrimSpace(to.RunsAs)
 	if strings.ContainsFunc(to.RunsAs+to.By, func(r rune) bool { return r < ' ' || r == 0x7f }) {
@@ -141,14 +153,15 @@ func (db *DB) ChangeLauncher(ctx context.Context, repo, id string, from launcher
 				runs_as_id = CASE WHEN $10 THEN $11 ELSE runs_as_id END,
 				created_by = CASE WHEN $10 THEN $12 ELSE created_by END,
 				created_by_id = CASE WHEN $10 THEN $13 ELSE created_by_id END,
-				url = $15
+				url = $15,
+				tier_picked = CASE WHEN $16 THEN false WHEN $17 THEN true ELSE tier_picked END
 			WHERE lower(repo) = lower($1) AND id = $2 AND level_kind = 'repo'
 				AND (CASE WHEN cardinality(roles) = 0 THEN ARRAY[role] ELSE roles END) = $3::text[]
 				AND (CASE WHEN tier = '' THEN 'standard' ELSE tier END) = $4
 				AND lower(runs_as) = lower($5)
 				AND url = $14`,
 			repo, id, roleNames(from.Serves()), launcher.TierOf(from), strings.TrimSpace(from.RunsAs),
-			string(to.Roles[0]), roles, to.Tier, to.RunsAs, moved, to.RunsAsID, to.By, to.ByID, from.URL, to.URL)
+			string(to.Roles[0]), roles, to.Tier, to.RunsAs, moved, to.RunsAsID, to.By, to.ByID, from.URL, to.URL, to.Automatic, to.PickTier)
 		if err != nil {
 			return err
 		}
