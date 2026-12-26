@@ -65,6 +65,11 @@ type StoredReference struct {
 	// reviews put there, and who moved it in words ("push to protected
 	// main by octo"); both "" when no such push waits for a read.
 	PushHead, PushBy string
+	// LastGood is when its source last answered a read of it well (no
+	// error, and it may be sent): the day its text was last read, as
+	// people and agents are told it. Zero when no read worked since it was
+	// saved (#1364: one read before then doesn't know it).
+	LastGood time.Time
 }
 
 // ReferenceTarget is the repository a git reference reads, by its stable
@@ -255,18 +260,18 @@ func (db *DB) SaveReferences(ctx context.Context, level, repo string, refs []age
 const referenceColumns = `id, level, repo, org, source, address, title, added_by, added_at,
 	pin, pinned_text, held_pin, held_text, last_read, next_read, state, problem,
 	ref_host, ref_repo_id, ref_owner_id, ref_public, push_head, push_by,
-	kind, skill_name, skill_when, skill_roles, ref_foreign, must_read, follow, files`
+	kind, skill_name, skill_when, skill_roles, ref_foreign, must_read, follow, files, last_good`
 
 // scanReference reads one row of referenceColumns.
 func scanReference(row pgx.Row) (StoredReference, error) {
 	var r StoredReference
-	var last, next *time.Time
+	var last, next, good *time.Time
 	var roles, files []string
 	var follow bool
 	err := row.Scan(&r.ID, &r.Level, &r.Repo, &r.Org, &r.Source, &r.Address, &r.Title, &r.AddedBy, &r.AddedAt,
 		&r.Pin, &r.PinnedText, &r.HeldPin, &r.HeldText, &last, &next, &r.State, &r.Problem,
 		&r.Target.Host, &r.Target.RepoID, &r.Target.OwnerID, &r.Target.Public, &r.PushHead, &r.PushBy,
-		&r.Kind, &r.Name, &r.When, &roles, &r.Target.Foreign, &r.MustRead, &follow, &files)
+		&r.Kind, &r.Name, &r.When, &roles, &r.Target.Foreign, &r.MustRead, &follow, &files, &good)
 	r.Roles, r.Files, r.Version = rolesOf(roles), rolesOf(files), versionOf(follow)
 	if last != nil {
 		r.LastRead = last.UTC()
@@ -274,6 +279,7 @@ func scanReference(row pgx.Row) (StoredReference, error) {
 	if next != nil {
 		r.NextRead = next.UTC()
 	}
+	r.LastGood = timeOf(good)
 	r.AddedAt = r.AddedAt.UTC()
 	return r, err
 }
@@ -466,9 +472,16 @@ func (db *DB) ReadReference(ctx context.Context, id int64, read ReferenceRead, m
 			// the next good read of the pushed commit still moves the pin.
 			pushHead, pushBy = "", ""
 		}
+		// Only a read that worked moves the day its text was read: a
+		// failed or stopped one keeps the last good one (#1364).
+		if res.Err == nil && !res.Stop {
+			r.LastGood = now.UTC()
+		}
 		if _, err := tx.Exec(ctx, `UPDATE agent_references SET pin = $2, pinned_text = $3, held_pin = $4, held_text = $5,
-				size = $6, last_read = $7, next_read = $8, state = $9, problem = $10, push_head = $11, push_by = $12 WHERE id = $1`,
-			id, p.Pin, p.PinnedText, p.HeldPin, p.HeldText, p.Size(), p.LastRead, nextAt, p.State, p.Problem, pushHead, pushBy); err != nil {
+				size = $6, last_read = $7, next_read = $8, state = $9, problem = $10, push_head = $11, push_by = $12,
+				last_good = $13 WHERE id = $1`,
+			id, p.Pin, p.PinnedText, p.HeldPin, p.HeldText, p.Size(), p.LastRead, nextAt, p.State, p.Problem, pushHead, pushBy,
+			nullTime(r.LastGood)); err != nil {
 			return err
 		}
 		if mv && r.PushBy != "" && p.Pin != r.Pin && p.Pin == res.Version {

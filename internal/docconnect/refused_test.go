@@ -128,7 +128,9 @@ func TestRefusedFor(t *testing.T) {
 }
 
 // A page served while its source refuses the sign-in is marked with the
-// day of the connection's last call that worked; none while it works.
+// day of its own last good read, not the connection's last call that
+// worked; one whose day isn't known says only that it was read before the
+// refusal. None while it works.
 func TestGateReadOn(t *testing.T) {
 	t.Parallel()
 	fc := newFakeConfluence(t)
@@ -137,7 +139,8 @@ func TestGateReadOn(t *testing.T) {
 	st.put(c)
 	src := confluence(t)
 	g := docconnect.Gate{Store: st}
-	if _, ok := g.ReadOn(context.Background(), src, ws); ok {
+	good := time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC)
+	if _, ok := g.ReadOn(context.Background(), src, ws, good); ok {
 		t.Fatal("marked while it works")
 	}
 	used := time.Date(2026, 12, 24, 22, 0, 0, 0, time.UTC)
@@ -148,17 +151,15 @@ func TestGateReadOn(t *testing.T) {
 	if !g.Serves(context.Background(), src, ws, appRepo, "ENG:7") {
 		t.Fatal("a refused connection's text isn't served")
 	}
-	got, ok := g.ReadOn(context.Background(), src, ws)
-	if !ok || got.ReadOn != "2026-12-24" || got.Note != "Read on 24 December 2026: Confluence refuses Mergepace's sign-in since 25 December, so this may be out of date." {
+	got, ok := g.ReadOn(context.Background(), src, ws, good)
+	if !ok || got.ReadOn != "2026-12-21" || got.Note != "Read on 21 December 2026: Confluence refuses Mergepace's sign-in since 25 December, so this may be out of date." {
 		t.Fatalf("read on: %+v %v", got, ok)
 	}
-	c.LastUsed = nil
-	st.put(c)
-	g = docconnect.Gate{Store: st}
-	if got, ok := g.ReadOn(context.Background(), src, ws); !ok || got.ReadOn != "2026-12-25" || !strings.HasPrefix(got.Note, "Read before 25 December 2026") {
-		t.Fatalf("never worked: %+v", got)
+	if got, ok := g.ReadOn(context.Background(), src, ws, time.Time{}); !ok || got.ReadOn != "" ||
+		got.Note != "Read before 25 December 2026: Confluence refuses Mergepace's sign-in since 25 December, so this may be out of date." {
+		t.Fatalf("day not known: %+v", got)
 	}
-	if _, ok := g.ReadOn(context.Background(), src, "host.example:6"); ok {
+	if _, ok := g.ReadOn(context.Background(), src, "host.example:6", good); ok {
 		t.Error("another workspace's is marked")
 	}
 }

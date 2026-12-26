@@ -84,9 +84,10 @@ func RefusedFor(ctx context.Context, st Lister, workspace string) []Refused {
 // Stale is what an agent is told of a page served while its connection's
 // source refuses the sign-in: the day it was read, and why it may be old.
 type Stale struct {
-	// ReadOn is the day ("2026-12-24") of the connection's last call that
-	// worked (the refusal's when none did): the text served was read on
-	// it or before.
+	// ReadOn is the day ("2026-12-24") of the page's own last good read
+	// (#1364): the text served was read then. "" when it isn't known (a
+	// page last read well before Mergepace saved that day): the note then
+	// says only that it was read before the refusal.
 	ReadOn string
 	Note   string
 }
@@ -96,20 +97,22 @@ var errNoConn = errors.New("no connection")
 
 // ReadOn says, for a page from src read through workspace's connection
 // that Serves allowed, whether its source refuses the sign-in now: then
-// the text served is the one read before, marked with the day of the
-// connection's last call that worked (the refusal's day when none did).
-// ok is false while it doesn't refuse, or the connection can't be read.
-func (g *Gate) ReadOn(ctx context.Context, src sources.Through, workspace string) (Stale, bool) {
+// the text served is the one read before, marked with lastGood, the day
+// that page was last read well (zero when it isn't known: "Read before"
+// the refusal, which is all that is known). ok is false while it doesn't
+// refuse, or the connection can't be read.
+func (g *Gate) ReadOn(ctx context.Context, src sources.Through, workspace string, lastGood time.Time) (Stale, bool) {
 	c, err := g.conn(ctx, src, workspace)
 	if err != nil || !c.Refused() {
 		return Stale{}, false
 	}
-	day, on := *c.RefusedAt, "before"
-	if c.LastUsed != nil && !c.LastUsed.After(day) {
-		day, on = *c.LastUsed, "on"
+	var out Stale
+	read := "Read before " + c.RefusedAt.UTC().Format("2 January 2006")
+	if !lastGood.IsZero() {
+		out.ReadOn = lastGood.UTC().Format(time.DateOnly)
+		read = "Read on " + lastGood.UTC().Format("2 January 2006")
 	}
-	title := src.Spec().Title
-	return Stale{ReadOn: day.UTC().Format(time.DateOnly),
-		Note: fmt.Sprintf("Read %s %s: %s refuses Mergepace's sign-in since %s, so this may be out of date.",
-			on, day.UTC().Format("2 January 2006"), title, c.RefusedAt.UTC().Format("2 January"))}, true
+	out.Note = fmt.Sprintf("%s: %s refuses Mergepace's sign-in since %s, so this may be out of date.",
+		read, src.Spec().Title, c.RefusedAt.UTC().Format("2 January"))
+	return out, true
 }

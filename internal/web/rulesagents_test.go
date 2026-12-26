@@ -397,6 +397,34 @@ func TestAgentRulesShowsAnUnreadableReference(t *testing.T) {
 	}
 }
 
+// A reference's "last read" is its own last good read (#1364): a later read
+// that failed doesn't move it, and one saved before that day was kept says
+// none.
+func TestAgentRulesShowLastGoodRead(t *testing.T) {
+	t.Parallel()
+	srv, app, _, _, c := undoSite(t)
+	ref := agentrules.Reference{Source: "web", Address: "https://docs.example.com/a", Title: "Handbook", AddedBy: "1"}
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.AgentReferences = []agentrules.Reference{ref} }); err != nil {
+		t.Fatal(err)
+	}
+	good, failed := time.Date(2026, 11, 20, 6, 0, 0, 0, time.UTC), time.Date(2026, 11, 27, 6, 0, 0, 0, time.UTC)
+	fake := &fakeRefs{repo: []store.StoredReference{{ID: 7, Reference: ref, LastGood: good, Pinned: agentrules.Pinned{
+		Pin: "v1", PinnedText: "one", State: agentrules.StateUnreadable, Problem: "can't read Handbook: the page answered 503.",
+		LastRead: failed}}}}
+	app.Launch.Store = fake
+	_, sec := agentRulesGet(t, c, srv.URL, "")
+	if want := `Pinned version v1, last read <time datetime="2026-11-20T06:00:00Z">`; !strings.Contains(sec, want) {
+		t.Errorf("section lacks %q:\n%s", want, sec)
+	}
+	if strings.Contains(sec, "2026-11-27") {
+		t.Errorf("the failed read shows as the last read:\n%s", sec)
+	}
+	fake.repo[0].LastGood = time.Time{}
+	if _, sec = agentRulesGet(t, c, srv.URL, ""); !strings.Contains(sec, "Pinned version v1.") || strings.Contains(sec, "last read") {
+		t.Errorf("day not known: section says more than it knows:\n%s", sec)
+	}
+}
+
 // A newer version waits: Show changes works out the changes only when
 // asked, and Accept moves the pin, only for the version that was shown,
 // with who accepted it and the repository's level for the audit.
