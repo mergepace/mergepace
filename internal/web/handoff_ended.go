@@ -94,7 +94,7 @@ func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
 				return // this run's work is merged already, or unknown
 			}
 		}
-		if msg := s.saveUnfinished(ctx, l, b); msg != "" {
+		if msg := saveUnfinished(s, ctx, l, b); msg != "" {
 			s.Log.Info("run ended: its pushed branch wasn't saved", "repo", l.Repo, "task", l.Task, "branch", b, "why", msg)
 		} else {
 			s.Log.Info("run ended: saved its pushed branch as the task's hand-off", "repo", l.Repo, "task", l.Task, "branch", b)
@@ -106,7 +106,7 @@ func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
 // saveUnfinished saves branch b, one Mergepace named for l's task, as its
 // unfinished hand-off; for the fix-main claim it opens the fix's pull
 // request (saveFixMainHandoff). It says why it didn't, "" when it did.
-func (s *Server) saveUnfinished(ctx context.Context, l lease.Lease, b string) string {
+func saveUnfinished(s *Server, ctx context.Context, l lease.Lease, b string) string {
 	if l.Task == route.FixMainRef {
 		_, msg := s.saveFixMainHandoff(ctx, l, b)
 		return msg
