@@ -8,13 +8,11 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 var (
-	acme = workspaces.Account{Host: "github.com", OwnerID: "50", Login: "acme"}
-	beta = workspaces.Account{Host: "gitlab.example", OwnerID: "50", Login: "gitlab.example:beta"}
+	acme = Account{Host: "main.example", OwnerID: "50", Login: "acme"}
+	beta = Account{Host: "forge.example", OwnerID: "50", Login: "forge.example:beta"}
 )
 
 // fakeHost is acme with two repositories and beta with one, on another host
@@ -30,19 +28,19 @@ type fakeHost struct {
 
 func newHost() *fakeHost {
 	return &fakeHost{
-		repos:  map[string][]string{"acme": {"acme/app", "acme/web"}, beta.Login: {"gitlab.example:beta/api"}},
+		repos:  map[string][]string{"acme": {"acme/app", "acme/web"}, beta.Login: {"forge.example:beta/api"}},
 		owners: map[string][]Access{"acme": {{ID: "1", Login: "ana"}}, beta.Login: {{ID: "9", Login: "zoe"}}},
 		writers: map[string][]Access{
-			"acme/app":                {{ID: "1", Login: "ana", Admin: true}, {ID: "2", Login: "sam", Admin: true}, {ID: "3", Login: "lee"}},
-			"acme/web":                {{ID: "1", Login: "ana", Admin: true}, {ID: "2", Login: "sam"}},
-			"gitlab.example:beta/api": {{ID: "1", Login: "someone-else"}},
+			"acme/app":               {{ID: "1", Login: "ana", Admin: true}, {ID: "2", Login: "sam", Admin: true}, {ID: "3", Login: "lee"}},
+			"acme/web":               {{ID: "1", Login: "ana", Admin: true}, {ID: "2", Login: "sam"}},
+			"forge.example:beta/api": {{ID: "1", Login: "someone-else"}},
 		}}
 }
 
-func (h *fakeHost) Repos(_ context.Context, a workspaces.Account) ([]string, error) {
+func (h *fakeHost) Repos(_ context.Context, a Account) ([]string, error) {
 	return h.repos[a.Login], nil
 }
-func (h *fakeHost) Owners(_ context.Context, a workspaces.Account, _ string) ([]Access, error) {
+func (h *fakeHost) Owners(_ context.Context, a Account, _ string) ([]Access, error) {
 	if h.unread {
 		return nil, ErrOwnersUnread
 	}
@@ -69,12 +67,12 @@ func lines(l List) string {
 func TestRead(t *testing.T) {
 	t.Parallel()
 	h := newHost()
-	l, err := Read(t.Context(), h, []workspaces.Account{acme, beta})
+	l, err := Read(t.Context(), h, []Account{acme, beta})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := `ana: owner of acme on Host
-zoe: owner of gitlab.example:beta on Host
+zoe: owner of forge.example:beta on Host
 sam: can write to 2 repositories on Host, admin of 1
 lee: can write to 1 repository on Host
 someone-else: can write to 1 repository on Host`
@@ -84,12 +82,12 @@ someone-else: can write to 1 repository on Host`
 
 	// A host that won't say who the owners are is named, not hidden.
 	h.unread = true
-	if l, err = Read(t.Context(), h, []workspaces.Account{acme}); err != nil || strings.Join(l.Unread, ",") != "acme" || !strings.HasPrefix(lines(l), "ana: admin of 2 repositories") {
+	if l, err = Read(t.Context(), h, []Account{acme}); err != nil || strings.Join(l.Unread, ",") != "acme" || !strings.HasPrefix(lines(l), "ana: admin of 2 repositories") {
 		t.Errorf("owners unread: %+v, %v", l, err)
 	}
 	// One repository that can't be read fails the read.
 	h.err = errors.New("down")
-	if _, err := Read(t.Context(), h, []workspaces.Account{acme}); !errors.Is(err, h.err) {
+	if _, err := Read(t.Context(), h, []Account{acme}); !errors.Is(err, h.err) {
 		t.Errorf("a repository down: %v", err)
 	}
 }
@@ -102,7 +100,7 @@ func TestReadAtMost(t *testing.T) {
 	for i := range MaxRepos + 5 {
 		h.repos["acme"] = append(h.repos["acme"], fmt.Sprintf("acme/r%d", i))
 	}
-	l, err := Read(t.Context(), h, []workspaces.Account{acme})
+	l, err := Read(t.Context(), h, []Account{acme})
 	if err != nil || l.Repos != MaxRepos || l.Of != MaxRepos+5 || int(h.asked.Load()) != MaxRepos {
 		t.Errorf("read %d of %d, asked %d times, %v", l.Repos, l.Of, h.asked.Load(), err)
 	}
@@ -139,7 +137,7 @@ func TestListerReadsBehind(t *testing.T) {
 	visit := func(what string, people int, reading bool, reads int) {
 		t.Helper()
 		behind = nil
-		list, again, err := l.Of(t.Context(), "w", []workspaces.Account{acme})
+		list, again, err := l.Of(t.Context(), "w", []Account{acme})
 		if err != nil || len(list.People) != people || again != reading || len(behind) != reads {
 			t.Errorf("%s: %d people, reading %v, %d reads, %v; want %d, %v, %d", what, len(list.People), again, len(behind), err, people, reading, reads)
 		}
@@ -163,7 +161,7 @@ func TestListerReadsBehind(t *testing.T) {
 
 	// Another account since: nobody of the old list shows.
 	st.claimed = time.Time{}
-	if list, again, err := l.Of(t.Context(), "w", []workspaces.Account{beta}); err != nil || len(list.People) != 0 || !again {
+	if list, again, err := l.Of(t.Context(), "w", []Account{beta}); err != nil || len(list.People) != 0 || !again {
 		t.Errorf("other accounts: %d people, reading %v, %v", len(list.People), again, err)
 	}
 }

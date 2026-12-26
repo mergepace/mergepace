@@ -28,7 +28,7 @@ func TestOwns(t *testing.T) {
 	if !ask("session", "forge.example", "11", true) || ask("session", "forge.example", "21", true) {
 		t.Error("ana owns top (11) and only is a Maintainer in lone (21)")
 	}
-	if ask("session", "github.com", "11", true) || ask("", "forge.example", "11", true) || ask("session", "forge.example", "", true) {
+	if ask("session", "main.example", "11", true) || ask("", "forge.example", "11", true) || ask("session", "forge.example", "", true) {
 		t.Error("another host, no session or no group is owned")
 	}
 

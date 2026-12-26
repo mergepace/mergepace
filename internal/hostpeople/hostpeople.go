@@ -18,8 +18,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 const (
@@ -36,6 +34,10 @@ const (
 	// readsAtOnce is how many repositories are asked about at the same time.
 	readsAtOnce = 4
 )
+
+// Account is a connected code account: its host, its stable ID there, and its
+// login, which starts its repositories' names.
+type Account struct{ Host, OwnerID, Login string }
 
 // Access is one person who can write to a repository, or owns an account.
 type Access struct {
@@ -58,8 +60,7 @@ type Person struct {
 }
 
 // Line says where the person's access comes from, on the host titled title:
-// "owner of acme on GitHub", "can write to 3 repositories on GitHub, admin of
-// 1".
+// "owner of acme on Forge", "can write to 3 repositories on Forge, admin of 1".
 func (p Person) Line(title string) string {
 	if len(p.Owns) > 0 {
 		return "owner of " + strings.Join(p.Owns, " and ") + " on " + title
@@ -114,10 +115,10 @@ var ErrOwnersUnread = errors.New("the code host doesn't say who owns the account
 // Host reads who has access to an account's repositories.
 type Host interface {
 	// Repos are the account's repositories Mergepace is connected to, by name.
-	Repos(ctx context.Context, a workspaces.Account) ([]string, error)
+	Repos(ctx context.Context, a Account) ([]string, error)
 	// Owners are the people who own the account, asked through repo, one of
 	// its repositories.
-	Owners(ctx context.Context, a workspaces.Account, repo string) ([]Access, error)
+	Owners(ctx context.Context, a Account, repo string) ([]Access, error)
 	// Writers are the people who can write to repo.
 	Writers(ctx context.Context, repo string) ([]Access, error)
 }
@@ -125,7 +126,7 @@ type Host interface {
 // Read reads a workspace's list from its hosts. A repository or an account
 // that can't be read fails the whole read, so a person is never missing from
 // a list without a word; the saved list then stays.
-func Read(ctx context.Context, h Host, accounts []workspaces.Account) (List, error) {
+func Read(ctx context.Context, h Host, accounts []Account) (List, error) {
 	l := List{Accounts: accountsOf(accounts)}
 	byKey := map[string]*Person{}
 	person := func(host string, a Access) *Person {
@@ -218,7 +219,7 @@ send:
 }
 
 // accountsOf names the accounts, in order.
-func accountsOf(accounts []workspaces.Account) []string {
+func accountsOf(accounts []Account) []string {
 	var out []string
 	for _, a := range accounts {
 		out = append(out, a.Host+":"+a.OwnerID)
@@ -256,7 +257,7 @@ type Lister struct {
 // Of is the workspace's saved list, and whether it is being read again: when it
 // was never read, was marked, or is older than MaxAge, a read starts behind the
 // page. It never waits for a code host.
-func (l Lister) Of(ctx context.Context, workspace string, accounts []workspaces.Account) (list List, reading bool, err error) {
+func (l Lister) Of(ctx context.Context, workspace string, accounts []Account) (list List, reading bool, err error) {
 	list, err = l.Store.HostPeople(ctx, workspace)
 	if err != nil {
 		return List{}, false, err

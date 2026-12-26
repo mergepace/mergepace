@@ -1498,17 +1498,21 @@ func hostPeopleOf(ctx context.Context, s *Server, db PeopleStore, lv *peopleLeve
 		failed(err)
 		return nil, nil
 	}
+	connected := make([]hostpeople.Account, 0, len(accounts))
+	for _, a := range accounts {
+		connected = append(connected, hostpeople.Account(a))
+	}
 	l, reading, err := hostpeople.Lister{Store: st, Now: s.Now, Failed: failed,
 		Behind: func(f func()) { s.goBackground("who has access on the code hosts", f) },
-		Host: hostpeople.Hosts{
+		Host: github.PeopleHosts{
 			Names:  func(ctx context.Context) ([]string, error) { return st.WorkspaceRepoNames(ctx, o.ID) },
 			IsMain: func(host string) bool { return onMainHost(s, host) },
 			Main:   s.GitHub,
-			Away: func(repo string) hostpeople.Away {
-				a, _ := sourceElsewhere(s.Router, repo).(hostpeople.Away)
+			Away: func(repo string) github.PeopleAway {
+				a, _ := sourceElsewhere(s.Router, repo).(github.PeopleAway)
 				return a
 			},
-		}}.Of(ctx, o.ID, accounts)
+		}}.Of(ctx, o.ID, connected)
 	if err != nil {
 		failed(err)
 		return nil, nil

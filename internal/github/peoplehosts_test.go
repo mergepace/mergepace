@@ -1,4 +1,4 @@
-package hostpeople
+package github
 
 import (
 	"context"
@@ -10,8 +10,7 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/workspaces"
+	"github.com/mergepace/mergepace/internal/hostpeople"
 )
 
 type awayRepo []string
@@ -20,7 +19,7 @@ func (a awayRepo) Writers(context.Context) ([]string, error) { return a, nil }
 
 // Each account's repositories are asked of their own host, and nobody of one
 // host is taken for someone of another.
-func TestHosts(t *testing.T) {
+func TestPeopleHosts(t *testing.T) {
 	t.Parallel()
 	owners := http.StatusOK
 	srv := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -38,20 +37,29 @@ func TestHosts(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	h := Hosts{
+	h := PeopleHosts{
 		Names:  func(context.Context) ([]string, error) { return []string{"acme/app", "gitlab.example:beta/api"}, nil },
 		IsMain: func(host string) bool { return host == "github.com" },
-		Main:   &github.Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)},
-		Away: func(repo string) Away {
+		Main:   &Client{BaseURL: srv.URL, HTTP: githubtest.HTTP(srv)},
+		Away: func(repo string) PeopleAway {
 			if strings.Contains(repo, ":") {
 				return awayRepo{"Ana"}
 			}
 			return nil
 		},
 	}
+	acme := hostpeople.Account{Host: "github.com", OwnerID: "50", Login: "acme"}
+	beta := hostpeople.Account{Host: "gitlab.example", OwnerID: "50", Login: "gitlab.example:beta"}
+	lines := func(l hostpeople.List) string {
+		var out []string
+		for _, p := range l.People {
+			out = append(out, p.Login+": "+p.Line("Host"))
+		}
+		return strings.Join(out, "\n")
+	}
 	read := func(want string, unread ...string) {
 		t.Helper()
-		l, err := Read(t.Context(), h, []workspaces.Account{acme, beta})
+		l, err := hostpeople.Read(t.Context(), h, []hostpeople.Account{acme, beta})
 		if got := lines(l); err != nil || got != want || !slices.Equal(l.Unread, unread) {
 			t.Errorf("%v, unread %v:\n%s\nwant\n%s", err, l.Unread, got, want)
 		}
