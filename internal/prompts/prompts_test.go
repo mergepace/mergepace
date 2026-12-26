@@ -118,7 +118,7 @@ func TestBuilderText(t *testing.T) {
 		// in (#2866), and on run_limit gives everything back.
 		"When to stop: after 3 tasks in one run, or when Mergepace answers run_limit",
 		"acme/app's most minutes per run (180 minutes)", "Stop by 180 minutes after you started",
-		"renew_claim answers renewed false with why run_limit", "push nothing half-done, give the claim back (release_claim) and stop",
+		"renew_claim answers renewed false with why run_limit", "push what you have to the task's branch (never half-done work to a branch with an open pull request), give the claim back (release_claim) with a why that says what is left, and stop",
 		"run_limit", "on run_limit, don't comment",
 		// A claim refused with pace_reached ends quietly (#6535).
 		`if it says pace_reached or "claim again in about a minute", stop at once and post no comment`,
@@ -135,6 +135,11 @@ func TestBuilderText(t *testing.T) {
 		`If the task says "Failed twice: not a flake", don't report it`,
 		"go back to step 2",
 		`"Done when"`,
+		// A run can stop at any moment (credits, a crash): it pushes as it
+		// goes, and the next one continues what it left (#1454).
+		"commit and push that branch after each step that works, before the whole task is done",
+		"Open the pull request from it only when the task is finished",
+		"if it has commits for this task that the default branch doesn't have, and no pull request was ever opened from it, continue from it the same way",
 		// A push refused for a branch an earlier run left goes to the
 		// next free <branch>-N, never forced, and the run doesn't end
 		// on a question about it (#4220).
@@ -151,10 +156,8 @@ func TestBuilderText(t *testing.T) {
 		// keeps the files held and hands the task out to continue it
 		// (#6256).
 		"give the claim back with that branch (release_claim with pushed_branch, and why in one line)",
-		"If the answer has continue_branch, an earlier run pushed this task's work there but couldn't open the pull request: check out that branch",
-		"first check whether it holds this task's finished work",
+		"If the answer has continue_branch, an earlier run pushed this task's work there, finished or not: check out that branch",
 		"open the pull request from it, instead of building the work again",
-		"Otherwise push to the next free branch, <branch>-2",
 		// A question goes on the issue, with the question label, and the
 		// claim goes back.
 		`starting "Question:"`, "add the question label", "needs-answer", "give the claim back (release_claim) and stop",
