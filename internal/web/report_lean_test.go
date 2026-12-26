@@ -208,7 +208,7 @@ func TestReportLinksNameAPart(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range regexp.MustCompile(`weekrows\.At\([^"\n]*"([a-z-]+)"\)`).FindAllStringSubmatch(string(b), -1) {
+		for _, m := range regexp.MustCompile(`weekrows\.At\(.*?, "([a-z-]+)"\)`).FindAllStringSubmatch(string(b), -1) {
 			used = append(used, m[1])
 		}
 	}
