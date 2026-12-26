@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -145,5 +146,43 @@ func TestAlreadyDoneUnread(t *testing.T) {
 	res := next(t, plain, "builder-1")
 	if err := plain.SaveDoneClaim(context.Background(), *res.Lease, "done", []string{"#12"}); !errors.Is(err, ErrNoDoneClaims) {
 		t.Fatalf("no store: %v", err)
+	}
+}
+
+// A confirmed issue is closed only through the closer the caller passes
+// (Mergepace's opt-in to write there): without one a person closes it and
+// the task stays held; with one it gets the close comment, and the claim
+// is forgotten. A write that fails keeps the claim.
+func TestAlreadyDoneEndConfirmed(t *testing.T) {
+	t.Parallel()
+	clock := now
+	m := &alreadydonetest.Mem{}
+	r := doneRouter(t, &giveBacksFake{}, m, &clock)
+	c := alreadydone.Claim{Repo: "acme/app", Task: "#40", Agent: "builder-1", Why: "done by #12", Proof: []string{"#12"}, At: now,
+		State: alreadydone.Done, Reviewer: "reviewer-1", Verdict: "x_test covers it", DecidedAt: now}
+	m.Put(c)
+	if err := r.EndConfirmed(context.Background(), c, nil); !errors.Is(err, ErrDoneNeedsPerson) {
+		t.Fatalf("no closer: %v, want ErrDoneNeedsPerson", err)
+	}
+	if left, _ := r.DoneToClose(context.Background(), "acme/app", 5); len(left) != 1 {
+		t.Fatalf("waiting for a person: %+v", left)
+	}
+	var wrote []string
+	failing := func(_ context.Context, owner, name string, n int, comment string) error { return errors.New("down") }
+	if err := r.EndConfirmed(context.Background(), c, failing); err == nil {
+		t.Fatal("a failed write ended the task")
+	}
+	closer := func(_ context.Context, owner, name string, n int, comment string) error {
+		wrote = append(wrote, owner+"/"+name+" #"+strconv.Itoa(n), comment)
+		return nil
+	}
+	if err := r.EndConfirmed(context.Background(), c, closer); err != nil {
+		t.Fatal(err)
+	}
+	if len(wrote) != 2 || wrote[0] != "acme/app #40" || !strings.Contains(wrote[1], "`x_test covers it`") {
+		t.Fatalf("wrote %q", wrote)
+	}
+	if left, _ := r.DoneToClose(context.Background(), "acme/app", 5); len(left) != 0 {
+		t.Fatalf("still waiting after the close: %+v", left)
 	}
 }
