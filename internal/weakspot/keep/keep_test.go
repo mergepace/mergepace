@@ -309,3 +309,29 @@ func TestSettingCounts(t *testing.T) {
 		}
 	}
 }
+
+// badRepo is a database that can't read one repository's day.
+type badRepo struct{ *store.DB }
+
+func (b badRepo) WeakFacts(ctx context.Context, repo string, day time.Time) (weakspot.Facts, error) {
+	if repo == "acme-secret/broken" {
+		return weakspot.Facts{}, errors.New("can't read it")
+	}
+	return b.DB.WeakFacts(ctx, repo, day)
+}
+
+// A repository that can't be read never stops the tasks of the others.
+func TestRunGoesOnPastARepositoryItCannotRead(t *testing.T) {
+	t.Parallel()
+	db, h := testDB(t), &fakeHost{}
+	healed(t, db, "acme-secret/broken", 1)
+	healed(t, db, "acme-secret/works", 1, 2, 3)
+	k := keeper(db, h)
+	k.Store = func() Store { return badRepo{db} }
+	if _, err := k.Run(context.Background(), today); err == nil {
+		t.Error("the run doesn't say that a repository couldn't be read")
+	}
+	if len(h.issues) != 1 {
+		t.Errorf("%d issues, want the one of the repository that works", len(h.issues))
+	}
+}

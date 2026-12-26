@@ -96,20 +96,21 @@ func (k *Keeper) Run(ctx context.Context, now time.Time) (next time.Time, err er
 	if err != nil {
 		return time.Time{}, err
 	}
-	more, err := k.count(ctx, db, repos, now)
-	if err != nil || more {
-		return now.Add(time.Minute), err
+	more, unread := k.count(ctx, db, repos, now)
+	if more {
+		return now.Add(time.Minute), unread
 	}
 	if err := k.release(ctx, db, repos, now); err != nil {
-		return time.Time{}, err
+		return time.Time{}, errors.Join(unread, err)
 	}
 	if err := k.follow(ctx, db, repos, now); err != nil {
-		return time.Time{}, err
+		return time.Time{}, errors.Join(unread, err)
 	}
 	if _, err := db.CleanWeakDays(ctx, now); err != nil {
-		return time.Time{}, err
+		return time.Time{}, errors.Join(unread, err)
 	}
-	return nextRun(now), nil
+	// What couldn't be read is tried again soon, by the job's own back-off.
+	return nextRun(now), unread
 }
 
 func nextRun(now time.Time) time.Time {
