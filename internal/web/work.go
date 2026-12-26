@@ -159,7 +159,7 @@ type workCard struct {
 func workStuck(lines []stuckLine) (tasks map[string]bool, pulls map[int]bool) {
 	tasks, pulls = map[string]bool{}, map[int]bool{}
 	for _, l := range lines {
-		if l.OnIt {
+		if l.OnIt || l.NoRush() {
 			continue
 		}
 		if l.SetAside != "" {

@@ -1,14 +1,20 @@
 # How to fix a test that fails at random
 
 When a test fails and then passes on the same commit, Mergepace lists
-**A test fails at random:** and the test's name under **Needs you** on the repository's
-**Today** tab. It only reports: nothing is held and no agent starts for it.
+**A test fails at random:** and the test's name on the repository's **Today**
+tab, under **suggestions, no rush**, with when it last failed. It only
+reports: nothing is held, no agent starts for it, and it doesn't count as
+something that needs you.
+
+It leaves Today once 10 pull requests have merged since it last failed, or
+after 7 days. If it fails again, it is back. The Report still counts every
+failure of the last 7 days.
 
 ## A task already covers it
 
 If an open task's title names the test (or, when the code host named no
-tests, the test job), the item says **Being fixed: #N** and links to that
-task. There is nothing to copy. Name the test in the title when you write
+tests, the test job), the item says **Being fixed: #N**, links to that
+task and is under **Mergepace is on it** instead. There is nothing to copy. Name the test in the title when you write
 the task, so Mergepace can find it.
 
 ## No task covers it
@@ -20,8 +26,8 @@ links to it the next time the page loads.
 ## Many tests fail together
 
 When 3 or more tests failed in one run of a CI job, and in no other, Today
-shows them as one item, **N tests failed together**, with
-their names under Details and one task to copy. They most likely share one
+shows them as one item, such as **TestLogin and 2 more tests failed
+together**, with their names under Details and one task to copy. They most likely share one
 cause, so the task asks to find that instead of fixing each test. If their
 issue is open, or each one has its own task, the item says **Being fixed**.
 

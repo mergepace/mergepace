@@ -39,7 +39,7 @@ func TestFlakyRowTitleKindWordsAndCut(t *testing.T) {
 func TestFlakyTogetherRowTitle(t *testing.T) {
 	t.Parallel()
 	d := liveData{Repo: "acme/app", Stuck: stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.FlakyTest, Ref: "3 tests in test", Refs: []string{"TestA", "TestB", "TestC"}}})}
-	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "3 tests failed together" {
+	if got := d.stuckRow(0, d.Stuck[0]).Title; got != "TestA and 2 more tests failed together" {
 		t.Fatalf("title %q", got)
 	}
 }

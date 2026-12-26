@@ -301,9 +301,7 @@ func TestMoveWorkspaceSourceKeepsRoles(t *testing.T) {
 		testGrant(betaKey, 8, "4343", GrantMember, t0),
 		testGrant(zedKey, 9, "4444", GrantMember, t0),
 	} {
-		if _, err := db.AddGrant(ctx, g, GrantOwner); err != nil {
-			t.Fatal(err)
-		}
+		keepGrant(t, db, g)
 	}
 	if _, err := db.pool.Exec(ctx, `INSERT INTO grant_stops (level, level_id, account_id, by, at) VALUES ('org', $1, 7, '1', now())`, acmeKey); err != nil {
 		t.Fatal(err)
