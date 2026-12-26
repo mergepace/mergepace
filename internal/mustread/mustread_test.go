@@ -1,6 +1,7 @@
 package mustread
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -71,5 +72,28 @@ func TestMissing(t *testing.T) {
 	}
 	if m := Missing(list, got, time.Time{}); ids(m) != "b,c" {
 		t.Fatalf("unknown start: %q", ids(m))
+	}
+}
+
+// Lines: a kept reference is received only at its version; one the task
+// doesn't keep was marked after the work started, received or not; an
+// unreadable one is never missing.
+func TestLines(t *testing.T) {
+	t.Parallel()
+	list := []Ref{
+		{ID: "a", Version: "1", Readable: true},
+		{ID: "b", Version: "2", Readable: true},
+		{ID: "c", Version: "3", Readable: true},
+		{ID: "d", Version: "4"},
+	}
+	kept := map[string]bool{"a": true, "b": true, "d": true}
+	got := []Read{{ID: "a", Version: "1"}, {ID: "b", Version: "old"}, {ID: "c", Version: "3"}}
+	var out []string
+	for _, l := range Lines(list, kept, got) {
+		out = append(out, fmt.Sprintf("%s received=%v after=%v", l.Ref.ID, l.Received, l.After))
+	}
+	want := "a received=true after=false,b received=false after=false,c received=false after=true,d received=true after=false"
+	if strings.Join(out, ",") != want {
+		t.Fatalf("lines %v, want %s", out, want)
 	}
 }

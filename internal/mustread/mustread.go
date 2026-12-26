@@ -131,3 +131,37 @@ func Missing(list []Ref, got []Read, started time.Time) []Ref {
 	}
 	return out
 }
+
+// Line is one must-read reference as a pull request's check shows it
+// (build order 4): received or not, or marked after the work started.
+type Line struct {
+	Ref Ref
+	// Received: a run of the task got its text at Ref.Version. It never
+	// says the text was followed.
+	Received bool
+	// After: the task keeps no version of it, so it was marked after the
+	// work started: it holds nothing.
+	After bool
+}
+
+// Lines are the lines of list (Select's answer for the builder and the
+// pull request's files): kept says, by ID, which ones the task keeps a
+// version of, and got is what the task's runs received. Only a kept one
+// can be missing; any other was marked after the work started.
+func Lines(list []Ref, kept map[string]bool, got []Read) []Line {
+	var held []Ref
+	for _, r := range list {
+		if kept[r.ID] {
+			held = append(held, r)
+		}
+	}
+	missing := map[string]bool{}
+	for _, r := range Missing(held, got, time.Time{}) {
+		missing[r.ID] = true
+	}
+	out := make([]Line, 0, len(list))
+	for _, r := range list {
+		out = append(out, Line{Ref: r, After: !kept[r.ID], Received: kept[r.ID] && !missing[r.ID]})
+	}
+	return out
+}

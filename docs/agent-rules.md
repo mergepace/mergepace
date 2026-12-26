@@ -235,7 +235,9 @@ agent_references:
 
 **When it wasn't received.** Each level picks what happens when a run didn't receive a must-read: **Send it back** (`send_back`, the default: the work goes back to the agent), **Block the merge** (`block_merge`: also held until an admin waives it) or **Warn** (`warn`: a line, nothing held). Set it as `must_read.not_received` in the server's `.mergepace.yml` or through the settings API. A level set as stricter above lets the levels below move only towards Block the merge. Moving towards Warn is looser, so Mergepace lists a "Looser:" line first.
 
-Agents aren't told about the mark yet, and nothing is held for it yet: the next steps list the must-read texts first in `start_info`, `next_task` and `claim_task`, and then let the merge check say what a run didn't receive.
+`start_info`, `next_task` and `claim_task` list the must-read texts first, under `must_read`, with the version to read. A read counts for the task of the agent that read it: the task of its claim, or of its newest claim after it gave the claim back. A worker's skills put in place count for the task its run claims.
+
+**On the pull request.** The merge check and `can_merge` say which must-read text an agent of the task didn't receive, and the level's choice decides what happens, as it does for a principle. Reading it and asking `can_merge` again is enough: no new commit is needed. Nothing is held for a pull request no agent claimed, for work that started before the mark, or for a text Mergepace can't read: admins get a Needs-you item for that one. See [Must read on the check](merge-rules.md#must-read-on-the-check).
 
 ## What agents receive
 
