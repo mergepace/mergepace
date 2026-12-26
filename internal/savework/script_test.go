@@ -175,6 +175,44 @@ func TestSaveLeavesTheAgentsWorkAlone(t *testing.T) {
 	}
 }
 
+// A git that updates remote-tracking refs on a push to an address (as
+// newer versions do for a configured remote's address) still leaves the
+// agent's refs as they were: a ref the push added goes, one it moved
+// comes back.
+func TestSavePutsBackTheTrackingRefs(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.claim("**")
+	r.git(r.dir, "update-ref", "refs/remotes/origin/agent-branch", "HEAD")
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	wrapper := "#!/bin/sh\n" +
+		"if [ \"$1\" = push ]; then\n" +
+		"  " + real + " \"$@\" || exit $?\n" +
+		"  id=$(" + real + " ls-remote \"$(" + real + " remote get-url origin)\" refs/heads/" + branch + " | cut -f1)\n" +
+		"  " + real + " update-ref refs/remotes/origin/" + branch + " \"$id\"\n" +
+		"  " + real + " update-ref refs/remotes/origin/agent-branch \"$id\"\n" +
+		"  exit 0\n" +
+		"fi\n" +
+		"exec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(wrapper), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.env = append(slices.Clone(r.env), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	before := r.git(r.dir, "for-each-ref", "refs/remotes/")
+	r.write("a.go", "package a\n\nfunc A() {}\n")
+	r.run("", "save")
+	if r.saved() == "" {
+		t.Fatal("nothing saved")
+	}
+	if after := r.git(r.dir, "for-each-ref", "refs/remotes/"); after != before {
+		t.Fatalf("the agent's remote-tracking refs changed:\nbefore %q\nafter  %q", before, after)
+	}
+}
+
 // Only files the claim covers are saved, never an ignored file or one that
 // looks like it holds a secret (the "no secrets" rule's check), and the
 // message names what was left out and why.
@@ -196,7 +234,7 @@ func TestSaveOnlyTheClaimsFiles(t *testing.T) {
 	secrets := map[string]string{
 		"k1.go": `const token = "abcdefghijklmnop1234"` + "\n",
 		"k2.go": "-----BEGIN RSA PRIVATE KEY-----\nMIIB\n",
-		"k3.go": "var id = \"AKIAABCDEFGHIJKLMNOP\"\n",
+		"k3.go": "var id = \"AKIA" + strings.Repeat("B", 16) + "\"\n", // built here, so no scanner reads it as a real key
 		"k4.go": "x := \"ghp_" + strings.Repeat("a", 36) + "\"\n",
 		"k5.go": `API_KEY: 'zzzzzzzzzzzzzzzz'` + "\n",
 	}

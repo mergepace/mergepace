@@ -327,13 +327,17 @@ save() {
   to="$commit:refs/heads/$branch"
   # To origin's address, not its name, so no ref of the agent's clone
   # changes (a push to a remote's name updates its remote-tracking refs).
+  # Some git versions update them for an address too: put them back.
   url=$(git remote get-url --push origin 2>/dev/null) || { say "the clone has no origin: nothing was saved."; return 0; }
+  tracking=$(git for-each-ref --format='%(refname) %(objectname)' refs/remotes/ 2>/dev/null)
   if command -v timeout >/dev/null 2>&1; then
     timeout 120 git push --quiet --no-verify -- "$url" "$to" >/dev/null 2>&1
   else
     git push --quiet --no-verify -- "$url" "$to" >/dev/null 2>&1
   fi
-  if [ "$?" -ne 0 ]; then
+  pushed=$?
+  restore_tracking "$tracking"
+  if [ "$pushed" -ne 0 ]; then
     say "the push to $branch was refused or failed: this save is kept on this machine only, and the next one tries again."
     write_state "$ltree" "$lcommit" "$lreason"
     return 0
@@ -343,6 +347,23 @@ save() {
   [ -z "$r" ] && r=$lreason
   write_state "$tree" "$commit" "$r"
   say "saved to $branch ($(printf '%s' "$keep" | grep -c .) files, $nleft left out)."
+}
+
+# restore_tracking puts the clone's remote-tracking refs back as they were
+# before the push ($1: "<ref> <id>" lines): a ref the push added goes, a
+# ref it moved goes back. Each change checks the ref still holds what the
+# push left, so a fetch of the agent's own in between is never undone.
+restore_tracking() {
+  git for-each-ref --format='%(refname) %(objectname)' refs/remotes/ 2>/dev/null |
+    while read -r ref now; do
+      was=$(printf '%s\n' "$1" | awk -v r="$ref" '$1 == r { print $2; exit }')
+      if [ -z "$was" ]; then
+        git update-ref -d "$ref" "$now" 2>/dev/null
+      elif [ "$was" != "$now" ]; then
+        git update-ref -m "mergepace-save: put back" "$ref" "$was" "$now" 2>/dev/null
+      fi
+    done
+  return 0
 }
 
 write_state() {
