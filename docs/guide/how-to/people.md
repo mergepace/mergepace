@@ -7,7 +7,7 @@ an **Admin** or an **Owner** of the workspace can change it; everyone else sees 
 The roles, each including the ones before it:
 
 - **Viewer** sees the workspace's pages, settings, stats and task titles.
-- **Member** also pauses agents.
+- **Member** also pauses agents and groups repositories into projects.
 - **Admin** also makes rules stricter (see [Set rules for a
   workspace](set-rules-for-a-workspace.md#with-a-role-given-in-mergepace))
   and gives and removes Member and Viewer.
@@ -27,7 +27,24 @@ opened it through: each person has one role in it.
 
 Whoever has a role also sees the workspace's pages (its **Rules**, **Team**
 and **People** tabs) when they can't open any of its repositories on
-GitHub. Code and references never show.
+GitHub. The workspace's **Home** then lists those repositories under **Seen
+through your role**, with their numbers and task titles. Code and references
+never show.
+
+## See who has access from GitHub
+
+Under **From GitHub**, those who may give roles see each person who owns a
+connected account or can write to one of its repositories, and why: "owner of
+acme on GitHub", "can write to 3 repositories on GitHub". Someone who has a
+role given in Mergepace too is one row, with the higher role and both reasons.
+You never invite them and can't change them here: change it on GitHub, and
+Mergepace follows.
+
+The list is what GitHub last said, with its age. It is read again when GitHub
+says someone's access changed, and at least once a day. A workspace with more
+than 200 repositories lists the people of the first 200, and says so. For a
+connected account on another host, such as GitLab, the list has the people who
+can write; its owners show only when they are among them.
 
 ## See what each person owns
 
@@ -120,6 +137,21 @@ grant that came through the old sign-in, and everyone signed in through it
 signs in again. Mergepace lists the group grants it ends before it saves.
 **Remove the company sign-in** ends them too. Each change is in the
 workspace's audit log.
+
+### Give a group of your company a role
+
+Under **Groups**, an Owner of the workspace picks a group and a role up to
+Admin, and presses **Give the group this role**. Everyone in the group has the
+role when they sign in with your company, never access to code. Owner is given
+to a person by name. A group can be picked once someone in it has signed in
+with your company, or once your company sent it (below). **Remove** takes the
+role away.
+
+### Keep people in sync
+
+On a server that offers it, your company can add people, change their groups
+and turn them off in Mergepace by itself. See [Company
+sign-in](../../company-sign-in.md#keep-people-in-sync).
 
 ## People who sign in with their company
 

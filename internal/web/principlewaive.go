@@ -366,7 +366,7 @@ func (s *Server) mayWaiveAt(ctx context.Context, r *http.Request, repo string, f
 			s.Log.Warn("let it merge: couldn't read the repository's owner; refused", "repo", repo, "err", err)
 			return levelEdit{Why: accessCheckFailed, Failed: true}
 		}
-		t = levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
+		t = levelTarget{Kind: levels.Org, Owner: sr.OwnerLogin, OwnerID: ownerIDOf(s, sr), Repo: repo, Host: sr.Host, OwnerKey: sr.OwnerID}
 		if from.Level == agentrules.LevelProject {
 			if from.ID == "" {
 				return levelEdit{Why: levelUnknownText}

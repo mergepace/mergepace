@@ -8,8 +8,8 @@ It follows the access design ([docs/design/access](design/access/README.md),
 
 An owner of a connected account on GitHub sets it up on the workspace's
 **People** tab, under **Members sign in with …** ([How to give people a
-role](guide/how-to/people.md#let-members-sign-in-with-your-company)). The
-link to GitHub accounts and group grants come in the next parts.
+role](guide/how-to/people.md#let-members-sign-in-with-your-company)). An Owner
+gives a group of the company a role there too.
 
 On a server that sells plans, setting one up for the first time needs a
 plan that includes company sign-in. Without one, **Members sign in with …**
@@ -75,6 +75,45 @@ The groups come from the group claim. When the sign-in leaves them out
 token has no group claim, Mergepace treats the groups as **unknown**, never
 as "in no group": no group grant applies until they are read another way
 (reading them from Microsoft Graph comes in a later part).
+
+## Keep people in sync
+
+With **Keep people in sync**, your company tells Mergepace who works there and
+which groups they are in (SCIM 2.0). It is off on every server until whoever
+runs it sets `MERGEPACE_COMPANY_SYNC=1`, and then for every workspace until an
+owner turns it on under **Members sign in with …**.
+
+1. Press **Turn on**. Copy the key: it is shown only this once. **Replace the
+   key** makes a new one and stops the old one at once.
+2. At your company's sign-in, set up provisioning with the **Address** and the
+   key (a bearer token).
+3. Send each person's `externalId`: the ID their sign-in carries. Okta does
+   that by itself. In Microsoft Entra, map `externalId` to `objectId`, and set
+   your one tenant under **Allowed tenants**. Someone sent with another ID has
+   no role from a group.
+
+| Your company | Mergepace |
+| --- | --- |
+| Adds someone | They are known before their first sign-in |
+| Changes someone's groups | Their role follows within a minute |
+| Turns someone off, or removes them | Their sign-ins through the company and the agent apps signed in with it end within a minute, they can't sign in with it again, and the role given to them in this workspace is removed |
+| Turns them on again | Their groups' roles are back; a role given to them by name isn't |
+
+- Mergepace never changes who has access on GitHub or GitLab. **People** says
+  when someone who left still has it. It can tell only for someone who linked
+  that account to their company sign-in.
+- While it is on, groups come from your company's calls, not from sign-ins.
+  Until it has sent a group, that group's role reaches nobody.
+- People are matched by that ID only, never by a name or an email.
+- It never makes or removes an Owner: an Owner keeps the role until another
+  Owner removes it on People.
+- A group's role stays when the group is renamed, and goes when it is removed.
+- Mergepace keeps each person's ID, user name, shown name and groups, and
+  whether they are on. Of someone removed it keeps the ID only. All of it goes
+  when you turn sync off, or change or remove the company sign-in.
+- Every change is in the workspace's audit log, by "company sync".
+
+At most 20,000 people and 2,000 groups a workspace.
 
 ## When it doesn't work
 

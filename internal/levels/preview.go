@@ -145,6 +145,12 @@ func MoveSourcePreview(account, org string, moves []Move, server Level) (Preview
 	return sourcePreview("Moving", "move", account, org, moves, server)
 }
 
+// ConnectPreview is LinkPreview in the words of Connect, on a workspace's
+// settings.
+func ConnectPreview(account, org string, moves []Move, server Level) (Preview, error) {
+	return sourcePreview("Connecting", "connect", account, org, moves, server)
+}
+
 func sourcePreview(doing, do, account, org string, moves []Move, server Level) (Preview, error) {
 	var p Preview
 	switch len(moves) {

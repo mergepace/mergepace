@@ -16,12 +16,14 @@ import (
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/hostpeople"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/invitemail"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/notifier"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // The People API (#4364, part 4d of #981; docs/design/access/README.md,
@@ -518,7 +520,10 @@ type personOut struct {
 	// own sign-in.
 	Group string `json:"group,omitempty"`
 	Role  string `json:"role"`
-	// Why says where the role comes from: "granted by alex".
+	// HostRole is the higher role they have from a code host.
+	HostRole string `json:"host_role,omitempty"`
+	// Why says where the role comes from: "granted by alex", and "owner of
+	// acme on GitHub" after it for someone who has access there too.
 	Why string    `json:"why"`
 	By  string    `json:"by"`
 	At  time.Time `json:"at"`
@@ -634,6 +639,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 			}
 		case store.GranteeGroup:
 			o.Group = g.Grantee
+			o.Name = groupNameOf(ctx, s, g)
 			o.Why += ", from a group of the workspace's sign-in"
 		}
 		people = append(people, o)
@@ -646,6 +652,10 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 		"people": people,
 	}
 	if access.Allows(role, access.GrantMembers) {
+		if from, list := hostPeopleOf(ctx, s, p.db, lv); list != nil {
+			joinHostPeople(s, people, grants, from, list)
+			out["from_code_hosts"] = list
+		}
 		open, err := p.db.OpenInvites(ctx, lv.ref.Kind, lv.ref.ID, s.Now())
 		if err != nil {
 			s.peopleFailed(w, "list invites", err, peopleReadText)
@@ -662,6 +672,23 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 		out["roles_moved"] = moved
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// groupNameOf is the company's name for g's group, "" when it gave none.
+func groupNameOf(ctx context.Context, s *Server, g store.Grant) string {
+	if s.CompanySetup == nil {
+		return ""
+	}
+	seen, err := s.CompanySetup.CompanyGroups(ctx, g.ProviderConfig)
+	if err != nil {
+		s.Log.Warn("people: couldn't read a group's name", "err", err)
+	}
+	for _, c := range seen {
+		if c.ID == g.Grantee && c.Name != "" {
+			return c.Name
+		}
+	}
+	return ""
 }
 
 // rolesMovedOut is what moving the workspace's project roles changed
@@ -884,9 +911,9 @@ func DocLeaver(s *Server) *docconnect.Leaver {
 // that is no longer sg's (renamed: the code host would find nobody under
 // it).
 func signerOwns(ctx context.Context, s *Server, workspace, org string, sg docconnect.Signer, fresh bool) (bool, error) {
-	_, idText, _ := strings.Cut(workspace, ":")
+	host, idText, _ := strings.Cut(workspace, ":")
 	ownerID, err := strconv.ParseInt(idText, 10, 64)
-	if s.GitHub == nil || s.App == nil || err != nil || ownerID <= 0 || org == "" {
+	if s.GitHub == nil || !onMainHost(s, host) || s.App == nil || err != nil || ownerID <= 0 || org == "" {
 		return false, errOwnerUnread
 	}
 	repo, err := s.orgRepoOf(ctx, org)
@@ -1404,4 +1431,151 @@ func launcherRoleNames(l launcher.Launcher) []string {
 		out = append(out, string(r))
 	}
 	return out
+}
+
+// ---- Who has access from the code hosts ----
+
+// hostPeopleStore is what the list of who has access from the code hosts
+// needs (store.DB).
+type hostPeopleStore interface {
+	hostpeople.Store
+	HostPeopleChanged(ctx context.Context, host, ownerID string, at time.Time) error
+	WorkspaceOfAccount(ctx context.Context, host, ownerID string) (workspaces.Workspace, bool, error)
+	WorkspaceAccounts(ctx context.Context, id string) ([]workspaces.Account, error)
+	WorkspaceRepoNames(ctx context.Context, id string) ([]string, error)
+	LeftCompany(ctx context.Context, workspace string) (map[string]bool, error)
+}
+
+var _ hostPeopleStore = (*store.DB)(nil)
+
+// hostPersonOut is someone whose access comes from a code host: never given or
+// changed in Mergepace.
+type hostPersonOut struct {
+	Name string `json:"name"`
+	Host string `json:"host"`
+	// Role is owner for an owner of a connected account, member otherwise:
+	// what they may do in a repository is still what the host says there.
+	Role string `json:"role"`
+	Why  string `json:"why"`
+	// Left: their company turned them off, and they still have this access.
+	Left bool `json:"left_company,omitempty"`
+}
+
+// hostPeopleOut is the list, as it was last read.
+type hostPeopleOut struct {
+	People []hostPersonOut `json:"people"`
+	// OwnersUnread are the accounts whose owners the host doesn't tell.
+	OwnersUnread []string   `json:"owners_unread,omitempty"`
+	Repos        int        `json:"repos"`
+	Of           int        `json:"of"`
+	Read         *time.Time `json:"read,omitempty"`
+	// Reading: it is being read (again) now.
+	Reading bool            `json:"reading,omitempty"`
+	left    map[string]bool // LeftCompany
+}
+
+// hostPeopleOf is who has access to lv's workspace from its code hosts, from
+// what is saved (hostpeople.Lister); nil when that can't be told. It never
+// waits for a code host.
+func hostPeopleOf(ctx context.Context, s *Server, db PeopleStore, lv *peopleLevel) ([]hostpeople.Person, *hostPeopleOut) {
+	st, ok := db.(hostPeopleStore)
+	if !ok {
+		return nil, nil
+	}
+	failed := func(err error) {
+		s.Log.Warn("people: couldn't read who has access on the code hosts", "workspace", lv.ref.ID, "err", err)
+	}
+	o, linked, err := st.WorkspaceOfAccount(ctx, lv.call.orgHost, lv.call.orgOwnerID)
+	if err != nil || !linked {
+		if err != nil {
+			failed(err)
+		}
+		return nil, nil
+	}
+	accounts, err := st.WorkspaceAccounts(ctx, o.ID)
+	if err != nil {
+		failed(err)
+		return nil, nil
+	}
+	connected := make([]hostpeople.Account, 0, len(accounts))
+	for _, a := range accounts {
+		connected = append(connected, hostpeople.Account(a))
+	}
+	l, reading, err := hostpeople.Lister{Store: st, Now: s.Now, Failed: failed,
+		Behind: func(f func()) { s.goBackground("who has access on the code hosts", f) },
+		Host: github.PeopleHosts{
+			Names:  func(ctx context.Context) ([]string, error) { return st.WorkspaceRepoNames(ctx, o.ID) },
+			IsMain: func(host string) bool { return onMainHost(s, host) },
+			Main:   s.GitHub,
+			Away: func(repo string) github.PeopleAway {
+				a, _ := sourceElsewhere(s.Router, repo).(github.PeopleAway)
+				return a
+			},
+		}}.Of(ctx, o.ID, connected)
+	if err != nil {
+		failed(err)
+		return nil, nil
+	}
+	out := &hostPeopleOut{People: []hostPersonOut{}, OwnersUnread: l.Unread, Repos: l.Repos, Of: l.Of, Reading: reading}
+	if !l.Read.IsZero() {
+		out.Read = &l.Read
+	}
+	if out.left, err = st.LeftCompany(ctx, o.ID); err != nil {
+		failed(err)
+	}
+	return l.People, out
+}
+
+// joinHostPeople adds from, the people with access from a code host, to out;
+// one who has a role given here too stays one row of people, with the higher
+// role and both reasons (hostpeople.Join). grants are people's, in order.
+func joinHostPeople(s *Server, people []personOut, grants []store.Grant, from []hostpeople.Person, out *hostPeopleOut) {
+	given := make([]hostpeople.Given, len(grants))
+	for i, g := range grants {
+		given[i] = hostpeople.Given{Host: g.CodeHost, ID: g.CodeHostUserID, Group: g.GranteeKind != store.GranteeAccount}
+	}
+	sameHost := func(a, b string) bool { return a == b || onMainHost(s, a) && onMainHost(s, b) }
+	title := func(host string) string { return hostTitle(s, host) }
+	left := func(p hostpeople.Person) bool { return onMainHost(s, p.Host) && out.left[p.ID] }
+	for _, row := range hostpeople.Join(from, given, sameHost, title, left) {
+		role := row.Role()
+		if i := row.Given; i >= 0 {
+			people[i].Why += "; " + row.Why
+			if roleOfGrant(role) > roleOfGrant(people[i].Role) {
+				people[i].HostRole = role
+			}
+			continue
+		}
+		out.People = append(out.People, hostPersonOut{Name: row.Login, Host: row.Host, Role: role, Why: row.Why, Left: row.Left})
+	}
+}
+
+// hostTitle is the name of host as people read it: "GitHub".
+func hostTitle(s *Server, host string) string {
+	if onMainHost(s, host) {
+		return hostName
+	}
+	if g := s.MoreSignIns.Groups; g != nil {
+		for _, h := range g.Hosts {
+			if h.ID == host {
+				return h.Title
+			}
+		}
+	}
+	return host
+}
+
+// hostPeopleEvent marks the list of the workspace the code account ownerID is
+// in: its host said that someone's access changed. The next visit to People
+// reads it again.
+func hostPeopleEvent(ctx context.Context, s *Server, ownerID int64) {
+	st, ok := s.People.(hostPeopleStore)
+	if !ok || ownerID <= 0 || s.GitHub == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), accessFactWait)
+	defer cancel()
+	if err := st.HostPeopleChanged(ctx, s.GitHub.Host(), strconv.FormatInt(ownerID, 10), s.Now()); err != nil && !errors.Is(err, ErrNoDatabase) {
+		s.Log.Warn("people: couldn't note a change of access; the list is read again within a day", "err", err)
+	}
 }

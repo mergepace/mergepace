@@ -191,8 +191,11 @@ func TestReferenceAPIPaths(t *testing.T) {
 		"/api/v1/levels/people":              true,
 		"/api/v1/levels/people/invites":      true,
 		"/api/v1/levels/people/invites/{id}": true,
-		"/api/v1/invites/preview":            true,
-		"/api/v1/invites/accept":             true,
+		// The company sign-in's (companysetup.go companySetupRoutes).
+		"/api/v1/levels/company-sign-in/groups": true,
+		"/api/v1/levels/company-sign-in/sync":   true,
+		"/api/v1/invites/preview":               true,
+		"/api/v1/invites/accept":                true,
 		// The launcher API (launchers.go), the integrations API
 		// (integrations.go) and CI sign-in (ciLogin.go).
 		"/api/v1/launchers":                                              true,

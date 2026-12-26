@@ -88,9 +88,14 @@ workspace's settings.
 Use **Connect work** to add a tracker. Its connection belongs to this
 workspace, and only this workspace's projects use it.
 
-Once a code account is connected, its repositories can join the workspace's
-projects. A repository that isn't in a project gets no agents and no merges
-from Mergepace.
+**Connect to** first shows what connecting changes and changes nothing: how
+many repositories come in, what gets looser or stricter on them, and who sees
+them from then on. Press **Connect** to do it.
+
+Once a code account is connected, all its repositories follow the workspace's
+rules, and they can join its projects. A repository needs no project: those in
+none show as **Other repositories**. Roles belong to the workspace, not to an
+account: connecting, moving or disconnecting one never gives or takes a role.
 
 ## Move an account to another workspace
 
@@ -127,7 +132,7 @@ can see. A project has no settings and no tabs: its rules come from the
 workspace and from each repository. The old addresses of a project's
 **Rules**, **How much agents may do** and **People** lead to its page.
 
-Admins of the workspace get:
+Members, Admins and Owners of the workspace get:
 
 - **Add repositories**: tick the workspace's repositories to add, each with
   the project it is in now, then press **Add**. Mergepace shows what moves

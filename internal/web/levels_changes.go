@@ -555,6 +555,9 @@ func appErrorsSaveCheck(ctx context.Context, c *levelCall, who store.Who, change
 	ownerID, repo := c.target.OwnerID, c.target.Repo
 	if c.ref.Kind == levels.Repo {
 		repo = c.repo
+		if c.sr.Host != "" && c.target.Host != "" && c.sr.Host != c.target.Host {
+			return refused // an ID of one host says nothing on another
+		}
 		if n, err := strconv.ParseInt(c.sr.OwnerID, 10, 64); err == nil && n > 0 {
 			ownerID = n
 		}
