@@ -57,7 +57,7 @@ request header to the address you gave, stored sealed with your organization's o
 - **"…answered 404"**: check the address and the model's name.
 - **"…answered with no text"**: the model name may be wrong, or the provider
   had a problem; try again later.
-- **Who works it out shows Rules only** although you chose a key: that key
+- **AI helper shows None, only the rules** although you chose a key: that key
   was removed. Add one again, or pick another helper.
 - **The Stuck line has no "Suggested by your model key"**: the model couldn't
   be reached, or its answer didn't fit, so Mergepace told you in its own

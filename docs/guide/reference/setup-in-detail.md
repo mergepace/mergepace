@@ -15,7 +15,7 @@ coding agent you can start (the per-agent pages under
 4. Mergepace merges it once tests pass and your rules allow it.
 
 Mergepace shows four first steps on **All repositories** and on the
-Today and Team pages while they are empty:
+**Today** and **Agents** pages while they are empty:
 where's the code, where's the work, add an agent, check it works. Each links
 to where it is set up. They go away by themselves once an agent's pull
 request has merged.
@@ -62,7 +62,7 @@ or a merge. Steps that
 Mergepace can't read yet show as to do, never as done. The other checks
 (tests, alerts and the rest) are below, folded under **Other checks**.
 **Who may merge** is done when GitHub requires Mergepace's check, or when
-you have saved who may merge on the Rules tab. Its card still shows the
+you have saved who may merge on **Merging**. Its card still shows the
 advice to make the check required. Open it any time from Setup.
 
 Once every step that isn't optional is done, Setup shows **✓ Setup is done**
@@ -134,12 +134,11 @@ tests were seen, add your CI and open a pull request to try it. Mergepace
 merges nothing until tests run on pull requests.
 
 Setup links to **How much agents may do** (Low, Normal or High),
-which you set on the **Team** tab. A repository you add starts on **Low** (2 agents at once, 10
+which you set on the **Agents** page. A repository you add starts on **Low** (2 agents at once, 10
 starts a day, 1 reviewer at once), so a small plan doesn't run out. If your
 plan allows more, pick Normal or High there. You
 can change it any time. A new repository also starts with **An approval counts
-after main is merged in** on (turn it off in **Rules › Customize › Merge
-safety**); a workspace, project or server that locks it off, or allows only
+after main is merged in** on (turn it off in **Merging › Whose approval counts**, under **Changed less often**); a workspace, project or server that locks it off, or allows only
 stricter, keeps it off. Repositories Mergepace already had keep their settings.
 On a server that uses a GitHub token instead of the GitHub App, a repository
 starts on **Low** too, and in **Watch only**, the first time a webhook or an agent
@@ -173,7 +172,7 @@ made commits in a pull request (your CI posts with the same account your
 agents use), Setup shows **Mergepace ignored a green status from** that
 account, naming the status. It shows only then, and goes away once the
 pair is trusted or the status isn't left out any more. Repository admins get
-**Review it**: it opens **Trusted CI statuses** on the Rules page with the
+**Review it**: it opens **Test statuses you trust** (**Merging › For engineers**) with the
 status and account filled in. Press **Add**, read what gets looser, and press
 **Use it** to trust the pair; nothing is saved before that. Anyone else sees
 the row without the button. See
@@ -183,10 +182,9 @@ Next: set the rules for who may merge (optional).
 
 ## 4. Set merge rules
 
-Nothing to do to start. A repository that never chose rules gets the
-default, which the **Rules** page shows: failing tests block a merge, risky
+Nothing to do to start. A repository that never chose rules gets the default, which the **Merging** page shows: failing tests block a merge, risky
 files need a person or a reviewer agent, and the rest follows the rule you
-choose. Open **Rules** when you want a different set, or read
+choose. Open **Merging** when you want a different set, or read
 [How to set merge rules for a solo owner](../how-to/set-merge-rules-solo.md).
 Nothing gets looser without a confirmation that lists what changes first.
 
@@ -196,7 +194,7 @@ Next: add an agent.
 
 The short way, for an admin of the repository:
 
-1. In Settings, on **Setup**, press **Pick who works here** (step 4; it opens **Who works here** on **Team**).
+1. In Settings, on **Setup**, press **Pick who works here** (step 4; it opens **Who works here**, on **Agents › Connections › A ready-made team**).
 2. Press **Pick** on the answer that fits your team. Mergepace suggests one.
 3. Press **Save**.
 4. Press **Add an agent**.
@@ -207,7 +205,7 @@ The short way, for an admin of the repository:
 ### Details
 
 
-If you're an admin of the repository, open **Who works here** on **Team**
+If you're an admin of the repository, open **Agents › Connections › A ready-made team**
 (**Setup** in Settings links to it). Mergepace suggests the answer that fits
 what is connected and shows one short list before it saves: what turns on, what it costs (agent starts a day for each role;
 usage is measured after the first week), and anything that gets looser,
@@ -221,8 +219,7 @@ another answer:
   improver that looks for improvements every 6 hours.
 
 Who works here sets only which agents run. It never changes your merge
-rules. Who may merge and who approves agents' pull requests is set on
-**Rules**: see [How to set merge rules for a solo owner](../how-to/set-merge-rules-solo.md).
+rules. Who may merge and who approves agents' pull requests is set on **Merging**: see [How to set merge rules for a solo owner](../how-to/set-merge-rules-solo.md).
 A repository that keeps Mergepace's defaults shows as **Just me**. When
 nobody but you can approve on GitHub, the page recommends **Small team**
 instead and says why: agents open pull requests under your account, and
@@ -232,7 +229,7 @@ Settings that match none of these show as **Custom**. If a role your
 team needs has no agent yet, **What this repository needs** shows it
 with **Add**, and after saving the page goes straight on to adding one.
 
-Then open **Team**. **Add an agent** leads with **One routine for every
+Then open **Agents**. **Add an agent** leads with **One routine for every
 role**: one line to paste as the prompt of one Claude Code scheduled task.
 The page lists the roles that routine serves, taken from your Who works here answer
 (builder and reviewer if your settings match no answer, plus
@@ -242,7 +239,7 @@ task's API trigger, then paste its **Fire URL** and **Token** in the form
 under the line and press **Save** ([the steps](../how-to/claude-code.md)). The
 routine runs as you, so only an admin of the repository, signed in, can
 connect it; others see "Ask an admin of this repository to connect it".
-Right after you save it, Mergepace tests it once: the Team page shows
+Right after you save it, Mergepace tests it once: the Agents page shows
 **Testing…**, then **Connected**, or what to fix.
 
 To have Mergepace call your own service instead, fill in the **Webhook** form
@@ -267,13 +264,13 @@ approval key from Mergepace the same way (only for the account the
 launcher runs as, and only through the connector), so its approvals count
 even when your builders use the same account.
 
-If you turn on the planner (**Rules**, "Planner agent"), routines and
+If you turn on the planner (**Agents › Planner**), routines and
 webhooks you add from then on also answer builders' questions; the
-**Team** page says so. If none of your agents can plan, **Setup** shows
+**Agents** page says so. If none of your agents can plan, **Setup** shows
 **Turn on a planner agent**. While the planner is off, **Setup** suggests
 it once a builder's question has waited more than an hour.
 
-If your server has a worker image, the **Team** page can also give a
+If your server has a worker image, the **Agents** page can also give a
 `docker run` line instead; see [the worker container](../../worker-container.md).
 
 Next: check that it works.
@@ -338,7 +335,7 @@ tab shows the same trail as a board: **Up next**, **Working**, **Pull
 request**, **Review**, **Merging**, **Merged today**.
 
 If agents may decide which ideas get built (**Agents decide** under
-**Rules › Customize › More**), a task whose **Paths:** line is missing, or could change agent
+**Agents › Planner**, under **Changed less often**, **Who accepts ideas**), a task whose **Paths:** line is missing, or could change agent
 rules, `.mergepace.yml` or CI, waits under **Needs you** instead of
 **Up next**. Look at it, then press **Allow**, and an agent can take it.
 You need to be signed in with GitHub and have write access to the
@@ -364,12 +361,11 @@ The last step on **Setup**, **What Mergepace does** (**Agents take tasks**), ask
   agents take tasks now** button for when you're ready.
 
 Only the repository's admins can choose; anyone else sees who can. To let
-Mergepace merge what the rules allow too, pick **Full** under **Rules ›
-Customize › What Mergepace does**.
+Mergepace merge what the rules allow too, pick **Mergepace** under **Merging › Who merges**.
 
 If the pull request is ready and the rules allow an agent to merge it,
 Mergepace merges it itself, on the exact commit it checked. You can turn
-that off under **Rules › Customize › Set for you** (**Mergepace merges**).
+that off in **Merging › Who merges**, under **Changed less often** (**Mergepace presses the button**).
 
 Next: check the Report after a few days, and read
 [Concepts](../concepts.md) for what each state means.
