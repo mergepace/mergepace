@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/route/sources/taskhelp"
 )
 
 // Issue is an open issue used as a task.
@@ -213,8 +215,9 @@ func (c *Client) ReadyTask(ctx context.Context, owner, name string, number int, 
 }
 
 // OpenPulls lists all open pull requests, with the issues each one's
-// description says it closes (Closes) or is part of (PartOf) and the
-// Mergepace tasks it says it fixes (Fixes).
+// description says it closes (Closes) or is part of (PartOf), the
+// Mergepace tasks it says it fixes (Fixes) and the refs of any source it
+// says it finishes (ClosingRefs).
 func (c *Client) OpenPulls(ctx context.Context, owner, name string) ([]PullRequest, error) {
 	var out []PullRequest
 	for page := 1; page <= 10; page++ {
@@ -231,6 +234,7 @@ func (c *Client) OpenPulls(ctx context.Context, owner, name string) ([]PullReque
 			p.Closes = ClosedBy(b.Body)
 			p.Fixes = FixedTasks(b.Body)
 			p.PartOf = PartOf(b.Body)
+			p.ClosingRefs = taskhelp.ClosingRefs(b.Body)
 			p.FollowUps = FollowUps(b.Body)
 			p.AfterText = AfterLines(b.Body)
 			out = append(out, p)

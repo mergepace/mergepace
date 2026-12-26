@@ -687,6 +687,7 @@ func payloadPull(body []byte) *codehost.Change {
 	pr.Closes = github.ClosedBy(v.PullRequest.Body)
 	pr.Fixes = github.FixedTasks(v.PullRequest.Body)
 	pr.PartOf = github.PartOf(v.PullRequest.Body)
+	pr.ClosingRefs = route.ClosingRefs(v.PullRequest.Body)
 	pr.FollowUps = github.FollowUps(v.PullRequest.Body)
 	change := pr.Neutral()
 	return &change

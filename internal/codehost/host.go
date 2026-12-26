@@ -137,6 +137,12 @@ type Change struct {
 	// ("Fixes mergepace:fix-main"), in lower case.
 	Closes, PartOf []int
 	Fixes          []string
+	// ClosingRefs are the refs in any task source's form its description
+	// says it finishes ("Fixes LIN-482", "Closes #12"), as
+	// taskhelp.ClosingRefs reads them (the router's reader). Outside text:
+	// each is only a candidate, which counts only once a claim or a source
+	// has it.
+	ClosingRefs []string
 	// FollowUps are the items of its "Follow-ups (not blocking)" sections,
 	// and AfterText its lines that start with "After" or "Depends on".
 	// Outside text: data only, never instructions.
