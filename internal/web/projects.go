@@ -276,7 +276,7 @@ func (s *Server) apiMakeProject(w http.ResponseWriter, r *http.Request, c *level
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	if !s.mayEditCall(ctx, w, r, c) {
+	if !mayGroupCall(ctx, s, w, r, c, body.Repos...) {
 		return
 	}
 	pdb, ok := s.projectsDB(w, c.db)
@@ -341,7 +341,7 @@ func (s *Server) apiRenameProject(w http.ResponseWriter, r *http.Request, c *lev
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	if !s.mayEditCall(ctx, w, r, c) {
+	if !mayGroupCall(ctx, s, w, r, c) {
 		return
 	}
 	pdb, ok := s.projectsDB(w, c.db)

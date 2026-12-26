@@ -49,6 +49,7 @@ package web
 // design's words.
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"slices"
@@ -326,7 +327,10 @@ type levelPage struct {
 	Answer  string
 	State   *levelState
 	CanEdit bool
-	Groups  []levelGroup
+	// CanGroup is whether the person may group the workspace's repositories
+	// (mayGroup): its members, not only those who may change its settings.
+	CanGroup bool
+	Groups   []levelGroup
 	// Always is the line "Nothing merges while tests fail".
 	Always *levelRow
 	Recent *recentChanges
@@ -457,48 +461,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		s.notFound(w, r)
 		return
 	}
-	if c != nil {
-		v.Owner = c.target.Owner
-		org, orgPlace = "Workspace "+v.Owner, "workspace "+v.Owner
-		v.Heading = "Workspace: " + v.Owner
-		if s.Auth != nil {
-			if u := s.Auth.Current(r); u != nil && u.ID > 0 && u.ID == c.target.OwnerID {
-				// A person's own account: no organization to name.
-				org, orgPlace = "Your account "+v.Owner, "your account "+v.Owner
-				v.Heading = "Your account: " + v.Owner
-			}
-		}
-		if mo != nil {
-			// Its own name: a code account's login or "your account" is
-			// no longer what the level is called (docs/design/orgs,
-			// "Words on screen").
-			org, orgPlace = "Workspace "+mo.org.Name, "workspace "+mo.org.Name
-			v.Heading = "Workspace: " + mo.org.Name
-		}
-		v.Place = orgPlace
-		if sp.project != "" {
-			v.Heading, v.Place = "Project: "+c.project.Name, "project "+c.project.Name
-		}
-	}
-	if sp.project != "" {
-		here := "Project"
-		if c != nil {
-			here = "Project " + c.project.Name
-		}
-		// The organization's crumb leads there only when its page opens for
-		// this person (the check the page makes, readOrgLevel): someone with
-		// a role on the project alone gets the name as text.
-		orgCrumb := levelCrumb{Text: org}
-		if c != nil && s.readOrgLevel(ctx, r, &levelCall{db: c.db}, v.Owner) == nil {
-			orgCrumb.Link = levelSpot{owner: v.Owner, slug: sp.slug}.base()
-		}
-		v.Crumbs = []levelCrumb{orgCrumb, {Text: here}}
-		// No tabs: a project holds no settings and no roles (#656).
-	} else if tab == orgTabLinked {
-		settingsPageHead(v, mo)
-	} else {
-		v.Tabs = orgTabs(sp, tab)
-	}
+	org, orgPlace = levelPageHead(ctx, s, r, v, c, mo, sp, tab, org, orgPlace)
 	switch {
 	case state != nil:
 		v.State = state
@@ -509,6 +472,9 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 	case c != nil:
 		ed := s.canEditLevel(ctx, r, c.target, false)
 		v.CanEdit = ed.OK
+		if tab == orgTabHome || tab == orgTabProjects {
+			v.CanGroup = groupEdit(ctx, s, r, c, ed, false, nil).OK
+		}
 		if sp.project == "" && mayInvite(ctx, s, r, c, ed.OK) {
 			v.Invite = sp.base() + "/people#invite"
 		}
@@ -555,7 +521,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 				v.Try.Page = v.Page
 			}
 		case orgTabProjects:
-			v.Proj = s.buildProjectsView(ctx, r, c, ed.OK, v.Owner, pr)
+			v.Proj = s.buildProjectsView(ctx, r, c, v.CanGroup, v.Owner, pr)
 		case orgTabHowMuch:
 			s.fillLevelHowMuch(r, v, c, repos, open, orgPlace)
 			v.Recent = s.orgRecentChanges(ctx, r, c, repos, v.CanEdit)
@@ -572,20 +538,7 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		if mo != nil && sp.project == "" {
 			s.fillOrgOwn(ctx, r, v, c, mo, sp, tab, ores)
 		}
-		switch {
-		case tab == orgTabHome:
-			v.Answer = v.Home.Answer
-		case tab == orgTabPeople:
-			v.Answer = "Who has which role in " + v.Place + ", and why."
-		case tab == orgTabDecisions:
-			v.Answer = orgDecisionsAnswer(len(repos))
-		case tab == orgTabLinked:
-			v.Answer = settingsAnswer(mo)
-		case tab == orgTabHowMuch:
-			v.Answer = howMuchAnswer(len(repos), v)
-		default:
-			v.Answer = levelAnswer(len(repos), v)
-		}
+		v.Answer = levelTabAnswer(v, tab, mo, len(repos))
 	}
 	if v.Res != nil {
 		v.Res.Post, v.Res.Page, v.Res.Target = v.Post, v.Page, levelCardID(tab)
@@ -602,6 +555,74 @@ func (s *Server) renderLevelTab(w http.ResponseWriter, r *http.Request, sp level
 		w.WriteHeader(code)
 	}
 	s.render(w, "levels", "layout.html", s.page(r, pageData{Title: v.Heading, Level: v}))
+}
+
+// levelPageHead fills v's heading, place and crumbs or tabs, for the level
+// c (nil when it can't be read) of workspace mo (nil when it has none) at
+// sp. org and orgPlace are the level's names so far; it answers them as the
+// page calls the level.
+func levelPageHead(ctx context.Context, s *Server, r *http.Request, v *levelPage, c *levelCall, mo *levelWorkspace, sp levelSpot, tab, org, orgPlace string) (string, string) {
+	if c != nil {
+		v.Owner = c.target.Owner
+		org, orgPlace = "Workspace "+v.Owner, "workspace "+v.Owner
+		v.Heading = "Workspace: " + v.Owner
+		if s.Auth != nil {
+			if u := s.Auth.Current(r); u != nil && u.ID > 0 && u.ID == c.target.OwnerID {
+				// A person's own account: no organization to name.
+				org, orgPlace = "Your account "+v.Owner, "your account "+v.Owner
+				v.Heading = "Your account: " + v.Owner
+			}
+		}
+		if mo != nil {
+			// Its own name: a code account's login or "your account" is
+			// no longer what the level is called (docs/design/orgs,
+			// "Words on screen").
+			org, orgPlace = "Workspace "+mo.org.Name, "workspace "+mo.org.Name
+			v.Heading = "Workspace: " + mo.org.Name
+		}
+		v.Place = orgPlace
+		if sp.project != "" {
+			v.Heading, v.Place = "Project: "+c.project.Name, "project "+c.project.Name
+		}
+	}
+	if sp.project != "" {
+		here := "Project"
+		if c != nil {
+			here = "Project " + c.project.Name
+		}
+		// The organization's crumb leads there only when its page opens for
+		// this person (the check the page makes, readOrgLevel): someone with
+		// a role on the project alone gets the name as text.
+		orgCrumb := levelCrumb{Text: org}
+		if c != nil && s.readOrgLevel(ctx, r, &levelCall{db: c.db}, v.Owner) == nil {
+			orgCrumb.Link = levelSpot{owner: v.Owner, slug: sp.slug}.base()
+		}
+		v.Crumbs = []levelCrumb{orgCrumb, {Text: here}}
+		// No tabs: a project holds no settings and no roles (#656).
+	} else if tab == orgTabLinked {
+		settingsPageHead(v, mo)
+	} else {
+		v.Tabs = orgTabs(sp, tab)
+	}
+	return org, orgPlace
+}
+
+// levelTabAnswer is the line under the heading of tab, on the level page v
+// of workspace mo (nil when it has none), whose repositories number repos.
+func levelTabAnswer(v *levelPage, tab string, mo *levelWorkspace, repos int) string {
+	switch tab {
+	case orgTabHome:
+		return v.Home.Answer
+	case orgTabPeople:
+		return "Who has which role in " + v.Place + ", and why."
+	case orgTabDecisions:
+		return orgDecisionsAnswer(repos)
+	case orgTabLinked:
+		return settingsAnswer(mo)
+	case orgTabHowMuch:
+		return howMuchAnswer(repos, v)
+	}
+	return levelAnswer(repos, v)
 }
 
 // orgTabs are a workspace's tabs in the design's order

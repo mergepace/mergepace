@@ -149,6 +149,11 @@ const (
 	// (docs/design/access, "What each source allows"). A repository has no
 	// levels below it, so it doesn't apply there.
 	WidenConnection
+	// GroupRepos is grouping a workspace's repositories: making, renaming
+	// and deleting a project, and which repositories are in it. A project
+	// holds no settings and no roles, so nothing gets looser by it, and a
+	// Member grant is enough.
+	GroupRepos
 )
 
 func (a Action) String() string {
@@ -177,6 +182,8 @@ func (a Action) String() string {
 		return "end grants"
 	case WidenConnection:
 		return "widen a connection's scope"
+	case GroupRepos:
+		return "group repositories"
 	}
 	return "unknown action"
 }
@@ -199,7 +206,7 @@ func (a Action) needs() Role {
 	switch a {
 	case See:
 		return Viewer
-	case Work, Pause:
+	case Work, Pause, GroupRepos:
 		return Member
 	case EditSettings, Connect, ChangeConnection, RevokeSecret, TightenSettings, GrantMembers:
 		return Admin
@@ -221,7 +228,7 @@ func (a Action) aboveRepo() bool {
 func (a Action) Writes() bool {
 	switch a {
 	case Work, EditSettings, Connect, ChangeConnection, RevokeSecret,
-		Pause, TightenSettings, GrantMembers, GrantAdmins, EndGrants, WidenConnection:
+		Pause, TightenSettings, GrantMembers, GrantAdmins, EndGrants, WidenConnection, GroupRepos:
 		return true
 	}
 	return false

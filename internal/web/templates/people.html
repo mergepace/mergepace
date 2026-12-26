@@ -1,4 +1,4 @@
-{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why, Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions, choice cards and notice (once for each Owner after roles given on projects moved to the workspace). Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
+{{/* The People tab of an organization's or a project's page (peoplepage.go): who has which role and why (those with access from a code host too, for who may give roles), Invite someone (a link, or by email), a fold to give a role by login, Remove, the open invites with Withdraw, and on a workspace "Members sign in with …" (companysetup.go), folded. Built on the shared rows, pills, actions, choice cards and notice (once for each Owner after roles given on projects moved to the workspace). Every form posts without script; each answer is this tab again. Only those who may give roles get the forms. */}}
 {{define "people"}}{{with .People}}{{$p := .}}
 <section class="card" id="people" aria-labelledby="people-title">
   <h2 id="people-title">People</h2>
@@ -8,6 +8,7 @@
   {{with .Failed}}<p class="card error-card" id="people-problem" role="alert" tabindex="-1" data-focus>{{.}}</p>{{end}}
   {{with .Done}}<p class="saved-line" id="people-done" role="status">{{.}}</p>{{end}}
   {{template "notice" .Moved}}
+  {{template "notice" .Left}}
   {{with .Link}}
   <div class="card" id="invite-made" tabindex="-1" data-focus>
     <p><label for="invite-link"><strong>Send this link to the person</strong></label></p>
@@ -41,7 +42,8 @@
   </details>
   {{else}}<p class="hint">{{.ReadOnly}}</p>{{end}}
   <h3 id="code-host-title">From {{hostName}}</h3>
-  {{with .CodeHost}}<ul class="ui-rows" aria-labelledby="code-host-title">{{template "row" .}}</ul>{{end}}
+  {{with .CodeHost}}<ul class="ui-rows" aria-labelledby="code-host-title">{{template "row" .}}{{range $p.Hosts}}{{template "row" .}}{{end}}</ul>{{end}}
+  {{with .HostsNote}}<p class="hint" id="hosts-note">{{.}}</p>{{end}}
   <h3 id="given-title">Given in Mergepace</h3>
   {{if $p.People}}<ul class="ui-rows" aria-labelledby="given-title">{{range $p.People}}{{template "row" .}}{{end}}</ul>
   {{else}}<p class="hint">Nobody has a role given here yet.</p>{{end}}
@@ -54,7 +56,7 @@
 </section>
 {{end}}{{end}}
 
-{{/* "Members sign in with …" (companysetup.go): which company sign-in is set and whether members must use it; when none is set and the plan doesn't include one, the shared notice with Settings › Plan in place of the form; for an owner on the code host, its settings from the adapter's Spec (the shared integration fields, the ones with a default folded away), Test, Save and Remove. A change that ends group grants or makes access looser lists that first (the shared "looser" part). The client secret is never shown again. */}}
+{{/* "Members sign in with …" (companysetup.go): which company sign-in is set and whether members must use it; when none is set and the plan doesn't include one, the shared notice with Settings › Plan in place of the form; for an owner on the code host, its settings from the adapter's Spec (the shared integration fields, the ones with a default folded away), Test, Save and Remove. A change that ends group grants or makes access looser lists that first (the shared "looser" part). The client secret is never shown again. Below it, the company's groups with a role and, for an Owner, one to give a role to (fillCompanyGroups), then "Keep people in sync" (fillCompanySync). */}}
 {{define "people-company"}}
 <details class="more" id="company"{{if or .Failed .Done .Ask}} open{{end}}><summary id="company-title">Members sign in with …</summary>
   {{if .Problem}}<p class="hint">{{.Problem}}</p>
@@ -78,6 +80,33 @@
   </form>
   {{with .Remove}}<p>{{template "ui-action" .}}</p>{{end}}
   {{else}}<p class="hint">{{.WhoCan}}</p>{{end}}
+  {{if .Set}}
+  <h4 id="company-groups">Groups</h4>
+  {{if .Groups}}<ul class="ui-rows" aria-labelledby="company-groups">{{range .Groups}}{{template "row" .}}{{end}}</ul>
+  {{else}}<p class="hint">No group has a role yet.</p>{{end}}
+  {{if .Seen}}
+  <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#people" hx-swap="outerHTML" hx-sync="this:drop" id="company-group" aria-label="Give a group a role">
+    <p><label for="company-group-id">Group</label><br><select id="company-group-id" name="group">{{range .Seen}}<option value="{{.ID}}">{{or .Name .ID}}</option>{{end}}</select></p>
+    <div class="choices" role="radiogroup" aria-label="The group's role">{{range .GroupRoles}}
+      <label class="choice"><input type="radio" name="role" value="{{.Key}}"{{if .On}} checked{{end}}><span class="choice-title">{{.Name}}</span><span class="choice-line">{{.Line}}</span></label>{{end}}
+    </div>
+    <p><button type="submit" class="secondary" name="act" value="company-group">Give the group this role</button></p>
+    <p class="hint">Everyone in the group gets the role when they sign in with the company, never access to code. To change a group's role, remove it and give the new one.</p>
+  </form>
+  {{else if .CanGroup}}<p class="hint">Groups to pick from show here once someone in them signs in with the company.</p>{{end}}
+  {{with .Sync}}
+  <h4 id="company-sync">Keep people in sync</h4>
+  <p>{{localTimes .Line}}</p>
+  {{if .Key}}<div class="card" id="company-sync-key" tabindex="-1" data-focus>
+    <p><label for="sync-key"><strong>Key: copy it now, it is shown only this once</strong></label></p>
+    <p class="inline"><input id="sync-key" value="{{.Key}}" readonly size="48"> <button type="button" class="primary" data-copy="sync-key">Copy</button></p>
+  </div>{{end}}
+  {{if .On}}<p><label for="sync-address">Address, for your company's sign-in</label><br>
+  <span class="inline"><input id="sync-address" value="{{.Address}}" readonly size="48"> <button type="button" class="secondary" data-copy="sync-address">Copy</button></span></p>
+  <p class="hint">People are matched by externalId, which must be the ID their sign-in carries: Okta sends it by itself; in Microsoft Entra, map externalId to objectId and set your tenant under Allowed tenants.</p>{{end}}
+  <p class="inline">{{with .Start}}{{template "ui-action" .}}{{end}} {{with .Stop}}{{template "ui-action" .}}{{end}}</p>
+  {{end}}
+  {{end}}
   {{end}}
 </details>
 {{end}}

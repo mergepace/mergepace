@@ -699,14 +699,14 @@ func TestWorkspaceHome(t *testing.T) {
 
 	page := home(t, acmeAdmin, true, all...)
 	wantIn(t, "home", page, `<a href="/w/acme" aria-current="page">Home</a>`, "3 repositories. 2 need you.",
-		`<h2><a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `<h2>Not in a project</h2>`,
+		`<h2><a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `<h2>Other repositories</h2>`,
 		"5 things need you. 2 agents working.", "Tests failing on main.", "All good.", "2 more",
 		`href="/w/acme/projects#make">Make a project</a>`, `class="button primary" href="/w/acme/people#invite">Invite people</a>`)
 	wantNotIn(t, "home", page, "secret", "Group repositories your team follows", "Client X", "Rules for every repository")
 	if n := strings.Count(page, `class="button primary"`); n != 1 {
 		t.Errorf("%d filled buttons, want 1", n)
 	}
-	if project, rest := strings.Index(page, "Mobile app</a></h2>"), strings.Index(page, "Not in a project</h2>"); project > rest {
+	if project, rest := strings.Index(page, "Mobile app</a></h2>"), strings.Index(page, "Other repositories</h2>"); project > rest {
 		t.Error("projects come after the repositories in none")
 	}
 
@@ -716,8 +716,8 @@ func TestWorkspaceHome(t *testing.T) {
 	wantIn(t, "no project", home(t, acmeAdmin, false, all...), nudge, `<h2>Repositories</h2>`)
 	wantNotIn(t, "two repositories", home(t, acmeAdmin, false, all[:2]...), nudge)
 	page = home(t, acmeMember, false, all...)
-	wantIn(t, "a member", page, "3 repositories.")
-	wantNotIn(t, "a member", page, "Make a project", "Invite people", nudge)
+	wantIn(t, "a member", page, "3 repositories.", nudge)
+	wantNotIn(t, "a member", page, "Invite people")
 }
 
 // #233: a repository's merged number and usual time on its workspace's Home

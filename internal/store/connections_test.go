@@ -389,6 +389,7 @@ func TestLauncherSecretsMigration(t *testing.T) {
 	if err := db.migrateFrom(ctx, before); err != nil {
 		t.Fatal(err)
 	}
+	todaysPeople(t, db)
 	s, err := secret.NewSealer("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)

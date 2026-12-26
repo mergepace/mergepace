@@ -190,6 +190,9 @@ func (g Grant) check() error {
 		if g.CodeHost != "" || g.CodeHostUserID != "" {
 			return errors.New("A role given to a group names no code host account.")
 		}
+		if g.Role == GrantOwner {
+			return errors.New("A group can be Admin at most. Give Owner to a person by name.")
+		}
 	}
 	return nil
 }
@@ -257,12 +260,13 @@ func roleTitle(role string) string {
 }
 
 // grantLevelRef is the grant level kind/id as the audit names it: with
-// the code account's login when it is kept (empty otherwise: the audit
-// lists entries by kind and key).
+// the workspace's name, or the login of a code account in none, when it is
+// kept (empty otherwise: the audit lists entries by kind and key).
 func grantLevelRef(ctx context.Context, tx pgx.Tx, kind levels.Kind, id string) (levels.Ref, error) {
 	ref := storedRef(levels.Ref{Kind: kind, ID: id})
 	host, owner, _ := strings.Cut(id, ":")
-	err := tx.QueryRow(ctx, `SELECT owner_login FROM host_owners WHERE host = $1 AND owner_id = $2`, host, owner).Scan(&ref.Name)
+	err := tx.QueryRow(ctx, `SELECT owner_login FROM host_owners WHERE host = $1 AND owner_id = $2
+		UNION ALL SELECT name FROM workspaces WHERE id::text = lower($3) LIMIT 1`, host, owner, id).Scan(&ref.Name)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ref, nil
 	}
@@ -345,6 +349,10 @@ func addGrantTx(ctx context.Context, tx pgx.Tx, g Grant, neverLower bool, mayCha
 	if err != nil {
 		return GrantChange{}, err
 	}
+	key, err := peopleKey(ctx, tx, g.Level, g.LevelID)
+	if err != nil {
+		return GrantChange{}, err
+	}
 	if held {
 		change.OldRole = old.Role
 		// A role change keeps the row's identifiers: the change reports
@@ -360,16 +368,16 @@ func addGrantTx(ctx context.Context, tx pgx.Tx, g Grant, neverLower bool, mayCha
 		if grantRank(old.Role) > grantRank(mayChange) {
 			return GrantChange{}, ErrGrantAbove
 		}
-		if _, err := tx.Exec(ctx, `UPDATE grants SET role = $5, by = $6, by_login = $7, at = $8
-			WHERE level = $1 AND level_id = $2 AND grantee_kind = $3 AND grantee = $4`,
-			string(g.Level), old.LevelID, g.GranteeKind, g.Grantee, g.Role, g.By.ID, g.By.Login, g.At); err != nil {
-			return GrantChange{}, err
-		}
-		// One role for each grantee: a second one, kept under another of the
+		// One role for each grantee: a second one, kept under one of the
 		// workspace's accounts, would still count.
 		if _, err := tx.Exec(ctx, `DELETE FROM grants
 			WHERE level = $1 AND level_id = ANY($2) AND level_id <> $3 AND grantee_kind = $4 AND grantee = $5`,
 			string(g.Level), keys, old.LevelID, g.GranteeKind, g.Grantee); err != nil {
+			return GrantChange{}, err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE grants SET role = $5, by = $6, by_login = $7, at = $8, level_id = $9
+			WHERE level = $1 AND level_id = $2 AND grantee_kind = $3 AND grantee = $4`,
+			string(g.Level), old.LevelID, g.GranteeKind, g.Grantee, g.Role, g.By.ID, g.By.Login, g.At, key); err != nil {
 			return GrantChange{}, err
 		}
 		return change, nil
@@ -383,7 +391,7 @@ func addGrantTx(ctx context.Context, tx pgx.Tx, g Grant, neverLower bool, mayCha
 		return GrantChange{}, ErrGrantsFull
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO grants (`+grantCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-		string(g.Level), g.LevelID, g.GranteeKind, g.Grantee, g.CodeHost, g.CodeHostUserID,
+		string(g.Level), key, g.GranteeKind, g.Grantee, g.CodeHost, g.CodeHostUserID,
 		g.ProviderConfig, g.Tenant, g.Role, g.By.ID, g.By.Login, g.At)
 	if err != nil {
 		return GrantChange{}, err

@@ -3,6 +3,7 @@ package web
 // Moving and removing repositories between projects (#218): the plans, the checks and the commits.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -11,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/access"
+	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/workspaces"
@@ -102,8 +105,8 @@ func sameMoveVersions(sent, now []moveVersion) bool {
 
 // planMove works out moving repo to the project to ("" is "Not in a
 // project"), checking that the person on r may: the repository must be
-// one they can open, the project one of its organization, and they an
-// admin of it (unless checked: the caller already asked, for the same
+// one they can open, the project one of its workspace, and they a
+// member of it (mayGroup; unless checked: the caller already asked, for the same
 // project). from, when not nil, is the project the call names as where the
 // repository is (taking it out of that project).
 func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, repo, to string, from *string, checked bool) (movePlan, *levelProblem) {
@@ -134,7 +137,7 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 		}
 		return plan, &levelProblem{code: http.StatusConflict, detail: repo + " is already in " + where + ", so nothing moves."}
 	}
-	// Who may: the admins of the repository's organization, asked through
+	// Who may: the members of the repository's workspace, asked through
 	// a project of it (the one it goes to, else the one it leaves).
 	authID := to
 	if authID == "" {
@@ -144,7 +147,10 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	if err := s.readProjectLevel(ctx, r, pc, authID); err != nil {
 		return plan, problemOf(s, err)
 	}
-	if pc.orgHost != rc.sr.Host || pc.orgOwnerID != rc.sr.OwnerID {
+	// Any repository of the project's workspace, whichever account it is in.
+	if in, err := workspaceHolds(ctx, db, pc.orgHost, pc.orgOwnerID); err != nil {
+		return plan, problemOf(s, err)
+	} else if !in(rc.sr.Host, rc.sr.OwnerID) {
 		return plan, &levelProblem{code: http.StatusConflict,
 			detail: repo + " isn't in project " + pc.ref.Name + "'s workspace. A project holds its own workspace's repositories only."}
 	}
@@ -154,15 +160,8 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 		}
 	}
 	if !checked {
-		if ed := s.mayEditLevel(ctx, r, pc.target); !ed.OK {
-			p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
-			if ed.Failed {
-				p.code = http.StatusServiceUnavailable
-			}
-			if ed.URL != "" {
-				p.ext = map[string]any{"url": ed.URL}
-			}
-			return plan, p
+		if ed := mayGroup(ctx, s, r, pc, rc.repo); !ed.OK {
+			return plan, ed.problem()
 		}
 	}
 	// A project holds no settings: the repository's chain stays as it is.
@@ -183,6 +182,104 @@ func (s *Server) planMove(ctx context.Context, r *http.Request, db LevelsStore, 
 	plan.repo, plan.from, plan.to = rc.sr, cur, to
 	plan.versions = storedVersions(before.Org, before.Repo)
 	return plan, nil
+}
+
+// workspaceHolds is workspaces.Service.SameWorkspace on db's workspaces;
+// with no workspaces kept, an account holds only itself.
+func workspaceHolds(ctx context.Context, db LevelsStore, host, ownerID string) (func(host, ownerID string) bool, error) {
+	ostore, ok := workspacesStoreOf(db)
+	if !ok {
+		return func(h, o string) bool { return h == host && o == ownerID }, nil
+	}
+	return workspaces.Service{Store: ostore}.SameWorkspace(ctx, host, ownerID)
+}
+
+// groupNeedsMemberText refuses grouping repositories to someone who isn't a
+// member of the workspace.
+const groupNeedsMemberText = "Only members of this workspace can group its repositories. Ask one of its admins for the Member role."
+
+// mayGroup says whether the person on r may group the repositories of c's
+// workspace (make, rename and delete projects, and choose what is in them):
+// its members (access.GroupRepos), read fresh. That is whoever may change its
+// settings, someone given Member or more in Mergepace, or someone who can
+// write to one of its repositories: the one c was read through, or one of
+// repos, which the change moves. A project holds no settings and no roles,
+// so nothing gets looser by it. A read that fails is a refusal.
+func mayGroup(ctx context.Context, s *Server, r *http.Request, c *levelCall, repos ...string) levelEdit {
+	return groupEdit(ctx, s, r, c, s.mayEditLevel(ctx, r, c.target), true, repos)
+}
+
+// groupEdit is mayGroup with ed, the answer on the workspace's settings, read
+// already. fresh asks the code host again; a page (not fresh) uses the
+// answers kept before it asks for a given role.
+func groupEdit(ctx context.Context, s *Server, r *http.Request, c *levelCall, ed levelEdit, fresh bool, repos []string) levelEdit {
+	if ed.OK || s.Auth == nil || agentCall(r) {
+		return ed
+	}
+	u := s.orgRoleUser(r, fresh)
+	if u == nil {
+		return ed
+	}
+	given := func() (bool, error) {
+		level, known := grantLevel(c)
+		if !known {
+			return false, nil
+		}
+		return s.grantCan(ctx, r, level, access.GroupRepos, c.target.Repo)
+	}
+	writes := func() (bool, error) {
+		return writesOne(ctx, s, u, fresh, append([]string{c.target.Repo}, repos...))
+	}
+	ok, failed := access.MayGroup(fresh, given, writes)
+	if ok {
+		return levelEdit{OK: true}
+	}
+	if failed || ed.Failed {
+		return levelEdit{Why: accessCheckFailed, Failed: true}
+	}
+	return levelEdit{Why: groupNeedsMemberText}
+}
+
+// writesOne says whether u can write to one of the first groupReposAsked of
+// repos on its code host.
+func writesOne(ctx context.Context, s *Server, u *auth.User, fresh bool, repos []string) (bool, error) {
+	check := s.accessCheck().Shown
+	if fresh {
+		check = s.accessCheck().Can
+	}
+	asked := map[string]bool{}
+	var failed error
+	for _, repo := range repos {
+		key := strings.ToLower(repo)
+		if !validRepo(repo) || asked[key] {
+			continue
+		}
+		if len(asked) == groupReposAsked {
+			break
+		}
+		asked[key] = true
+		ok, why := check(ctx, access.Who{Login: u.Login, AccountID: u.ID, Via: access.ViaWeb}, access.GroupRepos, access.Repo(repo))
+		if ok {
+			return true, nil
+		}
+		if why.Reason == access.NotAnswered {
+			failed = cmp.Or(why.Err, errors.New("the code host didn't answer"))
+		}
+	}
+	return false, failed
+}
+
+// groupReposAsked is the most repositories writesOne asks the code host about.
+const groupReposAsked = 3
+
+// mayGroupCall is mayGroup for the projects API: it answers the call itself
+// (false) with the refusal.
+func mayGroupCall(ctx context.Context, s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, repos ...string) bool {
+	ed := mayGroup(ctx, s, r, c, repos...)
+	if !ed.OK {
+		writeEditRefused(w, ed)
+	}
+	return ed.OK
 }
 
 // projectNameOf is p's name, "" for none ("Not in a project").
@@ -286,8 +383,14 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 		if err := s.readProjectLevel(ctx, r, pc, to); err != nil {
 			return plan, problemOf(s, err)
 		}
-		if org != nil && (pc.orgHost != org.orgHost || pc.orgOwnerID != org.orgOwnerID) {
-			return plan, notFoundProblem(projectsNotHere)
+		if org != nil {
+			in, err := workspaceHolds(ctx, db, org.orgHost, org.orgOwnerID)
+			if err != nil {
+				return plan, problemOf(s, err)
+			}
+			if !in(pc.orgHost, pc.orgOwnerID) {
+				return plan, notFoundProblem(projectsNotHere)
+			}
 		}
 		target = pc
 	} else if target == nil {
@@ -297,8 +400,12 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 			return plan, problemOf(s, err)
 		}
 	}
+	in, err := workspaceHolds(ctx, db, target.orgHost, target.orgOwnerID)
+	if err != nil {
+		return plan, problemOf(s, err)
+	}
 	for _, o := range list {
-		if o.rc.sr.Host != target.orgHost || o.rc.sr.OwnerID != target.orgOwnerID {
+		if !in(o.rc.sr.Host, o.rc.sr.OwnerID) {
 			return plan, &levelProblem{code: http.StatusConflict,
 				detail: o.rc.repo + " isn't in this workspace. A project holds its own workspace's repositories only."}
 		}
@@ -307,15 +414,8 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 		}
 	}
 	if !checked {
-		if ed := s.mayEditLevel(ctx, r, target.target); !ed.OK {
-			p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
-			if ed.Failed {
-				p.code = http.StatusServiceUnavailable
-			}
-			if ed.URL != "" {
-				p.ext = map[string]any{"url": ed.URL}
-			}
-			return plan, p
+		if ed := mayGroup(ctx, s, r, target, names[0]); !ed.OK {
+			return plan, ed.problem()
 		}
 	}
 	label := newName
@@ -364,8 +464,9 @@ func (s *Server) planMoves(ctx context.Context, r *http.Request, db LevelsStore,
 }
 
 // planDelete works out deleting the call's project: every repository in
-// it moves to "Not in a project".
-func (s *Server) planDelete(ctx context.Context, c *levelCall) (movePlan, *levelProblem) {
+// it moves to "Not in a project". Those the person on r can't open are
+// counted, never named.
+func (s *Server) planDelete(ctx context.Context, r *http.Request, c *levelCall) (movePlan, *levelProblem) {
 	var plan movePlan
 	pdb, ok := projectsStoreOf(c.db)
 	if !ok {
@@ -382,10 +483,20 @@ func (s *Server) planDelete(ctx context.Context, c *levelCall) (movePlan, *level
 	seen := map[string]bool{}
 	vs := versionsOf(nil, seen, c.chain.Org)
 	plan.versions = storedVersions(c.chain.Org)
-	var moves []levels.Move
+	names := make([]string, len(repos))
 	for i, sr := range repos {
+		names[i] = sr.Name
+	}
+	opens := map[string]bool{}
+	for _, name := range s.levelRepos(r, names) {
+		opens[strings.ToLower(name)] = true
+	}
+	var moves []levels.Move
+	for _, sr := range repos {
 		plan.repos = append(plan.repos, store.RepoKey(sr.Host, sr.RepoID))
-		if i >= projectPreviewRepos {
+		if len(moves) >= projectPreviewRepos || !opens[strings.ToLower(sr.Name)] {
+			// Not read one by one, but their presence still counts.
+			vs = append(vs, moveVersion{Level: string(levels.Repo), ID: store.RepoKey(sr.Host, sr.RepoID)})
 			continue
 		}
 		before, err := c.db.ReadChain(ctx, sr)
@@ -401,10 +512,6 @@ func (s *Server) planDelete(ctx context.Context, c *levelCall) (movePlan, *level
 		vs = versionsOf(vs, seen, before.Repo)
 		plan.versions = append(plan.versions, storedVersions(before.Repo)...)
 	}
-	for _, sr := range repos[min(len(repos), projectPreviewRepos):] {
-		// Not read one by one, but their presence still counts.
-		vs = append(vs, moveVersion{Level: string(levels.Repo), ID: store.RepoKey(sr.Host, sr.RepoID)})
-	}
 	pv, err := levels.DeletePreview(c.ref.Name, moves, server)
 	if err != nil {
 		return plan, &levelProblem{code: http.StatusServiceUnavailable,
@@ -412,10 +519,10 @@ func (s *Server) planDelete(ctx context.Context, c *levelCall) (movePlan, *level
 	}
 	if more := len(repos) - len(moves); more > 0 {
 		// DeletePreview counted only the repositories it was given.
-		pv.Lines[0] = "Deleting project " + c.ref.Name + " moves its " + strconv.Itoa(len(repos)) + ` repositories to "Not in a project".`
+		pv.Lines[0] = "Deleting project " + c.ref.Name + " moves its " + plural(len(repos), "repository", "repositories") + ` to "Not in a project".`
 		// Before "Nothing changes until you delete it.".
 		n := len(pv.Lines) - 1
-		pv.Lines = append(pv.Lines[:n:n], "And "+strconv.Itoa(more)+" more repositories, not listed here.", pv.Lines[n])
+		pv.Lines = append(pv.Lines[:n:n], "And "+plural(more, "more repository", "more repositories")+", not listed here.", pv.Lines[n])
 	}
 	plan.preview = projectPreviewOut{Lines: pv.Lines, Looser: pv.Looser, Versions: vs}
 	return plan, nil
@@ -446,10 +553,10 @@ func (s *Server) apiProjectPreview(w http.ResponseWriter, r *http.Request, _ *le
 			p = problemOf(s, err)
 			break
 		}
-		if !s.mayEditCall(ctx, w, r, c) {
+		if !mayGroupCall(ctx, s, w, r, c) {
 			return
 		}
-		plan, p = s.planDelete(ctx, c)
+		plan, p = s.planDelete(ctx, r, c)
 	case body.Delete == "" && body.Repo != "" && body.To != nil && len(body.Repos) == 0:
 		plan, p = s.planMove(ctx, r, db, body.Repo, strings.TrimSpace(*body.To), nil, false)
 	case body.Delete == "" && body.Repo == "" && len(body.Repos) > 0 && (body.To != nil) != (body.Name != nil):
@@ -522,7 +629,7 @@ func (s *Server) moveProjectRepo(w http.ResponseWriter, r *http.Request, c *leve
 	sent := body.Versions
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
-	if !s.mayEditCall(ctx, w, r, c) {
+	if !mayGroupCall(ctx, s, w, r, c, append(slices.Clone(body.Repos), repo)...) {
 		return
 	}
 	pdb, ok := s.projectsDB(w, c.db)
@@ -606,4 +713,16 @@ func movedWords(plan movePlan, project string) string {
 		return "Made project " + project + " with " + n + "."
 	}
 	return "Moved " + n + " to project " + project + "."
+}
+
+// problem is the refusal of an edit that isn't OK.
+func (ed levelEdit) problem() *levelProblem {
+	p := &levelProblem{code: http.StatusForbidden, detail: ed.Why}
+	if ed.Failed {
+		p.code = http.StatusServiceUnavailable
+	}
+	if ed.URL != "" {
+		p.ext = map[string]any{"url": ed.URL}
+	}
+	return p
 }
