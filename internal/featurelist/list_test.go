@@ -91,20 +91,14 @@ func pageActions(t *testing.T) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, d := range f.Decls {
-			g, ok := d.(*ast.GenDecl)
-			if !ok || g.Tok != token.CONST {
-				continue
-			}
-			for _, s := range g.Specs {
-				v := s.(*ast.ValueSpec)
-				for i, n := range v.Names {
-					if i < len(v.Values) {
-						consts[prefix+n.Name] = v.Values[i]
-					}
+		ast.Inspect(f, func(n ast.Node) bool {
+			if v, ok := n.(*ast.ValueSpec); ok {
+				for i, value := range v.Values {
+					consts[prefix+v.Names[i].Name] = value
 				}
 			}
-		}
+			return true
+		})
 		return f
 	}
 	for _, name := range files {

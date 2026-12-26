@@ -22,8 +22,6 @@ import (
 func KeyText(key string, st settings.Settings, base config.Config) (text string, ok bool) {
 	c := st.Apply(base)
 	switch key {
-	case "sources." + config.SourceGitHub, "sources." + config.SourceBuiltin, "sources.webhook":
-		return yes(c.SourceOn(sourceOf(key))), true
 	case "urgent_label":
 		return c.Tasks.UrgentLabel, true
 	case "strong_label":
@@ -79,13 +77,6 @@ func KeyText(key string, st settings.Settings, base config.Config) (text string,
 	return "", false
 }
 
-func sourceOf(key string) string {
-	if key == "sources.webhook" {
-		return config.SourceHook
-	}
-	return strings.TrimPrefix(key, "sources.")
-}
-
 // SetKey puts text as key's value on st, or says what is wrong with it. What
 // the value may be beyond its shape is checked when the settings are saved
 // (settings.Settings.Validate).
@@ -115,17 +106,6 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 		return problem
 	}
 	switch key {
-	case "sources." + config.SourceGitHub, "sources." + config.SourceBuiltin:
-		if text != on && text != off {
-			return pickOne
-		}
-		next := st.SourcesOn()
-		if key == "sources."+config.SourceBuiltin {
-			next.Builtin = settings.OnlyTrue(text == on)
-		} else {
-			next.GitHub = settings.OnlyTrue(text == on)
-		}
-		st.Sources = &next
 	case "urgent_label":
 		st.UrgentLabel = label(base.Tasks.UrgentLabel)
 	case "strong_label":

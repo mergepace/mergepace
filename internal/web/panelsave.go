@@ -466,7 +466,7 @@ func (p *panelSave) inRow(changes []panels.Change, said string) (panels.Result, 
 				*st = next
 				continue
 			}
-			if problem := panels.SetKey(st, p.base, ch.Key, ch.Text); problem != "" {
+			if problem := setKept(st, p.base, ch.Key, ch.Text); problem != "" {
 				return problem
 			}
 		}
@@ -495,7 +495,7 @@ func (p *panelSave) textIn(st settings.Settings, key string) string {
 		v, _ := levels.ValueNow(st, p.base, set)
 		return p.Codec().Text(key, v)
 	}
-	text, _ := panels.KeyText(key, st, p.base)
+	text, _ := keptText(key, st, p.base)
 	return text
 }
 

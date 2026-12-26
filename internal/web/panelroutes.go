@@ -657,9 +657,9 @@ func (v *panelValues) kept(key string) panels.Value {
 	if v.sp.repo == "" {
 		return panels.Value{Locked: "Each repository has its own."}
 	}
-	if text, ok := panels.KeyText(key, v.st, v.base); ok {
+	if text, ok := keptText(key, v.st, v.base); ok {
 		out := panels.Value{Text: text, Version: shortHash(text)}
-		was, _ := panels.KeyText(key, settings.From(v.sp.repo, v.base), v.base)
+		was, _ := keptText(key, settings.From(v.sp.repo, v.base), v.base)
 		out.Changed = was != text
 		switch key {
 		case "first", "sources.webhook", "only_known_agents":
@@ -695,6 +695,35 @@ func (v *panelValues) kept(key string) panels.Value {
 		return onOff(v.s.asking().Default(cfg).HelperUse(helperuse.Use(use)))
 	}
 	return panels.Value{Locked: inFile}
+}
+
+// keptText is panels.KeyText, with where tasks come from ("sources.<name>"):
+// those name the code host, as only an adapter or this package may.
+func keptText(key string, st settings.Settings, base config.Config) (string, bool) {
+	name, ok := strings.CutPrefix(key, "sources.")
+	switch {
+	case !ok:
+		return panels.KeyText(key, st, base)
+	case name == "webhook":
+		name = config.SourceHook
+	}
+	return onOffValue(st.Apply(base).SourceOn(name)), true
+}
+
+// setKept is panels.SetKey with the same.
+func setKept(st *settings.Settings, base config.Config, key, text string) string {
+	next := st.SourcesOn()
+	on := settings.OnlyTrue(text == "on")
+	switch key {
+	case "sources." + config.SourceGitHub:
+		next.GitHub = on
+	case "sources." + config.SourceBuiltin:
+		next.Builtin = on
+	default:
+		return panels.SetKey(st, base, key, text)
+	}
+	st.Sources = &next
+	return ""
 }
 
 func onOffValue(b bool) string {

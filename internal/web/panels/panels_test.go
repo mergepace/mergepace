@@ -264,7 +264,7 @@ func TestKeysReadBack(t *testing.T) {
 	t.Parallel()
 	base := config.Default()
 	for key, texts := range map[string][]string{"conflicts": {"off", "on"}, "branch_updates": {"on", "off"}, "docs.watch": {"src/", ""}, "release_notes": {"weekly", "20", "off"},
-		"focus": {"bug\nui", ""}, "urgent_label": {"now", base.Tasks.UrgentLabel}, "planner_follow_up_tasks": {"on", "off"}, "mergepace_merges": {"off", "on"}, "sources.builtin": {"on", "off"}, "planner_daily": {"10"}} {
+		"focus": {"bug\nui", ""}, "urgent_label": {"now", base.Tasks.UrgentLabel}, "planner_follow_up_tasks": {"on", "off"}, "mergepace_merges": {"off", "on"}, "planner_daily": {"10"}} {
 		st := settings.From("acme/app", base)
 		for _, text := range texts {
 			if problem := SetKey(&st, base, key, text); problem != "" {
