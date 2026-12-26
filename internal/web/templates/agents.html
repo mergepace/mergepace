@@ -92,7 +92,7 @@
       <p class="hint">A reviewer on the same machine as the builder can read the builder's keys, so its approvals don't count. For approvals that count, add the reviewer from another machine.</p>
     </fieldset>
     <details>
-      <summary>More choices</summary>
+      <summary>Task sizes, agents at once, start with the machine</summary>
       <fieldset>
         <legend>Task sizes they take</legend>
         {{range .Add.TierBoxes}}<label><input type="checkbox" name="tier" value="{{.Name}}"{{if .On}} checked{{end}}> {{.Name}}</label>{{end}}

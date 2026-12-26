@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -900,6 +901,62 @@ func TestErrorToolCard(t *testing.T) {
 	resp, b = press("remove", true)
 	if !isPartialAnswer(resp, b, `<section class="card" id="error-tool"`) || len(db.rows) != 0 || !strings.Contains(b, "disconnected") {
 		t.Fatalf("remove: %d, %d rows\n%s", resp.StatusCode, len(db.rows), b)
+	}
+}
+
+// Where the server doesn't offer errors, a tool connected before still shows
+// on Work, to be seen and removed; nothing can be connected or chosen there.
+func TestErrorToolShowsWhereNotOffered(t *testing.T) {
+	t.Parallel()
+	srv, app, _, c := signedInMergeSite(t)
+	db := &fakeConnections{}
+	app.Connectables = &integration.Registry[integration.Connectable]{}
+	integration.RegisterConnectableIn(app.Connectables, apperrors.Webhook{})
+	app.Connections = db
+	app.Launch.Sealer, _ = secret.NewSealer("error tool test key: at least thirty-two characters")
+	app.Log = slog.New(slog.DiscardHandler)
+	const at = "/r/acme/app"
+	press := func(action string) string {
+		t.Helper()
+		_, _, b := panelHX(t, c, srv.URL, http.MethodPost, at+"/error-tool", url.Values{"action": {action}})
+		return b
+	}
+	row := func() bool {
+		t.Helper()
+		_, work := get(t, c, srv.URL+at+"/tasks")
+		return strings.Contains(work, `id="feature-errors"`)
+	}
+	if row() {
+		t.Fatal("Work shows Errors from your app with nothing connected and nothing offered")
+	}
+	if b := press("connect"); len(db.rows) != 0 || !strings.Contains(b, "Nothing was changed") {
+		t.Fatalf("a tool was connected where none is offered (%d rows)\n%s", len(db.rows), b)
+	}
+	app.Config.AppErrors.Orgs = []string{"acme"}
+	if press("connect"); len(db.rows) != 1 {
+		t.Fatalf("connect made %d rows", len(db.rows))
+	}
+	app.Config.AppErrors.Orgs = nil
+	if !row() {
+		t.Error("Work hides a tool that is connected")
+	}
+	panel := getPanel(t, c, srv.URL, "errors")
+	wantIn(t, "panel", panel, "A tool is still connected", `hx-get="/r/acme/app/error-tool"`)
+	if strings.Contains(panel, `name="app_errors.act"`) || strings.Contains(panel, "feature-z_sees") {
+		t.Errorf("the panel offers a choice this server doesn't:\n%s", panel)
+	}
+	if code, _, _ := panelHX(t, c, srv.URL, http.MethodPost, at+"/panel/errors", url.Values{"app_errors.act": {"fix"}}); code != http.StatusNotFound {
+		t.Errorf("saving a choice there answered %d, want 404", code)
+	}
+	_, card := getHX(t, c, srv.URL+at+"/error-tool")
+	if !strings.Contains(card, `value="remove"`) || strings.Contains(card, `value="connect"`) || strings.Contains(card, `value="test"`) {
+		t.Errorf("the card must offer Remove alone:\n%s", card)
+	}
+	if b := press("remove"); len(db.rows) != 0 || strings.Contains(b, `value="connect"`) {
+		t.Errorf("remove left %d rows, or offers Connect:\n%s", len(db.rows), b)
+	}
+	if row() {
+		t.Error("Work still shows it once it is removed")
 	}
 }
 

@@ -15,12 +15,24 @@ dark at 390 and 1280 px and checks, as `docs/design/app/README.md`
 - an accessibility scan (axe-core, WCAG 2.2 A and AA, contrast included)
   with no serious or critical findings.
 
+It also opens every row of each page with Enter alone and checks the panel the
+same way: the keyboard goes in, Tab stays in, Escape closes it back onto the
+row, and nothing in it is cut off.
+
 The pages come from `internal/web`'s test site: `TestPhonePassBrowser`
 (`internal/web/phone_test.go`) starts it and runs this script. The page list
 is `phonePages` there; add a new app page to it. `TestFilledPagesBrowser`
 (`internal/web/filled_browser_test.go`) runs the same checks on a busy
 repository, with long names and many tasks: text that runs out of its box
-only shows there.
+only shows there. `TestStatesBrowser` (`internal/web/leanstates_test.go`) runs
+them on the states of the design's rule 10: a reader, the code host down,
+values locked by the workspace, paused, away, a new repository, and Needs you
+with items on it.
+
+`rows.mjs` (`TestEveryRowBrowser`, `internal/web/leanstates_test.go`) opens each
+row of Work, Agents, Knowledge and Merging, at 390 and 1280 px, picks another
+choice, saves it (saying yes to "Looser:"), undoes it, saves it again and opens
+it again: the panel always shows what is saved.
 
 `refresh.mjs` (`TestRefreshKeepsStateBrowser`, `internal/web/refresh_browser_test.go`)
 opens Today signed in, at 390 and 1280 px, and checks that a refresh keeps
