@@ -60,7 +60,8 @@ var readAtLevels = map[Setting]bool{Instructions: true, RepoFiles: true, ReviewP
 	AboutCode: true, SuggestionsApply: true, SuggestionsRanges: true, RecoveryMode: true, RecoveryHelper: true, RecoveryAfter: true,
 	RecoveryActions: true, RecoveryChecks: true, AppErrorsAct: true, AppErrorsTasksIn: true, AppErrorsHelperSees: true,
 	PlannerTasks: true, MustReadNotReceived: true, UsageBudgets: true, RunMinutes: true, RunUsage: true, RunReviews: true,
-	RunTasks: true, ReviewRounds: true} // the last six: Effective.Limits
+	RunTasks: true, ReviewRounds: true, QuietHours: true, BiggestTask: true, PlanLimit: true, UseLeftover: true, // Effective.Limits
+	AgentRules: true, References: true}
 
 // ReadAtLevels says whether s is one of them.
 func ReadAtLevels(s Setting) bool { return readAtLevels[s] }

@@ -37,13 +37,13 @@ func newBench() *bench {
 	for _, p := range []string{form, "GET /r/{owner}/{name}/today", "GET /r/{owner}/{name}/changes", "POST /api/v1/r/{owner}/{name}", "GET /admin"} {
 		mux.HandleFunc(p, answer)
 	}
-	b.h = b.c.Handler(mux, func(r *http.Request) string { return r.Header.Get("Who") })
+	b.h = b.c.Handler(mux)
 	return b
 }
 
 func (b *bench) send(method, path, body string, headers ...string) {
 	r := httptest.NewRequest(method, path, strings.NewReader(body))
-	r.Header.Set("Who", "ann")
+	r.Header.Set("Cookie", "session=ann")
 	for i := 0; i < len(headers); i += 2 {
 		r.Header.Set(headers[i], headers[i+1])
 	}
@@ -97,7 +97,7 @@ func TestRepeated(t *testing.T) {
 	} {
 		b := newBench()
 		for i, body := range c.bodies {
-			b.send("POST", "/r/octo/secret-app/settings", body, "Who", c.who[i])
+			b.send("POST", "/r/octo/secret-app/settings", body, "Cookie", c.who[i])
 			b.now = b.now.Add(c.gap)
 		}
 		if got := b.got()[spot]; got.Count != c.want || got.Chances != len(c.bodies) {
@@ -114,7 +114,7 @@ func TestSlow(t *testing.T) {
 	b.send("GET", "/r/octo/secret-app/today", "", "Took", "9000", "Answer", "404")
 	b.send("GET", "/r/octo/secret-app/today", "", "Took", "9000", "HX-Request", "true")
 	b.send("GET", "/r/octo/secret-app/changes", "", "Took", "9000")
-	b.send("GET", "/r/octo/secret-app/today", "", "Took", "9000", "Who", "")
+	b.send("GET", "/r/octo/secret-app/today", "", "Took", "9000", "Cookie", "")
 	b.send("POST", "/api/v1/r/octo/secret-app", "", "Answer", "422")
 	b.send("GET", "/admin", "", "Took", "9000")
 	got := b.got()
@@ -143,7 +143,7 @@ func TestNilCountsNothing(t *testing.T) {
 	t.Parallel()
 	var c *Counter
 	next := http.NewServeMux()
-	if c.Handler(next, nil) != http.Handler(next) {
+	if c.Handler(next) != http.Handler(next) {
 		t.Error("a server that counts nothing wraps its pages")
 	}
 }

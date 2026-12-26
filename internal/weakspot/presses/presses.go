@@ -65,9 +65,10 @@ func New(now func() time.Time) *Counter {
 }
 
 // Handler counts what next answers. Put it directly around the mux, so the
-// route's pattern is set when the answer ends. who tells people apart; ""
-// is nobody signed in, who isn't counted.
-func (c *Counter) Handler(next http.Handler, who func(*http.Request) string) http.Handler {
+// route's pattern is set when the answer ends. A browser is told apart by its
+// cookies, hashed with a key this process made up: nothing is looked up. A
+// request with none has no sign-in, and isn't counted.
+func (c *Counter) Handler(next http.Handler) http.Handler {
 	if c == nil {
 		return next
 	}
@@ -84,11 +85,11 @@ func (c *Counter) Handler(next http.Handler, who func(*http.Request) string) htt
 		if owner == "" || name == "" || !page(r.Pattern) {
 			return
 		}
-		person := who(r)
-		if person == "" {
+		cookies := r.Header.Get("Cookie")
+		if cookies == "" {
 			return
 		}
-		c.answered(owner+"/"+name, r, person, body.sum.Sum64(), sw.code(), c.now().Sub(start))
+		c.answered(owner+"/"+name, r, cookies, body.sum.Sum64(), sw.code(), c.now().Sub(start))
 	})
 }
 
@@ -105,8 +106,8 @@ func (c *Counter) answered(repo string, r *http.Request, person string, body uin
 		c.add(Key{strings.ToLower(repo), weakspot.Today(now), weakspot.Spot{Kind: k, What: what}}, n, lost)
 	}
 	if r.Method == http.MethodGet {
-		if r.Header.Get("HX-Request") != "" || code >= 400 {
-			return // a part of a page, or no page
+		if r.Header.Get("HX-Request") != "" || code >= 300 {
+			return // a part of a page, another page, or none
 		}
 		slow := took > Slow
 		add(weakspot.SlowPage, r.Pattern, count(slow), took*time.Duration(count(slow)))

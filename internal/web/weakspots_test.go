@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -170,16 +171,27 @@ func TestWeakTasksNeedARepository(t *testing.T) {
 // the address.
 func TestPressesAreCountedInTheServer(t *testing.T) {
 	t.Parallel()
-	o := newLevelPageSite(t)
-	if o.app.Launch.Presses != nil {
+	_, app, _, _, _ := levelsSite(t)
+	if app.Launch.Presses != nil {
 		t.Fatal("a server counts presses without being asked")
 	}
-	o.app.Launch.Presses = presses.New(o.app.Now)
-	o.h = o.app.Handler()
-	o.get("/r/acme/app/rules")
-	days := o.app.Launch.Presses.Take()
-	if len(days) != 1 || days[0].Repo != "acme/app" || len(days[0].Counts) != 1 || days[0].Counts[0].Tally.Chances != 1 ||
-		days[0].Counts[0].Spot != (weakspot.Spot{Kind: weakspot.SlowPage, What: "GET /r/{owner}/{name}/rules"}) {
-		t.Errorf("%+v", days)
+	app.Launch.Presses = presses.New(app.Now)
+	r := httptest.NewRequest(http.MethodPost, "/r/acme/app/settings", strings.NewReader("act=nothing"))
+	r.Host = "localhost"
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Cookie", "session=x")
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("the form is answered %d, and this test needs a refusal", w.Code)
+	}
+	days := app.Launch.Presses.Take()
+	if len(days) != 1 || days[0].Repo != "acme/app" || len(days[0].Counts) != 4 {
+		t.Fatalf("%+v, want one press, by what could have gone wrong with it", days)
+	}
+	for _, c := range days[0].Counts {
+		if !strings.HasPrefix(c.Spot.What, "POST /r/{owner}/{name}/settings ") || c.Tally.Chances != 1 || (c.Tally.Count == 1) != strings.HasSuffix(c.Spot.What, " 422") {
+			t.Errorf("%+v", c)
+		}
 	}
 }
