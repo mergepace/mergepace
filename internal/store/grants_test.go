@@ -20,6 +20,18 @@ func testGrant(org string, account int64, uid, role string, at time.Time) Grant 
 		By: Who{ID: "1", Login: "owner"}, At: at}
 }
 
+// keepGrant puts g's row in db as it is, beside a role the grantee has under
+// another key of the workspace: AddGrant leaves one, but roles given before
+// it did may still be kept twice.
+func keepGrant(t *testing.T, db *DB, g Grant) {
+	t.Helper()
+	if _, err := db.pool.Exec(context.Background(), `INSERT INTO grants (`+grantCols+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+		string(g.Level), g.LevelID, g.GranteeKind, g.Grantee, g.CodeHost, g.CodeHostUserID,
+		g.ProviderConfig, g.Tenant, g.Role, g.By.ID, g.By.Login, g.At); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A grant is added, its role changed (one per grantee and level, the new
 // role replacing the old), listed for its level and for its account, and
 // removed; each write returns what the audit needs (#4361).
@@ -454,12 +466,8 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.AddGrant(ctx, testGrant(gh, 7, "4242", GrantMember, t0), GrantOwner); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.AddGrant(ctx, testGrant(gl, 7, "4242", GrantAdmin, t0), GrantOwner); err != nil {
-		t.Fatal(err)
-	}
+	keepGrant(t, db, testGrant(gh, 7, "4242", GrantMember, t0))
+	keepGrant(t, db, testGrant(gl, 7, "4242", GrantAdmin, t0))
 	for _, key := range []string{gh, gl, o.ID} {
 		got, err := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Org, ID: key}})
 		if err != nil {

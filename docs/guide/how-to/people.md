@@ -22,6 +22,8 @@ Mergepace and the owners of each connected code account are its Owners for
 making rules stricter. Making rules looser there needs admin on every
 repository it applies to ([Set rules for a
 workspace](set-rules-for-a-workspace.md#with-several-connected-accounts)).
+A workspace has one list of roles and invite links, whichever account you
+opened it through: each person has one role in it.
 
 Whoever has a role also sees the workspace's pages (its **Rules**, **Team**
 and **People** tabs) when they can't open any of its repositories on
