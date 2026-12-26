@@ -5,8 +5,14 @@
 package weakspot
 
 import (
-	"sort"
+	"cmp"
+	"regexp"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/watchdog"
 )
 
 // Kind is one thing Mergepace looks for.
@@ -44,23 +50,115 @@ const (
 	MaxOpen      = 10
 	// MinChances is the fewest chances on each side that tell a fix.
 	MinChances = 30
+	// SettledAfter is how old a workspace must be to count towards
+	// MinWorkspaces, so nobody opens tasks here by making new workspaces.
+	SettledAfter = 7 * 24 * time.Hour
+	// CheckDays is how many days before the task and after the fix are compared.
+	CheckDays = 14
+	// perCount stands for the time one count costs when it isn't known, so
+	// spots can be put in order.
+	perCount = 5 * time.Minute
 )
 
-var kinds = map[Kind]bool{
-	SetupStopped: true, PressFailed: true, SlowPage: true,
-	PromiseBroken: true, SteppedIn: true, NeverActs: true, Disagree: true,
-	WrongDefault: true, NeedlessHold: true, NoEffect: true,
-	WastedRun: true, DoneTwice: true, BackAndForth: true, WorseRelease: true,
+// Kinds lists every kind.
+func Kinds() []Kind {
+	return []Kind{SetupStopped, PressFailed, SlowPage, PromiseBroken, SteppedIn, NeverActs, Disagree,
+		WrongDefault, NeedlessHold, NoEffect, WastedRun, DoneTwice, BackAndForth, WorseRelease}
 }
 
-// leftOut lists, for a kind, the codes that are a team's own choice or limit
-// and never a weak spot ("What is never a weak spot").
-var leftOut = map[Kind]map[string]bool{
-	WastedRun: {
-		"paused": true, "agent_paused": true, "watch_only": true,
-		"quiet_hours": true, "usage_budget": true, "usage_pace": true,
-		"plan_limit": true, "run_limit": true,
+// silent is a start that never called in.
+const silent = "silent"
+
+// whats are the words of the kinds whose whats are a fixed list, with what
+// each says. A code that isn't here isn't counted: a limit, a budget or a
+// pause is the team's own choice, and "most_agents" is as many as it allows.
+var whats = map[Kind]map[string]string{
+	SetupStopped: {
+		events.OnboardingWork:       "Setup stops before the task label is made",
+		events.OnboardingAgent:      "Setup stops before an agent is added",
+		events.OnboardingConnected:  "Setup stops before the agent calls in",
+		events.OnboardingTaskTaken:  "Setup stops before an agent takes a task",
+		events.OnboardingFirstMerge: "Setup stops before a first change merges",
 	},
+	PromiseBroken: {
+		string(watchdog.IdleTeam):           "Ready tasks wait while no agent starts",
+		string(watchdog.UnnamedHold):        "No agent starts and nothing says why",
+		string(watchdog.ApprovedNotMerged):  "Approved changes wait without merging",
+		string(watchdog.MergeStopStale):     "Merging stays stopped after main is fixed",
+		string(watchdog.StartsFoundNothing): "Agents start again and again for nothing",
+		string(watchdog.FailingNoFixer):     "Failing changes get no agent to fix them",
+	},
+	SteppedIn: {
+		MergedByHand:   "People merge what Mergepace could have merged",
+		MergingResumed: "People have to start merging again",
+		BuilderAsked:   "People have to start a builder by hand",
+		MergeUndone:    "People undo merges Mergepace made",
+	},
+	NeverActs: {
+		FeatureTrains:    "Merge trains are on and never form",
+		FeatureReviewers: "Reviewer agents start and never review",
+		FeaturePlanner:   "Planner agents start and never write a task",
+		FeatureRecovery:  "Recovery looks at stuck work and never answers",
+	},
+	Disagree: {
+		PairMergesReport: "The Report and the history count merges differently",
+		PairMergesLog:    "The change log and the history count merges differently",
+		PairTrains:       "The Report and the history count trains differently",
+	},
+	NeedlessHold: {BadMergeStop: "Merging stops after a bad merge for no reason"},
+	WastedRun: {
+		"pace_reached":         "Agents start when enough are working already",
+		"fix_place":            "Agents start when the last place is kept",
+		"files_in_use":         "Agents start when every task's files are in use",
+		"no_free_task":         "Agents start when no task is free",
+		"main_broken":          "Agents start while main's state isn't known",
+		"settings_unavailable": "Agents start before the settings are read",
+		silent:                 "Agents are started and never call in",
+	},
+	DoneTwice:    {TwoPulls: "Two agents do the same task at once"},
+	BackAndForth: {ReviewRounds: "Changes go back to the builder 3 times or more"},
+}
+
+// The whats other packages count by name.
+const (
+	MergedByHand     = "merged_by_hand"
+	MergingResumed   = "merging_resumed"
+	BuilderAsked     = "builder_asked"
+	MergeUndone      = "merge_undone"
+	FeatureTrains    = "merge_trains"
+	FeatureReviewers = "reviewers"
+	FeaturePlanner   = "planner"
+	FeatureRecovery  = "recovery"
+	PairMergesReport = "merges_report"
+	PairMergesLog    = "merges_log"
+	PairTrains       = "trains"
+	BadMergeStop     = "bad_merge_stop"
+	TwoPulls         = "two_pull_requests"
+	ReviewRounds     = "review_rounds"
+	Repeated         = "repeated"
+	Silent           = silent
+)
+
+// Whats lists the fixed whats of k, sorted; none for a kind whose what is a
+// route, a setting or another spot.
+func Whats(k Kind) []string {
+	out := make([]string, 0, len(whats[k]))
+	for w := range whats[k] {
+		out = append(out, w)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Examples is a what of each kind that has no fixed list.
+func Examples() map[Kind]string {
+	return map[Kind]string{
+		PressFailed:  "POST /r/{owner}/{name}/settings 422",
+		SlowPage:     "GET /r/{owner}/{name}/today",
+		WrongDefault: "review_parallel up",
+		NoEffect:     "max_open_per_folder",
+		WorseRelease: string(WastedRun) + " pace_reached",
+	}
 }
 
 // Spot is a kind and a what: a fixed word from Mergepace's own source.
@@ -69,30 +167,36 @@ type Spot struct {
 	What string
 }
 
-// Known reports whether the spot may be counted: the kind is one of ours,
-// the what is a fixed word (letters, digits and . _ - / : { } only, so no
-// outside text gets in) and the kind doesn't leave it out. Anything else is
-// left out, never counted.
-func (s Spot) Known() bool {
-	if !kinds[s.Kind] || !fixedWord(s.What) {
-		return false
-	}
-	return !leftOut[s.Kind][s.What]
-}
+var (
+	pressed = regexp.MustCompile(`^(POST|PUT|PATCH|DELETE) (/[a-z0-9_.{}/-]*) (400|409|422|repeated)$`)
+	opened  = regexp.MustCompile(`^GET (/[a-z0-9_.{}/-]*)$`)
+	setting = regexp.MustCompile(`^[a-z][a-z0-9_.]{0,59}$`)
+	moved   = regexp.MustCompile(`^([a-z][a-z0-9_.]{0,59}) (up|down|on|off)$`)
+	// named is a part of an address that a name follows: a pattern has a
+	// placeholder there, a real address the name itself.
+	named = regexp.MustCompile(`/(r|o|w|live|workspace|workspaces|person|people|project|projects)/[^{/]`)
+)
 
-func fixedWord(w string) bool {
-	if w == "" || len(w) > 80 {
-		return false
+// Known says whether s is made only of words from Mergepace's own source.
+// It is the lock on the door: every count and every task goes through it.
+func Known(s Spot) bool {
+	route := func(m []string) bool { return m != nil && !named.MatchString(m[len(m)-1]) }
+	switch s.Kind {
+	case PressFailed:
+		m := pressed.FindStringSubmatch(s.What)
+		return m != nil && route(m[:3])
+	case SlowPage:
+		return route(opened.FindStringSubmatch(s.What))
+	case NoEffect:
+		return setting.MatchString(s.What)
+	case WrongDefault:
+		return moved.MatchString(s.What)
+	case WorseRelease:
+		k, w, _ := strings.Cut(s.What, " ")
+		return Kind(k) != WorseRelease && Known(Spot{Kind(k), w})
 	}
-	for _, r := range w {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-		case r == '_' || r == '-' || r == '.' || r == '/' || r == ':' || r == '{' || r == '}':
-		default:
-			return false
-		}
-	}
-	return true
+	_, ok := whats[s.Kind][s.What]
+	return ok
 }
 
 // Day is one saved count.
@@ -103,6 +207,10 @@ type Day struct {
 	Version         string
 	Count, Chances  int // Chances: how often it could have happened
 	Lost            time.Duration
+	// Own: the workspace is one the operator lists as theirs. New: it is
+	// younger than SettledAfter.
+	Own, New bool
+	Types    []string // the repository's rough type (Shape.Types)
 }
 
 // Reason says why a spot was found.
@@ -115,90 +223,182 @@ const (
 	Private      Reason = "private"       // stays on the operator's page
 )
 
-// Found is a spot that was counted in the window.
+// Today is the start of now's UTC day.
+func Today(now time.Time) time.Time { return now.UTC().Truncate(24 * time.Hour) }
+
+// Found is one weak spot of the last WindowDays whole days.
 type Found struct {
 	Spot       Spot
-	Workspaces int
-	Count      int
+	Workspaces int // settled ones, and the operator's own
+	Tally      Tally
 	Lost       time.Duration
 	Why        Reason
-	Proposal   bool // wrong_default and needless_hold: a person decides
+	// Types are the types of repository MinWorkspaces of the workspaces have.
+	Types []string
+	// Versions are the server's versions it was counted on, sorted.
+	Versions []string
+	// Proposal: the fix changes a default or loosens a rule, so a person
+	// decides (design, "What waits for the operator").
+	Proposal bool
 }
 
-func utcDay(t time.Time) time.Time {
-	y, m, d := t.UTC().Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+// Task says whether f opens a task by itself.
+func (f Found) Task() bool { return f.Why != Private }
+
+// proposal says whether a kind always waits for a person.
+func proposal(k Kind) bool { return k == WrongDefault || k == NeedlessHold }
+
+type seen struct {
+	settled, own map[string]int // workspace → count
+	types        map[string]map[string]bool
+	versions     map[string]bool
+	tally        Tally
+	lost         time.Duration
 }
 
-type tally struct {
-	workspaces, ownCount int
-	count                int
-	lost                 time.Duration
-	seen                 map[string]bool
-}
-
-// Decide adds up the counts of the last 7 whole UTC days before now and
-// returns what was found, the most costly first (workspaces times time
-// lost). own holds the operator's own workspaces. Two repositories of one
-// workspace are one workspace. Days with no count, outside the window, or of
-// a spot that isn't known are ignored.
-func Decide(days []Day, own map[string]bool, now time.Time) []Found {
-	today := utcDay(now)
-	from := today.AddDate(0, 0, -WindowDays)
-	by := map[Spot]*tally{}
+// Decide finds the weak spots in days: those of the last WindowDays whole days
+// before now's, the most costly first. A count of 0, and one Known doesn't
+// know, says nothing.
+func Decide(days []Day, now time.Time) []Found {
+	to := Today(now)
+	from := to.AddDate(0, 0, -WindowDays)
+	by := map[Spot]*seen{}
 	for _, d := range days {
-		if d.Count <= 0 || !d.Spot.Known() {
+		if d.Date.Before(from) || !d.Date.Before(to) || !Known(d.Spot) {
 			continue
 		}
-		if day := utcDay(d.Date); day.Before(from) || !day.Before(today) {
+		s := by[d.Spot]
+		if s == nil {
+			s = &seen{settled: map[string]int{}, own: map[string]int{}, types: map[string]map[string]bool{}, versions: map[string]bool{}}
+			by[d.Spot] = s
+		}
+		s.tally.Chances += d.Chances
+		if d.Count > 0 {
+			s.add(d)
+		}
+	}
+	var out []Found
+	for spot, s := range by {
+		if s.tally.Count == 0 {
 			continue
 		}
-		t := by[d.Spot]
-		if t == nil {
-			t = &tally{seen: map[string]bool{}}
-			by[d.Spot] = t
+		f := Found{Spot: spot, Workspaces: len(s.settled), Tally: s.tally, Lost: s.lost, Why: s.why(spot), Proposal: proposal(spot.Kind),
+			Types: s.shared(), Versions: sortedKeys(s.versions)}
+		if spot.Kind == WrongDefault && (f.Why != SharedBy3 || !half(by, spot)) {
+			continue // one team's choice says nothing about a default
 		}
-		if !t.seen[d.Workspace] {
-			t.seen[d.Workspace] = true
-			t.workspaces++
-		}
-		t.count += d.Count
-		t.lost += d.Lost
-		if own[d.Workspace] {
-			t.ownCount += d.Count
-		}
+		out = append(out, f)
 	}
-	out := make([]Found, 0, len(by))
-	for s, t := range by {
-		why := Private
-		switch {
-		case t.workspaces >= MinWorkspaces:
-			why = SharedBy3
-		case t.ownCount >= OwnMinCount:
-			why = OwnWorkspace
-		}
-		out = append(out, Found{
-			Spot: s, Workspaces: t.workspaces, Count: t.count, Lost: t.lost, Why: why,
-			Proposal: s.Kind == WrongDefault || s.Kind == NeedlessHold,
-		})
-	}
-	sort.Slice(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if ca, cb := cost(a), cost(b); ca != cb {
-			return ca > cb
-		}
-		if a.Count != b.Count {
-			return a.Count > b.Count
-		}
-		if a.Spot.Kind != b.Spot.Kind {
-			return a.Spot.Kind < b.Spot.Kind
-		}
-		return a.Spot.What < b.Spot.What
+	return costlyFirst(out)
+}
+
+func costlyFirst(found []Found) []Found {
+	slices.SortFunc(found, func(a, b Found) int {
+		return cmp.Or(cmp.Compare(b.cost(), a.cost()), cmp.Compare(a.Spot.Kind, b.Spot.Kind), cmp.Compare(a.Spot.What, b.Spot.What))
 	})
+	return found
+}
+
+func (s *seen) add(d Day) {
+	s.tally.Count += d.Count
+	s.lost += d.Lost
+	if d.Version != "" {
+		s.versions[d.Version] = true
+	}
+	if d.Own {
+		s.own[d.Workspace] += d.Count
+	}
+	if d.New && !d.Own {
+		return
+	}
+	s.settled[d.Workspace] += d.Count
+	for _, t := range d.Types {
+		if s.types[t] == nil {
+			s.types[t] = map[string]bool{}
+		}
+		s.types[t][d.Workspace] = true
+	}
+}
+
+func (s *seen) why(spot Spot) Reason {
+	if len(s.settled) >= MinWorkspaces {
+		return SharedBy3
+	}
+	for _, n := range s.own {
+		if n >= OwnMinCount && spot.Kind != WrongDefault {
+			return OwnWorkspace
+		}
+	}
+	return Private
+}
+
+func (s *seen) shared() []string {
+	var out []string
+	for t, ws := range s.types {
+		if len(ws) >= MinWorkspaces {
+			out = append(out, t)
+		}
+	}
+	slices.Sort(out)
 	return out
 }
 
-func cost(f Found) int64 { return int64(f.Workspaces) * int64(f.Lost) }
+// half says whether half or more of the workspaces that moved spot's
+// setting moved it spot's way.
+func half(by map[Spot]*seen, spot Spot) bool {
+	name, _, _ := strings.Cut(spot.What, " ")
+	all := map[string]bool{}
+	for o, s := range by {
+		if n, _, _ := strings.Cut(o.What, " "); o.Kind == WrongDefault && n == name {
+			for ws := range s.settled {
+				all[ws] = true
+			}
+		}
+	}
+	return 2*len(by[spot].settled) >= len(all)
+}
+
+// cost puts spots in order: the workspaces it is in times the time lost.
+func (f Found) cost() time.Duration {
+	return time.Duration(max(f.Workspaces, 1)) * max(f.Lost, time.Duration(f.Tally.Count)*perCount)
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Under is what a worse version made worse, and any other spot itself: the
+// two are one problem, so they share a task.
+func Under(s Spot) Spot {
+	if s.Kind != WorseRelease {
+		return s
+	}
+	k, w, _ := strings.Cut(s.What, " ")
+	return Spot{Kind(k), w}
+}
+
+// Due is the found spots that open a task, one for each problem: a worse
+// version says more than the count it made worse.
+func Due(found []Found) []Found {
+	worse := map[Spot]bool{}
+	for _, f := range found {
+		if f.Task() && f.Spot.Kind == WorseRelease {
+			worse[Under(f.Spot)] = true
+		}
+	}
+	var out []Found
+	for _, f := range found {
+		if f.Task() && !worse[f.Spot] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
 
 // Pick chooses which of found (already most costly first) to open now: only
 // shared or own spots, never more than 3 new ones a day (openedToday already
@@ -210,7 +410,7 @@ func Pick(found []Found, openedToday, open int) []Found {
 		if len(out) >= room {
 			break
 		}
-		if f.Why == Private {
+		if !f.Task() {
 			continue
 		}
 		out = append(out, f)
@@ -235,15 +435,20 @@ const (
 // deploy, as a share of the chances. Fewer than 30 chances on either side is
 // TooLittle; a share lowered by half or more is Helped; else NoChange.
 func Verdict(before, after Tally) Result {
-	if before.Chances < MinChances || after.Chances < MinChances {
+	if before.Chances < MinChances || after.Chances < MinChances || before.Count <= 0 {
 		return TooLittle
-	}
-	if before.Count <= 0 {
-		return NoChange
 	}
 	// after/afterChances <= before/beforeChances / 2, without division.
 	if int64(after.Count)*int64(before.Chances)*2 <= int64(before.Count)*int64(after.Chances) {
 		return Helped
 	}
 	return NoChange
+}
+
+// Down is by how many percent the share fell, 0 when it didn't.
+func Down(before, after Tally) int {
+	if before.Count == 0 || before.Chances == 0 || after.Chances == 0 {
+		return 0
+	}
+	return max(0, 100-100*after.Count*before.Chances/(before.Count*after.Chances))
 }
