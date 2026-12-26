@@ -24,8 +24,19 @@ func TestLauncherRowsFoldPauseAndChange(t *testing.T) {
 		db.saved[id] = launcher.Launcher{ID: id, Repo: repo, Kind: "made", Role: role}
 	}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
-	parts := strings.Split(body, `<div class="agent-row" id="launcher-`)
+	// Each connection is one row in a panel: all under Connections, and those
+	// that start a job in that job's own. The page draws none.
+	const row = `<div class="agent-row" id="launcher-`
+	_, page := get(t, http.DefaultClient, site+"/r/acme/app/agents")
+	if n := strings.Count(page, row); n != 0 {
+		t.Errorf("the page draws %d launcher rows beside its panels", n)
+	}
+	for _, id := range []string{"builders", "reviewers"} {
+		if n := strings.Count(getPanel(t, http.DefaultClient, site, id), row); n != 4 {
+			t.Errorf("%d launcher rows under %s, want its 4", n, id)
+		}
+	}
+	parts := strings.Split(getPanel(t, http.DefaultClient, site, "connections"), row)
 	if len(parts) != 9 {
 		t.Fatalf("%d launcher rows, want 8", len(parts)-1)
 	}
