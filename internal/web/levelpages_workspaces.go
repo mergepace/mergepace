@@ -392,6 +392,28 @@ func (s *Server) orgHostRoles(ctx context.Context, r *http.Request, u *auth.User
 // repository settings (noSignInEditor) is its Owner (docs/design/orgs,
 // "Server file": they may make organizations and link code accounts).
 func (s *Server) orgPageRole(ctx context.Context, r *http.Request, c *levelCall, mo *levelWorkspace, fresh bool) access.Role {
+	role := ungivenRole(ctx, s, r, c, mo, fresh)
+	if role >= access.Owner || c == nil || s.orgRoleUser(r, fresh) == nil {
+		return role
+	}
+	if level, known := grantLevel(c); known {
+		if yes, err := s.grantCan(ctx, r, level, access.GrantAdmins, c.target.Repo); err == nil && yes {
+			return access.Owner
+		}
+		if role < access.Admin {
+			if yes, err := s.grantCan(ctx, r, level, access.GrantMembers, c.target.Repo); err == nil && yes {
+				role = access.Admin
+			}
+		}
+	}
+	return role
+}
+
+// ungivenRole is orgPageRole without the roles given in Mergepace: what the
+// person's own access on the code hosts, or having made the workspace, gives
+// them. A change that makes rules looser needs it (docs/design/access, "What
+// each source allows").
+func ungivenRole(ctx context.Context, s *Server, r *http.Request, c *levelCall, mo *levelWorkspace, fresh bool) access.Role {
 	if c == nil && s.noSignInEditor(ctx, r, fresh) {
 		return access.Owner
 	}
@@ -408,19 +430,6 @@ func (s *Server) orgPageRole(ctx context.Context, r *http.Request, c *levelCall,
 		role = workspaces.Role(ctx, mo.org, mo.accounts, nil, who, s.orgHostRoles(ctx, r, u, c, mo), fresh)
 	} else if workspaces.IsMaker(mo.org, who) {
 		role = access.Owner
-	}
-	if role >= access.Owner {
-		return role
-	}
-	if level, known := grantLevel(c); known {
-		if yes, err := s.grantCan(ctx, r, level, access.GrantAdmins, c.target.Repo); err == nil && yes {
-			return access.Owner
-		}
-		if role < access.Admin {
-			if yes, err := s.grantCan(ctx, r, level, access.GrantMembers, c.target.Repo); err == nil && yes {
-				role = access.Admin
-			}
-		}
 	}
 	if role < access.Admin && s.canEditLevel(ctx, r, c.target, fresh).OK {
 		role = access.Admin
@@ -656,11 +665,12 @@ func (s *Server) buildLinked(ctx context.Context, r *http.Request, c *levelCall,
 	}
 	count := s.sourceRepoCounts(ctx, r, c, mo)
 	linked := map[workspaces.Account]bool{}
+	own := ungivenRole(ctx, s, r, c, mo, false)
 	movable := u != nil && role >= access.Admin && len(moveTargetsOf(ctx, s, r, mo, false)) > 0
 	for _, a := range mo.accounts {
 		linked[accountKey(a)] = true
 		row := uiRow{Title: accountWords(a, orgServed(c, a.Host), uid), Line: count(a)}
-		may := role >= access.Admin
+		may := own >= access.Admin
 		if !may && u != nil {
 			got, err := h.AccountRole(ctx, a, workspaces.Person{ID: strconv.FormatInt(u.ID, 10), Login: u.Login}, false)
 			may = err == nil && got == codehost.RoleOwner
@@ -1088,7 +1098,7 @@ func (s *Server) workspaceSettingsPost(w http.ResponseWriter, r *http.Request) {
 		}
 		name := accountWords(*held, orgServed(c, held.Host), uid)
 		h := s.orgHostRoles(ctx, r, u, c, mo)
-		if err := workspaces.MayUnlink(ctx, *held, s.orgPageRole(ctx, r, c, mo, true), who, h); err != nil {
+		if err := workspaces.MayUnlink(ctx, *held, ungivenRole(ctx, s, r, c, mo, true), who, h); err != nil {
 			show(http.StatusForbidden, orgResult{failed: err.Error()})
 			return
 		}

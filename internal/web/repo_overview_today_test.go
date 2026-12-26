@@ -300,6 +300,9 @@ func TestAgentsLineNamesTheLimit(t *testing.T) {
 		"unknown":      {liveData{Status: route.Status{Agents: 1, TargetUnknown: true}}, "1 agent working, how many may take new tasks is unknown for now."},
 		"slower":       {liveData{Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging slower than usual"}}, "1 agent working, up to 3 at once on new tasks for now: pull requests are merging slower than usual."},
 		"more":         {liveData{Status: route.Status{Agents: 1, Target: 3, PaceReason: "pull requests are merging on time, so one more agent can work"}}, "1 agent working, up to 3 at once on new tasks."},
+		"no task":      {liveData{LastAgo: "9 hours ago", Status: route.Status{Target: 1, PaceReason: "pull requests are merging slower than usual"}}, "No agent working (last asked for work 9 hours ago): no task is ready to start."},
+		"a task waits": {liveData{Ready: 1, Status: route.Status{Target: 1, PaceReason: "pull requests are merging slower than usual"}}, "No agent working, up to 1 at once on new tasks for now: pull requests are merging slower than usual."},
+		"main broken":  {liveData{Status: route.Status{Target: 1, MainRed: true, PaceReason: "the main branch is broken"}}, "No agent working, up to 1 at once on new tasks for now: the main branch is broken."},
 		"held back":    {liveData{Status: route.Status{PaceReason: "the main branch is broken"}}, "No agent working. The main branch is broken."},
 	} {
 		if got := c.d.AgentsLine(); got != c.want {

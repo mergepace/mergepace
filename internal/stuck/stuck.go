@@ -377,6 +377,12 @@ type PR struct {
 	// #1733): it shows as ci_stopped after CIStoppedAfter, with
 	// otherAppPendingFix.
 	OtherApp string
+	// MissingChecks names the required checks that never reported on the
+	// head, when they are all its CI still waits for (the client's
+	// HeadSuite.Missing, from the last read: nothing new is read; #1358).
+	// Read only when Tests is TestsRunning: it shows as no_ci after
+	// NoCIAfter, from TestsSince.
+	MissingChecks []string
 }
 
 // Claim is a task an agent holds.
@@ -437,6 +443,9 @@ type Facts struct {
 	// the cached task list, so a flaky_test item can link to the one that
 	// names its test or job (#67). Empty: every flaky item offers a copy.
 	FlakyTasks []FlakyTask
+	// Merges is when pull requests merged lately (MergeTimes): a flaky_test
+	// item ends once enough merged after the test's last failure.
+	Merges []time.Time
 	// LastAsked is when an agent last asked for work (zero: not known).
 	LastAsked time.Time
 	// ReadySince is when the oldest of the ready Tasks was written (zero:
@@ -586,7 +595,7 @@ type HeldReason struct {
 type Item struct {
 	Kind  string    `json:"kind"`
 	Ref   string    `json:"ref,omitempty"` // "PR #12", "#42", "main", the repository (held), or empty for the whole repository
-	Since time.Time `json:"since"`         // when it started
+	Since time.Time `json:"since"`         // when it started; for flaky_test, when it last failed
 	Why   string    `json:"why"`
 	Fix   string    `json:"fix"`
 	// NoRunner: a ci_stopped item for CI that got no runner (PR.NoRunner).
