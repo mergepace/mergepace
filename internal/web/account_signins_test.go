@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"html"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -360,30 +359,7 @@ func TestAccountSignOutOneBrowser(t *testing.T) {
 	}
 	press := func(c *http.Client, id string) (int, string) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+signOutBrowserPath, strings.NewReader(url.Values{"id": {id}}.Encode()))
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-		req.Header.Set("Origin", srv.URL)
-		resp, err := c.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		// Without script the answer is a redirect to the page (so a
-		// reload doesn't send the form again): follow it, the page says
-		// what happened. The status returned is the press's own.
-		if resp.StatusCode == http.StatusSeeOther {
-			loc := resp.Header.Get("Location")
-			if !strings.HasPrefix(loc, "/settings?open=signin&signed-out=") {
-				t.Fatalf("redirected to %q, want its panel with signed-out=…", loc)
-			}
-			_, page := get(t, c, srv.URL+loc)
-			return resp.StatusCode, page
-		}
-		var b strings.Builder
-		if _, err := io.Copy(&b, resp.Body); err != nil {
-			t.Fatal(err)
-		}
-		return resp.StatusCode, b.String()
+		return pressSignOut(t, c, srv.URL, url.Values{"id": {id}})
 	}
 
 	// The page: a Sign out on Chrome's and Safari's rows, none on this

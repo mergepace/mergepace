@@ -576,7 +576,7 @@ func (s *Server) ownTaskAnswer(ctx context.Context, b *route.Builtin, repo, ref,
 	}
 	out.Title, out.URL, out.Paths, out.DoneWhen, out.Priority = t.Title, t.URL, t.Paths, t.DoneWhen, t.Priority
 	if cfg, err := s.Router.ConfigOf(repo); err == nil && !cfg.SourceOn(config.SourceBuiltin) {
-		out.Note = "Mergepace's list is off for this repository, so agents aren't given its tasks yet. Turn it on in Rules, under Where tasks come from."
+		out.Note = "Mergepace's list is off for this repository, so agents aren't given its tasks yet. Turn it on on Work, under Where tasks come from."
 	}
 	return out
 }

@@ -11,7 +11,7 @@ There's no task yet. Write one with the label, or check the label name in
 **Work › Where tasks come from** (the GitHub issues row).
 
 <a id="no-task-sources"></a>
-**"No task sources are on for this repository; turn one on in Rules"**
+**"No task sources are on for this repository; turn one on in Work"**
 Every place tasks come from is turned off. An admin opens **Work › Where tasks come from** and turns one on: GitHub issues with the task label, **Mergepace's own list**, or **Your own tool**
 (the webhook). The last two are under **Changed less often** in the panel of the
 task tools.
@@ -170,7 +170,7 @@ these limits holds work back, and shows the same message at the top of the
 repository's **Today**. It never raises a limit by itself.
 
 Where the limit is a number (**Agent starts a day**, **Reviewers at once**,
-**Most agents at once**), admins see **Change on Team** next to the message.
+**Most agents at once**), admins see **Change it** next to the message.
 It opens the **Agents** page, where the same numbers are under **Agents at once** (**Reviewers at once** is under **Reviewers**): pick a higher
 value from the list (the current one is picked already; the higher ones are
 under **Looser:**) and press **Use it**. Mergepace shows what gets looser
@@ -187,7 +187,7 @@ starting until all are used. You get this once a day at most.
 Without a limit set, it reads "The agent starts a day in acme/app are used
 up, …". The day is the last 24 hours, so a start is allowed again once the oldest
 one is a day old. Agents already working finish their task. To allow more,
-press **Change on Team** next to the message on **Today**, or raise
+press **Change it** next to the message on **Today**, or raise
 **Agent starts a day**: **Agents › Agents at once**, under **Changed less often**. You get this
 once a day at most.
 
@@ -197,12 +197,12 @@ work (a review, a fix, a ready task) waiting for more than 30 minutes. The
 rest of the message says which one:
 
 - **"… at most 2 at once, the “Reviewers at once” setting"**: wait for a
-  reviewer to finish, or press **Change on Team** next to the message on
+  reviewer to finish, or press **Change it** next to the message on
   **Today** for more reviewers at once.
 - **"Waiting for a free agent: 2 of 2 are working."** (the long words,
   "… has as many agents working or starting as “Most agents at once” allows",
   are under **For engineers**; for reviewers it says "a free reviewer"): wait for an
-  agent to finish, or press **Change on Team** next to the message on
+  agent to finish, or press **Change it** next to the message on
   **Today** for more agents at once.
 - **"… near their hourly limit"**: starts go on as the hour passes. To
   start more at once, add another launcher on the **Agents** page.

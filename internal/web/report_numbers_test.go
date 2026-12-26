@@ -425,7 +425,7 @@ func TestReportFoldsCarryTheirNumber(t *testing.T) {
 		t.Errorf("flaky summary has no count:\n%s", body)
 	}
 
-	body = preventedReport(t, &fakePrevented{fakeReportUsage: usageRows()})
+	body = weekReport(t, &fakePrevented{fakeReportUsage: usageRows()})
 	if !strings.Contains(body, `<span id="usage-title">Usage</span> <span class="hint">about `) || !strings.Contains(body, ` tokens</span></summary>`) {
 		t.Errorf("usage summary has no total:\n%s", body)
 	}
@@ -435,7 +435,7 @@ func TestReportFoldsCarryTheirNumber(t *testing.T) {
 // (#3952), even where Usage is hidden, and leaves out those before it.
 func TestReportCountsSelfHeals(t *testing.T) {
 	t.Parallel()
-	body := preventedReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
+	body := weekReport(t, &fakePrevented{fakeReportUsage: usageRows(), evs: []stats.Event{
 		preventedEvent(time.Hour, events.WatchdogHealed, "", "idle_team"),
 		preventedEvent(2*time.Hour, events.WatchdogHealed, "", "idle_team"),
 		preventedEvent(3*time.Hour, events.WatchdogHealed, "", "merge_stop_stale"),

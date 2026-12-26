@@ -368,14 +368,7 @@ func TestInstalledShowsOnlyWhatThePersonSees(t *testing.T) {
 	}
 	// #2768: /start sends people to the Setup tab.
 	for _, tc := range []struct{ path, to string }{{"/start?repo=acme/app", "/settings?repo=acme/app&open=setup"}, {"/start", "/settings?repo=acme/app&open=setup"}} {
-		resp, err := a.Get(site.URL + tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != tc.to {
-			t.Fatalf("%s: %d to %q, want 303 to %q", tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.to)
-		}
+		leadsTo(t, a, site.URL, tc.path, tc.to)
 	}
 	// A repository the person can't see is never shown.
 	if code, _ := get(t, a, site.URL+"/start?repo=other/secret"); code != http.StatusSeeOther {
@@ -396,14 +389,7 @@ func TestStartWithManyRepositoriesOpensHome(t *testing.T) {
 	h.second.Store(true)
 	c, _ := signIn(t, site, "good")
 	for _, tc := range []struct{ path, to string }{{"/start", "/"}, {"/start?repo=acme/two", "/settings?repo=acme/two&open=setup"}} {
-		resp, err := c.Get(site.URL + tc.path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != tc.to {
-			t.Fatalf("%s: %d to %q, want 303 to %q", tc.path, resp.StatusCode, resp.Header.Get("Location"), tc.to)
-		}
+		leadsTo(t, c, site.URL, tc.path, tc.to)
 	}
 }
 
@@ -1145,7 +1131,7 @@ func TestFirstRunCarefulIsTheRulesChoice(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	u := site.URL + "/start?repo=acme/app&step=careful"
 	body := pageOK(t, browser, u)
-	inOrder(t, body, "How careful should it be?", "You can change this any time in Rules.",
+	inOrder(t, body, "How careful should it be?", "You can change this any time in Merging.",
 		`value="answer:only_docs" checked`, "Careful", "A reviewer reads every change, except docs.",
 		`value="answer:small_changes"`, "Balanced", "Big or risky changes get a reviewer.",
 		`value="answer:tests_pass"`, "Fast", "Green tests are enough, except for risky files.",
@@ -1256,7 +1242,7 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 	// there, with no first-run links.
 	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"answer:only_docs"}, "v": {v}, "page": {changeMergePage}})
 	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `id="answers-warn"`) || strings.Contains(body, ">Keep Careful<") ||
-		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/rules">‹ Back to Rules</a>`) {
+		strings.Contains(body, "Back to setup") || !strings.Contains(body, `<a class="back" href="/r/acme/app/merging?open=level">‹ Back to Merging</a>`) {
 		t.Fatalf("Change who may merge: %d\n%s", resp.StatusCode, body)
 	}
 }

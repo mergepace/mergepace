@@ -125,7 +125,7 @@ func (w Writer) Write(ctx context.Context, repo, start string, f Fields) (string
 func (w Writer) labels(tier string) ([]string, error) {
 	task := strings.TrimSpace(w.Labels.Task)
 	if task == "" {
-		return nil, &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: this repository has no task label set, so builders would never get the task. An admin sets it in Rules; until then, don't open the task another way."}
+		return nil, &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: this repository has no task label set, so builders would never get the task. An admin sets it on Work, under Where tasks come from; until then, don't open the task another way."}
 	}
 	var size, name string
 	switch strings.ToLower(strings.TrimSpace(tier)) {
@@ -139,7 +139,7 @@ func (w Writer) labels(tier string) ([]string, error) {
 		return nil, &Refusal{Code: CodeInvalid, Msg: fmt.Sprintf("Nothing was written: tier is %q. Send light, standard or strong, or leave it out for standard.", plainOr(tier))}
 	}
 	if size = strings.TrimSpace(size); size == "" {
-		return nil, &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: this repository has no " + name + " label set. Leave tier out, or an admin sets the label in Rules."}
+		return nil, &Refusal{Code: CodeCantWrite, Msg: "Nothing was written: this repository has no " + name + " label set. Leave tier out, or an admin sets the label on Work, under Where tasks come from."}
 	}
 	return []string{task, size}, nil
 }

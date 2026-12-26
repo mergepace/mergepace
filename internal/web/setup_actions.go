@@ -143,7 +143,7 @@ func (s *Server) setupAction(w http.ResponseWriter, r *http.Request) {
 	takeTasks := action == setupTakeTasks || action == setupWatchFirst
 	if (takeTasks || action == setupUsageReport || action == setupStarterTests || action == setupCIFirstStep || action == setupRepoFilesTask) && r.Header.Get("Authorization") != "" {
 		// As on the Merging page (modePage): only a person changes the mode.
-		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Set up or Merging page.", http.StatusForbidden)
+		http.Error(w, "Only a person can change this, not an access key. An admin picks it on the repository's Setup or Merging page.", http.StatusForbidden)
 		return
 	}
 	refuse := func(status int, problem string) {

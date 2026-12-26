@@ -895,7 +895,7 @@ func (p Policy) Decide(f Facts) Decision {
 	}
 	if broken != "" {
 		d.Allowed, d.Approved = false, ""
-		d.Needs = fmt.Sprintf("Fix the file pattern %q of rule %d on Rules: check its [ ] brackets and \\ characters, or remove it.", broken, d.Rule)
+		d.Needs = fmt.Sprintf("Fix the file pattern %q of rule %d on Merging: check its [ ] brackets and \\ characters, or remove it.", broken, d.Rule)
 		d.Why = fmt.Sprintf("%s has a file pattern Mergepace can't read: %q, so it lets no pull request merge. It can't be merged yet.", ruleLabel(d.Rule, d.Name), broken)
 		return d
 	}

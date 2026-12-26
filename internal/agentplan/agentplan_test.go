@@ -13,39 +13,45 @@ func builder(tiers ...string) Agent  { return Agent{Role: RoleBuilder, Tiers: ti
 func reviewer(tiers ...string) Agent { return Agent{Role: RoleReviewer, Tiers: tiers} }
 
 func TestBuilders(t *testing.T) {
-	cases := []struct {
+	type tc struct {
 		name   string
 		f      Facts
 		need   map[string]int
 		text   string
 		gap    bool
 		lacked map[string]int
-	}{
+	}
+	// none is a case with no builder that could do any of it: what is needed
+	// is what is lacking.
+	none := func(name string, f Facts, need map[string]int, text string) tc {
+		return tc{name: name, f: f, need: need, text: text, gap: true, lacked: need}
+	}
+	cases := []tc{
 		{name: "no free tasks", f: Facts{PaceTarget: 3}, text: "Builders: nothing to build right now"},
 		{name: "no free tasks, one connected", f: Facts{PaceTarget: 3, Agents: []Agent{builder()}},
 			text: "Builders: nothing to build right now · 1 launcher"},
 		{name: "pace allows none", f: Facts{PaceTarget: 0, FreeTasks: 2, FreeTiers: []string{"standard", "standard"}},
 			text: "Builders: the pace allows no agents right now"},
-		{name: "capped by free tasks", f: Facts{PaceTarget: 5, FreeTasks: 2, FreeTiers: []string{"standard", "standard"}},
-			need: map[string]int{"standard": 2}, text: "Builders: 0 working of 2 needed. No builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 2}},
+		none("capped by free tasks", Facts{PaceTarget: 5, FreeTasks: 2, FreeTiers: []string{"standard", "standard"}},
+			map[string]int{"standard": 2}, "Builders: 0 working of 2 needed. No builder launcher: add one on the Agents tab"),
 		{name: "capped by pace", f: Facts{PaceTarget: 2, FreeTasks: 4, FreeTiers: []string{"strong", "standard", "standard", "light"}, Agents: []Agent{builder("standard")}},
 			need: map[string]int{"strong": 1, "standard": 1}, text: "Builders: 0 working of 2 needed (1 strong) · 1 launcher. No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"strong": 1}},
-		{name: "strongest present asked for even past the pace", f: Facts{PaceTarget: 1, FreeTasks: 3, FreeTiers: []string{"light", "standard", "strong"}},
-			need: map[string]int{"strong": 1}, text: "Builders: 0 working of 1 needed (1 strong). No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"strong": 1}},
-		{name: "strongest replaces the weakest", f: Facts{PaceTarget: 2, FreeTasks: 3, FreeTiers: []string{"standard", "light", "strong"}},
-			need: map[string]int{"standard": 1, "strong": 1}, text: "Builders: 0 working of 2 needed (1 strong). No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 1, "strong": 1}},
-		{name: "unlisted tasks take their tier from the counts", f: Facts{PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"light"}, FreeByTier: map[string]int{"light": 1, "strong": 2}},
-			need: map[string]int{"light": 1, "strong": 2}, text: "Builders: 0 working of 3 needed (2 strong, 1 light). No strong builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"light": 1, "strong": 2}},
-		{name: "tasks not listed count as standard", f: Facts{PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"light"}},
-			need: map[string]int{"light": 1, "standard": 2}, text: "Builders: 0 working of 3 needed (1 light). No builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"light": 1, "standard": 2}},
+		none("strongest present asked for even past the pace", Facts{PaceTarget: 1, FreeTasks: 3, FreeTiers: []string{"light", "standard", "strong"}},
+			map[string]int{"strong": 1}, "Builders: 0 working of 1 needed (1 strong). No strong builder launcher: add one on the Agents tab"),
+		none("strongest replaces the weakest", Facts{PaceTarget: 2, FreeTasks: 3, FreeTiers: []string{"standard", "light", "strong"}},
+			map[string]int{"standard": 1, "strong": 1}, "Builders: 0 working of 2 needed (1 strong). No strong builder launcher: add one on the Agents tab"),
+		none("unlisted tasks take their tier from the counts", Facts{PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"light"}, FreeByTier: map[string]int{"light": 1, "strong": 2}},
+			map[string]int{"light": 1, "strong": 2}, "Builders: 0 working of 3 needed (2 strong, 1 light). No strong builder launcher: add one on the Agents tab"),
+		none("tasks not listed count as standard", Facts{PaceTarget: 3, FreeTasks: 3, FreeTiers: []string{"light"}},
+			map[string]int{"light": 1, "standard": 2}, "Builders: 0 working of 3 needed (1 light). No builder launcher: add one on the Agents tab"),
 		{name: "a strong worker covers weaker work", f: Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"light"}, Agents: []Agent{builder("standard", "strong")}},
 			need: map[string]int{"light": 1}, text: "Builders: 0 working of 1 needed (1 light) · 1 launcher"},
-		{name: "a light worker doesn't cover standard work", f: Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"standard"}, Agents: []Agent{builder("light")}},
-			need: map[string]int{"standard": 1}, text: "Builders: 0 working of 1 needed · 1 launcher. No standard builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 1}},
+		none("a light worker doesn't cover standard work", Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"standard"}, Agents: []Agent{builder("light")}},
+			map[string]int{"standard": 1}, "Builders: 0 working of 1 needed · 1 launcher. No standard builder launcher: add one on the Agents tab"),
 		{name: "the strong worker is kept for strong work", f: Facts{PaceTarget: 2, FreeTasks: 2, FreeTiers: []string{"standard", "strong"}, Agents: []Agent{builder("strong"), builder("standard")}},
 			need: map[string]int{"standard": 1, "strong": 1}, text: "Builders: 0 working of 2 needed (1 strong) · 2 launchers"},
-		{name: "reviewers don't count as builders", f: Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"standard"}, Agents: []Agent{reviewer("strong")}},
-			need: map[string]int{"standard": 1}, text: "Builders: 0 working of 1 needed. No builder launcher: add one on the Agents tab", gap: true, lacked: map[string]int{"standard": 1}},
+		none("reviewers don't count as builders", Facts{PaceTarget: 1, FreeTasks: 1, FreeTiers: []string{"standard"}, Agents: []Agent{reviewer("strong")}},
+			map[string]int{"standard": 1}, "Builders: 0 working of 1 needed. No builder launcher: add one on the Agents tab"),
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

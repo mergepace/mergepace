@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 
@@ -40,18 +39,7 @@ func TestRulesQARefused(t *testing.T) {
 // Only admins change the QA tester.
 func TestRulesQAOnlyAdmins(t *testing.T) {
 	t.Parallel()
-
-	site, app := connectorApp(t, "write")
-	browser, _ := signIn(t, site, "good")
-
-	v := url.Values{"repo": {"acme/app"}, "action": {saveAllAction}, "label": {"agent-ready"}, "min_agents": {"1"},
-		"target_merge_hours": {"2"}, "claim_minutes": {"120"}, "handout": {"1"}, "qa": {config.QADaily}}
-	if resp, _ := sendForm(t, browser, site.URL, v); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("write access: %d", resp.StatusCode)
-	}
-	if _, ok := app.Settings.Get("acme/app"); ok {
-		t.Fatal("saved without admin access")
-	}
+	onlyAdminsSave(t, "qa", config.QADaily)
 }
 
 // A level's lock on qa is kept on the page: a save that changes it is

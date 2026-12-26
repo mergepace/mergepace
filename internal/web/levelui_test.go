@@ -4,9 +4,7 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/mergepace/mergepace/internal/agents"
 	"github.com/mergepace/mergepace/internal/levels"
 )
 
@@ -151,9 +149,7 @@ func TestRepoDiffers(t *testing.T) {
 	}
 	agentsPage := func(u usageSite) string { _, b := get(t, u.c, u.srv.URL+"/r/acme/app/agents"); return b }
 	u, fl := limitsLevelsSite(t)
-	if _, err := u.app.SeenAgents.Store.NoteAgent(t.Context(), "acme/app", agents.Agent{Name: "octo/builder", Via: agents.ViaKey, FirstSeen: time.Now(), LastSeen: time.Now()}); err != nil {
-		t.Fatal(err)
-	}
+	agentSeen(t, u.app, "octo/builder")
 	fl.put(apiOrg, levels.RunMinutes, levels.Entry{Value: 60})
 	if got := line(agentsPage(u), "team-differs"); got != "" {
 		t.Errorf("Team with nothing changed: %q", got)

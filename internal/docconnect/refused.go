@@ -21,7 +21,7 @@ import (
 // RefusedError is a read's reason when title refused the connection's
 // sign-in.
 func RefusedError(title string) error {
-	return fmt.Errorf("%s refused Mergepace's sign-in: its token or key may have run out. A workspace admin can sign in again under Settings › Workspace › Documents; until then agents get the text read before.", title)
+	return fmt.Errorf("%s refused Mergepace's sign-in: its token or key may have run out. A workspace admin can sign in again under Defaults › Documents; until then agents get the text read before.", title)
 }
 
 // RefusedLine is the Documents row's words for a connection refused since

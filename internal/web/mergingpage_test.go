@@ -19,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/web/merging"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // Merging (mergingpage.go): how careful before a change joins main, and what
@@ -566,4 +567,24 @@ func TestRuleEditorTriesPullRequests(t *testing.T) {
 	has(t, page, "Pull request #42: ")
 	_, page = get(t, followRules(p.c), p.srv.URL+"/r/acme/app/rules?open=try-it")
 	has(t, page, `id="try-it"`)
+}
+
+// A workspace's list refuses a folder that reaches risky files too.
+func TestNoTestsRefusedForAWorkspace(t *testing.T) {
+	t.Parallel()
+	next, _ := mergerule.Preset("only_docs")
+	next.NeedsNoTests = []string{"**/*.go"}
+	if noTestsRefused(t.Context(), &Server{}, "", mergerule.Policy{}, next) == "" {
+		t.Error("a pattern that covers risky files was accepted")
+	}
+}
+
+// Once the code host enforces the rules, the panel says how to undo that.
+func TestEnforcePanelSaysHowToUndo(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	panel := &ui.Panel{}
+	r, _ := http.NewRequest(http.MethodGet, "/r/acme/app/panel/enforce", nil)
+	enforcePanel(p.app, r, "acme/app", merging.Enforce{Value: "On"}, "", panel)
+	has(t, panel.Cost, "To undo it, delete the ruleset", CheckName)
 }

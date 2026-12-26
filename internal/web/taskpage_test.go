@@ -181,7 +181,7 @@ func TestTaskPageFollow(t *testing.T) {
 	if !strings.Contains(body, `action="/r/acme/app/follow"`) || !strings.Contains(body, `name="back" value="/r/acme/app/pr/42"`) || !strings.Contains(body, ">Follow</button>") {
 		t.Fatalf("no Follow:\n%s", body)
 	}
-	if !strings.Contains(body, "You are told on each change, in your Notifications.") {
+	if !strings.Contains(body, "You are told on each change, under Needs you.") {
 		t.Fatalf("Follow doesn't say what it does:\n%s", body)
 	}
 	code, loc, msg := postNoFollow(t, c, srv.URL, "/r/acme/app/follow", url.Values{"pr": {"42"}, "back": {"/r/acme/app/pr/42"}})

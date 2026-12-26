@@ -112,14 +112,12 @@ func TestDeleteOrgDataNeedsARecordedID(t *testing.T) {
 				t.Fatalf("view: %+v", v)
 			}
 			rec := httptest.NewRecorder()
-			app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
+			renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
 			if page := rec.Body.String(); !strings.Contains(page, "The next push or pull request in each of its repositories records it") || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) || strings.Contains(page, `name="delete"`) {
 				t.Errorf("page:\n%s", page)
 			}
-			rec = httptest.NewRecorder()
-			app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-			if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) {
-				t.Errorf("pressed: %d\n%s", rec.Code, rec.Body.String())
+			if code, page := pressOrgDelete(app, req); code != http.StatusForbidden || !strings.Contains(page, "remove the Mergepace app from this account and add it again") || !strings.Contains(page, `href="/docs/how-to/uninstall"`) {
+				t.Errorf("pressed: %d\n%s", code, page)
 			}
 			od.mu.Lock()
 			defer od.mu.Unlock()
@@ -153,15 +151,13 @@ func TestDeleteOrgDataUnrecordedWithoutApp(t *testing.T) {
 	// path (#2368).
 	const said = "Ask whoever runs this server to remove it."
 	rec := httptest.NewRecorder()
-	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
-	if page := rec.Body.String(); !strings.Contains(page, said) || strings.Contains(page, "Remove the Mergepace app") || strings.Contains(page, `href="/docs/how-to/uninstall"`) || strings.Contains(page, `name="delete"`) ||
+	renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
+	if page := rec.Body.String(); !strings.Contains(page, said) || strings.Contains(page, "Remove the Mergepace app") || strings.Count(page, `href="/docs/how-to/uninstall"`) != 1 || strings.Contains(page, `name="delete"`) ||
 		strings.Contains(page, "/admin") {
 		t.Errorf("page:\n%s", page)
 	}
-	rec = httptest.NewRecorder()
-	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-	if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, said) || strings.Contains(page, `<p class="hint"><a href="/docs/how-to/uninstall">`) {
-		t.Errorf("pressed: %d\n%s", rec.Code, page)
+	if code, page := pressOrgDelete(app, req); code != http.StatusForbidden || !strings.Contains(page, said) || strings.Contains(page[strings.Index(page, `id="org-delete-title"`):], `href="/docs/how-to/uninstall"`) {
+		t.Errorf("pressed: %d\n%s", code, page)
 	}
 	od.mu.Lock()
 	defer od.mu.Unlock()
@@ -188,13 +184,11 @@ func TestDeleteOrgDataUnrecordedWithoutAppServerAdmin(t *testing.T) {
 		t.Fatalf("view: %+v", v)
 	}
 	rec := httptest.NewRecorder()
-	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, "")
+	renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: v}, ""))
 	inOrder(t, rec.Body.String(), "you can remove it below", "Remove octo from this server", `action="/admin/remove"`, `name="org" value="octo"`,
 		"<li>Settings of its repositories</li>", "Remove octo</button>")
-	rec = httptest.NewRecorder()
-	app.deleteOrgData(rec, req(http.MethodPost, "delete=org"), "octo/app")
-	if page := rec.Body.String(); rec.Code != http.StatusForbidden || !strings.Contains(page, "you can remove it below") || !strings.Contains(page, `name="org" value="octo"`) {
-		t.Errorf("pressed: %d\n%s", rec.Code, page)
+	if code, page := pressOrgDelete(app, req); code != http.StatusForbidden || !strings.Contains(page, "you can remove it below") || !strings.Contains(page, `name="org" value="octo"`) {
+		t.Errorf("pressed: %d\n%s", code, page)
 	}
 
 	// Without a database: no Remove, and the refusal says why.
@@ -203,7 +197,7 @@ func TestDeleteOrgDataUnrecordedWithoutAppServerAdmin(t *testing.T) {
 		t.Errorf("no database: %+v", v)
 	}
 	rec = httptest.NewRecorder()
-	app.renderStop(rec, req(http.MethodGet, ""), "octo/app", &leaveView{Org: &orgDeleteView{Owner: "octo", Refused: ownerUnrecordedNoAppNoDBText}}, "")
+	renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "octo/app", &leaveView{Org: &orgDeleteView{Owner: "octo", Refused: ownerUnrecordedNoAppNoDBText}}, ""))
 	if page := rec.Body.String(); strings.Contains(page, "/admin/remove") {
 		t.Errorf("no database, Remove offered:\n%s", page)
 	}
@@ -291,7 +285,7 @@ func TestDeleteOrgDataOrgAdmin(t *testing.T) {
 					t.Fatalf("view: %+v", v)
 				}
 				rec := httptest.NewRecorder()
-				app.renderStop(rec, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, "")
+				renderStopPart(t, app, rec, stopData(context.Background(), app, req(http.MethodGet, ""), "acme/app", &leaveView{Org: v, Left: app.stopLeft("acme/app")}, ""))
 				if p := rec.Body.String(); !strings.Contains(p, "administers acme yet. An owner of acme gives the Mergepace app") || !strings.Contains(p, `/organizations/acme/settings/installations" rel="noopener noreferrer">How ↗</a>`) || strings.Contains(p, `delete" value="org"`) {
 					t.Fatalf("page:\n%s", p)
 				}

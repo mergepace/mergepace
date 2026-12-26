@@ -47,7 +47,7 @@
         {{if .Planner}}<label class="choice"><input type="radio" name="role" value="planner"{{if eq .Role "planner"}} checked{{end}}><span class="choice-title">Planner</span><span class="choice-line">Answers builders' questions, never takes tasks or merges</span></label>{{end}}
       </div>
       {{if .Both}}<p class="hint">A reviewer on the same machine as the builder can read the builder's keys, so its approvals don't count. For approvals that count, add the reviewer from another machine.</p>{{end}}
-      {{if .Planner}}<p class="hint">The planner works only on repositories where it is on (Rules, under "How work is handed out").</p>{{end}}
+      {{if .Planner}}<p class="hint">The planner works only on repositories where it is on (Agents › Planner).</p>{{end}}
     </fieldset>
     <fieldset>
       <legend>Repositories it works on</legend>

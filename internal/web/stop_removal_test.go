@@ -38,19 +38,11 @@ func TestAdminRemoveForProjects(t *testing.T) {
 	if v := app.adminRemoveFor(context.Background(), od, "acme"); v.Projects != projectsMaybe {
 		t.Errorf("unread: %+v", v)
 	}
-	// The card's first line says the same (#2430).
+	// The card's first line says the same (#2430), and so does its list.
 	for _, tc := range []struct{ projects, has, not string }{
 		{projectsGo, "you can delete everything Mergepace keeps about acme here.", "but its projects"},
 		{projectsStay, "you can delete what Mergepace keeps about acme here, but its projects and its repositories' settings stay (", "everything Mergepace keeps"},
 		{projectsMaybe, "you can delete what Mergepace keeps about acme here, but its projects and its repositories' settings may stay (", "everything Mergepace keeps"},
-	} {
-		rec := httptest.NewRecorder()
-		renderStopPart(t, app, rec, pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: &adminRemoveView{Owner: "acme", Projects: tc.projects}}})
-		if body := rec.Body.String(); !strings.Contains(body, tc.has) || strings.Contains(body, tc.not) {
-			t.Errorf("card, %s:\n%s", tc.projects, body)
-		}
-	}
-	for _, tc := range []struct{ projects, has, not string }{
 		{projectsGo, "<li>Settings of its repositories</li>", "settings stay"},
 		{projectsStay, "Its projects and its repositories' settings stay: this server isn't connected to GitHub", "<li>Settings of its repositories</li>"},
 		{projectsMaybe, "go only if an earlier removal recorded acme's GitHub account", "<li>Settings of its repositories</li>"},
@@ -58,7 +50,7 @@ func TestAdminRemoveForProjects(t *testing.T) {
 		rec := httptest.NewRecorder()
 		renderStopPart(t, app, rec, pageData{Repo: "acme/app", Leave: &leaveView{AdminRemove: &adminRemoveView{Owner: "acme", Projects: tc.projects}}})
 		if body := rec.Body.String(); !strings.Contains(body, tc.has) || strings.Contains(body, tc.not) {
-			t.Errorf("%s:\n%s", tc.projects, body)
+			t.Errorf("%s: want %q and not %q:\n%s", tc.projects, tc.has, tc.not, body)
 		}
 	}
 }

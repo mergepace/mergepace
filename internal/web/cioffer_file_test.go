@@ -314,10 +314,7 @@ func TestCIFileOpenOverHTMX(t *testing.T) {
 	}
 	card := func(resp *http.Response, body string) {
 		t.Helper()
-		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
-			!strings.HasPrefix(body, `<div id="ci-card">`) || strings.Contains(body, "<html") || strings.Contains(body, `id="keys-card"`) {
-			t.Fatalf("not the card alone: %d no-store=%q %.200s", resp.StatusCode, resp.Header.Get("Cache-Control"), body)
-		}
+		blockAlone(t, resp, body, `<div id="ci-card">`, `id="keys-card"`)
 	}
 
 	// It worked: on to the file, as without script, and the offer is kept.

@@ -112,11 +112,11 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 	}
 
 	c, _ := signIn(t, srvA, "good")
-	if st, page := get(t, c, srvA.URL+"/notifications"); st != http.StatusOK || !strings.Contains(page, `href="/account">Account</a>`) {
-		t.Fatalf("account menu: %d, want a link to the account page named Account, as its heading (#3216)", st)
+	if st, page := get(t, c, srvA.URL+"/needs"); st != http.StatusOK || !strings.Contains(page, `href="/settings">Settings</a>`) {
+		t.Fatalf("account menu: %d, want a link to Settings, which holds the account", st)
 	}
 	st, page := get(t, c, srvA.URL+"/settings?open=delme")
-	if st != http.StatusOK || !strings.Contains(page, "<strong>octo</strong>") || !strings.Contains(page, `href="/account/digest"`) || !strings.Contains(page, `action="/account/delete"`) ||
+	if st != http.StatusOK || !strings.Contains(page, "Type octo to delete it") || !strings.Contains(page, `href="/settings?open=told"`) || !strings.Contains(page, `action="/account/delete"`) ||
 		!strings.Contains(page, "The connections you added and their secrets") {
 		t.Fatalf("account page: %d\n%s", st, page)
 	}
@@ -300,7 +300,7 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 
 	// Signing in again starts a new account.
 	c, _ = signIn(t, srvA, "good")
-	if st, page := get(t, c, srvA.URL+"/settings?open=delme"); st != http.StatusOK || !strings.Contains(page, "<strong>octo</strong>") {
+	if st, page := get(t, c, srvA.URL+"/settings?open=delme"); st != http.StatusOK || !strings.Contains(page, "Type octo to delete it") {
 		t.Fatalf("signed in again: %d", st)
 	}
 }
@@ -348,7 +348,7 @@ func TestDeleteMyAccountOldLaunchers(t *testing.T) {
 		slices.Sort(ids)
 		return ids
 	}
-	const unsure = "remove them on Team first"
+	const unsure = "remove them on Agents first"
 
 	// GitHub can't be read: nothing is deleted, and pressing again is
 	// the next step.
@@ -436,7 +436,7 @@ func TestDeleteMyAccountFailedKeepsList(t *testing.T) {
 	before := host.reads.Load()
 	st, page := postDelete(t, c, srv.URL)
 	if st != http.StatusServiceUnavailable || !strings.Contains(page, "couldn&#39;t delete your sign-ins") ||
-		!strings.Contains(page, "remove them on Team first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
+		!strings.Contains(page, "remove them on Agents first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
 		t.Fatalf("failed delete: %d, want 503 with the launcher listed\n%s", st, page)
 	}
 	// The list shown again comes from what the press read (#1994): the
@@ -476,7 +476,7 @@ func TestDeleteMyAccountLaunchersUnreadKeepsList(t *testing.T) {
 	armed.Store(true)
 	st, page := postDelete(t, c, srv.URL)
 	if st != http.StatusServiceUnavailable || !strings.Contains(page, "couldn&#39;t remove your connections just now") ||
-		!strings.Contains(page, "remove them on Team first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
+		!strings.Contains(page, "remove them on Agents first") || !strings.Contains(page, `href="/r/acme/app/team"`) {
 		t.Fatalf("failed delete: %d, want 503 with the launcher listed\n%s", st, page)
 	}
 }

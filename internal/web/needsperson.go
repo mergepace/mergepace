@@ -21,6 +21,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/todayline"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // repoAskNeed is the Needs-you item for a required file that waits for an
@@ -453,7 +454,8 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	case l.Kind == stuck.QuestionSettled:
 		r.Action = d.needPost("Remove "+l.RemoveLabel, "/remove-question-label", "ref", l.Ref)
 	case l.Copy != "":
-		id := "copy-stuck-" + strconv.Itoa(i)
+		// Needs you has the texts of several repositories.
+		id := "copy-stuck-" + strconv.Itoa(i) + "-" + needslist.ID(d.Repo)
 		r.Fold = &uiFold{Summary: "Task to copy", Extra: template.HTML(`<textarea readonly rows="3" id="` + id + `" aria-label="Task to copy">` + template.HTMLEscapeString(l.Copy) + `</textarea>`)}
 		r.Action = &uiAction{Label: "Copy", Copy: id}
 	case l.Fix == stuck.NoReviewerFix:
@@ -718,6 +720,7 @@ func (d liveData) NeedRows() []uiRow {
 				Details: []string{pat, "Until then, these files don't count as tests on pull requests (“Code without tests”)."}}
 			if t.Admin {
 				r.Action = d.needPost("Accept", "/test-files/accept", "test", pat)
+				r.Loosens = []string{"Accept counts the files " + pat + " as tests, so a pull request with only these passes “Code without tests”."}
 				r.Also = []*uiAction{d.needPost("Ignore", "/test-files/ignore", "test", pat)}
 			} else {
 				r.Line = "An admin can accept them."
@@ -771,7 +774,7 @@ func (d liveData) NeedRows() []uiRow {
 	}
 	if a := d.RepoAsk; a != nil && len(a.Rows) > 0 {
 		add(uiRow{ID: "repo-ask-row", Title: "Required files need your answer", Line: "Pick below and Mergepace adds them.", Pill: &uiPill{Text: "Setup", Tone: toneWarn},
-			Extra: a.Form, Action: uiFormAction("Add them", repoAskFormID, "", ""), Also: []*uiAction{needLink("Open Set up", a.Rows[0].Link)}})
+			Extra: a.Form, Action: uiFormAction("Add them", repoAskFormID, "", ""), Also: []*uiAction{needLink("Open Setup", a.Rows[0].Link)}})
 	}
 	switch n := d.Over.SetupNeed; {
 	case n != nil:

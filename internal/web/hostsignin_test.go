@@ -353,7 +353,7 @@ func TestLinkAnotherHost(t *testing.T) {
 			t.Fatalf("confirmed: %d %s, want %s", code, to, want)
 		}
 		// Which signs in with the host too, keeping this session.
-		if resp, err := signInThere(t, c, site.URL+to); err != nil || resp.Header.Get("Location") != "/account?changed="+changed {
+		if resp, err := signInThere(t, c, site.URL+to); err != nil || resp.Header.Get("Location") != "/settings?open=signin&changed="+changed {
 			t.Fatalf("signing in with it too: %v, %v", resp, err)
 		}
 		have := identities(t, db, account)

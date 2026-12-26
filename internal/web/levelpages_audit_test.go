@@ -62,12 +62,7 @@ func withAudit(o *levelPageSite, pl *projectPageLevels, lines ...store.AuditLine
 // auditFold is the page's Everything changed here, up to its end.
 func auditFold(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `<section class="mp-section" id="audit"`)
-	if i < 0 {
-		t.Fatalf("no Everything changed here:\n%s", page)
-	}
-	j := strings.Index(page[i:], "</section>")
-	return page[i : i+j]
+	return sectionWithID(t, page, "audit")
 }
 
 // auditPage is the panel that holds it.

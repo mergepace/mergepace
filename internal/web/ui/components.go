@@ -124,6 +124,10 @@ type Row struct {
 	// Fold is a folded block with its own summary ("Let it merge") holding
 	// a question that lists what gets looser, or HTML built by the page.
 	Fold *Fold
+	// Loosens is what gets looser by pressing Action, which saves at once:
+	// lines a page shows before the button where the row has no question of
+	// its own (Fold).
+	Loosens []string
 	// Include is an htmx hx-include selector for every action of the row
 	// that posts and has none of its own: fields outside the row that go
 	// with the post (a card's "stay open" mark).

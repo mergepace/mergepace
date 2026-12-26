@@ -72,7 +72,7 @@ func TestStartBudgetRefusesTokens(t *testing.T) {
 			`not json`,
 		} {
 			code, got := call(t, "POST", u+"/settings", token, body)
-			if code != http.StatusForbidden || !strings.Contains(got, msgAgentsCantChangeSettings) || !strings.Contains(got, "Rules page") {
+			if code != http.StatusForbidden || !strings.Contains(got, msgAgentsCantChangeSettings) || !strings.Contains(got, "Merging page") {
 				t.Errorf("%s with %s: %d %s; want 403 with the agents' sentence", body, token[:4], code, got)
 			}
 		}

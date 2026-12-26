@@ -72,7 +72,7 @@ func TestStopUsing(t *testing.T) {
 	h.prHost.mu.Lock()
 	h.sets = `[]`
 	h.prHost.mu.Unlock()
-	if code, body := postStop(t, c, srv); code != http.StatusOK || !strings.Contains(body, "No open status issue") || !strings.Contains(body, "No launchers") {
+	if code, body := postStop(t, c, srv); code != http.StatusOK || !strings.Contains(body, "No open status issue") || !strings.Contains(body, "No connections") {
 		t.Fatalf("again: %d\n%s", code, body)
 	}
 }
@@ -160,7 +160,7 @@ func TestStopUsingFreesItsPlace(t *testing.T) {
 	db := newOrgReposDB(2, "acme/one")
 	db.fakeLaunchers = fl
 	app.Launch.Store = db
-	if code, body := get(t, c, srv+"/settings?repo=acme/app&open=leave"); code != http.StatusOK {
+	if code, body := get(t, c, srv+"/r/acme/app/today"); code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	if !db.has("acme/app") {
@@ -187,8 +187,8 @@ func TestStopUsingDoneWithoutApp(t *testing.T) {
 	_, app, _, _, _, fl, _ := stopSite(t)
 	done := func(org *orgDeleteView) string {
 		rec := httptest.NewRecorder()
-		app.renderStop(rec, httptest.NewRequest(http.MethodPost, "/r/acme/app/stop", nil), "acme/app",
-			&leaveView{CanEdit: true, Done: []leaveStep{{Title: "Pause everything", Text: "Paused", OK: true}}, Org: org}, "")
+		renderStopPart(t, app, rec, stopData(context.Background(), app, httptest.NewRequest(http.MethodPost, "/r/acme/app/stop", nil), "acme/app",
+			&leaveView{CanEdit: true, Done: []leaveStep{{Title: "Pause everything", Text: "Paused", OK: true}}, Org: org}, ""))
 		return rec.Body.String()
 	}
 	if body := done(nil); !strings.Contains(body, "uninstall the app on GitHub next") {

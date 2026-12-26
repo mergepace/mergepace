@@ -179,34 +179,34 @@ func TestServerSettingsOnlyForServerAdmin(t *testing.T) {
 	t.Parallel()
 
 	const setting = "DATABASE_URL"
-	t.Run("admin sees", func(t *testing.T) {
-		site, _, c, _ := adminSite(t, `{"login":"octo","id":1,"type":"User"}`)
-		_, body := get(t, c, site.URL+"/needs")
-		has(t, body, setting)
-	})
-	t.Run("someone else doesn't", func(t *testing.T) {
-		site, _, c, _ := adminSite(t, `{"login":"other","id":2,"type":"User"}`)
-		_, body := get(t, c, site.URL+"/needs")
-		has(t, body, "Ask whoever runs this server to turn them on.")
-		lacks(t, body, setting)
-	})
-	t.Run("hosted hides from those not listed", func(t *testing.T) {
-		site, app, c, _ := adminSite(t, `{"login":"octo","id":1,"type":"User"}`)
-		app.Hosted, app.ServerAdmins = true, []string{"someone"}
-		_, body := get(t, c, site.URL+"/needs")
-		lacks(t, body, setting)
-	})
-	t.Run("hosted shows the listed", func(t *testing.T) {
-		site, app, c, _ := adminSite(t, "")
-		app.Hosted, app.ServerAdmins = true, []string{"octo"}
-		_, body := get(t, c, site.URL+"/needs")
-		has(t, body, setting)
-	})
-	t.Run("nothing known hides", func(t *testing.T) {
-		site, _, c, _ := adminSite(t, "")
-		_, body := get(t, c, site.URL+"/needs")
-		lacks(t, body, setting)
-	})
+	const octo, other = `{"login":"octo","id":1,"type":"User"}`, `{"login":"other","id":2,"type":"User"}`
+	for _, tc := range []struct {
+		name, owner string
+		admins      []string // a hosted server's listed admins
+		sees        bool
+	}{
+		{"admin sees", octo, nil, true},
+		{"someone else doesn't", other, nil, false},
+		{"hosted hides from those not listed", octo, []string{"someone"}, false},
+		{"hosted shows the listed", "", []string{"octo"}, true},
+		{"nothing known hides", "", nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			site, app, c, _ := adminSite(t, tc.owner)
+			if tc.admins != nil {
+				app.Hosted, app.ServerAdmins = true, tc.admins
+			}
+			_, body := get(t, c, site.URL+"/needs")
+			if tc.sees {
+				has(t, body, setting)
+				return
+			}
+			lacks(t, body, setting)
+			if tc.owner == other {
+				has(t, body, "Ask whoever runs this server to turn them on.")
+			}
+		})
+	}
 }
 
 // The worker sign-in page, with no access keys on this server.

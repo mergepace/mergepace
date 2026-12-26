@@ -117,8 +117,7 @@ shows nothing.
 If no check has run on a pull request 15 minutes after its last push, and
 your repository has seen no tests lately, Mergepace says so in one wording
 everywhere: on the pull request list, in the merge rules check and on the
-Setup tests row. "No tests ran on this change. If none should, add its
-folder to "Needs no tests" under Rules › More." The link beside it opens
+Setup tests row. "No tests ran on this change. If none should, add its folder to "Folders that need no tests" on Merging." The link beside it opens
 **Merging › Folders that need no tests**. A pull request that list already covers
 never shows this. Nothing merges differently: this only says what to do.
 

@@ -326,7 +326,7 @@ const (
 	proposalTrying   = "Trying it: half the builder starts get the added text. The Report shows how it goes under What Mergepace learned."
 	proposalTryOpen  = "Nothing was started: another trial is running in this repository. Try it again once that one ends, or apply it from the repository's page."
 	proposalTryAgain = "Nothing was started: the same text was tried in the last 90 days. Apply it from the repository's page if you want it anyway."
-	proposalTryOff   = "Nothing was started: Apply suggestions isn't set to try changes, or trying is paused here. Pick \"Try changes and keep what helps\" under Apply suggestions first."
+	proposalTryOff   = "Nothing was started: the AI helper isn't set to try changes, or trying is paused here. Pick \"Yes, and try others\" under Agents › AI helper first."
 	proposalTryNot   = "Nothing was started: this proposal doesn't only add text for builders, so it can only be applied. Apply or skip it from the repository's page."
 	proposalTryFail  = "Nothing was started: the trial couldn't be saved just now. Try again in a minute."
 )
