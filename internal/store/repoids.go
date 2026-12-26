@@ -540,7 +540,7 @@ func (db *DB) RenameRepoFrom(ctx context.Context, host, id, newName, oldName str
 			return err
 		}
 		n += moved3
-		moved4, err := moveTrials(ctx, tx, oldNames, newName)
+		moved4, err := moveLearning(ctx, tx, oldNames, newName)
 		if err != nil {
 			return err
 		}
@@ -580,6 +580,43 @@ func moveTrials(ctx context.Context, tx pgx.Tx, oldNames []string, newName strin
 		return 0, err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE trials SET repo = lower($2) WHERE repo = ANY($1::text[]) AND repo <> lower($2)`, oldNames, newName)
+	return tag.RowsAffected(), err
+}
+
+// moveLearning moves what the learning loop saved by repository name (its
+// trials and the improvers' Check lines) to newName, and reports how many
+// rows moved.
+func moveLearning(ctx context.Context, tx pgx.Tx, oldNames []string, newName string) (int64, error) {
+	trials, err := moveTrials(ctx, tx, oldNames, newName)
+	if err != nil {
+		return 0, err
+	}
+	lines, err := moveCheckLines(ctx, tx, oldNames, newName)
+	return trials + lines, err
+}
+
+// moveCheckLines moves a renamed repository's Check lines (check_lines,
+// checklines.go) from the names it had to newName, as moveTrials moves its
+// trials, so they are still answered under the new name. Lines saved
+// under newName belonged to a repository that had that name before, so
+// they go first, and only when there are lines to move; a rename that only
+// changes case (oldNames lists no name then) keeps the repository's own.
+// An issue's line saved under more than one old name keeps the newest
+// seen, so the move can't clash and roll the rename back.
+func moveCheckLines(ctx context.Context, tx pgx.Tx, oldNames []string, newName string) (int64, error) {
+	if len(oldNames) == 0 {
+		return 0, nil
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM check_lines WHERE repo = lower($2)
+		AND EXISTS (SELECT 1 FROM check_lines o WHERE o.repo = ANY($1::text[]) AND o.repo <> lower($2))`, oldNames, newName); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM check_lines o WHERE o.repo = ANY($1::text[]) AND o.repo <> lower($2)
+		AND EXISTS (SELECT 1 FROM check_lines k WHERE k.repo = ANY($1::text[]) AND k.repo <> lower($2) AND k.issue = o.issue
+			AND (k.saved, k.repo) > (o.saved, o.repo))`, oldNames, newName); err != nil {
+		return 0, err
+	}
+	tag, err := tx.Exec(ctx, `UPDATE check_lines SET repo = lower($2) WHERE repo = ANY($1::text[]) AND repo <> lower($2)`, oldNames, newName)
 	return tag.RowsAffected(), err
 }
 

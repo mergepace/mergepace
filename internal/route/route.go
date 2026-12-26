@@ -781,6 +781,11 @@ type Task struct {
 	// a planner start (plannertasks.go), so it is held for a person on a
 	// risky Paths line whatever the ideas setting says.
 	plannerOnly bool
+	// plannerUnread: as plannerOnly, but its saved row couldn't be read
+	// this time (plannerApproved), so whether it still counts can't be
+	// told: it is held for a person whatever its Paths line says, and the
+	// next read decides again (fail closed).
+	plannerUnread bool
 	// textKey is the TextKey of the task's whole text from its source (an
 	// issue's body), "" when its source doesn't report it: such a task
 	// counts as approved as it is. edited is set when it is held as

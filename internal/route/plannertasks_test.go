@@ -1,8 +1,11 @@
 package route
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -121,10 +124,11 @@ func plannerIssues(author, adder, body string, st PlannerTaskStore) (GitHubIssue
 // A task Mergepace's own account opened and labelled for a planner start
 // counts while its saved row says a planner's start asked for it, for this
 // ref, with the text it has now (#625). Every other case counts for
-// nothing: no row, a row of another start's role, ref or text, one that
-// can't be read, another app's issue, an issue a person opened with the
-// same text, a label a person or another app added, and Mergepace's own
-// account not known.
+// nothing: no row, a row of another start's role, ref or text, another
+// app's issue, an issue a person opened with the same text, a label a
+// person or another app added, and Mergepace's own account not known. A
+// row that can't be read lists Mergepace's own issue as unread, held for a
+// person (#1093), and still counts for nothing on any other issue.
 func TestPlannerTaskCounts(t *testing.T) {
 	t.Parallel()
 	const body = "Paths: a/x.go"
@@ -142,22 +146,25 @@ func TestPlannerTaskCounts(t *testing.T) {
 		name, author, adder string
 		st                  PlannerTaskStore
 		self                string
-		want                bool
+		want, unread        bool
 	}{
-		{"as written", selfBot, selfBot, written("#70", body), selfBot, true},
-		{"no row", selfBot, selfBot, &plannerFake{}, selfBot, false},
-		{"no store", selfBot, selfBot, nil, selfBot, false},
-		{"store can't be read", selfBot, selfBot, &plannerFake{err: errors.New("down")}, selfBot, false},
-		{"another start's role", selfBot, selfBot, builderRow, selfBot, false},
-		{"no start saved", selfBot, selfBot, noStart, selfBot, false},
-		{"another ref's row", selfBot, selfBot, written("#71", body), selfBot, false},
-		{"edited since", selfBot, selfBot, written("#70", "Paths: b/x.go"), selfBot, false},
-		{"another app's issue", "other-app[bot]", "other-app[bot]", written("#70", body), selfBot, false},
-		{"another app's label", selfBot, "other-app[bot]", written("#70", body), selfBot, false},
-		{"a person's issue that looks like one", "otto", selfBot, written("#70", body), selfBot, false},
-		{"a reader's label", selfBot, "rae", written("#70", body), selfBot, false},
-		{"own account not known", selfBot, selfBot, written("#70", body), "", false},
-		{"own account not an app's", "otto", "otto", written("#70", body), "otto", false},
+		{"as written", selfBot, selfBot, written("#70", body), selfBot, true, false},
+		{"no row", selfBot, selfBot, &plannerFake{}, selfBot, false, false},
+		{"no store", selfBot, selfBot, nil, selfBot, false, false},
+		{"store can't be read", selfBot, selfBot, &plannerFake{err: errors.New("down")}, selfBot, true, true},
+		{"store can't be read, another app's issue", "other-app[bot]", selfBot, &plannerFake{err: errors.New("down")}, selfBot, false, false},
+		{"store can't be read, a reader's label", selfBot, "rae", &plannerFake{err: errors.New("down")}, selfBot, false, false},
+		{"store can't be read, own account not known", selfBot, selfBot, &plannerFake{err: errors.New("down")}, "", false, false},
+		{"another start's role", selfBot, selfBot, builderRow, selfBot, false, false},
+		{"no start saved", selfBot, selfBot, noStart, selfBot, false, false},
+		{"another ref's row", selfBot, selfBot, written("#71", body), selfBot, false, false},
+		{"edited since", selfBot, selfBot, written("#70", "Paths: b/x.go"), selfBot, false, false},
+		{"another app's issue", "other-app[bot]", "other-app[bot]", written("#70", body), selfBot, false, false},
+		{"another app's label", selfBot, "other-app[bot]", written("#70", body), selfBot, false, false},
+		{"a person's issue that looks like one", "otto", selfBot, written("#70", body), selfBot, false, false},
+		{"a reader's label", selfBot, "rae", written("#70", body), selfBot, false, false},
+		{"own account not known", selfBot, selfBot, written("#70", body), "", false, false},
+		{"own account not an app's", "otto", "otto", written("#70", body), "otto", false, false},
 	} {
 		g, _ := plannerIssues(c.author, c.adder, body, c.st)
 		self := c.self
@@ -170,8 +177,8 @@ func TestPlannerTaskCounts(t *testing.T) {
 			t.Errorf("%s: task = %v, want %v", c.name, got, c.want)
 			continue
 		}
-		if c.want && (!tasks[0].plannerOnly || tasks[0].Priority == UrgentPriority) {
-			t.Errorf("%s: %+v, want planner-only and not urgent", c.name, tasks[0])
+		if c.want && (!tasks[0].plannerOnly || tasks[0].plannerUnread != c.unread || tasks[0].Priority == UrgentPriority) {
+			t.Errorf("%s: %+v, want planner-only (unread %v) and not urgent", c.name, tasks[0], c.unread)
 		}
 	}
 }
@@ -377,5 +384,53 @@ func TestEditPlannerTask(t *testing.T) {
 	st.err = errors.New("down")
 	if err := EditPlannerTask(ctx, st, "acme/app", "#70", "new", "newest", now, edit); err == nil || edited != 2 {
 		t.Fatalf("hash not saved: %v, %d edits", err, edited)
+	}
+}
+
+// A task Mergepace wrote for a planner whose saved record can't be read is
+// held for a person, whatever its Paths line and the ideas setting say:
+// next_task and claim_task say why, and its pull request that changes CI
+// needs a person at merge, with the reason in the log, rather than reading
+// as no task (#1093). A person's allow for its Paths line releases it.
+func TestPlannerTaskRowUnreadHeld(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rules := []string{"internal/x/x.go", ".github/workflows/ci.yml"}
+	for _, ideas := range []string{config.IdeasAsk, config.IdeasDecide} {
+		r, _ := plannerRouter(t, ideas)
+		r.PlannerTasks = &plannerFake{err: errors.New("database down")}
+		var log bytes.Buffer
+		r.Log = slog.New(slog.NewTextHandler(&log, nil))
+		cfg, err := r.cfg("acme/app")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		res := next(t, r, "builder-1")
+		if res.Status == Assigned || !slices.ContainsFunc(res.Skipped, func(s Skip) bool { return s.Task == "#70" && s.With == plannerUnreadWith }) {
+			t.Errorf("ideas %s: next = %+v, want #70 held, saying its record can't be read", ideas, res)
+		}
+		cl, err := r.Claim(ctx, "acme/app", "builder-2", "#70", []string{"internal/x/x.go"})
+		if err != nil || cl.Status == Assigned || !strings.Contains(cl.Reason, "couldn't read its record") {
+			t.Errorf("ideas %s: claim = %+v, %v, want refused, saying why", ideas, cl, err)
+		}
+
+		h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false)
+		if !h.Needs || h.NoTask || !slices.Equal(h.Files, []string{".github/workflows/ci.yml"}) {
+			t.Errorf("ideas %s: merge = %+v, want a person for the CI file", ideas, h)
+		}
+		if !strings.Contains(log.String(), "planner record can't be read") {
+			t.Errorf("ideas %s: the hold's reason isn't logged: %s", ideas, log.String())
+		}
+
+		r.TaskAllows = func(context.Context, string, []string) (map[string]string, error) {
+			return map[string]string{"#70": PathsKey([]string{"internal/x/x.go"})}, nil
+		}
+		if h := r.PullNeedsPerson(ctx, "acme/app", cfg, "#70", rules, false); h.Needs {
+			t.Errorf("ideas %s, allowed: %+v, want none", ideas, h)
+		}
+		if res := next(t, r, "builder-3"); res.Task == nil || res.Task.Ref != "#70" {
+			t.Errorf("ideas %s, allowed: next = %+v, want #70", ideas, res)
+		}
 	}
 }
