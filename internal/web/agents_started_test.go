@@ -348,7 +348,7 @@ func TestAgentsCIAddLauncherByHandStep(t *testing.T) {
 				t.Fatalf("agents page: %d", code)
 			}
 			b = strings.ReplaceAll(b, "&#39;", "'")
-			if !strings.Contains(b, "add the launcher with the file's name") {
+			if !strings.Contains(b, "add the connection with the file's name") {
 				t.Fatal("no step to add the launcher")
 			}
 			for _, w := range tc.want {

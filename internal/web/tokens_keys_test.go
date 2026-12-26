@@ -21,12 +21,8 @@ func TestKeysOverHTMX(t *testing.T) {
 	app, srv := tokenServer(t)
 	now := time.Now()
 	app.Now = func() time.Time { return now }
-	resp, err := http.Get(srv.URL + "/r/acme/app/agents")
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
+	_, team := getTeam(t, http.DefaultClient, srv.URL+"/r/acme/app/agents")
+	page := []byte(team)
 	// The /cli/setup form goes to another page: hx-boost.
 	for _, w := range []string{`hx-post="/connect/tokens" hx-target="#keys-card"`, `id="keys-card"`, `action="/cli/setup" hx-boost="true"`} {
 		if !strings.Contains(string(page), w) {
@@ -71,7 +67,7 @@ func TestKeysOverHTMX(t *testing.T) {
 		t.Fatalf("%d keys after pressing twice, want 1", n)
 	}
 	// No later page shows it.
-	resp, err = http.Get(srv.URL + "/r/acme/app/agents")
+	resp, err := http.Get(srv.URL + "/r/acme/app/agents?open=keys")
 	if err != nil {
 		t.Fatal(err)
 	}

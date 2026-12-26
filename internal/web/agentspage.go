@@ -49,7 +49,9 @@ type agentsPageView struct {
 // agentsPage is GET /r/{owner}/{name}/agents.
 func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 	if repo, ok := s.pathRepo(w, r); ok {
-		s.renderAgents(w, r, repo, nil)
+		// A page opened before the lean pages posts without script and comes
+		// back with ?usage=saved: it gets its line with Undo.
+		s.renderAgents(w, r, repo, usageStateOf(r, nil))
 	}
 }
 
@@ -655,7 +657,7 @@ func lighterRow(repo string, sg tierread.Suggestion) *uiRow {
 	dismiss.Plain, dismiss.Quiet = true, true
 	return &uiRow{ID: "lighter-suggestion", Title: sg.Line(),
 		Line:   "Add a light connection for them: other tasks stay where they run now.",
-		Action: &uiAction{Label: "Add a light connection", Href: repoPath(repo) + "/agents?add&role=builder&tier=light#add", Primary: true},
+		Action: &uiAction{Label: "Add a light connection", Href: repoPath(repo) + "/agents?open=addagent&role=builder&tier=light", Primary: true},
 		Also:   []*uiAction{dismiss}}
 }
 

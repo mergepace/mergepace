@@ -128,7 +128,7 @@ func (e budgetEnv) page() string {
 	if code != http.StatusOK {
 		e.t.Fatalf("Agents page: %d\n%s", code, body)
 	}
-	return body
+	return body + getPanel(e.t, e.browser, e.site.URL, "connections") + getPanel(e.t, e.browser, e.site.URL, "budget")
 }
 
 // postHX posts the budget form as htmx does: the card comes back.
@@ -184,7 +184,8 @@ func budgetEnvOn(t *testing.T, site *httptest.Server, app *Server, db *budgetDB,
 	return budgetEnv{t: t, site: site, browser: browser, fl: fl, app: app}
 }
 
-// budgetSection is the Budget block of an Agents page.
+// budgetSection is the Budget block of an Agents page: the form it held, and
+// what its panel says is used.
 func budgetSection(t *testing.T, body string) string {
 	t.Helper()
 	_, after, ok := strings.Cut(body, `id="budget"`)
@@ -192,7 +193,14 @@ func budgetSection(t *testing.T, body string) string {
 		t.Fatalf("no Budget block:\n%s", body)
 	}
 	section, _, _ := strings.Cut(after, "</section>")
-	return section
+	_, panel, ok := strings.Cut(body, `data-panel="budget"`)
+	if !ok {
+		t.Fatalf("no Budget panel:\n%s", body)
+	}
+	if _, below, ok := strings.Cut(panel, "</form>"); ok {
+		panel = below // what is used, under the questions
+	}
+	return section + panel
 }
 
 func weekly(n int64) settings.Budgets {

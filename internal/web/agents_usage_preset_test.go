@@ -55,7 +55,11 @@ func TestUsagePresets(t *testing.T) {
 		return in.Pace.MaxAgents, in.Pace.DailyStarts, st.Reviewers()
 	}
 	current := func(page string) string {
-		_, b := get(t, c, srv.URL+"/r/acme/app/"+strings.Replace(page, "agents", "team", 1))
+		if page == "agents" {
+			_, b := getForms(t, c, srv.URL+"/r/acme/app/agents")
+			return b
+		}
+		_, b := get(t, c, srv.URL+"/r/acme/app/"+page)
 		return b
 	}
 	form := func(preset, page string, confirm bool) url.Values {

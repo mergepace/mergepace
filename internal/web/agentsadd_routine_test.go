@@ -189,7 +189,7 @@ func TestAgentsRoutineForm(t *testing.T) {
 	}
 
 	code, loc, body := postRoutine(t, c, srv.URL, "", url.Values{"url": {" " + fire + " "}, "token": {token + "\n"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=tested#yours" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=tested" {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	if len(db.saved) != 1 {
@@ -281,7 +281,7 @@ func TestAgentsRoutineFormTier(t *testing.T) {
 
 	srv, _, _, c, db, _ := routineSite(t)
 	code, loc, body := postRoutine(t, c, srv.URL, "", url.Values{"url": {"https://hooks.example.com/routines/trig_2/fire"}, "token": {"tok-2"}, "tier": {"light"}})
-	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?saved=tested#yours" || len(db.saved) != 1 {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/agents?open=connections&saved=tested" || len(db.saved) != 1 {
 		t.Fatalf("save: %d %q\n%s", code, loc, body)
 	}
 	for _, l := range db.saved {

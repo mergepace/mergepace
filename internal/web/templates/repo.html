@@ -87,7 +87,7 @@
 {{template "statuscard" .}}
 {{template "hostlimit" .Limit}}
 {{if not (and .Top .Top.Facts .TopShown)}}{{/* The answer card says it when it says what runs; any other answer (a problem, no tasks yet) keeps the facts line. */}}
-{{with .Status}}<p class="facts" id="status-facts">Tests on main: <strong>{{if .MainRed}}failing{{else}}passing{{end}}</strong>{{if .MainRed}}. Merges wait for the fix{{else if $.MainAgo}} (checked {{localTimes $.MainAgo}}){{end}} · {{localTimes $.AgentsLine}} <a href="/r/{{$.Repo}}/agents#how-much">Change</a></p>{{end}}
+{{with .Status}}<p class="facts" id="status-facts">Tests on main: <strong>{{if .MainRed}}failing{{else}}passing{{end}}</strong>{{if .MainRed}}. Merges wait for the fix{{else if $.MainAgo}} (checked {{localTimes $.MainAgo}}){{end}} · {{localTimes $.AgentsLine}} <a href="/r/{{$.Repo}}/agents?open=atonce">Change</a></p>{{end}}
 {{end}}
 {{end}}
 {{end}}

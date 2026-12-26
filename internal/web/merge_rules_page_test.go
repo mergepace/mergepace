@@ -300,8 +300,8 @@ func TestMarkUnreadableFollowsCustomize(t *testing.T) {
 func TestReviewersShortSameOnSetupRulesAndCustomize(t *testing.T) {
 	t.Parallel()
 	const setupTitle = "A merge rule needs 2 reviewer agents, but Mergepace&#39;s own starts count as one"
-	const flag = `Can&#39;t be met now.</span></div><div class="ui-row-side"><span class="ui-pill warn">2 reviewer agents</span><a class="button ui-act" href="/r/acme/app/agents?add#add">Fix it</a>`
-	const hint = `Your agents can give 1 review that counts here. With 2, these pull requests wait for a person. <a href="/r/acme/app/agents?add#add">Fix it</a>`
+	const flag = `Can&#39;t be met now.</span></div><div class="ui-row-side"><span class="ui-pill warn">2 reviewer agents</span><a class="button ui-act" href="/r/acme/app/agents?open=addagent">Fix it</a>`
+	const hint = `Your agents can give 1 review that counts here. With 2, these pull requests wait for a person. <a href="/r/acme/app/agents?open=addagent">Fix it</a>`
 	for _, c := range []struct {
 		name    string
 		most    int

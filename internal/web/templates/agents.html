@@ -308,7 +308,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{with .Preview}}
   <h3>Set up your team as {{.Name}}?</h3>
   {{if .Same}}<p role="status">{{.Name}} is already your team. Nothing changes.</p>
-  <p class="actions"><a class="button" href="/r/{{$.Repo}}/agents#team">Change</a></p>{{else}}
+  <p class="actions"><a class="button" href="/r/{{$.Repo}}/agents?open=z_team">Change</a></p>{{else}}
   {{with .Looser}}<ul role="alert">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   <p>What turns on:</p>
   <ul>{{range .TurnsOn}}<li>{{.}}</li>{{end}}</ul>
@@ -322,7 +322,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
     <input type="hidden" name="confirm" value="{{.Confirm}}">
     {{with .Held}}<input type="hidden" name="lv" value="{{.}}">{{end}}
     <button type="submit" class="primary">Save</button>
-    <a class="button" href="/r/{{$.Repo}}/agents#team">Change</a>
+    <a class="button" href="/r/{{$.Repo}}/agents?open=z_team">Change</a>
   </form>{{end}}
   {{else}}
   <p class="hint">Who works on this repository. This sets which agents work; who may merge stays on Rules.</p>

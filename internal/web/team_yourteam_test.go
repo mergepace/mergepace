@@ -126,7 +126,7 @@ func TestYourTeamScreen(t *testing.T) {
 	// One click shows the list: what turns on, the cost, Save and Change.
 	b = page("?team=small_team")
 	for _, want := range []string{"Set up your team as Small team?", "Builders and reviewers: up to 24 agent starts a day together.",
-		"Usage: Measured after the first week.", ">Save</button>", `href="/r/acme/app/agents#team">Change</a>`} {
+		"Usage: Measured after the first week.", ">Save</button>", `href="/r/acme/app/agents?open=z_team">Change</a>`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("list before saving: no %q\n%s", want, b)
 		}

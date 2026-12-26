@@ -132,7 +132,7 @@ func TestCancelTokenByAccountID(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	resp, err := c.Get(site.URL + "/r/acme/app/agents")
+	resp, err := c.Get(site.URL + "/r/acme/app/agents?open=keys")
 	if err != nil {
 		t.Fatal(err)
 	}

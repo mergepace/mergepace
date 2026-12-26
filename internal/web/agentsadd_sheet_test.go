@@ -118,8 +118,8 @@ func TestSheetTestLineAndRows(t *testing.T) {
 	if n := (sheetCopy{Value: strings.Repeat("x", 600)}).Rows(); n < 10 {
 		t.Errorf("a 600-character prompt gets %d rows", n)
 	}
-	if n := (sheetCopy{Value: "short"}).Rows(); n != 1 {
-		t.Errorf("a short text gets %d rows", n)
+	if n := (sheetCopy{Value: "short"}).Rows(); n != 0 {
+		t.Errorf("a short text, in a box of one line, gets %d rows", n)
 	}
 }
 
@@ -164,7 +164,7 @@ func TestAddMethodsMarkedOnlyWithSteps(t *testing.T) {
 	}
 	app.SeenAgents = &agents.Book{Store: seen}
 	marked := regexp.MustCompile(`name="how" value="([^"]*)" checked`)
-	for query, want := range map[string]string{"": "", "?add=1": "routine", "?how=routine": "routine"} {
+	for query, want := range map[string]string{"": "routine", "?add=1": "routine", "?how=routine": "routine"} {
 		_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents"+query)
 		if !strings.Contains(page, `name="how" value="routine"`) {
 			t.Fatalf("%q: no cards", query)

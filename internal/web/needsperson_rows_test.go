@@ -166,7 +166,7 @@ func TestNeedRowsOneButtonEach(t *testing.T) {
 func TestNeedRowNoReviewer(t *testing.T) {
 	t.Parallel()
 	rows := needRowsFixture()["stuck no reviewer"].NeedRows()
-	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?add#add" ||
+	if len(rows) != 1 || rows[0].Title != "No reviewer can start" || rows[0].Action.Label != "Add an agent" || rows[0].Action.Href != "/r/acme/app/agents?open=addagent" ||
 		len(rows[0].Also) != 1 || rows[0].Also[0].Label != "Open the Rules page" || rows[0].Also[0].Href != "/r/acme/app/rules" {
 		t.Fatalf("rows %+v", rows)
 	}

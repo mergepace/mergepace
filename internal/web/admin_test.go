@@ -294,13 +294,13 @@ func TestPagesNameSettingsOnlyForServerAdmin(t *testing.T) {
 		},
 		{
 			name:    "Agents, task routing off",
-			path:    "/r/acme/app/agents",
+			path:    "/r/acme/app/agents?open=addagent",
 			admin:   []string{"MERGEPACE_TOKEN_KEY"},
 			someone: []string{"Task routing is off on this server.", "Ask whoever runs this server to turn on handing out tasks."},
 		},
 		{
 			name: "Agents, the server-wide access key",
-			path: "/r/acme/app/agents",
+			path: "/r/acme/app/agents?open=addagent",
 			setup: func(t *testing.T, app *Server) {
 				host := fakeHost(t)
 				t.Cleanup(host.Close)

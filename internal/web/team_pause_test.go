@@ -68,8 +68,7 @@ func TestTeamPauseHere(t *testing.T) {
 	const pauseHere, resumeHere = "/r/acme/app/agents/launcher-pause-here", "/r/acme/app/agents/launcher-resume-here"
 	page := func() string {
 		t.Helper()
-		_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
-		return html.UnescapeString(body)
+		return html.UnescapeString(getPanel(t, browser, site.URL, "connections"))
 	}
 
 	p := page()

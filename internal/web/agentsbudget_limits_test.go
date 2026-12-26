@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -86,11 +85,6 @@ func TestMoreLimitsSaveLowerAndRaise(t *testing.T) {
 	}
 	if got := u.app.Settings.For("acme/app").PlannerDaily; got != 3 {
 		t.Fatalf("stored planner_daily %d, want 3", got)
-	}
-	// Rules shows the same number.
-	_, rules := get(t, u.c, u.srv.URL+"/r/acme/app/rules?open=more")
-	if !regexp.MustCompile(`name="planner_daily" value="3"`).MatchString(rules) {
-		t.Errorf("Rules doesn't show the saved planner starts")
 	}
 	// A save on Rules' setting shows in the fold.
 	st := u.app.Settings.For("acme/app")

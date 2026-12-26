@@ -73,7 +73,7 @@ func TestCIStepByHandWithoutOffers(t *testing.T) {
 			if strings.Contains(b, "Mergepace adds the connection for you") {
 				t.Error("says Mergepace adds the launcher, but it can't here")
 			}
-			if !strings.Contains(b, "add the launcher with the file&#39;s name") && !strings.Contains(b, "add the launcher with the file's name") {
+			if !strings.Contains(b, "add the connection with the file&#39;s name") && !strings.Contains(b, "add the connection with the file's name") {
 				t.Error("no way to add the launcher by hand")
 			}
 

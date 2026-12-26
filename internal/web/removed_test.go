@@ -145,7 +145,7 @@ func TestRemovedPage(t *testing.T) {
 		"Someone uninstalled it on GitHub, or took this repository out of its list. Agents can't get tasks here until it's added back. Once it's uninstalled from every repository of this account or organization, Mergepace deletes what it keeps 30 days later, unless it's added back.",
 		`href="https://github.com/apps/mergepace-x/installations/new"`, "Add it back on GitHub ↗",
 		`<h1>Today</h1>`, `href="/r/acme/app/today" aria-current="page"`)
-	lacks(t, body, "Pause everything", "hx-get=", "kept for 30 days") // #2182: nothing is deleted when only this repository went
+	lacks(t, mainOf(body), "Pause everything", "hx-get=", "kept for 30 days") // #2182: nothing is deleted when only this repository went
 
 	code, body = get(t, c, site.URL+"/r/acme/app/rules")
 	if code != http.StatusOK {

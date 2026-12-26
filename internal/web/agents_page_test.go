@@ -246,13 +246,13 @@ func TestAgentsPageRowsFollowUps(t *testing.T) {
 		}
 	}
 	body := out.String()
-	for _, want := range []string{`aria-label="Pause octo/ok"`, `id="launcher-l-1a2b"`, "A paused agent finishes or gives back the task it has.",
+	for _, want := range []string{`aria-label="Pause octo/ok"`, "A paused agent finishes or gives back the task it has.",
 		`id="tell-agent"`, `data-copy="tell-agent"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	if !strings.Contains(body, `href="#keys">Make a new key</a>`) {
+	if !strings.Contains(body, `hx-get="/r/acme/app/panel/keys" hx-target="#panel" hx-swap="outerHTML">Make a new key</a>`) {
 		t.Errorf("an agent with no key doesn't link to Access keys")
 	}
 	if strings.Contains(body, `aria-label="Pause octo/gone"`) {

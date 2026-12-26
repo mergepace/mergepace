@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// An Add link opens the routine: no role, tier or slots that would open the
+// An Add link opens Add an agent at the routine: no role, tier or slots that would open the
 // computer worker's form.
 func TestAddLink(t *testing.T) {
 	t.Parallel()
@@ -21,12 +21,12 @@ func TestAddLink(t *testing.T) {
 	l := agentplan.Line{Role: "builder", Missing: 12, MissingTiers: map[string]int{"strong": 1, "light": 2}}
 	got := addLink("acme/app", l)
 	u, err := url.Parse(got)
-	if err != nil || u.Path != "/r/acme/app/agents" || u.Fragment != "add" {
+	if err != nil || u.Path != "/r/acme/app/agents" || u.Fragment != "" {
 		t.Fatalf("link %q", got)
 	}
 	q := u.Query()
-	if q.Get("add") != "routine" || q.Has("role") || q.Has("tier") || q.Has("slots") {
-		t.Errorf("query %v: want add=routine and no role, tier or slots", q)
+	if q.Get("open") != "addagent" || q.Has("role") || q.Has("tier") || q.Has("slots") {
+		t.Errorf("query %v: want open=addagent and no role, tier or slots", q)
 	}
 	if addLink("acme/app", agentplan.Line{Role: "reviewer"}) != "" {
 		t.Error("a line that misses nothing has an Add")

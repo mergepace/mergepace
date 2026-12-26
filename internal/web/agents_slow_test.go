@@ -86,10 +86,10 @@ func postFor(t *testing.T, c *http.Client, site, path string, v url.Values) (int
 	return resp.StatusCode, resp.Header.Get("Location")
 }
 
-// needsCard is the "What this repository needs" card in page.
+// needsCard is "Are there enough?" of the Builders panel in page.
 func needsCard(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `<section class="card" id="needs-card"`)
+	i := strings.Index(page, `<section id="needs-card"`)
 	if i < 0 {
 		t.Fatalf("no needs card:\n%s", page)
 	}
@@ -114,7 +114,7 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 		t.Fatalf("first load: %d, %d reads", code, sh.count())
 	}
 	first := needsCard(t, page)
-	if strings.Contains(first, loadPart) || strings.Contains(first, "can't work this out") || !strings.Contains(first, "<h2 id=\"needs\">Needs you</h2>") {
+	if strings.Contains(first, loadPart) || strings.Contains(first, "Couldn't work out") || !strings.Contains(first, "<h3 id=\"needs\">Are there enough?</h3>") {
 		t.Fatalf("first load's card:\n%s", first)
 	}
 	_, kept, ok := app.agentsPlanCache().last("Acme/App")
@@ -145,8 +145,8 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 	// Once GitHub answers, the part shows the fresh read and asks no more.
 	sh.free()
 	_, part := getHX(t, c, srv.URL+"/r/acme/app/agents/needs")
-	if !strings.HasPrefix(part, `<section class="card" id="needs-card"`) || strings.Contains(part, "hx-get") || strings.Contains(part, "<html") ||
-		strings.Contains(part, "can't work this out") || !strings.Contains(part, "Needs you") {
+	if !strings.HasPrefix(part, `<section id="needs-card"`) || strings.Contains(part, "hx-get") || strings.Contains(part, "<html") ||
+		strings.Contains(part, "Couldn't work out") || !strings.Contains(part, "Are there enough?") {
 		t.Fatalf("needs part:\n%s", part)
 	}
 	if _, at, _ := app.agentsPlanCache().last("acme/app"); !at.After(kept) {

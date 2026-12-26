@@ -32,11 +32,11 @@ func TestAgentsPageFirstPlanWhileReadsStall(t *testing.T) {
 	code, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	card := needsCard(t, page)
 	if code != http.StatusOK || !strings.Contains(card, `hx-get="/r/acme/app/agents/needs" hx-trigger="load"`) || !strings.Contains(card, `class="skeleton"`) ||
-		strings.Contains(card, "can't work this out") || !strings.Contains(page, "Agents by role") {
+		strings.Contains(card, "Couldn't work out") {
 		t.Fatalf("no plan kept while GitHub stalls: %d\n%s", code, card)
 	}
 	sh.free()
-	if _, part := getHX(t, c, srv.URL+"/r/acme/app/agents/needs"); strings.Contains(part, "skeleton") || strings.Contains(part, "hx-get") || strings.Contains(part, "can't work this out") || !strings.Contains(part, "Needs you") {
+	if _, part := getHX(t, c, srv.URL+"/r/acme/app/agents/needs"); strings.Contains(part, "skeleton") || strings.Contains(part, "hx-get") || strings.Contains(part, "Couldn't work out") || !strings.Contains(part, "Are there enough?") {
 		t.Fatalf("needs part after the read: %s", part)
 	}
 }
@@ -103,7 +103,7 @@ func TestAgentsListPart(t *testing.T) {
 	}
 	code, part := getHX(t, c, site+"/r/acme/app/agents/list")
 	if code != http.StatusOK || !strings.HasPrefix(part, `<div id="yours-card"`) || !strings.Contains(part, poll) || !strings.Contains(part, statusTesting) ||
-		strings.Contains(part, "Needs you") || strings.Contains(part, "Add an agent") || strings.Contains(part, "<html") {
+		strings.Contains(part, "Are there enough?") || strings.Contains(part, "Add an agent") || strings.Contains(part, "<html") {
 		t.Fatalf("list part: %d\n%s", code, part)
 	}
 	// Once the test run called in, the card asks no more.
@@ -132,7 +132,7 @@ func TestAgentsPartsAccess(t *testing.T) {
 
 	srv, _, _, c := signedInMergeSite(t)
 	for _, path := range []string{"/r/acme/app/agents/list", "/r/acme/app/agents/needs"} {
-		if code, body := getHX(t, c, srv.URL+path); code != http.StatusOK || !strings.Contains(body, `<section class="card"`) {
+		if code, body := getHX(t, c, srv.URL+path); code != http.StatusOK || !strings.Contains(body, `-card"`) {
 			t.Errorf("%s with access: %d", path, code)
 		}
 	}

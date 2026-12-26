@@ -26,7 +26,7 @@ func TestAgentsLauncherRowNoApprovalKey(t *testing.T) {
 	t.Parallel()
 	site, _, _, browser, _ := runsAsSite(t)
 	const action = `action="/r/acme/app/setup/reviewers-run-as-me"`
-	_, body := getTeam(t, browser, site.URL+"/r/acme/app/agents")
+	body := getPanel(t, browser, site.URL, "connections")
 	page := html.UnescapeString(body)
 	if n := strings.Count(page, noKeyRunsAsText); n != 1 {
 		t.Fatalf("the no-key line shows %d times, want once (l-1's row)\n%s", n, body)

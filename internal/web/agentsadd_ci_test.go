@@ -76,7 +76,7 @@ func TestAgentsScreenCIFile(t *testing.T) {
 	// The button posts the choices and goes on to the file on GitHub
 	// (without a launcher store, no offer is kept: the step says how to
 	// add the launcher by hand).
-	if !strings.Contains(b, "add the launcher with the file&#39;s name") && !strings.Contains(b, "add the launcher with the file's name") {
+	if !strings.Contains(b, "add the connection with the file&#39;s name") && !strings.Contains(b, "add the connection with the file's name") {
 		t.Error("no way to add the launcher by hand")
 	}
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/agents/ci-file",

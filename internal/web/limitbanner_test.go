@@ -58,8 +58,8 @@ func TestOverviewLimitBanners(t *testing.T) {
 	}
 	// The budget's and the reviewers' banners link to Agents; the launcher's
 	// has its own fix, not a number to change.
-	if n := strings.Count(body, `<a class="button" href="/r/acme/app/agents?open=atonce">Change on Team</a>`); n != 2 {
-		t.Errorf("%d “Change on Team” links in the banners, want 2 (the budget and the reviewers)", n)
+	if n := strings.Count(body, `<a class="button" href="/r/acme/app/agents?open=atonce">Change it</a>`); n != 2 {
+		t.Errorf("%d “Change it” links in the banners, want 2 (the budget and the reviewers)", n)
 	}
 }
 
@@ -76,7 +76,7 @@ func TestLimitBannersNotAdmin(t *testing.T) {
 	}
 	for _, b := range got {
 		if b.Change {
-			t.Errorf("%q offers Change on Team to someone who isn't an admin", b.Text)
+			t.Errorf("%q offers Change it to someone who isn't an admin", b.Text)
 		}
 	}
 	if !strings.HasSuffix(got[0].Text, "To allow more, raise “Agent starts a day” on Team › How much agents may do.") {

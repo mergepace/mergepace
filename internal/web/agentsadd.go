@@ -642,8 +642,8 @@ type sheetCopy struct{ ID, Label, Value string }
 // nothing is cut off (a long prompt shows whole, up to a screenful, and
 // then scrolls).
 func (c sheetCopy) Rows() int {
-	if !strings.Contains(c.Value, "\n") {
-		return 0 // one line, in a box of one line
+	if len(c.Value) <= 240 && !strings.Contains(c.Value, "\n") {
+		return 0 // one short line, in a box of one line
 	}
 	n := 0
 	for _, l := range strings.Split(c.Value, "\n") {

@@ -26,7 +26,7 @@ func getTeamWarm(t *testing.T, c *http.Client, app *Server, url string) (int, st
 	t.Helper()
 	get(t, c, url)
 	app.WaitTeamReads()
-	return get(t, c, url)
+	return getTeam(t, c, url)
 }
 
 func teamSnapSite(t *testing.T, st PageSnapStore, read func(ctx context.Context, repo string) (teamPageFacts, bool)) (string, *Server, *http.Client) {

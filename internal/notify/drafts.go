@@ -121,7 +121,7 @@ func FromEvent(e events.Event, head string, l Links) (Draft, bool) {
 		if d.Link != "" {
 			d.Link += "/agents"
 			if id := launcherID(which); id != "" {
-				d.Link += "#launcher-" + id // that launcher's row
+				d.Link += "?open=connections#launcher-" + id // that launcher's row
 			}
 		}
 		d.Key = KindLauncherBroken + ":" + strings.ToLower(cmp.Or(e.Launcher, launcherID(which), e.Agent)) + ":" + e.At.UTC().Format(time.RFC3339Nano)

@@ -128,7 +128,7 @@ func TestRulesColdLoadStopsAsking(t *testing.T) {
 	forgetKeptAccess(app)
 	close(host.armed)
 	_, b := get(t, c, srv.URL+"/r/acme/app/rules?refreshed="+itoa(rulesRefreshMax))
-	if !strings.Contains(b, "Updating the rest from") || strings.Contains(b, "hx-trigger") || !strings.Contains(b, "Reload this page") {
+	if !strings.Contains(b, "Updating the rest from") || strings.Contains(mainOf(b), "hx-trigger") || !strings.Contains(b, "Reload this page") {
 		t.Fatalf("last refresh:\n%s", b)
 	}
 }

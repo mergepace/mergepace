@@ -69,7 +69,7 @@ func TestRulesSaveKeepsWhatAgentsHolds(t *testing.T) {
 	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
 	lacks(t, page, `name="planner"`, `name="qa"`, `name="improver"`, "More roles")
 	has(t, page, `href="/r/acme/app/agents"`)
-	f := url.Values{"repo": {"acme/app"}, "action": {"save_all"}, "label": {"todo"}}
+	f := url.Values{"repo": {"acme/app"}, "action": {"save_all"}, "handout": {"1"}, "hv": {fieldAfter(page, `name="hv" value="`, `"`)}, "label": {"todo"}}
 	block := page[strings.Index(page, `id="handout-fields"`):]
 	for _, m := range rulesHiddenRe.FindAllStringSubmatch(block, -1) {
 		f.Add(m[1], html.UnescapeString(m[2]))

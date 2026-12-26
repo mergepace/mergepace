@@ -307,7 +307,7 @@ func (d liveData) stuckRow(i int, l stuckLine) uiRow {
 		}
 		r.Title = plural(n, "strong task waits", "strong tasks wait")
 		r.Details = []string{l.Why, "Strong tasks never run on a lighter model. Add a connection that runs a strong model: Mergepace reads its size from its first run."}
-		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?add&role=builder&tier=strong#add")
+		r.Action = needLink("Add a strong connection", repoPath(repo)+"/agents?open=addagent&role=builder&tier=strong")
 		r.Also = nil
 	}
 	switch ref := strings.TrimSpace(l.Ref); {
@@ -456,7 +456,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		r.Fold = &uiFold{Summary: "Task to copy", Extra: template.HTML(`<textarea readonly rows="3" id="` + id + `" aria-label="Task to copy">` + template.HTMLEscapeString(l.Copy) + `</textarea>`)}
 		r.Action = &uiAction{Label: "Copy", Copy: id}
 	case l.Fix == stuck.NoReviewerFix:
-		r.Action = needLink("Add an agent", repo+"/agents?add#add")
+		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
 		r.Also = []*uiAction{needLink("Open the Rules page", repo+"/rules")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the

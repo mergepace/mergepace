@@ -341,9 +341,9 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 	case setupcheck.KeyReferences:
 		add(referencesLinks(r, can.Edit)...)
 	case setupcheck.KeyAgent:
-		add(link("Add an agent", "/r/"+repo+"/agents?add#add"))
+		add(link("Add an agent", "/r/"+repo+"/agents?open=addagent"))
 	case keyAgentPlan:
-		add(link("Add agents", "/r/"+repo+"/agents?add#add"))
+		add(link("Add agents", "/r/"+repo+"/agents?open=addagent"))
 	case keyReviewerAccount:
 		add(setupLink{Text: "Pick an account", Href: setupPickAccountHref(repo), Primary: true})
 	case keyReviewerNoKey:
@@ -353,7 +353,7 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 		}
 		add(link("Open Team", "/r/"+repo+"/agents?open=keys"))
 	case keyPlannerAgent:
-		add(link("Add a routine or webhook", "/r/"+repo+"/agents#planner-agent"))
+		add(link("Add a routine or webhook", "/r/"+repo+"/agents?open=addagent#planner-agent"))
 	case keyPlannerSuggest:
 		add(link("Open the planner setting", "/r/"+repo+"/agents?open=planner"))
 	case setupcheck.KeyReviewers:

@@ -28,7 +28,7 @@ func TestAgentsScreenPlanTop(t *testing.T) {
 	forgetPerms(app)
 	_, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if app.Router == nil {
-		if !strings.Contains(b, "can't work this out just now") {
+		if !strings.Contains(b, "Couldn't work out what this repository needs") {
 			t.Errorf("no router and no plain line:\n%s", b)
 		}
 		return

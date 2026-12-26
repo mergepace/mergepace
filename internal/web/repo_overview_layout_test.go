@@ -90,7 +90,7 @@ func TestOverviewMostAgentsBanner(t *testing.T) {
 	}
 	for _, want := range []string{
 		"Work in acme/app has waited 45 min: acme/app has as many agents working or starting as “Most agents at once” allows (3)",
-		`<a class="button" href="/r/acme/app/agents?open=atonce">Change on Team</a>`,
+		`<a class="button" href="/r/acme/app/agents?open=atonce">Change it</a>`,
 	} {
 		if !strings.Contains(body, html.EscapeString(want)) && !strings.Contains(body, want) {
 			t.Errorf("page doesn't show %q", want)
