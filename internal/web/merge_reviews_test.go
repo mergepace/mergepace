@@ -12,6 +12,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
+	"github.com/mergepace/mergepace/internal/dispatch"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -121,14 +122,14 @@ func TestChangesAskedStopsLookingUp(t *testing.T) {
 	verdict.At, verdict.Unedited = at.Add(2*time.Hour), true
 
 	none := func() ([]codehost.Note, bool) { return nil, true }
-	ok, when := changesAsked(nil, people, latest, nil, "abc123", nil, writer, none)
+	ok, when, _ := changesAsked(nil, people, latest, nil, "abc123", nil, writer, none)
 	if !ok || !when.Equal(at.Add(time.Hour)) || strings.Join(looked, ",") != "b" {
 		t.Errorf("reviews only: %v at %v, looked up %v; want b's time, only b looked up", ok, when, looked)
 	}
 
 	looked = nil
 	newest := func() ([]codehost.Note, bool) { return []codehost.Note{verdict}, true }
-	ok, when = changesAsked(nil, people, latest, nil, "abc123", nil, writer, newest)
+	ok, when, _ = changesAsked(nil, people, latest, nil, "abc123", nil, writer, newest)
 	if !ok || !when.Equal(verdict.At) || strings.Join(looked, ",") != "lead" {
 		t.Errorf("a newer verdict comment: %v at %v, looked up %v; want the comment's time, only lead looked up", ok, when, looked)
 	}
@@ -137,17 +138,19 @@ func TestChangesAskedStopsLookingUp(t *testing.T) {
 	// doesn't take its time.
 	looked = nil
 	trusted := asks("coderabbitai[bot]", 3*time.Hour)
-	ok, when = changesAsked([]codehost.Review{trusted}, people, latest, nil, "abc123", nil, writer, newest)
+	ok, when, _ = changesAsked([]codehost.Review{trusted}, people, latest, nil, "abc123", nil, writer, newest)
 	if !ok || !when.Equal(trusted.At) || strings.Join(looked, ",") != "lead" {
 		t.Errorf("a newer trusted review: %v at %v, looked up %v; want %v, only lead looked up", ok, when, looked, trusted.At)
 	}
 }
 
-// A verdict comment whose author can't be checked (the lookup cap) stops the
-// search: an older "Request changes" mustn't win over a newer unchecked
-// "Approve". A full comment list may be missing the newest, so it asks
-// nothing.
-func TestCommentAsksChangesStopsWhenUnchecked(t *testing.T) {
+// A writer's "Request changes" comment stands until its own author approves
+// (#37): a newer "Approve" by someone else, checked or not (the lookup cap),
+// doesn't lift it, and approvals are never looked up. A request whose author
+// can't be checked asks nothing (best-effort), but doesn't stop the others
+// from being checked. A full comment list may be missing the newest, so it
+// asks nothing.
+func TestCommentAsksChangesPerPerson(t *testing.T) {
 	t.Parallel()
 
 	at := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
@@ -162,12 +165,24 @@ func TestCommentAsksChangesStopsWhenUnchecked(t *testing.T) {
 		}
 		return false, false // past the cap
 	}
+	var looked []string
+	counted := func(login string) (bool, bool) { looked = append(looked, login); return known(login) }
 	list := []codehost.Note{comment("rev", "Review on abc123: Request changes"), comment("lead", "Review on abc123: Approve")}
-	if ok, _ := commentAsksChanges(list, "abc123", known); ok {
-		t.Error("an older checked Request changes won over a newer unchecked Approve")
+	if ok, when := commentAsksChanges(list, "abc123", counted); !ok || !when.Equal(at) {
+		t.Error("someone else's newer Approve lifted a writer's Request changes")
+	}
+	if strings.Join(looked, ",") != "rev" {
+		t.Errorf("looked up %v, want rev only (an approval is never looked up)", looked)
 	}
 	if ok, when := commentAsksChanges(list[:1], "abc123", known); !ok || !when.Equal(at) {
 		t.Error("a checked writer's Request changes should ask")
+	}
+	if ok, _ := commentAsksChanges(append(list, comment("rev", "Review on abc123: Approve")), "abc123", known); ok {
+		t.Error("rev's own later Approve should lift rev's request")
+	}
+	unchecked := []codehost.Note{comment("rev", "Review on abc123: Request changes"), comment("lead", "Review on abc123: Request changes")}
+	if ok, _ := commentAsksChanges(unchecked, "abc123", known); !ok {
+		t.Error("a newer request that can't be checked hid rev's request")
 	}
 	full := make([]codehost.Note, commentsMax)
 	full[len(full)-1] = list[0]
@@ -807,5 +822,39 @@ func TestAsksChanges(t *testing.T) {
 		if got := asksChanges(c.body, "abc123", true); got != exact {
 			t.Errorf("%q, edited: %v, want %v", c.body, got, exact)
 		}
+	}
+}
+
+// #37: while changes are asked, the hold names who asked and what lifts it,
+// so nothing waits without a next step: from the merge decision's reading,
+// or from the dispatcher's (its request's ReviewID). A request nobody could
+// check (unchecked) names nobody, with the words it always had.
+func TestChangesHeldNamesWhoAsked(t *testing.T) {
+	t.Parallel()
+
+	why, fix := changesAskedWords("abc123", "rev")
+	if why != "rev asked for changes on abc123: the builder pushes a fix first." ||
+		fix != `A new commit that fixes what was asked, or "Review on abc123: Approve" from rev.` {
+		t.Errorf("named: %q, %q", why, fix)
+	}
+	if why, fix = changesAskedWords("abc123", ""); why != "Changes were asked on abc123: the builder pushes a fix first." ||
+		fix != "A new commit that fixes what was asked." {
+		t.Errorf("nobody known: %q, %q", why, fix)
+	}
+
+	ans := mergeAnswer{Repo: "acme/app", PR: 1, Head: "h1", changesAsked: true, changesAskedBy: "lead"}
+	seen := reviewSeen{head: "h1", change: &dispatch.ChangeRequest{PR: 1, ReviewID: reviewID("rev", dispatchNow), Writer: true}}
+	if by := changesHeldBy(ans, true, seen, true); by != "lead" {
+		t.Errorf("the merge decision's reading: by %q, want lead", by)
+	}
+	if by := changesHeldBy(ans, false, seen, true); by != "rev" {
+		t.Errorf("the dispatcher's reading: by %q, want rev", by)
+	}
+	seen.unchecked = true
+	if by := changesHeldBy(ans, false, seen, true); by != "" {
+		t.Errorf("an unchecked request: by %q, want nobody", by)
+	}
+	if by := changesHeldBy(ans, false, reviewSeen{}, false); by != "" {
+		t.Errorf("no reading: by %q, want nobody", by)
 	}
 }

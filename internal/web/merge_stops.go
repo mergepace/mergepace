@@ -329,9 +329,33 @@ func (s *Server) changesHeld(ans mergeAnswer) bool {
 	return !withdrawn
 }
 
-// changesAskedWhy is what can_merge says while changes are asked on head.
-func changesAskedWhy(head string) string {
-	return "Changes were asked on " + head12(head) + ": the builder pushes a fix first."
+// changesHeldBy is who asked for the changes that hold ans's head (changesHeld):
+// the merge decision's reading's asker when that reading holds it (stand:
+// changesStand), or else the dispatcher's reading of the head (r, when seen),
+// its request's author. "" when it can't be told: a request no lookup could
+// check (unchecked) names nobody, as who wrote it isn't known to write.
+func changesHeldBy(ans mergeAnswer, stand bool, r reviewSeen, seen bool) string {
+	switch {
+	case stand:
+		return ans.changesAskedBy
+	case !seen || r.change == nil || r.unchecked:
+		return ""
+	}
+	login, _, _ := strings.Cut(r.change.ReviewID, "@") // reviewID: login@time
+	return login
+}
+
+// changesAskedWords are what can_merge says while changes are asked on
+// head (why) and what lifts the hold (fix): a new commit, or an approval
+// from by, who asked (#37: a request stands until its own author withdraws
+// it, so naming them gives the next step). by "" (not known) names nobody.
+func changesAskedWords(head, by string) (why, fix string) {
+	if by == "" {
+		return "Changes were asked on " + head12(head) + ": the builder pushes a fix first.",
+			"A new commit that fixes what was asked."
+	}
+	return by + " asked for changes on " + head12(head) + ": the builder pushes a fix first.",
+		"A new commit that fixes what was asked, or \"Review on " + head + ": Approve\" from " + by + "."
 }
 
 // holdChanges makes a can_merge answer say so while changes are asked on
@@ -384,7 +408,8 @@ func (s *Server) holdChangesPaused(ans *mergeAnswer, paused bool) bool {
 	if ans.Head == "" || !s.changesHeld(*ans) {
 		return braked
 	}
-	why, fix := changesAskedWhy(ans.Head), "A new commit that fixes what was asked."
+	r, seen := s.reviewSeenOn(*ans)
+	why, fix := changesAskedWords(ans.Head, changesHeldBy(*ans, s.changesStand(*ans), r, seen))
 	switch {
 	case paused:
 		// While paused, agents are told to wait at their next call, so no
