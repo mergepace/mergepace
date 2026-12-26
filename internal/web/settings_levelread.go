@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/listcache"
 	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
@@ -1046,6 +1047,9 @@ func effectiveConfig(cfg config.Config, eff levels.Effective) (out config.Config
 	}
 	if n, ok := eff.Get(levels.MaxOpenPerFolder).Value.(int); ok && eff.Get(levels.MaxOpenPerFolder).Set {
 		cfg.Pace.MaxOpenPerFolder = n
+	}
+	if v, ok := eff.Get(levels.PRChecklist).Value.(prchecks.Settings); ok && eff.Get(levels.PRChecklist).Set {
+		cfg.PRChecklist = cfg.PRChecklist.Clean().Over(v.Clean())
 	}
 	det, _ := eff.Get(levels.AgentDetection).Value.(levels.Detection)
 	cfg.Agents.BranchPrefixes, cfg.Agents.Authors = slices.Clone(det.BranchPrefixes), slices.Clone(det.Authors)
