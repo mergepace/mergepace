@@ -323,9 +323,10 @@ func (db *DB) MoveHostRepo(ctx context.Context, m HostRepoMove) (HostRepoMoved, 
 		// What is stored: its project (locked, so a move between projects
 		// waits), and the owner and name its own settings were saved under.
 		var proj Project
-		var projName string
-		err := tx.QueryRow(ctx, `SELECT p.id::text, p.name, p.host, p.owner_id, r.repo_name FROM project_repos r JOIN projects p ON p.id = r.project_id
-			WHERE r.host = $1 AND r.repo_id = $2 FOR UPDATE OF r`, m.Repo.Host, m.Repo.RepoID).Scan(&proj.ID, &proj.Name, &proj.Host, &proj.OwnerID, &projName)
+		var projName, projRepoOwner string
+		err := tx.QueryRow(ctx, `SELECT p.id::text, p.name, p.host, p.owner_id, r.repo_name, `+projectRepoOwner+`
+			FROM project_repos r JOIN projects p ON p.id = r.project_id `+projectRepoOwnerJoin+`
+			WHERE r.host = $1 AND r.repo_id = $2 FOR UPDATE OF r`, m.Repo.Host, m.Repo.RepoID).Scan(&proj.ID, &proj.Name, &proj.Host, &proj.OwnerID, &projName, &projRepoOwner)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -335,7 +336,7 @@ func (db *DB) MoveHostRepo(ctx context.Context, m HostRepoMove) (HostRepoMoved, 
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		oldOwner, stored := proj.OwnerID, proj.ID != ""
+		oldOwner, stored := projRepoOwner, proj.ID != ""
 		if oldOwner == "" {
 			oldOwner = rowOwner
 			stored = rowOwner != ""
@@ -359,7 +360,14 @@ func (db *DB) MoveHostRepo(ctx context.Context, m HostRepoMove) (HostRepoMoved, 
 		changed := false
 		if proj.ID != "" {
 			var tag pgconn.CommandTag
-			if proj.OwnerID != m.Repo.OwnerID {
+			// It stays in its project while its account is in the same
+			// workspace.
+			refused := projectHolds(ctx, tx, proj, m.Repo)
+			var no *RefusedError
+			if refused != nil && !errors.As(refused, &no) {
+				return refused
+			}
+			if proj.OwnerID != m.Repo.OwnerID && refused != nil {
 				tag, err = tx.Exec(ctx, `DELETE FROM project_repos WHERE host = $1 AND repo_id = $2`, m.Repo.Host, m.Repo.RepoID)
 				out.LeftProject = proj
 			} else {
@@ -524,7 +532,18 @@ func renameOrgTx(ctx context.Context, tx pgx.Tx, host, ownerID, old, login strin
 	}
 	// A project may hold another code account's repositories too (one
 	// linked to the same organization, docs/design/orgs): those keep
-	// their names.
+	// their names, and this account's take the new one in the projects
+	// made under another.
+	if old != "" {
+		tag, err := tx.Exec(ctx, `UPDATE project_repos r SET repo_name = $3 || '/' || split_part(r.repo_name, '/', 2) FROM projects p, workspace_sources s
+			WHERE p.id = r.project_id AND s.org_id = p.org_id AND s.host = $1 AND s.owner_id = $2 AND r.host = $1
+				AND strpos(r.repo_name, '/') > 0 AND lower(split_part(r.repo_name, '/', 1)) = lower($4) AND split_part(r.repo_name, '/', 1) <> $3`,
+			host, ownerID, login, old)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || tag.RowsAffected() > 0
+	}
 	tag, err := tx.Exec(ctx, `UPDATE project_repos r SET repo_name = $3 || '/' || split_part(r.repo_name, '/', 2) FROM projects p
 		WHERE p.id = r.project_id AND p.host = $1 AND p.owner_id = $2 AND r.host = $1
 			AND strpos(r.repo_name, '/') > 0 AND split_part(r.repo_name, '/', 1) <> $3
@@ -837,7 +856,9 @@ const maxOrgRepoNames = 3
 func (db *DB) HostOrgRepoNames(ctx context.Context, host, ownerID string) ([]string, error) {
 	rows, err := db.pool.Query(ctx, `SELECT n FROM (
 			(SELECT r.repo_name AS n FROM project_repos r JOIN projects p ON p.id = r.project_id
-				WHERE p.host = $1 AND p.owner_id = $2 AND r.repo_name <> '' LIMIT $3)
+				WHERE p.host = $1 AND p.owner_id = $2 AND r.host = $1 AND r.repo_name <> ''
+				AND NOT EXISTS (SELECT 1 FROM host_owners o WHERE o.host = $1 AND o.owner_id <> $2 AND o.owner_login <> ''
+					AND lower(o.owner_login) = lower(split_part(r.repo_name, '/', 1))) LIMIT $3)
 			UNION (SELECT repo_name FROM level_settings WHERE level_kind = 'repo' AND owner_id = $2
 				AND left(level_key, length($1) + 1) = $1 || ':' AND repo_name <> '' LIMIT $3)
 			UNION (SELECT repo FROM org_repos WHERE owner_id = CASE WHEN $2 ~ '^[0-9]{1,18}$' THEN $2::bigint END AND freed IS NULL LIMIT $3)

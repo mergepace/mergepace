@@ -42,7 +42,7 @@ var peopleUsers = map[string]int64{"owner": 1, "ana": 2, "bob": 3, "cat": 4, "da
 // each of peopleUsers (code "c-<login>"), their accounts, and who owns
 // acme. While noMembers is set, the code host refuses to say who owns
 // acme.
-func peopleHost(t *testing.T, noMembers *atomic.Bool) *httptest.Server {
+func peopleHost(t *testing.T, noMembers *atomic.Bool, noWrite *sync.Map) *httptest.Server {
 	t.Helper()
 	routes := githubtest.Routes{"/repos/acme/app/installation": `{"id":7,"account":{"login":"acme","id":50}}`,
 		// The app's list of repositories: acme/app.
@@ -50,6 +50,8 @@ func peopleHost(t *testing.T, noMembers *atomic.Bool) *httptest.Server {
 		"/app/installations/7/access_tokens": `{"token":"ghs_x","expires_at":"2099-01-01T00:00:00Z"}`,
 		"/installation/repositories":         `{"repositories":[{"full_name":"acme/app"}]}`}
 	routes["/repos/acme/app"] = `{"full_name":"acme/app","id":99,"owner":{"login":"acme","id":50}}`
+	routes["/orgs/acme/members"] = fmt.Sprintf(`[{"login":"owner","id":%d}]`, peopleUsers["owner"])
+	routes["/repos/acme/app/collaborators"] = fmt.Sprintf(`[{"login":"owner","id":%d,"permissions":{"admin":true}},{"login":"ana","id":%d}]`, peopleUsers["owner"], peopleUsers["ana"])
 	for login, id := range peopleUsers {
 		role := "member"
 		if login == "owner" {
@@ -64,6 +66,12 @@ func peopleHost(t *testing.T, noMembers *atomic.Bool) *httptest.Server {
 		if noMembers.Load() && strings.Contains(r.URL.Path, "/memberships/") {
 			http.Error(w, `{"message":"Resource not accessible by integration"}`, http.StatusForbidden)
 			return
+		}
+		if login, ok := strings.CutSuffix(strings.TrimPrefix(r.URL.Path, "/repos/acme/app/collaborators/"), "/permission"); ok {
+			if _, only := noWrite.Load(login); only {
+				fmt.Fprintf(w, `{"permission":"read","user":{"login":%q,"id":%d}}`, login, peopleUsers[login])
+				return
+			}
 		}
 		// Sign-in: the code names the person, and their token says who
 		// they are.
@@ -103,6 +111,8 @@ type peopleSite struct {
 	// blind is the logins who can open no repository on the code host
 	// (set with blind before their first call).
 	blind sync.Map
+	// noWrite is the logins who can only read acme/app on the code host.
+	noWrite sync.Map
 	// beforeMake, when set, runs as an invite link is being made: after
 	// the request's checks, before the database makes it.
 	beforeMake atomic.Pointer[func()]
@@ -146,7 +156,7 @@ func newPeopleSite(t *testing.T, prep ...func(*Server)) *peopleSite {
 	t.Helper()
 	db := sharedDB(t)
 	ps := &peopleSite{t: t, db: db, browsers: map[string]*http.Client{}}
-	gh := peopleHost(t, &ps.noMembers)
+	gh := peopleHost(t, &ps.noMembers, &ps.noWrite)
 	client := &github.Client{BaseURL: gh.URL, HTTP: gh.Client()}
 	app, err := New(client, config.Default(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
@@ -555,7 +565,7 @@ func TestPeopleInvitePreview(t *testing.T) {
 	for range 2 {
 		code, out = ps.call("cat", "POST", "/api/v1/invites/preview", body)
 		lvl, _ := out["level"].(map[string]any)
-		if code != 200 || out["role"] != "member" || out["repos"] != float64(3) || lvl["level"] != "org" || lvl["id"] != apiOrg.ID ||
+		if code != 200 || out["role"] != "member" || out["repos"] != float64(3) || lvl["level"] != "org" || lvl["id"] != workspaceIDOf(t, ps.db) ||
 			out["join"] != "Join acme as Member" || out["sees"] != "You'll see settings, stats and task titles of 3 repositories." {
 			t.Fatalf("preview: %d %v", code, out)
 		}
@@ -1042,4 +1052,86 @@ func TestInviteByEmailSameAddressAtOnce(t *testing.T) {
 	if made != 1 {
 		t.Errorf("%d sends made an invite for one address, want 1 (%v)", made, codes)
 	}
+}
+
+// workspaceIDOf is the ID of the workspace acme is in.
+func workspaceIDOf(t *testing.T, db *store.DB) string {
+	t.Helper()
+	o, ok, err := db.WorkspaceOfAccount(t.Context(), "github.com", "50")
+	if err != nil || !ok {
+		t.Fatalf("workspace of acme: %v, %v", ok, err)
+	}
+	return o.ID
+}
+
+// People lists who has access from the code host to those who may give roles:
+// from what is saved, read behind the page, and again once the host says that
+// someone's access changed. Someone with a role given here too is one row.
+func TestPeopleFromTheCodeHost(t *testing.T) {
+	t.Parallel()
+	var app *Server
+	ps := newPeopleSite(t, func(s *Server) {
+		app = s
+		s.People = s.People.(peopleHooked).PeopleStore
+	})
+	if _, err := ps.db.RenameHostOrg(t.Context(), "github.com", "50", "", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ps.db.TakeOnRepo(t.Context(), "acme/app", time.Now(), false); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := ps.call("owner", "POST", "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"viewer"}`); code >= 300 {
+		t.Fatalf("give ana a role: %d %v", code, out)
+	}
+	list := func(login string) map[string]any {
+		t.Helper()
+		code, out := ps.call(login, "GET", "/api/v1/levels/people?"+peopleOrg, "")
+		if code != http.StatusOK {
+			t.Fatalf("list as %s: %d %v", login, code, out)
+		}
+		app.waitBackground()
+		l, _ := out["from_code_hosts"].(map[string]any)
+		return l
+	}
+	if l := list("bob"); l != nil {
+		t.Errorf("someone who may not give roles got %v", l)
+	}
+	if l := list("owner"); l == nil || l["reading"] != true || l["read"] != nil {
+		t.Errorf("first visit: %v", l)
+	}
+	l := list("owner")
+	if got := fmt.Sprint(l["people"]); l["reading"] != nil || got != "[map[host:github.com name:owner role:owner why:owner of acme on GitHub]]" {
+		t.Errorf("second visit: %v", l)
+	}
+	_, page := ps.page("owner", "GET", "/w/acme/people", nil)
+	mustHave(t, "page", page, "owner of acme on GitHub", "granted by owner; can write to 1 repository on GitHub", ">Member<", `id="hosts-note"`)
+	// GitHub's words that someone's access changed mark that account's list.
+	marks := &hostMarks{DB: ps.db}
+	app.People = marks
+	var p webhookPayload
+	if err := json.Unmarshal([]byte(`{"action":"member_removed","organization":{"id":50,"login":"acme"}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	app.accessEvent(t.Context(), "organization", &p)
+	if want := app.GitHub.Host() + " 50"; marks.got != want {
+		t.Errorf("marked %q, want %q", marks.got, want)
+	}
+	app.People = ps.db
+	if err := ps.db.HostPeopleChanged(t.Context(), "github.com", "50", app.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if l := list("owner"); l["reading"] != true || l["people"] == nil {
+		t.Errorf("after the host's event: %v", l)
+	}
+}
+
+// hostMarks keeps what HostPeopleChanged was told.
+type hostMarks struct {
+	*store.DB
+	got string
+}
+
+func (m *hostMarks) HostPeopleChanged(_ context.Context, host, ownerID string, _ time.Time) error {
+	m.got = host + " " + ownerID
+	return nil
 }

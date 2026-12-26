@@ -1,6 +1,7 @@
 package panels
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strconv"
@@ -98,12 +99,19 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 		}
 		return text
 	}
-	number := func(into *int) string {
-		n, problem := wholeNumber(text)
-		if problem == "" {
-			*into = n.(int)
+	number := func(into *int, least, most, server int) string {
+		v, problem := wholeNumber(text)
+		if problem != "" {
+			return problem
 		}
-		return problem
+		n := v.(int)
+		if n < least || n > most {
+			return fmt.Sprintf("Type a number from %d to %d.", least, most)
+		}
+		if *into = n; n == server {
+			*into = 0
+		}
+		return ""
 	}
 	switch key {
 	case "urgent_label":
@@ -123,9 +131,9 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 			st.Focus = nil
 		}
 	case "planner_daily":
-		return number(&st.PlannerDaily)
+		return number(&st.PlannerDaily, config.MinPlannerDaily, config.MaxPlannerDaily, base.PlannerDailyStarts())
 	case "improver_daily":
-		return number(&st.ImproverDaily)
+		return number(&st.ImproverDaily, config.MinImproverDaily, config.MaxImproverDaily, base.ImproverDailyStarts())
 	case "planner_follow_up_tasks":
 		if text != on && text != off {
 			return pickOne

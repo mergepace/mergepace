@@ -67,7 +67,7 @@
   </div>
   {{end}}
 </header>
-<main id="main">
+<main id="main"{{if .Head.TaskPanels}} data-task-panels{{end}}>
 <div id="session-alert" class="error-card card" role="alert" hidden></div>
 {{range .KeyNotices}}<p role="alert" class="error">{{localTimes .}}</p>{{end}}
 {{template "content" .}}

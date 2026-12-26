@@ -482,12 +482,16 @@ func TestAccountGrantsThroughTheOrganization(t *testing.T) {
 			t.Errorf("asked by %s: %+v, %v; want none", key, got, err)
 		}
 	}
-	// Unlinked, a code account's own grants stay its key's only.
+	// Disconnecting a code account takes no one's role (#1432): they stay on
+	// the workspace, and none goes with the account.
 	if err := db.UnlinkWorkspaceSource(ctx, o.ID, workspaces.Account{Host: "gitlab.example", OwnerID: "7"}, workspaces.Person{ID: "1", Login: "owner"}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Org, ID: gh}}); len(got) != 1 || got[0].Role != GrantMember {
-		t.Errorf("after unlinking the other code account: %+v, want its own Member grant", got)
+	if got, _ := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Org, ID: gh}}); len(got) != 1 || got[0].Role != GrantAdmin {
+		t.Errorf("after disconnecting the other code account: %+v, want the Admin role kept", got)
+	}
+	if got, _ := db.AccountGrants(ctx, 7, []levels.Ref{{Kind: levels.Org, ID: gl}}); len(got) != 0 {
+		t.Errorf("on the disconnected code account: %+v, want no role", got)
 	}
 }
 

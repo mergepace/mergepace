@@ -162,14 +162,14 @@ func TestProjectsAPIDelete(t *testing.T) {
 	}
 }
 
-// Only the organization's admins, from a web sign-in: members and tokens
+// Only the workspace's members, from a web sign-in: readers and tokens
 // are refused, and nothing changes.
-func TestProjectsAPIOnlyAdmins(t *testing.T) {
+func TestProjectsAPIOnlyMembers(t *testing.T) {
 	t.Parallel()
 	h, fp, answer, signedIn := projectsSite(t)
 	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": apiProject2ID})
 	versions := jsonOf(t, map[string]any{"versions": pv["versions"]})
-	// A third project, deleted: undoing its delete is for admins too.
+	// A third project, deleted: undoing its delete is for members too.
 	const deletedID = "0190a1b2-0000-7000-8000-0000000000ee"
 	fp.pmu.Lock()
 	fp.deleted[deletedID] = store.DeletedProject{Project: store.Project{ID: deletedID, Host: "github.com", OwnerID: "50", Name: "Old site"}, DeletedAt: time.Now()}
@@ -177,7 +177,7 @@ func TestProjectsAPIOnlyAdmins(t *testing.T) {
 	uv := undoPreviewOf(t, h, signedIn, deletedID)
 	undoVersions := jsonOf(t, map[string]any{"versions": uv["versions"]})
 	answer("octo", acmeMember, http.StatusOK)
-	const onlyAdmins = "Only the admins of acme on GitHub can change them."
+	answer(permOf, "read", 0)
 	calls := []struct{ method, target, body string }{
 		{http.MethodPost, "/api/v1/projects?org=acme", `{"name": "Website"}`},
 		{http.MethodPatch, "/api/v1/projects/" + apiProjectID, `{"name": "Phone app"}`},
@@ -191,7 +191,7 @@ func TestProjectsAPIOnlyAdmins(t *testing.T) {
 	}
 	for _, c := range calls {
 		code, out, hd := levelsCall(t, h, c.method, c.target, c.body, signedIn)
-		problemOK(t, "member "+c.method+" "+c.target, code, out, hd, http.StatusForbidden, onlyAdmins)
+		problemOK(t, "reader "+c.method+" "+c.target, code, out, hd, http.StatusForbidden, groupNeedsMemberText)
 		code, out, hd = levelsCall(t, h, c.method, c.target, c.body, signedIn, bearer("shared-token"))
 		problemOK(t, "token "+c.method+" "+c.target, code, out, hd, http.StatusForbidden, msgAgentsCantChangeSettings)
 		code, out, hd = levelsCall(t, h, c.method, c.target, c.body)
@@ -416,20 +416,21 @@ func TestProjectsAPIMoveSeveralIntoAProject(t *testing.T) {
 	if code != http.StatusBadRequest {
 		t.Errorf("repo and repos both: %d %v", code, out)
 	}
-	// The members: only admins.
+	// Someone who can only read: only members.
 	o.role(acmeMember, http.StatusOK)
+	o.perm("read")
 	for _, c := range []struct{ method, target string }{{http.MethodPost, "/api/v1/projects/preview"}, {http.MethodPut, target}} {
 		b := map[string]any{"repos": body["repos"], "to": apiProject2ID, "versions": pv["versions"]}
 		if c.method == http.MethodPut {
 			delete(b, "to")
 		}
 		code, out, hd = o.api(c.method, c.target, b)
-		problemOK(t, "member "+c.target, code, out, hd, http.StatusForbidden, "Only the admins of acme on GitHub can change them.")
+		problemOK(t, "reader "+c.target, code, out, hd, http.StatusForbidden, groupNeedsMemberText)
 	}
 	code, out, hd = o.api(http.MethodPost, "/api/v1/projects?org=acme", map[string]any{"name": "Sneaky", "repos": []string{"acme/web"}, "versions": pv["versions"]})
-	problemOK(t, "member make", code, out, hd, http.StatusForbidden, "Only the admins of acme on GitHub can change them.")
+	problemOK(t, "reader's make", code, out, hd, http.StatusForbidden, groupNeedsMemberText)
 	if len(fp.many) != 0 || len(fp.projects) != 2 {
-		t.Fatalf("a member changed projects: %+v", fp.many)
+		t.Fatalf("a reader changed projects: %+v", fp.many)
 	}
 	o.role(acmeAdmin, http.StatusOK)
 	code, out, _ = o.api(http.MethodPut, target, map[string]any{"repos": body["repos"], "versions": pv["versions"]})

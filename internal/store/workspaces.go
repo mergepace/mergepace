@@ -125,6 +125,18 @@ func ensureWorkspace(ctx context.Context, tx pgx.Tx, host, ownerID, login string
 	if id, err := linkedWorkspace(ctx, tx, host, ownerID); err != nil || id != "" {
 		return id, err
 	}
+	// The one it was the only account of, when the app was removed and is
+	// installed again: as it was, its people included.
+	if id, err := workspaceAgain(ctx, tx, host, ownerID); err != nil {
+		return "", err
+	} else if id != "" {
+		if err := joinWorkspace(ctx, tx, id, host, ownerID); err != nil {
+			return "", err
+		}
+		// Its settings count again, so the settings version moves on.
+		var v int64
+		return id, bumpVersion(ctx, tx, &v)
+	}
 	base, err := workspaces.CheckName(login)
 	if err != nil {
 		// As the migration does: cut by characters, then trim spaces.
@@ -142,13 +154,19 @@ func ensureWorkspace(ctx context.Context, tx pgx.Tx, host, ownerID, login string
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ($1, $2, $3)`, host, ownerID, o.ID); err != nil {
-		return "", err
+	return o.ID, joinWorkspace(ctx, tx, o.ID, host, ownerID)
+}
+
+// joinWorkspace puts the code account (host, ownerID), in none, in its own
+// workspace id, with the roles given on it before (keepPeople).
+func joinWorkspace(ctx context.Context, tx pgx.Tx, id, host, ownerID string) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO workspace_sources (host, owner_id, org_id) VALUES ($1, $2, $3)`, host, ownerID, id); err != nil {
+		return err
 	}
-	if err := fillOrgIDs(ctx, tx, host, ownerID); err != nil {
-		return "", err
+	if err := keepPeople(ctx, tx, id, workspaces.Account{Host: host, OwnerID: ownerID}); err != nil {
+		return err
 	}
-	return o.ID, nil
+	return fillOrgIDs(ctx, tx, host, ownerID)
 }
 
 // ownerSeen is a code account seen with login (an installation, the

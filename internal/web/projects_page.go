@@ -162,6 +162,15 @@ func (s *Server) projectsPageRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /w/{owner}/projects", s.settingsUI(s.orgProjectsPost))
 }
 
+// otherRepos heads the repositories in none of a workspace's projects: with
+// no project there is nothing they are other than.
+func otherRepos(projects int) string {
+	if projects == 0 {
+		return "Repositories"
+	}
+	return "Other repositories"
+}
+
 // buildProjectsView fills v with the organization's projects and the
 // repositories the person can see, for the page (pr holds what a post
 // left).
@@ -211,16 +220,7 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 	})
 	// "Move to" lists the projects by name; the groups go problems first.
 	byName := slices.Clone(projects)
-	// The repositories the person can see here, by lower-case name.
-	visible := map[string]string{}
-	var names []string
-	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
-		if o, _, _ := strings.Cut(repo, "/"); logins[strings.ToLower(o)] {
-			visible[strings.ToLower(repo)] = repo
-			names = append(names, repo)
-		}
-	}
-	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	visible, names := projectsVisible(ctx, s, r, c, logins)
 	options := func(current string) []projOption {
 		out := []projOption{{ID: "", Text: projectsBack, On: current == ""}}
 		for _, p := range byName {
@@ -277,7 +277,7 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 			v.Pick = append(v.Pick, pk)
 		}
 	}
-	out := projGroup{Name: projectsBack}
+	out := projGroup{Name: otherRepos(len(projects))}
 	for _, name := range names {
 		if placed[strings.ToLower(name)] {
 			continue
@@ -294,24 +294,54 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 	}
 	v.None = len(projects) == 0
 	if canEdit {
-		seenDeleted := map[string]bool{}
-		for _, a := range accounts {
-			deleted, err := pdb.DeletedProjects(ctx, a.Host, a.OwnerID)
-			if err != nil {
-				return fail(err)
-			}
-			for _, d := range deleted {
-				if !seenDeleted[strings.ToLower(d.ID)] {
-					seenDeleted[strings.ToLower(d.ID)] = true
-					v.Deleted = append(v.Deleted, projDeleted{ID: d.ID, Name: d.Name})
-				}
-			}
+		if v.Deleted, err = projectsDeleted(ctx, pdb, accounts); err != nil {
+			return fail(err)
 		}
-		slices.SortStableFunc(v.Deleted, func(a, b projDeleted) int {
-			return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-		})
 	}
 	return v
+}
+
+// projectsVisible is the repositories the person on r can see on the
+// projects page of c, whose code accounts' logins (lower case) are logins:
+// by lower-case name, and their names in order.
+func projectsVisible(ctx context.Context, s *Server, r *http.Request, c *levelCall, logins map[string]bool) (map[string]string, []string) {
+	visible := map[string]string{}
+	var names []string
+	for _, repo := range s.levelRepos(r, s.myRepos(r)) {
+		if o, _, _ := strings.Cut(repo, "/"); logins[strings.ToLower(o)] {
+			visible[strings.ToLower(repo)] = repo
+			names = append(names, repo)
+		}
+	}
+	for _, repo := range reposByRole(ctx, s, r, c, names) {
+		visible[strings.ToLower(repo)] = repo
+		names = append(names, repo)
+	}
+	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
+	return visible, names
+}
+
+// projectsDeleted is the projects deleted from accounts that can still be
+// brought back, by name, each once.
+func projectsDeleted(ctx context.Context, pdb projectsStore, accounts []workspaces.Account) ([]projDeleted, error) {
+	var out []projDeleted
+	seen := map[string]bool{}
+	for _, a := range accounts {
+		deleted, err := pdb.DeletedProjects(ctx, a.Host, a.OwnerID)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range deleted {
+			if !seen[strings.ToLower(d.ID)] {
+				seen[strings.ToLower(d.ID)] = true
+				out = append(out, projDeleted{ID: d.ID, Name: d.Name})
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b projDeleted) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out, nil
 }
 
 // projectsProblemsFirst orders projects (sorted by name) problems first,
@@ -412,7 +442,7 @@ func (s *Server) orgProjectsPost(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusServiceUnavailable, "Nothing changed: "+state.Text)
 		return
 	}
-	if ed := s.mayEditLevel(ctx, r, c.target); !ed.OK {
+	if ed := mayGroup(ctx, s, r, c, r.PostForm["repo"]...); !ed.OK {
 		code := http.StatusForbidden
 		if ed.Failed {
 			code = http.StatusServiceUnavailable
@@ -486,10 +516,11 @@ func (p *projectsPost) versions() ([]moveVersion, bool) {
 	return vs, true
 }
 
-// inOrg reports whether a level of host and ownerID is this
-// organization's.
+// inOrg reports whether an account of host and ownerID is this
+// workspace's; one that can't be read isn't.
 func (p *projectsPost) inOrg(host, ownerID string) bool {
-	return host == p.c.orgHost && ownerID == p.c.orgOwnerID
+	in, err := workspaceHolds(p.ctx, p.c.db, p.c.orgHost, p.c.orgOwnerID)
+	return err == nil && in(host, ownerID)
 }
 
 // ask shows plan's preview with the button that makes it.
@@ -700,7 +731,7 @@ func (p *projectsPost) delete(confirmed bool) {
 	if !ok {
 		return
 	}
-	plan, lp := p.s.planDelete(p.ctx, pc)
+	plan, lp := p.s.planDelete(p.ctx, p.r, pc)
 	if lp != nil {
 		p.levelProblem(lp)
 		return
@@ -717,7 +748,7 @@ func (p *projectsPost) delete(confirmed bool) {
 	}
 	if err := p.s.commitDelete(p.ctx, p.r, p.pdb, pc.ref.ID, plan); err != nil {
 		if errors.Is(err, store.ErrProjectsChanged) {
-			if again, lp := p.s.planDelete(p.ctx, pc); lp == nil {
+			if again, lp := p.s.planDelete(p.ctx, p.r, pc); lp == nil {
 				p.ask(again, "Delete it", true, fields...)
 				return
 			}

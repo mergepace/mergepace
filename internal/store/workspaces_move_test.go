@@ -339,10 +339,10 @@ func TestMoveWorkspaceSourceKeepsRoles(t *testing.T) {
 		}
 	}
 	var stops, level, seal string
-	if err := db.pool.QueryRow(ctx, `SELECT string_agg(level_id, ',') FROM grant_stops`).Scan(&stops); err != nil || stops != betaKey {
-		t.Errorf("the stop is under %q, %v; want %q", stops, err, betaKey)
+	if err := db.pool.QueryRow(ctx, `SELECT string_agg(level_id, ',') FROM grant_stops`).Scan(&stops); err != nil || stops != from.ID {
+		t.Errorf("the stop is under %q, %v; want %q", stops, err, from.ID)
 	}
-	if err := db.pool.QueryRow(ctx, `SELECT level_id, address_seal FROM invites WHERE id = $1`, invite).Scan(&level, &seal); err != nil || level != betaKey || seal != InviteAddressSealID(levels.Org, acmeKey) {
+	if err := db.pool.QueryRow(ctx, `SELECT level_id, address_seal FROM invites WHERE id = $1`, invite).Scan(&level, &seal); err != nil || level != from.ID || seal != InviteAddressSealID(levels.Org, acmeKey) {
 		t.Errorf("the invite is under %q, sealed for %q (%v)", level, seal, err)
 	}
 	// Its last account moved: the roles stay with the workspace itself.

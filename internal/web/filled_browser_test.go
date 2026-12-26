@@ -19,6 +19,7 @@ var filledPages = []phonePage{
 	{"Busy Today", "/r/acme/app/today", true},
 	{"Busy Work", "/r/acme/app/tasks", true},
 	{"Busy task page", "/r/acme/app/task/%2341", true},
+	{"Busy task panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
 }
 
 // filledSite is a test site whose acme/app is busy: long titles, long agent

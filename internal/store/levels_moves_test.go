@@ -29,7 +29,7 @@ func TestMoveProjectRepo(t *testing.T) {
 		t.Fatalf("stale move: %v, want ErrProjectsChanged", err)
 	}
 	if err := db.MoveProjectRepo(ctx, RepoMove{Repo: appRepo, From: a.ID, To: other.ID, Who: alice}); err == nil ||
-		!strings.Contains(err.Error(), "isn't in project Theirs's organization") {
+		!strings.Contains(err.Error(), "account isn't connected to the project's workspace") {
 		t.Fatalf("move to another organization: %v", err)
 	}
 	v, _ := db.SettingsVersion(ctx)
@@ -298,7 +298,7 @@ func TestMoveProjectReposAndMakeWithRepos(t *testing.T) {
 	// A repository of another organization: refused whole.
 	foreign := Repository{Host: "github.com", OwnerID: "999", RepoID: "5", OwnerLogin: "elsewhere", Name: "elsewhere/x"}
 	if _, err := db.MakeProjectWith(ctx, "github.com", "100", "fabrikam", "Mobile app", alice, &RepoMoves{Repos: []MovedRepo{{Repo: webRepo}, {Repo: foreign}}, Who: alice}); err == nil ||
-		!strings.Contains(err.Error(), "elsewhere/x isn't in project Mobile app's organization") {
+		!strings.Contains(err.Error(), "elsewhere/x: This repository's account isn't connected to the project's workspace") {
 		t.Fatalf("make with another organization's repository: %v", err)
 	}
 	if ps, _ := db.Projects(ctx, "github.com", "100"); len(ps) != 1 {

@@ -147,20 +147,20 @@ func examplePanels() []*ui.Panel {
 	return []*ui.Panel{
 		{ID: "atonce", Example: true, Title: "Agents at once", About: "More agents finish more work, until they wait on each other.", Cost: "Each run uses your own agent plan.",
 			Groups: []ui.Choices{busy("example-busy", false)}, Saved: &ui.Saved{What: "Agents at once 8 → 6", Undo: &ui.Action{Label: "Undo", Href: "/dev/parts"}},
-			Save: &ui.Action{Label: "Save", Post: "/dev/parts"}, Close: done,
+			Save: &ui.Action{Label: "Save", Href: "/dev/parts", Primary: true}, Close: done,
 			Rare: []ui.Row{{Title: "Agent starts a day", Line: "After this, none starts until tomorrow.", Value: "24", Href: "/dev/parts"}}},
 		{ID: "atonce-ask", Example: true, Title: "Agents at once", Close: done, Looser: &ui.Looser{ID: "example-looser", Lines: []string{"More agents may work at once: 20, instead of 6."},
 			Use: &ui.Action{Label: "Use it", Href: "/dev/parts", Primary: true}, Keep: &ui.Action{Label: "Keep it as it is", Href: "/dev/parts"}}},
 		{ID: "atonce-locked", Example: true, Title: "Agents at once", Close: done, Back: &ui.Action{Label: "Back", Href: "/dev/parts"},
 			Groups: []ui.Choices{busy("example-locked", true)}, Locked: "Only the repository's admins can change this."},
 		{ID: "ws5", Example: true, Title: "Delete this workspace", About: "Its rules, roles, numbers and connections go. Your code stays where it is.", Final: true, Close: done,
-			Fields: []ui.PanelField{{Name: "name", Label: "Type its name to delete it", Placeholder: "acme"}}, Problem: "Type acme to go on.", Save: &ui.Action{Label: "Delete it", Post: "/dev/parts"}},
+			Fields: []ui.PanelField{{Name: "name", Label: "Type its name to delete it", Placeholder: "acme"}}, Problem: "Type acme to go on.", Save: &ui.Action{Label: "Delete it", Href: "/dev/parts", Danger: true}},
 		{ID: "docs2", Example: true, Title: "Documents and skills", About: "A file, a web page, a skill, or a page from another app.", Close: done, RowsLast: true,
 			Fields: []ui.PanelField{{Name: "app", Label: "Which app, if it is in one", Options: []ui.PanelOption{{Value: "a", Text: "The wiki", On: true}, {Value: "b", Text: "The shared folder"}}},
 				{Name: "folders_pick", Label: "Looks only in these folders", Hint: "None means every file.", Multi: true, Options: []ui.PanelOption{{Value: "cmd/**", Text: "cmd/", On: true}, {Value: "docs/**", Text: "docs/"}}}},
 			Texts: []ui.PanelText{{Title: "What agents get", Text: "- Mostly Go.\n- Tests sit beside the code they test."}, {Title: "The words agents get:", Text: "Never push to main.", Folded: true}},
 			Rows:  []ui.Row{{Title: "Engineering handbook", Line: "Web page: https://docs.example.com/handbook", Value: "Always read", Action: &ui.Action{Label: "Open", Aria: "Open Engineering handbook", Href: "/dev/parts"}}},
-			Save:  &ui.Action{Label: "Add it", Post: "/dev/parts"},
+			Save:  &ui.Action{Label: "Add it", Href: "/dev/parts"},
 			Rare:  []ui.Row{{Title: "Files every repository should have", Line: "A row whose value needs a look.", Value: "4 missing", Tone: ui.ToneWarn, Href: "/dev/parts"}, {Title: "What Mergepace worked out", Line: "A row that is on.", Value: "Sent", Tone: ui.ToneOK, Href: "/dev/parts"}}},
 	}
 }

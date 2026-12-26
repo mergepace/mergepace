@@ -315,6 +315,10 @@ func (f *fakeProjects) state() (in string, moves []store.RepoMove, deletes, note
 	return f.in, slices.Clone(f.moves), slices.Clone(f.deletes), slices.Clone(f.notes)
 }
 
+// permOf, in place of a login, has projectsApp's answer set what octo may do
+// in acme/app on the code host ("read").
+const permOf = "octo's access to acme/app"
+
 // projectsSite is ownerLevelsSite with fakeProjects: octo signed in, an
 // admin of acme unless answer says otherwise.
 func projectsSite(t *testing.T) (http.Handler, *fakeProjects, func(login, body string, status int), func(*http.Request) *http.Request) {
@@ -332,6 +336,7 @@ func projectsApp(t *testing.T) (*Server, http.Handler, *fakeProjects, func(login
 		body   string
 		status int
 	}{acmeAdmin, http.StatusOK}
+	perm := "admin"
 	gh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -344,7 +349,10 @@ func projectsApp(t *testing.T) (*Server, http.Handler, *fakeProjects, func(login
 		case "/repos/acme/app/installation":
 			io.WriteString(w, `{"id":7,"account":{"login":"acme","id":50}}`)
 		case "/repos/acme/app/collaborators/octo/permission":
-			io.WriteString(w, `{"permission":"admin","user":{"login":"octo","id":1}}`)
+			mu.Lock()
+			p := perm
+			mu.Unlock()
+			io.WriteString(w, `{"permission":"`+p+`","user":{"login":"octo","id":1}}`)
 		default:
 			http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 		}
@@ -359,6 +367,10 @@ func projectsApp(t *testing.T) (*Server, http.Handler, *fakeProjects, func(login
 	answer := func(login, body string, status int) {
 		mu.Lock()
 		defer mu.Unlock()
+		if login == permOf {
+			perm = body
+			return
+		}
 		role.body, role.status = body, status
 	}
 	return app, h, fp, answer, signedIn
@@ -392,6 +404,94 @@ func TestProjectsHoldOnlyTheirOrganizationsCode(t *testing.T) {
 	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": ""})
 	if l := previewLines(pv); l[0] != `Moving acme/app from project Mobile app to "Not in a project" changes:` {
 		t.Fatalf("remove preview: %q", l)
+	}
+}
+
+// betaProjects is orgsProjects with beta/api, of a second account.
+type betaProjects struct{ orgsProjects }
+
+func (f betaProjects) ReadChain(ctx context.Context, r store.Repository) (store.StoredChain, error) {
+	if r.OwnerID == "60" {
+		r.OwnerID, r.RepoID = "50", "10" // read as acme/web's
+	}
+	return f.orgsProjects.ReadChain(ctx, r)
+}
+
+// A project holds the repositories of every account connected to its
+// workspace (#1432), and only those: beta/api joins acme's project while beta
+// is in FABRIKAM, one by one or with others.
+func TestProjectsHoldEveryConnectedAccount(t *testing.T) {
+	t.Parallel()
+	app, h, fp, _, signedIn := projectsApp(t)
+	of := fabrikamOrgs("")
+	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return betaProjects{orgsProjects{fp, of}} })
+	app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app", "beta/api"}, nil }
+	was := app.levelsRepoOf
+	app.levelsRepoOf = func(ctx context.Context, repo string, read repoIDRead) (store.Repository, error) {
+		if repo == "beta/api" {
+			return store.Repository{Host: "github.com", OwnerID: "60", RepoID: "77", OwnerLogin: "beta", Name: repo}, nil
+		}
+		return was(ctx, repo, read)
+	}
+	one := jsonOf(t, map[string]any{"repo": "beta/api", "to": apiProject2ID})
+	both := jsonOf(t, map[string]any{"repos": []string{"acme/app", "beta/api"}, "to": apiProject2ID})
+	for _, body := range []string{one, both} {
+		if code, out, _ := levelsCall(t, h, http.MethodPost, "/api/v1/projects/preview", body, signedIn); code != http.StatusConflict {
+			t.Errorf("beta isn't connected: %d %v", code, out)
+		}
+	}
+	of.link(workspaces.Account{Host: "github.com", OwnerID: "60", Login: "beta"})
+	for _, body := range []string{one, both} {
+		if code, out, _ := levelsCall(t, h, http.MethodPost, "/api/v1/projects/preview", body, signedIn); code != http.StatusOK {
+			t.Errorf("beta is connected: %d %v", code, out)
+		}
+	}
+}
+
+// Members group repositories (#1432): someone who can write to one on its
+// code host, or was given Member, makes a project and moves a repository into
+// it; someone who can only read, or was given Viewer, can't.
+func TestMembersGroupRepositories(t *testing.T) {
+	t.Parallel()
+	_, h, fp, answer, signedIn := projectsApp(t)
+	answer("octo", acmeMember, http.StatusOK)
+	answer(permOf, "write", 0)
+	code, out, _ := levelsCall(t, h, http.MethodPost, "/api/v1/projects?org=acme", `{"name": "Website"}`, signedIn)
+	if code != http.StatusCreated {
+		t.Fatalf("a writer: %d %v", code, out)
+	}
+	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": apiProject2ID})
+	if code, out, _ = levelsCall(t, h, http.MethodPut, "/api/v1/projects/"+apiProject2ID+"/repos?repo=acme/app", jsonOf(t, map[string]any{"versions": pv["versions"]}), signedIn); code != http.StatusOK {
+		t.Fatalf("a writer moves: %d %v", code, out)
+	}
+	if in, _, _, _ := fp.state(); in != apiProject2ID {
+		t.Errorf("acme/app is in %q", in)
+	}
+	answer(permOf, "read", 0)
+	code, out, hd := levelsCall(t, h, http.MethodPost, "/api/v1/projects?org=acme", `{"name": "Another"}`, signedIn)
+	problemOK(t, "a reader", code, out, hd, http.StatusForbidden, groupNeedsMemberText)
+}
+
+// A role given in Mergepace counts the same (#1432): Member groups, Viewer
+// doesn't, for someone who can only read on the code host.
+func TestGivenMembersGroupRepositories(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[string]int{store.GrantMember: http.StatusOK, store.GrantViewer: http.StatusForbidden} {
+		t.Run(role, func(t *testing.T) {
+			t.Parallel()
+			fp := newFakeProjects()
+			ps := newPeopleSite(t, func(s *Server) {
+				s.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return fp })
+			})
+			if code, out := ps.call("owner", http.MethodPost, "/api/v1/levels/people?"+peopleOrg, `{"login":"ana","role":"`+role+`"}`); code != http.StatusOK {
+				t.Fatalf("give %s: %d %v", role, code, out)
+			}
+			ps.noWrite.Store("ana", true)
+			code, out := ps.call("ana", http.MethodPatch, "/api/v1/projects/"+apiProjectID, `{"name":"Phone app"}`)
+			if code != want {
+				t.Errorf("a %s renames a project: %d %v, want %d", role, code, out, want)
+			}
+		})
 	}
 }
 

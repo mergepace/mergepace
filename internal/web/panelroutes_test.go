@@ -72,7 +72,7 @@ func (p *panelSite) open(id string) string {
 var (
 	panelFormRe  = regexp.MustCompile(`(?s)<form class="mp-panel-form".*?</form>`)
 	panelInputRe = regexp.MustCompile(`<input type="(hidden|radio|text|number)" name="([^"]+)" value="([^"]*)"([^>]*)>`)
-	panelAreaRe  = regexp.MustCompile(`(?s)<textarea name="([^"]+)"[^>]*>(.*?)</textarea>`)
+	panelAreaRe  = regexp.MustCompile(`(?s)<textarea name="([^"]+)"([^>]*)>(.*?)</textarea>`)
 	panelUndoRe  = regexp.MustCompile(`name="undo" value="([^"]*)"`)
 	looserFormRe = regexp.MustCompile(`(?s)<div class="ui-looser".*?</form>`)
 )
@@ -88,7 +88,9 @@ func panelForm(panel string) url.Values {
 		form.Set(m[2], m[3])
 	}
 	for _, m := range panelAreaRe.FindAllStringSubmatch(block, -1) {
-		form.Set(m[1], m[2])
+		if !strings.Contains(m[2], "disabled") {
+			form.Set(m[1], m[3])
+		}
 	}
 	return form
 }
@@ -273,7 +275,7 @@ func TestPanelFollowsSavedValue(t *testing.T) {
 			continue
 		}
 		for _, a := range f.For(featurelist.Names{Host: hostName, HostKey: config.SourceGitHub}).Asks {
-			if len(a.Choices) == 0 || slices.Contains([]string{"quiet_hours", "recovery.helper", "docs_tasks", "usage_budgets.each", "usage_budgets.reached", "biggest_task.hold", "sources.builtin", "app_errors.helper_sees"}, a.Key) || f.ID == "r2" {
+			if len(a.Choices) == 0 || slices.Contains([]string{"quiet_hours", "recovery.helper", "docs_tasks", "usage_budgets.each", "usage_budgets.reached", "biggest_task.hold", "sources.builtin", "sources.webhook", "app_errors.helper_sees"}, a.Key) || f.ID == "r2" {
 				continue // these need more than a pick: they have tests of their own
 			}
 			before := p.open(f.ID)
@@ -487,7 +489,7 @@ func TestEveryPanelOpens(t *testing.T) {
 		if regexp.MustCompile(`\{(host|hostkey|trackers)\}`).MatchString(body) {
 			t.Errorf("%s has a gap in its text", f.ID)
 		}
-		if !f.Each && f.ID != "r3" && len(f.Holds) == 0 && !strings.Contains(body, "mp-panel-ask") && !strings.Contains(body, "mp-panel-field") && !strings.Contains(body, "ui-act") && (waits[f.ID] == "" || !strings.Contains(body, waits[f.ID])) {
+		if !f.Each && f.ID != "r3" && len(f.Holds) == 0 && !strings.Contains(body, "mp-panel-ask") && !strings.Contains(body, "mp-panel-field") && !strings.Contains(body, `id="where-tasks"`) && !strings.Contains(body, "ui-act") && (waits[f.ID] == "" || !strings.Contains(body, waits[f.ID])) {
 			t.Errorf("%s has nothing to do in it:\n%s", f.ID, panelText(body))
 		}
 		if strings.Contains(body, "Not set") {

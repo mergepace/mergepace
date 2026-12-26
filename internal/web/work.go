@@ -1,9 +1,10 @@
 package web
 
 // The Work tab (#191; docs/design/app/README.md, "Screens" › Work; mockup
-// docs/design/app/mockups/Work.dc.html): /r/{owner}/{name}/tasks, a board
-// with the columns Up next → Working → Pull request → Review → Merging →
-// Merged today. Each card is one task or pull request: its title, one
+// docs/design/lean/README.md): /r/{owner}/{name}/tasks. Where tasks come from
+// and their order are buttons on one line (workSources), over a board with
+// the columns Up next → Working → Tests and review → Merging → Merged today.
+// Each card is one task or pull request: its title, one
 // plain note (why it waits, who works on it, how long) and its state on the
 // card's top edge; it opens the task page. A card's menu holds what a
 // person may do to it, through the handlers that already do it: Edit, Move
@@ -17,7 +18,6 @@ package web
 // own events (/changes), with a slow backstop.
 
 import (
-	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -34,12 +34,10 @@ import (
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
-// Words of the board (the mockup's).
+// Words of the page.
 const (
-	workTitle      = "Work"
-	workLine       = "Every task, left to right, from idea to merged. Click a card to see its whole story."
-	workLegend     = "Colour on a card's top edge is its state: green moving, amber waiting, red needs you, grey not started."
-	workLegendMenu = " A card's ⋯ menu is what you can do with it."
+	workTitle = "Work"
+	workLine  = "What is being done, and where do tasks come from?"
 	// workBack is the form field value that sends an action pressed on the
 	// board back to the board (workBackTo).
 	workBack = "work"
@@ -59,7 +57,8 @@ const (
 	workShowMine  = "mine"
 )
 
-// workColumns are the board's columns, in order, with their help line.
+// workColumns are a task's steps, in order, with what each one is: the step
+// track of its page and panel.
 var workColumns = [...]struct{ Name, Help string }{
 	{"Up next", "Ready for the next free agent, most important first."},
 	{"Working", "An agent is writing the change."},
@@ -69,7 +68,14 @@ var workColumns = [...]struct{ Name, Help string }{
 	{"Merged today", "Done. Each one is on main."},
 }
 
-// Column indexes.
+// boardColumns are the board's columns, and boardColumn the one each step is
+// in: what waits for tests or a review is one column.
+var (
+	boardColumns = [...]string{"Up next", "Working", "Tests and review", "Merging", "Merged today"}
+	boardColumn  = [len(workColumns)]int{colPull: 2, colReview: 2, colWorking: 1, colMerging: 3, colMerged: 4}
+)
+
+// Step indexes.
 const (
 	colUpNext = iota
 	colWorking
@@ -192,7 +198,7 @@ func workEmpty(repo, show string) *uiEmpty {
 	case workShowMine:
 		return &uiEmpty{Text: "No task or pull request here is yours.", Action: &ui.Action{Label: "Show all", Href: repoPath(repo) + "/tasks"}}
 	}
-	return nil
+	return &uiEmpty{Text: "Nothing is on the way. Add a task, or give an issue on " + hostName + " the task label. An agent takes it in its turn."}
 }
 
 // buildWorkBoard places every task and pull request of in on the board.
@@ -205,7 +211,9 @@ func buildWorkBoard(in workIn) workBoard {
 	for _, t := range in.own {
 		own[t.Ref] = t
 	}
-	cols := make([][]workCard, len(workColumns))
+	cols := make([][]workCard, len(boardColumns))
+	put := func(step int, c workCard) { cols[boardColumn[step]] = append(cols[boardColumn[step]], c) }
+	opened := openedBy(d)
 	stuckTasks, _ := workStuck(d.Stuck)
 	menu := func(ref string, upNext bool) []*ui.Action {
 		t, ok := own[ref]
@@ -220,8 +228,8 @@ func buildWorkBoard(in workIn) workBoard {
 	inQueue := map[string]bool{}
 	for i, t := range d.Queue {
 		inQueue[t.Ref] = true
-		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Ref), Href: whyTaskPath(repo, t.Ref)}}
-		c.Note, c.State = workQueueNote(d, t, i)
+		note, state := workQueueNote(d, t, i)
+		c := workCard{TaskCard: taskCard(repo, t.Ref, t.Title, note, state)}
 		if stuckTasks[t.Ref] {
 			c.State = ui.StateStop
 		}
@@ -238,7 +246,7 @@ func buildWorkBoard(in workIn) workBoard {
 		}
 		o, ok := own[t.Ref]
 		c.mine = ok && in.login != "" && o.By == in.login
-		cols[colUpNext] = append(cols[colUpNext], c)
+		put(colUpNext, c)
 	}
 	working := map[string]bool{}
 	for _, w := range d.Working {
@@ -248,14 +256,18 @@ func buildWorkBoard(in workIn) workBoard {
 		if inQueue[t.Ref] || working[t.Ref] || t.Changed.Before(in.readAt) {
 			continue
 		}
-		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Ref), Href: whyTaskPath(repo, t.Ref), Note: "Just added: an agent gets it in its turn", State: ui.StateNext}}
+		c := workCard{TaskCard: taskCard(repo, t.Ref, t.Title, "Just added: an agent gets it in its turn", ui.StateNext)}
 		c.Menu = menu(t.Ref, true)
 		c.mine = in.login != "" && t.By == in.login
-		cols[colUpNext] = append(cols[colUpNext], c)
+		put(colUpNext, c)
 	}
 
-	// Working: the claims, and tasks taken outside Mergepace.
+	// Working: the claims, and tasks taken outside Mergepace, until their
+	// pull request is open: then that is where the task is.
 	for _, w := range d.Working {
+		if opened[strings.ToLower(w.Task)] {
+			continue
+		}
 		note := shownName(w.Agent)
 		if !w.Granted.IsZero() {
 			note += " · " + workFor(in.now.Sub(w.Granted))
@@ -267,41 +279,43 @@ func buildWorkBoard(in workIn) workBoard {
 		if stuckTasks[w.Task] {
 			state = ui.StateStop
 		}
-		// The title the router knew, else the list's own (#723), else the
-		// number.
+		// The title the router knew, else the list's own (#723).
 		o, ok := own[w.Task]
-		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(cmpOr(strings.TrimSpace(w.Title), o.Title), w.Task), Href: whyTaskPath(repo, w.Task), Note: note, State: state}}
+		c := workCard{TaskCard: taskCard(repo, w.Task, cmpOr(todayline.Titled(w.Title, w.Task), o.Title), note, state)}
 		c.Menu = menu(w.Task, false)
 		c.mine = ok && in.login != "" && o.By == in.login
-		cols[colWorking] = append(cols[colWorking], c)
+		put(colWorking, c)
 	}
 	for _, t := range d.Status.Taken {
+		if opened[strings.ToLower(t.Task)] {
+			continue
+		}
 		by := t.HeldBy
 		if t.Label {
 			by = "the “" + by + "” label"
 		}
-		cols[colWorking] = append(cols[colWorking], workCard{TaskCard: ui.TaskCard{Title: cardTitle(t.Title, t.Task), Href: whyTaskPath(repo, t.Task), Note: "Taken by " + by, State: ui.StateNow}})
+		put(colWorking, workCard{TaskCard: taskCard(repo, t.Task, t.Title, "Taken by "+by, ui.StateNow)})
 	}
 
 	// The pull requests, by where they are.
 	for _, p := range d.Over.Pulls {
 		col, state, note := d.pullPlace(p)
-		c := workCard{TaskCard: ui.TaskCard{Title: cardTitle(p.Title, "#"+strconv.Itoa(p.Number)), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
+		c := workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(p.Title, p.Number), Href: whyPRPath(repo, p.Number), Note: "#" + strconv.Itoa(p.Number) + " · " + note, State: state}}
 		if p.AllowTask != "" && d.CanAllow {
 			c.Menu = []*ui.Action{workPost("Allow", repo, "/tasks/allow", "task", p.AllowTask, "pr", strconv.Itoa(p.Number))}
 		}
 		c.mine = in.login != "" && strings.EqualFold(p.Opener, in.login)
-		cols[col] = append(cols[col], c)
+		put(col, c)
 	}
 
-	cols[colMerged] = mergedCards(in)
+	cols[boardColumn[colMerged]] = mergedCards(in)
 
 	total := workFillColumns(&b, cols, in)
 	workFilters(&b, in)
 	switch {
 	case total == 0 && d.Older:
 		b.Loading = true // nothing in older cards doesn't mean there is nothing
-	case total == 0:
+	case total == 0 && (in.show != "" || d.Err == "" && !d.PullsUnread):
 		b.Empty = workEmpty(repo, in.show)
 	}
 	b.Updated = d.Updated
@@ -327,8 +341,7 @@ func mergedCards(in workIn) (out []workCard) {
 			break
 		}
 		n := strconv.Itoa(m.PR)
-		title := cmp.Or(m.Title, "Pull request #"+n) // no title kept: the number
-		out = append(out, workCard{TaskCard: ui.TaskCard{Title: title, Href: whyPRPath(in.d.Repo, m.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
+		out = append(out, workCard{TaskCard: ui.TaskCard{Title: todayline.PullTitle(m.Title, m.PR), Href: whyPRPath(in.d.Repo, m.PR), Note: "#" + n + " · merged " + agoText(in.now.Sub(m.At)), State: ui.StateDone}})
 	}
 	return out
 }
@@ -347,7 +360,7 @@ func workFillColumns(b *workBoard, cols [][]workCard, in workIn) (total int) {
 			}
 			return false
 		})
-		col := ui.Column{Name: workColumns[i].Name, Help: workColumns[i].Help, Count: len(cards)}
+		col := ui.Column{Name: boardColumns[i], Count: len(cards)}
 		shown := len(cards)
 		total += shown
 		switch {
@@ -356,10 +369,10 @@ func workFillColumns(b *workBoard, cols [][]workCard, in workIn) (total int) {
 			all := *b
 			all.All = true
 			col.More = &ui.Action{Label: strconv.Itoa(len(cards)-shown) + " more", Href: repoPath(repo) + "/tasks" + all.query("#"+col.ID())}
-		case i == colMerged && shown > workMergedShown:
+		case i == boardColumn[colMerged] && shown > workMergedShown:
 			shown = workMergedShown
 			col.More = &ui.Action{Label: "See this week", Href: repoPath(repo) + "/report"}
-		case i == colMerged && shown > 0:
+		case i == boardColumn[colMerged] && shown > 0:
 			col.More = &ui.Action{Label: "See this week", Href: repoPath(repo) + "/report"}
 		}
 		for _, c := range cards[:shown] {
@@ -504,12 +517,23 @@ func workPullNote(p overviewPull, inTrain bool) string {
 	return "not checked yet"
 }
 
-// cardTitle is a card's title: the task's own, or its ref when it has none.
-func cardTitle(title, ref string) string {
-	if t := strings.TrimSpace(title); t != "" {
-		return t
+// taskCard is the card of the task ref: its own title, then its number and
+// note.
+func taskCard(repo, ref, title, note, state string) ui.TaskCard {
+	c := ui.TaskCard{Title: todayline.TaskTitle(title, ref), Href: whyTaskPath(repo, ref), Note: ref + " · " + note, State: state}
+	if todayline.Titled(title, ref) == "" {
+		c.Note = note // the title says which one
 	}
-	return ref
+	return c
+}
+
+// openedBy are the tasks whose pull request is open, as Today's line has them.
+func openedBy(d liveData) map[string]bool {
+	pulls := make([]todayline.Pull, len(d.Over.Pulls))
+	for i, p := range d.Over.Pulls {
+		pulls[i] = d.linePull(p)
+	}
+	return todayline.Opened(pulls)
 }
 
 // workFor is how long an agent has worked, in short words: "12 min",
@@ -643,21 +667,6 @@ func (v *taskListView) Head(repo string) ui.PageHead {
 		h.Action = &ui.Action{Label: "Add a task", Href: repoPath(repo) + "/tasks?add=1", Primary: true}
 	}
 	return h
-}
-
-// Legend is the line under the board.
-// It names the cards' menu only when a card on the board has one.
-func (v *taskListView) Legend() string {
-	if v.Board != nil {
-		for _, c := range v.Board.Columns {
-			for _, t := range c.Cards {
-				if len(t.Menu) > 0 {
-					return workLegend + workLegendMenu
-				}
-			}
-		}
-	}
-	return workLegend
 }
 
 // fillTaskList is renderTaskList's reads without the page: the list, and

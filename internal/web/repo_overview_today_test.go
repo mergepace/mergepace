@@ -77,8 +77,8 @@ func TestOverviewWorkingDetails(t *testing.T) {
 	app.render(rec, "repo", "live", d)
 	body := rec.Body.String()
 	last := -1
-	for _, w := range []string{"Working now", `>#12 Cancel one access key</a>`,
-		"Started 20 min ago · 1 h 40 min left", "<summary>Details</summary>", "builder-2026-10-31-20 · internal/agenttoken/**, internal/web/connect.go"} {
+	for _, w := range []string{"Working now", `href="/r/acme/app/task/%2312">Cancel one access key</a>`,
+		"#12 · Started 20 min ago · 1 h 40 min left", "<summary>Details</summary>", "builder-2026-10-31-20 · internal/agenttoken/**, internal/web/connect.go"} {
 		i := strings.Index(body, w)
 		if i < 0 || i < last {
 			t.Fatalf("%q missing or out of order:\n%s", w, body)
@@ -377,7 +377,7 @@ func TestOverviewShowsTakenTasks(t *testing.T) {
 	rec := httptest.NewRecorder()
 	app.render(rec, "repo", "live", d)
 	body := rec.Body.String()
-	for _, want := range []string{"#7 Fix &lt;b&gt;it&lt;/b&gt;", "Taken by octocat", `#8`, `Taken by the &#34;jules&#34; label`} {
+	for _, want := range []string{`href="/r/acme/app/task/%237">Fix &lt;b&gt;it&lt;/b&gt;</a>`, "#7 · taken by octocat", "A task with no title yet, #8", `taken by the &#34;jules&#34; label`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("no %q:\n%s", want, body)
 		}

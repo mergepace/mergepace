@@ -248,7 +248,7 @@ func Say(a featurelist.Ask, text string) string {
 		return a.Choices[i].Name
 	}
 	switch {
-	case text == own:
+	case text == Own:
 		return "Your own"
 	case text == "":
 		return "None"

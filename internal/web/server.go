@@ -1051,7 +1051,7 @@ func (s *Server) templateFuncs() template.FuncMap {
 // pageSources lists the template files of each page. Every page gets the
 // report sections and the repository header; the Rules page also gets the
 // two forms it shows.
-var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
+var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "replay": nil, "agents": {"templates/clilogin.html", "templates/worksources.html", "templates/integration_fields.html"}, "setup": {"templates/org.html"}, "signin": nil, "connectgroup": nil, "clilogin": nil, "docs": nil, "support": nil, "help": nil,
 	"notifications":   nil,
 	"account":         nil,
 	"removed":         nil,
@@ -1062,13 +1062,13 @@ var pageSources = map[string][]string{"org": nil, "repo": nil, "report": nil, "r
 	"undomerge":       nil,
 	"report_maketask": nil,
 	"task":            nil,
-	"work":            nil,
+	"work":            {"templates/worksources.html", "templates/integration_fields.html"},
 	"admin":           nil,
 	"operator":        nil,
 	"settingspage":    nil,
 	"devparts":        nil,
 	"devmessages":     nil,
-	"rules":           {"templates/merge.html", "templates/settings.html", "templates/integration_fields.html"},
+	"rules":           {"templates/merge.html", "templates/settings.html", "templates/worksources.html", "templates/integration_fields.html"},
 	"digest":          nil,
 	"loaded":          nil,
 	"customize":       nil,
@@ -1437,6 +1437,7 @@ func (s *Server) Routes() (http.Handler, error) {
 			mux.HandleFunc("POST "+hosthooks.ReceivePath, k.Receive)
 		}
 	}
+	companySyncRoutes(s, mux) // each call with a company's own key (companysetup.go)
 	mux.HandleFunc("POST /hooks/plans/{kind}", s.plansHook)
 	mux.Handle("GET /plans/upgrade", s.ui(s.planUpgrade))
 	// Called by the host's scheduler with MERGEPACE_TICK_SECRET, so not
@@ -1460,7 +1461,7 @@ func (s *Server) Routes() (http.Handler, error) {
 	// out gzipped when the browser asks, answers that can show a secret
 	// never (internal/web/compress). A press that leads to another site
 	// opens it (internal/web/offsite).
-	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(panelAnswers(s, mux), s.Now, s.Log))))))))), nil
+	return s.countInFlight(compress.Handler(s.securityHeaders(offsite.Handler(s.countErrors(s.noteProxy(s.canonicalHost(s.dueSlice(slowpage.Handler(panelAnswers(s, taskPanelAnswers(s, mux)), s.Now, s.Log))))))))), nil
 }
 
 // msgSessionUnconfirmed is the answer to a form whose session can't be
@@ -2169,6 +2170,7 @@ func (s *Server) page(r *http.Request, d pageData) pageData {
 	d.Head.Labels = s.menuLabels(r, d.Repos)
 	d.Head.Report = s.reportURL(r)
 	d.Head.Panel = addressedPanel(s, r, d)
+	d.Head.TaskPanels = tasksOpenOn(r.URL.Path)
 	s.headerPlaces(r, d, &d.Head)
 	if d.Tab != "" && validRepo(d.Repo) {
 		st, known := s.frameSetupState(r.Context(), d.Repo)
