@@ -231,11 +231,28 @@ Mergepace acts on your CI's events for the train's branch, not on a timer:
   Mergepace checks that the default branch holds exactly the files the train
   tested. If something else merged in between, it stops, and the pull
   requests left go into a new train.
-- **Failed:** nothing merges from it. Mergepace splits it in halves to find
-  the pull request that breaks it: each half is tested as its own train
-  (a new `mergepace/train/<n>` branch, made from the default branch's head at
-  the time), one after another. A half that passes merges as above; one that
-  fails is split again, down to single pull requests.
+- **Failed:** nothing merges from it.
+  - When everything that failed is a test known to be flaky (it failed and
+    then passed on one commit of the default branch in the last 7 days) or a
+    job whose machine was lost, Mergepace first runs the failed jobs again,
+    once, on the same commit. If they pass, the train merges as above and
+    the test counts as flaky. If anything fails again, or your CI can't run
+    jobs again (on GitHub the app needs Actions: read and write), Mergepace
+    goes on as below. This needs no setting in `.mergepace.yml`, unlike
+    `ci.rerun_failed_on_main`: it only runs jobs again on Mergepace's own
+    train branch.
+  - When exactly one pull request in the train changes the file of a failed
+    test (or, when none does, a file in that test's folder), it is the likely
+    culprit: the others are tested together first, and it alone after them.
+    A guess never blames anyone: that pull request too leaves only if it
+    fails alone, twice.
+  - Otherwise Mergepace splits the train in halves to find the pull request
+    that breaks it.
+
+  Each part is tested as its own train (a new `mergepace/train/<n>` branch,
+  made from the default branch's head at the time), one after another. A
+  part that passes merges as above; one that fails is split again, down to
+  single pull requests.
   - A pull request that fails alone is tested once more, alone. If it passes
     then, the check was flaky, not its fault: it merges, and Mergepace counts
     the check as flaky.
@@ -269,8 +286,8 @@ While a red train is being split, the same things take a pull request out of
 the split instead, and the split goes on without it.
 
 Mergepace saves the running train (its number, its pull requests and their
-commits, and while it splits, the halves still to test and the pull requests
-that failed alone) and why each pull request left a train, so a restart, a deploy or another Mergepace server picks
+commits, whether its failed jobs already ran again, and while it splits, the
+parts still to test and the pull requests that failed alone) and why each pull request left a train, so a restart, a deploy or another Mergepace server picks
 it up where it was, and only one of them merges it. A train nobody heard from for 6
 hours (its CI never reported) ends when the next one starts. One that a server
 was still building or merging when it stopped (a deploy, say) ends after 10

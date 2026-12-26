@@ -506,6 +506,7 @@ func (s *Server) forgetTrainKnown(repo string) {
 func runningOf(t store.MergeTrain) mergequeue.Running {
 	r := mergequeue.Running{Number: t.Number, Branch: t.Branch, BaseBranch: t.BaseBranch, Base: t.Base, Head: t.Head, Started: t.Started,
 		RetryCheck: t.RetryCheck, RetryBase: t.RetryBase, RetryHead: t.RetryHead, SplitOf: t.SplitOf, SplitStarted: t.SplitStarted}
+	r.RanAgain = t.RanAgain
 	if len(t.Pulls) > 0 {
 		r.Pulls = trainPulls(t.Pulls)
 	}
@@ -523,7 +524,7 @@ func runningOf(t store.MergeTrain) mergequeue.Running {
 // savedOf is a train to save, in state.
 func savedOf(r mergequeue.Running, state string) store.MergeTrain {
 	t := store.MergeTrain{Number: r.Number, State: state, Branch: r.Branch, BaseBranch: r.BaseBranch, Base: r.Base, Head: r.Head, Started: r.Started,
-		RetryCheck: r.RetryCheck, RetryBase: r.RetryBase, RetryHead: r.RetryHead, SplitOf: r.SplitOf}
+		RetryCheck: r.RetryCheck, RetryBase: r.RetryBase, RetryHead: r.RetryHead, SplitOf: r.SplitOf, RanAgain: r.RanAgain}
 	if len(r.Pulls) > 0 {
 		t.Pulls = savedPulls(r.Pulls)
 	}
