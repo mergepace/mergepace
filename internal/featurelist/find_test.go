@@ -189,14 +189,19 @@ func TestFindForms(t *testing.T) {
 	}
 }
 
-// The fresh phrases show how Find does with words nobody prepared it for:
-// they were written before the ranking and never used to change it. Don't add
-// words to the list for them; the number is only a floor.
+// The fresh phrases show how Find does with words nobody prepared it for.
+// fresh.tsv was written before the ranking; the list's words were widened
+// after its first run (21 of 30), so fresh2.tsv was written then and run
+// once. Don't add words to the list for them; the numbers are only floors.
 func TestFindFreshPhrases(t *testing.T) {
 	t.Parallel()
-	list := readPhrases(t, "fresh.tsv")
-	if n := found(t, list); len(list) != 30 || n < 21 {
-		t.Errorf("%d of %d fresh phrases, want at least 21 of 30", n, len(list))
+	for file, least := range map[string]int{"fresh.tsv": 21, "fresh2.tsv": 24} {
+		list := readPhrases(t, file)
+		n := found(t, list)
+		t.Logf("%s: %d of %d", file, n, len(list))
+		if len(list) != 30 || n < least {
+			t.Errorf("%s: %d of %d fresh phrases, want at least %d of 30", file, n, len(list), least)
+		}
 	}
 }
 

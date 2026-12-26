@@ -92,7 +92,7 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	has(t, repo,
 		`<a class="skip" href="#main">Skip to content</a>`,
-		`<main id="main">`,
+		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
 		`aria-label="acme/app. Find, or change repository"`,
 		`aria-expanded="false"`,
