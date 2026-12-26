@@ -21,6 +21,8 @@ package notify
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strconv"
@@ -348,9 +350,10 @@ func SecurityFinding(repo, id string, at time.Time, l Links) (Draft, bool) {
 // change that isn't a saved setting leads to where it is undone instead:
 // undoAt is that page's path under the repository ("/setup#...", "" for
 // Recent changes). The
-// key holds the setting, so several changes to one setting before anyone
-// looks show as one notice, the newest (HideKept), and a person's "Keep it"
-// covers all of them. Words are Mergepace's own and the setting's value,
+// key holds the setting and who changed it, so several changes by one person
+// to one setting before anyone looks show as one notice, the newest
+// (HideKept), and "Keep it" covers all of them; another person's change to
+// it is a notice of its own. Words are Mergepace's own and the setting's value,
 // never outside text.
 func SettingsLooser(repo, who, setting, change string, at time.Time, l Links) (Draft, bool) {
 	return SettingsLooserAt(repo, who, setting, change, "", at, l)
@@ -388,7 +391,7 @@ func settingsLooser(repo, who, setting, change, link string, at time.Time) (Draf
 	}
 	d := Draft{To: Admins, Happened: at, By: strings.TrimSpace(who), Item: Item{Repo: repo, Kind: KindSettingsLooser, Link: link, At: at}}
 	d.Text = withTail(CleanText(who, 20)+looserNamed+repo+": ", CleanText(change, 300)+".", CleanText(who, 15)+looserShort+repo+". Undo it if wrong.")
-	d.Key = fmt.Sprintf("%s:%s:%s:%d", KindSettingsLooser, strings.ToLower(repo), slug, at.UnixNano())
+	d.Key = fmt.Sprintf("%s:%s:%s:%s:%d", KindSettingsLooser, strings.ToLower(repo), slug, byKey(d.By), at.UnixNano())
 	return d, true
 }
 
@@ -398,10 +401,18 @@ func settingSlug(name string) string {
 	return strings.ReplaceAll(strings.ToLower(strings.Join(strings.Fields(name), "-")), ":", "")
 }
 
+// byKey is who made a change as a key part: short, whatever the name.
+func byKey(who string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(who)))
+	return hex.EncodeToString(sum[:6])
+}
+
 // LooserFamily is the key prefix shared by the settings_looser notices of
-// one setting ("settings_looser:repo:setting:", the time left off), for a
-// store that replaces a person's older notice of the setting when a new one
-// is added (#3771). ok is false for any other item.
+// one setting changed by one person ("settings_looser:repo:setting:who:",
+// the time left off), for a store that replaces a person's older notice of
+// the family when a new one is added (#3771). Notices about two people's
+// changes are never one family: each person is asked about the other's and
+// not about their own (OwnLooser), so neither may stand in for the other. ok is false for any other item.
 func LooserFamily(it Item) (prefix string, at int64, ok bool) {
 	if it.Kind != KindSettingsLooser {
 		return "", 0, false
@@ -413,8 +424,8 @@ func LooserFamily(it Item) (prefix string, at int64, ok bool) {
 	return KindSettingsLooser + ":" + fam + ":", at, true
 }
 
-// looserKey reads a settings_looser or settings_kept key: the repository
-// and setting it is about, and when (Unix nanoseconds). ok is false for any
+// looserKey reads a settings_looser or settings_kept key: the repository,
+// the setting and who changed it (notices saved before leave that out), and when (Unix nanoseconds). ok is false for any
 // other key.
 func looserKey(kind, key string) (family string, at int64, ok bool) {
 	parts := strings.Split(key, ":")
@@ -429,7 +440,7 @@ func looserKey(kind, key string) (family string, at int64, ok bool) {
 }
 
 // Keep is "Keep it": it clears the settings_looser notice id for this
-// person only, and with it the older ones for the same setting, by leaving
+// person only, and with it the older ones of its family (LooserFamily), by leaving
 // a marker (KindSettingsKept) in their own list. It says whether id was one
 // of their settings_looser notices. A newer change to the setting comes as
 // a new notice.
@@ -454,7 +465,7 @@ func Keep(ctx context.Context, st Store, person, id int64, now time.Time) (bool,
 }
 
 // HideKept drops the settings_kept markers and the settings_looser notices
-// they cover, and shows one notice for each setting: the newest. items are
+// they cover, and shows one notice for each family (LooserFamily): the newest. items are
 // newest first and one person's.
 func HideKept(items []Item) []Item {
 	kept := map[string]int64{}

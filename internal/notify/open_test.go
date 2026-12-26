@@ -134,3 +134,21 @@ func TestOwnLooserWordings(t *testing.T) {
 		}
 	}
 }
+
+// HideKept shows one notice for each setting and person who changed it: the
+// newest of each. One person's change never stands in for another's.
+func TestHideKeptByWhoChangedIt(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	var items []Item // newest first
+	for i, who := range []string{"bo", "Ann", "ann", "bo"} {
+		d, ok := SettingsLooser("acme/app", who, "Agent starts a day", "Agent starts a day: 1 → 2", at.Add(-time.Duration(i)*time.Minute), Links{})
+		if !ok {
+			t.Fatal("no draft")
+		}
+		items = append(items, d.Item)
+	}
+	if got := HideKept(items); len(got) != 2 || got[0].Key != items[0].Key || got[1].Key != items[1].Key {
+		t.Errorf("shown %+v, want the newest of each person", got)
+	}
+}

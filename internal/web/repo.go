@@ -1372,7 +1372,7 @@ func (s *Server) itemsForViewer(ctx context.Context, r *http.Request, d *liveDat
 		d.Waiting += len(n.Rows)
 	}
 	if n := s.apiLimitNeedFor(ctx, d.Repo); n != nil {
-		if ok, err := s.editAccess(ctx, r, d.Repo, false); err == nil && ok {
+		if limitShown(ctx, s, r, d.Repo) {
 			d.APILimit = n
 			d.Waiting++
 		}

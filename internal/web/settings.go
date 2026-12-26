@@ -91,7 +91,9 @@ func (s *Server) editAccess(ctx context.Context, r *http.Request, repo string, f
 	}
 	ok, why := check(ctx, who, access.EditSettings, access.Repo(repo))
 	if why.Reason == access.NotAnswered {
-		s.Log.Warn("settings: access check", "repo", repo, "err", why.Err)
+		if !errors.Is(why.Err, errNoKeptRole) { // not asked: nothing went wrong
+			s.Log.Warn("settings: access check", "repo", repo, "err", why.Err)
+		}
 		return false, why.Err
 	}
 	return ok, nil

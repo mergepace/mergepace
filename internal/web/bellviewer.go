@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/notify"
 	"github.com/mergepace/mergepace/internal/web/needslist"
 )
@@ -47,7 +48,7 @@ func viewerItems(ctx context.Context, s *Server, r *http.Request, repos []string
 		if need == nil {
 			continue
 		}
-		if ok, err := s.editAccess(ctx, r, repo, false); err != nil || !ok {
+		if !limitShown(ctx, s, r, repo) {
 			continue
 		}
 		out = append(out, limitItem(repo, need))
@@ -59,6 +60,44 @@ func viewerItems(ctx context.Context, s *Server, r *http.Request, repos []string
 		out[i].ID = needslist.ID("limit", owner[out[i].Why])
 	}
 	return out
+}
+
+// limitShown says whether the person on r is told that GitHub calls run low
+// in repo: an admin of it. Today asks; where the code host isn't asked, or
+// can't answer, the last answer it gave decides, however old, so every page
+// says the same (lastRoles). The item only tells: whatever it leads to checks
+// access itself.
+func limitShown(ctx context.Context, s *Server, r *http.Request, repo string) bool {
+	if s.Auth == nil {
+		return true
+	}
+	if !keptHost(ctx) {
+		if ok, err := s.editAccess(ctx, r, repo, false); err == nil {
+			return ok
+		}
+	}
+	u := s.Auth.Current(r)
+	if u == nil || s.App == nil {
+		return false
+	}
+	ok, _ := access.Checker{Roles: lastRoles{s}}.Shown(ctx, access.Who{Login: u.Login, AccountID: u.ID}, access.EditSettings, access.Repo(repo))
+	return ok
+}
+
+// lastRoles answers with the last access answer Mergepace has, without
+// asking. A newer answer replaces it and an event that access changed drops
+// it (dropAccessFacts); with none it can't say, which counts as no. Only for
+// whether an item is shown, never for what a person may do.
+type lastRoles struct{ s *Server }
+
+func (l lastRoles) Role(_ context.Context, who access.Who, level access.Level, _ bool) (access.Role, error) {
+	l.s.permMu.Lock()
+	defer l.s.permMu.Unlock()
+	e, ok := l.s.permsCache().Get(permKey(who.Login, who.AccountID, level.Name, false))
+	if !ok {
+		return access.None, errNoKeptRole
+	}
+	return access.FromCodeHost(e.perm), nil
 }
 
 // limitItem is GitHub calls running low as repo tells it.

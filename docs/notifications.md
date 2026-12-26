@@ -157,8 +157,9 @@ stays at the top of the list until that admin presses **Keep it**, which
 clears it for them only, or **Undo**, which opens Rules › Recent changes,
 where Restore asks before it changes anything. You can't turn it off, and
 it doesn't depend on any other notification setting. Several looser changes
-to the same setting before you look show as one line, the newest, with its
-before and after. A change that is the same or stricter sends nothing.
+by one person to the same setting before you look show as one line, the
+newest, with its before and after; another person's change to it is a line of
+its own. A change that is the same or stricter sends nothing.
 
 **Security finding notices** go to a repository's admins only, and never
 carry the finding's details. They come once the security reviewer is

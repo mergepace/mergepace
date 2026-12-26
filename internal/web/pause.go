@@ -590,7 +590,9 @@ func (s *Server) pageAccess(ctx context.Context, r *http.Request, repo string, f
 	}
 	perm, err := s.permission(ctx, u.Login, u.ID, repo, fresh)
 	if err != nil {
-		s.Log.Warn("pause: access check", "repo", repo, "err", err)
+		if !errors.Is(err, errNoKeptRole) { // not asked: nothing went wrong
+			s.Log.Warn("pause: access check", "repo", repo, "err", err)
+		}
 		return false, u.Login, accessProblem(err)
 	}
 	return perm == "admin" || perm == "maintain" || perm == "write", u.Login, ""
