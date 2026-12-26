@@ -17,8 +17,8 @@ task. When it merges, the task is done.
 
 ## From Linear, Jira, ClickUp or GitLab
 
-A repository's admin connects a task tracker in **Rules › More › Where tasks
-come from**. Connecting it turns it on: its open issues with your label are
+A repository's admin connects a task tracker in **Work › Where tasks come from**,
+on the row that names the task tools. Connecting it turns it on: its open issues with your label are
 handed out beside the repository's other tasks, and a merged pull request that
 names one finishes it there. What to fill in, and what Mergepace reads and
 writes: [Linear](tasks/linear.md), [Jira](tasks/jira.md),
@@ -28,8 +28,8 @@ writes: [Linear](tasks/linear.md), [Jira](tasks/jira.md),
 ## Mergepace's list
 
 Teams that don't track work in GitHub issues can keep tasks on Mergepace's
-own list, one per repository. It needs the database (`DATABASE_URL`). Turn it
-on in **Rules › More › Where tasks come from** (Mergepace's list); tasks you add
+own list, one per repository. It needs the database (`DATABASE_URL`). Turn it on in **Work › Where tasks come from**: **Mergepace's own list**, under
+**Changed less often** in the task tools' panel; tasks you add
 before that wait there, and the answer says the list is off. Only the
 repository's admins can turn a source on or off. With every source off, agents
 are told "No task sources are on for this repository; turn one on in Rules".
@@ -39,7 +39,7 @@ order agents get them. Each one shows its source (GitHub, Mergepace's list or
 Webhook) and the files it asks for, so you can see what a pushed task wants. A
 task's link shows only when it is a web address. With every source off, Up next
 says "No task sources are on for this repository; turn one on in Rules" and
-links to **Rules › Where tasks come from**.
+links to **Work › Where tasks come from**.
 
 ### Tasks Mergepace makes itself
 
@@ -91,14 +91,14 @@ The limits are the API's (below); a field that breaks one says why next to
 it, and nothing is saved. Everyone else who can open the repository sees the
 board without the menus. Each change shows in the repository's activity under
 your GitHub login. While the list is off, the page says so and links to
-**Rules › Where tasks come from**. Done tasks are kept 90 days, and each
+**Work › Where tasks come from**. Done tasks are kept 90 days, and each
 merge is on its task's page.
 
 ### With the command line, the API or the connector
 
 Add, change and remove tasks with the command line, the API or the
 connector. The command line and the API need an **access key made for the
-repository** (its Team tab): the server-wide key (`MERGEPACE_API_TOKEN`)
+repository** (its Agents page): the server-wide key (`MERGEPACE_API_TOKEN`)
 works on every repository at once, so it can't change tasks. Through the
 [connector](connector.md), signed in with GitHub, the tools `add_task`,
 `edit_task` and `remove_task` do the same for anyone with write access to the
@@ -166,8 +166,8 @@ X-Mergepace-Timestamp: <Unix time in seconds>
 X-Mergepace-Signature: sha256=<hex HMAC-SHA256 of the timestamp, ".", and the body, keyed with the secret>
 ```
 
-- **Turn it on** in **Rules › More › Where tasks come from** (Webhook), as an
-  admin. The row shows the address, with **Copy**, and makes the repository's
+- **Turn it on** in **Work › Where tasks come from**, as an admin: **Your own
+  tool**, under **Changed less often** in the task tools' panel. The row shows the address, with **Copy**, and makes the repository's
   secret and shows it once, on that answer: copy it then. Turned off and on
   again, the webhook keeps the secret it had. **Rotate** makes a new one; it
   asks first, as the old one stops at once. **Test** shows when the last
@@ -197,8 +197,7 @@ X-Mergepace-Signature: sha256=<hex HMAC-SHA256 of the timestamp, ".", and the bo
 - **After a rename or a move** to another owner, the repository's webhook is
   at its new address, `/api/v1/tasks/hook/<new owner>/<new name>`, and its
   secret stops working: it was sealed for the old name. The new address
-  answers 503 saying so, and the old one answers 404. In **Rules › More ›
-  Where tasks come from**, press **Make a new secret** and sign with the new
+  answers 503 saying so, and the old one answers 404. In **Work › Where tasks come from**, press **Make a new secret** and sign with the new
   one. A rename that only changes upper and lower case keeps the secret.
 
 #### Shell
@@ -312,8 +311,7 @@ held.
 ### Files only one pull request at a time changes
 
 Some files are changed by many tasks at once, such as an API description or a
-routes file. List them on the Rules page, under How work is handed out ›
-**One pull request at a time** (the `routing.one_at_a_time` setting, up to 50
+routes file. List them in **Work › Order**, under **Changed less often**, in **One change at a time** (the `routing.one_at_a_time` setting, up to 50
 files or patterns). While an agent's open pull request changes one of them,
 `next_task` doesn't hand out a task whose `Paths:` line names it, even when
 the two don't change the same file: a pattern such as `api/*.yaml` counts as
@@ -334,8 +332,7 @@ or let repositories only add files ("only stricter").
 Pull requests in the same folder queue behind each other for merging, so
 Mergepace hands out a task in a folder with no open agent pull request before
 one in a folder that already has some. This is on by default. To turn it off,
-untick **Folders with nothing open first** on the Rules page, under How work
-is handed out (the `routing.folders_first` setting). Off, tasks keep their
+answer **No** to **Quiet folders first** in **Work › Order**, under **Changed less often** (the `routing.folders_first` setting). Off, tasks keep their
 plain order. Turning it off is looser, so Mergepace shows the "Looser:" line
 first and saves only when you choose **Use it**. Only the repository's admins
 can change it. An organization or project can set it with the settings API
@@ -344,9 +341,7 @@ can change it. An organization or project can set it with the settings API
 
 ### Tasks handed out first
 
-To get one task done before the rest, list it on the Rules page, under How
-work is handed out › **Handed out first** (the `routing.first` setting): type
-its number (`12`) or its tracker ID (`LIN-482`) and choose **Hand out first**.
+To get one task done before the rest, list it in **Work › Order**, under **Changed less often**, in **Tasks moved to the top** (the `routing.first` setting): type its number (`12`) or its tracker ID (`LIN-482`) and choose **Hand it out first**.
 Up to 10 tasks can be listed. `next_task` hands out tasks in this order: fix
 main, Mergepace's fix tasks, urgent tasks, tasks with a focus label, the tasks
 listed here (in the order they were added), then the rest. A listed task
@@ -530,8 +525,7 @@ with write access, signed in with GitHub (Mergepace asks GitHub again when
 you press it); everyone else sees who can accept it instead. If the text
 changes between opening the page and pressing **Accept**, nothing is
 accepted: the page shows the new text to read first. The accept, with who
-pressed it and when, shows on the task's page and in **Report › Changes and
-actions**. Without sign-in on the server there is no **Accept**: re-add the
+pressed it and when, shows on the task's page and in **Report › Changes merged › Everything that happened**. Without sign-in on the server there is no **Accept**: re-add the
 label instead.
 
 Mergepace fails closed: an edit whose author's access GitHub can't confirm
@@ -547,7 +541,7 @@ holds the same tasks.
 
 ## Picking label names
 
-On the Rules page, under **More**, in the **Task labels** fold, the task, urgent, strong, light and question labels (and the plan label
+In **Work › GitHub issues** (the other labels are under **Changed less often**, in **Labels that say more**), the task, urgent, strong, light and question labels (and the plan label
 with the planner) are choices from your repository's labels, with the saved one
 selected. A saved label the repository doesn't have yet shows with "(not on the
 repository yet)" next to it, so nothing you saved disappears. For a label that
@@ -620,13 +614,12 @@ task off. In the file, Mergepace refuses it and says what to write instead.
 
 ## Setting them for one repository
 
-On the repository's **Rules** page, under "How work is handed out", open **More
-roles**:
+On the repository's **Agents** page, open **Docs writer**:
 
-- **Docs tasks**: a checkbox, and the repository's top folders to pick from
-  (nothing is typed). Your docs files and the release notes file are under
-  "Which files", and are right by default.
-- **Release notes**: Off, Every week, or every 10, 20 or 50 merges.
+- **Docs tasks**: after a merge, **Update the docs**, with the folders that are
+  watched and where the docs are (typed, one a line).
+- **Release notes**, under **Changed less often**: never, every week, or every
+  10 or 20 merges (or another number), and the file.
 
 Only the repository's admins can change them. They are put over the server's
 `.mergepace.yml` values; what you leave as it is keeps following the server.
@@ -663,8 +656,8 @@ shared files), using what Mergepace already knows.
 `planner_daily` (default 20, from 1 to 50) caps the planner runs that wrote no
 task in a day; every run still counts inside the agent starts a day.
 
-Set both on the repository's **Rules** page, under "How work is handed out"
-(planner starts a day is folded under the choice), or in `.mergepace.yml`.
+Set the planner in **Agents › Planner**, and **Planner runs a day** under
+**Changed less often** there, or set both in `.mergepace.yml`.
 Only the repository's admins can change them. Raising the planner shows the
 "Looser:" lines first ("Agents may answer builders' questions, write task
 issues, make existing issues ready and set tier labels", and from Questions
@@ -691,8 +684,8 @@ that uses them:
 
 ### Who writes the planner's tasks
 
-**Rules › More › Where tasks come from** has one more row: **Who writes the
-planner's tasks**.
+**Agents › Planner** has one more, under **Changed less often**: **Who writes
+its tasks**.
 
 - **The planner** (the default): the planner opens its own task issues, as
   before.
@@ -785,7 +778,7 @@ One more sits under the choices whatever you pick:
   can't be read. A pull request that adds one of these files later still needs
   a person at merge (below). A held task stays held until someone with write
   access presses **Allow** (**Allow all** when several wait) on the one
-  item under **Needs you** on the repository's Today tab (they need to sign in
+  item under **Needs you** on the repository's **Today** page (they need to sign in
   with GitHub first). The item lists every held task and names the file behind
   each hold ("It reaches `docs/AGENTS.md`"); **Allow all** saves one allow for
   each, as **Allow** does. A held task whose pull request an agent already
@@ -874,15 +867,14 @@ planner starts a day are used up, the rest waits for the next day.
 Tier labels: on the tasks it writes, makes ready or corrects, the planner adds
 or removes the strong and light labels (`tasks.strong_label` and
 `tasks.light_label`, `agent-strong` and `agent-light` unless you changed them in
-`.mergepace.yml` or on the Rules page; the planner is told the saved names) only as
+`.mergepace.yml` or in **Work › GitHub issues**; the planner is told the saved names) only as
 your agent rules (`AGENTS.md` or `CLAUDE.md`) say which tasks get which tier;
 when they say nothing, it adds none and removes none. It never adds the plan
 or question label, and removes the question label only from a question it
 answered.
 
-The repository's **Today** tab shows how many follow-ups are waiting ("Small
-follow-ups"). Below Everything it also says to set the planner to Everything
-on the Rules tab to have them filed.
+The repository's **Today** page shows how many follow-ups are waiting ("Small
+follow-ups"). Below Everything it also says to set the planner to Everything in **Agents › Planner** to have them filed.
 
 ## The improver agent
 
@@ -898,8 +890,8 @@ Either way it starts only when a pull request merged or something got stuck
 since its last look. `improver_daily` (default 4, from 1 to 50) caps improver
 starts for the repository in a day, inside the agent starts a day.
 
-Set both on the repository's **Rules** page, under "How work is handed out",
-in "More roles" (improver starts a day is folded under the choice), or in
+Set the improver in **Agents › Improver**, and **Improver runs a day** under
+**Changed less often** there, or in
 `.mergepace.yml`. Only the repository's admins can change them.
 Turning it on shows "Looser: An agent may open bug and idea issues about how
 the team works" first; nothing is saved until you press "Use it". Changing how

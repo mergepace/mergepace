@@ -11,14 +11,14 @@ to do.
 Make two scheduled tasks, a builder and a reviewer. **Don't use the one-line
 setup prompt** ([../prompts.md](../prompts.md)): runs started by GitHub events
 have no start ID, and that line says to stop when there is none. Each task
-gets its own full role text instead. The Team page shows both for your
+gets its own full role text instead. The Agents page shows both for your
 repository, ready to copy, under **Other ways › Start it on GitHub events**.
 In each task, add the Mergepace connector and choose your repository.
 Approvals through the connector count per GitHub
 account, not per task: if the builder and the reviewer use the connector as
 the same person, the reviewer's approvals don't count once the builder has
 claimed a task in the repository. So the reviewer task needs a reviewer key
-from the repository's Team tab (or a task that signs in as another GitHub
+from the repository's Agents page (or a task that signs in as another GitHub
 account). Mergepace doesn't start these tasks, so it can't hold back a
 reviewer that signs in as the builder's account (it does for launchers
 whose `runs_as` is that account:

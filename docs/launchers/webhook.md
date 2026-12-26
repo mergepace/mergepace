@@ -5,9 +5,9 @@ A webhook launcher lets Mergepace start any agent: Codex, Aider, the
 an agent, it sends a small signed message to an HTTPS address you give. Your
 side checks the signature and starts the agent.
 
-A repository admin adds it on the repository's **Team** page: under **Add
+A repository admin adds it on the repository's **Agents** page: under **Add
 an agent**, **Webhook** asks only for the address (the task size is under
-**More choices**; the roles come from **Who works here** and it runs as the
+**More choices**; the roles come from **A ready-made team** and it runs as the
 admin). **Save** runs the same checks as the launcher API
 ([README.md](README.md#on-the-team-page)). Mergepace makes its signing
 secret and shows it once, on the page that answers **Save**. Keep it where
@@ -74,8 +74,7 @@ X-Mergepace-Signature: sha256=<hex HMAC-SHA256 of the body, keyed with the secre
   ([../prompts.md](../prompts.md)): it calls `start_info` with the start ID
   and does what it answers, for any role.
 - **Call `start_info` through the connector**, signed in as an account with
-  write access to the repository. An access key from the repository's Team
-  tab can't take a start: only the run Mergepace started can.
+  write access to the repository. An access key from the repository's Agents page can't take a start: only the run Mergepace started can.
 
 ## What to answer
 
@@ -94,7 +93,7 @@ launcher client) and never logs or shows it.
 ## Stop this run
 
 Mergepace sends your address only starts, never a stop: **Stop this run** on
-the Team page ([README.md](README.md#stopping-one-run)) refuses the run's
+the Agents page ([README.md](README.md#stopping-one-run)) refuses the run's
 next call to Mergepace, and the run ends there. To end it sooner, stop it
 where your receiver started it.
 

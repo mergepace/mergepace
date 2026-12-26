@@ -40,11 +40,11 @@ button to press. This page is where you choose how.
 
 ## Choose what happens
 
-The repository's **Rules** tab shows the choice in force under **When
-work gets stuck**, marked **On**. To change it:
+The repository's **Merging** page shows the choice in force on **Work gets
+stuck**, under **When something goes wrong**. To change it:
 
-1. Open the organization's **Rules** (or a project's) and find
-   **When work gets stuck**. Press **Change**.
+1. Open that row (or, for every repository in a workspace, **Work gets stuck**
+   on its **Defaults** page, under **When something goes wrong**).
 2. Pick one:
    - **Tell me** (the default): Mergepace says what is stuck, why, and the
      one button. It does nothing for you.
@@ -54,7 +54,7 @@ work gets stuck**, marked **On**. To change it:
      again, pause a connection, update a branch, run checks again, end a dead
      claim and start one extra fixer without asking you.* Press **Use it** to
      go on, or keep what you have.
-   - **Off**: rules only, as before.
+   - **Nothing**: rules only, as before.
 
 It never merges, approves, closes, comments, pushes, or changes a setting, a
 rule, a limit or a permission, whatever you pick.
@@ -85,19 +85,19 @@ several that come within 10 minutes arrive in one email
 
 ## Who works it out
 
-Under the question, **Who works it out** (advanced) chooses what writes the
+**AI helper**, on the repository's **Agents** page, chooses what writes the
 cause:
 
-- **Rules only**: no model. The message is Mergepace's own words. Always
+- **None, only the rules**: no model. The message is Mergepace's own words. Always
   there, and the default on a server with no hosted model.
-- **The hosted model**: shown only when your server has one and your plan has
+- **Mergepace's** (the hosted model): shown only when your server has one and your plan has
   checks left this month. It says how many checks a month your plan has. On a
   server with a hosted model it is the default, unless you pick another.
 - **Your own model key**: one for each key you added (below). Mergepace calls
   your provider directly, and your provider bills you. The Stuck line then
   says **Suggested by your model key**. A key is used, and its checks
   counted, only for the repositories of the organization that added it. If
-  the key chosen was removed, **Who works it out** shows **Rules only**, and
+  the key chosen was removed, **AI helper** shows **None, only the rules**, and
   stuck work is told in Mergepace's own words until you pick another.
 - **Your own agent**: one of your agent connections, started for one
   question; it answers once with `recovery_answer`. Set it in the
@@ -106,7 +106,7 @@ cause:
   counted, only for the repositories of the organization it belongs to
   (set at the organization, one of its projects, or the repository
   itself). One saved before Mergepace kept repository IDs isn't used: set
-  it up again on the Team page.
+  it up again on the **Agents** page.
 
 When no helper can answer (a key that fails, no checks left, an answer that
 doesn't fit), Mergepace tells you in its own words, so stuck work is still
@@ -120,8 +120,7 @@ above shows yours. When the hosted model has no checks left for your
 organization (none in your plan, or this month's used up), Mergepace uses
 your own model key if you added one, counted against that key's own **Most
 checks a month**. With no key, or that key's month used up too, it uses
-rules only and says why. Rules shows the helper Mergepace would use now next
-to **Who works it out**, and the Stuck line names the helper that wrote it. A self-hosted server sets its own number: see
+rules only and says why. The **AI helper** row shows the helper Mergepace would use now, and the Stuck line names the helper that wrote it. A self-hosted server sets its own number: see
 [Hosting](../../hosting.md#the-servers-own-model-for-recovery).
 
 ## What the helper sees, and never sees
@@ -137,7 +136,7 @@ secrets. So nothing hidden in outside text can steer it.
 
 ## Add a model key
 
-1. On **Who works it out**, press **Add a model key**, or open
+1. In **Agents › AI helper**, press **Use my own model key**, or open
    `/w/<organization>/model-key`.
 2. Choose the provider, type the model's name as your provider writes it and
    paste the key. The provider's own address is folded under **Advanced**;
@@ -153,11 +152,12 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
 
 ## Advanced numbers
 
-- **Recover after**: how long something stays stuck before Mergepace looks
+- **Stuck means** (under **Changed less often** in **Work gets stuck**): how long something stays stuck before Mergepace looks
   into it (10 minutes to 24 hours; the default is 30 minutes). It looks at
   that time even if nothing else happens in the repository.
-- **Most actions a day**: for each repository (1 to 50; the default is 10).
-- **Most checks a month**: for each model key (the default is 300). When it is
+- **Most safe steps a day** (same place): for each repository (1 to 50; the default is 10).
+- **Times it may be asked** (under **Changed less often** in **AI helper**):
+  checks a month, for each model key (the default is 300). When it is
   reached, Mergepace uses rules only until the month ends and tells the admins
   once, in their notifications.
 
@@ -167,9 +167,10 @@ a level above can lock or limit it, as for any rule.
 ## What else the helper may do
 
 The same helper can also suggest things outside stuck work. Each is one
-switch, set in the settings file under
-[`helper_uses`](../reference/settings-file.md#helper_uses), and all are on
-once a helper works things out for you. With **Rules only**, none of them
+switch, in **Agents › AI helper** under **Changed less often** (**What it may be
+used for**) or in the settings file under
+[`helper_uses`](../reference/settings-file.md#helper_uses), and all are on once
+a helper works things out for you. With **None, only the rules**, none of them
 runs.
 
 - **Token report**: once a week, up to 3 changes to a setting or to what a
@@ -237,8 +238,8 @@ permission, resume a paused connection, end a merge stop, or delete anything.
 
 ## Turn it off
 
-Pick **Off** under **When work gets stuck**: rules only. To keep recovery
-without a model, pick **Rules only** under **Who works it out**. To stop only
+Pick **Nothing** under **Work gets stuck**: rules only. To keep recovery
+without a model, pick **None, only the rules** in **AI helper**. To stop only
 the actions, pick **Tell me**.
 
 See also: [Model connections](../reference/model-connections.md),

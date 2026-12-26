@@ -7,23 +7,24 @@ read and the repositories that may use it.
 
 ## How to connect it
 
-An admin of the workspace connects it on the workspace's settings:
+An admin of the workspace connects it on the workspace's **Defaults** page:
 
-1. Open **Settings** in the app bar, then **Open** on the workspace.
+1. Open the workspace, then its **Defaults** tab. (A workspace with one
+   repository shows no tab: go to `/w/<workspace>/defaults`.)
 2. Under **Documents**, press **Connect** on Confluence.
 3. Fill in the address, the account email, the spaces and the token, tick
    the repositories that may use it (or **Select all**), and press **Save**.
 
-Then Confluence shows in the list of documents on the workspace's Rules,
-and on the Rules of each repository it may serve. Elsewhere it isn't
+Then Confluence shows in the list of documents in the workspace's house rules
+(**Defaults › House rules for everyone**), and in each repository it may serve
+(**Knowledge › Documents and skills**). Elsewhere it isn't
 offered. Where a Confluence page is listed and no connection covers it, the
-Rules say "Confluence isn't connected for this repository." (or "for this
+page says "Confluence isn't connected for this repository." (or "for this
 workspace"): an admin gets a link to **Documents**, anyone else is asked to
 ask an admin of the workspace.
 
 To change the spaces or the repositories, press **Change**; leave the token
-empty to keep it. **Disconnect** says first how many documents on Rules
-stop being read. Only someone who may change the workspace's settings can
+empty to keep it. **Disconnect** says first how many documents in house rules stop being read. Only someone who may change the workspace's settings can
 connect it, give it more spaces or more repositories, or disconnect it.
 
 The same is possible through the API: someone who may change the
@@ -89,13 +90,12 @@ A page in another space is refused, whatever its address says.
 - Changes: when a signed webhook for page updates is set up, Confluence tells
   Mergepace and the page is read then. Otherwise Mergepace reads it once a
   day.
-- Where a page can be listed: on the workspace's Rules, or on the Rules of a
+- Where a page can be listed: in the workspace's house rules, or those of a
   repository the connection may serve. Listed anywhere else (a project, or a
-  repository it doesn't serve), it isn't read, and the Rules say why.
+  repository it doesn't serve), it isn't read, and the page it is listed on says why.
 - A page read through this connection is private: it is never sent for a
   public repository (or one Mergepace can't tell is private), and only for
-  the repositories the connection may serve, also when it is on the
-  workspace's Rules.
+  the repositories the connection may serve, also when it is listed in the workspace's house rules.
 - Each time a page is sent, the connection is checked as it is now: once it
   is removed, its token revoked, or the repository or the page's space taken
   out of it, the page isn't sent any more. Mergepace never falls back to

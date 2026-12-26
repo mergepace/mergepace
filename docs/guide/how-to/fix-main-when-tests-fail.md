@@ -38,16 +38,14 @@ the first problem of the repository. You don't need to switch anything on:
 - **Merging goes on by itself.** If Mergepace stopped merging after a bad
   merge, it merges again once main has been green for 30 minutes (unless
   the repository waits for a person to press **Resume merging**), also when
-  Mergepace restarted in between. Once main is green, **Today** and **Rules**
-  say at about what time that is.
+  Mergepace restarted in between. Once main is green, **Today** and **Merging** say at about what time that is.
 
 ## When the test machine was lost
 
 Sometimes main is red with no failing test: the machine running the tests
 (the CI runner) was lost (for
 example "The runner has received a shutdown signal"). If every failing run
-on main failed that way, the stop after a bad merge says so on Today, on
-the Rules tab and in `can_merge`'s answer: "main's CI runner was lost …, not
+on main failed that way, the stop after a bad merge says so on Today, on the **Merging** page and in `can_merge`'s answer: "main's CI runner was lost …, not
 a test failure. Re-run main's run (link) and check the runner." No fix task
 is started. Re-run that run; once main passes, merging goes on as above.
 The stop starts and ends exactly as for a failing test.

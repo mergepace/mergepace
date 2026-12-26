@@ -36,7 +36,7 @@ places:
    workflows (optional)".
 
 Then add the workflow file (below) to the default branch, and an admin adds
-the launcher with the file's name. On GitHub, the Team screen's **In my
+the launcher with the file's name. On GitHub, the Agents page's **In my
 CI** does both for you: it opens the file filled in, and adds the launcher
 by itself once the file is merged ([github-actions.md](github-actions.md)).
 By hand:
@@ -101,7 +101,7 @@ workflow, so the kind adds none of its own.
 
 ## Stop this run
 
-**Stop this run** on the Team page ([README.md](README.md#stopping-one-run))
+**Stop this run** on the Agents page ([README.md](README.md#stopping-one-run))
 also ends the run on GitHub. Mergepace reads the run it saved for that start
 (`GET /repos/{owner}/{repo}/actions/runs/{run_id}`) and cancels it
 (`POST /repos/{owner}/{repo}/actions/runs/{run_id}/cancel`), only when GitHub
@@ -177,8 +177,7 @@ jobs:
 start's task, runs the agent and gives the task back
 ([../worker.md](../worker.md)).
 
-Only a CI without identity tokens needs a key: make one on the
-repository's **Team** tab, save it as the CI secret `MERGEPACE_TOKEN`
+Only a CI without identity tokens needs a key: make one on the repository's **Agents** page, save it as the CI secret `MERGEPACE_TOKEN`
 add it to `env:`, and add `--repo <owner/name>` to the command
 ([github-app.md](../github-app.md), "Agent tokens"). That key serves one
 role.

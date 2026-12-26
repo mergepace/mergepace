@@ -23,7 +23,7 @@ launcher has:
   may serve both: Mergepace then uses it for each role's starts, and each
   start says its own role (`start_info`, the webhook's `role`). So one
   agent setup per tier covers every role, with the one setup line as its
-  task ([../prompts.md](../prompts.md)); the repository's **Team** page
+  task ([../prompts.md](../prompts.md)); the repository's **Agents** page
   leads with that line and lists the roles it serves from the team answer
   in force (so nobody types roles), has a form for webhooks under it, and
   puts workers and CI under "Other ways"; its run is held to its start's
@@ -33,13 +33,13 @@ launcher has:
   its start's role. Approvals through the connector count per GitHub
   account, so a launcher that serves both roles through one login's
   connector can't approve once it has claimed a task: the reviewer needs a
-  reviewer key from the repository's Team page, or a launcher that signs in
+  reviewer key from the repository's Agents page, or a launcher that signs in
   as another account. The key must be made by the account the launcher's
   `runs_as` names: a key made by another account is refused, and handed
   nothing, under a name with the start ID. When the launcher's `runs_as` is that account,
-  Mergepace notices its reviewer runs sign in as it: the Setup page says
+  Mergepace notices its reviewer runs sign in as it: **Setup** says
   so, and that launcher starts no more reviewers (its builders go on)
-  until a key is made on the Team page
+  until a key is made on the Agents page
   ([below](#when-reviewers-sign-in-as-the-builders-account)).
   A launcher may also serve `planner` (answers questions and plans;
   never takes tasks, approves or merges), alone or with the other roles.
@@ -54,7 +54,7 @@ launcher has:
   the daily start budget, and none starts while main is broken. Only launchers that serve
   `planner` get these starts; with the planner on and none usable, the
   repository's holds say "No agent can plan: turn on the planner role for
-  a launcher", and the Setup page shows "Turn on a planner agent". While
+  a launcher", and **Setup** shows "Turn on a planner agent". While
   the planner setting is on, new launchers that name no roles serve
   `planner` too (builder, reviewer and planner), so the one routine or
   webhook answers questions as well; with it off, they don't serve it
@@ -63,7 +63,8 @@ launcher has:
   request to review.
   Mergepace also starts a planner by itself when free tasks run low or
   follow-ups wait, at most once an hour per repository. The Planner starts a
-  day setting (under More limits) caps how many such starts a day.
+  day setting (**Agents › Planner**, under **Changed less often**) caps how many
+  such starts a day.
   `improver` (reads how the team is doing, files issues and proposes
   setting changes an admin applies or skips; never takes tasks, approves or merges) works the same way: Mergepace starts an
   improver (when the repository's `improver` setting is on and a pull request
@@ -87,7 +88,7 @@ launcher has:
   launcher; one that also serves other roles never gets one.
   Like the others above, new launchers never serve it unless you name it,
   and its runs can't take or keep tasks, approve or report checks.
-  **Who works here** on the Team page sets roles only: picking Small team
+  **A ready-made team** on the Agents page sets roles only: picking Small team
   or Full team gives a launcher that already starts builders and serves
   several roles the roles that answer needs (reviewer, planner,
   improver). It never takes a role away and never changes a worker or
@@ -111,7 +112,7 @@ launcher has:
   launcher has neither: it names a workflow file (`workflow`) and keeps no
   secret.
 
-Add launchers on Team › **Add an agent**. The API below does the same for
+Add launchers on **Agents › Add an agent**. The API below does the same for
 scripts.
 
 ## Agents to connect or start by hand
@@ -164,7 +165,7 @@ of its own:
   shared launcher count against the budget of the repository they were
   for, never against another's.
 - **Pause here.** A launcher from the organization or a project shows on
-  the repository's Team page with "From organization <name>" or "From
+  the repository's Agents page with "From organization <name>" or "From
   project <name>" and one button, **Pause here**, for the repository's
   admins. It stops that launcher for this repository only; every other
   repository keeps using it. The row then says "Paused here" and offers
@@ -196,8 +197,7 @@ later step; today every launcher you add belongs to one repository.
   the previous `MERGEPACE_TOKEN_KEY` back instead.
 - `MERGEPACE_API_TOKEN`: the server-wide access key, the only key the
   launcher API takes. Repository admins don't need it: they connect the
-  routine, and test, pause and resume launchers, on the repository's Team
-  page ([below](#on-the-team-page)). On a server with the GitHub App, the
+  routine, and test, pause and resume launchers, on the repository's Agents page ([below](#on-the-team-page)). On a server with the GitHub App, the
   server starts with it only when `MERGEPACE_ALLOW_SHARED_TOKEN=1` is also
   set (see [The server-wide access key](../github-app.md#the-server-wide-access-key)):
   set both to use the launcher API, and keep the key as safe as an admin
@@ -218,11 +218,10 @@ agent)."
 
 ### On the Team page
 
-A repository admin, signed in with GitHub, connects the routine on the
-repository's **Team** page: under **Add an agent**, "One routine for every
+A repository admin, signed in with GitHub, connects the routine on the repository's **Agents** page: under **Add an agent**, "One routine for every
 role" has a small form with the two values the routine's API trigger shows
 (for a Claude Code scheduled task, the **Fire URL** and the **Token**). The
-roles come from **Who works here**, and the launcher runs as the admin's own
+roles come from **A ready-made team**, and the launcher runs as the admin's own
 GitHub login (`runs_as`), so nothing else is typed. The task size it takes
 is under **More choices**: standard, or the strongest size the repository
 misses an agent for. **Save** runs the same
@@ -243,7 +242,7 @@ on the server (so Mergepace knows which account the routine runs as), the
 database and `MERGEPACE_TOKEN_KEY`; without them, the page says what to ask
 for, and the API below is the way.
 
-Pausing or resuming an agent on the repository's Team page is different:
+Pausing or resuming an agent on the repository's Agents page is different:
 anyone with write access can do it there. It also pauses or resumes the
 launcher that started that agent, and its access key (see
 [How to pause one agent](../guide/how-to/pause-one-agent.md)).
@@ -259,7 +258,7 @@ long ago that was. That's not a problem: unlike an agent's Quiet, it isn't
 marked as a warning. **Not tested yet** is only for a launcher that never
 started anything: press **Test**.
 
-Each connection's row under **How agents start** on the Team page has
+Each connection's row under **How agents start** on the Agents page has
 **Test**, **Pause** (or **Resume**) and **Change** for the repository's admins.
 A paused connection's row says "Paused · Mergepace starts no agents with it
 until you resume it"; runs already going finish. If its last test had failed
@@ -288,8 +287,7 @@ goes to it: for a kind whose token you paste, paste it again in the same Save,
 or nothing is saved. For a kind whose secret Mergepace makes (a webhook),
 Mergepace makes a new one and shows it once in the form's place; put it on your
 side. Either way the row then shows **Not tested yet** until you press
-**Test**, as a new connection does. What happened and **Rules › Recent
-changes** show who changed the address and its new host, never the whole
+**Test**, as a new connection does. What happened and **Settings › What changed here** show who changed the address and its new host, never the whole
 address.
 
 Each row is named by every role its connection starts and its tier, in the
@@ -342,7 +340,7 @@ account for the reviewer launchers**, the same button as on Setup: it sets
 your GitHub account as the launcher's `runs_as`.
 
 That change is recorded with who made it and what it was before. It shows in
-**Rules › Recent changes** ("carol · Reviewer · standard runs as: no one →
+**Settings › What changed here** ("carol · Reviewer · standard runs as: no one →
 carol"). Because it makes approvals count that didn't
 before, **Today › Needs you** also shows it to admins, with **See the change**,
 until one of them opens it. Setting a launcher to run as no one is stricter,
@@ -355,14 +353,13 @@ before, for example a builder launcher that stops building, so the reviewer
 running on its account no longer reviews its own account's code, **Today ›
 Needs you** shows it to admins ("carol stopped the builder launcher building,
 so the reviewer's approvals of its pull requests now count."), with **See the
-change**, until one of them opens it. It is listed in **Rules › Recent
-changes** too ("carol · Planner · standard starts: builder → planner"). A
+change**, until one of them opens it. It is listed in **Settings › What changed here** too ("carol · Planner · standard starts: builder → planner"). A
 change that makes no approvals count is listed but not shown in Needs you; one
 Mergepace can't check is shown, to be safe.
 
 ## Stopping one run
 
-Each agent working on the repository's Team page as a run Mergepace started
+Each agent working on the repository's Agents page as a run Mergepace started
 has **Stop this run**; an agent working on two runs has one for each run.
 Anyone with write access can press it; it asks first.
 Pausing an agent stops new starts; **Stop this run** stops the current one:
@@ -403,8 +400,8 @@ no **Stop this run**: pause them, or close them where they run.
   an ID that starts your agent.
 
 Every add, remove, pause, resume and press of Test, and every change of
-tier, of roles, of the address or of the account it runs as (on the Team page's **Change**,
-or when "Who works here" gives a launcher new roles), goes in the
+tier, of roles, of the address or of the account it runs as (on the Agents page's **Change**,
+or when **A ready-made team** gives a launcher new roles), goes in the
 repository's event log (`launcher_added`, `launcher_removed`,
 `launcher_paused`, `launcher_resumed`, `launcher_tested`,
 `launcher_tier_changed`, `launcher_roles_changed`,
@@ -470,13 +467,12 @@ order (the launch design, "When Mergepace starts an agent", as amended by
    base branch moving is seen on the pull request's next event or the
    15-minute check, which skips pull requests whose last merge rules check
    was refused, so on those it shows after their next event. This is on
-   by default; untick "Fix merge conflicts in agents' pull requests" (Rules page, under
-   **More**, in the **Fix merge conflicts** fold) and no builder starts for a conflict, though "Stuck now"
+   by default; untick "Fix merge conflicts in agents' pull requests" (**Merging › A change falls behind or conflicts**) and no builder starts for a conflict, though "Stuck now"
    still lists it. Setup says in a line that it adds builder starts;
 7. a builder for new work, while the pace allows and fewer agent pull requests are open than can land in 2 hours (the open pull request limit: merges an hour × 2, at least 2; 3 × "Most agents at once" until 20 merges in 7 days are known; reviewed or not, every open one counts; otherwise Today says "Landing is the limit: …" and `next_task` waits): one per merge, except
    that while fewer agents work than the target and there are at least as
    many free tasks as agents missing, builders start without waiting for a
-   merge, at most one a minute, until the target is reached; and that below the repository's "Fewest" agents setting (Team tab, under **How much agents may do**, "Fewest agents at once"),
+   merge, at most one a minute, until the target is reached; and that below the repository's "Fewest" agents setting (Agents page, under **How much agents may do**, "Fewest agents at once"),
    when it is above the default of 1, a builder starts without waiting for
    a merge, at most one a minute. A builder started for new work that hasn't
    taken a task yet, and is still running (up to 10 minutes without calling
@@ -494,7 +490,7 @@ order (the launch design, "When Mergepace starts an agent", as amended by
    names its first task; what to do for each is in
    [troubleshooting](../guide/troubleshooting.md#nothing-to-start).
    When fewer tasks are free than builder slots (the pace target minus
-   the builders working), `held` and the Team page add "Agents are waiting
+   the builders working), `held` and the Agents page add "Agents are waiting
    for tasks: 1 ready, 3 agents free." Label more issues `agent-ready`, or
    turn on the planner. There is no such line when enough tasks are free,
    when the pace target is 0, or when another hold already stops every
@@ -538,14 +534,14 @@ setups started by code host events, without Mergepace
 ([claude-code-github.md](claude-code-github.md)), keep theirs.
 
 All of these count against the repository's daily start budget (#505): at most
-the number in "Agent starts a day" (Team tab, under **How much agents may do**, default 24, up to 100,000; the server's
+the number in "Agent starts a day" (Agents page, under **How much agents may do**, default 24, up to 100,000; the server's
 `pace.daily_starts` in `.mergepace.yml`) in any 24 hours, reviewers and
 fixes included. Once it is used up nothing starts until the oldest start
 is a day old. If agents seem idle while work waits, the `repo_status` tool's
 `held` list says why the last run started nothing more, e.g.
 "No more agent starts today: 24 of 24 used. Raise “Agent starts a day” on Team › How much agents may do." or "No reviewer can be started for o/r:
 Reviewer (strong) is failing since 10:12 UTC; Reviewer is paused.": raise
-"Agent starts a day" (Team tab, **How much agents may do**), or resume or fix one of
+"Agent starts a day" (Agents page, **How much agents may do**), or resume or fix one of
 the launchers it names. It names each launcher that can't start (at most 5,
 then "and N more") and says why in plain words: paused, broken, failing since
 a time, limited, near its hourly limit, of a kind this server doesn't know, or
@@ -562,8 +558,7 @@ the starts it hasn't made yet. The
 launchers are kept as they are (each keeps its own paused or working state),
 the daily budget is unchanged, and the repository's facts aren't read while
 paused. `repo_status`'s `held` says "Starting agents is paused for
-owner/name." The Rules page shows the pause too (under **Set for you**), and saving or
-clearing the settings there keeps it. While Mergepace is still loading saved settings
+owner/name." The pause is under **Agents › Agents at once**, in **Pause new starts only**, and saving or clearing settings keeps it. While Mergepace is still loading saved settings
 (after a restart, or when loading them failed) it can't tell whether a
 repository is paused, so it starts nothing until they load.
 
@@ -602,7 +597,7 @@ task is the setup line calls `start_info` with it first, and gets its role
 and what to do ([../prompts.md](../prompts.md)). Only the run Mergepace
 started can take its start: it calls through the connector, or with the
 start's own key (a `mergepace work` worker does this for you). An access
-key from the Team page can't take a start. The started agent puts
+key from the Agents page can't take a start. The started agent puts
 it at the end of its agent name, after a dash, on every Mergepace call:
 `builder-a-s-7f3c01a9b2` (through the connector Mergepace adds your login in
 front: `octo/builder-a-s-7f3c01a9b2`). Letter case doesn't matter.
@@ -618,9 +613,8 @@ minutes for that first call before counting a start as missed, but a run
 that calls in later still counts as working.
 
 Mergepace also saves, with the agent, the last start ID it called in with.
-The Team page uses it to show each run Mergepace started on the agent that
-is that run, even when the agent's name doesn't end in the start ID, so the
-Team page and Today count the same agents. Only for a run no agent
+The Agents page uses it to show each run Mergepace started on the agent that
+is that run, even when the agent's name doesn't end in the start ID, so the Agents page and Today count the same agents. Only for a run no agent
 named or saved does the page fall back to the agent from the same launcher
 that called in last.
 
@@ -651,9 +645,9 @@ and a Test that passes clears the wait right away.
 When it answers `limited` (HTTP 429), Mergepace waits as long as the
 launcher's `Retry-After` says, and up to an hour when it doesn't say. The
 time is saved with the start, so a restart or another server copy waits
-the same, and the Team page shows the same time.
+the same, and the Agents page shows the same time.
 
-While a launcher waits, its row on the Team page says **Failing** or
+While a launcher waits, its row on the Agents page says **Failing** or
 **Limited** (not Connected), with when it last failed, the cause it
 answered, and when Mergepace tries it again. If a pull request waits for a
 reviewer and every launcher that could start it is waiting, **Needs you**
@@ -666,12 +660,12 @@ anything.
 A launcher works only while the person who added it still has write access
 to the repository it starts agents for. Once they lose it, Mergepace starts
 nothing through that launcher there, in any role, and gives it no Test start
-of its own. `repo_status`'s `held` and the Team page say why, for example
+of its own. `repo_status`'s `held` and the Agents page say why, for example
 "Builder is stopped: octo, who added it, no longer has write access to
 acme/app". Its secret isn't opened or changed. To use it again, give that
 person write access back, or set it up again yourself:
 
-- **On the Team page:** the launcher's row says "Stopped: octo, who added
+- **On the Agents page:** the launcher's row says "Stopped: octo, who added
   it, no longer has write access to acme/app" and offers one button, **Set
   up again**, to the repository's admins. It opens the add form for that
   kind filled in with everything the launcher had (address, roles, task
@@ -701,7 +695,7 @@ Mergepace checks with the access answer it already keeps: the code host's
 `member`, `membership`, `team` and `organization` webhooks make it ask again,
 so the launcher stops on Mergepace's next run after the access is removed.
 When the access can't be checked (the code host doesn't answer), the launcher
-starts nothing on that run, and the Team page says "stopped: couldn't check
+starts nothing on that run, and the Agents page says "stopped: couldn't check
 whether octo, who added it, still has write access". Mergepace asks again on
 the next run. A launcher added before Mergepace kept the adder's account is
 tied to the account its adder's login names the first time it's checked.
@@ -718,7 +712,7 @@ aren't used, `repo_status`'s `held` says "Builder is from the replaced
 repository, so it starts nothing", and a reviewer run started before gets
 no approval key (`approval_key_missing` says why).
 
-- **On the Team page:** the launcher's row says **From the replaced
+- **On the Agents page:** the launcher's row says **From the replaced
   repository** and offers one button to the repository's admins, **Use for
   this repository**. It opens a short confirm step: it says what happens,
   and, for a kind where you paste the token, has a field for a new one
@@ -758,7 +752,7 @@ after its start. If only some of the 3 were refused, the reason stays
 
 To check a broken launcher, fix what's wrong on its side (an expired token,
 a disabled task, a receiver that's down), then press **Test** on its row
-on the repository's Team page (repository admins). You don't have to:
+on the repository's Agents page (repository admins). You don't have to:
 Mergepace tests a broken launcher on its own too, so one whose cause went
 away (an outage that ended, a token someone renewed, an agent account's
 credits that came back) starts agents again
@@ -783,7 +777,7 @@ curl -X POST https://mergepace.example.com/api/v1/launchers/<launcher ID>/test \
 ```
 
 When the test run calls in, the launcher works again (`launcher_fixed`) and
-the Team page shows it as **Started again**.
+the Agents page shows it as **Started again**.
 
 Two server copies can run at once: broken and paused are each saved on
 their own, so one copy's pause never undoes another's broken mark, and a
@@ -809,7 +803,7 @@ everything below still applies.
 **Use my account for the reviewer launchers.** A routine or webhook that
 starts reviewers but has no `runs_as` gives its runs no approval key, so
 their approvals don't count. Once one of its reviewer runs has its approval
-refused, the repository's Setup page says "Your reviewer launcher doesn't
+refused, **Setup** says "Your reviewer launcher doesn't
 say which GitHub account its runs sign in as", and shows a repository admin
 signed in with GitHub the button **Use my account for the reviewer
 launchers**. Press it if the routine runs on your GitHub account: each
@@ -831,17 +825,17 @@ count. When a reviewer run of a launcher whose `runs_as` is such an
 account asks `can_merge` (or tries `approve_pr`) through the connector as
 that account and gets no review because of it, Mergepace:
 
-- shows on the repository's Setup page "Make reviewer approvals count":
+- shows on the repository's **Setup** "Make reviewer approvals count":
   "Reviewers run as <login>, the same account as builders, so pull
   requests that need 2 reviewer agents never get them. Pick another
   account for Reviewer · <tier>.", with one button, **Pick an account**,
-  that opens Team › Add an agent. A launcher's runs sign in through the
+  that opens Agents › Add an agent. A launcher's runs sign in through the
   routine's own account, so sign in there with the other GitHub account
   and save the reviewer routine: it runs as whoever saves it;
 - starts no more reviewers through that launcher (its builders go on), and
   the board's held reason says why and what to do: make a reviewer key, or,
   once its runs sign in as another account, pause and resume the launcher
-  on its row on the Team page (or change its tier);
+  on its row on the Agents page (or change its tier);
 - doesn't count that launcher's reviewer among the connected agents in the
   agent plan, so the missing reviewer shows next to the hold.
 
@@ -853,13 +847,13 @@ the repository. That run doesn't hold a launcher that now gives its
 reviewer runs a key: the next run gets one. If the next run gets no key
 either, `start_info` keeps failing to give one, so Mergepace holds the
 launcher again rather than keep starting reviewers whose approvals can't
-count. The Setup page then says "Your reviewer launcher's last two runs got
+count. **Setup** then says "Your reviewer launcher's last two runs got
 no approval key, so their approvals don't count here", and the board's held
 reason says the launcher is getting no approval key for its runs (not "make a
 reviewer key"), each with its next step. To fix it, check that the
 launcher's task is still the one setup line and that its `runs_as` is the
 account its runs sign in as, then pause and resume the launcher on its row
-on the Team page. Updating Mergepace to a new
+on the Agents page. Updating Mergepace to a new
 version does this for you once: a launcher held for getting no approval key
 makes one more reviewer start after each update (a restart on the same
 version doesn't count), and if that run gets no key either, the launcher is
@@ -871,7 +865,7 @@ got a key but approved without it also holds the launcher, until that run
 approves (or is handed a review) with its key. A run that asked
 `start_info` again after its key was given gets none the second time ("its
 key was given already"): when the two runs that hold the launcher each got
-no key that way or at all, the Setup page and the board say they got no
+no key that way or at all, **Setup** and the board say they got no
 approval key too, not that they sign in as the builders' account.
 
 ## A second reviewer launcher
@@ -894,7 +888,7 @@ Mergepace ties a run to the account it signs in as when that account is
 the launcher's `runs_as` (anyone can name a start ID, so naming one proves
 nothing). For a reviewer launcher without `runs_as`, it ties a run to the
 account that took its start with `start_info` (only the first caller gets
-it). Once one of its runs' approvals is refused, the Setup page warns
+it). Once one of its runs' approvals is refused, **Setup** warns
 about it with **Use my account for the reviewer launchers** (see above).
 When two of its runs in a row are refused that way, Mergepace also starts
 no more reviewers through that launcher, and the board's held reason says
@@ -915,14 +909,14 @@ key only uses the key when it approves, so once a key exists Mergepace
 can't tell such a run from one without a key. A run that is handed a review
 itself, or approves, counts as working too.
 
-Make a reviewer key on the repository's Team page (with the account the
+Make a reviewer key on the repository's Agents page (with the account the
 launcher's `runs_as` names: another account's key is refused) and give it
 to your reviewer, so it asks for reviews and approves with the key
 ([the connector docs](../connector.md)), or let a launcher that signs in
 as another account start reviewers. Once a key is made, the launcher
 starts reviewers again. If you fixed the launcher's setup another way
 (for example, its runs now sign in as another account), change its tier
-or pause and resume it: the Setup page's warning goes at once, and
+or pause and resume it: the warning on **Setup** goes at once, and
 Mergepace starts a reviewer through it again,
 and holds it only if that run's approval is refused too. If you make a key but don't give it to the
 launcher, its approvals still don't count, but Mergepace can't tell, so
@@ -939,8 +933,8 @@ answers 405, with the ones it does in `Allow`.
 
 ### Add a launcher
 
-Repository admins connect the routine and add webhooks on the Team page
-([On the Team page](#on-the-team-page)); the API is for whoever runs
+Repository admins connect the routine and add webhooks on the Agents page
+([On the Agents page](#on-the-team-page)); the API is for whoever runs
 the server, and for the other kinds.
 
 `POST /api/v1/launchers` with `repo`, `kind`, `url`, `runs_as` (needed when
@@ -981,7 +975,7 @@ curl -X POST https://mergepace.example.com/api/v1/launchers \
   start's role. Approvals count per GitHub account, not per session: a
   launcher that serves both roles through one login's connector can't
   approve once it has claimed a task, so its reviewer needs a reviewer key
-  from the Team page (made by the `runs_as` account) or a launcher that
+  from **Agents › Access keys** (made by the `runs_as` account) or a launcher that
   signs in as another account
   ([when it doesn't](#when-reviewers-sign-in-as-the-builders-account)). A launcher that serves one role may leave it out. Several
   launchers (one per tier, say) may run as the same login: each run then
@@ -994,7 +988,7 @@ curl -X POST https://mergepace.example.com/api/v1/launchers \
   changed hands before Mergepace kept its account, that launcher's starts
   aren't the caller's own: using them through that login's connector, and
   reporting their usage, are refused (try again in a minute, or set `runs_as`
-  again on Team); while GitHub has no
+  again on **Agents**); while GitHub has no
   account with the login, the login is compared.
 
 It answers 201 with the launcher, with `Cache-Control: no-store` (it may
@@ -1072,7 +1066,7 @@ the last 30 days (`last_start`: `at` and `result`, one of `sent`,
 ### Set the daily start budget
 
 Change it as "Agent starts a day" under **How much agents may do** on the repository's
-Team tab (default 24, the server's `pace.daily_starts`; up to 100,000). The API can't change it: no access key
+Agents page (default 24, the server's `pace.daily_starts`; up to 100,000). The API can't change it: no access key
 changes settings, the server-wide key included, so
 `POST /api/v1/launchers/settings` is refused with 403 "Agents can't change
 settings. Ask an admin to change them on the repository's Rules page (or on
@@ -1091,7 +1085,7 @@ settings (after the server's defaults changed, say): it only makes things
 stricter. It can still be refused when the code host can't be reached
 (503: try again once it is). Resuming checks the repository's saved settings first;
 when one needs fixing (for example after the server's defaults changed), it
-answers 422 naming it: fix it on the repository's Rules page (under **More**, in the matching fold), then
+answers 422 naming it: fix it on the repository's page that holds that setting, then
 resume again. When the repository has no saved settings and the server's
 own defaults fail the same checks, the 422 says so: fix the server's
 `.mergepace.yml` and restart it, or ask whoever runs the server. A 422
@@ -1112,7 +1106,7 @@ with `{"repo": "owner/name"}`. A paused launcher is never used to start an
 agent. Pausing a paused launcher (or resuming a working one) changes
 nothing.
 
-A launcher paused because an agent it started is paused on the Team page
+A launcher paused because an agent it started is paused on the Agents page
 can't be resumed here: the answer is `409` with "This launcher is paused
 because the agent builder-a is paused. Resume the agent on the Team
 page." Resuming the agent resumes its launcher too. While Mergepace can't

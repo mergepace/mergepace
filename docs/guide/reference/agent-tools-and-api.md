@@ -21,7 +21,7 @@ with `/api/v1/`.
   person can reach. Some tools need more than that: the tool's table says so.
 - **The API** takes an access key in the header:
   `Authorization: Bearer <access key>`. A key is made for one repository on
-  the Team page, by someone with write access, and it can be used only for
+  the Agents page, by someone with write access, and it can be used only for
   that repository. A builder's key can't approve a pull request; a reviewer's
   key can, and only for an agent reviewer. A reviewer run's approval key from
   `start_info` works only through the connector, never over the API.
@@ -171,7 +171,7 @@ values in the address, for example `?repo=acme/app`.
 | `POST /api/v1/checks` | The same as `report_checks`, without `flaky` for now. Body: `repo`, `agent`, `pr`, `head`, `checks`. | Any key for the repository, except a planner's, improver's, QA's or security's start key, or an agent name ending in such a run's start ID (only builder and reviewer runs report checks) and the server-wide key on a server with the GitHub App. |
 | `POST /api/v1/flaky-main` | The same as `report_flaky_main`, for a fix-main run on a key. Body: `lease_id`, `test` (one line), and optionally `agent` and `repo` (the claim's; another is refused). | The key that made the fix-main claim, in the claim's repository: not a planner's, improver's, QA's, security's or reviewer's start key, and not the server-wide key on a server with the GitHub App. Any other claim, or none, answers 404 and nothing is re-run. |
 | `POST /api/v1/usage` | The same as `report_usage`. Body: the fields of that tool, as one JSON object. | Any key for the repository. |
-| `GET /api/v1/starts/{start_id}?repo=` | The same as `start_info`, planner run's follow-ups included (with the planner set to Everything; `data.task_label` is there only when `planner_follow_up_tasks` is on). | Only the run Mergepace started: its start key, or a computer's own key (from `mergepace login` or `mergepace setup`) for a start Mergepace gave that computer. An access key from the Team tab gets 403: call `start_info` through the connector instead. |
+| `GET /api/v1/starts/{start_id}?repo=` | The same as `start_info`, planner run's follow-ups included (with the planner set to Everything; `data.task_label` is there only when `planner_follow_up_tasks` is on). | Only the run Mergepace started: its start key, or a computer's own key (from `mergepace login` or `mergepace setup`) for a start Mergepace gave that computer. An access key from the Agents page gets 403: call `start_info` through the connector instead. |
 | `GET /api/v1/references/{id}?repo=&doc=&agent=` | The same as `get_reference`. `repo` defaults to the key's own repository. | Access keys and start keys for the repository whose maker has write access to it (a key made without sign-in works only while sign-in is off). The server-wide access key (`MERGEPACE_API_TOKEN`) gets 403, as for approving. |
 | `GET /api/v1/notifications?limit=` | The newest notifications for the key's repositories, from 1 to 500. Default: 100. | The key's maker. |
 | `GET /api/v1/digest?repo=` | A repository's daily digest, the same as the digest page. Leave `repo` out for all your repositories. See [Daily digest](../../digest.md#api). | The same as `GET /api/v1/status` for `repo`; a person's own key without it. |
@@ -479,7 +479,7 @@ to call them yourself.
 Answers are JSON. A refused call has a message that says what to do next,
 for example which setting to change or which key to use. A repository that
 is paused answers `wait` with the reason `paused`, and its agents stop
-taking work until it resumes. An agent paused on the Team page (or calling
+taking work until it resumes. An agent paused on the Agents page (or calling
 with the access key of a paused agent) answers `wait` with the reason
 `agent_paused`; see [How to pause one agent](../how-to/pause-one-agent.md). With **Only known agents** on, an agent not
 accepted yet gets `wait` with the reason `agent_not_known` from

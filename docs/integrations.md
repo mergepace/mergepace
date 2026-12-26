@@ -145,7 +145,8 @@ else changes: settings, the API and the fields on the pages come from its
 The first one is the [daily digest](digest.md)'s webhook (`digest_webhook`,
 area `notifier`, in `internal/digest`): it sends a repository's digest once
 a day, signed with `sign`, through `integration.Client`, to the address an
-admin gives on the Rules tab.
+admin gives under **Settings › What reaches you**, on the **Daily digest**
+card.
 
 Each repository keeps one **connection** per integration it connects to
 (the `connections` table, keyed by level so it can move to an organization
@@ -200,8 +201,8 @@ settings use, and its secrets are sealed with the workspace's own key.
 host, and a public one, or one that can't be checked, is refused. Changes
 go to the server's log, without a value.
 
-`internal/docconnect` reads with it: a page listed on the workspace's
-Rules, or on the Rules of a repository the connection may serve, is read
+`internal/docconnect` reads with it: a page listed in the workspace's house rules, or in those of a repository the
+connection may serve, is read
 through it (a page anywhere else is refused in plain words), only inside
 its scope and through the shared client, which refuses private addresses.
 Every serve checks the connection as it is now: removed, its secret
@@ -214,7 +215,7 @@ it.
 options, scope ("Can reach") and secrets from its `Spec`, filled with what
 is saved (`Server.integrationFields`): no integration has its own template.
 A screen puts it in its own form and adds the file to its page's templates:
-the Rules tab's **Daily digest** card does (`internal/web/digest.go`), and
+the **Daily digest** card does (`internal/web/digest.go`), and
 saves, tests and removes through the same handlers as the API, so the
 checks are the same.
 

@@ -1,14 +1,14 @@
 # Notifications
 
 Mergepace keeps a list of notifications for each person signed in with
-GitHub: the bell (🔔) at the top of every page, with the number of open
-items: the same number on every page, and the same as Today › Needs you
-and the card on the Notifications page. Press the bell to see the list.
+GitHub, on the **Needs you** page. The bar at the top says how many open items
+there are ("3 need you"): the same number on every page, and the same as
+**Today › Needs you**. Press it to see the list; the account menu has **Needs
+you** too.
 A line about a launcher that stopped starting agents opens Agents at that
 launcher's row.
 Unread lines are marked **New**; press **Mark all read** to clear them. Opening the
-list doesn't mark anything read. **Account › Messages from Mergepace** says
-how many need you, the same number as the bell.
+list doesn't mark anything read. How you are told is set in **Settings › What reaches you**.
 
 The page opens with one plain answer: "Nothing needs you" or "3 need you".
 The number is the same list as Today › Needs you, added up over every
@@ -22,7 +22,7 @@ same number under **Waiting for you**.
 
 **Alerts still open** lists the alerts whose cause isn't over, each with its
 repository, the time, **! Needs you** and one button that opens the place
-where it is dealt with, such as **Team › How much agents may do** or **Today**.
+where it is dealt with, such as **Agents** or **Today**.
 An alert closes by itself when its cause ends: a newer alert about the agent
 starts a day replaces the older one, and "isn't deployed" closes when a deploy
 is seen, or when none was seen for 7 days.
@@ -54,7 +54,7 @@ Notifications need two things on the server, and nothing else to set up:
 - **The database** (`DATABASE_URL`), so notifications and followed pull
   requests survive a restart and every server copy sees the same ones.
 
-Without either, there is no bell, and the Notifications page says what is
+Without either, there is no count in the bar, and the Needs you page says what is
 missing.
 
 ## What you get
@@ -78,8 +78,8 @@ about what happens after you first opened the repository's pages.
 - The reviewer (or builder) agent stopped starting: it says which agents
   ("The builder agent stopped starting in acme/app."), never a launcher's ID
   or address, one notification for each launcher. Why it stopped, with the
-  fix, is on the Team page it opens. When it works again, a
-  second line says so. It opens the Team page,
+  fix, is on the Agents page it opens. When it works again, a
+  second line says so. It opens the Agents page,
   where the launcher shows as **Stopped starting**, with since when and
   what to do. Once it works again, it shows as **Started again** for a day.
 - Tests aren't starting, so new work is on hold.
@@ -150,11 +150,11 @@ what to do about each.
 made it: you saw its "Looser:" lines when you saved it, so Mergepace keeps it
 as you saved it and doesn't ask you again (any other admin is still asked).
 Your own is under **Earlier, fixed**, with **Undo**, when the repository has
-another admin, and always in Rules › Recent changes. When a saved change lets Mergepace do more (a rule, the
+another admin, and always in Settings › What changed here. When a saved change lets Mergepace do more (a rule, the
 mode, or a limit that allows more), each other admin sees a line such as
 "octo-owner made this looser in acme/app: Agent starts a day: 200 → 1,000." It
 stays at the top of the list until that admin presses **Keep it**, which
-clears it for them only, or **Undo**, which opens Rules › Recent changes,
+clears it for them only, or **Undo**, which opens Settings › What changed here,
 where Restore asks before it changes anything. You can't turn it off, and
 it doesn't depend on any other notification setting. Several looser changes
 by one person to the same setting before you look show as one line, the
@@ -255,12 +255,11 @@ The stalls it tells you about, one line each, for as long as they last:
   one broken or paused; **Fix it on Team**);
 - a pull request the rules allow but GitHub refused to merge: "#42
   couldn't merge" (**See why**);
-- the limits holding work back that the repository's Today tab shows at the
-  top, one line per limit: the **Agent starts a day** (the last 24 hours)
+- the limits holding work back that the repository's **Today** page shows at the top, one line per limit: the **Agent starts a day** (the last 24 hours)
   used up or mostly used, and, after 30 minutes of holding waiting work, **Most agents at
   once**, **Reviewers at once**, a launcher's hourly limit or the code
   host's request limit. **See why** on the start-budget and limit lines leads to
-  **Team › How much agents may do**, where admins change the limit;
+  **Agents**, under **How much**, where admins change the limit;
 - a setting Mergepace changed by itself for a suggestion, for 7 days, while Undo works (after that the button reads **Open**): "Mergepace added `go.sum` to “One pull request at a time”
   because Most pull requests at once: 4. Undo it on the Report."
   **Open** leads to the Report's line for it.
@@ -324,9 +323,8 @@ one of its repositories), because its Today page shows it.
 
 Following replaces "check this pull request again in 20 minutes" runs.
 
-- **On the pages:** open a repository's **Rules** page and press **Follow**
-  next to a pull request under "What this means for your open pull
-  requests". Press **Following ✓** to stop.
+- **On the pages:** open the page of a task with a pull request (from
+  **Today** or **Work**) and press **Follow**. Press **Following ✓** to stop.
 - **From your agent's session:** ask your agent to follow the pull
   request, with the repository and its number. It works only from a
   person's own session: runs that Mergepace started are refused. (The
@@ -336,7 +334,7 @@ Following replaces "check this pull request again in 20 minutes" runs.
 A follow ends by itself when the pull request merges or closes, or after 7
 days. To keep going for another 7 days, press **Following ✓**, then
 **Follow** again. You can follow up to 50
-pull requests at once; unfollow one on the Notifications page to make room.
+pull requests at once; unfollow one on the Needs you page to make room.
 
 ## Limits
 
@@ -372,8 +370,8 @@ agents' start keys are refused.
 `budget_near`, `budget_used_up` and `limit_held` go to the repository's
 admins: most or all of the agent starts a day (the last 24 hours) are used, or another limit has
 held waiting work for more than 30 minutes. Their **Open** link leads to
-**Team › How much agents may do**, where admins change the limits. The
-repository's Today tab shows the same at the top, with **Change on Team** for
+**Agents**, under **How much**, where admins change the limits. The
+repository's **Today** page shows the same at the top, with **Change on Team** for
 admins where the limit is a number that can still go higher ([what to do](guide/troubleshooting.md#a-limit-holds-work-back)).
 
 `ci_not_run` is sent for a followed pull request when no job of its CI got a
@@ -386,7 +384,7 @@ it or run it again.
 
 The [daily digest](digest.md) is something else: once a day, a repository's
 merges, what needs people, what is stuck and its tasks ready, sent to an address
-the repository's admin gives on the Rules tab, and shown on the repository's
+the repository's admin gives under **Settings › What reaches you**, and shown on the repository's
 digest page. It is for the repository, not for one person, so it doesn't
 carry your notifications.
 

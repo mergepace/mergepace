@@ -2,20 +2,20 @@
 
 Every detail. For the short version, read [How to see and undo a change](../how-to/see-and-undo-a-change.md).
 
-**Recent changes** on Rules lists the last 5 changes saved at your repository: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Restore** puts the earlier value back. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
+**What changed here**, under **Settings**, lists the last 5 changes saved at your repository: who made each one, what changed, the value before and after, and when. It answers "who changed that, and what was it before?", and **Restore** puts the earlier value back. **Today** shows the changes made since you last opened it: see [Since you were last here](#since-you-were-last-here).
 
-1. On the repository, open **Rules**.
-2. Open **Customize: per-folder rules, required checks, security, loaded rules** at the bottom and then **Recent changes**, just above **More**.
+1. On the repository, open **Settings** in the app bar.
+2. Open **What changed here**.
 
 Each line reads "who · what: before → after · when". For example: `alice · Agents at the same time: 1 to 3 → 2 to 4 · Fri Nov 20, 09:30` (shown in your time zone). When the two ends are the same, it is one number: `3 → 3 to 6`.
 
 - **Mergepace** as the person means Mergepace made the change itself, for example when it pauses merging.
-- Limits you change on **Team** (how many agents, how much they may use) show here too.
+- Limits you change on **Agents** (how many agents, how much they may use) show here too.
 - A change to the merge rules or to a long text, such as what agents are told with each task, says **changed** instead of the whole value.
 - **No changes yet.** means nothing was saved at this repository. Changes saved before Mergepace kept this history aren't listed.
 - If the list can't be read, the rest of the page still works. Try again in a minute.
 
-Anyone who can open Rules sees the list.
+Anyone who can open the repository's pages sees the list.
 
 ## Put a value back
 
@@ -26,22 +26,23 @@ The newest change of each setting has **Restore** (**Restore the earlier rules**
 - If Mergepace can't read or compare the values just now, it counts the change as looser and asks the same way.
 - If the setting changed since you opened the page, nothing is saved: the page says so and shows the list as it is now. Press **Restore** again if you still want to.
 
-The restore is a change like any other: it shows at the top of Recent changes and in **What happened**, so it can be restored in turn.
+The restore is a change like any other: it shows at the top of **What changed here** and in **What happened**, so it can be restored in turn.
 
-Only the repository's admins see **Restore**, and Mergepace checks that again when you press it. An older change of a setting that changed again has no **Restore**: putting it back would quietly undo the later change too. A change whose earlier value a lock from above (or an "only stricter" level) wouldn't allow has no **Restore** either. Rules that hold this repository's own file rules can't be restored here either: change them in **Customize your rules**.
+Only the repository's admins see **Restore**, and Mergepace checks that again when you press it. An older change of a setting that changed again has no **Restore**: putting it back would quietly undo the later change too. A change whose earlier value a lock from above (or an "only stricter" level) wouldn't allow has no **Restore** either. Rules that hold this repository's own file rules can't be restored here either: change them on the rules page (**Merging › Folders with their own rule ›
+Change the rules**).
 
 ## Since you were last here
 
 When you're signed in, **Today** lists, under **Needs you**, the changes saved at your repository since you last opened Today: who made each one, the value before and after, and when, newest first. The heading says when you were last here, in your time zone.
 
 - The section opens with a line like "3 pull requests merged · 1 stuck · **See them**" (the **See them** link opens the report). It's shown only when something merged since your last visit or something is stuck now.
-- It lists at most 10. If there are more, **And N more on Rules › Recent changes** takes you to the full list, with Recent changes already unfolded.
+- It lists at most 10. If there are more, **And N more on Settings › What changed here** takes you to the full list.
 - Your own changes are listed too, so you can see everything that changed.
 - Nothing changed since your last visit, or it's your first visit? The section isn't shown.
 - Reloading Today, or coming back within half an hour, keeps the same list. After that, your next visit starts from this one.
 - Mergepace keeps when you last opened Today for each repository, so it's the same after a restart and on every server. See [What Mergepace keeps](../what-mergepace-keeps.md).
 
-The newest change of each setting has **Undo** (**Restore the earlier rules** for who may merge), for admins. It works exactly like **Restore** above and takes you to **Rules**: if the change back makes anything looser, nothing is saved until you see the "Looser:" lines and press **Use it**.
+The newest change of each setting has **Undo** (**Restore the earlier rules** for who may merge), for admins. It works exactly like **Restore** above and takes you to **Merging**: if the change back makes anything looser, nothing is saved until you see the "Looser:" lines and press **Use it**.
 
 ## See why Mergepace did something to a pull request or a task
 
@@ -62,4 +63,4 @@ Every task and its pull request have one **task page**. Open it from the task's 
 
 ## Changes older than the last five
 
-**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Rules › Recent changes. If Mergepace can't read the older ones, the list says so; try again in a minute.
+**Report › Changes merged › Everything that happened**, filtered to **Changes and actions**, lists every change and action from the last 400 days, newest first, 50 at a time: press **Show older** for the next 50. It doesn't depend on the period you picked above it. If you may change the rules, a setting change there ends with **Change back**, which opens Settings › What changed here. If Mergepace can't read the older ones, the list says so; try again in a minute.
