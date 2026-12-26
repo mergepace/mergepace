@@ -676,7 +676,7 @@ func condLead(k string) string {
 	case condBy:
 		return "it was opened by"
 	case condOutside:
-		return "it changes files outside its task's Paths"
+		return "it changes files its task doesn't name"
 	}
 	return ""
 }

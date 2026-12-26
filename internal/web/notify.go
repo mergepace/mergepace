@@ -874,7 +874,7 @@ func (s *Server) followPage(w http.ResponseWriter, r *http.Request) {
 		s.renderNotes(w, r, "")
 		return
 	}
-	back := "/r/" + repo + "/rules#open-prs"
+	back := "/r/" + repo + "/tasks"
 	if r.PostFormValue("from") == "notifications" {
 		back = needsPath
 	}

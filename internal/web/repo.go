@@ -548,7 +548,7 @@ func (p staleParts) notice() *replacedNotice {
 	case p.Agents:
 		return &replacedNotice{Text: base + replacedAgentsNext, Link: tabAgents, LinkText: "Add an agent"}
 	case p.Settings:
-		return &replacedNotice{Text: base + replacedRulesNext, Link: tabRules, LinkText: "Open Merging"}
+		return &replacedNotice{Text: base + replacedRulesNext, Link: "merging", LinkText: "Open Merging"}
 	}
 	return nil
 }
@@ -2189,7 +2189,7 @@ func (s *Server) legacy(w http.ResponseWriter, r *http.Request) {
 	if validRepo(repo) {
 		to = repoPath(repo)
 		if strings.HasPrefix(r.URL.Path, "/settings") {
-			to += "/rules"
+			to += "/merging"
 		}
 	}
 	http.Redirect(w, r, to, http.StatusFound)

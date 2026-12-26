@@ -183,7 +183,7 @@ func TestSetupAgentsTakeTasksNow(t *testing.T) {
 		t.Fatalf("events %+v", evs)
 	}
 	_, body = get(t, c, srv.URL+"/settings?repo=acme/app&open=setup")
-	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/rules#mode"`)
+	inOrder(t, body, "All set", `<li class="ui-row" id="agents-take-tasks"`, "Agents take tasks; people merge.", `href="/r/acme/app/merging?open=who"`)
 	if strings.Contains(body, "Let agents take tasks now") || strings.Contains(body, "Setup (") {
 		t.Fatalf("the step still offers its buttons or counts\n%s", body)
 	}

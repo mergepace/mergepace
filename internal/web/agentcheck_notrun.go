@@ -66,6 +66,39 @@ func (s *Server) rulesRowChecks(ctx context.Context, repo string, pr int, head s
 	return out
 }
 
+// agentChecksView are the checks an agent reported on Head, the version of a
+// pull request Mergepace last decided on. MayMark: the person may mark one as
+// not run here (asked again when they do).
+type agentChecksView struct {
+	Head    string
+	List    []rulesCheck
+	MayMark bool
+}
+
+// agentChecksOn are pull request pr's, for its page, from what is kept; nil
+// when there are none, or nothing decided it yet.
+func agentChecksOn(ctx context.Context, s *Server, r *http.Request, repo string, pr int) *agentChecksView {
+	s.mu.Lock()
+	m := s.merges[rulesFactsKey(repo, pr)]
+	s.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	select {
+	case <-m.done:
+	default:
+		return nil
+	}
+	if m.err != nil || m.ans.Head == "" {
+		return nil
+	}
+	v := &agentChecksView{Head: m.ans.Head, List: s.rulesRowChecks(ctx, repo, pr, m.ans.Head), MayMark: s.keptCanEdit(r, repo)}
+	if len(v.List) == 0 {
+		return nil
+	}
+	return v
+}
+
 // notRunNote is the audit line of a check a person marked "not run here":
 // "failed → not run here by octo: no Docker in the builder's session".
 // "" for a check nobody marked.
@@ -171,5 +204,5 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	s.dropRulesFacts(repo, pr)
 	rulesSnap.stale(s, repo)
 	s.queueCheck(repo, pr)
-	http.Redirect(w, r, repoPath(repo)+"/rules#open-prs", http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("%s/pr/%d", repoPath(repo), pr), http.StatusSeeOther)
 }

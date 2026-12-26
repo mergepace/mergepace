@@ -683,7 +683,7 @@ func TestRepoPageReplacedNotice(t *testing.T) {
 		notice   = "This repository was replaced (different ID)"
 		defaults = "The default rules apply."
 		agents   = `href="/r/acme/app/agents?open=addagent">Add an agent`
-		rules    = `href="/r/acme/app/rules">Open Merging`
+		rules    = `href="/r/acme/app/merging">Open Merging`
 	)
 	// want checks the notice: shown, saying the default rules apply or
 	// not, and linking to the one tab that fixes it.

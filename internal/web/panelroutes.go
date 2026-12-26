@@ -55,11 +55,9 @@ type panelSpot struct {
 }
 
 // todaysPages are the addresses of the pages under a repository or a
-// workspace. Merging isn't built yet: its panels
-// open over the page that holds the feature today, and the task that builds
-// it changes the entry.
+// workspace.
 var todaysPages = map[featurelist.Page]string{
-	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/rules", featurelist.Report: "/report",
+	featurelist.Today: "/today", featurelist.Work: "/tasks", featurelist.Agents: "/agents", featurelist.Knowledge: "/knowledge", featurelist.Merging: "/merging", featurelist.Report: "/report",
 	featurelist.Home: "", featurelist.Defaults: "/defaults", featurelist.People: "/people", featurelist.Workspace: "/settings",
 }
 
@@ -67,13 +65,9 @@ var todaysPages = map[featurelist.Page]string{
 // is: a link after the repository's or the workspace's address (or a whole
 // address), and its label. The task that builds a panel takes its line out.
 var todaysPlaces = map[string]struct{ at, label string }{
-	"away":    {"/today?" + awayOpenQuery, "Go away"},
-	"report":  {"/report", "See the Report"},
-	"task":    {"/tasks?add=1", "Add a task"},
-	"folders": {"/rules/customize", "Change the folders"},
-	"notests": {"/rules?open=no-tests", "Change the folders"},
-	"enforce": {"/panel/setup", "See if it is on"},
-	"eng":     {"/rules/loaded", "Open the settings file"},
+	"away":   {"/today?" + awayOpenQuery, "Go away"},
+	"report": {"/report", "See the Report"},
+	"task":   {"/tasks?add=1", "Add a task"},
 }
 
 // panelNames are the names the feature list leaves to the adapters.
@@ -167,6 +161,9 @@ func savesSetting(f featurelist.Feature) bool {
 // panelOffered leaves out what this server doesn't offer here: errors from an
 // app (config.AppErrorsOffered).
 func panelOffered(s *Server, sp panelSpot, f featurelist.Feature) bool {
+	if f.ID == "notests" {
+		return noTestsOffered(s, sp)
+	}
 	if f.ID == "errors" || f.Of == "errors" {
 		owner := sp.owner
 		if sp.repo != "" {
@@ -335,6 +332,8 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		agentsPanel(ctx, s, r, sp, f, res, p)
 	case f.Page == featurelist.Knowledge && sp.repo != "":
 		knowledgePanel(ctx, s, r, sp, f, v, at, res, p)
+	case f.Page == featurelist.Merging && sp.repo != "":
+		mergingPanel(ctx, s, r, f, v, p)
 	case f.Page == featurelist.Report && sp.repo != "":
 		reportPanel(s, r.WithContext(ctx), v, f, p)
 	case f.ID == "pause":
@@ -607,14 +606,18 @@ func (k *panelRecorder) Write(b []byte) (int, error) {
 // settings at levels on, c is the level read and eff what is in force there;
 // without, everything comes from the repository's saved settings st.
 type panelValues struct {
-	s    *Server
-	r    *http.Request
-	ctx  context.Context
-	sp   panelSpot
-	c    *levelCall
-	eff  levels.Effective
-	st   settings.Settings
-	base config.Config
+	// byGrant: only a role given in Mergepace lets the person change
+	// something here, so what such a role can't change is shown closed
+	// (locked works it out).
+	byGrant bool
+	s       *Server
+	r       *http.Request
+	ctx     context.Context
+	sp      panelSpot
+	c       *levelCall
+	eff     levels.Effective
+	st      settings.Settings
+	base    config.Config
 	// problem says why the values can't be read, or be changed here.
 	problem string
 	// runs are what each role did, read with the first row that says it.
@@ -712,7 +715,10 @@ func (v *panelValues) locked(ctx context.Context, r *http.Request) string {
 	}
 	ed := v.s.canEditLevel(ctx, r, target, false)
 	switch {
-	case ed.OK || v.sp.owner != "" && v.c != nil && v.s.stricterByGrant(ctx, r, v.c):
+	case ed.OK:
+		return ""
+	case v.sp.owner != "" && v.c != nil && v.s.stricterByGrant(ctx, r, v.c):
+		v.byGrant = true
 		return ""
 	case ed.Why != "":
 		return ed.Why
@@ -771,10 +777,10 @@ func (v *panelValues) Value(key string) panels.Value {
 		if set == levels.UsageBudgets { // budgets add up: a panel changes this level's own
 			out.V = mine.Value
 			if bs, _ := mine.Value.(settings.Budgets); len(bs) > 0 && !panels.SimpleBudget(bs[0]) {
-				out.Locked = budgetOwnText
+				out.Locked, out.Kept = budgetOwnText, true
 			}
 			if !v.usageSeen() { // "Who sees usage": a budget's amounts are usage
-				return panels.Value{Locked: budgetHiddenText, Version: out.Version}
+				return panels.Value{Locked: budgetHiddenText, Hidden: true, Version: out.Version}
 			}
 		}
 		if out.Changed && ownLock(v.c, set) == levels.Open { // a lock needs a value to hold
@@ -785,7 +791,9 @@ func (v *panelValues) Value(key string) panels.Value {
 		}
 		out.Version = strconv.FormatInt(v.c.own.Version(set), 10)
 		if l := res.LockedBy; l != nil && l.Kind != v.c.ref.Kind {
-			out.Locked = heldLockedText(d, *l)
+			out.Locked, out.Kept = heldLockedText(d, *l), false
+		} else if v.byGrant && !grantSetting(d) {
+			out.Locked, out.Kept = grantProblem(grantNeedsRoleText, codeHostRoleWho(v.c)).detail, false
 		}
 	case v.sp.repo != "":
 		now, ok := levels.ValueNow(v.st, v.base, set)
@@ -800,7 +808,7 @@ func (v *panelValues) Value(key string) panels.Value {
 		}
 	}
 	switch key {
-	case "merge.needs_no_tests", "merge.queue":
+	case "merge.queue":
 		out.Locked = "It shows here. It can be changed through the API today."
 	case "kinds":
 		out.Locked = "It shows here. It can be changed through the API today."
@@ -830,6 +838,9 @@ func (v *panelValues) kept(key string) panels.Value {
 	if v.sp.repo == "" {
 		return panels.Value{Locked: "Each repository has its own."}
 	}
+	if out, ok := v.switchValue(key); ok {
+		return out
+	}
 	if text, ok := keptText(key, v.st, v.base); ok {
 		out := panels.Value{Text: text, Version: shortHash(text)}
 		was, _ := keptText(key, settings.From(v.sp.repo, v.base), v.base)
@@ -846,16 +857,7 @@ func (v *panelValues) kept(key string) panels.Value {
 	const byServer = "Whoever runs this server sets this, in its settings file."
 	a, known := v.s.statusIssue.getAlerts(v.sp.repo)
 	cfg := v.st.Apply(v.base)
-	onOff := func(b bool) panels.Value { return panels.Value{Text: onOffValue(b), Locked: inFile} }
 	switch key {
-	case "ci.rerun_stopped_on_pulls":
-		return onOff(cfg.CI.RerunStoppedOnPulls || known && a.RerunStoppedOnPulls)
-	case "ci.rerun_reported_flaky_on_pulls":
-		return onOff(cfg.CI.RerunReportedFlakyOnPulls || known && a.RerunReportedFlakyOnPulls)
-	case "flaky.issues":
-		return onOff(known && a.FlakyIssues)
-	case "handoff.open_pull_request":
-		return onOff(a.Router.Apply(cfg).Handoff.OpenPullRequest)
 	case "agents.authors":
 		return panels.Value{Text: strings.Join(a.Router.Apply(cfg).Agents.Authors, "\n"), Locked: inFile}
 	case "ci.setup_steps":

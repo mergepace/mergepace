@@ -584,6 +584,8 @@ func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
 		p.Review.OtherPerson = text == on
 	case "merge.agent_checks":
 		p.AgentChecks = text == on
+	case "merge.needs_no_tests":
+		p.NeedsNoTests = folderPatterns(entries(text))
 	case "merge.risky":
 		kind, count, _ := strings.Cut(text, ":")
 		n, err := strconv.Atoi(count)
@@ -613,6 +615,22 @@ func (c Codec) putRule(key, text string, p mergerule.Policy) (any, string) {
 		return nil, pickOne
 	}
 	return p, ""
+}
+
+// folderPatterns are list's entries, each once: a folder's name, with no
+// wildcard and no file extension, is the folder and everything in it.
+func folderPatterns(list []string) []string {
+	var out []string
+	for _, typed := range list {
+		dir := strings.Trim(typed, "/")
+		if last := dir[strings.LastIndex(dir, "/")+1:]; dir != "" && !strings.ContainsAny(dir, `*?[\`) && (strings.HasSuffix(typed, "/") || !strings.Contains(last, ".")) {
+			typed = dir + "/**"
+		}
+		if !slices.Contains(out, typed) {
+			out = append(out, typed)
+		}
+	}
+	return out
 }
 
 func checklistText(key string, s prchecks.Settings) string {

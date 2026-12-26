@@ -76,7 +76,7 @@ func TestUsagePresets(t *testing.T) {
 		t.Fatalf("agents page:\n%s", b)
 	}
 	// Setup only links to it: the choice lives on Agents.
-	if b := current("setup"); strings.Contains(b, "How much agents may do") || !strings.Contains(b, `href="/r/acme/app/agents?open=atonce"`) {
+	if _, b := get(t, c, srv.URL+"/settings?repo=acme/app&open=setup"); strings.Contains(b, "How much agents may do") || !strings.Contains(b, `href="/r/acme/app/agents?open=atonce"`) {
 		t.Fatalf("setup page:\n%s", b)
 	}
 

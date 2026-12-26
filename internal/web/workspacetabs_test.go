@@ -146,9 +146,9 @@ func TestDefaultListsWhoDiffers(t *testing.T) {
 func TestDefaultGoesBack(t *testing.T) {
 	t.Parallel()
 	o, _ := twoRepoWorkspace(t)
-	wantNotIn(t, "nothing set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value")
+	wantNotIn(t, "nothing set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server's value")
 	o.fl.put(apiOrg, levels.MaxPerHour, levels.Entry{Value: 60})
-	wantIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value")
+	wantIn(t, "set", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server's value")
 	_, body := o.post("/w/fabrikam/panel/speed", form("turn", "follow", "v.merge.max_per_hour", "1"), asPanel)
 	if saves := o.fl.savesMade(); len(saves) != 1 || saves[0].changes[0].Value != nil {
 		t.Fatalf("saves %+v\n%s", saves, body)
@@ -156,7 +156,7 @@ func TestDefaultGoesBack(t *testing.T) {
 	// One the workspace holds for its repositories needs a value to hold.
 	o, _ = twoRepoWorkspace(t)
 	o.fl.put(apiOrg, levels.MaxPerHour, levels.Entry{Value: 60, Lock: levels.Locked})
-	wantNotIn(t, "locked", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server&#39;s value")
+	wantNotIn(t, "locked", mustGet(t, o, "/w/fabrikam/defaults?open=speed"), "Use this server's value")
 	o.post("/w/fabrikam/panel/speed", form("turn", "follow", "v.merge.max_per_hour", "1"), asPanel)
 	if saves := o.fl.savesMade(); len(saves) != 0 {
 		t.Errorf("locked: saves %+v", saves)
@@ -256,9 +256,10 @@ func TestRolesSayWhatTheyMayDo(t *testing.T) {
 		t.Fatalf("give cat a role: %d %v", code, out)
 	}
 	_, page := ps.page("owner", http.MethodGet, "/w/acme/people", nil)
-	wantIn(t, "roles", page, "Sees everything, changes nothing.", "Also pauses agents and groups repositories.",
-		"Also makes rules stricter and invites people.", "Also gives every role and deletes the workspace.",
-		"Taking work, merging and loosening a rule always need access on GitHub.")
+	wantIn(t, "roles", page, "Sees names, numbers, settings and task titles, never code.", "Also groups repositories.",
+		"Also makes rules stricter and invites people.", "Also gives every role and renames the workspace.",
+		"Taking work, pausing agents, merging and loosening a rule always need access on GitHub.")
+	wantIn(t, "an old link to the form", featureRow(t, page, "people"), `data-parts="invite"`)
 	if n := strings.Count(page, `<ul class="ui-rows" aria-labelledby="people-title">`); n != 1 {
 		t.Errorf("%d lists of people, want 1", n)
 	}
@@ -280,7 +281,11 @@ func TestHomeCountsWhatItLists(t *testing.T) {
 		return orglimits.CapState{Org: org, Cap: 100, Used: 85, Near: true, MonthEnd: now.Add(48 * time.Hour)}
 	}
 	page := mainOf(mustGet(t, o, "/w/fabrikam"))
-	wantIn(t, "the cap", page, "has used 85 of 100 merged agent pull requests")
+	wantIn(t, "the cap", page, "has used 85 of 100 merged agent pull requests", `href="/w/fabrikam/settings?open=plan"`)
+	if n := strings.Count(page, "of 100 merged agent pull requests"); n != 1 {
+		t.Errorf("the cap is on Home %d times, want once", n)
+	}
+	wantIn(t, "the line", page, "2 repositories. 2 things need you.")
 	_, list, ok := strings.Cut(page, `id="needs-you"`)
 	if !ok {
 		t.Fatalf("no Needs you on Home:\n%s", page)
@@ -305,7 +310,7 @@ func TestWorkspaceWithoutAccountWorks(t *testing.T) {
 		}
 	}
 	page := mustGet(t, o, "/w/fresh/settings")
-	wantNotIn(t, "rows that need an account", page, `id="feature-ws4"`)
+	wantNotIn(t, "rows that need an account", page, `id="feature-ws4"`, `id="feature-plan"`)
 	wantIn(t, "people", mustGet(t, o, "/w/fresh/people"), "octo", "Owner", "Connect an account")
 	if code, _ := o.getHX("/w/fresh/panel/speed"); code != http.StatusNotFound {
 		t.Errorf("a default with nothing connected: %d, want 404", code)
@@ -326,5 +331,9 @@ func TestBudgetPanelHidesAmounts(t *testing.T) {
 	o.perm("read")
 	page := mustGet(t, o, "/w/fabrikam/defaults?open=budget")
 	wantIn(t, "reader", page, budgetHiddenText)
+	_, row, _ := strings.Cut(mustGet(t, o, "/w/fabrikam/defaults?open=d4"), "The most tokens your agents may use.")
+	row, _, _ = strings.Cut(row, "Open</a>")
+	wantIn(t, "reader's row", row, budgetHiddenText)
+	wantNotIn(t, "reader's row", row, "None")
 	wantNotIn(t, "reader", page, "7000000", "7M", `name="usage_budgets" value="7`, `name="lock"`)
 }

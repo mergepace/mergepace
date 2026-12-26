@@ -52,7 +52,7 @@ func TestResumeMergingAdmin(t *testing.T) {
 		t.Fatalf("after resume: %+v", st.MergeStop)
 	}
 	// The page it leads to names the stop it ended, by when it ended.
-	to := "/r/acme/app/rules?resumed=" + resumedKey(st.MergeStop.Ended)
+	to := "/r/acme/app/merging?resumed=" + resumedKey(st.MergeStop.Ended)
 	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != to {
 		t.Fatalf("resume: %d %s, want %s", resp.StatusCode, resp.Header.Get("Location"), to)
 	}
@@ -62,7 +62,7 @@ func TestResumeMergingAdmin(t *testing.T) {
 	}
 	// Nothing left to end: back to the page, no "resumed" line.
 	resp, _ = sendMerge(t, c, srv.URL, url.Values{"action": {"resume_merging"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging" {
 		t.Fatalf("again: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	_, b = get(t, c, srv.URL+"/r/acme/app/rules?open=more")
@@ -93,7 +93,7 @@ func TestResumeMergingAStopOnlyShown(t *testing.T) {
 	if st.MergeStop == nil || st.MergeStop.On() || st.MergeStop.EndedBy != "octo" || st.MergeStop.PR != 41 {
 		t.Fatalf("after resume: %+v", st.MergeStop)
 	}
-	if to := "/r/acme/app/rules?resumed=" + resumedKey(st.MergeStop.Ended); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != to {
+	if to := "/r/acme/app/merging?resumed=" + resumedKey(st.MergeStop.Ended); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != to {
 		t.Fatalf("resume: %d %s, want %s", resp.StatusCode, resp.Header.Get("Location"), to)
 	}
 	if _, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more"); strings.Contains(b, "Mergepace stopped merging here") {
@@ -259,7 +259,7 @@ func TestOverviewShowsTheBrake(t *testing.T) {
 	_, b := get(t, c, srv.URL+"/r/acme/app/live")
 	b = strings.ReplaceAll(b, app.webBase(), "https://github.com") // the test host's address
 	if !strings.Contains(b, `id="merge-brake"`) || !strings.Contains(b, `right after <a href="https://github.com/acme/app/pull/41">#41</a> merged.`) ||
-		!strings.Contains(b, `href="/r/acme/app/rules#merge-stop"`) {
+		!strings.Contains(b, `href="/r/acme/app/merging#merge-stop"`) {
 		t.Fatalf("stopped: %s", b)
 	}
 	if _, err := app.resumeMerging("acme/app", "octo", policyOf(t, app, "acme/app")); err != nil {

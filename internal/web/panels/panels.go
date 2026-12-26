@@ -25,6 +25,11 @@ type Value struct {
 	Text string
 	// Changed: this repository or workspace set it itself.
 	Changed bool
+	// Hidden: the person may not see it, and Locked says so.
+	Hidden bool
+	// Kept: Locked only says the questions can't hold it, so it can still be
+	// given up.
+	Kept bool
 	// Above names the value that counts once this one's own is gone ("the
 	// workspace's value"); "" when it has none of its own to give up.
 	Above string
@@ -237,6 +242,9 @@ func Now(f featurelist.Feature, v Values) string {
 		return wording.Count(changed, "changed", "changed")
 	}
 	a := f.Asks[0]
+	if x := v.Value(a.Key); x.Hidden {
+		return x.Locked
+	}
 	text := b.text(a.Key, v.Value(a.Key))
 	if offers(a, text) || len(a.Choices) == 0 {
 		return Say(a, text)
@@ -354,11 +362,14 @@ func (b *builder) turnOff() *ui.Action {
 		{Name: WasField + b.f.Switch, Value: b.text(b.f.Switch, v)}, {Name: VersionField + b.f.Switch, Value: v.Version}}}
 }
 
+// follows reports whether the value can be given up for the one above.
+func (v Value) follows() bool { return v.Above != "" && (v.Locked == "" || v.Kept) }
+
 // follow is the button that gives up the values set here, nil when none is.
 func (b *builder) follow() *ui.Action {
 	a := &ui.Action{Post: b.l.Page.Post, Target: "#panel", Fields: []ui.Field{{Name: TurnField, Value: follow}}}
 	for _, q := range b.f.Asks {
-		if v := b.l.Values.Value(q.Key); v.Above != "" && v.Locked == "" {
+		if v := b.l.Values.Value(q.Key); v.follows() {
 			a.Label = "Use " + v.Above
 			a.Fields = append(a.Fields, ui.Field{Name: VersionField + q.Key, Value: v.Version})
 		}
@@ -498,7 +509,7 @@ func followed(f featurelist.Feature, v Values, form url.Values) (list []Change) 
 	for _, a := range f.Asks {
 		cur := v.Value(a.Key)
 		set, isSetting := SettingOf(a.Key)
-		if !isSetting || cur.Above == "" || cur.Locked != "" || slices.ContainsFunc(list, func(c Change) bool { return c.Setting == set }) {
+		if !isSetting || !cur.follows() || slices.ContainsFunc(list, func(c Change) bool { return c.Setting == set }) {
 			continue
 		}
 		list = append(list, Change{Key: a.Key, Setting: set, Value: Unset{}, Said: f.Name + ": now " + cur.Above, Stale: form.Get(VersionField+a.Key) != cur.Version})

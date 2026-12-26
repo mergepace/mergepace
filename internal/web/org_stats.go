@@ -116,6 +116,7 @@ var orgAnchors = map[string][2]string{
 	stats.AnchorInstructions: {"/agents?open=z_prompt", "Open Agents: what builders are told"},
 	stats.AnchorPace:         {"/agents?open=atonce", "Open Agents: agents at once"},
 	stats.AnchorYours:        {"/agents?open=builders", "Open Agents: each agent"},
+	stats.AnchorWho:          {"/merging?open=level", "Open Merging: how careful"},
 }
 
 // orgRepoStats is one repository's stored numbers for "By project": its

@@ -491,7 +491,7 @@ func TestFoundOffShownAsInForceUnderLock(t *testing.T) {
 	const shown = "without the found files you turned off: <code>db/migrate/**</code>"
 	ctx := context.Background()
 	// Open: the repository's own list is in force.
-	if _, body := get(t, noFollow(), site+"/r/acme/app/rules/customize"); !strings.Contains(body, shown) {
+	if _, body := get(t, noFollow(), site+"/r/acme/app/merging/rules"); !strings.Contains(body, shown) {
 		t.Fatalf("open: customize lacks the entry turned off:\n%s", body)
 	}
 	if p := app.policyWithFound(ctx, "acme/app", mergerule.Policy{}); slices.Contains(p.RiskyPaths(), "db/migrate/**") {
@@ -500,7 +500,7 @@ func TestFoundOffShownAsInForceUnderLock(t *testing.T) {
 
 	fl.set(&fl.org, levelsOrg, levels.RiskyFoundOff, levels.Entry{Value: []string{}, Lock: levels.Locked})
 	app.LevelsChanged()
-	if _, body := get(t, noFollow(), site+"/r/acme/app/rules/customize"); strings.Contains(body, "without the found files you turned off") {
+	if _, body := get(t, noFollow(), site+"/r/acme/app/merging/rules"); strings.Contains(body, "without the found files you turned off") {
 		t.Fatalf("locked: customize shows an entry off that the rules in force treat as risky:\n%s", body)
 	}
 	if p := app.policyWithFound(ctx, "acme/app", mergerule.Policy{}); !slices.Contains(p.RiskyPaths(), "db/migrate/**") {

@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -393,7 +392,7 @@ func (s *Server) checkLinks(repo string, pr int, st message.State) (details stri
 	details = base + whyPRPath(repo, pr)
 	return details, []message.Action{
 		{Label: checkmsg.LinkLabel(st), URL: details},
-		{Label: "See the rules", URL: fmt.Sprintf("%s%s/rules?pr=%d", base, repoPath(repo), pr)},
+		{Label: "See the rules", URL: base + mergingPath(repo)},
 	}
 }
 

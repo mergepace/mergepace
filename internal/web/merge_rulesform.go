@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 	"html"
 	"net/http"
 	"reflect"
@@ -896,6 +897,10 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, `<p class="error" role="alert">%s</p>`, html.EscapeString(problem))
 			return
 		}
+		if action == "resume_merging" {
+			answerMerging(s, w, r, repo, "", code, panels.Result{Problem: problem})
+			return
+		}
 		if strings.HasPrefix(action, "answer:") {
 			// A pick of one of the answers: with script, shown inside
 			// the answers card (rules.go).
@@ -936,16 +941,11 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		// "Resume merging" after a bad merge stopped it (#1014): admins,
 		// as for changing the rules.
 		ended, err := s.resumeMerging(repo, s.user(r), f.Policy)
-		if err != nil && fromToday {
+		if err != nil {
 			fail(http.StatusServiceUnavailable, "Couldn't resume merging just now: "+err.Error())
 			return
 		}
-		if err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			s.renderMerge(w, r, repo, f, "Couldn't resume merging just now: "+err.Error())
-			return
-		}
-		to := repoPath(repo) + "/rules"
+		to := mergingPath(repo)
 		if fromToday {
 			// Pressed on Today's stop line (#3927): back to Today.
 			to = repoPath(repo)
@@ -1540,30 +1540,31 @@ func (s *Server) requireCheck(w http.ResponseWriter, r *http.Request) {
 	if s.Auth != nil && s.checksOn() {
 		ok, accessProblem = s.mayEdit(r.Context(), r, repo)
 	}
-	f := s.mergeFormFor(r, repo, ok)
+	fail := func(code int, problem string) {
+		answerMerging(s, w, r, repo, "enforce", code, panels.Result{Problem: problem})
+	}
 	switch {
-	case s.Auth == nil || !f.CheckOn:
-		w.WriteHeader(http.StatusForbidden)
-		s.renderMerge(w, r, repo, f, "This needs GitHub sign-in and the GitHub App on this server, so Mergepace can check that you're an admin of the repository.")
+	case s.Auth == nil || !s.checksOn():
+		fail(http.StatusForbidden, "This needs GitHub sign-in and the GitHub App on this server, so Mergepace can check that you're an admin of the repository.")
 		return
 	case accessProblem != "":
-		w.WriteHeader(http.StatusServiceUnavailable)
-		s.renderMerge(w, r, repo, f, accessProblem)
+		fail(http.StatusServiceUnavailable, accessProblem)
 		return
-	case !f.CanEdit:
-		w.WriteHeader(http.StatusForbidden)
-		s.renderMerge(w, r, repo, f, "Only the repository's admins can do this.")
+	case !ok:
+		fail(http.StatusForbidden, "Only the repository's admins can do this.")
 		return
 	}
 	if status, problem := s.requireMergeCheck(r, repo); status != 0 {
-		f.Require = s.requireState(r.Context(), repo)
-		w.WriteHeader(status)
-		s.renderMerge(w, r, repo, f, problem)
+		fail(status, problem)
 		return
 	}
-	done := repoPath(repo) + "/rules?required=1"
+	done := mergingAt(repo, "enforce") + "&required=1"
 	if bypass, _ := adminBypassAsked(r); bypass {
 		done += "&bypass=1"
+	}
+	if isHX(r) {
+		w.Header().Set("HX-Redirect", done)
+		return
 	}
 	http.Redirect(w, r, done, http.StatusSeeOther)
 }

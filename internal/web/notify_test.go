@@ -49,7 +49,7 @@ func pressFollowIn(t *testing.T, c *http.Client, site, repo, action string, pr s
 	return resp.StatusCode, string(b)
 }
 
-// #858: "Follow" on the Rules page's pull request rows follows it for the
+// #858: "Follow" on the Merging page's pull request rows follows it for the
 // signed-in person, once pressed it reads "Following ✓" and unfollows; a
 // pull request that isn't open is refused in plain words. Opening the
 // repository's pages records the person as a viewer, with their access, and

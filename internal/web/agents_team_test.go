@@ -22,7 +22,7 @@ func TestAgentsPageOrder(t *testing.T) {
 	inOrder(t, b, `<h1>Agents</h1>`, "Who works here, and how much may they do?", ">Who does what</h2>", `id="feature-builders"`, `id="feature-reviewers"`, `id="feature-planner"`,
 		`id="feature-security"`, `id="feature-qa"`, `id="feature-docs"`, `id="feature-sorter"`, `id="feature-improver"`, `id="feature-helper"`, ">How much</h2>", `id="feature-atonce"`,
 		`id="feature-perfolder"`, `id="feature-hours"`, `id="feature-budget"`, `id="feature-limits"`, ">Set up</h2>", `id="feature-connections"`, `id="feature-keys"`)
-	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/agents" aria-current="page">Agents</a>`, `href="/r/acme/app/rules"`)
+	inOrder(t, b, `href="/r/acme/app/today"`, `href="/r/acme/app/agents" aria-current="page">Agents</a>`, `href="/r/acme/app/merging"`)
 	has(t, b, "<title>Agents for acme/app · Mergepace</title>", "1 connected")
 	// What the page was before: steppers, folds, More limits, People.
 	lacks(t, b, "stepper", "<details class=\"ui-fold", "More limits", "How many agents at once?", "team-advanced", `id="people"`, "/agents/limits", "/agents/usage")

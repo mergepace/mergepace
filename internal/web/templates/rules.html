@@ -17,44 +17,10 @@
   <p class="hint" role="status">{{with .Merge.Limit}}{{.}} {{end}}Updating the rest from {{hostName}}. It shows here in a moment.{{with .Merge.RefreshHref}} <a href="{{.}}">Update now</a>{{else}} <a href="/r/{{$.Repo}}/rules">Reload this page</a> if it doesn't.{{end}}</p>
 </div>{{end}}
 
-{{define "merge-stop-card"}}{{with .Merge}}{{with .Stop}}{{if not .Hidden}}
-<section class="card {{if not .Resumed}}warn{{end}}" id="merge-stop" aria-labelledby="merge-stop-title">
-  {{if .Resumed}}
-  <p role="status" id="merge-stop-title">Merging resumed. Mergepace merges again when the merge rules allow it.</p>
-  {{else}}
-  <h2 id="merge-stop-title">Mergepace stopped merging here</h2>
-  <p>{{localTimes .Why}} {{localTimes .Ends}} People with write access can still merge the fix for main themselves.</p>
-  {{if .CanResume}}
-  <form method="post" action="/r/{{.Repo}}/settings/merge" hx-post="/r/{{.Repo}}/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>
-  {{else if .NoSettings}}
-  <p class="hint">This server keeps no repository settings, so merging can't be resumed from this page.</p>
-  {{else}}
-  <p class="hint">Only the repository's admins can resume merging.</p>
-  {{end}}
-  {{end}}
-</section>
-{{end}}{{end}}{{end}}
-{{end}}
-
 {{define "rules-full"}}<div id="rules-body"{{with .Merge.RefreshHref}} hx-get="{{.}}" hx-trigger="load" hx-target="this" hx-swap="outerHTML" data-skip-if-editing="rules-form"{{end}}>
 {{template "merge-stop-card" .}}
 {{with .Form}}{{if and .GivenUp .CanEdit (not .Loading)}}<div id="settings-given-up">{{template "notice" (uiNotice "" .GivenUpNote nil)}}</div>{{end}}{{end}}
-{{with .Form}}{{with .Undo}}
-<section class="card" id="saved-line" role="status" aria-live="polite">
-  {{if .Ask}}
-  <p><strong>Nothing is restored yet.</strong> Going back to the earlier value is looser:{{range .Lines}}<br><strong>{{.}}</strong>{{end}}</p>
-  <form method="post" action="/r/{{.Repo}}/rules/undo" hx-post="/r/{{.Repo}}/rules/undo" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop">
-    <input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="v" value="{{.Version}}"><input type="hidden" name="confirm" value="{{.Confirm}}">
-    <button type="submit" class="primary">Use it</button> <a href="/r/{{.Repo}}/rules">Keep</a>
-  </form>
-  {{else if .Problem}}
-  <p>{{.Problem}}</p>
-  {{else}}
-  <p>{{.Text}}</p>{{if .Setting}}<form method="post" action="/r/{{.Repo}}/rules/undo" hx-post="/r/{{.Repo}}/rules/undo" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="setting" value="{{.Setting}}"><input type="hidden" name="v" value="{{.Version}}"><button type="submit" class="link">Undo</button></form>{{end}}
-  {{with .Why}}<p class="hint">{{.}}</p>{{end}}
-  {{end}}
-</section>
-{{end}}{{end}}
+{{with .Form}}{{template "saved-line" .Undo}}{{end}}
 {{template "rules-top" .}}
 <details class="ui-fold rules-customize" id="customize-fold"{{if .Merge.CustomizeOpen}} open{{end}}>
 <summary>Customize: per-folder rules, required checks, security, loaded rules</summary>

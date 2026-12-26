@@ -836,7 +836,7 @@ func TestLineDiff(t *testing.T) {
 	}
 }
 
-// The repository's Rules page shows the organization's and project's rules
+// The repository's Merging page shows the organization's and project's rules
 // from above, as agents get them, with where each comes from; under a lock
 // above its own rules are "Added before acme locked rules" and nothing new
 // can be added. On a public repository someone without write sees

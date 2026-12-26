@@ -126,7 +126,7 @@
 </div>
 {{else}}
 <p class="lede">{{if .Several}}A workspace is one team: its repositories, its people and its rules. Updated {{when .Updated}}.{{else}}Numbers for the last 7 days, updated {{when .Updated}}.{{end}}</p>
-{{range .Limits}}{{template "notice" ($o.Warn .)}}{{end}}
+{{range .Limits}}{{template "notice" ($o.Warn .)}}{{end}}{{range .Caps}}{{template "notice" .}}{{end}}
 {{if not .Several}}{{template "statuscard" .StatusCard}}{{end}}
 {{if .BudgetHeld}}{{template "notice" .BudgetNotice}}{{end}}
 {{with .LoadingText}}{{template "notice" ($o.Notice .)}}{{end}}
@@ -240,7 +240,7 @@
 
 {{/* ws-home is a workspace's Home under its answer card (#233): Needs you, its repositories as cards under their projects, and the week. */}}
 {{define "ws-home"}}<div id="ws-home"{{if .Swap}} hx-swap-oob="true"{{end}}{{if .Refresh}} hx-get="{{.Part}}" hx-trigger="load delay:{{.Refresh}}s" hx-select="#ws-home" hx-select-oob="#answer" hx-target="this" hx-disinherit="hx-target" hx-swap="outerHTML"{{end}}>
-{{range .Limits}}{{template "notice" (uiNotice "warn" . nil)}}{{end}}
+{{range .Limits}}{{template "notice" (uiNotice "warn" . nil)}}{{end}}{{range .Caps}}{{template "notice" .}}{{end}}
 {{with .Loading}}<p class="hint" role="status">{{.}}</p>{{end}}
 {{if .Needs}}<section class="mp-section" id="needs-you" aria-labelledby="needs-title">
   <h2 id="needs-title">Needs you <span class="mp-count">{{.NeedsN}}</span></h2>

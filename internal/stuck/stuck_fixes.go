@@ -26,7 +26,7 @@ func OthersMergeFix(host string) string { return "Merge it on " + hostWords(host
 const ResumeFix = "Resume it: an admin presses Resume on the repository's Today page."
 
 // ResumeStartsFix is what to do while only starting agents is paused.
-const ResumeStartsFix = "Resume starts: an admin presses Resume starts on the repository's Merging page."
+const ResumeStartsFix = "Resume starts: an admin answers No to \"Pause new starts only\", under Agents › Agents at once."
 
 // pauseLoadingFix is a paused hold's fix when the pause can't be read
 // (saved settings loading, or the repository's ID can't be checked).

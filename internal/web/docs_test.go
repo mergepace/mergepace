@@ -165,7 +165,7 @@ func TestScreensLinkTheirHelp(t *testing.T) {
 	for path, want := range map[string]string{
 		"/":                                  "/docs/getting-started",
 		"/r/acme/app":                        "/docs/concepts#tasks",
-		"/r/acme/app/rules":                  "/docs/how-to/set-merge-rules-solo",
+		"/r/acme/app/merging":                "/docs/how-to/set-merge-rules-solo",
 		"/r/acme/app/agents":                 "/docs/how-to/add-a-second-agent",
 		"/settings?repo=acme/app&open=setup": "/docs/reference/setup-in-detail",
 		"/needs":                             "/docs/how-to/get-told-on-github",

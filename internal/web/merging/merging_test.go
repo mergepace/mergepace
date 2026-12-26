@@ -1,0 +1,132 @@
+package merging
+
+import (
+	"net/url"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/web/ui"
+)
+
+func rule(name string, touches ...string) mergerule.Rule {
+	return mergerule.Rule{Name: name, When: mergerule.Cond{Touches: touches}, Then: mergerule.Outcome{Kind: mergerule.ReviewerAgent}}
+}
+
+// Folders are only those the repository's own lines name.
+func TestFolders(t *testing.T) {
+	t.Parallel()
+	if got := Folders(mergerule.Default()); len(got) != 0 {
+		t.Errorf("the default rules name folders of their own: %v", got)
+	}
+	p := mergerule.Policy{Rules: []mergerule.Rule{rule(mergerule.LineRisky, "secrets/**"), rule("a", "deploy/**", "internal/access/**"), rule("b", mergerule.RiskyMarker, "deploy/**", "go.mod")},
+		Default: mergerule.Outcome{Kind: mergerule.People, People: 1}}
+	if got, want := Folders(p), []string{"deploy/", "internal/access/", "go.mod"}; !slices.Equal(got, want) {
+		t.Errorf("folders %v, want %v", got, want)
+	}
+	row := ui.Row{}
+	Facts{Policy: p, Known: true}.Show("folders", &row)
+	if row.Value != "3 folders" || row.Line != "deploy/, internal/access/ and 1 more" {
+		t.Errorf("row %+v", row)
+	}
+}
+
+// A row never claims a value while the rules can't be read.
+func TestUnreadRulesSayNothing(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"level", "who", "risky", "folders", "speed", "broken", "flaky", "conflict"} {
+		was := ui.Row{Line: "As it was.", Value: "V"}
+		row := was
+		Facts{}.Show(id, &row)
+		if row.Line != was.Line || row.Value != was.Value || row.Tone != "" {
+			t.Errorf("%s: %+v", id, row)
+		}
+	}
+}
+
+// Each switch asks once when it goes on, and nothing when it goes off.
+func TestWritesAsks(t *testing.T) {
+	t.Parallel()
+	all := Switches{true, true, true, true}
+	lines := Writes(Switches{}, all, "Codehost")
+	if len(lines) != 4 {
+		t.Fatalf("%d lines, want 4: %q", len(lines), lines)
+	}
+	for _, l := range lines {
+		if !strings.HasPrefix(l, "Looser: Mergepace ") || !strings.Contains(l, " on Codehost") {
+			t.Errorf("the line doesn't say who writes where: %q", l)
+		}
+	}
+	if got := Writes(all, Switches{}, "Codehost"); len(got) != 0 {
+		t.Errorf("turning them off asks %q", got)
+	}
+	if got := Writes(all, all, "Codehost"); len(got) != 0 {
+		t.Errorf("nothing changed and it asks %q", got)
+	}
+}
+
+func TestEnforceOf(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]string{"yes": "On", "no": "Off", "plan": "Not offered", "": "Not known yet", "unpinned": "Needs fixing", "other_app": "Needs fixing"} {
+		if got := EnforceOf(state, true, "Codehost"); got.Value != want {
+			t.Errorf("%q: %q, want %q", state, got.Value, want)
+		}
+	}
+	if got := EnforceOf("yes", false, "Codehost"); got.Value != "Not offered" {
+		t.Errorf("without a check: %q", got.Value)
+	}
+}
+
+// Every old link to a part of Rules opens the page and panel it is on now.
+func TestMoved(t *testing.T) {
+	t.Parallel()
+	panels := func(id string) bool { return slices.Contains([]string{"level", "stuck", "z_ts"}, id) }
+	for in, want := range map[string]string{
+		"":                               "/merging",
+		"open=no-tests&nt_open=a":        "/merging?nt_open=a&open=notests",
+		"open=tasks":                     "/tasks",
+		"open=pace":                      "/agents?open=atonce",
+		"open=stuck":                     "/merging?open=stuck",
+		"open=nothing":                   "/merging",
+		"pr=7":                           "/pr/7",
+		"required=1&bypass=1":            "/merging?bypass=1&open=enforce&required=1",
+		"ci_name=lint&ci_by=bot":         "/merging?ci_by=bot&ci_name=lint&open=z_ts",
+		"saved=answer&changed=merge":     "/merging?changed=merge&saved=answer",
+		"undo=merge&v=3&open=answers":    "/merging?undo=merge&v=3",
+		"resumed=12":                     "/merging?resumed=12",
+		"refreshed=1&all=1&open=answers": "/merging?open=level",
+	} {
+		q, err := url.ParseQuery(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		to := Moved(q, panels)
+		got := to.Path
+		if len(to.Query) > 0 {
+			got += "?" + to.Query.Encode()
+		}
+		if got != want {
+			t.Errorf("%q leads to %s, want %s", in, got, want)
+		}
+	}
+	for _, p := range Parts() {
+		if page, _, ok := Part(p); !ok || !strings.HasPrefix(page, "/") {
+			t.Errorf("%s leads to %q", p, page)
+		}
+	}
+}
+
+// A link fills in one status to trust, and never two lines.
+func TestWithStatus(t *testing.T) {
+	t.Parallel()
+	q := url.Values{StatusName: {"lint"}, StatusBy: {"build-bot"}}
+	for have, want := range map[string]string{"": "lint: build-bot", "a: b": "a: b\nlint: build-bot", "lint: build-bot": "lint: build-bot"} {
+		if got := WithStatus(have, q); got != want {
+			t.Errorf("%q: %q, want %q", have, got, want)
+		}
+	}
+	if got := WithStatus("a: b", url.Values{StatusName: {"x: y\nlint"}, StatusBy: {"bot"}}); got != "a: b" {
+		t.Errorf("a link added two lines: %q", got)
+	}
+}

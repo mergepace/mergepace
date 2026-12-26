@@ -35,42 +35,21 @@ for (const width of [390, 1280]) {
     await team.waitForTimeout(400);
   };
 
-  // Rules › Customize: a save in one fold leaves the page and the other
-  // folds as they are, and a looser choice asks where it can be seen.
-  await team.goto(process.env.E2E_BASE + "/r/acme/app/rules");
-  await team.waitForLoadState("networkidle");
-  await team.locator("#customize-fold > summary").click();
-  await team.locator("#fold-safety > summary").click();
-  const tick = team.locator("#agent-checks input");
-  await tick.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  const folds = () => team.evaluate(() => [...document.querySelectorAll("#customize-fold .limit-group")].filter((d) => d.open).map((d) => d.id).join());
-  const tickAt = () => tick.evaluate((el) => el.getBoundingClientRect().top);
-  const at0 = await tickAt();
-  await answered(() => tick.click());
-  check(Math.abs(await tickAt() - at0) < 2, `Merge safety: a save moved the row from ${at0} to ${await tickAt()}`);
-  check(await folds() === "fold-safety", `Merge safety: a save left these folds open: ${await folds()}`);
-  await answered(() => tick.click());
-  check(await onScreen("#brake-looser button"), "Merge safety: the question isn't on screen");
-  await answered(() => team.locator("#brake-looser button", { hasText: "Use it" }).click());
-  check(await tick.isChecked() === false, "Merge safety: Use it left the choice on");
-  check(await folds() === "fold-safety", `Merge safety: the answer left these folds open: ${await folds()}`);
-
-  // Rules: the question about errors has nothing to ask, and its empty
-  // answer comes before the page's own refresh. The page keeps its contents.
-  const rules = await signedIn(process.env.E2E_RULES_BASE, process.env.E2E_RULES_COOKIE);
+  // Merging: its first answer is what is saved, and it asks for the rest by
+  // itself. The rows stay on the page before and after that answer.
+  const merging = await signedIn(process.env.E2E_RULES_BASE, process.env.E2E_RULES_COOKIE);
   let asked = false, letRest;
-  const small = new Promise((done) => { letRest = done; });
-  await rules.route("**/rules?refreshed=*", async (route) => { asked = true; await small; await route.continue(); });
-  await rules.route("**/rules/errors", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "" }));
-  const answeredSmall = rules.waitForResponse("**/rules/errors");
-  await rules.goto(process.env.E2E_RULES_BASE + "/r/acme/app/rules");
-  await answeredSmall;
-  await rules.waitForTimeout(300);
-  check(asked, "Rules: the page didn't ask for its rest, so this checks nothing");
-  check(await rules.locator("#rules-level").count() === 1, "Rules: the page is empty once its question about errors answers");
+  const rest = new Promise((done) => { letRest = done; });
+  await merging.route("**/merging?refreshed=*", async (route) => { asked = true; await rest; await route.continue(); });
+  await merging.goto(process.env.E2E_RULES_BASE + "/r/acme/app/merging");
+  await merging.waitForTimeout(300);
+  check(asked, "Merging: the page didn't ask for its rest, so this checks nothing");
+  check(await merging.locator("#feature-level").count() === 1, "Merging: the page is empty before its refresh");
+  const answeredRest = merging.waitForResponse("**/merging?refreshed=*");
   letRest();
-  await rules.waitForTimeout(1000);
-  check(await rules.locator("#rules-level").count() === 1, "Rules: the page is empty after its refresh");
+  await answeredRest;
+  await merging.waitForTimeout(500);
+  check(await merging.locator("#feature-level").count() === 1, "Merging: the page is empty after its refresh");
   // The side panel (docs/design/lean): it opens from its row over the page,
   // keeps the keyboard, has an address of its own, and gives everything back.
   const site = await signedIn(process.env.E2E_PANEL_BASE, process.env.E2E_PANEL_COOKIE);
@@ -179,7 +158,7 @@ for (const width of [390, 1280]) {
   check(await opened() === 0 && await where() === plain, "Panel: Close on a page that opened with it");
   await site.context().close();
   await team.context().close();
-  await rules.context().close();
+  await merging.context().close();
 }
 await browser.close();
 for (const f of failures) console.log(f);

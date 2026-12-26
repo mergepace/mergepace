@@ -152,7 +152,7 @@ func TestChangeBackLeadsToWhereItIsUndone(t *testing.T) {
 	}
 	got := map[string]string{}
 	for _, r := range app.activityRows("acme/app", "changes", now) {
-		for name, want := range map[string]string{"Agents at once": "", adminBypassName: "https://github.com/acme/app/settings/rules", testFilesName: "/r/acme/app/rules#no-tests-list"} {
+		for name, want := range map[string]string{"Agents at once": "", adminBypassName: "https://github.com/acme/app/settings/rules", testFilesName: "/r/acme/app/merging?open=notests"} {
 			if strings.Contains(r.Text, name) {
 				got[name] = r.UndoAt
 				if r.UndoAt != want || !r.Setting {

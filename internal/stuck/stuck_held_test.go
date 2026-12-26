@@ -303,12 +303,12 @@ func TestPausedConflictAndFailingFixes(t *testing.T) {
 	}
 }
 
-// #1537: the starts-only pause's fix names the Resume starts button on
-// Rules, not an API call.
+// #1537: the starts-only pause's fix names the choice on
+// Agents, not an API call.
 func TestResumeStartsFixNamesTheButton(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Merging") || strings.Contains(ResumeStartsFix, "/api/") {
-		t.Fatalf("ResumeStartsFix %q: want the Resume starts button on Merging, no API call", ResumeStartsFix)
+	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Agents at once") || strings.Contains(ResumeStartsFix, "/api/") {
+		t.Fatalf("ResumeStartsFix %q: want the choice on Agents, no API call", ResumeStartsFix)
 	}
 }
 

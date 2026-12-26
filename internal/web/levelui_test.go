@@ -122,16 +122,16 @@ func TestRepoMarker(t *testing.T) {
 func TestControlLink(t *testing.T) {
 	t.Parallel()
 	for _, set := range rulesSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && (!strings.HasPrefix(l, "/r/acme/app/rules") || !strings.ContainsAny(l, "#?")) {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && (!strings.HasPrefix(l, "/r/acme/app/merging") || !strings.ContainsAny(l, "#?")) {
 			t.Errorf("%s: %q", set, l)
 		}
 	}
 	for _, set := range teamSettings() {
-		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && l != "/r/acme/app/rules?open=speed" {
+		if l := controlLink("acme/app", set); !strings.HasPrefix(l, "/r/acme/app/agents?open=") && l != "/r/acme/app/merging?open=speed" {
 			t.Errorf("%s: %q", set, l)
 		}
 	}
-	if l := controlLink("acme/app", levels.Merge); l != "/r/acme/app/rules?open=answers#answers" {
+	if l := controlLink("acme/app", levels.Merge); l != "/r/acme/app/merging?open=level" {
 		t.Error(l)
 	}
 	if l := controlLink("acme/app", levels.ReviewRounds); l != "/r/acme/app/agents?open=limits" {
@@ -174,7 +174,7 @@ func TestRepoDiffers(t *testing.T) {
 	srv, app, _, rl, _ := levelsSite(t)
 	rl.set(&rl.repo, levelsRepo, levels.StopAfterBreak, levels.Entry{Value: "until_person"})
 	app.LevelsChanged()
-	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/rules?open=approvers#row-merge-brake">When a merge breaks main</a>` {
+	if got := line(getPage(t, srv.URL), "rules-differs"); got != `This repository changes 1 workspace default: <a href="/r/acme/app/merging?open=broken">When a merge breaks main</a>` {
 		t.Errorf("Rules: %q", got)
 	}
 }

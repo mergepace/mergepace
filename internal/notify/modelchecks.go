@@ -17,7 +17,7 @@ func ModelChecksUsedUp(repo string, hosted bool, month time.Time, l Links) (Draf
 	month = time.Date(month.UTC().Year(), month.UTC().Month(), 1, 0, 0, 0, 0, time.UTC)
 	d := Draft{To: Admins, Item: Item{Repo: repo, Kind: KindModelChecksUsedUp, Link: l.repo(repo)}}
 	if d.Link != "" {
-		d.Link += "/rules"
+		d.Link += "/agents?open=helper"
 	}
 	whose, scope, next := "model connection's", "connection", "raise its monthly limit under Agents › AI helper"
 	if hosted {

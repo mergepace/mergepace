@@ -95,8 +95,11 @@ func PanelOf(set levels.Setting) string {
 }
 
 // Differs says how many of the repositories seen changed a default: names are
-// the ones that did, by setting.
+// the ones that did, by setting; nil when that isn't known, and nothing is said.
 func Differs(sets []levels.Setting, names map[levels.Setting][]string, seen int) (text, tone string) {
+	if names == nil {
+		return "", ""
+	}
 	who := map[string]bool{}
 	for _, set := range sets {
 		for _, name := range names[set] {
@@ -158,10 +161,10 @@ type Role struct{ Key, Name, Line string }
 // Roles are the four roles, the least first, each with what it adds to the
 // one before (docs/design/lean/README.md, "Easier than today").
 var Roles = []Role{
-	{"viewer", "Viewer", "Sees everything, changes nothing."},
-	{"member", "Member", "Also pauses agents and groups repositories."},
+	{"viewer", "Viewer", "Sees names, numbers, settings and task titles, never code."},
+	{"member", "Member", "Also groups repositories."},
 	{"admin", "Admin", "Also makes rules stricter and invites people."},
-	{"owner", "Owner", "Also gives every role and deletes the workspace."},
+	{"owner", "Owner", "Also gives every role and renames the workspace."},
 }
 
 // RoleRows are Roles as rows, for the end of People.

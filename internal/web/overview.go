@@ -1040,9 +1040,9 @@ func noTestsCovered(p mergerule.Policy, f mergerule.Facts) bool {
 	return p.Decide(f).Why != without.Decide(f).Why
 }
 
-// noTestsRulesLink opens Rules › More on "Needs no tests" (rules.go).
+// noTestsRulesLink opens "Needs no tests" on Merging.
 func noTestsRulesLink(repo string) string {
-	return repoPath(repo) + "/rules?open=" + noTestsJump + "#more-no-tests"
+	return mergingAt(repo, "notests")
 }
 
 // noTestsNext is the sentence under a pull request no check ran on, with

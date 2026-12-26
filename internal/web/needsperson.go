@@ -458,7 +458,7 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 		r.Action = &uiAction{Label: "Copy", Copy: id}
 	case l.Fix == stuck.NoReviewerFix:
 		r.Action = needLink("Add an agent", repo+"/agents?open=addagent")
-		r.Also = []*uiAction{needLink("Open Merging", repo+"/rules")}
+		r.Also = []*uiAction{needLink("Open Merging", repo+"/merging")}
 	case l.AgentsPage() != "" || l.RulesPage() != "":
 		// The pages the fix names: the first is the button, the other the
 		// quiet one.
@@ -539,8 +539,8 @@ func (d liveData) pullRow(p overviewPull) uiRow {
 			why = "Your agents open pull requests under your GitHub account, so your approval doesn't count on this one"
 		}
 		r.Details = append(r.Details, why+", and "+can+". Add a reviewer with its own account, or change the rule.")
-		r.Action = needLink("Add a reviewer account", repoPath(d.Repo)+"/rules?open=approvers#approvers")
-		r.Also = []*uiAction{needLink("Change the rule", repoPath(d.Repo)+"/rules")}
+		r.Action = needLink("Add a reviewer account", mergingAt(d.Repo, "z_trusted"))
+		r.Also = []*uiAction{needLink("Change the rule", mergingPath(d.Repo))}
 	default:
 		r.Line = p.Needs
 		then := " approve, the agent merges it on its next run, or you can merge it on GitHub."
@@ -698,7 +698,7 @@ func (d liveData) NeedRows() []uiRow {
 	if n := d.TurnOn; n != nil {
 		r := uiRow{Title: "Watching only", Line: "Agents get no tasks until you turn it on.", Pill: &uiPill{Text: "Off", Tone: toneWarn}, Action: d.needPost("Turn on", "/mode", "mode", n.Mode)}
 		if n.Mode == "" {
-			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Merging", repo+"/rules#mode")
+			r.Line, r.Action = "Agents get no tasks until an admin turns it on.", needLink("Open Merging", repo+"/merging?open=who")
 		}
 		add(r)
 	}
@@ -721,7 +721,7 @@ func (d liveData) NeedRows() []uiRow {
 				r.Also = []*uiAction{d.needPost("Ignore", "/test-files/ignore", "test", pat)}
 			} else {
 				r.Line = "An admin can accept them."
-				r.Action = needLink("Open Merging", repo+"/rules")
+				r.Action = needLink("Open Merging", repo+"/merging")
 			}
 			add(r)
 		}
@@ -852,7 +852,7 @@ func (d liveData) proposalNeedRow(p proposalRow) uiRow {
 		r.Also = []*uiAction{d.needPost("Skip", "/proposals/"+id+"/skip")}
 	} else {
 		r.Line = "An admin can apply this."
-		r.Action = needLink("Open Merging", repoPath(d.Repo)+"/rules")
+		r.Action = needLink("Open Merging", mergingPath(d.Repo))
 	}
 	return r
 }
@@ -968,7 +968,7 @@ func mustReadUnreadRow(u unreadRef, repo string) uiRow {
 	}
 	return uiRow{Title: "“" + u.Title + "” can't be read", Line: "Agents must read it, but Mergepace has no text of it.", Pill: &uiPill{Text: "Must read", Tone: toneWarn},
 		Details: []string{"Set by " + where + ".", "Nothing waits for it meanwhile: pull requests merge without it. Once its source can be read again, agents get it."},
-		Action:  needLink("Open Merging", repoPath(repo)+"/rules")}
+		Action:  needLink("Open Merging", mergingPath(repo))}
 }
 
 // Already done: close? (#64). A task a reviewer agreed is already done,

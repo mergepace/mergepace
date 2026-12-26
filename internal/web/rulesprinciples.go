@@ -787,7 +787,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		}
 		if slices.ContainsFunc(pk.Lines, func(l agentrules.PackLine) bool { return l.RiskyFilesRule }) && hasRiskyRule(merge) {
 			// Undo takes out principles only: the merge rule it turned on stays.
-			text += " Risky files still need a reviewer agent: change that under Risky files, on Rules."
+			text += " Risky files still need a reviewer agent: change that under Risky files, on Merging."
 		}
 		undo = principleUndo{principlePack, principleForm{Pack: pk.ID}}
 	} else if action == principleStricter {

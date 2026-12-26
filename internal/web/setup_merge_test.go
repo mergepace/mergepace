@@ -290,7 +290,7 @@ func TestSetupAlertsRowCount(t *testing.T) {
 
 func TestSetupSaysConflictFixesAddStarts(t *testing.T) {
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
-	if body := setupBody(t, f, "admin"); !strings.Contains(body, "adds builder starts") || !strings.Contains(body, "/rules#conflicts") || strings.Contains(body, "under Settings") {
+	if body := setupBody(t, f, "admin"); !strings.Contains(body, "adds builder starts") || !strings.Contains(body, "/merging?open=conflict") || strings.Contains(body, "under Settings") {
 		t.Fatalf("no line about conflict fixes\n%s", body)
 	}
 	// It sits below the checks with the other lines, not at the top.
@@ -363,7 +363,7 @@ func TestSetupLinksNameTheControlTheyFix(t *testing.T) {
 	if !strings.Contains(rules, `id="conflicts"`) {
 		t.Errorf("Rules has no merge-conflicts control for Setup to link to")
 	}
-	if !strings.Contains(setup, `href="/r/acme/app/rules/merge#merge-choices">Open the reviewer count on Merging<`) {
+	if !strings.Contains(setup, `href="/r/acme/app/merging?open=level">Open the reviewer count on Merging<`) {
 		t.Errorf("the reviewers row doesn't land on the reviewer count\n%s", setup)
 	}
 }

@@ -56,14 +56,14 @@ var condAdd = map[string]string{
 	condBy:      "who opened it",
 	condAlerts:  "security alert",
 	condCI:      "tests",
-	condOutside: "files outside its task's Paths",
+	condOutside: "files its task doesn't name",
 }
 
 // newRuleKinds are the "Add a rule" buttons (the mockup's four, then the
 // rest), with their words.
 var newRuleKinds = []choice{
 	{condTouches, "+ by files or folders"}, {condLines, "+ by size"}, {condLabels, "+ by label"}, {condBy, "+ by who opened it"},
-	{condAlerts, "+ by security alert"}, {condCI, "+ by tests"}, {condOutside, "+ by its task's Paths"},
+	{condAlerts, "+ by security alert"}, {condCI, "+ by tests"}, {condOutside, "+ by files its task doesn't name"},
 }
 
 // The size pickers start at the current defaults (300 lines, 15 files).
@@ -590,3 +590,6 @@ func (v *customizeView) ChangeNotes() []*uiNotice {
 	}
 	return out
 }
+
+// PlainName is the line's name as the page says it.
+func (l customLine) PlainName() string { return lineName(l.Name) }

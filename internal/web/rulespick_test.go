@@ -87,7 +87,7 @@ func TestRulesPickAsksUnderTheChoice(t *testing.T) {
 	has(t, body, `<div id="rules-body"`, "Saved: Fast → Balanced", `value="answer:small_changes" checked>`)
 }
 
-// Without script the same question stands on the Rules page itself.
+// Without script the same question stands on the Merging page itself.
 func TestRulesPickWithoutScript(t *testing.T) {
 	t.Parallel()
 

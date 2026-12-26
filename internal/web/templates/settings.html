@@ -96,30 +96,6 @@
 {{end}}
 {{end}}
 
-{{define "digest-card"}}{{with .}}
-<section class="card settings" id="digest" aria-labelledby="digest-title">
-  <h2 id="digest-title">Daily digest</h2>
-  <p class="hint">Once a day, Mergepace sends what merged, what is stuck and what needs you to an address you give, such as a chat tool's incoming webhook. Mondays also carry "This week": the numbers against last week and the top 3 suggestions (turn it off with Weekly summary). Nothing is sent on a day when nothing happened and nothing is stuck. <a href="/r/{{.Repo}}/digest">See the digest now</a></p>
-  {{if .Problem}}{{template "notice" (uiNotice "bad" .Problem nil)}}{{end}}
-  {{if .Notice}}{{template "notice" (uiNotice "" .Notice nil)}}{{end}}
-  {{with .Made}}{{template "copyline" (dict "ID" "digest-secret" "Label" "Signing secret" "Text" . "Secret" true)}}{{end}}
-  {{with .Last}}<p class="hint">{{localTimes .}}</p>{{end}}
-  {{if .CanEdit}}
-  <form method="post" hx-post="/r/{{.Repo}}/digest/settings" hx-target="#digest" hx-swap="outerHTML" hx-sync="this:drop" action="/r/{{.Repo}}/digest/settings"{{if .BrowserZone}} data-browser-zone{{end}}>
-    {{template "integration-fields" .Fields}}
-    <p><button type="submit" name="action" value="save" class="primary">{{if .Connected}}Save{{else}}Start sending{{end}}</button>
-    {{if .Connected}}<button type="submit" name="action" value="test" class="secondary" formnovalidate>Send a test</button>
-    <button type="submit" name="action" value="remove" class="secondary" formnovalidate>Stop sending</button>{{end}}</p>
-  </form>
-  {{else if .Off}}
-  <p class="hint">{{.Off}}</p>
-  {{else}}
-  <p class="hint">{{if .Connected}}It is sent once a day.{{else}}It is off.{{end}} Only the repository's admins can change it.</p>
-  {{end}}
-</section>
-{{end}}
-{{end}}
-
 {{define "label-field"}}<label for="{{.Name}}">{{.Label}}</label>
 {{if .Picker}}<select id="{{.Name}}" name="{{.Name}}" form="rules-form">{{if not .Required}}<option value=""{{if not .Value}} selected{{end}}>{{.Empty}}</option>{{end}}{{if .Missing}}<option value="{{.Value}}" selected>{{.Value}} (not on the repository yet)</option>{{end}}{{range .Options}}<option value="{{.Name}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
 <details class="other-label"><summary>Type another name</summary>

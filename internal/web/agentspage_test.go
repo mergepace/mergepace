@@ -422,17 +422,17 @@ func TestPanelUsesTheWorkspaceValueAgain(t *testing.T) {
 	j := newJobSite(t)
 	j.hl.setWorkspace(levels.ReviewRounds, levels.Entry{Value: 2})
 	j.app.LevelsChanged()
-	lacks(t, j.open("limits"), "Use the workspace&#39;s value")
+	lacks(t, j.open("limits"), "Use the workspace's value")
 	j.save("limits", url.Values{"review_rounds": {"5"}})
 	panel := j.open("limits")
-	has(t, panel, "Use the workspace&#39;s value")
+	has(t, panel, "Use the workspace's value")
 	v := regexp.MustCompile(`name="v.review_rounds" value="(\d+)"`).FindStringSubmatch(panel)
 	form := url.Values{"turn": {"follow"}, "v.review_rounds": {v[1]}}
 	_, _, body := j.hx(http.MethodPost, "/r/acme/app/panel/limits", form)
 	if strings.Contains(body, `class="ui-looser"`) {
 		_, _, body = j.hx(http.MethodPost, "/r/acme/app/panel/limits", panelUseIt(body))
 	}
-	has(t, body, "now the workspace&#39;s value", `name="review_rounds" value="2" checked`)
+	has(t, body, "now the workspace's value", `name="review_rounds" value="2" checked`)
 	if got := j.saved(levels.ReviewRounds); got != nil {
 		t.Fatalf("still its own: %v", got)
 	}

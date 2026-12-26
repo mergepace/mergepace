@@ -1395,7 +1395,7 @@ func (p *persister) syncLocked(rows map[string]store.SavedSettings, list map[str
 		if first {
 			r, there := rows[k]
 			if _, dropped := p.prefs.Rebase(k, r.Settings, there); len(dropped) > 0 {
-				p.log.Warn("settings changed here before the database was read don't all fit with the saved ones: kept the saved ones and every change made here that fits, a pause or stricter mode always; change these again on the repository's Rules page", "repo", k, "dropped", dropped)
+				p.log.Warn("settings changed here before the database was read don't all fit with the saved ones: kept the saved ones and every change made here that fits, a pause or stricter mode always; change these again on the repository's Merging page", "repo", k, "dropped", dropped)
 			}
 			touched = append(touched, k)
 			continue // vers[k] is the row's version, or absent: no row
@@ -1748,9 +1748,9 @@ func (p *persister) writeOne(ctx context.Context, db *store.DB, c settings.Chang
 		p.settingsChanged(c.Key)
 		switch {
 		case len(dropped) > 0 && onHold:
-			p.log.Warn("settings changed here while this server copy couldn't read the saved ones: now that it can, it kept the saved ones where they differ, and every change made here that fits, a pause or stricter mode always; change these again on the repository's Rules page", "repo", c.Key, "dropped", dropped)
+			p.log.Warn("settings changed here while this server copy couldn't read the saved ones: now that it can, it kept the saved ones where they differ, and every change made here that fits, a pause or stricter mode always; change these again on the repository's Merging page", "repo", c.Key, "dropped", dropped)
 		case len(dropped) > 0:
-			p.log.Warn("settings changed on another server copy at the same time: kept the other copy's where both changed the same setting, and every other change made here, a pause or stricter mode always; change the dropped ones again on the repository's Rules page", "repo", c.Key, "dropped", dropped)
+			p.log.Warn("settings changed on another server copy at the same time: kept the other copy's where both changed the same setting, and every other change made here, a pause or stricter mode always; change the dropped ones again on the repository's Merging page", "repo", c.Key, "dropped", dropped)
 		}
 		if left {
 			p.log.Info("settings changed on another server copy at the same time: both changes kept, writing them again", "repo", c.Key)

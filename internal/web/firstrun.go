@@ -242,7 +242,7 @@ var firstTour = []struct{ tab, path, text string }{
 	{"Today", "/today", "One answer: is everything fine, or what needs you."},
 	{"Work", "/tasks", "Every task from idea to merged, as a board."},
 	{"Agents", "/agents", "Who works here, and how much they may do."},
-	{"Merging", "/rules", "How careful to be before merging."},
+	{"Merging", "/merging", "How careful to be before merging."},
 }
 
 // firstFacts are the facts the steps are worked out from.

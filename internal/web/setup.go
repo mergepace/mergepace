@@ -550,7 +550,7 @@ var plannerAgentRow = setupcheck.Row{
 // "Answer questions" while it is off and a builder's question has waited
 // more than plannerSuggestAfter (launch design, part 4: "Setup suggests
 // questions when an issue has carried the question label for more than an
-// hour"; #2389). Its one link opens the setting on the Rules page, which
+// hour"; #2389). Its one link opens the setting on the Merging page, which
 // lists the "Looser:" line before it is saved.
 const keyPlannerSuggest = "planner_suggest"
 
@@ -713,7 +713,7 @@ type setupData struct {
 	// ConflictsLine says in one line that conflict fixes add builder
 	// starts, and where to turn them off; empty when they are off here.
 	ConflictsLine string
-	// ConflictsHref links the line to the checkbox on the Rules page.
+	// ConflictsHref links the line to the checkbox on the Merging page.
 	ConflictsHref string
 	// OrgLimits, for whoever runs the server only, are the organizations
 	// at 80% or more of a cap this server sets, worst first, at most
@@ -1090,7 +1090,7 @@ func (s *Server) setupView(r *http.Request, repo string, p setupProblem) pageDat
 	// can't change this, and its check is a read of the code host.
 	if cfg, err := s.repoConfigSaved(r.Context(), repo); err == nil && s.Router != nil && cfg.ConflictsOn() && sd.Ready {
 		sd.ConflictsLine = "Mergepace starts a builder to fix an agent's pull request that conflicts with the default branch. That adds builder starts."
-		sd.ConflictsHref = "/r/" + repo + "/rules#conflicts"
+		sd.ConflictsHref = "/r/" + repo + "/merging?open=conflict"
 	}
 	if s.serverAdmin(r) {
 		sd.OrgLimits = s.orgsNearCaps(r.Context())
@@ -1479,7 +1479,7 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 		{Title: "Turn tasks on", Row: byKey[setupcheck.KeyTaskLabel], Done: done(setupcheck.KeyTaskLabel) || (fr != nil && fr.TasksOn),
 			Detail: "Pick the label that makes an issue a task for agents."},
 		{Title: "Who may merge", Row: byKey[setupcheck.KeyRequired], Done: !planNote && (done(setupcheck.KeyRequired) || d.MergeSaved), Note: planNote,
-			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/rules#mode", "Change who may merge")},
+			Detail: "Choose who has to say yes before a pull request merges.", Links: home("/merging?open=who", "Change who may merge")},
 		{Title: "Who works here", Done: (fr != nil && fr.AgentDone) || d.Team || d.Worked,
 			Detail: "Pick builders only, builders with reviewers, or the full team. Mergepace suggests one.", Links: home("/agents?open=z_team", "Pick who works here")},
 		{Title: "Connect your agents", Row: byKey[setupcheck.KeyAgent], Done: done(setupcheck.KeyAgent),
@@ -1492,7 +1492,7 @@ func (d *setupData) setFlow(fr *firstRun, fill bool) {
 			Done:   byKey[setupcheck.KeyReviewers] == nil || done(setupcheck.KeyReviewers),
 			Detail: "Needed only when a merge rule asks for two reviewers.", Links: home("/agents?open=addagent", "Pick another account")},
 		{Title: "What Mergepace does", Row: byKey[keyAgentsTakeTasks], Done: done(keyAgentsTakeTasks),
-			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/rules#mode", "Change what Mergepace does")},
+			Detail: "Mergepace starts on Watch only. Let agents take tasks when you're ready.", Links: home("/merging?open=who", "Change what Mergepace does")},
 	}
 	// Nothing merges in a repository that runs no tests, so running them is a
 	// step there, after who may merge, until they do (#609).

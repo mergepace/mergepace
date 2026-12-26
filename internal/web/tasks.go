@@ -614,7 +614,7 @@ func (s *Server) taskWriteErr(w http.ResponseWriter, repo string, err error) {
 //
 // add_task with a planner run's start ID (tasks design, "Mergepace writes
 // the planner's tasks"; #627): where an admin picked "Mergepace, in GitHub
-// issues" under Rules › More › Where tasks come from, the planner sends a
+// issues" under Agents › Planner, the planner sends a
 // task's fields and Mergepace writes the task (internal/plannertask).
 // Without a start ID, add_task adds to Mergepace's own list as before.
 //

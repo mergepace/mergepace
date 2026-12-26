@@ -54,6 +54,8 @@ type whyView struct {
 	Task string
 	PR   int
 	Self string
+	// AgentChecks are the checks its agent reported; nil for none.
+	AgentChecks *agentChecksView
 	// Title is the task's or pull request's title (the tab's name in the
 	// repository head); Kicker the line above it ("Task #41 · Pull
 	// request #7").

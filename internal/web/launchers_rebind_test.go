@@ -71,8 +71,7 @@ func TestLauncherRebind(t *testing.T) {
 		}
 	}
 
-	_, body := getTeam(t, browser, site+"/r/acme/app/agents")
-	body = html.UnescapeString(body)
+	body := getPanel(t, browser, site, "connections")
 	if strings.Count(body, statusReplaced) != 1 || !strings.Contains(body, replacedDetail) ||
 		!strings.Contains(body, `hx-get="`+path+`?launcher=l-b"`) || strings.Contains(body, `hx-get="`+path+`?launcher=l-r"`) {
 		t.Fatalf("the Agents page doesn't mark the replaced repository's launcher alone, with its fix:\n%s", body)

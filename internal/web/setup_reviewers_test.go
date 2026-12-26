@@ -152,7 +152,7 @@ func TestSetupReviewersStartsCountAsOne(t *testing.T) {
 			}
 		case "problem":
 			inOrder(t, body, `id="setup-`+setupcheck.KeyReviewers+`"`, title,
-				`href="/r/acme/app/agents?open=addagent"`, `href="/r/acme/app/rules/merge#merge-choices"`)
+				`href="/r/acme/app/agents?open=addagent"`, `href="/r/acme/app/merging?open=level"`)
 		case "done":
 			// The done row names what counted (#2122).
 			counted := "a second reviewer account"

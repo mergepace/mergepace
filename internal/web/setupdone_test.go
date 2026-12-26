@@ -133,11 +133,11 @@ func TestPageFrameTellsNothingAboutSetup(t *testing.T) {
 	app.mu.Lock()
 	app.frameSetups = map[string]*frameSetup{"acme/app": {known: true, st: setupState{Todo: 3}}}
 	app.mu.Unlock()
-	r := httptest.NewRequest(http.MethodGet, site+"/r/acme/app/rules", nil)
+	r := httptest.NewRequest(http.MethodGet, site+"/r/acme/app/merging", nil)
 	for _, k := range browser.Jar.Cookies(r.URL) {
 		r.AddCookie(k)
 	}
-	r.Pattern = "GET /r/{owner}/{name}/rules"
+	r.Pattern = "GET /r/{owner}/{name}/merging"
 	r.SetPathValue("owner", "acme")
 	r.SetPathValue("name", "app")
 	for name, draw := range map[string]func(http.ResponseWriter){

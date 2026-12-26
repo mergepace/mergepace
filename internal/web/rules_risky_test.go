@@ -375,7 +375,7 @@ func TestCustomizeShowsFoundOff(t *testing.T) {
 	if resp, _ := sendFound(t, site, setFoundOff, "db/migrate/**", foundVersion(nil), true); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("turn off: %d", resp.StatusCode)
 	}
-	_, body := get(t, noFollow(), site+"/r/acme/app/rules/customize")
+	_, body := get(t, noFollow(), site+"/r/acme/app/merging/rules")
 	if !strings.Contains(body, "without the found files you turned off: <code>db/migrate/**</code>") {
 		t.Errorf("customize:\n%s", body)
 	}

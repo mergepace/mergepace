@@ -946,7 +946,7 @@ type undoLine struct {
 
 // undoStale is why an undo or a Restore saved nothing when the setting
 // changed after the page was shown: the page shows it as it is now.
-const undoStale = "Nothing was restored: this changed since the page was shown. Recent changes below shows it as it is now; Restore again if you still want to."
+const undoStale = "Nothing was restored: this changed since the page was shown. What changed here, in Settings, shows it as it is now; Restore again if you still want to."
 
 // undoWhyOwn is why an undo can't be offered when the rules carry the
 // repository's own file rules (mergeCarriesOwn, #3010).

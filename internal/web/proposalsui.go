@@ -722,7 +722,7 @@ func (s *Server) setInstructions(ctx context.Context, r *http.Request, repo, rol
 		next.AgentRules = setRoleBlock(blocks, i, role, text)
 		// An instruction block isn't a principle, so nothing gets looser;
 		// should that ever change, nothing is saved without a person
-		// confirming it on the Rules page (fail closed).
+		// confirming it on the Merging page (fail closed).
 		if looser = settings.AgentRulesLooser(*st, next); len(looser) > 0 {
 			return
 		}
