@@ -413,6 +413,9 @@ var firstPaintTabs = map[string]string{
 	"GET /r/{owner}/{name}/knowledge": tabKnowledge,
 	"GET /r/{owner}/{name}/report":    tabReport,
 	"GET /r/{owner}/{name}/task/{id}": tabToday,
+	// The old addresses of Agents and Merging lead on once access is known.
+	"GET /r/{owner}/{name}/team":  tabAgents,
+	"GET /r/{owner}/{name}/rules": tabRules,
 }
 
 // firstPaint is the tab of r when it is a repository page's first paint

@@ -373,13 +373,13 @@ func TestAccessSeenCapped(t *testing.T) {
 }
 
 // Every page that draws its first paint from a recent yes does so, and
-// without one shows only the frame (Team, Rules, Report and a task's page,
-// as Today and Work); once the live check behind the page said no, the
+// without one shows only the frame (Agents, Merging, Knowledge, Report and a
+// task's page, as Today and Work, and the old addresses Team and Rules); once the live check behind the page said no, the
 // next visit is refused while the next check hangs (the no is kept, not
 // used up by the page's own background requests).
 func TestFirstPaintPagesUseRecentAccessOnly(t *testing.T) {
 	t.Parallel()
-	for _, page := range []string{"today", "tasks", "team", "rules", "report", "task/1"} {
+	for _, page := range []string{"today", "tasks", "agents", "merging", "knowledge", "report", "task/1", "team", "rules"} {
 		t.Run(strings.ReplaceAll(page, "/", "-")+"-revoked", func(t *testing.T) {
 			t.Parallel()
 			srv, app, c, host, clock, answer := accessSite(t)
