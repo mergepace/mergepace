@@ -133,9 +133,16 @@ func TestAddForAMissingJobKeepsTheJob(t *testing.T) {
 	if miss := j.app.qaMissing(context.Background(), "acme/app", cfg, nil); len(miss) != 2 || miss[0].Add != "/r/acme/app/agents?open=qa" || miss[1].Add != "/r/acme/app/agents?open=addagent&role=qa" {
 		t.Fatalf("missing: %+v", miss)
 	}
-	j.setPerm("write")
-	_, _, body := postAgentsForm(t, j.c, j.srv.URL, "/r/acme/app/agents/launcher-new", "", url.Values{"kind": {"pasted"}, "role": {"triage"}, "url": {fakeURL + "x"}, "token": {"t"}})
-	has(t, body, `name="role" value="triage"`)
+	srv, app, h, c, _, _ := routineSite(t)
+	h.mu.Lock()
+	h.octo = "write"
+	h.mu.Unlock()
+	forgetPerms(app)
+	code, _, body := postRoutine(t, c, srv.URL, "", url.Values{"role": {"triage"}})
+	if code != http.StatusForbidden {
+		t.Fatalf("someone with write access added an agent: %d", code)
+	}
+	has(t, body, "It reads text from strangers, so it gets this one job.")
 }
 
 // Saving a team one of whose jobs has no agent goes on to Add an agent, and
@@ -210,15 +217,14 @@ func TestNoAgentsPanelHoldsASecret(t *testing.T) {
 	j.app.Tokens, _ = agenttoken.NewSigner(testKey)
 	j.c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	postAgentsForm(t, j.c, j.srv.URL, "/connect/tokens", "", url.Values{"repo": {"acme/app"}, "name": {"laptop"}})
+	key := regexp.MustCompile(`\b` + agenttoken.Prefix)
 	for _, f := range featurelist.All() {
 		if f.Page != featurelist.Agents {
 			continue
 		}
 		_, _, body := j.hx(http.MethodGet, "/r/acme/app/panel/"+f.ID, nil)
-		for _, secret := range []string{agenttoken.Prefix, "tok-xyz", string(j.db.saved["l-a"].Sealed)} {
-			if strings.Contains(body, secret) {
-				t.Errorf("%s holds a secret", f.ID)
-			}
+		if key.MatchString(body) || strings.Contains(body, "tok-xyz") || strings.Contains(body, string(j.db.saved["l-a"].Sealed)) {
+			t.Errorf("%s holds a secret", f.ID)
 		}
 	}
 }

@@ -44,7 +44,7 @@
   <ul>
     {{range .Left}}<li>{{.What}}. <a href="{{.Href}}"{{if not (hasPrefix .Href "/")}} rel="noopener noreferrer"{{end}}>{{.Link}}</a></li>{{end}}
   </ul>
-  <p><a href="/docs/how-to/uninstall">How to uninstall</a></p>
+  <p><a class="button" href="/docs/how-to/uninstall">How to uninstall</a></p>
 </section>
 {{with .Org}}
 <section aria-labelledby="org-delete-title">
@@ -53,7 +53,7 @@
   <p class="hint">{{.Refused}} <a href="{{.MembersURL}}" rel="noopener noreferrer">How ↗</a></p>
   {{else if .Refused}}
   {{if .Pressed}}<p class="error" role="alert">{{.Refused}}</p>{{else}}<p class="hint">Mergepace can't delete {{.Owner}}'s data here. {{.Refused}}</p>{{end}}
-  {{if .Uninstall}}<p class="hint"><a href="/docs/how-to/uninstall">How to uninstall</a></p>{{end}}
+  {{if .Uninstall}}<p><a class="button" href="/docs/how-to/uninstall">How to uninstall</a></p>{{end}}
   {{else if .Deleting}}
   <p role="status">{{if .Confirming}}Waiting to confirm the app is uninstalled from {{.Owner}}…{{else if .HasTotal}}Deleting… ({{.Done}} of {{.Total}}){{else}}Deleting…{{end}}</p>
   {{if and .NoHost (not .Confirming)}}<p class="hint">Mergepace started deleting {{.Owner}}'s data without knowing its {{hostName}} server, so its projects and its repositories' settings wait. {{if .CanFillHost}}Press <strong>Delete this account's data</strong> below to delete them too.{{else if .ServerAdmin}}This server isn't connected to {{hostName}}: they stay until it is, then press <strong>Delete this account's data</strong> again.{{else}}They stay until someone asks again on a server connected to {{hostName}}: ask whoever runs this server.{{end}}</p>

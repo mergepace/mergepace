@@ -112,7 +112,7 @@ A message about a pull request, a task or an agent starts with one of these. The
 | can be merged, may merge, allowed to merge | ready to merge |
 | matches rule 1, line 1 | say the reason; the rule goes under the fold |
 | organization (Mergepace's) | workspace |
-| Agents page, Agents tab, Agents screen, Setup tab, Overview | Team, Set up, Today |
+| Team, Team page, Team tab, Setup tab, Overview | Agents, Set up, Today |
 | holds, on hold, set aside | waiting, or needs a person: pick the true one |
 
 ## Where a message goes
@@ -471,7 +471,7 @@ Read: every text in the Go code (about 6,700) and the page templates (about 970)
 | Pull request opened for an agent | Mergepace opened this pull request for the builder that pushed this branch but couldn't open it (handoff.open_pull_request). | An agent finished this task but isn't allowed to open pull requests, so Mergepace opened it. **Next:** it needs the same checks and review as any other. |
 | Revert | Opened by Mergepace because main's tests failed on this merge (merge.auto_revert). | Undoes #12, which broke `main`. **Next:** merge this to get `main` working again. |
 | Flaky test, again | The test `X` (CI job `main`) failed and then passed again on the same commit `a3a3546`. Mergepace comments at most once a day. | `X` failed at random again, on `a3a3546`. **Next:** nothing new to do; this task is still open. |
-| Status issue | Mergepace can't start an agent: no launcher can serve it. Check the Agents page. | No agent can start: no connection fits the waiting work. [Fix it on Team] |
+| Status issue | Mergepace can't start an agent: no launcher can serve it. Check the Agents page. | No agent can start: no connection fits the waiting work. [Fix it on Agents] |
 | Notification | Changes asked on #42 by octo-reviewer. | octo-reviewer asked for changes on #42 in acme/app. |
 | Notification | CI didn't run on #42: no job got a runner. | Tests didn't run on #42 in acme/app: no machine was free to run them. |
 | Notification | You're back. Looser: resume new work / agents merge again. | Welcome back. New work is still paused in acme/app. Resume it when you're ready. |
@@ -484,7 +484,7 @@ Read: every text in the Go code (about 6,700) and the page templates (about 970)
 | Work | #42 has as many agents working or starting as “Most agents at once” allows (3): the work waits for one of them to finish. | Waiting for a free agent: 3 of 3 are working. |
 | Error | Couldn't save that. | Couldn't save the address. Nothing changed. Try again in 1 minute. |
 | Error | Couldn't read the form. | Something was missing in what you sent. Reload the page and fill it in again. |
-| Error | This address is for the pages. Pause or resume an agent on the repository's Agents page. | Pause or resume an agent on Team. |
+| Error | This address is for the pages. Pause or resume an agent on the repository's Agents page. | Pause or resume an agent on Agents. |
 | Timeline | Its files are in use by #41. | Waited for #41, which changes the same files. |
 | Agent answer | Every free task touches files already in progress or waits for other tasks to be done first. Try again after the next merge. | Stop here: every free task waits for files or for another task. Mergepace starts you when one is free. |
 
