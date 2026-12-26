@@ -1766,5 +1766,9 @@ Each line has `route` (the page's pattern, for example `GET /r/{owner}/{name}`:
 never the real address, so no repository, person or query is in it), `ms`,
 `bytes` and `status`. A route writes at most one line a minute: `slow_answers`
 says how many slow answers the line stands for, and `slowest_ms` the slowest
-of them. The live updates, the connector (`/mcp`) and the worker's wait are
+of them. It also says what the answer waited for: `code_host_calls` and
+`code_host_ms` (the git host), `db_queries` and `db_ms` (the database), and
+`slowest_call` with `slowest_call_ms` (the slowest git host call, by its
+endpoint pattern, never a repository or person). Calls that ran side by side
+count once, so a wait is never longer than `ms`. The live updates, the connector (`/mcp`) and the worker's wait are
 left out, because they stay open on purpose.

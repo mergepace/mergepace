@@ -352,6 +352,7 @@ func (s *Server) launchersAndTiers(ctx context.Context, repo string) (out []agen
 		s.Log.Warn("agent plan: couldn't read the launchers; none count as connected", "repo", repo, "err", err)
 		return nil, nil
 	}
+	ls = sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, ls)
 	var held map[string]dispatch.CantApprove
 	heldRead := false
 	var starts []launcher.Start // the last day's, read once for the failing holds

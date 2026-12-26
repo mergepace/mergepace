@@ -14,7 +14,10 @@ import (
 // takes slowPage or more is logged with its route's pattern (never the
 // address, so no repository, person or query is in the line), the
 // milliseconds, the bytes and the status. A route logs at most one line a
-// slowEvery: the line says how many slow answers it stands for.
+// slowEvery: the line says how many slow answers it stands for. It also
+// says what this answer waited for (waits.go): the code host's calls and
+// milliseconds, the database's queries and milliseconds, and the slowest
+// code host call by its endpoint pattern.
 
 const (
 	slowPage  = time.Second
@@ -78,8 +81,11 @@ func Handler(next http.Handler, now func() time.Time, log *slog.Logger) http.Han
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := now()
 		sw := &sizeWriter{ResponseWriter: w}
+		waits := NewWaits(now)
+		r = r.WithContext(With(r.Context(), waits)) // the mux sets Pattern on this copy
 		next.ServeHTTP(sw, r)
 		took := now().Sub(start)
+		t := waits.finish(took)
 		if took < slowPage || r.Pattern == "" || slowExempt(r.Pattern) {
 			return
 		}
@@ -88,7 +94,10 @@ func Handler(next http.Handler, now func() time.Time, log *slog.Logger) http.Han
 			return
 		}
 		log.Warn("slow page", "route", r.Pattern, "ms", took.Milliseconds(),
-			"bytes", sw.bytes, "status", cmpStatus(sw.status), "slow_answers", count, "slowest_ms", slowest.Milliseconds())
+			"bytes", sw.bytes, "status", cmpStatus(sw.status), "slow_answers", count, "slowest_ms", slowest.Milliseconds(),
+			"code_host_calls", t.CodeHostCalls, "code_host_ms", t.CodeHost.Milliseconds(),
+			"db_queries", t.DBQueries, "db_ms", t.DB.Milliseconds(),
+			"slowest_call", t.Slowest, "slowest_call_ms", t.SlowestTook.Milliseconds())
 	})
 }
 
