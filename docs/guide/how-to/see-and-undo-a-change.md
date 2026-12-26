@@ -2,9 +2,9 @@
 
 Every detail is in [Changes and undo in detail](../reference/changes-in-detail.md).
 
-1. On the repository, open **Rules**.
-2. Open **Customize** at the bottom, then **Recent changes**: the
-   last 5 changes, each as "who · what: before → after · when".
+1. On the repository, open **Settings** in the app bar.
+2. Open **What changed here**: the last 5 changes, each with what changed, who
+   did it and when.
 
 ## Put a value back
 

@@ -1,7 +1,6 @@
 # How to give people a role
 
-Anyone who can open a workspace in Mergepace sees its **People** tab (next
-to **Rules** and **Team**). It lists who has which role there and why. Only
+Anyone who can open a workspace in Mergepace sees its **People** page (beside **Home**, **Defaults** and **Workspace**). It lists who has which role there and why. Only
 an **Admin** or an **Owner** of the workspace can change it; everyone else sees the list and who to ask.
 
 The roles, each including the ones before it:
@@ -25,8 +24,7 @@ workspace](set-rules-for-a-workspace.md#with-several-connected-accounts)).
 A workspace has one list of roles and invite links, whichever account you
 opened it through: each person has one role in it.
 
-Whoever has a role also sees the workspace's pages (its **Rules**, **Team**
-and **People** tabs) when they can't open any of its repositories on
+Whoever has a role also sees the workspace's pages (its **Defaults**, **People** and **Workspace** pages) when they can't open any of its repositories on
 GitHub. The workspace's **Home** then lists those repositories under **Seen
 through your role**, with their numbers and task titles. Code and references
 never show.
@@ -52,8 +50,8 @@ Under each person's row, one line says what they own in the workspace and
 its repositories, for example "Added 2 launchers, made 3 access keys, 1
 connection". Open it for the list: the launchers they added, the access keys
 they made (a repository-owned key says so) and the connections they added,
-each with a link to where it is managed (**Team › Each agent**,
-**Working access keys**, or **Rules**). It lists only what is in this workspace
+each with a link to where it is managed (**Agents › Builders** (or **Reviewers**),
+**Working access keys**, or **Open** for a connection). It lists only what is in this workspace
 and its repositories: another workspace's or another person's isn't there. A
 list is cut at 200; it then says "and N more". Secrets and keys never show.
 A launcher saved before Mergepace kept who added it isn't counted here; the
@@ -64,18 +62,16 @@ leaving](someone-leaves.md).
 
 ## See who has a role on a repository
 
-A repository's **Team** tab has a **People** section: who has which role
-there and where it comes from (the owners of a connected account on GitHub, or a
-role given at the workspace). It is read only. To change a role, press the link under the list: it
-opens the workspace's **People** tab.
-Until someone is given a role, it says so. The section is left out when you
-can't open the workspace's **People** tab.
+Roles are given on the workspace, not on a repository. Open the workspace and
+press **People**: each person's row says their role and where it comes from (the
+owners of a connected account on GitHub, or a role given at the workspace).
+Until someone is given a role, it says so.
 
 ## Give a role to a GitHub login
 
 1. Open the workspace and press **People**.
-2. Under **Give a role**, type their GitHub login, pick the role (Member is
-   picked for you) and press **Give the role**.
+2. Press **Invite someone**, open **Or add them by login**, type their GitHub
+   login, pick the role (Member is picked for you) and press **Give the role**.
 
 A role given to a login that has never signed in to Mergepace waits for
 them: it applies from their first sign-in.
@@ -85,8 +81,8 @@ them: it applies from their first sign-in.
 Use a link when you don't know the login, or for someone who isn't in the
 GitHub organization.
 
-1. On the People tab, under **Or send an invite link**, pick the role and
-   press **Make an invite link**.
+1. On **People**, press **Invite someone**, pick the role and press **Make an
+   invite link**.
 2. Press **Copy** and send the link. Mergepace shows it **only this once**.
 
 The link works once, for the first person who opens it signed in and presses
@@ -96,21 +92,19 @@ Member"); a link that was used, withdrawn or has expired says so, and to ask
 for a new one. An Owner makes Admin links; nobody makes an Owner
 link (give Owner to a named login). A workspace has at most 20 open links.
 
-Open links are listed on the tab without the link itself. Press **Withdraw**
+Open links are listed on the page without the link itself. Press **Withdraw**
 to stop one from working.
 
 ## Let members sign in with your company
 
 An owner of a connected account on GitHub can set up its own sign-in (your
-company's, such as Microsoft Entra, Google Workspace or Okta), under
-**Members sign in with …** at the bottom of the workspace's **People**
-tab. Everyone else sees which sign-in is set and who can change it. A role
+company's, such as Microsoft Entra, Google Workspace or Okta), in the **Sign in with your company** panel on the workspace's **People** page. Everyone else sees which sign-in is set and who can change it. A role
 given in Mergepace, even Owner, isn't enough: it takes an owner on GitHub,
 signed in with GitHub.
 
 1. At your company's sign-in, make an app for Mergepace. Give it the
-   **Return address** the tab shows (press **Copy**).
-2. On the tab, fill in the **Sign-in address** and the app's **Client ID**
+   **Return address** the panel shows (press **Copy**).
+2. In the panel, fill in the **Sign-in address** and the app's **Client ID**
    and **Client secret**. **Allowed tenants** is only for a sign-in that
    serves several companies; **Allowed domains** can stay empty. **More
    settings** holds the group claim, which most sign-ins don't need to
@@ -119,7 +113,7 @@ signed in with GitHub.
    wrong if it can't; **Test** does that without saving.
 
 On a server that sells plans, the first setup needs a plan that includes
-company sign-in: otherwise the tab says so in place of the form, with
+company sign-in: otherwise the panel says so in place of the form, with
 **Open Settings › Plan**. A sign-in already set up keeps working, and can
 still be changed and removed, whatever the plan.
 
@@ -181,7 +175,7 @@ and repository pages still ask you to sign in with GitHub.
 
 One Mergepace account can have several ways to sign in: your GitHub
 account and your company's sign-in, for example (at most 10). They're
-listed under **Sign-in methods** on your **Account** page.
+listed under **Sign-in methods** in **Settings › How you sign in**.
 
 1. Open **Link another** and choose **Link a GitHub account** (or another
    code host your server lists, such as **Link a GitLab account**), or type
@@ -195,7 +189,7 @@ When you're signed in with GitHub and then sign in with a linked code host,
 such as GitLab, this browser keeps both sign-ins.
 
 Mergepace never links sign-ins by their email, and only from your own
-account page in the same browser: a sign-in that comes back without the
+**Settings** in the same browser: a sign-in that comes back without the
 link you started there signs in as usual, or fails, and never links.
 
 - **A sign-in that already has its own account.** If it is that account's
@@ -208,8 +202,7 @@ link you started there signs in as usual, or fails, and never links.
 - **Unlink** on a method removes it, when more than one is left, and ends
   the sign-ins made through it. The one you're signed in with in this
   browser can't be unlinked there.
-- **Signed in only with your company?** Your account page offers **Link a
-  GitHub account**, once, and only while your roles are all in your
+- **Signed in only with your company?** **How you sign in** offers **Link a GitHub account**, once, and only while your roles are all in your
   company's workspace (an Owner elsewhere removes the others first:
   roles never move with a sign-in method). You can also delete your
   account, unless agent keys, approvals or connections made through a

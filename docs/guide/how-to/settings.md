@@ -1,49 +1,42 @@
 # How to find your settings
 
-**Settings** in the app bar opens one page with everything about you and
-the repository you were on, in sections. Each row says what it does and
-has one button that takes you to where it's done. Anything that can't be
-undone still asks first there.
+**Settings** in the app bar opens one page with what reaches you, how you sign
+in, and the repository you were on. Each row shows what is in force and opens a
+panel beside the page. Anything that can't be undone still asks first there.
 
-- **Notifications**: **Needs you** (what waits for you across your
-  repositories, and the pull requests you follow), the **Daily digest**
-  (see it; a repository's admins press **Change** to pick when it's sent)
-  and **Going away** (**Set dates** opens the
-  [Going away dialog](go-away.md)).
-- **Account**: your sign-in methods and where you're signed in, managing
-  what Mergepace may see on GitHub, **Sign out everywhere** and **Delete**
-  your account. The last two open the account page with that fold open,
-  where you confirm.
-- **Workspace**: each of your workspaces, the one of the page you were on
-  first, with **Open**: its settings page has its **Name and address**
-  (owners change them), the accounts **Connected** to it (**Move to
-  another workspace** and **Disconnect** say what gets looser first), **Connect another account**, **Documents**
-  (the sources of pages for Rules, such as Confluence, connected once for
-  the whole workspace: see below), its plan, and **Delete this workspace**
-  at the bottom (owners only). **New workspace** ends the list. See
-  [Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
-- **Plan**: only on a server with plans. Each of your workspaces, with
-  its plan and its merged agent pull requests this month. Only a
-  workspace's admins can change its plan.
-- **Repository**: **Download its data** (opens the Report's download), and
-  **Stop using Mergepace here**, whose **Stop** button opens
-  [Stop using Mergepace](stop-using.md) (admins only).
-- **Server**: only for whoever runs a self-hosted server: the
-  workspaces on it.
-- **Help**: **Read the docs**, **What's new** and **Report a problem**. Where the server keeps reports, each report's
-  page lets you write an answer, or press **It's solved** to close it
+- **You**: **What reaches you** (the email that says something needs you, and
+  **Your digest**), **How you sign in** (your sign-ins, and each browser and app
+  that is signed in) and **Delete your account**. Opened from a repository, the
+  **What reaches you** panel also has **Going away** (**Set dates** opens the
+  [Going away dialog](go-away.md)), an issue on GitHub (**Turn it on**) and the
+  repository's **Daily digest** card.
+- **Plan**: only on a server with plans. Each of your workspaces, with its plan
+  and its merged agent pull requests this month. Only a workspace's admins can
+  change its plan.
+- The repository, under its name: **What changed here** (every setting that
+  changed, who did it, and **Undo**), **Setup**, **Download its data**, and
+  **Stop using Mergepace here** (see [Stop using Mergepace](stop-using.md),
+  admins only).
+- **Help**: **When Mergepace is down** and **Help and what is new** (guides, what
+  changed, and **Report a problem**). Where the server keeps reports, each
+  report's page lets you write an answer, or press **It's solved** to close it
   (writing again opens it again).
 
-Settings opened from a repository's page shows that repository's rows.
-Opened anywhere else, the Repository section says to open it from a
-repository's page.
+What waits for you is on **Needs you**, in the bar and the account menu, not in
+Settings. Settings opened from a repository's page shows that repository's rows.
+
+A workspace's own settings are on the workspace: its **Defaults** (what every
+repository starts with), **People** and **Workspace** (name, connected accounts,
+plan, delete) pages. See
+[Workspaces and projects](../workspaces-and-projects.md#settings--workspace).
 
 ## Connect Confluence for the whole workspace
 
 An admin of the workspace connects Confluence once, and picks which
 repositories may use it:
 
-1. Open **Settings**, then **Open** on the workspace.
+1. Open the workspace, then its **Defaults** tab. (A workspace with one
+   repository shows no tab: go to `/w/<workspace>/defaults`.)
 2. Under **Documents**, press **Connect** on Confluence.
 3. Fill in what it asks (the address, the account email, the spaces and the
    token), tick the repositories that may use it (or **Select all**), and
@@ -53,7 +46,7 @@ The row then shows the spaces, how many repositories may use it, when it
 was last used, and that the token is **Saved**, with who saved it and when:
 the token is never shown again. **Change** opens the form again; leave the
 token empty to keep it. **Disconnect**, inside the form, says first how
-many documents on Rules stop being read.
+many documents in house rules stop being read.
 
 When the source refuses Mergepace's sign-in (its token ran out or was
 revoked there), the row says **Refused since** and the time, and the
@@ -77,7 +70,7 @@ its sign-in with Google (see
 1. Under **Documents**, press **Connect with Google** on Google Docs.
 2. Google asks you to sign in and shows its own file chooser. Pick the
    documents Mergepace may read, then allow it.
-3. Back on Settings, tick the repositories that may use them and press
+3. Back on **Defaults**, tick the repositories that may use them and press
    **Save**.
 
 The row says whose Google account it reads with, and who connected it.
