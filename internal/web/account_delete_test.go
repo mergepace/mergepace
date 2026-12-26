@@ -112,11 +112,11 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 	}
 
 	c, _ := signIn(t, srvA, "good")
-	if st, page := get(t, c, srvA.URL+"/notifications"); st != http.StatusOK || !strings.Contains(page, `href="/account">Account</a>`) {
-		t.Fatalf("account menu: %d, want a link to the account page named Account, as its heading (#3216)", st)
+	if st, page := get(t, c, srvA.URL+"/needs"); st != http.StatusOK || !strings.Contains(page, `href="/settings">Settings</a>`) {
+		t.Fatalf("account menu: %d, want a link to Settings, which holds the account", st)
 	}
 	st, page := get(t, c, srvA.URL+"/settings?open=delme")
-	if st != http.StatusOK || !strings.Contains(page, "<strong>octo</strong>") || !strings.Contains(page, `href="/account/digest"`) || !strings.Contains(page, `action="/account/delete"`) ||
+	if st != http.StatusOK || !strings.Contains(page, "Type octo to delete it") || !strings.Contains(page, `href="/settings?open=told"`) || !strings.Contains(page, `action="/account/delete"`) ||
 		!strings.Contains(page, "The connections you added and their secrets") {
 		t.Fatalf("account page: %d\n%s", st, page)
 	}
@@ -300,7 +300,7 @@ func testDeleteMyAccount(t *testing.T, afterRename bool) {
 
 	// Signing in again starts a new account.
 	c, _ = signIn(t, srvA, "good")
-	if st, page := get(t, c, srvA.URL+"/settings?open=delme"); st != http.StatusOK || !strings.Contains(page, "<strong>octo</strong>") {
+	if st, page := get(t, c, srvA.URL+"/settings?open=delme"); st != http.StatusOK || !strings.Contains(page, "Type octo to delete it") {
 		t.Fatalf("signed in again: %d", st)
 	}
 }

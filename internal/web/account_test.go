@@ -378,9 +378,9 @@ func TestSignInsBlockAnswersHTMX(t *testing.T) {
 	}
 	block := func(what string, resp *http.Response, b string, want ...string) {
 		t.Helper()
-		first, oob := `<section id="signins"`, `<template><details class="card" id="everywhere" hx-swap-oob="true"`
+		first, oob := `<section id="signins"`, `<template><details class="ui-fold" id="everywhere" hx-swap-oob="true"`
 		if strings.Contains(what, "everywhere") {
-			first, oob = `<details class="card" id="everywhere" open>`, `<template><section class="card" id="signins" aria-labelledby="signins-title" hx-swap-oob="true">`
+			first, oob = `<details class="ui-fold" id="everywhere" open>`, `<template><section id="signins" aria-labelledby="signins-title" hx-swap-oob="true">`
 		}
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || strings.Contains(b, "<html") || !strings.HasPrefix(b, first) || !strings.Contains(b, oob) {
 			t.Fatalf("%s: %d %q, want the block only\n%s", what, resp.StatusCode, resp.Header.Get("Cache-Control"), b)
