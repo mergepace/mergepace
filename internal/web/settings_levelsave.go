@@ -168,6 +168,9 @@ type heldBy struct {
 	// agent: the request carried a token (agentCall), not a person's web
 	// sign-in: updateHeld refuses it, whatever the route.
 	agent bool
+	// reset: the save is resetHeld's: a value put back to the server's
+	// follows the level above again, rather than being a pick of it.
+	reset bool
 }
 
 // asServer is who saves a change Mergepace makes on its own, such as a new
@@ -270,19 +273,23 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 	ref, lvl := chain.Repo.Level.Ref, chain.Repo.Level
 	base := s.Settings.Base
 	server, _ := s.serverLevel()
+	var followed map[levels.Setting]any
 	above := ""
 	if on {
+		// None while the levels above can't be used: heldAllowed then
+		// refuses every change of a setting levels hold.
+		followed, _ = levels.Followed(chain.Chain(), server)
 		above = modeAbove(chain, server)
 	}
 	// shown is the row as the save starts from it: with the settings
-	// levels hold taken from the level once this copy reads levels, and the
-	// mode in force when a level above sets it, so a pick is checked
-	// against the mode the page showed.
+	// levels hold as the pages show them once this copy reads levels (the
+	// level's, else the workspace's), and the mode in force when a level
+	// above decides it, so a pick is checked against what the page showed.
 	shown := func(st settings.Settings) settings.Settings {
 		if !on {
 			return st
 		}
-		st = levels.Overlay(st, lvl, base)
+		st = levels.Overlay(st, levels.Over(lvl, followed), base)
 		if above != "" {
 			st.Mode = above
 		}
@@ -295,13 +302,25 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 	if err != nil {
 		return none, none, err
 	}
-	if on && modeSetOver(chain) && planned.ModeNow() != cur.ModeNow() {
-		changes = pickedMode(changes, planned.ModeNow())
-	}
-	if e, own := lvl.Settings[levels.Mode]; own && e.IsSet() {
-		was.Settings[levels.Mode] = e
-	} else if on {
-		delete(was.Settings, levels.Mode) // the level above's, never put back as its own
+	if on {
+		if by.reset {
+			changes = resetChanges(changes, lvl)
+		} else {
+			keepPicked(changes, planned, base, followed)
+		}
+		changes = slices.DeleteFunc(changes, func(c store.Change) bool {
+			_, ok := followed[c.Setting]
+			return ok && c.Op == store.UseParent && !lvl.Settings[c.Setting].IsSet() // it follows already
+		})
+		// Put back after a refusal: the level's own values, never the
+		// workspace's as its own.
+		for x := range followed {
+			if e := lvl.Settings[x]; e.IsSet() {
+				was.Settings[x] = e
+			} else {
+				delete(was.Settings, x)
+			}
+		}
 	}
 	if len(changes) > 0 {
 		moving, err := s.levelsMoving(ctx, repo)
@@ -342,6 +361,9 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		}
 		s.LevelsChanged()
 	}
+	if on {
+		planned = heldAfter(planned, lvl, changes, followed, base)
+	}
 	if on && sameSaved(levels.KeepHeld(planned, row).Clean(), row.Clean()) {
 		// Nothing the row keeps changed: no row is written (one written
 		// now would stop a repository with none following the server).
@@ -376,6 +398,24 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 		before, after = levels.KeepHeld(before, cur), levels.KeepHeld(after, planned)
 	}
 	return before, after, err
+}
+
+// resetSettings are the followed settings resetHeld clears.
+var resetSettings = []levels.Setting{levels.Label, levels.Agents, levels.AimHours, levels.ClaimMinutes, levels.Instructions,
+	levels.Planner, levels.Improver, levels.Ideas, levels.QA, levels.QAURL, levels.StartBudget, levels.ReviewParallel}
+
+// resetChanges is changes, a reset's, with every value of resetSettings that
+// lvl sets taken away: one equal to the server's own too, which comparing
+// values can't tell from one not set.
+func resetChanges(changes []store.Change, lvl levels.Level) []store.Change {
+	out := slices.DeleteFunc(changes, func(c store.Change) bool { return slices.Contains(resetSettings, c.Setting) })
+	for _, x := range resetSettings {
+		if lvl.Settings[x].IsSet() {
+			d, _ := levels.Lookup(x)
+			out = append(out, followAgain(d))
+		}
+	}
+	return out
 }
 
 // resetHeld is the Settings form's reset ("Use the server's settings") of
@@ -465,16 +505,10 @@ func heldChanges(ref levels.Ref, cur, next settings.Settings, base config.Config
 			out = append(out, store.Change{Setting: d.Setting, Op: store.SetValue, Value: n.Value,
 				Summary: d.Name + ": changed for this repository."})
 		} else {
-			out = append(out, store.Change{Setting: d.Setting, Op: store.UseParent,
-				Summary: d.Name + ": this repository now follows the level above."})
+			out = append(out, followAgain(d))
 		}
 	}
 	return out, was, nil
-}
-
-// modeSetOver reports whether the repository's workspace sets the mode.
-func modeSetOver(chain store.StoredChain) bool {
-	return chain.Org != nil && chain.Org.Level.Settings[levels.Mode].IsSet()
 }
 
 // modeAbove is the mode in force when it comes from the repository's
@@ -489,14 +523,46 @@ func modeAbove(chain store.StoredChain, server levels.Level) string {
 	return mode
 }
 
-// pickedMode is changes with mode, just picked, saved as the repository's
-// own: under a level that sets another one, "use the level above's" (what
-// heldChanges gives for the server's own mode) would drop the pick.
-func pickedMode(changes []store.Change, mode string) []store.Change {
-	d, _ := levels.Lookup(levels.Mode)
-	out := slices.DeleteFunc(changes, func(c store.Change) bool { return c.Setting == levels.Mode })
-	return append(out, store.Change{Setting: levels.Mode, Op: store.SetValue, Value: mode,
-		Summary: d.Name + ": changed for this repository."})
+// heldAfter is planned as it is in force once changes are saved at lvl: a
+// setting that follows the workspace again has the workspace's value, not
+// the server's, so What happened names the right one.
+func heldAfter(planned settings.Settings, lvl levels.Level, changes []store.Change, followed map[levels.Setting]any, base config.Config) settings.Settings {
+	next := levels.Over(lvl, nil) // its own copy
+	for _, c := range changes {
+		e := next.Settings[c.Setting]
+		if e.Value = nil; c.Op == store.SetValue {
+			e.Value = c.Value
+		}
+		next.Settings[c.Setting] = e
+	}
+	after := levels.Overlay(planned, levels.Over(next, followed), base)
+	after.Mode, after.Merge, after.MergeFollows = planned.Mode, planned.Merge, planned.MergeFollows
+	return after
+}
+
+// keepPicked turns each "use the level above's" in changes that would put
+// another value in force (followed, the workspace's) into the value picked:
+// heldChanges gives it for a value equal to the server's own, which without
+// a workspace's value comes to the same. An emptied text still follows.
+func keepPicked(changes []store.Change, planned settings.Settings, base config.Config, followed map[levels.Setting]any) {
+	for i, c := range changes {
+		over, ok := followed[c.Setting]
+		if !ok || c.Op != store.UseParent {
+			continue
+		}
+		v, ok := levels.Picked(c.Setting, planned, base)
+		if !ok || sameJSON(v, over) {
+			continue
+		}
+		d, _ := levels.Lookup(c.Setting)
+		changes[i] = store.Change{Setting: c.Setting, Op: store.SetValue, Value: v,
+			Summary: d.Name + ": changed for this repository."}
+	}
+}
+
+// followAgain is the change that takes the repository's own value of d away.
+func followAgain(d levels.Def) store.Change {
+	return store.Change{Setting: d.Setting, Op: store.UseParent, Summary: d.Name + ": this repository now follows the level above."}
 }
 
 // sameJSON reports whether a and b are saved the same (as levels compare

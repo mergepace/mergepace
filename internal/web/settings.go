@@ -495,12 +495,20 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		// had its own.
 		was := inForce.Apply(s.Settings.Base).Tasks.QuestionLabel
 		looser := questionLooserLines(was, s.Settings.Base.Tasks.QuestionLabel)
-		looser = append(looser, settings.TeamLooser(inForce.Apply(s.Settings.Base), s.Settings.Base)...)
-		looser = append(looser, settings.PaceLooser(inForce.Apply(s.Settings.Base), s.Settings.Base)...)
-		looser = append(looser, settings.PlannerLooser(inForce.Apply(s.Settings.Base), s.Settings.Base)...)
-		looser = append(looser, settings.ImproverLooser(inForce.Apply(s.Settings.Base), s.Settings.Base)...)
-		looser = append(looser, settings.QALooser(inForce.Apply(s.Settings.Base), s.Settings.Base)...)
-		looser = append(looser, settings.IdeasLooser(inForce.Apply(s.Settings.Base), s.Settings.Base)...)
+		then, err := afterReset(r.Context(), s, repo)
+		if err != nil {
+			w.Header().Set("Retry-After", "60")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			s.renderSettings(w, r, repo, s.formFor(r, repo), err.Error())
+			return
+		}
+		now := inForce.Apply(s.Settings.Base)
+		looser = append(looser, settings.TeamLooser(now, then)...)
+		looser = append(looser, settings.PaceLooser(now, then)...)
+		looser = append(looser, settings.PlannerLooser(now, then)...)
+		looser = append(looser, settings.ImproverLooser(now, then)...)
+		looser = append(looser, settings.QALooser(now, then)...)
+		looser = append(looser, settings.IdeasLooser(now, then)...)
 		if len(looser) > 0 && postedConfirm(r) != looserKey(looser) {
 			f := s.formFor(r, repo)
 			f.Looser, f.Confirm, f.ConfirmAction = looser, looserKey(looser), "reset"
@@ -526,14 +534,16 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) {
 		// they were at the copy.
 		on := s.levelsOn(r.Context())
 		if s.levelsStore() != nil {
-			if _, _, err := s.updateHeld(r.Context(), s.heldByOf(r), repo, resetHeld(repo, s.Settings.Base)); err != nil {
+			by := s.heldByOf(r)
+			by.reset = true
+			if _, _, err := s.updateHeld(r.Context(), by, repo, resetHeld(repo, s.Settings.Base)); err != nil {
 				code, msg, _ := heldRefused(err, saveErrCode(w, err))
 				w.WriteHeader(code)
 				s.renderSettings(w, r, repo, s.formFor(r, repo), msg)
 				return
 			}
 		}
-		err := s.Settings.ResetKeeping(repo, s.Now(), func(old settings.Settings) (settings.Settings, bool) {
+		err = s.Settings.ResetKeeping(repo, s.Now(), func(old settings.Settings) (settings.Settings, bool) {
 			if !on && old.Merge == nil && !old.StartsPaused && old.Paused == nil && len(old.AgentBranchPrefixes) == 0 && len(old.AgentAuthors) == 0 && len(old.AgentRules) == 0 && len(old.AgentReferences) == 0 && len(old.PrincipleOverrides) == 0 {
 				return settings.Settings{}, false
 			}
