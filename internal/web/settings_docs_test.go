@@ -1,16 +1,20 @@
 package web
 
 import (
+	"html"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 func mustURL(t *testing.T, s string) *url.URL {
@@ -47,26 +51,35 @@ func teamSite(t *testing.T) (*httptest.Server, *Server, *atomic.Int64) {
 	return site, app, &trees
 }
 
-// docs.watch is picked from the repository's top folders (cached), the
-// settings sit folded under "More roles", and nothing is typed.
-func TestRulesPageOffersTopFoldersForDocsWatch(t *testing.T) {
+// Rules' one Save carries what is changed on Agents now, so changing something
+// else there never turns off docs tasks or drops what agents are told.
+func TestRulesSaveKeepsWhatAgentsHolds(t *testing.T) {
 	t.Parallel()
 
-	site, _, trees := teamSite(t)
-	c := noFollow()
-	for i := 0; i < 3; i++ {
-		_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-		for _, want := range []string{`<summary><strong>More roles</strong>`, `name="docs_watch" value="cmd/**"`, `name="docs_watch" value="docs/**"`, `name="docs_watch" value="internal/**"`, `<option value="weekly"`} {
-			if !strings.Contains(body, want) {
-				t.Fatalf("view %d: missing %s:\n%s", i+1, want, body)
-			}
-		}
-		if strings.Contains(body, `value=".github/**"`) {
-			t.Error("a dot-folder is offered")
-		}
+	site, app, _ := teamSite(t)
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) {
+		st.DocsTasks, st.DocsWatch, st.ReleaseNotes, st.Instructions = "on", []string{"internal/**", "gone/**"}, "weekly", "Be brief."
+		st.ClaimMinutes, st.TargetMergeHours, st.Planner, st.QA = 90, 3.5, "questions", "daily"
+	}); err != nil {
+		t.Fatal(err)
 	}
-	if n := trees.Load(); n != 1 {
-		t.Errorf("folders read %d times for 3 views, want 1", n)
+	before := app.Settings.For("acme/app")
+	_, page := get(t, noFollow(), site.URL+"/r/acme/app/rules?open=more")
+	lacks(t, page, `name="planner"`, `name="qa"`, `name="improver"`, "More roles")
+	has(t, page, `href="/r/acme/app/agents"`)
+	f := openRules(t, noFollow(), site.URL)
+	f.Set("label", "todo")
+	if resp, body := sendForm(t, noFollow(), site.URL, f); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("save: %d\n%s", resp.StatusCode, body)
+	}
+	got := app.Settings.For("acme/app")
+	if got.Label != "todo" {
+		t.Fatalf("the label wasn't saved: %q", got.Label)
+	}
+	got.Label, got.UpdatedAt, got.UpdatedBy = before.Label, before.UpdatedAt, before.UpdatedBy
+	if !slices.Equal(got.DocsWatch, before.DocsWatch) || got.DocsTasks != "on" || got.ReleaseNotes != "weekly" || got.Instructions != "Be brief." || got.ClaimMinutes != 90 ||
+		got.TargetMergeHours != 3.5 || got.Planner != "questions" || got.QA != "daily" {
+		t.Errorf("a save on Rules changed what is on Agents:\n%+v\nwas\n%+v", got, before)
 	}
 }
 

@@ -41,7 +41,7 @@ func TestSetupPlannerAgentRow(t *testing.T) {
 		t.Fatalf("badge counts %d, want 1", n)
 	}
 	d := setupRows("https://github.com", "acme/app", "", []setupcheck.Row{plannerAgentRow}, setupCan{}, nil)
-	if len(d.Todo) != 1 || len(d.Todo[0].Links) != 1 || d.Todo[0].Links[0].Href != "/r/acme/app/agents#planner-agent" || !d.Todo[0].Links[0].Primary {
+	if len(d.Todo) != 1 || len(d.Todo[0].Links) != 1 || d.Todo[0].Links[0].Href != "/r/acme/app/agents?open=addagent#planner-agent" || !d.Todo[0].Links[0].Primary {
 		t.Fatalf("card %+v, want one filled link to the Agents tab", d.Todo)
 	}
 
@@ -95,7 +95,7 @@ func TestSetupPlannerSuggestion(t *testing.T) {
 	}
 
 	d := setupRows("https://github.com", "acme/app", "", []setupcheck.Row{plannerSuggestRow}, setupCan{}, nil)
-	if len(d.Todo) != 0 || len(d.Optional) != 1 || len(d.Optional[0].Links) != 1 || d.Optional[0].Links[0].Href != "/r/acme/app/rules#planner" {
+	if len(d.Todo) != 0 || len(d.Optional) != 1 || len(d.Optional[0].Links) != 1 || d.Optional[0].Links[0].Href != "/r/acme/app/agents?open=planner" {
 		t.Fatalf("rows %+v, want one optional card linking to the planner setting", d)
 	}
 }

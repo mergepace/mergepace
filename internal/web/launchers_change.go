@@ -17,6 +17,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/tierread"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // Change a connection (#3310; ui design, "Layout (amendment, 2026-11-20)"
@@ -164,6 +165,9 @@ var connRoleWords = []struct {
 	{launcher.RoleReviewer, "Reviewers", "reviewers"},
 	{launcher.RolePlanner, "Planner", "the planner"},
 	{launcher.RoleImprover, "Improver", "the improver"},
+	{launcher.RoleQA, "QA tester", "the QA tester"},
+	{launcher.RoleSecurity, "Security reviewer", "the security reviewer"},
+	{launcher.RoleTriage, "Issue sorter", "the issue sorter"},
 }
 
 // connRoleIndex is r's place in connRoleWords.
@@ -555,6 +559,9 @@ func (s *Server) connChangeOf(repo string, l launcher.Launcher, all []launcher.L
 	show.Tier = size.tierOf(l)
 	c := connChange{Repo: repo, ID: l.ID, Name: connName(show), Version: connVersion(l, size.Auto), OneRole: launcher.SingleRoleKind(l.Kind)}
 	for _, w := range connRoleWords {
+		if w.Role == launcher.RoleTriage && !l.ServesRole(w.Role) {
+			continue // it needs an agent of its own (agentspage.Alone)
+		}
 		c.Roles = append(c.Roles, connChoice{Value: string(w.Role), Word: w.Word, Checked: l.ServesRole(w.Role)})
 	}
 	if size.Known {
@@ -631,7 +638,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("launcher"))
@@ -807,7 +814,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		if s.rowDone(w, r, repo, launcherRow(id), connNothing, "") {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	if looser := connLooser(wasSized, nowSized, sized); len(looser) > 0 && r.PostFormValue("confirm") != connConfirm(looser) {
@@ -845,7 +852,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	if s.rowDone(w, r, repo, launcherRow(id), note, "") {
 		return
 	}
-	http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+	http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 }
 
 // connSecretChange is the secret a Change saves with: sealed, nil to keep
@@ -990,6 +997,9 @@ func (s *Server) connPicked(r *http.Request, was launcher.Launcher, all []launch
 		return was, "Pick at least one thing it starts."
 	case len(roles) > 1 && launcher.SingleRoleKind(was.Kind):
 		return was, "This connection starts one role. Pick one."
+	}
+	if why := agentspage.Alone(was.Serves(), roles); why != "" {
+		return was, why
 	}
 	// The order of the list, so the same choice always saves the same.
 	slices.SortFunc(roles, func(a, b launcher.Role) int { return connRoleIndex(a) - connRoleIndex(b) })
@@ -1210,7 +1220,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 		if s.rowDone(w, r, repo, match, "Saved.", "launcher="+done) {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"?launcher="+done, http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo)+"?launcher="+done, http.StatusSeeOther)
 	}
 }
 
@@ -1225,7 +1235,7 @@ func (s *Server) launcherMorePart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("launcher"))

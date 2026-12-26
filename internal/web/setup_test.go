@@ -90,7 +90,7 @@ func tabBodies(t *testing.T, f *fakeSetup) map[string]string {
 	}
 	browser, _ := signIn(t, site, "good")
 	out := map[string]string{}
-	for _, tab := range []string{"", "/rules", "/team", "/setup"} {
+	for _, tab := range []string{"", "/rules", "/agents", "/setup"} {
 		path := tab
 		if tab == "" {
 			path = "/today"

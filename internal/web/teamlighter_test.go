@@ -73,7 +73,7 @@ func TestTeamLighterSuggestion(t *testing.T) {
 		len(row.Also) != 1 || row.Also[0].Post != "/r/acme/app"+lighterDismissPath {
 		t.Fatalf("buttons %+v %+v", row.Action, row.Also)
 	}
-	page, err := app.partial("agents", "teamnow", pageData{Repo: repo, Lighter: row})
+	page, err := app.partial("agents", "yours", pageData{Repo: repo, Lighter: row, AgentsPage: &agentsPageView{Of: "builders"}})
 	if err != nil {
 		t.Fatal(err)
 	}

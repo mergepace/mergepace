@@ -106,7 +106,7 @@ func TestPauseEverythingPages(t *testing.T) {
 	if p == nil || p.By != "octo" || p.Until.IsZero() {
 		t.Fatalf("saved pause %+v", p)
 	}
-	for _, tab := range []string{"", "/rules", "/team", "/setup"} {
+	for _, tab := range []string{"", "/rules", "/agents", "/setup"} {
 		b := page(tab)
 		if tab == "" {
 			// Today's paused card: who, until, what stops.

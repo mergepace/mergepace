@@ -36,8 +36,9 @@ type Panel struct {
 	Note string
 	// Save is the one button; Second a quieter one beside it (Turn off).
 	// Final draws Save red: it can't be undone.
-	Save, Second *Action
-	Final        bool
+	// Follow gives up the values set here, for the ones above them.
+	Save, Second, Follow *Action
+	Final                bool
 	// Rare are the rows under "Changed less often" (RareTitle, when set).
 	Rare      []Row
 	RareTitle string

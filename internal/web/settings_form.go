@@ -33,12 +33,8 @@ type settingsForm struct {
 	GivenUp bool
 	Default string
 	// Base is what this server gives a repository with no settings of its
-	// own, so each field can say its default; BaseImproverDaily likewise.
-	Base              settings.Settings
-	BaseImproverDaily int
-	// QAAddr is the app address the QA tester is told (qa_url, else the
-	// deploy fact's); empty when there is none.
-	QAAddr  string
+	// own, so each field can say its default.
+	Base    settings.Settings
 	Limits  settingsLimits
 	Problem string // why the last save failed, shown on this form
 	// APIUse is how much of the git host's API budget is used this hour
@@ -61,15 +57,14 @@ type settingsForm struct {
 	// host, or the read failed): the fields are typed boxes then.
 	RepoLabels []string
 	LabelsOK   bool
-	// The docs and release-notes settings in force ("More roles"): shown
-	// from the saved settings over the server's.
+	// The docs and release-notes settings in force, which the page's one Save
+	// sends back as they are: they are changed on Agents.
 	TeamDocsOn        bool
-	TeamBranchUpdates bool           // "Merge main into an agent's pull request when only main moved"
-	TeamConflicts     bool           // "Fix merge conflicts in agents' pull requests"
-	TeamFolders       []folderChoice // the repository's top folders, to pick docs.watch from
-	TeamFolderErr     string         // shown when the folders can't be read
-	TeamDocsPaths     string         // the docs, comma separated
-	TeamNotes         []teamChoice   // the release-notes picker
+	TeamBranchUpdates bool     // "Merge main into an agent's pull request when only main moved"
+	TeamConflicts     bool     // "Fix merge conflicts in agents' pull requests"
+	TeamWatch         []string // docs.watch
+	TeamDocsPaths     string   // the docs, comma separated
+	TeamNotes         string   // release_notes
 	TeamNotesPath     string
 	// Version is the version of the hand-out settings the page was shown
 	// with (handoutVersion), sent with the Rules page's Save: a save from
@@ -112,100 +107,16 @@ type settingsForm struct {
 	First *firstView
 }
 
-// ShowPlanLabel says whether the Rules page shows "Issue label for plans":
-// when the planner chosen makes plans, or when the last save was refused
-// over the plan label (so the field to fix is never hidden).
-func (f settingsForm) ShowPlanLabel() bool {
-	return f.Planner == config.PlannerQuestionsAndPlans || f.Planner == config.PlannerAll ||
-		settings.AboutPlanLabel(f.Problem) || settings.AboutPlanLabel(f.BarProblem)
-}
-
-// KeepPlanLabel says whether "Issue label for plans" stays shown whatever
-// planner choice is picked: when the last save was refused over the plan
-// label, so the field to fix is never hidden (app.css shows the planner's
-// fields live for the choice picked).
-func (f settingsForm) KeepPlanLabel() bool {
-	return settings.AboutPlanLabel(f.Problem) || settings.AboutPlanLabel(f.BarProblem)
-}
-
-// folderChoice is one folder docs.watch may watch.
-type folderChoice struct {
-	Name, Value string
-	Checked     bool
-}
-
-// teamChoice is one option of a picker.
-type teamChoice struct {
-	Value, Name string
-	Picked      bool
-}
-
-// maxFolders caps the folders offered for docs.watch.
-const maxFolders = 50
-
-// topFolders are the first-level folders of folders, without dot-folders,
-// sorted, at most maxFolders.
-func topFolders(folders []string) []string {
-	seen := map[string]bool{}
-	var out []string
-	for _, p := range folders {
-		dir, _, _ := strings.Cut(p, "/")
-		if dir == "" || strings.HasPrefix(dir, ".") || seen[dir] {
-			continue
-		}
-		seen[dir] = true
-		out = append(out, dir)
-	}
-	slices.Sort(out)
-	if len(out) > maxFolders {
-		out = out[:maxFolders]
-	}
-	return out
-}
-
-// fillTeam fills the "More roles" values from f's settings over the
-// server's. Folders are read from the git host for admins only (through a
-// cache), so docs.watch is picked, never typed; a saved entry that is no
-// longer a folder stays listed, so a save doesn't drop it silently.
-func (s *Server) fillTeam(ctx context.Context, repo string, f *settingsForm) {
+// fillTeam fills the values above from f's settings over the server's.
+func (s *Server) fillTeam(f *settingsForm) {
 	eff := f.Settings.Apply(s.Settings.Base)
 	f.TeamConflicts = eff.ConflictsOn()
 	f.TeamBranchUpdates = eff.BranchUpdatesOn()
-	f.QAAddr, _, _ = s.qaAddressOf(ctx, repo, eff)
 	f.TeamDocsOn = strings.EqualFold(strings.TrimSpace(eff.DocsTasks), "on")
 	f.TeamDocsPaths = strings.Join(eff.Docs.Paths, ", ")
 	f.TeamNotesPath = eff.ReleaseNotesPath
-	cur := strings.ToLower(strings.TrimSpace(eff.ReleaseNotes))
-	vals := slices.Clone(settings.ReleaseNotesChoices)
-	if !slices.Contains(vals, cur) && cur != "" {
-		vals = append(vals, cur) // a value set in the file stays listed
-	}
-	for _, v := range vals {
-		f.TeamNotes = append(f.TeamNotes, teamChoice{Value: v, Name: settings.ReleaseNotesLabel(v), Picked: v == cur || (cur == "" && v == "off")})
-	}
-	var folders []string
-	if f.CanEdit && !keptHost(ctx) && s.pickerSource(repo) != nil {
-		// The same tree as the Rules pickers: read once per head.
-		if t, ok := s.pickerTree(ctx, repo); ok {
-			folders = topFolders(t.Folders)
-		} else {
-			f.TeamFolderErr = "Mergepace couldn't read this repository's folders just now. Reload the page to try again."
-		}
-	}
-	picked := map[string]bool{}
-	for _, w := range eff.Docs.Watch {
-		picked[w] = true
-	}
-	for _, d := range folders {
-		v := d + "/**"
-		f.TeamFolders = append(f.TeamFolders, folderChoice{Name: d, Value: v, Checked: picked[v]})
-		delete(picked, v)
-	}
-	for _, w := range eff.Docs.Watch {
-		if picked[w] {
-			f.TeamFolders = append(f.TeamFolders, folderChoice{Name: w, Value: w, Checked: true})
-		}
-	}
+	f.TeamNotes = strings.ToLower(strings.TrimSpace(eff.ReleaseNotes))
+	f.TeamWatch = eff.Docs.Watch
 }
 
 // splitList reads a comma or line separated list.

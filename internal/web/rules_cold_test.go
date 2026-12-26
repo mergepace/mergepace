@@ -62,7 +62,7 @@ func TestRulesColdLoadDoesNotWaitOnHost(t *testing.T) {
 	app.GitHub.HTTP.Transport = host
 	// The frame every page shares (who the person is, what they may see) is
 	// kept from an earlier page; Rules itself has not been read.
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.WaitTeamReads() // the visit's own read ends before the host is held
@@ -123,7 +123,7 @@ func TestRulesColdLoadStopsAsking(t *testing.T) {
 	host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
 	defer close(host.release)
 	app.GitHub.HTTP.Transport = host
-	get(t, c, srv.URL+"/r/acme/app/team")
+	get(t, c, srv.URL+"/r/acme/app/agents")
 	app.WaitTeamReads() // the visit's own read ends before the host is held
 	forgetKeptAccess(app)
 	close(host.armed)
@@ -152,7 +152,7 @@ func TestRulesColdLoadShowsSavedStopAndRules(t *testing.T) {
 	defer close(host.release)
 	app.GitHub.HTTP.Transport = host
 	// The person's access is kept from an earlier page.
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.WaitTeamReads() // the visit's own read ends before the host is held

@@ -408,7 +408,7 @@ func (s *Server) accessChecking(r *http.Request, repo string) bool {
 var firstPaintTabs = map[string]string{
 	"GET /r/{owner}/{name}/today":     tabToday,
 	"GET /r/{owner}/{name}/tasks":     "tasks",
-	"GET /r/{owner}/{name}/team":      tabAgents,
+	"GET /r/{owner}/{name}/agents":    tabAgents,
 	"GET /r/{owner}/{name}/rules":     tabRules,
 	"GET /r/{owner}/{name}/knowledge": tabKnowledge,
 	"GET /r/{owner}/{name}/report":    tabReport,

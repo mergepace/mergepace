@@ -319,7 +319,7 @@ func (s *Server) digestFacts(ctx context.Context, repo string, since, until time
 			}
 		}
 		if f.WaitingAgents > 0 {
-			f.AgentsLink = s.mergepaceLink(teamPath(repo))
+			f.AgentsLink = s.mergepaceLink(agentsPath(repo))
 		}
 	}
 	return f

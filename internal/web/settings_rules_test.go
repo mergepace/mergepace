@@ -4,7 +4,6 @@ import (
 	"html"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -191,30 +190,6 @@ func customRules(t *testing.T, app *Server) {
 		st.Merge, st.ClaimMinutes = &p, 30
 	}); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// The planner's and the improver's own fields show live for the choice
-// picked (#2407): app.css shows and hides them with :has(), and a field
-// the last save was refused over (.keep) is never hidden.
-func TestRulesFieldsShowForChoicePicked(t *testing.T) {
-	t.Parallel()
-
-	b, err := os.ReadFile("static/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	css := string(b)
-	for _, want := range []string{
-		"#planner:has(input[name=planner][value=questions_and_plans]:checked, input[name=planner][value=all]:checked) .planner-plans,",
-		"#planner:has(input[name=planner][value=all]:checked) .planner-all,",
-		"#improver:has(input[name=improver][value=daily]:checked, input[name=improver][value=every_6h]:checked) .improver-more { display: block; }",
-		"#planner:has(input[name=planner][value=off]:checked, input[name=planner][value=questions]:checked) .planner-plans:not(.keep),",
-		"#improver:has(input[name=improver][value=off]:checked) .improver-more { display: none; }",
-	} {
-		if !strings.Contains(css, want) {
-			t.Errorf("app.css lacks %s", want)
-		}
 	}
 }
 

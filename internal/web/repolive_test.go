@@ -149,7 +149,7 @@ func TestUnreadableRepositoryShowsOnePage(t *testing.T) {
 	// pages after it show what that read found.
 	get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	waitHostRead(app, "acme/app")
-	for _, path := range []string{"", "/rules", "/team", "/report"} {
+	for _, path := range []string{"", "/rules", "/agents", "/report"} {
 		code, body := get(t, srv.Client(), srv.URL+"/r/acme/app"+path)
 		if code != http.StatusNotFound {
 			t.Errorf("%q: got %d", path, code)
@@ -216,7 +216,7 @@ func TestSlowHostKeepsTabsWithOneBanner(t *testing.T) {
 	// background (#3373); the pages after it show what that read found.
 	get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	waitHostRead(app, "acme/app")
-	for _, path := range []string{"", "/rules", "/team"} {
+	for _, path := range []string{"", "/rules", "/agents"} {
 		code, body := get(t, srv.Client(), srv.URL+"/r/acme/app"+path)
 		if code != http.StatusOK {
 			t.Errorf("%q: got %d", path, code)
@@ -306,7 +306,7 @@ func TestRateLimitBanner(t *testing.T) {
 	}
 	// The note is the Overview's only (#3182): the live part carries it
 	// below the answer; the page head on every tab doesn't.
-	for _, path := range []string{"", "/rules", "/team"} {
+	for _, path := range []string{"", "/rules", "/agents"} {
 		code, body := get(t, srv.Client(), srv.URL+"/r/acme/app"+path)
 		if code != http.StatusOK || path == "" && (strings.Count(body, want) > 1 || !strings.Contains(body, `hx-get="/r/acme/app/live"`)) {
 			t.Errorf("%q (%d): the Overview doesn't load the note once, with its answer: %s", path, code, body)

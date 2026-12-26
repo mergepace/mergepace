@@ -860,7 +860,7 @@ func TestErrorToolCard(t *testing.T) {
 	}
 	app.Launch.Sealer = sealer
 	app.Log = slog.New(slog.DiscardHandler)
-	_, page := get(t, c, srv.URL+"/r/acme/app/team")
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	wantIn(t, "Team", page, `hx-get="/r/acme/app/error-tool"`, "Error tool", "Reading…")
 	code, card := getHX(t, c, srv.URL+"/r/acme/app/error-tool")
 	wantIn(t, "card", card, "Connect")

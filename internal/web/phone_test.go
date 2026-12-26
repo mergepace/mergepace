@@ -20,7 +20,7 @@ type phonePage struct {
 	Tabs bool   `json:"tabs"`
 }
 
-// phonePages are every app page: Today, Work, a task page, First run, Team,
+// phonePages are every app page: Today, Work, a task page, First run, Agents,
 // Knowledge, Rules, Report, Settings, the Going away dialog, the parts page and a few
 // side panels over their page.
 var phonePages = []phonePage{
@@ -28,7 +28,12 @@ var phonePages = []phonePage{
 	{"Work", "/r/acme/app/tasks", true},
 	{"Task page", "/r/acme/app/task/%2341", true},
 	{"First run", "/r/acme/app/setup", false},
-	{"Team", "/r/acme/app/team", true},
+	{"Agents", "/r/acme/app/agents", true},
+	{"Panel with agents", "/r/acme/app/agents?open=builders", true},
+	{"Panel with connections", "/r/acme/app/agents?open=connections", true},
+	{"Panel that adds an agent", "/r/acme/app/agents?open=addagent", true},
+	{"Panel that turns a job on", "/r/acme/app/agents?open=qa", true},
+	{"Panel with keys", "/r/acme/app/agents?open=keys", true},
 	{"Knowledge", "/r/acme/app/knowledge", true},
 	{"Rules", "/r/acme/app/rules", true},
 	{"Report", "/r/acme/app/report", true},
@@ -37,7 +42,7 @@ var phonePages = []phonePage{
 	{"Parts", "/dev/parts", false},
 	{"Find", "/find?q=budget&in=acme/app", false},
 	{"Panel with questions", "/r/acme/app/rules?open=broken", true},
-	{"Panel with rare values", "/r/acme/app/team?open=limits", true},
+	{"Panel with rare values", "/r/acme/app/agents?open=limits", true},
 	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},
 	{"Task in a panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},
 	{"Task tools in a panel", "/r/acme/app/tasks?open=trackers", true},

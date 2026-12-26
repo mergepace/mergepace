@@ -94,7 +94,7 @@ func TestAgentsLauncherLastStart(t *testing.T) {
 
 	// The page shows it, in the viewer's local time.
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	if !strings.Contains(body, `<span class="ui-pill idle">Quiet</span>`) || !strings.Contains(body, "Last start <time datetime=\""+old.Format(time.RFC3339)) {
 		t.Errorf("page lacks l-old's neutral Quiet row with its last start in local time")
 	}

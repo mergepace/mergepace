@@ -160,7 +160,7 @@ func TestSetupCodePlanner(t *testing.T) {
 	if _, page := get(t, c, srv.URL+"/cli/setup?repo=acme/app"); strings.Contains(page, box) {
 		t.Fatalf("/cli/setup offers Plan with the planner off:\n%s", page)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(page, "Make the line to copy") || strings.Contains(page, box) {
+	if _, page := getTeam(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(page, "Make the line to copy") || strings.Contains(page, box) {
 		t.Fatalf("planner off, but offered (or no form):\n%s", page)
 	}
 	if resp, page := postSetupForm(t, c, srv.URL, srv.URL+"/cli/setup", url.Values{"repo": {"acme/app"}, "role": {"builder", "planner"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(page, off) {
@@ -176,7 +176,7 @@ func TestSetupCodePlanner(t *testing.T) {
 	if resp, page := postSetupForm(t, c, srv.URL, srv.URL+"/cli/setup", url.Values{"role": {"builder", "planner"}}); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(page, box+` checked`) {
 		t.Fatalf("refused form lost the Plan tick: %d\n%s", resp.StatusCode, page)
 	}
-	if _, page := get(t, c, srv.URL+"/r/acme/app/team"); !strings.Contains(page, box+`> Plan: answer builders' questions`) {
+	if _, page := getTeam(t, c, srv.URL+"/r/acme/app/agents"); !strings.Contains(page, box+`> Plan: answer builders' questions`) {
 		t.Fatalf("planner on, but not offered:\n%s", page)
 	}
 	code := makeSetupCode(t, c, srv.URL, url.Values{"repo": {"acme/app"}, "role": {"builder", "reviewer", "planner"}})

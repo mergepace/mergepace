@@ -40,7 +40,7 @@ func TestStartsUsedUpNeedsYou(t *testing.T) {
 	budget(2)
 	got := app.budgetReachedRows(ctx, "acme/app")
 	want := "No more agent starts today: 2 of 2 used. Raise “Agent starts a day” on Team › How much agents may do."
-	if len(got) != 1 || got[0].Text != want || got[0].Link != "/r/acme/app/team#how-much" {
+	if len(got) != 1 || got[0].Text != want || got[0].Link != "/r/acme/app/agents?open=atonce" {
 		t.Fatalf("used up: %+v, want %q on Team", got, want)
 	}
 	db.mu.Lock()

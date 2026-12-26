@@ -21,7 +21,7 @@ import (
 func TestRepoLiveLastAgent(t *testing.T) {
 	t.Parallel()
 
-	connect := `href="/r/acme/app/agents"`
+	connect := `href="/r/acme/app/agents?open=addagent"`
 	for name, c := range map[string]struct {
 		ago      time.Duration // when the agent last asked; 0 for never
 		kind     string

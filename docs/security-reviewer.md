@@ -4,6 +4,15 @@ A security reviewer is an agent that looks for security problems in your
 repository. What it finds goes to Mergepace only, never to your code host,
 so a finding is never public, not even on a public repository.
 
+## Turn it on
+
+Open your repository's **Agents**, then **Security reviewer**. Pick when it
+runs and **who runs it**: one of your connected agents that may take the job.
+An admin presses **Turn on**, and Mergepace lists what gets looser first. One
+save turns it on and gives that agent the job; if one of the two can't be
+saved, neither is. **Turn off** stops new starts at once, and the agent keeps
+the job until you take it away under **Agents › Connections**.
+
 ## When Mergepace starts it
 
 The `security` setting says when (see
@@ -20,8 +29,7 @@ It is `off` until you change it.
 At most one security reviewer runs at a time in a repository. It starts
 under the same rules as other agents: never while starting agents is
 paused, while the repository is in Watch only or while main is broken, and
-it needs an agent that serves the security role (Your team says when none
-does). It looks at what merged, sends findings through `security_finding`,
+it needs an agent with that job (its row on Agents says when none does it). It looks at what merged, sends findings through `security_finding`,
 and posts nothing on your code host. The text it is given is in
 [Prompts](prompts.md#security-reviewer).
 

@@ -113,11 +113,11 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	t.Parallel()
 
 	e, m, _ := levelHandoverSite(t)
-	_, page := get(t, e.c, e.site+"/r/acme/app/team")
+	_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents")
 	for _, id := range []string{"o-old", "p-old"} {
 		row := launcherRowOf(t, page, id)
 		has(t, row, "Stopped: rando, who added it, no longer has write access to acme/app",
-			`href="/r/acme/app/team?again=`+id+`#routine"`, ">Set up again</a>")
+			`href="/r/acme/app/agents?again=`+id+`#routine"`, ">Set up again</a>")
 	}
 	if strings.Contains(page, oldSecret) {
 		t.Fatal("the old secret is on the page")
@@ -125,17 +125,17 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	// A launcher at a level is saved without a Test from one repository, so
 	// its form's button says Save; a repository's own stopped launcher keeps
 	// Save and test.
-	_, form := get(t, e.c, e.site+"/r/acme/app/team?again=o-old#routine")
+	_, form := getTeam(t, e.c, e.site+"/r/acme/app/agents?again=o-old#routine")
 	has(t, form, "Setting up the stopped connection again", ">Save</button>")
 	if strings.Contains(form, ">Save and test</button>") {
 		t.Fatal("the form of a launcher at a level says Save and test")
 	}
-	_, form = get(t, e.c, e.site+"/r/acme/app/team?again=l-old#routine")
+	_, form = getTeam(t, e.c, e.site+"/r/acme/app/agents?again=l-old#routine")
 	has(t, form, "Setting up the stopped connection again", ">Save and test</button>")
 
 	m.set("member")
 	forgetPerms(e.app)
-	_, page = get(t, e.c, e.site+"/r/acme/app/team")
+	_, page = getTeam(t, e.c, e.site+"/r/acme/app/agents")
 	if strings.Contains(page, "again=o-old") || strings.Contains(page, "again=p-old") {
 		t.Fatal("a repository admin who isn't the organization's admin gets Set up again")
 	}
@@ -145,7 +145,7 @@ func TestSetUpAgainAtLevelRow(t *testing.T) {
 	has(t, launcherRowOf(t, page, "p-old"), "Ask an admin of the workspace to set it up again.")
 	// The repository's own stopped launcher is still the repository
 	// admin's.
-	has(t, launcherRowOf(t, page, "l-old"), `href="/r/acme/app/team?again=l-old#routine"`)
+	has(t, launcherRowOf(t, page, "l-old"), `href="/r/acme/app/agents?again=l-old#routine"`)
 }
 
 // #6272: the organization's admin sets up again a launcher set at the
@@ -158,7 +158,7 @@ func TestSetUpAgainAtLevelSaves(t *testing.T) {
 	t.Parallel()
 
 	e, _, old := levelHandoverSite(t)
-	_, page := get(t, e.c, e.site+"/r/acme/app/team?again=o-old")
+	_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents?again=o-old")
 	has(t, page, `name="replaces" value="o-old"`, `value="`+old.URL+`"`, `<option value="strong" selected>`, "Starts: reviewers")
 	if strings.Contains(page, oldSecret) {
 		t.Fatal("the old secret is on the form")
@@ -216,7 +216,7 @@ func TestSetUpAgainAtLevelRefused(t *testing.T) {
 	e, m, old := levelHandoverSite(t)
 	// Shown to the organization's admin, who then loses the role: the
 	// Save asks again.
-	_, page := get(t, e.c, e.site+"/r/acme/app/team")
+	_, page := getTeam(t, e.c, e.site+"/r/acme/app/agents")
 	has(t, page, "again=o-old")
 	m.set("member")
 	v := url.Values{"url": {old.URL}, "token": {"tok-x"}, "tier": {"strong"}, "replaces": {"o-old"}}
@@ -225,7 +225,7 @@ func TestSetUpAgainAtLevelRefused(t *testing.T) {
 		t.Fatalf("save by a repository admin only: %d\n%s", code, body)
 	}
 	forgetPerms(e.app)
-	_, page = get(t, e.c, e.site+"/r/acme/app/team?again=p-old")
+	_, page = getTeam(t, e.c, e.site+"/r/acme/app/agents?again=p-old")
 	if strings.Contains(page, `name="replaces"`) {
 		t.Fatal("the form is filled in for someone who isn't the organization's admin")
 	}

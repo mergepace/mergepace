@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -303,7 +304,7 @@ func TestSetupIsTheOneChecklist(t *testing.T) {
 
 	f := &fakeSetup{ok: true, checked: setupChecked, rows: []setupcheck.Row{row(setupcheck.KeyInstalled, setupcheck.Done, "Mergepace is installed")}}
 	body := setupBody(t, f, "admin")
-	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-4"`, `href="/r/acme/app/agents#team"`, "Nothing is waiting for you")
+	inOrder(t, body, `id="first-run"`, `data-step="agent"`, `aria-label="Steps to get started"`, `id="setup-step-4"`, `href="/r/acme/app/agents?open=z_team"`, "Nothing is waiting for you")
 	if strings.Contains(body, "Get started, step") {
 		t.Fatalf("the steps are shown twice\n%s", body)
 	}
@@ -334,6 +335,16 @@ func TestSetupLinksNameTheControlTheyFix(t *testing.T) {
 	pages := map[string]string{}
 	for _, m := range links {
 		page, id := m[1], strings.TrimPrefix(m[2], "#")
+		if _, panel, ok := strings.Cut(page, "/agents?open="); ok && id == "" {
+			panel, _, _ = strings.Cut(panel, "&")
+			if _, body := get(t, browser, site.URL+html.UnescapeString(page)); !strings.Contains(body, `data-panel="`+panel+`"`) {
+				t.Errorf("link to %s opens no panel", page)
+			}
+			continue
+		}
+		if strings.HasSuffix(page, "/agents") {
+			continue // the whole page
+		}
 		if strings.HasSuffix(page, "/setup") && id == "" {
 			continue // the tab itself
 		}
@@ -343,8 +354,8 @@ func TestSetupLinksNameTheControlTheyFix(t *testing.T) {
 		}
 		body, ok := pages[page]
 		if !ok {
-			_, body = get(t, browser, site.URL+strings.Replace(page, "/agents", "/team", 1))
-			_, body = get(t, browser, site.URL+strings.Replace(page, "/agents", "/team", 1)+openMore(page))
+			_, body = get(t, browser, site.URL+page)
+			_, body = get(t, browser, site.URL+page+openMore(page))
 		}
 		if !strings.Contains(body, `id="`+id+`"`) {
 			t.Errorf("link to %s#%s: the page has no such id", page, id)
@@ -375,7 +386,7 @@ func TestSetupLeftIsOneNumberEverywhere(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	_, setup := get(t, browser, site.URL+"/r/acme/app/setup")
 	_, over := get(t, browser, site.URL+"/r/acme/app/today")
-	_, agents := get(t, browser, site.URL+"/r/acme/app/team")
+	_, agents := getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	for name, w := range map[string][2]string{
 		"Setup page": {setup, "One thing left"}, "tab": {setup, "Setup (1)"},
 		"Overview": {over, "Setup (1)"}, "Agents tab": {agents, "Setup (1)"},
@@ -490,11 +501,11 @@ func TestMergeUsageSettingsKeepsOrder(t *testing.T) {
 func TestSetupAddAgentLinksOpenTheBox(t *testing.T) {
 	t.Parallel()
 
-	const want = "/r/acme/app/agents?add#add"
+	const want = "/r/acme/app/agents?open=addagent"
 	if got := setupPickAccountHref("acme/app"); got != want {
 		t.Errorf("Pick an account: %q", got)
 	}
-	const wantTeam = "/r/acme/app/team?add#add"
+	const wantTeam = "/r/acme/app/agents?open=addagent"
 	if got := reviewersFixHref("acme/app"); got != wantTeam {
 		t.Errorf("reviewers' fix: %q", got)
 	}
@@ -550,7 +561,7 @@ func TestPauseFormOnlyOnToday(t *testing.T) {
 	if code != http.StatusOK || strings.Count(body, form) != 1 || !strings.Contains(body, "<summary>Pause everything…</summary>") {
 		t.Fatalf("Today: %d, want the folded Pause form once:\n%s", code, body)
 	}
-	for _, path := range []string{"/setup", "/rules", "/team"} {
+	for _, path := range []string{"/setup", "/rules", "/agents"} {
 		code, body := get(t, browser, site+"/r/acme/app"+path)
 		if code != http.StatusOK || strings.Contains(body, form) || strings.Contains(body, "Pause everything…") {
 			t.Errorf("%s: %d, has a Pause form", path, code)
@@ -630,7 +641,7 @@ func TestSetupDoneIsSaidTheSameWay(t *testing.T) {
 		_, today = get(t, browser, site+"/r/acme/app/live")
 		// Team's card with every agent it needs connected.
 		d := pageData{Repo: "acme/app", Tab: tabAgents}
-		r := httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil)
+		r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil)
 		r.Header.Set("HX-Request", "true")
 		app.agentsAdd(r, &d)
 		d.Add.PlanOK, d.Add.PlanLoading, d.Add.Everything = true, false, true

@@ -62,7 +62,7 @@ func TestYourTeamScreen(t *testing.T) {
 		app.perms = nil
 		app.permMu.Unlock()
 	}
-	page := func(q string) string { _, b := get(t, c, srv.URL+"/r/acme/app/team"+q); return b }
+	page := func(q string) string { _, b := getTeam(t, c, srv.URL+"/r/acme/app/agents"+q); return b }
 	post := func(v url.Values) (int, string, string) {
 		t.Helper()
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/agents/team", strings.NewReader(v.Encode()))
@@ -126,7 +126,7 @@ func TestYourTeamScreen(t *testing.T) {
 	// One click shows the list: what turns on, the cost, Save and Change.
 	b = page("?team=small_team")
 	for _, want := range []string{"Set up your team as Small team?", "Builders and reviewers: up to 24 agent starts a day together.",
-		"Usage: Measured after the first week.", ">Save</button>", `href="/r/acme/app/team#team">Change</a>`} {
+		"Usage: Measured after the first week.", ">Save</button>", `href="/r/acme/app/agents?open=z_team">Change</a>`} {
 		if !strings.Contains(b, want) {
 			t.Fatalf("list before saving: no %q\n%s", want, b)
 		}
@@ -173,11 +173,11 @@ func TestYourTeamScreen(t *testing.T) {
 	if !got.ServesRole(launcher.RolePlanner) || !got.ServesRole(launcher.RoleImprover) || !got.ServesRole(launcher.RoleReviewer) || !bytes.Equal(got.Sealed, r.Sealed) {
 		t.Fatalf("routine after: %+v", got)
 	}
-	if loc != "/r/acme/app/team?team=saved&was=just_me#team" {
+	if loc != "/r/acme/app/agents?team=saved&was=just_me#team" {
 		t.Fatalf("redirect: %q", loc)
 	}
 	if b := page("?team=saved&was=just_me"); !strings.Contains(b, "Saved: Just me → Full team") || !strings.Contains(b, `name="answer" value="full_team" checked disabled>`) ||
-		!strings.Contains(b, `href="/r/acme/app/team?team=just_me#team"`) || !strings.Contains(b, ">Undo</a>") {
+		!strings.Contains(b, `href="/r/acme/app/agents?team=just_me#team"`) || !strings.Contains(b, ">Undo</a>") {
 		t.Fatalf("after saving:\n%s", b)
 	}
 
@@ -187,12 +187,12 @@ func TestYourTeamScreen(t *testing.T) {
 	app.WaitTeamReads() // no read of the page's facts runs while the routine goes
 	delete(db.saved, r.ID)
 	forgetTeamFacts(app)
-	if _, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team"); !strings.Contains(b, "Planner agent: your team needs one, and no agent starts it") ||
-		!strings.Contains(b, `<a class="button ui-act" href="/r/acme/app/team#add">Add</a>`) {
+	if _, b := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents"); !strings.Contains(b, "Planner agent: your team needs one, and no agent starts it") ||
+		!strings.Contains(b, `<a class="button ui-act" href="/r/acme/app/agents?open=addagent">Add</a>`) {
 		t.Fatalf("no Add for the planner:\n%s", b)
 	}
 	b = page("?team=small_team")
-	if code, loc, body := post(form(b, "small_team")); code != http.StatusSeeOther || loc != "/r/acme/app/team?team=saved&was=full_team#add" {
+	if code, loc, body := post(form(b, "small_team")); code != http.StatusSeeOther || loc != "/r/acme/app/agents?team=saved&was=full_team#add" {
 		t.Fatalf("small team: %d %q\n%s", code, loc, body)
 	}
 	if inForce() != team.SmallTeam {
@@ -303,7 +303,7 @@ func TestYourTeamHX(t *testing.T) {
 	app.perms = nil
 	app.permMu.Unlock()
 	const path = "/r/acme/app/agents/team"
-	_, page := get(t, c, srv.URL+"/r/acme/app/team?team=full_team")
+	_, page := getTeam(t, c, srv.URL+"/r/acme/app/agents?team=full_team")
 	v, cf := teamVersionRE.FindStringSubmatch(teamBlock(page)), teamConfirmRE.FindAllStringSubmatch(teamBlock(page), -1)
 	if v == nil || cf == nil {
 		t.Fatalf("no list before saving:\n%s", page)
@@ -340,13 +340,13 @@ func TestYourTeamHX(t *testing.T) {
 	}
 	// Pick and Change load the block without leaving the page; a choice
 	// that adds no work is a button that saves at once.
-	_, plain := get(t, c, srv.URL+"/r/acme/app/team")
+	_, plain := getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	if !strings.Contains(plain, `hx-post="/r/acme/app/agents/team"`) || !strings.Contains(plain, `hx-target="#team"`) || strings.Contains(plain, `>Pick</a>`) {
 		t.Errorf("Pick doesn't swap the block:\n%s", plain)
 	}
 	// Back to Just me removes work: saved at once, with Undo (which asks
 	// "Looser:" again, as it adds the work back).
-	_, plain = get(t, c, srv.URL+"/r/acme/app/team")
+	_, plain = getTeam(t, c, srv.URL+"/r/acme/app/agents")
 	jv := regexp.MustCompile(`name="answer" value="just_me" hx-post="[^"]*" hx-trigger="change" hx-vals="\{&#34;confirm&#34;:&#34;([^&]*)&#34;,&#34;v&#34;:&#34;([0-9a-f]+)&#34;`).FindStringSubmatch(plain)
 	if jv == nil {
 		t.Fatalf("no Pick that saves at once for Just me:\n%s", plain)

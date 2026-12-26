@@ -64,7 +64,7 @@ func TestCancelOneToken(t *testing.T) {
 	keep, _ := made("keep")
 	gone, gc := made("gone")
 
-	resp, err := http.Get(srv.URL + "/r/acme/app/team")
+	resp, err := http.Get(srv.URL + "/r/acme/app/agents?open=keys")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestCancelTokenSignedIn(t *testing.T) {
 	}
 	mine, _ := app.Tokens.Check(body[i:i+strings.IndexAny(body[i:], "<\n ")], now)
 
-	resp, err := c.Get(site.URL + "/r/acme/app/team")
+	resp, err := c.Get(site.URL + "/r/acme/app/agents?open=keys")
 	if err != nil {
 		t.Fatal(err)
 	}

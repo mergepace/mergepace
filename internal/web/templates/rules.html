@@ -76,48 +76,6 @@
   <p class="hint">Each setting is a fold that shows its value. Most people never change these.</p>
   {{template "settings-form" .}}
   {{with .Form}}
-  <details class="more-item" id="more-planner"{{if or .MoreOpen (eq $.Merge.Jump "planner")}} open{{end}}>
-  <summary><strong>Planner agent</strong> <span class="hint">{{.MoreValue "more-planner"}}</span></summary>
-  {{if not .CanEdit}}
-  <section class="card settings" id="planner" aria-labelledby="planner-ro-title">
-    <h3 id="planner-ro-title">Planner agent</h3>
-    <p>{{if eq .Planner "off"}}Off: no planner agent. Builders' questions wait for a person.{{else if eq .Planner "questions"}}Answers questions: it answers builders' questions from your agent rules and designs, or says a person must decide.{{else if eq .Planner "questions_and_plans"}}Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.{{else}}Everything: it also files the follow-ups from reviews as issues after a merge.{{end}}</p>
-    {{if and (ne .Planner "off") (ne .Planner "questions")}}<p>Plan label: <strong>{{or .PlanLabel "the server's label"}}</strong></p>{{end}}
-    {{if eq .Planner "all"}}<p>Follow-ups as tasks: <strong>{{if .PlannerFollowUpTasks}}yes{{else}}no{{end}}</strong></p>{{end}}
-    <p>Improvement ideas: <strong>{{if eq .Ideas "decide"}}agents decide{{else}}a person accepts them{{end}}</strong></p>
-    <p>Most planner starts a day: <strong>{{.PlannerDaily}}</strong></p>
-    <p class="hint">Only the repository's admins can change these.</p>
-  </section>
-  {{else}}
-  <fieldset class="card settings" id="planner" {{if or .Loading .Moving}}disabled{{end}}>
-    <legend>Planner agent</legend>
-    <p class="hint">Mergepace can start a planner agent to help your builders. Pick what it may do.</p>
-    <label class="inline"><input type="radio" name="planner" value="off"{{if eq .Planner "off"}} checked{{end}} form="rules-form"> Off: no planner agent. Builders' questions wait for a person.</label>
-    <label class="inline"><input type="radio" name="planner" value="questions"{{if eq .Planner "questions"}} checked{{end}} form="rules-form"> Answer questions: it answers builders' questions from your agent rules and designs, or says a person must decide.</label>
-    <label class="inline"><input type="radio" name="planner" value="questions_and_plans"{{if eq .Planner "questions_and_plans"}} checked{{end}} form="rules-form"> Questions and plans: it also turns issues with the plan label into tasks for builders, and writes tasks and makes your issues ready when free tasks run low.</label>
-    <label class="inline"><input type="radio" name="planner" value="all"{{if eq .Planner "all"}} checked{{end}} form="rules-form"> Everything: it also files the follow-ups from reviews as issues after a merge.</label>
-    <div class="planner-plans{{if .KeepPlanLabel}} keep{{end}}"{{if not .ShowPlanLabel}} hidden{{end}}>
-      {{template "label-field" (.LabelField "plan_label" "Issue label for plans" .PlanLabel false "Use the server's label")}}
-      <p class="hint">Add this label to an issue and the planner turns it into tasks for builders. Left empty, this server's plan label is used (plan, unless the server sets another).</p>
-    </div>
-    <div class="planner-all"{{if ne .Planner "all"}} hidden{{end}}>
-      <input type="hidden" name="planner_follow_up_tasks" value="no" form="rules-form">
-      <label class="inline"><input type="checkbox" name="planner_follow_up_tasks" value="yes"{{if .PlannerFollowUpTasks}} checked{{end}} form="rules-form"> File follow-ups as tasks: builders take the planner's follow-up issues without a person adding the task label.</label>
-    </div>
-    <fieldset id="ideas">
-      <legend>Improvement ideas</legend>
-      <label class="inline"><input type="radio" name="ideas" value="ask"{{if ne .Ideas "decide"}} checked{{end}} form="rules-form"> Ask a person: idea issues wait for a person to accept them.</label>
-      <label class="inline"><input type="radio" name="ideas" value="decide"{{if eq .Ideas "decide"}} checked{{end}} form="rules-form"> Agents decide: with Everything, the planner may accept ideas from your team that make it faster, cheaper or more reliable, and turn them into tasks.</label>
-    </fieldset>
-    <details id="planner-more">
-      <summary>Planner starts a day</summary>
-      <label for="planner_daily">Most planner starts a day</label>
-      {{template "stepper" (.Stepper "planner_daily")}}
-      <p class="hint">{{plannerDailyHint}}</p>
-    </details>
-  </fieldset>
-  {{end}}
-  </details>
   <details class="more-item" id="more-train"{{if or .MoreOpen (eq $.Merge.Jump "train")}} open{{end}}>
   <summary><strong>Merge train</strong> <span class="hint">{{if .TrainPause}}Paused{{else}}{{.MoreValue "more-train"}}{{end}}</span></summary>
   {{if not .CanEdit}}
@@ -582,7 +540,7 @@
     </div>{{end}}
   </details>
   {{end}}
-  <p class="hint"><a href="/r/{{.Repo}}/team#error-tool">Connect your error tool on Team</a>. <a href="/docs/errors">How it works</a></p>
+  <p class="hint"><a href="/r/{{.Repo}}/tasks?open=errors">Connect your error tool</a>. <a href="/docs/errors">How it works</a></p>
 </section>{{end}}
 
 {{/* rules-customize-links: the way into each part of Customize, and the pages Rules leads to. */}}

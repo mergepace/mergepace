@@ -96,7 +96,7 @@ func TestSetForYou(t *testing.T) {
 	rows := app.setForYou(context.Background(), "acme/app", p, form)
 	// The limits are one line with a link to Agents (#3135).
 	if c := form.Set.Limits; c == nil || !strings.HasSuffix(c.Text, " agent starts a day") || !strings.Contains(c.Text, " at once · ") ||
-		!strings.Contains(c.Text, " reviewers · ") || c.Href != "/r/acme/app/team#how-much" {
+		!strings.Contains(c.Text, " reviewers · ") || c.Href != "/r/acme/app/agents?open=atonce" {
 		t.Errorf("limits card: %+v", c)
 	}
 	if r := text(rows, "Risky files"); !strings.Contains(r.Text, strconv.Itoa(len(mergerule.Sensitive))+" patterns in the risky-files list") {

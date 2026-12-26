@@ -30,7 +30,7 @@ func TestFromEventLauncherBrokenNamesIt(t *testing.T) {
 	if want := "The builder agent stopped starting in acme/app."; a.Text != want {
 		t.Errorf("text %q, want %q", a.Text, want)
 	}
-	if a.Link != "/r/acme/app/agents#launcher-l-1a" || a.To != Writers || a.Kind != KindLauncherBroken {
+	if a.Link != "/r/acme/app/agents?open=connections#launcher-l-1a" || a.To != Writers || a.Kind != KindLauncherBroken {
 		t.Errorf("got %+v", a)
 	}
 	b := ev("l-2b (webhook reviewer, hooks.example): Its last 3 starts never called Mergepace.")

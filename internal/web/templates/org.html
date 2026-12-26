@@ -51,7 +51,7 @@
   {{else if eq .Open "agent"}}
     {{template "copyline" (dict "Block" true "ID" "first-agent-line" "Label" "The line for your agent" "Text" .Copy)}}
     <p role="status">{{if .Agent}}{{.Agent}} is connected.{{else}}Waiting for your agent to connect…{{end}}</p>
-    <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">{{if .Agent}}Next{{else}}My agent is running{{end}}</a> <a href="{{.Guide}}">Step-by-step guide</a> <a href="/r/{{.Repo}}/agents?add=1#add">Other ways to connect</a> <a href="{{.PickHref}}">Another repository</a></p>
+    <p class="actions"><a class="button{{if not .Quiet}} primary{{end}}" href="{{.NextHref}}">{{if .Agent}}Next{{else}}My agent is running{{end}}</a> <a href="{{.Guide}}">Step-by-step guide</a> <a href="/r/{{.Repo}}/agents?open=addagent">Other ways to connect</a> <a href="{{.PickHref}}">Another repository</a></p>
   {{else if eq .Open "careful"}}{{with .Careful}}
     <form method="post" action="{{.Action}}" hx-boost="true">
       <input type="hidden" name="page" value="first">

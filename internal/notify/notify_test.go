@@ -177,7 +177,7 @@ func TestLauncherBrokenPlainWords(t *testing.T) {
 		Detail: "l-ac8512e1fad4 (claude_code_task reviewer, api.anthropic.com): Its last 3 starts never called Mergepace."}
 	d, ok := FromEvent(e, "", links)
 	want := "The reviewer agent stopped starting in acme/app."
-	if !ok || d.Text != want || d.Link != "/r/acme/app/agents#launcher-l-ac8512e1fad4" {
+	if !ok || d.Text != want || d.Link != "/r/acme/app/agents?open=connections#launcher-l-ac8512e1fad4" {
 		t.Fatalf("got %q (%q), want %q", d.Text, d.Link, want)
 	}
 	for _, bad := range []string{"l-ac85", "claude_code", "anthropic.com"} {
