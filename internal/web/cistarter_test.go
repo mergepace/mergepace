@@ -215,7 +215,7 @@ func (h *headCounter) DefaultHead(ctx context.Context, owner, name string) (stri
 func TestPressedPullBodyFormat(t *testing.T) {
 	t.Parallel()
 	body := starterTestsChange(".github/workflows/tests.yml", "x", "octo").Body
-	for _, want := range []string{"octo pressed **" + starterButton + "** on Mergepace's Set up page.", "**Next:** Merge it to start running tests. Mergepace never merges this pull request itself.", "<details><summary>For engineers</summary>", "- `.github/workflows/tests.yml`"} {
+	for _, want := range []string{"octo pressed **" + starterButton + "** on Mergepace's Setup page.", "**Next:** Merge it to start running tests. Mergepace never merges this pull request itself.", "<details><summary>For engineers</summary>", "- `.github/workflows/tests.yml`"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("body lacks %q:\n%s", want, body)
 		}
