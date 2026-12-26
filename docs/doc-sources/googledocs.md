@@ -72,8 +72,17 @@ which. Saving a key on a connection made with the button, or the other way
 round, replaces the first: Mergepace asks before it does and changes nothing
 until you say yes (through the API, send the secret again with
 `"replace": true`). **Connect with Google** on a connection made with a key
-can't ask in the middle of Google's sign-in, so it is refused and the key is
-kept: remove the connection and connect it again with the button.
+asks on the page before it goes to Google, and says what it replaces. After
+you say yes, the key is deleted only once the new sign-in is saved: if you
+stop on Google's page, the key stays and nothing changes.
+
+## When a read says the sign-in couldn't be renewed
+
+If Google is down when Mergepace renews its sign-in, the read says the
+sign-in couldn't be renewed just now. Nothing needs setting again: the saved
+sign-in is fine, and Mergepace tries again at the next read. Only "can't be
+opened" means the saved secret itself is lost; an admin then connects it again.
+If Google refuses the renewal, the connection says it was refused, as above.
 
 ## The narrowest permission
 
