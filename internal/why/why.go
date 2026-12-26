@@ -154,19 +154,30 @@ func build(evs []events.Event, about func(events.Event) bool, pr int, failed ...
 	return out
 }
 
+// runEndedDetail: the claim was freed because its run ended: quietly with
+// its pull request open ("run_ended"), or as a give-back whose noted reason
+// is route.RunEndedWhy.
+func runEndedDetail(d string) bool {
+	d = strings.ToLower(strings.TrimSpace(d))
+	return d == "run_ended" || d == "why: its run ended"
+}
+
 // handedIn: the claim given back at picked[i] was handed in with its pull
 // request: that is open now, or opens within an hour. A claim that was
-// never answered (start_silent) or was taken over is not.
+// never answered (start_silent) or was taken over is not. A claim freed
+// because its run ended (run_ended) was handed in only when its pull
+// request was open then: one that opens later was not the run's doing.
 func handedIn(picked []events.Event, i int) bool {
 	rel := picked[i]
 	d := strings.ToLower(strings.TrimSpace(rel.Detail))
 	if d == "start_silent" || strings.HasPrefix(d, "takeover") {
 		return false
 	}
+	runEnded := runEndedDetail(d)
 	open := false
 	for _, e := range picked {
 		if e.At.After(rel.At) {
-			if (e.Kind == events.PROpened || e.Kind == events.PRReopened) && e.At.Sub(rel.At) <= time.Hour {
+			if !runEnded && (e.Kind == events.PROpened || e.Kind == events.PRReopened) && e.At.Sub(rel.At) <= time.Hour {
 				return true
 			}
 			continue
@@ -234,6 +245,9 @@ func word(e events.Event, pr int) (Line, bool) {
 	case events.ClaimReleased:
 		if e.Detail == "start_silent" {
 			return l("Given back", "The agent that was started did not answer, so Mergepace freed it for another.")
+		}
+		if runEndedDetail(e.Detail) {
+			return l("Run ended", who+"'s run ended, so Mergepace freed it for another agent.")
 		}
 		return l("Given back", who+" gave it back, so another agent can take it.")
 	case events.ClaimExpired:
