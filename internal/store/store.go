@@ -849,19 +849,46 @@ func (r *EventRows) Recent(ctx context.Context, repo string, n int, now time.Tim
 // KeptLonger returns repo's events of the kinds kept longer, newest first,
 // with the caps and ages KeptLongerEvents reads them with at start, for one
 // repository; the event log trims them as it trims its own.
+//
+// Merge decisions wait for this read, so its cost must not grow with how
+// many events a repository has: it reads the events_audit index (lower(repo),
+// kind, at DESC, id DESC), one short read of at most the cap per kind, and
+// ranks only those.
 func (r *EventRows) KeptLonger(ctx context.Context, repo string, now time.Time) ([]events.Event, error) {
+	kinds := events.KeptLongerKinds()
+	since := make([]time.Time, len(kinds))
+	for i, kind := range kinds {
+		since[i] = keptLongerSince(kind, now)
+	}
 	rows, err := r.db.pool.Query(ctx, `SELECT at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM (
-		SELECT *, row_number() OVER (
-			PARTITION BY CASE WHEN kind = ANY($4) THEN kind ELSE '' END
-			ORDER BY at DESC, id DESC) AS n
-		FROM events WHERE lower(repo) = lower($1) AND kind = ANY($3) AND (at > $2 OR kind = $5 AND at > $6 OR kind = $8 OR kind = $9 AND at > $10)) e
-		WHERE n <= $7 ORDER BY at DESC, id DESC`, repo, now.Add(-24*time.Hour), events.KeptLongerKinds(), ownCapKinds,
-		events.TaskClosed, now.Add(-events.KeepClosedFor), events.KeepLongerMost+events.KeepCIHoldMost, events.ServerVersionChanged,
-		events.HandoffPROpened, now.Add(-events.KeepHandoffFor))
+		SELECT e.*, row_number() OVER (
+			PARTITION BY CASE WHEN e.kind = ANY($4) THEN e.kind ELSE '' END
+			ORDER BY e.at DESC, e.id DESC) AS n
+		FROM unnest($2::text[], $3::timestamptz[]) AS k(kind, since)
+		CROSS JOIN LATERAL (
+			SELECT id, at, repo, kind, agent, task, pr, detail, maker_id, maker, holder, launcher_id, account_id, title FROM events
+			WHERE lower(repo) = lower($1) AND kind = k.kind AND at > k.since
+			ORDER BY at DESC, id DESC LIMIT $5) e) r
+		WHERE n <= $5 ORDER BY at DESC, id DESC`, repo, kinds, since, ownCapKinds, events.KeepLongerMost+events.KeepCIHoldMost)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, scanEvent)
+}
+
+// keptLongerSince is how far back KeptLonger reads one kind: a day, or as
+// long as the event log keeps it when that is longer.
+func keptLongerSince(kind string, now time.Time) time.Time {
+	switch kind {
+	case events.TaskClosed:
+		return now.Add(-events.KeepClosedFor)
+	case events.HandoffPROpened:
+		return now.Add(-events.KeepHandoffFor)
+	case events.ServerVersionChanged:
+		return time.Unix(0, 0) // the newest, however old
+	default:
+		return now.Add(-24 * time.Hour)
+	}
 }
 
 // ownCapKinds are the kinds among events.KeptLongerKinds each capped on
