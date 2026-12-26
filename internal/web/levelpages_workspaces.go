@@ -2225,7 +2225,7 @@ func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *lev
 			show(http.StatusBadRequest, orgResult{failed: docsGone})
 			return
 		}
-		docsSignInStart(s, w, r, c, mo.org.Slug, spec, show)
+		docsSignInStart(s, w, r, c, mo.org.Slug, spec, docsSignInConn{conn: conn, found: found, post: sp.base() + "/" + workspaceTabPath(orgTabLinked)}, show)
 	case "docs-save":
 		p := &docsPosted{name: name, options: docconnect.FormValues(r.PostFormValue, "option", spec.Options),
 			scop: docconnect.FormValues(r.PostFormValue, "scope", spec.Scope)}
@@ -2364,7 +2364,7 @@ func docsSignInRoutes(s *Server, mux *http.ServeMux) {
 // in Google) for spec: for a person who may change the workspace's
 // settings, asked fresh (as its integrations API asks), it sends them to
 // the sign-in; anyone else is refused, and nothing is sent.
-func docsSignInStart(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, slug string, spec integration.Spec, show func(code int, res orgResult)) {
+func docsSignInStart(s *Server, w http.ResponseWriter, r *http.Request, c *levelCall, slug string, spec integration.Spec, saved docsSignInConn, show func(code int, res orgResult)) {
 	edit := s.mayEditLevel(r.Context(), r, c.target)
 	switch {
 	case edit.Failed:
@@ -2374,9 +2374,38 @@ func docsSignInStart(s *Server, w http.ResponseWriter, r *http.Request, c *level
 		show(http.StatusForbidden, orgResult{docs: &docsPosted{failed: docsOnlyAdmin}})
 		return
 	}
-	if err := s.DocSignIns.Start(w, r, spec.Name, slug); err != nil {
+	// With a key saved, Google replaces it: ask first, and go to Google only
+	// after a yes. The key goes only once the new sign-in is saved.
+	replace := saved.found && len(waysClash(spec, saved.conn, []string{spec.SignIn.Secret})) > 0
+	if replace && r.PostFormValue("confirm") != "yes" {
+		show(http.StatusOK, orgResult{docsAsk: docsSignInAsk(spec, saved.conn, saved.post)})
+		return
+	}
+	if err := s.DocSignIns.StartReplacing(w, r, spec.Name, slug, replace); err != nil {
 		show(http.StatusBadRequest, orgResult{docs: &docsPosted{failed: "Nothing was changed. " + err.Error()}})
 	}
+}
+
+// docsSignInConn is the saved connection a sign-in press is about.
+type docsSignInConn struct {
+	conn  store.Connection
+	found bool
+	post  string
+}
+
+// docsSignInAsk is the question before a sign-in that replaces a saved key:
+// what it replaces, and the two buttons.
+func docsSignInAsk(spec integration.Spec, conn store.Connection, post string) *uiLooser {
+	cur := "a key"
+	if connectionWay(spec, &conn) != "key" {
+		cur = "another way"
+	}
+	return &uiLooser{ID: "docs-signin", Title: spec.SignIn.Label + " instead of " + cur + "?",
+		Lines: []string{spec.Title + " is connected with " + cur + " now. " + spec.SignIn.Label + " replaces it.",
+			"The key is deleted only once the new sign-in is saved. If you stop on the way, nothing changes."},
+		Use: &uiAction{Label: spec.SignIn.Label, Post: post, Plain: true,
+			Fields: []uiField{{Name: "act", Value: docsSignInAct}, {Name: "integration", Value: spec.Name}, {Name: "confirm", Value: "yes"}}},
+		Keep: &uiAction{Label: "Keep it as it is", Href: post + "#documents"}}
 }
 
 // docsSignInRow makes row the row of a source this server signs in to:

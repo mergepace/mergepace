@@ -34,6 +34,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 	"github.com/mergepace/mergepace/internal/integration"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -90,7 +91,23 @@ type Read struct {
 	Refused bool
 }
 
-func stop(err error) Read    { return Read{Err: err, Stop: true} }
+func stop(err error) Read { return Read{Err: err, Stop: true} }
+
+// ErrTryLater is what opening a connection's secrets answers when its
+// sign-in couldn't be renewed for a reason that isn't a refusal (the
+// service is down, or the new tokens couldn't be kept just now). The secret
+// itself is fine. It holds no token and none of the service's answer.
+var ErrTryLater = errors.New("the sign-in couldn't be renewed just now")
+
+// openFailed is a read's reason when the connection's secrets weren't
+// opened: only a secret that really can't be opened asks for it to be set
+// again.
+func openFailed(title string, err error) Read {
+	if errors.Is(err, secret.ErrCantOpen) {
+		return failed(fmt.Sprintf("The saved secret of %s for this workspace can't be opened. A workspace admin can set it again.", title))
+	}
+	return failed(fmt.Sprintf("The sign-in to %s for this workspace couldn't be renewed just now. Nothing needs setting again: it is tried again at the next read.", title))
+}
 func failed(msg string) Read { return Read{Err: errors.New(msg)} }
 
 // Reader reads references through workspace connections. It is used by
@@ -143,7 +160,7 @@ func (rd *Reader) Read(ctx context.Context, src sources.Through, level, at, addr
 	}
 	secrets, err := rd.Open(ctx, conn)
 	if err != nil {
-		return failed(fmt.Sprintf("The saved secret of %s for this workspace can't be opened. A workspace admin can set it again.", title))
+		return openFailed(title, err)
 	}
 	opened := integration.Connection{Options: conn.Options, Scope: conn.Scope, Secrets: secrets}
 	g := &integration.Guard{Spec: src.Spec(), Scope: conn.Scope, Name: title + " for this workspace",
