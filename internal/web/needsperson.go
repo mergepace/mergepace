@@ -460,8 +460,28 @@ func (d liveData) stuckRowBase(i int, l stuckLine) uiRow {
 	return r
 }
 
-// pullNeedRow is a pull request that waits for a person as a row.
+// pullNeedRow is a pull request that waits for a person as a row, in the words
+// of the repository's own code host.
 func (d liveData) pullNeedRow(p overviewPull) uiRow {
+	r := d.pullRow(p)
+	if d.host == nil {
+		return r
+	}
+	r.Title = d.host.Nouns.ChangeRef(p.Number) + " " + p.Title
+	r.Line = inWordsOf(d.host, r.Line)
+	for i, text := range r.Details {
+		r.Details[i] = inWordsOf(d.host, text)
+	}
+	for _, a := range append([]*uiAction{r.Action}, r.Also...) {
+		if a != nil {
+			a.Label = inWordsOf(d.host, a.Label)
+		}
+	}
+	return r
+}
+
+// pullRow is pullNeedRow in the main host's words.
+func (d liveData) pullRow(p overviewPull) uiRow {
 	r := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: p.Link, Pill: &uiPill{Text: "Needs you", Tone: toneWarn}, Details: []string{p.Facts}, Fold: approverFold(p.Summary)}
 	open := &uiAction{Label: "Open on GitHub ↗", Href: p.Link}
 	switch {
@@ -490,7 +510,11 @@ func (d liveData) pullNeedRow(p overviewPull) uiRow {
 		case 1:
 			can = "only 1 other person can"
 		}
-		r.Details = append(r.Details, "Your agents open pull requests under your GitHub account, so GitHub doesn't let you approve this one, and "+can+". Add a reviewer with its own account, or change the rule.")
+		why := "Your agents open pull requests under your GitHub account, so GitHub doesn't let you approve this one"
+		if d.host != nil { // the rule there is Mergepace's own, not the host's
+			why = "Your agents open pull requests under your GitHub account, so your approval doesn't count on this one"
+		}
+		r.Details = append(r.Details, why+", and "+can+". Add a reviewer with its own account, or change the rule.")
 		r.Action = needLink("Add a reviewer account", repoPath(d.Repo)+"/rules?open=approvers#approvers")
 		r.Also = []*uiAction{needLink("Change the rule", repoPath(d.Repo)+"/rules")}
 	default:
