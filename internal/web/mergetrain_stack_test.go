@@ -203,6 +203,7 @@ func TestSecondTrainLandsAfterFirst(t *testing.T) {
 	if got := endedWhys(t, db); !slices.Equal(got, []string{"#1 landed", "#2 landed"}) {
 		t.Errorf("ended %v", got)
 	}
+	settleBackground(t, app)
 	if got := h.stops(); len(got) != 0 {
 		t.Errorf("stopped CI on %v", got)
 	}
@@ -241,6 +242,7 @@ func secondEnded(t *testing.T, app *Server, db *store.DB, h stackHost, firsts ma
 	if on, _ := db.MergeTrainsOn(context.Background(), "acme/app", 1); len(on) != 0 {
 		t.Errorf("still on #1: %+v", on)
 	}
+	settleBackground(t, app) // the CI stop runs in the background
 	if got := h.stops(); !slices.Contains(got, mergequeue.TrainBranch(2)) {
 		t.Errorf("stopped CI on %v, want %s", got, mergequeue.TrainBranch(2))
 	}
