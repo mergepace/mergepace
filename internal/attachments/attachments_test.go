@@ -22,15 +22,16 @@ func TestKindOf(t *testing.T) {
 // characters.
 func TestCleanName(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ in, want string }{
-		{"login.png", "login.png"},
-		{"  two\n\nlines\r\n.png ", "two lines .png"},
-		{"zero\u200bwidth\u202eflip\u0007bell\u2028sep.txt", "zerowidthflipbellsep.txt"},
-		{"tab\there", "tab here"},
-		{"\n\n", ""},
-	} {
-		if got := CleanName(c.in); got != c.want {
-			t.Errorf("CleanName(%q) = %q, want %q", c.in, got, c.want)
+	cleaned := map[string]string{
+		"login.png":               "login.png",
+		"  two\n\nlines\r\n.png ": "two lines .png",
+		"zero\u200bwidth\u202eflip\u0007bell\u2028sep.txt": "zerowidthflipbellsep.txt",
+		"tab\there": "tab here",
+		"\n\n":      "",
+	}
+	for in, want := range cleaned {
+		if got := CleanName(in); got != want {
+			t.Errorf("CleanName(%q) = %q, want %q", in, got, want)
 		}
 	}
 	long := strings.Repeat("é", 120)

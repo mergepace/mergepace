@@ -98,7 +98,6 @@ func useAttachedIssues(t *testing.T, app *Server) {
 	})
 	rest := countingHost(t, nil)
 	t.Cleanup(rest.Close)
-	proxy := githubtest.Proxy(rest)
 	routes := githubtest.Routes{
 		"/repos/acme/app/issues":                       string(issues),
 		"/repos/acme/app/issues/901/events":            `[{"event":"labeled","label":{"name":"agent-ready"},"actor":{"login":"mia"}}]`,
@@ -107,13 +106,13 @@ func useAttachedIssues(t *testing.T, app *Server) {
 	for _, n := range []string{"901", "902", "903"} {
 		routes["/repos/acme/app/issues/"+n] = `{"number":` + n + `,"state":"open","labels":[{"name":"agent-ready"}]}`
 	}
-	gh := githubtest.NewServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, ok := routes[r.URL.Path]; ok {
-			routes.ServeHTTP(w, r)
-			return
-		}
-		proxy.ServeHTTP(w, r)
-	}))
+	// These paths from routes, every other one as fakeHost answers it.
+	mux := http.NewServeMux()
+	mux.Handle("/", githubtest.Proxy(rest))
+	for path := range routes {
+		mux.Handle(path, routes)
+	}
+	gh := githubtest.NewServer(t, mux)
 	t.Cleanup(gh.Close)
 	settleBackground(t, app)
 	app.Router.Src = &github.Client{BaseURL: gh.URL, HTTP: githubtest.HTTP(gh)}
