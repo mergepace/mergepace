@@ -75,7 +75,7 @@ func TestSetupReviewersOnBuildersAccount(t *testing.T) {
 		if strings.Count(body, msg) != 1 || strings.Count(body, note) != 1 || strings.Count(body, `href="/r/acme/app/agents?open=addagent"`) != 2 /* the card, and step 5 */ {
 			t.Fatalf("want the message and the note once with one link to Add an agent\n%s", body)
 		}
-		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer launchers", "Open Team"} {
+		for _, old := range []string{"Make a reviewer key", "Use my account for the reviewer launchers", "Open Agents"} {
 			if strings.Contains(body, old) {
 				t.Fatalf("the card still says %q\n%s", old, body)
 			}
@@ -324,7 +324,7 @@ func TestSetupUseMyAccountForReviewers(t *testing.T) {
 
 	_, body := get(t, browser, site.URL+"/r/acme/app/setup")
 	inOrder(t, body, "Waiting for you", `id="setup-`+keyReviewerNoKey+`"`, "doesn&#39;t say which GitHub account its runs sign in as",
-		action, "Use my account for the reviewer launchers", "Open Team")
+		action, "Use my account for the reviewer launchers", "Open Agents")
 	// Its handler answers a whole page, so the button stays a plain post
 	// (no hx-post, #2981): the form in front of it has none.
 	_, form, _ := strings.Cut(body, `id="setup-`+keyReviewerNoKey+`"`)

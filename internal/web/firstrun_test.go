@@ -1234,7 +1234,7 @@ func TestFirstRunCarefulAlone(t *testing.T) {
 		t.Fatalf("another choice: %d\n%s", resp.StatusCode, body)
 	}
 	inOrder(t, body, "Balanced instead of Careful?", "Risky files get a reviewer agent.", ">Use it</button>",
-		`href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`, htmlText(noApproversSentence), `href="/r/acme/app/agents">Add a reviewer account</a>`)
+		`href="/start?repo=acme%2Fapp&amp;step=tour">Keep Careful</a>`, htmlText(noApproversSentence), `href="/r/acme/app/agents?open=addagent">Add a reviewer account</a>`)
 	if st, _ := s.Settings.Get("acme/app"); st.Merge != nil {
 		t.Fatal("the question saved something")
 	}

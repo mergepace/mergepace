@@ -1873,7 +1873,7 @@ func (s *Server) nextFor(ctx context.Context, repo string, st route.Status, q ro
 		if why := strings.TrimPrefix(p.Sentence(roles...), "Agents: "); why != "" {
 			n := &nextLine{Lead: "Next:", Text: "nothing starts until you add an agent: " + why + "."}
 			if !connect {
-				n.Link, n.LinkText = "/r/"+repo+"/agents", "Add an agent"
+				n.Link, n.LinkText = agentsAt(repo, agentspage.Add), "Add an agent"
 			}
 			return n
 		}
@@ -3136,7 +3136,7 @@ func todayState(in todayIn) *overviewCard {
 		return &overviewCard{Tone: "warn", Title: "Watching only: agents get no tasks", Text: text}
 	case in.NoAgent:
 		return &overviewCard{Tone: "warn", Title: "No agent has connected yet", Text: "Tasks wait for an agent." + wait,
-			Action: "Add an agent", ActionHref: repoPath(in.Repo) + "/agents"}
+			Action: "Add an agent", ActionHref: agentsAt(in.Repo, agentspage.Add)}
 	case in.Reached:
 		return &overviewCard{Tone: "warn", Title: "New starts held: a usage budget is used",
 			Text:   "Running agents finish; nothing new starts until the budget has room again." + wait,

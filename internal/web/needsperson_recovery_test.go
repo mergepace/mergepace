@@ -141,7 +141,7 @@ func TestRecoveryNeedGoes(t *testing.T) {
 
 // When Mergepace paused a connection, the item says so and its button is
 // Undo, which resumes that connection through the Agents page's own
-// Resume, for those who may; others get Open Team.
+// Resume, for those who may; others get Open Agents.
 func TestRecoveryNeedUndoPause(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)

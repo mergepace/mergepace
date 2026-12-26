@@ -417,7 +417,7 @@ func TestTodayStates(t *testing.T) {
 		{name: "watch only, nothing yet", in: todayIn{Repo: "acme/app", Watch: true},
 			title: "Watching only: agents get no tasks", text: "Mergepace's check holds nothing."},
 		{name: "no agent", in: todayIn{Repo: "acme/app", NoAgent: true, Tasks: 1},
-			title: "No agent has connected yet", text: "Tasks wait for an agent. 1 task waits.", action: "Add an agent", href: "/r/acme/app/agents"},
+			title: "No agent has connected yet", text: "Tasks wait for an agent. 1 task waits.", action: "Add an agent", href: "/r/acme/app/agents?open=addagent"},
 		{name: "budget reached", in: todayIn{Repo: "acme/app", Reached: true, Quiet: "07:00 UTC", Tasks: 3},
 			title: "New starts held: a usage budget is used", text: "Running agents finish; nothing new starts until the budget has room again. 3 tasks wait.",
 			action: "Change the budget", href: "/r/acme/app/agents?open=atonce"},
@@ -478,7 +478,7 @@ func TestTodayStateCardsRender(t *testing.T) {
 
 	// No agent: its one button is filled when the answer is hidden.
 	d.State = todayState(todayIn{Repo: "acme/app", NoAgent: true})
-	if body := render(d); !strings.Contains(body, `class="button primary" href="/r/acme/app/agents">Add an agent</a>`) {
+	if body := render(d); !strings.Contains(body, `class="button primary" href="/r/acme/app/agents?open=addagent">Add an agent</a>`) {
 		t.Errorf("no agent lacks its button:\n%s", body)
 	}
 

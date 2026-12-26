@@ -136,7 +136,7 @@
   <div class="empty">
     <p><strong>No agent is working here.</strong> Connect one and it asks Mergepace for its next task, so no two agents touch the same files.</p>
     {{with howStrip .Repo}}{{template "howitworks" .}}{{end}}
-    <a class="button{{if not (or .Needs.All (and .State .State.Action (not .TopShown)))}} primary{{end}}" href="/r/{{.Repo}}/agents">Add an agent</a>
+    <a class="button{{if not (or .Needs.All (and .State .State.Action (not .TopShown)))}} primary{{end}}" href="/r/{{.Repo}}/agents?open=addagent">Add an agent</a>
   </div>
   {{end}}
   {{with .Next}}<p id="next-line" role="status"><strong>{{.Lead}}</strong> {{localTimes .Text}}{{with .Link}} <a href="{{.}}">{{$.Next.LinkText}}</a>{{end}}{{.After}}</p>{{end}}

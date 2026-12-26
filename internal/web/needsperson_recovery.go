@@ -421,7 +421,7 @@ func (d liveData) teamFixRow(f teamFix, admin bool) uiRow {
 		return r
 	}
 	r.Line += " " + teamFixWhoCan
-	r.Action = needLink("Open Team", agentsPath(d.Repo))
+	r.Action = needLink("Open Agents", agentsPath(d.Repo))
 	return r
 }
 
@@ -535,7 +535,7 @@ func answerTeamFix(ctx context.Context, fs OperatorFixStore, repo string, id int
 // recoveryButton is the item's one button: Undo for a paused connection,
 // the suggested fix when there is a button for it, else where to look.
 func (d liveData) recoveryButton(n recoveryNeed) *uiAction {
-	team := needLink("Open Team", agentsPath(d.Repo))
+	team := needLink("Open Agents", agentsPath(d.Repo))
 	switch {
 	case n.Undo != "" && n.Admin:
 		return uiPostAction("Undo", repoPath(d.Repo)+"/agents/resume", "launcher", n.Undo)

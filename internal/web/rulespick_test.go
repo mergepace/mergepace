@@ -132,7 +132,7 @@ func TestRulesPickAlone(t *testing.T) {
 	resp, ask := pickLevel(t, srv.URL, "small_changes")
 	asked(t, resp, ask)
 	inOrder(t, ask, "Balanced instead of Careful?", "Risky files get a reviewer agent.", "Looser:", ">Use it</button>",
-		htmlText(noApproversSentence), `href="/r/acme/app/agents">Add a reviewer account</a>`)
+		htmlText(noApproversSentence), `href="/r/acme/app/agents?open=addagent">Add a reviewer account</a>`)
 	has(t, useIt(t, srv.URL, ask), "Saved: Careful → Balanced", "Risky files: they get a reviewer agent.")
 	if got := riskyTo(); got != mergerule.ReviewerAgent {
 		t.Fatalf("risky files go to %q", got)

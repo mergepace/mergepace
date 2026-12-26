@@ -351,13 +351,13 @@ func cardActions(web, repo, ciDocs string, r setupcheck.Row, can setupCan) []set
 			// Its handler answers the whole page, so it reloads as before.
 			add(setupLink{Text: "Use my account for the reviewer launchers", Action: "/r/" + repo + "/setup/" + setupRunsAsMe, Reload: true})
 		}
-		add(link("Open Team", "/r/"+repo+"/agents?open=keys"))
+		add(link("Open Agents", "/r/"+repo+"/agents?open=keys"))
 	case keyPlannerAgent:
 		add(link("Add a routine or webhook", "/r/"+repo+"/agents?open=addagent#planner-agent"))
 	case keyPlannerSuggest:
 		add(link("Open the planner setting", "/r/"+repo+"/agents?open=planner"))
 	case setupcheck.KeyReviewers:
-		add(link("Open Team", reviewersFixHref(repo)))
+		add(link("Open Agents", reviewersFixHref(repo)))
 		add(link("Open the reviewer count on Rules", "/r/"+repo+"/rules/merge#merge-choices"))
 	case keyCILauncher:
 		if r.Problem == ciProblemExpired {

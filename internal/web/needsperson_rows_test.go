@@ -176,7 +176,7 @@ func TestNeedRowNoReviewer(t *testing.T) {
 	// One held back by a launcher that is broken or paused is fixed on Team.
 	d := needRowsFixture()["stuck no reviewer"]
 	d.Stuck[0].Fix = "Fix or add a connection for reviewers on the Team page."
-	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Team" {
+	if r := d.NeedRows()[0]; r.Title != "No reviewer can start" || r.Action.Label != "Open Agents" {
 		t.Fatalf("a broken connection: %+v", r)
 	}
 }

@@ -95,7 +95,7 @@ func TestSetupPlannerSuggestion(t *testing.T) {
 	}
 
 	d := setupRows("https://github.com", "acme/app", "", []setupcheck.Row{plannerSuggestRow}, setupCan{}, nil)
-	if len(d.Todo) != 0 || len(d.Optional) != 1 || len(d.Optional[0].Links) != 1 || d.Optional[0].Links[0].Href != "/r/acme/app/rules#planner" {
+	if len(d.Todo) != 0 || len(d.Optional) != 1 || len(d.Optional[0].Links) != 1 || d.Optional[0].Links[0].Href != "/r/acme/app/agents?open=planner" {
 		t.Fatalf("rows %+v, want one optional card linking to the planner setting", d)
 	}
 }
