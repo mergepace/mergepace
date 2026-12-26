@@ -166,11 +166,11 @@ a level above can lock or limit it, as for any rule.
 
 ## What else the helper may do
 
-The same helper can also suggest things outside stuck work. Each is one
-switch, in **Agents › AI helper** under **Changed less often** (**What it may be
-used for**) or in the settings file under
-[`helper_uses`](../reference/settings-file.md#helper_uses), and all are on once
-a helper works things out for you. With **None, only the rules**, none of them
+The same helper can also suggest things outside stuck work. **Agents › AI
+helper** shows which, under **Changed less often** (**What it may be used
+for**). Whoever runs the server sets them, each with one switch in the settings
+file under [`helper_uses`](../reference/settings-file.md#helper_uses), and all
+are on once a helper works things out for you. With **None, only the rules**, none of them
 runs.
 
 - **Token report**: once a week, up to 3 changes to a setting or to what a
@@ -198,8 +198,9 @@ starts and keeps it only if the numbers show it helped; anything else stays a
 suggestion, and the reviewers' text is never tried. The helper sees only
 Mergepace's own numbers and file paths, never the text of issues, pull
 requests, comments or code. For prompt suggestions it also reads what each
-role is told and this repository's rules for agents. To stop one, turn its switch off: it stays off
-even if you change the helper later.
+role is told and this repository's rules for agents. To stop one, whoever runs the server turns its
+switch off: it stays off even if you change the helper later. To stop them all,
+pick **None, only the rules**.
 
 ## The Stuck line
 
