@@ -10,12 +10,13 @@ import (
 // file.
 func TestMustReadNotReceived(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ in, want string }{
-		{"", "send_back"}, {"  ", "send_back"}, {"warn", "warn"}, {" Block_Merge ", "block_merge"},
-		{"send_back", "send_back"}, {"ignore", "block_merge"}, {"advise", "block_merge"},
-	} {
-		if got := CleanMustReadNotReceived(tc.in); got != tc.want {
-			t.Errorf("%q: %q, want %q", tc.in, got, tc.want)
+	cases := map[string]string{
+		"": "send_back", "  ": "send_back", "warn": "warn", " Block_Merge ": "block_merge",
+		"send_back": "send_back", "ignore": "block_merge", "advise": "block_merge",
+	}
+	for in, want := range cases {
+		if got := CleanMustReadNotReceived(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
 		}
 	}
 	c, err := parse(Default(), "x.yml", []byte("must_read:\n  not_received: warn\n"))
@@ -38,22 +39,21 @@ func TestMustReadNotReceived(t *testing.T) {
 // none, doesn't.
 func TestMustReadNotReceivedLooser(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct {
-		was, now string
-		looser   bool
-	}{
-		{"block_merge", "send_back", true}, {"block_merge", "warn", true}, {"send_back", "warn", true},
-		{"", "warn", true}, {"garbled", "send_back", true},
-		{"warn", "send_back", false}, {"send_back", "block_merge", false}, {"warn", "garbled", false},
-		{"", "send_back", false}, {"warn", "warn", false},
-	} {
-		lines := MustReadNotReceivedLooser(tc.was, tc.now)
-		if (len(lines) > 0) != tc.looser {
-			t.Errorf("%q → %q: %q, want looser %v", tc.was, tc.now, lines, tc.looser)
+	// Each move, was → now, and whether it is looser.
+	moves := map[[2]string]bool{
+		{"block_merge", "send_back"}: true, {"block_merge", "warn"}: true, {"send_back", "warn"}: true,
+		{"", "warn"}: true, {"garbled", "send_back"}: true,
+		{"warn", "send_back"}: false, {"send_back", "block_merge"}: false, {"warn", "garbled"}: false,
+		{"", "send_back"}: false, {"warn", "warn"}: false,
+	}
+	for m, looser := range moves {
+		lines := MustReadNotReceivedLooser(m[0], m[1])
+		if (len(lines) > 0) != looser {
+			t.Errorf("%q → %q: %q, want looser %v", m[0], m[1], lines, looser)
 		}
 		for _, l := range lines {
 			if !strings.HasPrefix(l, "Looser: ") {
-				t.Errorf("%q → %q: %q", tc.was, tc.now, l)
+				t.Errorf("%q → %q: %q", m[0], m[1], l)
 			}
 		}
 	}
