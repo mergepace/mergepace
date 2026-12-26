@@ -2,10 +2,16 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
+	"fmt"
+	neturl "net/url"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mergepace/mergepace/internal/operator"
+	"github.com/mergepace/mergepace/internal/testdb"
 )
 
 // The use comes from the database itself: this test's own connection is
@@ -19,6 +25,55 @@ func TestReadConnUse(t *testing.T) {
 	}
 	if !u.Known() || u.InUse < 1 || u.InUse > u.Most {
 		t.Fatalf("use %+v, want at least this connection out of a known most", u)
+	}
+}
+
+// Read as an ordinary role (not a superuser, no pg_read_all_stats, as on
+// a managed database), the use still counts another role's connection and
+// the reader's own: pg_stat_activity would hide both and read 0.
+func TestReadConnUseCountsOtherRoles(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	url := testdb.Fresh(t, SchemaKey(), buildTemplate)
+	db := openTest(t, url)
+	stamp := time.Now().UnixNano()
+	other, reader := fmt.Sprintf("mp_test_conn_other_%d", stamp), fmt.Sprintf("mp_test_conn_reader_%d", stamp)
+	pass := rand.Text()
+	if _, err := db.pool.Exec(ctx, fmt.Sprintf("CREATE ROLE %s LOGIN PASSWORD '%s'", other, pass)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.pool.Exec(ctx, "CREATE ROLE "+reader); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		db.pool.Exec(context.Background(), "DROP ROLE IF EXISTS "+other)
+		db.pool.Exec(context.Background(), "DROP ROLE IF EXISTS "+reader)
+	})
+	u, err := neturl.Parse(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = neturl.UserPassword(other, pass)
+	conn, err := pgx.Connect(ctx, u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close(context.Background()) })
+
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, "SET LOCAL ROLE "+reader); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readConnUse(ctx, tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.InUse < 2 {
+		t.Fatalf("in use %d as an ordinary role, want at least 2 (the other role's connection and this one)", got.InUse)
 	}
 }
 

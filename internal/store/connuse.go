@@ -18,12 +18,21 @@ import (
 // allows ordinary roles: max_connections less the slots it keeps for
 // superusers and reserved roles. Most is 0 when the database doesn't say.
 func (db *DB) ReadConnUse(ctx context.Context) (operator.ConnUse, error) {
+	return readConnUse(ctx, db.pool)
+}
+
+// connUseSQL counts from pg_stat_database's numbackends, which every role
+// sees in full: pg_stat_activity hides other roles' sessions from a role
+// that isn't a superuser and lacks pg_read_all_stats, as a managed
+// database's usually is, and the count would read too low (unsafe side).
+const connUseSQL = `SELECT (SELECT COALESCE(sum(numbackends), 0)::bigint FROM pg_stat_database),
+	current_setting('max_connections', true), current_setting('superuser_reserved_connections', true),
+	current_setting('reserved_connections', true)`
+
+func readConnUse(ctx context.Context, q querier) (operator.ConnUse, error) {
 	var u operator.ConnUse
 	var most, su, reserved *string
-	err := db.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend'),
-		current_setting('max_connections', true), current_setting('superuser_reserved_connections', true),
-		current_setting('reserved_connections', true)`).Scan(&u.InUse, &most, &su, &reserved)
-	if err != nil {
+	if err := q.QueryRow(ctx, connUseSQL).Scan(&u.InUse, &most, &su, &reserved); err != nil {
 		return operator.ConnUse{}, err
 	}
 	u.Most = connMost(most, su, reserved)
