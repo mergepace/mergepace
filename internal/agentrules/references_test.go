@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
 )
 
@@ -208,5 +210,90 @@ func TestNextRead(t *testing.T) {
 	}
 	if NextRead(7, sources.ChangesEvent, false, now).IsZero() {
 		t.Error("an unpinned reference from a source with change events is never read again")
+	}
+}
+
+// The must-read fields: cleaned as saves keep them, known values only, a
+// document may have roles, and a change to any of them is a change.
+func TestCheckMustReadFields(t *testing.T) {
+	t.Parallel()
+	doc := handbook
+	doc.MustRead, doc.Version, doc.Roles, doc.Files = true, " Stay ", []string{"Builder", "builder"}, []string{" internal/store/** ", "", "internal/store/**"}
+	clean := CleanReferences([]Reference{doc})[0]
+	if !clean.Stays() || len(clean.Roles) != 1 || clean.Roles[0] != "builder" || len(clean.Files) != 1 || clean.Files[0] != "internal/store/**" {
+		t.Fatalf("cleaned: %+v", clean)
+	}
+	if follow := CleanReferences([]Reference{{Version: "FOLLOW"}})[0]; follow.Version != "" || follow.Stays() {
+		t.Fatalf("follow is kept as %q; want the default, empty", follow.Version)
+	}
+	if err := CheckReferences("acme/app", []Reference{doc}); err != nil {
+		t.Fatalf("a must-read document with roles and files refused: %v", err)
+	}
+	var many []string
+	for i := range MaxReferenceFiles + 1 {
+		many = append(many, fmt.Sprintf("dir%d/**", i))
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*Reference)
+		want string
+	}{
+		{"version", func(r *Reference) { r.Version = "latest" }, `says version "latest"; use follow to follow the source or stay`},
+		{"role", func(r *Reference) { r.Roles = []string{"tester"} }, `names the role "tester"`},
+		{"files", func(r *Reference) { r.Files = many }, "lists 21 file patterns; the most is 20"},
+		{"two-line file", func(r *Reference) { r.Files = []string{"a\nb"} }, "a file pattern Mergepace can't use"},
+	} {
+		r := doc
+		c.edit(&r)
+		if err := CheckReferences("acme/app", []Reference{r}); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s: %v; want %q", c.name, err, c.want)
+		}
+	}
+	for _, edit := range []func(*Reference){
+		func(r *Reference) { r.MustRead = false },
+		func(r *Reference) { r.Version = "" },
+		func(r *Reference) { r.Files = nil },
+	} {
+		r := doc
+		edit(&r)
+		if !ReferencesChanged([]Reference{doc}, []Reference{r}) {
+			t.Errorf("%+v counts as unchanged from %+v", r, doc)
+		}
+	}
+}
+
+// The settings file takes the three fields as the API does.
+func TestMustReadFromTheSettingsFile(t *testing.T) {
+	t.Parallel()
+	var got struct {
+		Refs []Reference `yaml:"agent_references"`
+	}
+	in := "agent_references:\n  - source: web\n    address: https://docs.example.com/db\n    title: Database guide\n    must_read: true\n    version: stay\n    roles: [builder]\n    files: [internal/store/**]\n"
+	if err := yaml.Unmarshal([]byte(in), &got); err != nil {
+		t.Fatal(err)
+	}
+	r := CleanReferences(got.Refs)[0]
+	if !r.MustRead || !r.Stays() || len(r.Files) != 1 || len(r.Roles) != 1 {
+		t.Fatalf("read %+v", r)
+	}
+	if err := CheckReferences("this server", []Reference{r}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// "Stay on this one" never moves by itself: a version the source's own
+// reviews decided is held, offered to a person, and the pin kept.
+func TestPinnedApplyStayNeverMoves(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC)
+	stay := handbook
+	stay.Version = VersionStay
+	p := Pinned{State: StateNew}.Apply(stay, Read{Version: "v1", Text: "one"}, true, MaxReferenceBytes, "acme", now, now)
+	if p.Pin != "v1" {
+		t.Fatalf("first read: %+v; want v1 pinned", p)
+	}
+	p = p.Apply(stay, Read{Version: "v2", Text: "two"}, true, MaxReferenceBytes, "acme", now, now)
+	if p.Pin != "v1" || p.HeldPin != "v2" || p.State != StateHeld {
+		t.Fatalf("a reviewed push: %+v; want v1 kept and v2 offered", p)
 	}
 }

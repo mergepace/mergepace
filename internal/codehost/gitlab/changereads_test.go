@@ -193,7 +193,8 @@ func TestWhatAMergeDecisionReads(t *testing.T) {
 	for _, r := range runs {
 		said = append(said, r.ID+" "+cmp.Or(string(r.Result), string(r.Status)))
 	}
-	if want := []string{"20 passed", "21 failed", "22 queued", "24 failed", "25 failed", "26 cancelled"}; !slices.Equal(said, want) {
+	// 25 failed without a job, and 26 is newer (TestAPipelineWithoutAJob).
+	if want := []string{"20 passed", "21 failed", "22 queued", "24 failed", "26 cancelled"}; !slices.Equal(said, want) {
 		t.Errorf("with Mergepace's own status: %q, want %q", said, want)
 	}
 
@@ -234,6 +235,57 @@ func TestManyWritersCostFewReads(t *testing.T) {
 	who, err := newAdapter(t, srv).Writers(context.Background(), "102")
 	if err != nil || len(who) != 30-botReadsMax || asked.Load() != botReadsMax {
 		t.Errorf("of 30 bots %d stay after %d reads, %v; want %d after %d", len(who), asked.Load(), err, 30-botReadsMax, botReadsMax)
+	}
+}
+
+// A pipeline that failed before it had a job says nothing once a newer one ran.
+// One that failed with a job is never hidden.
+func TestAPipelineWithoutAJob(t *testing.T) {
+	t.Parallel()
+	const (
+		own  = `{"name":"mergepace","status":"failed","target_url":"https://app.example/r/x"}`
+		test = `{"name":"test","status":"success"}`
+		bad  = `{"name":"test","status":"failed"}`
+		said = `{"name":"other-ci","status":"failed","target_url":"https://ci.example/1"}`
+	)
+	pipe := func(id int, source, status, project string) string {
+		return `{"id":` + strconv.Itoa(id) + `,"project_id":` + project + `,"sha":"` + headSHA + `","ref":"` + source + `","source":"` + source + `","status":"` + status + `"}`
+	}
+	for name, c := range map[string]struct {
+		pipelines []string
+		jobs      map[string]string // by pipeline; none: no job
+		want      string
+	}{
+		"as seen on a real project": {[]string{pipe(3, "web", "failed", "101"), pipe(2, "merge_request_event", "failed", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"3": test + "," + own}, "3 passed"},
+		"the newer passed":          {[]string{pipe(2, "web", "success", "101"), pipe(1, "push", "failed", "101")}, nil, "2 passed"},
+		"the newer failed":          {[]string{pipe(2, "web", "failed", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"2": bad}, "2 failed"},
+		"the newer has none either": {[]string{pipe(2, "web", "failed", "101"), pipe(1, "push", "failed", "101")}, nil, "2 failed, 1 failed"},
+		"it is the newest":          {[]string{pipe(2, "push", "failed", "101"), pipe(1, "web", "success", "101")}, nil, "2 failed, 1 passed"},
+		"only our own check in it":  {[]string{pipe(2, "web", "success", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"1": own}, "2 passed"},
+		"it ran a job":              {[]string{pipe(2, "web", "success", "101"), pipe(1, "push", "failed", "101")}, map[string]string{"1": bad}, "2 passed, 1 failed"},
+		"another CI's failure":      {[]string{pipe(2, "web", "success", "101"), pipe(1, "external", "failed", "101")}, map[string]string{"1": said}, "2 passed, 1 failed"},
+		"someone's word is newer":   {[]string{pipe(2, "external", "success", "101"), pipe(1, "push", "failed", "101")}, nil, "1 failed"},
+		"a fork's own is newer":     {[]string{pipe(2, "web", "success", "555"), pipe(1, "push", "failed", "101")}, nil, "1 failed"},
+	} {
+		srv, _ := fakeGitLabWith(t, func(w http.ResponseWriter, r *http.Request, p string) bool {
+			switch p {
+			case "/projects/101/merge_requests/7/pipelines":
+				_, _ = w.Write([]byte("[" + strings.Join(c.pipelines, ",") + "]"))
+			case "/projects/101/repository/commits/" + headSHA + "/statuses":
+				_, _ = w.Write([]byte("[" + c.jobs[r.URL.Query().Get("pipeline_id")] + "]"))
+			default:
+				return false
+			}
+			return true
+		})
+		runs, err := newAdapter(t, srv).ChangeRuns(context.Background(), "101", 7, headSHA)
+		var got []string
+		for _, r := range runs {
+			got = append(got, r.ID+" "+string(r.Result))
+		}
+		if s := strings.Join(got, ", "); err != nil || s != c.want {
+			t.Errorf("%s: %q, %v; want %q", name, s, err, c.want)
+		}
 	}
 }
 

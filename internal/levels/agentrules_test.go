@@ -308,3 +308,56 @@ func TestPrincipleReferenceNotListedByItsLevelIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// Any level can mark a reference must-read, and a lower level can add one
+// but never take a mark off: the same reference listed again unmarked
+// below keeps the mark of the level above. Taking a mark off is looser.
+func TestMustReadOnlyAddsUp(t *testing.T) {
+	t.Parallel()
+	guide := agentrules.Reference{Source: "web", Address: "https://example.com/db", Title: "Database guide", MustRead: true}
+	unmarked := guide
+	unmarked.MustRead = false
+	own := agentrules.Reference{Source: "web", Address: "https://example.com/repo", Title: "Repo guide", MustRead: true}
+	chain := func(org, repo []agentrules.Reference) Chain {
+		return Chain{Org: level(orgRef, one(References, set(org))), Repo: level(repoRef, one(References, set(repo)))}
+	}
+	got := resolveOK(t, chain([]agentrules.Reference{guide}, []agentrules.Reference{unmarked, own}), server()).MustRead()
+	if len(got) != 2 || got[0].Level != orgRef || got[0].Reference.Title != "Database guide" || !got[0].Reference.MustRead || got[1].Reference.Title != "Repo guide" {
+		t.Fatalf("must-read in force: %+v; want the workspace's mark kept and the repository's added", got)
+	}
+
+	before := chain([]agentrules.Reference{guide}, nil)
+	lines, err := SettingLooser(References, before, chain([]agentrules.Reference{unmarked}, nil), server())
+	if err != nil || len(lines) != 1 || lines[0] != `Looser: agents no longer must read "Database guide" (fabrikam): the mark is off.` {
+		t.Fatalf("unmarking at the workspace: %q, %v", lines, err)
+	}
+	// The repository marking it too, then dropping its copy, leaves the
+	// mark in force: no must-read line (only the copy's own "no longer
+	// sent" line).
+	lines, err = SettingLooser(References, chain([]agentrules.Reference{guide}, []agentrules.Reference{guide}), before, server())
+	if err != nil || len(lines) != 1 || strings.Contains(lines[0], "must read") {
+		t.Fatalf("a lower level's copy dropped: %q, %v; want no must-read line", lines, err)
+	}
+	if lines, err := SettingLooser(References, before, chain([]agentrules.Reference{guide}, []agentrules.Reference{own}), server()); err != nil || len(lines) != 0 {
+		t.Fatalf("adding a mark: %q, %v; want nothing looser", lines, err)
+	}
+}
+
+// Below a lock, a reference's mark, version and files can't be changed.
+func TestMustReadUnderALock(t *testing.T) {
+	t.Parallel()
+	a := agentrules.Reference{Source: "web", Address: "https://example.com/a", Title: "Guide", MustRead: true}
+	c := Chain{Org: level(orgRef, one(References, Entry{Lock: Locked}))}
+	for _, edit := range []func(*agentrules.Reference){
+		func(r *agentrules.Reference) { r.MustRead = false },
+		func(r *agentrules.Reference) { r.Version = agentrules.VersionStay },
+		func(r *agentrules.Reference) { r.Files = []string{"docs/**"} },
+	} {
+		now := a
+		edit(&now)
+		err := BelowLock(c, server(), repoRef, References, []agentrules.Reference{a}, []agentrules.Reference{now})
+		if err == nil || !strings.Contains(err.Error(), "you can remove this reference, not change it") {
+			t.Errorf("%+v under a lock: %v", now, err)
+		}
+	}
+}
