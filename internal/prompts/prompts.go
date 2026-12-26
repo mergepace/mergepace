@@ -14,6 +14,7 @@ package prompts
 
 import (
 	"embed"
+	"fmt"
 	"strings"
 	"text/template"
 	"time"
@@ -21,12 +22,13 @@ import (
 	"github.com/mergepace/mergepace/internal/config"
 )
 
-//go:embed builder.txt reviewer.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
+//go:embed builder.txt reviewer.txt kind.txt planner.txt improver.txt setup.txt qa.txt security.txt triage.txt shared.txt
 var files embed.FS
 
 var (
 	builder  = template.Must(template.ParseFS(files, "builder.txt", "shared.txt"))
 	reviewer = template.Must(template.ParseFS(files, "reviewer.txt", "shared.txt"))
+	kind     = template.Must(template.ParseFS(files, "kind.txt", "shared.txt"))
 	planner  = template.Must(template.ParseFS(files, "planner.txt", "shared.txt"))
 	improver = template.Must(template.ParseFS(files, "improver.txt", "shared.txt"))
 	qa       = template.Must(template.ParseFS(files, "qa.txt", "shared.txt"))
@@ -120,6 +122,39 @@ func Reviewer(repo string) string { return ReviewerWith(repo, Limits{}) }
 // that many pull requests.
 func ReviewerWith(repo string, l Limits) string {
 	return render(reviewer, "reviewer.txt", data{Repo: repo, Limits: l.orDefaults()})
+}
+
+// Kind is one kind of reviewer as its run's text names it
+// (docs/design/kinds/README.md, "What a kind is"): its name, what it looks
+// for (an admin's text, or the ready-made one) and the file patterns that
+// call it.
+type Kind struct {
+	Name  string
+	Text  string
+	Files []string
+}
+
+// ReviewKind is the task text for a reviewer of kind k working on repo
+// ("owner/name") (docs/design/kinds/README.md, "Who reviews what"): it
+// reviews the one pull request it was started for, for that kind only, and
+// writes its findings as one comment. Until approvals carry the kind it
+// never approves or asks for changes: its review is advice.
+func ReviewKind(repo string, k Kind) string {
+	files := "the files that called it"
+	if len(k.Files) > 0 {
+		files = "`" + strings.Join(k.Files, "`, `") + "`"
+	}
+	return render(kind, "kind.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text), KindFiles: files})
+}
+
+// KindsAlsoLook is what start_info adds to the general reviewer's text when
+// reviewers of kinds were started for the same commit (docs/design/kinds/
+// README.md, "Who reviews what", 2): "" when none were.
+func KindsAlsoLook(pr int, kinds []string) string {
+	if len(kinds) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Reviewers of these kinds also look at #%d, each with its own comment: %s. Don't go deep on what they cover: review the pull request as a whole, and your verdict is still the one that counts.", pr, strings.Join(kinds, ", "))
 }
 
 // Planner is the task text for a planner agent answering questions in repo
@@ -234,6 +269,8 @@ type data struct {
 	SkipLimit               int    // the planner skip limit; 0: the rule is off
 	WritesTasks             bool   // Mergepace writes the planner's new tasks (planner)
 	Address                 string // the app's address (QA tester)
+	KindName, KindText      string // a reviewer of one kind: its name and what it looks for
+	KindFiles               string // the file patterns that call it, as a phrase
 	PeopleMerge             bool
 	Limits
 }

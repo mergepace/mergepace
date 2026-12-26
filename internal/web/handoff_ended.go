@@ -10,17 +10,23 @@ import (
 	"github.com/mergepace/mergepace/internal/route"
 )
 
-// A run that ends still holding a claim (its worker ends the start key,
-// /api/v1/work/end) may have pushed its work without handing it back: a
-// push-only run whose release_claim failed, or one that ran out of time
-// (#6510; Northwind #1942 was lost this way on 2026-12-13). Before the claim
-// is given back, Mergepace looks for the branch it named for the task (or
-// the newest numbered one after it, <branch>-2 …) on the git host. If one
-// is there with no pull request open from it, it is saved as the task's
-// hand-off (saveHandoff), as if the run had sent pushed_branch: its files
-// stay held, the next builder finishes it, and with
-// handoff.open_pull_request on Mergepace opens the pull request. For the
-// fix-main claim the branch is the one named for that claim.
+// A run that ends still holding a claim may have pushed its work without
+// handing it back: a push-only run whose release_claim failed, one that ran
+// out of time (#6510; Northwind #1942 was lost this way on 2026-12-13), or
+// one whose agent ran out of credits (#1453). When the claim ends, Mergepace
+// looks for the branch it named for the task (or the newest numbered one
+// after it, <branch>-2 …) on the git host. If one is there with no pull
+// request open or merged from it, it is saved as the task's unfinished
+// hand-off (route.UnfinishedWhy): its files stay held and the next builder
+// continues it. Mergepace never opens a pull request from it itself, even
+// with handoff.open_pull_request on: nobody said the work is done. For the
+// fix-main claim of a worker's run the branch is the one named for that
+// claim, and its pull request is opened as before.
+//
+// When: before the claim is given back for a run whose worker ends the
+// start (/api/v1/work/end) or that sent its final report
+// (runend_claims.go), and just after a claim ran out or its run stopped
+// calling in (ClaimEvent).
 //
 // Only Mergepace's own branch names count, never text from the run, so a
 // run can't point the hand-off at another branch, and only a branch whose
@@ -32,6 +38,12 @@ import (
 // commitTimer reads when a commit was made (*github.Client is one).
 type commitTimer interface {
 	CommitTime(ctx context.Context, owner, name, sha string) (time.Time, error)
+}
+
+// mergedLister reads when a branch's newest merged pull request was merged
+// (*github.Client is one).
+type mergedLister interface {
+	LastMergedFrom(ctx context.Context, owner, name, branch string) (time.Time, bool, error)
 }
 
 // endedBranchTries is how many numbered branches (<branch>-2 on) an ended
@@ -77,11 +89,65 @@ func (s *Server) saveEndedRunBranch(ctx context.Context, l lease.Lease) {
 		if _, open, err := host.OpenPullFrom(ctx, owner, name, b); err != nil || open {
 			return // its pull request is open (it holds the files), or unknown
 		}
-		if _, msg := s.saveHandoff(ctx, l, b, "the run ended without handing its pushed branch back"); msg != "" {
+		if ml, ok := host.(mergedLister); ok && l.Task != route.FixMainRef {
+			if at, merged, err := ml.LastMergedFrom(ctx, owner, name, b); err != nil || merged && at.After(l.Granted) {
+				return // this run's work is merged already, or unknown
+			}
+		}
+		if msg := saveUnfinished(s, ctx, l, b); msg != "" {
 			s.Log.Info("run ended: its pushed branch wasn't saved", "repo", l.Repo, "task", l.Task, "branch", b, "why", msg)
 		} else {
 			s.Log.Info("run ended: saved its pushed branch as the task's hand-off", "repo", l.Repo, "task", l.Task, "branch", b)
 		}
 		return
 	}
+}
+
+// saveUnfinished saves branch b, one Mergepace named for l's task, as its
+// unfinished hand-off; for the fix-main claim it opens the fix's pull
+// request (saveFixMainHandoff). It says why it didn't, "" when it did.
+func saveUnfinished(s *Server, ctx context.Context, l lease.Lease, b string) string {
+	if l.Task == route.FixMainRef {
+		_, msg := s.saveFixMainHandoff(ctx, l, b)
+		return msg
+	}
+	if err := s.Router.SaveHandoff(ctx, l, b, route.UnfinishedWhy); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// mayHaveBranch is the claims whose run may have pushed work to save: those
+// on a task, on a server that keeps hand-offs. The fix-main claim isn't one:
+// a half-done fix must not get a pull request.
+func mayHaveBranch(s *Server, claims []lease.Lease) []lease.Lease {
+	if s.Router == nil || s.Router.Handoffs == nil {
+		return nil
+	}
+	var out []lease.Lease
+	for _, l := range claims {
+		if l.Task != "" && l.Task != route.FixMainRef {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// saveBranchesOf saves what the runs of claims pushed, in the background (it
+// reads the git host), then calls done. With nothing to look for it calls
+// done at once.
+func saveBranchesOf(s *Server, claims []lease.Lease, done func()) {
+	look := mayHaveBranch(s, claims)
+	if len(look) == 0 {
+		done()
+		return
+	}
+	s.goBackground("a stopped run's pushed branch", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), changeTimeout)
+		defer cancel()
+		for _, l := range look {
+			s.saveEndedRunBranch(ctx, l)
+		}
+		done()
+	})
 }

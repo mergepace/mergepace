@@ -118,7 +118,7 @@ func TestBuilderText(t *testing.T) {
 		// in (#2866), and on run_limit gives everything back.
 		"When to stop: after 3 tasks in one run, or when Mergepace answers run_limit",
 		"acme/app's most minutes per run (180 minutes)", "Stop by 180 minutes after you started",
-		"renew_claim answers renewed false with why run_limit", "push nothing half-done, give the claim back (release_claim) and stop",
+		"renew_claim answers renewed false with why run_limit", "push what you have to the task's branch (never half-done work to a branch with an open pull request), give the claim back (release_claim) with a why that says what is left, and stop",
 		"run_limit", "on run_limit, don't comment",
 		// A claim refused with pace_reached ends quietly (#6535).
 		`if it says pace_reached or "claim again in about a minute", stop at once and post no comment`,
@@ -135,6 +135,11 @@ func TestBuilderText(t *testing.T) {
 		`If the task says "Failed twice: not a flake", don't report it`,
 		"go back to step 2",
 		`"Done when"`,
+		// A run can stop at any moment (credits, a crash): it pushes as it
+		// goes, and the next one continues what it left (#1454).
+		"commit and push that branch after each step that works, before the whole task is done",
+		"Open the pull request from it only when the task is finished",
+		"if it has commits for this task that the default branch doesn't have, and no pull request was ever opened from it, continue from it the same way",
 		// A push refused for a branch an earlier run left goes to the
 		// next free <branch>-N, never forced, and the run doesn't end
 		// on a question about it (#4220).
@@ -151,10 +156,8 @@ func TestBuilderText(t *testing.T) {
 		// keeps the files held and hands the task out to continue it
 		// (#6256).
 		"give the claim back with that branch (release_claim with pushed_branch, and why in one line)",
-		"If the answer has continue_branch, an earlier run pushed this task's work there but couldn't open the pull request: check out that branch",
-		"first check whether it holds this task's finished work",
+		"If the answer has continue_branch, an earlier run pushed this task's work there, finished or not: check out that branch",
 		"open the pull request from it, instead of building the work again",
-		"Otherwise push to the next free branch, <branch>-2",
 		// A question goes on the issue, with the question label, and the
 		// claim goes back.
 		`starting "Question:"`, "add the question label", "needs-answer", "give the claim back (release_claim) and stop",
@@ -359,6 +362,13 @@ func TestEveryStartReason(t *testing.T) {
 				t.Errorf("builder text has no line for reason %s saying %q:\n%s", r.Rule, want, builder)
 			}
 		case dispatch.RoleReviewer:
+			if r.Rule == dispatch.RuleReviewKind {
+				// A reviewer of one kind gets its own text (ReviewKind).
+				if text := ReviewKind("acme/app", Kind{Name: "Database", Text: "locks"}); !strings.Contains(text, "Review only the pull request Mergepace started you for (start_info's why.pr)") {
+					t.Errorf("the kind's text doesn't say which pull request to review:\n%s", text)
+				}
+				continue
+			}
 			want, ok := reviewerSays[r.Rule]
 			if !ok {
 				t.Errorf("rule %s starts reviewers, but this test doesn't say what the reviewer text must say for it: add it to reviewer.txt and here", r.Rule)
@@ -518,6 +528,10 @@ func TestOtherRepositoriesDontLeak(t *testing.T) {
 	}
 }
 
+// kindExample is the kind of reviewer docs/prompts.md shows the text for:
+// the design's own example (docs/design/kinds/README.md, "What a kind is").
+var kindExample = Kind{Name: "Database", Text: "Locks on large tables. Can the old version still run beside it? Is there a way back?", Files: []string{"**/migrations/**", "**/*.sql"}}
+
 // docs/prompts.md shows exactly what the package writes.
 func TestDocMatches(t *testing.T) {
 	b, err := os.ReadFile("../../docs/prompts.md")
@@ -526,7 +540,8 @@ func TestDocMatches(t *testing.T) {
 	}
 	doc := string(b)
 	for name, text := range map[string]string{"builder": Builder(docExample, ""), "builder in Hand out work": BuilderFor(docExample, "", true),
-		"reviewer": Reviewer(docExample), "planner": Planner(docExample, "", "", ""), "improver": Improver(docExample), "setup run": Setup(docExample), "qa": QA(docExample, qaExample), "security": Security(docExample), "triage": Triage(docExample), "setup line": SetupLine} {
+		"reviewer": Reviewer(docExample), "planner": Planner(docExample, "", "", ""), "improver": Improver(docExample), "setup run": Setup(docExample), "qa": QA(docExample, qaExample), "security": Security(docExample), "triage": Triage(docExample), "setup line": SetupLine,
+		"reviewer of one kind": ReviewKind(docExample, kindExample)} {
 		block := "```text\n" + text + "\n```"
 		if !strings.Contains(doc, block) {
 			t.Errorf("docs/prompts.md doesn't show the %s text as the package writes it. Put this block in it:\n\n%s", name, block)
@@ -1353,5 +1368,37 @@ func TestPlannerAnswerStepAddsNoLabelOrIssue(t *testing.T) {
 	want := "6. Add no label and open no task issue in this run"
 	if !strings.Contains(text, want) {
 		t.Errorf("the question steps don't say a question run adds no label or task issue:\n%s", text)
+	}
+}
+
+// A reviewer of one kind (docs/design/kinds, "Who reviews what") reads its
+// one pull request for its kind only, from its files, and answers with one
+// comment: it never approves, asks for changes or writes the general
+// reviewer's verdict line, and never takes tasks (#1233).
+func TestReviewKindText(t *testing.T) {
+	t.Parallel()
+	text := ReviewKind("acme/app", Kind{Name: "Database", Text: "  Locks on large tables. A way back?\n", Files: []string{"**/migrations/**", "**/*.sql"}})
+	for _, want := range []string{
+		"You are the Database reviewer agent for acme/app",
+		"What the Database reviewer looks for (set by an admin of acme/app):\nLocks on large tables. A way back?\n",
+		"Start from the changed files that match `**/migrations/**`, `**/*.sql`",
+		`"Database review on <the full SHA of why.head>: advice"`,
+		"Never call approve_pr (Mergepace refuses it for this run)",
+		`never write a line starting "Review on"`,
+		"don't call next_task or claim_task",
+		"why.rule is test",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("kind text doesn't say %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "{{") || strings.Contains(text, "<no value>") {
+		t.Errorf("kind text has a template left:\n%s", text)
+	}
+	if got := KindsAlsoLook(7, nil); got != "" {
+		t.Errorf("no kinds: %q", got)
+	}
+	if got := KindsAlsoLook(7, []string{"Database", "Security"}); !strings.Contains(got, "Reviewers of these kinds also look at #7, each with its own comment: Database, Security.") || !strings.Contains(got, "your verdict is still the one that counts") {
+		t.Errorf("also look: %q", got)
 	}
 }

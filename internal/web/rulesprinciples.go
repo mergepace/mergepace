@@ -332,8 +332,9 @@ type principlesView struct {
 	// Edit is the form as sent, with each field's problem, after a refusal.
 	Edit *principleForm
 	// Saved is "X → Y" after a save, with Undo.
-	Saved string
-	Undo  *principleUndo
+	// Version is that of the rules this very save left.
+	Saved, Version string
+	Undo           *principleUndo
 	// Problem is why a save saved nothing; Stale: the page was out of date.
 	Problem string
 	Stale   bool
@@ -806,7 +807,7 @@ func (s *Server) savePrinciples(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	show(http.StatusOK, func(v *principlesView) {
-		v.Saved, v.Undo = text, &undo
+		v.Saved, v.Undo, v.Version = text, &undo, principlesVersion(after)
 	})
 }
 
@@ -854,7 +855,7 @@ func (s *Server) answerPrinciples(w http.ResponseWriter, r *http.Request, repo s
 	}
 	if v.Saved != "" && v.Undo != nil && v.Undo.Action != "" {
 		res.UndoBy = &uiAction{Post: res.Post, Fields: append(v.Undo.Form.fields(), uiField{Name: "action", Value: v.Undo.Action},
-			uiField{Name: "v", Value: principlesVersion(settingsNow(r.Context(), s, repo))})}
+			uiField{Name: "v", Value: v.Version})}
 	}
 	answerKnowledge(s, w, r, repo, id, code, res)
 }

@@ -689,6 +689,14 @@ func (d securityFindingsDB) SecurityFindings(ctx context.Context, repo string) (
 	return db.SecurityFindings(ctx, repo)
 }
 
+func (d securityFindingsDB) CountSecurityFindings(ctx context.Context, repo string) (int, error) {
+	db := d.conn()
+	if db == nil {
+		return 0, errNoDB
+	}
+	return db.CountSecurityFindings(ctx, repo)
+}
+
 func (d securityFindingsDB) DismissSecurityFinding(ctx context.Context, repo, id string) (string, bool, error) {
 	db := d.conn()
 	if db == nil {

@@ -59,3 +59,35 @@ func TestOwns(t *testing.T) {
 		t.Errorf("no groups on this server: %v, %v", yes, err)
 	}
 }
+
+// Kept never asks the host; Refresh reads behind the caller, once for many
+// calls, and the answer is then kept.
+func TestKeptAndRefresh(t *testing.T) {
+	s := newSite(t)
+	at := clock
+	s.h.Now = func() time.Time { return at }
+	if _, known, _ := s.h.Kept("session", "forge.example", "11"); known {
+		t.Fatal("an answer kept before any read")
+	}
+	var queued []func()
+	run := func(_ string, fn func()) { queued = append(queued, fn) }
+	for range 3 {
+		s.h.Refresh(run, "session", "forge.example", "11", time.Minute)
+	}
+	if len(queued) != 1 {
+		t.Fatalf("%d reads started for 3 calls, want 1", len(queued))
+	}
+	queued[0]()
+	yes, known, stale := s.h.Kept("session", "forge.example", "11")
+	if !yes || !known || stale {
+		t.Errorf("after the read: yes=%v known=%v stale=%v", yes, known, stale)
+	}
+	at = at.Add(ownsFor + time.Second)
+	if _, _, stale := s.h.Kept("session", "forge.example", "11"); !stale {
+		t.Error("an old answer isn't stale")
+	}
+	s.h.Refresh(run, "session", "forge.example", "11", time.Minute)
+	if len(queued) != 2 {
+		t.Error("a finished read blocks the next one")
+	}
+}

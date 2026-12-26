@@ -25,6 +25,7 @@ import (
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/oauth"
+	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 )
@@ -952,6 +953,34 @@ func TestEffectiveConfigAutoRevert(t *testing.T) {
 		}
 		if got := out.Merge.AutoRevertOn(); got != c.want {
 			t.Errorf("%s: auto-revert %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// The checklist in force is the levels' over the server's: an old saved row
+// never brings a line back that a level no longer sets.
+func TestEffectiveConfigChecklist(t *testing.T) {
+	t.Parallel()
+	on, off := true, false
+	server := config.Default()
+	server.PRChecklist.Docs = &off
+	row := server
+	row.PRChecklist = prchecks.Settings{Tests: &off, Docs: &on}
+	for name, c := range map[string]struct {
+		repo        *levels.Level
+		tests, docs bool
+	}{
+		"no level sets it": {nil, true, false},
+		"the repository does": {&levels.Level{Ref: levels.Ref{Kind: levels.Repo, ID: "r"}, Settings: map[levels.Setting]levels.Entry{
+			levels.PRChecklist: {Value: prchecks.Settings{Tests: &off}}}}, false, false},
+	} {
+		eff, err := levels.Resolve(levels.Chain{Repo: c.repo}, serverLevelOf(server))
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, _, err := effectiveConfig(row, eff)
+		if got := out.PRChecklistInForce(); err != nil || got.Tests != c.tests || got.Docs != c.docs {
+			t.Errorf("%s: %+v %v", name, got, err)
 		}
 	}
 }

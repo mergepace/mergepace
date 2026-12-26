@@ -759,7 +759,7 @@ its answer has `why`, one of fourteen codes (the same for every agent):
 | `usage_pace` | A budget is spread over its window and the task is above what is free now ("The weekly budget is being spread over the week. Stop now; the next task can start about 15:40 UTC."). |
 | `quiet_hours` | The repository's quiet hours: no new work until they end ("No new work until 22:00 UTC (quiet hours). Stop now."). |
 | `plan_limit` | A run reported its agents' plan limit nearly used ("Your agents' plan reported its 5-hour limit nearly used. Stop now; work starts again at 14:20 UTC."). |
-| `run_limit` | This run reached its limit (its most minutes or most usage per run): "This run reached its limit (180 min / about 1M tokens). Push nothing half-done, give the task back with release_claim, and stop." See "Limits per run" below. |
+| `run_limit` | This run reached its limit (its most minutes or most usage per run): "This run reached its limit (180 min / about 1M tokens). Push what you have, unless your pull request is open, give the task back with release_claim and a why that says what is left, and stop." See "Limits per run" below. |
 | `agent_not_known` | **Only known agents** is on and an admin hasn't accepted this agent yet: ask one to accept it on the repository page ([agents seen](guide/concepts.md#agents-seen-and-only-known-agents)). Stop, don't retry. For `can_merge`, a reviewer run gets no pull request to review in this case. |
 
 Stop when you get one: don't guess or retry in a loop. Mergepace starts
@@ -797,8 +797,9 @@ last finished runs that reported, once 10 have, read from the newest 500,
 and off before that; counted from its usage reports) and, for reviewers, most reviews per run (default 5). Most tasks per run (default 3) isn't checked on calls: the builder's text names it and tells the agent to stop after that many tasks. Once
 over, `next_task` and `claim_task` answer `wait` with `run_limit`,
 `renew_claim` answers `renewed: false` (the claim ends at its time), and a
-snapshot `report_usage` adds `why: run_limit`: push nothing half-done, give
-the task back with `release_claim`, and stop. A reviewer's `can_merge`
+snapshot `report_usage` adds `why: run_limit`: push what you
+have (unless your pull request is open), give the task back with
+`release_claim` and a `why` that says what is left, and stop. A reviewer's `can_merge`
 answers `review` `held` with `run_limit` ("finish the review you're on, then
 stop"); after its most reviews per run, it is handed no other pull request,
 and `approve_pr` of another one answers `not_approved` with `run_limit`.

@@ -841,7 +841,7 @@ func (s *Server) mcpToolsMain(r *http.Request) []mcp.Tool {
 		{
 			Name: "renew_claim", Title: "Keep my claim",
 			Description: "Extend a claim by its repository's claim length (see its expires time). Call it well before then while you are still working. " +
-				"The answer has renewed true; renewed false with why run_limit means your run reached its limit: the claim ends at its time, so push nothing half-done, release_claim and stop. " +
+				"The answer has renewed true; renewed false with why run_limit means your run reached its limit: the claim ends at its time, so push what you have (never half-done work to a branch with an open pull request), release_claim with a why that says what is left, and stop. " +
 				"renewed false with why stop means the work is no longer needed (stop says why: task_closed, pr_merged, pr_closed or taken_over; reason says it in words): push what you have, if anything, release_claim and end the run.",
 			InputSchema: obj(map[string]any{"lease_id": leaseProp}, "lease_id"),
 			Annotations: map[string]any{"idempotentHint": true},

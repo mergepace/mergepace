@@ -425,7 +425,7 @@ const (
 )
 
 // HeadStarts returns repo's reviewer, merger, CI-failing and planner starts (rules
-// "review", "merge", "ci_failing" and "planner"; a planner start's head is its
+// "review", "review_kind", "merge", "ci_failing" and "planner"; a planner start's head is its
 // issue's ref, as "#7") made for any of heads, whatever their age, newest first: at
 // most maxHeadStarts (1,000). Only the first maxStartHeads (200) heads are
 // looked up. The dispatcher passes the pull requests' newest heads, so a
@@ -445,7 +445,7 @@ func (db *DB) HeadStarts(ctx context.Context, repo string, heads []string) ([]la
 		return nil, nil
 	}
 	rows, err := db.pool.Query(ctx, `SELECT `+startColumns+`
-		FROM launcher_starts WHERE lower(repo) = lower($1) AND rule IN ('review', 'merge', 'ci_failing', 'planner') AND head = ANY($2)
+		FROM launcher_starts WHERE lower(repo) = lower($1) AND rule IN ('review', 'review_kind', 'merge', 'ci_failing', 'planner') AND head = ANY($2)
 		ORDER BY at DESC, id LIMIT $3`, repo, want, maxHeadStarts)
 	if err != nil {
 		return nil, err
