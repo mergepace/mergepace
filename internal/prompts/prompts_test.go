@@ -35,6 +35,8 @@ func TestBothTexts(t *testing.T) {
 			"read only the sections your task or pull request names, not all of them",
 			"Start from the files your task names (its Paths) or the pull request changes",
 			"Never push to the default branch",
+			// Must-read references are read first, at the version listed (#1227).
+			"lists `must_read`, read each one with get_reference, sending its id and its version, before you start",
 			"you write no file for them", // #83: the run gives usage its name; no file under .git
 			// Read Mergepace's state before the code host's API, and report
 			// a code host limit so Mergepace holds starts until it resets (#573).

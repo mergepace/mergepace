@@ -23,8 +23,8 @@ import (
 // serveReference uses that answer.
 func (s *Server) mcpGetReference(ctx context.Context, args json.RawMessage) (any, error) {
 	var a struct {
-		Repo, Agent, Doc string
-		ID               int64
+		Repo, Agent, Doc, Version string
+		ID                        int64
 	}
 	if err := decode(args, &a); err != nil {
 		return nil, err
@@ -40,7 +40,10 @@ func (s *Server) mcpGetReference(ctx context.Context, args json.RawMessage) (any
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.serveReference(ctx, repo, a.ID, a.Doc, agent, false)
+	if len(a.Version) > maxRefVersion || notPlain(a.Version) {
+		return nil, &mcp.UserError{Msg: fmt.Sprintf("version is optional: leave it out, or send the version must_read lists, at most %d characters.", maxRefVersion)}
+	}
+	out, err := s.serveReferenceAt(ctx, repo, a.ID, a.Doc, a.Version, agent, false)
 	if err != nil {
 		return nil, &mcp.UserError{Msg: err.Error()}
 	}
