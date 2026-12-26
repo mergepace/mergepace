@@ -113,6 +113,18 @@ func (k *kept) Token(_ context.Context, group, host string) (string, error) {
 	return "token of " + group + " on " + host, nil
 }
 
+// Info is what the host calls itself; one this server doesn't list has none.
+func TestInfo(t *testing.T) {
+	t.Parallel()
+	s, f, _ := newForge(t)
+	if got, ok := s.Of("forge.example:acme/web").Info(); !ok || got.Title != f.Info().Title || got.Title == "" {
+		t.Errorf("a listed host: %+v, %v", got, ok)
+	}
+	if got, ok := s.Of("other.example:acme/web").Info(); ok {
+		t.Errorf("one that isn't listed: %+v", got)
+	}
+}
+
 func newForge(t *testing.T) (*Sources, *forge, *kept) {
 	t.Helper()
 	k := &kept{repos: map[string]Found{"forge.example:acme/apps/web": {RepoID: "r-1", GroupID: "5", OwnerID: "4"}, "forge.example:other/web": {RepoID: "r-2", GroupID: "6"}}}
