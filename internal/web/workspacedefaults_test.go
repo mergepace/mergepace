@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -334,4 +335,41 @@ func TestDefaultsDifferOnlyWhereSeen(t *testing.T) {
 	if got := o.app.changedIn(context.Background(), c, []string{"ACME/app"}); !slices.Equal(got[levels.ReviewRounds], []changedRepo{{Name: "ACME/app", Href: controlLink("ACME/app", levels.ReviewRounds)}}) {
 		t.Errorf("one in sight: %+v", got)
 	}
+}
+
+// blindBelow is a level store that can't say what the repositories changed.
+type blindBelow struct{ *orgPageLevels }
+
+func (blindBelow) ChangedBelow(context.Context, levels.Ref) (map[levels.Setting][]string, error) {
+	return nil, errors.New("down")
+}
+
+// While who differs can't be read, a default says nothing about it.
+func TestDefaultsSayNothingUnread(t *testing.T) {
+	t.Parallel()
+	o, f := twoRepoWorkspace(t)
+	db := blindBelow{&orgPageLevels{pageLevels: o.fl, orgPageStore: f}}
+	o.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return db })
+	page := mustGet(t, o, "/w/fabrikam/defaults?open=limits")
+	wantIn(t, "the page", page, `id="feature-d4"`, `data-panel="limits"`)
+	wantNotIn(t, "the page", page, "Same everywhere", "Same in every repository")
+}
+
+// A budget the questions can't hold can still be locked, unlocked and given
+// up; one held from above can't.
+func TestWorkspaceOwnBudgetKeepsItsButtons(t *testing.T) {
+	t.Parallel()
+	own := settings.Budgets{{Amount: 7_000_000, Window: settings.WindowRolling, Hours: 5}}
+	const panel = "/w/fabrikam/defaults?open=budget"
+	o, _ := twoRepoWorkspace(t)
+	o.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: own})
+	page := mustGet(t, o, panel)
+	wantIn(t, "a rolling budget", page, "Can repositories change it?", `name="lock"`, "Use this server's value")
+	_, body := o.post("/w/fabrikam/panel/budget", form("turn", "follow", "v.usage_budgets", "1"), asPanel)
+	if saves := o.fl.savesMade(); len(saves) != 1 || saves[0].changes[0].Setting != levels.UsageBudgets || saves[0].changes[0].Value != nil {
+		t.Errorf("give it up: %+v\n%s", saves, body)
+	}
+	o, _ = twoRepoWorkspace(t)
+	o.fl.put(apiOrg, levels.UsageBudgets, levels.Entry{Value: own, Lock: levels.Locked})
+	wantIn(t, "a locked one", mustGet(t, o, panel), `name="lock"`, "Save who may change it")
 }
