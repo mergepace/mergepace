@@ -102,8 +102,11 @@ func details(f Found, versions []string) []string {
 	if len(vs) > 0 {
 		out = append(out, "- "+wording.Plural(len(vs), "Version", "Versions")+": "+strings.Join(vs, ", ")+". This doesn't say which change did it.")
 	}
-	return append(out, "- No names are here on purpose: Mergepace adds up numbers and never says whose they are.",
-		fmt.Sprintf("- %d days after the fix is live, Mergepace compares it with the %d days before this task and says here whether it helped.", CheckDays, CheckDays))
+	out = append(out, "- No names are here on purpose: Mergepace adds up numbers and never says whose they are.")
+	if f.Proposal {
+		return out
+	}
+	return append(out, fmt.Sprintf("- %d days after the fix is live, Mergepace compares it with the %d days before this task and says here whether it helped.", CheckDays, CheckDays))
 }
 
 func share(t Tally) string {

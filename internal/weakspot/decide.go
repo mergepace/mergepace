@@ -164,6 +164,34 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
+// Under is what a worse version made worse, and any other spot itself: the
+// two are one problem, so they share a task.
+func Under(s Spot) Spot {
+	if s.Kind != WorseRelease {
+		return s
+	}
+	k, w, _ := strings.Cut(s.What, " ")
+	return Spot{Kind(k), w}
+}
+
+// Due is the found spots that open a task, one for each problem: a worse
+// version says more than the count it made worse.
+func Due(found []Found) []Found {
+	worse := map[Spot]bool{}
+	for _, f := range found {
+		if f.Task() && f.Spot.Kind == WorseRelease {
+			worse[Under(f.Spot)] = true
+		}
+	}
+	var out []Found
+	for _, f := range found {
+		if f.Task() && !worse[f.Spot] {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
 // Pick is the spots that get a task now, in found's order: at most PerDay a
 // day with openedToday opened already, and MostOpen open at once.
 func Pick(found []Found, openedToday, open int) []Found {

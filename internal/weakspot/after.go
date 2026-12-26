@@ -2,7 +2,6 @@ package weakspot
 
 import (
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -126,10 +125,7 @@ func Next(w Watch, l Look) (Watch, Do) {
 // Sum adds up spot in days from from up to (not including) to. A version
 // that made something worse is checked by what got worse.
 func Sum(days []Day, spot Spot, from, to time.Time) Tally {
-	if spot.Kind == WorseRelease {
-		k, w, _ := strings.Cut(spot.What, " ")
-		spot = Spot{Kind(k), w}
-	}
+	spot = Under(spot)
 	var t Tally
 	for _, d := range days {
 		if d.Spot == spot && !d.Date.Before(from) && d.Date.Before(to) {
