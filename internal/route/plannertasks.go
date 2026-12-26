@@ -21,8 +21,11 @@ import (
 // added the task label), and the text is still the same. Any edit by
 // someone else changes the hash, so the task falls back under the rule for
 // edited tasks (a writer's edit approves the new text, anyone else's holds
-// it). A row that can't be read, another app's issue and an issue that
-// only looks like one count for nothing.
+// it). Another app's issue and an issue that only looks like one count for
+// nothing. One Mergepace's own account opened and labelled whose row can't
+// be read is held for a person whatever its Paths line says, at hand-out
+// and at merge (plannerUnreadRow), until the row reads again or a person
+// allows it.
 //
 // A planner reads outside text, so a task that counts only this way waits
 // for a person when its Paths line is missing, can't be read, or could
@@ -159,7 +162,14 @@ func plannerCounts(row PlannerTask, found bool, is github.Issue, self string, la
 	if row.Ref == "" || row.Ref != "#"+strconv.Itoa(is.Number) || row.Key != TextKey(is.Body) {
 		return false
 	}
-	if !strings.EqualFold(strings.TrimSpace(is.User.Login), self) {
+	return ownIssue(is, self, labellers)
+}
+
+// ownIssue says whether Mergepace's own account self (an app's, "…[bot]")
+// opened issue and is one of labellers, who added its task label.
+func ownIssue(is github.Issue, self string, labellers []string) bool {
+	self = strings.TrimSpace(self)
+	if self == "" || !isAppLogin(self) || !strings.EqualFold(strings.TrimSpace(is.User.Login), self) {
 		return false
 	}
 	for _, l := range labellers {
@@ -170,25 +180,50 @@ func plannerCounts(row PlannerTask, found bool, is github.Issue, self string, la
 	return false
 }
 
+// plannerHow is how an issue counts as a task Mergepace wrote for a
+// planner start (plannerApproved).
+type plannerHow uint8
+
+const (
+	// plannerNone: not that way.
+	plannerNone plannerHow = iota
+	// plannerWritten: its saved row says so (plannerCounts).
+	plannerWritten
+	// plannerUnreadRow: Mergepace's own account opened it and added its
+	// task label, but its row can't be read, so whether it still counts
+	// can't be told: it is listed held for a person (Task.plannerUnread),
+	// so its pull request is held at merge too rather than read as no
+	// task at all (fail closed).
+	plannerUnreadRow
+)
+
 // plannerApproved is the trust check's answer for an issue whose task
-// label no writer added and no person approved: true when it is a task
-// Mergepace wrote for a planner start (plannerCounts). A store that can't
-// be read counts as no row (fail closed).
-func (c *trustCheck) plannerApproved(ctx context.Context, is github.Issue, labellers []string) bool {
+// label no writer added and no person approved: plannerWritten when it is
+// a task Mergepace wrote for a planner start (plannerCounts). When the
+// store can't be read, an issue Mergepace's own account opened and
+// labelled is plannerUnreadRow (held for a person); any other counts for
+// nothing.
+func (c *trustCheck) plannerApproved(ctx context.Context, is github.Issue, labellers []string) plannerHow {
 	if c.planner == nil || c.self == nil || !slices.ContainsFunc(labellers, isAppLogin) {
-		return false
+		return plannerNone
 	}
 	self := c.selfLogin(ctx)
 	if self == "" {
-		return false
+		return plannerNone
 	}
 	ref := "#" + strconv.Itoa(is.Number)
 	rows, err := c.planner.PlannerTasks(ctx, c.repo, []string{ref})
 	if err != nil {
-		return false
+		if ownIssue(is, self, labellers) {
+			return plannerUnreadRow
+		}
+		return plannerNone
 	}
 	row, ok := rows[ref]
-	return plannerCounts(row, ok, is, self, labellers)
+	if plannerCounts(row, ok, is, self, labellers) {
+		return plannerWritten
+	}
+	return plannerNone
 }
 
 // selfLogin is Mergepace's own account on the host, asked once per read.
