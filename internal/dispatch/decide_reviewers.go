@@ -491,8 +491,9 @@ type DoneCheck struct {
 // doneChecks starts one reviewer for the oldest task in DoneChecks that no
 // reviewer start covers: none was started for it since it was given back,
 // or the last one is no longer running and is older than
-// alreadydone.CheckIdle. After alreadydone.MaxChecks starts a person
-// decides (held, never started again), and the "Reviewers at once" limit
+// alreadydone.CheckIdle. After alreadydone.MaxChecks starts none is
+// started again: the claim waits out alreadydone.PendingWait and its task
+// goes back to the queue by itself (HeldWaiting says when), and the "Reviewers at once" limit
 // holds as for reviews. At most one start per run.
 func (d *decider) doneChecks() {
 	if len(d.f.DoneChecks) == 0 {
@@ -517,7 +518,8 @@ func (d *decider) doneChecks() {
 			continue
 		}
 		if tries >= alreadydone.MaxChecks {
-			d.holdReason(HeldNeedsPerson, 0, c.Task, fmt.Sprintf("%d reviewers were started to check that task %s is already done and none answered: read the task and close it, or hand it out again on Today.", tries, c.Task))
+			d.holdReason(HeldWaiting, 0, c.Task, fmt.Sprintf("%d reviewers were started to check that task %s is already done and none answered: it goes back to the queue at %s, and a builder does it as usual.",
+				tries, c.Task, wording.ResetAt(c.At.Add(alreadydone.PendingWait), d.f.Now)))
 			continue
 		}
 		if limit := ReviewParallel(d.f.ReviewParallel); busy >= limit {

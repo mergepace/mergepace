@@ -95,11 +95,34 @@ func TestJudge(t *testing.T) {
 func TestHoldsAndAgain(t *testing.T) {
 	t.Parallel()
 	c := pending()
-	if !c.Holds(t0.Add(time.Hour)) || c.Holds(t0.Add(Keep)) {
-		t.Error("a pending claim holds its task until Keep only")
+	if !c.Holds(t0.Add(PendingWait-time.Minute)) || c.Holds(t0.Add(PendingWait)) || c.Lapsed(t0.Add(PendingWait-time.Minute)) {
+		t.Error("a pending claim holds its task until PendingWait only")
+	}
+	if !c.BackAt().Equal(t0.Add(PendingWait)) {
+		t.Errorf("BackAt = %v", c.BackAt())
 	}
 	if p := AgainProblem(c, true, t0.Add(time.Hour)); !strings.Contains(p, "already waits for a reviewer") {
 		t.Errorf("AgainProblem while pending = %q", p)
+	}
+	// No verdict in time: not confirmed, the task goes back, a late
+	// verdict is refused, and so is another already_done while kept.
+	late := t0.Add(PendingWait)
+	if !c.Lapsed(late) || c.Lapsed(t0.Add(Keep)) {
+		t.Error("a pending claim lapses at PendingWait, until Keep")
+	}
+	if _, err := Judge(c, Verdict{Agent: "octo/reviewer-1", Done: true, Reason: "yes"}, late); !errors.Is(err, ErrNotPending) {
+		t.Errorf("Judge after PendingWait: %v, want ErrNotPending", err)
+	}
+	if p := AgainProblem(c, true, late); !strings.Contains(p, "no reviewer could check it in time") {
+		t.Errorf("AgainProblem after it lapsed = %q", p)
+	}
+	if p := AgainProblem(c, true, t0.Add(Keep)); p != "" {
+		t.Errorf("AgainProblem past Keep = %q, want none", p)
+	}
+	done := c
+	done.State = Done
+	if !done.Holds(late) || done.Holds(t0.Add(Keep)) || done.Lapsed(late) {
+		t.Error("a confirmed claim holds its task until Keep")
 	}
 	c.State, c.Verdict = NotDone, "the page is missing"
 	if c.Holds(t0.Add(time.Hour)) {

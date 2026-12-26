@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // reviewersFor is Decide's start for waiting heads 1..n, with `running`
@@ -91,7 +94,8 @@ func TestDecideReviewersLineOrder(t *testing.T) {
 // A task given back as already done gets one reviewer of its own (#64),
 // started with its reason; a reviewer already started for it since it
 // was given back covers it, until it stops running and CheckIdle passes;
-// after MaxChecks starts a person decides.
+// after MaxChecks starts none is started and the hold says when the task
+// goes back to the queue by itself (nobody has to act).
 func TestDecideDoneChecks(t *testing.T) {
 	t.Parallel()
 	check := DoneCheck{Task: "#64", At: ago(3 * time.Hour), Reason: "check #64"}
@@ -137,9 +141,12 @@ func TestDecideDoneChecks(t *testing.T) {
 	}
 	held := false
 	for _, h := range d.Held {
-		held = held || (h.Reason == HeldNeedsPerson && h.Task == "#64" && strings.Contains(h.Why, "already done"))
+		held = held || (h.Reason == HeldWaiting && h.Task == "#64" && strings.Contains(h.Why, "goes back to the queue at "+wording.ResetAt(check.At.Add(alreadydone.PendingWait), now)))
+		if h.Task == "#64" && (h.Reason == HeldNeedsPerson || strings.Contains(h.Why, "Today")) {
+			t.Fatalf("hold %+v names a person's step that doesn't exist", h)
+		}
 	}
 	if !held {
-		t.Fatalf("held = %+v; want a person to decide #64", d.Held)
+		t.Fatalf("held = %+v; want #64 to wait until it goes back to the queue", d.Held)
 	}
 }

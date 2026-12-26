@@ -132,6 +132,54 @@ func TestAlreadyDoneRefused(t *testing.T) {
 	}
 }
 
+// A claim no reviewer answered in alreadydone.PendingWait (none answered,
+// or none could be started) counts as not confirmed: the task is handed
+// out again by itself, with nothing for a person to do, a late verdict is
+// refused, no reviewer is asked for it any more, and the next builder
+// can't give it back as already done again (#64 review).
+func TestAlreadyDoneUnconfirmed(t *testing.T) {
+	t.Parallel()
+	clock := now
+	g, m := &giveBacksFake{}, &alreadydonetest.Mem{}
+	r := doneRouter(t, g, m, &clock)
+	given := clock
+	if got := giveBackDone(t, r, &clock, "builder-1"); got != "#40" {
+		t.Fatalf("first: %s", got)
+	}
+	clock = given.Add(alreadydone.PendingWait - time.Minute)
+	r.Invalidate("acme/app")
+	held := next(t, r, "builder-2")
+	if held.Task == nil || held.Task.Ref == "#40" {
+		t.Fatalf("before PendingWait: %+v, want #40 still held", held)
+	}
+	if err := r.Leases.Release(held.Lease.ID); err != nil {
+		t.Fatal(err)
+	}
+	clock = given.Add(alreadydone.PendingWait).Add(10 * time.Minute) // past the hold after a release too
+	r.Invalidate("acme/app")
+	if checks, err := r.PendingDoneChecks(context.Background(), "acme/app"); err != nil || len(checks) != 0 {
+		t.Fatalf("PendingDoneChecks after it lapsed: %+v %v, want none", checks, err)
+	}
+	if _, err := r.DecideDone(context.Background(), "acme/app", "#40", alreadydone.Verdict{Agent: "reviewer-1", Done: true, Reason: "late"}); !errors.Is(err, alreadydone.ErrNotPending) {
+		t.Fatalf("a late verdict: %v, want ErrNotPending", err)
+	}
+	if c, err := r.Claim(context.Background(), "acme/app", "builder-3", "#40", []string{"a/x.go"}); err != nil || c.Lease == nil {
+		t.Fatalf("claim_task after it lapsed: %+v %v, want granted", c, err)
+	} else if err := r.Leases.Release(c.Lease.ID); err != nil {
+		t.Fatal(err)
+	}
+	clock = clock.Add(10 * time.Minute)
+	r.Invalidate("acme/app")
+	again := next(t, r, "builder-4")
+	if again.Task == nil || again.Task.Ref != "#40" {
+		t.Fatalf("handed out again: %+v, want #40", again)
+	}
+	var de *DoneError
+	if err := r.SaveDoneClaim(context.Background(), *again.Lease, "still done", []string{"#12"}); !errors.As(err, &de) || !strings.Contains(de.Msg, "no reviewer could check it in time") {
+		t.Fatalf("a second already_done after it lapsed: %v", err)
+	}
+}
+
 // Claims that can't be read hand nothing out (fail closed), and with no
 // store reason already_done is refused, the claim kept.
 func TestAlreadyDoneUnread(t *testing.T) {

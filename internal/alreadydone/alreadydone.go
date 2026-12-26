@@ -55,11 +55,18 @@ const (
 	// takes.
 	MostKept = 200
 	// MaxChecks is how many reviewer runs are started for one claim: after
-	// that many ended without a verdict, a person decides.
+	// that many ended without a verdict, none is started again and the
+	// claim waits out PendingWait.
 	MaxChecks = 2
 	// CheckIdle is how long one reviewer run started for a claim keeps it
 	// before another may be started.
 	CheckIdle = 2 * time.Hour
+	// PendingWait is how long a claim waits for a verdict: room for
+	// MaxChecks reviewer runs and one more CheckIdle. Past it, the claim
+	// counts as not confirmed and stops holding its task, which goes back
+	// to the queue by itself (no reviewer answered, or none could be
+	// started), so no task stays held with nobody able to free it.
+	PendingWait = (MaxChecks + 1) * CheckIdle
 )
 
 // State is where a claim stands.
@@ -94,10 +101,26 @@ type Claim struct {
 }
 
 // Holds says whether c keeps its task from being handed out at now: it
-// waits for a verdict, or was confirmed and not ended yet, and is younger
-// than Keep.
+// waits for a verdict and is younger than PendingWait, or was confirmed
+// and not ended yet and is younger than Keep.
 func (c Claim) Holds(now time.Time) bool {
-	return (c.State == Pending || c.State == Done) && now.Sub(c.At) < Keep
+	switch c.State {
+	case Pending:
+		return now.Sub(c.At) < PendingWait
+	case Done:
+		return now.Sub(c.At) < Keep
+	}
+	return false
+}
+
+// BackAt is when a pending claim stops holding its task without a verdict.
+func (c Claim) BackAt() time.Time { return c.At.Add(PendingWait) }
+
+// Lapsed says whether c waited PendingWait for a verdict and got none, and
+// is still kept at now: not confirmed, so its task is handed out as usual.
+func (c Claim) Lapsed(now time.Time) bool {
+	age := now.Sub(c.At)
+	return c.State == Pending && age >= PendingWait && age < Keep
 }
 
 // Refused is the reviewer's reason when c was refused and is still kept at
@@ -186,6 +209,9 @@ func AgainProblem(c Claim, ok bool, now time.Time) string {
 	if reason, refused := c.Refused(now); refused {
 		return "Not given back: a reviewer already checked that " + c.Task + " is done and disagreed (their words: " + quote(reason) + "). Do the work, or give the claim back without a reason. Your claim is kept."
 	}
+	if c.Lapsed(now) {
+		return "Not given back: a builder already said " + c.Task + " is done and no reviewer could check it in time. Do the work, or give the claim back without a reason. Your claim is kept."
+	}
 	if c.Holds(now) {
 		return "Not given back: " + c.Task + " already waits for a reviewer to check that it is done. Give the claim back without a reason. Your claim is kept."
 	}
@@ -214,10 +240,10 @@ var (
 )
 
 // Judge is c decided by v at now. It refuses (and changes nothing) when c
-// isn't pending, when v comes from c's own agent or run, and when v's
+// isn't pending (or waited past PendingWait: its task went back), when v comes from c's own agent or run, and when v's
 // reason isn't one line of plain text.
 func Judge(c Claim, v Verdict, now time.Time) (Claim, error) {
-	if c.State != Pending || now.Sub(c.At) >= Keep {
+	if c.State != Pending || !c.Holds(now) {
 		return c, ErrNotPending
 	}
 	if sameAgent(c, v) {
