@@ -333,6 +333,39 @@ func (s *Server) orgPageRepos(ctx context.Context, r *http.Request, c *levelCall
 	return slices.Compact(out)
 }
 
+// reposByRole is the repositories of c's workspace that the person on r can't
+// open on their code host but sees through their role there (docs/design/access:
+// a Viewer sees names, numbers and task titles, never code): by name, none for
+// anyone else. shown are the ones they can open. It reads only the database
+// and the role, never a repository.
+func reposByRole(ctx context.Context, s *Server, r *http.Request, c *levelCall, shown []string) []string {
+	mo := s.levelWorkspaceOf(ctx, c)
+	db, ok := unkept(c.db).(interface {
+		WorkspaceRepoNames(ctx context.Context, id string) ([]string, error)
+	})
+	if mo == nil || !ok || s.Auth == nil || agentCall(r) {
+		return nil
+	}
+	all, err := db.WorkspaceRepoNames(ctx, mo.org.ID)
+	if err != nil {
+		s.Log.Warn("workspace: couldn't list its repositories", "org", mo.org.ID, "err", err)
+		return nil
+	}
+	open := map[string]bool{}
+	for _, repo := range shown {
+		open[strings.ToLower(repo)] = true
+	}
+	all = slices.DeleteFunc(all, func(repo string) bool { return open[strings.ToLower(repo)] })
+	if len(all) == 0 || !s.seenByGrant(ctx, r, c) {
+		return nil
+	}
+	return all
+}
+
+var _ interface {
+	WorkspaceRepoNames(ctx context.Context, id string) ([]string, error)
+} = (*store.DB)(nil)
+
 // sameOrg says whether owner is the login of a code account linked to
 // the same organization as c's: a project of the organization is found
 // under any of its code accounts' addresses.

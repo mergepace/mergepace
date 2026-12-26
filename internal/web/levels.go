@@ -309,7 +309,6 @@ func notFoundProblem(detail string) *levelProblem {
 // readRepoLevel reads a repository's level (?repo=): one the caller can
 // see (an access key: its own).
 func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCall, repo string) error {
-	missing := notFoundProblem("Mergepace can't find " + repo + " among the repositories you can open. Check the name.")
 	if !validRepo(repo) {
 		return notFoundProblem("Type the repository as owner/name, for example acme/app.")
 	}
@@ -320,9 +319,29 @@ func (s *Server) readRepoLevel(ctx context.Context, r *http.Request, c *levelCal
 	} else if u := s.companyUser(r); u != nil {
 		return s.readCompanyRepoLevel(ctx, r, c, u, repo)
 	} else if len(s.levelRepos(r, []string{repo})) == 0 {
-		return missing
+		return s.readRepoLevelByRole(ctx, r, c, repo)
 	}
 	return s.loadRepoLevel(ctx, c, repo)
+}
+
+// readRepoLevelByRole is readRepoLevel for someone who can't open the
+// repository on its code host: shown only by their role in its workspace
+// (seenByGrant), as for a session signed in only with a company, and only for
+// a repository the GitHub App lists.
+func (s *Server) readRepoLevelByRole(ctx context.Context, r *http.Request, c *levelCall, repo string) error {
+	missing := notFoundProblem("Mergepace can't find " + repo + " among the repositories you can open. Check the name.")
+	owner, _, _ := strings.Cut(repo, "/")
+	if !slices.ContainsFunc(s.appOwnerRepos(ctx, r, owner), func(x string) bool { return strings.EqualFold(x, repo) }) {
+		return missing
+	}
+	if err := s.loadRepoLevel(ctx, c, repo); err != nil {
+		return err
+	}
+	if !s.seenByGrant(ctx, r, c) {
+		*c = levelCall{db: c.db}
+		return missing
+	}
+	return nil
 }
 
 // readCompanyRepoLevel reads a repository's level for a session signed in

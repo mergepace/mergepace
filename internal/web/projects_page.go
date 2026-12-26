@@ -229,6 +229,10 @@ func (s *Server) buildProjectsView(ctx context.Context, r *http.Request, c *leve
 			names = append(names, repo)
 		}
 	}
+	for _, repo := range reposByRole(ctx, s, r, c, names) {
+		visible[strings.ToLower(repo)] = repo
+		names = append(names, repo)
+	}
 	slices.SortFunc(names, func(a, b string) int { return strings.Compare(strings.ToLower(a), strings.ToLower(b)) })
 	options := func(current string) []projOption {
 		out := []projOption{{ID: "", Text: projectsBack, On: current == ""}}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/mergepace/mergepace/internal/hostconnect"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
@@ -150,4 +151,32 @@ func orgPeopleKeys(ctx context.Context, tx pgx.Tx, d OrgDelete) ([]string, error
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	return append(keys, ids...), err
+}
+
+// maxWorkspaceRepos caps the names WorkspaceRepoNames reads.
+const maxWorkspaceRepos = 500
+
+// WorkspaceRepoNames is the repositories workspace id uses, by name (in
+// lower case) and at most maxWorkspaceRepos: those of its accounts on the
+// main host, and those of its connected groups on the others. It reads only
+// the database, so it says which there are, never what a person may open.
+func (db *DB) WorkspaceRepoNames(ctx context.Context, id string) ([]string, error) {
+	if !isUUID(id) {
+		return nil, workspaces.ErrNotFound
+	}
+	rows, err := db.pool.Query(ctx, `SELECT '', repo FROM org_repos WHERE org_id = $1 AND freed IS NULL
+		UNION SELECT r.host, r.repo_path FROM host_connection_repos r JOIN host_connections c ON c.id = r.connection_id
+			JOIN workspace_sources s ON s.host = c.host AND s.owner_id = c.owner_id WHERE s.org_id = $1
+		ORDER BY 1, 2 LIMIT $2`, id, maxWorkspaceRepos)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (string, error) {
+		var host, name string
+		err := r.Scan(&host, &name)
+		if host != "" {
+			name = hostconnect.RepoName(host, strings.ToLower(name))
+		}
+		return name, err
+	})
 }
