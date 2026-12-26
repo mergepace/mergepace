@@ -13,7 +13,9 @@ import (
 
 	"github.com/mergepace/mergepace/internal/agentrules"
 	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/agentrules/sources/jira"
 	"github.com/mergepace/mergepace/internal/digest"
+	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -374,4 +376,45 @@ func TestWorkspaceDocumentsNotAdmin(t *testing.T) {
 	if code, _ := o.post("/w/fabrikam/settings", form("act", "docs-save", "integration", "tracker")); code != http.StatusBadRequest {
 		t.Errorf("a source a workspace doesn't connect: %d", code)
 	}
+}
+
+// With Confluence connected, Jira's Connect form offers "Use the same
+// account as Confluence", picked already, and shows nothing of that
+// account; saving it asks only for the projects and the repositories, and
+// what was typed of an account beside it is dropped. Another account is
+// one pick away, and a connected Jira's Change form offers nothing.
+func TestWorkspaceDocumentsSameAccount(t *testing.T) {
+	t.Parallel()
+	o, db, _ := workspaceDocsSite(t)
+	integration.RegisterConnectableIn(o.app.Connectables, &jira.Jira{})
+	_, page := o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	wantNotIn(t, "nothing to share yet", page, "Use the same account")
+
+	fake := "atlassian-fake-value-1357"
+	add := url.Values{"act": {"docs-save"}, "integration": {"confluence"}, "option:url": {"https://fabrikam.atlassian.net/wiki"},
+		"option:email": {"bot@example.com"}, "scope:spaces": {"ENG"}, "repo": {"acme/app"}, "secret:token": {fake}}
+	if code, page := o.post("/w/fabrikam/settings", add); code != http.StatusOK {
+		t.Fatalf("Confluence: %d %s", code, page)
+	}
+	_, page = o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	wantIn(t, "the offer", page, `name="same_account_as" value="confluence" checked`, "Use the same account as Confluence", "Nothing to type.",
+		`name="same_account_as" value=""`, "Use another account", `name="scope:projects"`, "Which repositories may use it")
+	form := page[strings.Index(page, `id="documents-form"`):]
+	wantNotIn(t, "the account", form, "bot@example.com", "fabrikam.atlassian.net", fake)
+
+	same := url.Values{"act": {"docs-save"}, "integration": {jira.Name}, "same_account_as": {"confluence"}, "scope:projects": {"MOB"},
+		"repo": {"acme/app"}, "option:url": {"https://evil.example"}, "option:email": {"x@example.com"}, "secret:token": {"typed-fake-value-0000"}}
+	code, page := o.post("/w/fabrikam/settings", same)
+	if code != http.StatusOK || !strings.Contains(page, "Saved Jira for FABRIKAM.") || strings.Contains(page, fake) {
+		t.Fatalf("the same account: %d %s", code, page)
+	}
+	j, ok := db.find("org", "github.com:50", jira.Name)
+	if !ok || j.Options["url"] != "https://fabrikam.atlassian.net" || j.Options["email"] != "bot@example.com" || j.Scope["projects"] != "MOB" || strings.Join(j.MayServe, ",") != "acme/app" {
+		t.Fatalf("saved: %+v %v", j, ok)
+	}
+	if got, err := docconnect.OpenSecrets(t.Context(), o.app.Launch.Sealer, j); err != nil || got["token"] != fake {
+		t.Fatalf("Jira's token isn't Confluence's: %v", err)
+	}
+	_, page = o.get("/w/fabrikam/settings?connect=" + jira.Name)
+	wantNotIn(t, "connected", page, "Use the same account")
 }

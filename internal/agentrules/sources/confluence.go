@@ -33,6 +33,15 @@ const (
 	ConfluenceSecretToken = "token"
 )
 
+// AtlassianAccount is the account group (integration.Account) of the
+// sources that sign in with an Atlassian Cloud account: one site, email and
+// API token read every source of that group alike.
+const AtlassianAccount = "atlassian"
+
+// confluenceWiki is the path of Confluence on an Atlassian Cloud site,
+// which the group's other sources share.
+const confluenceWiki = "/wiki"
+
 // confluenceSpaceHeader tells the scope check which space a call reaches
 // (Spec.Reaches sees only the request). Confluence ignores it. The answer's
 // own space is compared with it before any text is used.
@@ -111,7 +120,24 @@ func (*Confluence) Spec() integration.Spec {
 		Secrets: []integration.SecretSpec{
 			{Key: ConfluenceSecretToken, Label: "Token", Help: "An API token that can only read the spaces above."},
 		},
+		Account: &integration.Account{Group: AtlassianAccount, Site: confluenceSite,
+			SiteOptions: func(site string) map[string]string {
+				return map[string]string{ConfluenceOptionURL: site + confluenceWiki}
+			},
+			Options: []string{ConfluenceOptionEmail}, Secrets: []string{ConfluenceSecretToken}},
 	}
+}
+
+// confluenceSite is the Atlassian site a connection's address is on
+// ("https://" and its host in lower case): only an address of the cloud's
+// layout (the site, then /wiki), where the group's other sources are. Any other
+// (a Confluence run on its own server) shares no site: "".
+func confluenceSite(options map[string]string) string {
+	base, err := confluenceBase(options[ConfluenceOptionURL])
+	if err != nil || base.Path != confluenceWiki || base.User != nil || base.Port() != "" {
+		return ""
+	}
+	return "https://" + strings.ToLower(base.Hostname())
 }
 
 var confluencePathRe = regexp.MustCompile(`/rest/api/(?:content/\d+(?:/child/page)?|space/[^/]+)$`)

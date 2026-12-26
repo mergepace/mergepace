@@ -37,6 +37,14 @@ workspace's settings, signed in on Mergepace, sends the calls in
 3. `POST .../test`: Mergepace reads each space once and says what it found,
    or what to fix.
 
+When Jira is already connected for the workspace on the same Atlassian
+Cloud site, the form offers **Use the same account as Jira**, picked
+already: then only the spaces and the repositories are asked, and the site,
+email and token are taken over on the server, never shown. Confluence keeps
+its own sealed copy of the token, so disconnecting Jira leaves it. Through
+the API, send `"same_account_as": "jira-docs"` instead of the options and
+the token. A Confluence you run on your own server isn't offered it.
+
 ## What to connect
 
 - **Confluence address**: where your Confluence is, like

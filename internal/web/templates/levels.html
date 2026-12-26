@@ -363,7 +363,7 @@
 {{with $.OrgDelete}}{{template "org-delete" $}}{{end}}
 {{end}}{{end}}
 
-{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. */}}
+{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. */}}
 {{define "workspace-docs"}}{{$p := .}}{{with .Linked.Docs}}
 <section class="card" id="documents" aria-labelledby="documents-title">
   <h2 id="documents-title">Documents</h2>
@@ -377,6 +377,7 @@
   <form method="post" action="{{.Post}}" id="{{.ID}}" hx-boost="true">
     <input type="hidden" name="act" value="docs-save">
     <input type="hidden" name="integration" value="{{.Name}}">
+    {{with .Account}}{{template "choices" .}}{{end}}
     {{template "integration-fields" .Fields}}
     <fieldset class="pick"><legend>Which repositories may use it</legend>
       {{if .Repos}}<p><label><input type="checkbox" name="all" value="1"> Select all</label></p>

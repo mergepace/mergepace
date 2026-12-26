@@ -226,7 +226,20 @@ func (*Jira) Spec() integration.Spec {
 		Reaches: jiraReaches,
 		Secrets: []integration.SecretSpec{{Key: SecretToken, Label: "API token",
 			Help: "An API token from id.atlassian.com (Security, API tokens) for an account that can only read the projects above."}},
+		Account: &integration.Account{Group: sources.AtlassianAccount, Site: jiraSite,
+			SiteOptions: func(site string) map[string]string { return map[string]string{OptURL: site} },
+			Options:     []string{OptEmail}, Secrets: []string{SecretToken}},
 	}
+}
+
+// jiraSite is the site a connection's options name ("https://" and its
+// host in lower case), or "" when it isn't a site Mergepace can read.
+func jiraSite(options map[string]string) string {
+	site, err := cleanJiraSite(options[OptURL])
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(site)
 }
 
 // jiraReaches places a call in the connection's projects: a read of an
