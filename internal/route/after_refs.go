@@ -33,6 +33,38 @@ func (t *Task) SetAfter(text string) {
 	t.afterMany = tooManyAfterRefs(text)
 }
 
+// SetBlockedBy adds the refs of the platform's own "blocked by" links to
+// what t waits for, beside its After: lines. A source calls it after SetAfter
+// with links its list already carries (no read for each task). A ref the After
+// lines name too stays an After ref. More than MaxAfter refs in all hold the
+// task, as After lines do. Never call it with refs read from a call made for
+// the task alone.
+func (t *Task) SetBlockedBy(refs []string) {
+	for _, ref := range refs {
+		ref = strings.TrimSpace(ref)
+		if ref == "" || len(ref) > maxLinkRef || strings.ContainsAny(ref, " \t\r\n,") ||
+			slices.ContainsFunc(t.after, func(a string) bool { return strings.EqualFold(a, ref) }) {
+			continue
+		}
+		if len(t.after) >= MaxAfter {
+			t.afterMany = true
+			return
+		}
+		t.after = append(t.after, ref)
+		t.blocked = append(t.blocked, ref)
+	}
+}
+
+// maxLinkRef is the longest ref read from a "blocked by" link.
+const maxLinkRef = 200
+
+// BlockedByRefs is the refs t waits for only because of the platform's
+// "blocked by" links.
+func (t Task) BlockedByRefs() []string { return slices.Clone(t.blocked) }
+
+// linkNote says a wait comes from the platform's link, not an After: line.
+const linkNote = " (blocked-by link)"
+
 // AfterRefs is the refs t's text says it waits for ("#12", "ENG-4").
 func (t Task) AfterRefs() []string { return slices.Clone(t.after) }
 
@@ -143,6 +175,9 @@ func (w *refWaiter) wait(t Task) (string, []string) {
 			case refNoSource:
 				note = extNoSource
 			}
+		}
+		if slices.ContainsFunc(t.blocked, func(b string) bool { return strings.EqualFold(b, ref) }) {
+			note += linkNote
 		}
 		refs = append(refs, ref)
 		texts = append(texts, ref+note)

@@ -200,7 +200,7 @@ const listQuery = `query($team: String!, $label: String!, $after: String, $first
     labels: {name: {eq: $label}}
     state: {type: {nin: ["completed", "canceled"]}}
   }) {
-    nodes { identifier title description url createdAt priority }
+    nodes { identifier title description url createdAt priority inverseRelations { nodes { type issue { identifier } } } }
     pageInfo { hasNextPage endCursor }
   }
 }`
@@ -213,6 +213,27 @@ type issue struct {
 	URL         string    `json:"url"`
 	CreatedAt   time.Time `json:"createdAt"`
 	Priority    int       `json:"priority"`
+	// InverseRelations are the relations other issues have to this one:
+	// type "blocks" with the blocker in issue.
+	InverseRelations struct {
+		Nodes []struct {
+			Type  string `json:"type"`
+			Issue struct {
+				Identifier string `json:"identifier"`
+			} `json:"issue"`
+		} `json:"nodes"`
+	} `json:"inverseRelations"`
+}
+
+// blockedBy is the issues that block this one, read from the list's own answer.
+func (is issue) blockedBy() []string {
+	var out []string
+	for _, r := range is.InverseRelations.Nodes {
+		if r.Type == "blocks" && r.Issue.Identifier != "" {
+			out = append(out, r.Issue.Identifier)
+		}
+	}
+	return out
 }
 
 // Tasks reads the team's open issues with the label, oldest first. repo (the
@@ -257,6 +278,7 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 				Paths: paths, PathsUnread: unread, Order: is.CreatedAt, Priority: priority(is.Priority), SourceName: Name,
 			}
 			task.SetAfter(is.Description)
+			task.SetBlockedBy(is.blockedBy())
 			out = append(out, task)
 		}
 		pi := data.Issues.PageInfo

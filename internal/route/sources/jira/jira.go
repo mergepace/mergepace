@@ -221,7 +221,28 @@ type issue struct {
 		Description string                 `json:"description"`
 		Created     jiraTime               `json:"created"`
 		Priority    *struct{ Name string } `json:"priority"`
+		Links       []struct {
+			Type struct {
+				Name string `json:"name"`
+			} `json:"type"`
+			Inward *struct {
+				Key string `json:"key"`
+			} `json:"inwardIssue"`
+		} `json:"issuelinks"`
 	} `json:"fields"`
+}
+
+// blockedBy is the issues that block this one: the "Blocks" links whose
+// inward end (the "is blocked by" side) is another issue. The search carries
+// the links already, so reading them costs no call.
+func (is issue) blockedBy() []string {
+	var out []string
+	for _, l := range is.Fields.Links {
+		if strings.EqualFold(l.Type.Name, "Blocks") && l.Inward != nil && l.Inward.Key != "" {
+			out = append(out, l.Inward.Key)
+		}
+	}
+	return out
 }
 
 // jiraTime reads Jira's time form ("2026-11-03T10:00:00.000+0000"); one it
@@ -255,7 +276,7 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 	seen := map[string]bool{}
 	token := ""
 	for page := 0; page < maxPages && len(out) < maxItems; page++ {
-		q := url.Values{"jql": {query}, "fields": {"summary,description,created,priority"}, "maxResults": {fmt.Sprint(pageSize)}}
+		q := url.Values{"jql": {query}, "fields": {"summary,description,created,priority,issuelinks"}, "maxResults": {fmt.Sprint(pageSize)}}
 		if token != "" {
 			q.Set("nextPageToken", token)
 		}
@@ -290,6 +311,7 @@ func (t *Tracker) Tasks(ctx context.Context, repo string) ([]route.Task, error) 
 				Paths: paths, PathsUnread: unread, Order: is.Fields.Created.Time, Priority: priority(pr), SourceName: Name,
 			}
 			task.SetAfter(desc)
+			task.SetBlockedBy(is.blockedBy())
 			out = append(out, task)
 		}
 		if resp.IsLast || resp.NextPageToken == "" || resp.NextPageToken == token {

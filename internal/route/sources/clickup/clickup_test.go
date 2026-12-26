@@ -28,6 +28,7 @@ const list = "901300012345"
 type fakeTask struct {
 	id, name, desc, priority, list, status string
 	tags                                   []string
+	blockedBy                              []string
 }
 
 // fakeClickUp plays one page of tasks at a time, one task, the list and the
@@ -60,6 +61,11 @@ func (f *fakeClickUp) json(i int, t *fakeTask) map[string]any {
 	out := map[string]any{"id": t.id, "name": t.name, "description": t.desc, "tags": tags, "status": f.statusOf(t.status),
 		"list": map[string]any{"id": t.list}, "priority": nil,
 		"date_created": strconv.FormatInt(time.Date(2026, 11, 1, 0, 0, i, 0, time.UTC).UnixMilli(), 10)}
+	deps := []map[string]any{}
+	for _, b := range t.blockedBy {
+		deps = append(deps, map[string]any{"task_id": t.id, "depends_on": strings.TrimPrefix(b, "CU-"), "type": 0})
+	}
+	out["dependencies"] = deps
 	if t.priority != "" {
 		out["priority"] = map[string]any{"priority": t.priority}
 	}
@@ -126,7 +132,7 @@ func (f *fakeClickUp) seed(items []sourcetest.Item) []string {
 	f.tasks = nil
 	var refs []string
 	for i, it := range items {
-		t := &fakeTask{id: "86abc" + strconv.Itoa(i+1), name: it.Title, desc: it.Description(), list: list, status: "to do", tags: []string{DefaultTag}}
+		t := &fakeTask{id: "86abc" + strconv.Itoa(i+1), name: it.Title, desc: it.Description(), list: list, status: "to do", tags: []string{DefaultTag}, blockedBy: it.BlockedBy}
 		if it.Urgent {
 			t.priority = "urgent"
 		}
@@ -151,7 +157,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	t.Parallel()
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
-		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Seed: f.seed, Closed: f.closed,
+		return sourcetest.Fixture{Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsLinks: true, Blockers: []string{"CU-86zz1", "CU-86zz2"}, ReadsText: true, Seed: f.seed, Closed: f.closed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "cu-86abc1", "CU-86ABC1", "CU-", "CU-1", "86abc1"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptList: list}, map[string]string{SecToken: k.Secret}, k.Client)

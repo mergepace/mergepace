@@ -176,6 +176,28 @@ type item struct {
 	List struct {
 		ID string `json:"id"`
 	} `json:"list"`
+	// Dependencies are the task's links to others. Type 0 is "waiting on"
+	// (task_id waits for depends_on); type 1 is "blocking" (task_id blocks
+	// depends_on).
+	Dependencies []struct {
+		TaskID    string `json:"task_id"`
+		DependsOn string `json:"depends_on"`
+		Type      int    `json:"type"`
+	} `json:"dependencies"`
+}
+
+// blockedBy is the tasks this one waits for, read from the list's own answer.
+func (it item) blockedBy() []string {
+	var out []string
+	for _, d := range it.Dependencies {
+		switch {
+		case d.Type == 0 && d.TaskID == it.ID && d.DependsOn != "":
+			out = append(out, refPrefix+d.DependsOn)
+		case d.Type == 1 && d.DependsOn == it.ID && d.TaskID != "":
+			out = append(out, refPrefix+d.TaskID)
+		}
+	}
+	return out
 }
 
 const (
@@ -245,6 +267,7 @@ func task(ref string, it item) route.Task {
 	t := route.Task{Ref: ref, Title: title, URL: "https://app.clickup.com/t/" + it.ID, DoneWhen: form.DoneWhenText(route.BuiltinDoneWhenMax), CheckText: route.CutCheckText(it.Description),
 		Paths: paths, PathsUnread: unread, Order: created, Priority: prio, SourceName: Name}
 	t.SetAfter(it.Description)
+	t.SetBlockedBy(it.blockedBy())
 	return t
 }
 

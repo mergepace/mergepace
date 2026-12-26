@@ -37,6 +37,7 @@ type fakeIssue struct {
 	priority  int
 	stateType string
 	created   time.Time
+	blockedBy []string
 }
 
 // fakeLinear plays Linear's GraphQL endpoint: one address, cursor paging in
@@ -121,7 +122,7 @@ func (f *fakeLinear) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		for _, is := range open[min(lo, hi):hi] {
 			nodes = append(nodes, map[string]any{"identifier": is.team + "-" + strconv.Itoa(is.n), "title": is.title,
 				"description": is.desc, "url": "https://linear.app/acme/issue/" + is.team + "-" + strconv.Itoa(is.n),
-				"createdAt": is.created.Format(time.RFC3339), "priority": is.priority})
+				"createdAt": is.created.Format(time.RFC3339), "priority": is.priority, "inverseRelations": inverse(is.blockedBy)})
 		}
 		reply(map[string]any{"issues": map[string]any{"nodes": nodes,
 			"pageInfo": map[string]any{"hasNextPage": hi < len(open), "endCursor": strconv.Itoa(hi)}}})
@@ -179,10 +180,19 @@ func (f *fakeLinear) seed(items []sourcetest.Item) []string {
 			p = 1
 		}
 		f.issues = append(f.issues, &fakeIssue{n: i + 1, team: team, title: it.Title, desc: body, labels: []string{DefaultLabel},
-			priority: p, stateType: "unstarted", created: time.Date(2026, 11, 1, 0, 0, i, 0, time.UTC)})
+			priority: p, blockedBy: it.BlockedBy, stateType: "unstarted", created: time.Date(2026, 11, 1, 0, 0, i, 0, time.UTC)})
 		refs = append(refs, team+"-"+strconv.Itoa(i+1))
 	}
 	return refs
+}
+
+// inverse is the relations other issues have to one: each blocker.
+func inverse(blockers []string) map[string]any {
+	nodes := []map[string]any{}
+	for _, b := range blockers {
+		nodes = append(nodes, map[string]any{"type": "blocks", "issue": map[string]any{"identifier": b}})
+	}
+	return map[string]any{"nodes": nodes}
 }
 
 func (f *fakeLinear) isClosed(ref string) bool {
@@ -201,7 +211,7 @@ func TestPassesTheSourceKit(t *testing.T) {
 	sourcetest.Run(t, Spec(), func(t *testing.T) sourcetest.Fixture {
 		tr, f := newFake(t)
 		return sourcetest.Fixture{
-			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
+			Source: tr, Repo: "acme/app", DoneCloses: true, ReadsAfter: true, ReadsLinks: true, ReadsText: true, Seed: f.seed, Closed: f.isClosed,
 			Foreign: []string{"#12", "mp-1a2b3c", "acme/app#12", "abc-12", "ABC-0", "ABC-", "ABC 12"},
 			Calls: func(t *testing.T, k *integrationtest.Fake) integrationtest.Call {
 				tr, err := New(map[string]string{OptTeam: team}, map[string]string{SecKey: k.Secret}, k.Client)
