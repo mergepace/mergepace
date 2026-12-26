@@ -2,6 +2,7 @@
 package slowpage
 
 import (
+	"cmp"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -80,7 +81,7 @@ func Handler(next http.Handler, now func() time.Time, log *slog.Logger) http.Han
 	var slow slowLog
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := now()
-		sw := &sizeWriter{ResponseWriter: w}
+		sw := &SizeWriter{ResponseWriter: w}
 		waits := NewWaits(now)
 		r = r.WithContext(With(r.Context(), waits)) // the mux sets Pattern on this copy
 		next.ServeHTTP(sw, r)
@@ -94,28 +95,29 @@ func Handler(next http.Handler, now func() time.Time, log *slog.Logger) http.Han
 			return
 		}
 		log.Warn("slow page", "route", r.Pattern, "ms", took.Milliseconds(),
-			"bytes", sw.bytes, "status", cmpStatus(sw.status), "slow_answers", count, "slowest_ms", slowest.Milliseconds(),
+			"bytes", sw.bytes, "status", sw.Status(), "slow_answers", count, "slowest_ms", slowest.Milliseconds(),
 			"code_host_calls", t.CodeHostCalls, "code_host_ms", t.CodeHost.Milliseconds(),
 			"db_queries", t.DBQueries, "db_ms", t.DB.Milliseconds(),
 			"slowest_call", t.Slowest, "slowest_call_ms", t.SlowestTook.Milliseconds())
 	})
 }
 
-// sizeWriter counts the bytes written and keeps the first status.
-type sizeWriter struct {
+// SizeWriter counts the bytes written and keeps the first status. Presses
+// (internal/weakspot/presses) uses it too.
+type SizeWriter struct {
 	http.ResponseWriter
 	status int // 0 until the answer starts
 	bytes  int
 }
 
-func (w *sizeWriter) WriteHeader(code int) {
+func (w *SizeWriter) WriteHeader(code int) {
 	if w.status == 0 && code >= 200 {
 		w.status = code
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (w *sizeWriter) Write(b []byte) (int, error) {
+func (w *SizeWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
@@ -126,18 +128,14 @@ func (w *sizeWriter) Write(b []byte) (int, error) {
 
 // Unwrap lets http.ResponseController reach the writer underneath (read
 // deadlines, flushes), so the wrapper never hides them from a handler.
-func (w *sizeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *SizeWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // Flush lets streams keep flushing through the wrapper.
-func (w *sizeWriter) Flush() {
+func (w *SizeWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-func cmpStatus(code int) int {
-	if code == 0 {
-		return http.StatusOK
-	}
-	return code
-}
+// Status is the answer's status, 200 when none was written.
+func (w *SizeWriter) Status() int { return cmp.Or(w.status, http.StatusOK) }

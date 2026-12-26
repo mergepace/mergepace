@@ -74,6 +74,11 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 		e.Paths = events.ClaimPaths(l.Paths)
 	}
 	s.Events.Add(e)
+	if kind == "expired" || kind == lease.StalledKind {
+		// Its run stopped without a word: what it pushed is saved for the
+		// next builder (handoff_ended.go).
+		saveBranchesOf(s, []lease.Lease{l}, func() {})
+	}
 }
 
 // holderMaker is who made the key behind claim l (#481): an access, worker

@@ -172,7 +172,7 @@ func TestReleaseSilentStartsTakeOverCountsFromTakeOver(t *testing.T) {
 // A run's final report releases the claims made under its start ID (#6499):
 // one with an open pull request quietly, any other as a give-back; another
 // agent's claim, and one without a start ID, are untouched.
-func TestReleaseEndedStart(t *testing.T) {
+func TestReleaseEnded(t *testing.T) {
 	ctx := context.Background()
 	r := newRouter(t, ownFake())
 	clock := now
@@ -199,10 +199,10 @@ func TestReleaseEndedStart(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := r.ReleaseEndedStart("acme/app", ""); len(got) != 0 {
+	if got := r.ReleaseEnded("acme/app", r.StartClaims("acme/app", "")); len(got) != 0 {
 		t.Fatalf("no start ID released %+v", got)
 	}
-	got := r.ReleaseEndedStart("acme/app", "S-7F3C01A9")
+	got := r.ReleaseEnded("acme/app", r.StartClaims("acme/app", "S-7F3C01A9"))
 	if len(got) != 2 {
 		t.Fatalf("released %+v, want the two claims of the start", got)
 	}
@@ -220,21 +220,21 @@ func TestReleaseEndedStart(t *testing.T) {
 	if len(left) != 2 {
 		t.Fatalf("%d claims left, want the other start's and the one without a start ID", len(left))
 	}
-	if again := r.ReleaseEndedStart("acme/app", "s-7f3c01a9"); len(again) != 0 {
+	if again := r.ReleaseEnded("acme/app", r.StartClaims("acme/app", "s-7f3c01a9")); len(again) != 0 {
 		t.Fatalf("a second report released %+v", again)
 	}
 }
 
 // With no pull requests cached, a claim is released quietly: it is never
 // counted as a give-back it might not be.
-func TestReleaseEndedStartWithoutCachedPulls(t *testing.T) {
+func TestReleaseEndedWithoutCachedPulls(t *testing.T) {
 	r := newRouter(t, ownFake())
 	var gaveBack int
 	r.Leases.GaveBack = func(string, string, time.Time) { gaveBack++ }
 	if _, err := r.Leases.Grant("acme/app", "octo/builder-b-s-7f3c01a9", "#12", []string{"a.go"}, 2*time.Hour, now); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.ReleaseEndedStart("acme/app", "s-7f3c01a9"); len(got) != 1 || gaveBack != 0 {
+	if got := r.ReleaseEnded("acme/app", r.StartClaims("acme/app", "s-7f3c01a9")); len(got) != 1 || gaveBack != 0 {
 		t.Fatalf("released %+v, give-backs %d, want one claim and no give-back", got, gaveBack)
 	}
 }

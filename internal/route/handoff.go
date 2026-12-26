@@ -44,6 +44,17 @@ type Handoff struct {
 	SavedAt time.Time
 }
 
+// UnfinishedWhy is the Why of a hand-off Mergepace saved itself, for a run
+// that stopped, or gave its task back, without handing its pushed branch
+// over (#1453): the work on it may be half-done.
+const UnfinishedWhy = "the run ended without handing its pushed branch back"
+
+// Unfinished says whether h's work may be half-done: the next builder
+// continues it, and no pull request is opened from it before that. A
+// builder that sends the same words only makes its own branch wait for the
+// next builder.
+func (h Handoff) Unfinished() bool { return h.Why == UnfinishedWhy }
+
 // HandoffStore keeps the hand-offs in the database (*store.DB).
 type HandoffStore interface {
 	// SaveHandoff keeps h for repo (one per task: a later one replaces

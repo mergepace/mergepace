@@ -21,7 +21,10 @@ type PendingHandoff struct {
 	Task   string // e.g. "#42"
 	Branch string
 	Why    string
-	Since  time.Time
+	// Unfinished: the run stopped before it handed the branch over, so the
+	// work may be half-done, and Why is Mergepace's own line.
+	Unfinished bool
+	Since      time.Time
 }
 
 // maxHandoffWhy is the longest builder line an item quotes.
@@ -39,6 +42,12 @@ func handoffPendingItems(f Facts) []Item {
 		}
 		if len(out) == MaxItems {
 			break
+		}
+		if h.Unfinished {
+			out = append(out, Item{Kind: HandoffPending, Ref: task, Since: h.Since,
+				Why: fmt.Sprintf("The agent on %s stopped before it finished. The work it pushed is saved on %s.", task, branch),
+				Fix: "The next builder continues from that branch. You don't need to do anything."})
+			continue
 		}
 		why := fmt.Sprintf("%s was finished and pushed to %s, but its pull request was never opened.", task, branch)
 		if line := handoffLine(h.Why); line != "" {
