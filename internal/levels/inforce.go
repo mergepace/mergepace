@@ -58,7 +58,12 @@ var readAtLevels = map[Setting]bool{Instructions: true, RepoFiles: true, ReviewP
 	SkillsOnly: true, StartsPaused: true, Reviewers: true, RiskyFiles: true, RiskyFoundOff: true, Merge: true, AgentDetection: true,
 	BranchTypes: true, PRChecklist: true, Mode: true, PlannerSkipLimit: true, OneAtATime: true, Security: true, Triage: true,
 	AboutCode: true, SuggestionsApply: true, SuggestionsRanges: true, RecoveryMode: true, RecoveryHelper: true, RecoveryAfter: true,
-	RecoveryActions: true, RecoveryChecks: true, AppErrorsAct: true, AppErrorsTasksIn: true, AppErrorsHelperSees: true}
+	RecoveryActions: true, RecoveryChecks: true, AppErrorsAct: true, AppErrorsTasksIn: true, AppErrorsHelperSees: true,
+	PlannerTasks: true, MustReadNotReceived: true, UsageBudgets: true, RunMinutes: true, RunUsage: true, RunReviews: true,
+	RunTasks: true, ReviewRounds: true} // the last six: Effective.Limits
+
+// ReadAtLevels says whether s is one of them.
+func ReadAtLevels(s Setting) bool { return readAtLevels[s] }
 
 // NoEffect lists the settings in force in eff that cfg, the config the
 // engine reads, doesn't hold as they are, and those it compared.

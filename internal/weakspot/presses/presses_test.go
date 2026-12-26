@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -152,24 +153,24 @@ func TestRunSavesWhatIsLeft(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c := New(time.Now)
 		ctx, stop := context.WithCancel(context.Background())
-		saved := 0
+		var saved atomic.Int32
 		done := make(chan struct{})
-		go func() { c.Run(ctx, func(_ context.Context, d []Day) { saved += len(d) }); close(done) }()
+		go func() { c.Run(ctx, func(_ context.Context, d []Day) { saved.Add(int32(len(d))) }); close(done) }()
 		time.Sleep(time.Hour)
 		k := Key{Repo: "o/a", Spot: weakspot.Spot{Kind: weakspot.SlowPage, What: "GET /r/{owner}/{name}/today"}}
 		c.add(k, 1, 0)
 		time.Sleep(Every - time.Second)
 		synctest.Wait()
-		if saved != 0 {
-			t.Errorf("saved %d before 5 minutes", saved)
+		if saved.Load() != 0 {
+			t.Errorf("saved %d before 5 minutes", saved.Load())
 		}
 		time.Sleep(2 * time.Second)
 		synctest.Wait()
 		c.add(k, 1, 0)
 		stop()
 		<-done
-		if saved != 2 {
-			t.Errorf("saved %d times, want after 5 minutes and at the end", saved)
+		if saved.Load() != 2 {
+			t.Errorf("saved %d times, want after 5 minutes and at the end", saved.Load())
 		}
 	})
 }
