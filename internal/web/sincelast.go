@@ -18,6 +18,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // sinceShown is the most changes the section lists; the rest are "and N
@@ -82,6 +84,12 @@ func (v *sinceLastView) Summary() string {
 		parts = append(parts, strconv.Itoa(v.Stuck)+" stuck")
 	}
 	return strings.Join(parts, " · ")
+}
+
+// holdingWork is lines without tests that fail at random: those hold no
+// work, so what counts things that are stuck leaves them out.
+func holdingWork(lines []stuckLine) []stuckLine {
+	return slices.DeleteFunc(slices.Clone(lines), func(l stuckLine) bool { return l.Kind == stuck.FlakyTest })
 }
 
 // sinceLine is one change: who · what: before → after · when, with Undo

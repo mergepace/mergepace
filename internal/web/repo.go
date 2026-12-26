@@ -490,7 +490,7 @@ func (s *Server) repoPage(w http.ResponseWriter, r *http.Request) {
 		if d.RepoPage.Cards != nil {
 			d.RepoPage.Cards.Since = d.RepoPage.Since
 			if d.RepoPage.Since != nil {
-				d.RepoPage.Since.Stuck = len(d.RepoPage.Cards.Stuck)
+				d.RepoPage.Since.Stuck = len(holdingWork(d.RepoPage.Cards.Stuck))
 			}
 		}
 	}

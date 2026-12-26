@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/stuck"
 )
 
 // sinceVisits is a last-visit store answering last, recording the calls.
@@ -160,6 +161,13 @@ func TestSinceLastSummaryLine(t *testing.T) {
 	if strings.Contains(sec, " stuck") {
 		t.Errorf("says something is stuck when nothing is:\n%s", sec)
 	}
+	// What holds work is counted; a test that failed at random isn't.
+	settleBackground(t, app) // the first page's read would replace the cards seeded here
+	d := cardsOf(app, "acme/app")
+	d.Stuck = stuckLines(changeLinks{}, "acme/app", []stuck.Item{{Kind: stuck.NoChanges, Ref: "#7", Why: "why"}, {Kind: stuck.FlakyTest, Ref: "TestRace", Why: "why", Copy: "task"}})
+	seedCards(app, d)
+	_, page = get(t, c, site+"/r/acme/app/today")
+	wantAll(t, sinceSection(page), "2 pull requests merged · 1 stuck")
 
 	// No merge since the visit: no line.
 	rl2 := &recentLevels{list: rl.list}
