@@ -64,6 +64,45 @@ func (db *DB) TiersRead(ctx context.Context, ids []string) (map[string]string, e
 	return out, rows.Err()
 }
 
+// TierState is what Team › Change needs to know of a launcher's size
+// besides its tier (#1362): whether a person picked it, and the size read
+// from its newest usage report, which is kept even while a size is picked.
+type TierState struct {
+	// Picked: a person picked its tier (the launchers_tier_picked
+	// trigger, migrations 0222 and 0225). Not picked, its size is read
+	// from its runs ("Automatic").
+	Picked bool
+	// Read is the size read from its newest usage report: "" when no
+	// report named a model yet, or one named a model no adapter knows.
+	Read string
+}
+
+// TierStates is the TierState of each of the launchers ids that exists. A
+// launcher not in the map isn't known: whoever reads it counts its size as
+// picked, so nothing goes back to being read without a person seeing it.
+func (db *DB) TierStates(ctx context.Context, ids []string) (map[string]TierState, error) {
+	out := map[string]TierState{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := db.pool.Query(ctx, `SELECT l.id, l.tier_picked, coalesce(r.tier, '') FROM launchers l
+		LEFT JOIN launcher_tier_reads r ON r.launcher_id = l.id
+		WHERE l.id = ANY($1)`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var st TierState
+		if err := rows.Scan(&id, &st.Picked, &st.Read); err != nil {
+			return nil, err
+		}
+		out[id] = st
+	}
+	return out, rows.Err()
+}
+
 // TierWeek is repo's builder runs since since, by the tier of their work
 // ("" counted as standard), with the tokens of the final reports they sent,
 // and when the repository's oldest kept usage report was received

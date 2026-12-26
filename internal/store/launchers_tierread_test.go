@@ -163,3 +163,103 @@ func TestTierWeekAndDismiss(t *testing.T) {
 		t.Fatal(until, err)
 	}
 }
+
+// Team › Change › Automatic (#1362): an update that sets the size back to
+// standard with the picked mark off clears it, so the size read from the
+// runs is answered again; any other size change still marks it picked,
+// and TierStates says both, with the size read kept under a pick.
+func TestTierAutomatic(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	ctx := context.Background()
+	at := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	l := testLauncher(t, "l-auto", "acme/app")
+	l.Tier = "light"
+	if err := db.SaveLauncher(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddStart(ctx, launcher.Start{ID: "s-cccc000001", Repo: "acme/app", LauncherID: l.ID, Role: launcher.RoleBuilder, At: at, Result: launcher.ResultSent}); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := db.NoteTierRead(ctx, "acme/app", "s-cccc000001", "strong", "model-strong", at); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	states := func() TierState {
+		t.Helper()
+		got, err := db.TierStates(ctx, []string{l.ID, "l-none"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := got["l-none"]; ok || len(got) != 1 {
+			t.Fatalf("states %v: only the launchers that exist", got)
+		}
+		return got[l.ID]
+	}
+	if st := states(); !st.Picked || st.Read != "strong" {
+		t.Fatalf("picked light: %+v, want picked with the size read kept", st)
+	}
+	change := func(from launcher.Launcher, c LauncherChange) launcher.Launcher {
+		t.Helper()
+		c.Roles, c.At = from.Serves(), at
+		if ok, err := db.ChangeLauncher(ctx, "acme/app", from.ID, from, c); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		from.Tier = c.Tier
+		return from
+	}
+	read := func() map[string]string {
+		t.Helper()
+		got, err := db.TiersRead(ctx, []string{l.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := read(); len(got) != 0 {
+		t.Fatalf("a picked size was answered over: %v", got)
+	}
+	l = change(l, LauncherChange{Tier: "standard", Automatic: true})
+	if st := states(); st.Picked {
+		t.Fatalf("Automatic left it picked: %+v", st)
+	}
+	if got := read(); got[l.ID] != "strong" {
+		t.Fatalf("after Automatic the size read isn't answered: %v", got)
+	}
+	// Saving another field keeps it Automatic.
+	l = change(l, LauncherChange{Tier: "standard", Automatic: true})
+	if states().Picked {
+		t.Fatal("a second Automatic save picked it")
+	}
+	l = change(l, LauncherChange{Tier: "standard"})
+	if states().Picked {
+		t.Fatal("saving the same tier picked it")
+	}
+	// Standard picked over Automatic is a pick, and so is any change of
+	// the size, to standard too.
+	l = change(l, LauncherChange{Tier: "standard", PickTier: true})
+	if !states().Picked || len(read()) != 0 {
+		t.Fatal("Standard picked over Automatic isn't a pick")
+	}
+	l = change(l, LauncherChange{Tier: "standard", Automatic: true})
+	l = change(l, LauncherChange{Tier: "strong"})
+	if !states().Picked {
+		t.Fatal("a change to strong isn't a pick")
+	}
+	l = change(l, LauncherChange{Tier: "standard"})
+	if !states().Picked {
+		t.Fatal("a change back to standard without Automatic cleared the pick")
+	}
+	if ok, err := db.SetLauncherTier(ctx, "acme/app", l.ID, "light"); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if ok, err := db.SetLauncherTier(ctx, "acme/app", l.ID, "standard"); !ok || err != nil || !states().Picked {
+		t.Fatal("setting the tier to standard cleared the pick", ok, err)
+	}
+	l.Tier = "standard"
+	if _, err := db.ChangeLauncher(ctx, "acme/app", l.ID, l, LauncherChange{Roles: l.Serves(), Tier: "light", Automatic: true, At: at}); err == nil {
+		t.Fatal("Automatic with a tier other than standard was saved")
+	}
+	if _, err := db.ChangeLauncher(ctx, "acme/app", l.ID, l, LauncherChange{Roles: l.Serves(), Tier: "standard", Automatic: true, PickTier: true, At: at}); err == nil {
+		t.Fatal("Automatic and a pick at once was saved")
+	}
+}

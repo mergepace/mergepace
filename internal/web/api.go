@@ -56,6 +56,9 @@ var apiMethods = map[string]string{
 	"/api/v1/work/ack":       http.MethodPost,
 	// A machine builder's git access for one repository (api_gitaccess.go, #6510).
 	"/api/v1/work/git": http.MethodPost,
+	// A start's worker reports the skills it put in place, before its
+	// agent starts (api_work.go, #1365).
+	"/api/v1/work/skills": http.MethodPost,
 	// Pause everything, and resume (pause.go).
 	"/api/v1/pause":  http.MethodPost,
 	"/api/v1/resume": http.MethodPost,
@@ -72,6 +75,7 @@ var apiMethods = map[string]string{
 // API routes, used by `mergepace next`, `claim`, `renew` and `release` and by
 // any agent that speaks HTTP.
 func (s *Server) apiRoutes(mux *http.ServeMux) {
+	workSkillsH := workSkills(skillsNote(s))
 	handlers := map[string]http.HandlerFunc{
 		"/api/v1/next":           s.apiNext,
 		"/api/v1/claim":          s.apiClaim,
@@ -101,6 +105,7 @@ func (s *Server) apiRoutes(mux *http.ServeMux) {
 		"/api/v1/repos/{owner}/{name}/proposals":   s.apiPropose,
 		"/api/v1/security-findings":                s.apiSecurityFinding,
 		"/api/v1/flaky-main":                       s.apiFlakyMain,
+		"/api/v1/work/skills":                      workSkillsH,
 	}
 	for path, h := range handlers {
 		method, ok := apiMethods[path]

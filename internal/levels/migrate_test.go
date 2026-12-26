@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -644,5 +645,79 @@ func TestSkillsOnlyCopiedBothWays(t *testing.T) {
 	v := values(base, &settings.Settings{SkillsOnly: &on})
 	if v[SkillsOnly] != true {
 		t.Errorf("values: skills_only %v", v[SkillsOnly])
+	}
+}
+
+// startedRow is the saved row Mergepace starts a new repository with
+// (settings.Store.StartNew with its approval carrying over, #1319) over base.
+func startedRow(t *testing.T, base config.Config) settings.Settings {
+	t.Helper()
+	s := &settings.Store{Base: base}
+	if done, err := s.StartNew(copyRef.Name, settings.StartedBy, time.Date(2026, 12, 25, 9, 0, 0, 0, time.UTC), settings.WithCarryOver()); err != nil || !done {
+		t.Fatalf("start: %v, %v", done, err)
+	}
+	st, _ := s.Get(copyRef.Name)
+	return st
+}
+
+// #1359: a new repository's level holds only its own approval carrying
+// over, never a copy of the merge rules, so a stricter or a looser change
+// to them at a level above reaches it. So does a row Mergepace started
+// before the marker existed. Merge rules a person saved are copied as they
+// are, and a level's own merge rules stay its own.
+func TestCopyStartedRepoFollowsMergeRulesAbove(t *testing.T) {
+	t.Parallel()
+	base := copyBase()
+	srv := serverLevel(base)
+	started := startedRow(t, base)
+	legacy := started
+	legacy.MergeFollows = nil // saved before the marker: by Mergepace, nobody since
+	for name, st := range map[string]settings.Settings{"started": started, "started before the marker": legacy} {
+		lvl, err := Copy(copyRef, st, base)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, ok := lvl.Settings[Merge]; ok {
+			t.Errorf("%s: the merge rules were copied, so changes above never reach it: %+v", name, lvl.Settings[Merge])
+		}
+		if got := lvl.Settings[ApprovalCarriesOver].Value; got != true {
+			t.Errorf("%s: carry-over at the level = %v, want true", name, got)
+		}
+		for _, preset := range []string{"people_approve", "tests_pass"} { // stricter, then looser
+			above, _ := mergerule.Preset(preset)
+			eff := resolveOK(t, Chain{Org: level(orgRef, one(Merge, set(above))), Repo: &lvl}, srv)
+			if len(eff.MergeSets) != 1 || eff.MergeSets[0].Policy.Preset != preset {
+				t.Errorf("%s, %s above: merge sets in force %+v", name, preset, eff.MergeSets)
+			}
+			if eff.Get(ApprovalCarriesOver).Value != true {
+				t.Errorf("%s, %s above: carry-over lost", name, preset)
+			}
+		}
+	}
+	// A person saved the merge rules: they are the repository's own, and
+	// nothing above that isn't locked changes them.
+	person := legacy
+	person.UpdatedBy = "octo"
+	lvl, err := Copy(copyRef, person, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := lvl.Settings[Merge]; !ok {
+		t.Fatal("merge rules a person saved weren't copied")
+	}
+	looser, _ := mergerule.Preset("tests_pass")
+	eff := resolveOK(t, Chain{Org: level(orgRef, one(Merge, set(looser))), Repo: &lvl}, srv)
+	if len(eff.MergeSets) != 1 || eff.MergeSets[0].Policy.Preset != base.Merge.Preset {
+		t.Errorf("a person's merge rules got the looser ones from above: %+v", eff.MergeSets)
+	}
+	// A level's own merge rules, read back over a started row, stay the
+	// level's own: never replaced by the server's.
+	own := Level{Ref: copyRef, Settings: map[Setting]Entry{Merge: set(*ownRules([]string{mergerule.RiskyMarker}))}}
+	back := Overlay(legacy, own, base)
+	if got := back.Apply(base).Merge.Preset; got == base.Merge.Preset {
+		t.Errorf("the level's own merge rules became the server's (%q)", got)
+	}
+	if lvl, err := Copy(copyRef, back, base); err != nil || lvl.Settings[Merge].Value == nil {
+		t.Errorf("the level's own merge rules weren't copied back: %v, %+v", err, lvl.Settings)
 	}
 }

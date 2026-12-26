@@ -67,7 +67,7 @@ func (p PullRequest) Neutral() codehost.Change {
 		Head: p.Head.Ref, HeadSHA: p.Head.SHA, Draft: p.Draft, State: st,
 		AuthorID: p.User.Login, AuthorLogin: p.User.Login, AuthorIsBot: !p.AuthorIsPerson(),
 		FromFork: p.FromFork(), Created: p.CreatedAt, Updated: p.UpdatedAt, Base: p.BaseRef,
-		Files: p.Files, Closes: p.Closes, PartOf: p.PartOf, Fixes: p.Fixes, FollowUps: p.FollowUps, AfterText: p.AfterText,
+		Files: p.Files, Closes: p.Closes, PartOf: p.PartOf, Fixes: p.Fixes, ClosingRefs: p.ClosingRefs, FollowUps: p.FollowUps, AfterText: p.AfterText,
 	}
 	if p.ClosedAt != nil {
 		c.Closed = *p.ClosedAt

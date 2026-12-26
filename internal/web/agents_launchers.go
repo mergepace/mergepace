@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"slices"
 	"sort"
@@ -18,6 +19,7 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/tierread"
 )
 
 // foldLauncherRuns makes a launcher's runs one row (#3149): the names its
@@ -206,6 +208,7 @@ func (s *Server) launcherStatuses(ctx context.Context, repo string, now time.Tim
 		all = append(all, in.l)
 		inherited[in.l.ID] = in
 	}
+	all = sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, all)
 	if len(all) == 0 {
 		return nil
 	}
@@ -659,7 +662,9 @@ func (s *Server) launchersFor(ctx context.Context, repo string) func(id string) 
 		}
 		if !read {
 			read = true
-			all, _ = s.Launch.Store.RepoLaunchers(ctx, repo)
+			if ls, err := s.Launch.Store.RepoLaunchers(ctx, repo); err == nil {
+				all = sizedLaunchers(ctx, s.Launch.Store, s.Log, repo, ls)
+			}
 		}
 		for _, l := range all {
 			if l.ID == id {
@@ -668,6 +673,20 @@ func (s *Server) launchersFor(ctx context.Context, repo string) func(id string) 
 		}
 		return launcher.Launcher{}, false
 	}
+}
+
+// sizedLaunchers is ls with each connection nobody picked a size for
+// given the size read from its runs (tierread.Read, #1362), as the
+// dispatcher gets them, so Team names the size its tasks go by. When the
+// sizes can't be read, ls as it is: those count as standard there too.
+// They are read from st when it is a tiersReader; a failure goes to log.
+func sizedLaunchers(ctx context.Context, st LauncherStore, log *slog.Logger, repo string, ls []launcher.Launcher) []launcher.Launcher {
+	reader, _ := st.(tiersReader)
+	out, err := tierread.Read(ctx, reader, ls)
+	if err != nil {
+		log.Warn("team: couldn't read the connection sizes read from usage reports; those show as standard", "repo", repo, "err", err)
+	}
+	return out
 }
 
 // stillRuns is what still runs once launcher l is paused: its kind's words

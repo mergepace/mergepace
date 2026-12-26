@@ -158,6 +158,7 @@ type savedPull struct {
 	Files     []string           `json:"files,omitempty"`
 	Closes    []int              `json:"closes,omitempty"`
 	Fixes     []string           `json:"fixes,omitempty"`
+	Refs      []string           `json:"refs,omitempty"`
 	PartOf    []int              `json:"part_of,omitempty"`
 	FollowUps []savedFollowUp    `json:"follow_ups,omitempty"`
 	AfterText string             `json:"after_text,omitempty"`
@@ -238,7 +239,7 @@ var sameRepo = &savedRepo{FullName: "own/repository"}
 func toSavedPull(c codehost.Change) savedPull {
 	s := savedPull{Number: c.Number, Title: c.Title, State: "open", Draft: c.Draft, CreatedAt: c.Created, UpdatedAt: c.Updated,
 		MergeSHA: c.MergeSHA, Login: c.AuthorLogin, UserType: "User", HeadRef: c.Head, HeadSHA: c.HeadSHA, BaseRepo: sameRepo,
-		BaseRef: c.Base, Files: c.Files, Closes: c.Closes, Fixes: c.Fixes, PartOf: c.PartOf, AfterText: c.AfterText}
+		BaseRef: c.Base, Files: c.Files, Closes: c.Closes, Fixes: c.Fixes, Refs: c.ClosingRefs, PartOf: c.PartOf, AfterText: c.AfterText}
 	if c.State != codehost.ChangeOpen {
 		s.State = "closed"
 	}
@@ -276,7 +277,7 @@ func (s savedPull) pull() codehost.Change {
 	c := codehost.Change{Number: s.Number, Ref: "#" + strconv.Itoa(s.Number), Title: s.Title, Head: s.HeadRef, HeadSHA: s.HeadSHA, Base: s.BaseRef,
 		AuthorID: s.Login, AuthorLogin: s.Login, AuthorIsBot: s.Login == "" || s.UserType == "" || s.UserType == "Bot", FromFork: s.fromFork(),
 		Draft: s.Draft, State: codehost.ChangeOpen, Created: s.CreatedAt, Updated: s.UpdatedAt,
-		Files: s.Files, Closes: s.Closes, Fixes: s.Fixes, PartOf: s.PartOf, AfterText: s.AfterText}
+		Files: s.Files, Closes: s.Closes, Fixes: s.Fixes, ClosingRefs: s.Refs, PartOf: s.PartOf, AfterText: s.AfterText}
 	if s.State == "closed" {
 		c.State = codehost.ChangeClosed
 	}

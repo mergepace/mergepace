@@ -14,6 +14,7 @@ import (
 	"github.com/mergepace/mergepace/internal/docconnect"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/integration/integrationtest"
+	"github.com/mergepace/mergepace/internal/integration/secret"
 	"github.com/mergepace/mergepace/internal/store"
 )
 
@@ -459,5 +460,29 @@ func TestUsesLogSaysWorkspace(t *testing.T) {
 	log(context.Background(), integration.Use{Method: "GET", For: "acme/app", Level: integration.LevelWorkspace, Outcome: integration.UseOK})
 	if len(f.rows) != 2 || f.rows[0].For != integration.LevelWorkspace || f.rows[1].For != "acme/app" {
 		t.Errorf("logged %+v", f.rows)
+	}
+}
+
+// A secret that can't be opened keeps its words; a sign-in that couldn't be
+// renewed says so and that it is tried again, and no secret is in either.
+func TestReaderSaysWhyTheSecretWasNotOpened(t *testing.T) {
+	t.Parallel()
+	fc := newFakeConfluence(t)
+	for _, tc := range []struct {
+		err        error
+		want, deny string
+	}{
+		{secret.ErrCantOpen, "can't be opened. A workspace admin can set it again", "renewed"},
+		{docconnect.ErrTryLater, "couldn't be renewed just now", "set it again"},
+		{errors.New("key not read"), "couldn't be renewed just now", "set it again"},
+	} {
+		st := &fakeStore{}
+		st.put(connection(fc))
+		rd, _ := reader(fc, st, private)
+		rd.Open = func(context.Context, store.Connection) (map[string]string, error) { return nil, tc.err }
+		got := rd.Read(context.Background(), confluence(t), store.RefLevelOrganization, wsAt, "ENG:7")
+		if got.Err == nil || !strings.Contains(got.Err.Error(), tc.want) || strings.Contains(got.Err.Error(), tc.deny) {
+			t.Errorf("%v: %v", tc.err, got.Err)
+		}
 	}
 }

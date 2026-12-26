@@ -582,6 +582,7 @@ func (r *Router) OpenPulls(ctx context.Context, repo string) ([]codehost.Change,
 		out[i].Files = slices.Clone(out[i].Files)
 		out[i].Closes = slices.Clone(out[i].Closes)
 		out[i].Fixes = slices.Clone(out[i].Fixes)
+		out[i].ClosingRefs = slices.Clone(out[i].ClosingRefs)
 		out[i].PartOf = slices.Clone(out[i].PartOf)
 		out[i].Labels = slices.Clone(out[i].Labels)
 	}

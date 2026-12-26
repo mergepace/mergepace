@@ -2,10 +2,14 @@ package web
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/mergerule"
 )
 
 // #228: the dispatcher names a pull request Mergepace's own App wrote that
@@ -82,5 +86,28 @@ func TestNotOwnedBotPull(t *testing.T) {
 		if got := notOwnedBotPull(c.p.Neutral(), c.ans, app.appAuthoredPull(ctx, c.p.Neutral())); got != c.want {
 			t.Errorf("%s: %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+// #976 (from #1037): a bot's pull request that isn't an agent's (a
+// dependency updater's) that needs a fix is named by the dispatcher too,
+// though it is skipped as a person's before the agents' are looked at; a
+// person's, a fork's and one that needs nothing are not.
+func TestRepoFactsNotOwnedBotNotAgent(t *testing.T) {
+	t.Parallel()
+	h := newDispatchHost(t)
+	pull := func(n int, login, from string) string {
+		return fmt.Sprintf(`{"number":%d,"state":"open","created_at":"%s","updated_at":"%s","head":{"ref":"dependabot/go/x-%d","sha":"h%d","repo":{"full_name":%q}},"base":{"ref":"main","repo":{"full_name":"acme/app"}},"user":{"login":%q,"type":"Bot"}}`,
+			n, dts(-48*time.Hour), dts(-time.Hour), n, n, from, login)
+	}
+	h.set(func() {
+		h.pulls = []string{pull(1, "dependabot[bot]", "acme/app"), pull(2, "octo", "acme/app"), pull(3, "dependabot[bot]", "someone/app"), pull(4, "dependabot[bot]", "acme/app")}
+	})
+	for n := 1; n <= 3; n++ {
+		h.app.keepAnswer(answer(n, fmt.Sprintf("h%d", n), github.ChecksFailing, mergerule.ReviewerAgent, false))
+	}
+	h.app.keepAnswer(answer(4, "h4", github.ChecksPending, mergerule.ReviewerAgent, false))
+	if f := h.facts(t); !slices.Equal(f.NotOwnedBot, []int{1}) {
+		t.Fatalf("named %v, want only #1 (the updater's failing pull request)", f.NotOwnedBot)
 	}
 }
