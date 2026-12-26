@@ -112,6 +112,9 @@ type overviewPull struct {
 	// Mergepace can find (#4823), so there is nothing to allow: a person
 	// approves it on GitHub or closes it.
 	NoTask bool
+	// PlannerUnread: AllowTask's hold is because the task's planner record
+	// couldn't be read, not because of the files.
+	PlannerUnread bool
 	// Checklist is what the pull request checklist finds missing, in
 	// words with the next step (#6112), each line once; the agent that
 	// opened it is the one to act. Empty once it is fixed or says why.
@@ -277,7 +280,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 					item.NoTask = true
 					item.Facts = strings.TrimSpace(needsPersonNoTaskFact + needsPersonFilesText(ans.facts.NeedsPersonFiles) + " " + item.Facts)
 				} else {
-					item.AllowTask = ans.facts.Task
+					item.AllowTask, item.PlannerUnread = ans.facts.Task, ans.plannerUnread
 					item.Facts = strings.TrimSpace(needsPersonFact + needsPersonFilesText(ans.facts.NeedsPersonFiles) + " " + item.Facts)
 				}
 			}
