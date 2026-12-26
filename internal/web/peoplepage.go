@@ -37,8 +37,8 @@ const orgTabPeople = "people"
 
 // peopleRoleChoices are the four roles in the words of the People tab.
 var peopleRoleChoices = []peopleRole{
-	{Key: "viewer", Name: "Viewer", Line: "Sees this level's pages, settings, stats and task titles"},
-	{Key: "member", Name: "Member", Line: "Also pauses agents"},
+	{Key: "viewer", Name: "Viewer", Line: "Sees every repository's name, numbers, settings and task titles, never code"},
+	{Key: "member", Name: "Member", Line: "Also pauses agents and groups repositories into projects"},
 	{Key: "admin", Name: "Admin", Line: "Also makes rules stricter and gives Member and Viewer"},
 	{Key: "owner", Name: "Owner", Line: "Also gives every role"},
 }
@@ -273,6 +273,9 @@ func fillHostPeople(pv *peopleView, l *hostPeopleOut, now time.Time) {
 	switch {
 	case l.Read == nil:
 		pv.HostsNote = "Mergepace is reading who has access. Reload the page in a minute."
+		return
+	case l.Of == 0:
+		pv.HostsNote = "Mergepace found no repository of this workspace to read who has access from. Install Mergepace on one, or reload the page in a minute."
 		return
 	case l.Repos < l.Of:
 		pv.HostsNote = fmt.Sprintf("From %d of %d repositories, read %s.", l.Repos, l.Of, agoText(now.Sub(*l.Read)))
