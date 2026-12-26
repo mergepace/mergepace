@@ -767,7 +767,7 @@ func orgViewData(ctx context.Context, s *Server, r *http.Request, repos []string
 	s.withUsage(ctx, r, &o)
 	o.InstallURL = s.installURL(r.Context())
 	for _, p := range o.places {
-		l := orgLink{Text: "Projects and their limits", Href: p.Link + "/projects"}
+		l := orgLink{Text: "Projects and their limits", Href: p.Link + "?open=group"}
 		if len(o.places) > 1 {
 			l.Text += " in " + p.Text
 		}

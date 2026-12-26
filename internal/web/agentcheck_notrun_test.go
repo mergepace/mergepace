@@ -240,6 +240,14 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	if got, _ := mem.AgentChecks(context.Background(), "acme/app", 42, "def456"); len(got) != 0 {
 		t.Fatalf("a new commit has checks: %v", got)
 	}
+	// With script, marking answers with the checks alone, in their place.
+	v = form("abc123", "ran elsewhere")
+	v.Set("check", "vet")
+	resp, b := hxBodyPost(t, browser, srv.URL, "/r/acme/app/rules/agent-checks/not-run", "agent-checks", v)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(b), `<section class="mp-section" id="agent-checks"`) ||
+		!strings.Contains(b, "passed → not run here by octo: ran elsewhere") || strings.Contains(b, "Mark as not run here") {
+		t.Fatalf("marked in place: %d\n%s", resp.StatusCode, b)
+	}
 }
 
 // #6308: the audit line says what the agent reported and who marked it;

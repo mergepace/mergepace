@@ -7,6 +7,8 @@ import (
 
 // A page with a subject of its own under a tab shows that subject as its H1,
 // with the tab still current; the five tabs keep the tab's name (#5747).
+// Setup and Stop using are panels of Settings, with their subject as the
+// panel's title (TestSettingsEveryActionReachable).
 func TestRepoHeadH1(t *testing.T) {
 	t.Parallel()
 
@@ -19,12 +21,10 @@ func TestRepoHeadH1(t *testing.T) {
 		{"today", pageData{Tab: tabToday}, "Today"},
 		{"team", pageData{Tab: "agents"}, "Agents"},
 		{"rules", pageData{Tab: tabRules}, "Merging"},
-		{"setup", pageData{Tab: "setup"}, "Setup"},
 		{"report", pageData{Tab: "report"}, "Report"},
 		{"knowledge", pageData{Tab: tabKnowledge}, "Knowledge"},
 		{"security", pageData{Tab: tabRules, Security: &securityView{}}, "Security"},
 		{"customize", pageData{Tab: tabRules, Customize: &customizeView{}}, "Folders with their own rule"},
-		{"stop", pageData{Tab: tabRules, Leave: &leaveView{}}, "Stop using Mergepace"},
 		{"change", pageData{Tab: tabRules, ChangeMerge: &changeMergeView{}}, "Change who may merge"},
 		{"why", pageData{Tab: tabToday, Why: &whyView{Title: "Why pull request #7"}}, "Why pull request #7"},
 		{"undo", pageData{Tab: tabToday, Undo: &undoView{PR: 7}}, "Undo #7"},

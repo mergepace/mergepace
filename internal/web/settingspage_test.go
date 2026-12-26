@@ -106,9 +106,9 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 	for id, want := range map[string][]string{
 		"told":   {`id="email-me"`, `id="digest-title"`, `href="/r/acme/app/today?away=1#away-block"`, `hx-get="/account/digest/part"`},
 		"signin": {"Sign out of this browser", `id="signins"`, `id="everywhere"`}, // the rest: TestSignInPanelOrder
-		"setup":  {`id="setup-part"`},
+		"setup":  {`id="setup-part"`, `id="setup-panel-title" tabindex="-1">Setup</h2>`},
 		"data":   {`href="/r/acme/app/report?open=rp1#download"`},
-		"leave":  {`action="/r/acme/app/stop"`, `class="danger"`, `<a class="button" href="/docs/how-to/uninstall">How to uninstall</a>`},
+		"leave":  {`id="leave-panel-title" tabindex="-1">Stop using Mergepace here</h2>`, `action="/r/acme/app/stop"`, `class="danger"`, `<a class="button" href="/docs/how-to/uninstall">How to uninstall</a>`},
 		"down":   {`href="/docs/how-to/when-mergepace-is-down"`},
 		"help":   {`href="/docs"`, `href="/docs/whats-new"`, `href="/admin/workspaces"`},
 	} {

@@ -90,12 +90,12 @@ func TestWhyPageNothingSaved(t *testing.T) {
 	srv, app, _, browser := undoMergeSite(t, "write", "")
 	app.Why = fakeWhy{}
 	code, body := whyPage(t, browser, srv.URL, "/r/acme/app/pr/7")
-	if code != http.StatusOK || !strings.Contains(body, "Nothing saved about it yet") || !strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, "<h1>Pull request #7</h1>") {
+	if code != http.StatusOK || !strings.Contains(body, "Nothing saved about it yet") || !strings.Contains(body, `href="/r/acme/app/tasks"`) || !strings.Contains(body, "<h1>A pull request with no title yet, #7</h1>") {
 		t.Fatalf("empty page: %d\n%s", code, body)
 	}
 	app.Why = fakeWhy{err: errors.New("db down")}
 	_, body = whyPage(t, browser, srv.URL, "/r/acme/app/task/%2341")
-	if !strings.Contains(body, "Couldn't read its history") || strings.Contains(body, "db down") || !strings.Contains(body, "<h1>Task #41</h1>") {
+	if !strings.Contains(body, "Couldn't read its history") || strings.Contains(body, "db down") || !strings.Contains(body, "<h1>A task with no title yet, #41</h1>") {
 		t.Fatalf("read failure should be said plainly:\n%s", body)
 	}
 	app.Why = nil

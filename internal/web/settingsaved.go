@@ -49,9 +49,9 @@ var unsavedMoves = map[string]string{
 	testFilesName:        "/merging?open=notests",
 	decisionRecordedName: "/knowledge?open=dec",
 	decisionStruckName:   "/knowledge?open=dec",
-	// A waiver covers one head and isn't undone: the principle is on
-	// Knowledge (#3741).
-	letMergeName: "/knowledge",
+	// A waiver covers one head and isn't undone: the principle is
+	// one of Knowledge's house rules (#3741).
+	letMergeName: "/knowledge#section-house-rules",
 	// A dismissed finding is gone: its line leads to the Security page.
 	securityDismissedName: "/security",
 }

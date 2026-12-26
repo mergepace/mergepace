@@ -391,7 +391,8 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 	switch {
 	case code >= 300 && code < 400 && w.Header().Get("Location") != "":
 		loc, err := url.Parse(w.Header().Get("Location"))
-		if err == nil && (strings.HasSuffix(loc.Path, merging.Page) || strings.Contains(loc.Path, "/pr/")) {
+		onMerging := w.r.Header.Get("HX-Target") == mergingBodyID
+		if err == nil && (!onMerging && strings.HasSuffix(loc.Path, merging.Page) || strings.Contains(loc.Path, "/pr/")) {
 			// Said on another page now: it opens whole, never inside this one.
 			w.Header().Del("Location")
 			w.Header().Set("HX-Redirect", loc.String())
@@ -399,7 +400,7 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 			w.ResponseWriter.WriteHeader(http.StatusOK)
 			return
 		}
-		if err == nil && strings.HasSuffix(loc.Path, "/rules") {
+		if err == nil && (strings.HasSuffix(loc.Path, "/rules") || onMerging && strings.HasSuffix(loc.Path, merging.Page)) {
 			w.Header().Del("Location")
 			w.moved = true
 			next := w.r.Clone(w.r.Context())
@@ -407,6 +408,10 @@ func (w *rulesBodyWriter) WriteHeader(code int) {
 			next.Form, next.PostForm = nil, nil
 			next.URL = &url.URL{Path: loc.Path, RawQuery: loc.RawQuery}
 			next.RequestURI = next.URL.RequestURI()
+			if repo := w.r.PathValue("owner") + "/" + w.r.PathValue("name"); onMerging {
+				drawMerging(w.s, w.ResponseWriter, next, repo, http.StatusOK)
+				return
+			}
 			w.s.rulesPage(w.ResponseWriter, asSaveAnswer(next))
 			return
 		}
@@ -426,9 +431,13 @@ func (w *rulesBodyWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
-// hxRulesBody wraps w when r is an htmx save targeting the Rules body.
+// mergingBodyID is Merging's body, which its own buttons swap likewise.
+const mergingBodyID = "merging"
+
+// hxRulesBody wraps w when r is an htmx save targeting the Rules body, or
+// Merging's.
 func (s *Server) hxRulesBody(w http.ResponseWriter, r *http.Request) http.ResponseWriter {
-	if isHX(r) && r.Header.Get("HX-Target") == rulesBodyID {
+	if at := r.Header.Get("HX-Target"); isHX(r) && (at == rulesBodyID || at == mergingBodyID) {
 		return &rulesBodyWriter{ResponseWriter: w, s: s, r: r}
 	}
 	return w

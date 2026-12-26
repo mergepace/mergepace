@@ -66,8 +66,12 @@ func TestHelpFromMergepaceWiring(t *testing.T) {
 	if asked := db.Asked(); len(asked) != 1 || asked[0] != "octo" {
 		t.Errorf("lines read: %q, want octo's only", asked)
 	}
-	if _, body := getStatus(t, browser, site.URL+"/settings"); !strings.Contains(body, `href="`+help.FromPath+`"`) {
-		t.Errorf("no link on Settings in %.2000s", body)
+	// Settings has it in its row Help, whose panel lists it.
+	if _, body := getStatus(t, browser, site.URL+"/settings"); !strings.Contains(body, `href="/settings?open=help"`) {
+		t.Errorf("no way to it on Settings in %.2000s", body)
+	}
+	if _, body := getStatus(t, browser, site.URL+"/settings?open=help"); !strings.Contains(panelOf(body), `href="`+help.FromPath+`"`) {
+		t.Errorf("no link in Settings' help in %.2000s", panelOf(body))
 	}
 	// Signed out: how to sign in, and nothing about any workspace.
 	code, body = getStatus(t, noFollowT(t), site.URL+help.FromPath)

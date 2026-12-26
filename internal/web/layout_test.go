@@ -802,7 +802,7 @@ func TestHeaderPlacesEndsWithNewProjectAndNewOrganization(t *testing.T) {
 	// One repository.
 	h = header{Who: "octo"}
 	app.headerPlaces(home(), pageData{Repos: []string{"acme/app"}}, &h)
-	if h.NewProject != "/w/acme/projects" || h.NewOrg != "/organizations/new" {
+	if h.NewProject != "/w/acme?open=group" || h.NewOrg != "/organizations/new" {
 		t.Errorf("one repository: New project %q, New organization %q", h.NewProject, h.NewOrg)
 	}
 
@@ -830,7 +830,7 @@ func TestHeaderPlacesEndsWithNewProjectAndNewOrganization(t *testing.T) {
 	in.SetPathValue("owner", "zed")
 	h = header{Who: "octo"}
 	app.headerPlaces(in, pageData{Repos: []string{"zed/x", "acme/app"}}, &h)
-	if h.NewProject != "/w/zed/projects" {
+	if h.NewProject != "/w/zed?open=group" {
 		t.Errorf("in zed: New project %q, want zed's", h.NewProject)
 	}
 

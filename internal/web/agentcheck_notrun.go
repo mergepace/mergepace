@@ -204,5 +204,11 @@ func (s *Server) markCheckNotRun(w http.ResponseWriter, r *http.Request) {
 	s.dropRulesFacts(repo, pr)
 	rulesSnap.stale(s, repo)
 	s.queueCheck(repo, pr)
+	if r.Header.Get("HX-Target") == "agent-checks" { // on its page or panel: the checks as saved now
+		checks := &agentChecksView{Head: p.Head.SHA, List: s.rulesRowChecks(ctx, repo, pr, p.Head.SHA), MayMark: true}
+		if s.renderHX(w, r, "task", "agent-checks", &whyView{Repo: repo, PR: pr, AgentChecks: checks}) {
+			return
+		}
+	}
 	http.Redirect(w, r, fmt.Sprintf("%s/pr/%d", repoPath(repo), pr), http.StatusSeeOther)
 }

@@ -147,11 +147,19 @@ func TestRemovedPage(t *testing.T) {
 		`<h1>Today</h1>`, `href="/r/acme/app/today" aria-current="page"`)
 	lacks(t, mainOf(body), "Pause everything", "hx-get=", "kept for 30 days") // #2182: nothing is deleted when only this repository went
 
-	code, body = get(t, c, site.URL+"/r/acme/app/rules")
-	if code != http.StatusOK {
-		t.Fatalf("rules: %d", code)
+	for _, page := range []string{"/merging", "/rules"} { // the old address too
+		if code, body = fetch(t, c, site.URL+"/r/acme/app"+page); code != http.StatusOK {
+			t.Fatalf("%s: %d", page, code)
+		}
+		has(t, body, removedCard, `href="/r/acme/app/merging" aria-current="page"`)
 	}
-	has(t, body, removedCard, `href="/r/acme/app/merging" aria-current="page"`)
+	for _, page := range []string{"/agents", "/knowledge", "/tasks"} {
+		code, body = get(t, c, site.URL+"/r/acme/app"+page)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d", page, code)
+		}
+		has(t, body, removedCard, `href="/r/acme/app`+page+`" aria-current="page"`)
+	}
 
 	// A form or a part of a page changes nothing and isn't swapped in.
 	req, _ := http.NewRequest(http.MethodPost, site.URL+"/r/acme/app/pause", strings.NewReader(""))
