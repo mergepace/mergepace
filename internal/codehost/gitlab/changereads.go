@@ -119,7 +119,10 @@ func (d changedFile) patch() codehost.FilePatch {
 // ChangeRuns are the newest pipelines of a merge request on sha, one of each
 // branch and source. A project can have GitLab test the merged result instead:
 // such a pipeline is on a commit of its own that merges sha into the target. A
-// fork's own pipelines say nothing: its owner runs them.
+// fork's own pipelines say nothing: its owner runs them. Nor does one that failed
+// before it had a job (a mistake in its file, an account not verified yet), once a
+// newer one has jobs. One that failed with a job always counts: a newer one can be
+// started by hand with other settings, so it doesn't show that the job passes.
 func (a *Adapter) ChangeRuns(ctx context.Context, repoID string, number int, sha string) ([]codehost.Run, error) {
 	p, ok := mrPath(repoID, number, "/pipelines"+query("per_page", pageSize))
 	if !ok || !fullSHA(sha) {
@@ -153,6 +156,8 @@ func (a *Adapter) ChangeRuns(ctx context.Context, repoID string, number int, sha
 		}
 	}
 	var out []codehost.Run
+	var empty []int64 // of each in out: its ID when it failed without a job, else 0
+	var ran int64     // the newest with a job
 	for _, k := range order {
 		if pl := newest[k]; pl.SHA != sha {
 			parents, err := a.commitParents(ctx, repoID, pl.SHA)
@@ -163,27 +168,41 @@ func (a *Adapter) ChangeRuns(ctx context.Context, repoID string, number int, sha
 				continue // it tested an older commit of the change
 			}
 		}
-		r, tests := newest[k].run(a), true
+		r, tests, jobs := newest[k].run(a), true, k.source != sourceExternal
 		if r.Result != codehost.RunPassed {
 			var err error
-			if tests, err = a.withoutOwn(ctx, repoID, newest[k], &r); err != nil {
+			if tests, jobs, err = a.withoutOwn(ctx, repoID, newest[k], &r); err != nil {
 				return nil, err
 			}
 		}
+		id := newest[k].ID
+		if jobs {
+			ran = max(ran, id)
+		}
+		if jobs || r.Result != codehost.RunFailed || k.source == sourceExternal {
+			id = 0
+		}
 		if tests && (k.source != sourceExternal || r.Result != codehost.RunPassed) {
-			out = append(out, r)
+			out, empty = append(out, r), append(empty, id)
 		}
 	}
-	return out, nil
+	kept := out[:0]
+	for i, r := range out {
+		if empty[i] == 0 || empty[i] > ran {
+			kept = append(kept, r)
+		}
+	}
+	return kept, nil
 }
 
 // withoutOwn makes r, pipeline pl's run, what pl says without Mergepace's own
 // status: GitLab puts one posted on a commit in the commit's pipeline, which then
-// waits or fails with it. tests is false when nothing else is in it.
-func (a *Adapter) withoutOwn(ctx context.Context, repoID string, pl pipeline, r *codehost.Run) (tests bool, err error) {
+// waits or fails with it. tests is false when nothing else is in it, jobs when it
+// has no job of the project's.
+func (a *Adapter) withoutOwn(ctx context.Context, repoID string, pl pipeline, r *codehost.Run) (tests, jobs bool, err error) {
 	p, ok := projectPath(repoID, "/repository/commits/"+pl.SHA+"/statuses"+query("pipeline_id", strconv.FormatInt(pl.ID, 10), "per_page", pageSize))
 	if !ok || !fullSHA(pl.SHA) {
-		return false, codehost.ErrNotFound
+		return false, false, codehost.ErrNotFound
 	}
 	type status struct {
 		Name         string `json:"name"`
@@ -193,17 +212,18 @@ func (a *Adapter) withoutOwn(ctx context.Context, repoID string, pl pipeline, r 
 	}
 	page, err := list[status](ctx, a, p)
 	if err != nil || page.More {
-		return true, err
+		return true, true, err
 	}
 	// A job of the project's own with that name has its page on GitLab.
 	rest := slices.DeleteFunc(slices.Clone(page.Items), func(s status) bool {
 		return s.Name == checkName && !strings.HasPrefix(s.TargetURL, a.base+"/")
 	})
+	jobs = len(rest) > 0 && pl.Source != sourceExternal
 	if len(rest) == len(page.Items) {
-		return true, nil
+		return true, jobs, nil
 	}
 	if len(rest) == 0 {
-		return pl.Source != sourceExternal, nil // a pipeline of the project's with no job: as it is
+		return pl.Source != sourceExternal, false, nil // a pipeline of the project's with no job: as it is
 	}
 	r.Status, r.Result, r.Failure = codehost.RunFinished, codehost.RunPassed, ""
 	for _, s := range rest {
@@ -212,14 +232,14 @@ func (a *Adapter) withoutOwn(ctx context.Context, repoID string, pl pipeline, r 
 		case s.AllowFailure && (s.Status == "manual" || result == codehost.RunFailed), s.Status == "skipped", result == codehost.RunPassed:
 		case result == codehost.RunFailed:
 			r.Status, r.Result = at, result
-			return true, nil
+			return true, jobs, nil
 		case at != codehost.RunFinished:
 			r.Status, r.Result = at, ""
 		case r.Status == codehost.RunFinished:
 			r.Result = result
 		}
 	}
-	return true, nil
+	return true, jobs, nil
 }
 
 // BaseChanges reads the notes GitLab leaves when a merge request gets another
