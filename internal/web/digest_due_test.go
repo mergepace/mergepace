@@ -283,7 +283,7 @@ func TestDigestInASliceSendsWithoutTicks(t *testing.T) {
 	}
 }
 
-// saveDigestAt10 saves the digest on the Rules tab: recv's address, sent
+// saveDigestAt10 saves the digest on the Merging page: recv's address, sent
 // at 10:00 UTC.
 func saveDigestAt10(t *testing.T, c *http.Client, srv *httptest.Server, db *fakeConnections, recv *digestReceiver) {
 	t.Helper()

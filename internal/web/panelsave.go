@@ -18,6 +18,7 @@ import (
 	"github.com/mergepace/mergepace/internal/recovery"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
@@ -333,9 +334,15 @@ func (p *panelSave) refused(changes []panels.Change) string {
 			if ch.Text == "on" && !p.base.Merging.Enabled {
 				return "this server has Mergepace merging off for every repository (merging.enabled in its .mergepace.yml)."
 			}
-		case "merging.standalone_folders":
+		case "merging.standalone_folders", "merging.linked_folders":
 			if h := p.s.mergeHoldOf(p.ctx, p.sp.repo); h.unread || h.lock != nil || h.stricter {
 				return "the merge rules are locked above this repository, or can't be read just now, so these folders can't change."
+			}
+		}
+		if next, ok := ch.Value.(mergerule.Policy); ok {
+			was, _ := p.Value(string(levels.Merge)).V.(mergerule.Policy)
+			if why := noTestsRefused(p.ctx, p.s, p.sp.repo, was, next); why != "" {
+				return why
 			}
 		}
 		switch ch.Setting {
@@ -541,7 +548,11 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 	case levels.Merge:
 		cur, _ := p.eff.Get(levels.Merge).Value.(mergerule.Policy)
 		if next, ok := change.Value.(mergerule.Policy); ok {
-			lines = addLines(p.leavingOwn(cur, next), lines)
+			if own := p.leavingOwn(cur, next); len(own) > 0 { // all of it, as Rules asked
+				lines = own
+			} else if said := p.answerAsks(cur, next); len(said) > 0 {
+				lines = said
+			}
 		}
 	case levels.Agents, levels.ClaimMinutes:
 		if p.sp.repo == "" { // howMuchLooser reads a workspace's level only
@@ -566,6 +577,21 @@ func (p *panelSave) looser(d levels.Def, ck *checkedChange, change store.Change)
 		}
 	case levels.PRChecklist:
 		lines = addLines(lines, p.checklistLooser(change))
+	}
+	return lines
+}
+
+// answerAsks are the lines of picking another answer of How careful, in the
+// answers' own sentences, as a pick on Rules asks (answerLines); none when
+// either set isn't ready-made, or for another panel.
+func (p *panelSave) answerAsks(cur, next mergerule.Policy) []string {
+	a, _, ok := mergerule.ReadBack(next)
+	if p.f.ID != "level" || p.sp.repo == "" || !ok {
+		return nil
+	}
+	lines, _, err := answerLines(cur, next, mergerule.Changes(cur, a), false)
+	if err != nil {
+		return nil
 	}
 	return lines
 }
@@ -717,7 +743,8 @@ func (p *panelSave) inRow(changes []panels.Change, yes []string) (panels.Result,
 func (p *panelSave) rowLooser(was, now settings.Settings, changes []panels.Change) []string {
 	a, b := was.Apply(p.base), now.Apply(p.base)
 	lines := slices.Concat(settings.UsageLooser(a, was.Reviewers(), b, now.Reviewers()), p.s.questionLooser(was, now), settings.TeamLooser(a, b), settings.PlannerLooser(a, b), settings.ImproverLooser(a, b))
-	lines = addLines(lines, looserTexts(mergerule.StandaloneChanges(a.Merging.StandaloneFolders, b.Merging.StandaloneFolders)))
+	lines = addLines(lines, looserTexts(folderChanges(a, b)))
+	lines = append(lines, merging.Writes(switchesOf(was, p.base), switchesOf(now, p.base), hostName)...)
 	for _, n := range []struct {
 		key     string
 		was, is int
@@ -753,7 +780,9 @@ func (p *panelSave) rowLooser(was, now settings.Settings, changes []panels.Chang
 		}
 		switch m.Setting {
 		case levels.Merge:
-			l = addLines(p.leavingOwn(a.Merge, b.Merge), l)
+			if own := p.leavingOwn(a.Merge, b.Merge); len(own) > 0 {
+				l = own
+			}
 		case levels.PRChecklist:
 			from, _ := levels.ValueNow(was, p.base, m.Setting)
 			to, _ := levels.ValueNow(now, p.base, m.Setting)

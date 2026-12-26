@@ -21,7 +21,7 @@ type phonePage struct {
 }
 
 // phonePages are every app page: Today, Work, a task page, First run, Agents,
-// Knowledge, Rules, Report, Settings, the Going away dialog, the parts page and a few
+// Knowledge, Merging, Report, Settings, the Going away dialog, the parts page and a few
 // side panels over their page.
 var phonePages = []phonePage{
 	{"Today", "/r/acme/app/today", true},
@@ -35,7 +35,8 @@ var phonePages = []phonePage{
 	{"Panel that turns a job on", "/r/acme/app/agents?open=qa", true},
 	{"Panel with keys", "/r/acme/app/agents?open=keys", true},
 	{"Knowledge", "/r/acme/app/knowledge", true},
-	{"Rules", "/r/acme/app/rules", true},
+	{"Merging", "/r/acme/app/merging", true},
+	{"Rule lines", "/r/acme/app/merging/rules", true},
 	{"Report", "/r/acme/app/report", true},
 	{"Changes merged", "/r/acme/app/report?open=rp1", true},
 	{"Where time goes", "/r/acme/app/report?open=rp2", true},
@@ -50,7 +51,8 @@ var phonePages = []phonePage{
 	{"Going away", "/r/acme/app/today?away=1", true},
 	{"Parts", "/dev/parts", false},
 	{"Find", "/find?q=budget&in=acme/app", false},
-	{"Panel with questions", "/r/acme/app/rules?open=broken", true},
+	{"Panel with questions", "/r/acme/app/merging?open=broken", true},
+	{"Panel with every rare value", "/r/acme/app/merging?open=eng", true},
 	{"Panel with rare values", "/r/acme/app/agents?open=limits", true},
 	{"Panel with a list", "/r/acme/app/tasks?open=z_one", true},
 	{"Task in a panel", "/r/acme/app/tasks?open=acme/app/task/%2341", true},

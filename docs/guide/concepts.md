@@ -100,8 +100,8 @@ Under **How many agents at once?**, pick a size:
 Lowering saves at once, with **Undo**. Raising lists what gets looser
 first. Both are said under the row you changed.
 
-**More limits**, the last card, holds what most teams never change, in four
-groups. Each group says its numbers while it is closed.
+The rest is in the other rows under **How much** on the **Agents** page, with
+rare values under **Changed less often**.
 
 ### Projects
 

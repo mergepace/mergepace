@@ -698,7 +698,7 @@ func TestWorkspaceHome(t *testing.T) {
 	all := []string{"acme/app", "acme/web", "acme/api", "other/secret"}
 
 	page := home(t, acmeAdmin, true, all...)
-	wantIn(t, "home", page, "3 repositories. 2 need you.",
+	wantIn(t, "home", page, "3 repositories. 6 things need you.",
 		`<a href="/w/acme/p/`+apiProjectID+`">Mobile app</a></h2>`, `>Other repositories</h2>`,
 		"5 need you", "2 agents working.", "Tests failing on main", "All good", "3 more", `id="feature-group"`, `id="feature-newws"`,
 		`class="button primary ui-act" href="/w/acme/people?open=people">Invite people</a>`)

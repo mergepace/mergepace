@@ -13,13 +13,7 @@ import (
 // oldAddress is a page's address before the lean pages (docs/design/lean), or
 // one it took in its query, and where it leads now, the rest of its query
 // kept: to is "" for a page that stays where it was.
-type oldAddress struct {
-	from, to string
-	// merging marks an address that leads to the Merging page, which another
-	// branch makes: these rows are checked once GET …/merging answers. After
-	// the join, take the field and the check for it away.
-	merging bool
-}
+type oldAddress struct{ from, to string }
 
 // TestOldAddressesLead: every page address there was, of a repository, a
 // workspace, the account and the operator, answers with its page, at most two
@@ -39,8 +33,6 @@ func TestOldAddressesLead(t *testing.T) {
 		p := newPanelSite(t)
 		ask := asksSite(t, p.c, p.srv.URL)
 		signedOut := asksSite(t, noFollowT(t), p.srv.URL)
-		code, _ := ask(r + "/merging")
-		joined := code == http.StatusOK
 		for _, a := range []oldAddress{
 			{from: r, to: r + "/today"},
 			{from: r + "?agents=open", to: r + "/today?agents=open"},
@@ -74,29 +66,26 @@ func TestOldAddressesLead(t *testing.T) {
 			{from: r + "/rules?open=principles", to: r + "/knowledge"},
 			{from: r + "/rules?open=checklist", to: r + "/knowledge?open=r2"},
 
-			{from: r + "/rules", to: r + "/merging", merging: true},
-			{from: r + "/rules?saved=rules", to: r + "/merging?saved=rules", merging: true},
-			{from: r + "/rules?open=more", to: r + "/merging?open=eng", merging: true},
-			{from: r + "/rules?open=answers", to: r + "/merging?open=level", merging: true},
-			{from: r + "/rules?open=agents", to: r + "/merging?open=z_det", merging: true},
-			{from: r + "/rules?open=approvers", to: r + "/merging?open=z_trusted", merging: true},
-			{from: r + "/rules?open=no-tests", to: r + "/merging?open=notests", merging: true},
-			{from: r + "/rules?open=ci-statuses", to: r + "/merging?open=z_ts", merging: true},
-			{from: r + "/rules?open=tasks", to: r + "/tasks", merging: true},
-			{from: r + "/rules?open=pace", to: r + "/agents?open=atonce", merging: true},
-			{from: r + "/rules?open=planner", to: r + "/agents?open=planner", merging: true},
-			{from: r + "/rules?open=recent", to: "/settings?repo=acme/app&open=changes", merging: true},
-			{from: r + "/rules?pr=42", to: r + "/pr/42", merging: true},
-			{from: r + "/rules/customize", to: r + "/merging?open=folders", merging: true},
-			{from: r + "/rules/merge", to: r + "/merging?open=level", merging: true},
-			{from: r + "/rules/loaded", to: r + "/merging?open=eng", merging: true},
-			{from: r + "/settings", to: r + "/merging", merging: true},
-			{from: r + "/settings?saved=1", to: r + "/merging?saved=settings", merging: true},
-			{from: r + "/settings/merge?required=1", to: r + "/merging?open=enforce&required=1", merging: true},
+			{from: r + "/rules", to: r + "/merging"},
+			{from: r + "/rules?saved=rules", to: r + "/merging?saved=rules"},
+			{from: r + "/rules?open=more", to: r + "/merging?open=eng"},
+			{from: r + "/rules?open=answers", to: r + "/merging?open=level"},
+			{from: r + "/rules?open=agents", to: r + "/merging?open=z_det"},
+			{from: r + "/rules?open=approvers", to: r + "/merging?open=z_trusted"},
+			{from: r + "/rules?open=no-tests", to: r + "/merging?open=notests"},
+			{from: r + "/rules?open=ci-statuses", to: r + "/merging?open=z_ts"},
+			{from: r + "/rules?open=tasks", to: r + "/tasks"},
+			{from: r + "/rules?open=pace", to: r + "/agents?open=atonce"},
+			{from: r + "/rules?open=planner", to: r + "/agents?open=planner"},
+			{from: r + "/rules?open=recent", to: "/settings?repo=acme/app&open=changes"},
+			{from: r + "/rules?pr=42", to: r + "/pr/42"},
+			{from: r + "/rules/customize", to: r + "/merging?open=folders"},
+			{from: r + "/rules/merge", to: r + "/merging?open=level"},
+			{from: r + "/rules/loaded", to: r + "/merging?open=eng"},
+			{from: r + "/settings", to: r + "/merging"},
+			{from: r + "/settings?saved=1", to: r + "/merging?saved=settings"},
+			{from: r + "/settings/merge?required=1", to: r + "/merging?open=enforce&required=1"},
 		} {
-			if a.merging && !joined {
-				continue
-			}
 			a.leads(t, ask)
 			// Someone who can't open the repository is told nothing of it, on
 			// the way or at the end.

@@ -2,9 +2,9 @@
 {{template "repohead" .}}
 {{with .Customize}}{{$v := .}}
 <div id="customize">
-<p><a class="back" href="/r/{{.Repo}}/rules">‹ Back to Rules</a></p>
+<p><a class="back" href="/r/{{.Repo}}/merging">‹ Back to Merging</a></p>
 {{/* While the page still reads, its first line says so and it asks again by itself, once: nothing under it moves when the reads are in, and what a save said stays. */}}
-{{if .Reading}}<p class="lede"{{if .Refresh}} hx-get="/r/{{.Repo}}/rules/customize?refreshed=1{{if .Unchanged}}&amp;unchanged=1{{else if .Saved}}&amp;saved=1{{end}}" hx-trigger="load delay:3s" data-skip-if-editing="customize-form" hx-target="#customize" hx-select="#customize" hx-swap="outerHTML"{{end}}>Still reading your folders, labels and open pull requests. They fill in by themselves in a moment.</p>
+{{if .Reading}}<p class="lede"{{if .Refresh}} hx-get="/r/{{.Repo}}/merging/rules?refreshed=1{{if .Unchanged}}&amp;unchanged=1{{else if .Saved}}&amp;saved=1{{end}}" hx-trigger="load delay:3s" data-skip-if-editing="customize-form" hx-target="#customize" hx-select="#customize" hx-swap="outerHTML"{{end}}>Still reading your folders, labels and open pull requests. They fill in by themselves in a moment.</p>
 {{else}}<p class="lede">Start from your choice and change any part. Folders and labels from your repository; numbers by steppers.</p>{{end}}
 <div role="status" aria-live="polite" id="customize-status">{{template "notice" .StatusUI}}{{with .FloorLooser}}<ul class="hint">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}</div>
 {{if .FromFile}}{{template "notice" ($.Info "These rules come from .mergepace.yml, so they can't be changed here.")}}
@@ -39,7 +39,7 @@
     <span class="hint">Always first</span> <span>When <strong>tests fail or haven't run</strong></span> <span>→</span> <span><strong>nothing merges</strong></span>
     {{else}}
     {{if $v.CanEdit}}<span aria-hidden="true" class="grip">⋮⋮</span>{{end}}
-    {{if .Name}}<span class="hint">{{.Name}}:</span>{{end}}
+    {{if .Name}}<span class="hint">{{.PlainName}}:</span>{{end}}
     <span>When{{if not .Conds}} <strong>any pull request</strong>{{end}}</span>
     {{range $j, $c := .Conds}}{{if $j}}<span>and</span>{{end}}
       <span>{{.Lead}}</span>
@@ -48,7 +48,7 @@
       {{else}}<strong>{{.Summary}}</strong>{{end}}
       {{if .NewRisky}}{{if $v.Above}}<span class="hint">{{.NewRisky}} new risky pattern{{if ne .NewRisky 1}}s{{end}} since these rules were saved. {{$v.Above.Text}}</span> <button type="submit" name="action" value="risky:{{$l.N}}">Add them here</button>
       {{else}}<span class="hint">{{.NewRisky}} new risky pattern{{if ne .NewRisky 1}}s{{end}} since you saved. Add {{if eq .NewRisky 1}}it{{else}}them{{end}}?</span> <button type="submit" name="action" value="risky:{{$l.N}}">Add {{if eq .NewRisky 1}}it{{else}}them{{end}}</button>{{end}}{{end}}
-      {{if .FoundOff}}<span class="hint">without the found files you turned off: {{range $i, $o := .FoundOff}}{{if $i}}, {{end}}<code>{{$o}}</code>{{end}} (<a href="/r/{{$v.Repo}}/rules#found-risky">change in Rules</a>)</span>{{end}}
+      {{if .FoundOff}}<span class="hint">without the found files you turned off: {{range $i, $o := .FoundOff}}{{if $i}}, {{end}}<code>{{$o}}</code>{{end}} (<a href="/r/{{$v.Repo}}/merging?open=z_found">change it in Risky files</a>)</span>{{end}}
       {{else if eq .Kind "outside"}}
       {{else if or (eq .Kind "lines") (eq .Kind "files")}}
       {{if $v.CanEdit}}{{template "stepper" .Stepper}}
@@ -129,7 +129,7 @@
 </section>
 <div class="actions card" id="customize-bar">
   <span class="hint">{{if eq .Pending 0}}No changes{{else if eq .Pending 1}}1 change{{else}}{{.Pending}} changes{{end}}</span>
-  <a class="button secondary" href="/r/{{.Repo}}/rules/customize">Discard</a>
+  <a class="button secondary" href="/r/{{.Repo}}/merging/rules">Discard</a>
   {{if not .Looser}}<button type="submit" name="action" value="save" class="primary">Save</button>{{end}}
 </div>
 {{end}}

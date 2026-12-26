@@ -39,7 +39,7 @@ const tabTasks = "tasks"
 
 // Words of the page.
 const (
-	msgTaskListOff      = "Mergepace's list is off for this repository; turn it on in Rules."
+	msgTaskListOff      = "Mergepace's list is off for this repository; turn it on on Work."
 	msgTaskListReadOnly = "Only people with write access to this repository can add, edit or remove tasks."
 	msgTaskListKeys     = "This address is for the pages. Access keys change tasks with the API (/api/v1/tasks) or the command line."
 	msgTaskListGone     = "That task isn't open any more: it was done or removed. The list below is as it is now."
@@ -113,7 +113,7 @@ type taskFormData struct {
 	Form                taskForm
 	// Picks are the repository's top folders, ticked when the form's paths
 	// hold them, and Other the paths typed besides (the folder picker,
-	// as on the Rules page). Without Picks the paths are only typed, and
+	// as on the Merging page). Without Picks the paths are only typed, and
 	// Unread says the folders couldn't be read.
 	Picks  []principleFolder
 	Other  string

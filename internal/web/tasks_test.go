@@ -333,7 +333,7 @@ func TestAPITaskAddUpdateRemove(t *testing.T) {
 		t.Fatalf("add answered %+v", got)
 	}
 	// The list is off for the repository by default: the answer says so.
-	if !strings.Contains(got.Note, "Turn it on in Rules") {
+	if !strings.Contains(got.Note, "Turn it on on Work") {
 		t.Errorf("no note that the list is off: %q", got.Note)
 	}
 	// The change is recorded with who made it: the key's maker in front.

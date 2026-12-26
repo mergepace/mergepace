@@ -90,7 +90,7 @@ func TestStopRefusalIsAHintOnAVisit(t *testing.T) {
 	for _, pressed := range []bool{false, true} {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest(http.MethodGet, srv+"/r/acme/app/stop", nil)
-		app.renderStop(rec, req, "acme/app", &leaveView{Org: &orgDeleteView{Owner: "acme", Refused: ownerUncheckedText, Pressed: pressed}}, "")
+		renderStopPart(t, app, rec, stopData(req.Context(), app, req, "acme/app", &leaveView{Org: &orgDeleteView{Owner: "acme", Refused: ownerUncheckedText, Pressed: pressed}}, ""))
 		body := rec.Body.String()
 		alert := strings.Contains(body, `role="alert">Mergepace couldn&#39;t check this account`)
 		if alert != pressed {

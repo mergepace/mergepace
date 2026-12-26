@@ -1153,7 +1153,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
 .needs-item-text { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
 .needs-item-text h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
 .needs-item-text p { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); }
-.needs-item-side { display: flex; flex-wrap: wrap; gap: var(--sp-3); }
+.needs-item-side { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); }
 .needs-item-side :is(button, .button) { min-height: 44px; }
 #notes-more > details { padding: var(--sp-2) 0; }
 #notes-more > .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }

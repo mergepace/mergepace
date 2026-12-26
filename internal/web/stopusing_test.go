@@ -2,6 +2,7 @@ package web
 
 import (
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -40,4 +41,16 @@ func renderStopPart(t *testing.T, app *Server, w io.Writer, d pageData) {
 		t.Fatal(err)
 	}
 	_, _ = io.WriteString(w, string(body))
+}
+
+// pressOrgDelete presses "Delete this account's data" on octo/app: the
+// status without script, and what the panel shows with it (the fake code
+// host has no octo/app, whose Settings no one can open).
+func pressOrgDelete(app *Server, req func(method, body string) *http.Request) (int, string) {
+	plain, part := httptest.NewRecorder(), httptest.NewRecorder()
+	app.deleteOrgData(plain, req(http.MethodPost, "delete=org"), "octo/app")
+	r := req(http.MethodPost, "delete=org")
+	r.Header.Set("HX-Request", "true")
+	app.deleteOrgData(part, r, "octo/app")
+	return plain.Code, part.Body.String()
 }

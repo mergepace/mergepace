@@ -651,4 +651,4 @@ func (s *Server) prepareLimit(ctx context.Context, w http.ResponseWriter, r *htt
 // mergesCopiedText follows the Saved line when Merges an hour was saved
 // without levels on a repository with no merge rules of its own: the
 // server's rules were copied with it (#4548).
-const mergesCopiedText = ". The server's merge rules were copied to this repository with it, so later changes to them don't reach it; change them on Rules."
+const mergesCopiedText = ". The server's merge rules were copied to this repository with it, so later changes to them don't reach it; change them on Merging."

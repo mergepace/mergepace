@@ -157,7 +157,7 @@ func skillPost(t *testing.T, page, action string) url.Values {
 	return v
 }
 
-// An organization's admin adds a skill on its Rules page: name, when,
+// An organization's admin adds a skill on its Merging page: name, when,
 // roles and folder, saved as a skill reference. It becomes an item for the
 // level's admins, "Skill debugging added for builders by octo", with Keep
 // and Remove. Keep closes it, in the organization's audit; Remove asks
@@ -292,7 +292,7 @@ func TestLevelSkillGrantAlone(t *testing.T) {
 }
 
 // On a repository the item shows in Today's Needs you for its admins:
-// adding a skill on the Rules page makes it, Keep closes it in the
+// adding a skill on the Merging page makes it, Keep closes it in the
 // repository's audit, and Remove, with its "Looser:" line confirmed, takes
 // the skill out of the repository's references. A writer who isn't an
 // admin doesn't see it, and their press is refused.

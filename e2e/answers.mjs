@@ -43,14 +43,18 @@ for (const width of [390, 1280]) {
   }, [sel, words]);
   const focusIn = (sel, on = page) => on.evaluate((s) => !!document.querySelector(s)?.contains(document.activeElement), sel);
 
-  // What Mergepace does, deep in Rules' folds: the question comes up.
-  await open("/r/acme/app/rules#mode");
-  await page.locator("#mode button", { hasText: "Agents take tasks and merge" }).click();
-  await page.waitForSelector("#mode-looser");
-  await settled();
+  // Who merges, in its panel: a looser choice asks there first.
+  const inPanel = async (id, choice, button = "Save") => {
+    await open("/r/acme/app/merging?open=" + id);
+    if (choice) await page.locator("#panel .choice", { hasText: choice }).first().click();
+    await page.locator("#panel button[type=submit]", { hasText: button }).first().click();
+    await page.waitForSelector("#panel .ui-looser");
+    await settled();
+  };
+  await inPanel("who", "Agents take tasks too.");
   await shot("mode");
-  check(await onScreen("#mode-looser button", "Use it"), "What Mergepace does: the question isn't on screen");
-  check(await focusIn("#mode-looser"), "What Mergepace does: the question isn't read out (no focus)");
+  check(await onScreen("#panel button", "Use it"), "Who merges: the question isn't on screen");
+  check(await focusIn("#panel"), "Who merges: the question isn't read out (no focus)");
 
   // Turn on, on Today: asked, answered and undone there.
   const said = page.locator("#said");
@@ -103,7 +107,7 @@ for (const width of [390, 1280]) {
     check(Math.abs(after - before) < 2, `Customize: ${what} moved from ${before} to ${after}`);
     check(await page.evaluate((l) => document.activeElement?.getAttribute("aria-label") === l, label), `Customize: ${what} lost the focus`);
   };
-  await open("/r/acme/app/rules/customize");
+  await open("/r/acme/app/merging/rules");
   for (wait of [0, 200]) {
     await stays(`+ (answered after ${wait} ms)`, "One more: How many reviewer agents for rule 2", (c) => c.click());
     await stays(`a choice (answered after ${wait} ms)`, "What happens under rule 3", async (c) => {
@@ -117,7 +121,7 @@ for (const width of [390, 1280]) {
   // + twice and Save, one press after the other as a person's are, while the
   // page still works out what the first would do: none is lost, and Save
   // shows at once that it was pressed. (Answered with 204: nothing is saved.)
-  await open("/r/acme/app/rules/customize");
+  await open("/r/acme/app/merging/rules");
   let saved = null;
   const keepSave = async (route) => {
     if (!route.request().isNavigationRequest() || route.request().method() !== "POST") return route.fallback();
@@ -145,7 +149,7 @@ for (const width of [390, 1280]) {
 
   // Enter in a number's box keeps the number and redraws in place. It never
   // presses a button of a rule: the first one takes a condition off rule 2.
-  await open("/r/acme/app/rules/customize");
+  await open("/r/acme/app/merging/rules");
   const box = page.locator("input[name=r2_then_reviewer]");
   const conditions = page.locator("#customize-form button[value^='drop:2:']");
   const had = await conditions.count();
@@ -157,7 +161,7 @@ for (const width of [390, 1280]) {
   check(await page.evaluate(() => window.samePage === true), "Customize: Enter loaded the page again");
 
   // A button on a rule is answered at that rule; Save stays in reach.
-  await open("/r/acme/app/rules/customize");
+  await open("/r/acme/app/merging/rules");
   check(await onScreen("#customize-bar button", "Save"), "Customize: Save isn't on screen");
   await page.locator("button", { hasText: "+ by size" }).click();
   await page.waitForSelector("#line-4");
@@ -166,7 +170,7 @@ for (const width of [390, 1280]) {
   check(await onScreen("#line-4 button", "Remove"), "Customize: the new rule isn't on screen");
 
   // Save asks first when something gets looser; Cancel goes back to Save.
-  await open("/r/acme/app/rules/customize");
+  await open("/r/acme/app/merging/rules");
   await edited(() => page.locator("select[name=default_then]").selectOption({ label: "the agent merges it" }));
   await page.locator("#customize-bar button", { hasText: "Save" }).click();
   await page.waitForSelector("#customize-looser");
@@ -229,32 +233,27 @@ for (const width of [390, 1280]) {
   await page.locator(".pause-form select[name=until]").selectOption("date");
   check(await date.isVisible(), "Pause everything: picking a date shows no date to fill in");
 
-  // Careful, Balanced and Fast on Rules: the question comes under the choice.
-  // Keep leaves the rules in force; Use it saves, on the last pass, as the
-  // checks above need the rules they start with.
-  await open("/r/acme/app/rules");
-  const picked = () => page.evaluate(() => document.querySelector("#rules-level input:checked")?.value);
-  const pick = async (level) => {
-    await page.locator("#rules-level .choice", { hasText: level }).click();
-    await page.waitForSelector("#level-ask-title");
-    await settled();
-  };
-  await pick("Fast");
+  // How careful, in its panel: the question comes in it. Keep leaves the
+  // rules in force; Use it saves, on the last pass, as the checks above need
+  // the rules they start with.
+  const picked = () => page.evaluate(() => document.querySelector("#panel input[name=merge]:checked")?.value);
+  await inPanel("level", "Fast");
   await shot("level");
-  check(await onScreen("#level-ask button", "Use it"), "Rules: the level's question isn't on screen");
-  check(await focusIn("#level-ask"), "Rules: the level's question isn't read out (no focus)");
-  await page.locator("#level-ask a", { hasText: "Keep my rules" }).click();
-  await page.waitForSelector("#level-ask-title", { state: "detached" });
-  check((await picked()) === undefined, `Rules: Keep my rules left ${await picked()} picked`);
+  // It lists all that goes with the repository's own rules, so it can be
+  // longer than a phone: it starts on screen, and is read out.
+  check(await page.evaluate(() => { const t = document.querySelector("#panel .ui-looser").getBoundingClientRect().top; return t > -1 && t < innerHeight / 2; }), "How careful: the question doesn't start on screen");
+  check(await focusIn("#panel"), "How careful: the question isn't read out (no focus)");
+  await page.locator("#panel a", { hasText: "Keep it as it is" }).click();
+  await page.waitForSelector("#panel .ui-looser", { state: "detached" });
+  check((await picked()) === "own", `How careful: Keep left ${await picked()} picked`);
   if (width === 1280) {
-    await pick("Fast");
-    await page.locator("#level-ask button", { hasText: "Use it" }).click();
-    await page.waitForSelector("#saved-line");
+    await inPanel("level", "Fast");
+    await page.locator("#panel button", { hasText: "Use it" }).click();
+    await page.waitForSelector("#panel .ui-saved");
     await settled();
     await shot("level-saved");
-    check((await picked()) === "answer:tests_pass", `Rules: Use it left ${await picked()} picked`);
-    check(await page.evaluate(() => document.querySelector("#saved-line").textContent.includes("Saved: Your own rules → Fast")), "Rules: a saved level isn't said");
-    check(await page.evaluate(() => !document.getElementById("customize-fold").open), "Rules: a level opened the fold under it");
+    check((await picked()) === "tests_pass", `How careful: Use it left ${await picked()} picked`);
+    check((await page.locator("#feature-level").textContent()).includes("Fast"), "How careful: the row behind doesn't say the new level");
   }
 
   // On the first run the page comes back whole, with its question on screen.

@@ -8,7 +8,7 @@ package web
 // /account/digest, answered as JSON at GET /api/v1/digest, and sent once a
 // day (on Mondays with "This week", #2382) by the digest webhook (digest.Webhook, a notifier connected through
 // the integrations API) at the time and in the time zone the repository's
-// admin picks on the Rules tab. Nothing is sent on a day when nothing
+// admin picks on the Merging page. Nothing is sent on a day when nothing
 // happened and nothing is stuck.
 
 import (

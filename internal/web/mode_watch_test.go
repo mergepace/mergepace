@@ -312,7 +312,7 @@ func TestTurnOnFromToday(t *testing.T) {
 		return body
 	}
 	mode := func() string { return app.Settings.For("acme/app").ModeNow() }
-	if people := press(url.Values{"mode": {settings.ModeHandOut}}); !strings.Contains(people, `People merge: neither Mergepace nor agents do. <a href="/r/acme/app/rules#mode">Let it merge too</a>`) {
+	if people := press(url.Values{"mode": {settings.ModeHandOut}}); !strings.Contains(people, `People merge: neither Mergepace nor agents do. <a href="/r/acme/app/merging?open=who">Let it merge too</a>`) {
 		t.Fatalf("Hand out work doesn't say how to let it merge:\n%s", people)
 	}
 	setModeForTest(t, app, "acme/app", settings.ModeFull)

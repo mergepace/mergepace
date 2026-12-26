@@ -57,22 +57,21 @@ func TestSetupDroppedStatusRow(t *testing.T) {
 	}
 	href := html.UnescapeString(m[1])
 	u, err := url.Parse(href)
-	if err != nil || u.Path != "/r/acme/app/rules" || u.Query().Get("ci_name") != "ci" || u.Query().Get("ci_by") != "octo-ci" {
+	if err != nil || u.Path != "/r/acme/app/merging" || u.Query().Get("ci_name") != "ci" || u.Query().Get("ci_by") != "octo-ci" {
 		t.Fatalf("button goes to %q", href)
 	}
 	saves := len(e.fl.savesMade())
 	code, page := get(t, e.browser, e.site+href)
-	fold := ciFoldOf(t, page)
-	if code != http.StatusOK || !strings.Contains(fold, `value="ci"`) || !strings.Contains(fold, `value="octo-ci"`) || !strings.HasPrefix(fold, " open") {
-		t.Fatalf("fold not open and prefilled (%d):\n%s", code, fold)
+	form := panelForm(html.UnescapeString(page))
+	if code != http.StatusOK || !strings.Contains(page, `data-panel="z_ts"`) || !strings.HasSuffix(form.Get("ci.trusted_statuses"), "ci: octo-ci") {
+		t.Fatalf("the panel isn't open and filled in (%d): %v", code, form)
 	}
 	if _, ok := e.saved(); ok || len(e.fl.savesMade()) != saves {
 		t.Fatal("opening the page saved")
 	}
-	// Add asks first: the pair is saved only after Use it.
-	_, ask := e.post(ciAdd("ci", "octo-ci", e.version()))
-	if !strings.Contains(ciFoldOf(t, ask), "Looser:") {
-		t.Fatalf("no Looser question:\n%s", ciFoldOf(t, ask))
+	// Save asks first: the pair is saved only after Use it.
+	if _, _, ask := panelHX(t, e.browser, e.site, http.MethodPost, "/r/acme/app/panel/z_ts", form); !strings.Contains(ask, "Looser:") {
+		t.Fatalf("no Looser question:\n%s", ask)
 	}
 	if _, ok := e.saved(); ok {
 		t.Fatal("saved before Use it")

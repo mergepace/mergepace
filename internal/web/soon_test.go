@@ -157,7 +157,7 @@ func (p pageReads) ReadChain(ctx context.Context, r store.Repository) (store.Sto
 	return p.LevelsStore.ReadChain(ctx, r)
 }
 
-// #1028: Rules has about fifteen parts that need the repository's settings
+// #1028: Merging has many rows that need the repository's settings
 // at levels: they are read once for the page, and again for the next one.
 func TestPageReadsItsSettingsOnce(t *testing.T) {
 	t.Parallel()
@@ -166,8 +166,8 @@ func TestPageReadsItsSettingsOnce(t *testing.T) {
 	app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return pageReads{hl, &n} })
 	for page := int32(1); page <= 2; page++ {
 		app.LevelsChanged() // nothing kept from before
-		if code, b := get(t, c, srv.URL+"/r/acme/app/rules"); code != http.StatusOK {
-			t.Fatalf("rules: %d\n%s", code, b)
+		if code, b := get(t, c, srv.URL+"/r/acme/app/merging"); code != http.StatusOK {
+			t.Fatalf("Merging: %d\n%s", code, b)
 		}
 		if got := n.Load(); got != page {
 			t.Fatalf("%d reads after %d pages", got, page)

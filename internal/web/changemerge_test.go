@@ -52,7 +52,7 @@ func TestChangeMergeOpensFromRules(t *testing.T) {
 	code, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules/merge")
 	if code != http.StatusOK || !strings.Contains(b, `<fieldset class="answer-list">`) || !strings.Contains(b, `<legend class="answer-title">Who may merge agents' pull requests?</legend>`) ||
 		strings.Count(b, `type="radio" name="action"`) != len(answerNames) || strings.Count(b, " checked") != 1 ||
-		!strings.Contains(b, `id="answer-only_docs" value="answer:only_docs" checked`) || !strings.Contains(b, `href="/r/acme/app/rules">‹ Back to Rules</a>`) ||
+		!strings.Contains(b, `id="answer-only_docs" value="answer:only_docs" checked`) || !strings.Contains(b, `href="/r/acme/app/rules">‹ Back to Merging</a>`) ||
 		!strings.Contains(b, `hx-trigger="change" hx-target="#change-merge"`) || strings.Contains(b, "click[") ||
 		!strings.Contains(b, `id="pick-selected"`) {
 		t.Fatalf("page: %d\n%s", code, b)

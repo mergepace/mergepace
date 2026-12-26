@@ -57,7 +57,7 @@ var placeFeatures = []Feature{
 		Words: w("connect {host} {trackers} account repositories add disconnect move code repository repo import organisation organization link"), Routes: ws("settings")},
 	{ID: "plan", Name: "Plan", Line: "What your plan holds, and what happens above it.", Page: Workspace, Section: "This workspace",
 		Words: w("plan price billing upgrade invoice subscription cancel cost card pay downgrade free trial payment receipt credit tier money")},
-	{ID: "ws4", Name: "Download everything", Line: "Who changed what, and all numbers.", Page: Workspace, Section: "This workspace",
+	{ID: "ws4", Name: "Download everything", Line: "Every change made here: who, what and when.", Page: Workspace, Section: "This workspace",
 		Words: w("export audit log data download history backup csv excel report records compliance")},
 	{ID: "improve", Name: "Help improve Mergepace", Line: "Counts where it gets in your way, never your code.", Page: Workspace, Section: "This workspace",
 		Words: w("improve count counts statistics data collected privacy tracking")},

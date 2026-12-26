@@ -1115,7 +1115,7 @@ func (s *Server) approveFlaky(ctx context.Context, repo string, n int, body stri
 }
 
 func (s *Server) flakyIssues(ctx context.Context, repo string, e events.Event, run string, own bool) {
-	if !s.flakyIssuesOn() || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
+	if !s.flakyIssuesOn() || !flakyTasksOn(ctx, s, repo, statusIssueFresh) {
 		return
 	}
 	// The issue is a task only when GitHub issues are one of the repository's
@@ -1225,7 +1225,7 @@ func (s *Server) quarantinedFailed(_ context.Context, repo string, f route.Quara
 // writeFlakyIssues (flaky.issues on, GitHub issues a task source). An
 // issue that is closed stays as it is.
 func (s *Server) writeQuarantinedFailure(ctx context.Context, repo string, f route.QuarantinedFailure) {
-	if !s.flakyIssuesOn() || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
+	if !s.flakyIssuesOn() || !flakyTasksOn(ctx, s, repo, statusIssueFresh) {
 		return
 	}
 	if cfg, err := s.repoConfigSaved(ctx, repo); err != nil || !cfg.SourceOn(config.SourceGitHub) {

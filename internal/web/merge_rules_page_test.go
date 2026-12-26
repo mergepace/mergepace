@@ -219,8 +219,8 @@ func TestRulesMarksUnreadablePattern(t *testing.T) {
 	browser, _ := signIn(t, site, "good")
 	_, rules := get(t, browser, site.URL+"/r/acme/app/rules")
 	for _, want := range []string{
-		`<span class="ui-row-title">Docs</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo.</span></div><div class="ui-row-side"><span class="ui-pill warn">1 reviewer agent</span><a class="button ui-act" href="/r/acme/app/rules/customize#line-2">Fix it</a>`,
-		`<span class="ui-row-title">Keys</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo.</span></div><div class="ui-row-side"><span class="ui-pill warn">The builder merges it</span><a class="button ui-act" href="/r/acme/app/rules/customize#line-4">Fix it</a>`,
+		`<span class="ui-row-title">Docs</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo.</span></div><div class="ui-row-side"><span class="ui-pill warn">1 reviewer agent</span><a class="button ui-act" href="/r/acme/app/merging/rules#line-2">Fix it</a>`,
+		`<span class="ui-row-title">Keys</span><span class="ui-row-line">This pattern can&#39;t be read: a file pattern in this rule has a typo.</span></div><div class="ui-row-side"><span class="ui-pill warn">The builder merges it</span><a class="button ui-act" href="/r/acme/app/merging/rules#line-4">Fix it</a>`,
 		`Needs no tests: <code>notes/[b</code> <span class="warn">This pattern can't be read: <a href="/docs/reference/settings-file">fix it</a>`,
 	} {
 		if !strings.Contains(rules, want) {
@@ -236,7 +236,7 @@ func TestRulesMarksUnreadablePattern(t *testing.T) {
 		}
 	}
 	// The link opens that rule on Customize.
-	_, custom := get(t, browser, site.URL+"/r/acme/app/rules/customize")
+	_, custom := get(t, browser, site.URL+"/r/acme/app/merging/rules")
 	for n, name := range map[int]string{2: "Docs", 4: "Keys"} {
 		i := strings.Index(custom, fmt.Sprintf(`id="line-%d"`, n))
 		j := strings.Index(custom[max(i, 0):], "</li>")
@@ -339,7 +339,7 @@ func TestReviewersShortSameOnSetupRulesAndCustomize(t *testing.T) {
 		browser, _ := signIn(t, site, "good")
 		_, setup := get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
 		_, rules := get(t, browser, site.URL+"/r/acme/app/rules")
-		_, custom := get(t, browser, site.URL+"/r/acme/app/rules/customize")
+		_, custom := get(t, browser, site.URL+"/r/acme/app/merging/rules")
 		got := []bool{strings.Contains(setup, setupTitle), strings.Contains(rules, flag), strings.Contains(custom, hint)}
 		for i, where := range []string{"Setup", "What's on now", "Customize"} {
 			if got[i] != c.short {

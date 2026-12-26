@@ -143,7 +143,7 @@ type teamState struct {
 
 // teamLines says in one line what each answer turns on.
 var teamLines = map[team.Answer]string{
-	team.JustMe:    "Builders take tasks. Agents open pull requests under your account, so Rules says who approves them.",
+	team.JustMe:    "Builders take tasks. Agents open pull requests under your account, so Merging says who approves them.",
 	team.SmallTeam: "Builders, reviewer agents that check their pull requests, and a planner that answers their questions.",
 	team.FullTeam:  "Small team, and the planner also writes tasks; an improver looks for improvements every 6 hours.",
 	team.Custom:    "Your own mix of agents. Nothing changes until you pick another choice.",

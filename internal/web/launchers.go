@@ -306,7 +306,7 @@ func (s *Server) launcherRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/launchers/settings", s.auth(s.launcherAPI(s.setStartBudget)))
 	mux.Handle("POST /api/v1/launchers/pause-all", s.auth(s.launcherAPI(s.pauseAllStarts(true))))
 	mux.Handle("POST /api/v1/launchers/resume-all", s.auth(s.launcherAPI(s.pauseAllStarts(false))))
-	// "Resume starts" on the Rules page (pause.go): a page address, kept
+	// "Resume starts" on the Merging page (pause.go): a page address, kept
 	// here beside the API call it matches.
 	mux.Handle("POST /r/{owner}/{name}/resume-starts", s.ui(s.resumeStartsPage))
 	// "Use my account for the reviewer launchers" on the Setup page

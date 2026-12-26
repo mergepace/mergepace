@@ -431,7 +431,7 @@ func TestMakeTaskSetAside(t *testing.T) {
 	t.Parallel()
 	srv, app, c, made, _, own := makeTaskSite(t, "write", false)
 	_, body := makeTaskGet(t, c, srv, makeTaskURL)
-	if !strings.Contains(body, "It goes on Mergepace's own task list.") || !strings.Contains(body, `turn it on in <a href="/r/acme/app/rules?open=tasks#more-tasks">Rules`) {
+	if !strings.Contains(body, "It goes on Mergepace's own task list.") || !strings.Contains(body, `turn it on in <a href="/r/acme/app/tasks?open=mylist">Work`) {
 		t.Errorf("the page doesn't say where the task goes: %s", body)
 	}
 	code, _, body := makeTaskPost(t, c, srv, "/r/acme/app/report/make-task", makeTaskForm(renameRefs...))

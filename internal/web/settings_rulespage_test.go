@@ -205,6 +205,6 @@ func TestRulesChangedWithoutRuleLines(t *testing.T) {
 		t.Error("a post with no rules form counts as changed")
 	}
 	if !rulesChanged(post(url.Values{"brake": {"1"}, "reviewers": {"someone"}}), saved) {
-		t.Error("a changed trusted reviewer on the Rules page is dropped")
+		t.Error("a changed trusted reviewer on the Merging page is dropped")
 	}
 }

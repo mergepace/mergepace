@@ -133,11 +133,11 @@ func TestPageFrameTellsNothingAboutSetup(t *testing.T) {
 	app.mu.Lock()
 	app.frameSetups = map[string]*frameSetup{"acme/app": {known: true, st: setupState{Todo: 3}}}
 	app.mu.Unlock()
-	r := httptest.NewRequest(http.MethodGet, site+"/r/acme/app/rules", nil)
+	r := httptest.NewRequest(http.MethodGet, site+"/r/acme/app/merging", nil)
 	for _, k := range browser.Jar.Cookies(r.URL) {
 		r.AddCookie(k)
 	}
-	r.Pattern = "GET /r/{owner}/{name}/rules"
+	r.Pattern = "GET /r/{owner}/{name}/merging"
 	r.SetPathValue("owner", "acme")
 	r.SetPathValue("name", "app")
 	for name, draw := range map[string]func(http.ResponseWriter){
@@ -238,9 +238,9 @@ func TestSetupNeedOf(t *testing.T) {
 	}{
 		{"nothing", nil, 0, nil},
 		{"one", []setupcheck.Row{tests}, 1, &setupNeed{Text: "Run your tests on pull requests", Action: "Fix it", Href: "/settings?repo=acme/app&open=setup#setup-tests"}},
-		{"two", []setupcheck.Row{tests, alerts}, 2, &setupNeed{Text: "2 Setup checks need you", Action: "Open Set up", Href: "/settings?repo=acme/app&open=setup"}},
+		{"two", []setupcheck.Row{tests, alerts}, 2, &setupNeed{Text: "2 Setup checks need you", Action: "Open Setup", Href: "/settings?repo=acme/app&open=setup"}},
 		// Counted without a card of its own (the status issue, say).
-		{"one without a card", nil, 1, &setupNeed{Text: "1 Setup check needs you", Action: "Open Set up", Href: "/settings?repo=acme/app&open=setup"}},
+		{"one without a card", nil, 1, &setupNeed{Text: "1 Setup check needs you", Action: "Open Setup", Href: "/settings?repo=acme/app&open=setup"}},
 	}
 	for _, c := range cases {
 		got := setupNeedOf("acme/app", c.problems, c.todo)

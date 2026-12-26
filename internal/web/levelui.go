@@ -193,8 +193,11 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	st, ok := db.(interface {
 		ChangedBelow(ctx context.Context, level levels.Ref) (map[levels.Setting][]string, error)
 	})
-	if !ok || len(repos) == 0 {
+	if !ok {
 		return nil
+	}
+	if len(repos) == 0 {
+		return map[levels.Setting][]changedRepo{}
 	}
 	ctx, cancel := context.WithTimeout(ctx, recentChangesWait)
 	defer cancel()
@@ -221,9 +224,9 @@ func (s *Server) changedIn(ctx context.Context, c *levelCall, repos []string) ma
 	return out
 }
 
-// controlLink is the address of setting's control on repo's Rules or Agents.
+// controlLink is the address of setting's control on repo's Merging or Agents.
 func controlLink(repo string, set levels.Setting) string {
-	rules := repoPath(repo) + "/rules"
+	merging := mergingPath(repo)
 	for _, f := range featurelist.All() {
 		if f.Page == featurelist.Agents && slices.Contains(f.Settings, set) {
 			return agentsAt(repo, f.ID)
@@ -231,25 +234,27 @@ func controlLink(repo string, set levels.Setting) string {
 	}
 	switch set {
 	case levels.Merge:
-		return rules + "?open=answers#answers"
+		return merging + "?open=level"
 	case levels.Mode:
-		return rules + "?open=recent#mode"
-	case levels.StopAfterBreak, levels.FreshBase, levels.AutoRevert:
-		return rules + "?open=approvers#row-merge-brake"
+		return merging + "?open=who"
+	case levels.StopAfterBreak, levels.AutoRevert:
+		return merging + "?open=broken"
+	case levels.FreshBase, levels.Train, levels.TrainSize, levels.TrainsAtOnce:
+		return merging + "?open=speed"
 	case levels.ApprovalCarriesOver:
-		return rules + "?open=approvers#row-approval-carry"
+		return merging + "?open=z_carry"
 	case levels.Reviewers:
-		return rules + "?open=approvers#row-approvers"
-	case levels.RiskyFiles, levels.RerunFailedOnMain, levels.SuggestionsApply:
-		return rules + "?open=" + moreJump + "#customize-fold"
-	case levels.Train, levels.TrainSize, levels.TrainsAtOnce:
-		return rules + "?open=" + moreJump + "#more-train"
-	case levels.RecoveryMode, levels.RecoveryHelper, levels.RecoveryAfter, levels.RecoveryActions, levels.RecoveryChecks:
-		return rules + "#stuck-work"
+		return merging + "?open=z_trusted"
+	case levels.RiskyFiles:
+		return merging + "?open=risky"
+	case levels.RerunFailedOnMain:
+		return merging + "?open=flaky"
+	case levels.RecoveryMode, levels.RecoveryAfter, levels.RecoveryActions:
+		return merging + "?open=stuck"
 	case levels.MaxPerHour:
-		return rules + "?open=speed"
+		return merging + "?open=speed"
 	}
-	return rules
+	return merging
 }
 
 // repoDiffers is the one line at the top of a repository's Rules or Team:

@@ -83,7 +83,7 @@ const (
 	msgTaskHookNotFound = "There's nothing at this address. Check the address: the API's addresses start with /api/v1/."
 	msgTaskHookHeaders  = "Sign the request: send X-Mergepace-Timestamp (the Unix time in seconds) and X-Mergepace-Signature (sha256= and the hex HMAC-SHA256 of the timestamp, a dot, and the body, under the repository's task webhook secret)."
 	msgTaskHookCantOpen = "The repository's task webhook secret can't be opened: MERGEPACE_TOKEN_KEY changed since it was made. Make a new secret for the repository, then sign with it."
-	msgTaskHookRenamed  = "This repository was renamed or moved since its task webhook secret was made, so that secret no longer works. In Rules, under Where tasks come from, press Make a new secret, then sign with the new one."
+	msgTaskHookRenamed  = "This repository was renamed or moved since its task webhook secret was made, so that secret no longer works. On Work, under Where tasks come from, press Make a new secret, then sign with the new one."
 	msgTaskHookAgain    = "Mergepace already acted on this exact request, so it did nothing. To send it again, sign it again with the current time."
 	msgTaskHookBusy     = "Too many task requests for this repository in the last 5 minutes. Wait a few minutes, then try again."
 	msgTaskHookTooMany  = "Too many task requests with a bad signature from this address. Check the secret and how the request is signed, wait a minute, then try again."

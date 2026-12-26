@@ -54,7 +54,7 @@ const (
 	belowStricter = "Only stricter in repositories"
 	belowLocked   = levelSetByWorkspace
 
-	levelsPageOffText = "Workspace settings aren't in use on this server yet. Each repository's rules are on its own Rules page."
+	levelsPageOffText = "Workspace settings aren't in use on this server yet. Each repository's rules are on its own Merging page."
 	levelStaleText    = "Nothing was saved: this changed since you opened the page. Here it is as it is now; choose again if you still want to change it."
 	levelMovedText    = "Something changed since this question was shown. Here it is again, as it is now."
 	levelUnchanged    = "Nothing changed: it was already set that way."

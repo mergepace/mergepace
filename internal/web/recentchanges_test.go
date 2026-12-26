@@ -271,7 +271,7 @@ func TestRecentChangesRestoreLooserAsks(t *testing.T) {
 	}
 	_, page = get(t, c, site+loc)
 	const line = undoPerHourLine
-	if !strings.Contains(page, line) || !strings.Contains(page, ">Use it</button>") || !strings.Contains(page, `href="/r/acme/app/rules">Keep</a>`) {
+	if !strings.Contains(page, line) || !strings.Contains(page, ">Use it</button>") || !strings.Contains(page, `href="/r/acme/app/merging">Keep</a>`) {
 		t.Fatalf("no question:\n%s", page)
 	}
 	use := undoFields(page)

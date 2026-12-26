@@ -218,20 +218,20 @@ func TestPanelOfAnotherRepository(t *testing.T) {
 func TestPanelWithoutScript(t *testing.T) {
 	t.Parallel()
 	p := newPanelSite(t)
-	if code, to := undoGet(t, p.c, p.srv.URL+"/r/acme/app/panel/speed"); code != http.StatusSeeOther || to != "/r/acme/app/rules?open=speed" {
+	if code, to := undoGet(t, p.c, p.srv.URL+"/r/acme/app/panel/speed"); code != http.StatusSeeOther || to != "/r/acme/app/merging?open=speed" {
 		t.Fatalf("the panel's address leads to %d %q", code, to)
 	}
-	code, page := get(t, p.c, p.srv.URL+"/r/acme/app/rules?open=speed")
+	code, page := get(t, p.c, p.srv.URL+"/r/acme/app/merging?open=speed")
 	if code != http.StatusOK || !strings.Contains(page, "<h1") {
 		t.Fatalf("page %d", code)
 	}
-	has(t, page, `<div id="panel" class="mp-panel" data-panel="speed" `, `action="/r/acme/app/panel/speed"`, `href="/r/acme/app/rules" data-panel-close`)
+	has(t, page, `<div id="panel" class="mp-panel" data-panel="speed" `, `action="/r/acme/app/panel/speed"`, `href="/r/acme/app/merging" data-panel-close`)
 	form := panelForm(html.UnescapeString(page))
 	form.Set("merge.max_per_hour", "10")
-	if code, to := undoPost(t, p.c, p.srv.URL, "/r/acme/app/panel/speed", form); code != http.StatusSeeOther || to != "/r/acme/app/rules?open=speed" || p.saved(levels.MaxPerHour) != 10 {
+	if code, to := undoPost(t, p.c, p.srv.URL, "/r/acme/app/panel/speed", form); code != http.StatusSeeOther || to != "/r/acme/app/merging?open=speed" || p.saved(levels.MaxPerHour) != 10 {
 		t.Fatalf("save: %d %q, saved %v", code, to, p.saved(levels.MaxPerHour))
 	}
-	_, page = get(t, p.c, p.srv.URL+"/r/acme/app/rules?open=speed")
+	_, page = get(t, p.c, p.srv.URL+"/r/acme/app/merging?open=speed")
 	form = panelForm(html.UnescapeString(page))
 	form.Set("merge.max_per_hour", "60")
 	code, page = postPage(t, p.c, p.srv.URL, "/r/acme/app/panel/speed", form)
@@ -243,7 +243,7 @@ func TestPanelWithoutScript(t *testing.T) {
 		t.Errorf("use it: %d, saved %v", code, p.saved(levels.MaxPerHour))
 	}
 	// Another page's panel, or no panel's name, opens nothing.
-	for _, q := range []string{"/r/acme/app/today?open=speed", "/r/acme/app/rules?open=nothing", "/r/acme/app/rules?open=recent"} {
+	for _, q := range []string{"/r/acme/app/today?open=speed", "/r/acme/app/merging?open=nothing", "/r/acme/app/merging?open=recent"} {
 		if _, page := get(t, p.c, p.srv.URL+q); !strings.Contains(page, `<div id="panel" hidden></div>`) {
 			t.Errorf("%s opens a panel", q)
 		}

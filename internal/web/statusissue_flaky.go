@@ -216,7 +216,7 @@ func (s *Server) closeFlakyIfFixed(ctx context.Context, repo string, list []rout
 	}
 	w, ok := s.StatusIssues.(route.FlakyIssues)
 	closer, canClose := s.StatusIssues.(route.FlakyCloser)
-	if !ok || !canClose || !s.repoAlertsFor(ctx, repo, statusIssueFresh).FlakyIssues {
+	if !ok || !canClose || !flakyTasksOn(ctx, s, repo, statusIssueFresh) {
 		return
 	}
 	if cfg, err := s.repoConfigSaved(ctx, repo); err != nil || !cfg.SourceOn(config.SourceGitHub) {

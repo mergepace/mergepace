@@ -23,7 +23,7 @@ func TestSlowAnswersStayPutBrowser(t *testing.T) {
 
 	for _, width := range []string{"390", "1280"} {
 		t.Run("setup "+width, func(t *testing.T) { slowSetup(t, width) })
-		t.Run("rules "+width, func(t *testing.T) { slowRules(t, width) })
+		t.Run("merging "+width, func(t *testing.T) { slowMerging(t, width) })
 	}
 }
 
@@ -40,7 +40,7 @@ func slowSetup(t *testing.T, width string) {
 	}
 }
 
-func slowRules(t *testing.T, width string) {
+func slowMerging(t *testing.T, width string) {
 	t.Helper()
 	{
 		t.Parallel()
@@ -58,7 +58,7 @@ func slowRules(t *testing.T, width string) {
 		app.forgetRequire("acme/app")
 		forgetKeptAccess(app)
 		close(host.armed)
-		runAnswers(t, srv, c, "/r/acme/app/rules", width, func() { close(host.release) })
+		runAnswers(t, srv, c, "/r/acme/app/merging", width, func() { close(host.release) })
 	}
 }
 

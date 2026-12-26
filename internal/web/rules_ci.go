@@ -1,6 +1,6 @@
 package web
 
-// Trusted CI statuses on the Rules page (#5884, #5888; design
+// Trusted CI statuses on the Merging page (#5884, #5888; design
 // docs/design/projects/README.md, "Trusted CI statuses"). One fold under
 // Merge safety lists the repository's ci.trusted_statuses pairs: a commit
 // status name and the account that posts it, whose success counts even

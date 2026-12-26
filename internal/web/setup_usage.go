@@ -1172,7 +1172,7 @@ func usageReportChange(server string, agent bool, who string) repoChange {
 	if !agent {
 		how = "The hook sends each report to " + server + ", which your runs already reach with an access key."
 	}
-	body := openedPullBody("This adds Mergepace's usage report for Claude Code, so Mergepace knows how much each agent run used (for budgets and the Report).", who, "Add the usage report", "Set up",
+	body := openedPullBody("This adds Mergepace's usage report for Claude Code, so Mergepace knows how much each agent run used (for budgets and the Report).", who, "Add the usage report", "Setup",
 		"Merge it to turn the usage report on.",
 		"`"+usageHookPath+"`: the hook. It reads token numbers from the run's transcript and sends numbers only, never message text.",
 		"`"+usageSettingsPath+"`: runs the hook. Everything already in the file stays; the hook is added once.",

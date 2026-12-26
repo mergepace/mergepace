@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/weakspot/presses"
+	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
 // improveDB is a launcher store that also keeps the switch.
@@ -29,7 +30,7 @@ func (d *improveDB) SetWeakOff(_ context.Context, id string, off bool, _ time.Ti
 
 func TestImproveSwitch(t *testing.T) {
 	t.Parallel()
-	o, _ := newOrgPageSite(t, "", nil, nil)
+	o, f := newOrgPageSite(t, "", nil, nil)
 	db := &improveDB{LauncherStore: o.app.Launch.Store, off: map[string]bool{}}
 	o.app.Launch.Store = db
 	const at = "/w/fabrikam/settings"
@@ -42,6 +43,9 @@ func TestImproveSwitch(t *testing.T) {
 	if code != http.StatusOK || !db.off[fabrikamID] || strings.Contains(strings.ToLower(page), "anonym") {
 		t.Errorf("off: %d, %v, or the page calls the counts anonymous", code, db.off)
 	}
+	// So does a workspace with no connected account.
+	f.add(workspaces.Workspace{ID: "0192f0a0-0000-7000-8000-0000000000b9", Name: "Fresh", Slug: "fresh", MadeBy: workspaces.Person{ID: "1", Login: "octo"}})
+	wantIn(t, "no account", mustGet(t, o, "/w/fresh/settings?open=improve"), `id="feature-improve"`, `data-panel="improve"`, "Turn it off")
 	// A member of the organization who isn't an admin deletes nothing.
 	db.off = map[string]bool{}
 	o.role(acmeMember, http.StatusOK)

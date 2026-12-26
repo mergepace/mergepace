@@ -27,7 +27,7 @@ func TestFindHeldFixes(t *testing.T) {
 		{dispatch.HeldChangesAnswered, "It waits for a second review of the same commit: review the pull request yourself, or wait for a reviewer."},
 		{dispatch.HeldApprovedNoLine, "If the pull request can merge, post that line on it yourself; if not, ask for changes again."},
 		{dispatch.HeldReviewStands, "Ask whoever asked for changes on the pull request to review it again; if it still needs changes, fix it yourself."},
-		{dispatch.HoldWatchOnly, "An admin turns Mergepace on on the repository's Rules page."},
+		{dispatch.HoldWatchOnly, "An admin turns Mergepace on on the repository's Merging page."},
 		{dispatch.HoldCodeHostLimit, "Wait for the code host's limit to reset: Mergepace starts agents again by itself then."},
 		{dispatch.HoldReviewParallel, "Wait for a reviewer to finish, or pick a larger “How much agents may do” on the Agents page for more reviewers at once."},
 		{dispatch.HeldMostAgents, "To allow more, an admin raises “Most agents at once” on Agents › How much."},
@@ -303,12 +303,12 @@ func TestPausedConflictAndFailingFixes(t *testing.T) {
 	}
 }
 
-// #1537: the starts-only pause's fix names the Resume starts button on
-// Rules, not an API call.
+// #1537: the starts-only pause's fix names the choice on
+// Agents, not an API call.
 func TestResumeStartsFixNamesTheButton(t *testing.T) {
 	t.Parallel()
-	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Rules") || strings.Contains(ResumeStartsFix, "/api/") {
-		t.Fatalf("ResumeStartsFix %q: want the Resume starts button on Rules, no API call", ResumeStartsFix)
+	if !strings.Contains(ResumeStartsFix, "Resume starts") || !strings.Contains(ResumeStartsFix, "Agents at once") || strings.Contains(ResumeStartsFix, "/api/") {
+		t.Fatalf("ResumeStartsFix %q: want the choice on Agents, no API call", ResumeStartsFix)
 	}
 }
 

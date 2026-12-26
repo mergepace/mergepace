@@ -610,7 +610,7 @@ func TestOverviewNoTestsReason(t *testing.T) {
 		got[p.Number] = p
 	}
 	old := got[20]
-	if old.Phase != stats.PhaseNoTests || old.Next != setupcheck.NoTestsReason() || old.NextHref != "/r/acme/app/rules?open=no-tests#more-no-tests" {
+	if old.Phase != stats.PhaseNoTests || old.Next != setupcheck.NoTestsReason() || old.NextHref != "/r/acme/app/merging?open=notests" {
 		t.Errorf("old: %+v", old)
 	}
 	if y := got[21]; y.NextHref != "" || strings.Contains(y.Next, "Needs no tests") {

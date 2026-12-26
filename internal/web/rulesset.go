@@ -23,7 +23,7 @@ import (
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
-// setRow is one line of "Set for you" on the Rules page (ui design, "Rules
+// setRow is one line of "Set for you" on the Merging page (ui design, "Rules
 // and settings without typing", build step 1): what Mergepace worked out
 // or uses, read-only. From marks a value that comes from the server;
 // Link and Href are the one way on, when there is one.

@@ -10,7 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 )
 
-// Run main's failed jobs again once on the Rules page (#29): off by
+// Run main's failed jobs again once on the Merging page (#29): off by
 // default, turning it on lists a "Looser:" line first, turning it off saves
 // at once, and a value that isn't yes or no saves nothing.
 func TestRulesRerunFailedOnMain(t *testing.T) {

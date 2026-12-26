@@ -140,6 +140,10 @@ var panelAsks = []struct {
 	{id: "z_trains", key: "merge.trains_at_once", value: "1", undo: true},
 	{id: "z_fresh", key: "merge.fresh_base", value: "off", asks: true},
 	{id: "z_alone", key: "merging.standalone_folders", value: "docs/changes", asks: true},
+	{id: "z_linked", key: "merging.linked_folders", value: "backend/migrations + backend/db", undo: true},
+	{id: "flaky", key: "ci.rerun_stopped_on_pulls", value: "on", asks: true},
+	{id: "flaky", key: "ci.rerun_reported_flaky_on_pulls", value: "on", asks: true},
+	{id: "cantopen", key: "handoff.open_pull_request", value: "on", asks: true},
 	{id: "broken", key: "merge.stop_after_break", value: "until_person", undo: true},
 	{id: "broken", key: "merge.stop_after_break", value: "off", asks: true},
 	{id: "broken", key: "merge.auto_revert", value: "on", asks: true},
@@ -474,7 +478,7 @@ func TestPanelSavedWithoutScript(t *testing.T) {
 	if resp.StatusCode != http.StatusSeeOther || !strings.Contains(page, "Saved: ") || !panelUndoRe.MatchString(page) {
 		t.Errorf("%d, no Saved with Undo on the page", resp.StatusCode)
 	}
-	if _, page = get(t, p.c, p.srv.URL+"/r/acme/app/rules?open=z_train"); strings.Contains(page[strings.Index(page, `data-panel="z_train"`):], "Saved: ") {
+	if _, page = get(t, p.c, p.srv.URL+"/r/acme/app/merging?open=z_train"); strings.Contains(page[strings.Index(page, `data-panel="z_train"`):], "Saved: ") {
 		t.Error("another panel says it was saved")
 	}
 }

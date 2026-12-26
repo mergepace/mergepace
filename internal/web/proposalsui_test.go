@@ -383,7 +383,7 @@ func TestProposalSettingNeedsLevels(t *testing.T) {
 	app, press, _, mem, _ := proposalsSite(t, "admin")
 	p := propose(t, app, "Longer claims", proposals.Change{Kind: proposals.KindSetting, Setting: levels.ClaimMinutes, Value: 90})
 	app.UseLevels(func(context.Context) bool { return false }, func() LevelsStore { return nil })
-	if _, out := press(applyPath(p.ID), nil); !strings.Contains(out, "Change “Take a task back after” on the Rules tab.") {
+	if _, out := press(applyPath(p.ID), nil); !strings.Contains(out, "Change “Take a task back after” on the Merging page.") {
 		t.Fatalf("levels off:\n%s", out)
 	}
 	if st, _ := mem.state(p.ID); st != store.ProposalNew {

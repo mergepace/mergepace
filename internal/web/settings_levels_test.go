@@ -248,7 +248,7 @@ func TestLevelsOnModeFromLevels(t *testing.T) {
 	}
 }
 
-// A person's pick on the Rules page holds over the mode the workspace
+// A person's pick on the Merging page holds over the mode the workspace
 // sets, also when it is the server's own (Full): it is saved as the
 // repository's, never as "follow the workspace", which would put the
 // workspace's mode in force instead. A repository that follows the

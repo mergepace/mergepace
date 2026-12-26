@@ -429,7 +429,7 @@ func taskProps(add bool) map[string]any {
 		p["created_at"] = map[string]any{"type": "string", "maxLength": 40, "description": "Optional: when the task was written (RFC 3339): tasks written earlier go first."}
 		p["start_id"] = map[string]any{"type": "string", "maxLength": 34, "description": "Only for a planner run whose instructions say Mergepace writes its tasks: your start ID. Mergepace then writes the task where an admin picked and answers its ref."}
 		p["lines"] = map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax}, "maxItems": 10,
-			"description": "Only with start_id: the lines the repository's agent rules ask for, each a label, a colon and a value (Home: Rules › Agents), written beside design."}
+			"description": "Only with start_id: the lines the repository's agent rules ask for, each a label, a colon and a value (Home: Agents › Builders), written beside design."}
 		p["tier"] = map[string]any{"type": "string", "enum": []string{route.TierLight, route.TierStandard, route.TierStrong}, "description": "Only with start_id: the task's size, which sets its label. Left out: standard."}
 	}
 	return p

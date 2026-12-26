@@ -324,7 +324,7 @@ func TestOverviewLayout(t *testing.T) {
 	// One filled button: the first Needs-you item's on-site action. The
 	// off-site "Approve on GitHub" and every other action are outlined,
 	// and so is "Add an agent" while something needs you.
-	if n := primaryButtons(body); n != 1 || !strings.Contains(body, `<a class="button primary ui-act" href="/r/acme/app/rules?open=approvers#approvers">Add a reviewer account</a>`) {
+	if n := primaryButtons(body); n != 1 || !strings.Contains(body, `<a class="button primary ui-act" href="/r/acme/app/merging?open=z_trusted">Add a reviewer account</a>`) {
 		t.Errorf("%d filled buttons, want only Add a reviewer account:\n%s", n, body)
 	}
 	if strings.Count(body, "Approve on GitHub") != 1 || strings.Count(body, "Add a reviewer account") != 1 {

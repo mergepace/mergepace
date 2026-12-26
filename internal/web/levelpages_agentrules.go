@@ -242,7 +242,7 @@ func (s *Server) levelRefsSeen(ctx context.Context, r *http.Request, repos []str
 // "Rules text on public repositories"): the repository is private, or the
 // viewer has live code host write on it; a role given in Mergepace never
 // counts. Without sign-in everyone who reaches the page sees them, as on a
-// repository's Rules page. At most levelRulesAsked repositories are asked;
+// repository's Merging page. At most levelRulesAsked repositories are asked;
 // an answer that can't be read counts as no (fail closed).
 func (s *Server) levelRulesSeen(ctx context.Context, r *http.Request, repos []string) bool {
 	if s.Auth == nil {

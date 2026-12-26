@@ -699,6 +699,10 @@ func (s *Server) taskPageFor(ctx context.Context, r *http.Request, repo, task st
 		v.UndoLater = taskUndoLater
 	}
 
+	if !merged && !prClosed && pr > 0 {
+		v.AgentChecks = agentChecksOn(ctx, s, r, repo, pr)
+	}
+
 	// For engineers.
 	if task != "" {
 		v.Facts = append(v.Facts, taskFact{"Task", task})

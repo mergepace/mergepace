@@ -68,6 +68,16 @@ func KeyText(key string, st settings.Settings, base config.Config) (text string,
 		return yes(c.Merging.Enabled), true
 	case "merging.standalone_folders":
 		return strings.Join(c.Merging.StandaloneFolders, "\n"), true
+	case "merging.linked_folders":
+		return strings.Join(c.Merging.LinkedFolders, "\n"), true
+	case "ci.rerun_stopped_on_pulls":
+		return yes(c.CI.RerunStoppedOnPulls), true
+	case "ci.rerun_reported_flaky_on_pulls":
+		return yes(c.CI.RerunReportedFlakyOnPulls), true
+	case "flaky.issues":
+		return yes(c.Flaky.Saved), true
+	case "handoff.open_pull_request":
+		return yes(c.Handoff.OpenPullRequest), true
 	case "first":
 		out := make([]string, len(st.First))
 		for i, f := range st.First {
@@ -77,6 +87,9 @@ func KeyText(key string, st settings.Settings, base config.Config) (text string,
 	}
 	return "", false
 }
+
+// On reports whether text is a yes.
+func On(text string) bool { return text == on }
 
 // SetKey puts text as key's value on st, or says what is wrong with it. What
 // the value may be beyond its shape is checked when the settings are saved
@@ -181,10 +194,33 @@ func SetKey(st *settings.Settings, base config.Config, key, text string) (proble
 			return err.Error() + "."
 		}
 		st.StandaloneFolders = &list
+	case "merging.linked_folders":
+		list := mergerule.CleanLinkedFolders(entries(text))
+		if err := mergerule.LinkedFoldersError(list); err != nil {
+			return err.Error() + "."
+		}
+		st.LinkedFolders = &list
+	case "ci.rerun_stopped_on_pulls":
+		return onlyTrue(&st.RerunStopped, text)
+	case "ci.rerun_reported_flaky_on_pulls":
+		return onlyTrue(&st.RerunFlaky, text)
+	case "flaky.issues":
+		return onlyTrue(&st.FlakyIssues, text)
+	case "handoff.open_pull_request":
+		return onlyTrue(&st.OpenPulls, text)
 	default:
 		return pickOne
 	}
 	return problem
+}
+
+// onlyTrue saves a yes or no whose no is nothing saved.
+func onlyTrue(into *settings.OnlyTrue, text string) string {
+	if text != on && text != off {
+		return pickOne
+	}
+	*into = settings.OnlyTrue(text == on)
+	return ""
 }
 
 // AnyRepo is a repository's level for working with its values alone, where

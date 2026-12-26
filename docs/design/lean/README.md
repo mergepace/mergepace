@@ -91,7 +91,7 @@ Recent changes have one home, Settings › What changed here, with Undo. The sta
 - **Linear, Jira, GitLab, ClickUp:** sign in, then pick from a list, once for the workspace. New work: until a service has its sign-in, its form stays.
 - **A checked house rule** is in your words; Mergepace offers the matching ready-made check.
 - **First agent:** where it runs, then what to paste. My computer is picked first, because it takes one line. The cloud needs three things pasted, and the page says so.
-- **People:** a role says what the person may do. **Viewer** sees everything, changes nothing · **Member** also pauses agents and groups repositories · **Admin** also makes rules stricter and invites people · **Owner** also gives every role and deletes the workspace. Under them: "Taking work, merging and loosening a rule always need access on GitHub."
+- **People:** a role says what the person may do. **Viewer** sees names, numbers, settings and task titles, never code · **Member** also groups repositories · **Admin** also makes rules stricter and invites people · **Owner** also gives every role and renames the workspace. Under them: "Taking work, pausing agents, merging and loosening a rule always need access on GitHub."
 - **New workspace** never picks an account in advance.
 
 ## One list of features

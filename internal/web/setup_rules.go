@@ -53,7 +53,7 @@ func (s *Server) setupRulesRows(r *http.Request, repo string, canEdit bool) ([]s
 			}
 		}
 	}
-	// References show to people who may change them, as on the Rules page;
+	// References show to people who may change them, as on the Merging page;
 	// the check is the viewer's own edit right, already known (no read).
 	if canEdit {
 		if row, ok := setupcheck.ReferencesRow(s.unreadableRefs(ctx, repo)); ok {

@@ -106,7 +106,7 @@ func TestSetupPageRepoIDUnknown(t *testing.T) {
 	}
 }
 
-// "Set for you" on the Rules page shows the settings of the repository
+// "Set for you" on the Merging page shows the settings of the repository
 // with its current ID (#1124), and nothing while the ID can't be read.
 func TestSetForYouRepoID(t *testing.T) {
 	t.Parallel()

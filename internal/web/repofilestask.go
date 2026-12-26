@@ -524,7 +524,7 @@ func (s *Server) repoFilesInForce(ctx context.Context, repo string) (v repoFiles
 	}
 	eff, err := levels.Resolve(chain, server)
 	if err != nil {
-		return repoFilesView{Unread: "the settings can't be used. Fix them on the Rules page"}
+		return repoFilesView{Unread: "the settings can't be used. Fix them on the Merging page"}
 	}
 	// The server's file is the base; the levels below it win kind by kind.
 	if m, ok := eff.Get(levels.RepoFiles).Value.(map[string]string); ok {

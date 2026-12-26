@@ -186,7 +186,7 @@ func (r *Router) trackerConnected(ctx context.Context, repo string) bool {
 
 // NoSourceReason is the answer when no task source is on for a repository
 // (tasks design, "When no source is on").
-const NoSourceReason = "No task sources are on for this repository; turn one on in Rules"
+const NoSourceReason = "No task sources are on for this repository; turn one on in Work"
 
 // NoTrackerTasks is the answer when the only sources are connected trackers
 // and they have nothing ready.

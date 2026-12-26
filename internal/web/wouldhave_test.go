@@ -230,7 +230,7 @@ func TestReportWouldHaveSection(t *testing.T) {
 	for _, want := range []string{
 		"What Mergepace would have done",
 		"Would have merged #42 (rule: Everything else)",
-		`<a class="button secondary" href="/r/acme/app/rules#mode">Turn on</a>`,
+		`<a class="button secondary" href="/r/acme/app/merging?open=who">Turn on</a>`,
 	} {
 		if !strings.Contains(b, want) {
 			t.Errorf("Report without %s:\n%s", want, b)
@@ -243,12 +243,12 @@ func TestReportWouldHaveSection(t *testing.T) {
 
 	// A day of watching: "Turn on" is the filled button.
 	clk.add(23 * time.Hour)
-	if b := page(); !strings.Contains(b, `<a class="button primary" href="/r/acme/app/rules#mode">Turn on</a>`) {
+	if b := page(); !strings.Contains(b, `<a class="button primary" href="/r/acme/app/merging?open=who">Turn on</a>`) {
 		t.Errorf("no filled Turn on after a day:\n%s", b)
 	}
 
 	setPerm("write")
-	if b := page(); strings.Contains(b, `href="/r/acme/app/rules#mode">Turn on`) || !strings.Contains(b, "Only the repository's admins can turn Mergepace on.") {
+	if b := page(); strings.Contains(b, `href="/r/acme/app/merging?open=who">Turn on`) || !strings.Contains(b, "Only the repository's admins can turn Mergepace on.") {
 		t.Errorf("write access sees Turn on:\n%s", b)
 	}
 }

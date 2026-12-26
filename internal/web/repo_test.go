@@ -107,7 +107,7 @@ func TestTargetUnknownShown(t *testing.T) {
 	}
 }
 
-// Adding a trusted reviewer account on the Rules page asks first ("Looser:"
+// Adding a trusted reviewer account on the Merging page asks first ("Looser:"
 // naming it); after the save, the page never shows review.other_person's
 // sentence for it (the address carries no review=), and removing it doesn't
 // either. (Beside TestRulesReviewOtherPerson in merge_test.go, kept here

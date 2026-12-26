@@ -1044,7 +1044,7 @@ function mpOpenHash() {
   if (!id || mpHashOpened === location.href) return;
   try { id = decodeURIComponent(id); } catch (err) { return; }
   var el = document.getElementById(id);
-  // A part of the page as it was before: only the browser knows a link's
+  // A part of a page as it was before (Rules, Team): only the browser knows a link's
   // #part, and the page says where each is now. An address that opened a panel
   // itself stays.
   var moved = !el && document.querySelector("#panel[hidden]") && document.querySelector("div[data-parts]");

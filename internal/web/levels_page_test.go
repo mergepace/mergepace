@@ -84,7 +84,8 @@ func TestLevelGrantsOnPages(t *testing.T) {
 	_, body := ps.page("cat", http.MethodGet, "/w/acme/defaults?open=atonce", nil)
 	mustHave(t, "Admin's panel", body, "You can make these rules stricter. Making them looser needs an owner of acme on GitHub.", `name="lock"`, `class="primary">Save</button>`)
 	_, body = ps.page("cat", http.MethodGet, "/w/acme/defaults?open=z_trusted", nil)
-	mustNot(t, "Admin's trusted reviewers", body, `name="lock"`)
+	mustNot(t, "Admin's trusted reviewers", body, `name="lock"`, `class="primary">Save</button>`)
+	mustHave(t, "Admin's trusted reviewers", body, "Only an owner of acme on GitHub can make this change.")
 
 	// Stricter is saved, with no Undo (undoing it would be looser).
 	body = post(url.Values{"agents": {"4"}, "v.agents": {version(org, levels.Agents)}})

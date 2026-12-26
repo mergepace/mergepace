@@ -204,7 +204,7 @@ func TestSetupButtonsAnswerOnlyTheirCard(t *testing.T) {
 			if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" || resp.Header.Get("HX-Retarget") != "" {
 				t.Fatalf("%d %v\n%s", resp.StatusCode, resp.Header, body)
 			}
-			if !strings.Contains(body, tc.card) || !strings.Contains(body, `hx-swap-oob="outerHTML:.tabs a[href='/r/acme/app/setup']"`) {
+			if !strings.Contains(body, tc.card) || !strings.Contains(body, `id="feature-setup" hx-swap-oob="true"`) {
 				t.Fatalf("no card %s or no count:\n%s", tc.card, body)
 			}
 			if strings.Contains(body, `id="setup-part"`) || strings.Contains(body, "<html") || strings.Count(body, `<div class="card" id=`) != 1 {
@@ -315,9 +315,9 @@ func TestSetupTestsRowPointsAtNeedsNoTests(t *testing.T) {
 		var docs, rules bool
 		for _, l := range d.Todo[0].Links {
 			docs = docs || l.Href == "https://docs.example/ci.md"
-			rules = rules || l.Href == "/r/acme/app/rules?open=no-tests#more-no-tests"
+			rules = rules || l.Href == "/r/acme/app/merging?open=notests"
 		}
-		if !docs || rules != want || strings.Contains(d.Todo[0].Detail, "Needs no tests") != want {
+		if !docs || rules != want || strings.Contains(d.Todo[0].Detail, "need no tests") != want {
 			t.Errorf("%d waiting: docs %v rules link %v detail %q", n, docs, rules, d.Todo[0].Detail)
 		}
 	}

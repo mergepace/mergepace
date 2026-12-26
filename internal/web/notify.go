@@ -874,7 +874,7 @@ func (s *Server) followPage(w http.ResponseWriter, r *http.Request) {
 		s.renderNotes(w, r, "")
 		return
 	}
-	back := "/r/" + repo + "/rules#open-prs"
+	back := "/r/" + repo + "/tasks"
 	if r.PostFormValue("from") == "notifications" {
 		back = needsPath
 	}
@@ -1096,7 +1096,7 @@ func noteRows(items []notify.Item, needy map[string]int, now time.Time) []noteRo
 		case notify.KindLimitHeld:
 			r.Home, r.Label = repo+"/agents?open=atonce", "Agents at once"
 		case notify.KindModelChecksUsedUp:
-			r.Home, r.Label = repo+"/rules", "Rules"
+			r.Home, r.Label = repo+"/agents?open=helper", "AI helper"
 		case notify.KindLauncherBroken, notify.KindLauncherFixed:
 			r.Home, r.Label = repo+"/agents?open=connections", "Connections"
 		default:

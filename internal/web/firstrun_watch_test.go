@@ -92,7 +92,7 @@ func TestNewRepositoryStartsInWatchOnly(t *testing.T) {
 		t.Fatalf("%d mode changes, want 1", n)
 	}
 	body = page("/r/acme/app/today")
-	if !strings.Contains(body, "What Mergepace would have done") || !strings.Contains(body, `href="/r/acme/app/rules#mode">Turn on</a>`) {
+	if !strings.Contains(body, "What Mergepace would have done") || !strings.Contains(body, `href="/r/acme/app/merging?open=who">Turn on</a>`) {
 		t.Fatalf("the Overview should show the Report's Turn on in Watch only\n%s", body)
 	}
 }

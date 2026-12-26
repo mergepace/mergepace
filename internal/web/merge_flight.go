@@ -239,8 +239,11 @@ func (s *Server) rulesPageQuick(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if to := knowledgeMoved(r, repo); to != "" { // house rules, documents, the checklist
-		http.Redirect(w, r, to, http.StatusSeeOther)
+	if !isHX(r) || r.Header.Get("HX-Boosted") != "" {
+		// Rules is Merging, Knowledge, Work and Agents now. A page of the
+		// old Rules that is still open asks for its body with script, and
+		// gets it below, until that page is deleted.
+		http.Redirect(w, r, rulesMoved(r, repo), http.StatusSeeOther)
 		return
 	}
 	n, _ := strconv.Atoi(r.URL.Query().Get("refreshed"))

@@ -54,7 +54,7 @@ const deleteWait = time.Minute
 // Lines of the actions.
 const (
 	msgActSignIn    = "This needs you signed in on this page. Sign in, then press it again."
-	msgSelfSettings = "That's the account you're signed in with. Change it in Settings › Account."
+	msgSelfSettings = "That's the account you're signed in with. Change it in Settings › How you sign in."
 	msgReadAgain    = "Mergepace couldn't read this account just now. Nothing changed: press it again in a minute."
 	msgNoSignOut    = "Mergepace can't sign this account out everywhere: this server keeps no sign-ins in its database, or the account signs in only through a company."
 	msgSignedOut    = "Signed them out everywhere: every browser and agent app. They can sign in again."

@@ -398,30 +398,27 @@ const (
 
 // soonPages are the pages that read the code host before they can answer.
 var soonPages = map[string]bool{
-	"GET /{$}":                              true,
-	"GET /r/{owner}/{name}/today":           true,
-	"GET /r/{owner}/{name}/tasks":           true,
-	"GET /r/{owner}/{name}/task/{id}":       true,
-	"GET /r/{owner}/{name}/pr/{n}":          true,
-	"GET /r/{owner}/{name}/agents":          true,
-	"GET /r/{owner}/{name}/rules":           true,
-	"GET /r/{owner}/{name}/rules/customize": true,
-	"GET /r/{owner}/{name}/rules/merge":     true,
-	"GET /r/{owner}/{name}/rules/loaded":    true,
-	"GET /r/{owner}/{name}/knowledge":       true,
-	"GET /r/{owner}/{name}/report":          true,
-	"GET /r/{owner}/{name}/security":        true,
-	"GET /r/{owner}/{name}/setup":           true,
-	"GET /r/{owner}/{name}/stop":            true,
-	"GET /w/{owner}":                        true,
-	"GET /w/{owner}/defaults":               true,
-	"GET /w/{owner}/people":                 true,
-	"GET /w/{owner}/settings":               true,
-	"GET /w/{owner}/model-key":              true,
-	"GET /w/{owner}/p/{project}":            true,
-	"GET /w/{owner}/p/{project}/rules":      true,
-	"GET /w/{owner}/p/{project}/team":       true,
-	"GET /w/{owner}/p/{project}/people":     true,
+	"GET /{$}":                            true,
+	"GET /r/{owner}/{name}/today":         true,
+	"GET /r/{owner}/{name}/tasks":         true,
+	"GET /r/{owner}/{name}/task/{id}":     true,
+	"GET /r/{owner}/{name}/pr/{n}":        true,
+	"GET /r/{owner}/{name}/agents":        true,
+	"GET /r/{owner}/{name}/merging":       true,
+	"GET /r/{owner}/{name}/merging/rules": true,
+	"GET /r/{owner}/{name}/knowledge":     true,
+	"GET /r/{owner}/{name}/report":        true,
+	"GET /r/{owner}/{name}/security":      true,
+	"GET /settings":                       true,
+	"GET /w/{owner}":                      true,
+	"GET /w/{owner}/defaults":             true,
+	"GET /w/{owner}/people":               true,
+	"GET /w/{owner}/settings":             true,
+	"GET /w/{owner}/model-key":            true,
+	"GET /w/{owner}/p/{project}":          true,
+	"GET /w/{owner}/p/{project}/rules":    true,
+	"GET /w/{owner}/p/{project}/team":     true,
+	"GET /w/{owner}/p/{project}/people":   true,
 }
 
 // soonBuild is one page being built for one person.
@@ -563,14 +560,21 @@ func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 }
 
 // renderSoon draws the frame: the app bar, the repository's tabs when the
-// address has one (its name is all it says), and "Reading…". It reads
+// address names one (its name is all it says), and "Reading…". It reads
 // nothing from the code host.
 func (s *Server) renderSoon(w http.ResponseWriter, r *http.Request) {
 	repo := r.PathValue("owner") + "/" + r.PathValue("name")
+	settings := r.URL.Path == "/settings"
+	if settings {
+		repo = s.cleanRepo(r.URL.Query().Get("repo"))
+	}
 	d := s.page(r, pageData{Title: "Reading…", Repos: s.repoListOf(r, true).repos, Error: "reading"})
 	d.Error, d.SSO, d.SSOURL = "", false, ""
-	if r.PathValue("name") != "" && validRepo(repo) {
+	if validRepo(repo) {
 		d.Title, d.Repo, d.Tab = repo, repo, firstPaintTabs[r.Pattern]
+	}
+	if settings { // the bar and the tabs as on Settings itself
+		d.SettingsView = &settingsView{}
 	}
 	d.Checking = r.URL.RequestURI()
 	s.render(w, "soon", "layout.html", d)

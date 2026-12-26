@@ -138,8 +138,7 @@ same texts from `start_info`.
 After the role's own text, `start_info` adds, for builders and reviewers
 only, a few facts about the repository's code (see [below](#what-builders-and-reviewers-are-told-about-the-code)),
 then the rules for agents that name the role (or no role), then the skills
-for the role. Where an admin picked
-**Try changes and keep what helps** and a trial of new text for builders is
+for the role. Where an admin picked **Yes, and try others** for the AI helper and a trial of new text for builders is
 running, half the builder starts get one more block after the admins' text
 (picked from the start ID and saved with the start; a start that fixes a
 pull request gets the side of the start that opened it). The texts below

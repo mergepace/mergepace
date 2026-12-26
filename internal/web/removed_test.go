@@ -151,7 +151,7 @@ func TestRemovedPage(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("rules: %d", code)
 	}
-	has(t, body, removedCard, `href="/r/acme/app/rules" aria-current="page"`)
+	has(t, body, removedCard, `href="/r/acme/app/merging" aria-current="page"`)
 
 	// A form or a part of a page changes nothing and isn't swapped in.
 	req, _ := http.NewRequest(http.MethodPost, site.URL+"/r/acme/app/pause", strings.NewReader(""))
