@@ -3,6 +3,7 @@ package route
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -57,16 +58,13 @@ func TestAlreadyDoneHeld(t *testing.T) {
 	if res.Task == nil || res.Task.Ref != "#41" {
 		t.Fatalf("held: got %+v, want #41 instead", res)
 	}
-	if len(res.Skipped) != 1 || res.Skipped[0].Task != "#40" || res.Skipped[0].Kind != SkipAlreadyDone || !strings.Contains(res.Skipped[0].With, "a reviewer checks it") {
-		t.Fatalf("skips: %+v", res.Skipped)
+	if s := res.Skipped; len(s) != 1 || !reflect.DeepEqual(s[0], doneCheckSkip(Task{Ref: "#40", doneCheck: alreadydone.Pending})) {
+		t.Fatalf("skips: %+v", s)
 	}
+	// Not even the builder that gave it back claims it.
 	for _, agent := range []string{"builder-1", "builder-3"} {
-		c, err := r.Claim(context.Background(), "acme/app", agent, "#40", []string{"a/x.go"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if c.Status != Wait || c.Lease != nil || !strings.Contains(c.Reason, "already done") {
-			t.Fatalf("claim_task by %s: %+v", agent, c)
+		if c, err := r.Claim(context.Background(), "acme/app", agent, "#40", []string{"a/x.go"}); err != nil || c.Lease != nil || len(c.Skipped) != 1 || c.Skipped[0].Kind != SkipAlreadyDone {
+			t.Fatalf("claim_task by %s: %+v %v", agent, c, err)
 		}
 	}
 	if err := r.Leases.Release(res.Lease.ID); err != nil {

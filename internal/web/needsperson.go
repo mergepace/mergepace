@@ -1020,9 +1020,14 @@ func doneClosePress(s *Server) http.HandlerFunc {
 			return
 		}
 		if s.liveApply(w, r, repo, func(d *liveData) {
-			before := len(d.DoneClose)
-			d.DoneClose = slices.DeleteFunc(slices.Clone(d.DoneClose), func(it doneCloseItem) bool { return it.Task == task })
-			d.Waiting = max(d.Waiting-(before-len(d.DoneClose)), 0)
+			var kept []doneCloseItem
+			for _, it := range d.DoneClose {
+				if it.Task != task {
+					kept = append(kept, it)
+				}
+			}
+			d.Waiting = max(d.Waiting-len(d.DoneClose)+len(kept), 0)
+			d.DoneClose = kept
 		}) {
 			return
 		}

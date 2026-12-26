@@ -96,7 +96,7 @@ func (db *DB) DecideDoneClaim(ctx context.Context, c alreadydone.Claim) (bool, e
 // EndDoneClaim deletes repo's claim on task made at or before through: its
 // task was ended. A newer claim (made after through) is kept.
 func (db *DB) EndDoneClaim(ctx context.Context, repo, task string, through time.Time) error {
-	_, err := db.pool.Exec(ctx, `DELETE FROM already_done WHERE repo = $1 AND task = $2 AND claimed_at <= $3`,
-		strings.ToLower(repo), strings.ToLower(task), through.UTC())
+	key := []any{strings.ToLower(repo), strings.ToLower(task), through.UTC()}
+	_, err := db.pool.Exec(ctx, `DELETE FROM already_done WHERE (repo, task) = ($1, $2) AND claimed_at <= $3`, key...)
 	return err
 }
