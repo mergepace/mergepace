@@ -194,7 +194,7 @@ for (const width of [390, 1280]) {
   check(wide[0] === wide[1], `Add a task: the title is ${wide[0]} px wide, the box under it ${wide[1]}`);
   // Refused, the form comes back with the cursor in the box to fix.
   await page.locator("#add-title").fill("Tidy up");
-  await page.locator("#add-task summary", { hasText: "More" }).click();
+  await page.locator("#add-task summary", { hasText: "Your own ID and a link" }).click();
   await page.locator("#add-ref").fill("#12");
   await page.locator("#add-task button", { hasText: "Add the task" }).click();
   await page.waitForSelector("#add-ref-err");

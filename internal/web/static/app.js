@@ -1376,12 +1376,13 @@ document.addEventListener("change", function (e) {
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
     if (e.key !== "Tab") return;
     var stops = Array.prototype.filter.call(p.querySelectorAll("a[href], button, input:not([type=hidden]), textarea, select, summary"), function (el) {
-      return !el.disabled && el.checkVisibility() && (el.type !== "radio" || el.checked || !p.querySelector('input[name="' + CSS.escape(el.name) + '"]:checked'));
+      return !el.matches(":disabled") && el.checkVisibility() && (el.type !== "radio" || el.checked || !p.querySelector('input[name="' + CSS.escape(el.name) + '"]:checked'));
     });
     if (!stops.length) { e.preventDefault(); return; }
     var first = stops[0], last = stops[stops.length - 1], now = document.activeElement;
     if (e.shiftKey && (now === first || !stops.includes(now))) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && (now === last || !p.contains(now))) { e.preventDefault(); first.focus(); }
+    // Forward from the last stop, or from a notice with no stop after it.
+    else if (!e.shiftKey && (!p.contains(now) || !(now.compareDocumentPosition(last) & 4))) { e.preventDefault(); first.focus(); }
   });
   // The request for a panel failed: the page with the panel in it says what is
   // wrong, or works.

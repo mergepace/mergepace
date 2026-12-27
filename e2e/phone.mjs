@@ -221,7 +221,7 @@ async function look(page, where, width) {
     say(".appbar .repo-name", "long-repository-name");
     document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "long-repository-name. Find, or change repository");
     const pill = document.querySelector(".appbar .needs-pill");
-    if (pill) { pill.hidden = false; pill.textContent = "14 need you"; }
+    if (pill) { pill.hidden = false; pill.textContent = "14 need you"; const said = pill.getAttribute("aria-label"); if (said) pill.setAttribute("aria-label", said.replace(/^\d+ needs?/, "14 need")); }
   });
 
   // No words on top of other words: two labels side by side that don't fit
@@ -306,7 +306,7 @@ async function look(page, where, width) {
 // rowsByKeyboard opens each row of the page with Enter alone and looks at its
 // panel: the keyboard goes in, Tab stays in, Escape closes it onto the row.
 async function rowsByKeyboard(page, p, width, scheme) {
-  if (/[?&]open=/.test(p.path)) return;
+  if (await page.evaluate(() => !!document.querySelector("#panel:not([hidden])"))) return; // it opened with a panel, whose rows are behind it
   const ids = await page.evaluate(() => [...document.querySelectorAll("main a.mp-feature[id][hx-get]")].filter(visible).map((el) => el.id));
   const before = page.url();
   for (const id of ids) {

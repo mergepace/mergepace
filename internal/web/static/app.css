@@ -1249,6 +1249,7 @@ details.card:not(.org-group):not([open]) > summary::before { content: "▸"; con
   .appbar .brand { min-height: 44px; }
   main > p > a:only-child, .away-open a, .customize-link > a:first-child, p.actions > a, ul.rows .who > a, ol.rows .who > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   .task-back a, a.back, .ui-row-title > a, .actions-row > a, ul.rows li > a, ol.rows li > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+  .needs-item h3 > a, .needs-told .actions > a, th > a { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
   a.back { margin-top: 0; }
 }
 
