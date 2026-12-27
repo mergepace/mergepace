@@ -324,6 +324,13 @@ func TestLockedAndAsked(t *testing.T) {
 	if p.Looser == nil || !slices.Equal(p.Looser.Use.Fields, want) || p.Looser.Keep.Href != "/page?open=speed" {
 		t.Errorf("asked: %+v", p.Looser)
 	}
+	if p.Looser.Use.Label != "Use it" {
+		t.Errorf("the yes button says %q, want Use it", p.Looser.Use.Label)
+	}
+	named := Build(f, Look{Values: fakeValues{}, Page: testPage, Result: Result{Ask: []string{"More."}, Confirm: "key", UseLabel: "Let it read this document"}})
+	if named.Looser == nil || named.Looser.Use.Label != "Let it read this document" {
+		t.Errorf("a question with its own yes button: %+v", named.Looser)
+	}
 	final := feature(t, "ws5")
 	if p := Build(final, Look{Values: fakeValues{}, Page: testPage, Result: Result{Saved: "x", Undo: "k"}}); p.Saved.Undo != nil || !p.Final {
 		t.Error("something that can't be undone offers Undo")

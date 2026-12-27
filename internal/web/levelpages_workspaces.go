@@ -2173,6 +2173,10 @@ type docsForm struct {
 	NoRepo  string
 	// Remove is Disconnect, once it is connected.
 	Remove *uiAction
+	// Reads is what it may read, each with Remove (docsReads), once it is
+	// connected; NoReads says so when it lists nothing.
+	Reads   []uiRow
+	NoReads string
 }
 
 // docsPosted is what the form posted, to show it again when refused.
@@ -2316,6 +2320,7 @@ func docsFormOf(s *Server, r *http.Request, c *levelCall, spec integration.Spec,
 		saved = conn.MayServe
 		f.Remove = &uiAction{Label: "Disconnect", Danger: true, Post: post, Plain: true, Aria: "Disconnect " + spec.Title,
 			Fields: []uiField{{Name: "act", Value: "docs-remove"}, {Name: "integration", Value: spec.Name}}}
+		f.Reads, f.NoReads = docsReads(r.Context(), s, c, spec.Name, *conn, post)
 	}
 	if posted != nil && posted.name == spec.Name {
 		typed := store.Connection{Options: posted.options, Scope: posted.scop}
@@ -2415,6 +2420,8 @@ func workspaceDocsPost(s *Server, w http.ResponseWriter, r *http.Request, c *lev
 			}
 		}
 		show(http.StatusOK, orgResult{docs: &docsPosted{name: name, done: "Saved " + spec.Title + " for " + mo.org.Name + "."}})
+	case docsUnreadAct:
+		docsUnread(s, w, r, mo.org.Slug, mo.org.Name, spec, conn, found, show)
 	case "docs-remove":
 		if !found {
 			show(http.StatusConflict, orgResult{docs: &docsPosted{name: name, failed: spec.Title + " isn't connected, so there's nothing to disconnect."}})

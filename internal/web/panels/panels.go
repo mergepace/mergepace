@@ -97,6 +97,8 @@ type Result struct {
 	Ask      []string
 	Confirm  string
 	AskTitle string
+	// UseLabel is the yes button's words; "" is "Use it".
+	UseLabel string
 	Problem  string
 	// Note is said when the press changed nothing.
 	Note string
@@ -416,7 +418,7 @@ func (b *builder) ask() *ui.Looser {
 	slices.SortFunc(fields, func(x, y ui.Field) int { return strings.Compare(x.Name, y.Name) })
 	fields = append(fields, ui.Field{Name: ConfirmField, Value: b.l.Result.Confirm})
 	return &ui.Looser{ID: "panel-looser", Title: b.l.Result.AskTitle, Lines: b.l.Result.Ask,
-		Use:  &ui.Action{Label: "Use it", Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
+		Use:  &ui.Action{Label: cmp.Or(b.l.Result.UseLabel, "Use it"), Post: cmp.Or(b.l.Result.Post, b.l.Page.Post), Primary: true, Target: "#panel", Fields: fields},
 		Keep: &ui.Action{Label: "Keep it as it is", Href: b.l.Page.Open(b.f.ID), Get: b.l.Page.Self, Target: "#panel"}}
 }
 

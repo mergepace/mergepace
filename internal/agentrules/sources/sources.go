@@ -87,6 +87,60 @@ type Through interface {
 	Connectable
 	Through(client *integration.Client, open Opener) DocSource
 	Within(conn integration.Connection, address string) error
+	// Entry is the one entry that lets conn read address ("Let it read
+	// this document"; docs/design/docsources): the key of the scope option
+	// it goes in and the line to add there (a space, a project, a page, a
+	// document or a site), read from the address alone, with no call and
+	// no secret. An address it can't place is an error in plain words.
+	Entry(conn integration.Connection, address string) (key, entry string, err error)
+}
+
+// AddEntry is scope with entry added as a line of key (once: an entry
+// already there, in any case, adds nothing). scope isn't changed.
+func AddEntry(scope map[string]string, key, entry string) map[string]string {
+	out := make(map[string]string, len(scope)+1)
+	for k, v := range scope {
+		out[k] = v
+	}
+	lines := EntryLines(out[key])
+	for _, l := range lines {
+		if strings.EqualFold(l, entry) {
+			return out
+		}
+	}
+	out[key] = strings.Join(append(lines, strings.TrimSpace(entry)), "\n")
+	return out
+}
+
+// RemoveEntry is scope without the line entry of key (in any case). removed
+// is false when it isn't there. scope isn't changed.
+func RemoveEntry(scope map[string]string, key, entry string) (out map[string]string, removed bool) {
+	out = make(map[string]string, len(scope))
+	for k, v := range scope {
+		out[k] = v
+	}
+	var kept []string
+	for _, l := range EntryLines(out[key]) {
+		if strings.EqualFold(l, strings.TrimSpace(entry)) {
+			removed = true
+			continue
+		}
+		kept = append(kept, l)
+	}
+	out[key] = strings.Join(kept, "\n")
+	return out, removed
+}
+
+// EntryLines are the entries of one scope option's value: its lines, with
+// blank ones left out.
+func EntryLines(v string) []string {
+	var out []string
+	for _, l := range strings.Split(v, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // ThroughOf is src as a Through source; ok is false for one that reads

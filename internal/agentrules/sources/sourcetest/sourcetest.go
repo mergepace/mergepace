@@ -184,3 +184,75 @@ func fakeFor(t *testing.T, fx Fixture) *integrationtest.Fake {
 	t.Helper()
 	return integrationtest.Start(t, fx.spec(t))
 }
+
+// Widening is one address a source reading through a connection must place
+// for "Let it read this document": Conn can't read it, and the one entry
+// its Entry gives lets it.
+type Widening struct {
+	Conn    integration.Connection
+	Address string
+	// Key and Entry are what Entry must give.
+	Key, Entry string
+}
+
+// Widen checks src's Entry on each case: the address is outside Conn, the
+// entry is the one wanted, its key is one of the Spec's scope options and
+// the widened scope passes the Spec's checks, Conn then reads it, and
+// adding the entry again changes nothing. Each address in Unplaced must be
+// refused, in plain words.
+func Widen(t *testing.T, src sources.Through, cases []Widening, unplaced []Widening) {
+	t.Helper()
+	spec := src.Spec()
+	for _, c := range cases {
+		if err := src.Within(c.Conn, c.Address); err == nil {
+			t.Errorf("%s: Within already reads it: pick an address outside the connection", c.Address)
+			continue
+		}
+		key, entry, err := src.Entry(c.Conn, c.Address)
+		if err != nil {
+			t.Errorf("Entry(%q): %v", c.Address, err)
+			continue
+		}
+		if key != c.Key || entry != c.Entry {
+			t.Errorf("Entry(%q) = %q, %q; want %q, %q", c.Address, key, entry, c.Key, c.Entry)
+		}
+		if !slicesHasKey(spec.Scope, key) {
+			t.Errorf("Entry(%q) gave key %q, which isn't one of the Spec's scope options", c.Address, key)
+		}
+		scope := sources.AddEntry(c.Conn.Scope, key, entry)
+		if _, err := spec.CheckScope(scope); err != nil {
+			t.Errorf("the scope widened for %q fails the Spec's check: %v", c.Address, err)
+		}
+		wide := c.Conn
+		wide.Scope = scope
+		if err := src.Within(wide, c.Address); err != nil {
+			t.Errorf("widened with %q, Within(%q) still refuses: %v", entry, c.Address, err)
+		}
+		if again := sources.AddEntry(scope, key, entry); again[key] != scope[key] {
+			t.Errorf("adding %q twice changed the scope: %q, then %q", entry, scope[key], again[key])
+		}
+		back, removed := sources.RemoveEntry(scope, key, entry)
+		if !removed || src.Within(integration.Connection{Options: c.Conn.Options, Scope: back}, c.Address) == nil {
+			t.Errorf("removing %q again doesn't narrow the connection back", entry)
+		}
+	}
+	for _, c := range unplaced {
+		_, _, err := src.Entry(c.Conn, c.Address)
+		if err == nil {
+			t.Errorf("Entry(%q) placed an address it can't place", c.Address)
+			continue
+		}
+		if len(strings.Fields(err.Error())) < 4 {
+			t.Errorf("Entry(%q) = %q: say in plain words what to do", c.Address, err)
+		}
+	}
+}
+
+func slicesHasKey(opts []integration.Option, key string) bool {
+	for _, o := range opts {
+		if o.Key == key {
+			return true
+		}
+	}
+	return false
+}

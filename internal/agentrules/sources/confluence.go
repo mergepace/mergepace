@@ -347,7 +347,7 @@ func placeConfluence(conn integration.Connection, t *target) (*url.URL, error) {
 	if t.host != "" && !strings.EqualFold(t.host, base.Host) {
 		return nil, fmt.Errorf("That page isn't on %s, the Confluence this connection reads. Use a page from there.", base.Host)
 	}
-	spaces := splitLines(conn.Scope[ConfluenceScopeSpaces])
+	spaces := EntryLines(conn.Scope[ConfluenceScopeSpaces])
 	if t.space == "" && len(spaces) == 1 {
 		t.space = spaces[0]
 	}
@@ -369,6 +369,28 @@ func (*Confluence) Within(conn integration.Connection, address string) error {
 	}
 	_, err = placeConfluence(conn, &t)
 	return err
+}
+
+// Entry is the space conn must list to read the page at address: the one
+// the address names, on conn's Confluence. An address that names no space
+// (a page number alone, or viewpage.action) can't be placed: it says to
+// give the space.
+func (*Confluence) Entry(conn integration.Connection, address string) (string, string, error) {
+	t, err := parseConfluence(address)
+	if err != nil {
+		return "", "", err
+	}
+	base, err := confluenceBase(conn.Options[ConfluenceOptionURL])
+	if err != nil {
+		return "", "", errors.New("The connection has no usable Confluence address. " + err.Error())
+	}
+	if t.host != "" && !strings.EqualFold(t.host, base.Host) {
+		return "", "", fmt.Errorf("That page isn't on %s, the Confluence this connection reads. Use a page from there.", base.Host)
+	}
+	if t.space == "" {
+		return "", "", errors.New("Say which space the page is in: write it as ENG:12345, with the space key first, or paste the page's address.")
+	}
+	return ConfluenceScopeSpaces, t.space, nil
 }
 
 // Through is a copy of c that reads through open's connection, with client
@@ -440,16 +462,6 @@ func (c *Confluence) get(ctx context.Context, u string, hdr http.Header, t targe
 	return nil
 }
 
-func splitLines(s string) []string {
-	var out []string
-	for _, l := range strings.Split(s, "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
 func containsFold(list []string, v string) bool {
 	for _, x := range list {
 		if strings.EqualFold(x, v) {
@@ -472,7 +484,7 @@ func (c *Confluence) Test(ctx context.Context, conn integration.Connection) (str
 	if tok == "" {
 		return "", errors.New("The connection has no token. Add one to the Confluence connection.")
 	}
-	spaces := splitLines(conn.Scope[ConfluenceScopeSpaces])
+	spaces := EntryLines(conn.Scope[ConfluenceScopeSpaces])
 	if len(spaces) == 0 {
 		return "", errors.New("The connection lists no spaces. Add the space keys Mergepace may read.")
 	}

@@ -145,6 +145,16 @@ func (*SharePoint) Within(conn integration.Connection, address string) error {
 	return fmt.Errorf("This connection may not read %s. An admin of the workspace can add it to the connection's sites.", site)
 }
 
+// Entry is the site conn must list to read address: the one it is on. A
+// short link is refused, as by Within.
+func (*SharePoint) Entry(_ integration.Connection, address string) (string, string, error) {
+	u, err := parseSPAddress(address)
+	if err != nil {
+		return "", "", err
+	}
+	return sitesKey, siteOf(u), nil
+}
+
 // Name is "sharepoint".
 func (*SharePoint) Name() string { return sharePointName }
 

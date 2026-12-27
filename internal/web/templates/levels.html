@@ -266,7 +266,7 @@
 <p class="hint">{{.Work}}</p>
 {{end}}{{end}}
 
-{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. */}}
+{{/* workspace-docs is Settings › Workspace › Documents (#1141; levelpages_workspaces.go workspaceDocs): one row for each source a workspace connects, drawn from its Spec, with its state and, for an admin of the workspace, Connect or Change. The open form is, for a source not connected yet that shares an account with one that is, "Use the same account as …" or another (choice cards; picked, the account's fields hide and the server takes it over), the source's fields (the shared fields part), the repositories that may use it (public ones can't be ticked) and Disconnect, asked first. Above the form, what the connection may read, by title where a document on Rules is known, each with Remove (docwiden.go docsReads). */}}
 {{define "workspace-docs"}}{{$p := .}}{{with .Linked.Docs}}
 <section id="documents" aria-label="Documents">
   <p class="hint">{{.What}}</p>
@@ -276,6 +276,7 @@
   {{template "rows" .Rows}}
   {{with .Hint}}<p class="hint">{{.}}</p>{{end}}
   {{with .Form}}
+  {{if or .Reads .NoReads}}<h3>What {{.Title}} may read</h3>{{template "rows" .Reads}}{{with .NoReads}}<p class="hint">{{.}}</p>{{end}}{{end}}
   <form method="post" action="{{.Post}}" id="{{.ID}}" hx-boost="true">
     <input type="hidden" name="act" value="docs-save">
     <input type="hidden" name="integration" value="{{.Name}}">
