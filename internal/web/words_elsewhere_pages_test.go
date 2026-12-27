@@ -103,8 +103,9 @@ func TestPagesNameTheRepositorysOwnHost(t *testing.T) {
 		return func(app *Server, repo string, _ *liveData) {
 			app.mu.Lock()
 			defer app.mu.Unlock()
-			e.checked = app.Now().Add(time.Minute)
-			app.hostSeen = map[string]hostEntry{repo: e}
+			now := e // each subtest's own: they run side by side
+			now.checked = app.Now().Add(time.Minute)
+			app.hostSeen = map[string]hostEntry{repo: now}
 		}
 	}
 	for name, c := range map[string]struct {
