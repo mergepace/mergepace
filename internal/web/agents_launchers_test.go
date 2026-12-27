@@ -50,21 +50,55 @@ func TestLauncherTitle(t *testing.T) {
 	}
 }
 
-// sameLauncher flags the second launcher of one kind, roles and size only.
+// sameLauncher flags the second launcher of one kind, roles, size and account.
 func TestSameLauncher(t *testing.T) {
 	t.Parallel()
-	seen := map[string]string{}
+	seen := map[string][]seenLauncher{}
 	a := launcher.Launcher{Kind: "webhook", Role: launcher.RoleBuilder}
 	if got := sameLauncher(seen, a, "Webhook at a.example"); got != "" {
 		t.Errorf("first launcher flagged: %q", got)
 	}
 	if got := sameLauncher(seen, a, "Webhook at b.example"); !strings.HasPrefix(got, "Same as Webhook at a.example") {
-		t.Errorf("duplicate note = %q", got)
+		t.Errorf("duplicate note (neither has an account) = %q", got)
 	}
 	b := a
 	b.Tier = "strong"
 	if got := sameLauncher(seen, b, "Webhook at c.example"); got != "" {
 		t.Errorf("another size flagged: %q", got)
+	}
+}
+
+func TestSameLauncherAccounts(t *testing.T) {
+	t.Parallel()
+	base := launcher.Launcher{Kind: "claude-code", Role: launcher.RoleBuilder}
+	with := func(login string, id int64) launcher.Launcher {
+		l := base
+		l.RunsAs, l.RunsAsID = login, id
+		return l
+	}
+	for _, c := range []struct {
+		name string
+		a, b launcher.Launcher
+		same bool
+	}{
+		{"different logins", with("octo", 0), with("hubot", 0), false},
+		{"different IDs", with("octo", 1), with("octo", 2), false},
+		{"same ID, renamed login", with("octo", 1), with("octocat", 1), true},
+		{"same login, different case", with("Octo", 0), with("octo", 0), true},
+		{"ID wins over login", with("octo", 1), with("OCTO", 2), false},
+		{"only one has an account", with("octo", 1), with("", 0), false},
+		{"only one has a login", with("octo", 0), with("", 0), false},
+		{"neither has one", with("", 0), with("", 0), true},
+	} {
+		seen := map[string][]seenLauncher{}
+		sameLauncher(seen, c.a, "One")
+		got := sameLauncher(seen, c.b, "Two")
+		if (got != "") != c.same {
+			t.Errorf("%s: note = %q, want same=%v", c.name, got, c.same)
+		}
+		if c.same && c.b.RunsAs != "" && !strings.Contains(got, "("+c.b.RunsAs+")") {
+			t.Errorf("%s: note doesn't name the account: %q", c.name, got)
+		}
 	}
 }
 
