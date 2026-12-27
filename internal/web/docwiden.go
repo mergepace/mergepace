@@ -55,7 +55,8 @@ func (f agentRulesForm) newDoc() (agentrules.Reference, bool) {
 
 // docWidenStep is the step for ref, a document added on Rules of the
 // workspace slug: on its own Rules (workspace is its level ID), or on
-// forRepo's (workspace "": the connection is the one serving forRepo). nil, "" when there is none: the source reads with
+// forRepo's (workspace "": the connection is the one serving forRepo). A
+// slug that isn't known ("") lets nobody widen it. nil, "" when there is none: the source reads with
 // no connection, the workspace has none serving forRepo (the Rules' "isn't
 // connected" line says so), or it reads the document already. A document
 // the source can't place is refused (the second answer), as nothing would
@@ -67,7 +68,7 @@ func docWidenStep(ctx context.Context, s *Server, r *http.Request, ref agentrule
 	}
 	through, ok := sources.ThroughOf(src)
 	db := s.connectionStore()
-	if !ok || db == nil || slug == "" {
+	if !ok || db == nil {
 		return nil, ""
 	}
 	conn, found := workspaceConn(ctx, db, src.Name(), workspace, forRepo)
@@ -82,6 +83,9 @@ func docWidenStep(ctx context.Context, s *Server, r *http.Request, ref agentrule
 		return nil, ""
 	}
 	d := &docWiden{Widening: w, ref: ref, slug: slug, options: conn.Options}
+	if slug == "" {
+		return d, "" // the workspace can't be told: nobody may widen it here (fail closed)
+	}
 	ans := callWorkspaceIntegration(s, r, slug, src.Name(), http.MethodGet, nil, access.Connect, mayWidenConnection)
 	d.may, d.why = ans.Code < 300, ans.Error
 	return d, ""
@@ -194,7 +198,11 @@ func levelWidenStep(ctx context.Context, s *Server, r *http.Request, c *levelCal
 	if !ok || c.ref.Kind != levels.Org {
 		return nil, ""
 	}
-	return docWidenStep(ctx, s, r, ref, c.ref.ID, sp.slug, "")
+	slug := sp.slug
+	if o, ok := orgAt(r); ok && slug == "" {
+		slug = o.Slug // the page's workspace, as orgPageAt finds it
+	}
+	return docWidenStep(ctx, s, r, ref, c.ref.ID, slug, "")
 }
 
 // levelWiden is repoWiden for a workspace's own Rules: was are its
