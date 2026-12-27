@@ -191,13 +191,17 @@ func workStuck(lines []stuckLine) (tasks map[string]bool, pulls map[int]bool) {
 	return tasks, pulls
 }
 
-// workEmpty is what a filter with no card says.
-func workEmpty(repo, show string) *uiEmpty {
+// workEmpty is what a filter with no card of d says.
+func workEmpty(d liveData, show string) *uiEmpty {
+	repo := d.Repo
 	switch show {
 	case workShowNeeds:
 		return &uiEmpty{Text: "No task or pull request needs you. Anything else that does is on Today.", Action: &ui.Action{Label: "Open Today", Href: repoPath(repo) + "/today"}}
 	case workShowMine:
 		return &uiEmpty{Text: "No task or pull request here is yours.", Action: &ui.Action{Label: "Show all", Href: repoPath(repo) + "/tasks"}}
+	}
+	if d.host != nil { // tasks come from issues on the main host only
+		return &uiEmpty{Text: "Nothing is on the way. Add a task. An agent takes it in its turn."}
 	}
 	return &uiEmpty{Text: "Nothing is on the way. Add a task, or give an issue on " + hostName + " the task label. An agent takes it in its turn."}
 }
@@ -317,14 +321,14 @@ func buildWorkBoard(in workIn) workBoard {
 	case total == 0 && d.Older:
 		b.Loading = true // nothing in older cards doesn't mean there is nothing
 	case total == 0 && (in.show != "" || d.Err == "" && !d.PullsUnread):
-		b.Empty = workEmpty(repo, in.show)
+		b.Empty = workEmpty(d, in.show)
 	}
 	b.Updated = d.Updated
 	if !in.line.Empty() {
 		b.MergeLine = mergeLineRows(repo, in.line)
 	}
 	if d.Err != "" || d.PullsUnread {
-		b.Err = "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself."
+		b.Err = inWordsOf(d.host, "Couldn't read everything from GitHub just now, so some cards may be missing. This board tries again by itself.")
 	}
 	return b
 }
