@@ -77,8 +77,8 @@ func TestRepoFilesStepWords(t *testing.T) {
 	}
 }
 
-// The step is optional and last-but-one: it never changes whether Setup is
-// done, and only shows once the checker has looked.
+// The files are on Knowledge: they are no step of Setup, and never change
+// whether it is done.
 func TestRepoFilesStepNeverHoldsSetupOpen(t *testing.T) {
 	t.Parallel()
 	base := []setupcheck.Row{
@@ -90,12 +90,8 @@ func TestRepoFilesStepNeverHoldsSetupOpen(t *testing.T) {
 	}
 	without := flowOf(base, true)
 	with := flowOf(append(append([]setupcheck.Row{}, base...), filesRow(file("contributing", "missing"))), true)
-	if len(with.Flow) != len(without.Flow)+1 {
-		t.Fatalf("%d steps with the row, %d without", len(with.Flow), len(without.Flow))
-	}
-	st := with.Flow[len(with.Flow)-2]
-	if st.Title != "Repository files" || !st.Optional || st.Done {
-		t.Fatalf("step %+v: want an optional to-do step before the last", st)
+	if len(with.Flow) != len(without.Flow) || len(with.Optional) != len(without.Optional) {
+		t.Fatalf("%d steps with the row, %d without: the files are on Knowledge", len(with.Flow), len(without.Flow))
 	}
 	if with.AllDone() != without.AllDone() {
 		t.Errorf("AllDone %v with the step, %v without", with.AllDone(), without.AllDone())

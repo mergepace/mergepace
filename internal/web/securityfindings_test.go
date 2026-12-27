@@ -54,6 +54,11 @@ func (m *findingsMem) SecurityFindings(_ context.Context, repo string) ([]store.
 	return out, nil
 }
 
+func (m *findingsMem) CountSecurityFindings(ctx context.Context, repo string) (int, error) {
+	list, err := m.SecurityFindings(ctx, repo)
+	return len(list), err
+}
+
 func (m *findingsMem) DismissSecurityFinding(_ context.Context, repo, id string) (string, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

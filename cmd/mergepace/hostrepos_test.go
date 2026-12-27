@@ -142,12 +142,14 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 	})
 	// It is in the list of who is a member there, and in nobody else's.
 	eventually(t, "it is in ana's list", func() bool {
-		_, body := get("/account", ana)
+		_, body := get("/", ana)
 		return strings.Contains(body, "gitlab.com:acme/web")
 	})
 	for name, c := range map[string]*http.Cookie{"not a member there": ben, "not signed in there": cleo} {
-		if _, body := get("/account", c); strings.Contains(body, "gitlab.com:acme") {
-			t.Errorf("%s: it is in their list", name)
+		for _, at := range []string{"/", "/settings", "/find?q=acme"} {
+			if _, body := get(at, c); strings.Contains(body, "gitlab.com:acme") {
+				t.Errorf("%s: %s names it", name, at)
+			}
 		}
 	}
 	refused := func(name, path string, c *http.Cookie) {
@@ -184,7 +186,7 @@ func TestAConnectedRepositoryOnTheWholeServer(t *testing.T) {
 			want string
 		}{
 			"dan":  {dan, `You aren&#39;t signed in with GitLab in this browser. <a href="/login/host/gitlab.com?next=` + url.QueryEscape(path)},
-			"cleo": {cleo, `link your GitLab account first. <a href="/account"`},
+			"cleo": {cleo, `link your GitLab account first. <a href="/settings?open=signin"`},
 			"ben":  {ben, "on GitLab, or its group isn&#39;t connected to Mergepace."},
 		} {
 			eventually(t, name+" is told what to do on "+path, func() bool {

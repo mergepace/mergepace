@@ -59,7 +59,7 @@ func TestCheckSkills(t *testing.T) {
 		{"no when", with(func(r *Reference) { r.When = "" }), "is a skill with no when. Say in one line when agents should use it"},
 		{"two-line when", with(func(r *Reference) { r.When = "a\nb" }), "a line break in its when. Type it again on one line."},
 		{"long when", with(func(r *Reference) { r.When = strings.Repeat("w", MaxSkillWhenChars+1) }), "has a when of 201 characters; the most is 200. Shorten it."},
-		{"unknown role", with(func(r *Reference) { r.Roles = []string{"tester"} }), `names the role "tester", which isn't one of builder, reviewer, planner or improver.`},
+		{"unknown role", with(func(r *Reference) { r.Roles = []string{"tester"} }), `names the role "tester", which isn't one of builder, reviewer, planner or improver (or reviewer/<kind>, for one kind of reviewer).`},
 		{"unknown kind", with(func(r *Reference) { r.Kind, r.Title = "plugin", "Plugin" }), `names the kind "plugin". Use kind: skill for a skill, or leave kind out for a document.`},
 		{"document with skill fields", []Reference{{Source: "web", Address: "https://docs.example.com", Title: "Doc", When: "Always"}},
 			"has a name, when or roles, which only skills have. Add kind: skill, or leave them out."},

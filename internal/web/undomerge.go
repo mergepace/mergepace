@@ -458,6 +458,10 @@ func (s *Server) labelRevert(ctx context.Context, repo string, revert int) {
 }
 
 func (s *Server) renderUndo(w http.ResponseWriter, r *http.Request, repo string, v *undoView, problem string, code int) {
+	if _, inTask := r.Context().Value(taskPressKey{}).(taskPress); inTask && problem != "" { // the task's panel says it
+		http.Error(w, problem, code)
+		return
+	}
 	d := s.page(r, pageData{Title: "Undo #" + strconv.Itoa(v.PR) + " in " + repo, Repo: repo, Tab: tabToday, Undo: v, Error: problem, Help: undoHelp})
 	if s.renderHX(w, r, "undomerge", "undoblock", d) {
 		return

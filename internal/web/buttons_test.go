@@ -37,16 +37,16 @@ func TestOneFilledButtonPerPage(t *testing.T) {
 	app.perms = nil
 	app.permMu.Unlock()
 
-	for _, tab := range []string{"/today", "/rules", "/team", "/setup"} {
-		_, page := get(t, c, srv.URL+"/r/acme/app"+tab)
+	for _, tab := range []string{"/today", "/rules", "/agents", "/setup"} {
+		_, page := get(t, c, srv.URL+tabAt(tab))
 		got := filled(page)
 		if len(got) > 1 {
 			t.Errorf("%q has %d filled buttons, want at most 1: %q", tab, len(got), got)
 		}
-		// Pause is an outline button on every tab, never the filled one (#2762).
+		// Pause is a quiet control, never the filled button (#2762).
 		// It shows on the Overview only, as before.
-		if strings.Contains(page, `class="primary">Pause everything</button>`) || strings.Contains(page, `class="secondary">Pause everything</button>`) != (tab == "/today") {
-			t.Errorf("%q: Pause isn't the outline button", tab)
+		if strings.Contains(page, `class="primary">Pause</button>`) || strings.Contains(page, `class="panel-link" href="/r/acme/app/today?open=pause"`) != (tab == "/today") {
+			t.Errorf("%q: Pause isn't the quiet control", tab)
 		}
 		for _, l := range got {
 			if strings.HasPrefix(l, "Pause") {
@@ -135,7 +135,7 @@ func TestCancelAccessKeyAsksFirst(t *testing.T) {
 	if code, _ := tokenForm(t, c, site.URL+"/connect/tokens", site.URL, url.Values{"repo": {"acme/app"}}); code != http.StatusOK {
 		t.Fatalf("make: %d", code)
 	}
-	_, page := get(t, c, site.URL+"/r/acme/app/team")
+	_, page := getTeam(t, c, site.URL+"/r/acme/app/agents")
 	i := strings.Index(page, `action="/connect/tokens/cancel"`)
 	if i < 0 {
 		t.Fatalf("no Cancel for the key:\n%s", page)

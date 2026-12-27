@@ -62,9 +62,48 @@ const (
 var Roles = []string{RoleBuilder, RoleReviewer, RolePlanner, RoleImprover}
 
 // RolesList is the allowed role names for a message: "builder, reviewer,
-// planner or improver".
+// planner or improver", and the reviewer of one kind.
 func RolesList() string {
-	return strings.Join(Roles[:len(Roles)-1], ", ") + " or " + Roles[len(Roles)-1]
+	return strings.Join(Roles[:len(Roles)-1], ", ") + " or " + Roles[len(Roles)-1] + " (or " + RoleReviewer + "/<kind>, for one kind of reviewer)"
+}
+
+// maxKindRole is the most characters of the kind in a role such as
+// reviewer/database (reviewkinds.MaxNameLen).
+const maxKindRole = 60
+
+// KindRole is the role of a reviewer of the kind named name
+// (docs/design/kinds/README.md, "Data"): "reviewer/database". The name is
+// put in lower case with its spaces made single, so "API  compatibility"
+// and "api compatibility" are one role. "" for an empty name.
+func KindRole(name string) string {
+	name = strings.ToLower(strings.Join(strings.Fields(name), " "))
+	if name == "" {
+		return ""
+	}
+	return RoleReviewer + "/" + name
+}
+
+// RoleMatches is whether something naming roles is for a start of role:
+// it names no role, or names role itself, or role is a reviewer of one
+// kind (reviewer/database) and it names reviewer, which still means every
+// reviewer. A plain reviewer is never given what names only one kind.
+func RoleMatches(roles []string, role string) bool {
+	if len(roles) == 0 || slices.Contains(roles, role) {
+		return true
+	}
+	base, _, kind := strings.Cut(role, "/")
+	return kind && base == RoleReviewer && slices.Contains(roles, RoleReviewer)
+}
+
+// knownRole is whether r (cleaned) is a role a block or reference may
+// name: one of Roles, or reviewer/<kind> with a kind of at most
+// maxKindRole characters.
+func knownRole(r string) bool {
+	if slices.Contains(Roles, r) {
+		return true
+	}
+	kind, ok := strings.CutPrefix(r, RoleReviewer+"/")
+	return ok && kind != "" && KindRole(kind) == r && utf8.RuneCountInString(kind) <= maxKindRole
 }
 
 // Block is one rule: a short title and its text. Roles, when set, limits
@@ -122,19 +161,10 @@ type RuleReference struct {
 	Pin   string `json:"pin"`
 }
 
-// AppliesTo is whether the rule is for a start of role: it names no role,
-// or names this one.
-func (r Rule) AppliesTo(role string) bool {
-	if len(r.Roles) == 0 {
-		return true
-	}
-	for _, x := range r.Roles {
-		if x == role {
-			return true
-		}
-	}
-	return false
-}
+// AppliesTo is whether the rule is for a start of role (RoleMatches): it
+// names no role, or names this one; a reviewer of one kind also reads the
+// rules naming reviewer.
+func (r Rule) AppliesTo(role string) bool { return RoleMatches(r.Roles, role) }
 
 // ForRole is the rules a start of role reads in its role_text.
 func ForRole(rules []Rule, role string) []Rule {
@@ -334,7 +364,7 @@ func Clean(blocks []Block) []Block {
 func cleanRoles(roles []string) []string {
 	var out []string
 	for _, r := range roles {
-		r = strings.ToLower(strings.TrimSpace(r))
+		r = strings.ToLower(strings.Join(strings.Fields(r), " "))
 		if !slices.Contains(out, r) {
 			out = append(out, r)
 		}
@@ -396,7 +426,7 @@ func Check(where string, blocks []Block) error {
 // unknownRole is the first of roles that isn't an allowed name ("" if all are).
 func unknownRole(roles []string) string {
 	for _, r := range cleanRoles(roles) {
-		if !slices.Contains(Roles, r) {
+		if !knownRole(r) {
 			if r == "" {
 				return " "
 			}

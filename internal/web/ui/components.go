@@ -124,6 +124,10 @@ type Row struct {
 	// Fold is a folded block with its own summary ("Let it merge") holding
 	// a question that lists what gets looser, or HTML built by the page.
 	Fold *Fold
+	// Loosens is what gets looser by pressing Action, which saves at once:
+	// lines a page shows before the button where the row has no question of
+	// its own (Fold).
+	Loosens []string
 	// Include is an htmx hx-include selector for every action of the row
 	// that posts and has none of its own: fields outside the row that go
 	// with the post (a card's "stay open" mark).
@@ -137,8 +141,10 @@ type Row struct {
 	Answer *Answer
 	// Value is the row's value in bold, on the right before its pill (a
 	// setting's value); Stepper puts a − value + box there, each press saving
-	// at once.
+	// at once. Tone colours the value of a row that opens a panel (ToneOK,
+	// ToneWarn); the value says the same in words.
 	Value   string
+	Tone    string
 	Stepper any
 	// Times shows the UTC times in Title in the viewer's zone (localTimes).
 	Times bool
@@ -154,6 +160,12 @@ type Row struct {
 	// and scripts that find a row.
 	ID   string
 	Data []Field
+	// Panel is the address of the row's side panel, for a row that is one
+	// button (template "mp-feature"); Href is the page with that panel open,
+	// for a browser without script. Swap marks it as the page's row as it is
+	// now, sent beside a panel's answer (htmx puts it in place by its ID).
+	Panel string
+	Swap  bool
 }
 
 // Fold is a row's folded block: Summary is what shows while it is
@@ -181,6 +193,9 @@ type Choice struct {
 type Choices struct {
 	Name, Label string
 	Items       []Choice
+	// Other is a value to type instead of the ones offered (another number),
+	// drawn under the cards by a panel.
+	Other *PanelField
 }
 
 // Status is the card that opens a tab: Title ("5 things need you"),

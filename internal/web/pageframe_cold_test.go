@@ -48,7 +48,7 @@ func TestPageFrameColdLoadDoesNotWaitOnHost(t *testing.T) {
 
 	srv, app, _, c := signedInMergeSite(t)
 	app.setListRepos((&heldList{release: closedChan(), repos: []string{"acme/app"}}).list)
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK { // keeps the list
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK { // keeps the list
 		t.Fatalf("warming: %d", code)
 	}
 	held := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}, entered: make(chan struct{}, 1)}
@@ -62,7 +62,7 @@ func TestPageFrameColdLoadDoesNotWaitOnHost(t *testing.T) {
 	}
 	app.mu.Unlock()
 
-	code, b := get(t, c, srv.URL+"/r/acme/app/team")
+	code, b := get(t, c, srv.URL+"/r/acme/app/agents")
 	if code != http.StatusOK {
 		t.Fatalf("cold load: %d", code)
 	}
@@ -120,7 +120,7 @@ func TestPageFrameLastListNeverOpensARepository(t *testing.T) {
 
 	srv, app, _, c := signedInMergeSite(t)
 	app.setListRepos((&heldList{release: closedChan(), repos: []string{"acme/app"}}).list)
-	get(t, c, srv.URL+"/r/acme/app/team")
+	get(t, c, srv.URL+"/r/acme/app/agents")
 	app.frameAfterFn = firedAfter
 	app.mu.Lock()
 	for _, e := range app.repoLists {
@@ -128,7 +128,7 @@ func TestPageFrameLastListNeverOpensARepository(t *testing.T) {
 		e.at = app.Now()
 	}
 	app.mu.Unlock()
-	code, b := get(t, c, srv.URL+"/r/acme/gone/team")
+	code, b := get(t, c, srv.URL+"/r/acme/gone/agents")
 	if code == http.StatusOK {
 		// The live check hadn't answered when the frame was drawn
 		// (#281): the frame and the checking line only, then a refusal.
@@ -136,7 +136,7 @@ func TestPageFrameLastListNeverOpensARepository(t *testing.T) {
 			t.Fatalf("acme/gone while checking:\n%s", b)
 		}
 		settleBackground(t, app)
-		code, b = get(t, c, srv.URL+"/r/acme/gone/team")
+		code, b = get(t, c, srv.URL+"/r/acme/gone/agents")
 	}
 	if code != http.StatusNotFound || !strings.Contains(b, "open acme/gone on GitHub") {
 		t.Fatalf("acme/gone: %d\n%s", code, b)

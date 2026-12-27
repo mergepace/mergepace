@@ -54,7 +54,7 @@ func TestLevelsAPIEachLevelNearestWins(t *testing.T) {
 	// every call that names one is gone, before anything is read.
 	for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		code, out, hd := levelsCall(t, h, m, "/api/v1/levels/settings/label?project="+apiProjectID+"&version=0", putBody(t, "mobile-ready", 0), signedIn)
-		problemOK(t, m+" at a project", code, out, hd, http.StatusGone, "Projects no longer hold settings: set it on the workspace or the repository.")
+		problemOK(t, m+" at a group", code, out, hd, http.StatusGone, "Groups no longer hold settings: set it on the workspace or the repository.")
 	}
 	set("repo=acme%2Fapp", "app-ready")
 	if m := inForceLabel(); m["value"] != "app-ready" || fromOf(m) != "repo github.com:9 acme/app" {

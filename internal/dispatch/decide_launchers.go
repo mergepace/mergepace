@@ -17,7 +17,7 @@ type RepoIDReader interface {
 // ReplacedWhy is the hold's words for a launcher saved for an earlier
 // repository of the same name (launcher.ErrReplaced, #56): it starts
 // nothing until an admin presses "Use for this repository" on its row.
-const ReplacedWhy = "from the replaced repository, so it starts nothing: an admin presses Use for this repository on its row on the Team page"
+const ReplacedWhy = "from the replaced repository, so it starts nothing: an admin presses Use for this repository on its row on the Agents page"
 
 // replacedLaunchers is gone (Runner.AddersGone's answer, may be nil) with
 // each of repo's own launchers that belongs to an earlier repository of

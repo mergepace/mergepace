@@ -118,7 +118,7 @@ func TestChecklistNeedLines(t *testing.T) {
 	d := liveData{Repo: "acme/app", Over: overview{Pulls: []overviewPull{p}, ForYou: []overviewPull{p}}}
 	n := 0
 	for _, r := range d.NeedRows() {
-		if strings.HasPrefix(r.Title, "#7 ") {
+		if r.Title == "Fix it" && strings.HasPrefix(r.Line, "#7 · ") {
 			n++
 			if got := strings.Join(r.Details, "\n"); strings.Count(got, "Add a test.") != 1 {
 				t.Fatalf("details %q", got)
@@ -138,7 +138,7 @@ func TestNeedRowsStrongTaskWaits(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
 	strong := stuckLine{Item: stuck.Item{Kind: stuck.StartBlocked, Ref: "acme/app", Since: since,
-		Why: "No builder can be started for acme/app: the work needs a strong agent and no builder connection of that tier or stronger is working. Give a connection that tier on the Team page."}}
+		Why: "No builder can be started for acme/app: the work needs a strong agent and no builder connection of that tier or stronger is working. Give a connection that tier on the Agents page."}}
 	limited := stuckLine{Item: stuck.Item{Kind: stuck.StartBlocked, Ref: "acme/app", Since: since,
 		Why: "No builder can be started for acme/app: the work needs a strong agent and the builder connections of that tier or stronger wait, because their runs hit or came close to the code host's API limit."}}
 	d := liveData{Repo: "acme/app", Stuck: []stuckLine{strong, limited}}

@@ -104,7 +104,7 @@ func (d *decider) recoveryStart() {
 		if f.RecoveryConn.ID == ask.Launcher && f.RecoveryConn.Why != "" {
 			why = "its connection " + f.RecoveryConn.Why
 		}
-		held(why+". Check it under How agents start on the Team page.", time.Time{})
+		held(why+". Check it under Connections on the Agents page.", time.Time{})
 	case !d.usageFits(s):
 		held("it wouldn't fit a usage budget.", time.Time{})
 	default:

@@ -102,7 +102,7 @@ func TestKeyNotListedIsRefused(t *testing.T) {
 		if !errors.Is(err, ErrNotListed) || !errors.Is(err, ErrCancelled) {
 			t.Fatalf("%s: %v, want ErrNotListed (matching ErrCancelled)", what, err)
 		}
-		if !strings.Contains(err.Error(), "Make a new one on the repository's Team tab.") {
+		if !strings.Contains(err.Error(), "Make a new one on the repository's Agents tab.") {
 			t.Fatalf("%s: %q doesn't say what to do next", what, err)
 		}
 	}
@@ -275,7 +275,7 @@ func TestReadManyTellsUnreadFromMissing(t *testing.T) {
 // that, and what to do, without guessing why.
 func TestNotListedWording(t *testing.T) {
 	t.Parallel()
-	const want = "Mergepace has no record of this access key. Make a new one on the repository's Team tab."
+	const want = "Mergepace has no record of this access key. Make a new one on the repository's Agents tab."
 	if got := ErrNotListed.Error(); got != want {
 		t.Fatalf("ErrNotListed = %q, want %q", got, want)
 	}

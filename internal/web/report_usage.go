@@ -143,7 +143,7 @@ func (v *reportStatsView) usageOf(ctx context.Context, s *Server, rd ReportUsage
 	if !u.NoReports {
 		u.Cover += " (" + periodWords(from, to) + ")"
 	}
-	u.SetupAt = repoPath(repo) + "/setup#setup-" + setupcheck.KeyUsageReport
+	u.SetupAt = setupAt(repo) + "#setup-" + setupcheck.KeyUsageReport
 	v.Usage = u
 	v.AgentsUsage = true
 	for i := range v.Agents {

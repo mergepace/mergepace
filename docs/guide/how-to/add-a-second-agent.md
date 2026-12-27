@@ -4,20 +4,17 @@ Mergepace hands each task to one agent at a time, so adding a second
 agent doubles the work only when there is enough free work. Add one
 agent, watch it for a day, then add another.
 
-1. Open **Team** on the repository. If **Needs you** on Team says a role
-   has no agent (such as "No strong builder launcher: add one on the Team
-   page"), press the button next to it: it opens the steps for a scheduled
+1. Open **Agents** on the repository. If **Needs you** there says a role
+   has no agent (such as "No strong builder launcher: add one on the Agents tab"), press the button next to it: it opens the steps for a scheduled
    routine, the recommended way.
-2. Or, under **Add an agent**, pick how it starts from the four pictured
+2. Or open **Connections**, then **Add an agent**, and pick how it starts from the four pictured
    choices: **A chat app**, **A scheduled routine** (the recommended way, a
    Claude Code routine, picked to begin with), **A computer or server** or
    **Your CI**. Only the picked choice's steps show, with what to copy and
    where to paste. Who it runs as, which roles it starts and its task size
-   are filled in from **Who works here** (under **Advanced**); you don't
-   type them.
-3. Follow the steps and press **Save and test**. Its row under **Your
-   agents right now › Each agent: pause, test, change or stop a run** shows
-   the test's result.
+   are filled in from **A ready-made team** (under **Changed less often** in
+**Connections**); you don't type them.
+3. Follow the steps and press **Save and test**. Its row under **Agents › Connections** shows the test's result.
 4. The new agent shows **Waiting for work** until its first start, under
    **Builders**, **Reviewers** or **Planner** by its role. The page shows
    when the next run is due. If nothing happens within 10 minutes after
@@ -28,11 +25,11 @@ Check **Today** after a day. **Working now** should show two tasks (open
 in **Up next**, the pace is holding them: see
 [Concepts](../concepts.md#pace-why-an-agent-waits).
 
-On Team, each role's line counts runs, not accounts: one agent running three
+On **Agents**, each role's line counts runs, not accounts: one agent running three
 tasks is "3 working", and it says whether "1 more would help" or it is
 "enough for now".
 
-Under **How agents start** (in the same fold), each one is named by its kind
+Under **Connected**, in **Connections**, each one is named by its kind
 and where it runs (for example "Webhook at ci.example.com"), with its role
 and size under it. One with the same kind, role and size as another says
 "Same as …": one is enough, so remove or change one. Next to "Runs that did

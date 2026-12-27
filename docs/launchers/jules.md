@@ -9,7 +9,7 @@ free task for you, so you paste no key and no address.
 1. **Connect Jules to your repository.** In Jules, give its GitHub app
    access to the repository you want it to work on.
 
-2. **Let Mergepace hand it tasks.** On the Team page, press **Add an agent**
+2. **Let Mergepace hand it tasks.** On the Agents page, press **Add an agent**
    and pick Jules. The label `jules` is already filled in: press **Save and
    test**. Mergepace checks that it may manage labels first: if it can't yet,
    it says to turn on Issues: write (Setup, Optional). Then, when a task is

@@ -62,14 +62,14 @@ func (s *Server) startsToday(ctx context.Context, repo string) (used, limit int,
 }
 
 // startsUsedUpText says the day's agent starts are used up, with the fix:
-// raise Agent starts a day on Team › How much agents may do, or, when it is already at its
+// raise Agent starts a day on Agents › How much, or, when it is already at its
 // most, wait.
 func startsUsedUpText(used, limit int) string {
 	text := fmt.Sprintf("No more agent starts today: %d of %d used.", used, limit)
 	if limit >= settings.MaxDailyStarts {
 		return text + " " + mostReachedText(dispatch.HoldBudget)
 	}
-	return text + " Raise “Agent starts a day” on Team › How much agents may do."
+	return text + " Raise “Agent starts a day” on Agents › How much."
 }
 
 // Send back (docs/design/projects/README.md, "Principles: rules that are

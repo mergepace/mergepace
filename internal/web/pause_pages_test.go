@@ -79,12 +79,16 @@ func TestPauseEverythingPages(t *testing.T) {
 		if path == "" {
 			path = "/today"
 		}
+		if path == "/setup" {
+			_, b := get(t, c, srv.URL+setupAt("acme/app"))
+			return b
+		}
 		_, b := get(t, c, srv.URL+"/r/acme/app"+path)
 		return b
 	}
 
 	set("read")
-	if b := page(""); strings.Contains(b, `class="secondary">Pause everything</button>`) {
+	if b := page(""); strings.Contains(b, `id="pause-open"`) || strings.Contains(page("/today?open=pause"), `>Pause</button>`) {
 		t.Fatal("read access is offered the pause")
 	}
 	if code := post("pause", "", url.Values{}); code != http.StatusForbidden {
@@ -94,10 +98,10 @@ func TestPauseEverythingPages(t *testing.T) {
 		t.Fatalf("a key on the page address: %d", code)
 	}
 	set("write")
-	if b := page(""); !strings.Contains(b, `class="secondary">Pause everything</button>`) {
+	if b := page(""); !strings.Contains(b, `id="pause-open"`) {
 		t.Fatal("write access isn't offered the pause")
-	} else if strings.Contains(b, `<details class="pause-form"`) || !strings.Contains(b, `<option value="">I resume it</option>`) {
-		t.Fatal("the pause isn't one button with its \"Until\" list shown")
+	} else if p := panelOf(page("/today?open=pause")); strings.Contains(p, `<details class="pause-form"`) || !strings.Contains(p, `class="primary">Pause</button>`) || !strings.Contains(p, `name="until" value="" checked><span class="choice-title">I resume it<`) {
+		t.Fatalf("the pause isn't one button with its \"Until\" list shown:\n%s", p)
 	}
 	if code := post("pause", "", url.Values{"until": {"1h"}}); code != http.StatusSeeOther {
 		t.Fatalf("write access pausing: %d", code)
@@ -106,7 +110,7 @@ func TestPauseEverythingPages(t *testing.T) {
 	if p == nil || p.By != "octo" || p.Until.IsZero() {
 		t.Fatalf("saved pause %+v", p)
 	}
-	for _, tab := range []string{"", "/rules", "/team", "/setup"} {
+	for _, tab := range []string{"", "/rules", "/agents", "/setup"} {
 		b := page(tab)
 		if tab == "" {
 			// Today's paused card: who, until, what stops.
@@ -261,7 +265,7 @@ func TestPausePagesAnswerTheBlockOnly(t *testing.T) {
 		post("pause", today, url.Values{"until": {""}})
 		code, body, hdr = post("resume", today, nil)
 		onlyBlock(code, body, hdr)
-		if !strings.Contains(body, `class="secondary">Pause everything</button>`) {
+		if !strings.Contains(body, `id="pause-open"`) {
 			t.Fatalf("resumed from Today (%q): %s", today, body)
 		}
 	}
@@ -306,9 +310,14 @@ func TestPausedCardAndResumeLooser(t *testing.T) {
 	// resume it" first.
 	rec := httptest.NewRecorder()
 	app.render(rec, "repo", "pauseblock", &pauseBanner{Repo: "acme/app", Form: true})
+	if body := rec.Body.String(); !strings.Contains(body, `hx-get="/r/acme/app/panel/pause"`) || !strings.Contains(body, ">Pause</a>") {
+		t.Errorf("Today's control:\n%s", body)
+	}
+	rec = httptest.NewRecorder()
+	app.render(rec, "repo", "pausefields", map[string]any{"Repo": "acme/app", "Until": pauseUntils()})
 	body := rec.Body.String()
-	if !strings.Contains(body, "<summary>Pause everything…</summary>") || !strings.Contains(body, "The fix for main is held too, unless a person merges it.") ||
-		strings.Index(body, `<option value="">I resume it</option>`) < 0 || strings.Index(body, `<option value="">I resume it</option>`) > strings.Index(body, `<option value="1h">`) {
+	if !strings.Contains(body, `class="primary">Pause</button>`) || !strings.Contains(body, "The fix for main is held too, unless a person merges it.") ||
+		strings.Index(body, `>I resume it</span>`) < 0 || strings.Index(body, `>I resume it</span>`) > strings.Index(body, `value="1h"`) {
 		t.Errorf("pause form:\n%s", body)
 	}
 }

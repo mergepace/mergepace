@@ -218,7 +218,7 @@ func (d *decider) start(s StartRequest) {
 	if d.f.Launchers[s.Role] <= 0 {
 		if !d.noLauncher[s.Role] {
 			d.noLauncher[s.Role] = true
-			why := fmt.Sprintf("No %s can be started for %s: no %s connection is working. Check its connection under How agents start on the Team page.", s.Role, d.f.Repo, s.Role)
+			why := fmt.Sprintf("No %s can be started for %s: no %s connection is working. Check its connection under Connections on the Agents page.", s.Role, d.f.Repo, s.Role)
 			if down := d.f.Down[s.Role]; len(down) > 0 {
 				why = fmt.Sprintf("No %s can be started for %s: %s.", s.Role, d.f.Repo, joinNamed(down))
 				why += genericNextStep(down)
@@ -255,7 +255,7 @@ func (d *decider) start(s StartRequest) {
 			d.holdCode(HoldCodeHostLimit, d.about(s, Hold{Why: fmt.Sprintf("No %s can be started for %s: the work needs a %s agent and the %s connections of that tier or stronger wait, because their runs hit or came close to the code host's API limit. Starts resume at %s.", s.Role, d.f.Repo, s.Tier, s.Role, resetAt(until, d.f.Now)), Resets: until}))
 			return
 		}
-		d.holdCode(HoldNoLauncher, d.about(s, Hold{Why: fmt.Sprintf("No %s can be started for %s: the work needs a %s agent and no %s connection of that tier or stronger is working. Give a connection that tier on the Team page.", s.Role, d.f.Repo, s.Tier, s.Role)}))
+		d.holdCode(HoldNoLauncher, d.about(s, Hold{Why: fmt.Sprintf("No %s can be started for %s: the work needs a %s agent and no %s connection of that tier or stronger is working. Give a connection that tier on the Agents page.", s.Role, d.f.Repo, s.Tier, s.Role)}))
 		return
 	}
 	s.LauncherTier = lt

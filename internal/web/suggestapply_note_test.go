@@ -81,7 +81,7 @@ func TestSuggestionUndo(t *testing.T) {
 	}
 	id := appliedID(t, x.applied, stats.SuggestFileClash)
 	code, loc, body := undoSuggestionPost(t, x.site.URL, id)
-	if code != http.StatusSeeOther || loc != "/r/acme/app/report?days=14&undone=1#change" {
+	if code != http.StatusSeeOther || loc != "/r/acme/app/report?days=14&undone=1&open=rp6#learned" {
 		t.Fatalf("undo: %d %q\n%s", code, loc, body)
 	}
 	if l, set := oneAtATimeSaved(x.fl); set || len(l) != 0 {
@@ -135,7 +135,7 @@ func TestSuggestionUndoFirst(t *testing.T) {
 		t.Fatalf("applied: %+v", first)
 	}
 	code, loc, body := undoSuggestionPost(t, x.site.URL, appliedID(t, db, stats.SuggestWaitsOnTask))
-	if code != http.StatusSeeOther || !strings.HasSuffix(loc, "undone=1#change") {
+	if code != http.StatusSeeOther || !strings.HasSuffix(loc, "undone=1&open=rp6#learned") {
 		t.Fatalf("undo: %d %q\n%s", code, loc, body)
 	}
 	if first := x.app.Settings.Config("acme/app").Routing.First; len(first) != 0 {
@@ -253,7 +253,7 @@ func TestNoteRowsSuggestionAppliedUndoEnds(t *testing.T) {
 		"just delivered":    {at, "Undo"},
 	} {
 		rows := noteRows(items, nil, c.now)
-		if rows[0].Label != c.want || !strings.HasSuffix(rows[0].Home, "/r/acme/app/report#applied") {
+		if rows[0].Label != c.want || !strings.HasSuffix(rows[0].Home, "/r/acme/app/report?open=rp6#applied") {
 			t.Errorf("%s: row %+v, want %s to the Report", name, rows[0], c.want)
 		}
 	}

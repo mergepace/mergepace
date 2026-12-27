@@ -96,7 +96,7 @@ func TestFlowNamesAgentWait(t *testing.T) {
 	parts := []FlowPart{{Part: PartAgent, Seconds: 17280, Started: 1}, {Part: PartMerge, Seconds: 60, Started: 1}}
 	in := FlowStripInput{EndedPulls: 10, Parts: parts, ReadyWaiting: 3, AgentsNow: 1, FewestAgents: 2}
 	f := Flow(in)
-	want := "Slowest: Ready → Agent, 4 h 48 min. Now 3 ready tasks waiting and 1 agent working: fewer than the fewest you set (2). Check that your agents are connected on the Team page."
+	want := "Slowest: Ready → Agent, 4 h 48 min. Now 3 ready tasks waiting and 1 agent working: fewer than the fewest you set (2). Check that your agents are connected on the Agents page."
 	if f.Slowest != want {
 		t.Fatalf("slowest %q", f.Slowest)
 	}

@@ -5,7 +5,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/settings"
 )
 
@@ -47,15 +46,6 @@ func TestStepperPressChangesTheNumber(t *testing.T) {
 	// + lets more agents work: it asks first, and Use it saves it.
 	_, _, body := u.post(pressOf(t, "Team", u.page(), "One more: Most agents at once").fields)
 	has(t, body, "Looser: up to 5 agents at once, instead of 4.")
-
-	// The same numbers of a workspace.
-	o := newLevelPageSite(t)
-	_, page := o.get("/w/acme/team?change=agents")
-	_, page = o.post("/w/acme/rules", pressOf(t, "Workspace", page, "One less: Most agents at once").fields)
-	wantIn(t, "workspace −", page, "Saved: Agents at once: Most 8 · fewest 1 → Most 7 · fewest 1")
-	_, page = o.get("/w/acme/team?change=" + string(levels.ClaimMinutes))
-	_, page = o.post("/w/acme/rules", pressOf(t, "Workspace", page, "One less: How long a task is held").fields)
-	wantIn(t, "workspace number −", page, "Saved: How long a task is held: 120 minutes without news → 119 minutes without news")
 }
 
 // A press wins over the box beside it, and only over that one.
@@ -95,7 +85,10 @@ func TestUsageFoldOpensForItsOwnNumbers(t *testing.T) {
 	lacks(t, after(settings.UsageMost, "7"), open)
 	lacks(t, u.page(), open)
 	has(t, after(settings.UsageReviewers, "1"), open)
-	has(t, u.page(), open) // a number of its own shows on the next visit too
+	// A number of its own shows on the next visit too: in the fold, and picked
+	// in its panel.
+	has(t, after(settings.UsageMost, "6"), open)
+	has(t, getPanel(t, u.c, u.srv.URL, "reviewers"), `name="review_parallel" value="1" checked`)
 	// A size changes the numbers in the fold too: its question opens it.
 	_, _, body := u.post(url.Values{"preset": {settings.UsageLarge}, "v": {u.version()}, "back": {"agents"}})
 	has(t, body, "Looser:", open)

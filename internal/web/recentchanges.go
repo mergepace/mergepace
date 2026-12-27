@@ -35,7 +35,7 @@ const recentChangesWait = 3 * time.Second
 const (
 	recentNone       = "No changes yet."
 	recentUnreadable = "Recent changes can't be read right now. Try again in a minute."
-	recentHint       = "Limits changed on Team show here too."
+	recentHint       = "Limits changed on Agents show here too."
 	recentValueMax   = 60
 )
 

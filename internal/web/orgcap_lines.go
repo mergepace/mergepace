@@ -15,10 +15,9 @@ import (
 )
 
 // The monthly merge cap on All repositories (#90, #91): each organization
-// with a cap gets a line at the top ("240 of 300 merged agent pull
-// requests this month · resets 1 Feb"), and a Needs-you item from 80% and
-// once the cap is reached, with Upgrade when a plan provider is set. Both
-// are read from saved counts and plans: no read of another service.
+// with a cap gets one line at the top from 80% and once the cap is reached,
+// which leads to its plan. It is read from saved counts and plans: no read of
+// another service.
 
 // OrgCapState reads where an organization stands against its monthly cap;
 // nil when the server has no database (no line shows).
@@ -46,7 +45,7 @@ func capLine(c orglimits.CapState) string {
 	return line
 }
 
-// capNeeds is c's Needs-you item: from 80% until the cap, and from the cap
+// capNeeds is c's line on All repositories and Home: from 80% until the cap, and from the cap
 // on. upgrade is where the item leads: the How much tab, which has the
 // provider's action for an admin ("" when none). One item
 // per organization: it is worked out from what is saved, not sent per
@@ -167,29 +166,33 @@ func (s *Server) planUpgrade(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-// orgCapLines (repoOf: one repository of each org, for Upgrade) adds each
-// of orgs' cap line, from 80% on (a warning, not
-// noise on every visit), to limits (keyed lower case) and
-// returns its Needs-you items, worst first.
-func (s *Server) orgCapLines(ctx context.Context, orgs []string, repoOf map[string]string, limits map[string][]string) (map[string][]string, []orgNeed) {
+// orgCapLines are orgs' lines about their cap, from 80% on (a warning, not
+// noise on every visit), at most one each. repoOf is one repository of each
+// org, for the link to its plan.
+func (s *Server) orgCapLines(ctx context.Context, orgs []string, repoOf map[string]string) (lines []orgNeed) {
 	if s.OrgCapState == nil {
-		return limits, nil
+		return nil
 	}
-	var needs []orgNeed
 	now := s.Now()
 	for _, org := range orgs {
 		c := s.OrgCapState(ctx, org, now)
-		if line := capLine(c); line != "" && (c.Near || c.Slowed || c.Unread) {
-			if limits == nil {
-				limits = map[string][]string{}
-			}
-			limits[strings.ToLower(org)] = append(limits[strings.ToLower(org)], org+": "+line)
-		}
 		link := ""
 		if c.Capped() && c.Near && repoOf[org] != "" {
 			link = s.howMuchLink(ctx, repoOf[org])
 		}
-		needs = append(needs, capNeeds(c, link)...)
+		lines = append(lines, capNeeds(c, link)...)
 	}
-	return limits, needs
+	return lines
+}
+
+// capNotices are those lines as All repositories and Home show them.
+func capNotices(lines []orgNeed) (out []*uiNotice) {
+	for _, l := range lines {
+		n := &uiNotice{Tone: toneWarn, Text: l.Text}
+		if l.Link != "" {
+			n.Action = &uiAction{Label: "See the plan", Href: l.Link}
+		}
+		out = append(out, n)
+	}
+	return out
 }

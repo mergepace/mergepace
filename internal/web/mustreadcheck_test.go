@@ -227,7 +227,7 @@ func TestMustReadCheckUnreadableHoldsNothing(t *testing.T) {
 	keepMustRead(app, ans.Repo, ans.PR, ans.Head, principleReport{Lines: lines}, unread)
 	d := liveData{Repo: "acme/app", Unread: mustReadUnread(app, "acme/app")}
 	rows := d.NeedRows()
-	if len(rows) != 1 || rows[0].Title != "“Down guide” can't be read" || rows[0].Action == nil || rows[0].Action.Href != "/r/acme/app/rules" {
+	if len(rows) != 1 || rows[0].Title != "“Down guide” can't be read" || rows[0].Action == nil || rows[0].Action.Href != "/r/acme/app/merging" {
 		t.Fatalf("rows %+v", rows)
 	}
 	if n := d.FirstNeed(); n == nil || n.Text != rows[0].Title {

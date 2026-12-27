@@ -627,6 +627,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 	}
 	people := make([]personOut, 0, len(grants))
 	owns := s.ownsAt(ctx, p.db, lv)
+	groupNames := companyGroupNames{}
 	for _, g := range grants {
 		o := personOut{Role: g.Role, Why: "granted by " + g.By.Login, By: g.By.Login, At: g.At}
 		switch g.GranteeKind {
@@ -639,7 +640,7 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 			}
 		case store.GranteeGroup:
 			o.Group = g.Grantee
-			o.Name = groupNameOf(ctx, s, g)
+			o.Name = groupNames.nameOf(ctx, s, g)
 			o.Why += ", from a group of the workspace's sign-in"
 		}
 		people = append(people, o)
@@ -674,21 +675,30 @@ func (s *Server) apiPeople(w http.ResponseWriter, r *http.Request, p peopleCalle
 	writeJSON(w, http.StatusOK, out)
 }
 
-// groupNameOf is the company's name for g's group, "" when it gave none.
-func groupNameOf(ctx context.Context, s *Server, g store.Grant) string {
+// companyGroupNames keeps the groups read for one page, by provider, so a
+// page with many roles reads each provider's groups once.
+type companyGroupNames map[string]map[string]string
+
+// nameOf is the company's name for g's group, "" when it gave none.
+func (c companyGroupNames) nameOf(ctx context.Context, s *Server, g store.Grant) string {
 	if s.CompanySetup == nil {
 		return ""
 	}
-	seen, err := s.CompanySetup.CompanyGroups(ctx, g.ProviderConfig)
-	if err != nil {
-		s.Log.Warn("people: couldn't read a group's name", "err", err)
-	}
-	for _, c := range seen {
-		if c.ID == g.Grantee && c.Name != "" {
-			return c.Name
+	names, ok := c[g.ProviderConfig]
+	if !ok {
+		names = map[string]string{}
+		seen, err := s.CompanySetup.CompanyGroups(ctx, g.ProviderConfig)
+		if err != nil {
+			s.Log.Warn("people: couldn't read a group's name", "err", err)
 		}
+		for _, cg := range seen {
+			if cg.Name != "" {
+				names[cg.ID] = cg.Name
+			}
+		}
+		c[g.ProviderConfig] = names
 	}
-	return ""
+	return names[g.Grantee]
 }
 
 // rolesMovedOut is what moving the workspace's project roles changed
@@ -724,15 +734,15 @@ func rolesMovedOf(ctx context.Context, log *slog.Logger, p peopleCaller, lv *peo
 func rolesMovedText(m store.RolesMoved) string {
 	var parts []string
 	if m.SeesMore > 0 {
-		parts = append(parts, countText(m.SeesMore, "person now sees", "people now see")+" every project here")
+		parts = append(parts, countText(m.SeesMore, "person now sees", "people now see")+" every group here")
 	}
 	if m.Capped > 0 {
-		parts = append(parts, countText(m.Capped, "project Admin or Owner now has a lower role", "project Admins or Owners now have a lower role"))
+		parts = append(parts, countText(m.Capped, "group Admin or Owner now has a lower role", "group Admins or Owners now have a lower role"))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
-	return strings.Join(parts, "; ") + ". Roles given on a project are now roles on the workspace, at most Member."
+	return strings.Join(parts, "; ") + ". Roles given on a group are now roles on the workspace, at most Member."
 }
 
 // peopleFailed answers a store call that failed: in plain words, never

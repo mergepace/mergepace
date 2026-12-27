@@ -187,7 +187,7 @@ const WeekLong = 7 * 24 * time.Hour
 // DismissFor is how long "Dismiss" hides the suggestion.
 const DismissFor = 30 * 24 * time.Hour
 
-// Suggestion is the one line Team › Your agents may show: about Tokens
+// Suggestion is the one line Agents › Builders may show: about Tokens
 // tokens a week would be saved if the week's light tasks ran on a light
 // connection.
 type Suggestion struct {

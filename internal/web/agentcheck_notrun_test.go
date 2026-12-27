@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -144,6 +145,24 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		t.Fatalf("a token marked: %d", code)
 	}
 	unchanged("a token")
+	// On the pull request's own page, while the check holds it: an admin can
+	// mark it. Others only read it.
+	onPage := func() string {
+		t.Helper()
+		app.forgetMerge("acme/app")
+		canMerge(t, srv.URL, 42)
+		return html.UnescapeString(sectionWithID(t, pageOK(t, browser, srv.URL+"/r/acme/app/pr/42"), "agent-checks"))
+	}
+	get(t, browser, srv.URL+"/r/acme/app/agents") // the answer about access is kept
+	if sec := onPage(); !strings.Contains(sec, "tests:</span> failed") || !strings.Contains(sec, "Mark as not run here") {
+		t.Fatalf("an admin can't mark the check on its page:\n%s", sec)
+	}
+	setPerm("write")
+	get(t, browser, srv.URL+"/r/acme/app/agents")
+	if sec := onPage(); strings.Contains(sec, "Mark as not run here") {
+		t.Fatalf("somebody who may not change the setup is offered it:\n%s", sec)
+	}
+	setPerm("admin")
 	app.forgetMerge("acme/app")
 	settleBackground(t, app)
 	_, page = get(t, browser, srv.URL+"/r/acme/app/rules")
@@ -208,24 +227,6 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 		t.Fatalf("marked twice: %d %+v", code, tests().NotRun)
 	}
 
-	// From the page itself (htmx): the Rules body comes back with the
-	// mark, no reload.
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/rules/agent-checks/not-run",
-		strings.NewReader(url.Values{"pr": {"42"}, "head": {"abc123"}, "check": {"vet"}, "reason": {"ran in CI instead"}}.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Origin", srv.URL)
-	req.Header.Set("HX-Request", "true")
-	req.Header.Set("HX-Target", rulesBodyID)
-	resp, err := browser.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), "passed → not run here by octo: ran in CI instead") {
-		t.Fatalf("from the page: %d\n%s", resp.StatusCode, b)
-	}
-
 	// Like an agent's own skipped, it waits for CI on the same commit.
 	h.mu.Lock()
 	h.ci = "failure"
@@ -238,6 +239,14 @@ func TestMarkAgentCheckNotRunFromRules(t *testing.T) {
 	// carried (the latest commit's are read only, store.AgentChecks).
 	if got, _ := mem.AgentChecks(context.Background(), "acme/app", 42, "def456"); len(got) != 0 {
 		t.Fatalf("a new commit has checks: %v", got)
+	}
+	// With script, marking answers with the checks alone, in their place.
+	v = form("abc123", "ran elsewhere")
+	v.Set("check", "vet")
+	resp, b := hxBodyPost(t, browser, srv.URL, "/r/acme/app/rules/agent-checks/not-run", "agent-checks", v)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(strings.TrimSpace(b), `<section class="mp-section" id="agent-checks"`) ||
+		!strings.Contains(b, "passed → not run here by octo: ran elsewhere") || strings.Contains(b, "Mark as not run here") {
+		t.Fatalf("marked in place: %d\n%s", resp.StatusCode, b)
 	}
 }
 

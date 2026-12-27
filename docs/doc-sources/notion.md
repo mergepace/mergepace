@@ -17,7 +17,7 @@ Notion account.
    page's address, with dashes added), and choose the private repositories it
    may serve. Any other form is refused when you save, and the message shows
    what to write. **Test** reads each page and says which ones it couldn't.
-4. Add a page on Rules by pasting its address.
+4. Add a page under **Knowledge › Documents and skills** by pasting its address.
 
 The token is kept sealed and is never shown again, logged or put in an error.
 A connection that lists no pages reads nothing.

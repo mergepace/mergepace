@@ -261,7 +261,7 @@ func orgHeldBanner(held []orgHold, shown []string, all []orgBudget, byRepo map[s
 	h := held[0]
 	b, found := heldBudget(h, all, byRepo)
 	until := heldUntil(h, b, found)
-	out := &orgBudgetHeld{Title: "Starts are on hold: a usage budget is used up", Href: repoPath(h.repo) + "/agents#budget"}
+	out := &orgBudgetHeld{Title: "Starts are on hold: a usage budget is used up", Href: repoPath(h.repo) + "/agents?open=budget"}
 	var parts []string
 	again := "Mergepace starts work again once the budget has room; runs already going finish the task they hold."
 	if !until.IsZero() {

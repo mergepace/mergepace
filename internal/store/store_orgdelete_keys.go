@@ -17,7 +17,7 @@ import (
 // is gone the deletion waits (OrgDelete.WaitsForHost). Asking again from a server
 // that knows its code host fills it in (AskOrgDelete): on the server
 // admin page, its row shows Remove again then (internal/web adminpage).
-var errOrgNoHost = errors.New("everything else is deleted, but the organization's projects and its repositories' settings are kept: this server doesn't know its code host. On a server connected to the code host, press Remove for the organization on the server admin page (/admin)")
+var errOrgNoHost = errors.New("everything else is deleted, but the organization's groups and its repositories' settings are kept: this server doesn't know its code host. On a server connected to the code host, press Remove for the organization on the server admin page (/admin)")
 
 // orgLevelKeys are the level keys of org's projects and repositories
 // (store.RepoKey of each repository it has settings or a launcher for):

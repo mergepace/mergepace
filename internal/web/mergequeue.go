@@ -373,7 +373,7 @@ func (s *Server) postedPass(ctx context.Context, repo string, pr int, head strin
 // (or a pause that can't be read). No call to the code host.
 func (s *Server) ownMergesStoppedWhy(ctx context.Context, repo string) string {
 	if !s.mergingOn(ctx, repo) {
-		return "Mergepace's merging is off for this repository on its Settings page, or Mergepace couldn't read that setting."
+		return "Mergepace's merging is off for this repository on its Merging page, or Mergepace couldn't read that setting."
 	}
 	p, _, err := s.pauseChecked(repo)
 	if err != nil {

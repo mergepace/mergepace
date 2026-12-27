@@ -748,6 +748,7 @@ func (s *Server) accessEvent(ctx context.Context, event string, p *webhookPayloa
 		}
 		s.dropAccessFacts(ctx, []string{factPerm, factApprovers}, scope)
 		s.noteAccessEvent(ctx, event, owner)
+		repoListsUnsure(s, owner)
 		if p.Organization != nil {
 			hostPeopleEvent(ctx, s, p.Organization.ID)
 		} else {

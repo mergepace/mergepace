@@ -101,7 +101,7 @@ func TestOrgStatsDetailsBehindDetailsAndNoProjectTag(t *testing.T) {
 	if i < 0 || j < i || strings.Count(body[i:j], "Main failed after #") != 15 || strings.Count(body, "Main failed after #") != 15 {
 		t.Errorf("numbers not all behind Details:\n%s", body)
 	}
-	if strings.Contains(strings.ToLower(body[:i]), "not in a project") {
+	if strings.Contains(strings.ToLower(body[:i]), "not in a group") {
 		t.Errorf("project tag shown with no project:\n%s", body)
 	}
 }
@@ -231,7 +231,7 @@ func TestOrgBiggestWaitCell(t *testing.T) {
 		t.Errorf("biggest wait %v, want %v", got, want)
 	}
 	body := renderOrg(t, app, o)
-	if strings.Contains(body, "By project") || strings.Contains(body, "Not in a project") {
+	if strings.Contains(body, "By group") || strings.Contains(body, "Not in a group") {
 		t.Error("with no project the page still says By project or Not in a project")
 	}
 	for _, w := range []string{"<th scope=\"col\">Biggest wait</th>", "Reviewer agent, 17 min", "aria-label=\"Repositories\""} {

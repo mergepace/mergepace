@@ -79,7 +79,7 @@ func TestAgentsPageSaysKeysUnreadOnce(t *testing.T) {
 		}
 		app.Issued = r
 		d := pageData{Repo: repo}
-		app.agentsData(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil), &d)
+		app.agentsListData(httptest.NewRequest(http.MethodGet, "/r/acme/app/agents", nil), &d, true)
 		return d
 	}
 	d := page(&downKeys{sharedKeys{rows: map[string]agenttoken.Issued{}}})

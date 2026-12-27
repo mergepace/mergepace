@@ -264,7 +264,7 @@ func TestAnswerWithoutScript(t *testing.T) {
 	}
 	resp.Body.Close()
 	loc := resp.Header.Get("Location")
-	if resp.StatusCode != http.StatusSeeOther || loc != "/r/acme/app/decisions?done=answer&issue=448" || fake.count() != 1 {
+	if resp.StatusCode != http.StatusSeeOther || loc != "/r/acme/app/knowledge?open=dec&done=answer&issue=448" || fake.count() != 1 {
 		t.Fatalf("press: %d %q, recorded %+v", resp.StatusCode, loc, fake.rows)
 	}
 	_, body := get(t, c, srv.URL+loc)

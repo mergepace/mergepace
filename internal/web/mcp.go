@@ -356,6 +356,8 @@ type withRepo struct {
 	// SettingsFrom is the level the instructions come from (locked: true
 	// when it locks them); not set until settings at levels are read.
 	SettingsFrom *levelOut `json:"settings_from,omitempty"`
+	// The kinds of work the claim was given (claimKinds.assigned).
+	kindsPart
 	// The rules for agents in force, with an assigned task (rulesFor).
 	rulesPart
 }
@@ -364,9 +366,10 @@ type withRepo struct {
 // must-read references first, then the task and everything an agent is
 // told with it.
 func assignedAnswer(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withRepo {
+	kinds := assignedKinds(ctx, s, repo, res)
 	return withRepo{mustReadPart: mustReaderOf(s).assigned(ctx, repo, res), Repo: repo, Result: res,
-		Instructions: withRelease(res, s.handoutInstructions(repo, res)), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
-		SettingsFrom: s.instructionsFrom(repo, res), rulesPart: s.assignedRules(ctx, repo, res, rulesVersion)}
+		Instructions: withKinds(withRelease(res, s.handoutInstructions(repo, res)), kinds), TaskText: assignedTaskText(res), Branch: s.handoutBranch(repo, res),
+		SettingsFrom: s.instructionsFrom(repo, res), kindsPart: kindsPart{kinds}, rulesPart: s.assignedRules(ctx, repo, res, rulesVersion)}
 }
 
 // ---- Tools ---------------------------------------------------------------
@@ -426,7 +429,7 @@ func taskProps(add bool) map[string]any {
 		p["created_at"] = map[string]any{"type": "string", "maxLength": 40, "description": "Optional: when the task was written (RFC 3339): tasks written earlier go first."}
 		p["start_id"] = map[string]any{"type": "string", "maxLength": 34, "description": "Only for a planner run whose instructions say Mergepace writes its tasks: your start ID. Mergepace then writes the task where an admin picked and answers its ref."}
 		p["lines"] = map[string]any{"type": "array", "items": map[string]any{"type": "string", "maxLength": route.BuiltinFieldMax}, "maxItems": 10,
-			"description": "Only with start_id: the lines the repository's agent rules ask for, each a label, a colon and a value (Home: Rules › Agents), written beside design."}
+			"description": "Only with start_id: the lines the repository's agent rules ask for, each a label, a colon and a value (Home: Agents › Builders), written beside design."}
 		p["tier"] = map[string]any{"type": "string", "enum": []string{route.TierLight, route.TierStandard, route.TierStrong}, "description": "Only with start_id: the task's size, which sets its label. Left out: standard."}
 	}
 	return p

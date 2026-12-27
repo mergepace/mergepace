@@ -1,6 +1,6 @@
 # How to pause everything
 
-**Pause everything** stops Mergepace, at once, in one repository:
+**Pause** stops Mergepace, at once, in one repository:
 
 - nothing merges: Mergepace merges nothing, and `can_merge` answers "no"
   to every agent;
@@ -15,16 +15,15 @@ Mergepace's check keeps reporting as before, so nobody is locked out.
 
 ## Pause
 
-On the repository's **Today** tab, in the status line at the top (tests on
-main, agents working), open **Pause everything…**, pick when it ends under
-**Until** and press **Pause everything** (an outline button, so it is never
-the screen's main button):
+On the repository's **Today** page, press **Pause** under the answer at the
+top. In the panel that opens, pick when it ends under **Until** and press
+**Pause**:
 
 - **I resume it** (the default): it lasts until an admin presses
   **Resume**;
-- **1 hour from now**, **Tonight, 22:00** or **Tomorrow morning, 09:00**
+- **In an hour**, **Tonight at 22:00** or **Tomorrow at 9:00**
   (in your time zone);
-- **The date below**: the date and time you pick, at most 90 days ahead.
+- **A day I pick**: the date and time you pick, at most 90 days ahead.
 
 A pause with an end resumes by itself then, and **What happened** on Today
 says so.
@@ -96,9 +95,8 @@ pause starts instead: `POST /api/v1/launchers/pause-all` (see
 [the launchers reference](../../launchers/README.md#pause-and-resume-all-starts)), or
 pause one launcher.
 
-While starts are paused, the repository's **Rules** page says "Starting
-agents is paused for this repository." An admin presses **Resume starts**
-under that note to turn starts back on (or calls
+While starts are paused, **Pause new starts only** says **Yes** (**Agents › Agents at once**, under
+**Changed less often**). An admin picks **No** there to turn starts back on (or calls
 `POST /api/v1/launchers/resume-all`).
 
 Things a pause does not stop:

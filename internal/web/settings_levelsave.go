@@ -313,6 +313,7 @@ func (s *Server) saveHeld(ctx context.Context, by heldBy, repo string, edit func
 	}
 	if on {
 		changes = onlyOwnChanges(changes, was, planned, lvl, followed, base, by.reset)
+		changes = checklistChange(changes, was, planned, lvl)
 	}
 	if len(changes) > 0 {
 		moving, err := s.levelsMoving(ctx, repo)
@@ -411,6 +412,31 @@ func onlyOwnChanges(changes []store.Change, was levels.Level, planned settings.S
 		} else {
 			delete(was.Settings, x)
 		}
+	}
+	return changes
+}
+
+// checklistChange is changes with the pull request checklist's worked out from
+// the level's own value. Comparing with the server's, as the others are, can't
+// tell a value equal to it from none: a repository couldn't keep a line on that
+// its workspace turns off, or stop doing so.
+func checklistChange(changes []store.Change, was levels.Level, planned settings.Settings, lvl levels.Level) []store.Change {
+	d, _ := levels.Lookup(levels.PRChecklist)
+	changes = slices.DeleteFunc(changes, func(c store.Change) bool { return c.Setting == d.Setting })
+	own := lvl.Settings[d.Setting]
+	if own.IsSet() {
+		was.Settings[d.Setting] = own
+	} else {
+		delete(was.Settings, d.Setting)
+	}
+	if planned.PRChecklist == nil || planned.PRChecklist.IsZero() {
+		if own.IsSet() {
+			changes = append(changes, followAgain(d))
+		}
+		return changes
+	}
+	if next := planned.PRChecklist.Clean(); !own.IsSet() || !sameJSON(own.Value, next) {
+		changes = append(changes, store.Change{Setting: d.Setting, Op: store.SetValue, Value: next, Summary: d.Name + ": changed for this repository."})
 	}
 	return changes
 }
@@ -737,7 +763,7 @@ func heldPlace(r levels.Ref) string {
 	case levels.Org:
 		return "the workspace"
 	case levels.Group:
-		return "project " + r.Name
+		return "group " + r.Name
 	}
 	return "this repository"
 }
@@ -770,10 +796,10 @@ func heldSaveErr(s *Server, repo string, err error) error {
 // putHeldBack writes was's values back over changes, after repo_settings
 // refused the save the level already took: the level then says what is in
 // force again. A setting changed again since (its value isn't the one this
-// save wrote) is left as it is. A failure is logged; the level holds the
+// save wrote) is left as it is. A failure is logged and is false; the level holds the
 // refused values until the next save, and nothing reads them while the
 // switch is off.
-func (s *Server) putHeldBack(repo string, db LevelsStore, ref levels.Ref, by heldBy, changes []store.Change, was levels.Level) {
+func (s *Server) putHeldBack(repo string, db LevelsStore, ref levels.Ref, by heldBy, changes []store.Change, was levels.Level) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), pageWait(heldSaveWait))
 	defer cancel()
 	r, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
@@ -800,13 +826,14 @@ func (s *Server) putHeldBack(repo string, db LevelsStore, ref levels.Ref, by hel
 			back = append(back, b)
 		}
 		if len(back) == 0 {
-			return
+			return true
 		}
 		_, err = heldSave(ctx, db, r, ref, by, back)
 	}
 	if err != nil {
 		s.Log.Warn("levels: couldn't put the repository's level back after a refused save", "repo", repo, "err", err)
-		return
+		return false
 	}
 	s.LevelsChanged()
+	return true
 }

@@ -129,16 +129,13 @@ func TestOrgCapLinesOnPage(t *testing.T) {
 		}
 		return orglimits.CapState{Org: org, Used: 3, Cap: 300, MonthEnd: capLineEnd}
 	}}
-	limits, needs := s.orgCapLines(context.Background(), []string{"acme", "quiet"}, map[string]string{"acme": "acme/app"}, nil)
-	if len(limits["acme"]) != 1 || len(limits["quiet"]) != 0 || len(needs) != 1 {
-		t.Fatalf("limits %v, needs %+v; want one line and one item, for acme only", limits, needs)
+	lines := s.orgCapLines(context.Background(), []string{"acme", "quiet"}, map[string]string{"acme": "acme/app"})
+	if len(lines) != 1 || lines[0].Link != "/w/acme/settings?open=plan" {
+		t.Fatalf("lines %+v; want one, for acme only, leading to the Plan panel", lines)
 	}
-	if needs[0].Link != "/w/acme/team#cap" {
-		t.Fatalf("item leads to %q; want the How much tab", needs[0].Link)
-	}
-	d := s.orgPageOf(nil, nil, orgReads{capNeeds: needs})
-	if len(d.NeedsYou) != 1 || d.NeedsYou[0].Text != needs[0].Text {
-		t.Fatalf("page Needs you %+v; want the cap item", d.NeedsYou)
+	d := s.orgPageOf(nil, nil, orgReads{capNeeds: lines})
+	if len(d.NeedsYou) != 0 || len(d.Caps) != 1 || d.Caps[0].Text != lines[0].Text || d.Caps[0].Action == nil || d.Caps[0].Action.Href != lines[0].Link {
+		t.Fatalf("Needs you %+v, caps %+v; want the line once, with its link", d.NeedsYou, d.Caps)
 	}
 }
 

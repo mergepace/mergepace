@@ -114,7 +114,7 @@ func (h *handler) people(w http.ResponseWriter, r *http.Request) {
 	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
 	ctx, cancel := h.ctx(r)
 	defer cancel()
-	v := &View{Page: PagePeople, Head: ui.PageHead{Title: "People", Line: "Everyone with an account here, newest first."}, People: &PeopleView{Q: q}}
+	v := &View{Page: PagePeople, At: peopleAt, Head: ui.PageHead{Title: "People", Line: "Everyone with an account here, newest first."}, People: &PeopleView{Q: q}}
 	if r.URL.Query().Get("done") == "deleted" {
 		v.Notice = msgDeleted
 	}
@@ -132,7 +132,7 @@ func (h *handler) people(w http.ResponseWriter, r *http.Request) {
 		v.People.Rows = append(v.People.Rows, ui.Row{
 			Title:  personName(p.Name, p.ID),
 			Line:   "Joined " + when(p.Created, now),
-			Action: &ui.Action{Label: "Look at them", Href: personLink(p.ID)},
+			Action: look("Look at them", personLink(p.ID)),
 			ID:     "person-" + strconv.FormatInt(p.ID, 10),
 		})
 	}
@@ -168,7 +168,7 @@ func (h *handler) person(w http.ResponseWriter, r *http.Request) {
 	d, found, err := ps.OperatorPersonOf(ctx, id)
 	if err != nil {
 		h.Log.Warn("operator page: couldn't read a person", "err", err)
-		h.show(w, r, http.StatusOK, &View{Page: PagePerson, Head: ui.PageHead{Title: "Account " + strconv.FormatInt(id, 10)}, Unread: true})
+		h.show(w, r, http.StatusOK, &View{Page: PagePerson, At: personLink(id), Head: ui.PageHead{Title: "Account " + strconv.FormatInt(id, 10)}, Unread: true})
 		return
 	}
 	if !found {
@@ -246,7 +246,7 @@ func personView(d store.OperatorPersonDetail, now time.Time) *View {
 	if pv.SignIns == "" {
 		pv.SignIns = "No sign-in is saved."
 	}
-	v := &View{Page: PagePerson, Person: pv, Head: ui.PageHead{Title: name, Line: line + " " + stoppedLine(d, now)}}
+	v := &View{Page: PagePerson, At: personLink(d.ID), Person: pv, Head: ui.PageHead{Title: name, Line: line + " " + stoppedLine(d, now)}}
 	if len(d.Workspaces) == 0 {
 		return v
 	}
@@ -286,7 +286,7 @@ func (h *handler) workspacePeople(ctx context.Context, db Store, owner string) *
 		wp.Rows = append(wp.Rows, ui.Row{
 			Title:  personName(r.Name, r.Account),
 			Line:   capital(r.Role),
-			Action: &ui.Action{Label: "Look at them", Href: personLink(r.Account)},
+			Action: look("Look at them", personLink(r.Account)),
 			ID:     "role-" + strconv.FormatInt(r.Account, 10),
 		})
 	}

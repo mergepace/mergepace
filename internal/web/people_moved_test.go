@@ -42,7 +42,7 @@ func TestPeopleRolesMovedNotice(t *testing.T) {
 		moved.PeopleStore = s.People
 		s.People = moved
 	})
-	const text = "3 people now see every project here; 1 project Admin or Owner now has a lower role. Roles given on a project are now roles on the workspace, at most Member."
+	const text = "3 people now see every group here; 1 group Admin or Owner now has a lower role. Roles given on a group are now roles on the workspace, at most Member."
 	if c, b := ps.page("owner", "POST", "/w/acme/people", url.Values{"act": {"grant"}, "login": {"ana"}, "role": {"admin"}}); c != 200 {
 		t.Fatalf("grant: %d %s", c, b)
 	}
@@ -51,12 +51,12 @@ func TestPeopleRolesMovedNotice(t *testing.T) {
 	moved.mu.Unlock()
 
 	_, body := ps.page("ana", "GET", "/w/acme/people", nil)
-	mustNot(t, "an Admin", body, "now see every project here")
+	mustNot(t, "an Admin", body, "now see every group here")
 
 	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
-	mustHave(t, "the owner, first", body, text, `href="#given-title"`, "Check People")
+	mustHave(t, "the owner, first", body, text, `href="#people-title"`, "Check People")
 	_, body = ps.page("owner", "GET", "/w/acme/people", nil)
-	mustNot(t, "the owner, again", body, "now see every project here")
+	mustNot(t, "the owner, again", body, "now see every group here")
 
 	moved.mu.Lock()
 	defer moved.mu.Unlock()
@@ -73,15 +73,15 @@ func TestPeopleRolesMovedNotice(t *testing.T) {
 // The notice's words, for each count.
 func TestRolesMovedText(t *testing.T) {
 	t.Parallel()
-	const why = " Roles given on a project are now roles on the workspace, at most Member."
+	const why = " Roles given on a group are now roles on the workspace, at most Member."
 	for _, c := range []struct {
 		m    store.RolesMoved
 		want string
 	}{
 		{store.RolesMoved{}, ""},
-		{store.RolesMoved{SeesMore: 1}, "1 person now sees every project here." + why},
-		{store.RolesMoved{Capped: 2}, "2 project Admins or Owners now have a lower role." + why},
-		{store.RolesMoved{SeesMore: 3, Capped: 1}, "3 people now see every project here; 1 project Admin or Owner now has a lower role." + why},
+		{store.RolesMoved{SeesMore: 1}, "1 person now sees every group here." + why},
+		{store.RolesMoved{Capped: 2}, "2 group Admins or Owners now have a lower role." + why},
+		{store.RolesMoved{SeesMore: 3, Capped: 1}, "3 people now see every group here; 1 group Admin or Owner now has a lower role." + why},
 	} {
 		if got := rolesMovedText(c.m); got != c.want {
 			t.Errorf("%+v: %q, want %q", c.m, got, c.want)

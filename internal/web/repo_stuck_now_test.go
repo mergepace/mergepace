@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 )
 
 // #3646: the route snapshot's pull requests whose task was done elsewhere
@@ -141,8 +142,8 @@ func TestStuckNowCopyBox(t *testing.T) {
 	page := rec.Body.String()
 	for _, want := range []string{
 		"Copy this task and give it to an agent:",
-		`<textarea readonly rows="3" id="copy-stuck-0" aria-label="Task to copy">` + task + `</textarea>`,
-		`<button type="button" class="ui-act" data-copy="copy-stuck-0">Copy</button>`,
+		`<textarea readonly rows="3" id="copy-stuck-0-` + needslist.ID("acme/app") + `" aria-label="Task to copy">` + task + `</textarea>`,
+		`<button type="button" class="ui-act" data-copy="copy-stuck-0-` + needslist.ID("acme/app") + `">Copy</button>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("no %q on the page:\n%s", want, page)

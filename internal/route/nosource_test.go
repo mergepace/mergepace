@@ -14,7 +14,7 @@ func TestNextNoSourceOn(t *testing.T) {
 	if res.Status != Empty || res.Why != NoFreeTask || res.Task != nil {
 		t.Fatalf("got %+v, want empty", res)
 	}
-	const want = "No task sources are on for this repository; turn one on in Rules"
+	const want = "No task sources are on for this repository; turn one on in Work"
 	if res.Reason != want {
 		t.Fatalf("reason %q, want %q", res.Reason, want)
 	}

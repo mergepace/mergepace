@@ -262,7 +262,7 @@ type Line struct {
 
 // Add adds part to l's Text, before what it says to add, if anything:
 // "Builders: 1 working of 2 needed · 1 held for the code host's limits: … . No
-// strong builder launcher: add one on the Team tab".
+// strong builder launcher: add one on the Agents tab".
 func (l *Line) Add(part string) {
 	base := strings.TrimSuffix(l.Text, l.advice)
 	l.Text = base + " · " + part + l.advice
@@ -344,7 +344,7 @@ func PullWorkText(n int) string {
 // AccountsShortText is the reviewers' line's reason while a rule needs 2
 // reviewer agents and only one account can approve, with no pull request
 // waiting yet (Facts.AccountsShort).
-const AccountsShortText = "a rule needs 2 reviewer agents · 1 account can approve. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent"
+const AccountsShortText = "a rule needs 2 reviewer agents · 1 account can approve. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent"
 
 // maxNamed is the most pull requests SecondReviewerText names; the rest
 // are counted.
@@ -353,20 +353,20 @@ const maxNamed = 3
 // SecondReviewerText is what to do about prs, pull requests waiting for a
 // second reviewer Mergepace can't start (Facts.SecondReviewer), in one
 // line: "PR #12 needs a second reviewer: need 2 for risky files · have 1
-// account. Pick another account for a reviewer on the Team tab, or lower the
+// account. Pick another account for a reviewer on the Agents tab, or lower the
 // rule to 1 reviewer agent". "" when prs is empty.
 func SecondReviewerText(prs []int) string {
 	switch len(prs) {
 	case 0:
 		return ""
 	case 1:
-		return fmt.Sprintf("PR #%d needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent", prs[0])
+		return fmt.Sprintf("PR #%d needs a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent", prs[0])
 	}
 	var names []string
 	for _, n := range prs[:min(len(prs), maxNamed)] {
 		names = append(names, fmt.Sprintf("#%d", n))
 	}
-	return "PRs " + wording.AndMore(names, len(prs)-len(names)) + " need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Team tab, or lower the rule to 1 reviewer agent"
+	return "PRs " + wording.AndMore(names, len(prs)-len(names)) + " need a second reviewer: need 2 for risky files · have 1 account. Pick another account for a reviewer on the Agents tab, or lower the rule to 1 reviewer agent"
 }
 
 // builderNeed is the tier of each builder needed: the pace target capped by
@@ -538,7 +538,7 @@ func counts(ts []string) map[string]int {
 }
 
 // setText sets l's Text: text, and, while l misses something, what to add
-// (". No strong builder launcher: add one on the Team tab").
+// (". No strong builder launcher: add one on the Agents tab").
 func (l *Line) setText(title, idle string) {
 	l.advice = ""
 	if l.Missing > 0 {
@@ -599,18 +599,18 @@ func (l Line) missingLauncher() string {
 }
 
 // addText is what to do about l's gap: "No strong builder launcher: add one
-// on the Team tab", or, when only a held launcher (its approvals can't
+// on the Agents tab", or, when only a held launcher (its approvals can't
 // count) would start it, "No strong reviewer launcher whose approvals count:
-// add one on the Team tab".
+// add one on the Agents tab".
 func (l Line) addText() string {
 	what := l.missingLauncher()
 	if l.failCover && !l.heldCover {
-		return "No " + what + " is working: Mergepace tries the failing one again soon, or press Test on it on the Team tab"
+		return "No " + what + " is working: Mergepace tries the failing one again soon, or press Test on it on the Agents tab"
 	}
 	if l.heldCover {
 		what += " whose approvals count"
 	}
-	return "No " + what + ": add one on the Team tab"
+	return "No " + what + ": add one on the Agents tab"
 }
 
 // Sentence says what the roles' gaps miss, for the Setup row: "Agents: the

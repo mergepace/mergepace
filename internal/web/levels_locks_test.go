@@ -94,7 +94,7 @@ func TestLevelsAPILockAndUnlock(t *testing.T) {
 	}
 	// A project takes no lock any more (#326).
 	code, out, hd = levelsCall(t, h, http.MethodPost, "/api/v1/levels/settings/agents/lock/preview?project="+apiProjectID, lockBody(t, "locked", nil), signedIn)
-	problemOK(t, "the project", code, out, hd, http.StatusGone, store.ErrProjectNoSettings.Error())
+	problemOK(t, "the group", code, out, hd, http.StatusGone, store.ErrProjectNoSettings.Error())
 	// Kept, not deleted; "Use the locked value and forget mine" removes the
 	// repository's.
 	if e := fl.level(apiRepo).Level.Settings[levels.Agents]; e.Value != (levels.AgentRange{Fewest: 2, Most: 5}) {

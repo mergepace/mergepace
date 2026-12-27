@@ -13,13 +13,13 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// ---- Rules › Everything changed here (#5086; trust design section 6,
+// ---- Everything changed here (#5086; trust design section 6,
 // docs/design/projects "History and audit") ----
 //
-// Under Recent changes here, a fold lists every audit entry of the level
+// Under Recent changes here, a section lists every audit entry of the level
 // kept (store.AuditKeep), 50 at a time with "Show older": who, when and
 // what. Restore stays on Recent changes. It shows to whoever may open the
-// Rules tab, filtered per viewer: an entry's free text (a move's preview
+// workspace's pages, filtered per viewer: an entry's free text (a move's preview
 // lines, "Looser:" lines, a deleted project's note) can name repositories,
 // rules for agents and budget amounts the viewer may not see, so it shows
 // in full to the level's admins only (the code host role, asked fresh,
@@ -67,8 +67,9 @@ type auditView struct {
 // levelAudit is the fold at c's level for this viewer, from the page the
 // address's audit names (the newest without one); nil when this server
 // keeps no audit (no database). admin is the fresh code host role check
-// (the Rules tab's Change); place names the level ("organization acme").
-func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, base string, admin bool, place string) *auditView {
+// (the page's CanEdit); place names the level ("workspace acme") and at is the
+// address of a page of it, up to its cursor (auditPageAt).
+func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, at string, admin bool, place string) *auditView {
 	db := c.db
 	if k, ok := db.(keptChains); ok {
 		db = k.LevelsStore
@@ -101,7 +102,7 @@ func (s *Server) levelAudit(ctx context.Context, r *http.Request, c *levelCall, 
 	}
 	if next != "" {
 		q := "audit=" + url.QueryEscape(string(next))
-		v.MoreHref, v.MorePart = base+"/rules?"+q+"#audit", base+"/rules?"+q
+		v.MoreHref, v.MorePart = at+q+"#audit", at+q
 	}
 	return v
 }
@@ -121,7 +122,7 @@ var auditRepoWhat = map[string]string{
 	"repository added":       "A repository you can't see was added.",
 	"repository removed":     "A repository you can't see was removed.",
 	"repository moved":       "A repository you can't see was moved.",
-	"repository left":        "A repository you can't see left this project.",
+	"repository left":        "A repository you can't see left this group.",
 	"repository transferred": "A repository you can't see was transferred.",
 	"repository renamed":     "A repository you can't see was renamed.",
 	"settings copy given up": "Mergepace couldn't move the saved settings of a repository you can't see.",
@@ -168,9 +169,9 @@ func (s *Server) auditText(r *http.Request, e store.AuditLine, admin bool) (stri
 	case auditFixed[e.What]:
 		return e.Summary, false
 	case e.What == "project deleted":
-		return "Deleted project " + auditProject(e) + ".", true
+		return "Deleted group " + auditProject(e) + ".", true
 	case e.What == "project brought back":
-		return "Brought back project " + auditProject(e) + ".", true
+		return "Brought back group " + auditProject(e) + ".", true
 	}
 	return upperFirst(e.What) + ".", true
 }
@@ -180,7 +181,10 @@ func (s *Server) auditText(r *http.Request, e store.AuditLine, admin bool) (stri
 func auditRepos(e store.AuditLine) (names []string, known bool) {
 	if e.What == "repository left" {
 		// Written at the project only: its words start with the name.
-		name, _, ok := strings.Cut(e.Summary, " left project ")
+		name, _, ok := strings.Cut(e.Summary, " left group ")
+		if !ok { // as written while groups were called projects
+			name, _, ok = strings.Cut(e.Summary, " left project ")
+		}
 		owner, repo, _ := strings.Cut(name, "/")
 		if !ok || !github.ValidRepo(owner, repo) {
 			return nil, false
@@ -221,6 +225,9 @@ func auditSettingHead(at levels.Ref, d levels.Def, summary string) string {
 		levelSummary(at, d, store.SetValue, nil), levelSummary(at, d, store.UseParent, nil),
 		lockSummary(at, d, levels.Locked), lockSummary(at, d, levels.Stricter), lockSummary(at, d, levels.Open),
 		d.Name + ": restored the version before for " + levelName(at) + ".", levels.CopySummary,
+	}
+	if at.Kind == levels.Group { // as written while groups were called projects
+		summary = strings.Replace(summary, "project "+at.Name, levelName(at), 1)
 	}
 	for _, h := range heads {
 		if summary == h || strings.HasPrefix(summary, h+" ") {

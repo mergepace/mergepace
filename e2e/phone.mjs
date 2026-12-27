@@ -50,7 +50,7 @@ const pageHelpers = `
     return true;
   };
   window.inScroller = (el) => {
-    for (let e = el.parentElement; e && e !== document.body; e = e.parentElement) {
+    for (let e = el.parentElement; e && e !== document.body && !e.matches(".mp-panel-box"); e = e.parentElement) {
       const ox = getComputedStyle(e).overflowX;
       if (ox === "auto" || ox === "scroll" || ox === "hidden" || ox === "clip") return true;
     }
@@ -123,9 +123,43 @@ async function checkPage(page, p, width, scheme) {
     await page.screenshot({ path: `${process.env.E2E_SHOTS}/${file}`, fullPage: true });
   }
 
+  await look(page, where, width);
+
+  if (width === phone && p.tabs) {
+    const bar = await page.evaluate(() => {
+      const nav = document.querySelector('nav:is([aria-label="Repository"], [aria-label="Workspace"])');
+      if (!nav || !visible(nav)) return "no tabs";
+      const r = nav.getBoundingClientRect();
+      if (getComputedStyle(nav).position !== "fixed" || Math.abs(r.bottom - window.innerHeight) > 1) return "the tabs are not a bar at the bottom";
+      return null;
+    });
+    if (bar) fail(where, bar);
+  }
+
+  // Each width once and each theme once: every row in all four takes minutes.
+  if ((width === phone) === (scheme === "light")) await rowsByKeyboard(page, p, width, scheme);
+
+  // Focus visible: each of the first Tab stops shows an outline or a ring.
+  await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); });
+  for (let i = 0; i < focusStops; i++) {
+    await page.keyboard.press("Tab");
+    const f = await page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el || el === document.body) return { done: true };
+      const cs = getComputedStyle(el);
+      const ring = (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== "none");
+      return { ring, what: describe(el) };
+    });
+    if (f.done) break;
+    if (!f.ring) fail(where, `no visible focus on ${f.what}`);
+  }
+}
+
+// look checks what is on screen: the page, or the panel over it.
+async function look(page, where, width) {
   // No sideways scroll: wide boards scroll inside their own box.
   const wide = await page.evaluate(() => {
-    const doc = document.documentElement;
+    const doc = document.querySelector("#panel:not([hidden]) .mp-panel-box") || document.documentElement;
     if (doc.scrollWidth <= doc.clientWidth + 1) return null;
     const out = [];
     for (const el of document.body.querySelectorAll("*")) {
@@ -143,7 +177,7 @@ async function checkPage(page, p, width, scheme) {
   // button or card beside it.
   const spills = await page.evaluate(() => {
     const out = [];
-    for (const el of document.querySelectorAll("main p, main h1, main h2, main h3, main strong, main span, main a, main button, main summary")) {
+    for (const el of document.querySelectorAll(":is(main, #panel) :is(p, h1, h2, h3, strong, span, a, button, summary)")) {
       if (!visible(el) || inScroller(el) || el.closest("svg, .sr-only")) continue;
       let box = el.parentElement.closest("section, details, li, p, div, a");
       // A display: contents parent has no box of its own (Team's hours): the next one up holds the text.
@@ -178,17 +212,6 @@ async function checkPage(page, p, width, scheme) {
       return out;
     }, target);
     for (const s of small) fail(where, `target under ${target}px: ${s}`);
-
-    if (p.tabs) {
-      const bar = await page.evaluate(() => {
-        const nav = document.querySelector('nav[aria-label="Repository"]');
-        if (!nav || !visible(nav)) return "no repository tabs";
-        const r = nav.getBoundingClientRect();
-        if (getComputedStyle(nav).position !== "fixed" || Math.abs(r.bottom - window.innerHeight) > 1) return "the repository tabs are not a bar at the bottom";
-        return null;
-      });
-      if (bar) fail(where, bar);
-    }
   }
 
   // The app bar with long names and a full pill: the test site's short ones
@@ -197,9 +220,9 @@ async function checkPage(page, p, width, scheme) {
     const say = (sel, words) => document.querySelectorAll(sel).forEach((el) => { el.textContent = words; });
     say(".appbar .crumbs a", "long-workspace");
     say(".appbar .repo-name", "long-repository-name");
-    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "Change repository, now long-repository-name");
+    document.querySelector(".appbar .repo-button")?.setAttribute("aria-label", "long-repository-name. Find, or change repository");
     const pill = document.querySelector(".appbar .needs-pill");
-    if (pill) { pill.hidden = false; pill.textContent = "14 need you"; }
+    if (pill) { pill.hidden = false; pill.textContent = "14 need you"; const said = pill.getAttribute("aria-label"); if (said) pill.setAttribute("aria-label", said.replace(/^\d+ needs?/, "14 need")); }
   });
 
   // No words on top of other words: two labels side by side that don't fit
@@ -211,10 +234,10 @@ async function checkPage(page, p, width, scheme) {
     const range = document.createRange();
     while (words.nextNode()) {
       const t = words.currentNode, el = t.parentElement;
-      if (!el.closest("main, .appbar")) continue;
+      if (!el.closest(document.querySelector("#panel:not([hidden])") ? "#panel" : "main, .appbar")) continue; // a panel lies over its page
       if (!t.data.trim() || !visible(el) || el.closest("svg, script, style, .sr-only, .skip, select, textarea, dialog")) continue;
       let fixed = false;
-      for (let e = el; e; e = e.parentElement) if (["fixed", "sticky", "absolute"].includes(getComputedStyle(e).position)) fixed = true;
+      for (let e = el; e && !e.matches(".mp-panel-box"); e = e.parentElement) if (["fixed", "sticky", "absolute"].includes(getComputedStyle(e).position)) fixed = true;
       if (fixed) continue;
       range.selectNodeContents(t);
       // Words a box cuts off aren't drawn: a title kept to two lines hides the rest.
@@ -270,23 +293,8 @@ async function checkPage(page, p, width, scheme) {
   });
   if (tight.length) fail(where, `a card lost its padding: ${tight.join("; ")}`);
 
-  // Focus visible: each of the first Tab stops shows an outline or a ring.
-  await page.evaluate(() => { document.activeElement && document.activeElement.blur(); window.scrollTo(0, 0); });
-  for (let i = 0; i < focusStops; i++) {
-    await page.keyboard.press("Tab");
-    const f = await page.evaluate(() => {
-      const el = document.activeElement;
-      if (!el || el === document.body) return { done: true };
-      const cs = getComputedStyle(el);
-      const ring = (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || (cs.boxShadow && cs.boxShadow !== "none");
-      return { ring, what: describe(el) };
-    });
-    if (f.done) break;
-    if (!f.ring) fail(where, `no visible focus on ${f.what}`);
-  }
-
   // Accessibility scan: no serious or critical findings (WCAG 2.2 A and AA).
-  await page.addScriptTag({ content: axeSource });
+  if (!(await page.evaluate(() => !!window.axe))) await page.addScriptTag({ content: axeSource });
   const found = await page.evaluate(async () => {
     const r = await window.axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] } });
     return r.violations
@@ -294,4 +302,36 @@ async function checkPage(page, p, width, scheme) {
       .map((v) => `${v.id} (${v.impact}): ${v.nodes.slice(0, 3).map((n) => n.target.join(" ") + (n.any[0] ? " — " + n.any[0].message : "")).join("; ")}${v.nodes.length > 3 ? ` and ${v.nodes.length - 3} more` : ""}`);
   });
   for (const v of found) fail(where, `accessibility: ${v}`);
+}
+
+// rowsByKeyboard opens each row of the page with Enter alone and looks at its
+// panel: the keyboard goes in, Tab stays in, Escape closes it onto the row.
+async function rowsByKeyboard(page, p, width, scheme) {
+  if (await page.evaluate(() => !!document.querySelector("#panel:not([hidden])"))) return; // it opened with a panel, whose rows are behind it
+  const ids = await page.evaluate(() => [...document.querySelectorAll("main a.mp-feature[id][hx-get]")].filter(visible).map((el) => el.id));
+  const before = page.url();
+  for (const id of ids) {
+    const where = `${p.name} › ${id} ${width}px ${scheme}`;
+    const row = page.locator(`[id="${id}"]`);
+    await row.focus();
+    await page.keyboard.press("Enter");
+    if (!(await page.waitForSelector("#panel:not([hidden])", { timeout: 15000 }).catch(() => null))) {
+      fail(where, "Enter doesn't open its panel");
+      continue;
+    }
+    await page.waitForLoadState("networkidle", { timeout: 5000 }).catch(() => {});
+    const inside = () => page.evaluate(() => document.getElementById("panel").contains(document.activeElement));
+    if (!(await inside())) fail(where, "the keyboard doesn't go into the panel");
+    await look(page, where, width);
+    for (const key of ["Tab", "Tab", "Shift+Tab", "Shift+Tab", "Shift+Tab"]) {
+      await page.keyboard.press(key);
+      if (!(await inside())) fail(where, `${key} leaves the panel`);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(50);
+    const left = await page.evaluate((want) => (document.querySelector("#panel:not([hidden])") ? "it is still open" : document.activeElement?.id !== want ? "the keyboard isn't back on the row" : ""), id);
+    if (left) fail(where, `after Escape ${left}`);
+    if (page.url() !== before) fail(where, `after Escape the address is ${page.url()}`);
+    if (left.includes("open")) await page.goto(before, { waitUntil: "load" });
+  }
 }

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/ghapp"
+	"github.com/mergepace/mergepace/internal/web/needslist"
 	"github.com/mergepace/mergepace/internal/workspaces"
 )
 
@@ -91,11 +92,11 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	_, repo := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	has(t, repo,
 		`<a class="skip" href="#main">Skip to content</a>`,
-		`<main id="main">`,
+		`<main id="main"`,
 		`<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`,
-		`aria-label="Change repository, now acme/app"`,
+		`aria-label="acme/app. Find, or change repository"`,
 		`aria-expanded="false"`,
-		`Find a workspace, project or repository`,
+		`Find anything`,
 		`href="/r/acme/other"`,
 		`aria-current="page"><span class="menu-name">✓ app</span></a>`,
 		`<a href="/">All repositories</a>`,
@@ -105,8 +106,8 @@ func TestHeaderOnRepositoryPageAndHome(t *testing.T) {
 	lacks(t, repo, "Add an agent</a>", `class="foot"`, "Setup (1)", "All good")
 
 	_, home := get(t, srv.Client(), srv.URL+"/")
-	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main">`)
-	lacks(t, home, "Change repository, now")
+	has(t, home, `<a class="brand" href="/"><img src="`+embeddedStatic().URL("favicon.svg")+`" alt="" width="24" height="24"><span class="brand-name">Mergepace</span></a>`, `<a class="skip"`, `<main id="main"`)
+	lacks(t, home, "or change repository")
 }
 
 // #1037: on GitHub Enterprise Server the install link and the App's
@@ -190,7 +191,7 @@ func TestRepositoryMenuWithPassword(t *testing.T) {
 	c := noFollow()
 	typePassword(t, c, srv, "pw", "")
 	_, body := get(t, c, srv.URL+"/r/acme/app/today")
-	has(t, body, `aria-label="Change repository, now acme/app"`, `Find a workspace, project or repository`)
+	has(t, body, `aria-label="acme/app. Find, or change repository"`, `Find anything`)
 }
 
 // Pages ask GitHub for the app's name once, not on every visit.
@@ -228,7 +229,7 @@ func TestNoAccountButtonWithoutSignIn(t *testing.T) {
 	defer srv.Close()
 	_, body := get(t, srv.Client(), srv.URL+"/r/acme/app/today")
 	lacks(t, body, "Account:", `action="/logout"`)
-	has(t, body, `<main id="main">`)
+	has(t, body, `<main id="main"`)
 }
 
 // The session-ended box is in the page and app.js listens for the error.
@@ -255,7 +256,7 @@ func TestTopBarStaysOneRow(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/notifications")
+	_, body := get(t, c, site.URL+"/needs")
 	has(t, body,
 		`<li role="none" class="narrow-only"><a role="menuitem" href="/docs/how-to/get-told-on-github">Help</a></li>`,
 		`class="help-link wide-only"`)
@@ -384,7 +385,7 @@ func TestPhoneLayoutRules(t *testing.T) {
 		`.top > .menu-wrap:has(.repo-button) { flex: 1 1 auto; min-width: 5rem; }`,
 		`@media (max-width: 899px) { .crumbs, .crumbs + .menu-wrap::before { display: none; } }`,
 		`.page-head h1 { min-width: 0; overflow-wrap: anywhere;`,
-		`nav[aria-label="Repository"] { display: flex; flex-wrap: nowrap; overflow-x: auto;`,
+		`nav:is([aria-label="Repository"], [aria-label="Workspace"]) { display: flex; flex-wrap: nowrap; overflow-x: auto;`,
 		`html, body { overflow-x: clip; }`)
 }
 
@@ -411,19 +412,26 @@ func TestMenuStatusLabels(t *testing.T) {
 	s, _, clock := pwServer(t)
 	at := clock.Now()
 	s.orgLast.put("acme/red", orgRow{hasData: true, red: true, needs: 3}, nil, at)
-	s.orgLast.put("acme/todo", orgRow{hasData: true, needs: 2}, nil, at)
+	s.orgLast.put("acme/todo", orgRow{hasData: true, needs: 9}, nil, at) // the row's own sum isn't used
+	s.orgLast.put("acme/one", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/ok", orgRow{hasData: true}, nil, at)
 	s.orgLast.put("acme/blank", orgRow{}, nil, at)
+	needs := needslist.New([]needslist.Item{{ID: "a", Repo: "acme/todo"}, {ID: "b", Repo: "Acme/Todo"}, {ID: "c", Repo: "acme/one"},
+		{ID: "server", Shared: true}}) // about the server, so no repository's
 	for repo, want := range map[string]menuLabel{
 		"acme/red":     {"Tests failing", toneRed},
+		"acme/one":     {"1 needs you", toneAmber},
 		"acme/todo":    {"2 need you", toneAmber},
 		"acme/ok":      {"All good", toneGreen},
 		"acme/blank":   {},
 		"acme/unknown": {},
 	} {
-		if got := s.menuStatus(nil, repo, 0); got != want {
+		if got := s.menuStatus(repo, &needs); got != want {
 			t.Errorf("menuStatus(%q) = %+v, want %+v", repo, got, want)
 		}
+	}
+	if got := s.menuStatus("acme/ok", nil); got != (menuLabel{}) {
+		t.Errorf("while what needs the person isn't known: %+v, want no label", got)
 	}
 }
 
@@ -605,15 +613,15 @@ func TestHeaderTabsInTopBar(t *testing.T) {
 
 	site, _, _ := signinApp(t)
 	c, _ := signIn(t, site, "good")
-	_, body := get(t, c, site.URL+"/r/acme/app/team")
+	_, body := get(t, c, site.URL+"/r/acme/app/agents")
 	top := body[:strings.Index(body, "</header>")]
 	has(t, top,
 		`<nav aria-label="Repository">`,
-		`<a href="/r/acme/app/team" aria-current="page">Team</a>`,
+		`<a href="/r/acme/app/agents" aria-current="page">Agents</a>`,
 		`<a href="/r/acme/app/today" >Today</a>`,
 		`<a role="menuitem" href="https://github.com/acme/app" rel="noopener noreferrer">Open on GitHub ↗</a>`)
 	lacks(t, top, `class="help-link wide-only"`)
-	has(t, body[strings.Index(body, "</header>"):], `<h1>Team</h1>`)
+	has(t, body[strings.Index(body, "</header>"):], `<h1>Agents</h1>`)
 	lacks(t, body[strings.Index(body, "</header>"):], `<h1>acme/app</h1>`)
 }
 
@@ -794,7 +802,7 @@ func TestHeaderPlacesEndsWithNewProjectAndNewOrganization(t *testing.T) {
 	// One repository.
 	h = header{Who: "octo"}
 	app.headerPlaces(home(), pageData{Repos: []string{"acme/app"}}, &h)
-	if h.NewProject != "/w/acme/projects" || h.NewOrg != "/organizations/new" {
+	if h.NewProject != "/w/acme?open=group" || h.NewOrg != "/organizations/new" {
 		t.Errorf("one repository: New project %q, New organization %q", h.NewProject, h.NewOrg)
 	}
 
@@ -822,7 +830,7 @@ func TestHeaderPlacesEndsWithNewProjectAndNewOrganization(t *testing.T) {
 	in.SetPathValue("owner", "zed")
 	h = header{Who: "octo"}
 	app.headerPlaces(in, pageData{Repos: []string{"zed/x", "acme/app"}}, &h)
-	if h.NewProject != "/w/zed/projects" {
+	if h.NewProject != "/w/zed?open=group" {
 		t.Errorf("in zed: New project %q, want zed's", h.NewProject)
 	}
 
@@ -859,9 +867,8 @@ func TestHeaderPlacesLinksOwnersBySlug(t *testing.T) {
 	}
 }
 
-// "Pause everything…" on Today must look like a button that works: the
-// summary sets its own colour (the base fold rule's muted grey made it look
-// switched off), and the layout slips beside it stay fixed (#541).
+// Pause and Go away on Today must look like controls that work: they set
+// their own colour (a muted grey once made Pause look switched off), and the layout slips beside it stay fixed (#541).
 func TestPauseEverythingLooksEnabled(t *testing.T) {
 	t.Parallel()
 
@@ -871,15 +878,15 @@ func TestPauseEverythingLooksEnabled(t *testing.T) {
 	}
 	var found bool
 	for _, line := range strings.Split(string(css), "\n") {
-		if strings.HasPrefix(line, ".today-head .pause-fold > summary, ") {
+		if strings.HasPrefix(line, ".today-head .panel-link { ") {
 			found = true
 			if !strings.Contains(line, "color: var(--fg)") {
-				t.Fatalf("Pause everything keeps the muted colour: %s", line)
+				t.Fatalf("Pause keeps the muted colour: %s", line)
 			}
 		}
 	}
 	if !found {
-		t.Fatal("Today's Pause everything rule is gone: update this test")
+		t.Fatal("Today's Pause rule is gone: update this test")
 	}
 	has(t, string(css),
 		`.pause-form select, form[role="search"] input[type="search"] { min-height: 44px;`)

@@ -52,7 +52,7 @@ func TestSetupPageOpenTellsTheSetupSource(t *testing.T) {
 	browser, site, app := doneApp(t, "admin", requiredDone(), true, true)
 	es := &eventSetup{fakeSetup: fakeSetup{ok: true, checked: setupChecked, rows: requiredDone()}}
 	app.Setup = es
-	if code, body := get(t, browser, site+"/r/acme/app/setup"); code != http.StatusOK {
+	if code, body := get(t, browser, site+"/settings?repo=acme/app&open=setup"); code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
 	if _, opened := es.got(); !slices.Contains(opened, "acme/app") {

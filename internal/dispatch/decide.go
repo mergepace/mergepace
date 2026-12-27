@@ -16,6 +16,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/pace"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/wording"
 )
 
@@ -65,6 +66,11 @@ type Rule string
 const (
 	RuleFixMain Rule = "fix_main"
 	RuleReview  Rule = "review"
+	// RuleReviewKind starts a reviewer of one kind (docs/design/kinds,
+	// "Who reviews what"; StartRequest.Kind) beside the general one, for
+	// a head whose changes call that kind. It never takes the head's
+	// hand-out and, until approvals carry the kind, it can't approve.
+	RuleReviewKind Rule = "review_kind"
 	// RulePlanner (rule 3b) starts a planner to answer a question on an
 	// issue or pull request (launch design, "The planner role").
 	RulePlanner Rule = "planner"
@@ -139,6 +145,7 @@ func Rules() []RuleRole {
 	return []RuleRole{
 		{RuleFixMain, RoleBuilder},
 		{RuleReview, RoleReviewer},
+		{RuleReviewKind, RoleReviewer},
 		{RulePlanner, RolePlanner},
 		{RulePlan, RolePlanner},
 		{RuleIdea, RolePlanner},
@@ -270,6 +277,11 @@ type RepoFacts struct {
 	// WaitingReview lists pull requests whose CI passed on Head, whose
 	// rules need a reviewer agent, and that still need that approval for Head.
 	WaitingReview []PRHead
+	// Kinds are the kinds of reviewers in force for the repository
+	// (levels.Kinds, docs/design/kinds): each head in WaitingReview whose
+	// Changes call one gets a reviewer of that kind too. None: no kind
+	// reviewer is started.
+	Kinds []reviewkinds.Kind
 	// UnreadTask lists pull requests that would wait for a reviewer but
 	// whose task couldn't be read this run, so they are left out of
 	// WaitingReview (no reviewer starts for them); each gets a hold line
@@ -765,6 +777,11 @@ type PRHead struct {
 	// started through (secondReviewer), of tier throughTier.
 	through     string
 	throughTier Tier
+	// Changes is what the pull request changes at Head, as far as it is
+	// known: the kinds of reviewers it calls (reviewkinds.Called). A list
+	// that isn't whole, or none (nil), calls every needed kind. A pointer,
+	// so PRHead stays comparable.
+	Changes *reviewkinds.Changes
 }
 
 // rank is Blocks for a pull request with no review asking for changes yet
@@ -1094,6 +1111,10 @@ type Start struct {
 	// #4089; StartTier); "" for a start saved before that was kept, which
 	// counts against every tier.
 	Tier Tier
+	// Kind is the kind of reviewer a RuleReviewKind start was made for
+	// (KindStore); "" for every other start, and for one whose kind
+	// couldn't be read.
+	Kind string
 	// SilentEnd is when Mergepace found that the run, a builder fixing a
 	// pull request whose claim was granted, ended without a fix or an
 	// answer (launcher.Start.SilentEnd, #6617); zero when it didn't.
@@ -1153,6 +1174,9 @@ type StartRequest struct {
 	// reviewer for a head another launcher's run approved, #2879); its
 	// tier is LauncherTier.
 	Launcher string
+	// Kind is, for RuleReviewKind, the kind of reviewer to start: saved
+	// with the start (KindStore) before its request is sent.
+	Kind string
 }
 
 // Decision is what to start now, and why nothing more was started.

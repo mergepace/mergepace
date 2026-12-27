@@ -145,7 +145,7 @@ func TestModeCardWhileIDUnknown(t *testing.T) {
 }
 
 // A launcher's Test in Watch only says Mergepace is only watching and that
-// an admin turns it on on the Rules page, even with starts paused too; a
+// an admin turns it on on the Merging page, even with starts paused too; a
 // pause of everything is named first (#1158).
 func TestLauncherTestInWatchOnly(t *testing.T) {
 	t.Parallel()
@@ -160,7 +160,7 @@ func TestLauncherTestInWatchOnly(t *testing.T) {
 		t.Fatal("Test allowed in Watch only")
 	}
 	body := w.Body.String()
-	if w.Code != http.StatusConflict || !strings.Contains(body, "only watching acme/app") || !strings.Contains(body, "Rules page") ||
+	if w.Code != http.StatusConflict || !strings.Contains(body, "only watching acme/app") || !strings.Contains(body, "Merging page") ||
 		strings.Contains(body, "Resume all starts") {
 		t.Fatalf("Test in Watch only: %d %s", w.Code, body)
 	}

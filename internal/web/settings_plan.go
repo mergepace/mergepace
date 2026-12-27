@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -140,19 +139,6 @@ func (s *Server) planRow(ctx context.Context, org, repo string, c orglimits.CapS
 		}
 	}
 	return row
-}
-
-// planRowsOn fills the account page's Plan section, for a person signed
-// in with the code host (a company-only session has no repositories). It
-// uses the person's last list (repoListOf, quick), so the page never
-// waits on the code host; Upgrade checks the person is an admin when pressed.
-func (s *Server) planRowsOn(r *http.Request, v *accountView) {
-	if v.CompanyOnly || s.Plans.Provider == nil {
-		return
-	}
-	if rows := s.planRowsFor(r.Context(), s.repoListOf(r, true).repos); len(rows) > 0 {
-		v.PlanRows = planUIRows(rows)
-	}
 }
 
 // planUIRows is the Plan section's rows as the shared rows part draws them.

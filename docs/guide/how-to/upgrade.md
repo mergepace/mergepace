@@ -3,7 +3,7 @@
 ## Workers
 
 A worker comes from the server, so it always matches the server's version.
-To upgrade one, run the install line from the repository's **Team › Add an agent ›
+To upgrade one, run the install line from the repository's **Agents › Add an agent ›
 A computer or server** again (a worker in a container is upgraded differently, see below). Installing again doesn't sign you out: only `mergepace logout`
 cancels an access key.
 

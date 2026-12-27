@@ -369,7 +369,7 @@ func TestFindWhilePaused(t *testing.T) {
 			t.Errorf("%s: approved_not_merged %+v", c.paused, m)
 		}
 		for _, it := range got {
-			for _, bad := range []string{"Team page", "permissions", "dispatcher's log"} {
+			for _, bad := range []string{"Agents page", "permissions", "dispatcher's log"} {
 				if it.Kind != ApprovedNotMerged || c.mergeHeld {
 					if strings.Contains(it.Fix, bad) {
 						t.Errorf("%s: %s fix mentions %q: %q", c.paused, it.Kind, bad, it.Fix)
@@ -449,12 +449,12 @@ func TestPullBlocksTasksItems(t *testing.T) {
 	}
 }
 
-// Items saved before the Team tab carry the old " Agents: " marker: their
+// Items saved before the Agents tab carry the old " Agents: " marker: their
 // link is still read (#3902).
 func TestSplitLinksReadsOldAgentsMarker(t *testing.T) {
 	t.Parallel()
 	for marker, page := range map[string]string{
-		" Team: ":   "/r/acme/app/team#how-agents-start",
+		" Team: ":   "/r/acme/app/agents?open=connections",
 		" Agents: ": "/r/acme/app/agents",
 	} {
 		it := Item{Kind: Held, Fix: "Do this." + marker + page + " Rules: /r/acme/app/rules"}

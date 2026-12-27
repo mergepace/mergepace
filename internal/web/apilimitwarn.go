@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // apiLimitWarnPercent is how much of the hourly GitHub limit is used when
@@ -48,7 +49,13 @@ func (s *Server) apiLimitNeedFor(ctx context.Context, repo string) *apiLimitNeed
 	if !ok {
 		return nil
 	}
-	return &apiLimitNeed{Text: text, Href: "/r/" + repo + "/report#github-calls"}
+	return &apiLimitNeed{Text: text, Href: weekrows.At(repoPath(repo), 0, "github-calls")}
+}
+
+// apiLimitRow is the item as a row.
+func apiLimitRow(n *apiLimitNeed) uiRow {
+	return uiRow{Title: "GitHub calls are running low", Line: "Most of this hour's limit is used.", Pill: &uiPill{Text: "Limit", Tone: toneWarn},
+		Details: []string{n.Text}, Action: needLink("See GitHub calls", n.Href)}
 }
 
 // limitUser is a source that knows the limit's numbers from memory

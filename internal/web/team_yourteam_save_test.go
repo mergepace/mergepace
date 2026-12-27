@@ -37,7 +37,7 @@ func TestYourTeamSavedAtLevel(t *testing.T) {
 	h.mu.Lock()
 	h.octo = "admin"
 	h.mu.Unlock()
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?team=full_team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?team=full_team")
 	v, cf := teamVersionRE.FindStringSubmatch(teamBlock(b)), teamConfirmRE.FindAllStringSubmatch(teamBlock(b), -1)
 	if v == nil || cf == nil {
 		t.Fatalf("no list before saving:\n%s", b)
@@ -83,7 +83,7 @@ func TestYourTeamSaveConflict(t *testing.T) {
 	h.mu.Lock()
 	h.octo = "admin"
 	h.mu.Unlock()
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?team=full_team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?team=full_team")
 	v, cf, lv := teamVersionRE.FindStringSubmatch(teamBlock(b)), teamConfirmRE.FindAllStringSubmatch(teamBlock(b), -1), regexp.MustCompile(`name="lv" value="([^"]*)"`).FindStringSubmatch(teamBlock(b))
 	if v == nil || cf == nil || lv == nil || lv[1] != "-" {
 		t.Fatalf("the list sends no versions of the level:\n%s", b)
@@ -132,7 +132,7 @@ func TestYourTeamUnderInheritedRules(t *testing.T) {
 	justMe.Merge, _ = mergerule.Preset("tests_pass")
 	fl.set(&fl.org, levelsOrg, levels.Merge, levels.Entry{Value: justMe.Merge})
 
-	_, b := get(t, c, srv.URL+"/r/acme/app/team?team=small_team")
+	_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?team=small_team")
 	if strings.Contains(b, "Merge rules") {
 		t.Fatalf("the list changes merge rules the organization sets:\n%s", b)
 	}
@@ -182,7 +182,7 @@ func TestYourTeamNeverChangesMergeRules(t *testing.T) {
 			h.mu.Unlock()
 			app.approversFn = tc.approvers
 			before := app.Settings.For("acme/app").Apply(app.Settings.Base).Merge
-			_, b := get(t, c, srv.URL+"/r/acme/app/team?team="+tc.answer)
+			_, b := getTeam(t, c, srv.URL+"/r/acme/app/agents?team="+tc.answer)
 			if strings.Contains(b, "Merge rules") || strings.Contains(b, "question 3") {
 				t.Fatalf("the list mentions merge answers:\n%s", b)
 			}

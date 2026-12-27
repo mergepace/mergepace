@@ -213,7 +213,7 @@ func TestSettingsQuestionLabel(t *testing.T) {
 
 	// A new label holding a character the save refuses (an invisible
 	// filler, a line separator) is refused at once, with nothing to
-	// confirm first (#1992): on this form and on the Rules page's Save.
+	// confirm first (#1992): on this form and on the Merging page's Save.
 	for name, label := range map[string]string{"filler": "on\u3164hold", "line separator": "on\u2028hold"} {
 		f = goodForm()
 		f.Set("question_label", label)
@@ -223,7 +223,7 @@ func TestSettingsQuestionLabel(t *testing.T) {
 		all := openRules(t, c, site.URL)
 		all.Set("question_label", label)
 		if resp, body := sendForm(t, c, site.URL, all); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "The question label has an invisible") || strings.Contains(body, "Looser:") {
-			t.Fatalf("%s on the Rules page: %d, want refused without a Looser line:\n%s", name, resp.StatusCode, body)
+			t.Fatalf("%s on the Merging page: %d, want refused without a Looser line:\n%s", name, resp.StatusCode, body)
 		}
 		if got := app.Settings.Config("acme/app").Tasks.QuestionLabel; got != "needs-answer" {
 			t.Fatalf("%s: saved %q", name, got)

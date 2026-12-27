@@ -42,7 +42,7 @@ func TestPartsThatLoadThemselvesNameTheirTarget(t *testing.T) {
 	}
 }
 
-// What a save on Team did, asks or refuses stands under the row that was
+// What a save on Agents did, asks or refuses stands under the row that was
 // changed; a size, which changes several, says it over them.
 func TestTeamAnswersUnderTheRow(t *testing.T) {
 	t.Parallel()

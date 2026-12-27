@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -56,14 +58,14 @@ var condAdd = map[string]string{
 	condBy:      "who opened it",
 	condAlerts:  "security alert",
 	condCI:      "tests",
-	condOutside: "files outside its task's Paths",
+	condOutside: "files its task doesn't name",
 }
 
 // newRuleKinds are the "Add a rule" buttons (the mockup's four, then the
 // rest), with their words.
 var newRuleKinds = []choice{
 	{condTouches, "+ by files or folders"}, {condLines, "+ by size"}, {condLabels, "+ by label"}, {condBy, "+ by who opened it"},
-	{condAlerts, "+ by security alert"}, {condCI, "+ by tests"}, {condOutside, "+ by its task's Paths"},
+	{condAlerts, "+ by security alert"}, {condCI, "+ by tests"}, {condOutside, "+ by files its task doesn't name"},
 }
 
 // The size pickers start at the current defaults (300 lines, 15 files).
@@ -379,7 +381,20 @@ func (s *Server) customizePage(w http.ResponseWriter, r *http.Request) {
 // the picker panel open ("2:touches", or "").
 func (s *Server) customizeShow(r *http.Request, repo string, f *mergeForm, lines []editLine, def mergerule.Outcome, open string) *customizeView {
 	canEdit := f.CanEdit && !f.Loading
+	pulls := customizePulls(s, r, repo, f.Policy, editedPolicy(lines, def, f.Policy))
 	v := s.customizeFor(r.Context(), repo, lines, def, f.Policy, canEdit)
+	wait := r.Context()
+	if customizeQuick(wait) {
+		var cancel context.CancelFunc
+		wait, cancel = context.WithTimeout(wait, s.customizeWaitFor())
+		defer cancel()
+	}
+	if l, ok := takeRead(wait, pulls); ok {
+		v.Pulls = l
+	} else {
+		v.Reading = true
+	}
+	v.TryPR, v.Try, v.TryErr = tryPull(s, r, repo)
 	if r.Method == http.MethodPost {
 		// A refused count for "Everything else" is shown back as typed.
 		if _, p, ok := readOutcome(r, "default_then"); !ok && p.Bad {
@@ -416,12 +431,47 @@ func (s *Server) customizeShow(r *http.Request, repo string, f *mergeForm, lines
 	return v
 }
 
+// customizePulls reads, behind the page, what the rules shown (now, over the
+// saved cur) mean for the open pull requests, as the person's own reads.
+func customizePulls(s *Server, r *http.Request, repo string, cur, now mergerule.Policy) <-chan *rulesPRList {
+	changed := !reflect.DeepEqual(cur, now)
+	return startRead(s.asPerson(r.Context(), r, repo), func(ctx context.Context) *rulesPRList {
+		l := s.rulesPRs(ctx, repo, s.policyWithFound(ctx, repo, now), false, changed)
+		if l != nil && now.Validate() != nil {
+			l.uncheck()
+		}
+		return l
+	})
+}
+
+// tryPull is "Try it on a pull request" (?pr=): what the saved rules, and the
+// holds can_merge counts, say about it now. n is 0 when none is asked about.
+func tryPull(s *Server, r *http.Request, repo string) (n int, ans *mergeAnswer, problem string) {
+	n, err := strconv.Atoi(r.URL.Query().Get("pr"))
+	if err != nil || n <= 0 {
+		return 0, nil, ""
+	}
+	got, err := s.decideMerge(r.Context(), repo, n)
+	if err != nil {
+		return n, nil, mergeFail(err)
+	}
+	// A pause, the brake and changes asked hold it as in apiCanMerge: the page
+	// never says "can be merged now" while Mergepace wouldn't merge it.
+	rulesAllow := got.Allowed
+	paused := s.pauseMerge(&got)
+	s.holdChangesPaused(&got, paused)
+	if rulesAllow && !paused {
+		s.modeRulesWords(&got)
+	}
+	return n, &got, ""
+}
+
 // renderCustomize draws the page.
 func (s *Server) renderCustomize(w http.ResponseWriter, r *http.Request, repo string, v *customizeView) {
 	if v != nil {
 		v.Held = s.heldShown(r.Context(), repo)
 	}
-	s.render(w, "customize", "layout.html", s.page(r, pageData{Title: "Customize your rules for " + repo, Repo: repo, Repos: s.myRepos(r),
+	s.render(w, "customize", "layout.html", s.page(r, pageData{Title: "Folders with their own rule in " + repo, Repo: repo, Repos: s.myRepos(r),
 		Tab: tabRules, Customize: v}))
 }
 
@@ -563,7 +613,7 @@ func (v *customizeView) TestsNote() string {
 // NoApproversUI says nobody else can approve here and how to fix it.
 func (v *customizeView) NoApproversUI() *uiNotice {
 	return &uiNotice{Tone: toneBad, Text: noApproversText(" A rule that needs a person can never be met."),
-		Action: &uiAction{Label: "Add a reviewer account", Href: "/r/" + v.Repo + "/agents"}}
+		Action: &uiAction{Label: "Add a reviewer account", Href: reviewersFixHref(v.Repo)}}
 }
 
 // LooserUI is what a Save that lets more through asks first: the "Looser:"
@@ -589,4 +639,79 @@ func (v *customizeView) ChangeNotes() []*uiNotice {
 		out = append(out, n)
 	}
 	return out
+}
+
+// PlainName is the line's name as the page says it.
+func (l customLine) PlainName() string { return lineName(l.Name) }
+
+// PullsNote says under which rules the open pull requests are shown, or that
+// they are still being read.
+func (v *customizeView) PullsNote() *uiNotice {
+	l := v.Pulls
+	switch {
+	case l == nil && v.Reading:
+		return &uiNotice{Text: "Reading them. They show here in a moment."}
+	case l == nil || l.Err:
+		return &uiNotice{Tone: toneWarn, Text: "Can't list your open pull requests right now. Reload in a minute."}
+	case len(l.Rows) == 0:
+		return nil
+	}
+	say := "Under the rules above."
+	if l.Problem {
+		say = "The rules above have a problem: fix it to see what they mean."
+	} else if v.Pending > 0 {
+		say = "Under the rules above, not saved yet."
+	}
+	if l.Unread > 0 {
+		say += " Pull requests Mergepace can't check right now never count as fine."
+	}
+	if l.Resorted && !l.Problem {
+		say += " Approvals count under the saved reviewer settings until you save."
+	}
+	if l.Reading {
+		say += " Still reading some pull requests: reload in a few seconds."
+	}
+	if l.More {
+		say += fmt.Sprintf(" Showing the newest %d of %d.", len(l.Rows), l.Total)
+	}
+	return &uiNotice{Text: say}
+}
+
+// PullsEmpty is said when no pull request is open.
+func (v *customizeView) PullsEmpty() *uiEmpty {
+	if v.Pulls == nil || v.Pulls.Err || len(v.Pulls.Rows) > 0 {
+		return nil
+	}
+	return &uiEmpty{Text: "No open pull requests right now."}
+}
+
+// PullRows are the open pull requests, each with what would happen to it.
+func (v *customizeView) PullRows() (rows []uiRow) {
+	if v.Pulls == nil {
+		return nil
+	}
+	for _, p := range v.Pulls.Rows {
+		row := uiRow{Title: fmt.Sprintf("#%d %s", p.Number, p.Title), Href: fmt.Sprintf("%s/pr/%d", repoPath(v.Repo), p.Number), Line: strings.TrimSpace(p.Text + " " + p.Decided)}
+		if p.Unknown {
+			row.Line = "Can't check right now"
+		} else if p.Waits {
+			row.Pill = &uiPill{Text: "Waits", Tone: toneWarn}
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// TryNote is the answer of "Try it on a pull request"; nil when none was asked.
+func (v *customizeView) TryNote() *uiNotice {
+	pr := fmt.Sprintf("Pull request #%d", v.TryPR)
+	switch {
+	case v.TryErr != "":
+		return &uiNotice{Tone: toneBad, Text: pr + ": " + v.TryErr}
+	case v.Try == nil:
+		return nil
+	case v.Try.Allowed:
+		return &uiNotice{Tone: toneOK, Text: strings.TrimSpace(pr + ": can be merged now. " + v.Try.Why + " " + v.Try.Needs)}
+	}
+	return &uiNotice{Tone: toneWarn, Text: strings.TrimSpace(pr + ": can't be merged yet. " + v.Try.Why + " " + v.Try.Needs)}
 }

@@ -33,7 +33,7 @@ func TestBudgetReachedRows(t *testing.T) {
 	db.mu.Unlock()
 	got := app.budgetReachedRows(ctx, "acme/app")
 	if len(got) != 1 || !strings.Contains(got[0].Text, "usage budget is reached") || !strings.Contains(got[0].Text, "only tells you") ||
-		got[0].Link != "/r/acme/app/team" {
+		got[0].Link != "/r/acme/app/agents" {
 		t.Fatalf("a full notify budget: %+v", got)
 	}
 	// A new window: the same budget with room again says nothing.

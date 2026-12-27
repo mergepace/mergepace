@@ -94,7 +94,7 @@ func (s *Server) modelKeyCall(w http.ResponseWriter, r *http.Request) (*levelCal
 }
 
 func (s *Server) modelKeyViewFor(ctx context.Context, c *levelCall, ed levelEdit) *modelKeyView {
-	v := &modelKeyView{Owner: c.target.Owner, Post: modelKeyPage(c.target.Owner), Back: "/w/" + c.target.Owner + "/rules#row-recovery-helper"}
+	v := &modelKeyView{Owner: c.target.Owner, Post: modelKeyPage(c.target.Owner), Back: "/w/" + c.target.Owner + "/defaults?open=helper"}
 	for _, name := range model.Registry.Names() {
 		if m, ok := modelAdapter(name); ok {
 			sp := m.Spec()

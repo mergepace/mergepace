@@ -146,7 +146,7 @@ func TestAdminPageLists(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, "Workspaces on this server", "New workspaces today: 3.",
+	inOrder(t, body, `-panel-title" tabindex="-1">Workspaces</h2>`, "New workspaces today: 3.",
 		`<th scope="row"><a href="/admin/workspace/acme">acme</a></th>`, `<td data-label="Repositories">450</td>`, `<td data-label="Agents with a claim">2</td>`,
 		html.EscapeString("acme uses 450 of 500 repositories this server allows."),
 		`<th scope="row"><a href="/admin/workspace/org001">org001</a></th>`, `<a href="/admin/workspaces?after=org099">Next page</a>`)
@@ -220,7 +220,7 @@ func TestAdminPageServerAdminsOnly(t *testing.T) {
 		t.Errorf("hosted, not listed: %d, want 404", code)
 	}
 	aapp.ServerAdmins = []string{"octo"}
-	if code, body := get(t, c, asite.URL+"/admin/workspaces"); code != http.StatusOK || !strings.Contains(body, "Workspaces on this server") {
+	if code, body := get(t, c, asite.URL+"/admin/workspaces"); code != http.StatusOK || !strings.Contains(body, `-panel-title" tabindex="-1">Workspaces</h2>`) {
 		t.Errorf("hosted, listed: %d\n%s", code, body)
 	}
 }
@@ -377,7 +377,7 @@ func TestAdminPageRemovingStates(t *testing.T) {
 	}
 	_, body = get(t, c, site.URL+"/admin/workspaces?removed=nohost")
 	app.orgDeleter().wg.Wait()
-	for _, want := range []string{"Removing nohost… (3 of 9). Mergepace deletes", "without knowing its GitHub server, so its projects and its repositories' settings stay", `<a href="/admin/workspace/nohost">nohost</a> and press Remove again to remove them too.`} {
+	for _, want := range []string{"Removing nohost… (3 of 9). Mergepace deletes", "without knowing its GitHub server, so its groups and its repositories' settings stay", `<a href="/admin/workspace/nohost">nohost</a> and press Remove again to remove them too.`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("without its code host: no %q\n%s", want, body)
 		}
@@ -403,10 +403,10 @@ func TestAdminHeaderLink(t *testing.T) {
 	t.Parallel()
 	const link = `<a class="help-link org-link" href="/admin"`
 	_, site := adminApp(t, &fakeOrgList{}, &fakeOrgDeletes{rows: map[string]store.OrgDelete{}})
-	if _, body := get(t, noFollow(), site.URL+"/"); !strings.Contains(body, link+">Operator</a>") {
+	if _, body := get(t, noFollow(), site.URL+"/"); !strings.Contains(body, link+">Cases</a>") {
 		t.Errorf("server admin, with a database: no link\n%s", body)
 	}
-	if _, body := get(t, noFollow(), site.URL+"/admin/workspaces"); !strings.Contains(body, link+` aria-current="page">Operator</a>`) {
+	if _, body := get(t, noFollow(), site.URL+"/admin/workspaces"); !strings.Contains(body, link+` aria-current="page">Cases</a>`) {
 		t.Errorf("on /admin: link not marked current\n%s", body)
 	}
 	_, site = adminApp(t, nil, nil)
@@ -503,7 +503,7 @@ func TestWorkspacePageInTheServer(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("%d\n%s", code, body)
 	}
-	inOrder(t, body, `aria-current="page">Workspaces</a>`, "<h1>acme</h1>", "Stuck: requested changes not made in Repository 2, for 4 hours.", "Stuck work", "<td data-label=\"What waits\">Requested changes not made</td>",
+	inOrder(t, body, "<h1>Cases</h1>", `tabindex="-1">acme</h2>`, "Stuck: requested changes not made in Repository 2, for 4 hours.", "Stuck work", "<td data-label=\"What waits\">Requested changes not made</td>",
 		"Plan and limits", "Cases before", "acme sent a report.", "What we did here", "Remove its data")
 	for _, leak := range []string{"secret-app", "acme/", "Our secret"} {
 		if strings.Contains(body, leak) {
@@ -548,7 +548,7 @@ func TestAdminRemoveListsOwnSettings(t *testing.T) {
 	with := part(false)
 	wantAll(t, with, line, "<li>Settings of its repositories</li>")
 	without := part(true)
-	if strings.Contains(without, line) || !strings.Contains(without, "Its projects and its repositories' settings stay") {
+	if strings.Contains(without, line) || !strings.Contains(without, "Its groups and its repositories' settings stay") {
 		t.Errorf("without its code host:\n%s", without)
 	}
 }

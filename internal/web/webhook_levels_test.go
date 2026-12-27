@@ -93,7 +93,7 @@ func TestWebhookTransferMovesLevels(t *testing.T) {
 			t.Errorf("old organization's audit %q lacks %q", got, want)
 		}
 	}
-	if left := firstAudit(t, db, p.Ref()); !strings.HasPrefix(left, "repository left: other/new left project Mobile") {
+	if left := firstAudit(t, db, p.Ref()); !strings.HasPrefix(left, "repository left: other/new left group Mobile") {
 		t.Errorf("project's audit = %q", left)
 	}
 	rc, err := db.TakeRechecks(ctx, 0, 50)

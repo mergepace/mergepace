@@ -27,7 +27,7 @@ func CheckSharedToken(token string, withApp, allowShared bool) error {
 		return nil
 	}
 	return errors.New("MERGEPACE_API_TOKEN works on every repository the GitHub App is installed on, so Mergepace won't start with it. " +
-		"Unset it and give each agent its own access key for one repository: set MERGEPACE_TOKEN_KEY and make access keys on each repository's Team tab. " +
+		"Unset it and give each agent its own access key for one repository: set MERGEPACE_TOKEN_KEY and make access keys on each repository's Agents tab. " +
 		"If you run this server for yourself only and mean to share one access key across all its repositories, also set MERGEPACE_ALLOW_SHARED_TOKEN=1.")
 }
 
@@ -46,7 +46,7 @@ func (s *Server) apiOn() bool {
 
 // msgOnlyComputerKey refuses a call only the key a computer saved with
 // mergepace login or mergepace setup (a worker key) may make. Access keys
-// from a repository's Team tab and start keys share the name "access key"
+// from a repository's Agents tab and start keys share the name "access key"
 // on screens, so the message says which one it means.
 const msgOnlyComputerKey = "Only a computer's own key (from mergepace login or mergepace setup) can do this. Run mergepace login on that computer, then mergepace work."
 
@@ -149,21 +149,21 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 		if s.Tokens != nil && strings.HasPrefix(got, agenttoken.Prefix) {
 			c, err := s.Issued.CheckContext(r.Context(), s.Tokens, got, s.Now())
 			if errors.Is(err, agenttoken.ErrExpired) {
-				s.apiFailed(w, r, http.StatusUnauthorized, "This access key has expired. Make a new one on the repository's Team tab.")
+				s.apiFailed(w, r, http.StatusUnauthorized, "This access key has expired. Make a new one on the repository's Agents tab.")
 				return
 			}
 			// ErrNotListed also matches ErrCancelled: it is checked first, so a
 			// key Mergepace has no record of isn't called cancelled.
 			if errors.Is(err, agenttoken.ErrNotListed) {
-				s.apiFailed(w, r, http.StatusUnauthorized, "Mergepace has no record of this access key. Make a new one on the repository's Team tab.")
+				s.apiFailed(w, r, http.StatusUnauthorized, "Mergepace has no record of this access key. Make a new one on the repository's Agents tab.")
 				return
 			}
 			if errors.Is(err, agenttoken.ErrCancelled) {
-				s.apiFailed(w, r, http.StatusUnauthorized, "This access key was cancelled. Make a new one on the repository's Team tab.")
+				s.apiFailed(w, r, http.StatusUnauthorized, "This access key was cancelled. Make a new one on the repository's Agents tab.")
 				return
 			}
 			if errors.Is(err, agenttoken.ErrReplaced) {
-				s.apiFailed(w, r, http.StatusUnauthorized, err.Error()+" Make a new access key for it on the repository's Team tab.")
+				s.apiFailed(w, r, http.StatusUnauthorized, err.Error()+" Make a new access key for it on the repository's Agents tab.")
 				return
 			}
 			if errors.Is(err, agenttoken.ErrRepoIDUnknown) || errors.Is(err, agenttoken.ErrNoRepoID) {
@@ -179,7 +179,7 @@ func (s *Server) auth(h http.HandlerFunc) http.Handler {
 				return
 			}
 			if err != nil {
-				s.apiFailed(w, r, http.StatusUnauthorized, "This access key isn't valid. Make a new one on the repository's Team tab.")
+				s.apiFailed(w, r, http.StatusUnauthorized, "This access key isn't valid. Make a new one on the repository's Agents tab.")
 				return
 			}
 			// With sign-in on, a key nobody made (from before sign-in was

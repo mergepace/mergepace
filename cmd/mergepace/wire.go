@@ -1009,3 +1009,9 @@ func (l launcherDB) AttachedSince(ctx context.Context, repo string, since time.T
 	})
 	return out, err
 }
+
+// launcherDB lists the kinds of reviewers started for a commit
+// (store.DB.KindsOnHead, #1233), so start_info tells the general reviewer
+// which kinds also look: without it, web's type assertion fails and it is
+// never told.
+var _ web.KindsOnHeadReader = launcherDB{}

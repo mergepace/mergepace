@@ -47,9 +47,6 @@ const (
 	// budgetAlertFor is how long an alert about the agent starts a day can
 	// need a person: a start leaves the count after a day.
 	budgetAlertFor = 24 * time.Hour
-	// OwnLooserFor is how long a "Looser:" notice asks the person who made
-	// the change themselves (owner, 2026-12-23). Other admins keep theirs.
-	OwnLooserFor = 7 * 24 * time.Hour
 )
 
 // oneAtATime are the alerts about a repository where a newer one says all
@@ -137,12 +134,13 @@ const (
 	looserShort = " loosened a setting in " // when the change doesn't fit
 )
 
-// OwnLooserOver says it is a "Looser:" notice about a change login made
-// themselves, older than OwnLooserFor: it no longer asks them. A login cut
-// short in the text doesn't match, so the notice keeps asking.
-func OwnLooserOver(it Item, login string, now time.Time) bool {
+// OwnLooser says it is a "Looser:" notice about a change login made
+// themselves: they saw what gets looser when they saved it, so it never asks
+// them. Other admins keep theirs. A login cut short in the text doesn't
+// match, so that notice keeps asking.
+func OwnLooser(it Item, login string) bool {
 	who := strings.ToLower(CleanText(login, 60))
-	if it.Kind != KindSettingsLooser || who == "" || now.Sub(it.At) < OwnLooserFor {
+	if it.Kind != KindSettingsLooser || who == "" {
 		return false
 	}
 	text := strings.ToLower(it.Text)

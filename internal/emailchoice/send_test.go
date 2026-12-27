@@ -160,7 +160,7 @@ func TestLongList(t *testing.T) {
 		s.add(i+1, start.Add(time.Minute))
 	}
 	s.want(t, start.Add(time.Hour), 1)
-	if b := s.mail.msgs[0].Body; strings.Count(b, "Open it: ") != listed || !strings.Contains(b, "And 3 more, on Notifications.") {
+	if b := s.mail.msgs[0].Body; strings.Count(b, "Open it: ") != listed || !strings.Contains(b, "And 3 more, on Needs you.") {
 		t.Errorf("the list:\n%s", b)
 	}
 	s.want(t, start.Add(2*time.Hour), 1)

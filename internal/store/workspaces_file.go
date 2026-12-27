@@ -668,7 +668,7 @@ func setFileProjectTx(ctx context.Context, tx pgx.Tx, p Project, want []Reposito
 				return false, err
 			}
 			if err := addAudit(ctx, tx, fileWho, levels.Ref{Kind: levels.Group, ID: from, Name: fromName}, "repository moved",
-				fmt.Sprintf("Moved %s to project %s, as the server file says.", r.Name, p.Name)); err != nil {
+				fmt.Sprintf("Moved %s to group %s, as the server file says.", r.Name, p.Name)); err != nil {
 				return false, err
 			}
 		case !errors.Is(err, pgx.ErrNoRows):
@@ -704,7 +704,7 @@ func setFileProjectTx(ctx context.Context, tx pgx.Tx, p Project, want []Reposito
 	if len(removed) > 0 {
 		words = append(words, "removed "+repoNames(removed))
 	}
-	if err := addAudit(ctx, tx, fileWho, p.Ref(), "repositories set", fmt.Sprintf("The server file set project %s's repositories: %s.", p.Name, strings.Join(words, "; "))); err != nil {
+	if err := addAudit(ctx, tx, fileWho, p.Ref(), "repositories set", fmt.Sprintf("The server file set group %s's repositories: %s.", p.Name, strings.Join(words, "; "))); err != nil {
 		return false, err
 	}
 	for _, r := range touched {
@@ -763,7 +763,7 @@ func makeFileProjectTx(ctx context.Context, tx pgx.Tx, o workspaces.Workspace, h
 		VALUES ($1, $2, $3, $4, $5, $6, now(), $7) RETURNING made_at`, id, host, ownerID, name, fileWho.ID, fileWho.Login, o.ID).Scan(&p.MadeAt); err != nil {
 		return Project{}, nameErr(err, name)
 	}
-	what := fmt.Sprintf("Made project %s, as the server file says.", name)
+	what := fmt.Sprintf("Made group %s, as the server file says.", name)
 	if err := addAudit(ctx, tx, fileWho, orgLevelRef(o), "project made", what); err != nil {
 		return Project{}, err
 	}

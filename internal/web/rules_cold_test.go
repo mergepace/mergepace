@@ -62,7 +62,7 @@ func TestRulesColdLoadDoesNotWaitOnHost(t *testing.T) {
 	app.GitHub.HTTP.Transport = host
 	// The frame every page shares (who the person is, what they may see) is
 	// kept from an earlier page; Rules itself has not been read.
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.WaitTeamReads() // the visit's own read ends before the host is held
@@ -123,12 +123,12 @@ func TestRulesColdLoadStopsAsking(t *testing.T) {
 	host := &heldHost{inner: inner, release: make(chan struct{}), armed: make(chan struct{})}
 	defer close(host.release)
 	app.GitHub.HTTP.Transport = host
-	get(t, c, srv.URL+"/r/acme/app/team")
+	get(t, c, srv.URL+"/r/acme/app/agents")
 	app.WaitTeamReads() // the visit's own read ends before the host is held
 	forgetKeptAccess(app)
 	close(host.armed)
 	_, b := get(t, c, srv.URL+"/r/acme/app/rules?refreshed="+itoa(rulesRefreshMax))
-	if !strings.Contains(b, "Updating the rest from") || strings.Contains(b, "hx-trigger") || !strings.Contains(b, "Reload this page") {
+	if !strings.Contains(b, "Updating the rest from") || strings.Contains(mainOf(b), "hx-trigger") || !strings.Contains(b, "Reload this page") {
 		t.Fatalf("last refresh:\n%s", b)
 	}
 }
@@ -152,7 +152,7 @@ func TestRulesColdLoadShowsSavedStopAndRules(t *testing.T) {
 	defer close(host.release)
 	app.GitHub.HTTP.Transport = host
 	// The person's access is kept from an earlier page.
-	if code, _ := get(t, c, srv.URL+"/r/acme/app/team"); code != http.StatusOK {
+	if code, _ := get(t, c, srv.URL+"/r/acme/app/agents"); code != http.StatusOK {
 		t.Fatalf("warming: %d", code)
 	}
 	app.WaitTeamReads() // the visit's own read ends before the host is held

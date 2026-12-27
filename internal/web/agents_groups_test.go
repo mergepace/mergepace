@@ -35,7 +35,7 @@ func TestAgentsPageAlsoLines(t *testing.T) {
 		}
 	}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team")
+	_, body := getTeam(t, http.DefaultClient, site+"/r/acme/app/agents")
 	for _, want := range []string{`<div class="hint">This also pauses: b2</div>`, `<div class="hint">Also stops new runs of: r1</div>`, `<div class="hint">Also stops new runs of: b1</div>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -47,7 +47,7 @@ func TestAgentsPageAlsoLines(t *testing.T) {
 	if err := app.setAgentPause(repo, "b1", "octo", true); err != nil {
 		t.Fatal(err)
 	}
-	_, body = get(t, http.DefaultClient, site+"/r/acme/app/team?open=paused-agents")
+	_, body = getTeam(t, http.DefaultClient, site+"/r/acme/app/agents?open=paused-agents")
 	if !strings.Contains(body, `its connection starts no new runs here</div><div class="hint">Its own timer still runs.</div>`) {
 		t.Errorf("paused row's lines:\n%s", body)
 	}
@@ -309,14 +309,12 @@ func TestAgentsPageGroupsRunsAndConnector(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := get(t, http.DefaultClient, site+"/r/acme/app/team?open=older-agents") // the fold fills when opened (#6055)
-	before, after, ok := strings.Cut(body, `<details id="older-agents" open>`)
+	body := getPanel(t, http.DefaultClient, site, "builders")
+	before, after, ok := strings.Cut(body, `<h3 id="older">`)
 	if !ok {
 		t.Fatalf("no Older:\n%s", body)
 	}
 	for _, want := range []string{
-		`<h3>Builders`,
-		`<h3>Other`,
 		`<div class="hint">Scheduled task or session</div>`,
 		`<div class="hint">Also ran as: octo/builder-standard</div>`,
 		`aria-label="Pause octo/builder-a"`,
@@ -329,18 +327,7 @@ func TestAgentsPageGroupsRunsAndConnector(t *testing.T) {
 	if strings.Contains(body, `aria-label="Pause octo/builder-standard"`) {
 		t.Error("an older name of the launcher's runs has a row of its own")
 	}
-	// In order: the launcher's heading, its run, the connector's heading,
-	// its agent (never under the launcher's heading).
-	at := []int{
-		strings.Index(before, `<h3>Builders`),
-		strings.Index(before, `aria-label="Pause octo/builder-a"`),
-		strings.Index(before, `<h3>Other`),
-		strings.Index(before, `aria-label="Pause octo/watch"`),
-	}
-	if !slices.IsSorted(at) || at[0] < 0 {
-		t.Errorf("rows out of their groups: %v\n%s", at, before)
-	}
-	if !strings.Contains(after, "Older agents (1)") || !strings.Contains(after, `aria-label="Resume octo/reviewer"`) {
+	if !strings.Contains(after, `aria-label="Resume octo/reviewer"`) {
 		t.Errorf("the paused name quiet for over a day isn't under Older with its Resume:\n%s", after)
 	}
 }
@@ -371,10 +358,8 @@ func TestAgentsPageMachineAndLauncherGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := strings.TrimSuffix(u, "/api/v1/launchers")
-	_, body := getTeamWarm(t, http.DefaultClient, app, site+"/r/acme/app/team")
+	_, body := getTeamWarm(t, http.DefaultClient, app, site+"/r/acme/app/agents")
 	for _, want := range []string{
-		`<h3>Builders <span class="hint">· 2 agents · none working; 1 more would help · 1 missing</span></h3>`,
-		`<h3>Reviewers</h3>`,
 		`<div class="hint">Machine: laptop</div>`,
 		`<div class="hint">Launcher`,
 		`octo/mbuilder <span class="hint">· builder</span>`,

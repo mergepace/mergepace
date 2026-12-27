@@ -327,7 +327,7 @@ func LinkedElsewhereText(other string, owner bool) string {
 
 // ErrNotInWorkspace is Holds' refusal: the repository's code account isn't
 // linked to the project's organization.
-var ErrNotInWorkspace = errors.New("This repository's account isn't connected to the project's workspace, so the project can't hold it. Connect the account to the workspace first.")
+var ErrNotInWorkspace = errors.New("This repository's account isn't connected to the group's workspace, so the group can't hold it. Connect the account to the workspace first.")
 
 // Holds says whether a project of the organization orgID may hold a
 // repository of the code account a: only when a is linked to that

@@ -79,19 +79,16 @@ func TestPartsUsePlainWords(t *testing.T) {
 
 // designPages are the pages the page checks open, in a test server with one
 // repository (acme/app).
-var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/team", "/r/acme/app/rules", "/r/acme/app/report", "/r/acme/app/tasks", "/r/acme/app/agents", "/r/acme/app/setup", "/r/acme/app/decisions", "/r/acme/app/security", "/r/acme/app/digest", "/r/acme/app/history", "/r/acme/app/rules/customize", "/r/acme/app/rules/loaded", "/r/acme/app/task/%2341", "/r/acme/app/pr/7",
-	"/w/acme", "/w/acme/rules", "/w/acme/people", "/w/acme/projects", "/w/acme/team", "/o/acme/settings",
-	"/notifications", "/settings", "/account/digest", "/admin", "/admin/workspaces", "/admin/log", "/dev/parts", "/dev/messages"}
+var designPages = []string{"/", "/r/acme/app/today", "/r/acme/app/agents", "/r/acme/app/agents?open=builders", "/r/acme/app/agents?open=qa", "/r/acme/app/agents?open=sorter", "/r/acme/app/agents?open=connections", "/r/acme/app/agents?open=addagent", "/r/acme/app/agents?open=keys", "/r/acme/app/agents?open=z_known", "/r/acme/app/agents?open=z_team", "/r/acme/app/merging", "/r/acme/app/merging?open=level", "/r/acme/app/merging?open=folders", "/r/acme/app/merging?open=eng", "/r/acme/app/report", "/r/acme/app/report?open=rp1", "/r/acme/app/report?open=rp2", "/r/acme/app/report?open=rp3", "/r/acme/app/report?open=rp4", "/r/acme/app/report?open=rp5", "/r/acme/app/report?open=rp6", "/r/acme/app/report?open=rp7", "/r/acme/app/tasks", "/r/acme/app/tasks?open=acme/app/pr/7", "/r/acme/app/tasks?open=webhook", "/r/acme/app/tasks?open=errors", "/r/acme/app/knowledge", "/r/acme/app/security", "/r/acme/app/digest", "/r/acme/app/history", "/r/acme/app/merging/rules", "/r/acme/app/task/%2341", "/r/acme/app/pr/7",
+	"/w/acme", "/w/acme/defaults", "/w/acme/people", "/w/acme/settings",
+	"/find", "/find?q=budget&in=acme/app", "/needs", "/settings", "/settings?repo=acme/app", "/settings?repo=acme/app&open=told", "/settings?repo=acme/app&open=changes", "/settings?repo=acme/app&open=setup", "/settings?repo=acme/app&open=data", "/settings?repo=acme/app&open=leave", "/settings?open=signin", "/settings?open=help", "/admin", "/admin/workspaces", "/admin/log", "/admin/server", "/admin/weak-spots", "/dev/parts", "/dev/messages"}
 
 // knownWords are "Never on screen" words pages still show today, page by
 // page. Each page's own App issue removes its line; this list only shrinks:
 // a word listed here that the page no longer shows fails the test, so the
 // line is removed in the same pull request.
 var knownWords = map[string][]string{
-	"/r/acme/app/rules":           {"claim", "Paths", "fresh base"},
-	"/r/acme/app/rules/customize": {"Paths"},
-	"/r/acme/app/rules/loaded":    {"Paths"},
-	"/admin/workspaces":           {"launcher"},
+	"/admin/workspaces": {"launcher"},
 }
 
 var (

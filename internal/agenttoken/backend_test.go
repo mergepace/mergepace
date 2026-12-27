@@ -567,7 +567,7 @@ func TestMissingRowRefused(t *testing.T) {
 	if !errors.Is(err, ErrNotListed) {
 		t.Fatalf("check after the row is gone: %v, want ErrNotListed", err)
 	}
-	if !strings.Contains(err.Error(), "Make a new one on the repository's Team tab") {
+	if !strings.Contains(err.Error(), "Make a new one on the repository's Agents tab") {
 		t.Fatalf("refusal doesn't say what to do next: %q", err)
 	}
 	if _, ok := a.Get(c.Nonce); ok {

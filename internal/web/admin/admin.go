@@ -158,6 +158,24 @@ func GoTo(w http.ResponseWriter, r *http.Request, hx bool, path string) {
 	http.Redirect(w, r, path, http.StatusSeeOther)
 }
 
+// ListLink is where v's list is: its page, search or removal kept.
+func ListLink(v *View) string {
+	q := url.Values{}
+	if v.Query != "" {
+		q.Set("q", v.Query)
+	}
+	if v.After != "" {
+		q.Set("after", v.After)
+	}
+	if v.Removing != nil {
+		q.Set("removed", v.Removing.Org)
+	}
+	if len(q) == 0 {
+		return "/admin/workspaces"
+	}
+	return "/admin/workspaces?" + q.Encode()
+}
+
 // WorkspaceLink is where a workspace's page is.
 func WorkspaceLink(owner string) string { return "/admin/workspace/" + url.PathEscape(owner) }
 

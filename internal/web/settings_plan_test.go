@@ -93,13 +93,13 @@ func TestSettingsPagePlanSection(t *testing.T) {
 		app.listReposFn = func(context.Context, *http.Request) ([]string, error) { return []string{"acme/app"}, nil }
 	})
 	c, _ := signIn(t, site, "good")
-	st, page := get(t, c, site.URL+"/account")
+	st, page := get(t, c, site.URL+"/settings?open=signin")
 	if st != http.StatusOK || !strings.Contains(page, `id="plan-title"`) || !strings.Contains(page, "41 of 50") || !strings.Contains(page, "/plans/upgrade?repo=acme%2Fapp") {
 		t.Fatalf("settings with plans: %d\n%s", st, page)
 	}
 	plain, _ := signinServer(t)
 	c2, _ := signIn(t, plain, "good")
-	if _, page := get(t, c2, plain.URL+"/account"); strings.Contains(page, `id="plan-title"`) {
+	if _, page := get(t, c2, plain.URL+"/settings?open=signin"); strings.Contains(page, `id="plan-title"`) {
 		t.Fatal("Plan section shown on a server that sells no plans")
 	}
 }

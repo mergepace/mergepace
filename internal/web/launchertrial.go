@@ -10,6 +10,7 @@ import (
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // TryBrokenLaunchers gives each of repo's broken launchers whose trial is
@@ -122,7 +123,7 @@ func (s *Server) recordTested(l launcher.Launcher, who string) {
 	s.Events.Add(events.Event{Repo: l.Repo, Kind: events.LauncherTested, Agent: who, Launcher: l.ID, Detail: describe(l)})
 }
 
-// testedNotice is the Team page's note after a stopped connection's Test
+// testedNotice is the Agents page's note after a stopped connection's Test
 // button sent a run; testedWorkingNotice after a working one's, which
 // doesn't need starting again (#3072).
 const (
@@ -137,7 +138,7 @@ const (
 // this is a page form.
 func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Test a connection on Team.", http.StatusForbidden)
+		http.Error(w, "Test a connection on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -151,7 +152,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("launcher"))
 	if id == "" || len(id) > 64 || notPlain(id) {
-		http.Error(w, "Pick the connection to test from the list on Team, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the connection to test from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	match := func(a agentRow) bool { return a.Name == id && a.IsLauncher }
@@ -214,7 +215,7 @@ func (s *Server) launcherTestPage(w http.ResponseWriter, r *http.Request) {
 		if s.rowDone(w, r, repo, match, testedWorkingNotice, "") {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	if s.rowDone(w, r, repo, match, testedNotice, "tested=1") {

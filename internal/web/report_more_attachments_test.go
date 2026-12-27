@@ -30,7 +30,7 @@ func TestReportCountsAttachedFiles(t *testing.T) {
 	app.Now = func() time.Time { return statsNow }
 	app.Usage = usageRows()
 	app.Launch.Store = st
-	_, body := get(t, noFollow(), base+"/r/acme/app/report?days=7")
+	_, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7")
 	body = html.UnescapeString(body)
 	if !strings.Contains(body, `data-more="`+stats.MoreAttached+`"`) {
 		t.Fatalf("the attached files line is missing:\n%s", body)
@@ -43,7 +43,7 @@ func TestReportCountsAttachedFiles(t *testing.T) {
 	st.mu.Lock()
 	st.fail = true
 	st.mu.Unlock()
-	if _, body := get(t, noFollow(), base+"/r/acme/app/report?days=7"); strings.Contains(body, `data-more="`+stats.MoreAttached+`"`) {
+	if _, body := getReport(t, noFollow(), base+"/r/acme/app/report?days=7"); strings.Contains(body, `data-more="`+stats.MoreAttached+`"`) {
 		t.Error("the line is shown though the saved facts can't be read")
 	}
 }

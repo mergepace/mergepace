@@ -7,22 +7,22 @@ If your workspace [keeps people in sync](../../company-sign-in.md#keep-people-in
 with your company, turning someone off there signs them out here and removes
 the role given to them. An Owner keeps the role until another Owner removes
 it on **People**. Their access on GitHub or GitLab stays until you take
-it away there: the **People** tab says who still has it.
+it away there: the **People** page says who still has it.
 
-1. **See what they own.** Open the **People** tab of the workspace
+1. **See what they own.** Open the **People** page of the workspace
    ([How to give people a role](people.md#see-what-each-person-owns)):
    under their name it lists the launchers they added, the access keys they
    made and the connections they added, each with a link to where to
    handle it. The steps below say how.
 2. **Remove their write access** to the repository on the code host. Then:
-   - the repository access keys they made stop working, and the Team tab
+   - the repository access keys they made stop working, and the Agents page
      says "Stopped: … no longer has write access";
    - their computers' own keys (from `mergepace login`) stop working for
      that repository;
-   - the launchers they added stop starting agents there, and the Team tab
+   - the launchers they added stop starting agents there, and the Agents page
      says "Stopped: … who added it, no longer has write access".
-3. **Set their launchers up again.** On the repository's **Team** tab,
-   open **Your agents right now › Each agent** and, under **How agents
+3. **Set their launchers up again.** On the repository's **Agents** page,
+   open **Builders** (or **Reviewers**) and, under **How they
    start**, press **Set up again** on each stopped
    launcher. Its form opens filled in with everything it had; give your
    own token (or, for a webhook, Mergepace makes a new secret and shows it
@@ -35,12 +35,11 @@ it away there: the **People** tab says who still has it.
      admins.
    - A launcher set at the workspace (its row says "From workspace …")
      is set up again by an admin of the workspace, from any of its
-     repositories' Team tabs. The new one is saved at the workspace, so
+     repositories' **Agents** pages. The new one is saved at the workspace, so
      every repository it served keeps it. Anyone else sees "Ask an admin
      of … to set it up again." It isn't tested from one repository:
      Mergepace starts agents with it on its next run.
-4. **Cancel any access key you want stopped now.** On the repository's
-   **Team** tab, open **Advanced › Access keys**, press **Cancel this key**
+4. **Cancel any access key you want stopped now.** On the repository's **Agents** page, open **Access keys**, press **Cancel this key**
    on it, then **Cancel the key** to confirm. The agent is told to make a new one.
    Approvals made through that key stop counting at once. Other access keys
    keep working.
@@ -53,9 +52,8 @@ it away there: the **People** tab says who still has it.
    [How to pause everything](pause-everything.md).
 7. **Connect documents again.** A document connection they made with
    **Connect with Google** reads with their own Google account, so it
-   stops once they have no role left in the workspace (removed on the
-   People tab, or from the organization on GitHub). Today and
-   **Settings › Workspace › Documents** say so; an admin presses
+   stops once they have no role left in the workspace (removed on the **People** page, or from the organization on GitHub). Today and
+   the workspace's **Defaults › Documents** say so; an admin presses
    **Choose documents in Google** on its row there. Until then agents get the text read
    before ([details](../../doc-sources/googledocs.md)).
 8. **Their own computer.** If they ran a worker on it, that key is theirs:

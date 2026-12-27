@@ -39,7 +39,7 @@ const (
 	riskyNewRefused     = "Only an admin of this repository can change its risky files. Ask one of them."
 	riskyNewGone        = "Those risky-file patterns aren't waiting any more. The list below is as it is now."
 	riskyNewSaveProblem = "Couldn't save that just now, so nothing changed. Try again in a minute."
-	riskyNewLooser      = "Nothing was saved: your rules changed meanwhile, and adding the patterns now would loosen a rule. Add them on the Customize page instead."
+	riskyNewLooser      = "Nothing was saved: your rules changed meanwhile, and adding the patterns now would loosen a rule. Add them under Merging › Folders with their own rule instead."
 )
 
 // NeedsHiddenStore keeps the Needs you items a person hid (*store.DB).
@@ -114,12 +114,12 @@ func (s *Server) riskyNewNeedFor(ctx context.Context, r *http.Request, repo stri
 // riskyNewRow is the row.
 func (d liveData) riskyNewRow(n *riskyNewNeed) uiRow {
 	r := uiRow{Title: plural(len(n.Patterns), "risky-file pattern isn't", "risky-file patterns aren't") + " covered yet",
-		Line: "Mergepace knows more risky files than your rules list.", Pill: &uiPill{Text: "Rules", Tone: toneWarn},
+		Line: "Mergepace knows more risky files than your rules list.", Pill: &uiPill{Text: "Merging", Tone: toneWarn},
 		Details: []string{"New patterns: " + strings.Join(n.Patterns, ", "),
 			"Your risky-files rule keeps the list as it was when it was saved, so these files go through your other rules. Add them and the rule follows the list as it grows: only stricter. Not these keeps your list as it is, and you're asked again only about patterns added later."}}
 	if !n.Admin {
 		r.Line = "An admin can add them."
-		r.Action = needLink("Open Rules", repoPath(d.Repo)+"/rules")
+		r.Action = needLink("Open Merging", mergingAt(d.Repo, "risky"))
 		return r
 	}
 	r.Action = d.needPost("Add them", riskyNewAddPath)
@@ -278,6 +278,12 @@ const (
 // rotationLine is the item's one line, naming the setting to remove.
 func rotationLine(setting string) string {
 	return "Remove " + setting + " from the server's settings and restart it. Nothing uses the old key any more."
+}
+
+// rotationRow is the item as a row.
+func rotationRow(setting string) uiRow {
+	return uiRow{Title: rotationTitle, Line: rotationLine(setting), Pill: &uiPill{Text: "Server", Tone: toneWarn},
+		Action: needLink(rotationAction, rotationLink)}
 }
 
 // rotationNeedFor names the setting the viewer of r should remove after a

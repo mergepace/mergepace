@@ -86,7 +86,7 @@ func TestRulesLineActionsWithoutLinesRefused(t *testing.T) {
 		v := openRules(t, c, site.URL)
 		v.Set("action", action)
 		resp, body := sendMerge(t, c, site.URL, v)
-		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "rule lines are changed in Customize") {
+		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, "rule lines are changed under Folders with their own rule") {
 			t.Fatalf("%s: %d\n%s", action, resp.StatusCode, body)
 		}
 	}

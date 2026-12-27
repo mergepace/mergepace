@@ -20,6 +20,7 @@ import (
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/stuck"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/snap"
 )
 
@@ -259,13 +260,13 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = w
 		}
 		if ph.Phase == stats.PhaseNoTests {
-			item.Next, item.NextHref, item.NextLinkText = noTestsNext(repo, ans.facts)
+			item.Next, item.NextHref, item.NextLinkText = noTestsNext(ctx, s, repo, ans.facts)
 		}
 		if solo && ph.LineKind == stats.LineRisky {
 			item.Next = soloRiskyNext
 		}
 		if ph.Phase == stats.PhaseReviewAgent && noReviewer {
-			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, repoPath(repo)+"/agents", "Add an agent"
+			item.Next, item.NextHref, item.NextLinkText = noReviewerNext, agentsAt(repo, agentspage.Add), "Add an agent"
 		}
 		if modeKnown {
 			item.mergedIn(mode, held)
@@ -484,7 +485,7 @@ func overviewNext(phase string, ans mergeAnswer, held string) string {
 	case stateConflict:
 		return "It can't merge until " + baseName(ans.base) + " is merged into its branch and the conflict is fixed."
 	case stats.PhaseNoTests:
-		return setupcheck.NoTestsReason()
+		return setupcheck.NoTestsReason(false) // the caller says where to go (noTestsNext)
 	case stats.PhaseDraft:
 		return "It is still a draft."
 	case stats.PhaseHeld:
@@ -634,7 +635,7 @@ type overviewCard struct {
 	// agents working now (liveData.AnswerText): factsNeeds after "N things
 	// need you", factsYes after "Nothing needs you".
 	Facts string
-	// Change is where the agents' limits are set ("Change on Team"),
+	// Change is where the agents' limits are set ("Change on Agents"),
 	// shown after the answer; empty when there is nothing to change.
 	Change string
 	// Brake: the card is about merging waiting, and shows the brake line
@@ -751,7 +752,7 @@ func noTasksElsewhere(in overviewIn) overviewCard {
 	}
 	return overviewCard{Tone: "ok", Title: "No tasks yet",
 		Text: "No task source is on for this repository. Turn one on, and its tasks show up here within a minute.",
-		Link: "/r/" + in.Repo + "/rules?open=tasks#more-tasks", LinkText: "Turn on a task source"}
+		Link: "/r/" + in.Repo + "/tasks", LinkText: "Turn on a task source"}
 }
 
 // needsYouCard is the answer card while n things wait for a person.
@@ -1039,28 +1040,31 @@ func noTestsCovered(p mergerule.Policy, f mergerule.Facts) bool {
 	return p.Decide(f).Why != without.Decide(f).Why
 }
 
-// noTestsRulesLink opens Rules › More on "Needs no tests" (rules.go).
+// noTestsRulesLink opens "Needs no tests" on Merging.
 func noTestsRulesLink(repo string) string {
-	return repoPath(repo) + "/rules?open=" + noTestsJump + "#more-no-tests"
+	return mergingAt(repo, "notests")
 }
 
 // noTestsNext is the sentence under a pull request no check ran on, with
 // its link: before 15 minutes it says tests may still start, after that it
 // is setupcheck.NoTestsReason, the one wording every screen uses (#3920).
-func noTestsNext(repo string, f mergerule.Facts) (text, href, linkText string) {
+func noTestsNext(ctx context.Context, s *Server, repo string, f mergerule.Facts) (text, href, linkText string) {
 	if f.HeadAge > 0 && f.HeadAge < mergerule.NoTestsAfter {
 		return "No tests have started yet. Mergepace waits 15 minutes after a push before it says none ran.", "", ""
 	}
-	return setupcheck.NoTestsReason(), noTestsRulesLink(repo), setupcheck.NoTestsLinkText
+	if !noTestsOffered(ctx, s, panelSpot{repo: repo}) {
+		return setupcheck.NoTestsReason(false), "", ""
+	}
+	return setupcheck.NoTestsReason(true), noTestsRulesLink(repo), setupcheck.NoTestsLinkText
 }
 
 // noTestsHeld is the reason the merge rules check adds to a held pull
 // request no tests ran on ("" when it doesn't apply): it is not allowed,
 // no check ran on its head for 15 minutes, the repository has seen no tests
 // lately, and "Needs no tests" doesn't cover it.
-func (s *Server) noTestsHeld(repo string, p mergerule.Policy, f mergerule.Facts, now time.Time) string {
+func (s *Server) noTestsHeld(ctx context.Context, repo string, p mergerule.Policy, f mergerule.Facts, now time.Time) string {
 	if f.CIState != github.ChecksNone || f.HeadAge < mergerule.NoTestsAfter || noTestsCovered(p, f) || s.testsSeen(repo, now) {
 		return ""
 	}
-	return setupcheck.NoTestsReason()
+	return setupcheck.NoTestsReason(noTestsOffered(ctx, s, panelSpot{repo: repo}))
 }

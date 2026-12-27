@@ -98,7 +98,7 @@ type Facts struct {
 	// NewAgents are the agent names first seen from Since to Until,
 	// WaitingAgents how many agents wait to be accepted ("Only known
 	// agents" on; 0 when it is off) and AgentsLink where to accept them
-	// (the Team tab; "" for none). All three come from the saved agents seen.
+	// (the Agents tab; "" for none). All three come from the saved agents seen.
 	NewAgents     []string
 	WaitingAgents int
 	AgentsLink    string
@@ -242,7 +242,7 @@ type NewAgents struct {
 	Names []string `json:"names"`
 	More  int      `json:"more,omitempty"`
 	// Waiting is how many agents wait to be accepted, and Link is where to
-	// accept them (the Team tab).
+	// accept them (the Agents tab).
 	Waiting int    `json:"waiting,omitempty"`
 	Link    string `json:"link,omitempty"`
 }

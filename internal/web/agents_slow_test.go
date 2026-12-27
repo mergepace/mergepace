@@ -86,10 +86,10 @@ func postFor(t *testing.T, c *http.Client, site, path string, v url.Values) (int
 	return resp.StatusCode, resp.Header.Get("Location")
 }
 
-// needsCard is the "What this repository needs" card in page.
+// needsCard is "Are there enough?" of the Builders panel in page.
 func needsCard(t *testing.T, page string) string {
 	t.Helper()
-	i := strings.Index(page, `<section class="card" id="needs-card"`)
+	i := strings.Index(page, `<section id="needs-card"`)
 	if i < 0 {
 		t.Fatalf("no needs card:\n%s", page)
 	}
@@ -109,12 +109,12 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 	const loadPart = `hx-get="/r/acme/app/agents/needs" hx-trigger="load"`
 
 	// A first load reads the repository and keeps what it read.
-	code, page := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/team")
+	code, page := getTeamWarm(t, c, app, srv.URL+"/r/acme/app/agents")
 	if code != http.StatusOK || sh.count() == 0 {
 		t.Fatalf("first load: %d, %d reads", code, sh.count())
 	}
 	first := needsCard(t, page)
-	if strings.Contains(first, loadPart) || strings.Contains(first, "can't work this out") || !strings.Contains(first, "<h2 id=\"needs\">Needs you</h2>") {
+	if strings.Contains(first, loadPart) || strings.Contains(first, "Couldn't work out") || !strings.Contains(first, "<h3 id=\"needs\">Are there enough?</h3>") {
 		t.Fatalf("first load's card:\n%s", first)
 	}
 	_, kept, ok := app.agentsPlanCache().last("Acme/App")
@@ -125,11 +125,11 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 	sh.on()
 	for _, step := range []struct{ path, agent string }{{"pause", "octo/builder-a"}, {"resume", "octo/builder-a"}} {
 		code, loc := postFor(t, c, srv.URL, "/r/acme/app/agents/"+step.path, url.Values{"agent": {step.agent}})
-		if code != http.StatusSeeOther || loc != "/r/acme/app/team" {
+		if code != http.StatusSeeOther || loc != "/r/acme/app/agents" {
 			t.Fatalf("%s: %d to %q", step.path, code, loc)
 		}
 		// The page it goes back to, while the read after it stalls.
-		code, page := get(t, c, srv.URL+onTeam(loc))
+		code, page := getTeam(t, c, srv.URL+onTeam(loc))
 		if code != http.StatusOK {
 			t.Fatalf("after %s: %d", step.path, code)
 		}
@@ -145,8 +145,8 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 	// Once GitHub answers, the part shows the fresh read and asks no more.
 	sh.free()
 	_, part := getHX(t, c, srv.URL+"/r/acme/app/agents/needs")
-	if !strings.HasPrefix(part, `<section class="card" id="needs-card"`) || strings.Contains(part, "hx-get") || strings.Contains(part, "<html") ||
-		strings.Contains(part, "can't work this out") || !strings.Contains(part, "Needs you") {
+	if !strings.HasPrefix(part, `<section id="needs-card"`) || strings.Contains(part, "hx-get") || strings.Contains(part, "<html") ||
+		strings.Contains(part, "Couldn't work out") || !strings.Contains(part, "Are there enough?") {
 		t.Fatalf("needs part:\n%s", part)
 	}
 	if _, at, _ := app.agentsPlanCache().last("acme/app"); !at.After(kept) {
@@ -155,7 +155,7 @@ func TestAgentsPageDoesntWaitOnSlowReads(t *testing.T) {
 	// Without script the part's address is the page.
 	nc := *c
 	nc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if resp, err := nc.Get(srv.URL + "/r/acme/app/agents/needs"); err != nil || resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/team" {
+	if resp, err := nc.Get(srv.URL + "/r/acme/app/agents/needs"); err != nil || resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/agents" {
 		t.Fatalf("needs part without script: %v %v", resp, err)
 	} else {
 		resp.Body.Close()

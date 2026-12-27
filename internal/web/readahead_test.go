@@ -149,7 +149,7 @@ func TestSetupReadsAhead(t *testing.T) {
 		}
 		code := make(chan int, 1)
 		go func() {
-			resp, err := c.Get(strings.TrimSuffix(url, "today") + "setup")
+			resp, err := c.Get(strings.TrimSuffix(url, "today") + "setup") // it leads to its panel
 			if err != nil {
 				code <- 0
 				return
@@ -164,7 +164,7 @@ func TestSetupReadsAhead(t *testing.T) {
 		close(answer)
 		want := http.StatusNotFound
 		if may {
-			want = http.StatusOK
+			want = http.StatusSeeOther
 			starts(t, "the read of the role", roles)
 		}
 		close(held.release)
@@ -175,27 +175,6 @@ func TestSetupReadsAhead(t *testing.T) {
 		if !may && len(roles) != 0 {
 			t.Error("the role was read for a repository the person may not open")
 		}
-	}
-}
-
-// Team's list of people needs the person's role at the organization and
-// their repositories: the role is read while the list still is.
-func TestOrganizationRoleIsReadWhileTheListIs(t *testing.T) {
-	t.Parallel()
-	l := newLevelPageSite(t)
-	h := &roleReads{next: l.app.GitHub.HTTP.Transport, asked: make(chan struct{}, 20), of: "/memberships/"}
-	l.app.GitHub.HTTP = &http.Client{Transport: h}
-	held := &heldList{release: make(chan struct{}), repos: []string{"acme/app"}}
-	l.app.setListRepos(held.list)
-	l.app.frameAfterFn = func(time.Duration) <-chan time.Time { return nil }
-	r := l.signedIn(httptest.NewRequest(http.MethodGet, "/r/acme/app/team", nil))
-	people := teamPeopleAhead(l.app, r, "acme/app")
-	starts(t, "the read of the role at the organization", h.asked)
-	close(held.release)
-	people()
-	settleBackground(t, l.app)
-	if n := len(h.asked); n != 0 {
-		t.Errorf("the role was read %d more times", n)
 	}
 }
 
@@ -217,7 +196,7 @@ func TestNeedsCountReadsNoFileList(t *testing.T) {
 	host.mu.Lock()
 	before := host.heads
 	host.mu.Unlock()
-	app.needsNow(ctx, httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"})
+	needsList(ctx, app, httptest.NewRequest(http.MethodGet, "/", nil), []string{"acme/app"}, nil)
 	settleBackground(t, app)
 	host.mu.Lock()
 	defer host.mu.Unlock()

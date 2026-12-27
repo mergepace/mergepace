@@ -38,4 +38,4 @@ worker on your own computer: see
 
 An issue assigned to Copilot counts as taken from the moment it's assigned.
 Mergepace won't hand that issue to any other agent, and it shows as taken on
-the Team page. When you unassign Copilot, the issue is free again.
+the Agents page. When you unassign Copilot, the issue is free again.

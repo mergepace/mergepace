@@ -3,7 +3,6 @@ package settings
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/mergepace/mergepace/internal/config"
 )
@@ -44,22 +43,6 @@ func releaseWhen(weekly bool, every int) string {
 	}
 	return fmt.Sprintf("every %d merges", every)
 }
-
-// ReleaseNotesLabel is a release_notes value in plain words, for pickers.
-func ReleaseNotesLabel(v string) string {
-	v = strings.ToLower(strings.TrimSpace(v))
-	if v == "weekly" {
-		return "Every week"
-	}
-	var n int
-	if _, err := fmt.Sscanf(v, "every_%d_merges", &n); err == nil {
-		return fmt.Sprintf("Every %d merges", n)
-	}
-	return "Off"
-}
-
-// ReleaseNotesChoices are the release_notes values the page offers.
-var ReleaseNotesChoices = []string{"off", "weekly", "every_10_merges", "every_20_merges", "every_50_merges"}
 
 // Docs gives repo's docs.paths and docs.watch in force (its saved settings
 // over the server's), for Setup's docs.watch suggestion

@@ -227,7 +227,7 @@ func (s *Server) orgReading(repos []string) map[string]bool {
 // orgBlankRow is repo's row with no numbers: every one "—".
 func orgBlankRow(repo string) orgRow {
 	return orgRow{Name: repo, Link: repoPath(repo), Going: goingNone, Tone: toneGrey,
-		Agents: "—", TimeToMerge: "—", Needs: "—", Setup: "—", SetupLink: repoPath(repo) + "/setup"}
+		Agents: "—", TimeToMerge: "—", Needs: "—", Setup: "—", SetupLink: setupAt(repo)}
 }
 
 // orgBuilt is one row of the page as built, with its "Needs you" lines

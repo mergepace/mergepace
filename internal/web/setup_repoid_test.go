@@ -87,11 +87,11 @@ func TestSetupPageRepoIDUnknown(t *testing.T) {
 	if body := render(); !strings.Contains(body, "Tasks have a label") || strings.Contains(body, "read this repository") {
 		t.Fatalf("own: want the label row and no ID problem\n%s", body)
 	}
-	if n := app.setupProblems("acme/app"); n != 1 {
+	if n, _ := app.setupTab(t.Context(), "acme/app"); n != 1 {
 		t.Fatalf("own: badge %d, want 1 (the label row)", n)
 	}
 	h.set("acme/app", "")
-	if n := app.setupProblems("acme/app"); n != 0 {
+	if n, _ := app.setupTab(t.Context(), "acme/app"); n != 0 {
 		t.Fatalf("ID unknown: badge %d; the task label's row counts", n)
 	}
 	body := render()
@@ -106,7 +106,7 @@ func TestSetupPageRepoIDUnknown(t *testing.T) {
 	}
 }
 
-// "Set for you" on the Rules page shows the settings of the repository
+// "Set for you" on the Merging page shows the settings of the repository
 // with its current ID (#1124), and nothing while the ID can't be read.
 func TestSetForYouRepoID(t *testing.T) {
 	t.Parallel()

@@ -51,10 +51,10 @@ func TestTeamNoUsageReportWhenHookInstalled(t *testing.T) {
 			app.ChangeHost = newFakeChanges(map[string]string{})
 			files := &hookReads{mapFiles: &mapFiles{head: "h", files: c.files}}
 			app.RepoFiles = files
-			get(t, browser, site.URL+"/r/acme/app/setup")
-			_, b := get(t, browser, site.URL+"/r/acme/app/team?team=small_team")
+			get(t, browser, site.URL+"/settings?repo=acme/app&open=setup")
+			_, b := getTeam(t, browser, site.URL+"/r/acme/app/agents?team=small_team")
 			if got := strings.Contains(b, ">Add the usage report</button>"); got != c.want {
-				t.Errorf("Add the usage report on Team: %v, want %v\n%s", got, c.want, b)
+				t.Errorf("Add the usage report on Agents: %v, want %v\n%s", got, c.want, b)
 			}
 			if n := files.n.Load(); n != 1 {
 				t.Errorf("usage hook read %d times for Setup and Team, want 1", n)
@@ -124,12 +124,12 @@ func TestTeamVisitDoesNotAskTheRoleAfresh(t *testing.T) {
 	app.RepoFiles = &mapFiles{head: "h", files: map[string]string{}}
 	roles := &roleReads{next: app.GitHub.HTTP.Transport, asked: make(chan struct{}, 50)}
 	app.GitHub.HTTP = &http.Client{Transport: roles}
-	get(t, browser, site.URL+"/r/acme/app/team")
+	getTeam(t, browser, site.URL+"/r/acme/app/agents")
 	settleBackground(t, app)
 	for len(roles.asked) > 0 {
 		<-roles.asked
 	}
-	_, b := get(t, browser, site.URL+"/r/acme/app/team?team=small_team")
+	_, b := getTeam(t, browser, site.URL+"/r/acme/app/agents?team=small_team")
 	if !strings.Contains(b, ">Add the usage report</button>") {
 		t.Fatalf("the button isn't shown:\n%s", b)
 	}

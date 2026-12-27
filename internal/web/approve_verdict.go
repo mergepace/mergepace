@@ -261,7 +261,7 @@ func sameReviewerMessage(a, kept, earlier approvals.Approval) string {
 	case sameStart:
 		next = "another run, not this one"
 	case !a.Bound():
-		next = "a reviewer with its own reviewer key (the repository's Team tab), or one from another GitHub account"
+		next = "a reviewer with its own reviewer key (the repository's Agents tab), or one from another GitHub account"
 	}
 	return fmt.Sprintf("This approval adds no reviewer: %s%s. If pull request #%d still needs another reviewer agent (can_merge says), that must be %s; don't approve this commit again.", lead, why, a.PR, next)
 }

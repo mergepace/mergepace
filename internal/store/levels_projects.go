@@ -34,8 +34,8 @@ func (p Project) Ref() levels.Ref { return levels.Ref{Kind: levels.Group, ID: p.
 
 // Errors from projects, in the screens' words.
 var (
-	ErrProjectNotFound = errors.New("This project doesn't exist any more. Reload the Projects tab.")
-	ErrProjectName     = fmt.Errorf("A project's name is 1 to %d characters. Pick another name.", MaxProjectName)
+	ErrProjectNotFound = errors.New("This group doesn't exist any more. Reload the page.")
+	ErrProjectName     = fmt.Errorf("A group's name is 1 to %d characters. Pick another name.", MaxProjectName)
 )
 
 // RefusedError is a change to projects refused for a reason people can act
@@ -50,7 +50,7 @@ func (e *RefusedError) Error() string { return e.Msg }
 type ProjectNameTakenError struct{ Name string }
 
 func (e *ProjectNameTakenError) Error() string {
-	return fmt.Sprintf("This organization already has a project named %q. Pick another name.", e.Name)
+	return fmt.Sprintf("This organization already has a group named %q. Pick another name.", e.Name)
 }
 
 // InOtherProjectError is a repository already in another project: it can be
@@ -58,7 +58,7 @@ func (e *ProjectNameTakenError) Error() string {
 type InOtherProjectError struct{ Repo, Project string }
 
 func (e *InOtherProjectError) Error() string {
-	return fmt.Sprintf("%s is already in project %s. Move it from there instead.", e.Repo, e.Project)
+	return fmt.Sprintf("%s is already in group %s. Move it from there instead.", e.Repo, e.Project)
 }
 
 // projectName checks and tidies a project name.
@@ -174,7 +174,7 @@ func (db *DB) RenameProject(ctx context.Context, id, name string, who Who) error
 		queued = true
 		ref := p.Ref()
 		ref.Name = name
-		return addAudit(ctx, tx, who, ref, "project renamed", fmt.Sprintf("Renamed project %s to %s.", p.Name, name))
+		return addAudit(ctx, tx, who, ref, "project renamed", fmt.Sprintf("Renamed group %s to %s.", p.Name, name))
 	})
 	if err == nil && queued {
 		db.rechecksQueued()
@@ -183,7 +183,7 @@ func (db *DB) RenameProject(ctx context.Context, id, name string, who Who) error
 }
 
 // ErrDeletedProjectNotFound is a deleted project that is no longer kept.
-var ErrDeletedProjectNotFound = errors.New("This deleted project is gone: deleted projects are kept 30 days. Reload the Projects tab.")
+var ErrDeletedProjectNotFound = errors.New("This deleted group is gone: deleted groups are kept 30 days. Reload the page.")
 
 // DeleteProject deletes a project: its repositories leave it (they are then
 // in no project) and its settings and locks stop applying. For
@@ -309,9 +309,9 @@ func (db *DB) deleteProject(ctx context.Context, id string, who Who, want []stri
 			return err
 		}
 		repos := len(keys)
-		summary := fmt.Sprintf("Deleted project %s; its %d repositories are now in no project.", p.Name, repos)
+		summary := fmt.Sprintf("Deleted group %s; its %d repositories are now in no group.", p.Name, repos)
 		if repos == 1 {
-			summary = fmt.Sprintf("Deleted project %s; its 1 repository is now in no project.", p.Name)
+			summary = fmt.Sprintf("Deleted group %s; its 1 repository is now in no group.", p.Name)
 		}
 		if note = strings.TrimSpace(note); note != "" {
 			summary += " " + note
@@ -583,12 +583,12 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 			return err
 		}
 		if n >= MaxProjects {
-			return &RefusedError{Msg: fmt.Sprintf("This organization already has %d projects, the most it can have. Delete one it no longer needs, then undo the delete of project %s.", MaxProjects, p.Name)}
+			return &RefusedError{Msg: fmt.Sprintf("This organization already has %d groups, the most it can have. Delete one it no longer needs, then undo the delete of group %s.", MaxProjects, p.Name)}
 		}
 		var taken string
 		err = tx.QueryRow(ctx, `SELECT name FROM projects WHERE host = $1 AND owner_id = $2 AND lower(name) = lower($3)`, p.Host, p.OwnerID, p.Name).Scan(&taken)
 		if err == nil {
-			return &RefusedError{Msg: fmt.Sprintf("This organization has another project named %q now, so project %s can't come back. Rename that project first, then undo the delete.", taken, p.Name)}
+			return &RefusedError{Msg: fmt.Sprintf("This organization has another group named %q now, so group %s can't come back. Rename that group first, then undo the delete.", taken, p.Name)}
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
@@ -605,7 +605,7 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 			if errors.As(nameErr(err, p.Name), &te) {
 				// Named so meanwhile by a rename, which doesn't take the
 				// organization's lock.
-				return &RefusedError{Msg: fmt.Sprintf("This organization has another project named %q now, so project %s can't come back. Rename that project first, then undo the delete.", p.Name, p.Name)}
+				return &RefusedError{Msg: fmt.Sprintf("This organization has another group named %q now, so group %s can't come back. Rename that group first, then undo the delete.", p.Name, p.Name)}
 			}
 			return err
 		}
@@ -640,7 +640,7 @@ func (db *DB) UndoProjectDelete(ctx context.Context, u ProjectUndo) (Project, er
 			}
 			return err
 		}
-		summary := fmt.Sprintf("Brought back project %s and %s.", p.Name, reposBack(len(back), had))
+		summary := fmt.Sprintf("Brought back group %s and %s.", p.Name, reposBack(len(back), had))
 		if note := strings.TrimSpace(u.Note); note != "" {
 			summary += " " + note
 		}
@@ -685,13 +685,13 @@ func reposBack(back, had int) string {
 	case had == 0:
 		return "no repositories (it had none)"
 	case back == 0:
-		return "none of its repositories (they are in other projects now)"
+		return "none of its repositories (they are in other groups now)"
 	case back == had && had == 1:
 		return "its 1 repository"
 	case back == had:
 		return fmt.Sprintf("its %d repositories", had)
 	}
-	return fmt.Sprintf("%d of its %d repositories (the others are in another project now)", back, had)
+	return fmt.Sprintf("%d of its %d repositories (the others are in another group now)", back, had)
 }
 
 // PurgeFailure is a deleted project DeleteOldProjects couldn't remove. The
@@ -793,7 +793,7 @@ func purgeOldProject(ctx context.Context, tx pgx.Tx, p Project, live bool) error
 	if !gone {
 		return nil
 	}
-	summary := fmt.Sprintf("Project %s was deleted more than 30 days ago and is now gone for good.", p.Name)
+	summary := fmt.Sprintf("Group %s was deleted more than 30 days ago and is now gone for good.", p.Name)
 	org, err := orgRefOf(ctx, tx, p.Host, p.OwnerID)
 	if err != nil {
 		return err
@@ -852,11 +852,11 @@ func (db *DB) AddRepo(ctx context.Context, projectID string, repo Repository, wh
 				WHERE r.host = $1 AND r.repo_id = $2`, repo.Host, repo.RepoID).Scan(&in, &name, &storedName)
 			switch {
 			case errors.Is(err, pgx.ErrNoRows) && n >= MaxProjectRepos:
-				return fmt.Errorf("Project %s already holds %d repositories, the most one project can hold. Remove one it no longer needs, or put %s in another project.", p.Name, MaxProjectRepos, repo.Name)
+				return fmt.Errorf("Group %s already holds %d repositories, the most one group can hold. Remove one it no longer needs, or put %s in another group.", p.Name, MaxProjectRepos, repo.Name)
 			case errors.Is(err, pgx.ErrNoRows):
 				// Its other project was deleted, or it was removed from it,
 				// after the insert found it there.
-				return fmt.Errorf("%s changed projects while it was being added. Try again.", repo.Name)
+				return fmt.Errorf("%s changed groups while it was being added. Try again.", repo.Name)
 			case err != nil:
 				return err
 			}
@@ -883,7 +883,7 @@ func (db *DB) AddRepo(ctx context.Context, projectID string, repo Repository, wh
 			return err
 		}
 		added = true
-		summary := fmt.Sprintf("Added %s to project %s.", repo.Name, p.Name)
+		summary := fmt.Sprintf("Added %s to group %s.", repo.Name, p.Name)
 		if err := addAudit(ctx, tx, who, p.Ref(), "repository added", summary); err != nil {
 			return err
 		}
@@ -929,7 +929,7 @@ func (db *DB) RemoveRepo(ctx context.Context, projectID string, repo Repository,
 		if err := queueRecheck(ctx, tx, levels.Repo, RepoKey(repo.Host, repo.RepoID), repo.Name, v); err != nil {
 			return err
 		}
-		summary := fmt.Sprintf("Removed %s from project %s.", repo.Name, p.Name)
+		summary := fmt.Sprintf("Removed %s from group %s.", repo.Name, p.Name)
 		if err := addAudit(ctx, tx, who, p.Ref(), "repository removed", summary); err != nil {
 			return err
 		}
@@ -1031,14 +1031,14 @@ func (m RepoMoves) check() error {
 		return errors.New("No repository to move. Pick at least one.")
 	}
 	if m.To == "" && len(m.Repos) > 1 {
-		return errors.New("Several repositories move into a project, not out of one. Name the project.")
+		return errors.New("Several repositories move into a group, not out of one. Name the group.")
 	}
 	for _, r := range m.Repos {
 		if err := r.Repo.check(); err != nil {
 			return err
 		}
 		if strings.EqualFold(r.From, m.To) {
-			return errors.New("The repository is already there, so nothing moves. Pick another project.")
+			return errors.New("The repository is already there, so nothing moves. Pick another group.")
 		}
 	}
 	if err := m.Who.check(); err != nil {
@@ -1116,9 +1116,9 @@ func moveReposTx(ctx context.Context, tx pgx.Tx, m RepoMoves) (bool, error) {
 		}
 		if n+len(order) > MaxProjectRepos {
 			if len(order) == 1 {
-				return false, &RefusedError{Msg: fmt.Sprintf("Project %s already holds %d repositories, the most one project can hold. Remove one it no longer needs, or put %s in another project.", to.Name, MaxProjectRepos, order[0].Repo.Name)}
+				return false, &RefusedError{Msg: fmt.Sprintf("Group %s already holds %d repositories, the most one group can hold. Remove one it no longer needs, or put %s in another group.", to.Name, MaxProjectRepos, order[0].Repo.Name)}
 			}
-			return false, &RefusedError{Msg: fmt.Sprintf("Project %s would hold more than %d repositories, the most one project can hold. Pick fewer, or remove ones it no longer needs.", to.Name, MaxProjectRepos)}
+			return false, &RefusedError{Msg: fmt.Sprintf("Group %s would hold more than %d repositories, the most one group can hold. Pick fewer, or remove ones it no longer needs.", to.Name, MaxProjectRepos)}
 		}
 		for _, r := range order {
 			if _, err := tx.Exec(ctx, `INSERT INTO project_repos (host, repo_id, project_id, repo_name) VALUES ($1, $2, $3, $4)`,
@@ -1182,9 +1182,9 @@ func froms(rs []MovedRepo) []string {
 // Mobile app, or "Not in a project".
 func projectLabel(p Project) string {
 	if p.ID == "" {
-		return `"Not in a project"`
+		return `"Not in a group"`
 	}
-	return "project " + p.Name
+	return "group " + p.Name
 }
 
 // projectRepoOwner is the owner ID of the code account a project's

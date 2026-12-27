@@ -22,7 +22,7 @@ func (u usageSite) onClock(zone string) {
 	u.c.Jar.SetCookies(at, []*http.Cookie{{Name: zoneCookie, Value: zone, Path: "/"}})
 }
 
-// hoursCard is "When do they work?" of a Team page or of a press's answer,
+// hoursCard is "When do they work?" of a Agents page or of a press's answer,
 // up to the fold of the other limits.
 func hoursCard(t *testing.T, b string) string {
 	t.Helper()

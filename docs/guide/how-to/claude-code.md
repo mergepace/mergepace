@@ -4,7 +4,7 @@ One Claude Code scheduled task (a routine on claude.ai) can serve every
 role: Mergepace starts it when there is work and tells each run what to do.
 You need to be an admin of the repository, signed in with GitHub.
 
-On the repository's **Team** tab, under **Add an agent**, pick **A
+On the repository's **Agents** page, under **Add an agent**, pick **A
 scheduled routine** (Claude Code in the cloud; it is picked to begin with).
 Its steps show under the choices, numbered; do them in order.
 
@@ -19,15 +19,15 @@ Its steps show under the choices, numbered; do them in order.
    only once. Paste them in the two fields (each name sits above its field). You don't type who it runs as,
    which roles it starts or (unless you want another size) the task size:
    they are filled in and shown.
-4. **Save and test.** Mergepace tests the task once. Its row under **Your
-   agents right now › Each agent** shows **Testing…**, then **Connected**,
+4. **Save and test.** Mergepace tests the task once. Its row under **Agents › Builders** (or **Reviewers**) shows **Testing…**, then **Connected**,
    or one of two results (only one of these shows at a time):
    "Test failed: Claude Code refused the Fire URL or token" (copy both
    again and save again) or "No call-back after 5 min: check the prompt and
    the connector" (check that the routine's prompt is the one you copied
    and that the connector is added).
 
-The roles come from **Who works here** (under **Team › Advanced**), and the task runs as you (your GitHub
+The roles come from **A ready-made team** (**Agents › Connections**, under
+**Changed less often**), and the task runs as you (your GitHub
 login), so there is nothing else to type. Mergepace keeps the token
 encrypted and never shows it again, in a page, a log or an export.
 
@@ -36,7 +36,7 @@ API trigger: it starts with
 `https://api.anthropic.com/v1/claude_code/routines/` and ends with `/fire`.
 
 If the token leaks, open the task on claude.ai, press **Edit** and
-**Regenerate** the token: the old one stops working at once. Then remove it under **Team › Your agents right now › Each agent**
+**Regenerate** the token: the old one stops working at once. Then remove it under **Agents › Builders** (or **Reviewers**)
 (its row's **More**, then **Remove**) and connect the task again with the new
 token.
 

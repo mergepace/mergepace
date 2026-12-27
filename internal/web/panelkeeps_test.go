@@ -1,0 +1,232 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
+)
+
+// What the old Rules page kept, held by the panels that save it now.
+
+// pressOnce posts id's panel with set over it as the page was opened, saying yes
+// to nothing.
+func (p *panelSite) pressOnce(id string, form, set url.Values) string {
+	p.t.Helper()
+	sent := url.Values{}
+	for k, v := range form {
+		sent[k] = v
+	}
+	for k, v := range set {
+		sent[k] = v
+	}
+	_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/"+id, sent)
+	return body
+}
+
+// Each panel that shows a part of the merge rules saves that part alone: the
+// repository's own lines, its last line, its merge queue and every other part
+// stay exactly as they were.
+func TestPanelSavesOnePartOfTheRules(t *testing.T) {
+	t.Parallel()
+	own := ownFolderRules(t)
+	own.Queue, own.NeedsNoTests = "host", nil
+	for id, c := range map[string]struct {
+		set    url.Values
+		expect func(*mergerule.Policy)
+	}{
+		"approval":   {url.Values{"merge.other_person": {"on"}}, func(p *mergerule.Policy) { p.Review.OtherPerson = true }},
+		"z_reported": {url.Values{"merge.agent_checks": {"off"}}, func(p *mergerule.Policy) { p.AgentChecks = false }},
+	} {
+		t.Run(id, func(t *testing.T) {
+			t.Parallel()
+			p := newPanelSite(t)
+			p.hl.set(&p.hl.repo, levelsRepo, levels.Merge, levels.Entry{Value: own})
+			p.app.LevelsChanged()
+			if body := p.save(id, c.set); !strings.Contains(body, "Saved: ") {
+				t.Fatalf("not saved:\n%s", panelText(body))
+			}
+			want := own
+			c.expect(&want)
+			got, _ := p.saved(levels.Merge).(mergerule.Policy)
+			if !reflect.DeepEqual(got.Normalize(), want.Normalize()) {
+				t.Errorf("saved\n%+v, want\n%+v", got, want)
+			}
+		})
+	}
+	// The brake and the trusted accounts are settings of their own: saving
+	// them never writes the rules.
+	for id, set := range map[string]url.Values{"speed": {"merge.max_per_hour": {"10"}}, "z_trusted": {"reviewers": {"some-bot"}}, "broken": {"merge.stop_after_break": {"until_person"}}} {
+		p := newPanelSite(t)
+		p.hl.set(&p.hl.repo, levelsRepo, levels.Merge, levels.Entry{Value: own})
+		p.app.LevelsChanged()
+		p.save(id, set)
+		if got, _ := p.saved(levels.Merge).(mergerule.Policy); !reflect.DeepEqual(got, own) {
+			t.Errorf("%s changed the rules: %+v", id, got)
+		}
+	}
+}
+
+// A level above that locks a setting, or allows it only stricter, holds in the
+// panel: nothing is saved, whatever a post says, and with the levels unread
+// nothing is saved either (fail closed).
+func TestPanelsHoldToTheLevelsAbove(t *testing.T) {
+	t.Parallel()
+	careful, _ := mergerule.Preset("only_docs")
+	for _, c := range []struct {
+		id  string
+		set levels.Setting
+		// above is the workspace's value; key and looser what the post sends.
+		above       any
+		key, looser string
+	}{
+		{"level", levels.Merge, careful, "merge", "tests_pass"},
+		{"speed", levels.MaxPerHour, 10, "merge.max_per_hour", "60"},
+		{"broken", levels.StopAfterBreak, mergerule.StopUntilPerson, "merge.stop_after_break", "off"},
+		{"z_fresh", levels.FreshBase, true, "merge.fresh_base", "off"},
+		{"z_carry", levels.ApprovalCarriesOver, false, "merge.approval_carries_over", "on"},
+		{"qa", levels.QA, "off", "qa", "after_deploy"},
+		{"z_one", levels.OneAtATime, []string{"go.sum"}, "routing.one_at_a_time", ""},
+	} {
+		for _, mode := range []string{"locked", "stricter", "unread"} {
+			t.Run(c.id+" "+mode, func(t *testing.T) {
+				t.Parallel()
+				p := newPanelSite(t)
+				p.hl.setWorkspace(c.set, levels.Entry{Value: c.above})
+				p.app.LevelsChanged()
+				form := panelForm(p.open(c.id)) // opened before the level above changed
+				switch mode {
+				case "locked":
+					p.hl.setWorkspace(c.set, levels.Entry{Value: c.above, Lock: levels.Locked})
+				case "stricter":
+					p.hl.setWorkspace(c.set, levels.Entry{Value: c.above, Lock: levels.Stricter})
+				case "unread":
+					p.hl.setFail(true)
+				}
+				p.app.LevelsChanged()
+				set := url.Values{c.key: {c.looser}}
+				body := p.pressOnce(c.id, form, set)
+				if strings.Contains(body, `class="ui-looser"`) { // a yes doesn't help
+					_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/"+c.id, panelUseIt(body))
+				}
+				p.hl.setFail(false)
+				if strings.Contains(body, "Saved: ") || p.saved(c.set) != nil {
+					t.Errorf("saved %v:\n%s", p.saved(c.set), panelText(body))
+				}
+				if st, ok := p.app.Settings.Get("acme/app"); ok && st.UpdatedBy != "" {
+					t.Errorf("the saved row was written: %+v", st)
+				}
+			})
+		}
+	}
+}
+
+// says answers yes, or err, about every repository.
+func says(yes bool, err error) func(context.Context, string) (bool, error) {
+	return func(context.Context, string) (bool, error) { return yes, err }
+}
+
+// While a repository's saved settings are being moved to levels, or it can't
+// be told, a save of one waits and saves nothing.
+func TestPanelsWaitWhileSettingsAreMoved(t *testing.T) {
+	t.Parallel()
+	for name, moving := range map[string]func(context.Context, string) (bool, error){
+		"moving":     says(true, nil),
+		"can't tell": says(false, errors.New("database down")),
+	} {
+		p := newPanelSite(t)
+		form := panelForm(p.open("limits"))
+		p.app.UseLevelsMoving(moving)
+		body := p.pressOnce("limits", form, url.Values{"claim_minutes": {"60"}})
+		if p.saved(levels.ClaimMinutes) != nil || strings.Contains(body, "Saved: ") {
+			t.Errorf("%s: saved %v:\n%s", name, p.saved(levels.ClaimMinutes), panelText(body))
+		}
+	}
+}
+
+// The repository's own settings count only for the repository with their ID:
+// while it can't be read nothing is saved, and what is saved stays.
+func TestPanelNeedsTheRepositoryID(t *testing.T) {
+	t.Parallel()
+	site, app := settingsSite(t)
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.ReviewParallel = 1 }); err != nil {
+		t.Fatal(err)
+	}
+	withRepoIDs(app, &repoIDHost{}) // no ID can be read
+	_, _, body := panelHX(t, noFollow(), site.URL, http.MethodPost, "/r/acme/app/panel/reviewers", url.Values{"review_parallel": {"3"}, "confirm": {"1"}})
+	if strings.Contains(body, "Saved: ") {
+		t.Errorf("saved while the ID can't be read:\n%s", panelText(body))
+	}
+	if st := app.Settings.For("acme/app"); st.ReviewParallel != 1 {
+		t.Errorf("reviewers %d, want the 1 that was saved", st.ReviewParallel)
+	}
+}
+
+// Another change saved while a panel's save is under way isn't lost.
+func TestPanelKeepsAChangeMadeMeanwhile(t *testing.T) {
+	t.Parallel()
+	site, app := settingsSite(t)
+	c := noFollow()
+	_, _, open := panelHX(t, c, site.URL, http.MethodGet, "/r/acme/app/panel/reviewers", nil)
+	form := panelForm(open)
+	form.Set("review_parallel", "1")
+	changed := false
+	app.Settings.CurrentID = func(context.Context, string) (string, string) {
+		if !changed {
+			changed = true
+			if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = true }); err != nil {
+				t.Error(err)
+			}
+		}
+		return "github", "123"
+	}
+	_, _, body := panelHX(t, c, site.URL, http.MethodPost, "/r/acme/app/panel/reviewers", form)
+	if st := app.Settings.For("acme/app"); !changed || st.ReviewParallel != 1 || !st.StartsPaused {
+		t.Errorf("reviewers %d, starts paused %v, want 1 and true:\n%s", st.ReviewParallel, st.StartsPaused, panelText(body))
+	}
+}
+
+// An admin whose right was taken away, or can't be confirmed, saves nothing in
+// a panel opened before.
+func TestPanelAsksForAccessAgain(t *testing.T) {
+	t.Parallel()
+	for perm, says := range map[string]string{"write": "admin", "outage": "Try again in a minute"} {
+		p := newPanelSite(t)
+		form := panelForm(p.open("speed"))
+		p.h.mu.Lock()
+		p.h.octo = perm // the kept answer still says admin
+		p.h.mu.Unlock()
+		body := p.pressOnce("speed", form, url.Values{"merge.max_per_hour": {"10"}})
+		if p.saved(levels.MaxPerHour) != nil || !strings.Contains(body, "Nothing was saved") || !strings.Contains(body, says) {
+			t.Errorf("%s: saved %v:\n%s", perm, p.saved(levels.MaxPerHour), panelText(body))
+		}
+	}
+}
+
+// Entries the repository adds to the agents' branches add to the server's: a
+// server's branch still counts, and taking one off asks first (panelAsks).
+func TestPanelAgentBranchesAddToTheServers(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	server := p.app.Settings.Base.Agents.BranchPrefixes
+	if len(server) == 0 {
+		t.Fatal("the server names no agent branches")
+	}
+	p.save("z_det", url.Values{"agent_detection": {"bot/"}})
+	cfg, err := p.app.repoConfigSaved(context.Background(), "acme/app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{server[0], "bot/"} {
+		if !strings.Contains(" "+strings.Join(cfg.Agents.BranchPrefixes, " ")+" ", " "+want+" ") {
+			t.Errorf("%q doesn't count: %q", want, cfg.Agents.BranchPrefixes)
+		}
+	}
+}

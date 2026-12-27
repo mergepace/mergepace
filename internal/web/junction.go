@@ -94,6 +94,11 @@ func (d liveData) linePull(p overviewPull) todayline.Pull {
 	for _, n := range p.Tasks {
 		out.Tasks = append(out.Tasks, "#"+strconv.Itoa(n))
 	}
+	for _, a := range d.Status.Running { // an agent of any tracker's task that is on this pull request
+		if a.PR == p.Number && a.Task != "" && !slices.Contains(out.Tasks, a.Task) {
+			out.Tasks = append(out.Tasks, a.Task)
+		}
+	}
 	_, stuck := workStuck(d.Stuck)
 	out.NeedsYou = stuck[p.Number]
 	for _, a := range d.Status.Running {
@@ -151,7 +156,7 @@ func (d liveData) changes(now time.Time) todayline.Changes {
 		w := todayline.Work{Agent: upperFirst(a.Role), Task: a.Task, Since: a.Since, Starting: a.State == route.AgentStarting}
 		switch {
 		case a.PR > 0:
-			w.Task, w.Title, w.Href = "PR #"+strconv.Itoa(a.PR), "Pull request #"+strconv.Itoa(a.PR), whyPRPath(d.Repo, a.PR)
+			w.Task, w.Href = "PR #"+strconv.Itoa(a.PR), whyPRPath(d.Repo, a.PR)
 		case a.Task != "":
 			w.Href = whyTaskPath(d.Repo, a.Task)
 		default:
@@ -438,7 +443,7 @@ func (d liveData) publicFacts(now time.Time, webBase changeLinks) livepage.Facts
 		f.TestsFailSince = red.Since
 	}
 	for _, m := range d.Merges {
-		f.Merges = append(f.Merges, livepage.Merge{Title: cmp.Or(m.Title, "Pull request #"+strconv.Itoa(m.PR)), URL: pullURL(webBase, d.Repo, m.PR), At: m.At})
+		f.Merges = append(f.Merges, livepage.Merge{Title: todayline.PullTitle(m.Title, m.PR), URL: pullURL(webBase, d.Repo, m.PR), At: m.At})
 	}
 	if len(f.Merges) > 0 {
 		f.FollowedTitle = f.Merges[0].Title

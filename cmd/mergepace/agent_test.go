@@ -277,7 +277,7 @@ func TestRefusedRepositoryNameSaysWhatToDo(t *testing.T) {
 	}
 	key, _, _ := s.Make("acme/old", "octo", time.Now())
 	t.Setenv("MERGEPACE_TOKEN", key)
-	want := "This access key works only on acme/old. This access key was made for acme/old: leave out --repo to use that, or make a new key for acme/new on the repository's Team tab."
+	want := "This access key works only on acme/old. This access key was made for acme/old: leave out --repo to use that, or make a new key for acme/new on the repository's Agents tab."
 	for name, run := range map[string]func([]string) (int, error){"next": runNext, "can-merge": runCanMerge, "approve": runApprove} {
 		args := []string{"--repo", "acme/new", "--pr", "7", "--head", "abc"}
 		switch name {

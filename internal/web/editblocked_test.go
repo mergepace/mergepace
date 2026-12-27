@@ -88,7 +88,7 @@ func TestCustomizeNotAnAdminSaysSo(t *testing.T) {
 
 	site, _ := connectorApp(t, "write")
 	browser, _ := signIn(t, site, "good")
-	_, b := get(t, browser, site.URL+"/r/acme/app/rules/customize")
+	_, b := get(t, browser, site.URL+"/r/acme/app/merging/rules")
 	if !strings.Contains(b, htmlText(notAdminLine)) || strings.Contains(b, cantLoadLine) {
 		t.Fatalf("not an admin:\n%s", b)
 	}

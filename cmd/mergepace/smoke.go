@@ -232,7 +232,7 @@ func (m *smoker) findLauncher(ctx context.Context) (string, error) {
 		}
 		if !reviewer || l.RunsAs == "" || l.Paused || l.Broken != "" {
 			if m.launch != "" {
-				return "", stepErr(step, "connection %s must start reviewers, be switched on, and run as an account (its runs_as). Fix it on the repository's Team page.", l.ID)
+				return "", stepErr(step, "connection %s must start reviewers, be switched on, and run as an account (its runs_as). Fix it on the repository's Agents page.", l.ID)
 			}
 			continue
 		}
@@ -243,9 +243,9 @@ func (m *smoker) findLauncher(ctx context.Context) (string, error) {
 		m.ok(step, "%s", found[0])
 		return found[0], nil
 	case len(found) == 0 && m.launch != "":
-		return "", stepErr(step, "%s has no connection %s. See its Team page for the IDs.", m.repo, m.launch)
+		return "", stepErr(step, "%s has no connection %s. See its Agents page for the IDs.", m.repo, m.launch)
 	case len(found) == 0:
-		return "", stepErr(step, "%s has no reviewer connection that runs as an account. Add a test connection on its Team page (webhook, run as the account you sign in with).", m.repo)
+		return "", stepErr(step, "%s has no reviewer connection that runs as an account. Add a test connection on its Agents page (webhook, run as the account you sign in with).", m.repo)
 	}
 	return "", stepErr(step, "%s has %d reviewer connections. Name the test one with --launcher <id>.", m.repo, len(found))
 }
@@ -262,7 +262,7 @@ func (m *smoker) startReviewer(ctx context.Context, launcherID string) (string, 
 		return "", stepErr(step, "%v", err)
 	}
 	if ans.StartID == "" || ans.Result == "failed" {
-		return "", stepErr(step, "the connection refused the test start (%s). Press Test on its Team page to see why.", plain(ans.Detail))
+		return "", stepErr(step, "the connection refused the test start (%s). Press Test on its Agents page to see why.", plain(ans.Detail))
 	}
 	m.ok(step, "reviewer start %s through connection %s", ans.StartID, launcherID)
 	return ans.StartID, nil

@@ -83,7 +83,7 @@ func Write(t Task) (string, error) {
 	for _, x := range t.Extra {
 		x = strings.TrimSpace(x)
 		if !extraLine.MatchString(x) || strings.Contains(x, "\n") {
-			refuse(&Error{"Extra line", fmt.Sprintf("%q is not a label, a colon and a value", x), "write it like \"Home: Rules › Agents\" on one line"})
+			refuse(&Error{"Extra line", fmt.Sprintf("%q is not a label, a colon and a value", x), "write it like \"Home: Agents › Builders\" on one line"})
 			continue
 		}
 		if _, _, isLabel := labelOf(x); isLabel {

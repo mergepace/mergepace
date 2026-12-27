@@ -1378,7 +1378,7 @@ func (s *Server) mergeBrakeWhyAny(repo string, policy mergerule.Policy) (why, ne
 			// No saved settings: there is no Resume merging button.
 			return why, mergeYourself + " Mergepace's own merging stays stopped until the server restarts."
 		}
-		return why, mergeYourself + " Mergepace's own merging stays stopped until an admin presses Resume merging on the Rules tab."
+		return why, mergeYourself + " Mergepace's own merging stays stopped until an admin presses Resume merging on the Merging page."
 	}
 	if until, held, err := s.deliveryHoldRead(repo); err != nil {
 		if s.mergeLogLimits().brake.allow(repo, s.Now()) {

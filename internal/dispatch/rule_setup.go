@@ -207,9 +207,9 @@ func (r *Runner) StartSetup(ctx context.Context, repo string) (SetupResult, erro
 			continue
 		}
 		if st.Result == launcher.ResultFailed || st.Result == launcher.ResultLimited {
-			return SetupResult{Status: SetupNotStarted, Detail: "The connection didn't start the run. Team shows why; fix that, then press the button again."}, nil
+			return SetupResult{Status: SetupNotStarted, Detail: "The connection didn't start the run. Agents shows why; fix that, then press the button again."}, nil
 		}
 		return SetupResult{Status: SetupStarted, StartID: st.ID}, nil
 	}
-	return SetupResult{Status: SetupNotStarted, Detail: "Nothing was started: a usage limit or the connection's hourly limit holds it back. Team shows which. Press the button again later."}, nil
+	return SetupResult{Status: SetupNotStarted, Detail: "Nothing was started: a usage limit or the connection's hourly limit holds it back. Agents shows which. Press the button again later."}, nil
 }

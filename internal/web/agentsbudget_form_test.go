@@ -199,7 +199,7 @@ func TestBudgetFormLocks(t *testing.T) {
 	e := budgetEnvOf(t, "admin", &budgetDB{})
 	e.fl.set(&e.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(9_000_000), Lock: levels.Locked})
 	body := e.page()
-	if !strings.Contains(body, "Set by the workspace") || !strings.Contains(body, `href="/w/acme/team"`) || strings.Contains(body, `class="usage-budget-form"`) {
+	if !strings.Contains(body, "Set by the workspace") || !strings.Contains(body, `href="/w/acme/defaults"`) || strings.Contains(body, `class="usage-budget-form"`) {
 		t.Errorf("a locked budget:\n%s", budgetSection(t, body))
 	}
 	_, card := e.postHX(budgetForm("1M", "week", "0"))
@@ -247,7 +247,7 @@ func TestBudgetFormAdminsOnly(t *testing.T) {
 }
 
 // Budgets from other levels, and this repository's others, are listed
-// under More budgets with where they come from; one the form can't show
+// under Budgets from elsewhere with where they come from; one the form can't show
 // is left to the API.
 func TestBudgetFormMoreBudgets(t *testing.T) {
 	t.Parallel()
@@ -255,7 +255,7 @@ func TestBudgetFormMoreBudgets(t *testing.T) {
 	e.fl.set(&e.fl.org, levelsOrg, levels.UsageBudgets, levels.Entry{Value: weekly(9_000_000)})
 	e.fl.set(&e.fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: weekly(5_000_000)})
 	body := e.page()
-	inOrder(t, body, `id="budget"`, "Usage budget: 5M tokens a week · hold new starts", "<summary>More budgets</summary>", "Workspace acme has a weekly budget")
+	inOrder(t, body, `id="budget"`, "Usage budget: 5M tokens a week · hold new starts", "<summary>Budgets from elsewhere</summary>", "Workspace acme has a weekly budget")
 	// Saving the repository's budget keeps its other budgets as they are.
 	e.fl.set(&e.fl.repo, levelsRepo, levels.UsageBudgets, levels.Entry{Value: append(weekly(5_000_000), settings.Budget{Amount: 100_000, Window: settings.WindowRolling, Hours: 5})})
 	e.postHX(budgetForm("4M", "week", e.version()))

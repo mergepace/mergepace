@@ -33,7 +33,7 @@ func TestSetupAsksForLabelsInTheCard(t *testing.T) {
 	// page, where GitHub shows the request; "Create the label" (not
 	// filled) is there for when the person comes back.
 	srv, _, c := askSite(t, "write", "read")
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=setup")
 	// The first run's screen shows first, its buttons outlined: the card's
 	// permission button is the page's next step, filled.
 	inOrder(t, body, `id="first-run"`,
@@ -55,7 +55,7 @@ func TestSetupLabelsWhenTheAppCantAsk(t *testing.T) {
 	// The App's owner left Issues: write out: nothing to accept, so the
 	// card says how to do it by hand, with no button that would fail.
 	srv, _, c := askSite(t, "read", "read")
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Give agents something to do",
 		"Agents take open issues labelled agent-ready, and none have it yet. Create the label, then add it to the issues agents may work on.",
 		"Open issues on GitHub ↗", "On GitHub, open Issues, then Labels, then New label, and name it agent-ready.")
@@ -68,7 +68,7 @@ func TestSetupLabelsWhenAllowed(t *testing.T) {
 	t.Parallel()
 
 	srv, h, c := askSite(t, "write", "write")
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=setup")
 	inOrder(t, body, "Give agents something to do", `action="/r/acme/app/setup/label"`, "Create the label", "Open issues on GitHub ↗")
 	if strings.Contains(body, "Allow labels") || strings.Contains(body, "one more permission") {
 		t.Fatal("asked for a permission the installation has")
@@ -86,7 +86,7 @@ func TestSetupAcceptedWithoutTheInstallationEvent(t *testing.T) {
 	// GitHub's installation event (or it never reaches the server): the
 	// cached read still says "read".
 	srv, h, c := askSite(t, "write", "read")
-	if _, body := get(t, c, srv+"/r/acme/app/setup"); !strings.Contains(body, "Allow labels ↗") {
+	if _, body := get(t, c, srv+"/settings?repo=acme/app&open=setup"); !strings.Contains(body, "Allow labels ↗") {
 		t.Fatal("no ask")
 	}
 	h.mu.Lock()
@@ -95,7 +95,7 @@ func TestSetupAcceptedWithoutTheInstallationEvent(t *testing.T) {
 	// Check again reads the installation fresh: the card offers only
 	// "Create the label".
 	pressOK(t, c, srv, "check")
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, "Allow labels") || strings.Contains(body, "one more permission") ||
 		!strings.Contains(body, `<button type="submit" class="primary">Create the label</button>`) {
 		t.Fatalf("after Check again:\n%s", body)
@@ -103,7 +103,7 @@ func TestSetupAcceptedWithoutTheInstallationEvent(t *testing.T) {
 
 	// Pressing "Create the label" at once, without Check again, works too.
 	srv, h, c = askSite(t, "write", "read")
-	get(t, c, srv+"/r/acme/app/setup")
+	get(t, c, srv+"/settings?repo=acme/app&open=setup")
 	h.mu.Lock()
 	h.installIssues = "write"
 	h.mu.Unlock()
@@ -146,7 +146,7 @@ func TestSetupAsksNothingOfNonAdmins(t *testing.T) {
 	h.prHost.mu.Lock()
 	h.octo = "write"
 	h.prHost.mu.Unlock()
-	_, body := get(t, c, srv+"/r/acme/app/setup")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=setup")
 	if strings.Contains(body, "Allow labels") || strings.Contains(body, "one more permission") {
 		t.Fatal("a link the person can't use")
 	}

@@ -1,6 +1,6 @@
 package web
 
-// Trusted CI statuses on the Rules page (#5884, #5888; design
+// Trusted CI statuses on the Merging page (#5884, #5888; design
 // docs/design/projects/README.md, "Trusted CI statuses"). One fold under
 // Merge safety lists the repository's ci.trusted_statuses pairs: a commit
 // status name and the account that posts it, whose success counts even
@@ -52,6 +52,22 @@ const (
 	ciByMissing   = "Nothing was saved: type the account that posts the status."
 	ciLookupDown  = "Nothing was saved: the account couldn't be looked up on the code host right now. Try again in a minute."
 )
+
+// statusAccount is the ID of the account by that posts a trusted status, or why
+// (with its code) nothing can be saved for it.
+func statusAccount(ctx context.Context, s *Server, by string) (id int64, why string, code int) {
+	err := errors.New("no code host")
+	if s.GitHub != nil {
+		id, err = s.GitHub.UserID(ctx, by)
+	}
+	switch {
+	case errors.Is(err, github.ErrNoSuchAccount):
+		return 0, "Nothing was saved: there's no account " + by + ". Type the account that posts the status.", http.StatusUnprocessableEntity
+	case err != nil:
+		return 0, ciLookupDown, http.StatusServiceUnavailable
+	}
+	return id, "", 0
+}
 
 // ciPair is one trusted status as the fold shows it.
 type ciPair struct {
@@ -329,18 +345,12 @@ func (s *Server) saveCIStatuses(w http.ResponseWriter, r *http.Request) {
 		// The account is kept by its ID, so a renamed login someone else
 		// takes never counts. Read only now that an admin pressed Add (and
 		// again on Use it), never when the page opens; no ID, nothing saved.
-		var id int64
-		var lerr error = errors.New("no code host")
-		if s.GitHub != nil {
-			id, lerr = s.GitHub.UserID(ctx, by)
-		}
-		switch {
-		case errors.Is(lerr, github.ErrNoSuchAccount):
-			fail(http.StatusUnprocessableEntity, "Nothing was saved: there's no account "+by+". Type the account that posts the status.")
-			return
-		case lerr != nil:
-			w.Header().Set("Retry-After", "60")
-			fail(http.StatusServiceUnavailable, ciLookupDown)
+		id, why, code := statusAccount(ctx, s, by)
+		if code != 0 {
+			if code == http.StatusServiceUnavailable {
+				w.Header().Set("Retry-After", "60")
+			}
+			fail(code, why)
 			return
 		}
 		pair.ByID = id

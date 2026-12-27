@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/todayline"
 )
 
 // Pull requests with conflicts and open security alerts are Needs you items
@@ -25,13 +26,16 @@ type repoFindings struct {
 	// Fixing: Mergepace starts builders for conflicts here now
 	// (fixesConflicts).
 	Fixing bool
-	// Host and Web name the code host and its address of the repository.
-	Host, Web string
+	// Found says a security reviewer's findings wait on the Security page, for
+	// the admins who may open it (securityWaits).
+	Found int
+	// Repo, Host and Web name the code host and its address of the repository.
+	Repo, Host, Web string
 }
 
 // repoFindingsFor reads repo's items for the person on r.
 func (s *Server) repoFindingsFor(r *http.Request, repo string) repoFindings {
-	f := repoFindings{Host: s.hostTitle(), Web: s.webBase() + "/" + repo}
+	f := repoFindings{Repo: repo, Found: securityWaits(r.Context(), s, r, repo), Host: s.hostTitle(), Web: s.webBase() + "/" + repo}
 	if s.Setup == nil {
 		return f
 	}
@@ -61,7 +65,7 @@ func fixesConflicts(ctx context.Context, s *Server, repo string) bool {
 
 // count is how many Needs you items f has.
 func (f repoFindings) count() int {
-	n := 0
+	n := min(f.Found, 1)
 	if f.Conflicts != "" {
 		n++
 	}
@@ -71,7 +75,7 @@ func (f repoFindings) count() int {
 	return n
 }
 
-// rows are the items, the alerts first. pulls are the pull requests in
+// rows are the items, security first. pulls are the pull requests in
 // conflict that the page's cards know (overview.conflicts): a single one is
 // named and linked as other pull requests are, more are listed.
 func (f repoFindings) rows(pulls []overviewPull) []uiRow {
@@ -82,6 +86,16 @@ func (f repoFindings) rows(pulls []overviewPull) []uiRow {
 		return count + " " + more
 	}
 	var out []uiRow
+	if f.Found > 0 {
+		// How many and nothing else: what was found is on the page that asks
+		// again who may read it.
+		title := "A security reviewer found something"
+		if f.Found > 1 {
+			title = "A security reviewer found " + strconv.Itoa(f.Found) + " things"
+		}
+		out = append(out, uiRow{Title: title, Line: "Only this repository's admins see it. Read it, then fix it or dismiss it.", Href: securityPath(f.Repo),
+			Pill: &uiPill{Text: "Security", Tone: toneBad}, Action: needLink("Read it", securityPath(f.Repo))})
+	}
 	if f.Alerts != "" {
 		out = append(out, uiRow{Title: words(f.Alerts, "security alert is open", "security alerts are open"),
 			Line: "Fix or dismiss on " + f.Host + ".",
@@ -102,10 +116,10 @@ func (f repoFindings) rows(pulls []overviewPull) []uiRow {
 		}
 		if count == "1" && len(pulls) == 1 {
 			p := pulls[0]
-			r.Title, r.Href, r.Action.Href = fmt.Sprintf("#%d %s", p.Number, p.Title), p.Link, p.Link
-			r.Line = p.State + ". Merge " + p.Base + " into its branch to fix it."
+			r.Title, r.Href, r.Action.Href = todayline.PullTitle(p.Title, p.Number), whyPRPath(f.Repo, p.Number), p.Link
+			r.Line = "#" + strconv.Itoa(p.Number) + " · " + p.State + ". Merge " + p.Base + " into its branch to fix it."
 			if f.Fixing && p.ByAgent {
-				r.Line = p.State + ". Mergepace starts an agent to fix it."
+				r.Line = "#" + strconv.Itoa(p.Number) + " · " + p.State + ". Mergepace starts an agent to fix it."
 			}
 			pulls = nil
 		}

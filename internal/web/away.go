@@ -1,14 +1,14 @@
 package web
 
-// Away mode's screen (launch design, "Away mode"; #861, part 2): "Going away?"
-// in the repository's header next to Pause everything, the one-line notice
-// on every repository page while it is on, "I'm back" that ends it, and the
+// Away mode's screen (launch design, "Away mode"; #861, part 2): the panel Go
+// away, opened from Today next to Pause, the one-line notice on every repository page while it is on, "I'm back" that ends it, and the
 // way back: the "Looser:" question that undoes what away mode chose, which
 // loosens nothing until an admin presses "Use it". The setting and what it
 // holds back are internal/settings (SetAway, EndAway, AwayLooser) and
 // internal/notify (AwayKeeps); only admins change any of it.
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -26,8 +26,8 @@ const awayDefaultDays = 7
 const awayDay = "2006-01-02"
 
 // awayBlock is the header's away block (templates/repohead.html "awayblock"):
-// the notice while away mode is on, the "Going away?" sheet for an admin
-// when it isn't, and the "Looser:" question once it has ended with a choice
+// the notice while away mode is on, the control that opens Go away's panel
+// for an admin when it isn't, and the "Looser:" question once it has ended with a choice
 // still in force.
 type awayBlock struct {
 	Repo string
@@ -43,7 +43,7 @@ type awayBlock struct {
 	// ahead) and Max (60 days ahead) as dates.
 	Form         bool
 	Default, Max string
-	// NoLink leaves the "Going away?" link out: it lives on Today and in
+	// NoLink leaves the control out: it lives on Today and in
 	// Settings (docs/design/app), not above every page's content.
 	NoLink bool
 	// Looser: what an admin loosens by pressing "Use it" after away mode
@@ -51,47 +51,12 @@ type awayBlock struct {
 	Looser []string
 	// Problem says why a change didn't happen, inside the block.
 	Problem string
-	// Open: the "Going away?" dialog shows (the page was opened with
-	// ?away=1, from Today or Settings, or a save was refused); Back is the
-	// page Cancel returns to, and Dialog the dialog itself (awayDialog).
-	Open   bool
-	Back   string
-	Dialog *ui.Dialog
+	// Swap sends the block beside a panel, for the page behind it.
+	Swap bool
 }
 
-// awayOpenQuery opens the "Going away?" dialog on any repository page.
-const awayOpenQuery = "away=1"
-
-// awayOpenHref is where "Going away?" (Today, Settings) leads for repo.
-func awayOpenHref(repo string) string {
-	return repoPath(repo) + "/today?" + awayOpenQuery + "#away-block"
-}
-
-// OpenHref is where the block's "Going away?" link leads.
-func (b *awayBlock) OpenHref() string { return awayOpenHref(b.Repo) }
-
-// awayDialog fills b's dialog when it is open: the shared dialog part, its
-// date and two choices drawn by "awayfields" (repohead.html), Cancel back to
-// the page and "Start away mode" that saves.
-func (s *Server) awayDialog(b *awayBlock) {
-	if b == nil || !b.Form || !b.Open {
-		return
-	}
-	fields, err := s.partial("repo", "awayfields", b)
-	if err != nil {
-		s.Log.Error("away dialog", "err", err)
-		return
-	}
-	back := b.Back
-	if back == "" {
-		back = repoPath(b.Repo) + "/today"
-	}
-	b.Dialog = &ui.Dialog{ID: "away", Title: "Going away?",
-		Text:    "Only urgent alerts reach you. Nothing gets looser: rules and budgets stay as they are.",
-		Body:    fields,
-		Cancel:  &ui.Action{Label: "Cancel", Href: back},
-		Confirm: &ui.Action{Label: "Start away mode", Form: "away-form", Primary: true}}
-}
+// awayOpenHref is where Go away (Today, Settings) leads for repo: its panel.
+func awayOpenHref(repo string) string { return repoPath(repo) + "/today?open=away" }
 
 // awayBlockFor is what repo's pages show about away mode for r's viewer;
 // nil when there is nothing to show. Read as the pause banner is read
@@ -119,16 +84,56 @@ func (s *Server) awayBlockFor(r *http.Request, repo string) *awayBlock {
 		for _, l := range st.AwayLooser(now) {
 			b.Looser = append(b.Looser, awayLooserLine(l))
 		}
-		b.Open = r.Method == http.MethodGet && r.URL.Query().Get("away") == "1"
-		if r.Method == http.MethodGet {
-			b.Back = r.URL.Path
-		}
 	}
 	if !b.On && !b.Form {
 		return nil
 	}
-	s.awayDialog(b)
 	return b
+}
+
+// awayPanel is Go away's panel: the day and the two choices, "I'm back"
+// while it is on, and after it the question that undoes what it chose. It
+// posts to the addresses above, which ask again who may.
+func awayPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p *ui.Panel) {
+	admin := s.canEdit(ctx, r, sp.repo)
+	b := s.awayBlockFor(r.WithContext(ctx), sp.repo)
+	press := func(label, to string) *ui.Action {
+		return &ui.Action{Label: label, Post: sp.base + to, Target: "#panel", Fields: []ui.Field{{Name: panelField, Value: sp.base + "/panel/" + p.ID}}}
+	}
+	switch {
+	case b != nil && b.On:
+		p.Row.Value, p.Now = "Away", "Away until "+b.Day
+		p.Locked = awayAdminsOnly
+		if b.CanEdit {
+			p.Locked, p.Save = "", press("I'm back", "/away/end")
+		}
+	case !admin:
+		p.Row.Value, p.Locked = "Off", awayAdminsOnly
+	case b == nil:
+		p.Problem = "Mergepace can't tell just now if you are away. Try again in a minute."
+	default:
+		p.Row.Value = "Off"
+		if len(b.Looser) > 0 {
+			p.Looser = &ui.Looser{ID: "away-back-panel", Title: "You're back. Nothing is looser until you say so.", Lines: b.Looser, Use: press("Use it", "/away/use")}
+		}
+		p.Body = drawn(s, p, "repo", "awayfields", b)
+	}
+}
+
+const awayAdminsOnly = "Only the repository's admins can go away or come back here. Ask one of them."
+
+// headBehind is what the pages say about pausing and being away as it is now,
+// sent beside the panel whose press changed it.
+func headBehind(s *Server, r *http.Request, repo string, p *ui.Panel) {
+	d := pageData{Pause: s.pauseBannerFor(r, repo, fromOverview(r, repo)), Away: s.awayBlockFor(r, repo)}
+	if d.Pause == nil {
+		d.Pause = &pauseBanner{Repo: repo}
+	}
+	if d.Away == nil {
+		d.Away = &awayBlock{Repo: repo}
+	}
+	d.Pause.Swap, d.Away.Swap = true, true
+	p.Body += drawn(s, p, "repo", "head-behind", d)
 }
 
 // awayLooserLine is a line of settings.AwayLooser as the "Looser:" question
@@ -169,11 +174,6 @@ func (s *Server) awayHX(w http.ResponseWriter, r *http.Request, repo, problem st
 		b = &awayBlock{Repo: repo}
 	}
 	b.Problem = problem
-	// A refused save keeps the dialog open, with what to do said above it.
-	if problem != "" && b.Form && !b.Open {
-		b.Open = true
-		s.awayDialog(b)
-	}
 	return s.renderHX(w, r, "repo", "awayblock", b)
 }
 

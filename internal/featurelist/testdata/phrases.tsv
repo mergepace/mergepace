@@ -1,0 +1,128 @@
+# What people type into Find, and the features that answer it (any one of
+# them, among the first 3 results). Four sets of 30. The IDs are the
+# preview's (docs/design/lean/preview.html, ROWS), except where the list has
+# another: one is z_one; log, which was no row there, is left out.
+# set 1
+my agents are too expensive	budget
+make it faster	atonce,speed
+who is allowed to approve	approval
+I want to check every change myself	who,risky,level
+stop agents at night	hours
+connect jira	trackers
+use my own openai key	helper
+agent broke the build	broken
+agents keep asking me questions	planner,dec,answer
+hackers	security
+test my website	qa
+keep the readme updated	docs,files
+two agents changed the same file	order,conflict
+nothing is happening	stuck
+add my coworker	people
+tell agents our coding style	addrule
+give agents our wiki	docs2
+use codex	connections
+protect the login code	risky
+strangers open issues on my repo	sorter
+slack alerts	told
+cancel my subscription	plan
+why was this not merged	stuck,enforce
+same settings for all my repos	defaults
+prevent merging without tests	level,r2,enforce
+limit how long an agent works	limits
+change the branch name	z_bn,eng
+delete my data	leave
+bugs from production	errors
+agents that write documentation	docs
+# set 2
+agents cost too much money	budget
+run more agents	atonce
+I want to approve merges	who,approval,risky,level
+no work on weekends	hours
+connect linear	trackers
+bring my own api key	helper,keys
+the build is red	broken
+agent is waiting for my reply	answer
+find security holes	security
+click through my app and look for bugs	qa
+write release notes	docs
+files that conflict	conflict
+work is blocked	stuck
+invite my teammate	people
+coding standards	addrule
+link our handbook	docs2
+use cursor	connections
+extra care for payments code	risky,folders
+issues from the public	sorter
+send me an email	told
+change my plan	plan
+why is my pull request waiting	stuck,enforce,speed
+one setup for every repo	defaults
+make sure tests are written	r2
+an agent runs forever	limits,builders
+rename branches	eng
+remove mergepace	leave
+sentry	errors
+test passes sometimes and fails sometimes	flaky
+put back yesterday's setting	changes
+# set 3
+too many tokens used this month	budget
+only two agents please	atonce
+nobody merges without my ok	who,approval,risky,level
+agents should sleep during the night	hours
+import tasks from gitlab	trackers
+choose which ai model is used	helper
+main stopped working after a merge	broken
+where do I reply to an agent	answer
+check for leaked passwords	r1,security
+robot that tries my app	qa
+changelog every week	docs
+git conflicts	conflict
+nothing moved since this morning	stuck
+remove a person from the team	people
+rules agents must follow	addrule
+share a google doc with agents	docs2
+connect copilot	connections
+database migrations need a second look	risky,folders
+community issues	sorter
+notify me on my phone	told
+see my invoice	plan
+how fast do changes merge	speed,report
+copy settings to another repo	defaults
+maximum time for a task	limits
+uninstall	leave
+crash reports	errors
+unreliable tests	flaky
+undo the last thing I changed	changes,undo
+I am going on vacation	away,pause
+agent lost its work	cantopen
+# set 4
+merge faster	speed,atonce
+make agents work only at night	hours
+someone left the company	p2,people,sso
+agent keeps changing the same file	z_one,conflict,perfolder
+turn off reviews for docs	level,folders
+who approved this	approval,t2,changes,who
+stop spending so many tokens	budget
+add my teammate	people
+connect jira	trackers
+use my own claude key	helper,connections,keys
+tests are slow	rp2,speed,flaky
+nothing is moving	stuck
+cancel my subscription	plan
+agent wrote bad code	r1,addrule,level,undo,reviewers
+never touch the billing folder	folders,risky
+how many merged yesterday	rp1
+stop emails	told
+why was this task skipped	z_skip,stuck,order
+rename the workspace	ws1
+add another agent	connections,builders
+agents ignore our style guide	addrule,docs2
+delete everything	ws5,leave,delme
+deploy broke	broken
+move this task to the top	order,t3,task,rp7
+set the same rules everywhere	defaults,d5
+check for passwords in code	r1,security
+agents open too many pull requests	perfolder,atonce
+what did the agent do last night	rp4,builders,rp1
+log out of my other laptop	signin
+write release notes	docs

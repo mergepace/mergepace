@@ -96,7 +96,7 @@ func TestPlacesLinkToTheOtherHost(t *testing.T) {
 			}
 		}
 	}
-	for _, u := range []string{followUIRows(l, []notify.Follow{{Repo: awayRepoName, PR: 4}})[0].Href} {
+	for _, u := range []string{followUIRows([]notify.Follow{{Repo: awayRepoName, PR: 4}})[0].Href} {
 		if strings.Contains(u, "github.com") {
 			t.Errorf("a followed change links to %q", u)
 		}

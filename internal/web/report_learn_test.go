@@ -85,13 +85,8 @@ func learnedSite(t *testing.T, list ...store.TrialResult) (*applySite, *trialLog
 
 func learnedGet(t *testing.T, site, query string) string {
 	t.Helper()
-	resp, err := http.Get(site + "/r/acme/app/report" + query)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return string(b)
+	_, body := getReport(t, http.DefaultClient, site+"/r/acme/app/report"+query)
+	return body
 }
 
 func learnedPost(t *testing.T, site, what string, id int64) (int, string) {

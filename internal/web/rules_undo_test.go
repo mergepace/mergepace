@@ -94,7 +94,7 @@ func undoPost(t *testing.T, c *http.Client, site, path string, form url.Values) 
 	return resp.StatusCode, resp.Header.Get("Location")
 }
 
-// undoPick presses answer name on the Rules page as it is now.
+// undoPick presses answer name on the Merging page as it is now.
 func undoPick(t *testing.T, c *http.Client, site, name string, extra url.Values) (int, string) {
 	t.Helper()
 	_, b := get(t, c, site+"/r/acme/app/rules?open=more")
@@ -150,7 +150,7 @@ func TestSavedLineUndoesAnAnswer(t *testing.T) {
 		t.Fatalf("saved %d times before Use it", n-saves)
 	}
 	_, page = get(t, c, srv.URL+loc)
-	if !strings.Contains(page, "Looser:") || !strings.Contains(page, "Use it") || !strings.Contains(page, `href="/r/acme/app/rules">Keep`) {
+	if !strings.Contains(page, "Looser:") || !strings.Contains(page, "Use it") || !strings.Contains(page, `href="/r/acme/app/merging">Keep`) {
 		t.Fatalf("no Looser question:\n%s", page)
 	}
 	use := undoFields(page)
@@ -224,7 +224,7 @@ func TestSavedLineRefusedRestoreHasNoUndo(t *testing.T) {
 	hl.hmu.Unlock()
 	_, page := get(t, c, srv.URL+"/r/acme/app/rules?saved=answer&from=only_docs&to=people_approve&changed=merge")
 	if !strings.Contains(page, "Saved: Careful → Only people approve") || undoFields(page) != nil ||
-		!strings.Contains(page, "Undo isn&#39;t available here: these rules include this repository&#39;s own file rules. Change them in Customize.") {
+		!strings.Contains(page, "Undo isn&#39;t available here: these rules include this repository&#39;s own file rules. Change them on the page Folders with their own rule.") {
 		t.Fatalf("refused restore:\n%s", page)
 	}
 }

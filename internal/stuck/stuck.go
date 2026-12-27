@@ -972,7 +972,7 @@ func Find(f Facts) []Item {
 				// The code host didn't answer: the reviewer setup may be fine.
 				add(ReviewWaiting, ref, since, ReviewWaitingAfter,
 					fmt.Sprintf("A reviewer run's approval of %s couldn't be checked: %s's API limit was low at the time.", ref, hostWords(f.Host)),
-					"Wait: Mergepace starts a reviewer again by itself once "+hostWords(f.Host)+" answers. Nothing to fix on the Team page.")
+					"Wait: Mergepace starts a reviewer again by itself once "+hostWords(f.Host)+" answers. Nothing to fix on the Agents page.")
 				break
 			}
 			text := fmt.Sprintf("Reviewer runs can't approve %s here: they sign in as the builders' account.", ref)

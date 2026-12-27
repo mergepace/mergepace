@@ -215,10 +215,9 @@ func (s *Server) methodsOn(r *http.Request, who accountWho, v *accountView, noti
 // mayChange says whether who may change sign-in methods now: with a
 // fresh code host sign-in, or, when companyOK (linking GitHub to a
 // company-only account, or deleting it), a fresh sign-in through its
-// company. Otherwise again is where to sign in anew, coming back to the
-// account page: the press changes nothing, and the person presses again
+// company. Otherwise again is where to sign in anew, coming back to back: the press changes nothing, and the person presses again
 // once signed in (one step, as "Sign out everywhere", #2774).
-func (s *Server) mayChange(r *http.Request, who accountWho, companyOK bool) (ok bool, again string) {
+func (s *Server) mayChange(r *http.Request, who accountWho, companyOK bool, back string) (ok bool, again string) {
 	switch f := s.Auth.Freshness(r); {
 	case f == auth.FreshCodeHost:
 		return true, ""
@@ -227,10 +226,10 @@ func (s *Server) mayChange(r *http.Request, who accountWho, companyOK bool) (ok 
 	case who.companyOnly():
 		// The company's sign-in for what it may do; GitHub for the rest.
 		if companyOK {
-			return false, "/login?next=" + url.QueryEscape("/account")
+			return false, "/login?next=" + url.QueryEscape(back)
 		}
 	}
-	return false, "/login/github?next=" + url.QueryEscape("/account")
+	return false, "/login/github?next=" + url.QueryEscape(back)
 }
 
 // accountAnswer answers a sign-in method form that went wrong: the
@@ -251,7 +250,7 @@ func (s *Server) accountAnswer(w http.ResponseWriter, r *http.Request, code int,
 		code = http.StatusOK
 	}
 	w.WriteHeader(code)
-	s.renderAccount(w, r, v, "")
+	s.renderAccount(w, r, v)
 }
 
 // linkGitHub is POST linkGitHubPath: "Link another", GitHub.
@@ -261,7 +260,7 @@ func (s *Server) linkGitHub(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if ok, again := s.mayChange(r, who, true); !ok {
+	if ok, again := s.mayChange(r, who, true, settingsAt("", "signin")); !ok {
 		goTo(w, r, again)
 		return
 	}
@@ -293,7 +292,7 @@ func linkHost(s *Server) http.HandlerFunc {
 			return
 		}
 		// A company-only account links only GitHub through its company.
-		if ok, again := s.mayChange(r, who, false); !ok {
+		if ok, again := s.mayChange(r, who, false, settingsAt("", "signin")); !ok {
 			goTo(w, r, again)
 			return
 		}
@@ -322,7 +321,7 @@ func (s *Server) linkCompany(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// A company-only account links only GitHub through its company.
-	if ok, again := s.mayChange(r, who, false); !ok {
+	if ok, again := s.mayChange(r, who, false, settingsAt("", "signin")); !ok {
 		goTo(w, r, again)
 		return
 	}
@@ -366,7 +365,7 @@ func (s *Server) linkPage(w http.ResponseWriter, r *http.Request) {
 	}
 	v := s.newAccountView(r, who)
 	v.Confirm = &linkConfirm{Method: plan.Method, Display: id.Display, Move: plan.Move, Made: plan.MovesFrom}
-	s.renderAccount(w, r, v, "")
+	s.renderAccount(w, r, v)
 }
 
 // linkRequest is the link of id to who's account.
@@ -410,10 +409,10 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if r.PostFormValue("cancel") == "1" {
 		s.Auth.EndLinkProof(w)
-		http.Redirect(w, r, "/account", http.StatusSeeOther)
+		http.Redirect(w, r, settingsAt("", "signin"), http.StatusSeeOther)
 		return
 	}
-	if ok, again := s.mayChange(r, who, true); !ok {
+	if ok, again := s.mayChange(r, who, true, settingsAt("", "signin")); !ok {
 		s.Auth.EndLinkProof(w)
 		goTo(w, r, again)
 		return
@@ -441,7 +440,7 @@ func (s *Server) confirmLink(w http.ResponseWriter, r *http.Request) {
 	if plan.Move {
 		changed = "moved"
 	}
-	next := "/account?changed=" + changed
+	next := settingsAt("", "signin") + "&changed=" + changed
 	if at := s.MoreSignIns.Hosts.Page(id.Provider, next); at != "" {
 		// The code host's sign-in was only read to prove it: signing in with it
 		// once more, which asks nothing, keeps it with this session.
@@ -461,7 +460,7 @@ func (s *Server) unlink(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	// Never through a company alone (docs/design/access, "Company-only
 	// accounts").
-	if ok, again := s.mayChange(r, who, false); !ok {
+	if ok, again := s.mayChange(r, who, false, settingsAt("", "signin")); !ok {
 		goTo(w, r, again)
 		return
 	}
@@ -487,7 +486,7 @@ func (s *Server) unlink(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Auth.Recheck(who.Account) // the sessions signed in through it ended
 	s.Log.Info("sign-in method unlinked")
-	http.Redirect(w, r, "/account?changed=unlinked", http.StatusSeeOther)
+	http.Redirect(w, r, settingsAt("", "signin")+"&changed=unlinked", http.StatusSeeOther)
 }
 
 // MethodRows are the account's sign-in methods as shared rows: each one's

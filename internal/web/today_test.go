@@ -16,28 +16,6 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 )
 
-// The old Overview address sends people to Today, keeping the query, so
-// links in notifications, bookmarks and docs keep working (#3272).
-func TestOverviewAddressRedirectsToToday(t *testing.T) {
-	t.Parallel()
-
-	_, srv := boardServer(t)
-	for from, to := range map[string]string{
-		"/r/acme/app":                   "/r/acme/app/today",
-		"/r/acme/app?show=merged":       "/r/acme/app/today?show=merged",
-		"/r/acme/app?agents=open#agent": "/r/acme/app/today?agents=open",
-	} {
-		resp, err := noFollow().Get(srv.URL + from)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != to {
-			t.Errorf("%s: %d to %q, want 302 to %q", from, resp.StatusCode, resp.Header.Get("Location"), to)
-		}
-	}
-}
-
 // The first tab reads Today and is the current one on its own address; the
 // page keeps the design's order: the answer beside Needs you, Right now (Working now, Up
 // next, Pull requests on their way behind the line), This week, More.
@@ -103,7 +81,7 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
 	wantAll(t, page,
 		`5 things need you</h1>`,
-		`aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`,
+		`aria-label="5 need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`,
 		`<h2 id="waiting-title" class="sr-only">Needs you</h2>`)
 	needs := between(page, `id="waiting-title"`, `<div id="junction"`)
 	shown, folded, _ := strings.Cut(needs, `<summary>2 more need you</summary>`)
@@ -120,7 +98,7 @@ func TestTodayNeedsYouAndPillAreOneSet(t *testing.T) {
 		t.Errorf("Needs you has %d filled buttons, want the first item's only", n)
 	}
 	_, live := getHX(t, c, srv.URL+"/r/acme/app/live")
-	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/notifications" aria-label="5 things need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`)
+	wantAll(t, live, `<a id="bell" hx-swap-oob="true" class="needs-pill" href="/needs" aria-label="5 need you in all your repositories: open the list" title="In all your repositories">5 need you</a>`)
 }
 
 // Nothing waiting: the answer says so, the pill hides and Needs you says so
@@ -129,7 +107,7 @@ func TestTodayNothingNeedsYou(t *testing.T) {
 	t.Parallel()
 	srv, c := todayNeedsSite(t, 0)
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
-	if strings.Contains(page, "things need you</h1>") || strings.Contains(page, "1 thing needs you</h1>") || !strings.Contains(page, `<a id="bell" class="needs-pill" href="/notifications" hidden></a>`) {
+	if strings.Contains(page, "things need you</h1>") || strings.Contains(page, "1 thing needs you</h1>") || !strings.Contains(page, `<a id="bell" class="needs-pill" href="/needs" hidden></a>`) {
 		t.Errorf("nothing waits, yet the answer or the pill counts something:\n%s", page)
 	}
 	wantAll(t, page, "What needs you next shows up here.")

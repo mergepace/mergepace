@@ -152,7 +152,7 @@ func TestMergeRulesOnlyAdmins(t *testing.T) {
 			t.Fatalf("%s page: %d", perm, code)
 		}
 		// The Only another person hint says how builders are found (#1991).
-		if !strings.Contains(body, "the people whose claims covered the files it changes") || !strings.Contains(body, "not by their own GitHub review") ||
+		if !strings.Contains(body, "the people whose agents took a task on the files it changes") || !strings.Contains(body, "not by their own GitHub review") ||
 			!strings.Contains(body, "needs another person") || strings.Contains(body, "built outside a claim") {
 			t.Errorf("%s page: the Only another person hint is out of date", perm)
 		}
@@ -175,14 +175,24 @@ func TestMergeRulesOnlyAdmins(t *testing.T) {
 	}
 }
 
+// enforcePanelOf is the panel of Merging that has the code host require
+// Mergepace's check, as read from the host now.
+func enforcePanelOf(t *testing.T, c *http.Client, site, query string) string {
+	t.Helper()
+	code, _, b := panelHX(t, c, site, http.MethodGet, "/r/acme/app/panel/enforce?live=1"+query, nil)
+	if code != http.StatusOK || !strings.Contains(b, `data-panel="enforce"`) {
+		t.Fatalf("the panel: %d\n%s", code, b)
+	}
+	return b
+}
+
 func TestRequireCheck(t *testing.T) {
 	t.Parallel()
 
 	srv, app, h, c := signedInMergeSite(t)
 	page := func() string {
 		app.forgetRequire("acme/app")
-		_, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-		return b
+		return enforcePanelOf(t, c, srv.URL, "")
 	}
 	press := func(origin string) (*http.Response, string) {
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/settings/merge/require", nil)
@@ -196,19 +206,19 @@ func TestRequireCheck(t *testing.T) {
 		return resp, string(b)
 	}
 	set := func(f func()) { h.mu.Lock(); f(); h.mu.Unlock() }
-	if b := page(); !strings.Contains(b, "It isn't required yet") || !strings.Contains(b, ">Require Mergepace's check</button>") {
+	if b := page(); !strings.Contains(b, "<strong>Off</strong>") || !strings.Contains(b, "is still possible on GitHub") || !strings.Contains(b, ">Require Mergepace's check</button>") {
 		t.Fatalf("not required yet:\n%s", b)
 	}
 	set(func() {
 		h.rules = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"` + CheckName + `"}]}}]`
 	})
-	if b := page(); !strings.Contains(b, "not tied to the Mergepace app") {
+	if b := page(); !strings.Contains(b, "not tied to the Mergepace app") || !strings.Contains(b, ">Require Mergepace's check</button>") {
 		t.Fatal("unpinned requirement not flagged")
 	}
 	set(func() {
 		h.rules = `[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"` + CheckName + `","integration_id":15368}]}}]`
 	})
-	if b := page(); !strings.Contains(b, "from another app") {
+	if b := page(); !strings.Contains(b, "from another app") || !strings.Contains(b, "nothing can merge") {
 		t.Fatal("other app not flagged")
 	}
 	// Cross-site posts and non-admins are refused.
@@ -248,7 +258,7 @@ func TestRequireCheck(t *testing.T) {
 	}
 	// The plan doesn't offer it.
 	set(func() { h.ruleset = "plan" })
-	if b := page(); !strings.Contains(b, "only with a paid plan") || strings.Contains(b, ">Require Mergepace's check</button>") {
+	if b := page(); !strings.Contains(b, "on a paid plan") || strings.Contains(b, ">Require Mergepace's check</button>") {
 		t.Fatal("plan limit not explained")
 	}
 	if resp, b := press(srv.URL); resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(b, "paid plan") {
@@ -282,7 +292,7 @@ func TestRequireCheck(t *testing.T) {
 	// None exists: one is added, tied to the app, on the default branch.
 	set(func() { h.sets, h.rules = "", "" })
 	resp, _ := press(srv.URL)
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?required=1" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging?open=enforce&required=1" {
 		t.Fatalf("press: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	h.mu.Lock()
@@ -291,7 +301,7 @@ func TestRequireCheck(t *testing.T) {
 	if !strings.Contains(body, `"integration_id":99`) || !strings.Contains(body, `"~DEFAULT_BRANCH"`) || !strings.Contains(body, `"enforcement":"active"`) {
 		t.Fatalf("ruleset: %s", body)
 	}
-	if b := page(); !strings.Contains(b, ">Required<") || !strings.Contains(b, "disable or delete it") {
+	if b := page(); !strings.Contains(b, "<strong>On</strong>") || !strings.Contains(b, "To undo it, delete the ruleset \""+CheckName+"\"") {
 		t.Fatal("not shown as required, or no way to undo it")
 	}
 	press(srv.URL) // already required: nothing more
@@ -351,19 +361,19 @@ func TestRequireCheckAdminBypass(t *testing.T) {
 		defer h.mu.Unlock()
 		return slices.Clone(h.created), slices.Clone(h.updated)
 	}
-	_, b := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	b := enforcePanelOf(t, c, srv.URL, "")
 	if !strings.Contains(b, `name="admin_bypass" value="1">`) || strings.Contains(b, `name="admin_bypass" value="1" checked`) ||
-		!strings.Contains(b, "Let admins merge by hand if Mergepace is down") || !strings.Contains(b, "Looser: repository admins can merge without Mergepace&#39;s check.") {
+		!strings.Contains(b, "If Mergepace is down") || !strings.Contains(b, "Let admins merge by hand") || !strings.Contains(b, looser) {
 		t.Fatalf("the choice, off, with its Looser: line:\n%s", b)
 	}
-	if !strings.Contains(b, "ticking the choice keeps them to merging pull requests: they can't push to the default branch directly any more") {
+	if !strings.Contains(b, "this keeps them to merging pull requests: they can't push to the default branch directly any more") {
 		t.Fatalf("the page doesn't say a wider admin bypass is narrowed:\n%s", b)
 	}
-	// The Looser: line hides only while the box is unticked (app.css), so
-	// a browser without :has() still shows it; it's always sent back as
-	// confirm.
-	if !strings.Contains(b, `<p class="admin-bypass">`) || !strings.Contains(b, `<span class="hint looser"><br>Looser:`) {
-		t.Fatalf("the Looser: line isn't marked to show only when ticked:\n%s", b)
+	// The panel always shows the Looser: line. On Setup it hides only while
+	// the box is unticked (app.css), so a browser without :has() still shows
+	// it. It's always sent back as confirm.
+	if !strings.Contains(b, `name="confirm" value="`+looserKey([]string{looser})+`"`) {
+		t.Fatalf("the Looser: line isn't sent back:\n%s", b)
 	}
 	if css, err := os.ReadFile("static/app.css"); err != nil ||
 		!strings.Contains(string(css), ".admin-bypass:has(input[name=admin_bypass]:not(:checked)) .looser { display: none; }") ||
@@ -383,7 +393,7 @@ func TestRequireCheckAdminBypass(t *testing.T) {
 	h.sets = `[{"id":5,"name":"` + CheckName + `","source_type":"Repository"}]`
 	h.mu.Unlock()
 	resp, _ := press(url.Values{"admin_bypass": {"1"}, "confirm": {looser}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?required=1&bypass=1" {
+	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging?open=enforce&required=1&bypass=1" {
 		t.Fatalf("confirmed: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	_, up := writes()
@@ -391,14 +401,14 @@ func TestRequireCheckAdminBypass(t *testing.T) {
 		!strings.Contains(up[1], `{"actor_id":5,"actor_type":"RepositoryRole","bypass_mode":"pull_request"}`) {
 		t.Fatalf("writes: %q", up)
 	}
-	if _, b := get(t, c, srv.URL+"/r/acme/app/rules?required=1&bypass=1"); !strings.Contains(b, "Admins can still merge pull requests by hand") {
+	if b := enforcePanelOf(t, c, srv.URL, "&required=1&bypass=1"); !strings.Contains(b, "Admins can still merge by hand if Mergepace is down") {
 		t.Fatal("done line doesn't say admins can merge by hand")
 	}
 	// Unticked, as before: no bypass.
 	h.mu.Lock()
 	h.kept, h.updated, h.rules = "", nil, ""
 	h.mu.Unlock()
-	if resp, _ := press(url.Values{}); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?required=1" {
+	if resp, _ := press(url.Values{}); resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/merging?open=enforce&required=1" {
 		t.Fatalf("unticked: %d %s", resp.StatusCode, resp.Header.Get("Location"))
 	}
 	if _, up := writes(); len(up) != 1 || strings.Contains(up[0], "RepositoryRole") {

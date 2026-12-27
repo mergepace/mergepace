@@ -71,7 +71,7 @@ func TestOneRowPerTask(t *testing.T) {
 		t.Errorf("first row = %+v", rows[0])
 	}
 	// With no title, the number says which.
-	if rows[1].Title != "Pull request #171" || rows[2].Title != "Task #98" || rows[2].Who != "builder-3" {
+	if rows[1].Title != "A pull request with no title yet, #171" || rows[2].Title != "A task with no title yet, #98" || rows[2].Who != "builder-3" {
 		t.Errorf("rows without a title = %+v, %+v", rows[1], rows[2])
 	}
 }
@@ -85,13 +85,13 @@ func TestOrder(t *testing.T) {
 		Pulls: []Pull{{Number: 10, Phase: stats.PhaseTests}, {Number: 11, Phase: stats.PhaseTests}, {Number: 12, Phase: stats.PhaseReady},
 			{Number: 13, Phase: stats.PhaseReviewAgent}}})
 	rows2, _ := rowsOf(Facts{Now: noon, Pulls: []Pull{{Number: 10, Phase: stats.PhaseReady}, {Number: 5, Phase: stats.PhaseNoTests}}})
-	want := []string{"Pull request #12", "Pull request #13", "Pull request #11", "Pull request #10", "Task #2", "Task #1"}
+	want := []string{"A pull request with no title yet, #12", "A pull request with no title yet, #13", "A pull request with no title yet, #11", "A pull request with no title yet, #10", "A task with no title yet, #2", "A task with no title yet, #1"}
 	for i, w := range want {
 		if rows[i].Title != w {
 			t.Errorf("row %d is %q, want %q", i+1, rows[i].Title, w)
 		}
 	}
-	if rows2[0].Title != "Pull request #5" {
+	if rows2[0].Title != "A pull request with no title yet, #5" {
 		t.Errorf("what needs you isn't first: %+v", rows2)
 	}
 }

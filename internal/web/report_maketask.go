@@ -31,6 +31,7 @@ import (
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/taskform"
+	"github.com/mergepace/mergepace/internal/web/weekrows"
 )
 
 // MadeTaskStore keeps the tasks made with "Make one task": *store.DB is one.
@@ -178,7 +179,7 @@ func (s *Server) makeTaskDraft(repo, folder, kind string, tasks []route.Task) *m
 			return nil
 		}
 		v := &makeTaskView{Repo: repo, Folder: folder, Kind: kind, Title: sg.NewTask.Title, Paths: sg.NewTask.Paths,
-			Back: repoPath(repo) + "/report#change", Post: repoPath(repo) + makeTaskPath}
+			Back: weekrows.At(repoPath(repo), 0, "change"), Post: repoPath(repo) + makeTaskPath}
 		for _, ref := range sg.NewTask.Close {
 			t := byRef[ref]
 			v.Olds = append(v.Olds, makeTaskOld{Ref: ref, Title: t.Title, Href: s.taskHref(repo, t), Ticked: true})
@@ -290,7 +291,7 @@ func (s *Server) reportMakeTask(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderMakeTask(w http.ResponseWriter, r *http.Request, repo string, v *makeTaskView, problem string, code int) {
 	if v == nil {
-		v = &makeTaskView{Repo: repo, Gone: msgMakeTaskGone, Back: repoPath(repo) + "/report#change"}
+		v = &makeTaskView{Repo: repo, Gone: msgMakeTaskGone, Back: weekrows.At(repoPath(repo), 0, "change")}
 	} else {
 		var olds []string
 		for _, o := range v.Olds {
@@ -448,7 +449,7 @@ func (s *Server) reportMakeTaskPost(w http.ResponseWriter, r *http.Request) {
 	if s.Router != nil {
 		s.Router.Invalidate(repo)
 	}
-	goTo(w, r, repoPath(repo)+"/report?made=1#made")
+	goTo(w, r, repoPath(repo)+"/report?made=1&open="+weekrows.Suggestion+"#made")
 }
 
 // joinOlds closes or sets aside each of olds for m, and says what was done
@@ -670,5 +671,5 @@ func (s *Server) reportMakeTaskUndo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.Log.Info("make one task undone", "repo", repo, "by", who.Login, "ref", m.Ref)
-	http.Redirect(w, r, repoPath(repo)+"/report?undone=1#change", http.StatusSeeOther)
+	http.Redirect(w, r, repoPath(repo)+"/report?undone=1&open="+weekrows.Suggestion+"#change", http.StatusSeeOther)
 }

@@ -234,7 +234,7 @@ func TestModePage(t *testing.T) {
 	}
 	// Looser: nothing saved until "Use it".
 	code, b := post(url.Values{"mode": {"full"}}, "")
-	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, "Nothing is changed yet.") ||
+	if code != http.StatusOK || mode() != settings.ModeWatch || !strings.Contains(b, `class="ui-looser"`) || !strings.Contains(b, `data-panel="who"`) ||
 		!strings.Contains(b, "Looser: Mergepace will hand out tasks") || !strings.Contains(b, "Looser: Mergepace and agents will merge") {
 		t.Fatalf("looser without confirming: %d %s", code, mode())
 	}
@@ -312,7 +312,7 @@ func TestTurnOnFromToday(t *testing.T) {
 		return body
 	}
 	mode := func() string { return app.Settings.For("acme/app").ModeNow() }
-	if people := press(url.Values{"mode": {settings.ModeHandOut}}); !strings.Contains(people, `People merge: neither Mergepace nor agents do. <a href="/r/acme/app/rules#mode">Let it merge too</a>`) {
+	if people := press(url.Values{"mode": {settings.ModeHandOut}}); !strings.Contains(people, `People merge: neither Mergepace nor agents do. <a href="/r/acme/app/merging?open=who">Let it merge too</a>`) {
 		t.Fatalf("Hand out work doesn't say how to let it merge:\n%s", people)
 	}
 	setModeForTest(t, app, "acme/app", settings.ModeFull)

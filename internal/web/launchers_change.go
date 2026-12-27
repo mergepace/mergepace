@@ -17,10 +17,11 @@ import (
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/tierread"
+	"github.com/mergepace/mergepace/internal/web/agentspage"
 )
 
 // Change a connection (#3310; ui design, "Layout (amendment, 2026-11-20)"
-// › "After launch" › Team › How agents start, and "Saving (one model)";
+// › "After launch" › Agents › Connections, and "Saving (one model)";
 // mockup after-launch/ChangeStarter.dc.html): one small form per
 // connection, opened from its row, with what it starts, its tier, the
 // account it runs as, its address (#843) and a new token, and one Save. A
@@ -151,7 +152,7 @@ func (a connAddr) Hint(tokenLabel string) string {
 const (
 	connNoAccountNote    = "Sign in with GitHub to change the account it runs as."
 	connChangedMeanwhile = "This connection changed since you opened the form. Here it is as it is now: make your change again."
-	connGone             = "This connection isn't here any more. Reload the Team page."
+	connGone             = "This connection isn't here any more. Reload the Agents page."
 	connNothing          = "Nothing changed: it was already set like this."
 )
 
@@ -164,6 +165,9 @@ var connRoleWords = []struct {
 	{launcher.RoleReviewer, "Reviewers", "reviewers"},
 	{launcher.RolePlanner, "Planner", "the planner"},
 	{launcher.RoleImprover, "Improver", "the improver"},
+	{launcher.RoleQA, "QA tester", "the QA tester"},
+	{launcher.RoleSecurity, "Security reviewer", "the security reviewer"},
+	{launcher.RoleTriage, "Issue sorter", "the issue sorter"},
 }
 
 // connRoleIndex is r's place in connRoleWords.
@@ -312,7 +316,7 @@ func connName(l launcher.Launcher) string {
 }
 
 // connRoles is every role l starts, in the words of its name ("builder,
-// reviewer"): its row on Team is named from it too (#843).
+// reviewer"): its row on Agents is named from it too (#843).
 func connRoles(l launcher.Launcher) string {
 	return strings.Join(roleNames(l), ", ")
 }
@@ -555,6 +559,9 @@ func (s *Server) connChangeOf(repo string, l launcher.Launcher, all []launcher.L
 	show.Tier = size.tierOf(l)
 	c := connChange{Repo: repo, ID: l.ID, Name: connName(show), Version: connVersion(l, size.Auto), OneRole: launcher.SingleRoleKind(l.Kind)}
 	for _, w := range connRoleWords {
+		if w.Role == launcher.RoleTriage && !l.ServesRole(w.Role) {
+			continue // it needs an agent of its own (agentspage.Alone)
+		}
 		c.Roles = append(c.Roles, connChoice{Value: string(w.Role), Word: w.Word, Checked: l.ServesRole(w.Role)})
 	}
 	if size.Known {
@@ -624,14 +631,14 @@ func connAccounts(l launcher.Launcher, all []launcher.Launcher, login string) []
 // launcherChangeForm is GET /r/{owner}/{name}/agents/launcher-change with
 // ?launcher=<id>: the Change form of one connection, which its row's
 // Change fold asks for over htmx. Only a repository admin (asked fresh)
-// gets it; a page load (no htmx) goes to the Team page.
+// gets it; a page load (no htmx) goes to the Agents page.
 func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 	repo, ok := s.pathRepo(w, r)
 	if !ok {
 		return
 	}
 	if !isHX(r) {
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	id := strings.TrimSpace(r.URL.Query().Get("launcher"))
@@ -639,7 +646,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 		s.renderHX(w, r, "agents", "connask", connAsk{Repo: repo, ID: id, Problem: problem})
 	}
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		ask("Pick the connection to change from the list on the Team page.")
+		ask("Pick the connection to change from the list on the Agents page.")
 		return
 	}
 	ctx := r.Context()
@@ -686,7 +693,7 @@ func (s *Server) launcherChangeForm(w http.ResponseWriter, r *http.Request) {
 // page form.
 func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Authorization") != "" {
-		http.Error(w, "Change a connection on Team.", http.StatusForbidden)
+		http.Error(w, "Change a connection on Agents.", http.StatusForbidden)
 		return
 	}
 	repo, ok := s.pathRepo(w, r)
@@ -700,7 +707,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PostFormValue("launcher"))
 	if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-		http.Error(w, "Pick the connection to change from the list on the Team page, then try again.", http.StatusUnprocessableEntity)
+		http.Error(w, "Pick the connection to change from the list on the Agents page, then try again.", http.StatusUnprocessableEntity)
 		return
 	}
 	token := strings.TrimSpace(r.PostFormValue("token"))
@@ -807,7 +814,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 		if s.rowDone(w, r, repo, launcherRow(id), connNothing, "") {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 		return
 	}
 	if looser := connLooser(wasSized, nowSized, sized); len(looser) > 0 && r.PostFormValue("confirm") != connConfirm(looser) {
@@ -827,7 +834,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	case sec.made != "":
 		// Shown once (#843), never in an address, a cookie or a log, on a
 		// page no cache keeps: over htmx in the Change form's place,
-		// otherwise on Team as a new connection's made secret is.
+		// otherwise on Agents as a new connection's made secret is.
 		w.Header().Set("Cache-Control", "no-store")
 		if isHX(r) {
 			w.Header().Set("HX-Retarget", "#change-body-"+id)
@@ -845,7 +852,7 @@ func (s *Server) launcherChangePage(w http.ResponseWriter, r *http.Request) {
 	if s.rowDone(w, r, repo, launcherRow(id), note, "") {
 		return
 	}
-	http.Redirect(w, r, teamPath(repo)+"#how-agents-start", http.StatusSeeOther)
+	http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
 }
 
 // connSecretChange is the secret a Change saves with: sealed, nil to keep
@@ -930,7 +937,7 @@ func connSave(ctx context.Context, changer LauncherChanger, runsAsID func(ctx co
 	case err != nil:
 		return 0, "", err
 	case !saved:
-		return http.StatusConflict, connChangedMeanwhile + " Reload the Team page.", nil
+		return http.StatusConflict, connChangedMeanwhile + " Reload the Agents page.", nil
 	}
 	return 0, "", nil
 }
@@ -944,7 +951,7 @@ type connMade struct {
 	Secret         string
 }
 
-// launcherRow picks launcher id's row on the Team page.
+// launcherRow picks launcher id's row on the Agents page.
 func launcherRow(id string) func(agentRow) bool {
 	return func(a agentRow) bool { return a.Name == id && a.IsLauncher }
 }
@@ -990,6 +997,9 @@ func (s *Server) connPicked(r *http.Request, was launcher.Launcher, all []launch
 		return was, "Pick at least one thing it starts."
 	case len(roles) > 1 && launcher.SingleRoleKind(was.Kind):
 		return was, "This connection starts one role. Pick one."
+	}
+	if why := agentspage.Alone(was.Serves(), roles); why != "" {
+		return was, why
 	}
 	// The order of the list, so the same choice always saves the same.
 	slices.SortFunc(roles, func(a, b launcher.Role) int { return connRoleIndex(a) - connRoleIndex(b) })
@@ -1046,7 +1056,7 @@ func (s *Server) recordConnChange(was, now launcher.Launcher, all []launcher.Lau
 	if token {
 		s.Events.Add(events.Event{Repo: repo, Kind: events.LauncherSecretReplaced, Agent: who, Launcher: now.ID, Detail: describe(now)})
 	}
-	s.Log.Info("launchers: a connection changed on the Team page", "repo", repo, "launcher", now.ID, "by", who,
+	s.Log.Info("launchers: a connection changed on the Agents page", "repo", repo, "launcher", now.ID, "by", who,
 		"from", describe(was), "to", describe(now), "tier", launcher.TierOf(now), "runs_as", now.RunsAs, "new_token", token)
 }
 
@@ -1091,7 +1101,7 @@ type launcherLevelsReader interface {
 	SetPausedHere(ctx context.Context, r store.LauncherRepo, launcherID, by string, paused bool) (bool, error)
 }
 
-// inheritedLauncher says where a launcher on the Team page comes from, and
+// inheritedLauncher says where a launcher on the Agents page comes from, and
 // whether it is paused there or here.
 type inheritedLauncher struct {
 	// From is "organization <login>" (levelFrom).
@@ -1120,7 +1130,7 @@ type inheritedRow struct {
 // inheritedLaunchers are repo's launchers in force that are set at its
 // organization or project, with Paused true when it is paused here too.
 // None when the store can't tell or the levels can't be read now: the
-// Team page then shows only the repository's own.
+// Agents page then shows only the repository's own.
 func (s *Server) inheritedLaunchers(ctx context.Context, repo string) []inheritedRow {
 	rd, ok := s.Launch.Store.(launcherLevelsReader)
 	if !ok {
@@ -1159,7 +1169,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
-			http.Error(w, "Pause or resume a connection on Team.", http.StatusForbidden)
+			http.Error(w, "Pause or resume a connection on Agents.", http.StatusForbidden)
 			return
 		}
 		repo, ok := s.pathRepo(w, r)
@@ -1173,7 +1183,7 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 		}
 		id := strings.TrimSpace(r.PostFormValue("launcher"))
 		if id == "" || len(id) > launcher.MaxID || notPlain(id) {
-			http.Error(w, "Pick the connection to "+verb+" from the list on Team, then try again.", http.StatusUnprocessableEntity)
+			http.Error(w, "Pick the connection to "+verb+" from the list on Agents, then try again.", http.StatusUnprocessableEntity)
 			return
 		}
 		ctx := r.Context()
@@ -1210,6 +1220,29 @@ func (s *Server) launcherPauseHerePage(paused bool) http.HandlerFunc {
 		if s.rowDone(w, r, repo, match, "Saved.", "launcher="+done) {
 			return
 		}
-		http.Redirect(w, r, teamPath(repo)+"?launcher="+done, http.StatusSeeOther)
+		http.Redirect(w, r, agentsPath(repo)+"?launcher="+done, http.StatusSeeOther)
 	}
+}
+
+// launcherMorePart is GET /r/{owner}/{name}/agents/launcher-more with
+// ?launcher=<id>: the Remove of one connection, which its row's More fold
+// asks for when it is opened (#61), so the Agents page's first load doesn't
+// carry one per row. Only a repository admin gets it; anyone else, or a
+// row that is gone, gets nothing. Without htmx it goes to the Agents page.
+func (s *Server) launcherMorePart(w http.ResponseWriter, r *http.Request) {
+	repo, ok := s.pathRepo(w, r)
+	if !ok {
+		return
+	}
+	if !isHX(r) {
+		http.Redirect(w, r, agentsAt(repo, agentspage.Connections), http.StatusSeeOther)
+		return
+	}
+	id := strings.TrimSpace(r.URL.Query().Get("launcher"))
+	sl, found := s.agentSlotData(r, repo, func(a agentRow) bool { return a.IsLauncher && a.Name == id })
+	if !found || !sl.Row.CanAdmin {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	s.renderHX(w, r, "agents", "launcherremove", sl.Row)
 }

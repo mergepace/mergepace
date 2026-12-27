@@ -176,12 +176,19 @@ func keyHXPost(t *testing.T, c *http.Client, u, origin string, v url.Values) (*h
 	return resp, string(b)
 }
 
-// keysBlock fails t unless resp is the "Access keys" block alone: 200,
-// never kept by the browser.
+// keysBlock fails t unless resp is the "Access keys" block alone.
 func keysBlock(t *testing.T, resp *http.Response, body string) {
 	t.Helper()
+	blockAlone(t, resp, body, `<section id="keys-card"`, `id="yours-card"`)
+}
+
+// blockAlone fails t unless resp is one block of a page, which starts with
+// start: 200, never kept by the browser, with neither the rest of the page
+// nor other in it.
+func blockAlone(t *testing.T, resp *http.Response, body, start, other string) {
+	t.Helper()
 	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "no-store" ||
-		!strings.HasPrefix(body, `<section class="card" id="keys-card"`) || strings.Contains(body, "<html") || strings.Contains(body, `id="yours-card"`) {
-		t.Fatalf("not the keys block alone: %d no-store=%q %.300s", resp.StatusCode, resp.Header.Get("Cache-Control"), body)
+		!strings.HasPrefix(body, start) || strings.Contains(body, "<html") || strings.Contains(body, other) {
+		t.Fatalf("not %s alone: %d no-store=%q %.300s", start, resp.StatusCode, resp.Header.Get("Cache-Control"), body)
 	}
 }
