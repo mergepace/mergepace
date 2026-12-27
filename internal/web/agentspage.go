@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/tierread"
 	"github.com/mergepace/mergepace/internal/web/agentspage"
 	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/reviewkindsui"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -263,6 +264,10 @@ func (d pageData) ListConnections() []agentRow {
 // isn't a question: its agents and connections, the ways to add one, the keys.
 // r's address may carry choices of those (which way to add, which team).
 func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result, p *ui.Panel) {
+	if reviewkindsui.Is(f.ID) {
+		kindPanel(ctx, s, r, sp, f, res, p)
+		return
+	}
 	_, job := agentspage.Job(f.ID)
 	base, _ := r.Context().Value(agentsBaseKey{}).(pageData)
 	body, updated := "", base.TeamUpdated
@@ -365,6 +370,9 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		return
 	}
 	p.Body = html
+	if f.ID == "reviewers" {
+		kindsBlock(ctx, s, r, sp, p)
+	}
 }
 
 // withSavedTeam is r answering from the last saved facts of repo's agents, so

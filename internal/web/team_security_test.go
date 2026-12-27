@@ -25,18 +25,18 @@ func TestSecurityMissing(t *testing.T) {
 	}
 	cfg.Security = config.SecurityRiskyMerges
 	got := securityMissing("acme/app", cfg, nil)
-	if len(got) != 1 || !strings.HasPrefix(got[0].Text, "Security reviewer") {
+	if len(got) != 1 || !strings.HasPrefix(got[0].Text, "Security check after merging") {
 		t.Fatalf("on with no agent: %+v", got)
 	}
 	sec := launcher.Launcher{ID: "s", Repo: "acme/app", Kind: "claude_code", Role: launcher.RoleSecurity, RunsAs: "octo"}
 	if got := securityMissing("acme/app", cfg, []launcher.Launcher{sec}); len(got) != 0 {
 		t.Fatalf("an agent: %+v", got)
 	}
-	if got := teamCost(team.FullTeam, cfg); !slices.Contains(got, "Security reviewer: one start after a merge that touched risky files, at most 1 at a time.") {
+	if got := teamCost(team.FullTeam, cfg); !slices.Contains(got, "Security check after merging: one start after a merge that touched risky files, at most 1 at a time.") {
 		t.Fatalf("the cost doesn't show the security reviewer: %v", got)
 	}
 	cfg.Security = config.SecurityWeekly
-	if got := teamCost(team.FullTeam, cfg); !slices.Contains(got, "Security reviewer: up to 1 start a week.") {
+	if got := teamCost(team.FullTeam, cfg); !slices.Contains(got, "Security check after merging: up to 1 start a week.") {
 		t.Fatalf("the cost doesn't show weekly: %v", got)
 	}
 }

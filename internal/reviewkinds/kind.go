@@ -6,6 +6,7 @@ package reviewkinds
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -43,6 +44,13 @@ type Kind struct {
 // Needed reports whether the kind's approval is needed (the default). A kind
 // that doesn't review is never needed.
 func (k Kind) Needed() bool { return !k.Advice && !k.NoReview }
+
+// EveryPull is the file pattern saved for a kind an admin has called on
+// every pull request (owner, 2026-12-27).
+const EveryPull = "**"
+
+// Every reports whether k is called on every pull request.
+func (k Kind) Every() bool { return slices.Contains(k.Files, EveryPull) }
 
 // Validate says what is wrong with k, in plain words, or returns nil.
 func (k Kind) Validate() error {
