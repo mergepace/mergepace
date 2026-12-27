@@ -38,7 +38,8 @@ One question per page · projects become groups on the workspace Home, no tab ·
 | **Needs you** (was Notifications) | What waits for you, everywhere? | The items, by repository, with their buttons |
 | Settings (with Account and Setup) | What reaches you, and how do you sign in? | You, this repository, help |
 | Workspace Home | Which of your repositories needs someone? | Repositories, groups, New workspace |
-| Workspace Defaults | What does every repository start with? | Agents, Knowledge, Merging; each panel shows who differs. Hidden with one repository (owner, 18 Dec) |
+| Workspace Defaults | What does every repository start with? | Agents, Merging; each panel shows who differs. Hidden with one repository (owner, 18 Dec) |
+| Workspace Knowledge | What do agents know in every repository? | The same page as a repository's ([`knowledge`](../knowledge/README.md), owner, 27 Dec). It was a part of Defaults. Hidden with one repository |
 | Workspace People | Who is here, and what may they do? | One list, Invite, company sign-in |
 | Workspace | What is this workspace, and what is connected to it? | Name, accounts, plan, download, delete |
 | Cases (operator only) | Who needs help from us? | Cases, workspaces, log |
