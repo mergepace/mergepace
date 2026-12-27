@@ -356,12 +356,14 @@ func (k *knowledgeRead) docs(ctx context.Context) (out []knowledge.Doc, unused i
 			out = append(out, knowledge.Doc{Ref: ref, From: from, Place: docPlace(ref)})
 		}
 	}
+	runs := k.receiptCounts(ctx)
 	for i, ref := range k.st.AgentReferences {
 		d := knowledge.Doc{ID: knowledge.DocKey(ref), At: i, Ref: ref, Place: docPlace(ref), MustFrom: must[agentrules.CleanReferences([]agentrules.Reference{ref})[0].Key()]}
 		if i < len(v.Refs) {
 			row := v.Refs[i]
 			d.Waiting, d.Problem = row.Held && v.CanEdit, row.Problem
-			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit)
+			d.Rows, d.Texts = docVersions(k.repo, d.ID, row, v.CanEdit, ref.Stays() && ref.MustRead)
+			d.Pin, d.Often = row.PinShown, knowledge.Often(row.Size, runs, row.ID)
 		}
 		out = append(out, d)
 	}
@@ -378,7 +380,7 @@ func docPlace(ref agentrules.Reference) string {
 
 // docVersions are the version agents get of a document, a newer one that
 // waits with Accept, and what it changes when that was asked for.
-func docVersions(repo, id string, row refRow, mayEdit bool) (rows []ui.Row, texts []ui.PanelText) {
+func docVersions(repo, id string, row refRow, mayEdit, stays bool) (rows []ui.Row, texts []ui.PanelText) {
 	now := ui.Row{Title: "The version agents get", Line: "Not read yet. Mergepace reads it soon."}
 	if !row.NotRead {
 		now.Line = "Pinned version " + row.PinShown + "."
@@ -397,9 +399,13 @@ func docVersions(repo, id string, row refRow, mayEdit bool) (rows []ui.Row, text
 		return rows, nil
 	}
 	changes := "changes=" + strconv.FormatInt(row.ID, 10)
+	showWords, takeWords := "Show changes", "Accept"
+	if stays { // a must-read that stays: nothing moves before Take it
+		showWords, takeWords = "See what changed", "Take it"
+	}
 	held := ui.Row{Title: "New version of " + row.Title + " waiting", LineHTML: cells(cellText("Agents keep the pinned one until you accept it. Read "), when(row.HeldRead)),
-		Also: []*uiAction{{Label: "Show changes", Href: knowledgeAt(repo, id) + "&" + changes, Get: repoPath(repo) + "/panel/" + id + "?" + changes, Target: "#panel"}},
-		Action: &uiAction{Label: "Accept", Aria: "Accept the new version of " + row.Title, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel",
+		Also: []*uiAction{{Label: showWords, Href: knowledgeAt(repo, id) + "&" + changes, Get: repoPath(repo) + "/panel/" + id + "?" + changes, Target: "#panel"}},
+		Action: &uiAction{Label: takeWords, Aria: takeWords + " the new version of " + row.Title, Post: repoPath(repo) + "/rules/agent-rules", Target: "#panel",
 			Fields: []uiField{{Name: "accept", Value: strconv.FormatInt(row.ID, 10) + ":" + row.HeldPin}, {Name: "doc_at", Value: strconv.Itoa(row.At)}}}}
 	if len(row.HeldScripts) > 0 {
 		held.Details = []string{"Has scripts: " + strings.Join(row.HeldScripts, ", ")}
@@ -933,4 +939,28 @@ func applyChecklistForm(own *prchecks.Settings, was prchecks.Options, form check
 		return nil
 	}
 	return own
+}
+
+// mustReadWindow is how far back "how often" looks.
+const mustReadWindow = 30 * 24 * time.Hour
+
+// receiptCounter is the saved receipts' counts (store.DB's
+// ReferenceReceiptCounts), found on the launcher store.
+type receiptCounter interface {
+	ReferenceReceiptCounts(ctx context.Context, repo string, since time.Time) (map[int64]int, error)
+}
+
+// receiptCounts is how many runs of the repository received each reference
+// in the last 30 days, from the saved receipts (one read of the database,
+// never of another service). nil when they can't be read.
+func (k *knowledgeRead) receiptCounts(ctx context.Context) map[int64]int {
+	c, ok := k.s.Launch.Store.(receiptCounter)
+	if !ok || k.s.Now == nil {
+		return nil
+	}
+	n, err := c.ReferenceReceiptCounts(ctx, k.repo, k.s.Now().Add(-mustReadWindow))
+	if err != nil {
+		return nil
+	}
+	return n
 }

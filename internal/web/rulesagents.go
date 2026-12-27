@@ -127,6 +127,7 @@ type refRow struct {
 	ChangesCut  bool // more changed lines than are shown, or too long to compare
 	ChangesNote string
 	NotRead     bool // nothing read yet
+	Size        int  // characters of the pinned text, 0 while none is saved
 	Removed     bool // Remove this document was ticked in a form shown again
 	// Skill is set for a skill (skills.go): its name, when, the roles it
 	// is for in words, and its files that aren't SKILL.md or Markdown, in
@@ -367,6 +368,7 @@ func refRows(refs []agentrules.Reference, saved []store.StoredReference, showID 
 		if st, ok := byKey[r.Key()]; ok {
 			row.ID, row.Pin, row.PinShown, row.LastRead = st.ID, st.Pin, shortPin(st.Pin), st.LastGood
 			row.NotRead = st.Pin == ""
+			row.Size = len([]rune(st.PinnedText))
 			row.Problem = st.Problem
 			if row.Skill {
 				row.Scripts = skillScripts(st.PinnedText)
@@ -865,6 +867,11 @@ type agentRulesForm struct {
 	refMust      map[int]bool
 	refRoles     map[int][]string
 	refRolesSent map[int]bool
+	// refOpts: the panel showed the version and files of a must-read
+	// reference (ref_opts), with refVersion and refFiles as posted.
+	refOpts    map[int]bool
+	refVersion map[int]string
+	refFiles   map[int]string
 	// newRef is a document or skill added in its panel, or put back by Undo.
 	newRef *agentrules.Reference
 }
@@ -876,6 +883,7 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 	f := agentRulesForm{title: map[int]string{}, text: map[int]string{}, remove: map[int]bool{},
 		roles: map[int][]string{}, rolesSent: map[int]bool{}, newRoles: splitRoles(r.PostForm["new_role"]),
 		refMust: map[int]bool{}, refRoles: map[int][]string{}, refRolesSent: map[int]bool{},
+		refOpts: map[int]bool{}, refVersion: map[int]string{}, refFiles: map[int]string{},
 		refTitle: map[int]string{}, refRemove: map[int]bool{},
 		newTitle: r.PostFormValue("new_title"), newText: r.PostFormValue("new_text"),
 		newSource: r.PostFormValue("new_ref_source"), newAddress: strings.TrimSpace(r.PostFormValue("new_ref_address")),
@@ -920,6 +928,12 @@ func readAgentRulesForm(r *http.Request) agentRulesForm {
 			f.refRolesSent[n] = true
 		case "ref_role":
 			f.refRoles[n] = splitRoles(vals)
+		case "ref_opts":
+			f.refOpts[n] = true
+		case "ref_version":
+			f.refVersion[n] = vals[0]
+		case "ref_files":
+			f.refFiles[n] = vals[0]
 		}
 	}
 	return f
@@ -964,6 +978,9 @@ func formReferences(refs []agentrules.Reference, f agentRulesForm, owner, addedB
 		}
 		if f.refRolesSent[i] {
 			ref.Roles = postedRoles(f.refRoles[i])
+		}
+		if f.refOpts[i] {
+			ref.Version, ref.Files = f.refVersion[i], strings.FieldsFunc(f.refFiles[i], func(r rune) bool { return r == '\n' || r == '\r' || r == ',' })
 		}
 		out = append(out, ref)
 	}
@@ -1350,6 +1367,9 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 	s.afterAgentRules(repo)
 	s.agentRulesShow(w, r, repo, http.StatusOK, func(v *agentRulesView) {
 		v.Saved, v.UndoFields = knowledge.Undo(wasRules, after.AgentRules, wasRefs, after.AgentReferences, agentRulesVersion(after))
+		if note := knowledge.FollowNow(wasRefs, after.AgentReferences); note != "" {
+			v.Saved += " " + note
+		}
 	})
 }
 
