@@ -152,7 +152,9 @@ func (s *Server) hostNotice(ctx context.Context, repo string) (unreadable bool, 
 	// GitHub's health (hostStatus) is said here too, so a merge check or a
 	// dispatch that found it down shows the banner before this page's own
 	// read has.
-	down := s.hostStatus().State == integration.Unavailable
+	// It says nothing about a repository on another code host.
+	host := hostInfo(s.Router, repo)
+	down := host == nil && s.hostStatus().State == integration.Unavailable
 	switch {
 	case !seen && !down:
 		return false, "", low
@@ -161,9 +163,9 @@ func (s *Server) hostNotice(ctx context.Context, repo string) (unreadable bool, 
 	case low != "":
 		return false, "", low
 	case (e.slow || down) && e.okAt.IsZero():
-		return false, "GitHub isn't answering. Mergepace tries again every minute.", ""
+		return false, inWordsOf(host, "GitHub isn't answering. Mergepace tries again every minute."), ""
 	case e.slow || down:
-		return false, "GitHub isn't answering. Numbers are from " + sinceText(e.okAt, now) + " (" + agoText(now.Sub(e.okAt)) + ").", ""
+		return false, inWordsOf(host, "GitHub isn't answering. ") + "Numbers are from " + sinceText(e.okAt, now) + " (" + agoText(now.Sub(e.okAt)) + ").", ""
 	}
 	return false, "", ""
 }
@@ -308,7 +310,8 @@ type reportCalls struct {
 }
 
 // reportCallsFor is repo's "GitHub calls" card; nil when Mergepace isn't
-// connected to a git host (the Report then has nothing to count).
+// connected to a git host, or doesn't count the calls of the connection it
+// reads repo with (the Report then has nothing to show).
 func (s *Server) reportCallsFor(ctx context.Context, repo string) *reportCalls {
 	if s.Router == nil || s.Router.SrcOf(repo) == nil {
 		return nil
@@ -316,8 +319,7 @@ func (s *Server) reportCallsFor(ctx context.Context, repo string) *reportCalls {
 	v := &reportCalls{}
 	u, ok := s.Router.SrcOf(repo).(apiUser)
 	if !ok {
-		v.Lines = []string{"Mergepace doesn't count the calls of this connection, so there is nothing to show here."}
-		return v
+		return nil
 	}
 	owner, name, _ := strings.Cut(repo, "/")
 	use, known := u.HourUse(ctx, owner, name)

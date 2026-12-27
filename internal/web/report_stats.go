@@ -25,7 +25,7 @@ import (
 // mayUndo says whether the viewer may undo a change Mergepace made; it is
 // asked only while one is shown. facts are the saved git-host facts (reportFactsFor).
 func (s *Server) reportStatsViewFor(ctx context.Context, repo string, days int, seeUsage bool, mayUndo func() bool, facts *reportFacts) *reportStatsView {
-	v := &reportStatsView{}
+	v := &reportStatsView{host: hostInfo(s.Router, repo)}
 	if s.Events != nil {
 		kept := s.Events.KeptLonger(repo)
 		v.Flaky = reportFlakyFor(stats.Flaky(kept, s.Now()))
@@ -588,7 +588,7 @@ func (v *reportStatsView) agents(ctx context.Context, x StatsStore, repos []stri
 		}
 	}
 	if len(parts) > 0 {
-		v.HostReviews = "Reviews on " + hostName + " (by account, not by agent): " + strings.Join(parts, "; ") + "."
+		v.HostReviews = "Reviews on " + v.HostTitle() + " (by account, not by agent): " + strings.Join(parts, "; ") + "."
 	}
 	v.NoAgents = len(v.Agents) == 0 && len(v.Accounts) == 0 && v.HostReviews == ""
 	return nil
