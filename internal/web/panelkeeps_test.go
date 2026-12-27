@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -275,5 +276,68 @@ func TestPanelRefusesWhatTheOldPageRefused(t *testing.T) {
 				t.Errorf("%d saves at levels", n)
 			}
 		})
+	}
+}
+
+// The panels TestPanelsHoldToTheLevelsAbove doesn't name, each the home now of
+// a part the old page held under a lock from above (TestRulesStandaloneFoldersLocked,
+// TestNoTestsUnderOnlyStricterRefused, TestHeldRulesSaveLocked): a lock, or
+// levels that can't be read, save nothing, with or without a yes.
+func TestPanelsHoldToTheLevelsAboveToo(t *testing.T) {
+	t.Parallel()
+	careful, _ := mergerule.Preset("only_docs")
+	for _, c := range []struct {
+		id      string
+		set     levels.Setting
+		above   any
+		key, to string
+		// stricter: the change is looser than the level above, so a
+		// "stricter" lock refuses it too.
+		stricter bool
+	}{
+		{"notests", levels.Merge, careful, "merge.needs_no_tests", "notes", true},
+		{"approval", levels.Merge, careful, "merge.other_person", "on", false},
+		{"risky", levels.RiskyFiles, []string{"auth/**"}, "risky_files", "only/this/**", true},
+		{"z_det", levels.AgentDetection, levels.Detection{BranchPrefixes: []string{"bot/"}}, "agent_detection", "other/", false},
+		{"z_trusted", levels.Reviewers, []string{"trusted-bot"}, "reviewers", "some-bot", true},
+		{"z_size", levels.TrainSize, 6, "merge.train_size", "10", false},
+		{"flaky", levels.RerunFailedOnMain, false, "ci.rerun_failed_on_main", "on", true},
+		{"stuck", levels.RecoveryMode, "tell", "recovery.mode", "fix", true},
+		{"z_bn", levels.BranchName, "{type}/{issue}-{slug}", "branch_name", "work/{issue}", false},
+	} {
+		modes := []string{"locked", "unread"}
+		if c.stricter {
+			modes = append(modes, "stricter")
+		}
+		for _, mode := range modes {
+			t.Run(c.id+" "+mode, func(t *testing.T) {
+				t.Parallel()
+				p := newPanelSite(t)
+				p.app.Config.Lock.Merge = config.MergeLock{Mode: config.LockOpen} // Needs no tests is offered
+				p.hl.setWorkspace(c.set, levels.Entry{Value: c.above})
+				p.app.LevelsChanged()
+				form := panelForm(p.open(c.id)) // opened before the lock
+				switch mode {
+				case "locked":
+					p.hl.setWorkspace(c.set, levels.Entry{Value: c.above, Lock: levels.Locked})
+				case "stricter":
+					p.hl.setWorkspace(c.set, levels.Entry{Value: c.above, Lock: levels.Stricter})
+				default:
+					p.hl.setFail(true)
+				}
+				p.app.LevelsChanged()
+				body := p.pressOnce(c.id, form, url.Values{c.key: {c.to}})
+				if strings.Contains(body, `class="ui-looser"`) {
+					_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/"+c.id, panelUseIt(body))
+				}
+				p.hl.setFail(false)
+				if strings.Contains(body, "Saved: ") || p.saved(c.set) != nil || !strings.Contains(body, "Nothing was saved") {
+					t.Errorf("saved %v:\n%s", p.saved(c.set), panelText(body))
+				}
+				if st, ok := p.app.Settings.Get("acme/app"); ok && st.UpdatedBy != "" {
+					t.Errorf("the saved row was written: %+v", st)
+				}
+			})
+		}
 	}
 }
