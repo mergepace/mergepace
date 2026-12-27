@@ -550,6 +550,18 @@ for c in "yes|" "instance|MERGEPACE_BACKGROUND=requests" "|MERGEPACE_BACKGROUND=
   not_called "8h ($c)" "services enable"
 done
 
+# 9. The privacy and terms texts come only from a folder here: with none,
+# the run says where to put them, changes nothing and fetches nothing.
+fake
+service "$PLAIN_ENV" >"$FAKE/service.json"
+run p --pages
+has "9" "nothing to update: add privacy.md and terms.md to $FAKE/nolegal, or"
+not_called "9" "run services update"
+if grep -n "github" <<<"$(grep -E 'LEGAL|legal' "$SETUP")"; then
+  echo "FAIL: 9: the script takes privacy or terms texts from GitHub"
+  fails=$((fails + 1))
+fi
+
 if [ "$fails" -gt 0 ]; then
   echo "$fails failed"
   exit 1
