@@ -219,7 +219,7 @@ func TestSetupPlanStepIsAnInfoLine(t *testing.T) {
 			t.Fatalf("page has %q\n%s", bad, body)
 		}
 	}
-	if n := app.setupProblems("acme/app"); n != 0 {
+	if n, _ := app.setupTab(t.Context(), "acme/app"); n != 0 {
 		t.Fatalf("badge counts the plan step: %d", n)
 	}
 	// No filled button on the page links off-site.

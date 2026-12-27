@@ -76,13 +76,20 @@ var errPauseLoading = errors.New(pauseLoading)
 // paused). A replaced repository (settings.ErrReplaced) has the defaults:
 // the old repository's pause isn't its own.
 func (s *Server) pauseChecked(repo string) (p *settings.Pause, st settings.Settings, err error) {
+	return pauseCheckedIn(context.Background(), s, repo)
+}
+
+// pauseCheckedIn is pauseChecked for a page or a panel, which waits for the
+// repository's ID no longer than ctx: past that the pause can't be told. What
+// holds work asks pauseChecked.
+func pauseCheckedIn(ctx context.Context, s *Server, repo string) (p *settings.Pause, st settings.Settings, err error) {
 	if s.Settings == nil {
 		return nil, settings.Settings{}, nil
 	}
 	if !s.settingsReady() {
 		return nil, settings.Settings{}, errPauseLoading
 	}
-	st, _, err = s.settingsChecked(context.Background(), repo)
+	st, _, err = s.settingsChecked(ctx, repo)
 	if settingsStop(err) {
 		return nil, settings.Settings{}, err
 	}
@@ -523,9 +530,9 @@ func pauseUntils() ui.Choices {
 // pausePanel is Pause's panel: until when, or Resume while it is on. Both
 // post to the addresses below, which ask again who may.
 func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p *ui.Panel) {
-	at, known := s.pauseOf(sp.repo)
+	at, _, err := pauseCheckedIn(ctx, s, sp.repo)
 	switch {
-	case !known:
+	case err != nil:
 		p.Problem = "Mergepace can't tell just now if it is paused. Try again in a minute."
 	case at.On(s.Now()):
 		p.Row.Value, p.Now = "Paused", "Paused"

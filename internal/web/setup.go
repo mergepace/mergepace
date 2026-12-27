@@ -878,13 +878,6 @@ func alertsDetailWithoutCount(r setupcheck.Row) string {
 	return ""
 }
 
-// setupProblems is the number on the Setup tab: Problem rows, 0 before
-// the first check.
-func (s *Server) setupProblems(repo string) int {
-	n, _ := s.setupTab(context.Background(), repo)
-	return n
-}
-
 // setupTab is what the Setup tab's badge shows: todo, the Problem rows
 // (0 before the first check), and putOff, true when a step is put off
 // ("Not now"), which the badge shows as "1 put off" when nothing is left

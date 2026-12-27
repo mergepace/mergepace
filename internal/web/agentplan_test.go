@@ -296,7 +296,8 @@ func TestAgentPlanSetupRow(t *testing.T) {
 
 	app.plans.Note("acme/app", gap, now)
 	now = now.Add(29 * time.Minute)
-	if _, ok := app.agentPlanRow("acme/app"); ok || app.setupProblems("acme/app") != 0 {
+	n, _ := app.setupTab(t.Context(), "acme/app")
+	if _, ok := app.agentPlanRow("acme/app"); ok || n != 0 {
 		t.Fatal("a row before the gap lasted 30 minutes")
 	}
 	app.plans.Note("acme/app", gap, now)
@@ -306,7 +307,7 @@ func TestAgentPlanSetupRow(t *testing.T) {
 		!strings.Contains(r.Detail, "Reviewers: 0 working of 1 needed (1 strong). No strong reviewer launcher: add one on the Agents tab.") || !strings.Contains(r.Detail, "keeps handing out the work it can start") {
 		t.Fatalf("row: %+v %v", r, ok)
 	}
-	if n := app.setupProblems("acme/app"); n != 1 {
+	if n, _ := app.setupTab(t.Context(), "acme/app"); n != 1 {
 		t.Fatalf("tab count %d, want 1", n)
 	}
 	links := cardLinks("https://github.com", "acme/app", "", r)

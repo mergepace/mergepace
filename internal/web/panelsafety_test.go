@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
@@ -22,6 +24,7 @@ import (
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/merging"
 	"github.com/mergepace/mergepace/internal/web/panels"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // Find and Merging say whether "Folders that need no tests" does anything
@@ -32,13 +35,7 @@ func TestNeedsNoTestsDoesntWaitForTheHost(t *testing.T) {
 	t.Cleanup(func() { close(gate) })
 	hold := func(app *Server) {
 		settleBackground(t, app)
-		app.RepoIDs = &github.RepoIDs{Fetch: func(ctx context.Context, _, _ string) (string, error) {
-			select {
-			case <-gate:
-			case <-ctx.Done():
-			}
-			return "", github.ErrIDUnknown
-		}}
+		app.RepoIDs = heldIDs(gate)
 	}
 	p := newPanelSite(t)
 	sp := panelSpot{repo: "acme/app", base: "/r/acme/app"}
@@ -64,6 +61,38 @@ func TestNeedsNoTestsDoesntWaitForTheHost(t *testing.T) {
 	kept(t, "Find", func() {
 		mustHave(t, "Find", ps.found("ana", "no tests", "acme/app"), "/r/acme/app/merging?open=notests")
 	})
+}
+
+// Pause's panel keeps to its own time while the repository's ID can't be read,
+// and then says that it can't tell.
+func TestPausePanelKeepsToItsTime(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	settleBackground(t, p.app)
+	gate := make(chan struct{})
+	t.Cleanup(func() { close(gate) })
+	p.app.RepoIDs = heldIDs(gate)
+	over, cancel := context.WithCancel(t.Context())
+	cancel()
+	panel := &ui.Panel{ID: "pause", Row: &ui.Row{}}
+	kept(t, "Pause", func() {
+		pausePanel(over, p.app, asOcto(t, p, httptest.NewRequest(http.MethodGet, "/r/acme/app/panel/pause", nil)), panelSpot{repo: "acme/app", base: "/r/acme/app"}, panel)
+	})
+	if !strings.Contains(panel.Problem, "can't tell just now") || panel.Save != nil {
+		t.Errorf("%q, %+v", panel.Problem, panel.Save)
+	}
+}
+
+// heldIDs reads repositories' IDs from a code host that answers nothing until
+// gate is closed.
+func heldIDs(gate <-chan struct{}) *github.RepoIDs {
+	return &github.RepoIDs{Fetch: func(ctx context.Context, _, _ string) (string, error) {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+		}
+		return "", github.ErrIDUnknown
+	}}
 }
 
 // kept fails when do waits for a code host that is held.
@@ -139,13 +168,19 @@ func TestFollowNamesWhatItDoesntShow(t *testing.T) {
 }
 
 // halfLevels runs after once a change is saved at levels, before what is kept
-// with the repository is.
+// with the repository is; with refuse, every later save at levels fails.
 type halfLevels struct {
 	*histLevels
-	after func()
+	after  func()
+	refuse bool
 }
 
+var errHalfRefused = errors.New("refused")
+
 func (h *halfLevels) Save(ctx context.Context, level levels.Ref, who store.Who, changes []store.Change) (int64, error) {
+	if h.refuse && h.after == nil {
+		return 0, errHalfRefused
+	}
 	v, err := h.histLevels.Save(ctx, level, who, changes)
 	if after := h.after; err == nil && after != nil {
 		h.after = nil
@@ -154,33 +189,34 @@ func (h *halfLevels) Save(ctx context.Context, level levels.Ref, who store.Who, 
 	return v, err
 }
 
-// A save that went half way, and can't be put back, says which part is saved, with Undo for it, and
-// never that nothing was.
+// pressHalf answers two questions of "Tests fail at random" in one save, one
+// kept at levels and one with the repository, while somebody else changes the
+// second one in between: with backFails the levels refuse to put the first back.
+func pressHalf(t *testing.T, script, backFails bool) (p *panelSite, half *halfLevels, body string) {
+	t.Helper()
+	p = newPanelSite(t)
+	half = &halfLevels{histLevels: p.hl, refuse: backFails}
+	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return half })
+	form := panelForm(p.open("flaky"))
+	form.Set("ci.rerun_failed_on_main", "on")
+	form.Set("ci.rerun_stopped_on_pulls", "on")
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", form)
+	has(t, body, `class="ui-looser"`)
+	half.after = func() { rowChanges(t, p.app) }
+	if script {
+		_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", panelUseIt(body))
+	} else {
+		_, body = postPage(t, p.c, p.srv.URL, "/r/acme/app/panel/flaky", panelUseIt(body))
+	}
+	return p, half, body
+}
+
+// A save that went half way, and can't be put back, says which part is saved,
+// with Undo for it, and never that nothing was.
 func TestHalfASaveSaysWhichHalf(t *testing.T) {
 	t.Parallel()
 	for _, script := range []bool{true, false} {
-		p := newPanelSite(t)
-		half := &halfLevels{histLevels: p.hl}
-		p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return half })
-		form := panelForm(p.open("flaky"))
-		form.Set("ci.rerun_failed_on_main", "on")
-		form.Set("ci.rerun_stopped_on_pulls", "on")
-		_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/flaky", form)
-		has(t, body, `class="ui-looser"`)
-		half.after = func() { // somebody else, meanwhile
-			rowChanges(t, p.app)
-			p.hl.fakeLevels.mu.Lock()
-			p.hl.saveFail = true // and what was saved can't be put back
-			p.hl.fakeLevels.mu.Unlock()
-		}
-		if script {
-			_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", panelUseIt(body))
-		} else {
-			_, body = postPage(t, p.c, p.srv.URL, "/r/acme/app/panel/flaky", panelUseIt(body))
-		}
-		p.hl.fakeLevels.mu.Lock()
-		p.hl.saveFail = false
-		p.hl.fakeLevels.mu.Unlock()
+		p, half, body := pressHalf(t, script, true)
 		if p.saved(levels.RerunFailedOnMain) != true {
 			t.Fatalf("script %v: the first half isn't saved:\n%s", script, panelText(body))
 		}
@@ -190,6 +226,7 @@ func TestHalfASaveSaysWhichHalf(t *testing.T) {
 		if undo == nil {
 			t.Fatalf("script %v: no Undo for what was saved", script)
 		}
+		half.refuse = false
 		p.save("flaky", url.Values{"undo": {strings.ReplaceAll(undo[1], "&amp;", "&")}})
 		if p.saved(levels.RerunFailedOnMain) == true {
 			t.Errorf("script %v: Undo left the half that was saved", script)
@@ -205,30 +242,26 @@ func rowChanges(t *testing.T, app *Server) {
 	}
 }
 
-// A panel's save is all or none: when what is kept with the repository can't
-// be saved, what was saved at levels goes back, and nothing says it was saved.
+// A panel saves its questions together or none: when what is kept with the
+// repository can't be saved after the levels' part, that part is put back, and
+// nothing says it was saved (TestHalfASaveSaysWhichHalf: when that fails too).
 func TestPanelSavesAllOrNone(t *testing.T) {
 	t.Parallel()
-	p := newPanelSite(t)
-	half := &halfLevels{histLevels: p.hl}
-	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return half })
-	form := panelForm(p.open("flaky"))
-	form.Set("ci.rerun_failed_on_main", "on")
-	form.Set("ci.rerun_stopped_on_pulls", "on")
-	_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/flaky", form)
-	half.after = func() { rowChanges(t, p.app) }
-	told := len(p.app.Events.Recent("acme/app", 100))
-	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", panelUseIt(body))
-	if got := p.saved(levels.RerunFailedOnMain); got != nil {
-		t.Errorf("the looser half stayed: %v", got)
-	}
-	has(t, body, "Nothing was saved")
-	lacks(t, body, "Saved: ", "Only a part was saved")
-	if panelUndoRe.MatchString(body) {
-		t.Error("an Undo for nothing")
-	}
-	if n := len(p.app.Events.Recent("acme/app", 100)); n != told {
-		t.Errorf("%d lines of What happened for a save that didn't", n-told)
+	for _, script := range []bool{true, false} {
+		p, _, body := pressHalf(t, script, false)
+		if got := p.saved(levels.RerunFailedOnMain); got != nil {
+			t.Errorf("script %v: the levels' part stayed saved: %v\n%s", script, got, panelText(body))
+		}
+		has(t, body, "Nothing was saved")
+		lacks(t, body, "Saved: ", "Only a part was saved")
+		if panelUndoRe.MatchString(body) {
+			t.Errorf("script %v: an Undo for nothing", script)
+		}
+		for _, e := range p.app.Events.Recent("acme/app", 100) {
+			if e.Kind == events.SettingChanged {
+				t.Errorf("script %v: What happened tells of a save that didn't: %s", script, e.Detail)
+			}
+		}
 	}
 }
 
