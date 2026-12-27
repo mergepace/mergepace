@@ -795,11 +795,7 @@ func TestBuilderKindSkillsAndMustRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	db.mu.Lock()
-	db.repo = append(db.repo,
-		store.StoredReference{ID: 20, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: kindSkill,
-			Pinned: agentrules.Pinned{Pin: "sss", PinnedText: "---\nname: migrations\n---\n", State: agentrules.StatePinned}},
-		store.StoredReference{ID: 21, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: kindDoc,
-			Pinned: agentrules.Pinned{Pin: "ddd", PinnedText: "Add first.", State: agentrules.StatePinned}})
+	db.repo = append(db.repo, pinnedRepoRef(20, kindSkill, "sss", "---\nname: migrations\n---\n"), pinnedRepoRef(21, kindDoc, "ddd", "Add first."))
 	db.mu.Unlock()
 	ctx := connectorCtx("octo", 1)
 

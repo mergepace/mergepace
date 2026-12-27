@@ -95,11 +95,7 @@ func mustReadApp(t *testing.T, private bool) (*Server, *refsDB, *keptVersions) {
 	}
 	db.mu.Lock()
 	db.repo[0].Reference, db.repo[1].Reference = handbook, guide
-	db.repo = append(db.repo,
-		store.StoredReference{ID: 9, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: api,
-			Pinned: agentrules.Pinned{Pin: "ddd444", PinnedText: "API.", State: agentrules.StatePinned}},
-		store.StoredReference{ID: 10, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: review,
-			Pinned: agentrules.Pinned{Pin: "eee555", PinnedText: "Review.", State: agentrules.StatePinned}})
+	db.repo = append(db.repo, pinnedRepoRef(9, api, "ddd444", "API."), pinnedRepoRef(10, review, "eee555", "Review."))
 	db.mu.Unlock()
 	kept := newKeptVersions()
 	app.Launch.Store = mustReadDB{skillStartsDB{newStartsDB(), db}, kept}
@@ -107,6 +103,12 @@ func mustReadApp(t *testing.T, private bool) (*Server, *refsDB, *keptVersions) {
 		app.keepRepoFacts("acme/app", true, 7)
 	}
 	return app, db, kept
+}
+
+// pinnedRepoRef is a pinned reference of acme/app's own, as the store keeps it.
+func pinnedRepoRef(id int64, r agentrules.Reference, pin, text string) store.StoredReference {
+	return store.StoredReference{ID: id, Level: store.RefLevelRepository, Repo: "acme/app", Org: "acme", Reference: r,
+		Pinned: agentrules.Pinned{Pin: pin, PinnedText: text, State: agentrules.StatePinned}}
 }
 
 // listedMustRead is an answer's must_read as "id@version title", in order.
