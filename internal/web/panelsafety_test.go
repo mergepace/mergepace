@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -135,13 +136,19 @@ func TestFollowNamesWhatItDoesntShow(t *testing.T) {
 }
 
 // halfLevels runs after once a change is saved at levels, before what is kept
-// with the repository is.
+// with the repository is; with refuse, every later save at levels fails.
 type halfLevels struct {
 	*histLevels
-	after func()
+	after  func()
+	refuse bool
 }
 
+var errHalfRefused = errors.New("refused")
+
 func (h *halfLevels) Save(ctx context.Context, level levels.Ref, who store.Who, changes []store.Change) (int64, error) {
+	if h.refuse && h.after == nil {
+		return 0, errHalfRefused
+	}
 	v, err := h.histLevels.Save(ctx, level, who, changes)
 	if after := h.after; err == nil && after != nil {
 		h.after = nil
@@ -150,13 +157,17 @@ func (h *halfLevels) Save(ctx context.Context, level levels.Ref, who store.Who, 
 	return v, err
 }
 
-// A save that went half way says which part is saved, with Undo for it, and
-// never that nothing was.
-func TestHalfASaveSaysWhichHalf(t *testing.T) {
+// A panel saves its questions together or none: when what is kept with the
+// repository can't be saved after the levels' part, that part is put back.
+// Only when putting it back fails too does the panel say which part is
+// saved, with Undo for it, and never that nothing was.
+func TestPanelSavesAllOrNone(t *testing.T) {
 	t.Parallel()
-	for _, script := range []bool{true, false} {
+	for _, c := range []struct {
+		script, backFails bool
+	}{{true, false}, {false, false}, {true, true}, {false, true}} {
 		p := newPanelSite(t)
-		half := &halfLevels{histLevels: p.hl}
+		half := &halfLevels{histLevels: p.hl, refuse: c.backFails}
 		p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return half })
 		form := panelForm(p.open("flaky"))
 		form.Set("ci.rerun_failed_on_main", "on")
@@ -168,23 +179,32 @@ func TestHalfASaveSaysWhichHalf(t *testing.T) {
 				t.Error(err)
 			}
 		}
-		if script {
+		if c.script {
 			_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", panelUseIt(body))
 		} else {
 			_, body = postPage(t, p.c, p.srv.URL, "/r/acme/app/panel/flaky", panelUseIt(body))
 		}
+		if !c.backFails {
+			if p.saved(levels.RerunFailedOnMain) == true {
+				t.Errorf("%+v: the levels' part stayed saved:\n%s", c, panelText(body))
+			}
+			has(t, body, "Nothing was saved")
+			lacks(t, body, "Only a part was saved")
+			continue
+		}
 		if p.saved(levels.RerunFailedOnMain) != true {
-			t.Fatalf("script %v: the first half isn't saved:\n%s", script, panelText(body))
+			t.Fatalf("%+v: the first half isn't saved:\n%s", c, panelText(body))
 		}
 		has(t, body, "Only a part was saved. The rest wasn", "Saved: ")
 		lacks(t, body, "Nothing was saved")
 		undo := panelUndoRe.FindStringSubmatch(body)
 		if undo == nil {
-			t.Fatalf("script %v: no Undo for what was saved", script)
+			t.Fatalf("%+v: no Undo for what was saved", c)
 		}
+		half.refuse = false
 		p.save("flaky", url.Values{"undo": {strings.ReplaceAll(undo[1], "&amp;", "&")}})
 		if p.saved(levels.RerunFailedOnMain) == true {
-			t.Errorf("script %v: Undo left the half that was saved", script)
+			t.Errorf("%+v: Undo left the half that was saved", c)
 		}
 	}
 }

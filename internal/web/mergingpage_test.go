@@ -479,7 +479,7 @@ func TestPanelsDontWaitForTheHost(t *testing.T) {
 	p := newPanelSite(t)
 	p.open("level") // who may change this is known
 	held := blockReads(t, p.app)
-	for _, id := range []string{"level", "speed", "folders", "enforce", "risky", "conflict"} {
+	for _, id := range []string{"level", "speed", "folders", "enforce", "risky", "conflict", "helper"} {
 		done := make(chan string, 1)
 		go func() {
 			_, _, body := p.hx(http.MethodGet, "/r/acme/app/panel/"+id, nil)

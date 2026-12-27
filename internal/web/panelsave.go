@@ -264,6 +264,7 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		}
 	}
 	undo := url.Values{}
+	saved := map[levels.Setting]int64{} // each setting saved at the level, at its version after the save
 	if p.job != nil {
 		if res, code := p.setJob(p.job); code != 0 {
 			return res, code
@@ -276,24 +277,32 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 			}
 			return res, code
 		}
-		if again := p.reread(); again != nil && !p.c.grant {
+		if again := p.reread(); again != nil {
 			for _, ck := range cks {
-				undo.Set("s."+string(ck.change.Setting), strconv.FormatInt(again.own.Version(levels.Setting(ck.change.Setting)), 10))
+				saved[levels.Setting(ck.change.Setting)] = again.own.Version(levels.Setting(ck.change.Setting))
+			}
+		}
+		if !p.c.grant {
+			for set, version := range saved {
+				undo.Set("s."+string(set), strconv.FormatInt(version, 10))
 			}
 		}
 	}
 	if len(kept) > 0 {
 		was := p.st
 		if res, code := p.inRow(kept, lines); code != 0 {
-			if len(cks) > 0 {
+			switch {
+			case len(cks) > 0 && !p.rollBack(saved):
 				p.halfSaved(&res, cks, undo)
-			} else if p.job != nil {
+			case p.job != nil:
 				p.dropJob(p.job, &res)
 			}
 			return res, code
 		}
 		for _, ch := range kept {
-			undo["k."+ch.Key] = []string{p.textIn(was, ch.Key), p.textIn(p.st, ch.Key)}
+			for _, key := range p.partsOf(ch) {
+				undo["k."+key] = []string{p.textIn(was, key), p.textIn(p.st, key)}
+			}
 		}
 	}
 	if p.job != nil {
@@ -301,6 +310,53 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		undo.Set(undoJob+p.job.was.ID, "1")
 	}
 	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
+}
+
+// partsOf are the questions of the panel whose answers ch saved: ch's own,
+// and for a setting, every question that is a part of it, since a change
+// folds them all under its first part's key (panels.Changes).
+func (p *panelSave) partsOf(ch panels.Change) []string {
+	keys := []string{ch.Key}
+	if ch.Setting == "" {
+		return keys
+	}
+	for _, a := range p.f.For(p.Names()).Asks {
+		if set, ok := panels.SettingOf(a.Key); ok && set == ch.Setting && a.Key != ch.Key {
+			keys = append(keys, a.Key)
+		}
+	}
+	return keys
+}
+
+// rollBack puts back each setting saved at the level, at its version after
+// the save, as Undo does: what the repository keeps couldn't be saved after
+// it, and a panel saves all its questions or none. It reports whether all of
+// them are back; when one isn't (somebody saved it meanwhile, or the store
+// refused), the save stays half done and halfSaved says which half.
+func (p *panelSave) rollBack(saved map[levels.Setting]int64) bool {
+	again := p.reread()
+	if again == nil || len(saved) == 0 {
+		return false
+	}
+	p.c = again
+	var back []*checkedChange
+	for _, set := range slices.Sorted(maps.Keys(saved)) {
+		d, known := levels.Lookup(set)
+		if !known {
+			return false
+		}
+		change, prob := p.s.planRestore(p.ctx, p.c, d, saved[set])
+		if prob != nil {
+			return false
+		}
+		ck, prob := p.s.checkLevelChange(p.ctx, p.c, d, change)
+		if prob != nil {
+			return false
+		}
+		back = append(back, ck)
+	}
+	_, code := p.commitLevel(back, nil)
+	return code == 0
 }
 
 // halfSaved makes res, why what is kept with the repository wasn't saved, say
@@ -851,6 +907,7 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 	var cks []*checkedChange
 	var lines []string
 	var kept []panels.Change
+	parts := url.Values{} // the earlier text of each part of a setting kept with the repository
 	jobs := false
 	for _, key := range sortedNames(back) {
 		if set, ok := strings.CutPrefix(key, "s."); ok {
@@ -898,18 +955,24 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 		if !ok || len(two) != 2 || !slices.ContainsFunc(p.f.For(p.Names()).Asks, func(a featurelist.Ask) bool { return a.Key == name }) || p.textIn(p.st, name) != two[1] || p.Value(name).Locked != "" {
 			return refusedPanel(http.StatusConflict, panelStale)
 		}
-		ch := panels.Change{Key: name, Text: two[0]}
-		if set, isSetting := panels.SettingOf(name); isSetting {
+		if _, isSetting := panels.SettingOf(name); isSetting {
 			if p.c != nil { // levels hold it, with a history to go back in
 				return refusedPanel(http.StatusConflict, panelStale)
 			}
-			value, problem := p.Codec().Put(name, two[0], p.Value(name).V)
-			if problem != "" {
-				return refusedPanel(http.StatusUnprocessableEntity, problem)
-			}
-			ch.Setting, ch.Value = set, value
+			parts.Set(name, two[0])
+			parts.Set(panels.VersionField+name, p.Value(name).Version)
+			continue
 		}
-		kept = append(kept, ch)
+		kept = append(kept, panels.Change{Key: name, Text: two[0]})
+	}
+	if len(parts) > 0 {
+		// The parts of one setting go back together, as one value, the way
+		// the panel's Save put them in (panels.Changes folds them).
+		back, problem, _ := panels.Changes(p.f, p, parts)
+		if problem != "" {
+			return refusedPanel(http.StatusUnprocessableEntity, problem)
+		}
+		kept = append(kept, back...)
 	}
 	if len(cks) == 0 && len(kept) == 0 && (!jobs || p.job == nil) {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)

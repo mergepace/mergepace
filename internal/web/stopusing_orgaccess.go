@@ -320,6 +320,9 @@ func (s *Server) orgAdminOf(ctx context.Context, login string, id int64, repo st
 		return false, nil
 	}
 	perm, err := s.permission(ctx, login, id, repo, fresh)
+	if errors.Is(err, errNoKeptRole) { // a kept-only page: not asked, not refused
+		return false, nil
+	}
 	if err != nil {
 		s.Log.Warn("delete organization data: couldn't check the person's access; refused", "repo", repo, "err", err)
 		return false, nil
@@ -329,6 +332,9 @@ func (s *Server) orgAdminOf(ctx context.Context, login string, id int64, repo st
 	}
 	owner, name, _ := strings.Cut(repo, "/")
 	role, err := s.orgRole(ctx, owner, name, login, id, fresh)
+	if errors.Is(err, errNoKeptRole) || keptHost(ctx) && errors.Is(err, github.ErrNoMembersRead) {
+		return false, nil // a kept-only page never reads the code host
+	}
 	if errors.Is(err, github.ErrNoMembersRead) {
 		// The installation is read once per request: its page goes with
 		// the error, for the page's link.
@@ -402,6 +408,9 @@ func (s *Server) orgRole(ctx context.Context, owner, name, login string, id int6
 				return github.OrgNone, github.ErrNoMembersRead
 			}
 			return e.perm, nil
+		}
+		if keptHost(ctx) { // a page drawn from kept state: no read of the code host
+			return github.OrgNone, errNoKeptRole
 		}
 	}
 	role, got, err := s.GitHub.OrgRole(ctx, owner, name, login)

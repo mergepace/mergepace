@@ -346,7 +346,7 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		p.Body, _ = s.partial("agents", "budgetblock", s.agentsBudget(r, sp.repo, may))
 		return
 	case f.ID == "helper":
-		helperPanel(s, r, sp, p)
+		helperPanel(ctx, s, r, sp, p)
 		return
 	default:
 		return
@@ -390,9 +390,12 @@ func addMissingJobs(s *Server, r *http.Request, d *pageData) {
 }
 
 // helperPanel adds the way to the workspace's own model key, for its admins.
-func helperPanel(s *Server, r *http.Request, sp panelSpot, p *ui.Panel) {
+// It decides from the access answers already kept, never a read of the code
+// host: the panel is drawn into the page before its first byte. Until the
+// answers are kept the way stays hidden (the Workspace page has it too).
+func helperPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p *ui.Panel) {
 	owner, _, _ := strings.Cut(sp.repo, "/")
-	if p.Second == nil && p.Looser == nil && s.viewerOrgAdmin(r.Context(), r, sp.repo) {
+	if p.Second == nil && p.Looser == nil && s.viewerOrgAdmin(withKeptHost(ctx), r, sp.repo) {
 		p.Second = &ui.Action{Label: "Use my own model key", Href: "/w/" + url.PathEscape(owner) + "/model-key"}
 	}
 }

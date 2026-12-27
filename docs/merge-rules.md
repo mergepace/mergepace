@@ -253,6 +253,9 @@ rare one is under **Changed less often** in its panel:
 After a panel saves, it shows what changed with **Undo**, which puts back the
 value saved just before, the same way restoring a version does. A panel with
 several questions saves them together, and one **Undo** puts all of them back.
+If one of them can't be saved, none is. Only if Mergepace can't put back what
+it had already saved does the panel say **Only a part was saved**, with what
+is saved and **Undo** for it.
 If going back makes anything looser, it lists the "Looser:" lines first and
 restores only when you press **Use it**. **Undo** is for the repository's
 admins, and Mergepace checks that again when you press it. Older versions of
