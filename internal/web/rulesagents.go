@@ -1299,14 +1299,8 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		return
 	}
 	if ref, ok := f.newDoc(); ok {
-		d, why := docWidenStep(r.Context(), s, r, ref, "", repoWorkspaceSlug(r.Context(), s, repo), repo)
-		switch {
-		case why != "":
-			problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
-			return
-		case d != nil && !d.may:
-			code, msg := d.refused()
-			problem(code, "Nothing was saved. "+msg)
+		d, ok := widenOrRefuse(docWidenStep(r.Context(), s, r, ref, "", repoWorkspaceSlug(r.Context(), s, repo), repo))(problem)
+		if !ok {
 			return
 		}
 		f.widen = d
@@ -1342,9 +1336,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 		lines = agentRulesLooser(*st, next, notSentPlainRules(st.AgentRules, f), removedReferences(st.AgentReferences, f))
-		if f.widen != nil {
-			lines = append(lines, f.widen.Looser())
-		}
+		lines = f.widen.looserLines(lines)
 		if len(lines) > 0 && f.confirm != looserKey(lines) {
 			out = ask
 			return
@@ -1372,7 +1364,7 @@ func (s *Server) saveAgentRulesForm(w http.ResponseWriter, r *http.Request, repo
 		s.agentRulesShow(w, r, repo, http.StatusConflict, func(v *agentRulesView) {
 			v.Looser, v.Confirm = lines, looserKey(lines)
 			if f.widen != nil {
-				v.AskTitle, v.UseLabel = f.widen.Ask()+" Nothing is saved yet. This is looser:", docconnect.WidenLabel
+				v.AskTitle, v.UseLabel = f.widen.askTitle(), docconnect.WidenLabel
 			}
 		})
 		return

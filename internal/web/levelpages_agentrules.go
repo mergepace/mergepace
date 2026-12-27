@@ -365,14 +365,8 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 		problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
 		return
 	}
-	widen, why := levelWidenStep(ctx, s, r, c, sp, f)
-	if why != "" {
-		problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
-		return
-	}
-	if widen != nil && !widen.may {
-		code, msg := widen.refused()
-		problem(code, "Nothing was saved. "+msg)
+	widen, ok := widenOrRefuse(levelWidenStep(ctx, s, r, c, sp, f))(problem)
+	if !ok {
 		return
 	}
 	if agentrules.ReferencesChanged(ownRefs, nextRefs) {
@@ -393,15 +387,11 @@ func (s *Server) levelAgentRulesSave(ctx context.Context, w http.ResponseWriter,
 			}
 		}
 	}
-	if widen != nil {
-		lines = append(lines, widen.Looser())
-	}
+	lines = widen.looserLines(lines)
 	if len(lines) > 0 && f.confirm != looserKey(lines) {
 		show(http.StatusOK, func(a *agentRulesView) {
 			a.askLooser(lines, a.Page)
-			if widen != nil {
-				a.LooserUI.Title, a.LooserUI.Use.Label = widen.Ask()+" Nothing is saved yet. This is looser:", docconnect.WidenLabel
-			}
+			widen.ask(a.LooserUI)
 			a.keepPosted(f)
 		})
 		return

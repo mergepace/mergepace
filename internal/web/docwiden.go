@@ -126,9 +126,42 @@ func mayWidenConnection(w http.ResponseWriter, r *http.Request, c integrationCal
 	}
 }
 
-// refused is what the person reads when they may not widen it, with the
-// status a post from them gets.
-func (d *docWiden) refused() (int, string) { return http.StatusForbidden, d.Refused() }
+// looserLines are a save's "Looser:" lines with the widening's added (none
+// without one).
+func (d *docWiden) looserLines(lines []string) []string {
+	if d == nil {
+		return lines
+	}
+	return append(lines, d.Looser())
+}
+
+// askTitle is the line over the question: the source can't read it yet.
+func (d *docWiden) askTitle() string { return d.Ask() + " Nothing is saved yet. This is looser:" }
+
+// ask makes q, a save's "Looser:" question, the step's: its line, and its
+// button "Let it read this document" (nothing without one).
+func (d *docWiden) ask(q *uiLooser) {
+	if d != nil && q != nil && q.Use != nil {
+		q.Title, q.Use.Label = d.askTitle(), docconnect.WidenLabel
+	}
+}
+
+// widenOrRefuse takes docWidenStep's answer: a document that can't be
+// placed, or one whose connection the person may not widen, is refused
+// through problem, saving nothing (ok false); otherwise the step, if any.
+func widenOrRefuse(d *docWiden, why string) func(problem func(int, string)) (*docWiden, bool) {
+	return func(problem func(int, string)) (*docWiden, bool) {
+		switch {
+		case why != "":
+			problem(http.StatusUnprocessableEntity, "Nothing was saved. "+why)
+			return nil, false
+		case d != nil && !d.may:
+			problem(http.StatusForbidden, "Nothing was saved. "+d.Refused())
+			return nil, false
+		}
+		return d, true
+	}
+}
 
 // widen saves the entry through the workspace's integrations API, which
 // checks again who may and records the change. It answers why not, with
