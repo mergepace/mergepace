@@ -121,7 +121,8 @@ const takeOnWait = 5 * time.Second
 type takenRepos struct {
 	mu     sync.Mutex
 	at     map[string]time.Time
-	owned  map[string]int64 // by the same names: the owner recorded for it (fillOwner)
+	owned  map[string]int64     // by the same names: the owner recorded for it (fillOwner)
+	named  map[string]time.Time // by the same names: when nameOwner asks again
 	loaded bool
 	tried  time.Time
 }
@@ -261,6 +262,52 @@ func fillOwner(ctx context.Context, s *Server, r *webhookRepo) {
 	}
 }
 
+// nameOwnerAgain is how long a copy waits to ask again about the owner of a
+// repository that has no name saved (one in no workspace yet), and
+// nameOwnerKnown about one that has.
+const (
+	nameOwnerAgain = 10 * time.Minute
+	nameOwnerKnown = 24 * time.Hour
+)
+
+// nameOwner saves the login of r's owner, as a signed delivery names it, for
+// an account in a workspace that has none (store.NameHostOwner, #1506). Only
+// after fillOwner found that r is recorded as this owner's. A failure is
+// logged and the delivery goes on: a later one tries again.
+func nameOwner(ctx context.Context, s *Server, r *webhookRepo) {
+	db, ownerID := s.hostLevels(), repoOwnerID(r)
+	if db == nil || ownerID <= 0 || s.GitHub == nil {
+		return
+	}
+	key, t, now := strings.ToLower(r.FullName), &s.removedRepos().taken, s.Now()
+	t.mu.Lock()
+	due := t.owned[key] == ownerID && !now.Before(t.named[key])
+	if due { // before asking, so deliveries at once ask once
+		if t.named == nil {
+			t.named = map[string]time.Time{}
+		}
+		t.named[key] = now.Add(nameOwnerAgain)
+	}
+	t.mu.Unlock()
+	if !due {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, takeOnWait)
+	defer cancel()
+	known, err := db.NameHostOwner(ctx, s.GitHub.Host(), strconv.FormatInt(ownerID, 10), r.Owner.Login, store.OrgKind(r.Owner.Type))
+	if err != nil {
+		s.Log.Warn("webhook: couldn't save the name of the repository's owner", "repo", r.FullName, "err", err)
+		return
+	}
+	if known {
+		t.mu.Lock()
+		defer t.mu.Unlock()
+		if _, held := t.owned[key]; held {
+			t.named[key] = now.Add(nameOwnerKnown)
+		}
+	}
+}
+
 // deliveryTakeOn is takeOnRepo for a delivery from the code host: a
 // repository "Stop using Mergepace" freed isn't taken back. While the
 // repositories can't be counted, a delivery is let through only for a
@@ -337,6 +384,7 @@ func (s *Server) noteTaken(key string, now time.Time) {
 		for _, e := range all[:max(1, len(all)/10)] {
 			delete(t.at, e.key)
 			delete(t.owned, e.key)
+			delete(t.named, e.key)
 		}
 	}
 	t.at[key] = now
@@ -350,6 +398,7 @@ func (s *Server) forgetTaken(repos ...string) {
 	for _, r := range repos {
 		delete(t.at, strings.ToLower(r))
 		delete(t.owned, strings.ToLower(r))
+		delete(t.named, strings.ToLower(r))
 	}
 }
 

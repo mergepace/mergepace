@@ -211,6 +211,7 @@ func (s *Server) renameRepoFrom(ctx context.Context, arrived time.Time, repo *we
 type HostLevelsStore interface {
 	MoveHostRepo(ctx context.Context, m store.HostRepoMove) (store.HostRepoMoved, error)
 	RenameHostOrg(ctx context.Context, host, ownerID, from, login string) (bool, error)
+	NameHostOwner(ctx context.Context, host, ownerID, login, kind string) (bool, error)
 	HostOrgRepoNames(ctx context.Context, host, ownerID string) ([]string, error)
 	UninstallHostOrg(ctx context.Context, host, ownerID, login, kind string, at time.Time) error
 	InstallHostOrg(ctx context.Context, host, ownerID, login string, repos []store.Repository) (bool, error)
