@@ -914,14 +914,14 @@ func (db *DB) AddApprovals(ctx context.Context, list []approvals.Approval, now t
 			// when it is unbound and that name alone doesn't count.
 			conflict := `DO NOTHING`
 			if a.Bound() && !(approvals.Approval{Agent: a.Agent}).Counts() {
-				conflict = `(repo, pr, sha, agent) DO UPDATE SET at = EXCLUDED.at, token_nonce = EXCLUDED.token_nonce, maker_id = EXCLUDED.maker_id, setup_group = EXCLUDED.setup_group, base = EXCLUDED.base, rules_version = EXCLUDED.rules_version, principles = EXCLUDED.principles WHERE approvals.token_nonce = ''`
+				conflict = `(repo, pr, sha, agent, kind) DO UPDATE SET at = EXCLUDED.at, token_nonce = EXCLUDED.token_nonce, maker_id = EXCLUDED.maker_id, setup_group = EXCLUDED.setup_group, base = EXCLUDED.base, rules_version = EXCLUDED.rules_version, principles = EXCLUDED.principles WHERE approvals.token_nonce = ''`
 			}
 			answers, err := answersJSON(a.Principles)
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) ON CONFLICT `+conflict,
-				strings.ToLower(a.Repo), a.PR, a.SHA, a.Agent, a.At, a.TokenNonce, a.MakerID, a.Group, a.Base, a.RulesVersion, answers); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT `+conflict,
+				strings.ToLower(a.Repo), a.PR, a.SHA, a.Agent, a.At, a.TokenNonce, a.MakerID, a.Group, a.Base, a.RulesVersion, answers, a.Kind); err != nil {
 				return err
 			}
 		}
@@ -939,7 +939,7 @@ func (db *DB) LoadApprovals(ctx context.Context, now time.Time) ([]approvals.App
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (approvals.Approval, error) {
 		var a approvals.Approval
 		var answers []byte
-		if err := row.Scan(&a.Repo, &a.PR, &a.SHA, &a.Agent, &a.At, &a.TokenNonce, &a.MakerID, &a.Group, &a.Base, &a.RulesVersion, &answers); err != nil {
+		if err := row.Scan(&a.Repo, &a.PR, &a.SHA, &a.Agent, &a.At, &a.TokenNonce, &a.MakerID, &a.Group, &a.Base, &a.RulesVersion, &answers, &a.Kind); err != nil {
 			return a, err
 		}
 		list, err := readAnswers(answers)
@@ -960,13 +960,14 @@ var _ approvals.Backend = (*ApprovalRows)(nil)
 
 // approvalColumns are the approvals columns as scanApproval reads them.
 // base is "" for an approval saved before bases were recorded (#1631);
-// principles is the reviewer's principle answers (#3723), [] when none.
-const approvalColumns = `repo, pr, sha, agent, at, token_nonce, maker_id, setup_group, base, rules_version, principles`
+// principles is the reviewer's principle answers (#3723), [] when none;
+// kind is the kind of reviewer it was given as (#1234), '' for the general one.
+const approvalColumns = `repo, pr, sha, agent, at, token_nonce, maker_id, setup_group, base, rules_version, principles, kind`
 
 func scanApproval(row pgx.CollectableRow) (approvals.Approval, error) {
 	var a approvals.Approval
 	var answers []byte
-	if err := row.Scan(&a.Repo, &a.PR, &a.SHA, &a.Agent, &a.At, &a.TokenNonce, &a.MakerID, &a.Group, &a.Base, &a.RulesVersion, &answers); err != nil {
+	if err := row.Scan(&a.Repo, &a.PR, &a.SHA, &a.Agent, &a.At, &a.TokenNonce, &a.MakerID, &a.Group, &a.Base, &a.RulesVersion, &answers, &a.Kind); err != nil {
 		return a, err
 	}
 	a.At = a.At.UTC()
@@ -1033,11 +1034,11 @@ func (r *ApprovalRows) Add(ctx context.Context, a approvals.Approval) (earlier a
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-			ON CONFLICT (repo, pr, sha, agent) DO UPDATE SET at = EXCLUDED.at, token_nonce = EXCLUDED.token_nonce,
+		_, err = tx.Exec(ctx, `INSERT INTO approvals (`+approvalColumns+`) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			ON CONFLICT (repo, pr, sha, agent, kind) DO UPDATE SET at = EXCLUDED.at, token_nonce = EXCLUDED.token_nonce,
 				maker_id = EXCLUDED.maker_id, setup_group = EXCLUDED.setup_group, base = EXCLUDED.base, rules_version = EXCLUDED.rules_version,
 				principles = EXCLUDED.principles`,
-			repo, a.PR, a.SHA, a.Agent, a.At, a.TokenNonce, a.MakerID, a.Group, a.Base, a.RulesVersion, answers)
+			repo, a.PR, a.SHA, a.Agent, a.At, a.TokenNonce, a.MakerID, a.Group, a.Base, a.RulesVersion, answers, a.Kind)
 		return err
 	})
 	if err != nil {

@@ -721,18 +721,21 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		s.noteStartRefused(ctx, st, launcher.RefusedClosed)
 		return startInfoAnswer{}, errStartClosed
 	}
-	var text string
+	var (
+		text       string
+		kindNeeded bool // a reviewer of a needed kind (#1234): it approves
+	)
 	switch st.Role {
 	case launcher.RoleBuilder:
 		text = s.builderText(ctx, st.Repo)
 	case launcher.RoleReviewer:
 		text = s.reviewerText(ctx, st.Repo)
 		if st.Kind != "" {
-			t, err := kindText(st, kindReadsOf(ctx, s, st.Repo), s.Log)
+			t, needed, err := kindText(st, kindReadsOf(ctx, s, st.Repo), s.Log)
 			if err != nil {
 				return startInfoAnswer{}, err
 			}
-			text = t
+			text, kindNeeded = t, needed
 		}
 	case launcher.RolePlanner:
 		text = s.plannerText(ctx, st.Repo)
@@ -838,8 +841,9 @@ func (s *Server) startInfo(ctx context.Context, st launcher.Start, holder, login
 		RoleText: text, RoleTextVersion: hex.EncodeToString(sum[:6]), Skills: skills, SkillsOnly: s.skillsOnly(ctx, st.Repo),
 		mustReadPart: mustReaderOf(s).startAs(ctx, st, role, why), Kind: st.Kind, KindsAlsoLook: also}
 	saveStartText(ctx, saver, s.Log, st, ans.RoleTextVersion)
-	// A reviewer of one kind can't approve yet, so it gets no key.
-	if login != "" && st.Role == launcher.RoleReviewer && st.Kind == "" {
+	// A reviewer of an advice-only kind can't approve, so it gets no key;
+	// one of a needed kind approves, as the general reviewer does (#1234).
+	if login != "" && st.Role == launcher.RoleReviewer && (st.Kind == "" || kindNeeded) {
 		// Through the connector only: a run through the API already
 		// approves with its own start key.
 		key, why, err := s.reviewerApprovalKey(ctx, st)
@@ -1542,19 +1546,19 @@ func kindsAlsoLook(ctx context.Context, db LauncherStore, log *slog.Logger, st l
 // (prompts.ReviewKind), with the kind as it is in force now (read with
 // reads): its name, what it looks for and its files. A kind no longer
 // in force, or kinds that can't be read, refuse the start: its run stops,
-// and reviews nothing with a text Mergepace can't check.
-func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (string, error) {
+// and reviews nothing with a text Mergepace can't check. needed says the
+// kind's approval is needed (#1234): its run approves, and gets an
+// approval key; an advice-only kind's run only comments.
+func kindText(st launcher.Start, reads kindReads, log *slog.Logger) (text string, needed bool, err error) {
 	kinds, err := reads.kinds(st.Repo)
 	if err != nil {
 		log.Warn("start_info: couldn't read the kinds of reviewers", "repo", st.Repo, "start", st.ID, "err", err)
-		return "", &startInfoErr{http.StatusServiceUnavailable, "Mergepace can't read this repository's kinds of reviewers just now, so it can't say what this run looks for. Stop: Mergepace starts it again later."}
+		return "", false, &startInfoErr{http.StatusServiceUnavailable, "Mergepace can't read this repository's kinds of reviewers just now, so it can't say what this run looks for. Stop: Mergepace starts it again later."}
 	}
-	for _, k := range kinds {
-		if strings.EqualFold(strings.TrimSpace(k.Name), st.Kind) && !k.NoReview {
-			return prompts.ReviewKind(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Files: k.Files}), nil
-		}
+	if k, ok := kindNamed(kinds, st.Kind); ok {
+		return prompts.ReviewKind(st.Repo, prompts.Kind{Name: k.Name, Text: k.Text, Files: k.Files, Needed: k.Needed()}), k.Needed(), nil
 	}
-	return "", &startInfoErr{http.StatusConflict, fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s. Stop: there is nothing to review.", st.Kind, st.Repo)}
+	return "", false, &startInfoErr{http.StatusConflict, fmt.Sprintf("This run was started for the %s reviewer, which is no longer on for %s. Stop: there is nothing to review.", st.Kind, st.Repo)}
 }
 
 // kindReadsOf reads repo's kinds in force through s's saved settings.

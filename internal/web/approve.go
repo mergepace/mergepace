@@ -151,7 +151,13 @@ func (s *Server) approveWith(ctx context.Context, repo string, pr int, agent, he
 	if err := s.baseChangedRefusal(ctx, repo, p, agent, b, ns); err != nil {
 		return approvals.Approval{}, rulesPart{}, err
 	}
-	a := approvals.Approval{Repo: repo, PR: pr, SHA: p.Head.SHA, Agent: agent, TokenNonce: b.nonce, MakerID: b.maker, Base: p.Base.Ref, Principles: answers}
+	// The kind of reviewer it is given as: its run's own start's, never
+	// what the agent sent (#1234).
+	kind, err := s.approvalKind(ctx, repo, b, ns)
+	if err != nil {
+		return approvals.Approval{}, rulesPart{}, err
+	}
+	a := approvals.Approval{Repo: repo, PR: pr, SHA: p.Head.SHA, Agent: agent, TokenNonce: b.nonce, MakerID: b.maker, Base: p.Base.Ref, Principles: answers, Kind: kind}
 	if !b.connector && b.self() != b.nonce {
 		a.Group = b.self()
 	}
@@ -201,10 +207,16 @@ func (s *Server) approveWith(ctx context.Context, repo string, pr int, agent, he
 	}
 	// Holder: the key or account it came through, so only the start's own
 	// account clears a reviewer hold with it (ReviewersCantApprove, #2015).
-	s.Events.Add(events.Event{Repo: repo, Kind: events.Approved, PR: pr, Agent: agent, Detail: p.Head.SHA, Holder: b.self()})
+	if a.Kind != "" {
+		// A kind's approval has its own event (#1234): nothing that reads
+		// Approved takes it for the general reviewer's.
+		s.Events.Add(events.Event{Repo: repo, Kind: events.KindApproved, PR: pr, Agent: agent, Detail: p.Head.SHA + " " + a.Kind, Holder: b.self()})
+	} else {
+		s.Events.Add(events.Event{Repo: repo, Kind: events.Approved, PR: pr, Agent: agent, Detail: p.Head.SHA, Holder: b.self()})
+	}
 	s.forgetPR(repo, pr)
 	s.queueCheck(repo, pr)
-	s.Log.Info("approved through Mergepace", "repo", repo, "pr", pr, "agent", agent, "bound", b.nonce != "")
+	s.Log.Info("approved through Mergepace", "repo", repo, "pr", pr, "agent", agent, "bound", b.nonce != "", "kind", a.Kind)
 	return a, rules, nil
 }
 

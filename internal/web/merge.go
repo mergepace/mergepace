@@ -25,10 +25,12 @@ import (
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/prchecks"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/wording"
 )
 
 // Merge rules: who may merge a pull request, decided from what GitHub says
@@ -236,6 +238,13 @@ func (s *Server) prFactsAsked(ctx context.Context, repo string, number int) (mer
 // prWho is what Mergepace's own merging needs to know about who made a
 // pull request, read from the pull request detail the rules read anyway.
 type prWho struct {
+	// kinds are the kinds of reviewers in force for the repository, read
+	// before the facts (#1234), or kindsErr when they can't be read (no
+	// merge then: fail closed). kindLines: where each needed kind the
+	// head calls stands, worked out with the facts (kindLinesOn).
+	kinds     []reviewkinds.Kind
+	kindsErr  error
+	kindLines []approvals.KindLine
 	// said: the pull request checklist's lines its description clears
 	// with a fixed "none" line (prchecks.SaidIn), read from the
 	// description the decision already read: nothing else in it is read.
@@ -1134,6 +1143,13 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 		}
 	}
 	f.Reviewers = tally.list()
+	// The needed kinds of reviewers the head calls, and whose approval of
+	// each is in (#1234): counted apart from the general one, with the same
+	// checks (its key, its account's write access, its claims, who built
+	// it, its base). A person's approval on the code host counts for each.
+	if who.kindsErr == nil && len(who.kinds) > 0 {
+		who.kindLines = s.kindLinesOn(ctx, repo, number, pr.Head.SHA, who.kinds, f, built, writer, onBase)
+	}
 
 	// The stats (ChangesAsked) come last, under their own short deadline: a
 	// slow or rate-limited read for them must not slow or fail the decision.
@@ -1469,6 +1485,13 @@ type mergeAnswer struct {
 	// False until mainHold ran, or when main couldn't be read (fail
 	// closed). Never sent.
 	fixMain bool
+	// kindLines: where each needed kind of reviewer the head calls stands
+	// (#1234), for the merge check's list; kindsHeld: the rules allowed
+	// it but a needed kind hasn't approved (or the kinds can't be read:
+	// kindsUnread), so it isn't allowed (kindsHold). Never sent.
+	kindLines   []approvals.KindLine
+	kindsHeld   bool
+	kindsUnread bool
 	// mergeHeld: why Mergepace's own merge of this allowed head waits, in
 	// words, with when it tries again where that is known (holdMerge,
 	// #3543); "" while nothing holds it. Set on the kept decision only,
@@ -1637,11 +1660,76 @@ func makeRoom[V any](m map[string]V, max int, at func(V) time.Time, busy func(V)
 // last read of who made the pull request's commits (commitPeopleRead).
 const peopleKey = "\x00people"
 
+// kindLinesOn is where each needed kind of reviewer in kinds that the head
+// sha calls (reviewkinds.Called: from f's files and labels; a list that
+// isn't whole calls every needed kind) stands (#1234): approved when an
+// approval through Mergepace of that kind, on sha itself, counts as the
+// general reviewer's would (mergepaceApprovalsOn, with the same builders,
+// write access and base checks), or by a person when a person's approval
+// on the code host counts (f.Approvals). One that can't be checked just now
+// waits (fail closed).
+func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, sha string, kinds []reviewkinds.Kind, f mergerule.Facts, built *builders,
+	writer func(string) (bool, error), onBase func(approvals.Approval) bool) []approvals.KindLine {
+	whole := !f.Partial
+	var called []approvals.NeededKind
+	for _, k := range reviewkinds.Called(kinds, reviewkinds.Changes{Files: f.Files, Labels: f.Labels, Whole: whole}) {
+		if k.Needed() {
+			called = append(called, approvals.NeededKind{Name: k.Name, Files: k.Files})
+		}
+	}
+	if len(called) == 0 {
+		return nil
+	}
+	return approvals.KindLines(called, f.Files, whole, f.Approvals > 0, func(kind string) bool {
+		approved := false
+		s.mergepaceApprovalsWhy(ctx, repo, pr, sha, carryFrom{kind: kind}, built, writer, onBase, func(approvals.Approval) bool {
+			approved = true
+			return true
+		}, nil)
+		return approved
+	})
+}
+
+// kindsHold holds ans, decided with who, while a needed kind of reviewer
+// its head calls hasn't approved (#1234): on top of what the rules ask, so
+// it is never looser. Kinds that can't be read hold it too (fail closed).
+// The rules' own outcome and needs stay, so no general reviewer is started
+// again for it: the dispatcher starts the waiting kinds (kindsWaiting).
+func kindsHold(ans *mergeAnswer, who *prWho) {
+	ans.kindLines = who.kindLines
+	if who.kindsErr != nil {
+		ans.kindsUnread = true
+		if ans.Allowed {
+			ans.Allowed, ans.kindsHeld = false, true
+			ans.Why += " " + kindsUnreadWhy
+		}
+		return
+	}
+	waiting := approvals.Waiting(who.kindLines)
+	if len(waiting) == 0 || !ans.Allowed {
+		return
+	}
+	ans.Allowed, ans.kindsHeld = false, true
+	ans.Why += " " + KindsWaitWhy(waiting)
+}
+
+// kindsUnreadWhy is what a decision held because the kinds of reviewers
+// can't be read says.
+const kindsUnreadWhy = "Mergepace can't read this repository's kinds of reviewers just now, so it doesn't merge until it can: try again in a minute."
+
+// KindsWaitWhy is the sentence a decision held by needed kinds of
+// reviewers adds: which reviews it waits for, and who can give them.
+func KindsWaitWhy(kinds []string) string {
+	return fmt.Sprintf("It waits for the %s %s: %s needed on top of the rules. Mergepace starts %s, or a person with write access approves it.",
+		wording.AndList(kinds), wording.Plural(len(kinds), "review", "reviews"), wording.Plural(len(kinds), "that kind of reviewer is", "those kinds of reviewers are"),
+		wording.Plural(len(kinds), "that reviewer", "those reviewers"))
+}
+
 // approvalKey names one approval for mergeEntry.seen. The time is the
 // approving copy's, only used to tell an approval made again under the
 // same name from the one seen: no clocks are compared.
 func approvalKey(a approvals.Approval) string {
-	return a.Agent + "\x00" + a.TokenNonce + "\x00" + a.At.UTC().Format(time.RFC3339Nano)
+	return a.Agent + "\x00" + a.TokenNonce + "\x00" + a.Kind + "\x00" + a.At.UTC().Format(time.RFC3339Nano)
 }
 
 // approvalsSeen reads the approvals made through Mergepace that stand for
@@ -1653,7 +1741,7 @@ func (s *Server) approvalsSeen(ans mergeAnswer) map[string]bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	list, _, err := s.headApprovals(ctx, ans.Repo, ans.PR, ans.Head, ans.carryFrom())
+	list, err := s.headApprovalsAll(ctx, ans.Repo, ans.PR, ans.Head, ans.carryFrom())
 	if err != nil {
 		return nil
 	}
@@ -1688,7 +1776,7 @@ func (s *Server) approvedSince(repo string, number int, e *mergeEntry) bool {
 	stale := e.seen == nil
 	if !stale {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		list, _, err := s.headApprovals(ctx, repo, number, e.ans.Head, e.ans.carryFrom())
+		list, err := s.headApprovalsAll(ctx, repo, number, e.ans.Head, e.ans.carryFrom())
 		cancel()
 		stale = err != nil
 		for _, a := range list {
@@ -1925,6 +2013,8 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 	if lerr != nil {
 		perr = lerr // the ID can't be read: nothing is decided
 	}
+	// The kinds of reviewers in force, from saved settings only (#1234).
+	who.kinds, who.kindsErr = kindReadsOf(rctx, s, repo).kinds(repo)
 	who.sets = sets
 	policy := cfg.Merge
 	var (
@@ -1971,6 +2061,7 @@ func (s *Server) decideMerge(ctx context.Context, repo string, number int) (merg
 		}
 		ans.Decision, ans.WaitsForCI = cd.Decision, cd.WaitsForCI
 		ans.Needs = inWordsOf(hostInfo(s.Router, repo), ans.Needs)
+		kindsHold(&ans, &who)
 		ans.reviewInOnceGreen = reviewInOnceGreen(chain, cd, f.CIState)
 		ans.noTests = f.CIState == github.ChecksNone && chainNoTests(chain)
 		ans.RulesFrom, ans.DecidedByFloor = decidedLevels(cd.Set, len(chain), who.sets, lv, s.serverFloorOn())
