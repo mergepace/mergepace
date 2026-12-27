@@ -2,15 +2,16 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // ---- More limits (#3601) ----

@@ -9,16 +9,12 @@ import (
 )
 
 // The page lists what it does in order, asks first, and lists what it
-// can't remove; the Rules tab leads to it.
+// can't remove.
 func TestStopPage(t *testing.T) {
 	t.Parallel()
 
 	srv, _, h, c, issue, _, _ := stopSite(t)
-	_, body := get(t, c, srv+"/r/acme/app/rules?open=more")
-	if !strings.Contains(body, `href="/settings?repo=acme/app&amp;open=leave"`) {
-		t.Fatalf("no way to the page from Rules\n%s", body)
-	}
-	_, body = get(t, c, srv+"/settings?repo=acme/app&open=leave")
+	_, body := get(t, c, srv+"/settings?repo=acme/app&open=leave")
 	inOrder(t, body, "Stop using Mergepace", "Pauses everything", "Stops requiring Mergepace", "Closes the status issue",
 		"Removes 1 connection", "Cancels 1 access key", "To come back: new keys and connections", `class="ask-first"`, `action="/r/acme/app/stop"`,
 		"What Mergepace can't remove", "task label", "Workflow files", "Secrets", "Scheduled tasks", "mergepace logout")

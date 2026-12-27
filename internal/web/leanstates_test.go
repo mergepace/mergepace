@@ -75,9 +75,6 @@ func TestNoCatchAllFoldInATemplate(t *testing.T) {
 		t.Fatalf("%d templates, %v", len(files), err)
 	}
 	for _, f := range files {
-		if filepath.Base(f) == "rules.html" {
-			continue // the old Rules page, which no address draws any more
-		}
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)

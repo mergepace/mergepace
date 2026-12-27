@@ -5,9 +5,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mergepace/mergepace/internal/agentplan"
 	"net/http"
 	"testing"
+
+	"github.com/mergepace/mergepace/internal/agentplan"
 )
 
 // forgetTeamFacts drops the facts this copy holds, for a test that changes

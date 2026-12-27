@@ -459,21 +459,6 @@ func resetChanges(changes []store.Change, lvl levels.Level) []store.Change {
 	return out
 }
 
-// resetHeld is the Settings form's reset ("Use the server's settings") of
-// the settings levels hold that the page shows: each back to the server's
-// value, which at the repository's level is "use the level above's". The
-// merge rules, agent detection and the mode are kept, as the reset keeps
-// them in the saved row.
-func resetHeld(repo string, base config.Config) func(*settings.Settings) {
-	return func(st *settings.Settings) {
-		d := settings.From(repo, base)
-		st.Label, st.MinAgents, st.MaxAgents, st.TargetMergeHours, st.ClaimMinutes = d.Label, d.MinAgents, d.MaxAgents, d.TargetMergeHours, d.ClaimMinutes
-		st.Instructions, st.Planner, st.Improver, st.Ideas, st.RiskyFoundOff = d.Instructions, d.Planner, d.Improver, d.Ideas, d.RiskyFoundOff
-		st.QA, st.QAURL = d.QA, d.QAURL
-		st.DailyStarts, st.ReviewParallel = d.DailyStarts, d.ReviewParallel
-	}
-}
-
 // repoServerSaver saves a change Mergepace makes on its own at a
 // repository's level noting its owner and name
 // (store.DB.SaveRepoAsServer), so a lock above lists it.

@@ -384,7 +384,7 @@ func toldPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p 
 		p.Rows = append(p.Rows, row)
 	}
 	if card := s.digestCard(r, sp.from, admin); card != nil {
-		p.Body += drawn(s, p, "rules", "digest-card", card)
+		p.Body += drawn(s, p, "settingspage", "digest-card", card)
 	}
 }
 

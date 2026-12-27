@@ -6,10 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/mergerule"
-	"github.com/mergepace/mergepace/internal/settings"
-	"github.com/mergepace/mergepace/internal/store"
 	"io"
 	"maps"
 	"net/http"
@@ -17,6 +13,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/levels"
+	"github.com/mergepace/mergepace/internal/mergerule"
+	"github.com/mergepace/mergepace/internal/settings"
+	"github.com/mergepace/mergepace/internal/store"
 )
 
 // Changes to a setting at one level (the settings API, see levels.go).

@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/mcp"
-	"github.com/mergepace/mergepace/internal/oauth"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/mcp"
+	"github.com/mergepace/mergepace/internal/oauth"
 )
 
 // access key or a start key is checked as mcpAuth checks it; a request

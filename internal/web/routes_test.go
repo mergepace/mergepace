@@ -122,19 +122,6 @@ func TestRepositoryTabs(t *testing.T) {
 			}
 		}
 	}
-	// The Rules page has one Save/Discard bar for both parts: the hand-out
-	// fields belong to the rule lines' form, and the one Save posts both.
-	_, body := get(t, c, site.URL+"/r/acme/app/rules?open=more")
-	for _, want := range []string{`<h2 class="sr-only">Merge rules</h2>`, `<h2 id="handout-title">How work is handed out</h2>`,
-		`<form class="card rules" method="post" action="/r/acme/app/settings/merge"`, `<input type="hidden" form="rules-form" name="handout" value="1">`,
-		`value="save_all" class="secondary">Save</button>`, `<a class="button secondary" href="/r/acme/app/rules">Discard</a>`, `<form class="try" method="get" action="/r/acme/app/rules">`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("Rules page: no %s", want)
-		}
-	}
-	if strings.Index(body, "Merge rules") > strings.Index(body, "How work is handed out") {
-		t.Error("Rules page: how work is handed out comes before the merge rules")
-	}
 	// The Overview links to the Report, which has every section.
 	if _, body := get(t, c, site.URL+"/r/acme/app/today"); !strings.Contains(body, `href="/r/acme/app/report?days=7"`) || strings.Contains(body, "report/part") {
 		t.Error("Overview doesn't link to the Report, or loads a summary of it")
@@ -174,61 +161,6 @@ func TestHomeAlwaysLists(t *testing.T) {
 	code, body := get(t, c, site.URL+"/")
 	if code != http.StatusOK || !strings.Contains(body, "<h1>All repositories</h1>") {
 		t.Fatalf("home with a remembered repository: %d\n%s", code, body)
-	}
-}
-
-func TestRulesFormsComeBack(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-	settingsSaved := "Saved. Agents get the new settings"
-	rulesSaved := "Saved. The next question from an agent uses these rules."
-
-	resp, _ := sendForm(t, c, site.URL, goodForm())
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?saved=settings#handout" {
-		t.Fatalf("settings save: %d %q", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	_, body := get(t, c, site.URL+"/r/acme/app/rules?saved=settings")
-	if !strings.Contains(body, settingsSaved) || strings.Contains(body, rulesSaved) {
-		t.Errorf("after saving settings, the notice isn't on that form only:\n%s", body)
-	}
-	if strings.Index(body, settingsSaved) < strings.Index(body, "How work is handed out") {
-		t.Error("the settings notice isn't under How work is handed out")
-	}
-
-	resp, _ = sendForm(t, c, site.URL, url.Values{"repo": {"acme/app"}, "action": {"reset"}})
-	if resp.StatusCode != http.StatusSeeOther || resp.Header.Get("Location") != "/r/acme/app/rules?cleared=1#handout" {
-		t.Fatalf("settings reset: %d %q", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules?cleared=1"); !strings.Contains(body, "uses the defaults again") {
-		t.Error("after using the defaults, no notice")
-	}
-
-	resp, _ = sendMergeConfirmed(t, c, site.URL, url.Values{"action": {"save"}, "n": {"0"}, "default_then": {"people"}, "default_people": {"1"}})
-	if resp.StatusCode != http.StatusSeeOther || !strings.HasPrefix(resp.Header.Get("Location"), "/r/acme/app/rules?saved=rules&changed=merge") {
-		t.Fatalf("rules save: %d %q", resp.StatusCode, resp.Header.Get("Location"))
-	}
-	if st, ok := app.Settings.Get("acme/app"); !ok || st.Merge == nil {
-		t.Fatal("the rules weren't saved")
-	}
-	_, body = get(t, c, site.URL+"/r/acme/app/rules?saved=rules")
-	if !strings.Contains(body, rulesSaved) || strings.Contains(body, settingsSaved) {
-		t.Errorf("after saving rules, the notice isn't on that form only:\n%s", body)
-	}
-
-	// A failed save shows the Rules page with the problem on its own form.
-	bad := goodForm()
-	bad.Set("claim_minutes", "x")
-	resp, body = sendForm(t, c, site.URL, bad)
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, `<nav aria-label="Repository">`) ||
-		strings.Index(body, "Type a whole number") < strings.Index(body, "How work is handed out") {
-		t.Errorf("failed settings save: %d\n%s", resp.StatusCode, body)
-	}
-	resp, body = sendMerge(t, c, site.URL, url.Values{"action": {"save"}, "n": {"0"}, "default_then": {"nobody-knows"}})
-	if resp.StatusCode != http.StatusUnprocessableEntity || !strings.Contains(body, `role="alert"`) ||
-		strings.Index(body, `role="alert"`) > strings.Index(body, "How work is handed out") {
-		t.Errorf("failed rules save: %d\n%s", resp.StatusCode, body)
 	}
 }
 

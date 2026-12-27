@@ -19,8 +19,6 @@ func TestPagesStayPutBrowser(t *testing.T) {
 
 	team, _ := limitsLevelsSite(t)
 	rules, app, _, c := signedInMergeSite(t)
-	app.rulesFlights.keep = -1
-	app.rulesWait = noWait // the first answer is the saved rules, which ask for the rest
 	get(t, c, rules.URL+"/r/acme/app/agents")
 	app.WaitTeamReads()
 	panel, papp, _, _, pc := undoSite(t)

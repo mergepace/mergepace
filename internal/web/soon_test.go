@@ -26,7 +26,7 @@ func soonServer(t *testing.T, askedLate bool, h http.HandlerFunc) (*Server, *htt
 	w := newWebTest(t)
 	now := make(chan time.Time)
 	close(now)
-	w.App.rulesFlights.soons.late = func(asked bool) <-chan time.Time {
+	w.App.soons.late = func(asked bool) <-chan time.Time {
 		if asked == askedLate {
 			return now
 		}
@@ -174,7 +174,6 @@ func TestPageReadsItsSettingsOnce(t *testing.T) {
 			t.Fatalf("%d reads after %d pages", got, page)
 		}
 	}
-	app.WaitRulesReads()
 }
 
 // A part that changes the settings it was given changes them for itself

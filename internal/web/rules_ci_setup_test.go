@@ -83,14 +83,7 @@ func TestSetupDroppedStatusRowGoneWhenTrusted(t *testing.T) {
 	t.Parallel()
 	e := ciEnvOf(t, "admin")
 	e.app.DroppedStatuses = &fakeDropped{list: []store.DroppedStatus{{Name: "ci", Login: "Octo-CI", AccountID: 77}}}
-	code, ask := e.post(ciAdd("ci", "octo-ci", e.version()))
-	key := regexp.MustCompile(`name="confirm" value="([0-9a-f]+)"`).FindStringSubmatch(ciFoldOf(t, ask))
-	if key == nil {
-		t.Fatalf("no key (%d)", code)
-	}
-	v := ciAdd("ci", "octo-ci", e.version())
-	v.Set("confirm", key[1])
-	e.post(v)
+	e.trust("ci: octo-ci")
 	if _, ok := e.saved(); !ok {
 		t.Fatal("pair not trusted")
 	}
@@ -111,10 +104,21 @@ func TestSetupDroppedStatusRowNeedsAdminForButton(t *testing.T) {
 	if droppedButton.MatchString(body) {
 		t.Errorf("a non-admin got the button:\n%s", body)
 	}
-	if code, _ := e.post(ciAdd("ci", "octo-ci", "1")); code != http.StatusForbidden && code != http.StatusOK {
-		t.Errorf("non-admin add: %d", code)
-	}
+	e.trust("ci: octo-ci")
 	if _, ok := e.saved(); ok {
 		t.Error("a non-admin saved")
+	}
+}
+
+// trust saves line in the Trusted CI statuses panel, as its admin would,
+// with "Use it" when it asks first.
+func (e ciEnv) trust(line string) {
+	e.t.Helper()
+	e.app.LevelsChanged()
+	_, _, body := panelHX(e.t, e.browser, e.site, http.MethodGet, "/r/acme/app/panel/z_ts", nil)
+	form := panelForm(body)
+	form.Set("ci.trusted_statuses", line)
+	if _, _, body = panelHX(e.t, e.browser, e.site, http.MethodPost, "/r/acme/app/panel/z_ts", form); strings.Contains(body, `class="ui-looser"`) {
+		panelHX(e.t, e.browser, e.site, http.MethodPost, "/r/acme/app/panel/z_ts", panelUseIt(body))
 	}
 }

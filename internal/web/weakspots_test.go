@@ -128,7 +128,7 @@ func TestPressesAreCountedInTheServer(t *testing.T) {
 		t.Fatal("a server counts presses without being asked")
 	}
 	app.Launch.Presses = presses.New(app.Now)
-	r := httptest.NewRequest(http.MethodPost, "/r/acme/app/settings", strings.NewReader("act=nothing"))
+	r := httptest.NewRequest(http.MethodPost, "/r/acme/app/settings/merge", strings.NewReader("action=answer:nope&page=first"))
 	r.Host = "localhost"
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Cookie", "session=x")
@@ -142,7 +142,7 @@ func TestPressesAreCountedInTheServer(t *testing.T) {
 		t.Fatalf("%+v, want one press, by what could have gone wrong with it", days)
 	}
 	for _, c := range days[0].Counts {
-		if !strings.HasPrefix(c.Spot.What, "POST /r/{owner}/{name}/settings ") || c.Tally.Chances != 1 || (c.Tally.Count == 1) != strings.HasSuffix(c.Spot.What, " 422") {
+		if !strings.HasPrefix(c.Spot.What, "POST /r/{owner}/{name}/settings/merge ") || c.Tally.Chances != 1 || (c.Tally.Count == 1) != strings.HasSuffix(c.Spot.What, " 422") {
 			t.Errorf("%+v", c)
 		}
 	}

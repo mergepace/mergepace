@@ -3,11 +3,12 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"maps"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/launcher"
 
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
