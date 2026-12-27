@@ -122,8 +122,9 @@ func (s *Server) approvalVerdict(ctx context.Context, a approvals.Approval) (v a
 			v.kept = o
 		}
 	}
-	// The approval just made is on a.SHA: nothing to carry over.
-	s.mergepaceApprovalsWhy(ctx, a.Repo, a.PR, a.SHA, carryFrom{}, nil, writer, onBase, func(o approvals.Approval) bool {
+	// The approval just made is on a.SHA: nothing to carry over. It is
+	// counted among those of its own kind (#1234).
+	s.mergepaceApprovalsWhy(ctx, a.Repo, a.PR, a.SHA, carryFrom{kind: a.Kind}, nil, writer, onBase, func(o approvals.Approval) bool {
 		if own(o) {
 			keep(o)
 			if v.kept.Agent != "" {

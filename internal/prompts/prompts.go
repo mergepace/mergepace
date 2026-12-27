@@ -133,19 +133,24 @@ type Kind struct {
 	Name  string
 	Text  string
 	Files []string
+	// Needed: the kind's approval is needed (docs/design/kinds/README.md,
+	// "Approving"), so its run approves with approve_pr when nothing
+	// blocks. False is advice only: its run only comments.
+	Needed bool
 }
 
 // ReviewKind is the task text for a reviewer of kind k working on repo
 // ("owner/name") (docs/design/kinds/README.md, "Who reviews what"): it
 // reviews the one pull request it was started for, for that kind only, and
-// writes its findings as one comment. Until approvals carry the kind it
-// never approves or asks for changes: its review is advice.
+// writes its findings as one comment. A needed kind's run then approves
+// when nothing blocks (#1234); an advice-only kind's never approves. Asking
+// for changes is a tool of its own, not built yet (#1514).
 func ReviewKind(repo string, k Kind) string {
 	files := "the files that called it"
 	if len(k.Files) > 0 {
 		files = "`" + strings.Join(k.Files, "`, `") + "`"
 	}
-	return render(kind, "kind.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text), KindFiles: files})
+	return render(kind, "kind.txt", data{Repo: repo, KindName: k.Name, KindText: strings.TrimSpace(k.Text), KindFiles: files, KindNeeded: k.Needed})
 }
 
 // KindsAlsoLook is what start_info adds to the general reviewer's text when
@@ -284,6 +289,7 @@ type data struct {
 	Address                 string // the app's address (QA tester)
 	KindName, KindText      string // a reviewer of one kind: its name and what it looks for
 	KindFiles               string // the file patterns that call it, as a phrase
+	KindNeeded              bool   // its approval is needed: its run approves
 	PeopleMerge             bool
 	Limits
 }

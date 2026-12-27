@@ -1090,6 +1090,12 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 					waiting = len(f.WaitingReview)
 					f.WaitingReview = append(f.WaitingReview, w)
 				}
+			case ans.kindsHeld && !ans.kindsUnread:
+				// The rules allow it and only needed kinds of reviewers
+				// hold it (#1234): only their reviewers are started
+				// (dispatch.RepoFacts.WaitingKinds), not the general one.
+				f.WaitingKinds = append(f.WaitingKinds, dispatch.PRHead{PR: p.Number, Head: p.HeadSHA, Strong: ans.risky || ans.alerts,
+					WaitingSince: passed[p.Number], FixMain: fixMain[p.Number], ChangesAsked: s.changesStand(ans)})
 			case ans.Outcome.Kind == mergerule.AgentMerges && ans.Allowed && agentsMerge:
 				// Changes asked on it hold its merger, as they hold
 				// can_merge (#1110): the merge check's reading here, and
@@ -1186,6 +1192,7 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 	}
 	if len(f.Kinds) > 0 {
 		kindChanges(f.WaitingReview, st.InFlight, open)
+		kindChanges(f.WaitingKinds, st.InFlight, open)
 	}
 	// A pull request whose task waits for an answer to a question gets no
 	// fixer (#895): the question label's tasks are read only when some pull

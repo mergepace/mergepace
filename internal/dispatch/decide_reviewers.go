@@ -353,16 +353,16 @@ func (d *decider) reviewersBusy() int {
 // changes on the head (its builder's push gives a new commit). Each start
 // counts in "Reviewers at once" and in the day's starts (startAfterTier).
 // A strong kind needs a strong reviewer connection: while none works, it
-// waits and the hold says so. Until approvals carry the kind, a kind's
-// review is advice: it never takes the head's hand-out and nothing waits
-// for it.
+// waits and the hold says so. A kind's review never takes the head's
+// hand-out. Heads whose general review is in but a needed kind still waits
+// (WaitingKinds, #1234) get their kinds' reviewers the same way.
 func (d *decider) reviewKinds() {
 	f := d.f
-	if len(f.Kinds) == 0 || len(f.WaitingReview) == 0 {
+	if len(f.Kinds) == 0 || len(f.WaitingReview)+len(f.WaitingKinds) == 0 {
 		return
 	}
 	limit := ReviewParallel(f.ReviewParallel)
-	for _, w := range f.WaitingReview {
+	for _, w := range slices.Concat(f.WaitingReview, f.WaitingKinds) {
 		if w.TaskHeld || w.ChangesAsked || d.waitsForAfter(w.PR) {
 			continue
 		}
