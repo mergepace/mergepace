@@ -6,8 +6,11 @@ package web
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/stuck"
 )
 
@@ -34,12 +37,69 @@ func (s *Server) pendingHandoffs(ctx context.Context, repo string, now time.Time
 		s.Log.Warn("web: couldn't read the pushed branches waiting for their pull requests", "repo", repo, "err", err)
 		return nil
 	}
+	// A task whose run stopped has its one line on Today
+	// (interruptedLine): no separate item for it.
+	stopped := map[string]bool{}
+	for _, st := range interrupted.Waiting(s.savedStops(ctx, repo), now) {
+		stopped[strings.ToLower(st.Task)] = true
+	}
 	var out []stuck.PendingHandoff
 	for _, h := range rows {
-		if now.Sub(h.SavedAt) >= handoffShowFor {
+		if now.Sub(h.SavedAt) >= handoffShowFor || h.Unfinished() && stopped[strings.ToLower(h.Task)] {
 			continue
 		}
 		out = append(out, stuck.PendingHandoff{Task: h.Task, Branch: h.Branch, Why: h.Why, Unfinished: h.Unfinished(), Since: h.SavedAt})
 	}
 	return out
+}
+
+// accountHoldReader reads the accounts held for credits (the launcher
+// store, *store.DB, is one).
+type accountHoldReader interface {
+	AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error)
+}
+
+// savedStops is repo's saved interrupted tasks, the newest first. Without a
+// store, or when the rows can't be read, there are none (a failed read is
+// logged).
+func (s *Server) savedStops(ctx context.Context, repo string) []interrupted.Stop {
+	if s.Router == nil {
+		return nil
+	}
+	st, ok := s.Router.Handoffs.(route.InterruptedStore)
+	if !ok {
+		return nil
+	}
+	cctx, cancel := context.WithTimeout(ctx, handoffReadWait)
+	defer cancel()
+	stops, err := st.InterruptedTasks(cctx, repo, stuck.MaxItems*4)
+	if err != nil {
+		s.Log.Warn("web: couldn't read the interrupted tasks", "repo", repo, "err", err)
+		return nil
+	}
+	return stops
+}
+
+// interruptedLine is Today's one line for all of repo's interrupted tasks
+// (docs/design/resume/README.md, section 3; #1469), "" when none waits. It
+// reads saved rows only: the stops and the holds of their accounts. When the
+// holds can't be read it still says the work is saved, without a reason it
+// can't know (fail closed: no time is promised).
+func (s *Server) interruptedLine(ctx context.Context, repo string, now time.Time) string {
+	stops := s.savedStops(ctx, repo)
+	if len(interrupted.Waiting(stops, now)) == 0 {
+		return ""
+	}
+	var holds []interrupted.AccountHold
+	if r, ok := s.Launch.Store.(accountHoldReader); ok && r != nil {
+		cctx, cancel := context.WithTimeout(ctx, handoffReadWait)
+		var err error
+		holds, err = r.AccountHolds(cctx, interrupted.Accounts(stops), nil)
+		cancel()
+		if err != nil {
+			s.Log.Warn("web: couldn't read the accounts held for credits", "repo", repo, "err", err)
+			holds = nil
+		}
+	}
+	return interrupted.FactsOf(stops, holds, now).Line(now)
 }
