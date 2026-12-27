@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"reflect"
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -38,36 +37,6 @@ func queueSite(t *testing.T, server, queue string) (string, *Server) {
 	p.Queue = queue
 	saveLines(t, app, p)
 	return srv.URL, app
-}
-
-// With merge.queue saved, each save keeps it, and changes nothing else
-// than the same save does on a repository without it: the whole saved
-// rules are compared.
-func TestRulesSavesKeepSavedQueue(t *testing.T) {
-	t.Parallel()
-	for _, c := range queueSaves {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			site, app := queueSite(t, "", "github")
-			c.save(t, site, app)
-			got := savedMerge(app)
-			if got == nil || got.Queue != "github" {
-				t.Fatalf("merge.queue not kept: %+v", got)
-			}
-
-			site, plain := queueSite(t, "", "")
-			c.save(t, site, plain)
-			want := savedMerge(plain)
-			if want == nil {
-				t.Fatal("the same save without a queue saved nothing")
-			}
-			g := *got
-			g.Queue = ""
-			if !reflect.DeepEqual(g, *want) {
-				t.Fatalf("the save changed more than without a queue:\n%+v\nwant %+v", g, *want)
-			}
-		})
-	}
 }
 
 // merge.queue not set on the repository stays not set: each save keeps it

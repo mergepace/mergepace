@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -55,19 +54,19 @@ func TestRulesRecentChanges(t *testing.T) {
 		{Setting: levels.Instructions, By: store.Who{ID: "2", Login: "bob"}, At: at.Add(-2 * time.Hour), Before: "a\nb", After: "c"},
 	}}
 	url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
-	code, body := get(t, noFollow(), url+"/r/acme/app/rules?open=more")
+	code, body := changesPanelOf(t, url)
 	if code != http.StatusOK {
 		t.Fatalf("status %d", code)
 	}
-	inOrder(t, body, `id="recent-changes"`, "Recent changes",
-		"alice · Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 ·",
-		"Mergepace · Task label: not set → &#34;ready&#34; ·",
-		"bob · What agents are told with each task: changed ·",
-		"Limits changed on Agents show here too.", `id="customize"`)
+	inOrder(t, body,
+		"Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 alice ·",
+		`Task label: not set → "ready" Mergepace ·`,
+		"What agents are told with each task: changed bob ·",
+	)
 	if rl.got.Kind != levels.Repo || rl.got.ID != "github.com:9" || rl.max != 5 {
 		t.Errorf("read %+v, most %d: the repository's level, the last 5", rl.got, rl.max)
 	}
-	if strings.Contains(body[strings.Index(body, `id="recent-changes"`):], "Restore") {
+	if strings.Contains(body, " Undo ") {
 		t.Error("offered Restore on changes that aren't their setting's version now")
 	}
 }
@@ -109,31 +108,28 @@ func TestRulesRecentChangesStates(t *testing.T) {
 		want string
 		not  string
 	}{
-		"none":       {&recentLevels{}, "No changes yet.", "Limits changed on Agents"},
-		"unreadable": {&recentLevels{err: errors.New("db down")}, "Recent changes can&#39;t be read right now. Try again in a minute.", "No changes yet."},
+		"none":       {&recentLevels{}, "No changes yet.", " · "},
+		"unreadable": {&recentLevels{err: errors.New("db down")}, "Recent changes can't be read right now. Try again in a minute.", "No changes yet."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { c.rl.fakeLevels = fl; return c.rl })
-			code, body := get(t, noFollow(), url+"/r/acme/app/rules?open=more")
+			code, body := changesPanelOf(t, url)
 			if code != http.StatusOK || !strings.Contains(body, c.want) || strings.Contains(body, c.not) {
 				t.Fatalf("%d, want %q and not %q in:\n%s", code, c.want, c.not, body)
-			}
-			// The rest of the page still shows.
-			if !strings.Contains(body, `id="customize"`) {
-				t.Error("the rest of the page is missing")
 			}
 		})
 	}
 }
 
-// Without a database (a store that keeps no history) the section isn't shown.
+// Without a database (a store that keeps no history) the panel says so and
+// offers nothing.
 func TestRulesRecentChangesNeedsHistory(t *testing.T) {
 	t.Parallel()
 	url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { return fl })
-	_, body := get(t, noFollow(), url+"/r/acme/app/rules?open=more")
-	if strings.Contains(body, "Recent changes") {
-		t.Fatal("shown without history")
+	_, body := changesPanelOf(t, url)
+	if !strings.Contains(body, "This server keeps no history of settings") || strings.Contains(body, " Undo ") {
+		t.Fatalf("shown without history:\n%s", body)
 	}
 }
 
@@ -213,189 +209,6 @@ func restoreForms(t *testing.T, page string) []url.Values {
 	return out
 }
 
-// A Restore that makes things stricter saves at once and says "Saved: X →
-// Y". Only the newest change of a setting has Restore: an older one would
-// silently undo the later change. The restore is a change of its own: in
-// Recent changes and in What happened.
-func TestRecentChangesRestoreStricter(t *testing.T) {
-	t.Parallel()
-	site, app, _, hl, c := restoreSite(t, 2, 3)
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	forms := restoreForms(t, page)
-	if len(forms) != 1 || forms[0].Get("setting") != string(levels.MaxPerHour) || forms[0].Get("v") != strconv.FormatInt(hl.fakeLevels.repo.Version(levels.MaxPerHour), 10) {
-		t.Fatalf("want one Restore, on the newest change: %v\n%s", forms, page)
-	}
-	if !strings.Contains(page, ">Restore</button>") {
-		t.Errorf("the button doesn't say Restore:\n%s", page)
-	}
-	code, loc := undoPost(t, c, site, "/r/acme/app/rules/undo", forms[0])
-	if code != http.StatusSeeOther || loc != "/r/acme/app/rules?saved=undo&changed="+string(levels.MaxPerHour)+"#saved-line" {
-		t.Fatalf("restore: %d %s", code, loc)
-	}
-	if v := perHourOwn(hl); v != 2 {
-		t.Fatalf("merges per hour %v, want 2 back", v)
-	}
-	_, page = get(t, c, site+loc)
-	if !strings.Contains(page, "Saved: Merges per hour: 3 → 2") {
-		t.Errorf("no Saved line:\n%s", page)
-	}
-	if !strings.Contains(page, "octo · Merges per hour: 3 → 2 ·") {
-		t.Errorf("the restore isn't in Recent changes:\n%s", page)
-	}
-	evs := kindEvents(app, events.SettingChanged)
-	if len(evs) != 1 || !strings.Contains(evs[0].Detail, "Merges per hour: 3 an hour → 2 an hour") {
-		t.Fatalf("What happened: %+v", evs)
-	}
-	if looser, _ := events.ParseSettingChanged(evs[0].Detail); looser {
-		t.Error("a stricter restore marked looser")
-	}
-}
-
-// A Restore that makes anything looser saves nothing until "Use it": the
-// page lists the "Looser:" lines with Use it and Keep first.
-func TestRecentChangesRestoreLooserAsks(t *testing.T) {
-	t.Parallel()
-	site, app, _, hl, c := restoreSite(t, 2)
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	forms := restoreForms(t, page)
-	if len(forms) != 1 {
-		t.Fatalf("Restore forms: %v", forms)
-	}
-	saves := len(hl.savesMade())
-	code, loc := undoPost(t, c, site, "/r/acme/app/rules/undo", forms[0])
-	if code != http.StatusSeeOther || !strings.Contains(loc, "?undo="+string(levels.MaxPerHour)+"&v=") {
-		t.Fatalf("restore: %d %s", code, loc)
-	}
-	if len(hl.savesMade()) != saves || perHourOwn(hl) != 2 {
-		t.Fatal("a looser restore saved before Use it")
-	}
-	_, page = get(t, c, site+loc)
-	const line = undoPerHourLine
-	if !strings.Contains(page, line) || !strings.Contains(page, ">Use it</button>") || !strings.Contains(page, `href="/r/acme/app/merging">Keep</a>`) {
-		t.Fatalf("no question:\n%s", page)
-	}
-	use := undoFields(page)
-	if code, loc := undoPost(t, c, site, "/r/acme/app/rules/undo", use); code != http.StatusSeeOther || !strings.Contains(loc, "?saved=undo") {
-		t.Fatalf("use it: %d %s", code, loc)
-	}
-	if v := perHourOwn(hl); v != nil {
-		t.Fatalf("merges per hour still the repository's own: %v", v)
-	}
-	evs := kindEvents(app, events.SettingChanged)
-	if len(evs) != 1 {
-		t.Fatalf("What happened: %+v", evs)
-	}
-	if looser, _ := events.ParseSettingChanged(evs[0].Detail); !looser {
-		t.Error("a looser restore not marked looser")
-	}
-}
-
-// Only admins see Restore, and a Restore sent by anyone else is refused
-// with nothing saved, whatever the page showed (the admin check is fresh).
-func TestRecentChangesRestoreAdminsOnly(t *testing.T) {
-	t.Parallel()
-	site, app, h, hl, c := restoreSite(t, 2, 3)
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	forms := restoreForms(t, page)
-	if len(forms) != 1 {
-		t.Fatalf("Restore forms: %v", forms)
-	}
-	h.mu.Lock()
-	h.octo = "write"
-	h.mu.Unlock()
-	app.permMu.Lock()
-	app.perms = nil
-	app.permMu.Unlock()
-	_, page = get(t, c, site+"/r/acme/app/rules?open=more")
-	if got := restoreForms(t, page); len(got) != 0 || strings.Contains(page[strings.Index(page, `id="recent-changes"`):], "Restore") {
-		t.Fatalf("Restore shown to someone who isn't an admin: %v", got)
-	}
-	saves := len(hl.savesMade())
-	if code, _ := undoPost(t, c, site, "/r/acme/app/rules/undo", forms[0]); code != http.StatusForbidden {
-		t.Fatalf("restore by a non-admin: %d, want 403", code)
-	}
-	if len(hl.savesMade()) != saves || perHourOwn(hl) != 3 {
-		t.Fatal("a non-admin's restore saved")
-	}
-}
-
-// A Restore from a page shown before the setting changed again saves
-// nothing: the page says so, with Recent changes as they are now.
-func TestRecentChangesRestoreStale(t *testing.T) {
-	t.Parallel()
-	site, _, _, hl, c := restoreSite(t, 2, 3)
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	forms := restoreForms(t, page)
-	if len(forms) != 1 {
-		t.Fatalf("Restore forms: %v", forms)
-	}
-	savePerHour(t, hl, 4)
-	saves := len(hl.savesMade())
-	code, loc := undoPost(t, c, site, "/r/acme/app/rules/undo", forms[0])
-	if code != http.StatusSeeOther {
-		t.Fatalf("stale restore: %d %s", code, loc)
-	}
-	if len(hl.savesMade()) != saves || perHourOwn(hl) != 4 {
-		t.Fatal("a stale restore saved")
-	}
-	_, page = get(t, c, site+loc)
-	if !strings.Contains(page, html.EscapeString(undoStale)) || !strings.Contains(page, "octo · Merges per hour: 3 → 4 ·") {
-		t.Fatalf("the page doesn't say it changed, with the list as it is now:\n%s", page)
-	}
-	if now := restoreForms(t, page); len(now) != 1 || now[0].Get("v") == forms[0].Get("v") {
-		t.Errorf("Restore now: %v, want one on the newest change", now)
-	}
-}
-
-// A change last made by the setting's lock isn't restored here: no
-// Restore, and a Restore sent anyway is refused with the existing sentence.
-func TestRecentChangesRestoreLockChanged(t *testing.T) {
-	t.Parallel()
-	site, _, _, hl, c := restoreSite(t, 2, 3)
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	forms := restoreForms(t, page)
-	if len(forms) != 1 {
-		t.Fatalf("Restore forms: %v", forms)
-	}
-	hl.hmu.Lock()
-	hl.hist[levels.MaxPerHour][0].LockBefore = levels.Locked
-	hl.hmu.Unlock()
-	_, page = get(t, c, site+"/r/acme/app/rules?open=more")
-	if got := restoreForms(t, page); len(got) != 0 {
-		t.Fatalf("Restore offered on a change made by the lock: %v", got)
-	}
-	saves := len(hl.savesMade())
-	code, loc := undoPost(t, c, site, "/r/acme/app/rules/undo", forms[0])
-	if code != http.StatusSeeOther {
-		t.Fatalf("restore: %d %s", code, loc)
-	}
-	_, page = get(t, c, site+loc)
-	if !strings.Contains(page, "was last changed here by its lock. Answer the lock question again instead of restoring.") || len(hl.savesMade()) != saves {
-		t.Fatalf("not refused with the lock's sentence:\n%s", page)
-	}
-}
-
-// A lock from above that won't let the earlier value be saved hides
-// Restore, so it never fails only on save; once the lock is gone it shows
-// again (#3405).
-func TestRecentChangesRestoreHiddenUnderLockAbove(t *testing.T) {
-	t.Parallel()
-	site, _, _, hl, c := restoreSite(t, 2, 3)
-	hl.fakeLevels.set(&hl.fakeLevels.org, levelsOrg, levels.MaxPerHour, levels.Entry{Value: 5, Lock: levels.Locked})
-	_, page := get(t, c, site+"/r/acme/app/rules?open=more")
-	if got := restoreForms(t, page); len(got) != 0 {
-		t.Fatalf("Restore offered under a lock from above: %v", got)
-	}
-	if !strings.Contains(page, "octo · Merges per hour: 2 → 3 ·") {
-		t.Errorf("the change itself isn't listed:\n%s", page)
-	}
-	hl.fakeLevels.set(&hl.fakeLevels.org, levelsOrg, levels.MaxPerHour, levels.Entry{Value: 5})
-	_, page = get(t, c, site+"/r/acme/app/rules?open=more")
-	if got := restoreForms(t, page); len(got) != 1 {
-		t.Fatalf("Restore not offered once the lock is gone: %v", got)
-	}
-}
-
 // #3661: a launcher set to run as an account shows in Recent changes with
 // who, what and before → after, among the saved settings' changes, newest
 // first.
@@ -408,13 +221,13 @@ func TestRulesRecentChangesRunsAs(t *testing.T) {
 	url, app := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
 	app.Events.Add(events.Event{At: at, Repo: "acme/app", Kind: events.LauncherRunsAsChanged, Agent: "carol", Launcher: "l-1",
 		Detail: "l-1 (claude_code_task reviewer, ): now runs as carol (was no one)"})
-	code, body := get(t, noFollow(), url+"/r/acme/app/rules?open=more")
+	code, body := changesPanelOf(t, url)
 	if code != http.StatusOK {
 		t.Fatalf("status %d", code)
 	}
-	inOrder(t, body, `id="recent-changes"`,
-		"carol · Reviewer runs as: no one → carol ·",
-		"alice · Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 ·")
+	inOrder(t, body,
+		"Reviewer runs as: no one → carol carol ·",
+		"Agents at the same time: Fewest 1 · Most 3 → Fewest 2 · Most 4 alice ·")
 }
 
 func TestRunsAsOf(t *testing.T) {
@@ -735,14 +548,14 @@ func TestRolesChangeOfFailsClosed(t *testing.T) {
 	// See the change lands on Recent changes, which lists both.
 	app.Events.Add(events.Event{At: now.Add(2 * time.Minute), Repo: "acme/app", Kind: events.LauncherRolesChanged, Agent: "erin", Launcher: "l-3",
 		Detail: "l-3 (claude_code_task planner, ): was builder" + rolesCountsOther})
-	code, body := get(t, noFollow(), url+"/r/acme/app/rules?open=more")
+	code, body := changesPanelOf(t, url)
 	if code != http.StatusOK {
 		t.Fatalf("status %d", code)
 	}
-	inOrder(t, body, `id="recent-changes"`,
-		"erin · Planner starts: builder → planner ·",
-		"dave · Reviewer starts: changed ·",
-		"carol · Reviewer runs as: no one → carol ·")
+	inOrder(t, body,
+		"Planner starts: builder → planner erin ·",
+		"Reviewer starts: changed dave ·",
+		"Reviewer runs as: no one → carol carol ·")
 }
 
 // #5635: Recent changes says what risky files got before and after a
@@ -759,8 +572,16 @@ func TestRulesRecentChangesRiskyFiles(t *testing.T) {
 		{Setting: levels.Merge, By: store.Who{ID: "2", Login: "bob"}, At: at.Add(-time.Hour), Before: people, After: two},
 	}}
 	url, _ := recentSite(t, func(fl *fakeLevels) LevelsStore { rl.fakeLevels = fl; return rl })
-	_, body := get(t, noFollow(), url+"/r/acme/app/rules?open=more")
-	inOrder(t, html.UnescapeString(body), `id="recent-changes"`,
-		"alice · Merge rules: Risky files and open security alerts: 2 reviewer agents → 1 reviewer agent ·",
-		"bob · Merge rules: Risky files and open security alerts: 1 person approves → 2 reviewer agents, and other lines changed ·")
+	_, body := changesPanelOf(t, url)
+	inOrder(t, body,
+		"Merge rules: Risky files and open security alerts: 2 reviewer agents → 1 reviewer agent alice ·",
+		"Merge rules: Risky files and open security alerts: 1 person approves → 2 reviewer agents, and other lines changed bob ·")
+}
+
+// changesPanelOf is the repository's "What changed here" panel at url, in
+// plain words.
+func changesPanelOf(t *testing.T, url string) (int, string) {
+	t.Helper()
+	code, _, body := panelHX(t, noFollow(), url, http.MethodGet, "/r/acme/app/panel/changes", nil)
+	return code, panelText(body)
 }

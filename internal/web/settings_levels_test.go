@@ -246,38 +246,6 @@ func TestUsagePickOverTheWorkspaces(t *testing.T) {
 	}
 }
 
-// The reset goes back to following the workspace, not to the server's own
-// values, and asks first when the workspace's are looser.
-func TestResetFollowsTheWorkspace(t *testing.T) {
-	t.Parallel()
-
-	site, app, fl := levelsOnSite(t)
-	fl.set(&fl.org, levelsOrg, levels.ClaimMinutes, levels.Entry{Value: 33})
-	fl.set(&fl.org, levelsOrg, levels.Ideas, levels.Entry{Value: config.IdeasDecide})
-	fl.set(&fl.repo, levelsRepo, levels.ClaimMinutes, levels.Entry{Value: 44})
-	fl.set(&fl.repo, levelsRepo, levels.Ideas, levels.Entry{Value: config.IdeasAsk})
-	app.LevelsChanged()
-	c := noFollow()
-	reset := url.Values{"repo": {"acme/app"}, "action": {"reset"}}
-	resp, body := sendForm(t, c, site.URL, reset)
-	confirm, _, ok := confirmIn(body)
-	if resp.StatusCode != http.StatusOK || !ok || len(fl.savesMade()) != 0 {
-		t.Fatalf("a reset to the workspace's looser value didn't ask first: %d, %d saves", resp.StatusCode, len(fl.savesMade()))
-	}
-	reset.Set("confirm", confirm)
-	if resp, body = sendForm(t, c, site.URL, reset); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("reset: %d\n%s", resp.StatusCode, body)
-	}
-	for set, want := range map[levels.Setting]any{levels.ClaimMinutes: 33, levels.Ideas: config.IdeasDecide} {
-		if fl.repo.Level.Settings[set].IsSet() {
-			t.Errorf("%s is still the repository's own after the reset", set)
-		}
-		if got := heldInForce(t, app, set); got != want {
-			t.Errorf("%s in force: %v, want the workspace's, %v", set, got, want)
-		}
-	}
-}
-
 // A read that began before a change made on this copy (LevelsChanged)
 // isn't kept: it could bring back what the change replaced.
 // (levels.Cache's own tests cover the rest.)

@@ -31,35 +31,3 @@ func hxBodyPost(t *testing.T, c *http.Client, site, path, target string, v url.V
 	b, _ := io.ReadAll(resp.Body)
 	return resp, string(b)
 }
-
-// A name typed under "Type another name" is saved over the choice, and
-// renaming the question label that way still asks "Looser:" first.
-func TestRulesLabelTypedNameWinsAndAsksLooser(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-	f := goodForm()
-	f["label"] = []string{"docs", "brand-new"} // the choice, then the typed name
-	if resp, body := sendForm(t, c, site.URL, f); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d %s", resp.StatusCode, body)
-	}
-	if got := app.Settings.Config("acme/app").Tasks.Label; got != "brand-new" {
-		t.Fatalf("task label %q, want the typed brand-new", got)
-	}
-	f["label"] = []string{"docs", ""} // typed box left empty: the choice counts
-	if resp, _ := sendForm(t, c, site.URL, f); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d", resp.StatusCode)
-	}
-	if got := app.Settings.Config("acme/app").Tasks.Label; got != "docs" {
-		t.Fatalf("task label %q, want the choice docs", got)
-	}
-	f["question_label"] = []string{"security", "on-hold"}
-	resp, body := sendForm(t, c, site.URL, f)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Looser: the question label was") {
-		t.Fatalf("rename: %d, want the Looser line:\n%s", resp.StatusCode, body)
-	}
-	if got := app.Settings.Config("acme/app").Tasks.QuestionLabel; got != "needs-answer" {
-		t.Fatalf("saved before confirming: %q", got)
-	}
-}

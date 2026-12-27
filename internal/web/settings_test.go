@@ -432,7 +432,7 @@ func firstPost(t *testing.T, c *http.Client, site, action, ref string) (int, str
 	return resp.StatusCode, body
 }
 
-// Rules › Handed out first: empty by default; adding a task saves at once
+// Work › Handed out first: empty by default; adding a task saves at once
 // for 7 days and next_task's settings carry it; adding it again changes
 // nothing; a bare number is written "#12"; removing it saves at once; a
 // ref Mergepace can't use saves nothing; at most 10 tasks.
@@ -440,8 +440,8 @@ func TestFirstFoldSaves(t *testing.T) {
 	t.Parallel()
 	site, app := settingsSite(t)
 	c := noFollow()
-	if _, page := get(t, c, site.URL+"/r/acme/app/rules?open=more"); !strings.Contains(page, "None yet: tasks go in the usual order.") || !strings.Contains(page, `id="first-add"`) {
-		t.Fatalf("default fold:\n%s", page)
+	if _, _, panel := panelHX(t, c, site.URL, http.MethodGet, "/r/acme/app/panel/z_first", nil); !strings.Contains(panel, "None: tasks go in the usual order.") || !strings.Contains(panel, `name="`+firstRef+`"`) {
+		t.Fatalf("default panel:\n%s", panel)
 	}
 	code, body := firstPost(t, c, site.URL, firstAdd, "12")
 	if code != http.StatusOK || !strings.Contains(body, "#12 is handed out first until") {
