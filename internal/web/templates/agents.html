@@ -363,7 +363,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
 {{end}}
 
 {{/* yours is what a panel of the Agents page lists (agentspage.go): the agents that do its job, each with Pause and Stop this run, and the connections that start it, each with Test. While one is tested it asks for itself again. */}}
-{{define "yours"}}{{$of := .AgentsPage.Of}}{{$agents := .ListAgents}}{{$older := .ListOlder}}{{$conns := .ListConnections}}<div id="yours-card"{{if .AgentsTesting}} hx-get="/r/{{.Repo}}/agents/list?of={{$of}}" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
+{{define "yours"}}{{$of := .AgentsPage.Of}}{{$agents := .ListAgents}}{{$older := .ListOlder}}{{$past := .ListPast}}{{$conns := .ListConnections}}<div id="yours-card"{{if .AgentsTesting}} hx-get="/r/{{.Repo}}/agents/list?of={{$of}}" hx-trigger="every 8s" hx-target="this" hx-swap="outerHTML"{{end}}>
   <input type="hidden" id="yours-of" name="of" value="{{$of}}">
   {{with .Add.Saved}}<p class="ok" role="status" id="saved">{{.}}</p>{{end}}
   {{if .AgentsErr}}<p class="error" role="alert">{{.AgentsErr}}</p>{{end}}
@@ -383,6 +383,9 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{else if eq $of "connections"}}<p class="hint">Nothing is connected yet.</p>{{end}}
   {{with $older}}<section aria-labelledby="older"><h3 id="older">Not seen for a while</h3>
   {{range .}}{{template "agentslot" agentRowOf $ .}}{{end}}</section>{{end}}
+  {{with $past}}<section aria-labelledby="past"><details id="past-sessions"><summary><h3 id="past">Past sessions ({{len .}})</h3></summary>
+  <p class="hint">Sessions that worked here before. They aren't connected, and Mergepace can't start them.</p>
+  {{range .}}{{template "agentslot" agentRowOf $ .}}{{end}}</details></section>{{end}}
 </div>{{end}}
 
 {{/* known-agents is Only agents you know: the switch, which accepts those seen so far, and the agents seen here. */}}
@@ -520,7 +523,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
       <input type="hidden" name="launcher" value="{{.Name}}">
       <button type="submit" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}} {{.Name}}"{{if not .CanAdmin}} disabled title="Only the repository's admins can {{if .Paused}}resume{{else}}pause{{end}} a connection"{{end}}>{{if .Paused}}Resume{{else}}Pause{{end}}</button>
     </form>{{end}}{{end}}
-    {{if and .Older .CanAdmin (not .IsLauncher)}}<details class="ask-first">
+    {{if and (or .Older .Past) .CanAdmin (not .IsLauncher)}}<details class="ask-first">
       <summary class="button danger"><span class="ask-go">Forget<span class="sr-only"> {{.Name}}</span></span><span class="ask-back">Keep it<span class="sr-only">: {{.Name}}</span></span></summary>
       <form method="post" action="/r/{{.Repo}}/agents/forget" hx-post="/r/{{.Repo}}/agents/forget" hx-target="closest .agent-slot" hx-swap="outerHTML" hx-sync="this:drop">
         <p>Forget {{.Name}}? It leaves this list. Its keys, tasks and history stay. If it calls in again, it shows up as new.</p>
