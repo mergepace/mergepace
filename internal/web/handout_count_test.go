@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -12,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/events"

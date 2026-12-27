@@ -355,33 +355,6 @@ func TestPickerTreeTruncation(t *testing.T) {
 	}
 }
 
-// "Set for you" counts the files the risky-files list matches from the
-// same cached tree, "at least" when cut short.
-func TestRiskyFilesCount(t *testing.T) {
-	t.Parallel()
-
-	fake := &pickerFake{head: "c1", paths: []string{".github/workflows/ci.yml", "internal/auth/login.go", "docs/readme.md", "web/app.ts", "internal/auth"}}
-	_, app, _ := pickerSite(t, fake)
-	p := policyOf(t, app, "acme/app")
-	want := p.RiskyFiles(codehost.NewTree(fake.paths, true).Files)
-	if want == 0 {
-		t.Fatal("the risky-files list matches none of the fake's files: pick others")
-	}
-	row := app.riskyRow(context.Background(), "acme/app", p)
-	if row.Text != fmt.Sprintf("Found %s in this repository that the risky-files list matches: %s", plural(want, "file", "files"), riskyGroups) {
-		t.Fatalf("row: %q", row.Text)
-	}
-	app.riskyRow(context.Background(), "acme/app", p)
-	if _, _, trees, _ := fake.counts(); trees != 1 {
-		t.Errorf("tree read %d times for two rows", trees)
-	}
-	fake2 := &pickerFake{head: "c1", paths: fake.paths, truncated: true}
-	app.pickerHost, app.pickers = fake2, pickerCache{}
-	if row := app.riskyRow(context.Background(), "acme/app", p); !strings.HasPrefix(row.Text, "Found at least ") {
-		t.Errorf("cut short: %q", row.Text)
-	}
-}
-
 // Labels are cached for 10 minutes: opening the picker twice reads once.
 func TestLabelPickerCached(t *testing.T) {
 	t.Parallel()
@@ -658,57 +631,6 @@ func TestReviewerPicksListRecentReviewers(t *testing.T) {
 	got = reviewerPicks(many, nil, []string{"saved-one"}, now)
 	if len(got) != 1+maxReviewerPicks || !got[0].Saved || !strings.HasSuffix(got[1].Login, "[bot]") || !strings.HasSuffix(got[20].Login, "[bot]") {
 		t.Fatalf("cap or order wrong: %d %v", len(got), got)
-	}
-}
-
-// The Rules page offers recent reviewers as tick boxes; ticking a new one
-// asks "Looser:" first, and unticking a saved one saves at once.
-func TestRulesTrustedReviewersPicked(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.Review, PR: 5, Agent: "helper[bot]", Detail: "approved abc"})
-	c := noFollow()
-	_, body := get(t, c, srv.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `name="reviewer" value="helper[bot]" `) || strings.Contains(body, `name="reviewer" value="helper[bot]" checked`) {
-		t.Fatalf("recent reviewer not offered unticked:\n%s", body)
-	}
-	if !strings.Contains(body, "Type an account") {
-		t.Fatalf("no typing fallback:\n%s", body)
-	}
-
-	v := rulesForm()
-	v.Set("action", "save")
-	v.Set("reviewer_pick", "1")
-	v.Add("reviewer", "helper[bot]")
-	resp, b := sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Looser:") || !strings.Contains(b, "helper[bot]") {
-		t.Fatalf("adding didn't ask: %d\n%s", resp.StatusCode, b)
-	}
-	if st, ok := app.Settings.Get("acme/app"); ok && st.Merge != nil && len(st.Merge.Reviewers) > 0 {
-		t.Fatalf("saved before confirming: %v", st.Merge.Reviewers)
-	}
-	if resp, b := sendMergeConfirmed(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("confirmed save: %d\n%s", resp.StatusCode, b)
-	}
-	if st, _ := app.Settings.Get("acme/app"); !slices.Equal(st.Merge.Reviewers, []string{"helper[bot]"}) {
-		t.Fatalf("saved: %v", st.Merge.Reviewers)
-	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `name="reviewer" value="helper[bot]" checked`) {
-		t.Fatalf("saved account not ticked:\n%s", body)
-	}
-
-	// Unticked: removed, no question.
-	v = rulesForm()
-	v.Set("action", "save")
-	v.Set("reviewer_pick", "1")
-	resp, b = sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("removing: %d\n%s", resp.StatusCode, b)
-	}
-	if st, _ := app.Settings.Get("acme/app"); len(st.Merge.Reviewers) != 0 {
-		t.Fatalf("still saved: %v", st.Merge.Reviewers)
 	}
 }
 

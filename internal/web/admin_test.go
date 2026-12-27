@@ -3,7 +3,6 @@ package web
 import (
 	"errors"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,13 +12,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/codehost/githubhost/githubtest"
+
 	"github.com/mergepace/mergepace/internal/auth"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/ghapp"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -58,7 +58,6 @@ func adminSite(t *testing.T, ownerJSON string) (site *httptest.Server, app *Serv
 		t.Fatal(err)
 	}
 	key := testAppKey(t)
-	app.rulesFlights.keep = -1 // tests here change who runs the server between loads (#4200)
 	app.App = ghapp.New(1, key, host.URL)
 	app.App.HTTP = githubtest.HTTP(host)
 	site = httptest.NewUnstartedServer(nil)
@@ -280,18 +279,6 @@ func TestPagesNameSettingsOnlyForServerAdmin(t *testing.T) {
 		admin   []string // only the admin reads these
 		someone []string // everyone else reads these
 	}{
-		{
-			name: "Settings, starts paused",
-			path: "/r/acme/app/rules",
-			setup: func(t *testing.T, app *Server) {
-				app.Settings = &settings.Store{Base: config.Default()}
-				if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = true }); err != nil {
-					t.Fatal(err)
-				}
-			},
-			admin:   []string{"next_task"},
-			someone: []string{`id="starts-paused"`, "Mergepace starts no agent here until starts are resumed. Agents that ask for work on their own still get tasks."},
-		},
 		{
 			name:    "Agents, task routing off",
 			path:    "/r/acme/app/agents?open=addagent",

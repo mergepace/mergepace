@@ -5,6 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
+
 	"github.com/mergepace/mergepace/internal/alreadydone"
 	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/events"
@@ -14,9 +18,6 @@ import (
 	"github.com/mergepace/mergepace/internal/oauth"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/store"
-	"slices"
-	"strings"
-	"time"
 )
 
 // mcpGetReference is get_reference for a connector sign-in: the caller

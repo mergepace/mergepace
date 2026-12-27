@@ -3,12 +3,13 @@ package web
 import (
 	"context"
 	"fmt"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/launcher"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/launcher"
 )
 
 // Starts survive a restart: one answered before it is taken back and goes

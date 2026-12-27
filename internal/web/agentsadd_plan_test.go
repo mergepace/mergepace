@@ -2,11 +2,6 @@ package web
 
 import (
 	"context"
-	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/config"
-	"github.com/mergepace/mergepace/internal/github"
-	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/settings"
 	"html"
 	"net/url"
 	"regexp"
@@ -14,6 +9,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/mergepace/mergepace/internal/agenttoken"
+	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/github"
+	"github.com/mergepace/mergepace/internal/route"
+	"github.com/mergepace/mergepace/internal/settings"
 )
 
 // The top of the screen: the plan's lines with Add for a gap, "Everything it

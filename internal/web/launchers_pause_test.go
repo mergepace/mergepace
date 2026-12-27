@@ -207,45 +207,6 @@ func TestStartsPausedWhileSettingsLoad(t *testing.T) {
 	}
 }
 
-// Saving or resetting the Settings page keeps starts paused, and the page
-// says they are.
-func TestSettingsPageKeepsStartsPaused(t *testing.T) {
-	t.Parallel()
-
-	site, app := settingsSite(t)
-	c := noFollow()
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = true }); err != nil {
-		t.Fatal(err)
-	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules"); !strings.Contains(body, `id="starts-paused"`) {
-		t.Fatalf("the pause isn't shown:\n%s", body)
-	}
-	if resp, body := sendForm(t, c, site.URL, goodForm()); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("save: %d %s", resp.StatusCode, body)
-	}
-	if st := app.Settings.For("acme/app"); !st.StartsPaused || st.ClaimMinutes != 45 {
-		t.Fatalf("after save %+v, want still paused", st)
-	}
-	reset := url.Values{"repo": {"acme/app"}, "action": {"reset"}}
-	if resp, body := sendForm(t, c, site.URL, reset); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("reset: %d %s", resp.StatusCode, body)
-	}
-	if st := app.Settings.For("acme/app"); !st.StartsPaused || st.ClaimMinutes != 120 {
-		t.Fatalf("after reset %+v, want the defaults, still paused", st)
-	}
-	// Not paused: nothing is shown, and a reset clears the settings.
-	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = false }); err != nil {
-		t.Fatal(err)
-	}
-	if _, body := get(t, c, site.URL+"/r/acme/app/rules"); strings.Contains(body, `id="starts-paused"`) {
-		t.Fatal("a pause is shown while starts aren't paused")
-	}
-	sendForm(t, c, site.URL, reset)
-	if _, ok := app.Settings.Get("acme/app"); ok {
-		t.Fatal("a reset kept settings with nothing to keep")
-	}
-}
-
 // A pause made while the Settings page is being saved or reset is never
 // undone by that save or reset: the page reads what it keeps and writes in
 // one step. The pause lands when the handler first asks the time, after

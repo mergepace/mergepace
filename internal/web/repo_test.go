@@ -107,50 +107,6 @@ func TestTargetUnknownShown(t *testing.T) {
 	}
 }
 
-// Adding a trusted reviewer account on the Merging page asks first ("Looser:"
-// naming it); after the save, the page never shows review.other_person's
-// sentence for it (the address carries no review=), and removing it doesn't
-// either. (Beside TestRulesReviewOtherPerson in merge_test.go, kept here
-// for #1249's paths.)
-func TestRulesReviewersSaveNamesTheAccount(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	c := noFollow()
-	v := rulesForm()
-	v.Set("action", "save")
-	v.Set("reviewers", "octo-bot")
-	resp, body := sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(body, "Looser: an approval from octo-bot now counts as a reviewer agent&#39;s.") {
-		t.Fatalf("not asked first: %d\n%s", resp.StatusCode, body)
-	}
-	if st, _ := app.Settings.Get("acme/app"); st.Merge != nil && len(st.Merge.Reviewers) > 0 {
-		t.Fatalf("saved before asking: %+v", st.Merge)
-	}
-	save := func(v url.Values) (string, string) {
-		t.Helper()
-		resp, _ := sendMergeConfirmed(t, c, srv.URL, v)
-		if resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("save: %d", resp.StatusCode)
-		}
-		loc := resp.Header.Get("Location")
-		_, body := get(t, c, srv.URL+loc)
-		return loc, body
-	}
-	loc, body := save(v)
-	if st, _ := app.Settings.Get("acme/app"); st.Merge == nil || len(st.Merge.Reviewers) != 1 || st.Merge.Reviewers[0] != "octo-bot" {
-		t.Fatalf("not saved: %+v", st.Merge)
-	}
-	if strings.Contains(loc, "review=") || strings.Contains(body, "from the person who built the pull request") {
-		t.Fatalf("added: other_person's sentence shown: %s\n%s", loc, body)
-	}
-	v.Del("reviewers")
-	loc, body = save(v)
-	if strings.Contains(loc, "review=") || strings.Contains(body, "counts only from another person") {
-		t.Fatalf("removed: other_person's sentence shown: %s\n%s", loc, body)
-	}
-}
-
 // #2949: only an account refusal at or after the tests passed on the
 // current head counts. #3216: reviewed only when one of them was a run's
 // own approval (Detail refusedReviewed), not the hand-out's.

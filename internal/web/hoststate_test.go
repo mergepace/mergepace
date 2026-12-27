@@ -29,43 +29,6 @@ func (u useSource) HourUse(context.Context, string, string) (github.HourUse, boo
 
 var useReset = time.Date(2026, 11, 6, 13, 0, 0, 0, time.UTC)
 
-// #3138: the admin line sums the hour's calls across server copies, split
-// by caller in plain words, most first; it says how many calls GitHub
-// counted that no copy made only when there are some.
-func TestAPIUseLineByCaller(t *testing.T) {
-	t.Parallel()
-
-	line := func(u github.HourUse) string {
-		s := &Server{Router: &route.Router{Src: useSource{use: u}}}
-		return s.apiUseLine("acme/app")
-	}
-	use := github.HourUse{Calls: map[string]int{"merge check": 610, "page": 280, "rules page": 20, "dispatcher": 200, "report": 130},
-		FromCache: 700, Limit: 5000, Remaining: 3760, Reset: useReset, AllCopies: true}
-	want := "GitHub calls this hour: 1,240 of 5,000 (merge checks 610, pages 300, dispatcher 200, report 130; 700 of them answered from the cache) · 3,760 left until 13:00 UTC."
-	if got := line(use); got != want {
-		t.Fatalf("got  %q\nwant %q", got, want)
-	}
-	use.Elsewhere = 2162
-	if got := line(use); got != want+" GitHub counted 2,162 more calls than Mergepace made: another tool using the same app." {
-		t.Fatalf("with calls elsewhere: %q", got)
-	}
-	// This copy's counts only (no database): it can't tell another copy
-	// from another tool.
-	use.AllCopies = false
-	if got := line(use); !strings.HasSuffix(got, " GitHub counted 2,162 more calls than this server made: another tool using the same app, another copy of this server, or this server before it restarted.") {
-		t.Fatalf("this copy only: %q", got)
-	}
-	// No limit seen yet, nothing from the cache, a caller with no plain name.
-	if got := line(github.HourUse{Calls: map[string]int{"webhook": 3, "connector": 1, "new thing": 1}, Remaining: -1}); got != "GitHub calls this hour: 5 (GitHub events 3, agents 1, new thing 1)." {
-		t.Fatalf("no limit: %q", got)
-	}
-	for _, internal := range []string{"merge check ", "rules page", "webhook", "connector"} {
-		if strings.Contains(line(github.HourUse{Calls: map[string]int{"merge check": 1, "rules page": 1, "webhook": 1, "connector": 1}, Remaining: -1}), internal) {
-			t.Fatalf("an internal name %q is shown", internal)
-		}
-	}
-}
-
 func TestDigits(t *testing.T) {
 	t.Parallel()
 

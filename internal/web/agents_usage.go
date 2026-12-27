@@ -180,23 +180,6 @@ func usageVersion(cfg config.Config, reviewers int) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-// usageBase is the server's settings (Settings.Base) with the most agents
-// at once (and fewest) and the Agent starts a day a repository that sets
-// none of its own follows: once this copy reads levels, those in force from
-// the levels above it (project, organization), else the server's, as
-// rulesBase does for the merge rules. The choice compares with, and saves
-// over, this, so a value the repository inherits stays inherited when the
-// person picks what is already in force. An error while they can't be read
-// (fail closed).
-//
-// inForce is base with the repository's own level over it too: the values
-// in force. The saved row's own copy of them stays as it was once levels
-// are read (only the level counts), so it never decides them.
-func (s *Server) usageBase(ctx context.Context, repo string) (base, inForce config.Config, err error) {
-	u, err := s.usageBaseFrom(ctx, repo)
-	return u.base, u.inForce, err
-}
-
 // usageLevels is what usageBaseFrom reads for a repository: usageBase's
 // base and inForce, the Reviewers at once of each (0 while this copy
 // doesn't read levels, or none of them sets it: the default then), and
