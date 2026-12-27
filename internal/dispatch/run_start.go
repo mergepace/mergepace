@@ -9,6 +9,7 @@ import (
 
 	"github.com/mergepace/mergepace/internal/events"
 	secretpkg "github.com/mergepace/mergepace/internal/integration/secret"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/usage"
@@ -38,6 +39,13 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		Result:     launcher.ResultPending,
 		WorkTier:   string(ParseTier(string(req.Tier))),
 		Kind:       req.Kind,
+	}
+	// The one start a held account's try makes says so (Broken never counts
+	// it), and the platform's answer to it is kept on the hold (#1468).
+	var tried *interrupted.AccountHold
+	if s.creditsTried {
+		s.creditsTried, tried = false, s.credits
+		rec.Reason += launcher.CreditsTryNote
 	}
 	log := func() *slog.Logger {
 		return r.log().With("repo", repo, "launcher", l.ID, "start", rec.ID, "rule", rec.Rule)
@@ -189,6 +197,9 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		}
 	}
 	r.saveOutcome(ctx, repo, rec.ID, result, out.RunID, detail)
+	if tried != nil {
+		r.noteCreditsAnswer(ctx, *tried, interrupted.Answer{At: now, Start: rec.ID, Result: string(result), Detail: detail})
+	}
 	if out.Broken != "" {
 		r.markBroken(ctx, repo, l, out.Broken)
 	}
@@ -196,6 +207,21 @@ func (r *Runner) start(ctx context.Context, repo string, s *slot, req StartReque
 		endHandout()
 	}
 	log().Info("dispatch: start", "result", string(result))
+}
+
+// noteCreditsAnswer keeps a, the platform's answer to a held account's
+// try, on its hold (cleaned there: interrupted.CleanAnswer), so what a
+// platform answers when an account is out of credits can be learned. A
+// save that fails is logged and changes nothing else.
+func (r *Runner) noteCreditsAnswer(ctx context.Context, h interrupted.AccountHold, a interrupted.Answer) {
+	if r.Credits == nil {
+		return
+	}
+	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), saveTimeout)
+	defer cancel()
+	if err := r.Credits.NoteAccountAnswer(sctx, h.Account, h.Since, a); err != nil {
+		r.log().Warn("dispatch: the answer to a start checking an account's credits couldn't be saved", "start", a.Start, "error", err)
+	}
 }
 
 // markBroken marks l broken for the reason its kind gave (Outcome.Broken),

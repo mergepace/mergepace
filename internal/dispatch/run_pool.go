@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 )
 
@@ -51,6 +52,12 @@ type slot struct {
 	// gone is why the person who added the launcher keeps it from starting
 	// anything (Runner.AddersGone); "" when nothing does.
 	gone string
+	// credits is the hold of the account its runs sign in as, while it
+	// holds this launcher (Runner.creditHolds); nil when none does.
+	// creditsTry is true while it may make the hold's one try, a builder
+	// start; creditsTried once a start through it was picked as that try.
+	credits                  *interrupted.AccountHold
+	creditsTry, creditsTried bool
 }
 
 // addersGone marks the launchers in gone with their reason
@@ -193,6 +200,85 @@ func accountLimits(starts []launcher.Start, held func(login string) (time.Time, 
 	return out
 }
 
+// creditsTryable says whether one of p's launchers whose runs sign in as
+// account (accounts: launcher ID to account) could make a held account's
+// try now: a builder start, were it not for the hold.
+func (p *pool) creditsTryable(account string, accounts map[string]string, now time.Time) bool {
+	return p.creditsTrySlot(account, accounts, now) != nil
+}
+
+// creditsTrySlot is the first of p's launchers that could make account's
+// try (creditsTryable), nil when none.
+func (p *pool) creditsTrySlot(account string, accounts map[string]string, now time.Time) *slot {
+	for _, s := range p.slots {
+		if accounts[s.l.ID] != account || s.l.Kind == launcher.KindWorker {
+			continue
+		}
+		held, try := s.credits, s.creditsTry
+		s.credits, s.creditsTry = nil, false
+		ok := s.ok(launcher.RoleBuilder, now)
+		s.credits, s.creditsTry = held, try
+		if ok {
+			return s
+		}
+	}
+	return nil
+}
+
+// creditsHold holds back each of p's launchers whose runs sign in as h's
+// account while h holds it (interrupted.AccountHold.HoldsLauncher): a
+// waiting-worker launcher apart, as for the code host's limit. With try,
+// the first of them that could start a builder may make one start: the
+// hold's try.
+func (p *pool) creditsHold(h interrupted.AccountHold, accounts map[string]string, try bool, now time.Time) {
+	var first *slot
+	if try {
+		first = p.creditsTrySlot(h.Account, accounts, now)
+	}
+	for _, s := range p.slots {
+		if accounts[s.l.ID] != h.Account || s.l.Kind == launcher.KindWorker || !h.HoldsLauncher(s.l.ID, now) {
+			continue
+		}
+		hold := h
+		s.credits = &hold
+		s.creditsTry = s == first
+	}
+}
+
+// creditsWake is when the next of p's launchers held for account's credits
+// may start: its hold's next try, or once freed its place among the
+// launchers that follow. Zero when none waits.
+func (p *pool) creditsWake(account string, now time.Time) time.Time {
+	var at time.Time
+	for _, s := range p.slots {
+		if s.credits == nil || s.credits.Account != account {
+			continue
+		}
+		next := s.credits.NextTry()
+		if s.credits.Freed() {
+			next = s.credits.FreedAt.Add(interrupted.FollowOffset(s.l.ID))
+		}
+		if next.After(now) && (at.IsZero() || next.Before(at)) {
+			at = next
+		}
+	}
+	return at
+}
+
+// creditsWhy is the hold's "… is" words for a launcher held for its
+// account's credits.
+func (s *slot) creditsWhy(now time.Time) string {
+	h := s.credits
+	if h.Freed() {
+		return "starting again by " + h.FreedAt.Add(interrupted.FollowOffset(s.l.ID)).UTC().Format("15:04") + " UTC: its account's credits are back, and its connections start again a few minutes apart"
+	}
+	next := h.NextTry()
+	if next.Before(now) {
+		next = now
+	}
+	return "waiting for its account's credits: Mergepace tries one start at about " + next.UTC().Format("15:04") + " UTC, and the connections start again once that run calls in"
+}
+
 // codeHostLimits holds back the launcher of each start in limits (start
 // ID → until when) until then. Only starts among starts are known. A
 // waiting-worker launcher (launcher.KindWorker) isn't held: it serves every
@@ -327,6 +413,9 @@ func (s *slot) okBesides(role launcher.Role, now time.Time, ignoreCodeHost bool)
 		return false
 	}
 	if s.gone != "" || s.l.Paused || s.l.Broken != "" || s.unknownKind {
+		return false
+	}
+	if s.credits != nil && !(s.creditsTry && role == launcher.RoleBuilder) {
 		return false
 	}
 	if !startsByDispatcher(s.l, role) {
@@ -487,6 +576,8 @@ func (s *slot) why(role launcher.Role, now time.Time) string {
 		return "broken"
 	case s.unknownKind:
 		return "of a kind this server doesn't know"
+	case s.credits != nil && !(s.creditsTry && role == launcher.RoleBuilder):
+		return s.creditsWhy(now)
 	case role == launcher.RoleReviewer && s.cantApprove != "":
 		if s.cantApprove == CantApproveSameAccount && strings.TrimSpace(s.l.RunsAs) == "" {
 			return SameAccountNoRunsAsWhy
@@ -582,8 +673,7 @@ func (p *pool) pickFor(req StartRequest, now time.Time) (*slot, bool) {
 	}
 	for _, s := range p.slots {
 		if s.l.ID == req.Launcher && s.ok(role, now) {
-			s.last = now
-			s.hour++
+			s.take(now)
 			return s, true
 		}
 	}
@@ -623,9 +713,18 @@ func (p *pool) pickExact(role launcher.Role, tier Tier, now time.Time) (*slot, b
 	if best == nil {
 		return nil, false
 	}
-	best.last = now
-	best.hour++
+	best.take(now)
 	return best, true
+}
+
+// take counts the start s is about to make. An account hold's try is
+// used up by it: s is held again for every later start.
+func (s *slot) take(now time.Time) {
+	s.last = now
+	s.hour++
+	if s.creditsTry {
+		s.creditsTry, s.creditsTried = false, true
+	}
 }
 
 // retryAt is when the first launcher that is failing or limited (not paused

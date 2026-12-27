@@ -106,7 +106,10 @@ func TestMergeStop(t *testing.T) {
 func TestCleanAnswer(t *testing.T) {
 	t.Parallel()
 	token := "sk-" + strings.Repeat("a1", 20)
-	got := CleanAnswer("The platform answered 402:\n\tcredits out " + token + " \x00end")
+	got := CleanAnswer("The platform answered 402:\n\tcredits out " + token + " \x00end https://hooks.example.com/k/abc")
+	if strings.Contains(got, "hooks.example.com") {
+		t.Fatalf("CleanAnswer kept an address: %q", got)
+	}
 	if strings.Contains(got, token) || strings.ContainsAny(got, "\n\t\x00") {
 		t.Fatalf("CleanAnswer kept a token or a control character: %q", got)
 	}
@@ -147,7 +150,7 @@ func TestAccountMemoryTakesATryOnce(t *testing.T) {
 	if ok, _ := m.TakeAccountTry(ctx, "octo", h.Since, now, now.Add(2*time.Hour)); ok {
 		t.Fatal("a freed account took a try")
 	}
-	list, _ := m.AccountHolds(ctx, []string{"OCTO", "octo", "other"})
+	list, _ := m.AccountHolds(ctx, []string{"OCTO", "octo", "other"}, nil)
 	if len(list) != 1 || !list[0].Freed() {
 		t.Fatalf("holds: %+v", list)
 	}

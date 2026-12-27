@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
@@ -155,4 +159,195 @@ func (s StartRequest) Through(id string) StartRequest {
 	s.Reason = strings.Replace(s.Reason, s.Preferred, "", 1)
 	s.Launcher, s.LauncherTier, s.Preferred = "", ParseTier(string(s.Tier)), ""
 	return s
+}
+
+// CreditStore keeps the accounts held for credits (interrupted.AccountHold;
+// docs/design/resume/README.md, section 5; #1468): *store.DB through
+// cmd/mergepace, interrupted.AccountMemory with the stops in tests. Without
+// it (Runner.Credits nil) no account is held.
+type CreditStore interface {
+	// CreditStops is repo's runs that stopped for credits, received from
+	// since on, the newest first, each as a fresh hold of its account.
+	CreditStops(ctx context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error)
+	// HoldAccount keeps a stop for its account (interrupted.MergeStop).
+	HoldAccount(ctx context.Context, s interrupted.AccountHold) (interrupted.AccountHold, error)
+	// AccountHolds is the holds of accounts and those that keep one of
+	// launchers (interrupted.AccountHold.Launchers).
+	AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error)
+	// TakeAccountTry takes the try at now of account's hold since since
+	// while its latest try is still prev; true when this call took it.
+	TakeAccountTry(ctx context.Context, account string, since, prev, now time.Time) (bool, error)
+	// FreeAccount frees account's hold since since at at.
+	FreeAccount(ctx context.Context, account string, since, at time.Time) (bool, error)
+	// NoteAccountAnswer keeps the platform's answer to a try.
+	NoteAccountAnswer(ctx context.Context, account string, since time.Time, a interrupted.Answer) error
+	// NoteAccountLaunchers adds launcher IDs to account's hold since since.
+	NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error
+}
+
+// creditStopsRead is how far back each run reads its repository's stops for
+// credits. A stop already kept changes nothing (interrupted.MergeStop), so
+// it is read again without a write.
+const creditStopsRead = 6 * time.Hour
+
+// creditHolds holds the launchers in p whose runs sign in as an account
+// held for credits (pool.creditsHold), after saving repo's new stops for
+// credits as holds. A hold is freed once a run of its account started
+// after the stop called in (a start among starts); the repository whose
+// stop made the hold takes its try when it is due (TakeAccountTry: one
+// across server copies), and only when one of the account's launchers here
+// could start a builder. The run wakes at the next try or follow. Holds
+// only ever take launchers away from the run: the budget, the pace, a
+// pause and Watch only still decide every start, the try's included. A
+// read or a save that fails stops the run (nothing is started).
+func (r *Runner) creditHolds(ctx context.Context, repo string, p *pool, starts []launcher.Start, now time.Time) error {
+	cs := r.Credits
+	if cs == nil {
+		return nil
+	}
+	stops, err := cs.CreditStops(ctx, repo, now.Add(-creditStopsRead))
+	if err != nil {
+		return err
+	}
+	accounts := launcherAccounts(p, starts)
+	var logins, ids []string
+	for _, s := range p.slots {
+		ids = append(ids, s.l.ID)
+		if a := accounts[s.l.ID]; a != "" {
+			logins = append(logins, a)
+		}
+	}
+	for _, s := range stops {
+		logins = append(logins, s.Account)
+	}
+	list, err := cs.AccountHolds(ctx, logins, ids)
+	if err != nil {
+		return err
+	}
+	holds := map[string]interrupted.AccountHold{}
+	for _, h := range list {
+		holds[h.Account] = h
+	}
+	for _, s := range slices.Backward(stops) { // the oldest first
+		prev, ok := holds[strings.ToLower(s.Account)]
+		if _, changed := interrupted.MergeStop(ptrIf(prev, ok), s); !changed {
+			continue
+		}
+		h, err := cs.HoldAccount(ctx, s)
+		if err != nil {
+			return err
+		}
+		holds[h.Account] = h
+		r.log().Info("dispatch: a run stopped for credits: its account's connections wait", "repo", repo, "start", s.Start)
+	}
+	for _, account := range slices.Sorted(maps.Keys(holds)) {
+		h := holds[account]
+		if err := r.keepHeldLaunchers(ctx, p, &h, accounts); err != nil {
+			return err
+		}
+		if !h.Freed() {
+			if at, ok := calledInSince(starts, account, h.Since); ok {
+				if _, err := cs.FreeAccount(ctx, account, h.Since, at); err != nil {
+					return err
+				}
+				h.FreedAt = at
+			}
+		}
+		if h.Over(now) {
+			continue
+		}
+		try := false
+		if h.TryDue(now) && strings.EqualFold(h.Repo, repo) && p.creditsTryable(account, accounts, now) {
+			if try, err = cs.TakeAccountTry(ctx, account, h.Since, h.TriedAt, now); err != nil {
+				return err
+			}
+			if try {
+				h.TriedAt = now
+			}
+		}
+		p.creditsHold(h, accounts, try, now)
+		if strings.EqualFold(h.Repo, repo) || h.Freed() {
+			r.wakeAt(repo, p.creditsWake(account, now), now)
+		}
+	}
+	return nil
+}
+
+// keepHeldLaunchers maps the launchers h keeps (Launchers) to its account
+// in accounts, where no newer start says otherwise, and saves on h the IDs
+// of p's launchers accounts maps to it that h doesn't keep yet: so they
+// stay held once the starts that showed their account are older than a run
+// reads. While h is held only; a save that fails stops the run.
+func (r *Runner) keepHeldLaunchers(ctx context.Context, p *pool, h *interrupted.AccountHold, accounts map[string]string) error {
+	if h.Freed() {
+		return nil
+	}
+	for _, id := range h.Launchers {
+		if accounts[id] == "" {
+			accounts[id] = h.Account
+		}
+	}
+	var ids []string
+	for _, s := range p.slots {
+		if accounts[s.l.ID] == h.Account && !slices.Contains(h.Launchers, s.l.ID) {
+			ids = append(ids, s.l.ID)
+		}
+	}
+	next, added := h.WithLaunchers(ids)
+	if !added {
+		return nil
+	}
+	if err := r.Credits.NoteAccountLaunchers(ctx, h.Account, h.Since, ids); err != nil {
+		return err
+	}
+	*h = next
+	return nil
+}
+
+// launcherAccounts is, per launcher ID of p, the account its runs sign in
+// as (lower case): the connector login of its newest start among starts
+// that called in with one, else the account it says its runs use
+// (launcher.Launcher.RunsAs). A launcher with neither isn't known to use
+// any.
+func launcherAccounts(p *pool, starts []launcher.Start) map[string]string {
+	out := map[string]string{}
+	for _, s := range p.slots {
+		if s.l.RunsAs != "" {
+			out[s.l.ID] = strings.ToLower(s.l.RunsAs)
+		}
+	}
+	newest := map[string]time.Time{}
+	for _, st := range starts {
+		if st.MCPLogin == "" || st.CalledIn.IsZero() {
+			continue
+		}
+		if at, seen := newest[st.LauncherID]; seen && !st.At.After(at) {
+			continue
+		}
+		out[st.LauncherID], newest[st.LauncherID] = strings.ToLower(st.MCPLogin), st.At
+	}
+	return out
+}
+
+// calledInSince is the first call-in among starts made after since whose
+// run signed in as account: a run of the account working again.
+func calledInSince(starts []launcher.Start, account string, since time.Time) (time.Time, bool) {
+	var first time.Time
+	for _, st := range starts {
+		if st.CalledIn.IsZero() || !st.At.After(since) || !strings.EqualFold(st.MCPLogin, account) {
+			continue
+		}
+		if first.IsZero() || st.CalledIn.Before(first) {
+			first = st.CalledIn
+		}
+	}
+	return first, !first.IsZero()
+}
+
+// ptrIf is &v when ok, else nil.
+func ptrIf[T any](v T, ok bool) *T {
+	if !ok {
+		return nil
+	}
+	return &v
 }

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/launcher"
 )
 
@@ -121,5 +124,259 @@ func TestRunErrorNamesTheCause(t *testing.T) {
 	err := h.runner.Run(context.Background(), "acme/app")
 	if err == nil || err.Error() != "Couldn't read the facts of acme/app: rate limited" || !errors.Is(err, cause) {
 		t.Fatalf("Run: %v; want \"Couldn't read the facts of acme/app: rate limited\" wrapping the cause", err)
+	}
+}
+
+// creditStore is interrupted.AccountMemory with the stops a test adds
+// (CreditStore).
+type creditStore struct {
+	interrupted.AccountMemory
+	mu    sync.Mutex
+	stops []interrupted.AccountHold
+	reads int
+}
+
+func (c *creditStore) stop(h interrupted.AccountHold) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stops = append([]interrupted.AccountHold{h}, c.stops...)
+}
+
+func (c *creditStore) CreditStops(_ context.Context, repo string, since time.Time) ([]interrupted.AccountHold, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reads++
+	var out []interrupted.AccountHold
+	for _, h := range c.stops {
+		if strings.EqualFold(h.Repo, repo) && !h.Since.Before(since) {
+			out = append(out, h)
+		}
+	}
+	return out, nil
+}
+
+// creditHarness is a harness whose launchers ids ran as account octo (a
+// start of each that called in through the connector an hour ago), with a
+// free task and a credit store.
+func creditHarness(t *testing.T, ids ...string) (*harness, *creditStore) {
+	t.Helper()
+	h := newHarness(t)
+	cs := &creditStore{}
+	h.runner.Credits = cs
+	for i, id := range ids {
+		h.addLauncher(id, "acme/app", launcher.RoleBuilder)
+		h.addStart(fmt.Sprintf("s-0000000c%02d", i), id, launcher.RoleBuilder, time.Hour, launcher.ResultSent)
+		h.store.mu.Lock()
+		h.store.starts[len(h.store.starts)-1].MCPLogin = "Octo"
+		h.store.mu.Unlock()
+	}
+	h.freeTask()
+	return h, cs
+}
+
+// sent is the starts made from before on, through each launcher.
+func (h *harness) sentSince(before int) map[string]int {
+	out := map[string]int{}
+	for _, s := range h.store.made(before) {
+		out[s.LauncherID]++
+	}
+	return out
+}
+
+// #1468: a stop for credits holds every launcher whose runs sign in as that
+// account, and never marks one as stopped; a launcher of another account
+// still starts.
+func TestCreditsHoldTheAccountsLaunchers(t *testing.T) {
+	h, cs := creditHarness(t, "l-octo000000a", "l-octo000000b")
+	h.addLauncher("l-other00000c", "acme/app", launcher.RoleBuilder)
+	h.addStart("s-0000000d01", "l-other00000c", launcher.RoleBuilder, 2*time.Hour, launcher.ResultSent)
+	h.store.mu.Lock()
+	h.store.starts[len(h.store.starts)-1].MCPLogin = "someone"
+	h.store.mu.Unlock()
+	cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Start: "s-0000000c00", Since: h.clock.Now()})
+	before := len(h.store.made(0))
+	h.run()
+	if got := h.sentSince(before); got["l-octo000000a"]+got["l-octo000000b"] != 0 || got["l-other00000c"] != 1 {
+		t.Fatalf("starts while octo is held: %v, want only l-other00000c", got)
+	}
+	if hold, ok := cs.Hold("octo"); !ok || hold.Freed() {
+		t.Fatalf("hold: %+v, %v", hold, ok)
+	}
+	for _, l := range h.store.launchers {
+		if l.Broken != "" {
+			t.Fatalf("%s marked broken: %q", l.ID, l.Broken)
+		}
+	}
+}
+
+// #1468: with no reset time the hold tries one start 30 minutes after the
+// stop, then every hour; each try is one start, marked so it never counts
+// toward a stopped connection, and the platform's answer is kept. Once a
+// run started after the stop calls in, the launchers follow, each at its
+// own place in the next few minutes, never all at once (fake clock).
+func TestCreditsTryThenFollow(t *testing.T) {
+	ids := []string{"l-octo000000a", "l-octo000000b", "l-octo000000c"}
+	h, cs := creditHarness(t, ids...)
+	for _, id := range ids {
+		// Sent, and its run never calls in: out of credits.
+		h.kind.answer(id, launcher.Outcome{Result: launcher.ResultSent, Detail: "Claude Code answered 200: the task started."})
+	}
+	since := h.clock.Now()
+	cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Since: since})
+	before := len(h.store.made(0))
+	runAt := func(at time.Duration) {
+		t.Helper()
+		h.clock.t = since.Add(at)
+		h.run()
+	}
+	runAt(0)
+	runAt(29 * time.Minute)
+	if n := len(h.store.made(before)); n != 0 {
+		t.Fatalf("%d starts before the first try", n)
+	}
+	runAt(30 * time.Minute)
+	runAt(31 * time.Minute)
+	runAt(89 * time.Minute)
+	tries := h.store.made(before)
+	if len(tries) != 1 || !strings.HasSuffix(tries[0].Reason, launcher.CreditsTryNote) || tries[0].Role != launcher.RoleBuilder {
+		t.Fatalf("starts in the first 89 minutes: %+v, want one try", tries)
+	}
+	if hold, _ := cs.Hold("octo"); len(hold.Answers) != 1 || hold.Answers[0].Result != "sent" || hold.Answers[0].Start != tries[0].ID {
+		t.Fatalf("answers kept: %+v", hold.Answers)
+	}
+	runAt(90 * time.Minute)
+	if n := len(h.store.made(before)); n != 2 {
+		t.Fatalf("%d starts an hour after the try, want 2", n)
+	}
+	// Three tries that never called in leave every launcher working.
+	runAt(150 * time.Minute)
+	runAt(150*time.Minute + launcher.CallInWindow)
+	for _, l := range h.store.launchers {
+		var mine []launcher.Start
+		for _, st := range h.store.made(0) {
+			if st.LauncherID == l.ID {
+				mine = append(mine, st)
+			}
+		}
+		if broken, _ := launcher.Broken(mine, h.clock.Now()); broken || l.Broken != "" {
+			t.Fatalf("%s counts as stopped after its tries", l.ID)
+		}
+	}
+	if n := len(h.store.made(before)); n != 3 {
+		t.Fatalf("%d tries in 2.5 hours, want 3", n)
+	}
+	// The newest try's run calls in: the account is freed.
+	h.store.mu.Lock()
+	last := &h.store.starts[len(h.store.starts)-1]
+	freed := last.At.Add(2 * time.Minute)
+	last.Result, last.CalledIn, last.MCPLogin = launcher.ResultSent, freed, "octo"
+	h.store.mu.Unlock()
+	h.facts.FreeTasks, h.facts.PaceTarget = 20, 20
+	first := map[string]time.Time{}
+	mark := len(h.store.made(0))
+	for at := freed; !at.After(freed.Add(2 * interrupted.FollowSpread)); at = at.Add(10 * time.Second) {
+		h.clock.t = at
+		h.run()
+		for _, s := range h.store.made(mark) {
+			if _, ok := first[s.LauncherID]; !ok {
+				first[s.LauncherID] = s.At
+			}
+		}
+		mark = len(h.store.made(0))
+	}
+	if hold, _ := cs.Hold("octo"); !hold.FreedAt.Equal(freed) {
+		t.Fatalf("freed at %v, want %v", hold.FreedAt, freed)
+	}
+	at := map[time.Time]bool{}
+	for _, id := range ids {
+		got, ok := first[id]
+		want := freed.Add(interrupted.FollowOffset(id))
+		// Not before its place; the usual pace of new builders may put it
+		// a little later.
+		if !ok || got.Before(want) {
+			t.Fatalf("%s started again at %v, want its place %v (freed %v; all %v)", id, got, want, freed, first)
+		}
+		at[got] = true
+	}
+	if len(at) < 2 {
+		t.Fatal("the launchers all started again at once")
+	}
+}
+
+// #1468: with a reset time the try comes at that time, not before; a reset
+// more than a day away is tried once a day until then.
+func TestCreditsTryAtTheReset(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		resets  time.Duration
+		firstAt time.Duration
+	}{
+		{"reset in 3 hours", 3 * time.Hour, 3 * time.Hour},
+		{"reset in 3 days", 72 * time.Hour, 24 * time.Hour},
+	} {
+		h, cs := creditHarness(t, "l-octo000000a")
+		h.kind.answer("l-octo000000a", launcher.Outcome{Result: launcher.ResultFailed, Detail: "Claude Code answered 402.\n" + testSecret})
+		since := h.clock.Now()
+		cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Since: since, ResetsAt: since.Add(c.resets)})
+		before := len(h.store.made(0))
+		for _, at := range []time.Duration{0, 30 * time.Minute, 90 * time.Minute, c.firstAt - time.Second} {
+			h.clock.t = since.Add(at)
+			h.run()
+		}
+		if n := len(h.store.made(before)); n != 0 {
+			t.Fatalf("%s: %d starts before %v: %+v", c.name, n, c.firstAt, h.store.made(before))
+		}
+		h.clock.t = since.Add(c.firstAt)
+		h.run()
+		if n := len(h.store.made(before)); n != 1 {
+			t.Fatalf("%s: %d starts at %v, want the try", c.name, n, c.firstAt)
+		}
+		// A refused try keeps the platform's answer, cleaned.
+		if hold, _ := cs.Hold("octo"); len(hold.Answers) != 1 || hold.Answers[0].Result != "failed" || !strings.HasPrefix(hold.Answers[0].Detail, "Claude Code answered 402.") || strings.Contains(hold.Answers[0].Detail, "\n") {
+			t.Fatalf("%s: answers kept: %+v", c.name, hold.Answers)
+		}
+		if c.resets > interrupted.TryDaily {
+			h.clock.t = since.Add(c.firstAt + 23*time.Hour)
+			h.run()
+			h.clock.t = since.Add(c.firstAt + 24*time.Hour)
+			h.run()
+			if n := len(h.store.made(before)); n != 2 {
+				t.Fatalf("%s: %d starts a day after the first try, want 2", c.name, n)
+			}
+		}
+	}
+}
+
+// #1468: nothing gets looser: a pause, Watch only, the starts a day and the
+// pace still hold the try, and a pause doesn't use it up.
+func TestCreditsTryKeepsTheLimits(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		set   func(h *harness)
+		taken bool // whether the try is used up
+	}{
+		{"paused", func(h *harness) {
+			h.runner.Hold = func(string) (string, HoldCode) { return "paused by an admin", HoldPaused }
+		}, false},
+		{"watch only", func(h *harness) {
+			h.runner.Hold = func(string) (string, HoldCode) { return "Watch only", HoldWatchOnly }
+		}, false},
+		{"no starts left today", func(h *harness) { h.facts.DailyStarts = 1 }, true},
+		{"pace reached", func(h *harness) { h.facts.FreeTasks, h.facts.PaceTarget = 0, 0; h.facts.FreeTask = false }, true},
+	} {
+		h, cs := creditHarness(t, "l-octo000000a")
+		since := h.clock.Now()
+		cs.stop(interrupted.AccountHold{Account: "octo", Repo: "acme/app", Since: since})
+		h.run() // keeps the stop
+		c.set(h)
+		before := len(h.store.made(0))
+		h.clock.t = since.Add(interrupted.FirstTry)
+		h.run()
+		if n := len(h.store.made(before)); n != 0 {
+			t.Fatalf("%s: %d starts", c.name, n)
+		}
+		if hold, _ := cs.Hold("octo"); hold.TriedAt.IsZero() == c.taken {
+			t.Fatalf("%s: try taken %v, want %v", c.name, !hold.TriedAt.IsZero(), c.taken)
+		}
 	}
 }

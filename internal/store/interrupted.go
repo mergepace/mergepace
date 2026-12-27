@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/usage"
 )
@@ -191,8 +193,8 @@ func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (inter
 			return s, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE account_holds SET repo = $2, start_id = $3, since = $4, resets_at = $5,
-				tried_at = $6, freed_at = $7, answers = $8 WHERE account = $1`,
-			h.Account, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt), nullTime(h.TriedAt), nullTime(h.FreedAt), answers); err != nil {
+				tried_at = $6, freed_at = $7, answers = $8, launchers = $9 WHERE account = $1`,
+			h.Account, h.Repo, h.Start, h.Since.UTC(), nullTime(h.ResetsAt), nullTime(h.TriedAt), nullTime(h.FreedAt), answers, notNil(h.Launchers)); err != nil {
 			return s, err
 		}
 	}
@@ -202,19 +204,21 @@ func (db *DB) HoldAccount(ctx context.Context, s interrupted.AccountHold) (inter
 	return h, tx.Commit(ctx)
 }
 
-// AccountHolds is the holds of accounts (any case), in no order, at most
+// AccountHolds is the holds of accounts (any case) and those that keep one
+// of launchers (interrupted.AccountHold.Launchers), in no order, at most
 // maxAccountHolds.
-func (db *DB) AccountHolds(ctx context.Context, accounts []string) ([]interrupted.AccountHold, error) {
+func (db *DB) AccountHolds(ctx context.Context, accounts, launchers []string) ([]interrupted.AccountHold, error) {
 	lower := make([]string, 0, len(accounts))
 	for _, a := range accounts {
 		if a != "" {
 			lower = append(lower, strings.ToLower(a))
 		}
 	}
-	if len(lower) == 0 {
+	if len(lower) == 0 && len(launchers) == 0 {
 		return nil, nil
 	}
-	rows, err := db.pool.Query(ctx, `SELECT `+accountHoldCols+` FROM account_holds WHERE account = ANY($1) LIMIT $2`, lower, maxAccountHolds)
+	rows, err := db.pool.Query(ctx, `SELECT `+accountHoldCols+` FROM account_holds WHERE account = ANY($1) OR launchers && $2::text[] LIMIT $3`,
+		lower, notNil(launchers), maxAccountHolds)
 	if err != nil {
 		return nil, err
 	}
@@ -265,15 +269,41 @@ func (db *DB) NoteAccountAnswer(ctx context.Context, account string, since time.
 	return err
 }
 
+// NoteAccountLaunchers adds ids to the launchers of account's hold since
+// since (interrupted.AccountHold.WithLaunchers), under the row's lock.
+func (db *DB) NoteAccountLaunchers(ctx context.Context, account string, since time.Time, ids []string) error {
+	tx, err := db.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	h, err := scanAccountHold(tx.QueryRow(ctx, `SELECT `+accountHoldCols+` FROM account_holds WHERE account = $1 AND since = $2 FOR UPDATE`,
+		strings.ToLower(account), since.UTC()))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	h, added := h.WithLaunchers(ids)
+	if !added {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE account_holds SET launchers = $3 WHERE account = $1 AND since = $2`, h.Account, since.UTC(), h.Launchers); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // accountHoldCols are the columns scanAccountHold reads, in its order.
-const accountHoldCols = `account, repo, start_id, since, resets_at, tried_at, freed_at, answers`
+const accountHoldCols = `account, repo, start_id, since, resets_at, tried_at, freed_at, answers, launchers`
 
 // scanAccountHold reads one row of accountHoldCols.
 func scanAccountHold(row interface{ Scan(...any) error }) (interrupted.AccountHold, error) {
 	var h interrupted.AccountHold
 	var resets, tried, freed *time.Time
 	var answers []byte
-	if err := row.Scan(&h.Account, &h.Repo, &h.Start, &h.Since, &resets, &tried, &freed, &answers); err != nil {
+	if err := row.Scan(&h.Account, &h.Repo, &h.Start, &h.Since, &resets, &tried, &freed, &answers, &h.Launchers); err != nil {
 		return h, err
 	}
 	h.Since = h.Since.UTC()

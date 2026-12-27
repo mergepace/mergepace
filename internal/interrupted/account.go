@@ -3,6 +3,7 @@ package interrupted
 import (
 	"context"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -48,6 +49,8 @@ const (
 	MaxAnswers = 10
 	// AnswerChars is the longest answer kept (CleanAnswer).
 	AnswerChars = 200
+	// MaxLaunchers is how many launcher IDs a hold keeps (Launchers).
+	MaxLaunchers = 100
 )
 
 // Answer is what a launcher's platform answered to a start made while its
@@ -82,6 +85,10 @@ type AccountHold struct {
 	// Answers are the platform's answers to the tries, the newest last, at
 	// most MaxAnswers.
 	Answers []Answer
+	// Launchers are the IDs of the launchers seen running as the account
+	// while it was held, at most MaxLaunchers: kept so they stay held when
+	// the starts that showed their account are older than a run reads.
+	Launchers []string
 }
 
 // Freed says whether a run of the account called in again.
@@ -143,7 +150,7 @@ func FollowOffset(id string) time.Duration {
 // new one; an older stop changes nothing.
 func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
 	s.Account = strings.ToLower(s.Account)
-	s.TriedAt, s.FreedAt, s.Answers = time.Time{}, time.Time{}, nil
+	s.TriedAt, s.FreedAt, s.Answers, s.Launchers = time.Time{}, time.Time{}, nil, nil
 	if !s.ResetsAt.IsZero() && s.ResetsAt.After(s.Since.Add(MaxReset)) {
 		s.ResetsAt = s.Since.Add(MaxReset)
 	}
@@ -151,7 +158,7 @@ func MergeStop(prev *AccountHold, s AccountHold) (AccountHold, bool) {
 		return s, true
 	}
 	h := *prev
-	h.Answers = slices.Clone(prev.Answers)
+	h.Answers, h.Launchers = slices.Clone(prev.Answers), slices.Clone(prev.Launchers)
 	if h.Freed() {
 		if s.Since.After(h.FreedAt) {
 			return s, true
@@ -178,18 +185,35 @@ func (h AccountHold) WithAnswer(a Answer) AccountHold {
 	return h
 }
 
+// WithLaunchers is h with ids added to its Launchers (sorted, once each, at
+// most MaxLaunchers: the ones it had first), and whether any was new.
+func (h AccountHold) WithLaunchers(ids []string) (AccountHold, bool) {
+	list := slices.Clone(h.Launchers)
+	added := false
+	for _, id := range ids {
+		if id != "" && len(list) < MaxLaunchers && !slices.Contains(list, id) {
+			list = append(list, id)
+			added = true
+		}
+	}
+	slices.Sort(list)
+	h.Launchers = list
+	return h, added
+}
+
 // secretRun is the shortest run of letters, digits, '-' and '_' that
 // CleanAnswer takes for a token and leaves out.
 const secretRun = 24
 
 // CleanAnswer is s fit to keep: control characters and runs of white space
 // made one space, any long word that could be a token or a key (secretRun
-// letters, digits, '-' or '_' in a row) replaced with "…", and the whole
+// letters, digits, '-' or '_' in a row) and any address (a word with
+// "://", whose path or query may carry one) replaced with "…", and the whole
 // clipped to AnswerChars characters.
 func CleanAnswer(s string) string {
 	words := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) })
 	for i, w := range words {
-		if longRun(w) {
+		if longRun(w) || strings.Contains(w, "://") {
 			words[i] = "…"
 		}
 	}
@@ -249,16 +273,20 @@ func (m *AccountMemory) HoldAccount(_ context.Context, s AccountHold) (AccountHo
 	return h, nil
 }
 
-// AccountHolds is the holds of accounts (any case), in no order.
-func (m *AccountMemory) AccountHolds(_ context.Context, accounts []string) ([]AccountHold, error) {
+// AccountHolds is the holds of accounts (any case) and those that keep one
+// of launchers, in no order.
+func (m *AccountMemory) AccountHolds(_ context.Context, accounts, launchers []string) ([]AccountHold, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	want := lowered(accounts)
 	var out []AccountHold
-	for _, a := range slices.Compact(slices.Sorted(slices.Values(lowered(accounts)))) {
-		if h, ok := m.rows[a]; ok {
-			h.Answers = slices.Clone(h.Answers)
-			out = append(out, h)
+	for _, a := range slices.Sorted(maps.Keys(m.rows)) {
+		h := m.rows[a]
+		if !slices.Contains(want, a) && !slices.ContainsFunc(h.Launchers, func(id string) bool { return slices.Contains(launchers, id) }) {
+			continue
 		}
+		h.Answers, h.Launchers = slices.Clone(h.Answers), slices.Clone(h.Launchers)
+		out = append(out, h)
 	}
 	return out, nil
 }
@@ -297,6 +325,17 @@ func (m *AccountMemory) NoteAccountAnswer(_ context.Context, account string, sin
 	return nil
 }
 
+// NoteAccountLaunchers adds ids to account's hold since since
+// (WithLaunchers).
+func (m *AccountMemory) NoteAccountLaunchers(_ context.Context, account string, since time.Time, ids []string) error {
+	m.update(account, since, func(h *AccountHold) bool {
+		var added bool
+		*h, added = h.WithLaunchers(ids)
+		return added
+	})
+	return nil
+}
+
 // update runs f on account's hold since since, if there is one, and keeps
 // what f did when it says it changed something.
 func (m *AccountMemory) update(account string, since time.Time, f func(*AccountHold) bool) bool {
@@ -307,7 +346,7 @@ func (m *AccountMemory) update(account string, since time.Time, f func(*AccountH
 	if !ok || !h.Since.Equal(since) {
 		return false
 	}
-	h.Answers = slices.Clone(h.Answers)
+	h.Answers, h.Launchers = slices.Clone(h.Answers), slices.Clone(h.Launchers)
 	if !f(&h) {
 		return false
 	}

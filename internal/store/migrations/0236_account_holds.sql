@@ -8,6 +8,9 @@
 -- server copies never both take one), freed_at when a run of the account
 -- started after since called in, and answers the platform's answers to
 -- the tries (cleaned: Mergepace's own words with the status, at most 10).
+-- launchers are the IDs of the launchers seen running as the account
+-- while it is held (at most 100), so they stay held once the starts that
+-- showed it are older than a run reads.
 -- A save deletes rows freed more than 7 days before.
 CREATE TABLE IF NOT EXISTS account_holds (
     account   text        PRIMARY KEY,
@@ -17,6 +20,7 @@ CREATE TABLE IF NOT EXISTS account_holds (
     resets_at timestamptz,
     tried_at  timestamptz,
     freed_at  timestamptz,
-    answers   jsonb       NOT NULL DEFAULT '[]'
+    answers   jsonb       NOT NULL DEFAULT '[]',
+    launchers text[]      NOT NULL DEFAULT '{}'
 );
 CREATE INDEX IF NOT EXISTS account_holds_repo ON account_holds (repo);

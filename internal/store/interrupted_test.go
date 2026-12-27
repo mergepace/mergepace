@@ -178,7 +178,7 @@ func TestAccountHolds(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	list, err := db.AccountHolds(ctx, []string{"OCTO", "nobody", ""})
+	list, err := db.AccountHolds(ctx, []string{"OCTO", "nobody", ""}, nil)
 	if err != nil || len(list) != 1 {
 		t.Fatalf("holds: %+v, %v", list, err)
 	}
@@ -210,7 +210,7 @@ func TestAccountHolds(t *testing.T) {
 	if _, err := db.HoldAccount(ctx, interrupted.AccountHold{Account: "other", Repo: "acme/app", Since: freed.Add(30 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := db.AccountHolds(ctx, []string{"octo", "other"}); len(list) != 1 || list[0].Account != "other" {
+	if list, _ := db.AccountHolds(ctx, []string{"octo", "other"}, nil); len(list) != 1 || list[0].Account != "other" {
 		t.Fatalf("after the keep: %+v", list)
 	}
 }

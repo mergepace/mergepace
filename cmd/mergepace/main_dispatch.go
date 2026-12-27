@@ -175,6 +175,11 @@ func newDispatcher(app *web.Server, db dispatchDB, log *slog.Logger) *dispatchKi
 	// launchers whose starts called in as an account near GitHub's
 	// secondary limits on content creation wait (#573).
 	k.runner.AccountWritesHeld = app.AccountWritesHeld
+	if cs, ok := db.(dispatch.CreditStore); ok {
+		// Accounts out of credits hold their launchers until a try's run
+		// calls in (#1468).
+		k.runner.Credits = cs
+	}
 	if app.Router != nil {
 		// A fix builder refused its claim for files an open pull request
 		// holds is started again once that pull request merges or closes
