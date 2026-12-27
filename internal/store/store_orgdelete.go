@@ -637,6 +637,10 @@ var orgDeleteStages = []orgDeleteStage{
 	// Whether a new head carries an approval, by the repository in lower
 	// case (#5061).
 	{table: "approval_carries", key: "repo"},
+	// What a kind's approval needs to stay after a new commit, by the
+	// repository in lower case (#1235).
+	{table: "approval_kind_moves", key: "repo"},
+	{table: "approval_kind_versions", key: "repo"},
 	{table: "agents_seen", key: "repo"},
 	{table: "dispatch_holds", key: "repo"},
 	{table: "found_entries", key: "repo"},

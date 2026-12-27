@@ -1148,7 +1148,7 @@ func (s *Server) prFactsWith(ctx context.Context, repo string, number int, cfg c
 	// checks (its key, its account's write access, its claims, who built
 	// it, its base). A person's approval on the code host counts for each.
 	if who.kindsErr == nil && len(who.kinds) > 0 {
-		who.kindLines = s.kindLinesOn(ctx, repo, number, pr.Head.SHA, who.kinds, f, built, writer, onBase)
+		who.kindLines = s.kindLinesOn(ctx, repo, number, pr.Base.Ref, pr.Head.SHA, who.kinds, f, built, writer, onBase)
 	}
 
 	// The stats (ChangesAsked) come last, under their own short deadline: a
@@ -1665,28 +1665,37 @@ const peopleKey = "\x00people"
 // isn't whole calls every needed kind) stands (#1234): approved when an
 // approval through Mergepace of that kind, on sha itself, counts as the
 // general reviewer's would (mergepaceApprovalsOn, with the same builders,
-// write access and base checks), or by a person when a person's approval
+// write access and base checks), or one on an earlier commit that stays on
+// base (kindStays, #1235) does, or by a person when a person's approval
 // on the code host counts (f.Approvals). One that can't be checked just now
 // waits (fail closed).
-func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, sha string, kinds []reviewkinds.Kind, f mergerule.Facts, built *builders,
+func (s *Server) kindLinesOn(ctx context.Context, repo string, pr int, base, sha string, kinds []reviewkinds.Kind, f mergerule.Facts, built *builders,
 	writer func(string) (bool, error), onBase func(approvals.Approval) bool) []approvals.KindLine {
 	whole := !f.Partial
 	var called []approvals.NeededKind
+	byName := map[string]reviewkinds.Kind{}
 	for _, k := range reviewkinds.Called(kinds, reviewkinds.Changes{Files: f.Files, Labels: f.Labels, Whole: whole}) {
 		if k.Needed() {
 			called = append(called, approvals.NeededKind{Name: k.Name, Files: k.Files})
+			byName[k.Name] = k
 		}
 	}
 	if len(called) == 0 {
 		return nil
 	}
-	return approvals.KindLines(called, f.Files, whole, f.Approvals > 0, func(kind string) bool {
-		approved := false
-		s.mergepaceApprovalsWhy(ctx, repo, pr, sha, carryFrom{kind: kind}, built, writer, onBase, func(approvals.Approval) bool {
-			approved = true
-			return true
-		}, nil)
-		return approved
+	return approvals.KindLines(called, f.Files, whole, f.Approvals > 0, func(kind string) (bool, string) {
+		counts := func(at string, ok func(approvals.Approval) bool) (approved bool) {
+			s.mergepaceApprovalsWhy(ctx, repo, pr, at, carryFrom{kind: kind}, built, writer, onBase, func(a approvals.Approval) bool {
+				approved = approved || ok(a)
+				return approved
+			}, nil)
+			return approved
+		}
+		if counts(sha, func(approvals.Approval) bool { return true }) {
+			return true, ""
+		}
+		at := s.kindStays(ctx, repo, pr, base, sha, byName[kind], counts)
+		return at != "", at
 	})
 }
 

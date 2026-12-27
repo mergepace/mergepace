@@ -393,12 +393,18 @@ type NewestApprover interface {
 	NewestApproved(ctx context.Context, repo string, pr int, base, head string) (sha string, ok bool, err error)
 }
 
-// NewestOf is the commit of the newest approval in list that may count
-// at all (Approval.Counts), younger than Keep at now, given while the pull
-// request merged into base, on a commit other than head; ok is false when
-// there is none. An approval that didn't record its base never counts
-// here (fail closed): it can't be told it was about this base branch.
+// NewestOf is the commit of the general reviewer's newest approval in list
+// that may count at all (Approval.Counts), younger than Keep at now, given
+// while the pull request merged into base, on a commit other than head; ok
+// is false when there is none. An approval that didn't record its base
+// never counts here (fail closed): it can't be told it was about this base
+// branch. Nor does one given as a kind (NewestOfKind): it would hide the
+// general reviewer's own on an earlier commit (#1235).
 func NewestOf(list []Approval, base, head string, now time.Time) (sha string, ok bool) {
+	return newestOf(OfKind(list, ""), base, head, now)
+}
+
+func newestOf(list []Approval, base, head string, now time.Time) (sha string, ok bool) {
 	var newest Approval
 	for _, a := range list {
 		if a.SHA == head || a.Base == "" || a.Base != base || !a.countsNow() || now.Sub(a.At) >= Keep {
@@ -442,4 +448,110 @@ func (s *Store) Carries() CarryStore {
 	}
 	st, _ := s.backend().(CarryStore)
 	return st
+}
+
+// A kind's approval after a new commit (#1235; docs/design/kinds/README.md,
+// "Approving"): a kind of reviewer is asked again only when one of its own
+// files changed since it approved. Unlike the general reviewer's carry-over
+// above, it needs no switch and allows new commits: what decides is the list
+// of files changed between the approved commit and the head. It never stands
+// in for the general reviewer.
+
+// KindMove is what changed between an approved commit and a new head.
+type KindMove struct {
+	// Builds is true when the new head builds on the approved commit.
+	Builds bool
+	// Files are the files changed between them, both names of a renamed
+	// one; Whole is false when some may be missing.
+	Files []string
+	Whole bool
+	// Saved is when it was read.
+	Saved time.Time
+}
+
+// Known reports whether m tells every file changed since the approval:
+// only then may a kind's approval stay.
+func (m KindMove) Known() bool { return m.Builds && m.Whole }
+
+// KindMoveAsk names one approved commit and one new head of a pull request.
+type KindMoveAsk struct {
+	Repo           string
+	PR             int
+	Approved, Head string
+}
+
+// KindStore keeps what a kind's approval needs to stay after a new commit
+// (the server's database).
+type KindStore interface {
+	// NewestKindApproved is the newest commit other than head that kind
+	// approved on base (NewestOfKind).
+	NewestKindApproved(ctx context.Context, repo string, pr int, base, head, kind string, now time.Time) (sha string, ok bool, err error)
+	// KindMove returns what was saved for ask; ok is false when nothing was.
+	KindMove(ctx context.Context, ask KindMoveAsk) (m KindMove, ok bool, err error)
+	// SaveKindMove saves m for ask, unless one is saved already.
+	SaveKindMove(ctx context.Context, ask KindMoveAsk, m KindMove) error
+	// KindVersion is the version of its kind a was given for, "" when none
+	// was saved.
+	KindVersion(ctx context.Context, a Approval) (string, error)
+	// SaveKindVersion saves version for a.
+	SaveKindVersion(ctx context.Context, a Approval, version string) error
+}
+
+// Kinds is where what a kind's approval needs to stay is saved: the
+// approvals' database when it keeps it (UseBackend with a KindStore), else
+// nil: then no kind's approval stays after a new commit.
+func (s *Store) Kinds() KindStore {
+	if s == nil {
+		return nil
+	}
+	st, _ := s.backend().(KindStore)
+	return st
+}
+
+// NewestOfKind is NewestOf for the approvals given as kind, one that isn't
+// the general reviewer: for "" there is never one.
+func NewestOfKind(list []Approval, base, head, kind string, now time.Time) (sha string, ok bool) {
+	if SameKind(kind, "") {
+		return "", false
+	}
+	return newestOf(OfKind(list, kind), base, head, now)
+}
+
+// KindMoved is what changed between ask's two commits: what was saved, or
+// else read once and saved. Commits not named by their full SHA, the same
+// commit twice, and approvals with nowhere to save give a move that isn't
+// Known, with no read. After a read that failed, the pair waits as a
+// carry-over's does (Store.CarryOver): meanwhile the move isn't Known.
+func (s *Store) KindMoved(ctx context.Context, ask KindMoveAsk, read func(ctx context.Context) (KindMove, error), now time.Time) (KindMove, error) {
+	st := s.Kinds()
+	if st == nil || ask.Approved == ask.Head || !mergequeue.FullSHA(ask.Approved) || !mergequeue.FullSHA(ask.Head) {
+		return KindMove{}, nil
+	}
+	if m, ok, err := st.KindMove(ctx, ask); err != nil {
+		return KindMove{}, err
+	} else if ok {
+		return m, nil
+	}
+	// A carry-over's wait always names a base branch, so the two never
+	// share one.
+	wait := CarryAsk{Repo: ask.Repo, PR: ask.PR, Approved: ask.Approved, Head: ask.Head}
+	if storeWaits.waiting(s, wait, now) {
+		return KindMove{}, nil
+	}
+	m, err := read(ctx)
+	if err == nil {
+		m.Saved = now
+		if !m.Known() {
+			m.Files = nil
+		}
+		err = st.SaveKindMove(ctx, ask, m)
+	}
+	if err != nil {
+		if ctx.Err() == nil {
+			storeWaits.failed(s, wait, now)
+		}
+		return KindMove{}, err
+	}
+	storeWaits.done(s, wait)
+	return m, nil
 }

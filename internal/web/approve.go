@@ -208,6 +208,9 @@ func (s *Server) approveWith(ctx context.Context, repo string, pr int, agent, he
 	// Holder: the key or account it came through, so only the start's own
 	// account clears a reviewer hold with it (ReviewersCantApprove, #2015).
 	if a.Kind != "" {
+		if earlier.Agent == "" {
+			s.noteKindVersion(ctx, a)
+		}
 		// A kind's approval has its own event (#1234): nothing that reads
 		// Approved takes it for the general reviewer's.
 		s.Events.Add(events.Event{Repo: repo, Kind: events.KindApproved, PR: pr, Agent: agent, Detail: p.Head.SHA + " " + a.Kind, Holder: b.self()})

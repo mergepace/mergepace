@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/alreadydone"
+	"github.com/mergepace/mergepace/internal/approvals"
 	"github.com/mergepace/mergepace/internal/codehost"
 	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/dispatch"
@@ -1038,6 +1039,12 @@ func (s *Server) repoFactsActing(ctx context.Context, repo string, rereadCI, act
 		waiting := -1 // its place in f.WaitingReview, if it waits for a reviewer
 		ready := -1   // its place in f.ReadyToMerge, if it is ready to merge
 		if ok && !ans.Draft && ans.testsPass() {
+			if stay := approvals.Staying(ans.kindLines); len(stay) > 0 && ans.Head == p.HeadSHA {
+				if f.KindsStay == nil {
+					f.KindsStay = map[int][]string{}
+				}
+				f.KindsStay[p.Number] = stay
+			}
 			var need reviewNeed // the runs that approved this head, and whether another launcher's run reviews it
 			if waitsForReviewer(ans) {
 				need = s.reviewNeedOn(ctx, repo, f.ReviewEvents, p.Number, p.HeadSHA, "dispatch", func() time.Time { return p.Updated }, reads)
