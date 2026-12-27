@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +60,9 @@ import (
 // from it after a restart or on another server copy, as they do from the
 // rule checks' saved results. The rule and reviewer results show together,
 // one line per principle; a principle checked both ways fails if either
-// fails.
+// fails. A rule check that can't tell (principles.AskReviewer: "code without
+// tests" in a language whose tests aren't known) hands that head's answer to
+// the reviewer, as if the principle were checked both ways (askReviewer).
 
 // PrincipleResultStore keeps the rule-checked principles' results per
 // repository, pull request and head (store.DB).
@@ -190,10 +193,14 @@ func principlesKey(rules []agentrules.Rule) string {
 			list[i].Check = &c
 		}
 	}
+	v := 1
+	if hasKind(rules, principles.CodeWithoutTests) {
+		v = 2 // 1 passed a language it didn't know (#1515): decide those again
+	}
 	b, _ := json.Marshal(struct {
 		V     int   `json:"v"`
 		Rules []one `json:"rules"`
-	}{1, list})
+	}{v, list})
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])
 }
@@ -238,11 +245,12 @@ func checkPrinciplesOnly(ctx context.Context, s *Server, ans mergeAnswer) (princ
 	if err != nil {
 		return principleReport{}, err
 	}
-	byReviewer, err := s.reviewerResults(ctx, ans, reviewerChecked(rp.Rules), public)
+	shown = askReviewer(shown, byRule.Lines)
+	byReviewer, err := s.reviewerResults(ctx, ans, reviewerChecked(shown), public)
 	if err != nil {
 		return principleReport{}, err
 	}
-	s.saveReviewAnswers(ctx, ans, reviewerChecked(rp.Rules), byReviewer)
+	s.saveReviewAnswers(ctx, ans, reviewerChecked(shown), byReviewer)
 	rep := principleReport{Public: public, Lines: make([]principleResult, len(shown))}
 	for i, r := range shown {
 		res, reviewer := joinResults(r, byRule.Lines, byReviewer)
@@ -641,6 +649,8 @@ func principleLineText(l principleResult) string {
 	switch {
 	case r.Outcome == principles.NotTouched:
 		return "✓ " + title + ": not touched"
+	case r.Outcome == waitingForReview && r.Reason != "":
+		return "… " + title + ": " + r.Reason
 	case r.Outcome == waitingForReview:
 		return "… " + title + ": waiting for review"
 	case r.Outcome == waivedOutcome:
@@ -734,11 +744,37 @@ func reviewerChecked(rules []agentrules.Rule) []agentrules.Rule {
 	return out
 }
 
+// askReviewer is rules with each one whose rule check couldn't tell
+// (principles.AskReviewer in byRule) checked by the reviewer too, on that
+// head. The check has already picked it for the files it looks at, a
+// renamed one's old name included, so the reviewer is asked whatever files
+// the decision lists.
+func askReviewer(rules []agentrules.Rule, byRule []principleResult) []agentrules.Rule {
+	ask := map[string]bool{}
+	for _, l := range byRule {
+		if l.Result.Outcome == principles.AskReviewer {
+			ask[l.Rule.ID] = true
+		}
+	}
+	if len(ask) == 0 {
+		return rules
+	}
+	out := slices.Clone(rules)
+	for i, r := range out {
+		if ask[r.ID] {
+			out[i].CheckedBy = agentrules.ByBoth
+			out[i].Principle.AppliesTo, out[i].ExceptIn = nil, nil
+		}
+	}
+	return out
+}
+
 // joinResults is principle r's result from its rule check (in byRule, by
 // id) and its reviewer answer (byReviewer), when it has each: it fails if
 // either fails (the rule's reason first), waits while the review is
 // missing, is not touched when neither looked at a changed file, and
-// passes otherwise. reviewer says the result's reason is a review's.
+// passes otherwise. A rule check that couldn't tell leaves it to the review
+// alone, and says why while that is missing. reviewer says the result's reason is a review's.
 func joinResults(r agentrules.Rule, byRule []principleResult, byReviewer map[string]principles.Result) (principles.Result, bool) {
 	var rule, review *principles.Result
 	if r.RuleChecked() {
@@ -761,6 +797,11 @@ func joinResults(r agentrules.Rule, byRule []principleResult, byReviewer map[str
 	switch {
 	case rule != nil && rule.Outcome == principles.Fail:
 		return *rule, false
+	case rule != nil && rule.Outcome == principles.AskReviewer:
+		if review == nil || review.Outcome != principles.Pass && review.Outcome != principles.Fail {
+			return principles.Result{Outcome: waitingForReview, Reason: rule.Reason}, false
+		}
+		return *review, true
 	case review != nil && review.Outcome == principles.Fail:
 		return *review, true
 	case review != nil && review.Outcome == waitingForReview:

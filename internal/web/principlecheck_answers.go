@@ -162,12 +162,13 @@ func (s *Server) savedReport(ctx context.Context, repo string, pr int, head stri
 			byRule, ruleOK = savedLines(rules, saved)
 		}
 	}
-	byReviewer, read := s.savedReviewAnswers(ctx, repo, pr, head, reviewed)
+	shown := askReviewer(shownPrinciples(rp.Rules), byRule)
+	byReviewer, read := s.savedReviewAnswers(ctx, repo, pr, head, reviewerChecked(shown))
 	if !read {
 		return principleReport{}, false
 	}
 	var lines []principleResult
-	for _, r := range shownPrinciples(rp.Rules) {
+	for _, r := range shown {
 		_, answered := byReviewer[r.ID]
 		ruleKnown, reviewKnown := !r.RuleChecked() || ruleOK, !r.ReviewerChecked() || answered
 		switch {
@@ -176,10 +177,14 @@ func (s *Server) savedReport(ctx context.Context, repo string, pr int, head stri
 			lines = append(lines, principleResult{Rule: r, Result: res, Reviewer: reviewer})
 		case ruleKnown: // the reviewer part isn't saved: the rule check alone
 			for _, l := range byRule {
-				if l.Rule.ID == r.ID {
-					lines = append(lines, principleResult{Rule: r, Result: l.Result})
-					break
+				if l.Rule.ID != r.ID {
+					continue
 				}
+				if l.Result.Outcome == principles.AskReviewer { // no answer known yet: it waits
+					l.Result, _ = joinResults(r, byRule, nil)
+				}
+				lines = append(lines, principleResult{Rule: r, Result: l.Result})
+				break
 			}
 		case reviewKnown && byReviewer[r.ID].Outcome == principles.Fail: // fails whatever the rule check says
 			lines = append(lines, principleResult{Rule: r, Result: byReviewer[r.ID], Reviewer: true})
@@ -207,7 +212,7 @@ func savedLines(rules []agentrules.Rule, saved []store.PrincipleResult) ([]princ
 	for i, r := range rules {
 		sr := saved[i]
 		o := principles.Outcome(sr.Result)
-		if sr.ID != r.ID || (o != principles.Pass && o != principles.Fail && o != principles.NotTouched) {
+		if sr.ID != r.ID || (o != principles.Pass && o != principles.Fail && o != principles.NotTouched && o != principles.AskReviewer) {
 			return nil, false
 		}
 		out[i] = principleResult{Rule: r, Result: principles.Result{Outcome: o, Reason: sr.Reason, File: sr.File, Line: sr.Line}}

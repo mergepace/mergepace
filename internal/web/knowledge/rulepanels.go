@@ -24,10 +24,47 @@ type Desk struct {
 	// at compare with (toldPath, checkedPath), as they were read: a panel can
 	// have a form for each. Version is that of what any other form changes.
 	Told, Checked, Version string
+	// Tests is what Mergepace knows of the repository's test files, for the
+	// check "Code changes and no test does".
+	Tests TestsKnown
 	// Posted is a form that asked something or was refused, shown again as
 	// it was filled in; nil shows what is saved.
 	Posted url.Values
 }
+
+// TestsKnown is which of a repository's files Mergepace counts as tests.
+// Read is false when that isn't known yet: no change was checked and its
+// files weren't read. Patterns is empty when none of its languages is known.
+type TestsKnown struct {
+	Read     bool
+	Patterns []string
+}
+
+// words says who answers "Code changes and no test does" in this repository:
+// Mergepace, by the tests it knows (own are those the rule names itself), or
+// a reviewer.
+func (k TestsKnown) words(own []principles.Pair) string {
+	tests := slices.Clone(k.Patterns)
+	for _, p := range own {
+		if !slices.Contains(tests, p.Test) {
+			tests = append(tests, p.Test)
+		}
+	}
+	switch {
+	case len(tests) > 0:
+		more := ""
+		if n := len(tests) - mostTestsShown; n > 0 {
+			tests, more = tests[:mostTestsShown], " and "+strconv.Itoa(n)+" more"
+		}
+		return "Tests here are " + strings.Join(tests, ", ") + more + ". A change with code in another language goes to a reviewer."
+	case k.Read:
+		return "Mergepace can't tell the tests in this repository, so a reviewer checks it."
+	}
+	return "Mergepace looks for this repository's tests when it checks a change. When it can't tell them, a reviewer checks it."
+}
+
+// mostTestsShown bounds the test patterns a panel names.
+const mostTestsShown = 4
 
 // The addresses the house rules save at, under the repository's.
 const (
@@ -209,7 +246,7 @@ func (d Desk) told(p *ui.Panel, r Rule) {
 }
 
 func (d Desk) checked(p *ui.Panel, r Rule) {
-	p.Now = howChecked(r)
+	p.Now = d.howChecked(r)
 	remove := &ui.Action{Label: "Remove it", Danger: true, Aria: "Remove " + r.Title, Post: d.Base + checkedPath, Target: "#panel",
 		Fields: hidden("action", "remove", "v", d.Checked, "id", r.Key)}
 	engineers := ui.Row{ID: "feature-" + Of(CheckID, r.Key), Title: "For engineers", Line: "How it is checked, and in which folders.", Href: d.At.Open(Of(CheckID, r.Key)), Panel: d.At.Panel(Of(CheckID, r.Key))}
@@ -231,8 +268,8 @@ func (d Desk) checked(p *ui.Panel, r Rule) {
 }
 
 // howChecked says who checks a rule, when a change breaks it, and what
-// happens then.
-func howChecked(r Rule) string {
+// happens then; for tests, also whether Mergepace knows them here.
+func (d Desk) howChecked(r Rule) string {
 	if !r.Checked() {
 		return "Only told to agents. Its check is off."
 	}
@@ -240,12 +277,16 @@ func howChecked(r Rule) string {
 	if r.RuleChecked() {
 		out += " A change breaks it when " + CheckWords(r.Check) + "."
 	}
-	return out + " Then: " + strings.ToLower(FailsName(r.Fails())) + "."
+	out += " Then: " + strings.ToLower(FailsName(r.Fails())) + "."
+	if r.RuleChecked() && r.Check != nil && r.Check.Kind == principles.CodeWithoutTests {
+		out += " " + d.Tests.words(r.Check.Pairs)
+	}
+	return out
 }
 
 // inherited is a checked rule from above: here it can only be made stricter.
 func (d Desk) inherited(p *ui.Panel, r Rule) {
-	p.Now = howChecked(r)
+	p.Now = d.howChecked(r)
 	base := r.Fails()
 	if r.Above != "" {
 		base = r.Above

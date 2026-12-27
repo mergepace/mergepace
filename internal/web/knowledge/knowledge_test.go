@@ -141,6 +141,40 @@ func TestMemberSeesValues(t *testing.T) {
 	}
 }
 
+// The panel of "code changes and no test does" says who answers it in this
+// repository: Mergepace, by the tests it knows, or a reviewer.
+func TestTestsRuleSaysWhoAnswers(t *testing.T) {
+	t.Parallel()
+	const asks = "Mergepace can't tell the tests in this repository, so a reviewer checks it."
+	tests := func(pairs ...principles.Pair) *principles.Check {
+		return &principles.Check{Kind: principles.CodeWithoutTests, Pairs: pairs}
+	}
+	for name, c := range map[string]struct {
+		known TestsKnown
+		check *principles.Check
+		want  string
+	}{
+		"known":            {TestsKnown{Read: true, Patterns: []string{"**/*_test.go"}}, tests(), "Tests here are **/*_test.go. A change with code in another language goes to a reviewer."},
+		"many":             {TestsKnown{Read: true, Patterns: []string{"a", "b", "c", "d", "e", "f"}}, tests(), "Tests here are a, b, c, d and 2 more."},
+		"not known":        {TestsKnown{Read: true}, tests(), asks},
+		"the rule's own":   {TestsKnown{Read: true}, tests(principles.Pair{Code: "**/*.rs", Test: "tests/**"}), "Tests here are tests/**."},
+		"not read yet":     {TestsKnown{}, tests(), "When it can't tell them, a reviewer checks it."},
+		"another check":    {TestsKnown{Read: true}, &principles.Check{Kind: principles.OutsidePaths}, ""},
+		"no check to read": {TestsKnown{Read: true}, nil, ""},
+	} {
+		r := Own([]agentrules.Block{principle("p1", "Tests with code", agentrules.ByRule, agentrules.BlockMerge, c.check)}, "")[0]
+		above := r
+		above.From = "the workspace"
+		for _, r := range []Rule{r, above} {
+			p := &ui.Panel{}
+			Desk{At: at, Base: "/r/a/b", May: true, Tests: c.known}.Show(p, r)
+			if c.want == "" && strings.Contains(p.Now, "reviewer") || !strings.Contains(p.Now, c.want) {
+				t.Errorf("%s (from %q): %q, want %q", name, r.From, p.Now, c.want)
+			}
+		}
+	}
+}
+
 func field(p *ui.Panel, name string) string {
 	for _, f := range p.Save.Fields {
 		if f.Name == name {

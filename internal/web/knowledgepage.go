@@ -480,7 +480,7 @@ func knowledgePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpo
 		p.Locked = v.locked(ctx, r)
 	}
 	d := knowledge.Desk{At: at, Base: sp.base, Posted: res.Posted, May: p.Locked == "" && k.view != nil && k.view.CanEdit,
-		Told: agentRulesVersion(k.st), Checked: principlesVersion(k.st)}
+		Told: agentRulesVersion(k.st), Checked: principlesVersion(k.st), Tests: testsKnown(ctx, s, sp.repo)}
 	if p.Locked == "" && k.view != nil {
 		p.Locked = k.view.Note
 	}

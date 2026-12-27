@@ -151,6 +151,10 @@ func TestJoinResults(t *testing.T) {
 		{principles.Fail, nil, principles.Fail},
 		{principles.NotTouched, review(principles.NotTouched), principles.NotTouched},
 		{principles.NotTouched, review(principles.Pass), principles.Pass},
+		{principles.AskReviewer, nil, waitingForReview},
+		{principles.AskReviewer, review(principles.NotTouched), waitingForReview},
+		{principles.AskReviewer, review(principles.Pass), principles.Pass},
+		{principles.AskReviewer, review(principles.Fail), principles.Fail},
 	} {
 		if got, _ := joinResults(both, rule(c.rule), c.review); got.Outcome != c.want {
 			t.Errorf("rule %s, review %v: %s, want %s", c.rule, c.review, got.Outcome, c.want)
