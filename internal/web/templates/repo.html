@@ -3,13 +3,13 @@
 <div class="page-head"><h1>{{.Repo}}</h1></div>
 <section class="card error-card" role="alert" aria-labelledby="unreadable-title">
   <h2 id="unreadable-title">Mergepace can't read {{.Repo}}</h2>
-  <p>GitHub didn't let {{if .NoApp}}the token Mergepace uses{{else}}the Mergepace app{{end}} open this repository. The likely reasons:</p>
+  <p>{{if .Elsewhere}}Its code host didn't let Mergepace{{else}}GitHub didn't let {{if .NoApp}}the token Mergepace uses{{else}}the Mergepace app{{end}}{{end}} open this repository. The likely reasons:</p>
   <ul>
     <li>The name is wrong. Check the spelling of <code>owner/name</code>.</li>
     <li>Mergepace has no access to it.</li>
-    <li>{{if .NoApp}}The token can't see it.{{else}}Mergepace isn't installed on it.{{end}}</li>
-  </ul>
-  <p><a class="button" href="/">All repositories</a>{{if .Head.InstallURL}} <a class="button primary" href="{{.Head.InstallURL}}">Add a repository on GitHub ↗</a>{{end}}</p>
+    {{if not .Elsewhere}}<li>{{if .NoApp}}The token can't see it.{{else}}Mergepace isn't installed on it.{{end}}</li>
+    {{end}}  </ul>
+  <p><a class="button" href="/">All repositories</a>{{if and .Head.InstallURL (not .Elsewhere)}} <a class="button primary" href="{{.Head.InstallURL}}">Add a repository on GitHub ↗</a>{{end}}</p>
 </section>
 {{else}}
 {{template "repohead" .}}
@@ -84,7 +84,7 @@
 {{if and .Top .Top.Brake .TopShown}}{{else}}{{with .Brake}}<p class="card warn" role="status" id="merge-brake">{{localTimes .Before}}{{if .PR}}<a href="{{.URL}}">#{{.PR}}</a>{{end}}{{localTimes .After}}{{if .Rules}} <a href="/r/{{$.Repo}}/merging#merge-stop">See it on the Merging page</a>{{end}}</p>{{if and .Rules $.CanResume}}<form method="post" action="/r/{{$.Repo}}/settings/merge" hx-post="/r/{{$.Repo}}/settings/merge" hx-target="this" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="from" value="today"><button type="submit" name="action" value="resume_merging" class="primary">Resume merging</button></form>{{end}}{{end}}{{end}}
 {{if .Resumed}}<p class="card" role="status" id="merge-resumed">Merging resumed. Mergepace merges again when the merge rules allow it.</p>{{end}}
 {{with .Updated}}<p class="facts" id="live-updated" role="status">{{.}}</p>{{end}}
-{{if .Limited}}<h1>Waiting for GitHub</h1>{{template "hostlimit" .Limit}}{{else if .Err}}<h1>Couldn't read this repository just now</h1><p class="error card error-card" role="alert">{{.Err}}</p>{{else}}
+{{if .Limited}}<h1>Waiting for {{.HostTitle}}</h1>{{template "hostlimit" .Limit}}{{else if .Err}}<h1>Couldn't read this repository just now</h1><p class="error card error-card" role="alert">{{.Err}}</p>{{else}}
 {{template "statuscard" .}}
 {{template "hostlimit" .Limit}}
 {{if not (and .Top .Top.Facts .TopShown)}}{{/* The answer card says it when it says what runs; any other answer (a problem, no tasks yet) keeps the facts line. */}}

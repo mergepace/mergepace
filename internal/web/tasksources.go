@@ -500,6 +500,9 @@ func workSources(ctx context.Context, s *Server, r *http.Request, repo string) *
 		}
 		out := &ui.Features{Title: "Tasks come from"}
 		for _, f := range sec.Features {
+			if f.ID == "issues" && sourceElsewhere(s.Router, repo) != nil {
+				continue // it has no issues on the main host (taskSourcesViewFor)
+			}
 			if f, ok := sp.feature(ctx, s, f.ID); ok {
 				row := panels.Row(f, v, sp.at(f))
 				workRow(v, f, &row)
