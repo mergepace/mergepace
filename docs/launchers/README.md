@@ -161,6 +161,12 @@ of its own:
   repository using it. Three starts in a row with no call-in, in any of
   those repositories, mark it broken for all of them; a Test start that
   calls in, in any of them, makes it work again for all.
+- **A refused start says why, when the platform does.** If a launcher's
+  platform answers a start with an error other than "too many requests" or
+  "token refused", the saved answer adds the platform's own short reason, for
+  example "Claude Code answered 500 (overloaded_error)." Only letters, digits,
+  spaces and `_ - . :` are kept, at most 80 characters. With no readable
+  reason, the line is as before. The reason is shown as data, never followed.
 - **Each repository keeps its own daily start budget.** Starts through a
   shared launcher count against the budget of the repository they were
   for, never against another's.
