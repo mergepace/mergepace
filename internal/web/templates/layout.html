@@ -14,7 +14,7 @@
   {{with .Head.Path}}<div class="crumbs" role="navigation" aria-label="Where you are"><ol>{{range $i, $c := .}}<li><a href="{{$c.Link}}">{{$c.Text}}</a></li>{{end}}</ol></div>{{end}}
   {{if or .Repo .Head.NewProject .Head.Owners}}
   <div class="menu-wrap">
-    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Find, or change repository{{else}}Find, or switch workspace, project or repository{{end}}"><span class="repo-name">{{if not .Repo}}Find{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span> {{if .Repo}}<span class="repo-find-word">Find</span>{{end}}
+    <button type="button" class="menu-button repo-button" aria-haspopup="menu" aria-expanded="false" aria-controls="repo-menu" aria-label="{{if .Repo}}{{.Repo}}. Find, or change repository{{else}}Find, or switch workspace, group or repository{{end}}"><span class="repo-name">{{if not .Repo}}Find{{else if eq (print .Head.RepoOwner .Head.RepoShort) .Repo}}<span class="repo-owner">{{.Head.RepoOwner}}</span>{{.Head.RepoShort}}{{else}}{{.Repo}}{{end}}</span> {{if .Repo}}<span class="repo-find-word">Find</span>{{end}}
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg></button>
     <div id="repo-menu" class="menu" hidden>
       <form action="/find" method="get" role="search" hx-boost="false">
@@ -24,7 +24,7 @@
       <div class="menu-scroll">
       <ul role="menu" aria-label="Workspaces and their repositories">
         {{range $i, $g := .Head.Groups}}<li role="none" class="menu-ws"><a role="menuitem" id="repo-opt-{{$i}}" href="{{.Link}}" data-name="{{.Name}}">{{.Name}}</a></li>
-        {{range $j, $p := .Projects}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-p{{$j}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}} <span class="hint">project</span></a></li>{{end}}
+        {{range $j, $p := .Projects}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-p{{$j}}" href="{{.Link}}" data-name="{{.Text}}">{{.Text}} <span class="hint">group</span></a></li>{{end}}
         {{range $j, $r := .Repos}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-{{$i}}-{{$j}}" href="/r/{{.}}" data-name="{{.}}" title="{{.}}" {{if eq . $.Repo}}aria-current="page"{{end}}><span class="menu-name">{{if eq . $.Repo}}✓ {{end}}{{$g.Short .}}</span>{{with index $.Head.Labels .}}{{if .Text}}<span class="menu-going {{.Tone}}">{{.Text}}</span>{{end}}{{end}}</a></li>
         {{- if eq . $.Repo}}<li role="none" class="menu-in"><a role="menuitem" id="repo-opt-report" href="/r/{{.}}/report" data-name="report">Report <span class="hint">how the week went</span></a></li>{{end}}{{end}}
         {{end}}
@@ -34,7 +34,7 @@
       </div>
       <div class="menu-links" data-find-rest>
         {{if .Head.NewOrg}}<a href="{{.Head.NewOrg}}">+ New workspace</a>{{end}}
-        {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New project</a>{{end}}
+        {{if .Head.NewProject}}<a href="{{.Head.NewProject}}">+ New group</a>{{end}}
         {{if gt (len .Head.Groups) 1}}<a href="/">All workspaces</a>{{else if gt (len .Repos) 1}}<a href="/">All repositories</a>{{end}}
         {{if .Head.InstallURL}}<a href="{{.Head.InstallURL}}">+ Add a repository on GitHub ↗</a>{{end}}
       </div>
@@ -76,6 +76,7 @@
 </header>
 <main id="main"{{if .Head.TaskPanels}} data-task-panels{{end}}>
 <div id="session-alert" class="error-card card" role="alert" hidden></div>
+{{if .NamesMoved}}<p id="names-moved" class="ui-notice" role="status">Rules is now Merging and Knowledge, and Team is now Agents.</p>{{end}}
 {{range .KeyNotices}}<p role="alert" class="error">{{localTimes .}}</p>{{end}}
 {{template "content" .}}
 </main>

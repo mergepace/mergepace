@@ -749,7 +749,7 @@ func (s *Server) dismissLighter(w http.ResponseWriter, r *http.Request) {
 	if err := st.DismissTierSuggestion(ctx, repo, login, s.Now().Add(tierread.DismissFor)); err != nil {
 		s.Log.Warn("team: dismissing the lighter model suggestion", "repo", repo, "err", err)
 		w.Header().Set("Retry-After", "60")
-		http.Error(w, "Couldn't save the dismissal. Go back to Team and press Dismiss again in a minute.", http.StatusServiceUnavailable)
+		http.Error(w, "Couldn't save the dismissal. Go back to Agents and press Dismiss again in a minute.", http.StatusServiceUnavailable)
 		return
 	}
 	http.Redirect(w, r, agentsAt(repo, agentspage.Builders), http.StatusSeeOther)

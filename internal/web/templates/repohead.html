@@ -15,7 +15,7 @@
 </div>{{end}}
 {{/* Without a tab (the repository can't be read) the bar has none, so the tabs show here. */}}
 {{if not .Tab}}<div class="tabs" hx-boost="true">{{template "repotabs" .}}</div>{{end}}
-{{/* Today shows Pause everything and Going away? together in its status line (repo.html), so they aren't first on the page (#2928, #5802). */}}
+{{/* Today shows Pause and Go away together under its answer (repo.html), so they aren't first on the page (#2928, #5802). */}}
 {{if ne .Tab "today"}}{{template "headfolds" .}}{{end}}
 {{template "headnotices" .}}
 {{end}}
@@ -24,7 +24,7 @@
 {{with .HostSlow}}<p class="card warn" role="status">{{localTimes .}}{{with troubleshooting .}} <a href="{{.}}">What to do</a>{{end}}</p>{{end}}{{end}}
 {{/* hostlimit is the git host's API-limit note (hoststate.go limitBanner): on the Overview only, below its answer card (ui design, host_slow; #3182). Its "What to do" is the Troubleshooting entry for limits that hold work back, the API limit among them. */}}
 {{define "hostlimit"}}{{with .}}<p class="card warn" role="status" id="host-limit">{{localTimes .}} <a href="/docs/troubleshooting#limit-holds-work">What to do</a></p>{{end}}{{end}}
-{{/* headfolds is the header's two folds as one group, always in this order: Pause everything…, then Going away? (an admin sees both, anyone else neither; #5802). */}}
+{{/* headfolds is what a page says about pausing and being away, as one group: the notice of each while it is on and, on Today, the two controls that open their panels, Pause then Go away (#5802). */}}
 {{define "headfolds"}}<div class="head-folds">{{template "pauseblock" .Pause}}{{template "awayblock" .Away}}</div>{{end}}
 {{define "pause-until"}}<label>Until <select name="until">
   <option value="">I resume it</option>
@@ -59,8 +59,8 @@
   <p class="hint"><a href="{{.Link}}">All the steps</a></p>
 </section>{{end}}{{end}}
 
-{{/* pauseblock is the header's pause banner or "Pause" form (a nil .Pause gives an empty block). Resume, Change and Pause post with htmx and swap only this block; a problem is said inside it (pause.go pauseHX). Without script the forms post and redirect as before. */}}
-{{define "pauseblock"}}<div id="pause-block">{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
+{{/* pauseblock is the header's pause banner, or on Today the control that opens the panel Pause (a nil .Pause gives an empty block). Resume and Change post with htmx and swap only this block; a problem is said inside it (pause.go pauseHX). Without script the forms post and redirect as before. */}}
+{{define "pauseblock"}}<div id="pause-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
 <section class="card warn pause-banner" role="status" aria-labelledby="pause-title">
   {{if .Today}}<h2 id="pause-title">⏸ Paused {{if .Until.IsZero}}until someone resumes{{else}}until {{when .Until}}{{end}}</h2>
   <p>{{.By}} paused everything {{when .Since}}: no merging, no new starts, no work handed out. Running agents stop at their next step.</p>
@@ -73,34 +73,42 @@
       <button type="submit" class="primary">Resume now</button></form>
   </details>
   <details><summary>Change when it ends</summary>
-    <form method="post" action="/r/{{.Repo}}/pause" class="inline" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{template "pause-until"}}<button type="submit" class="secondary">Change</button></form>
+    <form method="post" action="/r/{{.Repo}}/pause" class="inline pause-form" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{template "pause-until"}}<button type="submit" class="secondary">Change</button></form>
   </details>
   {{else}}<p class="hint">Only an admin of this repository can resume.</p>{{end}}
 </section>
 {{else if .Form}}
-<details class="pause-fold"><summary>Pause everything…</summary>
-<form method="post" action="/r/{{.Repo}}/pause" class="inline pause-form" aria-describedby="pause-hint" hx-post="/r/{{.Repo}}/pause" hx-target="#pause-block" hx-swap="outerHTML" hx-sync="this:drop">{{template "pause-until"}}<button type="submit" class="secondary">Pause everything</button>
-  <p class="hint" id="pause-hint">Stops merging, starting agents and handing out work here. Running agents stop at their next step. The fix for main is held too, unless a person merges it. Only an admin can resume.</p>
-</form></details>
+<p class="head-panel"><a id="pause-open" class="panel-link" href="/r/{{.Repo}}/today?open=pause" hx-get="/r/{{.Repo}}/panel/pause" hx-target="#panel" hx-swap="outerHTML" aria-haspopup="dialog">Pause</a></p>
 {{end}}{{end}}</div>{{end}}
+{{/* pausefields is the form in the panel Pause (pause.go pausePanel): until when, and what stops. The date shows once "A day I pick" is picked (app.js). */}}
+{{define "pausefields"}}<form class="mp-panel-form" id="pause-panel-form" method="post" action="/r/{{.Repo}}/pause" hx-post="/r/{{.Repo}}/pause" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" aria-describedby="pause-hint"><input type="hidden" name="panel" value="/r/{{.Repo}}/panel/pause">
+  <div class="mp-panel-ask"><p class="mp-panel-q">{{.Until.Label}}</p>{{template "choices" .Until}}</div>
+  <label class="mp-panel-field" data-pause-date><span>Day and time</span><input type="datetime-local" name="date"></label>
+  <input type="hidden" name="tz" value="" data-tz>
+  <p class="hint" id="pause-hint">Stops merging, starting agents and handing out work here. Running agents stop at their next step. The fix for main is held too, unless a person merges it. Only an admin can resume.</p>
+  <div class="mp-panel-actions"><button type="submit" class="primary">Pause</button></div>
+</form>{{end}}
 
 {{/* The picks of a Set up button, also asked on Today › Needs you. */}}
 {{define "setupfields"}}{{range .}}{{$f := .}}<p class="field">{{if .Multi}}<span>{{.Label}}</span>{{range .Options}} <label><input type="checkbox" name="{{$f.Name}}" value="{{.Value}}"> {{.Text}}</label>{{end}}{{else}}<label>{{.Label}}{{if .Options}} <select name="{{.Name}}">{{range .Options}}<option value="{{.Value}}">{{.Text}}</option>{{end}}</select>{{else}} <input type="text" name="{{.Name}}" placeholder="{{.Placeholder}}" autocomplete="off">{{end}}</label>{{end}}{{with .Hint}}<br><span class="hint">{{.}}</span>{{end}}</p>{{end}}{{end}}
 
-{{/* awayblock is away mode's header block (away.go): the notice with "I'm back" while it is on, for an admin when it isn't the "Going away?" link, or its dialog (docs/design/app, "Going away"; opened by ?away=1), and, once it has ended with a stricter choice still on, the "Looser:" question with "Use it". A nil .Away gives an empty block. Its posts swap only this block. */}}
-{{define "awayblock"}}<div id="away-block">{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
+{{/* awayblock is away mode's header block (away.go): the notice with "I'm back" while it is on, for an admin when it isn't the control that opens the panel Go away, and, once it has ended with a stricter choice still on, the "Looser:" question with "Use it". A nil .Away gives an empty block. Its posts swap only this block. */}}
+{{define "awayblock"}}<div id="away-block"{{with .}}{{if .Swap}} hx-swap-oob="true"{{end}}{{end}}>{{with .}}{{with .Problem}}<p class="error card error-card" role="alert">{{.}}</p>{{end}}{{if .On}}
 <div class="ui-notice warn" role="status"><p>Away until {{.Day}}. Only urgent alerts are sent.</p>{{if .CanEdit}}
   <form method="post" action="/r/{{.Repo}}/away/end" class="ui-act" hx-post="/r/{{.Repo}}/away/end" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit">I'm back</button></form>{{end}}</div>
 {{else if .Form}}{{if .Looser}}
 <div class="ui-notice" role="status" id="away-back"><p>You're back. Nothing is looser until you say so.{{range .Looser}}<br>{{.}}{{end}}</p>
   <form method="post" action="/r/{{.Repo}}/away/use" class="ui-act" hx-post="/r/{{.Repo}}/away/use" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" class="secondary">Use it</button></form></div>
-{{end}}{{if .Open}}{{template "mp-dialog" .Dialog}}{{else if not .NoLink}}<p class="away-open"><a href="{{.OpenHref}}">Going away?</a></p>{{end}}
+{{end}}{{if not .NoLink}}<p class="head-panel"><a id="away-open" class="panel-link" href="/r/{{.Repo}}/today?open=away" hx-get="/r/{{.Repo}}/panel/away" hx-target="#panel" hx-swap="outerHTML" aria-haspopup="dialog">Go away</a></p>{{end}}
 {{end}}{{end}}</div>{{end}}
-{{/* awayfields is the "Going away?" dialog's form (away.go awayDialog): the day and the two choices, each only stricter; the dialog's "Start away mode" submits it. */}}
-{{define "awayfields"}}<form id="away-form" method="post" action="/r/{{.Repo}}/away" class="away-form" aria-describedby="away-hint" hx-post="/r/{{.Repo}}/away" hx-target="#away-block" hx-swap="outerHTML" hx-sync="this:drop">
-  <label>I'm away until <input type="date" name="date" value="{{.Default}}" max="{{.Max}}" required></label>
-  <fieldset><legend>While I'm away</legend>
+{{/* awayfields is the form in the panel Go away (away.go awayPanel): the day and the two choices, each only stricter. */}}
+{{define "awayfields"}}<form class="mp-panel-form" id="away-form" method="post" action="/r/{{.Repo}}/away" hx-post="/r/{{.Repo}}/away" hx-target="#panel" hx-swap="outerHTML" hx-sync="this:drop" aria-describedby="away-hint"><input type="hidden" name="panel" value="/r/{{.Repo}}/panel/away">
+  <label class="mp-panel-field"><span>I'm away until</span><input type="date" name="date" value="{{.Default}}" max="{{.Max}}" required></label>
+  <fieldset class="mp-panel-field"><legend>While I'm away</legend>
   <label class="inline"><input type="checkbox" name="pause" value="1"> Pause new work</label>
   <label class="inline"><input type="checkbox" name="merge" value="1"> Only people merge</label></fieldset>
   <p class="hint" id="away-hint">Ticked choices stay on after you're back, until you undo them.</p>
+  <div class="mp-panel-actions"><button type="submit" class="primary">Go away</button></div>
 </form>{{end}}
+{{/* head-behind is the two blocks as they are now, sent beside a panel whose press changed them. */}}
+{{define "head-behind"}}<template>{{template "pauseblock" .Pause}}{{template "awayblock" .Away}}</template>{{end}}

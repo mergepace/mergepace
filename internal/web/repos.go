@@ -434,12 +434,32 @@ func (s *Server) forgetRepoList(r *http.Request) {
 	}
 }
 
+// namesCookie says that this browser needs no word about the pages' new names:
+// it showed the notice once, or it never saw the old ones.
+const namesCookie = "mp_names"
+
+// namesMoved reports whether r's page tells the person the new names: this
+// browser opened a repository before they changed, and wasn't told yet.
+func namesMoved(r *http.Request) bool {
+	_, before := r.Cookie(lastRepoCookie)
+	_, told := r.Cookie(namesCookie)
+	return r.Method == http.MethodGet && !isHX(r) && before == nil && told != nil
+}
+
+func namesSeen(w http.ResponseWriter, secure bool) {
+	http.SetCookie(w, &http.Cookie{Name: namesCookie, Value: "1", Path: "/", MaxAge: 365 * 24 * 3600,
+		HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode})
+}
+
 // rememberRepo keeps repo as the person's last one.
 func (s *Server) rememberRepo(w http.ResponseWriter, r *http.Request, repo string) {
 	if !validRepo(repo) {
 		return
 	}
 	s.Launch.visited(repo) // starts a quiet repository's stopped backstop again
+	if _, err := r.Cookie(lastRepoCookie); err != nil {
+		namesSeen(w, s.cookieSecure(r)) // new here: there is no old name to explain
+	}
 	http.SetCookie(w, &http.Cookie{Name: lastRepoCookie, Value: repo, Path: "/", MaxAge: 365 * 24 * 3600,
 		HttpOnly: true, Secure: s.cookieSecure(r), SameSite: http.SameSiteLaxMode})
 }

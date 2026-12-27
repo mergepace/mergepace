@@ -122,7 +122,7 @@ var auditRepoWhat = map[string]string{
 	"repository added":       "A repository you can't see was added.",
 	"repository removed":     "A repository you can't see was removed.",
 	"repository moved":       "A repository you can't see was moved.",
-	"repository left":        "A repository you can't see left this project.",
+	"repository left":        "A repository you can't see left this group.",
 	"repository transferred": "A repository you can't see was transferred.",
 	"repository renamed":     "A repository you can't see was renamed.",
 	"settings copy given up": "Mergepace couldn't move the saved settings of a repository you can't see.",
@@ -169,9 +169,9 @@ func (s *Server) auditText(r *http.Request, e store.AuditLine, admin bool) (stri
 	case auditFixed[e.What]:
 		return e.Summary, false
 	case e.What == "project deleted":
-		return "Deleted project " + auditProject(e) + ".", true
+		return "Deleted group " + auditProject(e) + ".", true
 	case e.What == "project brought back":
-		return "Brought back project " + auditProject(e) + ".", true
+		return "Brought back group " + auditProject(e) + ".", true
 	}
 	return upperFirst(e.What) + ".", true
 }
@@ -181,7 +181,10 @@ func (s *Server) auditText(r *http.Request, e store.AuditLine, admin bool) (stri
 func auditRepos(e store.AuditLine) (names []string, known bool) {
 	if e.What == "repository left" {
 		// Written at the project only: its words start with the name.
-		name, _, ok := strings.Cut(e.Summary, " left project ")
+		name, _, ok := strings.Cut(e.Summary, " left group ")
+		if !ok { // as written while groups were called projects
+			name, _, ok = strings.Cut(e.Summary, " left project ")
+		}
 		owner, repo, _ := strings.Cut(name, "/")
 		if !ok || !github.ValidRepo(owner, repo) {
 			return nil, false
@@ -222,6 +225,9 @@ func auditSettingHead(at levels.Ref, d levels.Def, summary string) string {
 		levelSummary(at, d, store.SetValue, nil), levelSummary(at, d, store.UseParent, nil),
 		lockSummary(at, d, levels.Locked), lockSummary(at, d, levels.Stricter), lockSummary(at, d, levels.Open),
 		d.Name + ": restored the version before for " + levelName(at) + ".", levels.CopySummary,
+	}
+	if at.Kind == levels.Group { // as written while groups were called projects
+		summary = strings.Replace(summary, "project "+at.Name, levelName(at), 1)
 	}
 	for _, h := range heads {
 		if summary == h || strings.HasPrefix(summary, h+" ") {

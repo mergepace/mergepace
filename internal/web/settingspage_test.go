@@ -104,7 +104,7 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 		integration.RegisterConnectableIn(s.Connectables, &digest.Webhook{})
 	})
 	for id, want := range map[string][]string{
-		"told":   {`id="email-me"`, `id="digest-title"`, `href="/r/acme/app/today?away=1#away-block"`, `hx-get="/account/digest/part"`},
+		"told":   {`id="email-me"`, `id="digest-title"`, `href="/r/acme/app/today?open=away"`, `hx-get="/account/digest/part"`},
 		"signin": {"Sign out of this browser", `id="signins"`, `id="everywhere"`}, // the rest: TestSignInPanelOrder
 		"setup":  {`id="setup-part"`, `id="setup-panel-title" tabindex="-1">Setup</h2>`},
 		"data":   {`href="/r/acme/app/report?open=rp1#download"`},
@@ -143,7 +143,7 @@ func TestSettingsEveryActionReachable(t *testing.T) {
 func TestSettingsRepositoryRowsForAdminsOnly(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "write", nil)
-	for id, admin := range map[string]string{"leave": `action="/r/acme/app/stop"`, "told": "/r/acme/app/today?away=1", "changes": ">Undo<"} {
+	for id, admin := range map[string]string{"leave": `action="/r/acme/app/stop"`, "told": "/r/acme/app/today?open=away", "changes": ">Undo<"} {
 		_, b := get(t, c, site+"/settings?repo=acme/app&open="+id)
 		if p := panelOf(b); p == "" || strings.Contains(p, admin) {
 			t.Errorf("%s: write access is offered %s, or sees no panel:\n%s", id, admin, p)
@@ -188,22 +188,24 @@ func TestSettingsPlanAndServerOnlyWhereTheyApply(t *testing.T) {
 	}
 }
 
-// Going away is a dialog opened from Today; while closed the page carries
-// only its "Going away?" link, so the page keeps its one filled button.
-func TestAwayIsADialogFromToday(t *testing.T) {
+// Go away is a panel opened from Today; while closed the page carries only
+// the link that opens it, so the page keeps its one filled button. Its old
+// address opens it too.
+func TestAwayIsAPanelFromToday(t *testing.T) {
 	t.Parallel()
 	site, _, c := settingsPageSite(t, "admin", nil)
 	_, b := get(t, c, site+"/r/acme/app/today")
-	if !strings.Contains(b, `href="/r/acme/app/today?away=1#away-block"`) || strings.Contains(b, `action="/r/acme/app/away"`) {
-		t.Fatal("closed: want the Going away? link and no form")
+	if !strings.Contains(b, `href="/r/acme/app/today?open=away" hx-get="/r/acme/app/panel/away"`) || strings.Contains(b, `action="/r/acme/app/away"`) {
+		t.Fatal("closed: want the Go away link and no form")
 	}
-	_, b = get(t, c, site+"/r/acme/app/today?away=1")
-	i := strings.Index(b, `<dialog class="mp-dialog" id="away"`)
-	if i < 0 {
-		t.Fatalf("open: no dialog:\n%s", b)
+	for _, at := range []string{"away=1", "open=away"} {
+		_, b = get(t, c, site+"/r/acme/app/today?"+at)
+		p := panelOf(b)
+		if p == "" {
+			t.Fatalf("%s: no panel:\n%s", at, b)
+		}
+		inOrder(t, p, ">Go away</h2>", `href="/r/acme/app/today"`, ">Close<", "Nothing gets looser", "I'm away until", "While I'm away", `name="pause"`, `name="merge"`, `type="submit"`, ">Go away<")
 	}
-	dlg := b[i : i+strings.Index(b[i:], "</dialog>")]
-	inOrder(t, dlg, ">Going away?</h2>", "Nothing gets looser", "I'm away until", "While I'm away", `name="pause"`, `name="merge"`, `href="/r/acme/app/today"`, ">Cancel<", `form="away-form"`, ">Start away mode<")
 }
 
 // Going away never loosens a rule or a budget: whatever is ticked, the

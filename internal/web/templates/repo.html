@@ -21,7 +21,7 @@
 {{end}}
 {{with .WouldHave}}{{template "wouldhave" .}}{{end}}
 {{if .Live}}
-{{/* Today (docs/design/app, "Today: needs you, then the line"): the answer with Pause everything and Going away beside what needs you, then the line to main, the lists behind it, what changed since the last visit, This week and More. The answer's facts refresh with the live part (an out-of-band swap), the Pause and Away forms don't, so a refresh never closes a choice someone is making. */}}
+{{/* Today (docs/design/app, "Today: needs you, then the line"): the answer with Pause and Go away beside what needs you, then the line to main, the lists behind it, what changed since the last visit, This week and More. The answer's facts refresh with the live part (an out-of-band swap), the two controls don't. */}}
 <section class="today-top" aria-label="What needs you">
   <div class="today-head">
     <div id="status-live">{{with .Cards}}{{template "livestatus" .}}{{else}}<h1>Reading…</h1><p class="facts" role="status">Mergepace is reading this repository. The answer shows here in a moment.</p>{{end}}</div>

@@ -8,6 +8,7 @@ package web
 // so it survives a restart, and each change goes in the event log.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,7 @@ import (
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/stats"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
 // Event kinds of "Pause everything" (events.PausedEverything and the
@@ -487,7 +489,7 @@ func untilFrom(choice, date, tz string, now time.Time) (until time.Time, ok bool
 // ---- Pages ---------------------------------------------------------------
 
 // pauseBanner is the banner on every page of a paused repository, and
-// the Overview's "Pause everything" form.
+// Today's control that opens the panel Pause.
 type pauseBanner struct {
 	Repo string
 	// On: paused now. By, Since and Until (zero: until a person resumes)
@@ -497,7 +499,7 @@ type pauseBanner struct {
 	Since, Until time.Time
 	CanResume    bool
 	// Form: not paused, and the viewer may pause (write access): the
-	// Overview shows "Pause everything".
+	// Overview shows "Pause".
 	Form bool
 	// Problem is why a change from the page didn't happen, said inside the
 	// block (an htmx answer is swapped in only when it is a 200).
@@ -508,11 +510,47 @@ type pauseBanner struct {
 	// already kept: Resume lists them as "Looser:".
 	Today, Counted bool
 	Ready, Tasks   int
+	// Swap sends the block beside a panel, for the page behind it.
+	Swap bool
+}
+
+// pauseUntils are the ends of a pause the panel Pause offers.
+func pauseUntils() ui.Choices {
+	return ui.Choices{Name: "until", Label: "Until", Items: []ui.Choice{{Value: untilNone, Title: "I resume it", On: true}, {Value: untilHour, Title: "In an hour"},
+		{Value: untilTonight, Title: "Tonight at 22:00"}, {Value: untilMorning, Title: "Tomorrow at 9:00"}, {Value: untilDate, Title: "A day I pick"}}}
+}
+
+// pausePanel is Pause's panel: until when, or Resume while it is on. Both
+// post to the addresses below, which ask again who may.
+func pausePanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p *ui.Panel) {
+	at, known := s.pauseOf(sp.repo)
+	switch {
+	case !known:
+		p.Problem = "Mergepace can't tell just now if it is paused. Try again in a minute."
+	case at.On(s.Now()):
+		p.Row.Value, p.Now = "Paused", "Paused"
+		if !s.canEdit(ctx, r, sp.repo) {
+			p.Locked = "Only the repository's admins can resume it. Ask one of them."
+			return
+		}
+		p.Cost = "Looser: merging and starting agents come back."
+		if b := s.pauseBannerFor(r, sp.repo, true); b != nil && b.Counted {
+			p.Cost = "Looser: merging and starting agents come back: " + plural(b.Ready, "pull request", "pull requests") + " can merge, and agents can start on " + plural(b.Tasks, "ready task", "ready tasks") + "."
+		}
+		p.Save = &ui.Action{Label: "Resume", Post: sp.base + "/resume", Fields: []ui.Field{{Name: panelField, Value: sp.base + "/panel/" + p.ID}}}
+	default:
+		p.Row.Value = "Running"
+		if may, _, problem := s.pageAccess(ctx, r, sp.repo, false); !may {
+			p.Locked = cmp.Or(problem, "Only people with write access to "+sp.repo+" can pause it. Ask someone who has it.")
+			return
+		}
+		p.Body = drawn(s, p, "repo", "pausefields", map[string]any{"Repo": sp.repo, "Until": pauseUntils()})
+	}
 }
 
 // pauseBannerFor is what repo's pages show about its pause for r's
 // viewer: the banner while paused, and on the Overview (form) the
-// "Pause everything" form; nil when there's nothing to show. Pages use
+// control "Pause"; nil when there's nothing to show. Pages use
 // access answers a few minutes old; the change itself asks again. The
 // pause is read as pauseShown reads it, never waiting on the code host.
 func (s *Server) pauseBannerFor(r *http.Request, repo string, form bool) *pauseBanner {

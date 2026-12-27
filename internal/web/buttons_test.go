@@ -43,10 +43,10 @@ func TestOneFilledButtonPerPage(t *testing.T) {
 		if len(got) > 1 {
 			t.Errorf("%q has %d filled buttons, want at most 1: %q", tab, len(got), got)
 		}
-		// Pause is an outline button on every tab, never the filled one (#2762).
+		// Pause is a quiet control, never the filled button (#2762).
 		// It shows on the Overview only, as before.
-		if strings.Contains(page, `class="primary">Pause everything</button>`) || strings.Contains(page, `class="secondary">Pause everything</button>`) != (tab == "/today") {
-			t.Errorf("%q: Pause isn't the outline button", tab)
+		if strings.Contains(page, `class="primary">Pause</button>`) || strings.Contains(page, `class="panel-link" href="/r/acme/app/today?open=pause"`) != (tab == "/today") {
+			t.Errorf("%q: Pause isn't the quiet control", tab)
 		}
 		for _, l := range got {
 			if strings.HasPrefix(l, "Pause") {

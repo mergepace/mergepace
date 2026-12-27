@@ -44,7 +44,7 @@ const proposalBodyMax = 4*proposals.IssueBodyMax + 32<<10
 
 // msgProposeWho is who may send a proposal, in plain words.
 const msgProposeWho = "Only an improver run Mergepace started sends proposals (and a planner run, only a split of a task set aside): with its start key, or through the connector with its start ID. " +
-	"People change the rules on the repository's Settings page."
+	"People change the rules on the repository's Merging page."
 
 // msgSplitWho is the refusal of a split from a run that isn't a planner's.
 const msgSplitWho = "Only a planner run Mergepace started sends a split."

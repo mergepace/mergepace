@@ -190,9 +190,13 @@ func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			}
 		}
 		yoursettings.SignedIn(s.user(r), places).Put(row)
+		if places < 0 {
+			word("Open")
+		}
 	case "delme":
 		word("Delete")
 	case "changes":
+		word("Open")
 		if rc := s.recentChangesFor(ctx, sp.repo); rc != nil && rc.Problem == "" {
 			var at []time.Time
 			for _, c := range rc.List {
@@ -201,6 +205,7 @@ func settingsRow(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 			yoursettings.Changed(at, s.Now(), len(at) < recentChangesShown).Put(row)
 		}
 	case "setup":
+		word("Open")
 		if s.Setup != nil {
 			st, known := s.frameSetupState(ctx, sp.repo)
 			yoursettings.Setup(known, st.Done, st.Todo, st.Req, st.PutOff).Put(row)
@@ -382,11 +387,11 @@ func toldPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, p 
 
 // awayRow is going away from repo, which has its own dialog on Today.
 func awayRow(s *Server, r *http.Request, repo string, admin bool) ui.Row {
-	away := ui.Row{Title: "Going away", Line: "Only urgent alerts until the day you pick. Nothing gets looser: rules and budgets stay as they are."}
+	away := ui.Row{Title: "Go away", Line: "Only urgent alerts until the day you pick. Nothing gets looser: rules and budgets stay as they are."}
 	switch b := s.awayBlockFor(r, repo); {
 	case b != nil && b.On:
 		away.Line = "Away until " + b.Day + ". Only urgent alerts are sent."
-		away.Action = &ui.Action{Label: "Open", Href: repoPath(repo) + "/today", Aria: "Open going away"}
+		away.Action = &ui.Action{Label: "Open", Href: repoPath(repo) + "/today", Aria: "Open Go away"}
 	case admin && b != nil && b.Form:
 		away.Action = &ui.Action{Label: "Set dates", Href: awayOpenHref(repo)}
 	default:

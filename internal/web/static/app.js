@@ -41,6 +41,28 @@ function mpAsk(root) {
   mpShow(q);
 }
 
+// mpInPanel says a problem in the open side panel, over what it holds, and
+// gives it the focus: the page's own places for one are behind the panel, out
+// of the keyboard's reach. false when no panel is open.
+function mpInPanel(text) {
+  var box = document.querySelector("#panel:not([hidden]) > .mp-panel-box");
+  if (!box) return false;
+  mpPanelQuiet();
+  var said = document.createElement("div");
+  said.id = "panel-said";
+  said.className = "ui-notice bad";
+  said.setAttribute("role", "alert");
+  said.tabIndex = -1;
+  var p = document.createElement("p");
+  p.textContent = text;
+  said.appendChild(p);
+  box.querySelector(".mp-panel-head").after(said);
+  said.focus({ preventScroll: true });
+  mpShow(said);
+  return true;
+}
+function mpPanelQuiet() { var said = document.getElementById("panel-said"); if (said) said.remove(); }
+
 // data-replace-url: a page that answered a post and shows something once (a
 // secret) takes this address in the bar, so a reload asks for that page
 // with a get and does not send the post again.
@@ -165,13 +187,15 @@ document.addEventListener("click", function (e) {
 })();
 
 // htmx doesn't show 4xx bodies; show a 401's message (the session ended)
-// at the top of the page.
+// at the top of the page, or in the panel that is open over it.
 document.addEventListener("htmx:responseError", function (e) {
   var xhr = e.detail && e.detail.xhr;
   if (!xhr || xhr.status !== 401) return;
+  var text = (xhr.responseText || "").trim() || "Your session has ended. Reload the page to sign in again.";
+  if (mpInPanel(text)) return;
   var box = document.getElementById("session-alert");
   if (!box) return;
-  box.textContent = (xhr.responseText || "").trim() || "Your session has ended. Reload the page to sign in again.";
+  box.textContent = text;
   box.hidden = false;
 });
 
@@ -340,6 +364,7 @@ document.addEventListener("htmx:configRequest", function (e) {
 (function () {
   function boostedPost(d) { return d && d.boosted && d.requestConfig && String(d.requestConfig.verb).toLowerCase() !== "get"; }
   function say(text) {
+    if (mpInPanel(text)) return;
     var box = document.getElementById("session-alert");
     if (!box) {
       box = document.createElement("div");
@@ -406,6 +431,7 @@ document.addEventListener("htmx:configRequest", function (e) {
     return !!c && !d.boosted && String(c.verb).toLowerCase() !== "get";
   }
   function tell(text) {
+    if (mpInPanel(text)) return;
     var box = said();
     if (!box) return;
     var p = document.createElement("p");
@@ -433,18 +459,35 @@ document.addEventListener("htmx:configRequest", function (e) {
   // The next press is answered: what the last one said goes. An answer with
   // something to say puts it there itself (out of band).
   document.addEventListener("htmx:beforeSwap", function (e) {
-    if (press(e.detail) && e.detail.shouldSwap && said()) said().replaceChildren();
+    if (!press(e.detail) || !e.detail.shouldSwap) return;
+    if (said()) said().replaceChildren();
+    mpPanelQuiet();
   });
   document.addEventListener("click", function (e) {
     var b = e.target.closest && e.target.closest("[data-said-close]");
     if (!b) return;
     e.preventDefault();
     if (said() && said().contains(b)) { said().replaceChildren(); return; }
+    if (b.closest("#panel-said")) { mpPanelQuiet(); var h = document.querySelector("#panel h2"); if (h) h.focus(); return; }
     // The same message drawn in the page itself: that one goes.
     var own = b.closest("[role=alert], [role=status]");
     if (own) own.remove();
   });
-  document.addEventListener("htmx:afterSettle", function () {
+  // What a press in a panel left in #said shows in the panel, which covers it.
+  function inPanel(d) {
+    var head = press(d) && said() && said().firstElementChild && document.querySelector("#panel:not([hidden]) .mp-panel-head");
+    if (!head) return;
+    mpPanelQuiet();
+    var here = document.createElement("div");
+    here.id = "panel-said";
+    here.tabIndex = -1;
+    here.append.apply(here, said().childNodes);
+    head.after(here);
+    here.focus({ preventScroll: true });
+    mpShow(here);
+  }
+  document.addEventListener("htmx:afterSettle", function (e) {
+    inPanel(e.detail);
     var q = said() && said().querySelector("[data-focus]");
     if (q && !said().contains(document.activeElement)) q.focus({ preventScroll: true });
   });
@@ -887,17 +930,18 @@ mpInit(function (root) { mpEach(root, "#docs-find", function (input) {
   });
 }); });
 
-// "Pause everything": times picked are in the viewer's time zone, sent as
+// Pause: times picked are in the viewer's time zone, sent as
 // minutes east of UTC (without this, the server reads them as UTC).
 mpInit(function (root) { mpEach(root, "input[data-tz]", function (el) {
   el.value = String(-new Date().getTimezoneOffset());
 }); });
-// The date field shows only once "The date below" is picked.
+// The date field shows only once a date is what ends the pause: picked from
+// the banner's list, or from the choices of the panel Pause.
 mpInit(function (root) { mpEach(root, "label[data-pause-date]", function (label) {
-  var pick = label.closest("form") && label.closest("form").querySelector("select[name=until]");
-  if (!pick) return;
-  var show = function () { label.hidden = pick.value !== "date"; };
-  pick.addEventListener("change", show);
+  var form = label.closest("form");
+  if (!form || !form.elements.until) return;
+  var show = function () { label.hidden = form.elements.until.value !== "date"; };
+  form.addEventListener("change", show);
   show();
 }); });
 
@@ -1266,6 +1310,7 @@ document.addEventListener("change", function (e) {
   function address(id) {
     var u = new URL(window.location.href);
     if (id) u.searchParams.set("open", id); else u.searchParams.delete("open");
+    u.searchParams.delete("away"); // the old address of the panel Go away
     return u.pathname + u.search + u.hash;
   }
   // behind makes everything beside the panel inert, or live again. What a
@@ -1336,7 +1381,7 @@ document.addEventListener("change", function (e) {
   }, true);
   document.addEventListener("htmx:beforeRequest", function (e) {
     var el = e.detail && e.detail.elt;
-    if (el && el.matches && el.matches(".mp-feature") && !openID()) opener = el;
+    if (el && el.matches && el.matches(".mp-feature, .panel-link") && !openID()) opener = el;
   });
   document.addEventListener("htmx:afterSwap", function (e) {
     var t = e.detail && e.detail.target;
@@ -1387,7 +1432,7 @@ document.addEventListener("change", function (e) {
   // wrong, or works.
   function failed(e) {
     var el = e.detail && e.detail.elt, t = e.detail && e.detail.target;
-    if (el && el.matches && el.matches("a.mp-feature, #panel a[hx-get]")) window.location.assign(el.href);
+    if (el && el.matches && el.matches("a.mp-feature, a.panel-link, #panel a[hx-get]")) window.location.assign(el.href);
     else if (asked && t && t.id === "panel") window.location.assign(asked.href);
   }
   ["htmx:responseError", "htmx:sendError", "htmx:timeout"].forEach(function (name) { document.addEventListener(name, failed); });
