@@ -11,6 +11,7 @@ import (
 	"github.com/mergepace/mergepace/internal/agentname"
 	"github.com/mergepace/mergepace/internal/events"
 	"github.com/mergepace/mergepace/internal/launcher"
+	"github.com/mergepace/mergepace/internal/usage"
 )
 
 // Run limits (design, "Runs" and "Wasted work").
@@ -103,19 +104,8 @@ type AgentRunDay struct {
 }
 
 // runCall says whether e is an agent's call to Mergepace that makes or
-// extends a run. Mergepace's own release of a silent start's claim isn't.
-func runCall(e Event) bool {
-	switch e.Kind {
-	case events.TaskAsked, events.CanMerge, events.Approved, events.ClaimGranted:
-	case events.ClaimReleased:
-		if strings.TrimSpace(e.Detail) == "start_silent" {
-			return false
-		}
-	default:
-		return false
-	}
-	return strings.TrimSpace(e.Agent) != ""
-}
+// extends a run, as usage counts them (usage.RunCall).
+func runCall(e Event) bool { return usage.RunCall(e.Event) }
 
 // runTally is a run being built.
 type runTally struct {
@@ -137,8 +127,6 @@ func (t *runTally) add(e Event) {
 	switch e.Kind {
 	case events.ClaimGranted:
 		t.claimed = true
-	case events.Approved:
-		t.approved = true
 	case events.CanMerge:
 		t.asked = true
 	case events.TaskAsked:
@@ -147,6 +135,10 @@ func (t *runTally) add(e Event) {
 				t.run.Answers = map[string]int{}
 			}
 			t.run.Answers[code]++
+		}
+	default:
+		if events.IsApproval(e.Kind) {
+			t.approved = true
 		}
 	}
 }
@@ -158,8 +150,8 @@ type startKey struct{ repo, id string }
 // launcher starts and the agents' calls (design, "Runs"):
 //   - a start is a run with every call whose agent name ends with its start
 //     ID within RunLimit of the start; later calls aren't counted anywhere;
-//   - any other calls (task_asked, can_merge, approved, claim_granted,
-//     claim_released) are visits per agent name, split by a gap of
+//   - any other calls (task_asked, can_merge, approved, kind_approved,
+//     claim_granted, claim_released) are visits per agent name, split by a gap of
 //     VisitGap or more; a call whose agent name carries a start ID that
 //     isn't loaded counts nowhere;
 //   - a builder did something when it took a task; a reviewer when it
@@ -211,10 +203,9 @@ func Runs(starts []StartInfo, evs []Event, now time.Time) []Run {
 			}
 		}
 		stable := agentname.Stable(e.Agent)
-		switch e.Kind {
-		case events.ClaimGranted:
+		if e.Kind == events.ClaimGranted {
 			tookTask[stable] = true
-		case events.Approved:
+		} else if events.IsApproval(e.Kind) {
 			approved[stable] = true
 		}
 		if owner != nil {

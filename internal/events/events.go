@@ -1116,6 +1116,13 @@ func AuditKinds() []string {
 // IsAudit says whether kind is one of the audit log's (AuditKinds).
 func IsAudit(kind string) bool { return auditKinds[kind] }
 
+// IsApproval says whether kind is an approval through Mergepace, by the
+// general reviewer or for one kind. For what counts or shows approvals (the
+// stats, the Report). Hand-outs, holds, fixers and merge decisions read
+// Approved alone on purpose: one kind's approval isn't the general
+// reviewer's. A KindApproved Detail has the kind after the commit.
+func IsApproval(kind string) bool { return kind == Approved || kind == KindApproved }
+
 // KeptLongerKinds lists the kinds KeptLonger keeps, so a query can read
 // them back after a restart.
 func KeptLongerKinds() []string {

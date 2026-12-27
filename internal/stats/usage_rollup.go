@@ -741,7 +741,7 @@ func UsageRollup(repo string, evs []Event, in UsageInputs, now time.Time) UsageR
 	// or a "Caused by" bug within the window.
 	approvedPR := map[int]time.Time{}
 	for _, e := range every {
-		if e.Kind == events.Approved && e.PR != 0 {
+		if events.IsApproval(e.Kind) && e.PR != 0 {
 			if _, ok := approvedPR[e.PR]; !ok {
 				approvedPR[e.PR] = e.At
 			}

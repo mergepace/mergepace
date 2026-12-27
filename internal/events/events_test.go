@@ -271,6 +271,23 @@ func TestAuditKinds(t *testing.T) {
 	}
 }
 
+// An approval through Mergepace is the general reviewer's or one kind's
+// (#1535); a review on the code host, a refused approval and a hand-out
+// aren't.
+func TestIsApproval(t *testing.T) {
+	t.Parallel()
+	for _, k := range []string{Approved, KindApproved} {
+		if !IsApproval(k) {
+			t.Errorf("IsApproval(%q) = false", k)
+		}
+	}
+	for _, k := range []string{Review, ApproveRefused, ReviewHandedOut, CanMerge, ""} {
+		if IsApproval(k) {
+			t.Errorf("IsApproval(%q) = true", k)
+		}
+	}
+}
+
 // onboarding_step is for the Report only: it never takes a place among a
 // repository's newest events, and it is recorded once per key.
 func TestOnboardingStepIsStatsOnly(t *testing.T) {
