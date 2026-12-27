@@ -2,7 +2,7 @@
 
 Owner request (owner, 2026-12-25): reviewers for security, databases, design, tests and more, each with its own skills and documents.
 
-> This design adds to the launch design (roles and launchers), the merge rules and the prompts design. Builders use the same kinds: see [Kinds of builders](builders.md), which also names the setting `kinds`.
+> This design adds to the launch design (roles and launchers), the merge rules and the prompts design. Builders use the same kinds: see [Kinds of builders](builders.md), which also names the setting `kinds`. One ready-made kind uses the app instead of reading the code: see [A reviewer that tries the app](tryit.md).
 
 ## Problem
 
@@ -12,13 +12,15 @@ Every pull request gets the same reviewer, which looks at everything a little. A
 
 **It fails if** every pull request waits for more reviews, one kind's approval stands in for another's, or a kind may do more than a reviewer may.
 
-**Most pull requests need none.** Of 280 merged ones looked at on 2026-12-24, 246 (88%) had no change asked. So a kind starts from the files a change touches, never on everything.
+**Most pull requests need none.** Of 280 merged ones looked at on 2026-12-24, 246 (88%) had no change asked. So a kind starts from the files a change touches. An admin may pick every pull request for one, seeing first how many that is (owner, 2026-12-27).
 
 ## Decided (owner, 2026-12-25)
 
-- Extra reviewers only on matching files.
+- Extra reviewers only on matching files. Each repository may pick "Every pull request" for a kind instead (owner, 2026-12-27).
 - Ready-made: security, database, design, tests, and others worth having.
 - Each kind's text fits the repository's code.
+- Nothing depends on a language, a framework or a folder name (owner, 2026-12-27).
+- A kind asks for changes with a tool of its own, so Mergepace knows which kind asked (owner, 2026-12-27).
 
 ## What a kind is
 
@@ -49,7 +51,15 @@ All off until an admin turns one on. Rules offers one when the saved file list s
 | Dependencies | the package manager's files | why it is needed, licence, known problems |
 | Speed | files an admin names | reads in loops, work on a page's way |
 
-Files are chosen from what the repository has, through the list each language or tool brings, not from one team's folder names. An admin sees and can change them before turning one on.
+### Which files, in any language (owner, 2026-12-27)
+
+Mergepace holds no list of extensions, frameworks or folder names for kinds. "Called by" above says what the files are about, in words. Which files those are in this repository is found once, when an admin adds a kind:
+
+1. **One of the team's own agents proposes them.** It reads the default branch and names patterns for the kind. Mergepace keeps only patterns that match files there, and shows each with its number of files.
+2. **An admin accepts or changes the list.** Nothing is read by the kind before that. What an agent proposed never turns on or changes by itself.
+3. **Or the admin picks "Every pull request"**, or a label. Neither needs a list. A kind called on every pull request ends early when nothing in it concerns the kind, and approves saying so.
+
+Later, when new folders appear that no kind reads, an agent may propose an addition; it waits for an admin too. Asking an agent costs one run, and the panel says so first.
 
 The role that already exists for security looks at what has **merged**. On screen it becomes "Security check after merging", so the two aren't mixed up.
 
@@ -70,6 +80,7 @@ The role that already exists for security looks at what has **merged**. On scree
 - A needed kind that matches must approve, **on top of** what the merge rule asks. So turning a kind on is always stricter. It never replaces a person, a count, or the general reviewer.
 - One kind's approval never counts as another's, nor toward "two reviewers". The rule against approving your own work holds for each.
 - The newest verdict of a kind counts for that kind. "Changes asked" from any needed kind holds the pull request until that kind lifts it.
+- **How a kind asks for changes** (owner, 2026-12-27): with the tool `request_changes`, on the exact commit it read, with its findings. Every agent may write as one account, so a comment can't prove which kind wrote it; the tool takes the kind from the run's own start, as an approval does. Mergepace saves it, shows it on the check and starts a fixer, as for any review that asks for changes. Only the same kind's later approval, or a person's, lifts it. The general reviewer's approval doesn't.
 - **After a new commit,** a kind is asked again only when its own files changed since it approved. Otherwise its approval stays, and the check says "Database: approved 4f2a91c, none of its files changed since". When Mergepace can't tell, it asks again. The general reviewer is asked again as today.
 - **Advice only** writes what it found on the pull request and holds nothing.
 - When no agent can do it (no strong connection, the budget is used up), the pull request waits and Needs you says why, with two buttons: connect one, or approve as a person. A person's approval counts for a kind.
@@ -108,7 +119,7 @@ On the check:
 
 ## Never
 
-- A kind picked by a model, by a pull request's text, or by its own agent.
+- A kind picked for a pull request by a model, by the pull request's text, or by its own agent. An agent may propose a kind's files; an admin decides.
 - A kind that merges, changes rules, or approves work done under its own key.
 - A kind on by default, or turned on by an update.
 
@@ -117,9 +128,9 @@ On the check:
 1. `internal/reviewkinds`: the record, matching, the ready-made list, what an approval by kind covers. Facts in, answer out.
 2. The setting at every level, its locks and "Looser:" lines.
 3. Starts and hand-outs carry the kind; `start_info` gives its text, skills and documents.
-4. Approvals carry the kind, and the merge decision asks for them (strong, two reviewers).
+4. Approvals carry the kind, and the merge decision asks for them (strong, two reviewers). Then `request_changes`, its hold and the fixer (strong).
 5. Approvals that stay when none of the kind's files changed (strong).
-6. Rules: the block, the offers and their numbers.
+6. Rules: the block, the offers and their numbers. Then the files an agent proposes, in place of the lists by extension.
 7. Team: what each kind found, and the offer to turn one off.
 
 Until step 4 a kind is advice only, so its findings can be looked at before anything waits for it.
