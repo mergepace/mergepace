@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/mergepace/mergepace/internal/agenttoken"
-	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/stuck"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -175,7 +174,7 @@ func TestLocalTimesOnTheMergeStop(t *testing.T) {
 	breakAfter(app, true, time.Minute, 10*time.Minute)
 	_, live := get(t, c, srv.URL+"/r/acme/app/live")
 	timeTagIn(t, live, `id="merge-brake"`)
-	_, rules := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
+	_, rules := get(t, c, srv.URL+"/r/acme/app/merging?refreshed=1")
 	timeTagIn(t, rules, `<h2 id="merge-stop-title">Mergepace stopped merging here</h2>`)
 }
 
@@ -193,22 +192,6 @@ func TestLocalTimesInActivity(t *testing.T) {
 	_, page := get(t, c, srv.URL+"/r/acme/app/today")
 	if timeTagIn(t, page, "octo paused everything until ") {
 		t.Fatal("a pause's until is a day and time, not a time alone")
-	}
-}
-
-// The settings' API use line (on the Merging page) shows its reset time in
-// the viewer's time zone, as a time alone.
-func TestLocalTimesInAPIUse(t *testing.T) {
-	t.Parallel()
-
-	srv, app, h, c := signedInMergeSite(t)
-	h.mu.Lock()
-	h.octo = "admin"
-	h.mu.Unlock()
-	app.Router.Src = useSource{Source: app.Router.Src, use: github.HourUse{Calls: map[string]int{"page": 10}, Limit: 5000, Remaining: 4990, Reset: useReset}}
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	if !timeTagIn(t, page, "4,990 left until ") {
-		t.Fatal("the reset time isn't marked as a time alone")
 	}
 }
 

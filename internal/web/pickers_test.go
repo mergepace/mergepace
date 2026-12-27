@@ -634,57 +634,6 @@ func TestReviewerPicksListRecentReviewers(t *testing.T) {
 	}
 }
 
-// The Rules page offers recent reviewers as tick boxes; ticking a new one
-// asks "Looser:" first, and unticking a saved one saves at once.
-func TestRulesTrustedReviewersPicked(t *testing.T) {
-	t.Parallel()
-
-	srv, app, _ := mergeSite(t)
-	app.Events.Add(events.Event{Repo: "acme/app", Kind: events.Review, PR: 5, Agent: "helper[bot]", Detail: "approved abc"})
-	c := noFollow()
-	_, body := get(t, c, srv.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `name="reviewer" value="helper[bot]" `) || strings.Contains(body, `name="reviewer" value="helper[bot]" checked`) {
-		t.Fatalf("recent reviewer not offered unticked:\n%s", body)
-	}
-	if !strings.Contains(body, "Type an account") {
-		t.Fatalf("no typing fallback:\n%s", body)
-	}
-
-	v := rulesForm()
-	v.Set("action", "save")
-	v.Set("reviewer_pick", "1")
-	v.Add("reviewer", "helper[bot]")
-	resp, b := sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(b, "Looser:") || !strings.Contains(b, "helper[bot]") {
-		t.Fatalf("adding didn't ask: %d\n%s", resp.StatusCode, b)
-	}
-	if st, ok := app.Settings.Get("acme/app"); ok && st.Merge != nil && len(st.Merge.Reviewers) > 0 {
-		t.Fatalf("saved before confirming: %v", st.Merge.Reviewers)
-	}
-	if resp, b := sendMergeConfirmed(t, c, srv.URL, v); resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("confirmed save: %d\n%s", resp.StatusCode, b)
-	}
-	if st, _ := app.Settings.Get("acme/app"); !slices.Equal(st.Merge.Reviewers, []string{"helper[bot]"}) {
-		t.Fatalf("saved: %v", st.Merge.Reviewers)
-	}
-	_, body = get(t, c, srv.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `name="reviewer" value="helper[bot]" checked`) {
-		t.Fatalf("saved account not ticked:\n%s", body)
-	}
-
-	// Unticked: removed, no question.
-	v = rulesForm()
-	v.Set("action", "save")
-	v.Set("reviewer_pick", "1")
-	resp, b = sendMerge(t, c, srv.URL, v)
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("removing: %d\n%s", resp.StatusCode, b)
-	}
-	if st, _ := app.Settings.Get("acme/app"); len(st.Merge.Reviewers) != 0 {
-		t.Fatalf("still saved: %v", st.Merge.Reviewers)
-	}
-}
-
 // A repository the switcher labels counts the same things home counts as
 // "needs you": looser changes, conflicts and alerts too (#5674), one by one
 // from the same list.

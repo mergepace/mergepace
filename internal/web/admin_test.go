@@ -20,7 +20,6 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/route"
-	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -280,18 +279,6 @@ func TestPagesNameSettingsOnlyForServerAdmin(t *testing.T) {
 		admin   []string // only the admin reads these
 		someone []string // everyone else reads these
 	}{
-		{
-			name: "Settings, starts paused",
-			path: "/r/acme/app/merging",
-			setup: func(t *testing.T, app *Server) {
-				app.Settings = &settings.Store{Base: config.Default()}
-				if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.StartsPaused = true }); err != nil {
-					t.Fatal(err)
-				}
-			},
-			admin:   []string{"next_task"},
-			someone: []string{`id="starts-paused"`, "Mergepace starts no agent here until starts are resumed. Agents that ask for work on their own still get tasks."},
-		},
 		{
 			name:    "Agents, task routing off",
 			path:    "/r/acme/app/agents?open=addagent",

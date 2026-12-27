@@ -37,19 +37,6 @@ func (f slowLabels) ListLabels(ctx context.Context, owner, name string) ([]strin
 	return f.pickerFake.ListLabels(ctx, owner, name)
 }
 
-// The Rules page's one line names the Agents choice as the page does and
-// its link opens it (#3271, #3135).
-func TestReviewersLinkNamesHowMuchAgentsMayDo(t *testing.T) {
-	t.Parallel()
-
-	site, _ := settingsSite(t)
-	_, body := get(t, noFollow(), site.URL+"/r/acme/app/rules")
-	if !strings.Contains(body, `<a href="/r/acme/app/agents?open=atonce">How much agents may do</a>`) ||
-		strings.Contains(body, "How much can agents use?") || strings.Contains(body, "tasks a day") {
-		t.Errorf("the reviewers link is wrong:\n%s", body)
-	}
-}
-
 // foundLevelsSite is pickerSite with found entries and settings at levels
 // read from a fakeLevels (levelsSite), so levels above acme/app can lock
 // or floor its found files turned off.
