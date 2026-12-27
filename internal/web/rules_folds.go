@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/mergepace/mergepace/internal/config"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
 	"github.com/mergepace/mergepace/internal/store"
@@ -22,40 +21,10 @@ import (
 // folds are the ones settings.html and rules.html draw; their ids are the
 // deep links (#more-<item>) other pages can point to.
 
-// MoreValue is the summary line of the fold item: the setting as it is now,
-// in words. An unknown item says nothing.
-func (f settingsForm) MoreValue(item string) string {
-	switch item {
-	case "more-labels":
-		l := f.Label
-		if l == "" {
-			l = f.Base.Label
-		}
-		return "Task label: " + l
-	case "more-conflicts":
-		return onOff(f.TeamConflicts)
-	case "more-train":
-		if f.Train != config.TrainAuto {
-			return "Off"
-		}
-		return "Automatic, up to " + plural(f.TrainSize, "pull request", "pull requests") + trainsAtOnceFold(f.TrainsAtOnce)
-	case "more-stop":
-		return "Removes what Mergepace left here, and lists what it can't"
-	}
-	return ""
-}
-
 // MoreOpen says a More fold is drawn open: something in the form needs a
 // look (a problem, a "Looser:" question, changes not saved yet).
 func (f settingsForm) MoreOpen() bool {
 	return f.Problem != "" || f.BarProblem != "" || len(f.Looser) > 0 || f.Open || f.Moving
-}
-
-func onOff(on bool) string {
-	if on {
-		return "On"
-	}
-	return "Off"
 }
 
 // ---- Needs no tests (#3913) ------------------------------------------------
@@ -316,13 +285,4 @@ func noTestsTitles(list []string) string {
 		titles = append(titles, patternTitle(g))
 	}
 	return noTestsWords(titles)
-}
-
-// trainsAtOnceFold is merge.trains_at_once for the train fold's summary:
-// nothing for the default (auto), else how many trains test at once.
-func trainsAtOnceFold(v string) string {
-	if v == "" || v == config.TrainsAtOnceAuto {
-		return ""
-	}
-	return " · " + plural(config.TrainsAtOnceOf(v), "train", "trains") + " at once"
 }

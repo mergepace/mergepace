@@ -1,9 +1,6 @@
 package web
 
 import (
-	"cmp"
-
-	"github.com/mergepace/mergepace/internal/rulefolds"
 	"github.com/mergepace/mergepace/internal/web/ui"
 )
 
@@ -78,37 +75,4 @@ type rulesTop struct {
 	Helper         string
 	StuckUnknown   bool
 	CanSeeSecurity bool
-}
-
-// CustomizeOpen says the Customize fold starts open: on anything but the
-// plain load (a save, a saved line, a link that names a part), so what a
-// save says is in sight.
-func (f *mergeForm) CustomizeOpen() bool { return f.Jump != "" }
-
-// FoldOpen says a fold inside Customize starts open (rulefolds.Open).
-func (f *mergeForm) FoldOpen(id string) bool { return rulefolds.Open(f.Jump, id, f.Swapped) }
-
-// MoreJump says the part the page was asked to show opens More.
-func (f *mergeForm) MoreJump() bool { return rulefolds.More(f.Jump, f.Swapped) }
-
-// AnswersNow is what the fold about when agents' pull requests merge says
-// while closed: the choice at the top of the page.
-func (f *mergeForm) AnswersNow() string {
-	if f.Top == nil {
-		return ""
-	}
-	return cmp.Or(f.Top.Chosen, f.Top.Now)
-}
-
-// SafetyNow is Merge safety in a line: the pace and each row that is on.
-func (f *mergeForm) SafetyNow() string {
-	var on []string
-	for _, id := range []string{"other-person", "approvers", "carry", "agent-checks"} {
-		if row := f.Safety[id]; row.Value == "On" {
-			on = append(on, row.Title)
-		} else if id == "approvers" && row.Value != "None" {
-			on = append(on, row.Title+": "+row.Value)
-		}
-	}
-	return rulefolds.Safety(f.Policy.MergesPerHour(), on)
 }

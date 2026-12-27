@@ -39,7 +39,6 @@ import (
 	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/levels"
-	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/route/sources/connected"
 	"github.com/mergepace/mergepace/internal/settings"
 	"github.com/mergepace/mergepace/internal/setupcheck"
@@ -219,8 +218,6 @@ func (v *taskSourcesView) Summary() string {
 func (v *taskSourcesView) None() bool {
 	return !v.GitHub && !v.Builtin && !v.Hook && len(trackers.On(v.Trackers)) == 0
 }
-
-func (v *taskSourcesView) NoneText() string { return route.NoSourceReason }
 
 // HookWaits: the webhook is on but Mergepace's list is off, so the tasks
 // it adds are kept and not handed out.

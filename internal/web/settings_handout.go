@@ -413,13 +413,3 @@ func (v *firstView) Rows() []uiRow {
 	}
 	return rows
 }
-
-// EmptyUI is what the list shows when it has nothing.
-func (v *oneAtATimeView) EmptyUI() *uiEmpty {
-	return &uiEmpty{Text: "None yet: a task waits only for pull requests that change the files its Paths line names."}
-}
-
-// EmptyUI is what the list shows when it has nothing.
-func (v *firstView) EmptyUI() *uiEmpty {
-	return &uiEmpty{Text: "None yet: tasks go in the usual order."}
-}

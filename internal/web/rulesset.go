@@ -224,10 +224,3 @@ func (s *Server) foundNow(ctx context.Context, repo string) codehost.FoundNow {
 	}
 	return s.trees().Found(ctx, rd, repo, "", time.Time{})
 }
-
-// foundUnreadText is why nothing about the found files can be changed
-// while the levels above can't be read.
-const foundUnreadText = "Mergepace can't read the settings above this repository just now, so found files can't be turned off or on. Try again in a minute."
-
-// UnreadText is foundUnreadText, for the template.
-func (v *foundView) UnreadText() string { return foundUnreadText }

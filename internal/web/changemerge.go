@@ -243,18 +243,6 @@ func (v *changeMergeView) pickFields(version string, more ...string) []string {
 	return append(f, more...)
 }
 
-// WarnUI is the one-person warning with its one action ("Use a reviewer
-// agent for risky files"); nil when there is no warning.
-func (v *changeMergeView) WarnUI() *uiNotice {
-	w := v.Answers.Warn
-	if w == nil {
-		return nil
-	}
-	act := uiPostAction("Use a reviewer agent for risky files", "/r/"+v.Repo+"/settings/merge", v.pickFields(w.Version, "risky", "reviewer")...)
-	act.Plain, act.Primary, act.Name, act.Value = true, true, "action", "answer:"+w.Name
-	return uiToneNotice(toneBad, "Nothing is saved yet. "+noApproversText(" A choice that needs a person can never be met."), act)
-}
-
 // noApproversSentence is the shared sentence of every "only you can approve
 // here" text: noApproversText and the Agents page's recommendation lines.
 const noApproversSentence = "Only you can approve pull requests here, and agents open theirs under your account, so you can't approve those."
@@ -312,26 +300,6 @@ func (v *changeMergeView) PickLooser() *uiLooser {
 	return uiLooserAsk("change-looser", use, keep, lines...)
 }
 
-// PRRows are the open pull requests whose outcome changes under the pick.
-func (v *changeMergeView) PRRows() []uiRow {
-	if v.PRs == nil {
-		return nil
-	}
-	rows := make([]uiRow, 0, len(v.PRs.Rows))
-	for _, p := range v.PRs.Rows {
-		r := uiRow{Title: "#" + strconv.Itoa(p.Number), Href: p.Link, Line: p.Title + ": " + p.Text,
-			Pill: &uiPill{Text: "Could merge", Tone: toneOK}}
-		if p.Waits {
-			r.Pill = &uiPill{Text: "Would wait", Tone: toneWarn}
-		}
-		if p.Was != "" {
-			r.Line += " · Now: " + p.Was
-		}
-		rows = append(rows, r)
-	}
-	return rows
-}
-
 // counts is how many open pull requests could merge and would wait.
 func (l *changePRList) counts() string {
 	s := fmt.Sprintf("%d could merge, %d would wait", l.Merge, l.Wait)
@@ -339,26 +307,4 @@ func (l *changePRList) counts() string {
 		s += fmt.Sprintf(", %d not checked yet (never counted as able to merge)", l.Unknown)
 	}
 	return s
-}
-
-// PRSummary is the one sentence over the rows, and its notes after them.
-func (v *changeMergeView) PRSummary() string {
-	return fmt.Sprintf("Under “%s”: %s.", v.Pick.Title, v.PRs.counts())
-}
-
-// PRNotes are the lines after the rows: how many more change, how many
-// don't, how many older ones aren't shown.
-func (v *changeMergeView) PRNotes() []string {
-	l := v.PRs
-	var out []string
-	if l.More > 0 {
-		out = append(out, fmt.Sprintf("%d more change.", l.More))
-	}
-	if l.Same > 0 {
-		out = append(out, fmt.Sprintf("%d more: no change.", l.Same))
-	}
-	if l.Over > 0 {
-		out = append(out, fmt.Sprintf("%d older ones aren't shown.", l.Over))
-	}
-	return out
 }

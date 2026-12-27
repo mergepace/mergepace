@@ -123,44 +123,6 @@ type focusSlot struct {
 // words shown.
 type focusOption struct{ Value, Text string }
 
-// labelField is one label field of the Rules page: a choice from the
-// repository's labels when they could be read, else the typed box.
-type labelField struct {
-	Name, Label, Value string
-	Required           bool
-	Max                int
-	Picker             bool
-	Options            []labelOption
-	Missing            bool   // Value isn't on the repository yet
-	Empty              string // words for the empty choice (not Required)
-	Disabled           bool
-}
-
-// labelOption is one label to pick; Selected when it is the saved one.
-type labelOption struct {
-	Name     string
-	Selected bool
-}
-
-// LabelField builds the field name (the form name and id) for value. Not
-// required, an empty value means the server's label, which empty says in
-// words.
-func (f settingsForm) LabelField(name, label, value string, required bool, empty string) labelField {
-	lf := labelField{Name: name, Label: label, Value: value, Required: required, Max: f.Limits.MaxLabel, Empty: empty}
-	if !f.LabelsOK {
-		return lf
-	}
-	lf.Picker = true
-	// Label names on a code host don't differ by case alone.
-	lf.Missing = strings.TrimSpace(value) != ""
-	for _, l := range f.RepoLabels {
-		sel := strings.EqualFold(l, value)
-		lf.Missing = lf.Missing && !sel
-		lf.Options = append(lf.Options, labelOption{l, sel})
-	}
-	return lf
-}
-
 // Label cache: the Rules page lists a repository's labels for the focus
 // and label pickers; they are read at most once per labelsTTL per
 // repository (ui design, Pickers: "cached for 10 minutes"), and a failed
@@ -207,18 +169,6 @@ func (c *labelCaches) get(s *Server, repo string) *listcache.Cache {
 	e := &labelEntry{key: k, lc: &listcache.Cache{TTL: labelsTTL, FailTTL: labelsFailTTL, Timeout: 10 * time.Second, Now: s.Now}}
 	c.byKey[k] = c.order.PushFront(e)
 	return e.lc
-}
-
-// RerunFailedOnMainOn is the box "Run main's failed jobs again once": off
-// unless the settings in force say on (#29).
-func (f *settingsForm) RerunFailedOnMainOn() bool {
-	return f.Settings.RerunFailedOnMain != nil && *f.Settings.RerunFailedOnMain
-}
-
-// SkillsOnlyOn is the box "Only these skills": off unless the settings in
-// force say on (#965).
-func (f *settingsForm) SkillsOnlyOn() bool {
-	return f.Settings.SkillsOnly != nil && *f.Settings.SkillsOnly
 }
 
 // FoldersFirstOn is the box "Hand out tasks in folders with nothing open
