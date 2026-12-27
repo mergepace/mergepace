@@ -2,15 +2,19 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mergepace/mergepace/internal/config"
+	"github.com/mergepace/mergepace/internal/featurelist"
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/mergerule"
@@ -150,7 +154,7 @@ func (h *halfLevels) Save(ctx context.Context, level levels.Ref, who store.Who, 
 	return v, err
 }
 
-// A save that went half way says which part is saved, with Undo for it, and
+// A save that went half way, and can't be put back, says which part is saved, with Undo for it, and
 // never that nothing was.
 func TestHalfASaveSaysWhichHalf(t *testing.T) {
 	t.Parallel()
@@ -164,15 +168,19 @@ func TestHalfASaveSaysWhichHalf(t *testing.T) {
 		_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/flaky", form)
 		has(t, body, `class="ui-looser"`)
 		half.after = func() { // somebody else, meanwhile
-			if _, _, err := p.app.Settings.Update("acme/app", func(st *settings.Settings) { st.RerunStopped = true }); err != nil {
-				t.Error(err)
-			}
+			rowChanges(t, p.app)
+			p.hl.fakeLevels.mu.Lock()
+			p.hl.saveFail = true // and what was saved can't be put back
+			p.hl.fakeLevels.mu.Unlock()
 		}
 		if script {
 			_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", panelUseIt(body))
 		} else {
 			_, body = postPage(t, p.c, p.srv.URL, "/r/acme/app/panel/flaky", panelUseIt(body))
 		}
+		p.hl.fakeLevels.mu.Lock()
+		p.hl.saveFail = false
+		p.hl.fakeLevels.mu.Unlock()
 		if p.saved(levels.RerunFailedOnMain) != true {
 			t.Fatalf("script %v: the first half isn't saved:\n%s", script, panelText(body))
 		}
@@ -187,6 +195,264 @@ func TestHalfASaveSaysWhichHalf(t *testing.T) {
 			t.Errorf("script %v: Undo left the half that was saved", script)
 		}
 	}
+}
+
+// rowChanges is somebody else turning on a choice kept with acme/app.
+func rowChanges(t *testing.T, app *Server) {
+	t.Helper()
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.RerunStopped = true }); err != nil {
+		t.Error(err)
+	}
+}
+
+// A panel's save is all or none: when what is kept with the repository can't
+// be saved, what was saved at levels goes back, and nothing says it was saved.
+func TestPanelSavesAllOrNone(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	half := &halfLevels{histLevels: p.hl}
+	p.app.UseLevels(func(context.Context) bool { return true }, func() LevelsStore { return half })
+	form := panelForm(p.open("flaky"))
+	form.Set("ci.rerun_failed_on_main", "on")
+	form.Set("ci.rerun_stopped_on_pulls", "on")
+	_, _, body := p.hx(http.MethodPost, "/r/acme/app/panel/flaky", form)
+	half.after = func() { rowChanges(t, p.app) }
+	told := len(p.app.Events.Recent("acme/app", 100))
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/flaky", panelUseIt(body))
+	if got := p.saved(levels.RerunFailedOnMain); got != nil {
+		t.Errorf("the looser half stayed: %v", got)
+	}
+	has(t, body, "Nothing was saved")
+	lacks(t, body, "Saved: ", "Only a part was saved")
+	if panelUndoRe.MatchString(body) {
+		t.Error("an Undo for nothing")
+	}
+	if n := len(p.app.Events.Recent("acme/app", 100)); n != told {
+		t.Errorf("%d lines of What happened for a save that didn't", n-told)
+	}
+}
+
+// What would refuse the second part refuses the save before the first.
+func TestPanelChecksBothPartsFirst(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	r := asOcto(t, p, httptest.NewRequest(http.MethodPost, "/r/acme/app/panel/flaky", nil))
+	sp := panelSpot{repo: "acme/app", base: "/r/acme/app"}
+	f, _ := sp.feature(t.Context(), p.app, "flaky")
+	save := &panelSave{panelValues: readPanelValues(t.Context(), p.app, r, sp), f: f}
+	rowChanges(t, p.app)
+	changes := []panels.Change{{Key: "ci.rerun_failed_on_main", Setting: levels.RerunFailedOnMain, Value: false, Text: "off"}, {Key: "ci.rerun_stopped_on_pulls", Text: "off"}, {Key: "ci.rerun_reported_flaky_on_pulls", Text: "off"}}
+	if res, code := save.save(changes, "x"); code != http.StatusConflict || res.Saved != "" {
+		t.Errorf("%d %+v", code, res)
+	}
+	if n := len(p.hl.savesMade()); n != 0 {
+		t.Errorf("%d saves at levels before the refusal", n)
+	}
+}
+
+// asOcto is r from the browser signed in on p.
+func asOcto(t *testing.T, p *panelSite, r *http.Request) *http.Request {
+	t.Helper()
+	at, err := url.Parse(p.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ck := range p.c.Jar.Cookies(at) {
+		r.AddCookie(ck)
+	}
+	return r
+}
+
+// panelParts are answers to the questions a person types in, for panels whose
+// questions are parts of one setting.
+var panelParts = map[string][2]string{
+	"usage_budgets": {"5M", "7M"}, "agent_detection": {"one/", "two/"}, "agent_detection.accounts": {"bot-one", "bot-two"},
+	"biggest_task": {"5M", "7M"}, "run_usage.builder": {"2M", "3M"}, "run_usage.reviewer": {"2M", "3M"}, "run_usage.planner": {"2M", "3M"}, "run_usage.improver": {"2M", "3M"},
+	"suggestions.ranges.review_parallel": {"1 to 2", "1 to 3"}, "suggestions.ranges.agents": {"4 to 8", "4 to 9"}, "suggestions.ranges.max_open_per_folder": {"1 to 2", "1 to 3"},
+	"pr_checklist.code_files": {"src/**", "lib/**"}, "pr_checklist.test_files": {"test/**", "tests/**"}, "pr_checklist.docs_files": {"doc/**", "docs/**"}, "pr_checklist.change_note_files": {"notes/**", "news/**"},
+}
+
+// Several parts of one setting saved together go back together, with settings
+// at levels and on a server that keeps none.
+func TestUndoPutsBackEveryPart(t *testing.T) {
+	t.Parallel()
+	for _, atLevels := range []bool{true, false} {
+		tried := []string{}
+		for _, f := range featurelist.All() {
+			of := map[levels.Setting]int{}
+			for _, a := range f.Asks {
+				if set, ok := panels.SettingOf(a.Key); ok {
+					of[set]++
+				}
+			}
+			if !slices.ContainsFunc(slices.Collect(maps.Values(of)), func(n int) bool { return n > 1 }) {
+				continue
+			}
+			if undoesEveryPart(t, f, atLevels) {
+				tried = append(tried, f.ID)
+			}
+		}
+		// Without levels only the checklist can be saved: the others say so.
+		want := []string{"z_ranges", "hours", "budget", "z_usage", "z_big", "r2", "z_listfiles", "z_det"}
+		if !atLevels {
+			want = []string{"r2", "z_listfiles"}
+		}
+		if !slices.Equal(tried, want) {
+			t.Errorf("levels %v: tried %v, want %v", atLevels, tried, want)
+		}
+	}
+}
+
+// undoesEveryPart answers all of f's questions in one save, twice, and undoes
+// each; false when f can't be changed there.
+func undoesEveryPart(t *testing.T, f featurelist.Feature, atLevels bool) bool {
+	t.Helper()
+	var p *panelSite
+	if atLevels {
+		p = newPanelSite(t)
+	} else {
+		site, app := settingsSite(t)
+		p = &panelSite{t: t, srv: site, app: app, c: noFollow()}
+	}
+	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/panel/"+f.ID, nil)
+	if atLevels {
+		r = asOcto(t, p, r)
+	}
+	now := func() *panelValues {
+		return readPanelValues(t.Context(), p.app, r, panelSpot{repo: "acme/app", base: "/r/acme/app"})
+	}
+	if now().Value(f.Asks[0].Key).Locked != "" {
+		return false
+	}
+	kept := func() string {
+		st := p.app.Settings.For("acme/app")
+		st.UpdatedAt, st.UpdatedBy = time.Time{}, ""
+		st.DailyStarts = 0 // the server's own number may be written out, or not
+		v := []any{st}
+		if atLevels {
+			p.hl.fakeLevels.mu.Lock()
+			defer p.hl.fakeLevels.mu.Unlock()
+			if p.hl.repo != nil {
+				for _, a := range f.Asks {
+					set, _ := panels.SettingOf(a.Key)
+					v = append(v, p.hl.repo.Level.Settings[set].Value)
+				}
+			}
+		}
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
+	at := "/r/acme/app/panel/" + f.ID
+	for n := range 2 {
+		set := url.Values{}
+		for _, a := range f.Asks {
+			text := panelParts[a.Key][n]
+			if len(a.Choices) > 0 {
+				text = a.Choices[(n+1)%len(a.Choices)].Value
+			}
+			if text != "" {
+				set.Set(a.Key, text)
+				set.Set("v."+a.Key, now().Value(a.Key).Version)
+			}
+		}
+		press := func() string {
+			_, _, body := p.hx(http.MethodPost, at, set)
+			if strings.Contains(body, `class="ui-looser"`) {
+				_, _, body = p.hx(http.MethodPost, at, panelUseIt(body))
+			}
+			return body
+		}
+		was := kept()
+		body := press()
+		undo := panelUndoRe.FindStringSubmatch(body)
+		if undo == nil || kept() == was {
+			t.Fatalf("%s, levels %v: not saved with an Undo\n%s", f.ID, atLevels, panelText(body))
+		}
+		_, _, body = p.hx(http.MethodPost, at, url.Values{"undo": {undo[1]}})
+		if strings.Contains(body, `class="ui-looser"`) {
+			_, _, body = p.hx(http.MethodPost, at, panelUseIt(body))
+		}
+		if got := kept(); strings.ReplaceAll(got, ",null", "") != strings.ReplaceAll(was, ",null", "") || !strings.Contains(body, "back as it was") {
+			t.Errorf("%s, levels %v: Undo left\n%s, want\n%s\n%s", f.ID, atLevels, got, was, panelText(body))
+		}
+		for _, a := range f.Asks { // saved again, for the next round to change
+			if set.Has(a.Key) {
+				set.Set("v."+a.Key, now().Value(a.Key).Version)
+			}
+		}
+		press()
+	}
+	return true
+}
+
+// Undo puts rules of the repository's own back whole, also without levels:
+// no answer of How careful stands for them.
+func TestUndoBackToOwnRules(t *testing.T) {
+	t.Parallel()
+	site, app := settingsSite(t)
+	p := &panelSite{t: t, srv: site, app: app, c: noFollow()}
+	own := ownFolderRules(t)
+	if _, _, err := app.Settings.Update("acme/app", func(st *settings.Settings) { st.Merge = &own }); err != nil {
+		t.Fatal(err)
+	}
+	body := p.save("level", url.Values{"merge": {"people_approve"}})
+	undo := panelUndoRe.FindStringSubmatch(body)
+	if undo == nil {
+		t.Fatalf("no Undo\n%s", panelText(body))
+	}
+	_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/level", url.Values{"undo": {undo[1]}})
+	if strings.Contains(body, `class="ui-looser"`) {
+		_, _, body = p.hx(http.MethodPost, "/r/acme/app/panel/level", panelUseIt(body))
+	}
+	st, _ := app.Settings.Get("acme/app")
+	if st.Merge == nil || !slices.ContainsFunc(st.Merge.Rules, func(r mergerule.Rule) bool { return r.Name == "Billing" }) {
+		t.Errorf("the folder's rule is gone:\n%s", panelText(body))
+	}
+}
+
+// No panel waits for a code host that doesn't answer, whoever may change it
+// being known. What only the code host knows comes after.
+func TestNoPanelWaitsForTheHost(t *testing.T) {
+	t.Parallel()
+	p := newPanelSite(t)
+	p.open("level") // who may change this is known
+	settleBackground(t, p.app)
+	blockReads(t, p.app)
+	n := 0
+	for _, f := range featurelist.All() {
+		at := "/r/acme/app/panel/"
+		if _, ok := (panelSpot{repo: "acme/app"}).feature(t.Context(), p.app, f.ID); !ok {
+			if at = "/settings/panel/"; f.Page != featurelist.Settings {
+				continue
+			}
+		}
+		n++
+		done := make(chan string, 1)
+		go func() {
+			_, _, body := p.hx(http.MethodGet, at+f.ID, nil)
+			done <- body
+		}()
+		select {
+		case body := <-done:
+			if f.ID == "helper" || f.ID == "z_sees" {
+				if !strings.Contains(body, "live=1") {
+					t.Errorf("%s doesn't ask again for who runs the organization", f.ID)
+				}
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("panel %s waited for the code host", f.ID)
+		}
+	}
+	if n < 60 {
+		t.Errorf("only %d panels opened", n)
+	}
+	// An answer that is kept needs no second look.
+	p.app.permMu.Lock()
+	p.app.permsCache().Put(orgRoleKey("acme", "octo", 1), permEntry{perm: github.OrgAdmin, at: p.app.Now()})
+	p.app.permMu.Unlock()
+	body := p.open("helper")
+	has(t, body, "Use my own model key")
+	lacks(t, body, "live=1")
 }
 
 // An answer that says nothing a panel can show is never taken for done.

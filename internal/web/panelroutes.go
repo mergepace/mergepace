@@ -543,6 +543,10 @@ func keepPanelSaved(s *Server, w http.ResponseWriter, self string, res panels.Re
 	if res.Saved == "" {
 		return
 	}
+	v := url.Values{"at": {self}, "saved": {res.Saved}, "undo": {res.Undo}}.Encode()
+	if len(v) > 2900 { // more than a cookie holds: it says what was saved, without Undo
+		v = url.Values{"at": {self}, "saved": {res.Saved}}.Encode()
+	}
 	http.SetCookie(w, &http.Cookie{Name: panelSavedCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v)), Path: "/", MaxAge: 20,
 		HttpOnly: true, Secure: s.Auth != nil && s.Auth.Secure(), SameSite: http.SameSiteLaxMode})
 }

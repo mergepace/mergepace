@@ -1,7 +1,9 @@
 package web
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -240,7 +242,8 @@ func (p *panelSave) save(changes []panels.Change, said string) (panels.Result, i
 }
 
 // commit asks about lines first, for exactly what asked says, then saves cks
-// in one save and kept after it.
+// in one save and kept after it: all of it or none. What would refuse kept is
+// asked before cks are saved, and cks go back when kept isn't saved after all.
 func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, asked []string, said string) (panels.Result, int) {
 	if len(kept) > 0 {
 		next, problem := p.edited(p.st, kept)
@@ -264,13 +267,18 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		}
 	}
 	undo := url.Values{}
+	if len(cks) > 0 && len(kept) > 0 {
+		if res, code := p.rowRefuses(kept, lines); code != 0 {
+			return res, code
+		}
+	}
 	if p.job != nil {
 		if res, code := p.setJob(p.job); code != 0 {
 			return res, code
 		}
 	}
 	if len(cks) > 0 {
-		if res, code := p.commitLevel(cks, lines); code != 0 {
+		if res, code := p.saveLevel(cks); code != 0 {
 			if p.job != nil {
 				p.dropJob(p.job, &res)
 			}
@@ -285,7 +293,8 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 	if len(kept) > 0 {
 		was := p.st
 		if res, code := p.inRow(kept, lines); code != 0 {
-			if len(cks) > 0 {
+			if len(cks) > 0 && !p.levelBack(cks) {
+				p.levelSaved(cks, lines)
 				p.halfSaved(&res, cks, undo)
 			} else if p.job != nil {
 				p.dropJob(p.job, &res)
@@ -293,8 +302,19 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 			return res, code
 		}
 		for _, ch := range kept {
-			undo["k."+ch.Key] = []string{p.textIn(was, ch.Key), p.textIn(p.st, ch.Key)}
+			if ch.Setting == "" {
+				undo["k."+ch.Key] = []string{p.textIn(was, ch.Key), p.textIn(p.st, ch.Key)}
+				continue
+			}
+			before, ok1 := p.ownIn(was, ch.Setting)
+			after, ok2 := p.ownIn(p.st, ch.Setting)
+			if ok1 && ok2 {
+				undo[undoWhole+string(ch.Setting)] = []string{before, shortHash(after)}
+			}
 		}
+	}
+	if len(cks) > 0 {
+		p.levelSaved(cks, lines)
 	}
 	if p.job != nil {
 		p.keepJob(p.job)
@@ -303,8 +323,83 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
 }
 
+// undoWhole goes before a setting kept with the repository (settings at levels
+// are off) in an Undo's token: the repository's own value before the save, ""
+// for none, and what the save left. One save may change several of its parts.
+const undoWhole = "w."
+
+// ownIn is the repository's own value of set in st, "" when it has none; ok is
+// false when that can't be told.
+func (p *panelSave) ownIn(st settings.Settings, set levels.Setting) (own string, ok bool) {
+	lvl, err := levels.Copy(panels.AnyRepo, st, p.base)
+	if err != nil {
+		return "", false
+	}
+	e := lvl.Settings[set]
+	if !e.IsSet() {
+		return "", true
+	}
+	b, err := json.Marshal(e.Value)
+	return string(b), err == nil
+}
+
+// wholeBack is the change that puts set back to own, from an Undo's token, as
+// long as it still has the value that save left (now). The token comes from the
+// browser, so it is held to what the panel may save, and everything a save
+// checks is checked again after this.
+func (p *panelSave) wholeBack(set levels.Setting, own, now string) (panels.Change, bool) {
+	d, known := levels.Lookup(set)
+	if !known || p.c != nil || !p.saves(set) {
+		return panels.Change{}, false
+	}
+	if cur, ok := p.ownIn(p.st, set); !ok || shortHash(cur) != now {
+		return panels.Change{}, false
+	}
+	ch := panels.Change{Setting: set, Value: panels.Unset{}}
+	for _, a := range p.f.For(p.Names()).Asks {
+		if of, ok := panels.SettingOf(a.Key); ok && of == set {
+			if p.Value(a.Key).Locked != "" {
+				return panels.Change{}, false
+			}
+			ch.Key = cmp.Or(ch.Key, a.Key)
+		}
+	}
+	if own == "" {
+		return ch, ch.Key != ""
+	}
+	v, err := decodeLevelValue(d, json.RawMessage(own))
+	if err != nil || !levels.ValidValue(set, v) {
+		return panels.Change{}, false
+	}
+	switch x := v.(type) {
+	case []config.TrustedStatus: // an account's ID is only believed when it is saved here now
+		cur, _ := p.Value(string(set)).V.([]config.TrustedStatus)
+		for i := range x {
+			if !slices.Contains(cur, x[i]) {
+				x[i].ByID = 0
+			}
+		}
+	case mergerule.Policy:
+		x.Queue = p.ownQueue()
+		v = x
+	}
+	ch.Value, ch.Text = v, p.Codec().Text(string(set), v)
+	return ch, ch.Key != ""
+}
+
+// levelBack puts what saveLevel saved back as it was, and reports whether it
+// is; a value somebody else changed since is theirs and stays.
+func (p *panelSave) levelBack(cks []*checkedChange) bool {
+	changes := make([]store.Change, len(cks))
+	for i, ck := range cks {
+		changes[i] = ck.change
+	}
+	login, id := p.s.userID(p.r)
+	return p.s.putHeldBack(p.sp.repo, p.c.db, p.c.ref, heldBy{login: login, id: id}, changes, p.c.own.Level)
+}
+
 // halfSaved makes res, why what is kept with the repository wasn't saved, say
-// what was: cks, with undo to put them back.
+// what was and couldn't be put back: cks, with undo to put them back.
 func (p *panelSave) halfSaved(res *panels.Result, cks []*checkedChange, undo url.Values) {
 	if p.job != nil {
 		p.keepJob(p.job)
@@ -467,9 +562,9 @@ func addLines(have, more []string) []string {
 	return have
 }
 
-// commitLevel saves cks in one save, with their lines of What happened. code
-// is 0 when they are saved.
-func (p *panelSave) commitLevel(cks []*checkedChange, lines []string) (panels.Result, int) {
+// saveLevel saves cks in one save. code is 0 when they are saved; levelSaved
+// comes once the rest of the save is too.
+func (p *panelSave) saveLevel(cks []*checkedChange) (panels.Result, int) {
 	login, id := p.s.userID(p.r)
 	if prob, _ := p.s.saveLevelChangesAs(p.ctx, heldBy{login: login, id: id}, p.c, cks...); prob != nil {
 		detail := prob.detail
@@ -478,6 +573,13 @@ func (p *panelSave) commitLevel(cks []*checkedChange, lines []string) (panels.Re
 		}
 		return refusedPanel(prob.code, detail)
 	}
+	return panels.Result{}, 0
+}
+
+// levelSaved adds the lines of What happened of cks, which are saved, and makes
+// them count at once.
+func (p *panelSave) levelSaved(cks []*checkedChange, lines []string) {
+	login, _ := p.s.userID(p.r)
 	merging := false
 	for _, ck := range cks {
 		set := levels.Setting(ck.change.Setting)
@@ -495,7 +597,6 @@ func (p *panelSave) commitLevel(cks []*checkedChange, lines []string) (panels.Re
 		}
 	}
 	p.after(lines, merging)
-	return panels.Result{}, 0
 }
 
 // rulesSetting reports whether open pull requests are decided again when s
@@ -732,6 +833,50 @@ func (p *panelSave) textIn(st settings.Settings, key string) string {
 	return text
 }
 
+// rowEdit is st with changes made, for a save that started from was and was
+// told yes to the lines yes. stale: somebody else changed one of them since, or
+// it would be looser in more than yes says.
+func (p *panelSave) rowEdit(st, was settings.Settings, changes []panels.Change, yes []string) (next settings.Settings, problem string, stale bool) {
+	for _, ch := range changes {
+		if ch.Setting == "" {
+			stale = stale || p.textIn(st, ch.Key) != p.textIn(was, ch.Key)
+			continue
+		}
+		a, ok1 := p.ownIn(st, ch.Setting) // whole: ch keeps the parts it doesn't change as they were
+		b, ok2 := p.ownIn(was, ch.Setting)
+		stale = stale || !ok1 || !ok2 || a != b
+	}
+	if stale {
+		return st, "", true
+	}
+	if next, problem = p.edited(st, changes); problem != "" {
+		return st, problem, false
+	}
+	return next, "", slices.ContainsFunc(p.rowLooser(st, next, changes), func(l string) bool { return !slices.Contains(yes, l) })
+}
+
+// rowRefuses is why inRow would refuse changes now, saving nothing. code is 0
+// when it wouldn't.
+func (p *panelSave) rowRefuses(changes []panels.Change, yes []string) (panels.Result, int) {
+	st, _, err := p.s.editChecked(p.ctx, p.sp.repo)
+	if editStop(err) {
+		return refusedPanel(http.StatusServiceUnavailable, upperFirst(err.Error()))
+	}
+	next, problem, stale := p.rowEdit(st, p.st, changes, yes)
+	if problem == "" && !stale {
+		if err := next.Clean().ValidateOver(st.Clean(), p.base); err != nil {
+			problem = err.Error()
+		}
+	}
+	switch {
+	case problem != "":
+		return refusedPanel(http.StatusUnprocessableEntity, problem)
+	case stale:
+		return refusedPanel(http.StatusConflict, panelStale)
+	}
+	return panels.Result{}, 0
+}
+
 // inRow saves changes with the repository's saved settings (updateHeld): the
 // choices levels don't hold, and all of them while settings at levels are
 // off. It saves nothing over a value somebody else changed since it was read,
@@ -741,16 +886,9 @@ func (p *panelSave) inRow(changes []panels.Change, yes []string) (panels.Result,
 	was := p.st
 	problem, stale, merging := "", false, false
 	before, after, err := p.s.updateHeld(p.ctx, p.s.heldByOf(p.r), p.sp.repo, func(st *settings.Settings) {
-		problem, merging = "", false
-		stale = slices.ContainsFunc(changes, func(ch panels.Change) bool { return p.textIn(*st, ch.Key) != p.textIn(was, ch.Key) })
-		if stale {
-			return
-		}
-		next, wrong := p.edited(*st, changes)
-		if problem = wrong; problem != "" {
-			return
-		}
-		if stale = slices.ContainsFunc(p.rowLooser(*st, next, changes), func(l string) bool { return !slices.Contains(yes, l) }); stale {
+		merging = false
+		var next settings.Settings
+		if next, problem, stale = p.rowEdit(*st, was, changes, yes); problem != "" || stale {
 			return
 		}
 		for _, m := range levels.MovedBetween(*st, next, p.base) {
@@ -890,23 +1028,27 @@ func (p *panelSave) undo(token string) (panels.Result, int) {
 			p.job, jobs = job, true
 			continue
 		}
+		if set, ok := strings.CutPrefix(key, undoWhole); ok {
+			two := back[key]
+			if len(two) != 2 {
+				return refusedPanel(http.StatusConflict, panelStale)
+			}
+			ch, ok := p.wholeBack(levels.Setting(set), two[0], two[1])
+			if !ok {
+				return refusedPanel(http.StatusConflict, panelStale)
+			}
+			kept = append(kept, ch)
+			continue
+		}
 		name, ok := strings.CutPrefix(key, "k.")
 		two := back[key]
 		if !ok || len(two) != 2 || !slices.ContainsFunc(p.f.For(p.Names()).Asks, func(a featurelist.Ask) bool { return a.Key == name }) || p.textIn(p.st, name) != two[1] || p.Value(name).Locked != "" {
 			return refusedPanel(http.StatusConflict, panelStale)
 		}
-		ch := panels.Change{Key: name, Text: two[0]}
-		if set, isSetting := panels.SettingOf(name); isSetting {
-			if p.c != nil { // levels hold it, with a history to go back in
-				return refusedPanel(http.StatusConflict, panelStale)
-			}
-			value, problem := p.Codec().Put(name, two[0], p.Value(name).V)
-			if problem != "" {
-				return refusedPanel(http.StatusUnprocessableEntity, problem)
-			}
-			ch.Setting, ch.Value = set, value
+		if _, isSetting := panels.SettingOf(name); isSetting { // it goes back whole (undoWhole), or by its history
+			return refusedPanel(http.StatusConflict, panelStale)
 		}
-		kept = append(kept, ch)
+		kept = append(kept, panels.Change{Key: name, Text: two[0]})
 	}
 	if len(cks) == 0 && len(kept) == 0 && (!jobs || p.job == nil) {
 		return refusedPanel(http.StatusUnprocessableEntity, panelStale)

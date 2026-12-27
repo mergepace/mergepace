@@ -796,10 +796,10 @@ func heldSaveErr(s *Server, repo string, err error) error {
 // putHeldBack writes was's values back over changes, after repo_settings
 // refused the save the level already took: the level then says what is in
 // force again. A setting changed again since (its value isn't the one this
-// save wrote) is left as it is. A failure is logged; the level holds the
+// save wrote) is left as it is. A failure is logged and is false; the level holds the
 // refused values until the next save, and nothing reads them while the
 // switch is off.
-func (s *Server) putHeldBack(repo string, db LevelsStore, ref levels.Ref, by heldBy, changes []store.Change, was levels.Level) {
+func (s *Server) putHeldBack(repo string, db LevelsStore, ref levels.Ref, by heldBy, changes []store.Change, was levels.Level) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), pageWait(heldSaveWait))
 	defer cancel()
 	r, err := s.levelsRepo(ctx, repo, s.readRepoID(ctx, repo))
@@ -826,13 +826,14 @@ func (s *Server) putHeldBack(repo string, db LevelsStore, ref levels.Ref, by hel
 			back = append(back, b)
 		}
 		if len(back) == 0 {
-			return
+			return true
 		}
 		_, err = heldSave(ctx, db, r, ref, by, back)
 	}
 	if err != nil {
 		s.Log.Warn("levels: couldn't put the repository's level back after a refused save", "repo", repo, "err", err)
-		return
+		return false
 	}
 	s.LevelsChanged()
+	return true
 }
