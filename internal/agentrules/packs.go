@@ -69,7 +69,7 @@ func Packs() []Pack {
 			{Block: Block{Title: "Outside calls in one place",
 				Text:      "Calls to other services go through one folder. Don't add new network calls anywhere else.",
 				Principle: Principle{CheckedBy: ByReviewer, WhenFails: Advise}},
-				Says:           "Calls to other services go through one place: off until you give the text that shows a call in your code (Edit it, type the text to look for, and set it to Warn).",
+				Says:           "Calls to other services go through one place: off until you give the text that shows a call in your code (Edit it, switch \"Who checks it?\" to Mergepace, pick \"A line with the text below is added\", type the text to look for, and set it to Warn).",
 				OffUntilPicked: true},
 		}},
 		{PackSmall, "Small pull requests", []PackLine{

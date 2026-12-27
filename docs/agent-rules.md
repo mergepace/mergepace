@@ -96,7 +96,7 @@ A principle is a rule with a check. Besides its title and text, it says **how it
 
 | Pack | What it adds |
 |---|---|
-| **Security basics** | No secret-looking text added (rule, Block merge). Risky files need the strong reviewer: it points to the merge rule for risky files and turns it on if it was off (a stricter change, so no "Looser:"). Calls to other services go through one place (reviewer): it starts off, because only you know what a call looks like in your code; **Edit** it, type the text to look for in added lines, and set it to Warn. |
+| **Security basics** | No secret-looking text added (rule, Block merge). Risky files need the strong reviewer: it points to the merge rule for risky files and turns it on if it was off (a stricter change, so no "Looser:"). Calls to other services go through one place (reviewer): it starts off, because only you know what a call looks like in your code; **Edit** it, switch "Who checks it?" to Mergepace, pick "A line with the text below is added", type the text to look for, and set it to Warn. |
 | **Small pull requests** | At most 400 lines and at most 20 files (rule, Warn); stays inside the task's Paths (rule, Warn). |
 | **Tests with code** | Code changed without tests (rule, Send back). |
 | **Docs in step** | A change that alters what someone sees, sets up, calls or runs comes with a change to the docs that describe it (reviewer, Warn), and no doc is left wrong (reviewer, Warn). No folder or file ending is built in, so it works in any language. |
