@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -415,12 +414,7 @@ func TestLevelExportOrganization(t *testing.T) {
 		}
 	}
 
-	var many []store.AuditLine
-	for i := range 120 {
-		many = append(many, store.AuditLine{AuditEntry: store.AuditEntry{ID: int64(120 - i), At: auditAt.Add(-time.Duration(i) * time.Minute),
-			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made group P%d.", i)}})
-	}
-	withAudit(o, pl, many...)
+	withAudit(o, pl, groupsMade(120)...)
 	if code, body, _ = levelExportGet(t, o, orgExport+"&format=csv"); code != http.StatusOK || len(csvRecords(t, body)) != 121 ||
 		!strings.Contains(body, "Made group P119.") {
 		t.Fatalf("120 entries: %d, %d rows", code, len(csvRecords(t, body))-1)

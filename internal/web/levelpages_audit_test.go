@@ -122,17 +122,22 @@ func TestLevelAuditFold(t *testing.T) {
 	wantNotIn(t, "member", fold, "acme/secret", "Keep it quiet", "900", "Looser:")
 }
 
+// groupsMade is n entries, a minute apart, the newest (P0) first.
+func groupsMade(n int) []store.AuditLine {
+	lines := make([]store.AuditLine, n)
+	for i := range lines {
+		lines[i] = store.AuditLine{AuditEntry: store.AuditEntry{ID: int64(n - i), At: auditAt.Add(-time.Duration(i) * time.Minute),
+			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made group P%d.", i)}}
+	}
+	return lines
+}
+
 // "Show older" gives the next 50: in place with htmx (that page alone), a
 // page of its own without script.
 func TestLevelAuditShowOlder(t *testing.T) {
 	t.Parallel()
 	o, pl := newProjectPageSite(t)
-	var lines []store.AuditLine
-	for i := range 60 {
-		lines = append(lines, store.AuditLine{AuditEntry: store.AuditEntry{ID: int64(60 - i), At: auditAt.Add(-time.Duration(i) * time.Minute),
-			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made group P%d.", i)}})
-	}
-	withAudit(o, pl, lines...)
+	withAudit(o, pl, groupsMade(60)...)
 	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	wantIn(t, "first page", fold, "Made group P0.", "Made group P49.", `href="/w/acme/settings?open=ws4&audit=50#audit"`, `hx-get="/w/acme/settings?open=ws4&audit=50"`, "Show older")
