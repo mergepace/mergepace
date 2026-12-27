@@ -37,7 +37,7 @@ var parts = map[string][]string{
 	Time:       {"chart-time", "flow", "time", "time-fold", "trains", "trains-fold", "hot"},
 	Main:       {"chart-main", "red-main", "mainred", "mainred-fold", "flaky", "flaky-fold", "quarantine", "quarantine-fold", "apperrors", "apperrors-fold"},
 	Agents:     {"chart-agents", "agents", "firstcheck", "firstcheck-card"},
-	Tokens:     {"usage", "usage-suggestions", "waste", "waste-fold", "github-calls"},
+	Tokens:     {"usage", "usage-suggestions", "waste", "waste-fold"},
 	Learned:    {"learned", "applied", "healed", "healed-fold"},
 	Suggestion: {"change", "change-fold", "suggestion-card", "made", "not-here"},
 }
@@ -52,8 +52,11 @@ func Of(part string) string {
 			return id
 		}
 	}
-	if strings.HasPrefix(part, "suggestion-") { // one suggestion of the list
+	switch {
+	case strings.HasPrefix(part, "suggestion-"): // one suggestion of the list
 		return Suggestion
+	case strings.HasSuffix(part, "-calls"): // the code host's calls; its name is the page's
+		return Tokens
 	}
 	return ""
 }

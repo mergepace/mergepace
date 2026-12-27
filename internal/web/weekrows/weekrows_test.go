@@ -53,7 +53,7 @@ func TestEachPartIsInOnePanel(t *testing.T) {
 			seen[p] = id
 		}
 	}
-	if got := At("/r/a/b", 7, "github-calls"); got != "/r/a/b/report?days=7&open=rp5#github-calls" {
+	if got := At("/r/a/b", 7, "host-calls"); got != "/r/a/b/report?days=7&open=rp5#host-calls" {
 		t.Errorf("address %q", got)
 	}
 	for days, want := range map[int]string{0: "/r/a/b/report", 30: "/r/a/b/report?days=30"} {

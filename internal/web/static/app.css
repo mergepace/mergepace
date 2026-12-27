@@ -633,6 +633,7 @@ a.button.ui-act, form.ui-act button, button.ui-act { min-height: 44px; align-ite
 .choice-line { grid-column: 2; color: var(--muted); font-size: var(--fs-sm); }
 .choice:has(input:checked) { border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); padding: calc(var(--sp-3) - 1px) calc(var(--sp-4) - 1px); }
 .choice:has(input:checked) .choice-title::before { content: "✓ "; content: "✓ " / ""; }
+form:has(input[name=until]):not(:has(input[name=until][value=date]:checked)) [data-pause-date] { display: none; } /* from the first paint: app.js hides it later */
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Phones: rows stack, their action goes full width. */

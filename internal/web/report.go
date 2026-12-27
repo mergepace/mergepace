@@ -558,7 +558,11 @@ func reportRow(v *panelValues, f featurelist.Feature, facts weekrows.Facts) ui.R
 	if f.ID == weekrows.Learned && value == "" {
 		row.Value = "Open" // what it tried isn't known
 	}
-	row.Data = []ui.Field{{Name: "parts", Value: strings.Join(weekrows.Parts(f.ID), " ")}}
+	held := weekrows.Parts(f.ID)
+	if f.ID == weekrows.Tokens {
+		held = append(slices.Clone(held), "github-calls")
+	}
+	row.Data = []ui.Field{{Name: "parts", Value: strings.Join(held, " ")}}
 	return row
 }
 
