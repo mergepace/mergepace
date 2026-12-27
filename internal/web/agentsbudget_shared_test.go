@@ -105,9 +105,9 @@ func TestProjectBudgetGone(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("GET: %d", code)
 	}
-	wantNotIn(t, "project page", page, `id="row-usage_budgets"`, "?change=usage_budgets", `id="row-agents"`)
+	wantNotIn(t, "group page", page, `id="row-usage_budgets"`, "?change=usage_budgets", `id="row-agents"`)
 	code, page = o.post(projectPage+"/rules", form("setting", "usage_budgets", "act", "set", "amount", "2M", "v", "0"))
-	if code != http.StatusGone || !strings.Contains(page, "Projects no longer hold settings: set it on the workspace or the repository.") {
+	if code != http.StatusGone || !strings.Contains(page, "Groups no longer hold settings: set it on the workspace or the repository.") {
 		t.Errorf("a project budget's save: %d\n%s", code, page)
 	}
 	if n := len(o.fl.savesMade()); n != 0 {
@@ -173,7 +173,7 @@ func TestSharedBudgetRows(t *testing.T) {
 	if r.Value != "Every 5 hours: 700k" {
 		t.Errorf("value %q; want Every 5 hours: 700k", r.Value)
 	}
-	if want := "Shared by 2 repositories: acme/app and acme/web. Moved from project Mobile app when projects became groups: a repository added to the project later doesn't join it."; r.Line != want {
+	if want := "Shared by 2 repositories: acme/app and acme/web. Moved from project Mobile app when projects became groups: a repository added to the group later doesn't join it."; r.Line != want {
 		t.Errorf("hint %q; want %q", r.Line, want)
 	}
 	if want := "Shared by 7 repositories: acme/a, acme/b, acme/c, acme/d, acme/e and 2 more."; rows[1].Line != want {

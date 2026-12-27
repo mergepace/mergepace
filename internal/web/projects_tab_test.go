@@ -21,9 +21,9 @@ func TestProjectsTabListsProjectsForAdmins(t *testing.T) {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
 	wantIn(t, "projects", page, `id="projects"`, "Mobile app", "Client X", "acme/app", "1 repository", "0 repositories",
-		"Make a project", "Rename", "Delete", "Move to", `aria-label="Move acme/app"`, `aria-label="Move to, for acme/app"`,
-		"A repository is in one project at most.")
-	wantNotIn(t, "projects", page, "Coming soon", "No projects yet", "Move it", "Nothing changes until")
+		"Make a group", "Rename", "Delete", "Move to", `aria-label="Move acme/app"`, `aria-label="Move to, for acme/app"`,
+		"A repository is in one group at most.")
+	wantNotIn(t, "projects", page, "Coming soon", "No groups yet", "Move it", "Nothing changes until")
 }
 
 func TestProjectsTabWithNoProject(t *testing.T) {
@@ -32,8 +32,8 @@ func TestProjectsTabWithNoProject(t *testing.T) {
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
 	_, page := o.get("/w/acme?open=group")
-	wantIn(t, "no_projects", page, "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.",
-		"Make a project", "Not in a project", "acme/app")
+	wantIn(t, "no_projects", page, "No groups yet. A group is repositories your team follows together, so their numbers add up. Make one, then move repositories into it.",
+		"Make a group", "Not in a group", "acme/app")
 }
 
 func TestProjectsTabNonMembersSeeNoButtons(t *testing.T) {
@@ -43,7 +43,7 @@ func TestProjectsTabNonMembersSeeNoButtons(t *testing.T) {
 	o.perm("read")
 	_, page := o.get("/w/acme?open=group")
 	wantIn(t, "member", page, "Mobile app", "acme/app", "Only members of this workspace")
-	wantNotIn(t, "member", page, "Make a project", "Rename", ">Delete<", ">Move<", "Move to", "Undo the delete")
+	wantNotIn(t, "member", page, "Make a group", "Rename", ">Delete<", ">Move<", "Move to", "Undo the delete")
 	for _, f := range []map[string]string{
 		{"act": "make", "name": "Sneaky"},
 		{"act": "rename", "project": apiProjectID, "name": "Sneaky"},
@@ -73,7 +73,7 @@ func TestProjectsMoveShowsPreviewThenMoves(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("preview: %d\n%s", code, page)
 	}
-	wantIn(t, "preview", page, "Moving acme/app from project Mobile app to project Client X changes:", "Nothing changes until you move it.", ">Move it<", "Cancel", `id="preview"`, "data-focus")
+	wantIn(t, "preview", page, "Moving acme/app from group Mobile app to group Client X changes:", "Nothing changes until you move it.", ">Move it<", "Cancel", `id="preview"`, "data-focus")
 	if in, moves, _, _ := fp.state(); in != apiProjectID || len(moves) != 0 {
 		t.Fatalf("the preview moved it: in %q, %d moves", in, len(moves))
 	}
@@ -87,7 +87,7 @@ func TestProjectsMoveShowsPreviewThenMoves(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("move: %d\n%s", code, page)
 	}
-	wantIn(t, "moved", page, "Moved acme/app to project Client X.")
+	wantIn(t, "moved", page, "Moved acme/app to group Client X.")
 	if in, moves, _, _ := fp.state(); in != apiProject2ID || len(moves) != 1 {
 		t.Errorf("after the move: in %q, %d moves", in, len(moves))
 	}
@@ -100,7 +100,7 @@ func TestProjectsMoveOutAndLooserLinesFirst(t *testing.T) {
 	// nobody. A project holds no settings (#327): moving out changes none.
 	fp.put(apiRepo, levels.Reviewers, levels.Entry{Value: map[string]any{"mode": "agent"}})
 	_, page := o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", ""))
-	wantIn(t, "out", page, "Moving acme/app from project Mobile app to", "Nothing gets looser.", "Nothing changes until you move it.")
+	wantIn(t, "out", page, "Moving acme/app from group Mobile app to", "Nothing gets looser.", "Nothing changes until you move it.")
 	if i, j := strings.Index(page, "Looser:"), strings.Index(page, "Nothing changes until"); strings.Contains(page, "Looser:") && i > j {
 		t.Errorf("a looser line comes after the end of the preview:\n%s", page)
 	}
@@ -136,7 +136,7 @@ func TestProjectsMoveRefusesWithoutAChoiceOrAnotherOrg(t *testing.T) {
 		t.Errorf("no choice: %d\n%s", code, page)
 	}
 	code, page = o.post("/w/acme/projects", form("act", "move-preview", "repo", "acme/app", "to", apiProjectID))
-	if code != http.StatusConflict || !strings.Contains(page, "already in project Mobile app") {
+	if code != http.StatusConflict || !strings.Contains(page, "already in group Mobile app") {
 		t.Errorf("same project: %d\n%s", code, page)
 	}
 	if _, moves, _, _ := fp.state(); len(moves) != 0 {
@@ -148,7 +148,7 @@ func TestProjectsDeleteAndUndoOnlyAfterConfirming(t *testing.T) {
 	t.Parallel()
 	o, fp := projectsPageSite(t)
 	_, page := o.post("/w/acme/projects", form("act", "delete-preview", "project", apiProjectID))
-	wantIn(t, "delete preview", page, "Deleting project Mobile app moves its 1 repository", "Nothing changes until you delete it.", ">Delete it<", "Cancel", "data-focus")
+	wantIn(t, "delete preview", page, "Deleting group Mobile app moves its 1 repository", "Nothing changes until you delete it.", ">Delete it<", "Cancel", "data-focus")
 	if _, _, deletes, _ := fp.state(); len(deletes) != 0 {
 		t.Fatalf("the preview deleted it")
 	}
@@ -162,11 +162,11 @@ func TestProjectsDeleteAndUndoOnlyAfterConfirming(t *testing.T) {
 	if _, _, deletes, _ := fp.state(); code != http.StatusOK || len(deletes) != 1 {
 		t.Fatalf("delete: %d, %d deletes\n%s", code, len(deletes), page)
 	}
-	wantIn(t, "deleted", page, "Deleted project Mobile app. It is kept 30 days, so you can undo the delete.", "Deleted in the last 30 days", "Undo the delete")
+	wantIn(t, "deleted", page, "Deleted group Mobile app. It is kept 30 days, so you can undo the delete.", "Deleted in the last 30 days", "Undo the delete")
 	wantNotIn(t, "deleted", page, `id="project-`+apiProjectID+`"`)
 	// Undo: its own preview first.
 	_, page = o.post("/w/acme/projects", form("act", "undo-preview", "project", apiProjectID))
-	wantIn(t, "undo preview", page, "Undoing the delete brings back project Mobile app", "Nothing changes until you undo the delete.", ">Undo the delete<")
+	wantIn(t, "undo preview", page, "Undoing the delete brings back group Mobile app", "Nothing changes until you undo the delete.", ">Undo the delete<")
 	if len(fp.undos) != 0 {
 		t.Fatalf("the undo's preview undid it")
 	}
@@ -174,7 +174,7 @@ func TestProjectsDeleteAndUndoOnlyAfterConfirming(t *testing.T) {
 	if code != http.StatusOK || len(fp.undos) != 1 {
 		t.Fatalf("undo: %d, %d undos\n%s", code, len(fp.undos), page)
 	}
-	wantIn(t, "undone", page, "Brought back project Mobile app.")
+	wantIn(t, "undone", page, "Brought back group Mobile app.")
 }
 
 func TestProjectsStaleDeleteShowsTheNewPreview(t *testing.T) {
@@ -202,12 +202,12 @@ func TestProjectsMakeAndRename(t *testing.T) {
 		t.Errorf("a name in use: %d\n%s", code, page)
 	}
 	code, page = o.post("/w/acme/projects", form("act", "make", "name", "Web"))
-	wantIn(t, "made", page, "Made project Web. Move repositories into it next.")
+	wantIn(t, "made", page, "Made group Web. Move repositories into it next.")
 	if code != http.StatusOK || len(fp.projects) != 3 {
 		t.Errorf("make: %d, %d projects", code, len(fp.projects))
 	}
 	code, page = o.post("/w/acme/projects", form("act", "rename", "project", apiProject2ID, "name", "Client Y"))
-	wantIn(t, "renamed", page, "Renamed project Client X to Client Y.")
+	wantIn(t, "renamed", page, "Renamed group Client X to Client Y.")
 	if code != http.StatusOK || fp.projects[apiProject2ID].Name != "Client Y" {
 		t.Errorf("rename: %d, %q", code, fp.projects[apiProject2ID].Name)
 	}
@@ -245,7 +245,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	o, fp := projectsPageSite(t)
 	withWebRepo(o)
 	_, page := o.get("/w/acme?open=group")
-	wantIn(t, "checklist", page, `name="repo" value="acme/app"`, `name="repo" value="acme/web"`, "now in Mobile app", "not in a project", "Add repositories")
+	wantIn(t, "checklist", page, `name="repo" value="acme/app"`, `name="repo" value="acme/web"`, "now in Mobile app", "not in a group", "Add repositories")
 	// "Add repositories" of Mobile app doesn't offer acme/app, already there.
 	i := strings.Index(page, `id="project-`+apiProjectID+`"`)
 	if i < 0 {
@@ -260,7 +260,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("make preview: %d\n%s", code, page)
 	}
-	wantIn(t, "make preview", page, "Making project Website with 2 repositories changes:", "Nothing changes until you make it.", ">Make it<", "Cancel")
+	wantIn(t, "make preview", page, "Making group Website with 2 repositories changes:", "Nothing changes until you make it.", ">Make it<", "Cancel")
 	if len(fp.made) != 0 || len(fp.projects) != 2 {
 		t.Fatal("the preview made a project")
 	}
@@ -276,7 +276,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("make: %d\n%s", code, page)
 	}
-	wantIn(t, "made", page, "Made project Website with 2 repositories.")
+	wantIn(t, "made", page, "Made group Website with 2 repositories.")
 	if len(fp.made) != 1 || fp.webIn != fp.made[0] {
 		t.Fatalf("made %v, web in %q", fp.made, fp.webIn)
 	}
@@ -287,13 +287,13 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 		t.Fatalf("none ticked: %d\n%s", code, page)
 	}
 	code, page = o.post("/w/acme/projects", url.Values{"act": {"add-preview"}, "project": {apiProject2ID}, "repo": {"acme/web"}})
-	wantIn(t, "add preview", page, "Moving 1 repository into project Client X changes:", ">Move here<", "Cancel")
+	wantIn(t, "add preview", page, "Moving 1 repository into group Client X changes:", ">Move here<", "Cancel")
 	if fp.webIn != fp.made[0] {
 		t.Fatal("the preview moved a repository")
 	}
 	versions = versionsOfPage(t, page)
 	code, page = o.post("/w/acme/projects", url.Values{"act": {"add"}, "project": {apiProject2ID}, "repo": {"acme/web"}, "versions": {versions}})
-	wantIn(t, "added", page, "Moved 1 repository to project Client X.")
+	wantIn(t, "added", page, "Moved 1 repository to group Client X.")
 	if fp.webIn != apiProject2ID {
 		t.Errorf("acme/web is in %q", fp.webIn)
 	}
@@ -304,7 +304,7 @@ func TestProjectsTabMakeAndAddWithRepos(t *testing.T) {
 		t.Errorf("no name: %d\n%s", code, page)
 	}
 	code, page = o.post("/w/acme/projects", form("act", "make", "name", "Empty"))
-	wantIn(t, "empty", page, "Made project Empty. Move repositories into it next.")
+	wantIn(t, "empty", page, "Made group Empty. Move repositories into it next.")
 }
 
 // The Projects tab lists the projects of every code account linked to the
@@ -325,14 +325,14 @@ func TestProjectsTabListsEveryLinkedAccountsProjects(t *testing.T) {
 		t.Fatalf("status %d:\n%s", code, page)
 	}
 	wantIn(t, "two accounts", page, "Mobile app", "Client X")
-	wantNotIn(t, "two accounts", page, "No projects yet")
+	wantNotIn(t, "two accounts", page, "No groups yet")
 
 	fp.pmu.Lock()
 	fp.projects = map[string]store.Project{}
 	fp.in = ""
 	fp.pmu.Unlock()
 	_, page = o.get("/w/acme?open=group")
-	wantIn(t, "none", page, "No projects yet.")
+	wantIn(t, "none", page, "No groups yet.")
 }
 
 // Deleted projects of several linked code accounts are listed once each

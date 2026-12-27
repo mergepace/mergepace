@@ -88,7 +88,7 @@ var (
 	// owners may learn it (the caller tells them).
 	ErrLinkedElsewhere = errors.New("This account is in another workspace. An admin of both can move it here from that workspace's settings.")
 	ErrNotLinked       = errors.New("This account isn't connected to this workspace, so there is nothing to disconnect.")
-	ErrHasProjects     = errors.New("This workspace still has projects. Delete them first, then delete the workspace.")
+	ErrHasProjects     = errors.New("This workspace still has groups. Delete them first, then delete the workspace.")
 	ErrNoAccount       = errors.New("An account needs its code host and the owner's ID. Read them from the code host again.")
 	ErrTooManyAccounts = fmt.Errorf("This workspace has %d connected accounts, the most it can have. Disconnect one it no longer needs first.", MaxAccounts)
 )

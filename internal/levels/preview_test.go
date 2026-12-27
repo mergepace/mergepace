@@ -52,7 +52,7 @@ func TestMovePreviewLooserFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		"Moving fabrikam/app from project Client X to project Mobile app changes:",
+		"Moving fabrikam/app from group Client X to group Mobile app changes:",
 		`Looser: "Everything else" was 1 person (from workspace fabrikam), now a reviewer agent (from workspace fabrikam).`,
 		"Looser: up to 3 agents at once, instead of 2.",
 		"Looser: risky files: 3 patterns are no longer on the list (from workspace fabrikam): `**/billing/**` and 2 more.",
@@ -114,7 +114,7 @@ func TestMovePreviewNoChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		`Moving fabrikam/app from "Not in a project" to project Mobile app changes:`,
+		`Moving fabrikam/app from "Not in a group" to group Mobile app changes:`,
 		"Nothing gets looser.",
 		"Kept: this repository's own aim to merge within, 4 hours.",
 		"Nothing changes until you move it.",
@@ -129,9 +129,9 @@ func TestMovePreviewNamesTheProjects(t *testing.T) {
 	for _, tc := range []struct {
 		from, to, want string
 	}{
-		{"", "Mobile app", `Moving fabrikam/app from "Not in a project" to project Mobile app changes:`},
-		{"Client X", "Mobile app", "Moving fabrikam/app from project Client X to project Mobile app changes:"},
-		{"Mobile app", "", `Moving fabrikam/app from project Mobile app to "Not in a project" changes:`},
+		{"", "Mobile app", `Moving fabrikam/app from "Not in a group" to group Mobile app changes:`},
+		{"Client X", "Mobile app", "Moving fabrikam/app from group Client X to group Mobile app changes:"},
+		{"Mobile app", "", `Moving fabrikam/app from group Mobile app to "Not in a group" changes:`},
 	} {
 		p, err := MovePreview(Move{Repo: "fabrikam/app", Before: c, After: c, FromProject: tc.from, ToProject: tc.to}, server())
 		if err != nil {
@@ -162,7 +162,7 @@ func TestRemovePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		`Moving fabrikam/app from project Mobile app to "Not in a project" changes:`,
+		`Moving fabrikam/app from group Mobile app to "Not in a group" changes:`,
 		`Looser: an approval from rev-bot now counts as a reviewer agent's (from this server's settings).`,
 		`Looser: mode was "Hand out work" (from workspace fabrikam), now "Full" (from this server's settings).`,
 		`Looser: merges per hour was 2 an hour (from workspace fabrikam), now 30 an hour (from this server's settings).`,
@@ -190,7 +190,7 @@ func TestDeletePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		`Deleting project Client X moves its 2 repositories to "Not in a project".`,
+		`Deleting group Client X moves its 2 repositories to "Not in a group".`,
 		"fabrikam/app changes:",
 		`Looser: new line "Outside its task's Paths" (changes files outside its task's Paths: a reviewer agent approves first) (from this server's settings); those pull requests got 1 person (from workspace fabrikam) before.`,
 		`Looser: new line "Docs" (only changes docs/** or **/*.md, at most 300 lines: the agent merges it) (from this server's settings); those pull requests got 1 person (from workspace fabrikam) before.`,
@@ -207,9 +207,9 @@ func TestDeletePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	linesEqual(t, p, "Deleting project Empty moves no repositories: it has none.", "Nothing changes until you delete it.")
+	linesEqual(t, p, "Deleting group Empty moves no repositories: it has none.", "Nothing changes until you delete it.")
 	p, _ = DeletePreview("Client X", moves[1:], server())
-	if p.Lines[0] != `Deleting project Client X moves its 1 repository to "Not in a project".` || p.Looser {
+	if p.Lines[0] != `Deleting group Client X moves its 1 repository to "Not in a group".` || p.Looser {
 		t.Errorf("one repository: %q", p.Lines)
 	}
 }
@@ -312,7 +312,7 @@ func TestMovePreviewFoundOffAndLockedLooser(t *testing.T) {
 	}
 	stop := `Looser: stop after a bad merge was "` + mergerule.StopTitle(mergerule.StopUntilPerson) + `" (from this repository), now "` + mergerule.StopTitle(mergerule.StopOff) + `" (from workspace fabrikam).`
 	linesEqual(t, p,
-		`Moving fabrikam/app from "Not in a project" to project Mobile app changes:`,
+		`Moving fabrikam/app from "Not in a group" to group Mobile app changes:`,
 		"Looser: 1 found file is no longer treated as risky (from workspace fabrikam): `deploy/**`.",
 		stop,
 		"Locked by workspace fabrikam: stop after a bad merge. This repository's own value is kept but won't apply.",
@@ -587,9 +587,9 @@ func TestMovesPreview(t *testing.T) {
 	}
 	got := strings.Join(p.Lines, "\n")
 	for _, want := range []string{
-		"Making project Mobile app with 2 repositories changes:",
-		`fabrikam/app (now in project Client X) changes:`,
-		`fabrikam/web (now in "Not in a project") changes:`,
+		"Making group Mobile app with 2 repositories changes:",
+		`fabrikam/app (now in group Client X) changes:`,
+		`fabrikam/web (now in "Not in a group") changes:`,
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -608,7 +608,7 @@ func TestMovesPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if p.Lines[0] != "Moving 1 repository into project Mobile app changes:" || p.Lines[len(p.Lines)-1] != "Nothing changes until you move them." {
+	if p.Lines[0] != "Moving 1 repository into group Mobile app changes:" || p.Lines[len(p.Lines)-1] != "Nothing changes until you move them." {
 		t.Errorf("existing project: %q", p.Lines)
 	}
 }
@@ -672,7 +672,7 @@ func TestMovePreviewFreshBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		`Moving fabrikam/app from project Mobile app to "Not in a project" changes:`,
+		`Moving fabrikam/app from group Mobile app to "Not in a group" changes:`,
 		"Nothing gets looser.",
 		"Wait for a fresh base before merging: was off (from workspace fabrikam), now on (from this server's settings).",
 		"Nothing changes until you move it.",
@@ -742,10 +742,10 @@ func TestMovePreviewDroppedRulesAreLooser(t *testing.T) {
 		t.Fatal(err)
 	}
 	linesEqual(t, p,
-		"Moving fabrikam/app from project Client X to project Mobile app changes:",
-		`Looser: rules for agents: 2 rules are no longer sent to agents as they were (from project Client X): "No secrets" and 1 more.`,
-		`Looser: references: 1 reference is no longer sent to agents (from project Client X): "Style guide".`,
-		`Rules for agents: 1 rule added (from project Mobile app): "Ask first".`,
+		"Moving fabrikam/app from group Client X to group Mobile app changes:",
+		`Looser: rules for agents: 2 rules are no longer sent to agents as they were (from group Client X): "No secrets" and 1 more.`,
+		`Looser: references: 1 reference is no longer sent to agents (from group Client X): "Style guide".`,
+		`Rules for agents: 1 rule added (from group Mobile app): "Ask first".`,
 		"Nothing changes until you move it.",
 	)
 	if !p.Looser {
@@ -756,7 +756,7 @@ func TestMovePreviewDroppedRulesAreLooser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Lines) < 2 || p.Lines[1] != `Looser: rules for agents: 1 rule is no longer sent to agents as it was (from project Mobile app): "Ask first".` {
+	if len(p.Lines) < 2 || p.Lines[1] != `Looser: rules for agents: 1 rule is no longer sent to agents as it was (from group Mobile app): "Ask first".` {
 		t.Errorf("moving back: %q", p.Lines)
 	}
 }

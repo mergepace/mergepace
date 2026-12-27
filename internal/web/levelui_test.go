@@ -96,7 +96,7 @@ func TestRepoMarker(t *testing.T) {
 		{"server by name", server, nil, "", "", ""},
 		{"workspace", org, nil, "", "", ""},
 		{"locked by the workspace", org, &org, "Set by the workspace", "/w/acme/defaults", "Only workspace admins can change this."},
-		{"a lock copied from a project", proj, &proj, "Set by the workspace", "/w/acme/defaults", "Only workspace admins can change this."},
+		{"a lock copied from a group", proj, &proj, "Set by the workspace", "/w/acme/defaults", "Only workspace admins can change this."},
 		{"locked by the server", server, &server, "Fixed on this server", "", "Whoever runs Mergepace can change it."},
 		{"a lock of a kind Mergepace doesn't know", org, &levels.Ref{Kind: "later"}, "Fixed on this server", "", "Whoever runs Mergepace can change it."},
 		{"a lock at the repository's own level is no lock", repo, &repo, "Changed here", "", ""},

@@ -77,13 +77,13 @@ func orgAuditLines() []store.AuditLine {
 	merge, _ := levels.Lookup(levels.Merge)
 	return []store.AuditLine{
 		{AuditEntry: store.AuditEntry{ID: 4, At: auditAt, By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project deleted",
-			Summary: "Deleted project Mobile app; its 2 repositories are now in no project. acme/secret now follows organization acme. Looser: rules for agents: 1 rule no longer sent: Keep it quiet."},
+			Summary: "Deleted group Mobile app; its 2 repositories are now in no group. acme/secret now follows organization acme. Looser: rules for agents: 1 rule no longer sent: Keep it quiet."},
 			Also: []levels.Ref{{Kind: levels.Group, ID: apiProjectID, Name: "Mobile app"}}},
 		{AuditEntry: store.AuditEntry{ID: 3, At: auditAt.Add(-time.Hour), By: store.Who{ID: "8", Login: "bob"}, Level: apiOrg, What: "repository moved",
-			Summary: "Moving acme/app from project Mobile app to project Client X changes: Looser: usage budgets: the budget of 900 a day is removed."},
+			Summary: "Moving acme/app from group Mobile app to group Client X changes: Looser: usage budgets: the budget of 900 a day is removed."},
 			Also: []levels.Ref{{Kind: levels.Repo, ID: "github.com:9", Name: "acme/app"}}},
 		{AuditEntry: store.AuditEntry{ID: 2, At: auditAt.Add(-2 * time.Hour), By: store.Who{ID: "8", Login: "bob"}, Level: apiOrg, What: "repository moved",
-			Summary: "Moving acme/secret from project Mobile app to project Client X changes: Nothing gets looser."},
+			Summary: "Moving acme/secret from group Mobile app to group Client X changes: Nothing gets looser."},
 			Also: []levels.Ref{{Kind: levels.Repo, ID: "github.com:10", Name: "acme/secret"}}},
 		{AuditEntry: store.AuditEntry{ID: 1, At: auditAt.Add(-3 * time.Hour), By: store.ServerWho, Level: apiOrg, What: string(levels.Merge),
 			Summary: lockSummary(apiOrg, merge, levels.Locked) + " Looser: repository acme/secret applies again; it is looser than the locked value."}},
@@ -100,8 +100,8 @@ func TestLevelAuditFold(t *testing.T) {
 	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
 	wantIn(t, "admin", fold, "Everything changed here", "alice · ", "bob · ", "Mergepace · ", `datetime="2026-11-20T14:02:00Z"`,
-		"Deleted project Mobile app; its 2 repositories are now in no project. acme/secret now follows organization acme. Looser: rules for agents",
-		"Moving acme/secret from project Mobile app", "Looser: repository acme/secret applies again")
+		"Deleted group Mobile app; its 2 repositories are now in no group. acme/secret now follows organization acme. Looser: rules for agents",
+		"Moving acme/secret from group Mobile app", "Looser: repository acme/secret applies again")
 	wantNotIn(t, "admin", fold, "Show older", "shortened", "Restore")
 	if !strings.Contains(page[strings.Index(page, "Recent changes"):], `id="audit"`) {
 		t.Errorf("the fold isn't under Recent changes")
@@ -116,7 +116,7 @@ func TestLevelAuditFold(t *testing.T) {
 	o.role(acmeMember, http.StatusOK)
 	_, page = o.get(auditPage)
 	fold = auditFold(t, page)
-	wantIn(t, "member", fold, "Deleted project Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
+	wantIn(t, "member", fold, "Deleted group Mobile app.", "Moved acme/app.", "A repository you can't see was moved.",
 		"Merge rules: locked by the workspace.", "alice · ", "bob · ",
 		"Some entries are shortened here: the admins of workspace acme see each one in full.")
 	wantNotIn(t, "member", fold, "acme/secret", "Keep it quiet", "900", "Looser:")
@@ -130,13 +130,13 @@ func TestLevelAuditShowOlder(t *testing.T) {
 	var lines []store.AuditLine
 	for i := range 60 {
 		lines = append(lines, store.AuditLine{AuditEntry: store.AuditEntry{ID: int64(60 - i), At: auditAt.Add(-time.Duration(i) * time.Minute),
-			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made project P%d.", i)}})
+			By: store.Who{ID: "7", Login: "alice"}, Level: apiOrg, What: "project made", Summary: fmt.Sprintf("Made group P%d.", i)}})
 	}
 	withAudit(o, pl, lines...)
 	_, page := o.get(auditPage)
 	fold := auditFold(t, page)
-	wantIn(t, "first page", fold, "Made project P0.", "Made project P49.", `href="/w/acme/settings?open=ws4&audit=50#audit"`, `hx-get="/w/acme/settings?open=ws4&audit=50"`, "Show older")
-	wantNotIn(t, "first page", fold, "Made project P50.")
+	wantIn(t, "first page", fold, "Made group P0.", "Made group P49.", `href="/w/acme/settings?open=ws4&audit=50#audit"`, `hx-get="/w/acme/settings?open=ws4&audit=50"`, "Show older")
+	wantNotIn(t, "first page", fold, "Made group P50.")
 	r := o.signedIn(httptest.NewRequest(http.MethodGet, "/w/acme/settings?open=ws4&audit=50", nil))
 	r.Host = "localhost"
 	r.Header.Set("HX-Request", "true")
@@ -146,12 +146,12 @@ func TestLevelAuditShowOlder(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(part, "<html") || strings.Contains(part, "Recent changes") {
 		t.Fatalf("htmx page: %d, want the next page alone:\n%s", w.Code, part)
 	}
-	wantIn(t, "htmx page", part, `class="audit-page"`, "Made project P50.", "Made project P59.")
-	wantNotIn(t, "htmx page", part, "Made project P49.", "Show older")
+	wantIn(t, "htmx page", part, `class="audit-page"`, "Made group P50.", "Made group P59.")
+	wantNotIn(t, "htmx page", part, "Made group P49.", "Show older")
 	_, page = o.get("/w/acme/settings?open=ws4&audit=50")
 	fold = auditFold(t, page)
-	wantIn(t, "plain page", fold, "Made project P50.")
-	wantNotIn(t, "plain page", fold, "Made project P0.", "Show older")
+	wantIn(t, "plain page", fold, "Made group P50.")
+	wantNotIn(t, "plain page", fold, "Made group P0.", "Show older")
 }
 
 // A read that fails says so in words, with the rest of the page as it is;
@@ -181,10 +181,10 @@ func TestLevelAuditStates(t *testing.T) {
 	// One octo sees: the project's own entries, its name from the level.
 	pl.setRepos("acme/app")
 	withAudit(p, pl, projectAuditLine("project brought back",
-		"Brought back project Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."))
+		"Brought back group Mobile app with its settings and locks and its 2 repositories. acme/secret follows it again."))
 	_, page = p.get(projectPage)
 	fold := auditFold(t, page)
-	wantIn(t, "project", fold, "Brought back project Mobile app.", "the admins of project Mobile app")
+	wantIn(t, "project", fold, "Brought back group Mobile app.", "the admins of group Mobile app")
 	wantNotIn(t, "project", fold, "acme/secret")
 }
 

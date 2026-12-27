@@ -148,9 +148,9 @@
 <section id="projects" aria-label="Groups">
   <div class="page-head">
     {{if .CanEdit}}<details class="make-project"{{if .MakeOpen}} open{{end}}>
-      <summary class="button secondary">Make a project</summary>
+      <summary class="button secondary">Make a group</summary>
       <form method="post" action="{{.Post}}" hx-post="{{.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop" id="make" aria-labelledby="make-title">
-        <h3 id="make-title">Make a project</h3>
+        <h3 id="make-title">Make a group</h3>
         <input type="hidden" name="act" value="make">
         <p><label for="make-name">Name</label><br><input id="make-name" name="name" value="{{.MakeName}}" maxlength="60" required></p>
         {{template "project-pick" (.PickFor "")}}
@@ -172,20 +172,20 @@
     </form>
   </div>
   {{end}}
-  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No projects yet. A project groups repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No projects yet. Only members of this workspace can make one.")}}{{end}}
-  {{else}}<p class="hint">A project groups repositories, so their numbers add up. Their rules come from the workspace and each repository. A repository is in one project at most.</p>{{end}}
+  {{if .None}}{{if .CanEdit}}{{template "empty" ($.Empty "No groups yet. A group is repositories your team follows together, so their numbers add up. Make one, then move repositories into it.")}}{{else}}{{template "empty" ($.Empty "No groups yet. Only members of this workspace can make one.")}}{{end}}
+  {{else}}<p class="hint">A group puts repositories together, so their numbers add up. Their rules come from the workspace and each repository. A repository is in one group at most.</p>{{end}}
   {{range .Groups}}
   <div class="project" {{if .ID}}id="project-{{.ID}}"{{end}}>
-    <h3>{{.Name}} <span class="hint">{{.Count}}</span>{{if and .ID (or .Repos $p.CanEdit)}} <a href="/w/{{$owner}}/p/{{.ID}}">Open<span class="sr-only"> project {{.Name}}</span></a>{{end}}</h3>
+    <h3>{{.Name}} <span class="hint">{{.Count}}</span>{{if and .ID (or .Repos $p.CanEdit)}} <a href="/w/{{$owner}}/p/{{.ID}}">Open<span class="sr-only"> group {{.Name}}</span></a>{{end}}</h3>
     {{if .Editable}}{{if .ID}}
     <div class="inline">
-      <details><summary class="button secondary" aria-label="Rename project {{.Name}}">Rename</summary>
+      <details><summary class="button secondary" aria-label="Rename group {{.Name}}">Rename</summary>
         <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="act" value="rename"><input type="hidden" name="project" value="{{.ID}}">
-          <label for="rename-{{.ID}}">New name for project {{.Name}}</label><br><input id="rename-{{.ID}}" name="name" value="{{.Name}}" maxlength="60" required>
+          <label for="rename-{{.ID}}">New name for group {{.Name}}</label><br><input id="rename-{{.ID}}" name="name" value="{{.Name}}" maxlength="60" required>
           <button type="submit" class="secondary">Save</button></form>
       </details>
-      <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop" class="inline"><input type="hidden" name="act" value="delete-preview"><input type="hidden" name="project" value="{{.ID}}"><button type="submit" class="secondary" aria-label="Delete project {{.Name}}">Delete</button></form>
-      <details><summary class="button secondary" aria-label="Add repositories to project {{.Name}}">Add repositories</summary>
+      <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop" class="inline"><input type="hidden" name="act" value="delete-preview"><input type="hidden" name="project" value="{{.ID}}"><button type="submit" class="secondary" aria-label="Delete group {{.Name}}">Delete</button></form>
+      <details><summary class="button secondary" aria-label="Add repositories to group {{.Name}}">Add repositories</summary>
         <form method="post" action="{{$p.Post}}" hx-post="{{$p.Post}}" hx-target="#projects" hx-swap="outerHTML" hx-sync="this:drop"><input type="hidden" name="act" value="add-preview"><input type="hidden" name="project" value="{{.ID}}">
           {{template "project-pick" ($p.PickFor .ID)}}
           <button type="submit" class="primary">Show what changes</button></form>
@@ -199,7 +199,7 @@
   <h3 id="deleted-title">Deleted in the last 30 days</h3>
   <ul class="ui-rows" aria-labelledby="deleted-title">{{range .Deleted}}{{template "row" (.Row $p.Post)}}{{end}}</ul>
   {{end}}
-  {{if not .CanEdit}}<p class="hint">Only members of this workspace can change projects.</p>{{end}}
+  {{if not .CanEdit}}<p class="hint">Only members of this workspace can change groups.</p>{{end}}
 </section>
 {{end}}{{end}}
 
@@ -209,7 +209,7 @@
 {{/* project-add is a project page's Add repositories (#656), in its page head: one checklist of the workspace's repositories not in it yet, each with where it is now, and one Add. It posts to the Projects tab, which shows what changes before anything moves. */}}
 {{define "project-add"}}<details class="make-project">
   <summary class="button primary">Add repositories</summary>
-  <form method="post" action="{{.Post}}" id="add" aria-label="Add repositories to project {{.Name}}">
+  <form method="post" action="{{.Post}}" id="add" aria-label="Add repositories to group {{.Name}}">
     <input type="hidden" name="act" value="add-preview"><input type="hidden" name="project" value="{{.ID}}">
     {{template "project-pick" .Pick}}
     <p><button type="submit" class="primary">Add</button></p>
@@ -222,8 +222,8 @@
   <form method="post" action="{{.Post}}"><input type="hidden" name="project" value="{{.ID}}">
     <p><label for="project-name">Name</label> <input id="project-name" name="name" value="{{.Name}}" maxlength="60" required autocomplete="off"></p>
     <p><button type="submit" name="act" value="rename" class="secondary">Rename</button></p>
-    <p class="hint">Deleting the project only removes the group: its repositories and their rules stay as they are.</p>
-    <p><button type="submit" name="act" value="delete-preview" class="danger" formnovalidate>Delete project</button></p>
+    <p class="hint">Deleting the group only removes the group: its repositories and their rules stay as they are.</p>
+    <p><button type="submit" name="act" value="delete-preview" class="danger" formnovalidate>Delete group</button></p>
   </form>
 </details>{{end}}
 

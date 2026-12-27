@@ -388,7 +388,7 @@ func sharedBudgetHint(b store.WorkspaceBudget) string {
 		t = fmt.Sprintf("Shared by %d repositories: %s and %s.", len(names), strings.Join(names[:len(names)-1], ", "), names[len(names)-1])
 	}
 	if b.MovedFrom == "project" {
-		t += " Moved from project " + b.Name + " when projects became groups: a repository added to the project later doesn't join it."
+		t += " Moved from project " + b.Name + " when projects became groups: a repository added to the group later doesn't join it."
 	}
 	return t
 }

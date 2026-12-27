@@ -362,7 +362,7 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		"/w/acme/defaults":          "How careful",
 		"/w/fabrikam/defaults":      "How careful",
 		"/w/acme/defaults?open=who": "Who merges",
-		project:                     "Project: Mobile app",
+		project:                     "Group: Mobile app",
 	} {
 		code, body := getStatus(t, c, site.URL+path)
 		body = html.UnescapeString(body)
@@ -373,7 +373,7 @@ func TestCompanyOnlySessionOpensItsOrganizationPages(t *testing.T) {
 		// Read-only: the way to change it, and no Change on any row. Home has
 		// nothing to change.
 		if path == "/w/acme" || path == project {
-			if strings.Contains(body, "Make a project") || strings.Contains(body, "Invite people") || strings.Contains(body, "Add repositories") || strings.Contains(body, "Rename or delete") {
+			if strings.Contains(body, "Make a group") || strings.Contains(body, "Invite people") || strings.Contains(body, "Add repositories") || strings.Contains(body, "Rename or delete") {
 				t.Errorf("GET %s offers a change", path)
 			}
 			continue

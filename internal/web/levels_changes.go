@@ -677,7 +677,7 @@ func levelThis(k levels.Kind) string {
 	case levels.Org:
 		return "this workspace"
 	case levels.Group:
-		return "this project"
+		return "this group"
 	}
 	return "this repository"
 }
@@ -891,7 +891,7 @@ func floorAsk(chain store.StoredChain, floor levels.Ref) string {
 	case levels.Org:
 		return "ask an admin of the workspace to change its rules"
 	}
-	return "ask an admin of the workspace to change project " + floor.Name + "'s rules"
+	return "ask an admin of the workspace to change group " + floor.Name + "'s rules"
 }
 
 // answer1Choices lists the answers to question 1 that aren't looser than

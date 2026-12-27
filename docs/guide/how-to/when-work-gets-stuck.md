@@ -104,7 +104,7 @@ cause:
   [settings file](../reference/settings-file.md#recovery)
   (`recovery.helper: agent`). A connection is started, and its checks
   counted, only for the repositories of the organization it belongs to
-  (set at the organization, one of its projects, or the repository
+  (set at the organization, one of its groups, or the repository
   itself). One saved before Mergepace kept repository IDs isn't used: set
   it up again on the **Agents** page.
 
@@ -161,7 +161,7 @@ admins can add or remove keys. Details: [Model connections](../reference/model-c
   reached, Mergepace uses rules only until the month ends and tells the admins
   once, in their notifications.
 
-Each can be set for the organization, a project or a repository below it, and
+Each can be set for the organization, a group or a repository below it, and
 a level above can lock or limit it, as for any rule.
 
 ## What else the helper may do

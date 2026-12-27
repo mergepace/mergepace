@@ -57,7 +57,7 @@ type Move struct {
 }
 
 // notInAProject is where a repository without a project is, on screen.
-const notInAProject = `"Not in a project"`
+const notInAProject = `"Not in a group"`
 
 // MovePreview is the preview of moving one repository into a project, out of
 // one ("removing" it: After has no project) or from one to another.
@@ -79,11 +79,11 @@ func DeletePreview(project string, moves []Move, server Level) (Preview, error) 
 	var p Preview
 	switch len(moves) {
 	case 0:
-		p.Lines = append(p.Lines, fmt.Sprintf("Deleting project %s moves no repositories: it has none.", project))
+		p.Lines = append(p.Lines, fmt.Sprintf("Deleting group %s moves no repositories: it has none.", project))
 	case 1:
-		p.Lines = append(p.Lines, fmt.Sprintf("Deleting project %s moves its 1 repository to %s.", project, notInAProject))
+		p.Lines = append(p.Lines, fmt.Sprintf("Deleting group %s moves its 1 repository to %s.", project, notInAProject))
 	default:
-		p.Lines = append(p.Lines, fmt.Sprintf("Deleting project %s moves its %d repositories to %s.", project, len(moves), notInAProject))
+		p.Lines = append(p.Lines, fmt.Sprintf("Deleting group %s moves its %d repositories to %s.", project, len(moves), notInAProject))
 	}
 	for _, m := range moves {
 		ch, err := changes(m, server)
@@ -106,9 +106,9 @@ func MovesPreview(project string, isNew bool, moves []Move, server Level) (Previ
 	var p Preview
 	n := wording.Count(len(moves), "repository", "repositories")
 	if isNew {
-		p.Lines = append(p.Lines, fmt.Sprintf("Making project %s with %s changes:", project, n))
+		p.Lines = append(p.Lines, fmt.Sprintf("Making group %s with %s changes:", project, n))
 	} else {
-		p.Lines = append(p.Lines, fmt.Sprintf("Moving %s into project %s changes:", n, project))
+		p.Lines = append(p.Lines, fmt.Sprintf("Moving %s into group %s changes:", n, project))
 	}
 	for _, m := range moves {
 		ch, err := changes(m, server)
@@ -199,7 +199,7 @@ func projectName(name string) string {
 	if name == "" {
 		return notInAProject
 	}
-	return "project " + name
+	return "group " + name
 }
 
 func ownerName(c Chain) string {
@@ -419,7 +419,7 @@ func from(r Ref) string {
 	case Org:
 		return workspaceNamed(r.Name)
 	case Group:
-		return "project " + r.Name
+		return "group " + r.Name
 	case Repo:
 		return "this repository"
 	}

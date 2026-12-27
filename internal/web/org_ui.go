@@ -308,7 +308,7 @@ func (s *Server) orgRulesCell(ctx context.Context, repo string, server agentrule
 	for _, p := range []struct {
 		name string
 		n    int
-	}{{"Org", org}, {"Project", project}, {"Here", here}} {
+	}{{"Org", org}, {"Group", project}, {"Here", here}} {
 		if p.n > 0 {
 			parts = append(parts, p.name+" "+strconv.Itoa(p.n))
 		}

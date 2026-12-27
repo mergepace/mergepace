@@ -18,7 +18,7 @@ func TestProjectsAPIMakeAndRename(t *testing.T) {
 	t.Parallel()
 	h, fp, _, signedIn := projectsSite(t)
 	code, out, _ := levelsCall(t, h, http.MethodPost, "/api/v1/projects?org=acme", `{"name": " Website "}`, signedIn)
-	if code != http.StatusCreated || out["message"] != "Made project Website. Move repositories into it next." {
+	if code != http.StatusCreated || out["message"] != "Made group Website. Move repositories into it next." {
 		t.Fatalf("make: %d %v", code, out)
 	}
 	p := out["project"].(map[string]any)
@@ -26,7 +26,7 @@ func TestProjectsAPIMakeAndRename(t *testing.T) {
 		t.Errorf("project: %v", p)
 	}
 	code, out, hd := levelsCall(t, h, http.MethodPost, "/api/v1/projects?org=acme", `{"name": "website"}`, signedIn)
-	problemOK(t, "duplicate", code, out, hd, http.StatusConflict, `This organization already has a project named "website". Pick another name.`)
+	problemOK(t, "duplicate", code, out, hd, http.StatusConflict, `This organization already has a group named "website". Pick another name.`)
 	code, out, hd = levelsCall(t, h, http.MethodPost, "/api/v1/projects?org=acme", jsonOf(t, map[string]string{"name": strings.Repeat("x", 61)}), signedIn)
 	problemOK(t, "too long", code, out, hd, http.StatusUnprocessableEntity, store.ErrProjectName.Error())
 	code, out, hd = levelsCall(t, h, http.MethodPost, "/api/v1/projects?project="+apiProjectID, `{"name": "Inside"}`, signedIn)
@@ -35,13 +35,13 @@ func TestProjectsAPIMakeAndRename(t *testing.T) {
 	problemOK(t, "bad body", code, out, hd, http.StatusBadRequest, projectNameBodyText)
 
 	code, out, _ = levelsCall(t, h, http.MethodPatch, "/api/v1/projects/"+apiProjectID, `{"name": "Phone app"}`, signedIn)
-	if code != http.StatusOK || out["message"] != "Renamed project Mobile app to Phone app." {
+	if code != http.StatusOK || out["message"] != "Renamed group Mobile app to Phone app." {
 		t.Fatalf("rename: %d %v", code, out)
 	}
 	code, out, hd = levelsCall(t, h, http.MethodPatch, "/api/v1/projects/"+apiProjectID, `{"name": "CLIENT X"}`, signedIn)
-	problemOK(t, "rename to a taken name", code, out, hd, http.StatusConflict, `This organization already has a project named "CLIENT X". Pick another name.`)
+	problemOK(t, "rename to a taken name", code, out, hd, http.StatusConflict, `This organization already has a group named "CLIENT X". Pick another name.`)
 	code, out, hd = levelsCall(t, h, http.MethodPatch, "/api/v1/projects/0190a1b2-0000-7000-8000-0000000000ff", `{"name": "x"}`, signedIn)
-	problemOK(t, "missing project", code, out, hd, http.StatusNotFound, store.ErrProjectNotFound.Error())
+	problemOK(t, "missing group", code, out, hd, http.StatusNotFound, store.ErrProjectNotFound.Error())
 	if fp.projects[apiProjectID].Name != "Phone app" {
 		t.Errorf("not renamed: %+v", fp.projects[apiProjectID])
 	}
@@ -58,14 +58,14 @@ func TestProjectsAPIMoveWithPreview(t *testing.T) {
 	fp.put(apiOrg, levels.Instructions, levels.Entry{Value: "Run the tests."})
 	pv := previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": apiProject2ID})
 	lines := previewLines(pv)
-	if lines[0] != "Moving acme/app from project Mobile app to project Client X changes:" || lines[1] != "Nothing gets looser." || lines[len(lines)-1] != "Nothing changes until you move it." {
+	if lines[0] != "Moving acme/app from group Mobile app to group Client X changes:" || lines[1] != "Nothing gets looser." || lines[len(lines)-1] != "Nothing changes until you move it." {
 		t.Fatalf("preview lines: %q", lines)
 	}
 	if _, moves, _, _ := fp.state(); len(moves) != 0 {
 		t.Fatal("a preview moved something")
 	}
 	code, out, _ := levelsCall(t, h, http.MethodPut, "/api/v1/projects/"+apiProject2ID+"/repos?repo=acme/app", jsonOf(t, map[string]any{"versions": pv["versions"]}), signedIn)
-	if code != http.StatusOK || out["message"] != "Moved acme/app to project Client X." {
+	if code != http.StatusOK || out["message"] != "Moved acme/app to group Client X." {
 		t.Fatalf("move: %d %v", code, out)
 	}
 	in, moves, _, _ := fp.state()
@@ -87,11 +87,11 @@ func TestProjectsAPIMoveWithPreview(t *testing.T) {
 
 	// Taken out of Client X: "Not in a project".
 	pv = previewOf(t, h, signedIn, map[string]any{"repo": "acme/app", "to": ""})
-	if l := previewLines(pv); l[0] != `Moving acme/app from project Client X to "Not in a project" changes:` {
+	if l := previewLines(pv); l[0] != `Moving acme/app from group Client X to "Not in a group" changes:` {
 		t.Fatalf("remove preview: %q", l)
 	}
 	code, out, _ = levelsCall(t, h, http.MethodDelete, "/api/v1/projects/"+apiProject2ID+"/repos?repo=acme/app", jsonOf(t, map[string]any{"versions": pv["versions"]}), signedIn)
-	if code != http.StatusOK || !strings.Contains(out["message"].(string), `"Not in a project"`) {
+	if code != http.StatusOK || !strings.Contains(out["message"].(string), `"Not in a group"`) {
 		t.Fatalf("remove: %d %v", code, out)
 	}
 	if in, moves, _, _ := fp.state(); in != "" || moves[1].From != apiProject2ID || moves[1].To != "" {
@@ -99,7 +99,7 @@ func TestProjectsAPIMoveWithPreview(t *testing.T) {
 	}
 	// Again: it isn't there any more.
 	code, out, hd := levelsCall(t, h, http.MethodDelete, "/api/v1/projects/"+apiProject2ID+"/repos?repo=acme/app", `{"versions": []}`, signedIn)
-	problemOK(t, "not in it", code, out, hd, http.StatusConflict, "acme/app isn't in project Client X, so there's nothing to take out. Reload the Projects tab.")
+	problemOK(t, "not in it", code, out, hd, http.StatusConflict, "acme/app isn't in group Client X, so there's nothing to take out. Reload the page.")
 }
 
 // A move or a delete whose preview's versions changed is refused with the
@@ -121,7 +121,7 @@ func TestProjectsAPIStalePreviewRefused(t *testing.T) {
 
 	// The delete's preview, then the repository leaves the project.
 	dv := previewOf(t, h, signedIn, map[string]any{"delete": apiProjectID})
-	if l := previewLines(dv); l[0] != `Deleting project Mobile app moves its 1 repository to "Not in a project".` || l[1] != "acme/app changes:" {
+	if l := previewLines(dv); l[0] != `Deleting group Mobile app moves its 1 repository to "Not in a group".` || l[1] != "acme/app changes:" {
 		t.Fatalf("delete preview: %q", l)
 	}
 	fp.pmu.Lock()
@@ -145,7 +145,7 @@ func TestProjectsAPIDelete(t *testing.T) {
 		t.Fatalf("delete preview: %q", lines)
 	}
 	code, out, _ := levelsCall(t, h, http.MethodDelete, "/api/v1/projects/"+apiProjectID, jsonOf(t, map[string]any{"versions": dv["versions"]}), signedIn)
-	if code != http.StatusOK || out["message"] != "Deleted project Mobile app. It is kept 30 days, so the delete can be undone." {
+	if code != http.StatusOK || out["message"] != "Deleted group Mobile app. It is kept 30 days, so the delete can be undone." {
 		t.Fatalf("delete: %d %v", code, out)
 	}
 	if len(fp.deleteVersions) != 1 || versionsFor(fp.deleteVersions[0], levels.Org, "github.com:50") == nil {
@@ -157,7 +157,7 @@ func TestProjectsAPIDelete(t *testing.T) {
 	}
 	// An empty project's preview says it has none.
 	ev := previewOf(t, h, signedIn, map[string]any{"delete": apiProject2ID})
-	if l := previewLines(ev); l[0] != "Deleting project Client X moves no repositories: it has none." {
+	if l := previewLines(ev); l[0] != "Deleting group Client X moves no repositories: it has none." {
 		t.Errorf("empty project's preview: %q", l)
 	}
 }
@@ -217,7 +217,7 @@ func TestProjectsAPIUndoDelete(t *testing.T) {
 	deleteForUndo(t, h, signedIn)
 	pv := undoPreviewOf(t, h, signedIn, apiProjectID)
 	lines := previewLines(pv)
-	if len(lines) < 4 || lines[0] != "Undoing the delete brings back project Mobile app and its 1 repository." ||
+	if len(lines) < 4 || lines[0] != "Undoing the delete brings back group Mobile app and its 1 repository." ||
 		lines[1] != "acme/app changes:" || lines[2] != "Nothing gets looser." || lines[len(lines)-1] != "Nothing changes until you undo the delete." {
 		t.Fatalf("undo preview lines: %q", lines)
 	}
@@ -228,7 +228,7 @@ func TestProjectsAPIUndoDelete(t *testing.T) {
 		t.Fatal("a preview brought something back")
 	}
 	code, out, _ := levelsCall(t, h, http.MethodPost, "/api/v1/projects/"+apiProjectID+"/undo", jsonOf(t, map[string]any{"versions": pv["versions"]}), signedIn)
-	if code != http.StatusOK || out["message"] != "Brought back project Mobile app." || out["project"].(map[string]any)["id"] != apiProjectID {
+	if code != http.StatusOK || out["message"] != "Brought back group Mobile app." || out["project"].(map[string]any)["id"] != apiProjectID {
 		t.Fatalf("undo: %d %v", code, out)
 	}
 	in, _, _, _ := fp.state()
@@ -260,8 +260,8 @@ func TestProjectsAPIUndoLeavesMovedRepo(t *testing.T) {
 	}
 	pv := undoPreviewOf(t, h, signedIn, apiProjectID)
 	want := []string{
-		"Undoing the delete brings back project Mobile app. Its repositories are in other projects now, so they stay there.",
-		"acme/app stays in project Client X, where it is now.",
+		"Undoing the delete brings back group Mobile app. Its repositories are in other groups now, so they stay there.",
+		"acme/app stays in group Client X, where it is now.",
 		"Nothing changes until you undo the delete.",
 	}
 	if l := previewLines(pv); !slices.Equal(l, want) || pv["looser"] != false {
@@ -315,7 +315,7 @@ func TestProjectsAPIUndoRefused(t *testing.T) {
 	}
 	code, out, hd = undo()
 	problemOK(t, "name taken", code, out, hd, http.StatusConflict,
-		`This organization has another project named "mobile app" now, so project Mobile app can't come back. Rename that project first, then undo the delete.`)
+		`This organization has another group named "mobile app" now, so group Mobile app can't come back. Rename that group first, then undo the delete.`)
 	// Past 30 days.
 	fp.pmu.Lock()
 	d = fp.deleted[apiProjectID]
@@ -346,13 +346,13 @@ func TestProjectsAPIMakeWithRepos(t *testing.T) {
 	}
 	lines := previewLines(pv)
 	got := strings.Join(lines, "\n")
-	for _, want := range []string{"Making project Website with 2 repositories changes:",
-		"acme/app (now in project Mobile app) changes:", `acme/web (now in "Not in a project") changes:`, "Nothing gets looser."} {
+	for _, want := range []string{"Making group Website with 2 repositories changes:",
+		"acme/app (now in group Mobile app) changes:", `acme/web (now in "Not in a group") changes:`, "Nothing gets looser."} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in the preview:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "Looser:") || strings.Contains(got, "A new project sets nothing") {
+	if strings.Contains(got, "Looser:") || strings.Contains(got, "A new group sets nothing") {
 		t.Errorf("the preview names a change a project can't make:\n%s", got)
 	}
 	if pv["looser"] != false || lines[len(lines)-1] != "Nothing changes until you make it." {
@@ -382,7 +382,7 @@ func TestProjectsAPIMakeWithRepos(t *testing.T) {
 	// With the new versions it goes through, in one step.
 	body["versions"] = previewOf(t, o.h, o.signedIn, map[string]any{"name": "Website", "repos": []string{"acme/app", "acme/web"}})["versions"]
 	code, out, _ = o.api(http.MethodPost, "/api/v1/projects?org=acme", body)
-	if code != http.StatusCreated || out["message"] != "Made project Website with 2 repositories." {
+	if code != http.StatusCreated || out["message"] != "Made group Website with 2 repositories." {
 		t.Fatalf("make: %d %v", code, out)
 	}
 	in, _, _, _ := fp.state()
@@ -390,7 +390,7 @@ func TestProjectsAPIMakeWithRepos(t *testing.T) {
 		t.Errorf("after the make: in %q, web %q, made %v, %+v", in, fp.webIn, fp.made, fp.many)
 	}
 	m := fp.many[0]
-	if m.Who.Login != "octo" || m.Summary != strings.Join(lines[:len(lines)-1], " ") && !strings.HasPrefix(m.Summary, "Making project Website with 2 repositories changes:") {
+	if m.Who.Login != "octo" || m.Summary != strings.Join(lines[:len(lines)-1], " ") && !strings.HasPrefix(m.Summary, "Making group Website with 2 repositories changes:") {
 		t.Errorf("recorded: %+v", m)
 	}
 	if len(m.Versions) == 0 {
@@ -406,7 +406,7 @@ func TestProjectsAPIMoveSeveralIntoAProject(t *testing.T) {
 	withWebRepo(o)
 	body := map[string]any{"repos": []string{"acme/app", "acme/web"}, "to": apiProject2ID}
 	pv := previewOf(t, o.h, o.signedIn, body)
-	if l := previewLines(pv); l[0] != "Moving 2 repositories into project Client X changes:" || l[len(l)-1] != "Nothing changes until you move them." {
+	if l := previewLines(pv); l[0] != "Moving 2 repositories into group Client X changes:" || l[len(l)-1] != "Nothing changes until you move them." {
 		t.Fatalf("preview: %q", l)
 	}
 	target := "/api/v1/projects/" + apiProject2ID + "/repos"
@@ -434,7 +434,7 @@ func TestProjectsAPIMoveSeveralIntoAProject(t *testing.T) {
 	}
 	o.role(acmeAdmin, http.StatusOK)
 	code, out, _ = o.api(http.MethodPut, target, map[string]any{"repos": body["repos"], "versions": pv["versions"]})
-	if code != http.StatusOK || out["message"] != "Moved 2 repositories to project Client X." {
+	if code != http.StatusOK || out["message"] != "Moved 2 repositories to group Client X." {
 		t.Fatalf("move: %d %v", code, out)
 	}
 	if in, _, _, _ := fp.state(); in != apiProject2ID || fp.webIn != apiProject2ID || len(fp.many) != 1 {
@@ -442,7 +442,7 @@ func TestProjectsAPIMoveSeveralIntoAProject(t *testing.T) {
 	}
 	// Again: they are there already, and an empty list is refused.
 	code, out, hd = o.api(http.MethodPost, "/api/v1/projects/preview", body)
-	problemOK(t, "already there", code, out, hd, http.StatusConflict, "acme/app is already in project Client X, so it doesn't move. Leave it out.")
+	problemOK(t, "already there", code, out, hd, http.StatusConflict, "acme/app is already in group Client X, so it doesn't move. Leave it out.")
 	code, _, _ = o.api(http.MethodPost, "/api/v1/projects/preview", map[string]any{"repos": []string{}, "to": apiProject2ID})
 	if code != http.StatusBadRequest {
 		t.Errorf("no repositories: %d", code)
