@@ -56,6 +56,8 @@ type whyView struct {
 	Self string
 	// AgentChecks are the checks its agent reported; nil for none.
 	AgentChecks *agentChecksView
+	// MustRead are the lines of what its agent read (mustReadOn).
+	MustRead []string
 	// Title is the task's or pull request's title (the tab's name in the
 	// repository head); Kicker the line above it ("Task #41 · Pull
 	// request #7").
