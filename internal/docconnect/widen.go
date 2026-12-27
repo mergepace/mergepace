@@ -54,6 +54,14 @@ func (w Widening) Looser() string {
 // Refused is what a person who may not widen the connection reads.
 func (w Widening) Refused() string { return w.Ask() + " " + AskAnAdmin }
 
+// PickInstead is what a person reads for a source whose documents are
+// picked in the source's own chooser (Google Docs with Connect with
+// Google): there the chooser takes the place of the step, as only it gives
+// Mergepace access; more is its button ("Choose documents in Google").
+func (w Widening) PickInstead(more string) string {
+	return w.Ask() + " A workspace admin can pick it with " + more + ", under Defaults › Documents."
+}
+
 // errWiderStill is a widening that wouldn't make the document readable: it
 // is refused rather than adding an entry that does nothing.
 var errWiderStill = errors.New("Mergepace can't tell which part of the connection this document needs, so it adds nothing. Check the address.")

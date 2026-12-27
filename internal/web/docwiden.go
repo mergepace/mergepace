@@ -82,6 +82,10 @@ func docWidenStep(ctx context.Context, s *Server, r *http.Request, ref agentrule
 	case !needed:
 		return nil, ""
 	}
+	if app, ok := s.DocSignIns.App(src.Name()); ok && app.Spec.SignIn != nil {
+		// Picked in the source's own chooser: only it gives access.
+		return nil, w.PickInstead(app.Spec.SignIn.More)
+	}
 	d := &docWiden{Widening: w, ref: ref, slug: slug, options: conn.Options}
 	if slug == "" {
 		return d, "" // the workspace can't be told: nobody may widen it here (fail closed)

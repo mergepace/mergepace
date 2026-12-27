@@ -87,3 +87,11 @@ func TestWithoutRemovesOneEntry(t *testing.T) {
 		t.Error("Without said it removed an entry that isn't there")
 	}
 }
+
+func TestPickInsteadNamesTheChooser(t *testing.T) {
+	t.Parallel()
+	w := docconnect.Widening{Title: "Google Docs"}
+	if got := w.PickInstead("Choose documents in Google"); got != "Google Docs can't read this document yet. A workspace admin can pick it with Choose documents in Google, under Defaults › Documents." {
+		t.Errorf("PickInstead = %q", got)
+	}
+}

@@ -9,6 +9,9 @@ import (
 	"testing"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/agentrules/sources"
+	"github.com/mergepace/mergepace/internal/docsignin"
+	"github.com/mergepace/mergepace/internal/integration"
 	"github.com/mergepace/mergepace/internal/store"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 )
@@ -157,4 +160,22 @@ func TestConnectionListsWhatItReads(t *testing.T) {
 	if code, _ := o.post("/w/fabrikam/settings", map[string][]string{"act": {"docs-unread"}, "integration": {"confluence"}, "key": {"spaces"}, "entry": {"OPS"}}); code != http.StatusConflict {
 		t.Errorf("removing what isn't there: %d, want 409", code)
 	}
+}
+
+// A source whose documents are picked in its own chooser (Google Docs with
+// Connect with Google) points to that chooser instead: only it gives
+// access, so the step is never offered and nothing is saved.
+func TestLetItReadThisDocumentPicksInTheChooserInstead(t *testing.T) {
+	t.Parallel()
+	o, db, _ := widenSite(t)
+	spec := (&sources.Confluence{}).Spec()
+	spec.SignIn = &integration.SignIn{Label: "Connect with the source", More: "Choose pages in the source"}
+	o.app.DocSignIns = &docsignin.Handler{Apps: []docsignin.App{{Spec: spec}}}
+	add := levelRulesForm("0", "rv", "0", "new_ref_source", "confluence", "new_ref_address", engPage, "new_ref_title", "Handbook")
+	code, page := o.post("/w/fabrikam/rules", add)
+	if code != http.StatusUnprocessableEntity || len(o.fl.savesMade()) != 0 || spacesOf(t, db) != "OPS" {
+		t.Fatalf("%d, %d saves, spaces %q", code, len(o.fl.savesMade()), spacesOf(t, db))
+	}
+	wantIn(t, "the chooser", page, "A workspace admin can pick it with Choose pages in the source, under Defaults › Documents.")
+	wantNotIn(t, "no step", page, "Let it read this document")
 }
