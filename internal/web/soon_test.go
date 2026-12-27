@@ -15,6 +15,7 @@ import (
 	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/store"
+	"github.com/mergepace/mergepace/internal/web/panels"
 )
 
 // soonServer serves h as the Agents page's handler, wrapped in soon. The wait
@@ -244,5 +245,21 @@ func TestPageDoesNotWaitForTheOwner(t *testing.T) {
 	// Another repository under the name: never the owner kept.
 	if _, err := s.levelsRepo(onePageChains(context.Background(), time.Now), "acme/app", repoIDRead{byID: true, host: "github.com", id: "10"}); err == nil {
 		t.Fatal("the owner of another repository's ID was used")
+	}
+}
+
+// A page that says what a press left is built for that press: the plain page
+// somebody's other tab is building never answers in its place.
+func TestSoonLeavesAnAnswerAlone(t *testing.T) {
+	t.Parallel()
+	app, _ := soonServer(t, false, nil)
+	r := httptest.NewRequest(http.MethodGet, "/r/acme/app/agents?open=atonce", nil)
+	r = r.WithContext(context.WithValue(r.Context(), panelResultKey{}, panels.Result{Problem: "Nothing was saved: no."}))
+	r.Pattern = "GET /r/{owner}/{name}/agents"
+	w := httptest.NewRecorder()
+	same := false
+	app.soon(func(got http.ResponseWriter, _ *http.Request) { same = got == http.ResponseWriter(w) })(w, r)
+	if !same {
+		t.Error("the answer to a press went through a build others can join")
 	}
 }
