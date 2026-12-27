@@ -898,8 +898,8 @@ adds neither.
 
 ## Kinds of reviewers
 
-Where kinds of reviewers are on (**Agents › Reviewers**, under **Reviewers
-for some files**; see [Reviewers for some files](guide/concepts.md#reviewers-for-some-files)
+Where kinds of reviewers are on (**Agents › Reviewers**, under **Kinds of
+work**; see [Kinds of work](guide/concepts.md#kinds-of-work)
 and the [kinds design](design/kinds/README.md)), a pull request that changes a
 kind's files, or has its labels, gets a reviewer of that kind beside the
 general one. A kind whose approval is **needed** (the default) must approve

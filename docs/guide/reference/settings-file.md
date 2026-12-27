@@ -894,8 +894,8 @@ in all. A lower level can add a kind, or make one stricter by listing it
 again under the same name (more files or labels, needed instead of advice
 only, a strong agent), but never take one away or change the text a level
 above wrote. In the server's file this is the list every repository starts
-from. A repository sets its own in **Agents › Reviewers**, under
-**Reviewers for some files**; it and a workspace can also use the
+from. A repository sets its own in **Agents › Builders** or **Agents ›
+Reviewers**, under **Kinds of work**; it and a workspace can also use the
 [settings API](agent-tools-and-api.md) (`/api/v1/levels/settings/kinds`).
 `lock:` can lock it, as for `agent_rules`: the kinds a level below already
 has keep counting, and it can remove them but not add or change one.

@@ -1,9 +1,9 @@
-// Package reviewkindsui works out what the Reviewers panel shows for kinds
-// of reviewers ("Reviewers for some files": docs/design/kinds/README.md,
-// "What a person sees") and what each press changes: the rows of kinds that
-// are on, what Add one lists, how many of the last pull requests a choice
-// would have read, and the list a form saves (forms.go). Facts in, answer
-// out: no server, no database, no call to another service.
+// Package reviewkindsui works out what the Builders and Reviewers panels show
+// for "Kinds of work" (docs/design/kinds/README.md and builders.md, "What a
+// person sees") and what each press changes: the rows of kinds that are on,
+// with both halves, what Add one lists, how many of the last pull requests a
+// choice would have read, and the list a form saves (forms.go). Facts in,
+// answer out: no server, no database, no call to another service.
 package reviewkindsui
 
 import (
@@ -45,10 +45,10 @@ func (p Pulls) ofLast(n int) string {
 	return fmt.Sprintf("%d of the last %s", n, wording.Count(len(p), "pull request", "pull requests"))
 }
 
-// line is what a kind's row says under its name: "12 files · needed · 40 of
-// the last 200 pull requests". The number of files is left out while the
-// repository's file list isn't known (tree nil).
-func line(k reviewkinds.Kind, tree []string, pulls Pulls) string {
+// line is what a kind's row says under its name: "12 files · builders told ·
+// review needed". The number of files is left out while the repository's file
+// list isn't known (tree nil), and the review for a kind only builders use.
+func line(k reviewkinds.Kind, tree []string) string {
 	var parts []string
 	files := ownFiles(k)
 	switch {
@@ -60,16 +60,37 @@ func line(k reviewkinds.Kind, tree []string, pulls Pulls) string {
 	if len(k.Labels) > 0 && !k.Every() {
 		parts = append(parts, wording.Count(len(k.Labels), "label", "labels"))
 	}
-	if k.Needed() {
-		parts = append(parts, "needed")
+	if told(k) {
+		parts = append(parts, "builders told")
 	} else {
-		parts = append(parts, "advice only")
+		parts = append(parts, "builders not told")
 	}
-	if of := pulls.ofLast(pulls.Read(k.Files)); of != "" && len(k.Files) > 0 {
-		parts = append(parts, of)
+	switch {
+	case k.Needed():
+		parts = append(parts, "review needed")
+	case !k.NoReview:
+		parts = append(parts, "review is advice only")
+	case !forBuildersOnly(k):
+		parts = append(parts, "no review")
 	}
 	return strings.Join(parts, " · ")
 }
+
+// told is whether k tells builders something.
+func told(k reviewkinds.Kind) bool { return k.Builders != nil && k.Builders.On }
+
+// forBuildersOnly is whether k is Bug fix or Clean-up as they are made: called
+// by a label, with no reviewer half to turn on.
+func forBuildersOnly(k reviewkinds.Kind) bool {
+	return k.NoReview && len(k.Files) == 0 && find(buildersOnly(), k.Name) >= 0
+}
+
+// bugLabel is the label a code host's own bug reports have.
+const bugLabel = "bug"
+
+// buildersOnly are the ready-made kinds only builders use. The label for
+// clean-ups is the team's own: nothing says which it is, so it is asked for.
+func buildersOnly() []reviewkinds.Kind { return reviewkinds.BuilderOnly(bugLabel, "clean-up") }
 
 // ownFiles are k's file patterns without the one for every pull request. A
 // kind keeps them while it reads every one, so going back needs no typing.
@@ -97,15 +118,20 @@ type choice struct {
 	// files are the patterns it would start with. Empty: Mergepace found none
 	// here, so the admin names them or picks every pull request.
 	files []string
+	// builders: only builders use it, for tasks with label ("" when the admin
+	// names it).
+	builders bool
+	label    string
 }
 
-// choices are the ready-made kinds that review nothing yet, the ones that fit
-// this repository first (in the design's order), then the rest.
+// choices are the ready-made kinds that aren't on, the ones that fit this
+// repository first (in the design's order), then the rest, then those only
+// builders use.
 func choices(on []reviewkinds.Kind, tree []string, pulls Pulls) []choice {
 	var fit, rest []choice
 	offers := reviewkinds.Offers(tree)
 	for _, k := range reviewkinds.ReadyMade() {
-		if i := find(on, k.Name); i >= 0 && !on[i].NoReview {
+		if find(on, k.Name) >= 0 {
 			continue
 		}
 		i := slices.IndexFunc(offers, func(o reviewkinds.Offer) bool { return same(o.Kind.Name, k.Name) })
@@ -123,53 +149,32 @@ func choices(on []reviewkinds.Kind, tree []string, pulls Pulls) []choice {
 		}
 		fit = append(fit, c)
 	}
+	for _, k := range buildersOnly() {
+		if find(on, k.Name) >= 0 {
+			continue
+		}
+		c := choice{name: k.Name, builders: true, line: "For builders only, on tasks with your label for it."}
+		if k.Labels[0] == bugLabel {
+			c.label, c.line = bugLabel, "For builders only, on tasks with the label "+bugLabel+"."
+		}
+		rest = append(rest, c)
+	}
 	return append(fit, rest...)
 }
 
-// turnOn is ks with the ready-made kind name reviewing, its approval needed. A
-// kind that only told builders keeps its files and what builders are told.
-func turnOn(ks []reviewkinds.Kind, name string, files []string, every bool) ([]reviewkinds.Kind, bool) {
-	ready := reviewkinds.ReadyMade()
-	i := find(ready, name)
-	if i < 0 {
-		return ks, false
+// ready is the ready-made kind called name, with what it tells builders and
+// what its reviewer looks for.
+func ready(name string) (reviewkinds.Kind, bool) {
+	all := append(reviewkinds.ReadyMade(), buildersOnly()...)
+	if i := find(all, name); i >= 0 {
+		return all[i], true
 	}
-	k, at := ready[i], find(ks, name)
-	if at >= 0 {
-		if !ks[at].NoReview {
-			return ks, false
-		}
-		old := ks[at]
-		old.NoReview, old.Advice, old.Text, old.Size = false, false, k.Text, k.Size
-		if k = old; len(ownFiles(k)) > 0 {
-			files = ownFiles(k)
-		}
-	}
-	k.Files = patterns(files, every)
-	if len(k.Files) == 0 && len(k.Labels) == 0 {
-		return ks, false
-	}
-	out := slices.Clone(ks)
-	if at >= 0 {
-		out[at] = k
-		return out, true
-	}
-	return append(out, k), true
+	return reviewkinds.Kind{}, false
 }
 
-// turnOff is ks with kind name reviewing nothing. What it tells builders
-// stays: that has its own switch.
+// turnOff is ks without kind name: both halves are off.
 func turnOff(ks []reviewkinds.Kind, name string) []reviewkinds.Kind {
-	out := slices.Clone(ks)
-	i := find(out, name)
-	switch {
-	case i < 0:
-	case out[i].Builders != nil && out[i].Builders.On:
-		out[i].NoReview, out[i].Advice = true, false
-	default:
-		out = slices.Delete(out, i, i+1)
-	}
-	return out
+	return slices.DeleteFunc(slices.Clone(ks), func(k reviewkinds.Kind) bool { return same(k.Name, name) })
 }
 
 // patterns are the file patterns saved for files, called on every pull
