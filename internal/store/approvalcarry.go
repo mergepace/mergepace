@@ -114,22 +114,23 @@ const newestApprovedRows = 50
 // approval on base that may count, on a commit other than head, younger
 // than approvals.Keep. One bounded read of the pull request's own rows.
 func (r *ApprovalRows) NewestApproved(ctx context.Context, repo string, pr int, base, head string) (string, bool, error) {
-	list, err := r.earlierApprovals(ctx, repo, pr, base, head, "")
+	now := time.Now()
+	list, err := r.earlierApprovals(ctx, repo, pr, base, head, "", now)
 	if err != nil {
 		return "", false, err
 	}
-	sha, ok := approvals.NewestOf(list, base, head, time.Now())
+	sha, ok := approvals.NewestOf(list, base, head, now)
 	return sha, ok, nil
 }
 
 // earlierApprovals are repo's (any case) pull request pr's newest approvals
 // given as kind ("" for the general reviewer) on base, on commits other
-// than head, younger than approvals.Keep: at most newestApprovedRows.
-func (r *ApprovalRows) earlierApprovals(ctx context.Context, repo string, pr int, base, head, kind string) ([]approvals.Approval, error) {
+// than head, younger than approvals.Keep at now: at most newestApprovedRows.
+func (r *ApprovalRows) earlierApprovals(ctx context.Context, repo string, pr int, base, head, kind string, now time.Time) ([]approvals.Approval, error) {
 	rows, err := r.db.pool.Query(ctx, `SELECT `+approvalColumns+` FROM approvals
 		WHERE repo = lower($1) AND pr = $2 AND sha <> $3 AND base = $4 AND base <> '' AND at >= $5 AND lower(kind) = lower($6)
 		ORDER BY at DESC, agent LIMIT `+strconv.Itoa(newestApprovedRows),
-		repo, pr, head, base, time.Now().Add(-approvals.Keep), strings.TrimSpace(kind))
+		repo, pr, head, base, now.Add(-approvals.Keep), strings.TrimSpace(kind))
 	if err != nil {
 		return nil, err
 	}
@@ -140,12 +141,12 @@ var _ approvals.KindStore = (*ApprovalRows)(nil)
 
 // NewestKindApproved is approvals.NewestOfKind from the approvals table
 // (#1235).
-func (r *ApprovalRows) NewestKindApproved(ctx context.Context, repo string, pr int, base, head, kind string) (string, bool, error) {
-	list, err := r.earlierApprovals(ctx, repo, pr, base, head, kind)
+func (r *ApprovalRows) NewestKindApproved(ctx context.Context, repo string, pr int, base, head, kind string, now time.Time) (string, bool, error) {
+	list, err := r.earlierApprovals(ctx, repo, pr, base, head, kind, now)
 	if err != nil {
 		return "", false, err
 	}
-	sha, ok := approvals.NewestOfKind(list, base, head, kind, time.Now())
+	sha, ok := approvals.NewestOfKind(list, base, head, kind, now)
 	return sha, ok, nil
 }
 

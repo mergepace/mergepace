@@ -102,10 +102,10 @@ type kindBackend struct {
 
 func kindVersionKey(a approvals.Approval) string { return a.SHA + " " + a.Agent + " " + a.Kind }
 
-func (b *kindBackend) NewestKindApproved(_ context.Context, _ string, _ int, base, head, kind string) (string, bool, error) {
+func (b *kindBackend) NewestKindApproved(_ context.Context, _ string, _ int, base, head, kind string, now time.Time) (string, bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	sha, ok := approvals.NewestOfKind(b.list, base, head, kind, time.Now())
+	sha, ok := approvals.NewestOfKind(b.list, base, head, kind, now)
 	return sha, ok, nil
 }
 

@@ -485,7 +485,7 @@ type KindMoveAsk struct {
 type KindStore interface {
 	// NewestKindApproved is the newest commit other than head that kind
 	// approved on base (NewestOfKind).
-	NewestKindApproved(ctx context.Context, repo string, pr int, base, head, kind string) (sha string, ok bool, err error)
+	NewestKindApproved(ctx context.Context, repo string, pr int, base, head, kind string, now time.Time) (sha string, ok bool, err error)
 	// KindMove returns what was saved for ask; ok is false when nothing was.
 	KindMove(ctx context.Context, ask KindMoveAsk) (m KindMove, ok bool, err error)
 	// SaveKindMove saves m for ask, unless one is saved already.

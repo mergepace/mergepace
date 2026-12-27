@@ -207,7 +207,7 @@ func (s *Server) kindStays(ctx context.Context, repo string, pr int, base, head 
 		s.Log.Warn("couldn't tell whether a kind's approval of an earlier commit stays; that kind is asked again", "repo", repo, "pr", pr, "kind", k.Name, "err", err)
 		return ""
 	}
-	approved, found, err := st.NewestKindApproved(ctx, repo, pr, base, head, k.Name)
+	approved, found, err := st.NewestKindApproved(ctx, repo, pr, base, head, k.Name, s.Now())
 	if err != nil {
 		return unread(err)
 	} else if !found {

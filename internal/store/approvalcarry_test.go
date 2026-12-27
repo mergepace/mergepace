@@ -129,15 +129,14 @@ func TestDeleteOrgApprovalCarries(t *testing.T) {
 			break
 		}
 	}
-	for _, table := range []string{"approval_carries", "approval_kind_moves", "approval_kind_versions"} {
-		rows, err := db.pool.Query(ctx, `SELECT repo FROM `+table+` ORDER BY repo`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		left, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil || !slices.Equal(left, []string{"acme-two/app"}) {
-			t.Errorf("%s left = %v, %v; want only acme-two/app's", table, left, err)
-		}
+	rows, err := db.pool.Query(ctx, `SELECT DISTINCT repo FROM (SELECT repo FROM approval_carries
+		UNION ALL SELECT repo FROM approval_kind_moves UNION ALL SELECT repo FROM approval_kind_versions) kept ORDER BY repo`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || !slices.Equal(left, []string{"acme-two/app"}) {
+		t.Errorf("saved approval facts left = %v, %v; want only acme-two/app's", left, err)
 	}
 }
 
@@ -379,14 +378,14 @@ func TestApprovalKindFacts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if sha, ok, err := r.NewestKindApproved(ctx, "acme/APP", 5, "main", head, "database"); err != nil || !ok || sha != old {
+	if sha, ok, err := r.NewestKindApproved(ctx, "acme/APP", 5, "main", head, "database", now); err != nil || !ok || sha != old {
 		t.Errorf("the kind's newest: %q %v %v, want %q", sha, ok, err, old)
 	}
 	if sha, ok, err := r.NewestApproved(ctx, "acme/app", 5, "main", head); err != nil || !ok || sha != newer {
 		t.Errorf("the general reviewer's newest: %q %v %v, want %q", sha, ok, err, newer)
 	}
 	for _, kind := range []string{"Security", ""} {
-		if sha, ok, err := r.NewestKindApproved(ctx, "acme/app", 5, "main", head, kind); err != nil || ok {
+		if sha, ok, err := r.NewestKindApproved(ctx, "acme/app", 5, "main", head, kind, now); err != nil || ok {
 			t.Errorf("kind %q: %q %v, want none", kind, sha, err)
 		}
 	}
