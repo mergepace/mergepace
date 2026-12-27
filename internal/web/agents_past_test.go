@@ -68,7 +68,7 @@ func TestAgentsPageListsPastSessions(t *testing.T) {
 	if !strings.Contains(before, `aria-label="Pause octo/live"`) || strings.Contains(before, "octo/finished") {
 		t.Errorf("above Past sessions:\n%s", before)
 	}
-	for _, want := range []string{"Sessions that worked here before. They aren&#39;t connected, and Mergepace can&#39;t start them.", `aria-label="Pause octo/finished"`} {
+	for _, want := range []string{"Sessions that worked here before. They aren&#39;t connected, and Mergepace can&#39;t start them.", `aria-label="Pause octo/finished"`, `Forget<span class="sr-only"> octo/finished`} {
 		if !strings.Contains(after, want) && !strings.Contains(after, strings.ReplaceAll(want, "&#39;", "'")) {
 			t.Errorf("under Past sessions, missing %q:\n%s", want, after)
 		}

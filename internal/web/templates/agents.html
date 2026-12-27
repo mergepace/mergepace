@@ -383,7 +383,7 @@ mergepace next --repo {{.Repo}} --agent builder-1</pre>
   {{else if eq $of "connections"}}<p class="hint">Nothing is connected yet.</p>{{end}}
   {{with $older}}<section aria-labelledby="older"><h3 id="older">Not seen for a while</h3>
   {{range .}}{{template "agentslot" agentRowOf $ .}}{{end}}</section>{{end}}
-  {{with $past}}<section aria-labelledby="past"><details id="past-sessions"><summary><h3 id="past">Past sessions ({{len .}})</h3></summary>
+  {{with $past}}<section aria-labelledby="past"><details id="past-sessions" class="ui-fold past-fold"><summary><h3 id="past">Past sessions ({{len .}})</h3></summary>
   <p class="hint">Sessions that worked here before. They aren't connected, and Mergepace can't start them.</p>
   {{range .}}{{template "agentslot" agentRowOf $ .}}{{end}}</details></section>{{end}}
 </div>{{end}}
