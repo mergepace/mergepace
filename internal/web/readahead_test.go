@@ -120,19 +120,16 @@ func TestListIsReadWhileAccessIsChecked(t *testing.T) {
 			t.Error("the role was read before the person's access was known")
 		}
 		close(answer)
-		want, minReads, maxReads := http.StatusOK, 1, 2
+		want, reads := http.StatusOK, 1
 		if !may {
-			want, minReads, maxReads = http.StatusNotFound, 0, 0
+			want, reads = http.StatusNotFound, 0
 		}
 		if got := <-code; got != want {
 			t.Errorf("may open %v: answered %d, want %d", may, got, want)
 		}
 		settleBackground(t, app)
-		// The role read ahead and the page's own read may both reach the code
-		// host when one starts just as the other ends: that is one extra
-		// read, never a read before the access was known (checked above).
-		if n := len(roles); n < minReads || n > maxReads {
-			t.Errorf("may open %v: the role was read %d times, want %d to %d", may, n, minReads, maxReads)
+		if n := len(roles); n != reads {
+			t.Errorf("may open %v: the role was read %d times, want %d", may, n, reads)
 		}
 	}
 }

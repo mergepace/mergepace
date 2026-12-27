@@ -627,6 +627,16 @@ func (s *Server) permissionWithID(ctx context.Context, login string, userID int6
 	// share one GitHub call, so a burst of connector writes doesn't spend
 	// the installation's request limit. The shared answer carries both.
 	out, err := s.sharedAccountCtx(ctx, key, func() (accountAnswer, error) {
+		// A lookup that ended between the check above and this call has
+		// kept its answer: use it, so the burst makes one read, not two.
+		if !fresh {
+			s.permMu.Lock()
+			e, kept := s.permsCache().Get(key)
+			s.permMu.Unlock()
+			if kept && (s.Now().Sub(e.at) < permTTL || s.Now().Before(e.until)) {
+				return accountAnswer{perm: e.perm, id: e.id}, nil
+			}
+		}
 		perm, id, err := s.lookupPermission(ctx, login, userID, repo, byLogin)
 		if err != nil {
 			return accountAnswer{}, err
