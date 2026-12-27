@@ -915,17 +915,24 @@ only ever makes merging stricter.
 - A person's approval on the code host counts for every kind.
 - The rule against approving your own work holds for each kind, as for the
   general reviewer.
-- A kind's approval doesn't carry over to a new commit yet: after a push,
-  the kind reviews again.
+- After a new commit, a kind reviews again only when one of its own files
+  changed since it approved. Otherwise its approval stays, with no setting
+  to turn on. It is asked again when the kind itself changed (its text,
+  files, labels or size), when the pull request now merges into another
+  branch, when the branch was rewritten, and whenever Mergepace can't list
+  every changed file. A kind that only labels call reviews every new commit
+  that changes a file. Merging `main` into the branch counts what `main`
+  changed too. The general reviewer's approval never stays this way.
 - An **advice only** kind writes its findings as one comment and holds
   nothing.
 - A list of changed files that couldn't be read whole calls every needed
   kind.
 
 The merge rules check has one line for each needed kind the pull request
-calls ("✓ Database: approved", "! Database: waiting for its review (2 of
-its files changed)"), and while only kinds hold it, its first line says
-which review it waits for. When no agent can do a kind's review (it needs a
+calls ("✓ Database: approved", "✓ Database: approved 4f2a91c, none of its
+files changed since", "! Database: waiting for its review (2 of its files
+changed)"), and while only kinds hold it, its first line says which review
+it waits for. When no agent can do a kind's review (it needs a
 strong agent and no strong reviewer connection works), Today › Needs you
 says so for that pull request, with **Add a strong reviewer**, or approve
 it yourself. Asking for changes as a kind comes later; until then a kind
