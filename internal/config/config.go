@@ -414,6 +414,10 @@ type Config struct {
 	// WeakSpots is the server file's weak_spots (docs/design/weakspots;
 	// config_weakspots.go).
 	WeakSpots WeakSpots `yaml:"weak_spots"`
+	// SaveWork is save_work: SaveWorkOff (the default, also when left out)
+	// or SaveWorkOn. A value Mergepace can't read counts as SaveWorkOff
+	// (savework.go).
+	SaveWork string `yaml:"save_work"`
 	// Triage says whether Mergepace may start the triage role when
 	// someone without write access opens an issue (launch design,
 	// "Triage"): TriageOff (the default) or TriageOn. A value Mergepace
@@ -819,6 +823,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := PlannerTasksError(c.Tasks.PlannerTasks); err != nil {
+		return err
+	}
+	if err := SaveWorkError(c.SaveWork); err != nil {
 		return err
 	}
 	if err := AboutCodeError(c.Prompts.AboutCode); err != nil {

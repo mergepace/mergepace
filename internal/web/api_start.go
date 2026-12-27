@@ -1497,6 +1497,15 @@ func aboutCodeText(files []string, found []taskbrief.Finding) string {
 // are kept), else the server's file (not set is on). Settings that can't
 // be read count as off, the stricter (fail closed).
 func aboutCodeOn(router *route.Router, repo string, leveled bool, read func() (*levelsRead, error)) bool {
+	return onAtLevels(router, repo, leveled, read, config.Config.AboutCodeIn, levels.AboutCodeOn)
+}
+
+// onAtLevels reports whether an on or off setting whose stricter side is off
+// is on for repo: as inForce reads the settings in force at its levels (read,
+// used only when leveled settings are kept), else as inFile reads the
+// server's file. Settings that can't be read count as off (fail closed).
+func onAtLevels(router *route.Router, repo string, leveled bool, read func() (*levelsRead, error),
+	inFile func(config.Config) bool, inForce func(levels.Effective, config.Config) bool) bool {
 	if router == nil {
 		return false
 	}
@@ -1505,16 +1514,16 @@ func aboutCodeOn(router *route.Router, repo string, leveled bool, read func() (*
 		return false
 	}
 	if !leveled {
-		return cfg.AboutCodeIn()
+		return inFile(cfg)
 	}
 	lv, err := read()
 	if err != nil {
 		return false
 	}
 	if lv == nil {
-		return cfg.AboutCodeIn()
+		return inFile(cfg)
 	}
-	return levels.AboutCodeOn(lv.eff, cfg)
+	return inForce(lv.eff, cfg)
 }
 
 // KindsOnHeadReader is a LauncherStore that knows the kinds of reviewers

@@ -80,6 +80,8 @@ var panelAsks = []struct {
 	{id: "z_mot", key: "max_open_tasks", value: "100", undo: true},
 	{id: "z_mw", key: "max_waiting", value: "500", asks: true},
 	{id: "z_mw", key: "max_waiting", value: "20", undo: true},
+	{id: "z_save", key: "save_work", value: "on", asks: true},
+	{id: "z_save", key: "save_work", value: "off", from: url.Values{"save_work": {"on"}}, undo: true},
 	{id: "perfolder", key: "max_open_per_folder", value: "8", asks: true},
 	{id: "hours", key: "quiet_hours", value: "workdays", undo: true},
 	{id: "budget", key: "usage_budgets", value: "500M", undo: true},

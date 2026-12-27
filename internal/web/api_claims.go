@@ -42,6 +42,8 @@ type withInstructions struct {
 	// Branch is the branch to work on, when a task is assigned
 	// (suggestedBranch).
 	Branch string `json:"branch,omitempty"`
+	// Where the claim's work is saved as it goes (savedWork).
+	savedPart
 	// SettingsFrom is the level the instructions come from (locked: true
 	// when it locks them); not set until settings at levels are read.
 	SettingsFrom *levelOut `json:"settings_from,omitempty"`
@@ -764,7 +766,8 @@ func withKinds(instructions string, kinds []builderkinds.Given) string {
 func handout(s *Server, ctx context.Context, repo string, res route.Result, rulesVersion string) withInstructions {
 	saveAttached(ctx, s.Launch.Store, s.Log, repo, res, s.Now())
 	kinds := assignedKinds(ctx, s, repo, res)
-	return withInstructions{mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), res, withKinds(s.handoutInstructions(repo, res), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
+	saved := s.savedWork(ctx, repo, res)
+	return withInstructions{mustReaderOf(s).assignedKinds(ctx, repo, res, builderkinds.Names(kinds)), res, withKinds(saved.told(s.handoutInstructions(repo, res)), kinds), assignedTaskText(res), assignedFieldsOf(res), s.handoutBranch(repo, res), saved, s.instructionsFrom(repo, res), s.briefOf(repo, res), kindsPart{kinds}, s.assignedRulesKinds(ctx, repo, res, rulesVersion, builderkinds.Names(kinds))}
 }
 
 // Tasks already done (#64; internal/alreadydone decides, route holds the

@@ -255,9 +255,11 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 	// Before the check this delivery queues, which then finds a commit
 	// the merge queue took out tried (noteDequeued).
 	s.noteMergeQueue(r.Context(), event, &p)
-	s.queueChecks(event, p.Action, repoName(p.Repository), prNumber(p.PullRequest), p.Issue, p.CheckRun, p.CheckSuite, p.WorkflowRun, p.SHA)
-	// A merged or closed pull request's check says so (check_closed.go).
-	s.endCheckEvent(r.Context(), event, p.Action, repoName(p.Repository), p.PullRequest)
+	if pr := p.PullRequest; pr == nil || pr.Head.Repo == nil || !fromSavedBranch(repoName(p.Repository), pr.Head.Repo.FullName, pr.Head.Ref) {
+		s.queueChecks(event, p.Action, repoName(p.Repository), prNumber(p.PullRequest), p.Issue, p.CheckRun, p.CheckSuite, p.WorkflowRun, p.SHA)
+		// A merged or closed pull request's check says so (check_closed.go).
+		s.endCheckEvent(r.Context(), event, p.Action, repoName(p.Repository), p.PullRequest)
+	}
 	defaultBranch := ""
 	if p.Repository != nil {
 		defaultBranch = p.Repository.DefaultBranch
@@ -593,6 +595,14 @@ func (s *Server) handleDelivery(w http.ResponseWriter, r *http.Request, arrived 
 			http.Error(w, errHookRetry.Error(), http.StatusServiceUnavailable)
 			return
 		}
+		if merged != nil && merged.Base.Ref == p.Repository.DefaultBranch {
+			for _, ref := range route.ClosingRefs(merged.Body) {
+				if !strings.HasPrefix(ref, "#") { // an issue it closes comes as its own event
+					tasks = append(tasks, ref)
+				}
+			}
+		}
+		s.cleanSavedBranches(repo, tasks) // once the claims ended, so nothing is saved there any more
 	}
 	if partly {
 		// Some of it couldn't be confirmed: what was is applied, the rest

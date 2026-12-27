@@ -86,6 +86,8 @@ func mergeFail(err error) string {
 	switch {
 	case errors.Is(err, errClosed):
 		return "That pull request is already merged or closed."
+	case errors.Is(err, errSavedBranch):
+		return "That pull request was opened from a saved branch, which holds a run's unfinished edits: it gets no review and never merges. Open one from the task's own branch, and close it."
 	case errors.As(err, &ge) && ge.Status == http.StatusNotFound:
 		return "No pull request with that number in this repository."
 	case errors.Is(err, settings.ErrRepoIDUnknown) || errors.Is(err, settings.ErrNoRepoID):

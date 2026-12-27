@@ -48,6 +48,11 @@ func (s *Server) UseDueWork(d *duework.Scheduler) error {
 		return nil
 	}
 	s.Due = d
+	if s.BranchPushes != nil { // nothing else remembers a saved branch
+		if err := d.Register(savedBranchesJob(s)); err != nil {
+			return err
+		}
+	}
 	return s.registerSweepJob()
 }
 

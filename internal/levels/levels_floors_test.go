@@ -195,6 +195,9 @@ func TestStricterWithoutDirection(t *testing.T) {
 		if d.Setting == TrainsAtOnce {
 			l.Settings[d.Setting] = setLock("1", Stricter)
 		}
+		if d.Setting == SaveWork {
+			l.Settings[d.Setting] = setLock(config.SaveWorkOff, Stricter)
+		}
 		if d.Setting == AboutCode {
 			l.Settings[d.Setting] = setLock(config.AboutCodeOff, Stricter)
 		}
