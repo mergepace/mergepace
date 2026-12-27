@@ -31,7 +31,7 @@ func TestSettingSavedPageSave(t *testing.T) {
 	if len(evs) != 1 {
 		t.Fatalf("%d lines, want 1: %+v", len(evs), evs)
 	}
-	if got := eventText(evs[0]); !strings.Contains(got, "changed Planner runs a day: ") || !strings.HasSuffix(got, " → 10") {
+	if got := eventText(evs[0]); !strings.Contains(got, "changed Planner starts a day: ") || !strings.HasSuffix(got, " → 10") {
 		t.Fatalf("line %q", got)
 	}
 	if looser, _ := events.ParseSettingChanged(evs[0].Detail); looser {

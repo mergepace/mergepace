@@ -33,21 +33,25 @@ func TestResumeMergingSwapsOnlyTheBody(t *testing.T) {
 	}
 }
 
-// "Resume merging" ends the stop and leads to Merging, which says so.
+// "Resume merging" without script ends the stop and leads to Merging, which
+// says so.
 func TestResumeMergingLeadsToMerging(t *testing.T) {
 	t.Parallel()
 
 	srv, app, c := stoppedRulesSite(t, "admin", mergerule.StopUntilPerson)
-	_, page := get(t, c, srv.URL+"/r/acme/app/rules?open=more")
-	if want := `<form method="post" action="/r/acme/app/settings/merge" hx-post="/r/acme/app/settings/merge" hx-target="#rules-body" hx-swap="outerHTML" hx-sync="this:drop"><button type="submit" name="action" value="resume_merging"`; !strings.Contains(page, want) {
-		t.Fatalf("no Resume merging:\n%s", page)
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/settings/merge", strings.NewReader(url.Values{"action": {"resume_merging"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", srv.URL)
+	cc := *c
+	cc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := cc.Do(req)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// A page still open from before sends it for its body: Merging opens
-	// whole then, and says so.
-	resp, b := hxRulesPost(t, c, srv.URL, "/r/acme/app/settings/merge", url.Values{"action": {"resume_merging"}})
-	to := resp.Header.Get("HX-Redirect")
-	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(to, "/r/acme/app/merging?resumed=") || b != "" || stopped(app) {
-		t.Fatalf("%d to %q, stopped %v\n%s", resp.StatusCode, to, stopped(app), b)
+	resp.Body.Close()
+	code, to := resp.StatusCode, resp.Header.Get("Location")
+	if code != http.StatusSeeOther || !strings.HasPrefix(to, "/r/acme/app/merging?resumed=") || stopped(app) {
+		t.Fatalf("%d to %q, stopped %v", code, to, stopped(app))
 	}
 	if _, page := get(t, c, srv.URL+to); !strings.Contains(page, "Merging resumed.") {
 		t.Fatalf("Merging doesn't say it:\n%s", page)

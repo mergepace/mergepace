@@ -721,6 +721,7 @@ func (s *Server) saveMerge(w http.ResponseWriter, r *http.Request) {
 		movedOn(w, r, mergingPath(repo))
 		return
 	}
+	w = s.hxRulesBody(w, r) // a press on Merging gets its body back
 	if isSourcesAction(action) {
 		// Rules › More › Where tasks come from (tasksources.go): it
 		// checks who may change it itself.

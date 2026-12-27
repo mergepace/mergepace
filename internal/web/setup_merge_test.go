@@ -562,7 +562,7 @@ func TestPauseFormOnlyOnToday(t *testing.T) {
 	if code, body = get(t, browser, site+"/r/acme/app/today?open=pause"); code != http.StatusOK || strings.Count(body, form) != 1 {
 		t.Fatalf("Pause's panel: %d, want the form once:\n%s", code, body)
 	}
-	for _, path := range []string{"/setup", "/rules", "/agents"} {
+	for _, path := range []string{"/setup", "/merging", "/agents"} {
 		code, body := get(t, browser, site+tabAt(path))
 		if code != http.StatusOK || strings.Contains(body, form) || strings.Contains(body, open) {
 			t.Errorf("%s: %d, has a Pause form", path, code)

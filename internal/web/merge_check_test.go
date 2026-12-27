@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"html"
 	"net/http"
 	"strings"
 	"testing"
@@ -100,8 +101,8 @@ func TestMergeCheckFollowsEvents(t *testing.T) {
 	h.mu.Unlock()
 	send("pull_request", `{"action":"synchronize",`+repo+`,"pull_request":{"number":42,"state":"open","head":{"ref":"claude/x"}}}`)
 	waitUntil(t, "the check to be turned off", func() bool { return app.checkOff("acme/app") })
-	if _, body := get(t, noFollow(), srv.URL+"/r/acme/app/rules"); !strings.Contains(body, "GitHub refused Mergepace's check") {
-		t.Fatalf("the rules page doesn't say the check was refused (off=%v, posts %v)\n%s", app.checkOff("acme/app"), posts(), body)
+	if _, body := get(t, noFollow(), srv.URL+"/r/acme/app/merging"); !strings.Contains(html.UnescapeString(body), "GitHub refuses Mergepace's check here.") {
+		t.Fatalf("Merging doesn't say the check was refused (off=%v, posts %v)\n%s", app.checkOff("acme/app"), posts(), body)
 	}
 }
 
@@ -159,10 +160,10 @@ func TestMergeCheckRetriesAndRunsOnePerPR(t *testing.T) {
 
 	// Tightening the rules checks open pull requests again.
 	before := posts()
-	v := rulesForm()
-	v.Set("action", "save")
+	c := noFollow()
+	v := customizeFields(t, customizePage(t, c, srv.URL))
 	v.Set("default_then", "never")
-	if resp, _ := sendMerge(t, noFollow(), srv.URL, v); resp.StatusCode != http.StatusSeeOther {
+	if resp, _ := postCustomize(t, c, srv.URL, v, "save"); resp.StatusCode != http.StatusSeeOther {
 		t.Fatalf("save: %d", resp.StatusCode)
 	}
 	wait(before + 1)

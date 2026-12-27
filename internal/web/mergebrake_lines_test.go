@@ -21,7 +21,7 @@ func TestPagesReadTheStopWithoutSaving(t *testing.T) {
 	setBrake(t, app, 0, mergerule.StopUntilPerson)
 	breakAfter(app, true, time.Minute, 0)
 	after41 := regexp.MustCompile(`right after (<a href="[^"]*/pull/41">)?#41(</a>)? merged\.`)
-	for _, page := range []string{"/r/acme/app/live", "/r/acme/app/rules"} {
+	for _, page := range []string{"/r/acme/app/live", "/r/acme/app/merging"} {
 		if _, b := get(t, c, srv.URL+page); !strings.Contains(b, "Mergepace stopped merging here") || !after41.MatchString(b) {
 			t.Fatalf("%s: stop not shown: %s", page, b)
 		}

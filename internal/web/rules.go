@@ -1421,7 +1421,7 @@ func (s *Server) undoRules(w http.ResponseWriter, r *http.Request) {
 	d, known := levels.Lookup(setting)
 	version, err := strconv.ParseInt(r.PostFormValue("v"), 10, 64)
 	c := s.undoCall(ctx, r, repo)
-	rules := repoPath(repo) + "/rules"
+	rules := mergingPath(repo) // the question, or Saved with its Undo, is said there
 	if !known || err != nil || c == nil {
 		http.Redirect(w, r, rules, http.StatusSeeOther)
 		return

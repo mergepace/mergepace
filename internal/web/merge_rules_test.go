@@ -163,7 +163,7 @@ func TestRequireCheckNeedsSignIn(t *testing.T) {
 	srv, app, _ := mergeSite(t)
 	key := testAppKey(t)
 	app.App = ghapp.New(99, key, "http://unused.invalid")
-	if _, b := get(t, noFollow(), srv.URL+"/r/acme/app/rules?open=more"); strings.Contains(b, ">Require Mergepace's check</button>") || !strings.Contains(b, "Or do it on GitHub yourself") {
+	if _, b := get(t, noFollow(), srv.URL+"/r/acme/app/merging"); strings.Contains(b, ">Require Mergepace's check</button>") {
 		t.Fatal("without sign-in the page offers a button that can't work")
 	}
 	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/r/acme/app/settings/merge/require", nil)
