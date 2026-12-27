@@ -368,6 +368,11 @@ func mergingPanel(ctx context.Context, s *Server, r *http.Request, f featurelist
 		}
 	case "eng":
 		filePanel(ctx, s, repo, p)
+		if _, has := s.trees().KeptFound(repo); !has && !panelWaits(r) {
+			panelLive(s, r, v.sp.at(f).Panel(f.ID), p)
+		} else {
+			rulesInUse(firstLook(ctx, r), s, repo, p)
+		}
 		if s.Settings != nil && !s.SettingsKept {
 			addCost(p, "This server has no database, so what is saved lasts until it restarts.")
 		}
@@ -465,17 +470,38 @@ func foundUnread(now codehost.FoundNow) string {
 // liveField in a panel's address asks the code host for what isn't kept.
 const liveField = "live"
 
+// secondLook reports whether r is a panel's own second look (panelLive), or a
+// press, which asks the code host anyway: those may wait for it.
+func secondLook(r *http.Request) bool {
+	return r.Method != http.MethodGet && r.Method != http.MethodHead || r.URL.Query().Has(liveField)
+}
+
+// firstLook is ctx for what a panel reads: kept answers only, but on its
+// second look.
+func firstLook(ctx context.Context, r *http.Request) context.Context {
+	if secondLook(r) {
+		return ctx
+	}
+	return withKeptHost(ctx)
+}
+
+// panelWaits reports whether a panel may wait a moment for the code host: a
+// page does so behind its frame (soon), a panel asked for alone only on its
+// second look.
+func panelWaits(r *http.Request) bool { return !isHX(r) || secondLook(r) }
+
 // panelLive has the panel at address panel ask once more, for what only the
 // code host knows: the panel itself never waits for it. A panel that answers
 // a press keeps what it says.
 func panelLive(s *Server, r *http.Request, panel string, p *ui.Panel) {
-	if p.Problem != "" || p.Saved != nil || p.Looser != nil {
+	if p.Problem != "" || p.Saved != nil || p.Looser != nil || r.URL.Query().Has(liveField) {
 		return
 	}
 	q := r.URL.Query()
 	q.Del("open")
 	q.Set(liveField, "1")
-	p.Body, _ = s.partial("merging", "panel-live", map[string]string{"Get": panel + "?" + q.Encode(), "Form": p.ID + "-panel-form"})
+	ask, _ := s.partial("merging", "panel-live", map[string]string{"Get": panel + "?" + q.Encode(), "Form": p.ID + "-panel-form"})
+	p.Body = ask + p.Body
 }
 
 // foundOld is how old the found files may be before their panel asks the code
@@ -649,6 +675,10 @@ func filePanel(ctx context.Context, s *Server, repo string, p *ui.Panel) {
 	if a, known := s.statusIssue.getAlerts(repo); known && a.Exists {
 		p.Save, p.Second = &ui.Action{Label: "Open the settings file ↗", Href: editLink(s.webBase(), repo, a.Branch, config.FileName)}, guide
 	}
+}
+
+// rulesInUse adds the merge rules in force, as a settings file holds them.
+func rulesInUse(ctx context.Context, s *Server, repo string, p *ui.Panel) {
 	text := ui.PanelText{Title: "The merge rules in use. From: " + s.mergeRulesFrom(repo), Folded: true, Text: "Mergepace can't read this repository's rules right now. Reload in a minute."}
 	if cfg, err := s.repoConfigChecked(ctx, repo); err == nil {
 		if b, err := yaml.Marshal(map[string]any{"merge": s.policyWithFound(ctx, repo, cfg.Merge)}); err == nil {

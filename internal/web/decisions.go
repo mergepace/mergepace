@@ -13,6 +13,7 @@ import (
 	"github.com/mergepace/mergepace/internal/access"
 	"github.com/mergepace/mergepace/internal/decisions"
 	"github.com/mergepace/mergepace/internal/events"
+	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/web/knowledge"
 	"github.com/mergepace/mergepace/internal/web/panels"
 	"github.com/mergepace/mergepace/internal/web/ui"
@@ -245,6 +246,20 @@ func (s *Server) decisionQuestions(ctx context.Context, repo string) []decisionQ
 		return nil
 	}
 	asked, _ := questionsOf(s.Router).Asked(ctx, repo)
+	return questionIssues(asked)
+}
+
+// decisionQuestionsKept is decisionQuestions from the last read; known is
+// false when there was none.
+func decisionQuestionsKept(s *Server, repo string) (out []decisionQuestion, known bool) {
+	if s.Router == nil {
+		return nil, true
+	}
+	asked, unread := questionsOf(s.Router).AskedKept(repo)
+	return questionIssues(asked), !unread
+}
+
+func questionIssues(asked []route.Question) []decisionQuestion {
 	var out []decisionQuestion
 	for _, q := range asked {
 		n, err := strconv.Atoi(strings.TrimPrefix(q.Ref, "#"))
@@ -336,11 +351,17 @@ func decisionsPanel(ctx context.Context, s *Server, r *http.Request, repo string
 	var ask []knowledge.Question
 	open := map[int]bool{}
 	if d.May {
-		qctx, cancel := context.WithTimeout(ctx, pageWait(knowledgeAskWait))
-		for _, q := range s.decisionQuestions(qctx, repo) {
+		asked, known := decisionQuestionsKept(s, repo)
+		if panelWaits(r) {
+			qctx, cancel := context.WithTimeout(ctx, pageWait(knowledgeAskWait))
+			asked = s.decisionQuestions(qctx, repo)
+			cancel()
+		} else if !known {
+			defer panelLive(s, r, repoPath(repo)+"/panel/dec", p)
+		}
+		for _, q := range asked {
 			ask, open[q.Number] = append(ask, knowledge.Question{Number: q.Number, Text: q.Line}), true
 		}
-		cancel()
 	}
 	var recorded []uiRow
 	list, err := s.RepoDecisions(ctx, repo, decisionsShown)

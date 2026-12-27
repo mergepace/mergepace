@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/agentrules"
+	"github.com/mergepace/mergepace/internal/github"
 	"github.com/mergepace/mergepace/internal/setupcheck"
 	"github.com/mergepace/mergepace/internal/store"
 )
@@ -74,8 +75,42 @@ func (s *Server) viewerOrgAdmin(ctx context.Context, r *http.Request, repo strin
 	if strings.EqualFold(login, ownerOf(repo)) {
 		return true
 	}
+	if keptHost(ctx) { // only the answers kept: never a call to the code host
+		admin, _ := keptOrgAdmin(s, login, id, repo)
+		return admin
+	}
 	admin, err := s.orgAdminOf(ctx, login, id, repo, false)
 	return err == nil && admin
+}
+
+// keptOrgAdmin is orgAdminOf from the answers kept; known is false when they
+// don't say.
+func keptOrgAdmin(s *Server, login string, id int64, repo string) (admin, known bool) {
+	if s.App == nil || login == "" || id <= 0 {
+		return false, true
+	}
+	kept := func(key string) (string, bool) {
+		s.permMu.Lock()
+		defer s.permMu.Unlock()
+		e, ok := s.permsCache().Get(key)
+		age := s.Now().Sub(e.at)
+		return e.perm, ok && age >= 0 && age < permTTL
+	}
+	if perm, ok := kept(permKey(login, id, repo, false)); !ok || perm != "admin" {
+		return false, ok
+	}
+	role, ok := kept(orgRoleKey(ownerOf(repo), login, id))
+	return ok && role == github.OrgAdmin, ok
+}
+
+// orgAdminKnown says whether viewerOrgAdmin can answer from what is kept.
+func orgAdminKnown(s *Server, r *http.Request, repo string) bool {
+	login, id := s.userID(r)
+	if id <= 0 || strings.EqualFold(login, ownerOf(repo)) {
+		return true
+	}
+	_, known := keptOrgAdmin(s, login, id, repo)
+	return known
 }
 
 // unreadableRefs are the references in force for repo whose last saved

@@ -298,6 +298,9 @@ func settingsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot
 			body = drawn(s, p, "stopusing", "stopblock", leavePage(ctx, s, r, sp.repo))
 		}
 		p.Body, p.Final = body, false
+		if !given && !panelWaits(r) { // who may delete the organization's data
+			panelLive(s, r, at.Panel(f.ID), p)
+		}
 	case "down":
 		p.Save = &ui.Action{Label: "Open the guide", Href: "/docs/how-to/when-mergepace-is-down"}
 	case "help":

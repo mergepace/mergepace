@@ -176,7 +176,12 @@ func (s *Server) stopPage(w http.ResponseWriter, r *http.Request) {
 
 // leavePage is what that panel shows before anything is pressed.
 func leavePage(ctx context.Context, s *Server, r *http.Request, repo string) pageData {
-	v := &leaveView{CanEdit: s.canEdit(ctx, r, repo), Left: s.stopLeft(repo), Org: s.orgDeleteFor(ctx, r, repo)}
+	v := &leaveView{CanEdit: s.canEdit(ctx, r, repo), Left: s.stopLeft(repo)}
+	if panelWaits(r) {
+		v.Org = s.orgDeleteFor(ctx, r, repo)
+	} else {
+		ctx = withKeptHost(ctx)
+	}
 	return stopData(ctx, s, r, repo, v, "")
 }
 
@@ -286,7 +291,9 @@ func (s *Server) planStop(ctx context.Context, repo string, v *leaveView) {
 	}
 	if s.statusIssuesOn() {
 		owner, name, _ := strings.Cut(repo, "/")
-		if num, open, _, err := s.StatusIssues.FindIssue(ctx, owner, name, StatusIssueTitle); err != nil || (num != 0 && open) {
+		if keptHost(ctx) { // not asked yet: told, not hidden
+			plan = append(plan, "Closes the status issue.")
+		} else if num, open, _, err := s.StatusIssues.FindIssue(ctx, owner, name, StatusIssueTitle); err != nil || (num != 0 && open) {
 			plan = append(plan, "Closes the status issue.")
 		}
 	}

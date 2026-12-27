@@ -302,6 +302,7 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature, res panels.Result) *ui.Panel {
 	ctx, cancel := context.WithTimeout(r.Context(), pageWait(heldSaveWait))
 	defer cancel()
+	r = r.WithContext(ctx) // whatever reads by the request keeps to the panel's time
 	v := readPanelValues(ctx, s, r, sp)
 	at := sp.at(f)
 	look := panels.Look{Values: v, Page: at, Result: res}
@@ -363,6 +364,9 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 		settingsPanel(ctx, s, r, sp, f, at, p)
 	case sp.repo != "" && f.Page == featurelist.Work:
 		workSays(ctx, s, v, f.ID, p)
+	}
+	if sp.repo != "" && f.ID == "z_sees" && !orgAdminKnown(s, r, sp.repo) {
+		panelLive(s, r, at.Panel(f.ID), p)
 	}
 	if sp.repo != "" && f.ID == "z_ptasks" && v.problem == "" {
 		plannerSays(ctx, s, v, p)
@@ -536,8 +540,7 @@ func panelDone(base, action, to string) bool {
 const panelSavedCookie = "mergepace_panel_saved"
 
 func keepPanelSaved(s *Server, w http.ResponseWriter, self string, res panels.Result) {
-	v := url.Values{"at": {self}, "saved": {res.Saved}, "undo": {res.Undo}}.Encode()
-	if res.Saved == "" || len(v) > 3000 {
+	if res.Saved == "" {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: panelSavedCookie, Value: base64.RawURLEncoding.EncodeToString([]byte(v)), Path: "/", MaxAge: 20,
@@ -961,7 +964,7 @@ func (v *panelValues) Choices(key string) ([]featurelist.Choice, string, bool) {
 			drop(config.SuggestionsTry)
 		}
 	case levels.AppErrorsHelperSees:
-		if v.sp.repo == "" || !v.s.viewerOrgAdmin(v.ctx, v.r, v.sp.repo) {
+		if v.sp.repo == "" || !v.s.viewerOrgAdmin(firstLook(v.ctx, v.r), v.r, v.sp.repo) {
 			drop(config.AppErrorsText)
 			return list, errorsSeesAdminOnly, true
 		}
