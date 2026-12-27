@@ -108,6 +108,15 @@ func TestFirstRunPickOverOwnRulesAsks(t *testing.T) {
 	}
 }
 
+// carefulAbove has the workspace set Careful with lock on it.
+func carefulAbove(lock levels.Lock) func(*panelSite) {
+	return func(p *panelSite) {
+		careful, _ := mergerule.Preset("only_docs")
+		p.hl.setWorkspace(levels.Merge, levels.Entry{Value: careful, Lock: lock})
+		p.app.LevelsChanged()
+	}
+}
+
 // Whoever may not change the rules, or can't be confirmed, saves nothing; nor
 // does a level the ones above don't allow, or a name that isn't a level.
 func TestFirstRunPickRefused(t *testing.T) {
@@ -118,19 +127,11 @@ func TestFirstRunPickRefused(t *testing.T) {
 		code int
 		says string
 	}{
-		"not an admin":  {func(p *panelSite) { p.setPerm("write") }, "tests_pass", http.StatusForbidden, "admins can change its merge rules"},
-		"outage":        {func(p *panelSite) { p.setPerm("outage") }, "tests_pass", http.StatusServiceUnavailable, "Try again in a minute"},
-		"no such level": {func(*panelSite) {}, "anything", http.StatusUnprocessableEntity, "Choose one of the four answers"},
-		"locked above": {func(p *panelSite) {
-			careful, _ := mergerule.Preset("only_docs")
-			p.hl.setWorkspace(levels.Merge, levels.Entry{Value: careful, Lock: levels.Locked})
-			p.app.LevelsChanged()
-		}, "tests_pass", 0, "Nothing was saved"},
-		"only stricter above": {func(p *panelSite) {
-			careful, _ := mergerule.Preset("only_docs")
-			p.hl.setWorkspace(levels.Merge, levels.Entry{Value: careful, Lock: levels.Stricter})
-			p.app.LevelsChanged()
-		}, "tests_pass", 0, ""},
+		"not an admin":        {func(p *panelSite) { p.setPerm("write") }, "tests_pass", http.StatusForbidden, "admins can change its merge rules"},
+		"outage":              {func(p *panelSite) { p.setPerm("outage") }, "tests_pass", http.StatusServiceUnavailable, "Try again in a minute"},
+		"no such level":       {func(*panelSite) {}, "anything", http.StatusUnprocessableEntity, "Choose one of the four answers"},
+		"locked above":        {carefulAbove(levels.Locked), "tests_pass", 0, "Nothing was saved"},
+		"only stricter above": {carefulAbove(levels.Stricter), "tests_pass", 0, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
