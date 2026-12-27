@@ -3,6 +3,7 @@ package route
 import (
 	"cmp"
 	"context"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"github.com/mergepace/mergepace/internal/taskform"
 	"maps"
 	"slices"
@@ -161,10 +162,13 @@ type waitState struct {
 	// handoffs are the pushed branches waiting for their pull requests, by
 	// task ref (lower case; handoff.go).
 	handoffs map[string]Handoff
+	// interrupted are the tasks whose runs stopped holding their claims,
+	// by task ref (lower case; interrupted.go).
+	interrupted map[string]interrupted.Stop
 }
 
 // readWaits reads repo's saved waits and reservations, and its hand-offs
-// (readHandoffs). Waits whose pull
+// (readHandoffs) and interrupted tasks (readInterrupted). Waits whose pull
 // request snap no longer lists open, saved before its list was read, end:
 // the merge or close ended them, and each one's file is reserved for its
 // task from then on (once the store says so). Reservations older than
@@ -174,6 +178,7 @@ type waitState struct {
 func (r *Router) readWaits(ctx context.Context, repo string, snap *snapshot) waitState {
 	ws := r.readTaskWaits(ctx, repo, snap)
 	ws.handoffs = r.readHandoffs(ctx, repo, snap)
+	ws.interrupted = r.readInterrupted(ctx, repo, snap)
 	return ws
 }
 

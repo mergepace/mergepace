@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/mergepace/mergepace/internal/interrupted"
 	"regexp"
 	"slices"
 	"strconv"
@@ -76,8 +77,12 @@ func (s *Server) ClaimEvent(kind string, l lease.Lease) {
 	s.Events.Add(e)
 	if kind == "expired" || kind == lease.StalledKind {
 		// Its run stopped without a word: what it pushed is saved for the
-		// next builder (handoff_ended.go).
-		saveBranchesOf(s, []lease.Lease{l}, func() {})
+		// next builder, and its task is interrupted (handoff_ended.go).
+		why := interrupted.WhyQuiet
+		if kind == lease.StalledKind {
+			why = interrupted.WhyStalled
+		}
+		saveBranchesOf(s, []lease.Lease{l}, why, func() {})
 	}
 }
 

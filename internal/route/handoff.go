@@ -245,10 +245,11 @@ func handoffBusy(handoffs map[string]Handoff) []InFlight {
 }
 
 // heldFor is what the saved rows hold for one decision (ws, from
-// readWaits): the files reserved for tasks whose waits ended, and those of
-// the pushed branches waiting for their pull requests.
+// readWaits): the files reserved for tasks whose waits ended, those of
+// the pushed branches waiting for their pull requests, and those of the
+// interrupted tasks (interrupted.go).
 func (r *Router) heldFor(repo string, ws waitState) []InFlight {
-	return append(r.reservedBusy(repo, ws.reserved), handoffBusy(ws.handoffs)...)
+	return slices.Concat(r.reservedBusy(repo, ws.reserved), handoffBusy(ws.handoffs), interruptedBusy(ws.interrupted))
 }
 
 // continueFor sets res.ContinueBranch when res hands out a task with a

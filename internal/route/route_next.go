@@ -123,7 +123,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 		return holdsUnread(), nil
 	}
 	ws := r.readWaits(ctx, repo, snap)
-	tasks = markStartHolds(ctx, r.markPathsWait(ctx, repo, markReserved(markPRWaits(tasks, ws.waits), ws.reserved, ws.since)))
+	tasks = markStartHolds(ctx, r.markPathsWait(ctx, repo, markInterrupted(markReserved(markPRWaits(tasks, ws.waits), ws.reserved, ws.since), ws.interrupted)))
 	// Files reserved for tasks whose waits ended (addfiles_wait.go) are
 	// held for every other task.
 	// So are the files of pushed branches waiting for their pull requests
@@ -161,7 +161,7 @@ func (r *Router) nextOn(ctx context.Context, repo, agent, holder string, snap *s
 		r.logger().Warn("route: couldn't read the review rounds or task sizes; nothing is handed out", "repo", repo, "err", err)
 		return holdsUnread(), nil
 	}
-	fresh = markStartHolds(ctx, r.markPathsWait(ctx, repo, markReserved(markPRWaits(fresh, ws.waits), ws.reserved, ws.since)))
+	fresh = markStartHolds(ctx, r.markPathsWait(ctx, repo, markInterrupted(markReserved(markPRWaits(fresh, ws.waits), ws.reserved, ws.since), ws.interrupted)))
 	fresh = r.markAfterRefs(ctx, repo, snap, fresh)
 	res, _, err = r.pick(repo, agent, holder, snap, fresh, r.orderWaits(ctx, repo, snap, fresh), reserved, func(int) bool { return true }, pulled, maxTier, h)
 	if err != nil {
@@ -290,7 +290,9 @@ func (r *Router) pick(repo, agent, holder string, snap *snapshot, tasks []Task, 
 	if cfg.FoldersFirstOn() {
 		tasks = spreadFolders(tasks, folderWorkOf(r.busy(snap, active, agent, holder)))
 	}
-	tasks = ownHeldFirst(tasks)
+	// Tasks kept for their own work (an interrupted task, files reserved
+	// for it) go first among the tasks of their label (interrupted.go).
+	tasks = ownHeldFirst(keptFirst(tasks))
 
 	busy := append(withoutAside(r.busy(snap, active, agent, holder), setAsidePulls(snap, tasks)), reserved...)
 	busy = append(busy, startHeldBusy(tasks)...)
