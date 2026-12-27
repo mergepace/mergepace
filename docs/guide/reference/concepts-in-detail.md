@@ -366,9 +366,15 @@ Where each row appears:
   connector without a launcher. They're never listed under a launcher.
 - Agents with an access key of their own and no machine stand on their
   own.
-- **Not seen for a while**, under each role on **Agents**: any agent with no activity for over a day, whatever its
+- **Not seen for a while**, under each role on **Agents**: any agent with no activity for over 7 days, whatever its
   status, unless it's working now. A paused one keeps its **Resume**
   there. Launchers always stay in view.
+- **Past sessions**, below the agents and connections on **Agents › Builders**
+  (closed until you open it): sessions that came in through the connector,
+  that no connection started, and that are not working, hold no task and
+  aren't paused, once they have been quiet for over a day. They can't be
+  started again. **Forget** and **Pause** work there. A session that calls
+  in again moves back to the main list.
 
 Above the list, **Runs that did nothing** says how many runs Mergepace
 started in the last 7 days called in, took no task and did no review
