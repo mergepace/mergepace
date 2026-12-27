@@ -148,7 +148,7 @@ func answerKnowledge(s *Server, w http.ResponseWriter, r *http.Request, repo, id
 // draw draws, with it.
 func answerPage(s *Server, w http.ResponseWriter, r *http.Request, repo, id, at string, code int, res panels.Result, draw func(*Server, http.ResponseWriter, *http.Request, string, int)) {
 	sp := panelSpot{repo: repo, base: repoPath(repo)}
-	f, ok := sp.feature(s, id)
+	f, ok := sp.feature(r.Context(), s, id)
 	if !ok && id != "" {
 		http.Error(w, "There's nothing by that name here. Open it again from its page.", http.StatusNotFound)
 		return

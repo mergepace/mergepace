@@ -130,9 +130,9 @@ func workspaceSpot(s *Server, r *http.Request) (panelSpot, bool) {
 // feature finds id among the features with a panel at sp. A workspace's
 // panels are its own pages' and, as its defaults, every feature that saves a
 // setting.
-func (sp panelSpot) feature(s *Server, id string) (featurelist.Feature, bool) {
+func (sp panelSpot) feature(ctx context.Context, s *Server, id string) (featurelist.Feature, bool) {
 	f, ok := featureAt(id)
-	if !ok || !panelOffered(s, sp, f) || sp.empty && !slices.Contains(noCodePanels, id) {
+	if !ok || !panelOffered(ctx, s, sp, f) || sp.empty && !slices.Contains(noCodePanels, id) {
 		return featurelist.Feature{}, false
 	}
 	if f.ID == "errors" && !errorsOffered(s, sp) { // the tool alone: nothing to choose
@@ -173,9 +173,9 @@ func errorsOffered(s *Server, sp panelSpot) bool {
 
 // panelOffered leaves out what this server doesn't offer here: errors from an
 // app, but for a tool that is connected already, to be seen and removed.
-func panelOffered(s *Server, sp panelSpot, f featurelist.Feature) bool {
+func panelOffered(ctx context.Context, s *Server, sp panelSpot, f featurelist.Feature) bool {
 	if f.ID == "notests" {
-		return noTestsOffered(s, sp)
+		return noTestsOffered(ctx, s, sp)
 	}
 	if f.ID == "errors" || f.Of == "errors" {
 		return errorsOffered(s, sp) || f.ID == "errors" && errorToolConnected(s, sp.repo)
@@ -218,7 +218,7 @@ func panelShow(s *Server) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		f, ok := sp.feature(s, r.PathValue("id"))
+		f, ok := sp.feature(r.Context(), s, r.PathValue("id"))
 		if !ok {
 			http.Error(w, "There's nothing by that name here. Close it and open it again from its page.", http.StatusNotFound)
 			return
@@ -284,7 +284,7 @@ func addressedPanel(s *Server, r *http.Request, d pageData) *ui.Panel {
 			sp = panelSpot{repo: d.Repo, base: repoPath(d.Repo)}
 		}
 	}
-	if f, ok = sp.feature(s, id); !ok || !posted && !strings.EqualFold(sp.page(f), here) {
+	if f, ok = sp.feature(r.Context(), s, id); !ok || !posted && !strings.EqualFold(sp.page(f), here) {
 		return nil
 	}
 	res, pressed := r.Context().Value(panelResultKey{}).(panels.Result)
@@ -317,20 +317,20 @@ func buildPanel(s *Server, r *http.Request, sp panelSpot, f featurelist.Feature,
 	if f.ID == "eng" { // every rare value of the app has its place here too
 		p.RareTitle = "Every rare value"
 		for _, x := range featurelist.All() {
-			if x.Of != "" && x.Of != f.ID && panelOffered(s, sp, x) {
+			if x.Of != "" && x.Of != f.ID && panelOffered(ctx, s, sp, x) {
 				p.Rare = append(p.Rare, panels.Row(x, v, at))
 			}
 		}
 	}
-	if _, ok := sp.feature(s, f.Of); !ok {
+	if _, ok := sp.feature(ctx, s, f.Of); !ok {
 		p.Back = nil
 	}
 	p.Rare = slices.DeleteFunc(p.Rare, func(row ui.Row) bool {
-		_, ok := sp.feature(s, strings.TrimPrefix(row.ID, "feature-"))
+		_, ok := sp.feature(ctx, s, strings.TrimPrefix(row.ID, "feature-"))
 		return !ok
 	})
 	for _, id := range f.Holds {
-		if held, ok := sp.feature(s, id); ok {
+		if held, ok := sp.feature(ctx, s, id); ok {
 			p.Rows = append(p.Rows, linkRow(panels.Row(held, v, at)))
 		}
 	}
@@ -484,14 +484,6 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 		}
 		base, id, _ := strings.Cut(self, "/panel/")
 		f, _ := featurelist.ByID(id)
-		if f.Confirm != "" && r.URL.Path == strings.TrimSuffix(base, "/settings")+confirmFields[f.Confirm].post {
-			// Asked for in the panel first; the handler checks it as well.
-			name := confirmName(s, r, s.ownerSeen(r, strings.TrimPrefix(base, "/w/")), f)
-			if typed := strings.TrimSpace(r.PostFormValue(confirmFields[f.Confirm].field)); name != "" && typed != name && (f.Confirm != "account" || !strings.EqualFold(typed, name)) {
-				show(panels.Result{Problem: "Type " + name + " to go on."})
-				return
-			}
-		}
 		plain := r.Clone(context.WithValue(r.Context(), panelPressKey{}, true))
 		for name := range plain.Header {
 			if strings.HasPrefix(name, "Hx-") {
@@ -517,8 +509,8 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 				return
 			}
 			res.Saved = f.Name
-		case rec.code >= 400:
-			res.Problem = strings.TrimSpace(rec.body.String())
+		default:
+			res.Problem = rec.refusal("Reload the page to see how it is now.")
 		}
 		show(res)
 	})
@@ -527,6 +519,15 @@ func panelAnswers(s *Server, mux http.Handler) http.Handler {
 // panelPressKey marks the run of a handler whose answer shows in the panel
 // (panelAnswers): what it refuses is a line of text, not a page of its own.
 type panelPressKey struct{}
+
+// typeName is what a delete says when the name typed isn't name: in the panel,
+// which says what goes, only what to type; elsewhere is what its page says.
+func typeName(r *http.Request, name, elsewhere string) string {
+	if pressedInPanel(r) {
+		return "Type " + name + " to go on."
+	}
+	return elsewhere
+}
 
 func pressedInPanel(r *http.Request) bool { return r.Context().Value(panelPressKey{}) != nil }
 
@@ -581,6 +582,18 @@ type panelRecorder struct {
 	code    int
 	through bool
 	body    bytes.Buffer
+}
+
+// refusal is what the handler refused, in its words. An answer that is no such
+// words (nothing, data, or a yes no panel knows) can't be shown, and is never
+// taken for done: then it says so, with what to do next.
+func (k *panelRecorder) refusal(next string) string {
+	if k.code >= 400 && strings.HasPrefix(k.header.Get("Content-Type"), "text/plain") {
+		if said := strings.TrimSpace(k.body.String()); said != "" {
+			return said
+		}
+	}
+	return "That didn't work, and Mergepace can't say why here. " + next
 }
 
 func (k *panelRecorder) Header() http.Header { return k.header }

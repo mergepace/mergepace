@@ -490,10 +490,11 @@ func (b *soonSet) take(key string, bd *soonBuild) {
 
 type soonKey struct{}
 
-// soon answers h's page within soonWait, or its frame.
+// soon answers h's page within soonWait, or its frame. A page that says what
+// a press left (panelResultKey) is that press's own: it joins no build.
 func (s *Server) soon(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || !soonPages[r.Pattern] || isHX(r) || r.Context().Value(soonKey{}) != nil {
+		if r.Method != http.MethodGet || !soonPages[r.Pattern] || isHX(r) || r.Context().Value(soonKey{}) != nil || r.Context().Value(panelResultKey{}) != nil {
 			h(w, r)
 			return
 		}

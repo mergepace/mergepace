@@ -260,63 +260,13 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 		}
 		return []string{}, ""
 	case levels.AgentRange:
-		n, problem := wholeNumber(text)
-		if problem != "" {
-			return nil, problem
-		}
-		if key == "agents.fewest" {
-			v.Fewest = n.(int)
-		} else {
-			v.Most = n.(int)
-		}
-		if v.Most < v.Fewest {
-			return nil, fmt.Sprintf("The most agents (%d) can't be below the fewest (%d). Change the other one first.", v.Most, v.Fewest)
-		}
-		return v, ""
+		return putAgents(key, text, v)
 	case levels.Detection:
-		if key == "agent_detection.accounts" {
-			v.Authors = entries(text)
-		} else {
-			v.BranchPrefixes = entries(text)
-		}
-		return v, ""
+		return putDetection(key, text, v)
 	case []config.TrustedStatus:
-		out := []config.TrustedStatus{}
-		for _, line := range entries(text) {
-			i := strings.LastIndex(line, ":")
-			if i < 1 || strings.TrimSpace(line[i+1:]) == "" {
-				return nil, "Write each status as its name, a colon and the account that posts it, like ci/build: build-bot."
-			}
-			t := config.TrustedStatus{Name: strings.TrimSpace(line[:i]), By: strings.TrimPrefix(strings.TrimSpace(line[i+1:]), "@")}
-			// One listed already keeps the account's ID. A new one has none
-			// yet: whoever saves it finds the ID first, so a renamed account
-			// somebody else takes never counts.
-			if j := slices.IndexFunc(v, func(x config.TrustedStatus) bool { return x.Name == t.Name && strings.EqualFold(x.By, t.By) }); j >= 0 {
-				t = v[j]
-			}
-			out = append(out, t)
-		}
-		return out, ""
+		return putStatuses(text, v)
 	case map[string]string:
-		if key == string(levels.RepoFiles) {
-			if !config.KnownRepoFile(text) {
-				return nil, pickOne
-			}
-			out := map[string]string{}
-			for _, k := range repofiles.Default().Kinds() {
-				out[k.Name] = text
-			}
-			return out, ""
-		}
-		out := map[string]string{}
-		for _, line := range entries(text) {
-			k, x, ok := strings.Cut(line, ":")
-			if k, x = strings.TrimSpace(k), strings.TrimSpace(x); !ok || k == "" || x == "" {
-				return nil, "Write each line as a name, a colon and its value."
-			}
-			out[k] = x
-		}
-		return out, ""
+		return putMap(key, text)
 	case mergerule.Policy:
 		return c.putRule(key, text, v)
 	case prchecks.Settings:
@@ -324,71 +274,161 @@ func (c Codec) Put(key, text string, v any) (any, string) {
 	case settings.Budgets:
 		return putBudget(key, text, v)
 	case settings.PlanLimit:
-		if key == "plan_limit.holds_all" {
-			v.HoldsAll = text == on
-			return v, ""
-		}
-		n, problem := wholeNumber(text)
-		if problem != "" {
-			return nil, problem
-		}
-		v.Percent = n.(int)
-		return v, ""
+		return putPlanLimit(key, text, v)
 	case settings.BiggestTask:
-		if key == "biggest_task.hold" {
-			if text != on && text != off {
-				return nil, pickOne
-			}
-			if v.Amount == 0 {
-				return nil, "Say the most tokens for one task first."
-			}
-			v.HoldBig = text == on
-			return v, ""
+		return putBiggestTask(key, text, v)
+	case settings.RunUsage:
+		return putRunUsage(key, text, v)
+	case config.TrialRanges:
+		return putTrialRanges(key, text, v)
+	}
+	return nil, pickOne
+}
+
+// putAgents sets the fewest or the most agents at once.
+func putAgents(key, text string, v levels.AgentRange) (any, string) {
+	n, problem := wholeNumber(text)
+	if problem != "" {
+		return nil, problem
+	}
+	if key == "agents.fewest" {
+		v.Fewest = n.(int)
+	} else {
+		v.Most = n.(int)
+	}
+	if v.Most < v.Fewest {
+		return nil, fmt.Sprintf("The most agents (%d) can't be below the fewest (%d). Change the other one first.", v.Most, v.Fewest)
+	}
+	return v, ""
+}
+
+// putDetection sets the accounts or the branches of agents.
+func putDetection(key, text string, v levels.Detection) (any, string) {
+	if key == "agent_detection.accounts" {
+		v.Authors = entries(text)
+	} else {
+		v.BranchPrefixes = entries(text)
+	}
+	return v, ""
+}
+
+// putStatuses reads trusted statuses, one a line; v are those saved.
+func putStatuses(text string, v []config.TrustedStatus) (any, string) {
+	out := []config.TrustedStatus{}
+	for _, line := range entries(text) {
+		i := strings.LastIndex(line, ":")
+		if i < 1 || strings.TrimSpace(line[i+1:]) == "" {
+			return nil, "Write each status as its name, a colon and the account that posts it, like ci/build: build-bot."
 		}
-		if text == "" {
-			return Unset{}, ""
+		t := config.TrustedStatus{Name: strings.TrimSpace(line[:i]), By: strings.TrimPrefix(strings.TrimSpace(line[i+1:]), "@")}
+		// One listed already keeps the account's ID. A new one has none
+		// yet: whoever saves it finds the ID first, so a renamed account
+		// somebody else takes never counts.
+		if j := slices.IndexFunc(v, func(x config.TrustedStatus) bool { return x.Name == t.Name && strings.EqualFold(x.By, t.By) }); j >= 0 {
+			t = v[j]
 		}
+		out = append(out, t)
+	}
+	return out, ""
+}
+
+// putMap reads a name and its value a line, or one word for every kind of repository file.
+func putMap(key, text string) (any, string) {
+	if key == string(levels.RepoFiles) {
+		if !config.KnownRepoFile(text) {
+			return nil, pickOne
+		}
+		out := map[string]string{}
+		for _, k := range repofiles.Default().Kinds() {
+			out[k.Name] = text
+		}
+		return out, ""
+	}
+	out := map[string]string{}
+	for _, line := range entries(text) {
+		k, x, ok := strings.Cut(line, ":")
+		if k, x = strings.TrimSpace(k), strings.TrimSpace(x); !ok || k == "" || x == "" {
+			return nil, "Write each line as a name, a colon and its value."
+		}
+		out[k] = x
+	}
+	return out, ""
+}
+
+// putPlanLimit sets a part of the plan limit.
+func putPlanLimit(key, text string, v settings.PlanLimit) (any, string) {
+	if key == "plan_limit.holds_all" {
+		v.HoldsAll = text == on
+		return v, ""
+	}
+	n, problem := wholeNumber(text)
+	if problem != "" {
+		return nil, problem
+	}
+	v.Percent = n.(int)
+	return v, ""
+}
+
+// putBiggestTask sets the most tokens for one task, or whether a bigger one is held.
+func putBiggestTask(key, text string, v settings.BiggestTask) (any, string) {
+	if key == "biggest_task.hold" {
+		if text != on && text != off {
+			return nil, pickOne
+		}
+		if v.Amount == 0 {
+			return nil, "Say the most tokens for one task first."
+		}
+		v.HoldBig = text == on
+		return v, ""
+	}
+	if text == "" {
+		return Unset{}, ""
+	}
+	n, ok := Amount(text)
+	if !ok {
+		return nil, typeTokens
+	}
+	v.Amount = n
+	return v, ""
+}
+
+// putRunUsage sets the most tokens one role may use in a run.
+func putRunUsage(key, text string, v settings.RunUsage) (any, string) {
+	out := settings.RunUsage{}
+	for role, n := range v {
+		out[role] = n
+	}
+	switch role := part(key); text {
+	case "":
+		delete(out, role)
+	case off:
+		out[role] = settings.RunUsageOff
+	default:
 		n, ok := Amount(text)
 		if !ok {
 			return nil, typeTokens
 		}
-		v.Amount = n
-		return v, ""
-	case settings.RunUsage:
-		out := settings.RunUsage{}
-		for role, n := range v {
-			out[role] = n
-		}
-		switch role := part(key); text {
-		case "":
-			delete(out, role)
-		case off:
-			out[role] = settings.RunUsageOff
-		default:
-			n, ok := Amount(text)
-			if !ok {
-				return nil, typeTokens
-			}
-			out[role] = n
-		}
-		if len(out) == 0 {
-			return Unset{}, ""
-		}
-		return out, ""
-	case config.TrialRanges:
-		r := rangeOf(&v, part(key))
-		if r == nil {
-			return nil, pickOne
-		}
-		*r = config.TrialRange{}
-		if text != "" {
-			if n, err := fmt.Sscanf(text, "%d to %d", &r.Fewest, &r.Most); n != 2 || err != nil {
-				return nil, "Write how far it may move as two numbers, like 1 to 4."
-			}
-		}
-		return v, ""
+		out[role] = n
 	}
-	return nil, pickOne
+	if len(out) == 0 {
+		return Unset{}, ""
+	}
+	return out, ""
+}
+
+// putTrialRanges sets how far one number may move.
+func putTrialRanges(key, text string, v config.TrialRanges) (any, string) {
+	r := rangeOf(&v, part(key))
+	if r == nil {
+		return nil, pickOne
+	}
+	*r = config.TrialRange{}
+	if text != "" {
+		if n, err := fmt.Sscanf(text, "%d to %d", &r.Fewest, &r.Most); n != 2 || err != nil {
+			return nil, "Write how far it may move as two numbers, like 1 to 4."
+		}
+	}
+	return v, ""
 }
 
 const (

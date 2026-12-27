@@ -122,7 +122,7 @@ func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request) {
 		out := panels.Rows(sec, pv, sp.at(sec.Features[0]))
 		rows := out.Rows[:0]
 		for i, f := range sec.Features {
-			if _, ok := sp.feature(s, f.ID); ok && settingsHas(s, r, f.ID) {
+			if _, ok := sp.feature(ctx, s, f.ID); ok && settingsHas(s, r, f.ID) {
 				settingsRow(ctx, s, r, sp, f, &out.Rows[i])
 				rows = append(rows, out.Rows[i])
 			}

@@ -260,7 +260,7 @@ func (s *Server) overviewOf(ctx context.Context, repo string, open []codehost.Ch
 			item.Next = w
 		}
 		if ph.Phase == stats.PhaseNoTests {
-			item.Next, item.NextHref, item.NextLinkText = noTestsNext(s, repo, ans.facts)
+			item.Next, item.NextHref, item.NextLinkText = noTestsNext(ctx, s, repo, ans.facts)
 		}
 		if solo && ph.LineKind == stats.LineRisky {
 			item.Next = soloRiskyNext
@@ -1048,11 +1048,11 @@ func noTestsRulesLink(repo string) string {
 // noTestsNext is the sentence under a pull request no check ran on, with
 // its link: before 15 minutes it says tests may still start, after that it
 // is setupcheck.NoTestsReason, the one wording every screen uses (#3920).
-func noTestsNext(s *Server, repo string, f mergerule.Facts) (text, href, linkText string) {
+func noTestsNext(ctx context.Context, s *Server, repo string, f mergerule.Facts) (text, href, linkText string) {
 	if f.HeadAge > 0 && f.HeadAge < mergerule.NoTestsAfter {
 		return "No tests have started yet. Mergepace waits 15 minutes after a push before it says none ran.", "", ""
 	}
-	if !noTestsOffered(s, panelSpot{repo: repo}) {
+	if !noTestsOffered(ctx, s, panelSpot{repo: repo}) {
 		return setupcheck.NoTestsReason(false), "", ""
 	}
 	return setupcheck.NoTestsReason(true), noTestsRulesLink(repo), setupcheck.NoTestsLinkText
@@ -1062,9 +1062,9 @@ func noTestsNext(s *Server, repo string, f mergerule.Facts) (text, href, linkTex
 // request no tests ran on ("" when it doesn't apply): it is not allowed,
 // no check ran on its head for 15 minutes, the repository has seen no tests
 // lately, and "Needs no tests" doesn't cover it.
-func (s *Server) noTestsHeld(repo string, p mergerule.Policy, f mergerule.Facts, now time.Time) string {
+func (s *Server) noTestsHeld(ctx context.Context, repo string, p mergerule.Policy, f mergerule.Facts, now time.Time) string {
 	if f.CIState != github.ChecksNone || f.HeadAge < mergerule.NoTestsAfter || noTestsCovered(p, f) || s.testsSeen(repo, now) {
 		return ""
 	}
-	return setupcheck.NoTestsReason(noTestsOffered(s, panelSpot{repo: repo}))
+	return setupcheck.NoTestsReason(noTestsOffered(ctx, s, panelSpot{repo: repo}))
 }

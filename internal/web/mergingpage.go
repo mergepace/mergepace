@@ -260,7 +260,7 @@ func shortLines(ctx context.Context, s *Server, repo string, p mergerule.Policy,
 // panel.
 func mergingSections(v *panelValues, facts merging.Facts) (out []ui.Features) {
 	for _, sec := range featurelist.Sections(featurelist.Merging) {
-		sec.Features = slices.DeleteFunc(slices.Clone(sec.Features), func(f featurelist.Feature) bool { return !panelOffered(v.s, v.sp, f) })
+		sec.Features = slices.DeleteFunc(slices.Clone(sec.Features), func(f featurelist.Feature) bool { return !panelOffered(v.ctx, v.s, v.sp, f) })
 		card := panels.Rows(sec, v, v.sp.at(sec.Features[0]))
 		for i, f := range sec.Features {
 			facts.Show(f.ID, &card.Rows[i])
@@ -271,8 +271,10 @@ func mergingSections(v *panelValues, facts merging.Facts) (out []ui.Features) {
 }
 
 // noTestsOffered: "Needs no tests" does something only where the server's own
-// minimum, when it has one, allows folders. A list that is there always shows.
-func noTestsOffered(s *Server, sp panelSpot) bool {
+// minimum, when it has one, allows folders. A list that is there always shows. Pages, Find and the check
+// ask, so it reads what is kept and never waits for the code host: while that
+// can't tell, it is offered.
+func noTestsOffered(ctx context.Context, s *Server, sp panelSpot) bool {
 	floor, _, ok := s.Config.Lock.MergeFloor(s.Config.Merge)
 	if !ok || len(floor.NeedsNoTests) > 0 {
 		return true
@@ -280,7 +282,7 @@ func noTestsOffered(s *Server, sp panelSpot) bool {
 	if sp.repo == "" {
 		return false
 	}
-	cfg, err := s.repoConfigSaved(context.Background(), sp.repo)
+	cfg, err := s.repoConfigSaved(keptIDsOnly(ctx), sp.repo)
 	return settingsStop(err) || len(cfg.Merge.NeedsNoTests) > 0
 }
 

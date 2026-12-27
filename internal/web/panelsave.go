@@ -43,7 +43,7 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 			http.Error(w, formTooLarge, http.StatusRequestEntityTooLarge)
 			return
 		}
-		f, ok := sp.feature(s, r.PathValue("id"))
+		f, ok := sp.feature(r.Context(), s, r.PathValue("id"))
 		saves := f
 		if f.ID == "changes" && r.PostForm.Has(panels.UndoField) {
 			saves = changesUndo(f)
@@ -62,7 +62,7 @@ func panelPost(s *Server, mux http.Handler) http.HandlerFunc {
 		switch {
 		case isHX(r):
 			renderPanel(s, w, r, sp, f, res)
-		case code == http.StatusForbidden || code == http.StatusServiceUnavailable:
+		case res.Saved == "" && (code == http.StatusForbidden || code == http.StatusServiceUnavailable):
 			http.Error(w, res.Problem, code)
 		case code == http.StatusOK && len(res.Ask) == 0:
 			keepPanelSaved(s, w, sp.at(f).Self, res)
@@ -86,6 +86,9 @@ type panelSave struct {
 	// job is the connection that gets the panel's job, or loses it again, in
 	// this save; nil for none (agentspage.go).
 	job *jobChange
+	// also are the lines about what goes with a value given up and the panel
+	// doesn't show (panels.AlsoGoes).
+	also []string
 }
 
 func refusedPanel(code int, problem string) (panels.Result, int) {
@@ -253,7 +256,11 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 	if len(lines) > 0 {
 		key := undoKey(append(slices.Clone(lines), asked...))
 		if p.r.PostFormValue(panels.ConfirmField) != key {
-			return panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}, http.StatusOK
+			res := panels.Result{Ask: lines, Confirm: key, Posted: p.r.PostForm}
+			if !slices.ContainsFunc(lines, func(l string) bool { return !slices.Contains(p.also, l) }) {
+				res.AskTitle = "Nothing is saved yet:"
+			}
+			return res, http.StatusOK
 		}
 	}
 	undo := url.Values{}
@@ -279,7 +286,7 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		was := p.st
 		if res, code := p.inRow(kept, lines); code != 0 {
 			if len(cks) > 0 {
-				res.Problem = "Only a part was saved. " + res.Problem
+				p.halfSaved(&res, cks, undo)
 			} else if p.job != nil {
 				p.dropJob(p.job, &res)
 			}
@@ -294,6 +301,21 @@ func (p *panelSave) commit(cks []*checkedChange, kept []panels.Change, lines, as
 		undo.Set(undoJob+p.job.was.ID, "1")
 	}
 	return panels.Result{Saved: said, Undo: undo.Encode()}, http.StatusOK
+}
+
+// halfSaved makes res, why what is kept with the repository wasn't saved, say
+// what was: cks, with undo to put them back.
+func (p *panelSave) halfSaved(res *panels.Result, cks []*checkedChange, undo url.Values) {
+	if p.job != nil {
+		p.keepJob(p.job)
+		undo.Set(undoJob+p.job.was.ID, "1")
+	}
+	var names []string
+	for _, ck := range cks {
+		names = append(names, mustSetting(levels.Setting(ck.change.Setting)).Name)
+	}
+	res.Problem = "Only a part was saved. The rest wasn't" + strings.TrimPrefix(res.Problem, "Nothing was saved")
+	res.Saved, res.Undo = strings.Join(names, ", "), undo.Encode()
 }
 
 // undoJob goes before a connection's ID in an Undo's token: the save gave it
@@ -413,6 +435,10 @@ func (p *panelSave) atLevel(ch panels.Change) (cks []*checkedChange, lines []str
 		return nil, nil, prob
 	}
 	cks, lines = []*checkedChange{ck}, p.looser(d, ck, change)
+	if change.Op == store.UseParent {
+		also := p.alsoGoes(d, change)
+		p.also, lines = append(p.also, also...), addLines(lines, also)
+	}
 	if ch.Setting == levels.SuggestionsApply && ch.Text == config.SuggestionsTry {
 		// Trying also saves how far each number may move, in the same save.
 		if ranges := learnRangesChange(p.ctx, p.s, p.c); ranges != nil {
@@ -420,6 +446,19 @@ func (p *panelSave) atLevel(ch panels.Change) (cks []*checkedChange, lines []str
 		}
 	}
 	return cks, lines, nil
+}
+
+// alsoGoes names what giving up d here takes with it that the panel doesn't
+// show: a level holds a setting whole, so no part of it can stay behind.
+func (p *panelSave) alsoGoes(d levels.Def, change store.Change) []string {
+	after, known := chainWith(p.c, d, change)
+	server, _ := p.s.serverLevel()
+	eff, err := levels.Resolve(after, server)
+	if !known || err != nil {
+		return []string{inForceLooserText}
+	}
+	own := p.Value(string(d.Setting))
+	return panels.AlsoGoes(p.f, p, d.Setting, p.c.own.Level.Settings[d.Setting].Value, eff.Get(d.Setting).Value, own.Above)
 }
 
 func addLines(have, more []string) []string {

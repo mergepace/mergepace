@@ -271,7 +271,7 @@ func TestPanelFollowsSavedValue(t *testing.T) {
 	asked := 0
 	for _, f := range featurelist.All() {
 		sp := panelSpot{repo: "acme/app", base: "/r/acme/app"}
-		if f, ok := sp.feature(p.app, f.ID); !ok || len(f.Asks) == 0 {
+		if f, ok := sp.feature(t.Context(), p.app, f.ID); !ok || len(f.Asks) == 0 {
 			continue
 		}
 		for _, a := range f.For(featurelist.Names{Host: hostName, HostKey: config.SourceGitHub}).Asks {
@@ -483,8 +483,8 @@ func TestEveryPanelOpens(t *testing.T) {
 	waits := map[string]string{"dec": "DATABASE_URL", "told": "Email isn't set up on this server.", "delme": "can't be read just now", "changes": "no history of settings", "setup": "Setup", "leave": "Stop using Mergepace", "z_suggested": "None wait now.", "z_addfiles": "hasn't checked the files yet"}
 	for _, f := range featurelist.All() {
 		at := "/r/acme/app/panel/"
-		if _, ok := sp.feature(p.app, f.ID); !ok {
-			if _, ok := (panelSpot{}).feature(p.app, f.ID); !ok {
+		if _, ok := sp.feature(t.Context(), p.app, f.ID); !ok {
+			if _, ok := (panelSpot{}).feature(t.Context(), p.app, f.ID); !ok {
 				continue
 			}
 			at = "/settings/panel/"

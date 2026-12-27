@@ -192,7 +192,7 @@ func (c *findCall) features(q string) []find.Thing {
 	operator := operatorKept(c.s, c.r)
 	spotOf := func(f featurelist.Feature) (panelSpot, bool) {
 		for _, sp := range spots {
-			if _, ok := sp.feature(c.s, f.ID); ok {
+			if _, ok := sp.feature(c.ctx, c.s, f.ID); ok {
 				return sp, true
 			}
 		}
