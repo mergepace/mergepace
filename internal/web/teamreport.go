@@ -323,8 +323,10 @@ func buildTeamReport(f teamFacts) teamReport {
 			if v == "changes_asked" {
 				p.asked++
 			}
-		case events.Approved:
-			verdict(pull(e.PR), e.At, e.Detail)
+		case events.Approved, events.KindApproved:
+			// A kind's Detail has the kind after the commit.
+			commit, _, _ := strings.Cut(strings.TrimSpace(e.Detail), " ")
+			verdict(pull(e.PR), e.At, commit)
 		case events.CIFailed, events.CIPassed:
 			p := pull(e.PR)
 			if e.Kind == events.CIFailed {

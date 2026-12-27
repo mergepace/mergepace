@@ -70,7 +70,7 @@ func (ix *index) attribute(repo string, pr int, task string, opened int) (agent,
 	about := ix.byPull[pullKey{strings.ToLower(repo), pr}]
 	approved := map[string]bool{}
 	for _, j := range about {
-		if e := ix.evs[j]; e.Kind == events.Approved {
+		if e := ix.evs[j]; events.IsApproval(e.Kind) {
 			approved[agentname.Stable(e.Agent)] = true
 		}
 	}
@@ -156,7 +156,7 @@ func Agents(evs []Event, pulls []Pull, now time.Time, stops ...events.StopPeriod
 		}
 	}
 	for _, e := range ix.evs {
-		if e.Kind == events.Approved && strings.TrimSpace(e.Agent) != "" {
+		if events.IsApproval(e.Kind) && strings.TrimSpace(e.Agent) != "" {
 			get(e.Repo, agentname.Stable(e.Agent), false, e.At).Reviews++
 		}
 	}

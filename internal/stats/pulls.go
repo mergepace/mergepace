@@ -142,10 +142,11 @@ func (ix *index) pullRow(pp PullParts) Pull {
 					failed[commit] = true
 				}
 			}
-		case Review, events.Approved:
+		case Review, events.Approved, events.KindApproved:
 			// A reviewer's verdict: a review on the git host, a writer's
 			// verdict comment, or an approval through Mergepace
-			// (approve_pr), which records no review event (#2756).
+			// (approve_pr, also for one kind), which records no review
+			// event (#2756).
 			p.Reviewed = true
 			if verdict, head, _ := strings.Cut(strings.TrimSpace(e.Detail), " "); e.Kind == Review && verdict == PhaseChangesAsked {
 				asked[strings.ToLower(strings.TrimSpace(head))] = true
