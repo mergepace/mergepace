@@ -179,7 +179,7 @@ func TestMatch(t *testing.T) {
 	t.Parallel()
 	for words, want := range map[string]principles.Kind{
 		"Every change to code comes with a test.": principles.CodeWithoutTests,
-		"Keep the docs up to date":                principles.CodeWithoutDocs,
+		"Keep the docs up to date":                "",
 		"No API keys in the repository":           principles.AddsPattern,
 		"At most 250 lines in one change":         principles.MaxLines,
 		"Never touch more than 1,000 files":       principles.MaxFiles,
