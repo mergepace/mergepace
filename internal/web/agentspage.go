@@ -221,12 +221,19 @@ func agentsLook(s *Server, r *http.Request, repo, of string) pageData {
 // ListAgents are the agents the open panel lists: those that do its job, the
 // ones at work first, and every agent of no other job under Builders.
 func (d pageData) ListAgents() []agentRow {
-	return d.listAgents(func(a agentRow) bool { return !a.Older })
+	return d.listAgents(func(a agentRow) bool { return !a.Older && !a.Past })
 }
 
-// ListOlder are those that haven't been seen for a while.
+// ListOlder are those that haven't been seen for a while, except the
+// finished sessions, which ListPast lists.
 func (d pageData) ListOlder() []agentRow {
-	return d.listAgents(func(a agentRow) bool { return a.Older })
+	return d.listAgents(func(a agentRow) bool { return a.Older && !a.Past })
+}
+
+// ListPast are the finished connector sessions (agentPast), listed apart
+// under "Past sessions".
+func (d pageData) ListPast() []agentRow {
+	return d.listAgents(func(a agentRow) bool { return a.Past })
 }
 
 func (d pageData) listAgents(keep func(agentRow) bool) []agentRow {

@@ -19,8 +19,8 @@ func TestKeysOverHTMX(t *testing.T) {
 	t.Parallel()
 
 	app, srv := tokenServer(t)
-	now := time.Now()
-	app.Now = func() time.Time { return now }
+	clock := &firstClock{}
+	app.Now = clock.now
 	_, team := getTeam(t, http.DefaultClient, srv.URL+"/r/acme/app/agents")
 	page := []byte(team)
 	// The /cli/setup form goes to another page: hx-boost.
@@ -43,7 +43,7 @@ func TestKeysOverHTMX(t *testing.T) {
 	}
 	i := strings.Index(body, agenttoken.Prefix)
 	tok := body[i : i+strings.IndexAny(body[i:], "<\n ")]
-	if cl, err := app.Tokens.Check(tok, now); err != nil || cl.Repo != "acme/app" {
+	if cl, err := app.Tokens.Check(tok, clock.now()); err != nil || cl.Repo != "acme/app" {
 		t.Fatalf("token in the answer: %+v %v", cl, err)
 	}
 	if !strings.Contains(body, "Shown once: copy it now.") || !strings.Contains(body, `action="/connect/tokens/cancel"`) {
@@ -63,7 +63,7 @@ func TestKeysOverHTMX(t *testing.T) {
 	if strings.Contains(body, agenttoken.Prefix) || !strings.Contains(body, keyAgainMsg) {
 		t.Fatalf("second press: key shown %v, %.300s", strings.Contains(body, agenttoken.Prefix), body)
 	}
-	if n := len(app.Issued.Live(now)); n != 1 {
+	if n := len(app.Issued.Live(clock.now())); n != 1 {
 		t.Fatalf("%d keys after pressing twice, want 1", n)
 	}
 	// No later page shows it.
@@ -79,7 +79,7 @@ func TestKeysOverHTMX(t *testing.T) {
 
 	// A name that can't be kept: the block says so, 200.
 	app.WaitTeamReads() // the page's background read uses the clock below
-	now = now.Add(keyAgainWait)
+	clock.add(keyAgainWait)
 	resp, body = keyHXPost(t, http.DefaultClient, srv.URL+"/connect/tokens", "", url.Values{"repo": {"acme/app"}, "name": {strings.Repeat("x", 61)}})
 	keysBlock(t, resp, body)
 	if !strings.Contains(body, `<p class="error" role="alert">`+keyNameMsg) || strings.Contains(body, agenttoken.Prefix) {
@@ -87,7 +87,7 @@ func TestKeysOverHTMX(t *testing.T) {
 	}
 
 	// Cancel this key: the block, with the notice and the key gone.
-	nonce := app.Issued.Live(now)[0].Nonce
+	nonce := app.Issued.Live(clock.now())[0].Nonce
 	resp, body = keyHXPost(t, http.DefaultClient, srv.URL+"/connect/tokens/cancel", "", url.Values{"token": {nonce}, "repo": {"acme/app"}})
 	keysBlock(t, resp, body)
 	if !strings.Contains(body, "is cancelled") || strings.Contains(body, `action="/connect/tokens/cancel"`) {
@@ -105,8 +105,8 @@ func TestKeysOverHTMX(t *testing.T) {
 
 	// Cancel every key here: the block, with how many.
 	for i := 0; i < 2; i++ {
-		_, c, _ := app.Tokens.Make("acme/app", "", now)
-		if err := app.Issued.Add(c, now); err != nil {
+		_, c, _ := app.Tokens.Make("acme/app", "", clock.now())
+		if err := app.Issued.Add(c, clock.now()); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -115,7 +115,7 @@ func TestKeysOverHTMX(t *testing.T) {
 	if !strings.Contains(body, "2 access keys for acme/app cancelled") || strings.Contains(body, `action="/connect/tokens/cancel"`) {
 		t.Fatalf("cancel all: %.400s", body)
 	}
-	if n := len(app.Issued.Live(now)); n != 0 {
+	if n := len(app.Issued.Live(clock.now())); n != 0 {
 		t.Fatalf("%d keys left after cancelling every key", n)
 	}
 	// A form from another site is still refused.

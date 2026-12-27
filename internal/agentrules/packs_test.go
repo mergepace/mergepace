@@ -1,6 +1,12 @@
 package agentrules
 
-import "testing"
+import (
+	"reflect"
+	"regexp"
+	"testing"
+
+	"github.com/mergepace/mergepace/internal/principles"
+)
 
 func TestPacksAreValidAndFitTogether(t *testing.T) {
 	t.Parallel()
@@ -55,7 +61,7 @@ func TestOutsideCallsLineStartsOff(t *testing.T) {
 		if l.OffUntilPicked {
 			off++
 			if l.Block.Fails() != Advise {
-				t.Errorf("outside calls starts at %s; it must stay off until a folder is picked", l.Block.Fails())
+				t.Errorf("outside calls starts at %s; it must stay off until a person gives the text to look for", l.Block.Fails())
 			}
 		}
 		if l.RiskyFilesRule {
@@ -64,5 +70,86 @@ func TestOutsideCallsLineStartsOff(t *testing.T) {
 	}
 	if off != 1 || risky != 1 {
 		t.Fatalf("off=%d risky=%d, want 1 and 1", off, risky)
+	}
+}
+
+// A ready-made rule names no language, framework or code folder: it has to
+// work the same in any repository. The secret patterns are formats of keys,
+// so they are left out.
+func TestPacksNameNoLanguageOrFolder(t *testing.T) {
+	t.Parallel()
+	banned := regexp.MustCompile(`(?i)net/http|\bgolang\b|\bgo (code|files?|modules?)\b|python|javascript|typescript|\brust\b|\bruby\b|\bphp\b|django|rails|\breact\b|\.(go|py|js|ts|rb|rs|java|md)\b|\b(src|lib|app|cmd|internal|pkg|docs)/`)
+	for _, p := range Packs() {
+		for _, l := range p.Lines {
+			b := l.Block
+			texts := append([]string{b.Title, b.Text, l.Says}, b.AppliesTo...)
+			if b.Check != nil {
+				texts = append(texts, b.Check.Paths...)
+				if b.Check.Kind != principles.AddsPattern || b.Title != "No secrets in the code" {
+					texts = append(texts, b.Check.Pattern)
+				}
+			}
+			for _, s := range texts {
+				if m := banned.FindString(s); m != "" {
+					t.Errorf("%s / %s names %q in %q", p.ID, b.Title, m, s)
+				}
+			}
+		}
+	}
+}
+
+// Outside calls starts off and has no text to look for; Docs change with
+// code is the reviewer's, with no folders.
+func TestOutsideCallsAndDocsHaveNoBuiltInLookups(t *testing.T) {
+	t.Parallel()
+	for _, p := range Packs() {
+		for _, l := range p.Lines {
+			switch l.Block.Title {
+			case "Outside calls in one place":
+				if l.Block.Check != nil || l.Block.Fails() != Advise || !l.OffUntilPicked {
+					t.Errorf("outside calls must start off with no text to look for: %+v", l.Block)
+				}
+			case "Docs change with code":
+				if l.Block.Check != nil || len(l.Block.AppliesTo) > 0 || l.Block.CheckedBy != ByReviewer {
+					t.Errorf("docs change with code must be the reviewer's, with no folders: %+v", l.Block)
+				}
+			}
+		}
+	}
+}
+
+// Rules a repository already added stay as they are: AddPacks skips a line
+// whose title is there, so the old docs and outside-calls blocks come back
+// unchanged and no second copy is added.
+func TestAddPacksKeepsOldRulesUnchanged(t *testing.T) {
+	t.Parallel()
+	oldDocs := Block{Title: "Docs change with code", Text: "old", Principle: Principle{
+		CheckedBy: ByRule, WhenFails: Warn, AppliesTo: []string{"src/**"},
+		Check: &principles.Check{Kind: principles.CodeWithoutDocs, Paths: []string{"docs/**"}}}}
+	oldCalls := Block{Title: "Outside calls in one place", Text: "old", Principle: Principle{
+		CheckedBy: ByRule, WhenFails: Warn,
+		Check: &principles.Check{Kind: principles.AddsPattern, Pattern: "net/http"}}}
+	saved := []Block{oldDocs, oldCalls}
+	docs, _ := PackByID(PackDocs)
+	sec, _ := PackByID(PackSecurity)
+	out, _, err := AddPacks("x", saved, []Pack{docs, sec})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range saved {
+		var found int
+		for _, b := range out {
+			if b.Title != want.Title {
+				continue
+			}
+			found++
+			if b.Text != want.Text || b.CheckedBy != want.CheckedBy || b.Fails() != want.Fails() ||
+				!reflect.DeepEqual(b.AppliesTo, want.AppliesTo) || !reflect.DeepEqual(b.Check, want.Check) {
+				t.Errorf("%s changed: %+v", want.Title, b)
+			}
+		}
+		if found != 1 {
+			t.Errorf("%s appears %d times, want 1", want.Title, found)
+		}
 	}
 }

@@ -122,6 +122,7 @@ Mergepace gives each run its role's instructions (`start_info`); this section ad
 - Never write a person's name in what you post. A question only a person can answer starts "Owner?" and gets the label `needs-answer`. Cite a decision as "(owner, <date>)".
 - Never edit `.github/**`, `AGENTS.md`, `CLAUDE.md`, `.mergepace.yml` or `docs/design/**`.
 - This repository is public (owner, 2026-12-18): everything you post or commit is public. Never write a person's name, an email address, another repository's or a customer's name, hosting or account details (cloud project IDs, service addresses, runner or machine names), costs or prices, or links to private chats or sessions. Say "the owner", "another repository", "the hosted service". No prices, plan names or payment providers in this repository: those live in the private repository (owner, 2026-12-20). The generic plan hooks (`internal/integration/plans`, the monthly cap, Settings › Plan) are worked on here.
+- A feature meant only for paying customers never goes in this repository (owner, 2026-12-27): once published here it is free under the AGPL for good. Its code goes in the private repository; here goes only the generic plug-in point it needs, with nothing about the feature itself. What is public already (company sign-in and the audit log included) stays public. When a task doesn't say which one a feature is, ask on the issue ("Owner?") before writing code.
 
 ### Builders
 

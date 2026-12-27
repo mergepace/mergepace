@@ -619,6 +619,9 @@ type agentRow struct {
 	// Older: no activity for over agentsOlderAfter and not working, so the
 	// page folds it under "Older (N)".
 	Older bool
+	// Past: a finished connector session (agentPast); the page lists it
+	// under "Past sessions", apart from the agents and connections.
+	Past bool
 	// Connector and RanAs are agentStatus's: it came in through the
 	// connector (its own group), and the other names its launcher's runs
 	// used, folded into this row.

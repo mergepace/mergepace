@@ -194,6 +194,7 @@ ul.rows .when, ol.rows .when { white-space: nowrap; font-size: .9rem; }
 ul.rows .path, ol.rows .path { font-family: var(--mono); font-size: .8rem; }
 .working-details, .ui-fold { margin-top: .25rem; font-size: .85rem; color: var(--muted); }
 .working-details summary, .ui-fold summary { cursor: pointer; }
+.past-fold > summary h3 { display: inline; margin: 0; }
 .working-details .path { display: block; margin-top: .25rem; overflow-wrap: anywhere; }
 .warn { color: var(--warn); }
 .empty { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }

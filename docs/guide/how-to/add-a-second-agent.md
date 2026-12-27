@@ -31,8 +31,11 @@ tasks is "3 working", and it says whether "1 more would help" or it is
 
 Under **Connected**, in **Connections**, each one is named by its kind
 and where it runs (for example "Webhook at ci.example.com"), with its role
-and size under it. One with the same kind, role and size as another says
-"Same as …": one is enough, so remove or change one. Next to "Runs that did
+and size under it. A connection that runs as a GitHub account says "Runs as <login>". One with
+the same kind, role, size and account as another says "Same as …": one is
+enough, so remove or change one. Two on different accounts are not
+duplicates: each account has its own usage limit, and one account can review
+what the other built. Next to "Runs that did
 nothing", **What to change** opens the setting that lowers it.
 
 Next: [How to pause one agent](pause-one-agent.md), or

@@ -95,9 +95,15 @@ agent whose access key was cancelled, or that has been quiet for more than
 7 days, sits under **Not seen for a while**, where **Pause** and
 **Resume** still work.
 
+A session that came in through the connector, that no connection started, and
+that has been quiet for over a day (not working, holding no task, not
+paused) sits under **Past sessions** on **Agents › Builders**, closed until you
+open it. Mergepace can't start it again. When it calls in again, it moves
+back to the main list.
+
 ## Forget an old agent
 
-Under **Not seen for a while**, an admin can press **Forget** on an agent's row and
+Under **Not seen for a while** or **Past sessions**, an admin can press **Forget** on an agent's row and
 confirm. Its name leaves the list; its access keys, claims and history stay
 as they were. If the agent calls in again, it shows up as new. With **Only agents you know** on (**Agents › Builders**, under **Changed less
 often**), a forgotten agent has to be accepted again before it
