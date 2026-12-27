@@ -60,6 +60,7 @@ import (
 	"github.com/mergepace/mergepace/internal/orglimits"
 	"github.com/mergepace/mergepace/internal/proposals"
 	"github.com/mergepace/mergepace/internal/replay"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 	"github.com/mergepace/mergepace/internal/route"
 	"github.com/mergepace/mergepace/internal/safe"
 	"github.com/mergepace/mergepace/internal/settings"
@@ -1135,6 +1136,14 @@ func (s *Server) Routes() (http.Handler, error) {
 	}
 	if s.Router != nil && s.Router.QuarantinedFailed == nil {
 		s.Router.QuarantinedFailed = s.quarantinedFailed
+	}
+	if s.Router != nil && s.Router.Kinds == nil {
+		// A kind of work that asks for a size raises its tasks' tiers
+		// (docs/design/kinds/builders.md, "Which agent"): saved settings
+		// only. A read that fails lowers no tier (route.Router.Kinds).
+		s.Router.Kinds = func(ctx context.Context, repo string) ([]reviewkinds.Kind, error) {
+			return kindReadsOf(ctx, s, repo).kinds(repo)
+		}
 	}
 	if s.Router != nil && s.Router.Leases != nil && s.Router.Leases.KeyMaker == nil {
 		s.Router.Leases.KeyMaker = s.keyMaker

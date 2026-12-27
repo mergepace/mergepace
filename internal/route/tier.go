@@ -2,11 +2,14 @@ package route
 
 import (
 	"cmp"
+	"context"
+	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/mergepace/mergepace/internal/lease"
 	"github.com/mergepace/mergepace/internal/match"
+	"github.com/mergepace/mergepace/internal/reviewkinds"
 )
 
 // Task tiers (#82), weakest first. The dispatcher starts a task on a
@@ -49,6 +52,9 @@ func TaskTier(labels, paths, risky []string, strong, light string) string {
 type tiers struct {
 	strong, light string
 	risky         []riskyPattern
+	// sized are the kinds of work that ask builders for at least a size
+	// (withKinds), in the list's order.
+	sized []reviewkinds.Kind
 }
 
 // riskyPattern is one entry of the risky-files list, ready to compare.
@@ -79,8 +85,56 @@ func newTiers(risky []string, strong, light string) tiers {
 	return t
 }
 
-// of is TaskTier for one task.
+// withKinds is t with the kinds of work in force (docs/design/kinds/
+// builders.md, "Which agent"): a kind on for builders that asks for a size
+// raises the tier of each task its files or labels call to that size, and
+// never lowers one. Kinds off for builders, or asking no size, change
+// nothing.
+func (t tiers) withKinds(ks []reviewkinds.Kind) tiers {
+	t.sized = sizedKinds(ks)
+	return t
+}
+
+// sizedKinds are the kinds of ks on for builders that ask for a size.
+func sizedKinds(ks []reviewkinds.Kind) []reviewkinds.Kind {
+	var out []reviewkinds.Kind
+	for _, k := range ks {
+		if b := k.Builders; b != nil && b.On && strings.TrimSpace(b.Text) != "" &&
+			(b.Size == reviewkinds.SizeStandard || b.Size == reviewkinds.SizeStrong) {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// kindsKey says what of ks sets the tiers (the sized kinds' names, sizes,
+// files and labels), so a cached task list is read again once it changes.
+func kindsKey(ks []reviewkinds.Kind) string {
+	var b strings.Builder
+	for _, k := range sizedKinds(ks) {
+		b.WriteString(k.Name + "\x02" + k.Builders.Size + "\x02" + strings.Join(k.Files, "\x03") + "\x02" + strings.Join(k.Labels, "\x03") + "\x01")
+	}
+	return b.String()
+}
+
+// of is TaskTier for one task, raised by the sized kinds that call it.
 func (t tiers) of(labels, paths []string) string {
+	tier := t.base(labels, paths)
+	for _, k := range t.sized {
+		if tierRank(k.Builders.Size) <= tierRank(tier) {
+			continue // never lowers, and nothing to raise
+		}
+		// The same call as the kinds a builder is told (reviewkinds.ForTask):
+		// files and labels only.
+		if len(reviewkinds.ForTask([]reviewkinds.Kind{k}, reviewkinds.Task{Paths: paths, Labels: labels})) > 0 {
+			tier = k.Builders.Size
+		}
+	}
+	return tier
+}
+
+// base is TaskTier for one task, before the kinds of work.
+func (t tiers) base(labels, paths []string) string {
 	strong, light := t.strong, t.light
 	for _, l := range labels {
 		if strings.EqualFold(strings.TrimSpace(l), strong) {
@@ -204,4 +258,29 @@ func preferTier(tasks []Task, max string) []Task {
 		slices.SortStableFunc(group, func(a, b Task) int { return cmp.Compare(key(a), key(b)) })
 		return group
 	})
+}
+
+// kindsFor is the kinds of work in force for repo (Kinds), or none. When
+// they can't be read it gives the kinds last read for repo, so a short
+// failure never lowers a tier a kind raised; with none read before, the
+// error (fail closed: nothing the kinds decide is worked out without them).
+func (r *Router) kindsFor(ctx context.Context, repo string) ([]reviewkinds.Kind, error) {
+	if r.Kinds == nil {
+		return nil, nil
+	}
+	ks, err := r.Kinds(ctx, repo)
+	key := strings.ToLower(repo)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err != nil {
+		if last, ok := r.lastKinds[key]; ok {
+			return last, nil
+		}
+		return nil, fmt.Errorf("route: the kinds of work for %s couldn't be read: %w", repo, err)
+	}
+	if r.lastKinds == nil {
+		r.lastKinds = map[string][]reviewkinds.Kind{}
+	}
+	r.lastKinds[key] = ks
+	return ks, nil
 }
