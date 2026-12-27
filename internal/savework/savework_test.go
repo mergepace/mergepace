@@ -117,3 +117,43 @@ func TestReason(t *testing.T) {
 		}
 	})
 }
+
+// A stop while a save is on its way waits for it, without cutting it off,
+// also when the run's own context has ended; the last save comes after it.
+func TestStopWaitsForTheSaveOnItsWay(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var calls []string // one run at a time, so the loop and stop never write at once
+		release := make(chan struct{})
+		ctx, cancel := context.WithCancel(context.Background())
+		stop := Start(ctx, Every, func(ctx context.Context, args ...string) {
+			calls = append(calls, strings.Join(args, " "))
+			if args[0] != "save" {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				calls = append(calls, "cut off")
+			case <-release:
+				calls = append(calls, "saved")
+			}
+		})
+		time.Sleep(Every)
+		synctest.Wait() // the save is on its way
+		cancel()
+		stopped := make(chan struct{})
+		go func() {
+			stop(Error)
+			close(stopped)
+		}()
+		synctest.Wait()
+		if want := []string{"save"}; !slices.Equal(calls, want) {
+			t.Errorf("while the save is on its way: %q, want %q", calls, want)
+		}
+		close(release)
+		<-stopped
+		if want := []string{"save", "saved", "stop error"}; !slices.Equal(calls, want) {
+			t.Errorf("calls %q, want %q", calls, want)
+		}
+	})
+}

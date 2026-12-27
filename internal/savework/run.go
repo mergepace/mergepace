@@ -10,9 +10,9 @@ import (
 	"github.com/mergepace/mergepace/internal/safe"
 )
 
-// scriptTime is the longest one run of the script may take (its push has
-// two minutes).
-const scriptTime = 3 * time.Minute
+// scriptTime is the longest one run of the script may take: the last save
+// waits up to two and a half minutes for another one, and a push has two.
+const scriptTime = 5 * time.Minute
 
 // RunScript runs the script once in the clone at dir, with env as its
 // environment, and waits for it: args are "save", or "stop" with why the
@@ -35,7 +35,8 @@ type Runner func(ctx context.Context, args ...string)
 
 // Start runs the script every while ctx lasts (a save when something
 // changed), until the returned stop is called: stop ends the loop, waits
-// for a save on its way, then makes the last save with why the run
+// for a save on its way (neither stop nor the end of ctx cuts it off: the
+// script, killed, would leave its lock behind), then makes the last save with why the run
 // stopped (Credits, TimeLimit, Error, or "" when it ended by itself). The
 // last save runs even when ctx has ended. Call stop once.
 func Start(ctx context.Context, every time.Duration, run Runner) (stop func(reason string)) {
@@ -51,7 +52,7 @@ func Start(ctx context.Context, every time.Duration, run Runner) (stop func(reas
 			case <-lctx.Done():
 				return
 			case <-t.C:
-				run(lctx, "save")
+				run(context.WithoutCancel(ctx), "save")
 			}
 		}
 	})

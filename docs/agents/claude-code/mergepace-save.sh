@@ -42,6 +42,7 @@ L_STOPPED="Mergepace-Stopped:"
 L_RESETS="Mergepace-Resets-At:"
 L_LEFT="Mergepace-Left-Out:"
 every=300       # at most one save every 5 minutes while the run works
+lockwait=150    # the last save waits this long for another one: over a push's 120
 maxleft=50      # files named in one message as left out
 maxbytes=5000000
 
@@ -183,43 +184,65 @@ child() {
   resets=${MERGEPACE_SAVE_RESETS:-}
   valid_time "$resets" || resets=""
   say "saving the run's edits ($kind)."
+  state="$gitdir/mergepace-save.state"
+  # Before the claim is read (the whole transcript) and the lock is taken:
+  # a save that isn't due must not hold up the last one.
+  too_soon && return 0
   claim
   if [ -z "$branch" ]; then
     say "Mergepace named no saved branch for this run (saving is off, or no task is claimed): nothing was saved."
     return 0
   fi
 
-  # One save at a time; a lock older than 10 minutes was left by a save
-  # that was killed.
   lock="$gitdir/mergepace-save.lock"
-  if ! mkdir "$lock" 2>/dev/null; then
-    if [ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
-      rmdir "$lock" 2>/dev/null
-      mkdir "$lock" 2>/dev/null || return 0
-    else
-      return 0
-    fi
-  fi
+  take_lock || return 0
   trap 'rm -f "$gitdir/mergepace-save.index" "$gitdir/mergepace-save.msg"; rmdir "$lock" 2>/dev/null' EXIT INT TERM HUP
   save
 }
 
-save() {
-  state="$gitdir/mergepace-save.state"
+# take_lock lets one save run at a time. While another one runs, a save on
+# the way gives up: the next one comes in 5 minutes. The last save waits
+# for it instead, since nothing after it says why the run stopped; a lock
+# held for longer than a push may take was left by a save that was killed,
+# so the last save takes it over. So does any save after 10 minutes.
+take_lock() {
+  mkdir "$lock" 2>/dev/null && return 0
+  if [ "$kind" = "final" ]; then
+    say "waiting for another save to finish."
+    waited=0
+    while [ "$waited" -lt "$lockwait" ]; do
+      sleep 1
+      waited=$((waited + 1))
+      mkdir "$lock" 2>/dev/null && return 0
+    done
+  elif [ -z "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ]; then
+    return 1
+  fi
+  rmdir "$lock" 2>/dev/null
+  mkdir "$lock" 2>/dev/null
+}
+
+# too_soon says whether a save on the way came less than 5 minutes after
+# the last one. The run's last save never does.
+too_soon() {
+  [ "$kind" = "tick" ] || return 1
   now=$(date +%s)
-  last=0; ltree=""; lcommit=""; lbranch=""; lreason=""
+  last=$(sed -n 's/^last=//p' "$state" 2>/dev/null | head -n 1)
+  case "$last" in '' | *[!0-9]*) last=0 ;; esac
+  [ $((now - last)) -lt "$every" ] && [ "$now" -ge "$last" ]
+}
+
+save() {
+  too_soon && return 0 # another save may have ended since the first look
+  now=$(date +%s)
+  ltree=""; lcommit=""; lbranch=""; lreason=""
   if [ -r "$state" ]; then
-    last=$(sed -n 's/^last=//p' "$state" | head -n 1)
     ltree=$(sed -n 's/^tree=//p' "$state" | head -n 1)
     lcommit=$(sed -n 's/^commit=//p' "$state" | head -n 1)
     lbranch=$(sed -n 's/^branch=//p' "$state" | head -n 1)
     lreason=$(sed -n 's/^reason=//p' "$state" | head -n 1)
   fi
-  case "$last" in '' | *[!0-9]*) last=0 ;; esac
   if [ "$lbranch" != "$branch" ]; then ltree=""; lcommit=""; lreason=""; fi
-  if [ "$kind" = "tick" ] && [ $((now - last)) -lt "$every" ] && [ "$now" -ge "$last" ]; then
-    return 0
-  fi
 
   GIT_INDEX_FILE="$gitdir/mergepace-save.index"
   export GIT_INDEX_FILE GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0

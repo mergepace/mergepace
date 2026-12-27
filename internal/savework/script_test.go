@@ -478,6 +478,77 @@ func TestHookSavesFromItsOwnProcess(t *testing.T) {
 	}
 }
 
+// The last save waits for a save that is still running instead of giving
+// up, so why the run stopped is always saved. The lock goes only once the
+// script says that it waits. A save on the way still gives up.
+func TestLastSaveWaitsForAnother(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.claim("*.go")
+	r.write("a.go", "package a // edited\n")
+	lock := filepath.Join(r.dir, ".git", "mergepace-save.lock")
+	if err := os.Mkdir(lock, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.run("", "save")
+	if r.saved() != "" {
+		t.Fatal("a save on the way ran while another one did")
+	}
+
+	last := exec.Command("sh", "-c", Script, "mergepace-save", "stop", "credits")
+	last.Dir, last.Env = r.dir, append(r.env, "MERGEPACE_SAVE_FOREGROUND=1")
+	log, err := last.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := last.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewScanner(log)
+	waits := false
+	for !waits && lines.Scan() {
+		waits = strings.Contains(lines.Text(), "waiting for another save")
+	}
+	if !waits {
+		t.Fatalf("the last save didn't wait (%v)", last.Wait())
+	}
+	if err := os.Remove(lock); err != nil { // the other save is done
+		t.Fatal(err)
+	}
+	var rest []string
+	for lines.Scan() {
+		rest = append(rest, lines.Text())
+	}
+	if err := last.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if r.saved() == "" || Parse(r.message()).Reason != Credits {
+		t.Fatalf("the last save wasn't made; its log: %q", rest)
+	}
+	if _, err := os.Stat(lock); err == nil {
+		t.Error("the last save left its lock behind")
+	}
+}
+
+// A save that isn't due yet never takes the lock or reads the claim, so it
+// can't hold up the last save.
+func TestSaveNotDueTakesNoLock(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.claim("*.go")
+	r.write("a.go", "package a // edited\n")
+	r.setLast(time.Now())
+	cmd := exec.Command("sh", "-xc", Script, "mergepace-save", "save")
+	cmd.Dir, cmd.Env = r.dir, append(r.env, "MERGEPACE_SAVE_FOREGROUND=1")
+	trace, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(trace), "too_soon") || strings.Contains(string(trace), "mkdir") || strings.Contains(string(trace), "+ claim") || r.saved() != "" {
+		t.Errorf("a save that isn't due went on:\n%s", trace)
+	}
+}
+
 // The claim comes from the run's transcript when no file names it: the
 // last next_task or claim_task answer's saved_branch and save_paths. Other
 // tools' answers, and outside text in them, count for nothing.

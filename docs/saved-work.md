@@ -6,7 +6,7 @@ Saving writes to your repository, so it is off until an admin turns it on (the s
 
 ## What it does
 
-- **Every 5 minutes while the run works, when something changed, and once more when the run stops**, it commits the run's edits and pushes them to the claim's **saved branch**, named by Mergepace under `mergepace/saved/`. It never pushes anywhere else, and a saved branch never gets a pull request.
+- **Every 5 minutes while the run works, when something changed, and once more when the run stops**, it commits the run's edits and pushes them to the claim's **saved branch**, named by Mergepace under `mergepace/saved/`. It never pushes anywhere else, and a saved branch never gets a pull request. One save runs at a time: the last one waits for a save that is still running (at most two and a half minutes), and that save is never cut off.
 - **The agent's own work is never touched.** The script commits from an index of its own: the agent's branch, staging, files and history stay as they were. The saved commit's parents are the agent's last commit and the last save, so the saved branch only moves forward.
 - **Only the claim's files are saved.** Never an ignored file, and never a file that looks like it holds a secret (the same check as the "No secrets in the code" rule, and files such as `.env`, `*.pem` or `id_rsa`), nor a file over 5 MB. The commit message names each file it left out, and why, so nothing is dropped in silence.
 - **The last save says why the run stopped**, in fixed lines Mergepace reads:
