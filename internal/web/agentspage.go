@@ -370,7 +370,7 @@ func agentsPanel(ctx context.Context, s *Server, r *http.Request, sp panelSpot, 
 		return
 	}
 	p.Body = html
-	if f.ID == "reviewers" {
+	if f.ID == agentspage.Builders || f.ID == "reviewers" {
 		kindsBlock(ctx, s, r, sp, p)
 	}
 }

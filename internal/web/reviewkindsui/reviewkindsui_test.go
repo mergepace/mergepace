@@ -46,9 +46,17 @@ func posted(p *ui.Panel, set ...string) url.Values {
 				f.Set(g.Name, c.Value)
 			}
 		}
+		if g.Other != nil {
+			f.Set(g.Other.Name, g.Other.Value)
+		}
 	}
 	for _, x := range p.Fields {
 		f.Set(x.Name, x.Value)
+		for _, o := range x.Options {
+			if o.On {
+				f.Set(x.Name, o.Value)
+			}
+		}
 	}
 	for i := 0; i < len(set); i += 2 {
 		f.Set(set[i], set[i+1])
@@ -63,19 +71,19 @@ func TestAddListsFittingKindsFirst(t *testing.T) {
 	p := &ui.Panel{ID: AddID}
 	desk().Add(p)
 	items := p.Groups[0].Items
-	if len(items) != 7 || items[0].Title != "Database" || !items[0].On || items[1].Title != "Design" {
-		t.Fatalf("cards = %+v, want Database picked, then Design, of 7", items)
+	if len(items) != 9 || items[0].Title != "Database" || !items[0].On || items[1].Title != "Design" || items[7].Title != "Bug fix" || items[8].Title != "Clean-up" {
+		t.Fatalf("cards = %+v, want Database picked, then Design, and the two for builders last, of 9", items)
 	}
 	if want := "This repository has 2 migration and SQL files. It would have read 1 of the last 4 pull requests."; items[0].Line != want {
 		t.Errorf("line = %q, want %q", items[0].Line, want)
 	}
-	for _, c := range items[2:] {
+	for _, c := range items[2:7] {
 		if c.Line != "Mergepace found no files for it here." {
 			t.Errorf("%s: %q", c.Title, c.Line)
 		}
 	}
 	calls := p.Groups[1].Items
-	if !calls[0].On || calls[0].Title != "Files that match" || calls[1].Line != "It would have read 4 of the last 4 pull requests." {
+	if !calls[0].On || calls[0].Title != "Files that match" || calls[1].Line != "It would have read 4 of the last 4 pull requests. Builders are told on every task." {
 		t.Errorf("which pull requests = %+v, want files picked first", calls)
 	}
 	if len(p.Fields) != 0 {
@@ -96,7 +104,7 @@ func TestAddWithNothingSaved(t *testing.T) {
 	d.Tree, d.Pulls = nil, nil
 	p := &ui.Panel{ID: AddID}
 	d.Add(p)
-	for _, c := range p.Groups[0].Items {
+	for _, c := range p.Groups[0].Items[:7] {
 		if c.Line != "" {
 			t.Errorf("%s says %q", c.Title, c.Line)
 		}
@@ -109,7 +117,7 @@ func TestAddWithNothingSaved(t *testing.T) {
 	if len(p.Fields) != 1 || p.Fields[0].Name != filesField || p.Fields[0].Wrong {
 		t.Errorf("fields = %+v, want the files", p.Fields)
 	}
-	if got := line(database("**/*.sql"), nil, nil); got != "needed" {
+	if got := line(database("**/*.sql"), nil); got != "builders not told · review needed" {
 		t.Errorf("row = %q, want no count of files", got)
 	}
 }
@@ -161,26 +169,30 @@ func TestTurnOnAsksForFilesItCantFind(t *testing.T) {
 	}
 }
 
-// The row says the files, if it is needed, and how many pull requests.
+// The row says the files, and what each half does.
 func TestBlock(t *testing.T) {
 	t.Parallel()
-	told := reviewkinds.Kind{Name: "Bug fix", Labels: []string{"bug"}, NoReview: true, Builders: &reviewkinds.Builders{On: true, Text: "x"}}
-	soft, every := database("**/*.sql"), database("**/*.sql", "**")
+	bug := reviewkinds.Kind{Name: "Bug fix", Labels: []string{"bug"}, NoReview: true, Builders: &reviewkinds.Builders{On: true, Text: "x"}}
+	both, soft, every, quiet := database("**/*.sql"), database("**/*.sql"), database("**/*.sql", "**"), database("**/*.sql")
+	both.Builders = bug.Builders
 	soft.Name, soft.Advice, soft.Labels = "Soft", true, []string{"db"}
 	every.Name = "All"
-	b := desk(database("**/*.sql"), told, soft, every).Block(true)
+	quiet.Name, quiet.NoReview, quiet.Builders = "Quiet", true, bug.Builders
+	b := desk(both, bug, soft, every, quiet).Block(true)
 	var got []string
 	for _, r := range b.Rows {
-		got = append(got, r.Title+": "+r.Line)
+		got = append(got, r.Title+" · "+r.Line)
 	}
 	want := []string{
-		"Database: 2 files · needed · 1 of the last 4 pull requests",
-		"Soft: 2 files · 1 label · advice only · 1 of the last 4 pull requests",
-		"All: every pull request · needed · 4 of the last 4 pull requests",
-		"Add one: Security, database, design, tests and more.",
+		"Database · 2 files · builders told · review needed",
+		"Bug fix · 1 label · builders told",
+		"Soft · 2 files · 1 label · builders not told · review is advice only",
+		"All · every pull request · builders not told · review needed",
+		"Quiet · 2 files · builders told · no review",
+		"Add one · Security, database, design, tests and more.",
 	}
-	if !slices.Equal(got, want) {
-		t.Errorf("rows:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if b.Title != "Kinds of work" || !slices.Equal(got, want) {
+		t.Errorf("%s:\n%s\nwant\n%s", b.Title, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	if b = desk().Block(false); len(b.Rows) != 0 {
 		t.Errorf("someone who may not change it is offered %+v", b.Rows)
@@ -229,27 +241,137 @@ func TestShowSavesEachPart(t *testing.T) {
 	}
 }
 
-// Turning one off removes it; what it tells builders stays, and turning it on
-// again keeps that.
-func TestTurnOffKeepsWhatBuildersAreTold(t *testing.T) {
+// Each half goes off and on again alone and keeps its words. With both off
+// the form says so, and Turn off removes the kind.
+func TestEachHalfAlone(t *testing.T) {
 	t.Parallel()
-	alone, both := database("a"), database("b")
-	both.Name, both.Builders = "Tests", &reviewkinds.Builders{On: true, Text: "mine"}
-	d := desk(alone, both)
-	turn := form(panels.TurnField, off)
-	if got := d.Press(ID("Database"), turn); len(got.Own) != 1 || got.Own[0].Name != "Tests" {
-		t.Errorf("off = %+v", got)
+	k := database("a")
+	k.Builders = &reviewkinds.Builders{On: true, Text: "mine"}
+	press := func(k reviewkinds.Kind, set ...string) Press {
+		t.Helper()
+		d, p := desk(k), &ui.Panel{ID: ID("Database")}
+		if !d.Show(p) {
+			t.Fatal("no panel")
+		}
+		return d.Press(p.ID, posted(p, set...))
 	}
-	got := d.Press(ID("Tests"), turn)
-	if len(got.Own) != 2 || !got.Own[1].NoReview || got.Own[1].Builders.Text != "mine" {
-		t.Fatalf("off = %+v", got)
+	untold := press(k, toldField, off)
+	if len(untold.Own) != 1 || untold.Own[0].Builders.On || untold.Own[0].Builders.Text != "mine" || !untold.Own[0].Needed() {
+		t.Fatalf("builders off = %+v", untold)
 	}
-	if err := reviewkinds.ValidateList(got.Own); err != nil {
-		t.Error(err)
+	if back := press(untold.Own[0], toldField, on); !back.Own[0].Builders.On || back.Own[0].Builders.Text != "mine" {
+		t.Errorf("builders on again = %+v", back.Own[0].Builders)
 	}
-	again := desk(got.Own...).Press(AddID, form(kindField, "Tests", callsField, byFiles, foundField+ID("Tests"), "x"))
-	if k := again.Own[1]; len(again.Own) != 2 || k.NoReview || !k.Needed() || k.Builders.Text != "mine" || !slices.Equal(k.Files, []string{"b"}) {
-		t.Errorf("on again = %+v", again)
+	unread := press(k, neededField, off)
+	if len(unread.Own) != 1 || !unread.Own[0].NoReview || !unread.Own[0].Builders.On || unread.Own[0].Text != "Locks" {
+		t.Fatalf("review off = %+v", unread)
+	}
+	if back := press(unread.Own[0], neededField, needed); !back.Own[0].Needed() || back.Own[0].Text != "Locks" || back.Own[0].Size != reviewkinds.SizeStrong {
+		t.Errorf("review on again = %+v", back.Own[0])
+	}
+	if got := press(k, toldField, off, neededField, off); got.Own != nil || !strings.Contains(got.Problem, "press Turn off") {
+		t.Errorf("both off = %+v", got)
+	}
+	if got := desk(k).Press(ID("Database"), form(panels.TurnField, off)); got.Problem != "" || len(got.Own) != 0 || got.Said != "Database is off" {
+		t.Errorf("turned off = %+v", got)
+	}
+}
+
+// A kind from before builders were told anything starts that half with the
+// ready-made words, and saving it as it is adds nothing.
+func TestTurnOnTheMissingHalf(t *testing.T) {
+	t.Parallel()
+	d, p := desk(database("a")), &ui.Panel{ID: ID("Database")}
+	d.Show(p)
+	if got := d.Press(p.ID, posted(p)); got.Own[0].Builders != nil {
+		t.Errorf("saved as it is: %+v", got.Own[0].Builders)
+	}
+	got := d.Press(p.ID, posted(p, toldField, on))
+	if b := got.Own[0].Builders; b == nil || !b.On || !strings.HasPrefix(b.Text, "The old version still runs beside a migration") {
+		t.Errorf("builders told: %+v", b)
+	}
+}
+
+// Bug fix needs nothing typed; Clean-up asks for the team's own label. Both
+// show the builders' half alone.
+func TestKindsForBuildersOnly(t *testing.T) {
+	t.Parallel()
+	d := desk()
+	got := d.Press(AddID, form(kindField, "Bug fix", callsField, byEvery))
+	if len(got.Own) != 1 || !got.Own[0].NoReview || !got.Own[0].Builders.On || !slices.Equal(got.Own[0].Labels, []string{"bug"}) || len(got.Own[0].Files) != 0 {
+		t.Fatalf("Bug fix = %+v", got)
+	}
+	d.Posted = form(kindField, "Clean-up", callsField, byFiles)
+	refused := d.Press(AddID, d.Posted)
+	if refused.Own != nil || refused.Problem != "Name the label your team gives Clean-up tasks." {
+		t.Fatalf("Clean-up = %+v", refused)
+	}
+	p := &ui.Panel{ID: AddID, Problem: refused.Problem}
+	d.Add(p)
+	if len(p.Fields) != 1 || p.Fields[0].Name != labelsField || !p.Fields[0].Wrong {
+		t.Fatalf("fields = %+v, want its label", p.Fields)
+	}
+	clean := d.Press(AddID, posted(p, labelsField, "tidy"))
+	if len(clean.Own) != 1 || !slices.Equal(clean.Own[0].Labels, []string{"tidy"}) {
+		t.Fatalf("Clean-up = %+v", clean)
+	}
+	d = desk(clean.Own...)
+	p = &ui.Panel{ID: ID("Clean-up")}
+	if !d.Show(p) || len(p.Groups) != 0 {
+		t.Fatalf("groups = %+v, want none", p.Groups)
+	}
+	var names []string
+	for _, f := range p.Fields {
+		names = append(names, f.Name)
+	}
+	if !slices.Equal(names, []string{labelsField, tellField, leastField}) {
+		t.Errorf("fields = %v, want its label, the builders' words and their size", names)
+	}
+	k := d.Press(p.ID, posted(p, tellField, "Only move lines.", leastField, reviewkinds.SizeStrong)).Own[0]
+	if !k.NoReview || !k.Builders.On || k.Builders.Text != "Only move lines." || k.Builders.Size != reviewkinds.SizeStrong || !slices.Equal(k.Labels, []string{"tidy"}) {
+		t.Errorf("saved %+v, %+v", k, k.Builders)
+	}
+	if got := d.Press(p.ID, posted(p, labelsField, "")); got.Own != nil || !strings.HasPrefix(got.Problem, "Name the label") {
+		t.Errorf("no label = %+v", got)
+	}
+}
+
+// "These agents first" shows once there is something to pick between, and a
+// connection that is gone stays until somebody picks another.
+func TestTheseAgentsFirst(t *testing.T) {
+	t.Parallel()
+	k := database("a")
+	k.Builders = &reviewkinds.Builders{On: true, Text: "x"}
+	first := func(d Desk) (*ui.Panel, *ui.PanelField) {
+		p := &ui.Panel{ID: ID("Database")}
+		d.Show(p)
+		for i := range p.Fields {
+			if p.Fields[i].Name == firstField {
+				return p, &p.Fields[i]
+			}
+		}
+		return p, nil
+	}
+	d := desk(k)
+	d.Connections = []Connection{{ID: "l-1", Name: "Builder · strong"}}
+	if _, f := first(d); f != nil {
+		t.Errorf("one connection is asked about: %+v", f)
+	}
+	d.Connections = append(d.Connections, Connection{ID: "l-2", Name: "Builder · standard"})
+	p, f := first(d)
+	if f == nil || len(f.Options) != 3 || !f.Options[0].On {
+		t.Fatalf("field = %+v, want no one first and the two", f)
+	}
+	got := d.Press(p.ID, posted(p, firstField, "l-2"))
+	if got.Own[0].Builders.Connection != "l-2" || got.Own[0].Builders.Size != "" {
+		t.Fatalf("saved %+v", got.Own[0].Builders)
+	}
+	d = desk(got.Own...)
+	if p, f = first(d); f == nil || !f.Options[len(f.Options)-1].On || strings.Contains(f.Options[len(f.Options)-1].Text, "l-2") {
+		t.Fatalf("field = %+v, want the one that is gone, without its ID", f)
+	}
+	if again := d.Press(p.ID, posted(p)); again.Own[0].Builders.Connection != "l-2" {
+		t.Errorf("saving as it is took it away: %+v", again.Own[0].Builders)
 	}
 }
 
@@ -260,7 +382,7 @@ func TestPressRefuses(t *testing.T) {
 	d := desk()
 	d.Kinds, d.Above = []reviewkinds.Kind{database("a")}, []reviewkinds.Kind{database("a")}
 	p := &ui.Panel{ID: ID("Database")}
-	if !d.Show(p) || p.Save != nil || p.Second != nil || !strings.Contains(p.Locked, "set above this repository") || !p.Fields[0].Disabled {
+	if !d.Show(p) || p.Save != nil || p.Second != nil || !strings.Contains(p.Locked, "set above this repository") || !p.Fields[0].Disabled || !p.Groups[1].Other.Disabled {
 		t.Errorf("panel = %+v", p)
 	}
 	if got := d.Press(p.ID, form(panels.TurnField, off)); !got.Stale || got.Own != nil {

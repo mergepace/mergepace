@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/mergepace/mergepace/internal/launcher"
 	"github.com/mergepace/mergepace/internal/levels"
 	"github.com/mergepace/mergepace/internal/pathsuggest"
 	"github.com/mergepace/mergepace/internal/reviewkinds"
@@ -32,25 +33,31 @@ func (p *panelSite) kinds() []reviewkinds.Kind {
 
 // The whole way, on the page: Add one, Turn on, change it, turn it off. Each
 // press that loosens asks first, and Undo puts the list back.
-func TestReviewersForSomeFiles(t *testing.T) {
+func TestKindsOfWork(t *testing.T) {
 	t.Parallel()
 	p, _ := kindSite(t)
 	db := reviewkindsui.ID("Database")
 	const add = "/panel/" + reviewkindsui.AddID
 
 	p.raw(http.MethodGet, add+"?live=1", nil) // the panel's own second look reads the files
-	body := p.open("reviewers")
-	wantIn(t, "nothing on", body, "Reviewers for some files", "Add one", add)
-	wantNotIn(t, "nothing on", body, "Kinds of work")
-	body = p.open(reviewkindsui.AddID)
+	for _, panel := range []string{"builders", "reviewers"} {
+		body := p.open(panel)
+		wantIn(t, "nothing on", body, "Add one", add+"?from="+panel)
+		if n := strings.Count(body, ">Kinds of work<"); n != 1 {
+			t.Errorf("%s has %d parts called Kinds of work, want the block alone", panel, n)
+		}
+	}
+	body := p.open(reviewkindsui.AddID)
 	wantIn(t, "add", panelText(body), "This repository has 2 migration and SQL files. It would have read 1 of the last 2 pull requests.", "Files that match", "Every pull request", "Turn on")
 	body = p.raw(http.MethodPost, add, p.form(reviewkindsui.AddID)) // as it opens: the first one, on its files
 	wantIn(t, "on", body, "Saved: Database is on", "Undo")
 	wantNotIn(t, "on", body, `class="ui-looser"`)
-	if ks := p.kinds(); len(ks) != 1 || !ks[0].Needed() || ks[0].Every() {
+	if ks := p.kinds(); len(ks) != 1 || !ks[0].Needed() || ks[0].Every() || ks[0].Builders == nil || !ks[0].Builders.On {
 		t.Fatalf("saved %+v", ks)
 	}
-	wantIn(t, "a row", panelText(p.open("reviewers")), "Database", "2 files · needed · 1 of the last 2 pull requests")
+	for _, panel := range []string{"builders", "reviewers"} {
+		wantIn(t, "a row in "+panel, panelText(p.open(panel)), "Database 2 files · builders told · review needed")
+	}
 
 	at := "/panel/" + db
 	press := func(name string, form url.Values, asks string) {
@@ -83,12 +90,45 @@ func TestReviewersForSomeFiles(t *testing.T) {
 	if ks := p.kinds(); len(ks) != 1 || !slices.Equal(ks[0].Files, []string{"**/*.sql"}) || !ks[0].Needed() {
 		t.Fatalf("saved %+v", ks)
 	}
-	off := with(panels.TurnField, "off")
-	press("off", off, "no longer reviews")
-	if ks := p.kinds(); len(ks) != 1 || !ks[0].NoReview {
-		t.Fatalf("off saved %+v, want what builders are told kept", ks)
+	press("builders not told", with("told", "off"), "") // nothing waited for it
+	press("told again", with("told", "on"), "")
+	press("no review", with("needed", "off"), "no longer reviews")
+	if ks := p.kinds(); len(ks) != 1 || !ks[0].NoReview || !ks[0].Builders.On {
+		t.Fatalf("no review saved %+v, want what builders are told kept", ks)
 	}
-	wantIn(t, "its panel", panelText(p.open(db)), "This reviewer is off")
+	press("reviewed again", with("needed", "needed"), "")
+	press("off", with(panels.TurnField, "off"), "is turned off")
+	if ks := p.kinds(); len(ks) != 0 {
+		t.Fatalf("off saved %+v", ks)
+	}
+	wantIn(t, "its panel", panelText(p.open(db)), "This kind is off")
+}
+
+// Back leads to the panel the kind was opened from, also after a press, and
+// "These agents first" lists the connections that start builders.
+func TestKindPanelBackAndConnections(t *testing.T) {
+	t.Parallel()
+	p, _ := kindSite(t)
+	p.app.Launch.Store = &fakeLaunchers{saved: map[string]launcher.Launcher{
+		"l-1": {ID: "l-1", Repo: "acme/app", Kind: "hook", Role: launcher.RoleBuilder},
+		"l-2": {ID: "l-2", Repo: "acme/app", Kind: "hook", Role: launcher.RoleBuilder, Tier: "strong"},
+		"l-3": {ID: "l-3", Repo: "acme/app", Kind: "hook", Role: launcher.RoleReviewer},
+	}}
+	p.hl.set(&p.hl.repo, levelsRepo, levels.Kinds, levels.Entry{Value: []reviewkinds.Kind{{Name: "Database", Files: []string{"**/*.sql"}, Text: "Locks", Size: reviewkinds.SizeStrong}}})
+	at := "/panel/" + reviewkindsui.ID("Database")
+	body := p.raw(http.MethodGet, at+"?from=reviewers", nil)
+	wantIn(t, "from reviewers", body, `hx-get="/r/acme/app/panel/reviewers"`, `action="/r/acme/app`+at+`?from=reviewers"`)
+	wantIn(t, "connections", body, "These agents first", `<option value="l-1">Builder · standard</option>`, `<option value="l-2">Builder · strong</option>`)
+	wantNotIn(t, "connections", body, "l-3")
+	form := p.form(reviewkindsui.ID("Database"))
+	form.Set("told", "on")
+	form.Set("first", "l-2")
+	body = p.raw(http.MethodPost, at+"?from=reviewers", form)
+	wantIn(t, "after a press", body, "Saved: Database is changed", `hx-get="/r/acme/app/panel/reviewers"`, `<option value="l-2" selected>`)
+	if ks := p.kinds(); len(ks) != 1 || ks[0].Builders == nil || ks[0].Builders.Connection != "l-2" {
+		t.Errorf("saved %+v", ks)
+	}
+	wantIn(t, "opened by itself", p.open(reviewkindsui.ID("Database")), `hx-get="/r/acme/app/panel/builders"`)
 }
 
 // Undo of turning one on is turning it off: it asks, then the list is as it
